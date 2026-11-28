@@ -18,7 +18,16 @@ var layoutFields = new[]
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "MaxDistanceBeforeTeleport", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x50),
     (Type: "Il2CppQuantum.TransformComponent", Field: "RawPosition", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x08),
     (Type: "Il2CppQuantum.ProjectileComponent", Field: "InstigatorRef", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x30),
-    (Type: "Il2CppQuantum.CascadeInstanceComponent", Field: "Caster", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x40)
+    (Type: "Il2CppQuantum.CascadeInstanceComponent", Field: "Caster", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x40),
+    // T-016 round 3: Boss-rune minions get NavMeshTracker dynamic search; nav index is read for the log.
+    (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "NavMeshDynamicSearch", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x08),
+    (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "State", FieldType: "Il2CppQuantum.NavMeshTrackerState", Offset: 0),
+    (Type: "Il2CppQuantum.UseNavDataComponent", Field: "NavDataIndex", FieldType: "Il2CppQuantum.RuntimeNavigationDataRef", Offset: 0),
+    (Type: "Il2CppQuantum.RuntimeNavigationDataRef", Field: "m_index", FieldType: "System.Int32", Offset: 0),
+    // T-016 idle-follow: zeroed for one Update so TryFindNearbyEnemy (radius read at comp+0x20) finds nothing.
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "EnemySearchRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x20),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "IsFollowing", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x04),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowStopDistance", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x40)
 };
 var roarFields = new[]
 {
@@ -59,8 +68,14 @@ var lookEnumMembers = new[] { "Tint", "Overlay1Color", "EffectColor", "EmissiveC
     .Select(field => (Type: ColorId, Field: field, FieldType: ColorId, Offset: -1))
     .Concat(new[] { "EffectAmount", "EffectLocalYAddOpacity", "DitheredAlpha" }
         .Select(field => (Type: FloatId, Field: field, FieldType: FloatId, Offset: -1))).ToArray();
-var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).ToLookup(field => field.Type);
+var entranceFields = new[]
+{
+    (Type: Q + "AiControllerComponent", Field: "IsDisabled", FieldType: Q + "QBoolean", Offset: 0x14),
+    (Type: Q + "DamageResolverComponent", Field: "IgnoreDamage", FieldType: Q + "QBoolean", Offset: 0),
+};
+var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).Concat(entranceFields).ToLookup(field => field.Type);
 var layouts = new HashSet<(string Type, string Field, string FieldType, int Offset)>();
+var explicitLayouts = new HashSet<string>();
 var types = new HashSet<string>();
 var bases = new Dictionary<string, string>();
 var assemblies = new List<string> { "Il2Cppmoon.quantum.forsaken", "Il2Cpp__forsaken", "Il2CppQuantum.Engine",
@@ -73,7 +88,10 @@ foreach (string assembly in assemblies)
     foreach (var th in r.TypeDefinitions)
     {
         string tn = p.GetTypeFromDefinition(r, th, 0); types.Add(tn);
-        var bt = r.GetTypeDefinition(th).BaseType;
+        var definition = r.GetTypeDefinition(th);
+        if ((definition.Attributes & System.Reflection.TypeAttributes.LayoutMask) == System.Reflection.TypeAttributes.ExplicitLayout)
+            explicitLayouts.Add(tn);
+        var bt = definition.BaseType;
         if (!bt.IsNil) bases[tn] = bt.Kind == HandleKind.TypeDefinition ? p.GetTypeFromDefinition(r, (TypeDefinitionHandle)bt, 0)
             : bt.Kind == HandleKind.TypeReference ? p.GetTypeFromReference(r, (TypeReferenceHandle)bt, 0) : "?";
         foreach (var mh in r.GetTypeDefinition(th).GetMethods())
@@ -95,6 +113,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
+Check(NecromancyPolicy.Hooks.Length == 29, "29 hooks: 27 on main (T-016/T-018) plus T-017 RemoveTintEffect and AddBlood");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -212,6 +231,7 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Storage + "+Storage`1", "get_m_lookup", Collections + "Dictionary`2<System.Int64,System.Int32>", false, ""),
     (Q + "EntityRefExtensions", "Has", "System.Boolean", true, Entity + "," + Frame),
     (Q + "EntityRefExtensions", "Get", "!!0*", true, Entity + "," + Frame),
+    (Q + "ActionData", "GetCurrentTimelineTime", "Il2CppPhoton.Deterministic.FP", false, Frame + "," + Entity),
     (Q + "RunesAPI", "GetRune", Q + "RuneDataRef", true, Frame + "," + Q + "AssetRefHeroItemData"),
     (Q + "RunesAPI+Weapon", "TryFindRune", "System.Boolean", true, Frame + "," + Entity + "," + Q + "RuneDataRef,System.Int32&"),
     (Q + "InventoryAPI", "GetInventoryEntity", Entity, true, Frame + "," + Entity),
@@ -255,6 +275,12 @@ if (bossPng)
     BossCall("Il2Cpp.HeroItemDataAsset", "set_ItemTexture", "Void", false, "UnityEngine.Sprite");
     BossCall("Il2Cpp.AnimatedActionDataCommonAsset", "set_Icon", "Void", false, "UnityEngine.Sprite");
 }
+
+foreach (var field in entranceFields)
+    Check(layouts.Contains(field) && explicitLayouts.Contains(field.Type) && bases.GetValueOrDefault(field.Type) == "System.ValueType",
+        "entrance explicit value type field " + field.Type + "." + field.Field + " : " + field.FieldType);
+Check(methods.Count(m => m.Type == Q + "ActionComponent" && m.Method == "Abort" && m.Return == "Void" && !m.Static &&
+    m.Args.SequenceEqual(new[] { Frame, "System.Int32" })) == 1, "entrance call ActionComponent.Abort(Frame, Int32) -> Void");
 
 var nativeEntrypoints = new[]
 {
@@ -366,6 +392,15 @@ Check(NecromancyPolicy.ShouldHoldStuckTeleport(false, true, false, 11L << 16, 10
 Check(NecromancyPolicy.EntityLabel(9223372084099418004UL) == "E.01940.011" && NecromancyPolicy.EntityLabel(9223372118459156023UL) == "E.01591.019",
       "entity label matches the Unity log form E.index.version");
 Check(types.Contains("Il2CppQuantum.UseNavDataComponent") && types.Contains("Il2CppQuantum.CorpseMarkerComponent"), "UseNavDataComponent / CorpseMarkerComponent exist");
+foreach (var (type, name, result, parameters) in new[]
+{
+    ("Il2CppQuantum.ComponentTypeId", "GetComponentIndex", "System.Int32", "System.String"),
+    ("Il2CppQuantum.Core.FrameBase", "Has", "System.Boolean", "Il2CppQuantum.EntityRef,System.Int32"),
+    ("Il2CppQuantum.Core.FrameBase", "GetPointer", "Void*", "Il2CppQuantum.EntityRef,System.Int32"),
+})
+    Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == (name == "GetComponentIndex") &&
+        string.Join(",", m.Args) == parameters) == 1, $"nav call {type}.{name}({parameters}) -> {result}");
+Check(bases.TryGetValue("Il2CppQuantum.Frame", out var frameBase) && frameBase == "Il2CppQuantum.Core.FrameBase", "Frame derives from FrameBase (non-generic Has/GetPointer)");
 Check(NecromancyPolicy.InHoldRange(59, 7.9, 60, 8) && !NecromancyPolicy.InHoldRange(61, 0, 60, 8) && !NecromancyPolicy.InHoldRange(10, -8.1, 60, 8) &&
       NecromancyPolicy.InHoldRange(55, 30, 60, 0), "hold range: horizontal <= teleport distance and |dy| <= max dy (0 = no limit)");
 // T-010 summon swap: field types the plugin writes, and the setting/limit rules.
@@ -459,6 +494,7 @@ using (var pe = new PEReader(s))
     var us = MetadataTokens.UserStringHandle(1);
     while (!us.IsNil) { userStrings.Add(r.GetUserString(us)); us = r.GetNextHandle(us); }
     foreach (var h in NecromancyPolicy.Hooks) Check(userStrings.Contains(h.Method), "plugin patches '" + h.Method + "' by name");
+    Check(userStrings.Any(u => u.StartsWith("entrance start", StringComparison.Ordinal)), "plugin logs entrance start");
     // T-015 0.18.2: CrucibleUnlock JIT-compiles its view helpers before its own EntityView.GetActionView /
     // InitializeResourceManager detours; patching those first from this plugin crashed the game at launch.
     foreach (string forbidden in new[] { "GetActionView", "InitializeResourceManager" })
@@ -501,6 +537,7 @@ using (var pe = new PEReader(s))
         ("AfterBossDescription", "Void", new[] { "Il2Cpp.HeroItemDataAsset", "System.String&" }),
         ("AfterRaiseExecute", "Void", new[] { Frame, Entity, Q + "RaiseMinionActionData", "System.Boolean" }),
         ("AfterMinionSpawned", "Void", new[] { Entity, Guid }),
+        ("BeforeTargetStillValid", "System.Boolean", new[] { Entity, "System.Boolean&" }),
     })
     {
         int matches = r.GetTypeDefinition(pluginType).GetMethods().Count(h =>
@@ -522,6 +559,12 @@ using (var pe = new PEReader(s))
     // Get<HealthComponent> threw NullReferenceException in play and blocked re-summoning after a Boss died.
     Check(!r.TypeReferences.Any(h => r.GetString(r.GetTypeReference(h).Name) == "PendingDestructionComponent"),
         "plugin does not touch PendingDestructionComponent from managed code (use AiUtils.ExistsAlive)");
+    // T-016 round 3: the tracker is reached only through the non-generic index path; no managed generic over
+    // NavMeshTrackerComponent (unproven in play) may be compiled into the plugin.
+    Check(strings.Contains("GetComponentIndex") && strings.Contains("GetPointer") && userStrings.Any(u => u.StartsWith("boss-minion NAV ")),
+        "plugin turns on Boss-minion nav dynamic search via ComponentTypeId index");
+    Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("NavMeshTrackerComponent"))),
+        "plugin has no generic instantiation over NavMeshTrackerComponent");
     Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
     foreach (string shaderProp in new[] { "_EffectRimPower", "_EffectOpacity", "_EffectMaskLocalY", "_EffectMaskUV", "_EffectMaskUV2" })
         Check(userStrings.Contains(shaderProp), "plugin resolves look shader property '" + shaderProp + "'");
