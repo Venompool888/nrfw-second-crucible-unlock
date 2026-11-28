@@ -8,13 +8,15 @@ internal static class Program
 
     private static int Main()
     {
-        var maskLocalY = new LookVector4(-2f, 10f, 0f, 0f);
-        var maskUv = new LookVector4(0.25f, 0.25f, 0.03f, 0.12f);
-        var maskUv2 = new LookVector4(0.18f, 0.22f, -0.02f, 0.08f);
-        var raise = new MinionLookProfile(new(0.48f, 0.54f, 0.50f, 1f), null, new(0.35f, 2.4f, 0.95f, 1f), null,
-            0.55f, 0.85f, 2.2f, 0.85f, maskLocalY, maskUv, maskUv2, 0.9f);
-        var revive = new MinionLookProfile(new(0.44f, 0.50f, 0.56f, 1f), null, new(0.25f, 1.8f, 2.3f, 1f), null,
-            0.55f, 0.85f, 2.2f, 0.85f, maskLocalY, maskUv, maskUv2, 0.9f);
+        var maskLocalY = new LookVector4(-10f, -1f, 0f, 0f);
+        var maskUv = new LookVector4(0.25f, 0.25f, 0.04f, 0.14f);
+        var maskUv2 = new LookVector4(0.18f, 0.22f, -0.03f, 0.10f);
+        var raise = new MinionLookProfile(new(0.42f, 0.52f, 0.44f, 1f), new(0.02f, 0.16f, 0.06f, 0.5f),
+            new(1.0f, 16.0f, 5.5f, 1f), null,
+            1.0f, 0.65f, 1.5f, 1.6f, maskLocalY, maskUv, maskUv2, 0.82f);
+        var revive = new MinionLookProfile(new(0.38f, 0.48f, 0.56f, 1f), new(0.02f, 0.10f, 0.18f, 0.5f),
+            new(0.8f, 10.5f, 18.0f, 1f), null,
+            1.0f, 0.65f, 1.5f, 1.6f, maskLocalY, maskUv, maskUv2, 0.82f);
         var expected = new MinionLookConfig(true, false, 5, raise, revive, raise);
         var (defaults, warnings) = MinionLookPolicy.Parse(MinionLookPolicy.DefaultFileText);
         Check(defaults == expected && warnings.Count == 0, "shipped file parses to all defaults without warnings");
@@ -70,7 +72,7 @@ internal static class Program
             Check(fallback == expected && errors.Count == 1 && errors[0].Contains(key), "invalid value falls back: " + key + "=" + value);
         }
         var (duplicate, duplicateWarnings) = MinionLookPolicy.Parse("raise.effect_amount=2\nraise.effect_amount=bad\nblood=on");
-        Check(duplicate.Raise.EffectAmount == 0.55f && duplicate.Blood && duplicateWarnings.Count == 1, "invalid override resets only that key");
+        Check(duplicate.Raise.EffectAmount == 1.0f && duplicate.Blood && duplicateWarnings.Count == 1, "invalid override resets only that key");
         var (unknown, unknownWarnings) = MinionLookPolicy.Parse("shade=red\nboss.unknown=5");
         Check(unknown == expected && unknownWarnings.Count == 2 && unknownWarnings[0].Contains("shade") && unknownWarnings[1].Contains("boss.unknown"),
             "one warning per unknown key");

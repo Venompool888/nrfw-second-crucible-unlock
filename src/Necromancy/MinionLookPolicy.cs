@@ -28,37 +28,37 @@ namespace Necromancy
 
     internal static class MinionLookPolicy
     {
-        private static readonly LookVector4 DefaultMaskLocalY = new(-2f, 10f, 0f, 0f);
-        private static readonly LookVector4 DefaultMaskUv = new(0.25f, 0.25f, 0.03f, 0.12f);
-        private static readonly LookVector4 DefaultMaskUv2 = new(0.18f, 0.22f, -0.02f, 0.08f);
+        private static readonly LookVector4 DefaultMaskLocalY = new(-10f, -1f, 0f, 0f);
+        private static readonly LookVector4 DefaultMaskUv = new(0.25f, 0.25f, 0.04f, 0.14f);
+        private static readonly LookVector4 DefaultMaskUv2 = new(0.18f, 0.22f, -0.03f, 0.10f);
 
         private static readonly MinionLookProfile Raise = new(
-            new(0.48f, 0.54f, 0.50f, 1f),
+            new(0.42f, 0.52f, 0.44f, 1f),
+            new(0.02f, 0.16f, 0.06f, 0.5f),
+            new(1.0f, 16.0f, 5.5f, 1f),
             null,
-            new(0.35f, 2.4f, 0.95f, 1f),
-            null,
-            0.55f,
-            0.85f,
-            2.2f,
-            0.85f,
+            1.0f,
+            0.65f,
+            1.5f,
+            1.6f,
             DefaultMaskLocalY,
             DefaultMaskUv,
             DefaultMaskUv2,
-            0.9f);
+            0.82f);
 
         private static readonly MinionLookProfile Revive = new(
-            new(0.44f, 0.50f, 0.56f, 1f),
+            new(0.38f, 0.48f, 0.56f, 1f),
+            new(0.02f, 0.10f, 0.18f, 0.5f),
+            new(0.8f, 10.5f, 18.0f, 1f),
             null,
-            new(0.25f, 1.8f, 2.3f, 1f),
-            null,
-            0.55f,
-            0.85f,
-            2.2f,
-            0.85f,
+            1.0f,
+            0.65f,
+            1.5f,
+            1.6f,
             DefaultMaskLocalY,
             DefaultMaskUv,
             DefaultMaskUv2,
-            0.9f);
+            0.82f);
 
         internal static readonly MinionLookConfig Default = new(true, false, 5, Raise, Revive, Raise);
 
@@ -70,79 +70,79 @@ blood = off
 refresh_seconds = 5
 
 # Raise base tint (RGB or RGBA, or none).
-raise.tint = 0.48,0.54,0.50,1
+raise.tint = 0.42,0.52,0.44,1
 # Raise overlay color.
-raise.overlay = none
-# Raise effect glow color (eerie ghostly green rim).
-raise.effect_color = 0.35,2.4,0.95,1
+raise.overlay = 0.02,0.16,0.06,0.5
+# Raise effect glow color (HDR ghostly green rim).
+raise.effect_color = 1,16,5.5,1
 # Raise emissive color.
 raise.emissive = none
 # Raise effect strength.
-raise.effect_amount = 0.55
+raise.effect_amount = 1
 # Raise effect opacity along local Y.
-raise.effect_local_y = 0.85
+raise.effect_local_y = 0.65
 # Raise rim Fresnel power (higher tightens glow to edges).
-raise.effect_rim_power = 2.2
+raise.effect_rim_power = 1.5
 # Raise effect opacity multiplier.
-raise.effect_opacity = 0.85
-# Raise effect mask local Y range (YMin, YMax, Z, W).
-raise.effect_mask_local_y = -2,10,0,0
+raise.effect_opacity = 1.6
+# Raise effect mask local Y range (YMin, YMax, Z=sparkle/band, W).
+raise.effect_mask_local_y = -10,-1,0,0
 # Raise effect mask UV (ScaleX, ScaleY, SpeedX, SpeedY).
-raise.effect_mask_uv = 0.25,0.25,0.03,0.12
+raise.effect_mask_uv = 0.25,0.25,0.04,0.14
 # Raise effect secondary mask UV (ScaleX, ScaleY, SpeedX, SpeedY).
-raise.effect_mask_uv2 = 0.18,0.22,-0.02,0.08
+raise.effect_mask_uv2 = 0.18,0.22,-0.03,0.1
 # Raise dithered opacity (1 is opaque).
-raise.dithered_alpha = 0.9
+raise.dithered_alpha = 0.82
 
 # Revive base tint.
-revive.tint = 0.44,0.50,0.56,1
+revive.tint = 0.38,0.48,0.56,1
 # Revive overlay color.
-revive.overlay = none
-# Revive effect glow color (cold cyan-green wraith rim).
-revive.effect_color = 0.25,1.8,2.3,1
+revive.overlay = 0.02,0.10,0.18,0.5
+# Revive effect glow color (HDR cold cyan-blue wraith rim).
+revive.effect_color = 0.8,10.5,18,1
 # Revive emissive color.
 revive.emissive = none
 # Revive effect strength.
-revive.effect_amount = 0.55
+revive.effect_amount = 1
 # Revive effect opacity along local Y.
-revive.effect_local_y = 0.85
+revive.effect_local_y = 0.65
 # Revive rim Fresnel power.
-revive.effect_rim_power = 2.2
+revive.effect_rim_power = 1.5
 # Revive effect opacity multiplier.
-revive.effect_opacity = 0.85
+revive.effect_opacity = 1.6
 # Revive effect mask local Y range.
-revive.effect_mask_local_y = -2,10,0,0
+revive.effect_mask_local_y = -10,-1,0,0
 # Revive effect mask UV.
-revive.effect_mask_uv = 0.25,0.25,0.03,0.12
+revive.effect_mask_uv = 0.25,0.25,0.04,0.14
 # Revive effect secondary mask UV.
-revive.effect_mask_uv2 = 0.18,0.22,-0.02,0.08
+revive.effect_mask_uv2 = 0.18,0.22,-0.03,0.1
 # Revive dithered opacity (1 is opaque).
-revive.dithered_alpha = 0.9
+revive.dithered_alpha = 0.82
 
 # Boss summon base tint.
-boss.tint = 0.48,0.54,0.50,1
+boss.tint = 0.42,0.52,0.44,1
 # Boss summon overlay color.
-boss.overlay = none
+boss.overlay = 0.02,0.16,0.06,0.5
 # Boss summon effect glow color.
-boss.effect_color = 0.35,2.4,0.95,1
+boss.effect_color = 1,16,5.5,1
 # Boss summon emissive color.
 boss.emissive = none
 # Boss summon effect strength.
-boss.effect_amount = 0.55
+boss.effect_amount = 1
 # Boss summon effect opacity along local Y.
-boss.effect_local_y = 0.85
+boss.effect_local_y = 0.65
 # Boss summon rim Fresnel power.
-boss.effect_rim_power = 2.2
+boss.effect_rim_power = 1.5
 # Boss summon effect opacity multiplier.
-boss.effect_opacity = 0.85
+boss.effect_opacity = 1.6
 # Boss summon effect mask local Y range.
-boss.effect_mask_local_y = -2,10,0,0
+boss.effect_mask_local_y = -10,-1,0,0
 # Boss summon effect mask UV.
-boss.effect_mask_uv = 0.25,0.25,0.03,0.12
+boss.effect_mask_uv = 0.25,0.25,0.04,0.14
 # Boss summon effect secondary mask UV.
-boss.effect_mask_uv2 = 0.18,0.22,-0.02,0.08
+boss.effect_mask_uv2 = 0.18,0.22,-0.03,0.1
 # Boss summon dithered opacity (1 is opaque).
-boss.dithered_alpha = 0.9
+boss.dithered_alpha = 0.82
 ";
 
         internal static string ProfileName(bool isBossAction, bool isReviveAction) => isBossAction ? "boss" : isReviveAction ? "revive" : "raise";
