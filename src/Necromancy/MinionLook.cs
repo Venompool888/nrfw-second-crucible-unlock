@@ -21,14 +21,21 @@ namespace Necromancy
         private static double _nextLookRefresh;
         private static int _lookApplyLogs, _lookRestoreLogs;
         private static long _bloodSkips, _nextBloodLog = 1;
+        private static bool _propIdsInitialized;
+        private static int _idEffectRimPower, _idEffectOpacity, _idEffectMaskLocalY, _idEffectMaskUv, _idEffectMaskUv2;
+        private static MaterialPropertyBlock _extraBlock;
 
         private sealed record LookState(RaisedMinionVisualEffect Component, string Profile)
         {
             internal readonly List<LookOriginal> Originals = new();
+            internal readonly List<LookExtraOriginal> ExtraOriginals = new();
         }
 
         private readonly record struct LookOriginal(Renderer Renderer, ShaderPropertyIdColor? ColorProperty,
             ShaderPropertyIdFloat FloatProperty, Color Color, float Float);
+
+        private readonly record struct LookExtraOriginal(
+            Renderer Renderer, int MaterialIndex, int PropertyId, bool IsVector, float Float, Vector4 Vector);
 
         private static void InstallMinionLook(HarmonyLib.Harmony harmony)
         {
@@ -114,6 +121,7 @@ namespace Necromancy
                         SetFloat(renderer, ShaderPropertyIdFloat.EffectAmount, profile.EffectAmount);
                         SetFloat(renderer, ShaderPropertyIdFloat.EffectLocalYAddOpacity, profile.EffectLocalY);
                         SetFloat(renderer, ShaderPropertyIdFloat.DitheredAlpha, profile.DitheredAlpha);
+                        if (HasExtraProperties(profile)) ApplyExtraProperties(renderer, state, profile, written);
                     }
                 if (written != null)
                     Write($"look APPLY go={component.gameObject.name} profile={state.Profile} renderers={renderers?.Length ?? 0} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
@@ -139,6 +147,71 @@ namespace Necromancy
             catch (Exception e) { Error("look apply", e); }
         }
 
+        private static bool HasExtraProperties(MinionLookProfile profile) =>
+            profile.EffectRimPower is not null || profile.EffectOpacity is not null ||
+            profile.EffectMaskLocalY is not null || profile.EffectMaskUv is not null || profile.EffectMaskUv2 is not null;
+
+        private static void EnsureExtraPropertyIds()
+        {
+            if (_propIdsInitialized) return;
+            _idEffectRimPower = Shader.PropertyToID("_EffectRimPower");
+            _idEffectOpacity = Shader.PropertyToID("_EffectOpacity");
+            _idEffectMaskLocalY = Shader.PropertyToID("_EffectMaskLocalY");
+            _idEffectMaskUv = Shader.PropertyToID("_EffectMaskUV");
+            _idEffectMaskUv2 = Shader.PropertyToID("_EffectMaskUV2");
+            _propIdsInitialized = true;
+        }
+
+        private static void ApplyExtraProperties(Renderer renderer, LookState state, MinionLookProfile profile, Dictionary<string, string> written)
+        {
+            var materials = renderer.sharedMaterials;
+            if (materials == null || materials.Length == 0) return;
+            EnsureExtraPropertyIds();
+            _extraBlock ??= new MaterialPropertyBlock();
+
+            for (int i = 0; i < materials.Length; i++)
+            {
+                var mat = materials[i];
+                var shader = mat != null ? mat.shader : null;
+                if (shader == null || !shader.name.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal)) continue;
+
+                renderer.GetPropertyBlock(_extraBlock, i);
+                bool changed = false;
+                WriteExtraFloat(mat, i, _idEffectRimPower, "EffectRimPower", profile.EffectRimPower, ref changed);
+                WriteExtraFloat(mat, i, _idEffectOpacity, "EffectOpacity", profile.EffectOpacity, ref changed);
+                WriteExtraVector(mat, i, _idEffectMaskLocalY, "EffectMaskLocalY", profile.EffectMaskLocalY, ref changed);
+                WriteExtraVector(mat, i, _idEffectMaskUv, "EffectMaskUV", profile.EffectMaskUv, ref changed);
+                WriteExtraVector(mat, i, _idEffectMaskUv2, "EffectMaskUV2", profile.EffectMaskUv2, ref changed);
+                if (changed) renderer.SetPropertyBlock(_extraBlock, i);
+            }
+
+            void WriteExtraFloat(Material mat, int matIndex, int propId, string label, float? setting, ref bool changed)
+            {
+                if (setting is not float value || !mat.HasFloat(propId)) return;
+                if (!state.ExtraOriginals.Exists(o => !o.IsVector && o.PropertyId == propId && o.MaterialIndex == matIndex && o.Renderer.Pointer == renderer.Pointer))
+                {
+                    float original = _extraBlock.HasFloat(propId) ? _extraBlock.GetFloat(propId) : mat.GetFloat(propId);
+                    state.ExtraOriginals.Add(new LookExtraOriginal(renderer, matIndex, propId, false, original, default));
+                }
+                _extraBlock.SetFloat(propId, value);
+                changed = true;
+                if (written != null) written[label] = FormattableString.Invariant($"{label}={value}");
+            }
+
+            void WriteExtraVector(Material mat, int matIndex, int propId, string label, LookVector4? setting, ref bool changed)
+            {
+                if (setting is not LookVector4 value || !mat.HasVector(propId)) return;
+                if (!state.ExtraOriginals.Exists(o => o.IsVector && o.PropertyId == propId && o.MaterialIndex == matIndex && o.Renderer.Pointer == renderer.Pointer))
+                {
+                    Vector4 original = _extraBlock.HasVector(propId) ? _extraBlock.GetVector(propId) : mat.GetVector(propId);
+                    state.ExtraOriginals.Add(new LookExtraOriginal(renderer, matIndex, propId, true, 0f, original));
+                }
+                _extraBlock.SetVector(propId, new Vector4(value.X, value.Y, value.Z, value.W));
+                changed = true;
+                if (written != null) written[label] = FormattableString.Invariant($"{label}={value.X},{value.Y},{value.Z},{value.W}");
+            }
+        }
+
         private static void RestoreMinionLook(IntPtr key)
         {
             if (!LookStates.TryGetValue(key, out var state)) return;
@@ -155,6 +228,25 @@ namespace Necromancy
                     ++restored;
                 }
                 catch (Exception e) { Error("look restore", e); }
+            }
+            if (state.ExtraOriginals.Count > 0)
+            {
+                _extraBlock ??= new MaterialPropertyBlock();
+                foreach (var original in state.ExtraOriginals)
+                {
+                    try
+                    {
+                        if (original.Renderer == null) continue;
+                        original.Renderer.GetPropertyBlock(_extraBlock, original.MaterialIndex);
+                        if (original.IsVector)
+                            _extraBlock.SetVector(original.PropertyId, original.Vector);
+                        else
+                            _extraBlock.SetFloat(original.PropertyId, original.Float);
+                        original.Renderer.SetPropertyBlock(_extraBlock, original.MaterialIndex);
+                        ++restored;
+                    }
+                    catch (Exception e) { Error("look restore extra", e); }
+                }
             }
             LookStates.Remove(key);
             if (++_lookRestoreLogs <= 150 && state.Component != null)

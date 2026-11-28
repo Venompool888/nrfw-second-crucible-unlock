@@ -116,6 +116,31 @@ foreach (var (name, result, parameters) in new[]
         m.Args.SequenceEqual(parameters)) == 1, $"look call {ShaderApi}.{name}({string.Join(",", parameters)}) -> {result}");
 foreach (var member in lookEnumMembers) Check(layouts.Contains(member), "look enum member " + member.Type + "." + member.Field);
 
+const string MaterialPropertyBlock = "UnityEngine.MaterialPropertyBlock";
+const string Material = "UnityEngine.Material";
+const string Vector4 = "UnityEngine.Vector4";
+foreach (var (type, name, result, isStatic, parameters) in new[]
+{
+    ("UnityEngine.Shader", "PropertyToID", "System.Int32", true, new[] { "System.String" }),
+    (MaterialPropertyBlock, ".ctor", "Void", false, Array.Empty<string>()),
+    (MaterialPropertyBlock, "HasFloat", "System.Boolean", false, new[] { "System.Int32" }),
+    (MaterialPropertyBlock, "GetFloat", "System.Single", false, new[] { "System.Int32" }),
+    (MaterialPropertyBlock, "SetFloat", "Void", false, new[] { "System.Int32", "System.Single" }),
+    (MaterialPropertyBlock, "HasVector", "System.Boolean", false, new[] { "System.Int32" }),
+    (MaterialPropertyBlock, "GetVector", Vector4, false, new[] { "System.Int32" }),
+    (MaterialPropertyBlock, "SetVector", "Void", false, new[] { "System.Int32", Vector4 }),
+    (Material, "HasFloat", "System.Boolean", false, new[] { "System.Int32" }),
+    (Material, "GetFloat", "System.Single", false, new[] { "System.Int32" }),
+    (Material, "HasVector", "System.Boolean", false, new[] { "System.Int32" }),
+    (Material, "GetVector", Vector4, false, new[] { "System.Int32" }),
+    (Renderer, "get_sharedMaterials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
+    (Renderer, "GetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
+    (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
+    (Vector4, ".ctor", "Void", false, new[] { "System.Single", "System.Single", "System.Single", "System.Single" }),
+})
+    Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
+        m.Args.SequenceEqual(parameters)) == 1, $"look extra call {type}.{name}({string.Join(",", parameters)}) -> {result}");
+
 void BossCall(string type, string name, string result, bool isStatic, params string[] parameters) =>
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
         m.Args.SequenceEqual(parameters)) == 1, $"boss-rune call {type}.{name}({string.Join(",", parameters)}) -> {result}");
@@ -498,6 +523,8 @@ using (var pe = new PEReader(s))
     Check(!r.TypeReferences.Any(h => r.GetString(r.GetTypeReference(h).Name) == "PendingDestructionComponent"),
         "plugin does not touch PendingDestructionComponent from managed code (use AiUtils.ExistsAlive)");
     Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
+    foreach (string shaderProp in new[] { "_EffectRimPower", "_EffectOpacity", "_EffectMaskLocalY", "_EffectMaskUV", "_EffectMaskUV2" })
+        Check(userStrings.Contains(shaderProp), "plugin resolves look shader property '" + shaderProp + "'");
     foreach (var (type, name, sig) in new[] {
 
         ("Il2CppQuantum.RunesAPI+Weapon", "ApplyRuneModification", "Il2CppQuantum.Frame,Il2CppQuantum.RuneModificationType,Il2CppQuantum.EntityRef,System.Int32,Il2CppQuantum.EntityRef,Il2CppQuantum.EntityRef"),

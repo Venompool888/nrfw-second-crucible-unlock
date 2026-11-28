@@ -44,8 +44,8 @@ minion_teleport_distance_multiplier = 3
 ### 随从幽魂外观（T-017）
 
 - `UserData/NRFWNecromancyLook.cfg` 首次运行时生成，存盘后约 1 秒生效。每行 `key = value`，`#` 后是注释，键不区分大小写。
-- `look`：默认 `ghost`（冷色底色、发光、轻微抖动透明），`stock` 退回原版着色。`blood`：默认 `off`（随从不再新增积血），`on` 保留原版积血。`refresh_seconds`：隔多久重写外观，默认 5 秒，0 关闭定时重写。
-- 用 `raise.`、`revive.`、`boss.` 分别配置起尸、复活、Boss 随从。颜色键 `tint`、`overlay`、`effect_color`、`emissive` 填逗号分隔的 RGB 或 RGBA；数值键 `effect_amount`、`effect_local_y` 调发光，`dithered_alpha` 调透明度（1 为不透明）。这七项均可填 `none`，表示不写该属性。
+- `look`：默认 `ghost`（灰暗尸身 + 鬼火幽绿边缘轮廓光与缓慢死气飘动，去除原版自下而上快扫光条），`stock` 退回原版着色。`blood`：默认 `off`（随从不再新增积血），`on` 保留原版积血。`refresh_seconds`：隔多久重写外观，默认 5 秒，0 关闭定时重写。
+- 用 `raise.`、`revive.`、`boss.` 分别配置起尸、复活、Boss 随从。颜色键 `tint`、`overlay`、`effect_color`、`emissive` 填逗号分隔的 RGB 或 RGBA；数值键 `effect_amount`、`effect_local_y`、`effect_rim_power`（边缘轮廓光强度）、`effect_opacity` 调发光，`dithered_alpha` 调透明度（1 为不透明）；四元向量键 `effect_mask_local_y`（高度范围 `YMin,YMax,Z,W`）、`effect_mask_uv`、`effect_mask_uv2`（遮罩缩放与滚动速度 `ScaleX,ScaleY,SpeedX,SpeedY`）。这十二项均可填 `none`，表示不写该属性。
 
 ### 表情反应（T-014，取代 T-012 的写死规则）
 

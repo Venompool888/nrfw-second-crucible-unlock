@@ -1,8 +1,8 @@
 # Version history
 
-## Necromancy 0.19.18 (T-017 test build; renumbered at merge)
+## Necromancy 0.18.4-t017.3 (T-017 test build; renumbered at merge)
 
-- T-017: Added hot-reloadable ghost materials for raised, revived, and Boss minions, with separate tint and glow layers, dithered transparency, a stock look option, and blood buildup disabled by default for minions.
+- T-017: Reworked default ghost look toward an undead ghostly-green rim aesthetic (`_EffectRimPower`, `_EffectOpacity`, `_EffectMaskLocalY`, `_EffectMaskUV`, `_EffectMaskUV2` via per-material property blocks) to eliminate the fast upward scanline bands, keeping hot-reloadable profiles and minion blood suppression.
 
 ## Main source — Third Crucible R17 integration, 2026-10-11
 
