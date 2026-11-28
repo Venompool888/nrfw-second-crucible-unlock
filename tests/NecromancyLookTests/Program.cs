@@ -9,18 +9,24 @@ internal static class Program
     private static int Main()
     {
         var raise = new MinionLookProfile(
-            new(0.56f, 0.61f, 0.57f, 1f), new(0.01f, 0.035f, 0.015f, 0.30f), null, null,
+            new(0.58f, 0.68f, 0.62f, 1f), new(0.02f, 0.08f, 0.05f, 0.42f), new(0f, 0f, 0f, 1f), null,
             0f, null, null, null, null, null, null, 0.92f,
-            new(0.035f, 0.20f, 0.075f, 1f), 5f, 0.65f,
-            new(3.5f, 42f, 14f, 1f), 2.5f, 0.09f,
-            new(0.12f, 0.75f, 0.28f, 1f), 10f);
+            new(0.14f, 0.78f, 0.34f, 0.55f), 4f, 0.75f,
+            new(2.2f, 26f, 9.5f, 1f), 2.5f, 0.20f,
+            new(0.9f, 4.2f, 1.8f, 0.75f), 6f);
         var revive = new MinionLookProfile(
-            new(0.52f, 0.57f, 0.61f, 1f), new(0.01f, 0.025f, 0.035f, 0.30f), null, null,
+            new(0.56f, 0.63f, 0.68f, 1f), new(0.025f, 0.065f, 0.085f, 0.42f), new(0f, 0f, 0f, 1f), null,
             0f, null, null, null, null, null, null, 0.92f,
-            new(0.04f, 0.14f, 0.17f, 1f), 4.5f, 0.60f,
-            new(3f, 22f, 28f, 1f), 2f, 0.08f,
-            new(0.12f, 0.48f, 0.60f, 1f), 8f);
-        var expected = new MinionLookConfig(true, false, true, 5, raise, revive, raise);
+            new(0.20f, 0.46f, 0.54f, 0.48f), 3.5f, 0.68f,
+            new(2.8f, 12.5f, 15.5f, 1f), 1.8f, 0.16f,
+            new(0.9f, 2.4f, 2.9f, 0.65f), 4.5f);
+        var boss = new MinionLookProfile(
+            new(0.60f, 0.70f, 0.64f, 1f), new(0.03f, 0.10f, 0.06f, 0.48f), new(0f, 0f, 0f, 1f), null,
+            0f, null, null, null, null, null, null, 0.92f,
+            new(0.14f, 0.82f, 0.36f, 0.58f), 4.5f, 0.95f,
+            new(2.4f, 28f, 10.5f, 1f), 3f, 0.24f,
+            new(1.0f, 4.6f, 2.0f, 0.80f), 7f);
+        var expected = new MinionLookConfig(true, false, true, 5, raise, revive, boss);
         var (defaults, warnings) = MinionLookPolicy.Parse(MinionLookPolicy.DefaultFileText);
         Check(defaults == expected && warnings.Count == 0, "shipped file parses to all defaults without warnings");
         Check(MinionLookPolicy.Parse("").Config == expected, "empty file uses defaults");
@@ -110,6 +116,15 @@ internal static class Program
         Check(MinionLookPolicy.ProfileName(false, false) == "raise", "ordinary raise profile");
         Check(MinionLookPolicy.ProfileName(false, true) == "revive", "revive profile");
         Check(MinionLookPolicy.ProfileName(true, false) == "boss" && MinionLookPolicy.ProfileName(true, true) == "boss", "boss profile takes precedence");
+        Check(MathF.Abs(MinionLookPolicy.NormalizeBoneScale(1f, 1f) - 1f) < 1e-5f &&
+              MathF.Abs(MinionLookPolicy.NormalizeBoneScale(1f, 1.3f) - 1.3f) < 1e-5f &&
+              MathF.Abs(MinionLookPolicy.NormalizeBoneScale(0.01f, 1.3f) - 130f) < 1e-3f &&
+              MathF.Abs(MinionLookPolicy.NormalizeBoneScale(2f, 1f) - 0.5f) < 1e-5f &&
+              MathF.Abs(MinionLookPolicy.NormalizeBoneScale(-2f, 1.3f) - (-0.65f)) < 1e-5f &&
+              MathF.Abs(MinionLookPolicy.NormalizeBoneScale(0f, 1.3f) - 1.3f) < 1e-5f &&
+              MathF.Abs(MinionLookPolicy.NormalizeBoneScale(0.0005f, 1f) - 1f) < 1e-5f &&
+              MathF.Abs(MinionLookPolicy.NormalizeBoneScale(float.NaN, 1.3f) - 1.3f) < 1e-5f,
+            "bone lossyScale reciprocal normalization handles 1x, Boss 1.3x, 0.01 rigs, mirrored bones, and tiny/NaN guards");
         Console.WriteLine($"{_tests - _failures}/{_tests} minion look checks passed.");
         return _failures == 0 ? 0 : 1;
     }

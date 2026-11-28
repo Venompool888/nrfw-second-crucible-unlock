@@ -1,5 +1,10 @@
 # Version history
 
+## Necromancy 0.19.1-t017.7 (T-017 test build on main 0.19.1; renumbered at merge)
+
+- T-017: Fixed `0.19.1-t017.6` reverting to stock purple by clearing stock `RaisedMinionVisualEffect`'s whole-renderer `MaterialPropertyBlock` (`SetPropertyBlock(null)`) before applying ghost materials and on restore, scanning all `sharedMaterials` slots, allowing `AfterApplyTint` re-entry, and explicitly zeroing `_EffectColor`.
+- T-017: Fixed skeletal particle visibility and lifecycle — instantiate clones under an inactive persistent host before stripping pooled/follow/light scripts, normalize bone `lossyScale` (with `1.3x` Boss boost), calibrate `Smoke` / `Sparks` (`1.8x` lifetime) / `Dust` (upward negative gravity, `Billboard` mode, volume emission box, white-to-transparent fade), and add dedicated `boss` default parameters.
+
 ## Necromancy 0.19.1-t017.6 (T-017 test build on main 0.19.1; renumbered at merge)
 
 - T-017: Switched default minion look from heavy painted shader glow to restrained pale/dark-ash corpse materials paired with skeletal black-green smoke, sparse ghostly-green wisp embers, and fine dust motes cloned from `PlaguePlasmaBoneParticles.prefab` (revived corpses use muted dark slate-teal), configurable and hot-reloadable via `UserData/NRFWNecromancyLook.cfg`.

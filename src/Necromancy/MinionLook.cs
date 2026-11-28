@@ -96,7 +96,7 @@ namespace Necromancy
                     // Track stock components too, so hot reload can switch live minions back to ghost.
                     LookStates.Add(key, state = new LookState(component, name));
                 }
-                if (!_lookConfig.Ghost || (!first && !refresh)) return;
+                if (!_lookConfig.Ghost) return;
                 // A dying minion fades out through the same dithered alpha; a timed rewrite would pop it back in.
                 bool dead = component.m_entityView?.TryCast<CharacterView>() is { IsDead: true };
                 if (refresh && dead) return;
@@ -108,21 +108,22 @@ namespace Necromancy
                 }
                 var renderers = component.m_renderers;
                 var written = first && ++_lookApplyLogs <= 150 ? new Dictionary<string, string>() : null;
-                int skipped = 0;
+                int skipped = 0, clearedMpb = 0;
                 var skippedShaders = written != null ? new SortedDictionary<string, int>(StringComparer.Ordinal) : null;
                 if (renderers != null)
                     foreach (var renderer in renderers)
                     {
-                        var material = renderer != null ? renderer.sharedMaterial : null;
-                        var shader = material != null ? material.shader : null;
-                        if (shader == null || !shader.name.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
+                        if (renderer != null)
+                        {
+                            // Clear stock ApplyTintEffect's whole-renderer purple MPB so Material/ShaderApi writes show through.
+                            renderer.SetPropertyBlock(null);
+                            ++clearedMpb;
+                        }
+                        if (!HasBaseCharacterShader(renderer, out string skippedReason))
                         {
                             ++skipped;
                             if (skippedShaders != null)
-                            {
-                                string name = renderer == null ? "(no renderer)" : shader == null ? "(no material)" : shader.name;
-                                skippedShaders[name] = skippedShaders.TryGetValue(name, out int n) ? n + 1 : 1;
-                            }
+                                skippedShaders[skippedReason] = skippedShaders.TryGetValue(skippedReason, out int n) ? n + 1 : 1;
                             continue;
                         }
 
@@ -136,7 +137,7 @@ namespace Necromancy
                         if (HasExtraProperties(profile)) ApplyExtraProperties(renderer, state, profile, written);
                     }
                 if (written != null)
-                    Write($"look APPLY go={component.gameObject.name} profile={state.Profile} renderers={renderers?.Length ?? 0} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
+                    Write($"look APPLY go={component.gameObject.name} profile={state.Profile} renderers={renderers?.Length ?? 0} clearedMpb={clearedMpb} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
 
                 void SetColor(Renderer renderer, ShaderPropertyIdColor property, LookColor? setting)
                 {
@@ -157,6 +158,49 @@ namespace Necromancy
                 }
             }
             catch (Exception e) { Error("look apply", e); }
+        }
+
+        private static bool HasBaseCharacterShader(Renderer renderer, out string skippedReason)
+        {
+            if (renderer == null)
+            {
+                skippedReason = "(no renderer)";
+                return false;
+            }
+            string firstShader = null;
+            var materials = renderer.sharedMaterials;
+            if (materials != null && materials.Length > 0)
+            {
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var mat = materials[i];
+                    var shader = mat != null ? mat.shader : null;
+                    if (shader == null) continue;
+                    string shaderName = shader.name;
+                    if (shaderName.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
+                    {
+                        skippedReason = null;
+                        return true;
+                    }
+                    firstShader ??= shaderName;
+                }
+            }
+            else
+            {
+                var material = renderer.sharedMaterial;
+                var shader = material != null ? material.shader : null;
+                if (shader != null)
+                {
+                    if (shader.name.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
+                    {
+                        skippedReason = null;
+                        return true;
+                    }
+                    firstShader = shader.name;
+                }
+            }
+            skippedReason = firstShader ?? "(no material)";
+            return false;
         }
 
         private static bool HasExtraProperties(MinionLookProfile profile) =>
@@ -258,6 +302,19 @@ namespace Necromancy
                         ++restored;
                     }
                     catch (Exception e) { Error("look restore extra", e); }
+                }
+            }
+            if (state.Component != null)
+            {
+                var renderers = state.Component.m_renderers;
+                if (renderers != null)
+                {
+                    foreach (var renderer in renderers)
+                    {
+                        if (renderer == null) continue;
+                        try { renderer.SetPropertyBlock(null); }
+                        catch (Exception e) { Error("look clear mpb", e); }
+                    }
                 }
             }
             CleanupMinionVfx(state);

@@ -67,7 +67,8 @@ const string FloatId = "Il2CppMoon.Forsaken.ShaderPropertyIdFloat";
 var lookEnumMembers = new[] { "Tint", "Overlay1Color", "EffectColor", "EmissiveColor" }
     .Select(field => (Type: ColorId, Field: field, FieldType: ColorId, Offset: -1))
     .Concat(new[] { "EffectAmount", "EffectLocalYAddOpacity", "DitheredAlpha" }
-        .Select(field => (Type: FloatId, Field: field, FieldType: FloatId, Offset: -1))).ToArray();
+        .Select(field => (Type: FloatId, Field: field, FieldType: FloatId, Offset: -1)))
+    .Concat(new[] { (Type: "UnityEngine.ParticleSystemRenderMode", Field: "Billboard", FieldType: "UnityEngine.ParticleSystemRenderMode", Offset: -1) }).ToArray();
 var entranceFields = new[]
 {
     (Type: Q + "AiControllerComponent", Field: "IsDisabled", FieldType: Q + "QBoolean", Offset: 0x14),
@@ -154,6 +155,7 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Material, "HasVector", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "GetVector", Vector4, false, new[] { "System.Int32" }),
     (Renderer, "get_sharedMaterials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
+    (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock }),
     (Renderer, "GetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
     (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
     (Vector4, ".ctor", "Void", false, new[] { "System.Single", "System.Single", "System.Single", "System.Single" }),
@@ -163,6 +165,11 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
 
 const string Ps = "UnityEngine.ParticleSystem";
 const string Handle = "UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1";
+const string Vector3 = "UnityEngine.Vector3";
+const string Transform = "UnityEngine.Transform";
+const string Gradient = "UnityEngine.Gradient";
+const string GradientColorKey = "UnityEngine.GradientColorKey";
+const string GradientAlphaKey = "UnityEngine.GradientAlphaKey";
 foreach (var (type, name, result, isStatic, parameters) in new[]
 {
     ("UnityEngine.AddressableAssets.Addressables", "LoadAssetAsync", Handle + "<!!0>", true, new[] { "Il2CppSystem.Object" }),
@@ -170,8 +177,18 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Handle, "IsValid", "System.Boolean", false, Array.Empty<string>()),
     (Handle, "get_Status", "UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationStatus", false, Array.Empty<string>()),
     (Handle, "get_Result", "!0", false, Array.Empty<string>()),
+    ("UnityEngine.GameObject", ".ctor", "Void", false, new[] { "System.String" }),
+    ("UnityEngine.GameObject", "SetActive", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.Object", "DontDestroyOnLoad", "Void", true, new[] { "UnityEngine.Object" }),
+    ("UnityEngine.Object", "DestroyImmediate", "Void", true, new[] { "UnityEngine.Object" }),
+    ("UnityEngine.Object", "Instantiate", "!!0", true, new[] { "!!0", Transform }),
+    (Transform, "SetParent", "Void", false, new[] { Transform, "System.Boolean" }),
+    (Transform, "get_lossyScale", Vector3, false, Array.Empty<string>()),
+    (Transform, "set_localScale", "Void", false, new[] { Vector3 }),
     (Ps, "get_main", Ps + "+MainModule", false, Array.Empty<string>()),
     (Ps, "get_emission", Ps + "+EmissionModule", false, Array.Empty<string>()),
+    (Ps, "get_shape", Ps + "+ShapeModule", false, Array.Empty<string>()),
+    (Ps, "get_colorOverLifetime", Ps + "+ColorOverLifetimeModule", false, Array.Empty<string>()),
     (Ps, "Play", "Void", false, new[] { "System.Boolean" }),
     (Ps, "Stop", "Void", false, new[] { "System.Boolean", "UnityEngine.ParticleSystemStopBehavior" }),
     (Ps, "Clear", "Void", false, new[] { "System.Boolean" }),
@@ -179,15 +196,24 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Ps + "+MainModule", "set_simulationSpace", "Void", false, new[] { "UnityEngine.ParticleSystemSimulationSpace" }),
     (Ps + "+MainModule", "set_startSizeMultiplier", "Void", false, new[] { "System.Single" }),
     (Ps + "+MainModule", "set_startLifetimeMultiplier", "Void", false, new[] { "System.Single" }),
-    (Ps + "+EmissionModule", "set_enabled", "Void", false, new[] { "System.Boolean" }),
-    (Ps + "+EmissionModule", "set_rateOverTime", "Void", false, new[] { Ps + "+MinMaxCurve" }),
+    (Ps + "+MainModule", "set_gravityModifier", "Void", false, new[] { Ps + "+MinMaxCurve" }),
+    (Ps + "+MinMaxCurve", ".ctor", "Void", false, new[] { "System.Single", "System.Single" }),
+    (Ps + "+ShapeModule", "set_scale", "Void", false, new[] { Vector3 }),
+    (Ps + "+ColorOverLifetimeModule", "set_color", "Void", false, new[] { Ps + "+MinMaxGradient" }),
+    (Ps + "+MinMaxGradient", ".ctor", "Void", false, new[] { Gradient }),
+    ("UnityEngine.ParticleSystemRenderer", "set_renderMode", "Void", false, new[] { "UnityEngine.ParticleSystemRenderMode" }),
+    (Gradient, ".ctor", "Void", false, Array.Empty<string>()),
+    (GradientColorKey, ".ctor", "Void", false, new[] { Color, "System.Single" }),
+    (GradientAlphaKey, ".ctor", "Void", false, new[] { "System.Single", "System.Single" }),
+    (Gradient, "SetKeys", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + GradientColorKey + ">", Arrays + "Il2CppStructArray`1<" + GradientAlphaKey + ">" }),
     (Material, ".ctor", "Void", false, new[] { Material }),
+    (Material, "HasProperty", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "SetColor", "Void", false, new[] { "System.Int32", Color }),
     (Renderer, "set_sharedMaterial", "Void", false, new[] { Material }),
     ("Il2CppMoon.Forsaken.CharacterView", "get_ViewEffects", "Il2CppMoon.Forsaken.CharacterViewEffects", false, Array.Empty<string>()),
-    ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Spine4Joint", "UnityEngine.Transform", false, Array.Empty<string>()),
-    ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Pelvis", "UnityEngine.Transform", false, Array.Empty<string>()),
-    ("UnityEngine.SkinnedMeshRenderer", "get_bones", Arrays + "Il2CppReferenceArray`1<UnityEngine.Transform>", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Spine4Joint", Transform, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Pelvis", Transform, false, Array.Empty<string>()),
+    ("UnityEngine.SkinnedMeshRenderer", "get_bones", Arrays + "Il2CppReferenceArray`1<" + Transform + ">", false, Array.Empty<string>()),
 })
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
         m.Args.SequenceEqual(parameters)) == 1, $"look vfx call {type}.{name}({string.Join(",", parameters)}) -> {result}");
