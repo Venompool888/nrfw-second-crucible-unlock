@@ -14,7 +14,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-024](T-024.md) | [#40](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/40) | feature | P2 | necromancy | 全部 Boss 召唤符文 + 每个 Boss 的默认表情反应 |
 
 ## 测试中（0）
 
