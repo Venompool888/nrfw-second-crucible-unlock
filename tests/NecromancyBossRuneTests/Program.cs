@@ -175,6 +175,69 @@ internal static class Program
         Check(!normal.PlayerCutDue(cut - 1) && normal.PlayerCutDue(cut) && !normal.PlayerCutDue(start + 3 * second),
             "player cut is independent of finish and due exactly once");
         Check(!new EntranceRun(entrance with { PlayerAction = 0 }, start).PlayerCutDue(start + 10 * second), "no cut with no player action");
+
+        // T-023 Necromancy Codex pure-logic checks.
+        Check(NecromancyPolicy.CodexItemGuid == unchecked((long)0xC000543032330001UL) &&
+              NecromancyPolicy.CodexItemDataGuid == unchecked((long)0x8000543032330003UL) &&
+              NecromancyPolicy.CodexArmamentGuid == unchecked((long)0xC000543032330004UL) &&
+              NecromancyPolicy.CodexSelectionSeedId == unchecked((long)0x8000543032330005UL) &&
+              NecromancyPolicy.TomeOfHealingArmamentGuid == 1468002652873386458L,
+              "T-023 Codex fixed GUIDs and TomeOfHealing armament GUID match spec");
+        long[] distinctGuids =
+        {
+            NecromancyPolicy.CodexItemGuid, NecromancyPolicy.CodexItemDataGuid,
+            NecromancyPolicy.CodexArmamentGuid, NecromancyPolicy.CodexSelectionSeedId,
+            NecromancyPolicy.TomeOfHealing, NecromancyPolicy.TomeOfHealingArmamentGuid,
+            NecromancyPolicy.RaiseMinionRune, NecromancyPolicy.ReviveRune, NecromancyPolicy.HealMinionsRune,
+            defaults[0].ItemGuid, defaults[0].ActionGuid, defaults[0].ItemDataGuid,
+            defaults[1].ItemGuid, defaults[1].ActionGuid, defaults[1].ItemDataGuid,
+        };
+        Check(distinctGuids.Distinct().Count() == distinctGuids.Length, "T-023 Codex GUIDs do not collide with Boss runes or shipped items");
+
+        Check(NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.TomeOfHealing) &&
+              NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.CodexItemGuid) &&
+              !NecromancyPolicy.IsNecromancyTome(0) &&
+              !NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.CodexArmamentGuid) &&
+              !NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.RaiseMinionRune),
+              "IsNecromancyTome matches Tome of Healing and Necromancy Codex only");
+        Check(NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.RaiseMinionRune) &&
+              NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.ReviveRune) &&
+              NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.HealMinionsRune) &&
+              NecromancyPolicy.TomeAccepts(NecromancyPolicy.TomeOfHealing, NecromancyPolicy.RaiseMinionRune) &&
+              !NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.ReleasedHealRune) &&
+              !NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, 0) &&
+              !NecromancyPolicy.TomeAccepts(12345L, NecromancyPolicy.RaiseMinionRune),
+              "TomeAccepts allows the three necromancy runes on Codex and Tome of Healing only");
+
+        Check(BossRunePolicy.CodexGrantKey == "@codex" &&
+              BossRunePolicy.CodexGrantKey != BossRunePolicy.TomeGrantKey &&
+              BossRunePolicy.CodexIconFile == "necromancy_codex.png" &&
+              BossRunePolicy.CodexNameZh == "死灵法典" &&
+              BossRunePolicy.CodexNameEn == "Necromancy Codex" &&
+              !string.IsNullOrWhiteSpace(BossRunePolicy.CodexDescZh) &&
+              !string.IsNullOrWhiteSpace(BossRunePolicy.CodexDescEn),
+              "T-023 Codex grant key, icon filename, and localized text constants match spec");
+        string withLegacyTome = BossRunePolicy.AddGrant(ledger, "Hero A", BossRunePolicy.TomeGrantKey);
+        Check(BossRunePolicy.ShouldGrantCodex("Hero A", "hero a", withLegacyTome, true, true) &&
+              !BossRunePolicy.HasGrant(withLegacyTome, "Hero A", BossRunePolicy.CodexGrantKey),
+              "@codex and @tome are isolated: a hero with @tome still qualifies for @codex");
+        string withCodex = BossRunePolicy.AddGrant(withLegacyTome, "Hero A", BossRunePolicy.CodexGrantKey);
+        Check(BossRunePolicy.HasGrant(withCodex, "hero a", BossRunePolicy.TomeGrantKey) &&
+              BossRunePolicy.HasGrant(withCodex, "hero a", BossRunePolicy.CodexGrantKey) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "hero a", withCodex, true, true) &&
+              BossRunePolicy.RemoveGrant(withCodex, "HERO A", BossRunePolicy.CodexGrantKey) == withLegacyTome,
+              "@codex does not re-grant once recorded and preserves @tome");
+        Check(!BossRunePolicy.ShouldGrantCodex("", "Hero A", "", true, true) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "Hero B", "", true, true) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "Hero A", "", false, true) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "Hero A", "", true, false) &&
+              !BossRunePolicy.ShouldGrantLegacyTome("Hero A", "Hero A", "", true, true) &&
+              BossRunePolicy.ShouldGrantLegacyTome("Hero A", "Hero A", "", false, true),
+              "Codex grant decision requires target match, codex/runes ready, and suppresses legacy tome when codex is active");
+        Check(BossRunePolicy.Parse("[{\"key\":\"@codex\",\"slot\":9,\"npc\":\"1\"}]", out var codexKeyErrors, out _).Length == 0 &&
+              codexKeyErrors.Length == 1,
+              "@codex is rejected as a rule JSON key");
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
     }

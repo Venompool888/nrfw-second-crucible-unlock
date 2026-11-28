@@ -50,10 +50,11 @@ const string Serializer = Q + "IAssetSerializer";
 const string Bytes = Arrays + "Il2CppStructArray`1<System.Byte>";
 const string Actions = Arrays + "Il2CppStructArray`1<Il2CppQuantum.AssetRefActionData>";
 const string Classes = Arrays + "Il2CppStructArray`1<Il2CppQuantum.WeaponClass>";
-string[] bossTables = { "RuneData", "ItemData", "CommodityData", "ItemAttachments" };
+string[] bossTables = { "RuneData", "ItemData", "CommodityData", "ItemAttachments", "WeaponData", "EquipmentData" };
 (string Type, string Field, string FieldType, int Offset)[] bossFields = bossTables
     .Select(t => (Type: Q + t + "Id", Field: "InternalId", FieldType: "System.Int64", Offset: 0))
-    .Concat(new[] { "AssetRefActionData", "AssetRefHeroItemData", "AssetRefHeroRuneData", "AssetRefNpcData" }
+    .Concat(new[] { (Type: Q + "RuntimeArmamentId", Field: "InternalId", FieldType: "System.Int64", Offset: 0) })
+    .Concat(new[] { "AssetRefActionData", "AssetRefHeroItemData", "AssetRefHeroRuneData", "AssetRefNpcData", "AssetRefWeaponStaticData", "AssetRefArmamentData" }
         .Select(t => (Type: Q + t, Field: "Id", FieldType: Guid, Offset: 0)))
     .Concat(new[] {
         (Q + "RuneDataRef", "m_index", "System.Int32", 0),
@@ -212,7 +213,53 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("UnityEngine.Object", "set_hideFlags", "Void", false, "UnityEngine.HideFlags"),
     ("UnityEngine.Object", "op_Equality", "System.Boolean", true, "UnityEngine.Object,UnityEngine.Object"),
     ("UnityEngine.Object", "op_Inequality", "System.Boolean", true, "UnityEngine.Object,UnityEngine.Object"),
+    // T-023 Necromancy Codex simulation & view contracts.
+    (Arrays + "Il2CppReferenceArray`1", ".ctor", "Void", false, "System.Int64"),
+    (Collections + "List`1", ".ctor", "Void", false, ""),
+    (Storage, "get_m_storageRuntimeArmament", Storage + "+Storage`1<" + Q + "RuntimeArmament>", false, ""),
+    (Storage, "Add", Q + "RuntimeArmamentRef", false, Q + "RuntimeArmament"),
+    (Storage, "Resolve", Q + "RuntimeArmamentRef", false, Q + "RuntimeArmamentId"),
+    (Q + "RuntimeArmamentRef", "Get", Q + "RuntimeArmament", false, Frame),
+    (Q + "RuntimeArmamentRef", "get_IsDefault", "System.Boolean", false, ""),
+    (Q + "RuntimeArmament", ".ctor", "Void", false, Frame + "," + Q + "SerializedArmament," + Q + "RuntimeArmamentFilter,System.Int64&"),
+    (Q + "RuntimeArmament", "get_Id", Guid, false, ""),
+    (Q + "RuntimeArmament", "get_Weapons", Collections + "List`1<" + Q + "AssetRefWeaponStaticData>", false, ""),
+    (Q + "RuntimeArmament", "get_Parent", Q + "RuntimeArmamentFilter", false, ""),
+    (Q + "RuntimeArmament", "get_RuntimeActionSelection", Q + "RuntimeArmamentActionSelection", false, ""),
+    (Q + "RuntimeArmament", "GetCombo", Arrays + "Il2CppReferenceArray`1<" + Q + "RuntimeActionInfo>", false, Q + "IAssetResolutionContext," + Q + "ArmamentActionType"),
+    (Q + "RuntimeActionInfo", "get_Action", Q + "AssetRefActionData", false, ""),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_object_new", "System.IntPtr", true, "System.IntPtr"),
+    ("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "Cast", "!!0", false, ""),
+    (Q + "SerializedArmament", ".ctor", "Void", false, "System.IntPtr"),
+    (Q + "SerializedArmament", "set_Data", "Void", false, Q + "AssetRefArmamentData"),
+    (Q + "SerializedArmament", "set_Filter", "Void", false, Q + "AssetRefArmamentFilterData"),
+    (Q + "SerializedArmament", "set_ActionSelection", "Void", false, Q + "AssetRefArmamentActionSelectionData"),
+    (Q + "SerializedArmament", "set_WeaponCollider", "Void", false, Q + "AssetRefWeaponColliderData"),
+    (Q + "SerializedArmament", "set_Weapons", "Void", false, Collections + "List`1<" + Q + "AssetRefWeaponStaticData>"),
+    (Q + "SerializedArmament", "set_ViewAssets", "Void", false, Collections + "List`1<" + Q + "SerializedArmament+ViewAssetData>"),
+    (Q + "WeaponData", "get_Class", Q + "WeaponClass", false, ""),
+    (Q + "WeaponData", "set_Class", "Void", false, Q + "WeaponClass"),
+    (Q + "EquipmentData", "get_EquipType", Q + "EquippableItemType", false, ""),
+    (Q + "EquipmentData", "set_EquipType", "Void", false, Q + "EquippableItemType"),
+    (Q + "HeroItemData", "get_CraftingIngredients", Arrays + "Il2CppReferenceArray`1<" + Q + "ItemReagentData>", false, ""),
+    (Q + "HeroItemData", "set_CraftingIngredients", "Void", false, Arrays + "Il2CppReferenceArray`1<" + Q + "ItemReagentData>"),
+    (Frame, "get_ArmamentSystem", Q + "ArmamentSystem", false, ""),
+    (Q + "ArmamentSystem", "get_Armaments", Arrays + "Il2CppReferenceArray`1<" + Q + "RuntimeArmament>", false, ""),
+    (Q + "ArmamentSystem", "set_Armaments", "Void", false, Arrays + "Il2CppReferenceArray`1<" + Q + "RuntimeArmament>"),
+    (Q + "ArmamentSystem", "get_m_weaponToArmamentRef", Collections + "Dictionary`2<" + Q + "AssetRefWeaponStaticData," + Q + "RuntimeArmamentRef>", false, ""),
+    (Q + "ArmamentSystem", "RebuildWeaponToArmamentLookup", "Void", false, Frame),
+    (Q + "ArmamentSystem", "TryGetArmamentRef", "System.Boolean", false, Q + "AssetRefWeaponStaticData," + Q + "RuntimeArmamentRef&"),
+    (Q + "ItemsAPI", "Create", Entity, true, Frame + "," + Q + "HeroItemData,System.Int32," + Q + "ItemRarity," + Q + "NewInventoryItemSource"),
+    (Q + "InventoryAPI", "DirectlyAddItemToInventoryOrDropAsBag", "System.Boolean", true, Frame + "," + Entity + "," + Entity + "," + Q + "NewInventoryItemSource,System.Boolean"),
+    ("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true, ""),
+    ("Il2CppMoon.TheLoop.ViewFrame", "get_IsDisposed", "System.Boolean", false, ""),
+    ("Il2CppMoon.TheLoop.ViewFrame", "get_ArmamentViews", "Il2CppSystem.ValueTuple`2<Il2Cppframeworks.armaments.ArmamentViewState,Il2Cppframeworks.armaments.ArmamentViewAPI>", false, ""),
+    ("Il2Cppframeworks.armaments.ArmamentViewState", "get_ViewsLookup", Collections + "Dictionary`2<" + Q + "AssetRefArmamentData,Il2Cppframeworks.armaments.RuntimeArmamentView>", false, ""),
 }) BossCall(type, name, result, isStatic, parameters.Length == 0 ? Array.Empty<string>() : parameters.Split(','));
+Check(types.Contains("Il2Cppframeworks.armaments.RuntimeArmamentView"), "RuntimeArmamentView type exists");
+Check(bases.TryGetValue("Il2Cpp.WeaponStaticDataAsset", out var wsdaBase) && wsdaBase == "Il2Cpp.EquippableItemDataAsset" &&
+      bases.TryGetValue("Il2Cpp.EquippableItemDataAsset", out var eidaBase) && eidaBase == "Il2Cpp.HeroItemDataAsset",
+      "WeaponStaticDataAsset -> EquippableItemDataAsset -> HeroItemDataAsset");
 if (bossPng)
 {
     BossCall("UnityEngine.ImageConversion", "LoadImage", "System.Boolean", true, "UnityEngine.Texture2D", Bytes, "System.Boolean");
@@ -503,6 +550,12 @@ using (var pe = new PEReader(s))
     }
     Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
     Check(strings.Contains("PreviewAwardItemImmediate"), "plugin calls PreviewAwardItemImmediate");
+    // T-023: built DLL contains Codex registration, view, armament-view mapping and grant markers.
+    Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
+    Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");
+    Check(userStrings.Contains("codex ARMAMENT-VIEW mapped"), "plugin logs codex ARMAMENT-VIEW mapped");
+    Check(userStrings.Any(u => u.StartsWith("boss-runes CODEX created")), "plugin logs boss-runes CODEX created");
+    Check(strings.Contains("RebuildWeaponToArmamentLookup") && strings.Contains("TryGetArmamentRef"), "plugin references ArmamentSystem lookup methods");
     // T-014: the built DLL carries the table-driven reaction path (a DLL built before T-014 fails these).
     Check(userStrings.Contains(GestureReactions.FileName) && userStrings.Any(u => u.StartsWith("reaction minion entity=")),
         "plugin loads " + GestureReactions.FileName + " and logs reaction commands");

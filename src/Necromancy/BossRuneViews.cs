@@ -38,8 +38,12 @@ namespace Necromancy
                     catch (Exception e) { BossError("VIEW remove", e); }
                 }
             }
+            try { RemoveBossCodexView(_bossViewContext != null && _bossViewContext.Pointer == currentResolver ? _bossViewContext : null); }
+            catch (Exception e) { BossError("codex VIEW remove", e); }
             BossViews.Clear();
             BossViewFailures.Clear();
+            _bossCodexViewFailed = false;
+            _bossCodexWaitLogged = false;
             _bossViewContext = null;
             _bossViewSession = null;
             _bossViewWaitLogged = false;
@@ -56,7 +60,7 @@ namespace Necromancy
                 if (_bossViewSession != null && (session != _bossViewSession || resolver?.Pointer != _bossViewContext?.Pointer ||
                     manager?.Pointer != _bossViewSession.Manager))
                     RetireBossViews(resolver?.Pointer ?? IntPtr.Zero);
-                if (session == null || session.Runes.Count == 0) return;
+                if (session == null || (session.Runes.Count == 0 && session.Codex == null)) return;
                 var ctx = manager?.Pointer == session.Manager ? _bossViewContext ?? resolver?.TryCast<RuntimeAssetResolutionContext>() : null;
                 if (ctx == null || ctx.m_assetByGuid == null || ctx.m_loadedWrappers == null || ctx.m_allAssets == null)
                 {
@@ -69,38 +73,48 @@ namespace Necromancy
                 }
                 _bossViewSession = session;
                 _bossViewContext = ctx;
-                if (BossViews.Count + BossViewFailures.Count == session.Runes.Count) return;
+                bool runesPending = BossViews.Count + BossViewFailures.Count < session.Runes.Count;
+                bool codexPending = session.Codex != null && ((!session.Codex.ViewReady && !_bossCodexViewFailed) || !session.Codex.ArmamentViewMapped);
+                if (!runesPending && !codexPending) return;
 
-                if (!ctx.TryFindWrapperImpl(BossGuid(NecromancyPolicy.RaiseMinionRune), out var itemBase, true) ||
-                    !ctx.TryFindWrapperImpl(BossGuid(RaiseMinionActionGuid), out var actionBase, true))
+                if (runesPending)
                 {
-                    if (!_bossViewWaitLogged) { _bossViewWaitLogged = true; Write("boss-runes VIEW waiting for shipped raiseMinion wrappers"); }
-                    return;
-                }
-                var item = itemBase?.TryCast<HeroRuneDataAsset>();
-                var action = actionBase?.TryCast<RaiseMinionActionDataAsset>();
-                foreach (var rune in session.Runes.Values)
-                {
-                    long id = rune.Rule.ItemGuid;
-                    if (BossViews.ContainsKey(id) || BossViewFailures.Contains(id)) continue;
-                    if (_bossSession != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer) return;
-                    var view = new BossView { Rune = rune };
-                    try
+                    if (!ctx.TryFindWrapperImpl(BossGuid(NecromancyPolicy.RaiseMinionRune), out var itemBase, true) ||
+                        !ctx.TryFindWrapperImpl(BossGuid(RaiseMinionActionGuid), out var actionBase, true))
                     {
-                        RegisterBossView(ctx, view, item, action);
-                        BossViews.Add(id, view);
-                        EnsureBossTextHooks();
-                        rune.ViewReady = true;
-                        Write(BossLabel(rune.Rule) + " VIEW READY item/action TryFindWrapperImpl verified");
+                        if (!_bossViewWaitLogged) { _bossViewWaitLogged = true; Write("boss-runes VIEW waiting for shipped raiseMinion wrappers"); }
                     }
-                    catch (Exception e)
+                    else
                     {
-                        BossViewFailures.Add(id);
-                        Write(BossLabel(rune.Rule) + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
-                        try { RemoveBossView(ctx, view); }
-                        catch (Exception cleanup) { BossError("VIEW rollback", cleanup); }
+                        var item = itemBase?.TryCast<HeroRuneDataAsset>();
+                        var action = actionBase?.TryCast<RaiseMinionActionDataAsset>();
+                        foreach (var rune in session.Runes.Values)
+                        {
+                            long id = rune.Rule.ItemGuid;
+                            if (BossViews.ContainsKey(id) || BossViewFailures.Contains(id)) continue;
+                            if (_bossSession != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer) return;
+                            var view = new BossView { Rune = rune };
+                            try
+                            {
+                                RegisterBossView(ctx, view, item, action);
+                                BossViews.Add(id, view);
+                                EnsureBossTextHooks();
+                                rune.ViewReady = true;
+                                Write(BossLabel(rune.Rule) + " VIEW READY item/action TryFindWrapperImpl verified");
+                            }
+                            catch (Exception e)
+                            {
+                                BossViewFailures.Add(id);
+                                Write(BossLabel(rune.Rule) + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
+                                try { RemoveBossView(ctx, view); }
+                                catch (Exception cleanup) { BossError("VIEW rollback", cleanup); }
+                            }
+                        }
                     }
                 }
+
+                if (codexPending && _bossSession == session && Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer == ctx.Pointer)
+                    PumpBossCodexView(session, ctx);
             }
             catch (Exception e) { BossError("VIEW pump", e); }
         }
@@ -160,20 +174,18 @@ namespace Necromancy
 
 #if BOSS_RUNE_PNG
         private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> BossIcons = new();
-#endif
-        private static void ApplyBossIcon(BossView view)
+
+        private static Sprite LoadBossIcon(long cacheKey, string iconFile, string label)
         {
-#if BOSS_RUNE_PNG
-            var rule = view.Rune.Rule;
-            if (rule.Icon.Length == 0) return;
-            if (!BossIcons.TryGetValue(rule.ItemGuid, out var image))
+            if (string.IsNullOrEmpty(iconFile)) return null;
+            if (!BossIcons.TryGetValue(cacheKey, out var image))
             {
                 Texture2D texture = null;
                 Sprite sprite = null;
                 try
                 {
-                    string path = Path.Combine(_bossIconDirectory, rule.Icon);
-                    if (!File.Exists(path)) throw new FileNotFoundException("PNG not found: " + rule.Icon);
+                    string path = Path.Combine(_bossIconDirectory, iconFile);
+                    if (!File.Exists(path)) throw new FileNotFoundException("PNG not found: " + iconFile);
                     var bytes = File.ReadAllBytes(path);
                     texture = new Texture2D(2, 2) { hideFlags = HideFlags.DontSave };
                     if (!ImageConversion.LoadImage(texture, new Il2CppStructArray<byte>(bytes), false))
@@ -181,32 +193,46 @@ namespace Necromancy
                     sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100);
                     if (sprite == null) throw new InvalidOperationException("Sprite.Create returned null");
                     sprite.hideFlags = HideFlags.DontSave;
-                    Write(BossLabel(rule) + " ICON loaded " + rule.Icon + " " + texture.width + "x" + texture.height);
+                    Write(label + " ICON loaded " + iconFile + " " + texture.width + "x" + texture.height);
                 }
                 catch (Exception e)
                 {
-                    Write(BossLabel(rule) + " ICON kept original: " + e.Message);
+                    Write(label + " ICON kept original: " + e.Message);
                     if (sprite != null) UnityObject.Destroy(sprite);
                     if (texture != null) UnityObject.Destroy(texture);
                     texture = null;
                     sprite = null;
                 }
-                BossIcons.Add(rule.ItemGuid, image = (texture, sprite));
+                BossIcons.Add(cacheKey, image = (texture, sprite));
             }
-            if (image.Sprite == null) return;
-            view.Item.ItemIcon = image.Sprite;
-            view.Item.ItemTexture = image.Sprite;
-            view.Action.Icon = image.Sprite;
+            return image.Sprite;
+        }
+#endif
+        private static void ApplyBossIcon(BossView view)
+        {
+#if BOSS_RUNE_PNG
+            var rule = view.Rune.Rule;
+            var sprite = LoadBossIcon(rule.ItemGuid, rule.Icon, BossLabel(rule));
+            if (sprite == null) return;
+            view.Item.ItemIcon = sprite;
+            view.Item.ItemTexture = sprite;
+            view.Action.Icon = sprite;
 #endif
         }
 
         private static BossRuneRule BossTextRule(HeroItemDataAsset wrapper) => wrapper != null &&
             BossViews.TryGetValue(wrapper.AssetGuid.Value, out var view) && view.Item.Pointer == wrapper.Pointer ? view.Rune.Rule : null;
 
+        private static bool IsBossCodexWrapper(HeroItemDataAsset wrapper) => wrapper != null &&
+            wrapper.AssetGuid.Value == NecromancyPolicy.CodexItemGuid &&
+            _bossCodexView?.Item != null &&
+            _bossCodexView.Item.Pointer == wrapper.Pointer;
+
         private static void AfterBossName(HeroItemDataAsset __instance, ref string __result)
         {
             try
             {
+                if (IsBossCodexWrapper(__instance)) { __result = _bossEnglish ? BossRunePolicy.CodexNameEn : BossRunePolicy.CodexNameZh; return; }
                 var rule = BossTextRule(__instance);
                 if (rule != null) __result = _bossEnglish ? rule.NameEn : rule.NameZh;
             }
@@ -217,6 +243,7 @@ namespace Necromancy
         {
             try
             {
+                if (IsBossCodexWrapper(__instance)) { __result = _bossEnglish ? BossRunePolicy.CodexDescEn : BossRunePolicy.CodexDescZh; return; }
                 var rule = BossTextRule(__instance);
                 if (rule != null) __result = _bossEnglish ? rule.DescEn : rule.DescZh;
             }

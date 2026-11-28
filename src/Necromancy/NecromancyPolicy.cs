@@ -3,7 +3,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.19.1";
+        internal const string Version = "0.19.1-t023.1";
 
         // Public Build 22928553 rune items (staff/wand, CompatibleClasses [25, 24], ThomasApproved=true).
         internal const long RaiseMinionRune = 2160606268309502004;   // raiseMinion: fixed npcRisenWildlingSwordA
@@ -13,6 +13,13 @@ namespace Necromancy
         // Tome of Healing (治疗宝典): WeaponStaticData offhand, HandType 4, ThomasApproved=false, no loot/vendor/recipe source.
         // Its .actions reuse the released Heal rune action 2452854199486692768; special is the light-shield parry data.
         internal const long TomeOfHealing = 3937520191132810478;
+        internal const long TomeOfHealingArmamentGuid = 1468002652873386458L;
+
+        // T-023 Necromancy Codex (死灵法典): runtime clone of Tome of Healing with an empty RuntimeArmament action selection.
+        internal const long CodexItemGuid = unchecked((long)0xC000543032330001UL);
+        internal const long CodexItemDataGuid = unchecked((long)0x8000543032330003UL);
+        internal const long CodexArmamentGuid = unchecked((long)0xC000543032330004UL);
+        internal const long CodexSelectionSeedId = unchecked((long)0x8000543032330005UL);
 
         // Released Heal rune (治疗), used as a known-good reference when logging the runtime rune table.
         internal const long ReleasedHealRune = 4384702748080131279;
@@ -260,8 +267,10 @@ namespace Necromancy
         internal static bool IsNecromancyRune(long rune) =>
             rune == RaiseMinionRune || rune == ReviveRune || rune == HealMinionsRune;
 
-        // Only the Tome of Healing gains the three necromancy runes; every other pairing keeps the native result.
-        internal static bool TomeAccepts(long itemData, long rune) => itemData == TomeOfHealing && IsNecromancyRune(rune);
+        internal static bool IsNecromancyTome(long itemData) => itemData == TomeOfHealing || itemData == CodexItemGuid;
+
+        // Only the Tome of Healing and Necromancy Codex gain the three necromancy runes; every other pairing keeps the native result.
+        internal static bool TomeAccepts(long itemData, long rune) => IsNecromancyTome(itemData) && IsNecromancyRune(rune);
 
         // WeaponClass.None == 0. The pointer overload cannot see the item GUID, so it relies on the tome's
         // empty class; staff/wand already accept these runes natively.

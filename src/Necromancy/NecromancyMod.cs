@@ -1723,7 +1723,7 @@ namespace Necromancy
                 var component = EntityRefExtensions.Get<ItemComponent>(__1, __0);
                 if (component == null) return;
                 long item = component->Data.Id.Value;
-                if (!(boss ? item == NecromancyPolicy.TomeOfHealing : NecromancyPolicy.TomeAccepts(item, rune))) return;
+                if (!(boss ? NecromancyPolicy.IsNecromancyTome(item) : NecromancyPolicy.TomeAccepts(item, rune))) return;
                 __result = true;
                 if (Interlocked.Increment(ref _compatLogs) <= 10) Write("tome-runes ALLOW entity=" + __1.Raw + " rune=" + rune);
             }
