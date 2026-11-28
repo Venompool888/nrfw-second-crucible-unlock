@@ -344,13 +344,13 @@ Check(bases.TryGetValue("Il2CppQuantum.EnemyType", out var enemyTypeBase) && ene
       new[] { "Normal", "Giant", "Elite", "Boss", "Critters", "PlotEnemy" }.Select((name, i) => enemyTypes.TryGetValue(name, out int value) && value == i).All(ok => ok),
       "EnemyType enum: Normal=0, Giant=1, Elite=2, Boss=3, Critters=4, PlotEnemy=5");
 
-// T-014: the default reaction table is T-012's rule, so behaviour with a fresh file is unchanged.
+// T-014/T-024: the default reaction table starts with T-012's rule (Warrick behaviour unchanged), then the per-Boss rules.
 {
     var table = GestureReactions.Parse(GestureReactions.DefaultJson(2126111680215882670, 4386907888524794362), out string tableError);
-    Check(table != null && table.Errors.Length == 0 && table.Rules.Length == 1 &&
+    Check(table != null && table.Errors.Length == 0 && table.Rules.Length == 63 && table.Rules[0].Name == "warrick-bestial-power" &&
           GestureReactions.Match(table, 2126111680215882670, NecromancyPolicy.WarrickBossNpc, null, "Boss")?.Actions.SequenceEqual(new[] { 4386907888524794362 }) == true &&
           GestureReactions.Match(table, 2126111680215882670, NecromancyPolicy.WildlingSwordNpc, null, "Normal") == null,
-          "default reaction table = T-012 Warrick rule (" + (tableError ?? "ok") + ")");
+          "default reaction table: T-012 Warrick rule first + T-024 Boss rules, 63 (" + (tableError ?? "ok") + ")");
 }
 foreach (string t in new[] { "Il2CppQuantum.CorpseMarkerSystem", "Il2CppQuantum.RaisedMinionSystem" })
     Check(methods.Any(m => m.Type == t && m.Method == ".ctor" && m.Args.Length == 0), t + " has parameterless constructor");
