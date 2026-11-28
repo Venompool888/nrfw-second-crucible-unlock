@@ -9,23 +9,23 @@ internal static class Program
     private static int Main()
     {
         var raise = new MinionLookProfile(
-            new(0.58f, 0.68f, 0.62f, 1f), new(0.02f, 0.08f, 0.05f, 0.42f), new(0f, 0f, 0f, 1f), null,
+            new(0.40f, 0.70f, 0.58f, 1f), new(0.02f, 0.12f, 0.07f, 0.48f), new(0f, 0f, 0f, 1f), null,
             0f, null, null, null, null, null, null, 0.92f,
-            new(0.14f, 0.78f, 0.34f, 0.55f), 4f, 0.75f,
-            new(2.2f, 26f, 9.5f, 1f), 2.5f, 0.20f,
-            new(0.9f, 4.2f, 1.8f, 0.75f), 6f);
+            new(0.14f, 0.78f, 0.34f, 0.65f), 5f, 0.80f,
+            new(2.2f, 26f, 9.5f, 1f), 3f, 0.22f,
+            new(0.9f, 4.2f, 1.8f, 0.78f), 6f);
         var revive = new MinionLookProfile(
-            new(0.56f, 0.63f, 0.68f, 1f), new(0.025f, 0.065f, 0.085f, 0.42f), new(0f, 0f, 0f, 1f), null,
+            new(0.36f, 0.60f, 0.66f, 1f), new(0.025f, 0.085f, 0.11f, 0.48f), new(0f, 0f, 0f, 1f), null,
             0f, null, null, null, null, null, null, 0.92f,
-            new(0.20f, 0.46f, 0.54f, 0.48f), 3.5f, 0.68f,
-            new(2.8f, 12.5f, 15.5f, 1f), 1.8f, 0.16f,
-            new(0.9f, 2.4f, 2.9f, 0.65f), 4.5f);
+            new(0.20f, 0.46f, 0.54f, 0.58f), 4.5f, 0.72f,
+            new(2.8f, 12.5f, 15.5f, 1f), 2.2f, 0.18f,
+            new(0.9f, 2.4f, 2.9f, 0.70f), 5f);
         var boss = new MinionLookProfile(
-            new(0.60f, 0.70f, 0.64f, 1f), new(0.03f, 0.10f, 0.06f, 0.48f), new(0f, 0f, 0f, 1f), null,
+            new(0.42f, 0.72f, 0.60f, 1f), new(0.025f, 0.14f, 0.08f, 0.52f), new(0f, 0f, 0f, 1f), null,
             0f, null, null, null, null, null, null, 0.92f,
-            new(0.14f, 0.82f, 0.36f, 0.58f), 4.5f, 0.95f,
-            new(2.4f, 28f, 10.5f, 1f), 3f, 0.24f,
-            new(1.0f, 4.6f, 2.0f, 0.80f), 7f);
+            new(0.14f, 0.82f, 0.36f, 0.68f), 6f, 1.0f,
+            new(2.4f, 28f, 10.5f, 1f), 3.5f, 0.26f,
+            new(1.0f, 4.6f, 2.0f, 0.82f), 7f);
         var expected = new MinionLookConfig(true, false, true, 5, raise, revive, boss);
         var (defaults, warnings) = MinionLookPolicy.Parse(MinionLookPolicy.DefaultFileText);
         Check(defaults == expected && warnings.Count == 0, "shipped file parses to all defaults without warnings");

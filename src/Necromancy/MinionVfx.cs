@@ -140,8 +140,13 @@ namespace Necromancy
 
         private static void AttachMinionVfx(LookState state, MinionLookProfile profile)
         {
-            state.VfxAttached = true;
-            if (!HasAnyVfx(profile) || _vfxPrefab == null || state.Component == null) return;
+            if (state.VfxAttached) return;
+            if (!HasAnyVfx(profile)) { state.VfxAttached = true; return; }
+            if (_vfxPrefab == null || state.Component == null) return;
+            if (++state.VfxAttempts > 3) { state.VfxAttached = true; return; }
+
+            GameObject pendingClone = null;
+            var pendingMats = new List<Material>(3);
             try
             {
                 if (_idTintColor == 0) _idTintColor = Shader.PropertyToID("_TintColor");
@@ -150,13 +155,18 @@ namespace Necromancy
 
                 var stagingHost = GetVfxStagingHost();
                 float scaleBoost = state.Profile == "boss" ? 1.3f : 1.0f;
+                int smokePlay = 0, wispPlay = 0, dustPlay = 0;
 
                 foreach (var bone in bones)
                 {
+                    pendingClone = null;
+                    pendingMats.Clear();
+
                     // Instantiate under an inactive persistent host so PooledParticleSystem / UberTransformFollow /
                     // LightExtension never fire Awake/OnEnable before being stripped.
                     var clone = UnityEngine.Object.Instantiate(_vfxPrefab, stagingHost);
                     if (clone == null) continue;
+                    pendingClone = clone;
                     clone.SetActive(false);
                     clone.name = "NRFW_MinionVfx";
 
@@ -181,27 +191,34 @@ namespace Necromancy
                         foreach (var light in lights)
                             if (light != null) light.enabled = false;
 
-                    // Note: SubEmittersModule.set_enabled and LightsModule.set_enabled are stripped in this game's
-                    // IL2CPP ParticleSystemModule; stopping/disabling the root emitter prevents sub-emitter spawns
-                    // and BoneParticles LightsModule light references are null on the shipped prefab.
+                    // Destroy root ParticleSystemRenderer before root ParticleSystem (RequireComponent dependency)
+                    // to completely cut off the shipped root SubEmitters[0] -> Sparks link.
+                    var rootRend = clone.GetComponent<ParticleSystemRenderer>();
+                    if (rootRend != null)
+                    {
+                        rootRend.enabled = false;
+                        try { UnityEngine.Object.DestroyImmediate(rootRend); }
+                        catch { UnityEngine.Object.Destroy(rootRend); }
+                    }
                     var rootPs = clone.GetComponent<ParticleSystem>();
                     if (rootPs != null)
                     {
                         var rootEmission = rootPs.emission;
                         rootEmission.enabled = false;
+                        try { UnityEngine.Object.DestroyImmediate(rootPs); }
+                        catch { UnityEngine.Object.Destroy(rootPs); }
                     }
-                    var rootRend = clone.GetComponent<ParticleSystemRenderer>();
-                    if (rootRend != null) rootRend.enabled = false;
 
                     foreach (string off in new[] { "Light", "BoneParticles (2)", "BoneParticles (3)" })
                         clone.transform.Find(off)?.gameObject.SetActive(false);
 
-                    var toPlay = new List<ParticleSystem>(3);
-                    ConfigureChildParticle(clone.transform.Find("Smoke"), profile.SmokeColor, profile.SmokeRate, profile.SmokeScale ?? 0.75f, null, false, state.VfxMaterials, toPlay);
-                    ConfigureChildParticle(clone.transform.Find("Sparks"), profile.WispColor, profile.WispRate, profile.WispScale ?? 0.20f, 1.8f, false, state.VfxMaterials, toPlay);
-                    ConfigureChildParticle(clone.transform.Find("BoneParticles (1)"), profile.DustColor, profile.DustRate, 0.08f, null, true, state.VfxMaterials, toPlay);
+                    var toPlay = new List<(string Label, ParticleSystem Ps)>(3);
+                    ConfigureChildParticle(clone.transform.Find("Smoke"), "Smoke", profile.SmokeColor, profile.SmokeRate, profile.SmokeScale ?? 0.80f, null, false, pendingMats, toPlay);
+                    ConfigureChildParticle(clone.transform.Find("Sparks"), "Sparks", profile.WispColor, profile.WispRate, profile.WispScale ?? 0.22f, 1.8f, false, pendingMats, toPlay);
+                    ConfigureChildParticle(clone.transform.Find("BoneParticles (1)"), "Dust", profile.DustColor, profile.DustRate, 0.08f, null, true, pendingMats, toPlay);
 
-                    clone.transform.SetParent(bone, false);
+                    // Use SetParent(Transform) — SetParent(Transform, bool) is an unstripped stub in this game's CoreModule.
+                    clone.transform.SetParent(bone);
                     clone.transform.localPosition = fallbackOffset ? new Vector3(0f, 1.1f, 0f) : Vector3.zero;
                     clone.transform.localRotation = Quaternion.identity;
                     var bs = bone.lossyScale;
@@ -211,22 +228,45 @@ namespace Necromancy
                         MinionLookPolicy.NormalizeBoneScale(bs.z, scaleBoost));
                     clone.SetActive(true);
 
-                    if (rootPs != null)
-                        rootPs.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
-                    foreach (var ps in toPlay)
+                    foreach (var (label, ps) in toPlay)
                     {
                         ps.Clear(false);
                         ps.Play(false);
+                        if (ps.isPlaying)
+                        {
+                            if (label == "Smoke") ++smokePlay;
+                            else if (label == "Sparks") ++wispPlay;
+                            else if (label == "Dust") ++dustPlay;
+                        }
                     }
 
                     state.VfxClones.Add(clone);
+                    state.VfxMaterials.AddRange(pendingMats);
+                    pendingClone = null;
+                    pendingMats.Clear();
                     boneNames.Add(bone.name);
                 }
 
+                state.VfxAttached = true;
                 if (++_vfxAttachLogs <= 150)
-                    Write($"look vfx ATTACH go={state.Component.gameObject.name} profile={state.Profile} bones={state.VfxClones.Count} [{string.Join(", ", boneNames)}]");
+                {
+                    int n = state.VfxClones.Count;
+                    Write($"look vfx ATTACH go={state.Component.gameObject.name} profile={state.Profile} bones={n} [{string.Join(", ", boneNames)}] playing=[Smoke:{(smokePlay > 0 ? "T" : "F")}({smokePlay}/{n}) Sparks:{(wispPlay > 0 ? "T" : "F")}({wispPlay}/{n}) Dust:{(dustPlay > 0 ? "T" : "F")}({dustPlay}/{n})]");
+                }
             }
-            catch (Exception e) { Error("look vfx attach", e); }
+            catch (Exception e)
+            {
+                if (pendingClone != null)
+                {
+                    try { UnityEngine.Object.Destroy(pendingClone); } catch { }
+                }
+                foreach (var m in pendingMats)
+                {
+                    if (m == null) continue;
+                    try { UnityEngine.Object.Destroy(m); } catch { }
+                }
+                Error("look vfx attach", e);
+            }
         }
 
         private static Gradient CreateDustFadeGradient()
@@ -248,7 +288,7 @@ namespace Necromancy
             return gradient;
         }
 
-        private static void ConfigureChildParticle(Transform child, LookColor? color, float? rate, float sizeMultiplier, float? lifetimeMultiplier, bool isDust, List<Material> ownedMaterials, List<ParticleSystem> toPlay)
+        private static void ConfigureChildParticle(Transform child, string label, LookColor? color, float? rate, float sizeMultiplier, float? lifetimeMultiplier, bool isDust, List<Material> ownedMaterials, List<(string Label, ParticleSystem Ps)> toPlay)
         {
             if (child == null) return;
             if (color is not LookColor c || rate is not float r || r <= 0f)
@@ -265,6 +305,9 @@ namespace Necromancy
             if (srcMat != null)
             {
                 var mat = new Material(srcMat);
+                // Shipped affixSmoke / effectPlagueSpark have CustomRenderQueue=2450 (opaque queue) on a
+                // Transparent-only shader; force Transparent queue 3000 so deferred pipeline draws them.
+                mat.renderQueue = 3000;
                 if (mat.HasProperty(_idTintColor))
                     mat.SetColor(_idTintColor, new Color(c.R, c.G, c.B, c.A));
                 else if (++_vfxWarnLogs <= 30)
@@ -295,7 +338,7 @@ namespace Necromancy
             emission.enabled = true;
             emission.rateOverTime = new ParticleSystem.MinMaxCurve(r);
 
-            toPlay.Add(ps);
+            toPlay.Add((label, ps));
         }
 
         private static void CleanupMinionVfx(LookState state)
@@ -317,6 +360,7 @@ namespace Necromancy
             }
             state.VfxMaterials.Clear();
             state.VfxAttached = false;
+            state.VfxAttempts = 0;
 
             if ((clones > 0 || mats > 0) && ++_vfxCleanupLogs <= 150 && state.Component != null)
                 Write($"look vfx CLEANUP go={state.Component.gameObject.name} clones={clones} materials={mats}");

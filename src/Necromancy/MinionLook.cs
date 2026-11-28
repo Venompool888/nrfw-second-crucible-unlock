@@ -29,9 +29,11 @@ namespace Necromancy
         {
             internal readonly List<LookOriginal> Originals = new();
             internal readonly List<LookExtraOriginal> ExtraOriginals = new();
+            internal readonly List<Renderer> DisabledBloodDecals = new();
             internal readonly List<GameObject> VfxClones = new();
             internal readonly List<Material> VfxMaterials = new();
             internal bool VfxAttached;
+            internal int VfxAttempts;
         }
 
         private static MinionLookProfile ProfileFor(string name) =>
@@ -106,38 +108,60 @@ namespace Necromancy
                     if (_vfxPrefab == null) RequestMinionVfxPrefab();
                     else if (!state.VfxAttached) AttachMinionVfx(state, profile);
                 }
-                var renderers = component.m_renderers;
+                var renderers = CollectLookRenderers(component, state.VfxClones, out var stockSet);
                 var written = first && ++_lookApplyLogs <= 150 ? new Dictionary<string, string>() : null;
-                int skipped = 0, clearedMpb = 0;
+                int skipped = 0, clearedMpb = 0, bloodDecals = 0;
                 var skippedShaders = written != null ? new SortedDictionary<string, int>(StringComparer.Ordinal) : null;
-                if (renderers != null)
-                    foreach (var renderer in renderers)
+                foreach (var renderer in renderers)
+                {
+                    bool fromStock = renderer != null && stockSet.Contains(renderer.Pointer);
+                    if (fromStock)
                     {
-                        if (renderer != null)
-                        {
-                            // Clear stock ApplyTintEffect's whole-renderer purple MPB so Material/ShaderApi writes show through.
-                            renderer.SetPropertyBlock(null);
-                            ++clearedMpb;
-                        }
-                        if (!HasBaseCharacterShader(renderer, out string skippedReason))
-                        {
-                            ++skipped;
-                            if (skippedShaders != null)
-                                skippedShaders[skippedReason] = skippedShaders.TryGetValue(skippedReason, out int n) ? n + 1 : 1;
-                            continue;
-                        }
-
-                        SetColor(renderer, ShaderPropertyIdColor.Tint, profile.Tint);
-                        SetColor(renderer, ShaderPropertyIdColor.Overlay1Color, profile.Overlay);
-                        SetColor(renderer, ShaderPropertyIdColor.EffectColor, profile.EffectColor);
-                        SetColor(renderer, ShaderPropertyIdColor.EmissiveColor, profile.Emissive);
-                        SetFloat(renderer, ShaderPropertyIdFloat.EffectAmount, profile.EffectAmount);
-                        SetFloat(renderer, ShaderPropertyIdFloat.EffectLocalYAddOpacity, profile.EffectLocalY);
-                        SetFloat(renderer, ShaderPropertyIdFloat.DitheredAlpha, profile.DitheredAlpha);
-                        if (HasExtraProperties(profile)) ApplyExtraProperties(renderer, state, profile, written);
+                        // Clear stock ApplyTintEffect's whole-renderer purple MPB on stock m_renderers targets.
+                        renderer.SetPropertyBlock(null);
+                        ++clearedMpb;
                     }
+                    if (!_lookConfig.Blood && renderer != null && HasBloodDecalShader(renderer))
+                    {
+                        if (renderer.enabled)
+                        {
+                            renderer.enabled = false;
+                            if (!state.DisabledBloodDecals.Exists(r => r != null && r.Pointer == renderer.Pointer))
+                                state.DisabledBloodDecals.Add(renderer);
+                            ++bloodDecals;
+                        }
+                        ++skipped;
+                        if (skippedShaders != null)
+                            skippedShaders["forsaken/baseDecalDeferredBloodExperimental(off)"] =
+                                skippedShaders.TryGetValue("forsaken/baseDecalDeferredBloodExperimental(off)", out int dn) ? dn + 1 : 1;
+                        continue;
+                    }
+                    if (!HasBaseCharacterShader(renderer, out string skippedReason))
+                    {
+                        ++skipped;
+                        if (skippedShaders != null)
+                            skippedShaders[skippedReason] = skippedShaders.TryGetValue(skippedReason, out int n) ? n + 1 : 1;
+                        continue;
+                    }
+                    if (!fromStock && renderer != null)
+                    {
+                        // Clear any whole-renderer MPB on scanned baseCharacter equipment/weapon renderers without
+                        // touching unrelated TrailRenderers or non-blood decals.
+                        renderer.SetPropertyBlock(null);
+                        ++clearedMpb;
+                    }
+
+                    SetColor(renderer, ShaderPropertyIdColor.Tint, profile.Tint);
+                    SetColor(renderer, ShaderPropertyIdColor.Overlay1Color, profile.Overlay);
+                    SetColor(renderer, ShaderPropertyIdColor.EffectColor, profile.EffectColor);
+                    SetColor(renderer, ShaderPropertyIdColor.EmissiveColor, profile.Emissive);
+                    SetFloat(renderer, ShaderPropertyIdFloat.EffectAmount, profile.EffectAmount);
+                    SetFloat(renderer, ShaderPropertyIdFloat.EffectLocalYAddOpacity, profile.EffectLocalY);
+                    SetFloat(renderer, ShaderPropertyIdFloat.DitheredAlpha, profile.DitheredAlpha);
+                    if (HasExtraProperties(profile)) ApplyExtraProperties(renderer, state, profile, written);
+                }
                 if (written != null)
-                    Write($"look APPLY go={component.gameObject.name} profile={state.Profile} renderers={renderers?.Length ?? 0} clearedMpb={clearedMpb} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
+                    Write($"look APPLY go={component.gameObject.name} profile={state.Profile} renderers={renderers.Count} clearedMpb={clearedMpb} bloodDecalsOff={bloodDecals} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
 
                 void SetColor(Renderer renderer, ShaderPropertyIdColor property, LookColor? setting)
                 {
@@ -158,6 +182,58 @@ namespace Necromancy
                 }
             }
             catch (Exception e) { Error("look apply", e); }
+        }
+
+        // Scans both stock m_renderers (to clear any whole-renderer purple MPB) and all active child
+        // renderers on the character view (covering humanoid equipment outside ModelGroup and Boss
+        // weapons under Skeleton_GRP), excluding particle systems and our attached VFX clones.
+        private static List<Renderer> CollectLookRenderers(RaisedMinionVisualEffect component, List<GameObject> vfxClones, out HashSet<IntPtr> stockSet)
+        {
+            var list = new List<Renderer>(16);
+            var seen = new HashSet<IntPtr>();
+            var stockPointers = new HashSet<IntPtr>();
+            void TryAdd(Renderer r, bool isStock)
+            {
+                if (r == null) return;
+                if (isStock) stockPointers.Add(r.Pointer);
+                if (!seen.Add(r.Pointer)) return;
+                if (r.TryCast<ParticleSystemRenderer>() != null) return;
+                if (vfxClones != null && vfxClones.Count > 0)
+                {
+                    var rt = r.transform;
+                    foreach (var clone in vfxClones)
+                        if (clone != null && rt.IsChildOf(clone.transform)) return;
+                }
+                list.Add(r);
+            }
+
+            var stock = component.m_renderers;
+            if (stock != null)
+                foreach (var r in stock) TryAdd(r, true);
+            var scanned = component.gameObject.GetComponentsInChildren<Renderer>(false);
+            if (scanned != null)
+                foreach (var r in scanned) TryAdd(r, false);
+            stockSet = stockPointers;
+            return list;
+        }
+
+        private static bool HasBloodDecalShader(Renderer renderer)
+        {
+            var materials = renderer.sharedMaterials;
+            if (materials != null && materials.Length > 0)
+            {
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var mat = materials[i];
+                    var shader = mat != null ? mat.shader : null;
+                    if (shader != null && shader.name.StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal))
+                        return true;
+                }
+                return false;
+            }
+            var m = renderer.sharedMaterial;
+            var s = m != null ? m.shader : null;
+            return s != null && s.name.StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal);
         }
 
         private static bool HasBaseCharacterShader(Renderer renderer, out string skippedReason)
@@ -304,19 +380,28 @@ namespace Necromancy
                     catch (Exception e) { Error("look restore extra", e); }
                 }
             }
+            foreach (var decal in state.DisabledBloodDecals)
+            {
+                if (decal == null) continue;
+                try { decal.enabled = true; ++restored; }
+                catch (Exception e) { Error("look restore decal", e); }
+            }
+            state.DisabledBloodDecals.Clear();
+            var cleared = new HashSet<IntPtr>();
+            void ClearMpb(Renderer r)
+            {
+                if (r == null || !cleared.Add(r.Pointer)) return;
+                try { r.SetPropertyBlock(null); }
+                catch (Exception e) { Error("look clear mpb", e); }
+            }
             if (state.Component != null)
             {
                 var renderers = state.Component.m_renderers;
                 if (renderers != null)
-                {
-                    foreach (var renderer in renderers)
-                    {
-                        if (renderer == null) continue;
-                        try { renderer.SetPropertyBlock(null); }
-                        catch (Exception e) { Error("look clear mpb", e); }
-                    }
-                }
+                    foreach (var renderer in renderers) ClearMpb(renderer);
             }
+            foreach (var original in state.Originals) ClearMpb(original.Renderer);
+            foreach (var original in state.ExtraOriginals) ClearMpb(original.Renderer);
             CleanupMinionVfx(state);
             LookStates.Remove(key);
             if (++_lookRestoreLogs <= 150 && state.Component != null)

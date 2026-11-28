@@ -1,5 +1,11 @@
 # Version history
 
+## Necromancy 0.19.1-t017.8 (T-017 test build on main 0.19.1; renumbered at merge)
+
+- T-017: Fixed 0 skeletal particles attaching by replacing the unstripped `Transform.SetParent(Transform, bool)` stub with `Transform.SetParent(Transform)`, forcing cloned particle material `renderQueue = 3000` (fixing native `2450` opaque queue), destroying root `ParticleSystemRenderer`/`ParticleSystem` to sever the root sub-emitter, cleaning up pending clones on exception, and logging child `isPlaying` states.
+- T-017: Fixed missed humanoid equipment and Boss weapon tinting by scanning `GetComponentsInChildren<Renderer>(false)` alongside `m_renderers`; eliminated `CollectRenderers` NRE (`ModelGroup == null`) by pre-filling `m_renderers` in `BeforeApplyTint`; fixed native `RaisedMinionVisualEffect` (`Attached=2`) tracking expiry; optionally disable static `forsaken/baseDecalDeferredBloodExperimental` decals when `blood = off` (restored on cleanup).
+- T-017: Calibrated `raise` / `boss` / `revive` body tints (stronger red-channel suppression for warm Boss/red-armor textures) and particle opacity/rates; added an automatic IL unstripping-stub scanner in `NecromancyHookAudit` across all referenced Unity/IL2CPP methods.
+
 ## Necromancy 0.19.1-t017.7 (T-017 test build on main 0.19.1; renumbered at merge)
 
 - T-017: Fixed `0.19.1-t017.6` reverting to stock purple by clearing stock `RaisedMinionVisualEffect`'s whole-renderer `MaterialPropertyBlock` (`SetPropertyBlock(null)`) before applying ghost materials and on restore, scanning all `sharedMaterials` slots, allowing `AfterApplyTint` re-entry, and explicitly zeroing `_EffectColor`.

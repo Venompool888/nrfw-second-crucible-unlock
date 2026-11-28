@@ -394,7 +394,7 @@ namespace Necromancy
 
         private static readonly ConcurrentDictionary<ulong, long> Minions = new();
         private static readonly Dictionary<ulong, int> Attached = new();
-        private static readonly Dictionary<ulong, UnityEngine.Component> AddedEffects = new();   // components this plugin added, by minion
+        private static readonly Dictionary<ulong, (UnityEngine.Component Component, bool Owned)> AddedEffects = new();   // tracked visual components by minion (Owned = added by plugin)
         private static readonly Dictionary<IntPtr, int> TintAttempts = new(), TintSuccesses = new();
         private static int _tintGiveUps;
         private static IntPtr _tintInFlight;
@@ -588,24 +588,54 @@ namespace Necromancy
                 return false;
             }
             TintAttempts[key] = attempts + 1;
+            // Shipped CollectRenderers throws NRE when CharacterAvatarView != null and ModelGroup == null
+            // (e.g. sirenSmallViewVariant / darakMutantView). Pre-filling m_renderers makes ApplyTintEffect
+            // skip CollectRenderers safely.
+            try
+            {
+                if (__instance.m_renderers == null)
+                {
+                    var avatar = __instance.m_entityView?.TryCast<Il2CppMoon.Forsaken.CharacterView>()?.CharacterAvatarView;
+                    if (avatar != null && avatar.ModelGroup == null)
+                    {
+                        var found = __instance.gameObject.GetComponentsInChildren<UnityEngine.Renderer>(true);
+                        if (found != null)
+                        {
+                            var filtered = new List<UnityEngine.Renderer>(found.Length);
+                            foreach (var r in found)
+                                if (r != null && r.TryCast<UnityEngine.ParticleSystemRenderer>() == null)
+                                    filtered.Add(r);
+                            var arr = new Il2CppReferenceArray<UnityEngine.Renderer>(filtered.Count);
+                            for (int i = 0; i < filtered.Count; i++) arr[i] = filtered[i];
+                            __instance.m_renderers = arr;
+                            if (++_visualLogs <= 150)
+                                Write("tint PREFILL m_renderers=" + arr.Length + " on go=" + __instance.gameObject.name + " (ModelGroup=null)");
+                        }
+                    }
+                }
+            }
+            catch (Exception e) { Error("tint-prefill", e); }
             _tintInFlight = key;   // the postfix counts a success only for a call that really ran
             return true;
         }
 
         private static void RemoveAddedEffect(ulong minion)
         {
-            if (!AddedEffects.TryGetValue(minion, out var component)) return;
+            if (!AddedEffects.TryGetValue(minion, out var entry)) return;
             AddedEffects.Remove(minion);
             try
             {
-                if (component != null)
+                if (entry.Component != null)
                 {
-                    RestoreMinionLook(component.Pointer);
-                    TintAttempts.Remove(component.Pointer);
-                    TintSuccesses.Remove(component.Pointer);
-                    UnityEngine.Object.Destroy(component);
+                    RestoreMinionLook(entry.Component.Pointer);
+                    TintAttempts.Remove(entry.Component.Pointer);
+                    TintSuccesses.Remove(entry.Component.Pointer);
+                    if (entry.Owned) UnityEngine.Object.Destroy(entry.Component);
                 }
-                if (++_visualLogs <= 150) Write("tint REMOVED added effect from pooled view of gone minion " + minion);
+                if (++_visualLogs <= 150)
+                    Write(entry.Owned
+                        ? "tint REMOVED added effect from pooled view of gone minion " + minion
+                        : "tint DETACHED native effect tracking of gone minion " + minion);
             }
             catch (Exception e) { Error("tint-remove", e); }
         }
@@ -633,8 +663,8 @@ namespace Necromancy
         {
             try
             {
-                return AddedEffects.TryGetValue(minion, out var component) && component != null &&
-                       component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>() is { isActiveAndEnabled: true, m_effectApplied: true };
+                return AddedEffects.TryGetValue(minion, out var entry) && entry.Component != null &&
+                       entry.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>() is { isActiveAndEnabled: true, m_effectApplied: true };
             }
             catch { return false; }
         }
@@ -667,12 +697,13 @@ namespace Necromancy
                     var existing = go.GetComponent(effectType);
                     if (existing == null)
                     {
-                        AddedEffects[raw] = go.AddComponent(effectType);
+                        AddedEffects[raw] = (go.AddComponent(effectType), true);
                         Attached[raw] = 1;
                         if (++_visualLogs <= 150) Write("tint ATTACHED RaisedMinionVisualEffect to minion entity=" + raw + " go=" + go.name);
                     }
                     else
                     {
+                        AddedEffects[raw] = (existing, false);
                         Attached[raw] = 2;
                         if (++_visualLogs <= 150) Write("tint minion entity=" + raw + " already has RaisedMinionVisualEffect (enabled=" +
                                                        existing.TryCast<UnityEngine.Behaviour>()?.enabled + ")");

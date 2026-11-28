@@ -179,16 +179,19 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Handle, "get_Result", "!0", false, Array.Empty<string>()),
     ("UnityEngine.GameObject", ".ctor", "Void", false, new[] { "System.String" }),
     ("UnityEngine.GameObject", "SetActive", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.GameObject", "GetComponentsInChildren", Arrays + "Il2CppArrayBase`1<!!0>", false, new[] { "System.Boolean" }),
     ("UnityEngine.Object", "DontDestroyOnLoad", "Void", true, new[] { "UnityEngine.Object" }),
     ("UnityEngine.Object", "DestroyImmediate", "Void", true, new[] { "UnityEngine.Object" }),
     ("UnityEngine.Object", "Instantiate", "!!0", true, new[] { "!!0", Transform }),
-    (Transform, "SetParent", "Void", false, new[] { Transform, "System.Boolean" }),
+    (Transform, "SetParent", "Void", false, new[] { Transform }),
+    (Transform, "IsChildOf", "System.Boolean", false, new[] { Transform }),
     (Transform, "get_lossyScale", Vector3, false, Array.Empty<string>()),
     (Transform, "set_localScale", "Void", false, new[] { Vector3 }),
     (Ps, "get_main", Ps + "+MainModule", false, Array.Empty<string>()),
     (Ps, "get_emission", Ps + "+EmissionModule", false, Array.Empty<string>()),
     (Ps, "get_shape", Ps + "+ShapeModule", false, Array.Empty<string>()),
     (Ps, "get_colorOverLifetime", Ps + "+ColorOverLifetimeModule", false, Array.Empty<string>()),
+    (Ps, "get_isPlaying", "System.Boolean", false, Array.Empty<string>()),
     (Ps, "Play", "Void", false, new[] { "System.Boolean" }),
     (Ps, "Stop", "Void", false, new[] { "System.Boolean", "UnityEngine.ParticleSystemStopBehavior" }),
     (Ps, "Clear", "Void", false, new[] { "System.Boolean" }),
@@ -209,8 +212,14 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Material, ".ctor", "Void", false, new[] { Material }),
     (Material, "HasProperty", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "SetColor", "Void", false, new[] { "System.Int32", Color }),
+    (Material, "set_renderQueue", "Void", false, new[] { "System.Int32" }),
+    (Renderer, "get_enabled", "System.Boolean", false, Array.Empty<string>()),
+    (Renderer, "set_enabled", "Void", false, new[] { "System.Boolean" }),
     (Renderer, "set_sharedMaterial", "Void", false, new[] { Material }),
     ("Il2CppMoon.Forsaken.CharacterView", "get_ViewEffects", "Il2CppMoon.Forsaken.CharacterViewEffects", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.CharacterView", "get_CharacterAvatarView", "Il2CppMoon.Forsaken.CharacterViewAvatar", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.CharacterViewAvatar", "get_ModelGroup", "UnityEngine.GameObject", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_renderers", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<" + Renderer + ">" }),
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Spine4Joint", Transform, false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Pelvis", Transform, false, Array.Empty<string>()),
     ("UnityEngine.SkinnedMeshRenderer", "get_bones", Arrays + "Il2CppReferenceArray`1<" + Transform + ">", false, Array.Empty<string>()),
@@ -643,10 +652,178 @@ using (var pe = new PEReader(s))
         Check(methods.Count(m => m.Type == type && m.Method == name && string.Join(",", m.Args) == sig) == 1 && strings.Contains(name),
             "runed-tome call " + type + "." + name + "(" + sig + ") exists and is referenced");
     }
+
+    // Scan IL bodies of every external UnityEngine.*/Unity.*/Il2Cpp* method referenced by the compiled plugin
+    // inside vendor/generated interop DLLs and fail if any resolves to an Il2CppInterop "Method unstripping failed" stub.
+    var interopStubs = new Dictionary<(string Type, string Method, string Return, string Args), bool>();
+    var interopBases = new Dictionary<string, string>();
+    foreach (string dllPath in Directory.GetFiles(args[0], "*.dll"))
+    {
+        string asmName = Path.GetFileNameWithoutExtension(dllPath);
+        if (!asmName.StartsWith("UnityEngine", StringComparison.Ordinal) &&
+            !asmName.StartsWith("Unity.", StringComparison.Ordinal) &&
+            !asmName.StartsWith("Il2Cpp", StringComparison.Ordinal)) continue;
+        using var ds = File.OpenRead(dllPath);
+        using var dpe = new PEReader(ds);
+        if (!dpe.HasMetadata) continue;
+        var dr = dpe.GetMetadataReader();
+        foreach (var th in dr.TypeDefinitions)
+        {
+            string tn = p.GetTypeFromDefinition(dr, th, 0);
+            var td = dr.GetTypeDefinition(th);
+            var bt = td.BaseType;
+            if (!bt.IsNil)
+            {
+                string bn = bt.Kind == HandleKind.TypeDefinition ? p.GetTypeFromDefinition(dr, (TypeDefinitionHandle)bt, 0)
+                    : bt.Kind == HandleKind.TypeReference ? p.GetTypeFromReference(dr, (TypeReferenceHandle)bt, 0) : null;
+                if (bn != null) interopBases[tn] = StripGenericArgs(bn);
+            }
+            foreach (var mh in td.GetMethods())
+            {
+                var md = dr.GetMethodDefinition(mh);
+                var sg = md.DecodeSignature(p, (object)null);
+                bool isStub = HasUnstrippingFailedStub(dpe, dr, md);
+                interopStubs[(tn, dr.GetString(md.Name), sg.ReturnType, string.Join(",", sg.ParameterTypes))] = isStub;
+            }
+        }
+    }
+    Check(interopStubs.TryGetValue(("UnityEngine.Transform", "SetParent", "Void", "UnityEngine.Transform,System.Boolean"), out bool knownStub) && knownStub,
+        "IL unstripping-stub scanner self-check detects known stub UnityEngine.Transform.SetParent(Transform, bool)");
+
+    int scannedInteropCalls = 0;
+    var foundStubs = new List<string>();
+    var unresolvedInterop = new List<string>();
+    foreach (var mrh in r.MemberReferences)
+    {
+        var mr = r.GetMemberReference(mrh);
+        if (mr.GetKind() != MemberReferenceKind.Method) continue;
+        string targetType = ResolveMemberParent(r, p, mr.Parent, out string scopeAsm, out bool isGenericParent);
+        if (targetType == null || scopeAsm == null) continue;
+        if (!scopeAsm.StartsWith("UnityEngine", StringComparison.Ordinal) &&
+            !scopeAsm.StartsWith("Unity.", StringComparison.Ordinal) &&
+            !scopeAsm.StartsWith("Il2Cpp", StringComparison.Ordinal)) continue;
+        string methodName = r.GetString(mr.Name);
+        var sg = mr.DecodeMethodSignature(p, (object)null);
+        string ret = sg.ReturnType;
+        string argSig = string.Join(",", sg.ParameterTypes);
+        bool? stubState = LookupStub(interopStubs, interopBases, targetType, methodName, ret, argSig, isGenericParent);
+        if (stubState is null)
+        {
+            unresolvedInterop.Add($"{scopeAsm}!{targetType}.{methodName}({argSig}) -> {ret}");
+            continue;
+        }
+        ++scannedInteropCalls;
+        if (stubState.Value) foundStubs.Add($"{scopeAsm}!{targetType}.{methodName}({argSig})");
+    }
+    Check(scannedInteropCalls > 50, $"IL unstripping-stub scanner checked {scannedInteropCalls} referenced Unity/IL2CPP methods");
+    Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved in vendor/generated" +
+        (unresolvedInterop.Count > 0 ? ": " + string.Join("; ", unresolvedInterop.Take(5)) : ""));
+    Check(foundStubs.Count == 0, "compiled plugin calls zero 'Method unstripping failed' stubs" +
+        (foundStubs.Count > 0 ? ": " + string.Join("; ", foundStubs) : ""));
 }
 if (failures > 0) { Console.WriteLine(failures + " check(s) failed"); return 1; }
 Console.WriteLine("All necromancy metadata checks passed.");
 return 0;
+
+static string StripGenericArgs(string typeName)
+{
+    int lt = typeName.IndexOf('<');
+    return lt < 0 ? typeName : typeName[..lt];
+}
+
+static bool HasUnstrippingFailedStub(PEReader pe, MetadataReader r, MethodDefinition md)
+{
+    if (md.RelativeVirtualAddress == 0) return false;
+    var il = pe.GetMethodBody(md.RelativeVirtualAddress).GetILBytes();
+    for (int i = 0; i + 4 < il.Length; i++)
+    {
+        if (il[i] == 0x72 && il[i + 4] == 0x70)
+        {
+            int token = BitConverter.ToInt32(il, i + 1);
+            try
+            {
+                if (r.GetUserString(MetadataTokens.UserStringHandle(token & 0x00FFFFFF))
+                    .Contains("Method unstripping failed", StringComparison.Ordinal))
+                    return true;
+            }
+            catch { }
+        }
+    }
+    return false;
+}
+
+static string ResolveAssemblyScope(MetadataReader r, EntityHandle scope)
+{
+    while (!scope.IsNil && scope.Kind == HandleKind.TypeReference)
+        scope = r.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
+    return scope.Kind == HandleKind.AssemblyReference
+        ? r.GetString(r.GetAssemblyReference((AssemblyReferenceHandle)scope).Name)
+        : null;
+}
+
+static string ResolveMemberParent(MetadataReader r, Names p, EntityHandle parent, out string scopeAsm, out bool isGenericParent)
+{
+    scopeAsm = null;
+    isGenericParent = false;
+    if (parent.Kind == HandleKind.TypeReference)
+    {
+        var tr = r.GetTypeReference((TypeReferenceHandle)parent);
+        scopeAsm = ResolveAssemblyScope(r, tr.ResolutionScope);
+        return p.GetTypeFromReference(r, (TypeReferenceHandle)parent, 0);
+    }
+    if (parent.Kind == HandleKind.TypeSpecification)
+    {
+        isGenericParent = true;
+        string full = p.GetTypeFromSpecification(r, null, (TypeSpecificationHandle)parent, 0);
+        string baseName = StripGenericArgs(full);
+        foreach (var trh in r.TypeReferences)
+        {
+            if (p.GetTypeFromReference(r, trh, 0) == baseName)
+            {
+                scopeAsm = ResolveAssemblyScope(r, r.GetTypeReference(trh).ResolutionScope);
+                break;
+            }
+        }
+        return baseName;
+    }
+    return null;
+}
+
+static bool? LookupStub(Dictionary<(string Type, string Method, string Return, string Args), bool> stubs,
+    Dictionary<string, string> bases, string startType, string method, string ret, string args, bool isGenericParent)
+{
+    string cur = startType;
+    for (int depth = 0; cur != null && depth < 16; depth++)
+    {
+        if (stubs.TryGetValue((cur, method, ret, args), out bool exact)) return exact;
+        if (isGenericParent)
+        {
+            int argCount = args.Length == 0 ? 0 : CountTopLevelCommas(args) + 1;
+            foreach (var kv in stubs)
+            {
+                if (kv.Key.Type == cur && kv.Key.Method == method)
+                {
+                    int defArgCount = kv.Key.Args.Length == 0 ? 0 : CountTopLevelCommas(kv.Key.Args) + 1;
+                    if (defArgCount == argCount) return kv.Value;
+                }
+            }
+        }
+        bases.TryGetValue(cur, out cur);
+    }
+    return null;
+}
+
+static int CountTopLevelCommas(string s)
+{
+    int depth = 0, commas = 0;
+    foreach (char c in s)
+    {
+        if (c == '<') ++depth;
+        else if (c == '>') --depth;
+        else if (c == ',' && depth == 0) ++commas;
+    }
+    return commas;
+}
 sealed class Names : ISignatureTypeProvider<string, object>
 {
     public string GetArrayType(string t, ArrayShape s) => t + "[" + new string(',', s.Rank - 1) + "]";

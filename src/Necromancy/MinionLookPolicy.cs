@@ -37,8 +37,8 @@ namespace Necromancy
     internal static class MinionLookPolicy
     {
         private static readonly MinionLookProfile Raise = new(
-            new(0.58f, 0.68f, 0.62f, 1f),
-            new(0.02f, 0.08f, 0.05f, 0.42f),
+            new(0.40f, 0.70f, 0.58f, 1f),
+            new(0.02f, 0.12f, 0.07f, 0.48f),
             new(0f, 0f, 0f, 1f),
             null,
             0f,
@@ -49,18 +49,18 @@ namespace Necromancy
             null,
             null,
             0.92f,
-            new(0.14f, 0.78f, 0.34f, 0.55f),
-            4f,
-            0.75f,
+            new(0.14f, 0.78f, 0.34f, 0.65f),
+            5f,
+            0.80f,
             new(2.2f, 26f, 9.5f, 1f),
-            2.5f,
-            0.20f,
-            new(0.9f, 4.2f, 1.8f, 0.75f),
+            3f,
+            0.22f,
+            new(0.9f, 4.2f, 1.8f, 0.78f),
             6f);
 
         private static readonly MinionLookProfile Revive = new(
-            new(0.56f, 0.63f, 0.68f, 1f),
-            new(0.025f, 0.065f, 0.085f, 0.42f),
+            new(0.36f, 0.60f, 0.66f, 1f),
+            new(0.025f, 0.085f, 0.11f, 0.48f),
             new(0f, 0f, 0f, 1f),
             null,
             0f,
@@ -71,18 +71,18 @@ namespace Necromancy
             null,
             null,
             0.92f,
-            new(0.20f, 0.46f, 0.54f, 0.48f),
-            3.5f,
-            0.68f,
+            new(0.20f, 0.46f, 0.54f, 0.58f),
+            4.5f,
+            0.72f,
             new(2.8f, 12.5f, 15.5f, 1f),
-            1.8f,
-            0.16f,
-            new(0.9f, 2.4f, 2.9f, 0.65f),
-            4.5f);
+            2.2f,
+            0.18f,
+            new(0.9f, 2.4f, 2.9f, 0.70f),
+            5f);
 
         private static readonly MinionLookProfile Boss = new(
-            new(0.60f, 0.70f, 0.64f, 1f),
-            new(0.03f, 0.10f, 0.06f, 0.48f),
+            new(0.42f, 0.72f, 0.60f, 1f),
+            new(0.025f, 0.14f, 0.08f, 0.52f),
             new(0f, 0f, 0f, 1f),
             null,
             0f,
@@ -93,20 +93,20 @@ namespace Necromancy
             null,
             null,
             0.92f,
-            new(0.14f, 0.82f, 0.36f, 0.58f),
-            4.5f,
-            0.95f,
+            new(0.14f, 0.82f, 0.36f, 0.68f),
+            6f,
+            1.0f,
             new(2.4f, 28f, 10.5f, 1f),
-            3f,
-            0.24f,
-            new(1.0f, 4.6f, 2.0f, 0.80f),
+            3.5f,
+            0.26f,
+            new(1.0f, 4.6f, 2.0f, 0.82f),
             7f);
 
         internal static readonly MinionLookConfig Default = new(true, false, true, 5, Raise, Revive, Boss);
 
         internal const string DefaultFileText = @"# Minion appearance: ghost or stock.
 look = ghost
-# Allow minion blood buildup: off or on.
+# Allow minion blood buildup and static blood decals: off or on.
 blood = off
 # Skeletal smoke and wisp particles: on or off.
 vfx = on
@@ -114,9 +114,9 @@ vfx = on
 refresh_seconds = 5
 
 # Raise base tint (RGB or RGBA, or none).
-raise.tint = 0.58,0.68,0.62,1
+raise.tint = 0.4,0.7,0.58,1
 # Raise pre-lighting overlay lift (keeps PBR shading without flat paint glow).
-raise.overlay = 0.02,0.08,0.05,0.42
+raise.overlay = 0.02,0.12,0.07,0.48
 # Raise effect glow color (explicitly zeroed to clear stock purple).
 raise.effect_color = 0,0,0,1
 # Raise emissive color.
@@ -138,21 +138,21 @@ raise.effect_mask_uv2 = none
 # Raise dithered opacity (1 is opaque).
 raise.dithered_alpha = 0.92
 # Raise skeletal smoke color / emission rate / scale.
-raise.smoke_color = 0.14,0.78,0.34,0.55
-raise.smoke_rate = 4
-raise.smoke_scale = 0.75
+raise.smoke_color = 0.14,0.78,0.34,0.65
+raise.smoke_rate = 5
+raise.smoke_scale = 0.8
 # Raise ghostly wisp embers color / emission rate / scale.
 raise.wisp_color = 2.2,26,9.5,1
-raise.wisp_rate = 2.5
-raise.wisp_scale = 0.2
+raise.wisp_rate = 3
+raise.wisp_scale = 0.22
 # Raise fine necrotic dust color / emission rate.
-raise.dust_color = 0.9,4.2,1.8,0.75
+raise.dust_color = 0.9,4.2,1.8,0.78
 raise.dust_rate = 6
 
 # Revive base tint.
-revive.tint = 0.56,0.63,0.68,1
+revive.tint = 0.36,0.6,0.66,1
 # Revive pre-lighting overlay lift (muted dark slate-teal).
-revive.overlay = 0.025,0.065,0.085,0.42
+revive.overlay = 0.025,0.085,0.11,0.48
 # Revive effect glow color.
 revive.effect_color = 0,0,0,1
 # Revive emissive color.
@@ -174,21 +174,21 @@ revive.effect_mask_uv2 = none
 # Revive dithered opacity (1 is opaque).
 revive.dithered_alpha = 0.92
 # Revive skeletal smoke color / emission rate / scale.
-revive.smoke_color = 0.2,0.46,0.54,0.48
-revive.smoke_rate = 3.5
-revive.smoke_scale = 0.68
+revive.smoke_color = 0.2,0.46,0.54,0.58
+revive.smoke_rate = 4.5
+revive.smoke_scale = 0.72
 # Revive ghostly wisp embers color / emission rate / scale.
 revive.wisp_color = 2.8,12.5,15.5,1
-revive.wisp_rate = 1.8
-revive.wisp_scale = 0.16
+revive.wisp_rate = 2.2
+revive.wisp_scale = 0.18
 # Revive fine necrotic dust color / emission rate.
-revive.dust_color = 0.9,2.4,2.9,0.65
-revive.dust_rate = 4.5
+revive.dust_color = 0.9,2.4,2.9,0.7
+revive.dust_rate = 5
 
 # Boss summon base tint.
-boss.tint = 0.6,0.7,0.64,1
+boss.tint = 0.42,0.72,0.6,1
 # Boss summon pre-lighting overlay lift.
-boss.overlay = 0.03,0.1,0.06,0.48
+boss.overlay = 0.025,0.14,0.08,0.52
 # Boss summon effect glow color.
 boss.effect_color = 0,0,0,1
 # Boss summon emissive color.
@@ -210,15 +210,15 @@ boss.effect_mask_uv2 = none
 # Boss summon dithered opacity (1 is opaque).
 boss.dithered_alpha = 0.92
 # Boss summon skeletal smoke color / emission rate / scale.
-boss.smoke_color = 0.14,0.82,0.36,0.58
-boss.smoke_rate = 4.5
-boss.smoke_scale = 0.95
+boss.smoke_color = 0.14,0.82,0.36,0.68
+boss.smoke_rate = 6
+boss.smoke_scale = 1
 # Boss summon ghostly wisp embers color / emission rate / scale.
 boss.wisp_color = 2.4,28,10.5,1
-boss.wisp_rate = 3
-boss.wisp_scale = 0.24
+boss.wisp_rate = 3.5
+boss.wisp_scale = 0.26
 # Boss summon fine necrotic dust color / emission rate.
-boss.dust_color = 1,4.6,2,0.8
+boss.dust_color = 1,4.6,2,0.82
 boss.dust_rate = 7
 ";
 
