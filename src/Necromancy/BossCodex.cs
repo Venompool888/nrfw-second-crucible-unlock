@@ -2,6 +2,7 @@ using System;
 using Il2Cpp;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken;
 using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
 using Il2Cppframeworks.armaments;
@@ -29,6 +30,7 @@ namespace Necromancy
         {
             internal BossCodexState Codex;
             internal WeaponStaticDataAsset Item;
+            internal LocalizedMessage NameMsg;
             internal bool ItemListed;
         }
 
@@ -223,8 +225,10 @@ namespace Necromancy
                     cloned.AssetGuid = codexGuid;
                     cloned.hideFlags = HideFlags.DontSave;
                     ApplyBossCodexIcon(cloned);
-
                     _bossCodexView = new BossCodexView { Codex = codex, Item = cloned };
+                    var nameMsg = CloneBossCodexNameMsg(tomeWrapper);
+                    if (nameMsg != null) { cloned.ItemNameMsg = nameMsg; _bossCodexView.NameMsg = nameMsg; }
+
                     ctx.m_assetByGuid.Add(codexGuid, codex.Item);
                     ctx.m_loadedWrappers.Add(codexGuid, cloned);
                     ctx.m_allAssets.Add(codex.Item);
@@ -245,6 +249,35 @@ namespace Necromancy
 
             if (codex.ViewReady && !codex.ArmamentViewMapped)
                 TryMapCodexArmamentView(codex);
+        }
+
+        private static LocalizedMessage CloneBossCodexNameMsg(WeaponStaticDataAsset template)
+        {
+            if (template.ItemNameMsg == null)
+            {
+                Write("codex NAME-MSG missing on template");
+                return null;
+            }
+            var msg = UnityObject.Instantiate(template.ItemNameMsg);
+            if (msg == null) throw new InvalidOperationException("codex ItemNameMsg clone failed");
+            msg.hideFlags = HideFlags.DontSave;
+            string en = BossRunePolicy.CodexNameEn;
+            string zh = _bossEnglish ? en : BossRunePolicy.CodexNameZh;
+            msg.Id = "nrfw.necromancy.codex.Name";
+            msg.English = en;
+            msg.SimplifiedChinese = zh;
+            msg.TraditionalChinese = zh;
+            msg.French = en;
+            msg.Italian = en;
+            msg.German = en;
+            msg.Spanish = en;
+            msg.BrazilianPortuguese = en;
+            msg.Korean = en;
+            msg.Russian = en;
+            msg.Japanese = en;
+            msg.Polish = en;
+            Write("codex NAME-MSG cloned zh=" + zh + " en=" + en);
+            return msg;
         }
 
         private static void ApplyBossCodexIcon(WeaponStaticDataAsset wrapper)
@@ -280,6 +313,11 @@ namespace Necromancy
             }
             if (ctx != null && _bossCodexView != null)
                 RemoveBossWrapper(ctx, _bossCodexView.Codex.Item, _bossCodexView.Item, _bossCodexView.ItemListed);
+            try
+            {
+                if (_bossCodexView?.NameMsg != null) UnityObject.Destroy(_bossCodexView.NameMsg);
+            }
+            catch (Exception e) { BossError("codex NAME-MSG destroy", e); }
             try
             {
                 var viewFrame = ViewFrame.Active;

@@ -268,6 +268,13 @@ foreach (string assetTable in new[] { "WeaponData", "EquipmentData", "ItemData",
 Check(bases.TryGetValue("Il2Cpp.WeaponStaticDataAsset", out var wsdaBase) && wsdaBase == "Il2Cpp.EquippableItemDataAsset" &&
       bases.TryGetValue("Il2Cpp.EquippableItemDataAsset", out var eidaBase) && eidaBase == "Il2Cpp.HeroItemDataAsset",
       "WeaponStaticDataAsset -> EquippableItemDataAsset -> HeroItemDataAsset");
+Check(bases.TryGetValue("Il2CppMoon.Forsaken.LocalizedMessage", out var lmBase) && lmBase == "UnityEngine.ScriptableObject",
+      "LocalizedMessage derives from UnityEngine.ScriptableObject");
+BossCall("Il2Cpp.HeroItemDataAsset", "get_ItemNameMsg", "Il2CppMoon.Forsaken.LocalizedMessage", false);
+BossCall("Il2Cpp.HeroItemDataAsset", "set_ItemNameMsg", "Void", false, "Il2CppMoon.Forsaken.LocalizedMessage");
+foreach (string prop in new[] { "Id", "English", "SimplifiedChinese", "TraditionalChinese", "French", "Italian", "German",
+             "Spanish", "BrazilianPortuguese", "Korean", "Russian", "Japanese", "Polish" })
+    BossCall("Il2CppMoon.Forsaken.LocalizedMessage", "set_" + prop, "Void", false, "System.String");
 if (bossPng)
 {
     BossCall("UnityEngine.ImageConversion", "LoadImage", "System.Boolean", true, "UnityEngine.Texture2D", Bytes, "System.Boolean");
@@ -562,6 +569,8 @@ using (var pe = new PEReader(s))
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");
     Check(userStrings.Contains("codex ARMAMENT-VIEW mapped"), "plugin logs codex ARMAMENT-VIEW mapped");
+    Check(strings.Contains("set_ItemNameMsg") && userStrings.Any(u => u.StartsWith("codex NAME-MSG cloned", StringComparison.Ordinal)),
+        "plugin clones ItemNameMsg and logs codex NAME-MSG cloned");
     Check(userStrings.Contains("CODEX") && userStrings.Any(u => u.StartsWith("boss-runes CODEX FAILED")) &&
         userStrings.Contains(" created for '"), "plugin logs boss-runes CODEX grant");
     Check(strings.Contains("RebuildWeaponToArmamentLookup") && strings.Contains("TryGetArmamentRef"), "plugin references ArmamentSystem lookup methods");
