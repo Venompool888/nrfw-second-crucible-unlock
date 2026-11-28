@@ -215,7 +215,12 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("UnityEngine.Object", "op_Inequality", "System.Boolean", true, "UnityEngine.Object,UnityEngine.Object"),
     // T-023 Necromancy Codex simulation & view contracts.
     (Arrays + "Il2CppReferenceArray`1", ".ctor", "Void", false, "System.Int64"),
+    (Arrays + "Il2CppReferenceArray`1", "set_Item", "Void", false, "System.Int32,!0"),
     (Collections + "List`1", ".ctor", "Void", false, ""),
+    (Collections + "List`1", "get_Count", "System.Int32", false, ""),
+    (Collections + "List`1", "get_Item", "!0", false, "System.Int32"),
+    (Collections + "Dictionary`2", "get_Count", "System.Int32", false, ""),
+    ("Il2CppSystem.ValueTuple`2", "get_Item1", "!0", false, ""),
     (Storage, "get_m_storageRuntimeArmament", Storage + "+Storage`1<" + Q + "RuntimeArmament>", false, ""),
     (Storage, "Add", Q + "RuntimeArmamentRef", false, Q + "RuntimeArmament"),
     (Storage, "Resolve", Q + "RuntimeArmamentRef", false, Q + "RuntimeArmamentId"),
@@ -257,6 +262,9 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2Cppframeworks.armaments.ArmamentViewState", "get_ViewsLookup", Collections + "Dictionary`2<" + Q + "AssetRefArmamentData,Il2Cppframeworks.armaments.RuntimeArmamentView>", false, ""),
 }) BossCall(type, name, result, isStatic, parameters.Length == 0 ? Array.Empty<string>() : parameters.Split(','));
 Check(types.Contains("Il2Cppframeworks.armaments.RuntimeArmamentView"), "RuntimeArmamentView type exists");
+foreach (string assetTable in new[] { "WeaponData", "EquipmentData", "ItemData", "CommodityData" })
+    Check(bases.TryGetValue(Q + assetTable, out var assetBase) && assetBase == Asset,
+        assetTable + " derives from AssetObject (inherits Guid)");
 Check(bases.TryGetValue("Il2Cpp.WeaponStaticDataAsset", out var wsdaBase) && wsdaBase == "Il2Cpp.EquippableItemDataAsset" &&
       bases.TryGetValue("Il2Cpp.EquippableItemDataAsset", out var eidaBase) && eidaBase == "Il2Cpp.HeroItemDataAsset",
       "WeaponStaticDataAsset -> EquippableItemDataAsset -> HeroItemDataAsset");
@@ -554,7 +562,8 @@ using (var pe = new PEReader(s))
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");
     Check(userStrings.Contains("codex ARMAMENT-VIEW mapped"), "plugin logs codex ARMAMENT-VIEW mapped");
-    Check(userStrings.Any(u => u.StartsWith("boss-runes CODEX created")), "plugin logs boss-runes CODEX created");
+    Check(userStrings.Contains("CODEX") && userStrings.Any(u => u.StartsWith("boss-runes CODEX FAILED")) &&
+        userStrings.Contains(" created for '"), "plugin logs boss-runes CODEX grant");
     Check(strings.Contains("RebuildWeaponToArmamentLookup") && strings.Contains("TryGetArmamentRef"), "plugin references ArmamentSystem lookup methods");
     // T-014: the built DLL carries the table-driven reaction path (a DLL built before T-014 fails these).
     Check(userStrings.Contains(GestureReactions.FileName) && userStrings.Any(u => u.StartsWith("reaction minion entity=")),

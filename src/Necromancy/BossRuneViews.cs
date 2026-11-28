@@ -74,7 +74,7 @@ namespace Necromancy
                 _bossViewSession = session;
                 _bossViewContext = ctx;
                 bool runesPending = BossViews.Count + BossViewFailures.Count < session.Runes.Count;
-                bool codexPending = session.Codex != null && ((!session.Codex.ViewReady && !_bossCodexViewFailed) || !session.Codex.ArmamentViewMapped);
+                bool codexPending = session.Codex != null && !_bossCodexViewFailed && (!session.Codex.ViewReady || !session.Codex.ArmamentViewMapped);
                 if (!runesPending && !codexPending) return;
 
                 if (runesPending)

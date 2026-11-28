@@ -94,12 +94,7 @@ namespace Necromancy
             var weaponData = new WeaponData { Guid = codexGuid, Class = origWeapon.Class };
             var equipData = new EquipmentData { Guid = codexGuid, EquipType = origEquip.EquipType };
             var itemData = new ItemData { Guid = codexItemDataGuid, OldItemData = oldItem };
-            var commodity = new CommodityData
-            {
-                Guid = codexGuid, MaxItemsInStack = origCommodity.MaxItemsInStack, SalePrice = origCommodity.SalePrice,
-                ItemValue = origCommodity.ItemValue, CanBeSold = origCommodity.CanBeSold,
-                CanBeDestroyed = origCommodity.CanBeDestroyed, FilterType = origCommodity.FilterType,
-            };
+            var commodity = CloneCommodityData(codexGuid, origCommodity);
             var attachments = new ItemAttachments { Guid = codexGuid, OldItemId = oldItem };
 
             attachments.WeaponData = storage.Add(weaponData);
