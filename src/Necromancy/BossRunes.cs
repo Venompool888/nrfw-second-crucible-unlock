@@ -124,6 +124,9 @@ namespace Necromancy
                 foreach (string error in errors)
                     Write("boss-runes " + (fallback ? "file INVALID; using defaults: " :
                         error.Contains(" entrance: ", StringComparison.Ordinal) ? "entrance REJECTED " : "rule REJECTED ") + error);
+                if (fallback) return rules;
+                rules = BossRunePolicy.WithMissingDefaults(rules, out var added);
+                if (added.Length > 0) Write("boss-runes added " + added.Length + " default rune(s) missing from the file: " + string.Join(",", added));
                 return rules;
             }
             catch (Exception e)
@@ -416,7 +419,11 @@ namespace Necromancy
                         else
                         {
                             InventoryAPI.PreviewAwardItemImmediate(f, hero, id, 1, NewInventoryItemSource.Loot);
-                            Write(BossLabel(rule) + " GRANT '" + name + "'; loose count 0 -> " + InventoryAPI.GetItemMatchingCount(f, hero, id, true));
+                            int after = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
+                            Write(BossLabel(rule) + " GRANT '" + name + "'; loose count 0 -> " + after);
+                            // T-024: many runes at once can meet a full bag; not recorded, so a new Boss rune session (at the latest
+                            // the next game start) tries again. GrantAttempted keeps it from retrying every frame.
+                            if (after <= 0) { Write(BossLabel(rule) + " GRANT NOT ADDED (bag full?); not recorded, retried in a later session"); continue; }
                         }
                         _bossGranted = BossRunePolicy.AddGrant(_bossGranted, name, rule.Key);
                         Interlocked.Exchange(ref _bossGrantDirty, 1);

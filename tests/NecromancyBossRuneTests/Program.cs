@@ -10,7 +10,28 @@ internal static class Program
     private static int Main()
     {
         var defaults = BossRunePolicy.Parse(BossRunePolicy.DefaultJson, out var errors, out var fallback);
-        Check(!fallback && errors.Length == 0 && defaults.Length == 2 &&
+        Check(!fallback && errors.Length == 0 && defaults.Length == 21 &&
+              defaults.Select(r => r.Slot).SequenceEqual(Enumerable.Range(0, 21)) &&
+              defaults.All(r => r.Enabled && r.MaxActive == 1 && r.Icon == r.Key + ".png" && r.NameZh.EndsWith("召唤符文") &&
+                  r.NameEn.StartsWith("Rune of ") && r.DescZh.Length > 0 && r.DescEn.Length > 0) &&
+              defaults.Select(r => r.Npc).Distinct().Count() == 21 && defaults.Skip(2).All(r => r.Entrance == null), "T-024: 21 Boss runes, slots 0..20, one per NpcData");
+        Check(defaults[13] == new BossRuneRule("riven_twins", 13, 28886172581790096, true, 1, "riven_twins.png", "分裂双子召唤符文", "Rune of the Riven Twins",
+                  "在 8 米内的尸体上召出分裂双子为你作战（同时最多 1 个）。", "Summon the Riven Twins from a corpse within 8 meters to fight for you (maximum 1 active)."),
+              "T-024 rune text from the game's own Boss names");
+        {
+            // T-015's two-rune file: the 19 new defaults are appended; an old custom row keeps its key/slot and blocks the default it collides with.
+            var old = BossRunePolicy.Parse("[{\"key\":\"warrick\",\"slot\":0,\"npc\":\"2680182020363611965\",\"health_scale\":0.2}," +
+                                           "{\"key\":\"echo_knight\",\"slot\":1,\"npc\":\"790324362694538264\",\"enabled\":false}]", out _, out _);
+            var merged = BossRunePolicy.WithMissingDefaults(old, out var added);
+            Check(merged.Length == 21 && added.Length == 19 && added[0] == "echo_knight_mounted" && merged[0].HealthScale == 0.2 && !merged[1].Enabled &&
+                  merged.Select(r => r.Slot).Distinct().Count() == 21, "T-024: old file gets the 19 missing defaults, keeps its own rows");
+            var mine = BossRunePolicy.Parse("[{\"key\":\"darak\",\"slot\":200,\"npc\":\"1\"},{\"key\":\"mine\",\"slot\":13,\"npc\":\"2\"}]", out _, out _);
+            merged = BossRunePolicy.WithMissingDefaults(mine, out added);
+            Check(merged.Length == 21 && !added.Contains("darak") && !added.Contains("riven_twins") && merged.Count(r => r.Key == "darak") == 1 &&
+                  merged.Single(r => r.Key == "darak").Slot == 200, "T-024: a default whose key or slot is taken is not added");
+            Check(BossRunePolicy.WithMissingDefaults(defaults, out added).Length == 21 && added.Length == 0, "T-024: full default file adds nothing");
+        }
+        Check(!fallback && errors.Length == 0 &&
               defaults[0] == new BossRuneRule("warrick", 0, 2680182020363611965, true, 1, "warrick.png",
                   "沃里克召唤符文", "Rune of Warrick", "在 8 米内的尸体上召出沃里克为你作战（同时最多 1 个）。",
                   "Summon Warrick from a corpse within 8 meters to fight for you (maximum 1 active).") &&
