@@ -8,45 +8,59 @@ internal static class Program
 
     private static int Main()
     {
-        var maskLocalY = new LookVector4(-10f, -1f, 0f, 0f);
-        var maskUv = new LookVector4(0.25f, 0.25f, 0.04f, 0.14f);
-        var maskUv2 = new LookVector4(0.18f, 0.22f, -0.03f, 0.10f);
-        var raise = new MinionLookProfile(new(0.42f, 0.52f, 0.44f, 1f), new(0.02f, 0.16f, 0.06f, 0.5f),
-            new(1.0f, 16.0f, 5.5f, 1f), null,
-            1.0f, 0.65f, 1.5f, 1.6f, maskLocalY, maskUv, maskUv2, 0.82f);
-        var revive = new MinionLookProfile(new(0.38f, 0.48f, 0.56f, 1f), new(0.02f, 0.10f, 0.18f, 0.5f),
-            new(0.8f, 10.5f, 18.0f, 1f), null,
-            1.0f, 0.65f, 1.5f, 1.6f, maskLocalY, maskUv, maskUv2, 0.82f);
-        var expected = new MinionLookConfig(true, false, 5, raise, revive, raise);
+        var raise = new MinionLookProfile(
+            new(0.56f, 0.61f, 0.57f, 1f), new(0.01f, 0.035f, 0.015f, 0.30f), null, null,
+            0f, null, null, null, null, null, null, 0.92f,
+            new(0.035f, 0.20f, 0.075f, 1f), 5f, 0.65f,
+            new(3.5f, 42f, 14f, 1f), 2.5f, 0.09f,
+            new(0.12f, 0.75f, 0.28f, 1f), 10f);
+        var revive = new MinionLookProfile(
+            new(0.52f, 0.57f, 0.61f, 1f), new(0.01f, 0.025f, 0.035f, 0.30f), null, null,
+            0f, null, null, null, null, null, null, 0.92f,
+            new(0.04f, 0.14f, 0.17f, 1f), 4.5f, 0.60f,
+            new(3f, 22f, 28f, 1f), 2f, 0.08f,
+            new(0.12f, 0.48f, 0.60f, 1f), 8f);
+        var expected = new MinionLookConfig(true, false, true, 5, raise, revive, raise);
         var (defaults, warnings) = MinionLookPolicy.Parse(MinionLookPolicy.DefaultFileText);
         Check(defaults == expected && warnings.Count == 0, "shipped file parses to all defaults without warnings");
         Check(MinionLookPolicy.Parse("").Config == expected, "empty file uses defaults");
 
         var (none, noneWarnings) = MinionLookPolicy.Parse("raise.tint=none\nraise.overlay=none\nraise.effect_color=none\nraise.emissive=none\n" +
             "raise.effect_amount=none\nraise.effect_local_y=none\nraise.effect_rim_power=none\nraise.effect_opacity=none\n" +
-            "raise.effect_mask_local_y=none\nraise.effect_mask_uv=none\nraise.effect_mask_uv2=none\nraise.dithered_alpha=none");
-        Check(none.Raise == new MinionLookProfile(null, null, null, null, null, null, null, null, null, null, null, null) &&
+            "raise.effect_mask_local_y=none\nraise.effect_mask_uv=none\nraise.effect_mask_uv2=none\nraise.dithered_alpha=none\n" +
+            "raise.smoke_color=none\nraise.smoke_rate=none\nraise.smoke_scale=none\nraise.wisp_color=none\n" +
+            "raise.wisp_rate=none\nraise.wisp_scale=none\nraise.dust_color=none\nraise.dust_rate=none");
+        Check(none.Raise == new MinionLookProfile(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null) &&
               none.Revive == revive && noneWarnings.Count == 0,
             "none disables each property, without changing other profiles");
-        const string customText = "# comment\n\n LoOk = stock # inline\n BlooD = on\n REFRESH_SECONDS = 2.5\n" +
+        const string customText = "# comment\n\n LoOk = stock # inline\n BlooD = on\n VfX = off\n REFRESH_SECONDS = 2.5\n" +
             " ReViVe.TiNt = 1.25, 2.5, 3.75\nRevive.Overlay=0.25,0.5,0.75,0.125\nBoss.Emissive=1,2,3,4\nboss.effect_local_y=1.5\n" +
             "RaIsE.EfFeCt_RiM_PoWeR = 3.5\nrevive.EFFECT_OPACITY = 0.65\nboss.effect_mask_local_y = -1.5, 8.25, 0, 0\n" +
-            "raise.effect_mask_uv = 0.5, 0.5, -0.04, 0.05\nrevive.effect_mask_uv2 = 0.2, 0.3, 0.01, -0.02";
+            "raise.effect_mask_uv = 0.5, 0.5, -0.04, 0.05\nrevive.effect_mask_uv2 = 0.2, 0.3, 0.01, -0.02\n" +
+            "RaIsE.SmOkE_CoLoR = 0.1, 0.4, 0.2\nraise.SMOKE_RATE = 12.5\nraise.smoke_scale = 1.25\n" +
+            "revive.WISP_COLOR = 2, 18, 24, 0.8\nrevive.wisp_rate = 6.5\nrevive.wisp_scale = 0.15\n" +
+            "boss.DUST_COLOR = 0.2, 0.9, 0.3\nboss.dust_rate = 18";
         var (custom, customWarnings) = MinionLookPolicy.Parse(customText);
-        Check(!custom.Ghost && custom.Blood && custom.RefreshSeconds == 2.5f && customWarnings.Count == 0,
+        Check(!custom.Ghost && custom.Blood && !custom.Vfx && custom.RefreshSeconds == 2.5f && customWarnings.Count == 0,
             "mixed-case keys, comments and global overrides");
         Check(custom.Revive.Tint == new LookColor(1.25f, 2.5f, 3.75f, 1) && custom.Revive.Overlay == new LookColor(0.25f, 0.5f, 0.75f, 0.125f) &&
               custom.Boss.Emissive == new LookColor(1, 2, 3, 4) && custom.Boss.EffectLocalY == 1.5f &&
               custom.Raise.EffectRimPower == 3.5f && custom.Revive.EffectOpacity == 0.65f &&
               custom.Boss.EffectMaskLocalY == new LookVector4(-1.5f, 8.25f, 0, 0) &&
               custom.Raise.EffectMaskUv == new LookVector4(0.5f, 0.5f, -0.04f, 0.05f) &&
-              custom.Revive.EffectMaskUv2 == new LookVector4(0.2f, 0.3f, 0.01f, -0.02f),
-            "three-component color adds alpha, four-component color keeps it, and extra rim/mask keys parse");
+              custom.Revive.EffectMaskUv2 == new LookVector4(0.2f, 0.3f, 0.01f, -0.02f) &&
+              custom.Raise.SmokeColor == new LookColor(0.1f, 0.4f, 0.2f, 1) && custom.Raise.SmokeRate == 12.5f && custom.Raise.SmokeScale == 1.25f &&
+              custom.Revive.WispColor == new LookColor(2, 18, 24, 0.8f) && custom.Revive.WispRate == 6.5f && custom.Revive.WispScale == 0.15f &&
+              custom.Boss.DustColor == new LookColor(0.2f, 0.9f, 0.3f, 1) && custom.Boss.DustRate == 18f,
+            "three-component color adds alpha, four-component color keeps it, and extra rim/mask/vfx keys parse");
 
         var (limits, limitWarnings) = MinionLookPolicy.Parse("refresh_seconds=601\nraise.effect_amount=-1\nrevive.effect_amount=5\n" +
             "raise.effect_local_y=5\nrevive.effect_local_y=-1\nraise.effect_rim_power=-1\nrevive.effect_rim_power=20\n" +
             "raise.effect_opacity=-1\nrevive.effect_opacity=5\nraise.effect_mask_local_y=-200,200,-101,101\n" +
             "raise.effect_mask_uv=-99,99,-65,65\nrevive.effect_mask_uv2=70,-70,64,-64\n" +
+            "raise.smoke_rate=-1\nrevive.smoke_rate=99\nraise.smoke_scale=0\nrevive.smoke_scale=10\n" +
+            "raise.wisp_rate=-1\nrevive.wisp_rate=50\nraise.wisp_scale=0\nrevive.wisp_scale=5\n" +
+            "raise.dust_rate=-1\nrevive.dust_rate=100\n" +
             "raise.dithered_alpha=0\nrevive.dithered_alpha=2\nraise.tint=-1,65,0.5,100\nboss.tint=65,-1,80,-1");
         Check(limits.RefreshSeconds == 600 && MinionLookPolicy.Parse("refresh_seconds=-1").Config.RefreshSeconds == 0 && limitWarnings.Count == 0,
             "refresh clamps to 0–600 without warnings");
@@ -57,6 +71,11 @@ internal static class Program
         Check(limits.Raise.EffectMaskLocalY == new LookVector4(-100, 100, -100, 100), "mask local Y clamps to -100..100");
         Check(limits.Raise.EffectMaskUv == new LookVector4(-64, 64, -64, 64) &&
               limits.Revive.EffectMaskUv2 == new LookVector4(64, -64, 64, -64), "mask UV/UV2 clamp to -64..64");
+        Check(limits.Raise.SmokeRate == 0 && limits.Revive.SmokeRate == 40, "smoke rate clamps to 0–40");
+        Check(limits.Raise.SmokeScale == 0.1f && limits.Revive.SmokeScale == 3, "smoke scale clamps to 0.1–3");
+        Check(limits.Raise.WispRate == 0 && limits.Revive.WispRate == 30, "wisp rate clamps to 0–30");
+        Check(limits.Raise.WispScale == 0.02f && limits.Revive.WispScale == 1, "wisp scale clamps to 0.02–1");
+        Check(limits.Raise.DustRate == 0 && limits.Revive.DustRate == 60, "dust rate clamps to 0–60");
         Check(limits.Raise.DitheredAlpha == 0.05f && limits.Revive.DitheredAlpha == 1, "dithered alpha clamps to 0.05–1");
         Check(limits.Raise.Tint == new LookColor(0, 64, 0.5f, 64) && limits.Boss.Tint == new LookColor(64, 0, 64, 0), "color clamps RGBA to 0–64");
 
@@ -65,6 +84,9 @@ internal static class Program
                      ("raise.effect_rim_power", "false"), ("revive.effect_opacity", "NaN"),
                      ("raise.effect_mask_local_y", "1,2,3"), ("revive.effect_mask_uv", "1,2,3,4,5"),
                      ("boss.effect_mask_uv2", "1,xxx,3,4"), ("raise.effect_mask_uv", "1,2,NaN,4"), ("boss.effect_mask_local_y", "1,2,3,Infinity"),
+                     ("vfx", "maybe"), ("raise.smoke_color", "1,2"), ("revive.smoke_rate", "NaN"), ("boss.smoke_scale", "bad"),
+                     ("raise.wisp_color", "1,2,NaN"), ("revive.wisp_rate", "false"), ("boss.wisp_scale", "Infinity"),
+                     ("raise.dust_color", "1,2,3,4,5"), ("revive.dust_rate", "1e99"),
                      ("revive.dithered_alpha", "NaN"), ("raise.effect_local_y", "1e99"), ("refresh_seconds", "none"),
                      ("refresh_seconds", "1,5"), ("look", "purple"), ("blood", "true") })
         {
@@ -72,7 +94,7 @@ internal static class Program
             Check(fallback == expected && errors.Count == 1 && errors[0].Contains(key), "invalid value falls back: " + key + "=" + value);
         }
         var (duplicate, duplicateWarnings) = MinionLookPolicy.Parse("raise.effect_amount=2\nraise.effect_amount=bad\nblood=on");
-        Check(duplicate.Raise.EffectAmount == 1.0f && duplicate.Blood && duplicateWarnings.Count == 1, "invalid override resets only that key");
+        Check(duplicate.Raise.EffectAmount == 0f && duplicate.Blood && duplicateWarnings.Count == 1, "invalid override resets only that key");
         var (unknown, unknownWarnings) = MinionLookPolicy.Parse("shade=red\nboss.unknown=5");
         Check(unknown == expected && unknownWarnings.Count == 2 && unknownWarnings[0].Contains("shade") && unknownWarnings[1].Contains("boss.unknown"),
             "one warning per unknown key");

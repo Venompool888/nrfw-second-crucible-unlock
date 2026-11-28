@@ -29,7 +29,13 @@ namespace Necromancy
         {
             internal readonly List<LookOriginal> Originals = new();
             internal readonly List<LookExtraOriginal> ExtraOriginals = new();
+            internal readonly List<GameObject> VfxClones = new();
+            internal readonly List<Material> VfxMaterials = new();
+            internal bool VfxAttached;
         }
+
+        private static MinionLookProfile ProfileFor(string name) =>
+            name == "boss" ? _lookConfig.Boss : name == "revive" ? _lookConfig.Revive : _lookConfig.Raise;
 
         private readonly record struct LookOriginal(Renderer Renderer, ShaderPropertyIdColor? ColorProperty,
             ShaderPropertyIdFloat FloatProperty, Color Color, float Float);
@@ -71,7 +77,7 @@ namespace Necromancy
                 _lookConfig = MinionLookPolicy.Default;
                 Write("look config read failed; using defaults: " + e.GetType().Name + ": " + e.Message);
             }
-            Write(FormattableString.Invariant($"look config look={(_lookConfig.Ghost ? "ghost" : "stock")} blood={(_lookConfig.Blood ? "on" : "off")} refresh={_lookConfig.RefreshSeconds} warnings={warnings.Count}"));
+            Write(FormattableString.Invariant($"look config look={(_lookConfig.Ghost ? "ghost" : "stock")} blood={(_lookConfig.Blood ? "on" : "off")} vfx={(_lookConfig.Vfx ? "on" : "off")} refresh={_lookConfig.RefreshSeconds} warnings={warnings.Count}"));
             foreach (string warning in warnings) Write("look config warning " + warning);
             return true;
         }
@@ -92,8 +98,14 @@ namespace Necromancy
                 }
                 if (!_lookConfig.Ghost || (!first && !refresh)) return;
                 // A dying minion fades out through the same dithered alpha; a timed rewrite would pop it back in.
-                if (refresh && component.m_entityView?.TryCast<CharacterView>() is { IsDead: true }) return;
-                var profile = state.Profile == "boss" ? _lookConfig.Boss : state.Profile == "revive" ? _lookConfig.Revive : _lookConfig.Raise;
+                bool dead = component.m_entityView?.TryCast<CharacterView>() is { IsDead: true };
+                if (refresh && dead) return;
+                var profile = ProfileFor(state.Profile);
+                if (!refresh && !dead && _lookConfig.Vfx)
+                {
+                    if (_vfxPrefab == null) RequestMinionVfxPrefab();
+                    else if (!state.VfxAttached) AttachMinionVfx(state, profile);
+                }
                 var renderers = component.m_renderers;
                 var written = first && ++_lookApplyLogs <= 150 ? new Dictionary<string, string>() : null;
                 int skipped = 0;
@@ -248,6 +260,7 @@ namespace Necromancy
                     catch (Exception e) { Error("look restore extra", e); }
                 }
             }
+            CleanupMinionVfx(state);
             LookStates.Remove(key);
             if (++_lookRestoreLogs <= 150 && state.Component != null)
                 Write($"look RESTORE go={state.Component.gameObject.name} properties={restored}");
@@ -262,7 +275,11 @@ namespace Necromancy
         private static void PumpMinionLook(long now)
         {
             foreach (var pair in LookStates.ToArray())
-                if (pair.Value.Component == null) LookStates.Remove(pair.Key);
+                if (pair.Value.Component == null)
+                {
+                    CleanupMinionVfx(pair.Value);
+                    LookStates.Remove(pair.Key);
+                }
 
             if (now >= _nextLookCheck)
             {
@@ -274,10 +291,12 @@ namespace Necromancy
                     foreach (var pair in active) ApplyLook(pair.Value.Component);
                     _nextLookRefresh = now + _lookConfig.RefreshSeconds * 1000d;
                     Write("look RELOAD live minions=" + active.Length);
+                    PumpMinionVfx();
                     return;
                 }
             }
 
+            PumpMinionVfx();
             if (!_lookConfig.Ghost || _lookConfig.RefreshSeconds == 0 || now < _nextLookRefresh) return;
             _nextLookRefresh = now + _lookConfig.RefreshSeconds * 1000d;
             foreach (var state in LookStates.Values) ApplyLook(state.Component, refresh: true);

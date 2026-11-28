@@ -79,7 +79,8 @@ var explicitLayouts = new HashSet<string>();
 var types = new HashSet<string>();
 var bases = new Dictionary<string, string>();
 var assemblies = new List<string> { "Il2Cppmoon.quantum.forsaken", "Il2Cpp__forsaken", "Il2CppQuantum.Engine",
-    "Il2CppQuantum.Deterministic", "Il2CppInterop.Runtime", "Il2Cppmscorlib", "UnityEngine.CoreModule" };
+    "Il2CppQuantum.Deterministic", "Il2CppInterop.Runtime", "Il2Cppmscorlib", "UnityEngine.CoreModule",
+    "Unity.Addressables", "Unity.ResourceManager", "UnityEngine.ParticleSystemModule" };
 bool bossPng = File.Exists(Path.Combine(args[0], "UnityEngine.ImageConversionModule.dll"));
 if (bossPng) assemblies.Add("UnityEngine.ImageConversionModule");
 foreach (string assembly in assemblies)
@@ -159,6 +160,37 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
 })
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
         m.Args.SequenceEqual(parameters)) == 1, $"look extra call {type}.{name}({string.Join(",", parameters)}) -> {result}");
+
+const string Ps = "UnityEngine.ParticleSystem";
+const string Handle = "UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1";
+foreach (var (type, name, result, isStatic, parameters) in new[]
+{
+    ("UnityEngine.AddressableAssets.Addressables", "LoadAssetAsync", Handle + "<!!0>", true, new[] { "Il2CppSystem.Object" }),
+    (Handle, "get_IsDone", "System.Boolean", false, Array.Empty<string>()),
+    (Handle, "IsValid", "System.Boolean", false, Array.Empty<string>()),
+    (Handle, "get_Status", "UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationStatus", false, Array.Empty<string>()),
+    (Handle, "get_Result", "!0", false, Array.Empty<string>()),
+    (Ps, "get_main", Ps + "+MainModule", false, Array.Empty<string>()),
+    (Ps, "get_emission", Ps + "+EmissionModule", false, Array.Empty<string>()),
+    (Ps, "Play", "Void", false, new[] { "System.Boolean" }),
+    (Ps, "Stop", "Void", false, new[] { "System.Boolean", "UnityEngine.ParticleSystemStopBehavior" }),
+    (Ps, "Clear", "Void", false, new[] { "System.Boolean" }),
+    (Ps + "+MainModule", "set_loop", "Void", false, new[] { "System.Boolean" }),
+    (Ps + "+MainModule", "set_simulationSpace", "Void", false, new[] { "UnityEngine.ParticleSystemSimulationSpace" }),
+    (Ps + "+MainModule", "set_startSizeMultiplier", "Void", false, new[] { "System.Single" }),
+    (Ps + "+MainModule", "set_startLifetimeMultiplier", "Void", false, new[] { "System.Single" }),
+    (Ps + "+EmissionModule", "set_enabled", "Void", false, new[] { "System.Boolean" }),
+    (Ps + "+EmissionModule", "set_rateOverTime", "Void", false, new[] { Ps + "+MinMaxCurve" }),
+    (Material, ".ctor", "Void", false, new[] { Material }),
+    (Material, "SetColor", "Void", false, new[] { "System.Int32", Color }),
+    (Renderer, "set_sharedMaterial", "Void", false, new[] { Material }),
+    ("Il2CppMoon.Forsaken.CharacterView", "get_ViewEffects", "Il2CppMoon.Forsaken.CharacterViewEffects", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Spine4Joint", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Pelvis", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("UnityEngine.SkinnedMeshRenderer", "get_bones", Arrays + "Il2CppReferenceArray`1<UnityEngine.Transform>", false, Array.Empty<string>()),
+})
+    Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
+        m.Args.SequenceEqual(parameters)) == 1, $"look vfx call {type}.{name}({string.Join(",", parameters)}) -> {result}");
 
 void BossCall(string type, string name, string result, bool isStatic, params string[] parameters) =>
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
@@ -566,8 +598,8 @@ using (var pe = new PEReader(s))
     Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("NavMeshTrackerComponent"))),
         "plugin has no generic instantiation over NavMeshTrackerComponent");
     Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
-    foreach (string shaderProp in new[] { "_EffectRimPower", "_EffectOpacity", "_EffectMaskLocalY", "_EffectMaskUV", "_EffectMaskUV2" })
-        Check(userStrings.Contains(shaderProp), "plugin resolves look shader property '" + shaderProp + "'");
+    foreach (string shaderProp in new[] { "_EffectRimPower", "_EffectOpacity", "_EffectMaskLocalY", "_EffectMaskUV", "_EffectMaskUV2", "pooled_prefab_a1b6718c86a42414da2a92e41674369a", "_TintColor" })
+        Check(userStrings.Contains(shaderProp), "plugin resolves look shader/vfx string '" + shaderProp + "'");
     foreach (var (type, name, sig) in new[] {
 
         ("Il2CppQuantum.RunesAPI+Weapon", "ApplyRuneModification", "Il2CppQuantum.Frame,Il2CppQuantum.RuneModificationType,Il2CppQuantum.EntityRef,System.Int32,Il2CppQuantum.EntityRef,Il2CppQuantum.EntityRef"),

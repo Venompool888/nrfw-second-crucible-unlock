@@ -1,8 +1,8 @@
 # Version history
 
-## Necromancy 0.19.1-t017.5 (T-017 test build on main 0.19.1; renumbered at merge)
+## Necromancy 0.19.1-t017.6 (T-017 test build on main 0.19.1; renumbered at merge)
 
-- T-017: Reworked default ghost look toward an undead ghostly-green rim aesthetic (`_EffectRimPower`, `_EffectOpacity`, `_EffectMaskLocalY`, `_EffectMaskUV`, `_EffectMaskUV2` via per-material property blocks) with shader-verified HDR rim, full-height local-Y mask ramp, and subtle necrotic overlay lift, keeping hot-reloadable profiles and minion blood suppression; synced with main 0.19.1 (T-018 Echo Knight entrance, T-016 Boss-minion follow).
+- T-017: Switched default minion look from heavy painted shader glow to restrained pale/dark-ash corpse materials paired with skeletal black-green smoke, sparse ghostly-green wisp embers, and fine dust motes cloned from `PlaguePlasmaBoneParticles.prefab` (revived corpses use muted dark slate-teal), configurable and hot-reloadable via `UserData/NRFWNecromancyLook.cfg`.
 
 ## Main source — Third Crucible R17 integration, 2026-10-11
 

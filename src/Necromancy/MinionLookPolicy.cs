@@ -21,128 +21,183 @@ namespace Necromancy
         LookVector4? EffectMaskLocalY,
         LookVector4? EffectMaskUv,
         LookVector4? EffectMaskUv2,
-        float? DitheredAlpha);
+        float? DitheredAlpha,
+        LookColor? SmokeColor,
+        float? SmokeRate,
+        float? SmokeScale,
+        LookColor? WispColor,
+        float? WispRate,
+        float? WispScale,
+        LookColor? DustColor,
+        float? DustRate);
 
-    internal sealed record MinionLookConfig(bool Ghost, bool Blood, float RefreshSeconds,
+    internal sealed record MinionLookConfig(bool Ghost, bool Blood, bool Vfx, float RefreshSeconds,
         MinionLookProfile Raise, MinionLookProfile Revive, MinionLookProfile Boss);
 
     internal static class MinionLookPolicy
     {
-        private static readonly LookVector4 DefaultMaskLocalY = new(-10f, -1f, 0f, 0f);
-        private static readonly LookVector4 DefaultMaskUv = new(0.25f, 0.25f, 0.04f, 0.14f);
-        private static readonly LookVector4 DefaultMaskUv2 = new(0.18f, 0.22f, -0.03f, 0.10f);
-
         private static readonly MinionLookProfile Raise = new(
-            new(0.42f, 0.52f, 0.44f, 1f),
-            new(0.02f, 0.16f, 0.06f, 0.5f),
-            new(1.0f, 16.0f, 5.5f, 1f),
+            new(0.56f, 0.61f, 0.57f, 1f),
+            new(0.01f, 0.035f, 0.015f, 0.30f),
             null,
-            1.0f,
+            null,
+            0f,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            0.92f,
+            new(0.035f, 0.20f, 0.075f, 1f),
+            5f,
             0.65f,
-            1.5f,
-            1.6f,
-            DefaultMaskLocalY,
-            DefaultMaskUv,
-            DefaultMaskUv2,
-            0.82f);
+            new(3.5f, 42f, 14f, 1f),
+            2.5f,
+            0.09f,
+            new(0.12f, 0.75f, 0.28f, 1f),
+            10f);
 
         private static readonly MinionLookProfile Revive = new(
-            new(0.38f, 0.48f, 0.56f, 1f),
-            new(0.02f, 0.10f, 0.18f, 0.5f),
-            new(0.8f, 10.5f, 18.0f, 1f),
+            new(0.52f, 0.57f, 0.61f, 1f),
+            new(0.01f, 0.025f, 0.035f, 0.30f),
             null,
-            1.0f,
-            0.65f,
-            1.5f,
-            1.6f,
-            DefaultMaskLocalY,
-            DefaultMaskUv,
-            DefaultMaskUv2,
-            0.82f);
+            null,
+            0f,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            0.92f,
+            new(0.04f, 0.14f, 0.17f, 1f),
+            4.5f,
+            0.60f,
+            new(3f, 22f, 28f, 1f),
+            2f,
+            0.08f,
+            new(0.12f, 0.48f, 0.60f, 1f),
+            8f);
 
-        internal static readonly MinionLookConfig Default = new(true, false, 5, Raise, Revive, Raise);
+        internal static readonly MinionLookConfig Default = new(true, false, true, 5, Raise, Revive, Raise);
 
         internal const string DefaultFileText = @"# Minion appearance: ghost or stock.
 look = ghost
 # Allow minion blood buildup: off or on.
 blood = off
+# Skeletal smoke and wisp particles: on or off.
+vfx = on
 # Seconds between ghost material refreshes (0 disables refresh).
 refresh_seconds = 5
 
 # Raise base tint (RGB or RGBA, or none).
-raise.tint = 0.42,0.52,0.44,1
+raise.tint = 0.56,0.61,0.57,1
 # Raise overlay color.
-raise.overlay = 0.02,0.16,0.06,0.5
-# Raise effect glow color (HDR ghostly green rim).
-raise.effect_color = 1,16,5.5,1
+raise.overlay = 0.01,0.035,0.015,0.3
+# Raise effect glow color.
+raise.effect_color = none
 # Raise emissive color.
 raise.emissive = none
 # Raise effect strength.
-raise.effect_amount = 1
+raise.effect_amount = 0
 # Raise effect opacity along local Y.
-raise.effect_local_y = 0.65
-# Raise rim Fresnel power (higher tightens glow to edges).
-raise.effect_rim_power = 1.5
+raise.effect_local_y = none
+# Raise rim Fresnel power.
+raise.effect_rim_power = none
 # Raise effect opacity multiplier.
-raise.effect_opacity = 1.6
-# Raise effect mask local Y range (YMin, YMax, Z=sparkle/band, W).
-raise.effect_mask_local_y = -10,-1,0,0
+raise.effect_opacity = none
+# Raise effect mask local Y range (YMin, YMax, Z, W).
+raise.effect_mask_local_y = none
 # Raise effect mask UV (ScaleX, ScaleY, SpeedX, SpeedY).
-raise.effect_mask_uv = 0.25,0.25,0.04,0.14
+raise.effect_mask_uv = none
 # Raise effect secondary mask UV (ScaleX, ScaleY, SpeedX, SpeedY).
-raise.effect_mask_uv2 = 0.18,0.22,-0.03,0.1
+raise.effect_mask_uv2 = none
 # Raise dithered opacity (1 is opaque).
-raise.dithered_alpha = 0.82
+raise.dithered_alpha = 0.92
+# Raise skeletal smoke color / emission rate / scale.
+raise.smoke_color = 0.035,0.2,0.075,1
+raise.smoke_rate = 5
+raise.smoke_scale = 0.65
+# Raise ghostly wisp embers color / emission rate / scale.
+raise.wisp_color = 3.5,42,14,1
+raise.wisp_rate = 2.5
+raise.wisp_scale = 0.09
+# Raise fine necrotic dust color / emission rate.
+raise.dust_color = 0.12,0.75,0.28,1
+raise.dust_rate = 10
 
 # Revive base tint.
-revive.tint = 0.38,0.48,0.56,1
+revive.tint = 0.52,0.57,0.61,1
 # Revive overlay color.
-revive.overlay = 0.02,0.10,0.18,0.5
-# Revive effect glow color (HDR cold cyan-blue wraith rim).
-revive.effect_color = 0.8,10.5,18,1
+revive.overlay = 0.01,0.025,0.035,0.3
+# Revive effect glow color.
+revive.effect_color = none
 # Revive emissive color.
 revive.emissive = none
 # Revive effect strength.
-revive.effect_amount = 1
+revive.effect_amount = 0
 # Revive effect opacity along local Y.
-revive.effect_local_y = 0.65
+revive.effect_local_y = none
 # Revive rim Fresnel power.
-revive.effect_rim_power = 1.5
+revive.effect_rim_power = none
 # Revive effect opacity multiplier.
-revive.effect_opacity = 1.6
+revive.effect_opacity = none
 # Revive effect mask local Y range.
-revive.effect_mask_local_y = -10,-1,0,0
+revive.effect_mask_local_y = none
 # Revive effect mask UV.
-revive.effect_mask_uv = 0.25,0.25,0.04,0.14
+revive.effect_mask_uv = none
 # Revive effect secondary mask UV.
-revive.effect_mask_uv2 = 0.18,0.22,-0.03,0.1
+revive.effect_mask_uv2 = none
 # Revive dithered opacity (1 is opaque).
-revive.dithered_alpha = 0.82
+revive.dithered_alpha = 0.92
+# Revive skeletal smoke color / emission rate / scale.
+revive.smoke_color = 0.04,0.14,0.17,1
+revive.smoke_rate = 4.5
+revive.smoke_scale = 0.6
+# Revive ghostly wisp embers color / emission rate / scale.
+revive.wisp_color = 3,22,28,1
+revive.wisp_rate = 2
+revive.wisp_scale = 0.08
+# Revive fine necrotic dust color / emission rate.
+revive.dust_color = 0.12,0.48,0.6,1
+revive.dust_rate = 8
 
 # Boss summon base tint.
-boss.tint = 0.42,0.52,0.44,1
+boss.tint = 0.56,0.61,0.57,1
 # Boss summon overlay color.
-boss.overlay = 0.02,0.16,0.06,0.5
+boss.overlay = 0.01,0.035,0.015,0.3
 # Boss summon effect glow color.
-boss.effect_color = 1,16,5.5,1
+boss.effect_color = none
 # Boss summon emissive color.
 boss.emissive = none
 # Boss summon effect strength.
-boss.effect_amount = 1
+boss.effect_amount = 0
 # Boss summon effect opacity along local Y.
-boss.effect_local_y = 0.65
+boss.effect_local_y = none
 # Boss summon rim Fresnel power.
-boss.effect_rim_power = 1.5
+boss.effect_rim_power = none
 # Boss summon effect opacity multiplier.
-boss.effect_opacity = 1.6
+boss.effect_opacity = none
 # Boss summon effect mask local Y range.
-boss.effect_mask_local_y = -10,-1,0,0
+boss.effect_mask_local_y = none
 # Boss summon effect mask UV.
-boss.effect_mask_uv = 0.25,0.25,0.04,0.14
+boss.effect_mask_uv = none
 # Boss summon effect secondary mask UV.
-boss.effect_mask_uv2 = 0.18,0.22,-0.03,0.1
+boss.effect_mask_uv2 = none
 # Boss summon dithered opacity (1 is opaque).
-boss.dithered_alpha = 0.82
+boss.dithered_alpha = 0.92
+# Boss summon skeletal smoke color / emission rate / scale.
+boss.smoke_color = 0.035,0.2,0.075,1
+boss.smoke_rate = 5
+boss.smoke_scale = 0.65
+# Boss summon ghostly wisp embers color / emission rate / scale.
+boss.wisp_color = 3.5,42,14,1
+boss.wisp_rate = 2.5
+boss.wisp_scale = 0.09
+# Boss summon fine necrotic dust color / emission rate.
+boss.dust_color = 0.12,0.75,0.28,1
+boss.dust_rate = 10
 ";
 
         internal static string ProfileName(bool isBossAction, bool isReviveAction) => isBossAction ? "boss" : isReviveAction ? "revive" : "raise";
@@ -165,6 +220,7 @@ boss.dithered_alpha = 0.82
                 {
                     case "look": config = config with { Ghost = Choice("ghost", "stock", Default.Ghost) }; break;
                     case "blood": config = config with { Blood = Choice("on", "off", Default.Blood) }; break;
+                    case "vfx": config = config with { Vfx = Choice("on", "off", Default.Vfx) }; break;
                     case "refresh_seconds": config = config with { RefreshSeconds = Number(0, 600, Default.RefreshSeconds) }; break;
                     default:
                         int dot = key.IndexOf('.');
@@ -195,6 +251,14 @@ boss.dithered_alpha = 0.82
                         case "effect_mask_uv": return current with { EffectMaskUv = Vector4(-64, 64, defaults.EffectMaskUv) };
                         case "effect_mask_uv2": return current with { EffectMaskUv2 = Vector4(-64, 64, defaults.EffectMaskUv2) };
                         case "dithered_alpha": return current with { DitheredAlpha = OptionalNumber(0.05f, 1, defaults.DitheredAlpha) };
+                        case "smoke_color": return current with { SmokeColor = Color(defaults.SmokeColor) };
+                        case "smoke_rate": return current with { SmokeRate = OptionalNumber(0, 40, defaults.SmokeRate) };
+                        case "smoke_scale": return current with { SmokeScale = OptionalNumber(0.1f, 3, defaults.SmokeScale) };
+                        case "wisp_color": return current with { WispColor = Color(defaults.WispColor) };
+                        case "wisp_rate": return current with { WispRate = OptionalNumber(0, 30, defaults.WispRate) };
+                        case "wisp_scale": return current with { WispScale = OptionalNumber(0.02f, 1, defaults.WispScale) };
+                        case "dust_color": return current with { DustColor = Color(defaults.DustColor) };
+                        case "dust_rate": return current with { DustRate = OptionalNumber(0, 60, defaults.DustRate) };
                         default: Unknown(); return current;
                     }
                 }
