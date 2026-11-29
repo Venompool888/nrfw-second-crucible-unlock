@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.9.17-third-trial-candidate-r17", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.9.17-t027.1", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -108,13 +108,14 @@ namespace CrucibleUnlock
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.9.17-third-trial-candidate-r17 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.9.17-t027.1 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
             LoggerInstance.Msg("guard_broken_warrick_music = True（内置）");
             LoggerInstance.Msg("trace_boss_motion = False（内置）");
             LoggerInstance.Msg("third_trial = True（候选版内置；10种恢复敌人；沿用正式版固定修复）");
+            LoggerInstance.Msg("fourth_trial = True（直通背誓人 BossRush 测试入口，T-027）；broken_vow_complete = True");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
@@ -180,6 +181,18 @@ namespace CrucibleUnlock
                     EnemyRestorationRuntime.StopWithoutUnityReads();
                     LoggerInstance.Error("[third-trial] installation failed; third route sealed: " + thirdError);
                 }
+                try
+                {
+                    FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
+                        message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
+                    FourthTrialRuntime.Install();
+                }
+                catch (Exception fourthError)
+                {
+                    FourthTrialRuntime.Fail("module installation: " + fourthError);
+                    FourthTrialEntry.StopWithoutUnityReads();
+                    LoggerInstance.Error("[fourth-trial] installation failed; fourth route sealed: " + fourthError);
+                }
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
@@ -195,6 +208,7 @@ namespace CrucibleUnlock
         {
             EnemyRestorationRuntime.PumpCurrentViews();
             ThirdTrialEntry.Flush();
+            FourthTrialEntry.Flush();
             BowgunInputRepair.UpdateLocalHero();
             TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
             if (_runtimeActive) RuntimeUnlock.Flush();
@@ -250,7 +264,10 @@ namespace CrucibleUnlock
             ThirdTrialSpawning.StopWithoutNativeReads();
             ThirdTrialRuntime.StopWithoutNativeReads();
             EnemyRestorationRuntime.StopWithoutUnityReads();
+            FourthTrialEntry.StopWithoutUnityReads();
+            FourthTrialRuntime.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
+            FourthTrialEntry.Flush();
             WarrickPhase2TargetRepair.StopWithoutUnityReads();
             if (_runtimeActive) RuntimeUnlock.Flush();
             if (_motionSink != null)

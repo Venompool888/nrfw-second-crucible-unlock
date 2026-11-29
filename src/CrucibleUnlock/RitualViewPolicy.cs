@@ -10,5 +10,9 @@ namespace CrucibleUnlock
             int templates, bool sameScene, bool thirdEnabled) => thirdEnabled &&
             action == TrialRepairPolicy.OfferingGuid && bowlData == BowlDataGuid &&
             bowl == "thirdStatueBowlInteraction" && missingView && bound && templates == 1 && sameScene;
+        public static bool ShouldCreateFourth(long action, long bowlData, string bowl, bool missingView, bool bound,
+            int templates, bool sameScene, bool fourthEnabled) => fourthEnabled &&
+            action == TrialRepairPolicy.OfferingGuid && bowlData == BowlDataGuid &&
+            bowl == FourthTrialPolicy.BowlName && missingView && bound && templates == 1 && sameScene;
     }
 }

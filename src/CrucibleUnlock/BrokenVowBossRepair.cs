@@ -7,25 +7,28 @@ using Il2CppMoon.Forsaken;
 
 namespace CrucibleUnlock
 {
-    // The configured executioner director has no native health-data implementation.
-    // Supply its single NPC's real health to the existing boss HUD and increase only
-    // that instance's simulation HP. No game asset or save is changed.
+    // Supplies Broken Vow's HUD/healthbar strategy, boss stat/resistance scaling,
+    // HUD localized name fix, and installs BrokenVowCompleteRepair for native assets.
+    // Supports both Second Trial and Fourth Trial direct portal.
     internal static class BrokenVowBossRepair
     {
         private static bool _enabled;
         private static int _errors;
+        private static string _lastNameApplied;
+        private static ulong _lastLoggedHpEntity;
 
         internal static void Install()
         {
             var owner = new PatchOwner("NRFW.CrucibleUnlock.BrokenVowBoss");
             try
             {
+                BrokenVowCompleteRepair.Install(owner);
                 TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "TryGetBattleHealthData",
                     new[] { typeof(Frame), typeof(BossBattleHealthData).MakeByRefType() },
                     typeof(BrokenVowBossRepair), postfix: nameof(BattleHealth), returnType: typeof(bool));
                 TrialRepairLog.Patch(owner, typeof(StatsComponent), "GetStat",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(StatType), typeof(StatModification) },
-                    typeof(BrokenVowBossRepair), postfix: nameof(MaxHp), returnType: typeof(FP));
+                    typeof(BrokenVowBossRepair), postfix: nameof(AdjustStats), returnType: typeof(FP));
                 TrialRepairLog.Patch(owner, typeof(NpcAPI), "IsBoss",
                     new[] { typeof(Frame), typeof(EntityRef) },
                     typeof(BrokenVowBossRepair), postfix: nameof(IsBoss), returnType: typeof(bool));
@@ -40,8 +43,10 @@ namespace CrucibleUnlock
                     new[] { typeof(Frame), typeof(int) },
                     typeof(BrokenVowBossRepair), postfix: nameof(HudEntity), returnType: typeof(EntityRef));
                 _errors = 0;
+                _lastNameApplied = null;
+                _lastLoggedHpEntity = 0;
                 _enabled = true;
-                TrialRepairLog.Write("[broken-vow] installed director HUD, overhead visibility, boss identity and final MaxHealth hooks; multiplier=1.5");
+                TrialRepairLog.Write("[broken-vow] installed director HUD, name mapping, overhead visibility, boss identity and boss stat/resistance scaling (HP x1.75, Dmg +15%, StatusResist x2, PoiseDef +1.0, PoiseDmg +0.5)");
             }
             catch { _enabled = false; owner.UnpatchSelf(); throw; }
         }
@@ -49,7 +54,7 @@ namespace CrucibleUnlock
         private static bool InTrial(Frame frame)
         {
             return frame != null && InfiniteDungeonAPI.IsCrucibleRunInProgress(frame) &&
-                   InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value == TrialRepairPolicy.PlaylistGuid;
+                   FourthTrialPolicy.IsBossRushPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value);
         }
 
         private static EntityRef Target(Frame frame) => frame.GetNpcEntity(new PureId(BrokenVowBossPolicy.InstanceGuid));
@@ -76,18 +81,40 @@ namespace CrucibleUnlock
             {
                 var strategy = __instance.m_currentViewStrategy;
                 if (strategy == null || strategy.BossBattleZoneId != BrokenVowBossPolicy.DirectorZoneGuid ||
-                    !InTrial(__0) || strategy.TryCast<NoBossHealthBarStrategy>() == null) return;
-                var entity = Target(__0);
-                if (entity.Raw == 0 || !__0.Has<HealthComponent>(entity)) return;
-                var health = __0.Get<HealthComponent>(entity);
-                if (health == null || health.Amount.RawValue <= 0) return;
-                var coordinator = strategy.AiCoordinatorRef;
-                var replacement = new SingleBossHealthBarStrategy();
-                __instance.ReleaseViewStrategy();
-                __instance.m_currentViewStrategy = replacement;
-                replacement.Initialize(__instance, BrokenVowBossPolicy.DirectorZoneGuid, coordinator);
-                TrialRepairLog.Write("[broken-vow] HUD_STRATEGY NoBoss->SingleBoss; zone=" +
-                    BrokenVowBossPolicy.DirectorZoneGuid + "; entity=" + entity.Raw);
+                    !InTrial(__0)) return;
+                if (strategy.TryCast<NoBossHealthBarStrategy>() != null)
+                {
+                    var entity = Target(__0);
+                    if (entity.Raw == 0 || !__0.Has<HealthComponent>(entity)) return;
+                    var health = __0.Get<HealthComponent>(entity);
+                    if (health == null || health.Amount.RawValue <= 0) return;
+                    var coordinator = strategy.AiCoordinatorRef;
+                    var replacement = new SingleBossHealthBarStrategy();
+                    __instance.ReleaseViewStrategy();
+                    __instance.m_currentViewStrategy = replacement;
+                    replacement.Initialize(__instance, BrokenVowBossPolicy.DirectorZoneGuid, coordinator);
+                    TrialRepairLog.Write("[broken-vow] HUD_STRATEGY NoBoss->SingleBoss; zone=" +
+                        BrokenVowBossPolicy.DirectorZoneGuid + "; entity=" + entity.Raw);
+                }
+
+                var groups = __instance.ViewElementGroups;
+                if (groups == null) return;
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    var label = groups[i]?.BossName;
+                    if (label == null) continue;
+                    string original = label.text;
+                    string corrected = BrokenVowBossPolicy.ResolveName(strategy.BossBattleZoneId, true, original);
+                    if (corrected == original) continue;
+                    label.text = corrected;
+                    string applied = strategy.BossBattleZoneId + ":" + corrected;
+                    if (applied != _lastNameApplied)
+                    {
+                        _lastNameApplied = applied;
+                        TrialRepairLog.Write("[broken-vow] NAME_APPLIED zone=" + strategy.BossBattleZoneId +
+                            "; original=" + original + "; name=" + corrected);
+                    }
+                }
             }
             catch (Exception e) { Error("view-hud", e); }
         }
@@ -136,8 +163,9 @@ namespace CrucibleUnlock
             if (!_enabled || __result || __instance == null || __0 == null) return;
             try
             {
-                if (!InTrial(__0) || !BrokenVowBossPolicy.MatchesDirector(true,
-                    TrialRepairPolicy.PlaylistGuid, __instance.StrategyData.Id.Value) ||
+                if (!InTrial(__0)) return;
+                long sourcePlaylist = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
+                if (!BrokenVowBossPolicy.MatchesDirector(true, sourcePlaylist, __instance.StrategyData.Id.Value) ||
                     __instance.GetBattleState(__0) != BossBattleState.Pending) return;
                 EntityRef entity = Target(__0);
                 if (entity.Raw == 0 || !__0.Has<HealthComponent>(entity)) return;
@@ -151,23 +179,31 @@ namespace CrucibleUnlock
             catch (Exception e) { Error("hud", e); }
         }
 
-        // HealthSystem.OnStatsUpdate reads GetStat(MaxHealth) into the component.
-        // Scale the computed result, never a stored value: repeated updates cannot compound.
-        private static void MaxHp(Frame __0, EntityRef __1, StatType __2, ref FP __result)
+        // Adjusts computed stat outputs without mutating underlying components so repeated evaluations never compound.
+        private static void AdjustStats(Frame __0, EntityRef __1, StatType __2, ref FP __result)
         {
-            if (!_enabled || __0 == null || __2 != StatType.MaxHealth || __result.RawValue <= 0) return;
+            if (!_enabled || __0 == null) return;
             try
             {
+                int stat = (int)__2;
+                if (stat != BrokenVowBossPolicy.StatMaxHealth &&
+                    stat != BrokenVowBossPolicy.StatDamage &&
+                    stat != BrokenVowBossPolicy.StatPoiseDamage &&
+                    stat != BrokenVowBossPolicy.StatBuildupThresholdCoefficient &&
+                    stat != BrokenVowBossPolicy.StatPoiseDefense) return;
                 if (!InTrial(__0) || !IsTargetEntity(__0, __1)) return;
                 long original = __result.RawValue;
-                long scaled = BrokenVowBossPolicy.ScaleHealthRaw(original);
+                long scaled = BrokenVowBossPolicy.ScaleStatRaw(stat, original);
                 if (scaled == original) return;
                 __result.RawValue = scaled;
-                if (__0.IsVerified)
-                    TrialRepairLog.Write("[broken-vow] MAX_HP entity=" + __1.Raw +
-                        "; originalRaw=" + original + "; scaledRaw=" + scaled);
+                if (stat == BrokenVowBossPolicy.StatMaxHealth && __0.IsVerified && _lastLoggedHpEntity != __1.Raw)
+                {
+                    _lastLoggedHpEntity = __1.Raw;
+                    TrialRepairLog.Write("[broken-vow] STATS_APPLIED entity=" + __1.Raw +
+                        "; hpOriginalRaw=" + original + "; hpScaledRaw=" + scaled);
+                }
             }
-            catch (Exception e) { Error("max-hp", e); }
+            catch (Exception e) { Error("stats", e); }
         }
 
         private static void Error(string stage, Exception error)

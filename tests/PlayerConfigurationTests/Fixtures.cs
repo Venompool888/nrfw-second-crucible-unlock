@@ -62,10 +62,10 @@ namespace CrucibleUnlock
     internal static class Boundary
     {
         public static readonly List<string> Calls = new List<string>();
-        public static bool RejectBuild, RejectRuntime, RejectHud;
+        public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth;
         public static int ConfiguredWeaponClass;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; ConfiguredWeaponClass = -1; }
+        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; ConfiguredWeaponClass = -1; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -148,6 +148,23 @@ namespace CrucibleUnlock
         public static void Install(string directory, bool attachSimulationHook) { Boundary.Install("enemy-restoration"); }
         public static void PumpCurrentViews() { Boundary.Install("enemy-pump"); }
         public static void StopWithoutUnityReads() { Boundary.Install("enemy-stop"); }
+    }
+    internal static class FourthTrialEntry
+    {
+        public static void Install(Func<object, object> resolve, Action<string> log, Action<string> error)
+        {
+            Boundary.Install("fourth-entry");
+            if (Boundary.RejectFourth) throw new InvalidOperationException("fixture fourth installation failed");
+        }
+        public static void Flush() { Boundary.Install("fourth-flush"); }
+        public static void StopWithoutUnityReads() { Boundary.Install("fourth-entry-stop"); }
+    }
+    internal static class FourthTrialRuntime
+    {
+        public static object ResolveReadyPlaylist(object frame) => null;
+        public static void Install() { Boundary.Install("fourth-runtime"); }
+        public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
     }
     internal static class BowgunInputRepair
     {
