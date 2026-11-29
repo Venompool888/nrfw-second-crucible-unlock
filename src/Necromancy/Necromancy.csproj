@@ -2,8 +2,8 @@
   <!-- 死灵起尸恢复插件：独立 DLL，不依赖 CrucibleUnlock。 -->
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework><PlatformTarget>x64</PlatformTarget>
-    <AssemblyName>NRFWNecromancy</AssemblyName><RootNamespace>Necromancy</RootNamespace><Version>0.20.1</Version>
-    <InformationalVersion>0.20.1-t013</InformationalVersion>
+    <AssemblyName>NRFWNecromancy</AssemblyName><RootNamespace>Necromancy</RootNamespace><Version>0.21.1</Version>
+    <InformationalVersion>0.21.1-t013</InformationalVersion>
     <LangVersion>latest</LangVersion><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath><DebugType>none</DebugType>
   </PropertyGroup>
@@ -26,5 +26,8 @@
     <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>../../vendor/generated/Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonType"><HintPath>../../vendor/generated/Il2Cpp__moonType.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Addressables"><HintPath>../../vendor/generated/Unity.Addressables.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.ResourceManager"><HintPath>../../vendor/generated/Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>../../vendor/generated/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>
