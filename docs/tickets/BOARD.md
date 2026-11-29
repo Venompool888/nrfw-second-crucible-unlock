@@ -4,10 +4,11 @@
 
 状态：待审批 → 待做 → 进行中 → 测试中 → 已合入 → 试玩验证通过。审批通过前不动工。
 
-## 待审批（2）
+## 待审批（3）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
+| [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） |
 | [T-023](T-023.md) | [#38](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/38) | feature | P2 | necromancy | 死灵法典副手装备（套用治疗宝典模组与动作、自带沃里克/回声骑士符文、自定义图标与召唤抬手动作） |
 | [T-022](T-022.md) | [#37](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/37) | bug | P3 | necromancy | Boss 随从跟随的收尾：`IDLE-FOLLOW` 距离按编队算，减少兜底传送 |
 
