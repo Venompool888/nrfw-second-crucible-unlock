@@ -1,0 +1,181 @@
+using System;
+using EchoCombo;
+
+internal static class Program
+{
+    private static int _passed;
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException("FAIL: " + name);
+        _passed++;
+    }
+
+    private static void CheckClose(double actual, double expected, string name)
+    {
+        if (Math.Abs(actual - expected) > 1e-4)
+            throw new InvalidOperationException($"FAIL {name}: expected {expected}, got {actual}");
+        _passed++;
+    }
+
+    public static int Main()
+    {
+        TestDefaultConfig();
+        TestDirectStudioJsonExport();
+        TestRejectsInvalidConfigs();
+        TestLandingAndQuaternionMath();
+        TestStateMachineHappyPath();
+        TestStateMachineEdgeCases();
+        Console.WriteLine($"PASS: EchoComboTests {_passed}/{_passed} checks passed.");
+        return 0;
+    }
+
+    private static void TestDefaultConfig()
+    {
+        var table = EchoComboPolicy.ParseConfig(EchoComboPolicy.DefaultConfigJson);
+        Check(table.Errors.Length == 0, "default config has zero parse errors");
+        Check(table.Rules.Length == 1, "default config has 1 rule");
+        var r = table.Rules[0];
+        Check(r.Name == "测试", "default rule name matches");
+        CheckClose(r.Chance, 1.0, "default chance 1.0");
+        CheckClose(r.CooldownSeconds, 8.0, "default cooldown 8.0");
+        Check(r.OpenerGuid == 2814110073010214213L, "opener maps to echoKnightAttackDAttackData");
+        Check(r.Steps.Length == 5, "5 enabled steps");
+        Check(r.Steps[0].Kind == ComboNodeKind.Move && Math.Abs(r.Steps[0].EndSec - 1.687) < 1e-4, "opener cut at 1.687s");
+        Check(r.Steps[1].Kind == ComboNodeKind.BlinkOut, "step 1 is blink_out");
+        Check(r.Steps[2].Kind == ComboNodeKind.Wait && Math.Abs(r.Steps[2].Duration - 1.0) < 1e-4, "step 2 is wait 1.0s");
+        Check(r.Steps[3].Kind == ComboNodeKind.BlinkIn && r.Steps[3].PositionMode == BlinkPositionMode.TargetRelative, "step 3 is blink_in target_relative");
+        Check(r.Steps[4].Kind == ComboNodeKind.Move && r.Steps[4].ActionGuid == 2908228002438339425L, "step 4 maps to echoKnightAttackAAttackData");
+        CheckClose(r.Steps[4].StartSec, 0.612, "follow-up startSec 0.612");
+        Check(EchoComboPolicy.IsEchoKnightNpc(790324362694538264L), "recognizes main Echo Knight NPC");
+        Check(EchoComboPolicy.IsEchoKnightNpc(3396401964116667469L), "recognizes plagued Echo Knight NPC");
+        Check(!EchoComboPolicy.IsEchoKnightNpc(123456L), "rejects unrelated NPC");
+    }
+
+    private static void TestDirectStudioJsonExport()
+    {
+        string studioJson = @"{
+          ""schemaVersion"": 1,
+          ""name"": ""直导测试"",
+          ""arena"": { ""startPos"": { ""x"": 0, ""z"": -3, ""yawDeg"": 0 }, ""targetPos"": { ""x"": 0, ""z"": 3 } },
+          ""nodes"": [
+            { ""id"": ""m1"", ""type"": ""move"", ""enabled"": true, ""clipName"": ""attackDashForwardD1Step"", ""startSec"": 0, ""endSec"": 1.5 },
+            { ""id"": ""muted"", ""type"": ""move"", ""enabled"": false, ""clipName"": ""attackB"", ""startSec"": 0, ""endSec"": 2.0 },
+            { ""id"": ""bo"", ""type"": ""blink_out"", ""enabled"": true, ""vfxDuration"": 0.22 },
+            { ""id"": ""w"", ""type"": ""wait"", ""enabled"": true, ""duration"": 1.2 },
+            { ""id"": ""bi"", ""type"": ""blink_in"", ""enabled"": true, ""positionMode"": ""target_relative"", ""offsetX"": 0, ""offsetZ"": 2.8, ""faceTarget"": true },
+            { ""id"": ""m2"", ""type"": ""move"", ""enabled"": true, ""clipName"": ""attackAoEE"", ""startSec"": 0.85, ""endSec"": 4.6 }
+          ]
+        }";
+        var table = EchoComboPolicy.ParseConfig(studioJson);
+        Check(table.Errors.Length == 0, "direct studio export parses cleanly");
+        Check(table.Rules.Length == 1 && table.Rules[0].Steps.Length == 5, "disabled node filtered out leaving 5 steps");
+        Check(table.Rules[0].Steps[4].ActionGuid == 2209306885487320688L, "attackAoEE maps to echoKnightAttackEAttackData");
+    }
+
+    private static void TestRejectsInvalidConfigs()
+    {
+        Check(EchoComboPolicy.ParseConfig("").Errors.Length > 0, "rejects empty json");
+        Check(EchoComboPolicy.ParseConfig("{ bad json").Errors.Length > 0, "rejects syntax error json");
+        Check(EchoComboPolicy.ParseConfig(@"{""nodes"":[{""type"":""blink_out""}]}").Errors.Length > 0, "rejects non-move opener");
+        Check(EchoComboPolicy.ParseConfig(@"{""nodes"":[{""type"":""move"",""clipName"":""nonExistentClip"",""startSec"":0,""endSec"":1}]}").Errors.Length > 0, "rejects unknown clipName");
+        Check(EchoComboPolicy.ParseConfig(@"{""nodes"":[{""type"":""move"",""clipName"":""attackB"",""startSec"":2,""endSec"":1}]}").Errors.Length > 0, "rejects endSec <= startSec");
+        Check(EchoComboPolicy.ParseConfig(@"{""nodes"":[{""type"":""move"",""clipName"":""attackB"",""startSec"":0,""endSec"":1},{""type"":""wait"",""duration"":-1}]}").Errors.Length > 0, "rejects negative wait duration");
+        Check(EchoComboPolicy.ParseConfig(@"{""combos"":[{""name"":""badChance"",""chance"":1.5,""nodes"":[{""type"":""move"",""clipName"":""attackB""}]}]}").Errors.Length > 0, "rejects chance > 1");
+    }
+
+    private static void TestLandingAndQuaternionMath()
+    {
+        // Target at (0,3) facing -Z (0,-1): behind is +Z, front is -Z, left is +X, right is -X.
+        var behind = new ComboStep { Kind = ComboNodeKind.BlinkIn, PositionMode = BlinkPositionMode.TargetRelative, OffsetX = 0, OffsetZ = 2.8, FaceTarget = true };
+        var r1 = EchoComboPolicy.ComputeBlinkLanding(behind, 0, -2, 0, 0, 3, 0, -1);
+        CheckClose(r1.X, 0.0, "behind X");
+        CheckClose(r1.Z, 5.8, "behind Z");
+        CheckClose(Math.Abs(r1.YawRad), Math.PI, "behind faces -Z toward target");
+
+        var left = new ComboStep { Kind = ComboNodeKind.BlinkIn, PositionMode = BlinkPositionMode.TargetRelative, OffsetX = 3.0, OffsetZ = 0, FaceTarget = true };
+        var r2 = EchoComboPolicy.ComputeBlinkLanding(left, 0, -2, 0, 0, 3, 0, -1);
+        CheckClose(r2.X, 3.0, "left X");
+        CheckClose(r2.Z, 3.0, "left Z");
+        CheckClose(r2.YawRad, -Math.PI / 2, "left faces -X toward target");
+
+        var vanishRel = new ComboStep { Kind = ComboNodeKind.BlinkIn, PositionMode = BlinkPositionMode.VanishRelative, OffsetX = 0, OffsetZ = 2.0, FaceTarget = false, YawDeg = 90 };
+        var r3 = EchoComboPolicy.ComputeBlinkLanding(vanishRel, 1, 2, 0, 0, 0, 0, -1);
+        CheckClose(r3.X, 1.0, "vanishRel X");
+        CheckClose(r3.Z, 4.0, "vanishRel Z");
+        CheckClose(r3.YawRad, Math.PI / 2, "explicit yawDeg 90");
+
+        var q = EchoComboPolicy.YawToQuaternionRaw(Math.PI / 2);
+        double norm = Math.Sqrt(Math.Pow(q.Y / 65536.0, 2) + Math.Pow(q.W / 65536.0, 2));
+        CheckClose(norm, 1.0, "quaternion is unit length");
+    }
+
+    private static void TestStateMachineHappyPath()
+    {
+        var rule = EchoComboPolicy.ParseConfig(EchoComboPolicy.DefaultConfigJson).Rules[0];
+        long t0 = 100L << 16;
+        var run = new EchoComboRun(rule, t0);
+
+        // Before 1.687s -> Wait
+        var a1 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(0.8), true, true);
+        Check(a1.Command == RunCommandKind.Wait && !run.IsHidden, "mid-opener waits visibly");
+
+        // At 1.687s -> AbortAndEnterHidden
+        var a2 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(1.69), true, true);
+        Check(a2.Command == RunCommandKind.AbortAndEnterHidden && run.IsHidden, "cut triggers hide");
+
+        // During 1.0s wait -> HoldHidden
+        var a3 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(2.10), true, false);
+        Check(a3.Command == RunCommandKind.HoldHidden && run.IsHidden, "wait holds hidden");
+
+        // Wait finishes -> ExitHiddenTeleportAndAdvance
+        var a4 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(2.70), true, false);
+        Check(a4.Command == RunCommandKind.ExitHiddenTeleportAndAdvance && !run.IsHidden && a4.BlinkInStep != null, "wait end triggers blink_in");
+
+        // Next tick -> ExecuteMove(2908228002438339425, 0.612s)
+        var a5 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(2.72), true, false);
+        Check(a5.Command == RunCommandKind.ExecuteMove && a5.ActionGuid == 2908228002438339425L, "triggers follow-up swipe");
+        CheckClose(a5.StartRaw / 65536.0, 0.612, "follow-up starts at 0.612s");
+
+        // Running cleanly during follow-up
+        var a6 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(4.0), true, true);
+        Check(a6.Command == RunCommandKind.Wait, "follow-up executing");
+
+        // Follow-up ends early -> Finish done
+        var a7 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(5.0), true, false);
+        Check(a7.Command == RunCommandKind.Finish && a7.Reason == "done", "finishes cleanly");
+    }
+
+    private static void TestStateMachineEdgeCases()
+    {
+        var rule = EchoComboPolicy.ParseConfig(EchoComboPolicy.DefaultConfigJson).Rules[0];
+        long t0 = 50L << 16;
+
+        // Opener interrupted externally (e.g. parried) after grace period
+        var r1 = new EchoComboRun(rule, t0);
+        var c1 = r1.Tick(t0 + EchoComboPolicy.SecondsRaw(0.30), true, false);
+        Check(c1.Command == RunCommandKind.Finish && c1.Reason == "opener interrupted", "early parry cancels combo");
+
+        // Entity dies while hidden
+        var r2 = new EchoComboRun(rule, t0);
+        r2.Tick(t0 + EchoComboPolicy.SecondsRaw(1.70), true, true);
+        var c2 = r2.Tick(t0 + EchoComboPolicy.SecondsRaw(2.00), false, false);
+        Check(c2.Command == RunCommandKind.Finish && c2.Reason == "entity gone", "death ends run cleanly");
+
+        // Timeout safety
+        var r3 = new EchoComboRun(rule, t0);
+        var c3 = r3.Tick(t0 + EchoComboPolicy.SecondsRaw(26.0), true, true);
+        Check(c3.Command == RunCommandKind.Finish && c3.Reason == "combo timed out", "safety timeout triggers");
+
+        // Clock backwards
+        var r4 = new EchoComboRun(rule, t0);
+        var c4 = r4.Tick(t0 - 100, true, true);
+        Check(c4.Command == RunCommandKind.Finish && c4.Reason == "clock went backwards", "clock backwards handled");
+
+        // Cooldown & deterministic chance
+        Check(!EchoComboPolicy.CooldownElapsed(100L << 16, 105L << 16, 8.0), "cooldown blocks inside 8s");
+        Check(EchoComboPolicy.CooldownElapsed(100L << 16, 108L << 16, 8.0), "cooldown opens at 8s");
+        Check(EchoComboPolicy.ShouldTrigger(42UL, 100L << 16, 1.0), "chance 1.0 always triggers");
+        Check(!EchoComboPolicy.ShouldTrigger(42UL, 100L << 16, 0.0), "chance 0.0 never triggers");
+    }
+}
