@@ -24,13 +24,14 @@ namespace Necromancy
         // Shipped raiseMinion gives a Boss 0.1 of its health; maintainer asked for lower (2026-11-28).
         internal const double DefaultHealthScale = 0.05, MinHealthScale = 0.01, MaxHealthScale = 1.0;
         internal const string TomeGrantKey = "@tome";   // not a valid rule key, so it cannot clash with a rune grant
-        internal const string DefaultJson = @"// NRFW Necromancy Boss 召唤符文（T-015）。修改后重启游戏生效。
+        internal const string DefaultJson = @"// NRFW Necromancy Boss 召唤符文（T-015，T-024 补全全部 Boss）。修改后重启游戏生效。
 // slot (0..255) 决定存档里的 GUID，发放后不得更改或复用；key 是发放记录的一部分。
 // npc 是 NpcData GUID（建议用字符串）；max_active 为 1..5；icon 留空则使用原版图标。
 // health_scale 为召出 Boss 的血量占原血量的比例（0.01..1，默认 0.05；原版起尸给 Boss 0.1）。
 // entrance 配置出场动作：minion_actions 按顺序播放，player_action 可选，按 player_action_seconds 截断。
 // minion_delay_seconds 为首招从头播放到重放的等待时间，minion_start_seconds 为首招正式播放的时间轴起点（均为 0..10 秒，默认 0）。
 // 缺省时仅回声骑士有内置出场；设 entrance.enabled 为 false 可关闭该符文的出场。
+// 文件里缺少的默认符文（key 和 slot 都没被占用）会自动补上；不想要某枚就保留该条并设 ""enabled"": false，不要删除。
 [
   {
     ""key"": ""warrick"", ""slot"": 0, ""npc"": ""2680182020363611965"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
@@ -48,6 +49,120 @@ namespace Necromancy
       ""minion_delay_seconds"": 0, ""minion_start_seconds"": 2.2,
       ""minion_actions"": [""2918908058815642059"", ""2653262915339319819""], ""invincible"": true, ""pause_ai"": true
     }
+  },
+  {
+    ""key"": ""echo_knight_mounted"", ""slot"": 2, ""npc"": ""1477811819341278935"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""echo_knight_mounted.png"", ""name_zh"": ""回声骑士塞维昂（骑马）召唤符文"", ""name_en"": ""Rune of Cyvion the Echo Knight (Mounted)"",
+    ""desc_zh"": ""在 8 米内的尸体上召出回声骑士塞维昂（骑马）为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Cyvion the Echo Knight (Mounted) from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""boar_mutated"", ""slot"": 3, ""npc"": ""862371538472989869"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""boar_mutated.png"", ""name_zh"": ""凶牙召唤符文"", ""name_en"": ""Rune of Tusk"",
+    ""desc_zh"": ""在 8 米内的尸体上召出凶牙为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Tusk from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""golden_knight"", ""slot"": 4, ""npc"": ""502304155742368158"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""golden_knight.png"", ""name_zh"": ""黄金泰坦召唤符文"", ""name_en"": ""Rune of Golden Titan"",
+    ""desc_zh"": ""在 8 米内的尸体上召出黄金泰坦为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Golden Titan from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""caretaker"", ""slot"": 5, ""npc"": ""3838432668754408337"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""caretaker.png"", ""name_zh"": ""看守人召唤符文"", ""name_en"": ""Rune of the Caretaker"",
+    ""desc_zh"": ""在 8 米内的尸体上召出看守人为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon the Caretaker from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""darak"", ""slot"": 6, ""npc"": ""4166412503582687576"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""darak.png"", ""name_zh"": ""颠覆者达拉克召唤符文"", ""name_en"": ""Rune of Falstead Darak"",
+    ""desc_zh"": ""在 8 米内的尸体上召出颠覆者达拉克为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Falstead Darak from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""darak_mutant"", ""slot"": 7, ""npc"": ""3711191055483541011"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""darak_mutant.png"", ""name_zh"": ""颠覆者达拉克（变异）召唤符文"", ""name_en"": ""Rune of Falstead Darak (Mutated)"",
+    ""desc_zh"": ""在 8 米内的尸体上召出颠覆者达拉克（变异）为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Falstead Darak (Mutated) from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""executioner"", ""slot"": 8, ""npc"": ""1859337488004007071"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""executioner.png"", ""name_zh"": ""背誓人召唤符文"", ""name_en"": ""Rune of Broken Vow"",
+    ""desc_zh"": ""在 8 米内的尸体上召出背誓人为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Broken Vow from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""ex_guard_mutant"", ""slot"": 9, ""npc"": ""516271641842438504"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""ex_guard_mutant.png"", ""name_zh"": ""变异瞭望手召唤符文"", ""name_en"": ""Rune of Torn Watchman"",
+    ""desc_zh"": ""在 8 米内的尸体上召出变异瞭望手为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Torn Watchman from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""plague_bear"", ""slot"": 10, ""npc"": ""4609827246441455822"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""plague_bear.png"", ""name_zh"": ""失落女猎手召唤符文"", ""name_en"": ""Rune of the Lost Huntress"",
+    ""desc_zh"": ""在 8 米内的尸体上召出失落女猎手为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon the Lost Huntress from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""plagued_leader"", ""slot"": 11, ""npc"": ""560735523336155764"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""plagued_leader.png"", ""name_zh"": ""变异巨人召唤符文"", ""name_en"": ""Rune of Torn Colossus"",
+    ""desc_zh"": ""在 8 米内的尸体上召出变异巨人为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Torn Colossus from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""plagued_warrick"", ""slot"": 12, ""npc"": ""3633585013080655457"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""plagued_warrick.png"", ""name_zh"": ""堕落外壳召唤符文"", ""name_en"": ""Rune of Wallowing Husk"",
+    ""desc_zh"": ""在 8 米内的尸体上召出堕落外壳为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Wallowing Husk from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""riven_twins"", ""slot"": 13, ""npc"": ""28886172581790096"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""riven_twins.png"", ""name_zh"": ""分裂双子召唤符文"", ""name_en"": ""Rune of the Riven Twins"",
+    ""desc_zh"": ""在 8 米内的尸体上召出分裂双子为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon the Riven Twins from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""spider_bat"", ""slot"": 14, ""npc"": ""1782536985815069009"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""spider_bat.png"", ""name_zh"": ""飞翼母虫召唤符文"", ""name_en"": ""Rune of the Winged Mother"",
+    ""desc_zh"": ""在 8 米内的尸体上召出飞翼母虫为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon the Winged Mother from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""swamp_giant"", ""slot"": 15, ""npc"": ""3772807866648546688"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""swamp_giant.png"", ""name_zh"": ""尼斯巨魔召唤符文"", ""name_en"": ""Rune of Nith Leviathan"",
+    ""desc_zh"": ""在 8 米内的尸体上召出尼斯巨魔为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Nith Leviathan from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""winged_brood_big"", ""slot"": 16, ""npc"": ""1200166940266087643"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""winged_brood_big.png"", ""name_zh"": ""憎恨恶徒召唤符文"", ""name_en"": ""Rune of Bile Wretch"",
+    ""desc_zh"": ""在 8 米内的尸体上召出憎恨恶徒为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Bile Wretch from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""winged_brood_small"", ""slot"": 17, ""npc"": ""250665261655273955"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""winged_brood_small.png"", ""name_zh"": ""血腥幽魂召唤符文"", ""name_en"": ""Rune of Blood Wraith"",
+    ""desc_zh"": ""在 8 米内的尸体上召出血腥幽魂为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Blood Wraith from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""winged_brood_chicken"", ""slot"": 18, ""npc"": ""4007909579431640297"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""winged_brood_chicken.png"", ""name_zh"": ""飞翼幼虫召唤符文"", ""name_en"": ""Rune of Winged Broodling"",
+    ""desc_zh"": ""在 8 米内的尸体上召出飞翼幼虫为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Winged Broodling from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""balak_taw_champion"", ""slot"": 19, ""npc"": ""720713689856393981"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""balak_taw_champion.png"", ""name_zh"": ""不破之卵召唤符文"", ""name_en"": ""Rune of the Unbreakable Egg"",
+    ""desc_zh"": ""在 8 米内的尸体上召出不破之卵为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon the Unbreakable Egg from a corpse within 8 meters to fight for you (maximum 1 active).""
+  },
+  {
+    ""key"": ""lumberjack_giant"", ""slot"": 20, ""npc"": ""2297846317056414033"", ""enabled"": true, ""max_active"": 1, ""health_scale"": 0.05,
+    ""icon"": ""lumberjack_giant.png"", ""name_zh"": ""齿刃之母召唤符文"", ""name_en"": ""Rune of Serrated Mother"",
+    ""desc_zh"": ""在 8 米内的尸体上召出齿刃之母为你作战（同时最多 1 个）。"",
+    ""desc_en"": ""Summon Serrated Mother from a corpse within 8 meters to fight for you (maximum 1 active).""
   }
 ]
 ";
@@ -90,6 +205,17 @@ namespace Necromancy
                 fallback = true;
                 return Parse(DefaultJson, out _, out _);
             }
+        }
+
+        // T-024: an older file (e.g. T-015's two runes) still gets every default rune whose key and slot are both unused there,
+        // so new Boss runes arrive without deleting the file. The file itself is not rewritten; "enabled": false turns one off.
+        internal static BossRuneRule[] WithMissingDefaults(BossRuneRule[] rules, out string[] added)
+        {
+            var keys = new HashSet<string>(rules.Select(r => r.Key), StringComparer.Ordinal);
+            var slots = new HashSet<int>(rules.Select(r => r.Slot));
+            var extra = Parse(DefaultJson, out _, out _).Where(d => !keys.Contains(d.Key) && !slots.Contains(d.Slot)).ToArray();
+            added = extra.Select(d => d.Key).ToArray();
+            return rules.Concat(extra).ToArray();
         }
 
         private static BossRuneRule ReadRule(JsonElement row)

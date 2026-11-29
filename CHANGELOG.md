@@ -1,5 +1,9 @@
 # Version history
 
+## Necromancy 0.20.0-t017.9 (T-017 sync test build on main 0.20.0; renumbered at merge)
+
+- T-017: Synced with `main` `0.20.0` (including T-024 all-Boss summon runes and per-Boss default gesture reactions, plus T-014 stage-2 offline action table). Confirmed all 21 T-024 Boss runes resolve through `IsPrivateBossAction` to the `boss` minion look/VFX profile.
+
 ## Necromancy 0.19.1-t017.8 (T-017 test build on main 0.19.1; renumbered at merge)
 
 - T-017: Fixed 0 skeletal particles attaching by replacing the unstripped `Transform.SetParent(Transform, bool)` stub with `Transform.SetParent(Transform)`, forcing cloned particle material `renderQueue = 3000` (fixing native `2450` opaque queue), destroying root `ParticleSystemRenderer`/`ParticleSystem` to sever the root sub-emitter, cleaning up pending clones on exception, and logging child `isPlaying` states.

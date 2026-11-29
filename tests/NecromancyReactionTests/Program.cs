@@ -17,11 +17,21 @@ internal static class Program
     private static int Main()
     {
         // ---- default table keeps T-012 ----
-        Run("default JSON parses to exactly T-012's Warrick rule", () =>
+        Run("default JSON: T-012's Warrick rule first, then T-024's Boss rules", () =>
         {
             var t = Parse(GestureReactions.DefaultJson(Bestial, DelayedAoe));
             Equal(0, t.Errors.Length);
-            Equal(1, t.Rules.Length);
+            Equal(63, t.Rules.Length);   // Warrick 3 + Echo Knight 3 + 19 Bosses x 3
+            Equal(t.Rules.Length, t.Rules.Select(x => x.Name).Distinct().Count());
+            foreach (long g in new[] { Bestial, Fisticuffs, 2294983198120055393L })
+                Equal(21, t.Rules.Count(x => x.Gesture == g));
+            Assert(t.Rules.All(x => x.Actions.Length >= 1 && !x.Any && x.Tiers.Length == 0 && x.Npcs.Length >= 1), "every rule names NPCs and has a move");
+            var echo = GestureReactions.Match(t, Fisticuffs, 790324362694538264, null, "Boss");
+            Assert(echo != null && echo.Pick == ReactionPick.Cycle &&
+                   echo.Actions.SequenceEqual(new[] { 2908228002438339425L, 2814110073010214213L, 2209306885487320688L }), "Echo Knight fisticuffs cycle from T-014 playtest");
+            Equal(2653262915339319819L, GestureReactions.Match(t, 2294983198120055393, 790324362694538264, null, "Boss")?.Actions[0] ?? 0);
+            Equal(2599707175916694820L, GestureReactions.Match(t, 2294983198120055393, Boss, null, "Boss")?.Actions[0] ?? 0);
+            Assert(GestureReactions.Match(t, Bestial, Wildling, null, "Normal") == null, "ordinary minions still have no rule");
             var r = t.Rules[0];
             Assert(r.Npcs.SequenceEqual(new[] { Boss, Giant }), "who should be both Warrick GUIDs");
             Equal(Bestial, r.Gesture);
@@ -43,15 +53,16 @@ internal static class Program
                         Assert((a == null) == (b == null) && (a == null || a.Actions.SequenceEqual(b.Actions)), $"g={g} npc={npc} tier={tier}");
                     }
         });
-        Run("default rule: Warrick reacts to bestial power only; the wildling never does", () =>
+        Run("default rules: Warrick reacts to the three gestures; the wildling never does", () =>
         {
             var t = GestureReactions.Default(Bestial, DelayedAoe);
-            Assert(GestureReactions.Match(t, Bestial, Boss, null, "Boss") != null, "boss Warrick");
+            Assert(GestureReactions.Match(t, Bestial, Boss, null, "Boss")?.Actions.SequenceEqual(new[] { DelayedAoe }) == true, "boss Warrick");
             Assert(GestureReactions.Match(t, Bestial, Giant, null, "Giant") != null, "giant Warrick");
             Assert(GestureReactions.Match(t, Bestial, Wildling, null, "Boss") == null, "wildling with a boss tier still has no rule");
-            Assert(GestureReactions.Match(t, Fisticuffs, Boss, null, "Boss") == null, "other gesture");
+            Assert(GestureReactions.Match(t, Fisticuffs, Boss, null, "Boss")?.Actions.SequenceEqual(new[] { OverheadAoe }) == true, "fisticuffs");
             Assert(GestureReactions.Match(t, 0, Boss, null, "Boss") == null, "zero gesture");
-            Assert(t.HasGesture(Bestial) && !t.HasGesture(Fisticuffs) && !t.HasGesture(0), "HasGesture");
+            Assert(GestureReactions.Match(t, 1098964258206622719, Boss, null, "Boss") == null, "salute has no rule");
+            Assert(t.HasGesture(Bestial) && t.HasGesture(Fisticuffs) && !t.HasGesture(1098964258206622719) && !t.HasGesture(0), "HasGesture");
         });
         Run("seed GUIDs come from roar_gesture/roar_action, keywords and junk fall back to T-012 defaults", () =>
         {
