@@ -38,6 +38,12 @@ internal static class Program
             var tables = BossRunePolicy.EleanorStockTables;
             Check(tables.Select(t => t.Level).SequenceEqual(new[] { 1, 4, 5, 6 }) && tables.Select(t => t.Table).Distinct().Count() == 4 &&
                   !tables.Any(t => t.Table == BossRunePolicy.IlariaLevel1StockTable), "T-025: Eleanor L1/L4/L5/L6 tables, distinct, not the template table");
+            var shelves = BossRunePolicy.EleanorRestockActivities;
+            Check(shelves.Select(s => s.Level).SequenceEqual(new[] { 1, 2, 3, 4, 5, 6 }) && shelves.Select(s => s.Activity).Distinct().Count() == 6 &&
+                  shelves.All(s => s.Activity > 0) && !shelves.Any(s => tables.Any(t => t.Table == s.Activity)),
+                "T-025: Eleanor restock activities L1..L6, distinct, not stock tables");
+            Check(NecromancyPolicy.Hooks.Count(h => h.Type.StartsWith("Il2CppMoon.Forsaken.RuneScreen", StringComparison.Ordinal) && h.Return == "System.Boolean") == 2,
+                "T-025: rune screen unique check and rune list filter are both hooked");
         }
         Check(!fallback && errors.Length == 0 &&
               defaults[0] == new BossRuneRule("warrick", 0, 2680182020363611965, true, 1, "warrick.png",

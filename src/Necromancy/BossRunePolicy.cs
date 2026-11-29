@@ -37,6 +37,13 @@ namespace Necromancy
         {
             (1, 2158456436930729744), (4, 1333443564544948874), (5, 114373307671387212), (6, 3395828812775541147),
         };
+        // T-025 round 2: Eleanor's restock activities. A RuntimeActivity id is its .activity asset GUID. A restock
+        // only runs on her daily reset, so shelves she already holds are topped up once the hero is in the world.
+        internal static readonly (int Level, long Activity)[] EleanorRestockActivities =
+        {
+            (1, 1844235280710717142), (2, 2798529980391566206), (3, 2088651621857980134),
+            (4, 529959757935818788), (5, 3300441053311872935), (6, 2603510368564507464),
+        };
         // Ilaria's level-1 stock table: its shipped rune rows are unconditional, used as the Conditions template.
         internal const long IlariaLevel1StockTable = 924711130397017698;
         internal const string CodexGrantKey = "@codex";

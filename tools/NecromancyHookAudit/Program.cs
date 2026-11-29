@@ -116,7 +116,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 30, "30 hooks: 29 on main (T-017) plus T-023 ParryActionView.OnStartView");
+Check(NecromancyPolicy.Hooks.Length == 32, "32 hooks: 30 on main (T-023) plus T-025 RuneScreen unique check and rune list filter");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -690,6 +690,8 @@ using (var pe = new PEReader(s))
         ("AfterMinionSpawned", "Void", new[] { Entity, Guid }),
         ("BeforeTargetStillValid", "System.Boolean", new[] { Entity, "System.Boolean&" }),
         ("BeforeCodexParryStart", "Void", new[] { "Il2CppMoon.Forsaken.ParryActionView" }),
+        ("BeforeRuneScreenUniqueCheck", "System.Boolean", new[] { "Il2CppMoon.Forsaken.RuneScreen", Frame, "System.Boolean&" }),
+        ("AfterRuneScreenRuneFilter", "Void", new[] { "Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", Frame, Entity, "System.Boolean&" }),
     })
     {
         int matches = r.GetTypeDefinition(pluginType).GetMethods().Count(h =>
@@ -703,6 +705,11 @@ using (var pe = new PEReader(s))
     }
     Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
     Check(strings.Contains("PreviewAwardItemImmediate"), "plugin calls PreviewAwardItemImmediate");
+    // T-025 round 2: Boss runes are sold, not granted loose; shelves are topped up with the native add path.
+    Check(!userStrings.Any(u => u.Contains("GRANT NOT ADDED")), "plugin no longer grants Boss runes loose");
+    Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),
+        "plugin tops up Eleanor's existing shelves");
+    Check(userStrings.Contains("tome-runes rune screen hooks installed (deferred)"), "plugin installs the rune screen hooks deferred");
     // T-023: built DLL contains Codex registration, view, armament-view mapping and grant markers.
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");

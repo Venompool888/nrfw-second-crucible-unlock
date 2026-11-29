@@ -19,7 +19,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-025](T-025.md) | [#42](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/42) | feature | P2 | necromancy | Boss 符文进附魔商店，并可镶到任何武器（盾牌除外） |
+| [T-025](T-025.md) | [#42](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/42) | feature | P2 | necromancy | Boss 符文进附魔商店，可镶到任何武器（盾牌除外）以及治疗宝典、死灵法典 |
 
 ## 已合入（8）
 
