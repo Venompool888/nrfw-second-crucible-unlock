@@ -30,6 +30,14 @@ internal static class Program
             Check(merged.Length == 21 && !added.Contains("darak") && !added.Contains("riven_twins") && merged.Count(r => r.Key == "darak") == 1 &&
                   merged.Single(r => r.Key == "darak").Slot == 200, "T-024: a default whose key or slot is taken is not added");
             Check(BossRunePolicy.WithMissingDefaults(defaults, out added).Length == 21 && added.Length == 0, "T-024: full default file adds nothing");
+
+            var any = BossRunePolicy.AnyWeaponClasses;
+            Check(any.Length == 34 && any.Distinct().Count() == 34 && any.Min() == 1 && any.Max() == 37, "T-025: any-weapon list has 34 distinct classes 1..37");
+            Check(!any.Contains(0) && !any.Contains(19) && !any.Contains(26) && !any.Contains(28), "T-025: None (shields/lantern/tome), Unarmed, Torch and 28 are left out");
+            Check(new[] { 1, 13, 20, 24, 25, 30, 35, 37 }.All(any.Contains), "T-025: sword, great axe, bow, staff, wand, crossbow, tome class, bowgun fit");
+            var tables = BossRunePolicy.EleanorStockTables;
+            Check(tables.Select(t => t.Level).SequenceEqual(new[] { 1, 4, 5, 6 }) && tables.Select(t => t.Table).Distinct().Count() == 4 &&
+                  !tables.Any(t => t.Table == BossRunePolicy.IlariaLevel1StockTable), "T-025: Eleanor L1/L4/L5/L6 tables, distinct, not the template table");
         }
         Check(!fallback && errors.Length == 0 &&
               defaults[0] == new BossRuneRule("warrick", 0, 2680182020363611965, true, 1, "warrick.png",

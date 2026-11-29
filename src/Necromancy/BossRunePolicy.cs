@@ -24,6 +24,21 @@ namespace Necromancy
         // Shipped raiseMinion gives a Boss 0.1 of its health; maintainer asked for lower (2026-11-28).
         internal const double DefaultHealthScale = 0.05, MinHealthScale = 0.01, MaxHealthScale = 1.0;
         internal const string TomeGrantKey = "@tome";   // not a valid rule key, so it cannot clash with a rune grant
+
+        // T-025: Quantum.WeaponClass values a Boss rune fits when boss_runes_any_weapon is on. Every real
+        // weapon class; left out: None=0 (shields, lantern and tome are all Class=None), Unarmed=19,
+        // Torch=26 (off-hand light), 28 (unassigned). Eleanor's rune screen reads CompatibleClasses
+        // directly, so this list is what decides which weapons she offers.
+        internal static readonly int[] AnyWeaponClasses = Enumerable.Range(1, 37).Where(c => c != 19 && c != 26 && c != 28).ToArray();
+
+        // T-025: Eleanor's restock stock tables (RewardVendorTableData), public build 22928553.
+        // Levels 2 and 3 include level 1's table, so appending to 1, 4, 5 and 6 covers every level once.
+        internal static readonly (int Level, long Table)[] EleanorStockTables =
+        {
+            (1, 2158456436930729744), (4, 1333443564544948874), (5, 114373307671387212), (6, 3395828812775541147),
+        };
+        // Ilaria's level-1 stock table: its shipped rune rows are unconditional, used as the Conditions template.
+        internal const long IlariaLevel1StockTable = 924711130397017698;
         internal const string DefaultJson = @"// NRFW Necromancy Boss 召唤符文（T-015，T-024 补全全部 Boss）。修改后重启游戏生效。
 // slot (0..255) 决定存档里的 GUID，发放后不得更改或复用；key 是发放记录的一部分。
 // npc 是 NpcData GUID（建议用字符串）；max_active 为 1..5；icon 留空则使用原版图标。

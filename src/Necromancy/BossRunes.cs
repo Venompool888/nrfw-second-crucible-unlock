@@ -19,7 +19,7 @@ namespace Necromancy
         private static HashSet<long> _bossActions = new();
         private static readonly HashSet<IntPtr> BossStorages = new();
         private static volatile BossSession _bossSession;
-        private static bool _bossEnabled, _bossEnglish;
+        private static bool _bossEnabled, _bossEnglish, _bossAnyWeapon, _bossShop;
         private static MelonPreferences_Entry<string> _bossGrantedEntry;
         private static volatile string _bossGranted;
         private static int _bossGrantDirty, _bossErrors;
@@ -85,6 +85,10 @@ namespace Necromancy
                 _bossEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
                 bool enabled = category.CreateEntry("boss_runes_enabled", true, description: "Register and grant custom Boss runes.").Value;
                 _bossEntranceEnabled = category.CreateEntry("boss_entrance_enabled", true, description: "Play configured Boss summon entrances.").Value;
+                _bossAnyWeapon = category.CreateEntry("boss_runes_any_weapon", true,
+                    description: "Boss runes fit every weapon class (not shields, lanterns or torches). Off: staff/wand only, like the shipped raise-minion rune.").Value;
+                _bossShop = category.CreateEntry("boss_runes_in_shop", true,
+                    description: "Eleanor stocks one of each Boss rune on every restock. Unsold stock is saved in the world; keep the rune enabled while any is in her shop.").Value;
                 _bossTomeCharacter = (category.CreateEntry("boss_tome_character", "",
                     description: "Character (case-insensitive) that once gets a new Gold Tome of Healing with every Boss rune socketed. Recorded in granted_boss_runes as character:@tome.").Value ?? "").Trim();
                 string directory = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
@@ -152,8 +156,73 @@ namespace Necromancy
                     catch (Exception e) { Write(BossLabel(rule) + " SIM NOT READY: " + e.GetType().Name + ": " + e.Message); }
                 }
                 _bossSession = session;
+                if (_bossShop) StockEleanor(__0, session);
             }
             catch (Exception e) { BossError("content init", e); }
+        }
+
+        // T-025: Eleanor's restock tables are shared static assets, so every session first strips the
+        // entries this plugin added before and then appends only the runes registered in this session:
+        // a table row whose rune has no ItemAttachments would throw when the shop restocks. The rows
+        // take effect on her next restock (daily), not on stock she already holds.
+        private static void StockEleanor(Frame f, BossSession session)
+        {
+            var mine = new HashSet<long>(_bossRules.Select(r => r.ItemGuid));
+            long[] ready = _bossRules.Where(r => session.Runes.ContainsKey(r.ItemGuid)).Select(r => r.ItemGuid).ToArray();
+            ConditionCollection always;
+            try { always = UnconditionalStockConditions(f); }
+            catch (Exception e) { BossError("eleanor template", e); return; }
+            foreach (var (level, guid) in BossRunePolicy.EleanorStockTables)
+            {
+                try
+                {
+                    var table = Asset<VendorTableData>(f, guid) ?? throw new InvalidOperationException("stock table missing");
+                    var kept = new List<VendorTableData.VendorTableItem>();
+                    int removed = 0;
+                    var old = table.Items;
+                    if (old != null)
+                        for (int k = 0; k < old.Length; ++k)
+                        {
+                            var row = old[k];
+                            if (row?.Item != null && mine.Contains(row.Item.ItemData.Id.Value)) ++removed;
+                            else kept.Add(row);
+                        }
+                    var items = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count + ready.Length);
+                    for (int k = 0; k < kept.Count; ++k) items[k] = kept[k];
+                    for (int k = 0; k < ready.Length; ++k)
+                        items[kept.Count + k] = new VendorTableData.VendorTableItem
+                        {
+                            // Same shape as the shipped rune rows in Ilaria's level-1 table.
+                            Item = new PersistentItemInstance
+                            {
+                                ItemData = new AssetRefHeroItemData { Id = BossGuid(ready[k]) }, Level = 1,
+                                Stack = new PersistentStackData { Count = 1 }, Durability = new PersistentDurabilityData { Durability = 100 },
+                            },
+                            Conditions = always,
+                        };
+                    table.Items = items;
+                    var back = table.Items;
+                    if (back == null || back.Length != kept.Count + ready.Length ||
+                        (ready.Length > 0 && back[back.Length - 1].Item.ItemData.Id.Value != ready[ready.Length - 1]))
+                        throw new InvalidOperationException("Items readback failed");
+                    Write("boss-runes eleanor L" + level + " table=" + guid + " shipped=" + kept.Count + " boss=" + ready.Length +
+                          (removed > 0 ? " (replaced " + removed + " from an earlier session)" : ""));
+                }
+                catch (Exception e) { BossError("eleanor L" + level, e); }
+            }
+        }
+
+        // The interop exposes two identical parameterless ConditionCollection constructors (allocation
+        // and the native .ctor), so copy the empty set from a shipped unconditional rune row instead.
+        private static ConditionCollection UnconditionalStockConditions(Frame f)
+        {
+            var rows = Asset<VendorTableData>(f, BossRunePolicy.IlariaLevel1StockTable)?.Items;
+            if (rows == null || rows.Length == 0 || rows[0] == null) throw new InvalidOperationException("Ilaria L1 template row missing");
+            var c = rows[0].Conditions;
+            static int N<T>(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<T> a) where T : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase => a?.Length ?? 0;
+            int used = N(c.WorldEvents) + N(c.Quests) + N(c.QuestSteps) + N(c.Activities) + N(c.Boons) + N(c.HasItems) + N(c.HasModifiers) + N(c.TimesOfDay);
+            if (used != 0 || c.HasGold.Gold != 0) throw new InvalidOperationException("Ilaria L1 template row is conditional (" + used + ")");
+            return c;
         }
 
         private static BossRune RegisterBossRune(Frame f, InstanceDataStorageSystem storage, BossRuneRule rule)
@@ -201,12 +270,22 @@ namespace Necromancy
             hp = action.HealthMultiplierGiant; hp.RawValue = rule.HealthRaw; action.HealthMultiplierGiant = hp;
             hp = action.HealthMultiplierElite; hp.RawValue = rule.HealthRaw; action.HealthMultiplierElite = hp;
             hp = action.HealthMultiplierNormal; hp.RawValue = rule.HealthRaw; action.HealthMultiplierNormal = hp;
+            if (_bossAnyWeapon)
+            {
+                // Both arrays: Eleanor's rune screen reads RuneData's, the HeroRuneData overload of
+                // IsRuneCompatible reads the item's. Shields are Class=None and stay out.
+                var classes = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<WeaponClass>(BossRunePolicy.AnyWeaponClasses.Length);
+                for (int c = 0; c < classes.Length; ++c) classes[c] = (WeaponClass)BossRunePolicy.AnyWeaponClasses[c];
+                item.CompatibleClasses = classes;
+            }
             var oldItem = new AssetRefHeroItemData { Id = i };
             var rune = new RuneData
             {
                 Guid = i, Path = path + "/Rune", OldData = new AssetRefHeroRuneData { Id = i },
                 Actions = actions, CompatibleClasses = item.CompatibleClasses, IsUtility = item.IsUtility,
             };
+            if (_bossAnyWeapon && (rune.CompatibleClasses == null || rune.CompatibleClasses.Length != BossRunePolicy.AnyWeaponClasses.Length))
+                throw new InvalidOperationException("any-weapon CompatibleClasses readback failed");
             var itemData = new ItemData { Guid = l, OldItemData = oldItem };
             var commodity = new CommodityData
             {
