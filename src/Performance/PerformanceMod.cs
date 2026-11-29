@@ -45,6 +45,7 @@ namespace Performance
         private static MelonPreferences_Entry<bool> _prefExpSsrHiZ;
         private static MelonPreferences_Entry<bool> _prefCpuProfilerEnabled;
         private static MelonPreferences_Entry<int> _prefLogIntervalSeconds;
+        private static MelonPreferences_Entry<int> _prefConfigSchemaVersion;
 
         // Runtime state
         internal static bool Enabled = true;
@@ -54,8 +55,8 @@ namespace Performance
         internal static bool BlockActiveUnloads = true;
         internal static long MinFreeRamMb = 1200;
         internal static bool GuardLadderKickDown = true;
-        internal static bool HalfResAo = true;
-        internal static bool HalfResFlashLight = true;
+        internal static bool HalfResAo;
+        internal static bool HalfResFlashLight;
         internal static bool HalfResTransparency = true;
         internal static bool OptimizeShadows = true;
         internal static bool OptimizeVolumetrics = true;
@@ -185,7 +186,7 @@ namespace Performance
                 prefix: nameof(BeforeCloth), postfix: nameof(AfterCloth));
 
             _hudAvailable = TryInitHud();
-            Log($"init v{PerformancePolicy.Version}; enabled={Enabled}; preset={ActivePreset}; minFreeRamMb={MinFreeRamMb}; hud={HudVisible}; imgui={_hudAvailable}; freeRamMb={GetAvailableRamMb()}");
+            Log($"init v{PerformancePolicy.Version}; enabled={Enabled}; preset={ActivePreset}; minFreeRamMb={MinFreeRamMb}; hud={HudVisible}; imgui={_hudAvailable}; aoHalf={HalfResAo}; flHalf={HalfResFlashLight}; schema={_prefConfigSchemaVersion?.Value}; freeRamMb={GetAvailableRamMb()}");
             FlushLogs();
         }
 
@@ -209,9 +210,9 @@ namespace Performance
             _prefBlockActiveUnloads = cat.CreateEntry("block_active_unloads", true, description: "Defer Proactive/Panic UnloadUnusedAssets during active gameplay when free RAM is above min_free_ram_mb.");
             _prefMinFreeRamMb = cat.CreateEntry("min_free_ram_mb", 1200L, description: "Minimum available system RAM (MB) required before blocking active-gameplay asset unloads.");
             _prefGuardLadder = cat.CreateEntry("guard_ladder_kickdown", true, description: "Skip LadderData.KickDown when streamed entity lacks PhysicsComponent to avoid exception trace storms.");
-            _prefHalfResAo = cat.CreateEntry("half_res_ao", true, description: "Use native Half-res temporal iMXAO shading rate.");
-            _prefHalfResFlashLight = cat.CreateEntry("half_res_flashlight", true, description: "Allow half-res depth raymarching for FlashLight even with FSR/DLSS active.");
-            _prefHalfResTransparency = cat.CreateEntry("half_res_transparency", true, description: "Cap HalfResTransparencyScale to profile value (0.50-0.60) using bilateral depth upscaling.");
+            _prefHalfResAo = cat.CreateEntry("half_res_ao", false, description: "Experimental (opt-in): use Half-res temporal iMXAO shading rate (may show blocky artifacts under FSR).");
+            _prefHalfResFlashLight = cat.CreateEntry("half_res_flashlight", false, description: "Experimental (opt-in): force half-res depth raymarching for FlashLight under FSR/DLSS (may show blocky shadows).");
+            _prefHalfResTransparency = cat.CreateEntry("half_res_transparency", true, description: "Cap HalfResTransparencyScale to profile value (0.55-0.70) using bilateral depth upscaling.");
             _prefOptimizeShadows = cat.CreateEntry("optimize_shadows", true, description: "Exclude particle shadow casters, cap shadow atlas resolution/cascades, raise shadow min area, and tune PCSS samples.");
             _prefOptimizeVolumetrics = cat.CreateEntry("optimize_volumetrics", true, description: "Enable low-res depth and tuned sample count for VolumetricRenderer.");
             _prefOptimizeSsr = cat.CreateEntry("optimize_ssr", true, description: "Tune SSRMaxSteps to profile value.");
@@ -221,6 +222,18 @@ namespace Performance
             _prefExpSsrHiZ = cat.CreateEntry("experimental_ssr_hiz", false, description: "Experimental: enable Hi-Z acceleration on SSR.");
             _prefCpuProfilerEnabled = cat.CreateEntry("cpu_profiler_enabled", true, description: "Measure per-stage CPU times for F9 HUD and F11 dumps.");
             _prefLogIntervalSeconds = cat.CreateEntry("log_stats_interval_seconds", 30, description: "Interval in seconds for periodic performance stats log lines (0 disables).");
+            _prefConfigSchemaVersion = cat.CreateEntry("config_schema_version", 0, description: "Internal config schema version for automatic safe migrations.");
+
+            if (PerformancePolicy.NeedsBlockyFixMigration(_prefConfigSchemaVersion.Value))
+            {
+                int oldSchema = _prefConfigSchemaVersion.Value;
+                _prefHalfResAo.Value = false;
+                _prefHalfResFlashLight.Value = false;
+                if (_prefMinFreeRamMb.Value == 4096L) _prefMinFreeRamMb.Value = 1200L;
+                _prefConfigSchemaVersion.Value = PerformancePolicy.CurrentConfigSchemaVersion;
+                MelonPreferences.Save();
+                Log($"migrated config schema {oldSchema} -> {PerformancePolicy.CurrentConfigSchemaVersion}: disabled half_res_ao & half_res_flashlight (blocky artifact fix)");
+            }
 
             Enabled = _prefEnabled.Value;
             ActivePreset = PerformancePolicy.ParsePreset(_prefPreset.Value);
@@ -265,6 +278,7 @@ namespace Performance
             _prefExpDisableAssetBlending.Value = ExpDisableAssetBlending;
             _prefExpSsrHiZ.Value = ExpSsrHiZ;
             _prefCpuProfilerEnabled.Value = CpuProfilerEnabled;
+            _prefConfigSchemaVersion.Value = PerformancePolicy.CurrentConfigSchemaVersion;
             MelonPreferences.Save();
             Log($"saved preferences preset={ActivePreset} enabled={Enabled}");
         }
@@ -424,6 +438,7 @@ namespace Performance
         private static void EnsureApplied(MoonRenderPipelineAsset asset, bool forceRecapture)
         {
             if (asset == null) return;
+            var prevAoRate = asset.iMXAOShadingRate;
             if (!_hasVanillaSnapshot || forceRecapture)
             {
                 _vanilla = CaptureSnapshot(asset);
@@ -432,9 +447,26 @@ namespace Performance
             }
 
             RestoreSnapshot(asset, _vanilla);
-            if (!Enabled || ActivePreset == PerfPreset.Vanilla) return;
+            if (Enabled && ActivePreset != PerfPreset.Vanilla)
+                ApplyProfile(asset, _vanilla, PerformancePolicy.GetProfile(ActivePreset));
 
-            ApplyProfile(asset, _vanilla, PerformancePolicy.GetProfile(ActivePreset));
+            if (asset.iMXAOShadingRate != prevAoRate)
+                ResetImxaoHistorySafe();
+        }
+
+        private static void ResetImxaoHistorySafe()
+        {
+            try
+            {
+                var pipe = MoonRenderPipeline.currentPipeline;
+                if (pipe == null) return;
+                var gameView = pipe.gameView;
+                var curView = pipe.currentView;
+                gameView?.m_iMXAO?.ResetHistory();
+                if (curView != null && (gameView == null || curView.Pointer != gameView.Pointer))
+                    curView.m_iMXAO?.ResetHistory();
+            }
+            catch { }
         }
 
         private static VanillaAssetSnapshot CaptureSnapshot(MoonRenderPipelineAsset a)

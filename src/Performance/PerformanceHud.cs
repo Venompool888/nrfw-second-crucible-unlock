@@ -51,8 +51,8 @@ namespace Performance
 
                 // Toggle grid (2 columns)
                 float tw = 187f;
-                if (DrawToggleBtn(new Rect(x + 10f, cy, tw, 22f), "iMXAO Half-Res", HalfResAo)) { HalfResAo = !HalfResAo; ReapplyCurrentAsset(); }
-                if (DrawToggleBtn(new Rect(x + 207f, cy, tw, 22f), "FlashLight Half-Res", HalfResFlashLight)) { HalfResFlashLight = !HalfResFlashLight; ReapplyCurrentAsset(); }
+                if (DrawToggleBtn(new Rect(x + 10f, cy, tw, 22f), "Exp: iMXAO Half", HalfResAo)) { HalfResAo = !HalfResAo; ReapplyCurrentAsset(); }
+                if (DrawToggleBtn(new Rect(x + 207f, cy, tw, 22f), "Exp: FlashLight Mip", HalfResFlashLight)) { HalfResFlashLight = !HalfResFlashLight; ReapplyCurrentAsset(); }
                 cy += 25f;
                 if (DrawToggleBtn(new Rect(x + 10f, cy, tw, 22f), "Half-Res Transp", HalfResTransparency)) { HalfResTransparency = !HalfResTransparency; ReapplyCurrentAsset(); }
                 if (DrawToggleBtn(new Rect(x + 207f, cy, tw, 22f), "Shadow / Casc / PCSS", OptimizeShadows)) { OptimizeShadows = !OptimizeShadows; ReapplyCurrentAsset(); }

@@ -124,6 +124,8 @@ CheckCall(Mrpv, "get_LastCameraPixelWidth", "System.Int32", false);
 CheckCall(Mrpv, "get_LastCameraPixelHeight", "System.Int32", false);
 CheckCall(Mrpv, "get_DepthHierarchyMipCount", "System.Int32", false);
 CheckCall(Mrpv, "get_m_CurrentResolutionScaling", "System.Single", false);
+CheckCall(Mrpv, "get_m_iMXAO", "Il2CppMoon.Rendering.iMXAO", false);
+CheckCall("Il2CppMoon.Rendering.iMXAO", "ResetHistory", "Void", false);
 
 CheckCall(Cloth, "get_EnableDistanceCulling", "System.Boolean", true);
 CheckCall(Cloth, "get_DistanceCullingThreshold", "System.Single", true);
@@ -190,6 +192,7 @@ using (var pe = new PEReader(s))
 
     Check(!memberNames.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer");
     Check(memberNames.Contains("GetComponentIndex") && memberNames.Contains("Has"), "plugin uses safe non-generic FrameBase.Has");
+    Check(memberNames.Contains("ResetHistory"), "plugin calls iMXAO.ResetHistory when shading rate changes");
 }
 
 if (failures > 0)

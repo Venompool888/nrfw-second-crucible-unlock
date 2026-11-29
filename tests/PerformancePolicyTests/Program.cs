@@ -28,7 +28,13 @@ Check(ultra.ShadowCasterMinAreaMin <= bal.ShadowCasterMinAreaMin && bal.ShadowCa
 Check(ultra.VolumetricSamples >= bal.VolumetricSamples && bal.VolumetricSamples >= max.VolumetricSamples, "volumetric samples monotonic");
 Check(ultra.SsrMaxSteps >= bal.SsrMaxSteps && bal.SsrMaxSteps >= max.SsrMaxSteps, "SSR steps monotonic");
 Check(ultra.SmallObjectsMinScreenHeight <= bal.SmallObjectsMinScreenHeight && bal.SmallObjectsMinScreenHeight <= max.SmallObjectsMinScreenHeight, "cull threshold monotonic");
-Check(ultra.HalfResTransparencyCap >= 0.50f && ultra.HalfResTransparencyCap <= 0.75f, "UltraSmart half-res transparency cap in sweet spot");
+Check(Math.Abs(ultra.HalfResTransparencyCap - 0.70f) < 1e-6f, "UltraSmart half-res transparency cap matches Medium-native 0.70");
+Check(ultra.HalfResTransparencyCap >= bal.HalfResTransparencyCap && bal.HalfResTransparencyCap >= max.HalfResTransparencyCap, "half-res transparency cap monotonic");
+Check(PerformancePolicy.CurrentConfigSchemaVersion == 3, "config schema version is 3");
+Check(PerformancePolicy.NeedsBlockyFixMigration(0), "schema 0 triggers migration");
+Check(PerformancePolicy.NeedsBlockyFixMigration(2), "schema 2 triggers migration");
+Check(!PerformancePolicy.NeedsBlockyFixMigration(3), "schema 3 does not migrate");
+Check(!PerformancePolicy.NeedsBlockyFixMigration(4), "schema 4 does not migrate");
 
 // 3. ShouldRecaptureVanillaSnapshot (Bug #1 regression guard)
 Check(!PerformancePolicy.ShouldRecaptureVanillaSnapshot(2, 2, true, false), "steady state (Selected == Current) must NOT recapture vanilla snapshot");

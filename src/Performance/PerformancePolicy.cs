@@ -56,7 +56,8 @@ namespace Performance
     /// </summary>
     public static class PerformancePolicy
     {
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
+        public const int CurrentConfigSchemaVersion = 3;
 
         // UberGCLogic.CleanupType
         public const int CleanupGc = 0;
@@ -108,7 +109,7 @@ namespace Performance
             FlashLightStepsMax = 10,
             FlashLightMinHeight = 1080,
             FlashLightDivider = 2,
-            HalfResTransparencyCap = 0.60f,
+            HalfResTransparencyCap = 0.70f,
             MainLightShadowMaxRes = 2048,
             OtherLightShadowMaxRes = 256,
             ShadowCascadeMaxCount = 3,
@@ -131,7 +132,7 @@ namespace Performance
             FlashLightStepsMax = 8,
             FlashLightMinHeight = 1080,
             FlashLightDivider = 2,
-            HalfResTransparencyCap = 0.50f,
+            HalfResTransparencyCap = 0.65f,
             MainLightShadowMaxRes = 2048,
             OtherLightShadowMaxRes = 256,
             ShadowCascadeMaxCount = 3,
@@ -154,7 +155,7 @@ namespace Performance
             FlashLightStepsMax = 6,
             FlashLightMinHeight = 900,
             FlashLightDivider = 2,
-            HalfResTransparencyCap = 0.50f,
+            HalfResTransparencyCap = 0.55f,
             MainLightShadowMaxRes = 2048,
             OtherLightShadowMaxRes = 256,
             ShadowCascadeMaxCount = 2,
@@ -212,6 +213,9 @@ namespace Performance
             if (!hasSnapshot || assetPointerChanged) return true;
             return selectedPreset != currentPreset;
         }
+
+        public static bool NeedsBlockyFixMigration(int savedSchemaVersion)
+            => savedSchemaVersion < CurrentConfigSchemaVersion;
 
         public static int ComputeFlashLightDepthMip(
             int baseMip,
