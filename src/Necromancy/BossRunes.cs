@@ -41,12 +41,19 @@ namespace Necromancy
                 Write("boss-runes text hooks installed (deferred)");
             }
             catch (Exception e) { Write("boss-runes text hooks FAILED " + e.GetType().Name + ": " + e.Message); }
+            try
+            {
+                PatchPrefix(_bossHarmony, typeof(ParryActionView), "OnStartView", Type.EmptyTypes, nameof(BeforeCodexParryStart), typeof(void));
+                Write("codex parry hook installed (deferred)");
+            }
+            catch (Exception e) { Write("codex parry hook FAILED " + e.GetType().Name + ": " + e.Message); }
         }
 
         private sealed class BossSession
         {
             internal IntPtr Storage, Manager;
             internal readonly Dictionary<long, BossRune> Runes = new();
+            internal BossCodexState Codex;
             internal readonly Dictionary<(ulong Entity, long Action), EntityRef> Spawns = new();
             internal readonly Dictionary<ulong, ActiveEntrance> Entrances = new();
             internal readonly List<(EntityRef Hero, long Action, long Start, EntranceRun Run)> PlayerCuts = new();
@@ -155,6 +162,8 @@ namespace Necromancy
                     try { session.Runes.Add(rule.ItemGuid, RegisterBossRune(__0, storage, rule)); }
                     catch (Exception e) { Write(BossLabel(rule) + " SIM NOT READY: " + e.GetType().Name + ": " + e.Message); }
                 }
+                try { RegisterBossCodex(__0, storage, session); }
+                catch (Exception e) { Write("codex SIM NOT READY: " + e.GetType().Name + ": " + e.Message); }
                 _bossSession = session;
                 if (_bossShop) StockEleanor(__0, session);
             }
@@ -287,12 +296,7 @@ namespace Necromancy
             if (_bossAnyWeapon && (rune.CompatibleClasses == null || rune.CompatibleClasses.Length != BossRunePolicy.AnyWeaponClasses.Length))
                 throw new InvalidOperationException("any-weapon CompatibleClasses readback failed");
             var itemData = new ItemData { Guid = l, OldItemData = oldItem };
-            var commodity = new CommodityData
-            {
-                Guid = i, MaxItemsInStack = originalCommodity.MaxItemsInStack, SalePrice = originalCommodity.SalePrice,
-                ItemValue = originalCommodity.ItemValue, CanBeSold = originalCommodity.CanBeSold,
-                CanBeDestroyed = originalCommodity.CanBeDestroyed, FilterType = originalCommodity.FilterType,
-            };
+            var commodity = CloneCommodityData(i, originalCommodity);
             var attachments = new ItemAttachments { Guid = i, OldItemId = oldItem };
 
             f.AddAsset(action, a);
@@ -389,6 +393,14 @@ namespace Necromancy
                     }
                     states.Add(rule.Key + "=" + BossId(rule.ItemGuid) + ":" + state);
                 }
+                string codexState = "not-ready";
+                if (session?.Codex != null)
+                {
+                    codexState = session.Codex.ViewReady ? "sim+view-ready" : "sim-ready";
+                    try { codexState += " " + ReadBossCodex(__0, session.Codex); }
+                    catch (Exception e) { codexState += " (" + e.Message + ")"; }
+                }
+                states.Add("codex=" + BossId(NecromancyPolicy.CodexItemGuid) + ":" + codexState);
                 Write("boss-runes READ frame=" + __0?.Pointer + " storage=" + __0?.InstanceDataStorage?.Pointer + "; " + string.Join(", ", states));
             }
             catch (Exception e) { BossError("READ", e); }
@@ -472,15 +484,21 @@ namespace Necromancy
                 var session = BossSessionFor(f);
                 if (session == null) return;
                 LogBossSpawns(f, session);
-                bool tomePending = !session.TomeAttempted && !string.IsNullOrWhiteSpace(_bossTomeCharacter) &&
-                    session.Runes.Count > 0 && session.Runes.Values.All(r => r.ViewReady);
+                var codexRunes = SelectCodexRunes(session);
+                bool codexRunesReady = codexRunes.Length > 0 && codexRunes.All(r => r.ViewReady);
+                bool allRunesReady = session.Runes.Count > 0 && session.Runes.Values.All(r => r.ViewReady);
+                bool codexPending = session.Codex != null && !session.Codex.CodexAttempted &&
+                    !string.IsNullOrWhiteSpace(_bossTomeCharacter) && session.Codex.ViewReady && codexRunesReady;
+                bool tomePending = session.Codex == null && !session.TomeAttempted &&
+                    !string.IsNullOrWhiteSpace(_bossTomeCharacter) && allRunesReady;
                 bool loosePending = !string.IsNullOrWhiteSpace(_targetCharacter) && session.Runes.Values.Any(r => r.ViewReady && !r.GrantAttempted);
-                if (!tomePending && !loosePending) return;
+                if (!codexPending && !tomePending && !loosePending) return;
                 var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
                 if (!hero.IsValid || !InventoryAPI.GetInventoryEntity(f, hero).IsValid) { session.HeroFrames = 0; return; }
                 if (session.HeroFrames < NecromancyPolicy.GrantSettleFrames && ++session.HeroFrames < NecromancyPolicy.GrantSettleFrames) return;
                 string name = HeroName(f, hero);
-                if (tomePending && NecromancyPolicy.IsTargetCharacter(_bossTomeCharacter, name)) GrantBossTome(f, hero, name, session);
+                if (codexPending && NecromancyPolicy.IsTargetCharacter(_bossTomeCharacter, name)) GrantBossCodex(f, hero, name, session);
+                else if (tomePending && NecromancyPolicy.IsTargetCharacter(_bossTomeCharacter, name)) GrantBossTome(f, hero, name, session);
                 if (!loosePending || !NecromancyPolicy.IsTargetCharacter(_targetCharacter, name)) return;
                 foreach (var rune in session.Runes.Values)
                 {
@@ -513,27 +531,61 @@ namespace Necromancy
             catch (Exception e) { BossError("tick", e); }
         }
 
-        // One-time: a new Gold Tome of Healing with every ready Boss rune written into its slots.
+        private static CommodityData CloneCommodityData(AssetGuid guid, CommodityData source) => new()
+        {
+            Guid = guid, MaxItemsInStack = source.MaxItemsInStack, SalePrice = source.SalePrice,
+            ItemValue = source.ItemValue, CanBeSold = source.CanBeSold,
+            CanBeDestroyed = source.CanBeDestroyed, FilterType = source.FilterType,
+        };
+
+        private static BossRune[] SelectCodexRunes(BossSession session)
+        {
+            var keys = BossRunePolicy.SelectCodexRuneKeys(session.Runes.Values.Select(r => (r.Rule.Key, r.Rule.Slot)));
+            return keys.Select(k => session.Runes.Values.First(r => string.Equals(r.Rule.Key, k, StringComparison.Ordinal))).ToArray();
+        }
+
+        // One-time: a new Gold Necromancy Codex with Warrick and Echo Knight written into its slots.
+        private static void GrantBossCodex(Frame f, EntityRef hero, string name, BossSession session)
+        {
+            var codexState = session.Codex;
+            codexState.CodexAttempted = true;
+            var codexRunes = SelectCodexRunes(session);
+            bool ready = codexRunes.Length > 0 && codexRunes.All(r => r.ViewReady);
+            if (!BossRunePolicy.ShouldGrantCodex(_bossTomeCharacter, name, _bossGranted, codexState.ViewReady, ready)) return;
+            try
+            {
+                var codexData = f.DynamicAssetDB.FindAsset(BossGuid(NecromancyPolicy.CodexItemGuid))?.TryCast<HeroItemData>() ??
+                    Asset<HeroItemData>(f, NecromancyPolicy.CodexItemGuid) ?? throw new InvalidOperationException("Codex data missing");
+                GrantBossWeapon(f, hero, name, codexRunes, codexData, "CODEX", BossRunePolicy.CodexGrantKey);
+            }
+            catch (Exception e) { Write("boss-runes CODEX FAILED " + e.GetType().Name + ": " + e.Message); }
+        }
+
+        // Fallback when Codex simulation registration is unavailable: a new Gold Tome of Healing with every ready Boss rune.
         private static void GrantBossTome(Frame f, EntityRef hero, string name, BossSession session)
         {
             session.TomeAttempted = true;
-            if (BossRunePolicy.HasGrant(_bossGranted, name, BossRunePolicy.TomeGrantKey)) return;
+            if (!BossRunePolicy.ShouldGrantLegacyTome(_bossTomeCharacter, name, _bossGranted, false, true)) return;
             try
             {
-                var runes = session.Runes.Values.OrderBy(r => r.Rule.Slot).ToArray();
-                var keys = runes.Select(r => r.Rule.Key).ToArray();
-                var indices = runes.Select(r => ReadBossRune(f, r).m_index).ToArray();
                 var tomeData = Asset<HeroItemData>(f, NecromancyPolicy.TomeOfHealing) ?? throw new InvalidOperationException("Tome of Healing data missing");
-                var tome = ItemsAPI.Create(f, tomeData, 1, ItemRarity.Gold, NewInventoryItemSource.Loot);
-                bool added = tome.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, tome, NewInventoryItemSource.Loot, false);
-                Write("boss-runes TOME created for '" + name + "' entity=" + tome.Raw + " added=" + added);
-                if (!added) return;
-                int placed = WriteTomeRunes(f, hero, tome, keys, indices);
-                Write("boss-runes TOME '" + name + "' runes placed " + placed + "/" + runes.Length);
-                _bossGranted = BossRunePolicy.AddGrant(_bossGranted, name, BossRunePolicy.TomeGrantKey);
-                Interlocked.Exchange(ref _bossGrantDirty, 1);
+                GrantBossWeapon(f, hero, name, session.Runes.Values.OrderBy(r => r.Rule.Slot).ToArray(), tomeData, "TOME", BossRunePolicy.TomeGrantKey);
             }
             catch (Exception e) { Write("boss-runes TOME FAILED " + e.GetType().Name + ": " + e.Message); }
+        }
+
+        private static void GrantBossWeapon(Frame f, EntityRef hero, string name, BossRune[] runes, HeroItemData itemData, string tag, string grantKey)
+        {
+            var keys = runes.Select(r => r.Rule.Key).ToArray();
+            var indices = runes.Select(r => ReadBossRune(f, r).m_index).ToArray();
+            var item = ItemsAPI.Create(f, itemData, 1, ItemRarity.Gold, NewInventoryItemSource.Loot);
+            bool added = item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
+            Write("boss-runes " + tag + " created for '" + name + "' entity=" + item.Raw + " added=" + added);
+            if (!added) return;
+            int placed = WriteTomeRunes(f, hero, item, keys, indices);
+            Write("boss-runes " + tag + " '" + name + "' runes placed " + placed + "/" + runes.Length);
+            _bossGranted = BossRunePolicy.AddGrant(_bossGranted, name, grantKey);
+            Interlocked.Exchange(ref _bossGrantDirty, 1);
         }
 
         private static bool HasSocketedBossRune(Frame f, EntityRef hero, RuneDataRef rune)

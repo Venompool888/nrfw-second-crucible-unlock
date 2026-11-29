@@ -39,6 +39,13 @@ namespace Necromancy
         };
         // Ilaria's level-1 stock table: its shipped rune rows are unconditional, used as the Conditions template.
         internal const long IlariaLevel1StockTable = 924711130397017698;
+        internal const string CodexGrantKey = "@codex";
+        internal const string CodexIconFile = "necromancy_codex.png";
+        internal const string CodexNameZh = "死灵法典";
+        internal const string CodexNameEn = "Necromancy Codex";
+        internal const string CodexDescZh = "蕴含死灵召唤之力的副手法典，可驾驭沃里克与回声骑士为你作战。";
+        internal const string CodexDescEn = "An off-hand grimoire bound with necromantic power, commanding Warrick and the Echo Knight.";
+        internal static readonly string[] CodexDefaultRuneKeys = { "warrick", "echo_knight" };
         internal const string DefaultJson = @"// NRFW Necromancy Boss 召唤符文（T-015，T-024 补全全部 Boss）。修改后重启游戏生效。
 // slot (0..255) 决定存档里的 GUID，发放后不得更改或复用；key 是发放记录的一部分。
 // npc 是 NpcData GUID（建议用字符串）；max_active 为 1..5；icon 留空则使用原版图标。
@@ -286,5 +293,32 @@ namespace Necromancy
         internal static string AddGrant(string list, string character, string key) => NecromancyPolicy.AddCharacter(list, GrantKey(character, key));
         internal static string RemoveGrant(string list, string character, string key) => string.Join(",", (list ?? "").Split(',')
             .Where(s => !string.Equals(s.Trim(), GrantKey(character, key), StringComparison.OrdinalIgnoreCase)));
+
+        internal static bool ShouldGrantCodex(string targetCharacter, string loadedCharacter, string grantedList, bool codexReady, bool allRunesReady) =>
+            !string.IsNullOrWhiteSpace(targetCharacter) &&
+            NecromancyPolicy.IsTargetCharacter(targetCharacter, loadedCharacter) &&
+            codexReady &&
+            allRunesReady &&
+            !HasGrant(grantedList, loadedCharacter, CodexGrantKey);
+
+        internal static bool ShouldGrantLegacyTome(string targetCharacter, string loadedCharacter, string grantedList, bool codexAvailable, bool allRunesReady) =>
+            !codexAvailable &&
+            !string.IsNullOrWhiteSpace(targetCharacter) &&
+            NecromancyPolicy.IsTargetCharacter(targetCharacter, loadedCharacter) &&
+            allRunesReady &&
+            !HasGrant(grantedList, loadedCharacter, TomeGrantKey);
+
+        // Selects the default runes to pre-socket into the Necromancy Codex: prefers Warrick and Echo Knight,
+        // and falls back to the first two enabled slots if neither is enabled (so 21 Boss runes never overflow slots).
+        internal static string[] SelectCodexRuneKeys(IEnumerable<(string Key, int Slot)> enabled)
+        {
+            var list = enabled?.OrderBy(r => r.Slot).ToArray() ?? Array.Empty<(string Key, int Slot)>();
+            if (list.Length == 0) return Array.Empty<string>();
+            var preferred = CodexDefaultRuneKeys
+                .Where(k => list.Any(r => string.Equals(r.Key, k, StringComparison.Ordinal)))
+                .ToArray();
+            if (preferred.Length > 0) return preferred;
+            return list.Take(CodexDefaultRuneKeys.Length).Select(r => r.Key).ToArray();
+        }
     }
 }
