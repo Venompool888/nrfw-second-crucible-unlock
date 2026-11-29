@@ -34,7 +34,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 | 验证 |
 |---|---|---|---|---|---|---|---|
-| [T-023](T-023.md) | [#38](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/38) | feature | P2 | necromancy | 死灵法典副手装备（自定义图标/标题/4 槽位/预装沃里克与回声骑士符文/修复弹反挥书动作） | （合入后补记） | 2026-11-29 · 0.21.0-t023.5 日志 |
+| [T-023](T-023.md) | [#38](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/38) | feature | P2 | necromancy | 死灵法典副手装备（自定义图标/标题/4 槽位/预装沃里克与回声骑士符文/修复弹反挥书动作） | PR #45 · `5d5c62e` | 2026-11-29 · 0.21.0-t023.5 日志 |
 | [T-018](T-018.md) | [#27](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/27) | feature | P3 | necromancy | 回声骑士召唤出场演出（玩家凶残之力起手 → 从天而降带 AOE → Taunt Short → 正常随从逻辑） | PR #35 · `dfc1316` | 2026-11-28 · 0.18.4-t018.3 日志 |
 | [T-015](T-015.md) | [#23](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/23) | feature | P2 | necromancy | 自制 Boss 召唤符文（每枚召一种 Boss、带自己的图标）——首批沃里克、回声骑士 | PR #25 · `43a3b2b` | 2026-11-28 · 0.18.4 日志 |
 | [T-003](T-003.md) | [#4](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/4) | bug | P1 | necromancy | 起尸系统在原版里没有注册，起尸无法运行 | PR #14 · `6a3e998` | 2026-11-28 · 0.17.0 日志 |
