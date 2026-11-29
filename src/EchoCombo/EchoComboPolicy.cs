@@ -153,13 +153,25 @@ namespace EchoCombo
                 case ComboNodeKind.BlinkIn:
                 {
                     _isHidden = false;
-                    // Advance past blink_in so the subsequent move can start right after teleport, or finish if last.
+                    // Advance past blink_in so a subsequent Move starts on the exact same tick without an AI gap.
                     bool hasMore = _index + 1 < _rule.Steps.Length;
+                    long followGuid = 0;
+                    long followStart = 0;
                     if (hasMore)
                     {
                         _index++;
                         _stepStartRaw = nowRaw;
-                        _followUpExecuting = false;
+                        var nextStep = _rule.Steps[_index];
+                        if (nextStep.Kind == ComboNodeKind.Move)
+                        {
+                            _followUpExecuting = true;
+                            followGuid = nextStep.ActionGuid;
+                            followStart = nextStep.StartRaw;
+                        }
+                        else
+                        {
+                            _followUpExecuting = false;
+                        }
                     }
                     else
                     {
@@ -168,8 +180,8 @@ namespace EchoCombo
                     return new RunAction(
                         RunCommandKind.ExitHiddenTeleportAndAdvance,
                         _index,
-                        0,
-                        0,
+                        followGuid,
+                        followStart,
                         step,
                         hasMore ? null : "done");
                 }
@@ -238,16 +250,25 @@ namespace EchoCombo
             {
                 _isHidden = false;
                 bool hasMore = _index + 1 < _rule.Steps.Length;
+                long followGuid = 0;
+                long followStart = 0;
                 if (hasMore)
                 {
                     _index++;
                     _stepStartRaw = nowRaw;
+                    var afterBlink = _rule.Steps[_index];
+                    if (afterBlink.Kind == ComboNodeKind.Move)
+                    {
+                        _followUpExecuting = true;
+                        followGuid = afterBlink.ActionGuid;
+                        followStart = afterBlink.StartRaw;
+                    }
                 }
                 else
                 {
                     _finished = true;
                 }
-                return new RunAction(RunCommandKind.ExitHiddenTeleportAndAdvance, _index, 0, 0, next, hasMore ? null : "done");
+                return new RunAction(RunCommandKind.ExitHiddenTeleportAndAdvance, _index, followGuid, followStart, next, hasMore ? null : "done");
             }
             if (next.Kind == ComboNodeKind.Move)
             {
@@ -266,7 +287,7 @@ namespace EchoCombo
 
     internal static class EchoComboPolicy
     {
-        internal const string Version = "0.1.0-t026.3";
+        internal const string Version = "0.1.0-t026.4";
         internal const string ConfigFileName = "NRFWEchoCombos.json";
         internal const string LogFileName = "NRFWEchoCombo.log";
         internal const int MaxNodesPerCombo = 16;
@@ -830,7 +851,7 @@ namespace EchoCombo
           ""vfxStyle"": ""echo_void"",
           ""positionMode"": ""target_relative"",
           ""offsetX"": 0,
-          ""offsetZ"": 2.8,
+          ""offsetZ"": 1.8,
           ""faceTarget"": true,
           ""yawDeg"": 0
         },
@@ -840,7 +861,7 @@ namespace EchoCombo
           ""enabled"": true,
           ""clipName"": ""attackSwipeTripleA1stStep"",
           ""label"": ""三连横扫 · 一段"",
-          ""startSec"": 0.612,
+          ""startSec"": 0.45,
           ""endSec"": 5.98,
           ""speed"": 1,
           ""blendIn"": 0.16,

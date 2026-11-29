@@ -45,8 +45,9 @@ internal static class Program
         Check(r.Steps[1].Kind == ComboNodeKind.BlinkOut, "step 1 is blink_out");
         Check(r.Steps[2].Kind == ComboNodeKind.Wait && Math.Abs(r.Steps[2].Duration - 1.0) < 1e-4, "step 2 is wait 1.0s");
         Check(r.Steps[3].Kind == ComboNodeKind.BlinkIn && r.Steps[3].PositionMode == BlinkPositionMode.TargetRelative, "step 3 is blink_in target_relative");
+        CheckClose(r.Steps[3].OffsetZ, 1.8, "default blink_in offsetZ 1.8m");
         Check(r.Steps[4].Kind == ComboNodeKind.Move && r.Steps[4].ActionGuid == 2908228002438339425L, "step 4 maps to echoKnightAttackAAttackData");
-        CheckClose(r.Steps[4].StartSec, 0.612, "follow-up startSec 0.612");
+        CheckClose(r.Steps[4].StartSec, 0.45, "follow-up startSec 0.45");
         Check(EchoComboPolicy.IsEchoKnightNpc(790324362694538264L), "recognizes main Echo Knight NPC");
         Check(EchoComboPolicy.IsEchoKnightNpc(3396401964116667469L), "recognizes plagued Echo Knight NPC");
         Check(!EchoComboPolicy.IsEchoKnightNpc(123456L), "rejects unrelated NPC");
@@ -151,22 +152,19 @@ internal static class Program
         var a3 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(2.10), true, false);
         Check(a3.Command == RunCommandKind.HoldHidden && run.IsHidden, "wait holds hidden");
 
-        // Wait finishes -> ExitHiddenTeleportAndAdvance
+        // Wait finishes -> ExitHiddenTeleportAndAdvance with same-tick Move followup
         var a4 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(2.70), true, false);
         Check(a4.Command == RunCommandKind.ExitHiddenTeleportAndAdvance && !run.IsHidden && a4.BlinkInStep != null, "wait end triggers blink_in");
-
-        // Next tick -> ExecuteMove(2908228002438339425, 0.612s)
-        var a5 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(2.72), true, false);
-        Check(a5.Command == RunCommandKind.ExecuteMove && a5.ActionGuid == 2908228002438339425L, "triggers follow-up swipe");
-        CheckClose(a5.StartRaw / 65536.0, 0.612, "follow-up starts at 0.612s");
+        Check(a4.ActionGuid == 2908228002438339425L, "same-tick triggers follow-up swipe");
+        CheckClose(a4.StartRaw / 65536.0, 0.45, "same-tick follow-up starts at 0.45s");
 
         // Running cleanly during follow-up
-        var a6 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(4.0), true, true);
-        Check(a6.Command == RunCommandKind.Wait, "follow-up executing");
+        var a5 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(4.0), true, true);
+        Check(a5.Command == RunCommandKind.Wait, "follow-up executing");
 
         // Follow-up ends early -> Finish done
-        var a7 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(5.0), true, false);
-        Check(a7.Command == RunCommandKind.Finish && a7.Reason == "done", "finishes cleanly");
+        var a6 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(5.0), true, false);
+        Check(a6.Command == RunCommandKind.Finish && a6.Reason == "done", "finishes cleanly");
     }
 
     private static void TestStateMachineEdgeCases()

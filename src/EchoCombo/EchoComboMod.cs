@@ -29,6 +29,7 @@ namespace EchoCombo
             internal double VanishYawRad;
             internal EntityRef SavedTarget;
             internal QBoolean? SavedAiDisabled;
+            internal QBoolean? SavedBlockActions;
             internal QBoolean? SavedIgnoreDamage;
             internal bool? SavedCcEnabled;
             internal long ActiveActionGuid;
@@ -310,8 +311,16 @@ namespace EchoCombo
 
                 case RunCommandKind.ExitHiddenTeleportAndAdvance:
                     ExitHiddenAndTeleport(f, state, cmd.BlinkInStep, nowRaw);
-                    if (cmd.Reason != null)
+                    if (cmd.ActionGuid != 0)
+                    {
+                        ExecuteFollowUpMove(f, state, cmd.ActionGuid, cmd.StartRaw, nowRaw);
+                        if (ActiveRuns.ContainsKey(entity.Raw))
+                            RestoreAiDisabled(f, state);
+                    }
+                    else if (cmd.Reason != null)
+                    {
                         FinishState(f, state, cmd.Reason, nowRaw);
+                    }
                     break;
 
                 case RunCommandKind.ExecuteMove:
@@ -337,14 +346,22 @@ namespace EchoCombo
             {
                 try { ac->Abort(f, ActionComponent.ActionLayer); }
                 catch (Exception ex) { Write("abort warning entity=" + entity.Raw + " " + ex.GetType().Name + ": " + ex.Message); }
+                state.SavedBlockActions = ac->BlockActionExecution;
+                ac->BlockActionExecution = new QBoolean { Value = 1 };
             }
             state.ActiveActionGuid = 0;
 
             var enabled = new QBoolean { Value = 1 };
+            bool aiPaused = false;
             try
             {
                 var ai = GetAiController(f, entity, state);
-                if (ai != null) { state.SavedAiDisabled = ai->IsDisabled; ai->IsDisabled = enabled; }
+                if (ai != null)
+                {
+                    state.SavedAiDisabled = ai->IsDisabled;
+                    ai->IsDisabled = enabled;
+                    aiPaused = true;
+                }
             }
             catch (Exception ex) { Write("ai-pause warning entity=" + entity.Raw + " " + ex.GetType().Name); }
 
@@ -392,7 +409,7 @@ namespace EchoCombo
 
             HiddenEntities[entity.Raw] = 1;
             Write("combo BLINK_OUT entity=" + entity.Raw + " rule=" + state.Rule.Label +
-                " target=" + state.SavedTarget.Raw +
+                " target=" + state.SavedTarget.Raw + " aiPaused=" + aiPaused +
                 " vanish=(" + MetersText(state.VanishXRaw) + "," + MetersText(state.VanishYRaw) + "," + MetersText(state.VanishZRaw) +
                 ") at=" + SecondsText(nowRaw));
         }
@@ -406,12 +423,16 @@ namespace EchoCombo
                 tf->RawPosition = MakeVec3Raw(state.VanishXRaw, state.VanishYRaw, state.VanishZRaw);
                 tf->SetHasDiscontinuousMovement();
             }
+            var ac = GetActions(f, state.Entity);
+            if (ac != null)
+                ac->BlockActionExecution = new QBoolean { Value = 1 };
         }
 
         private static unsafe void ExitHiddenAndTeleport(Frame f, ActiveComboState state, ComboStep step, long nowRaw)
         {
             var entity = state.Entity;
             HiddenEntities.TryRemove(entity.Raw, out _);
+            RestoreBlockActions(f, state);
 
             if (state.SavedCcEnabled.HasValue)
             {
@@ -504,6 +525,7 @@ namespace EchoCombo
 
             Write("combo BLINK_IN entity=" + entity.Raw + " rule=" + state.Rule.Label +
                 " hasTarget=" + hasTarget + " navSnapped=" + navSnapped +
+                " target=(" + targetX.ToString("0.##", CultureInfo.InvariantCulture) + "," + targetY.ToString("0.##", CultureInfo.InvariantCulture) + "," + targetZ.ToString("0.##", CultureInfo.InvariantCulture) + ")" +
                 " land=(" + MetersText(finalPos.X.RawValue) + "," + MetersText(finalPos.Y.RawValue) + "," + MetersText(finalPos.Z.RawValue) + ")" +
                 " at=" + SecondsText(nowRaw));
         }
@@ -519,6 +541,7 @@ namespace EchoCombo
                 return;
             }
 
+            ac->BlockActionExecution = new QBoolean { Value = 0 };
             var startTime = new FP { RawValue = startRaw };
             int result = ac->Execute(f, action, null, false, startTime, ActionComponent.ActionLayer, false, true, default);
             bool running = ac->IsExecutingAction(f, action);
@@ -533,6 +556,7 @@ namespace EchoCombo
         {
             var entity = state.Entity;
             HiddenEntities.TryRemove(entity.Raw, out _);
+            RestoreBlockActions(f, state);
 
             if (state.SavedCcEnabled.HasValue)
             {
@@ -562,20 +586,35 @@ namespace EchoCombo
                 state.SavedIgnoreDamage = null;
             }
 
-            if (state.SavedAiDisabled.HasValue)
-            {
-                try
-                {
-                    var ai = GetAiController(f, entity, state);
-                    if (ai != null) ai->IsDisabled = state.SavedAiDisabled.Value;
-                }
-                catch (Exception ex) { Write("cleanup-ai warning entity=" + entity.Raw + " " + ex.GetType().Name); }
-                state.SavedAiDisabled = null;
-            }
+            RestoreAiDisabled(f, state);
 
             CooldownEnds[(entity.Raw, state.Rule.Index)] = nowRaw;
             ActiveRuns.Remove(entity.Raw);
             Write("combo END entity=" + entity.Raw + " rule=" + state.Rule.Label + " reason=" + reason + " at=" + SecondsText(nowRaw));
+        }
+
+        private static unsafe void RestoreBlockActions(Frame f, ActiveComboState state)
+        {
+            if (!state.SavedBlockActions.HasValue) return;
+            try
+            {
+                var ac = GetActions(f, state.Entity);
+                if (ac != null) ac->BlockActionExecution = state.SavedBlockActions.Value;
+            }
+            catch (Exception ex) { Write("cleanup-block warning entity=" + state.Entity.Raw + " " + ex.GetType().Name); }
+            state.SavedBlockActions = null;
+        }
+
+        private static unsafe void RestoreAiDisabled(Frame f, ActiveComboState state)
+        {
+            if (!state.SavedAiDisabled.HasValue) return;
+            try
+            {
+                var ai = GetAiController(f, state.Entity, state);
+                if (ai != null) ai->IsDisabled = state.SavedAiDisabled.Value;
+            }
+            catch (Exception ex) { Write("cleanup-ai warning entity=" + state.Entity.Raw + " " + ex.GetType().Name); }
+            state.SavedAiDisabled = null;
         }
 
         private static unsafe bool IsEligibleEchoKnight(Frame f, EntityRef entity, out long npcGuid, out bool isMinion)
