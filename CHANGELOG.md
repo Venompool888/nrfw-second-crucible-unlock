@@ -1,5 +1,12 @@
 # Version history
 
+## Necromancy 0.22.0 — 2026-11-29
+
+- T-023: Added the off-hand weapon **死灵法典 / Necromancy Codex** (`necromancyCodex`), cloned from `tomeOfHealing` (`WeaponStaticData` + 5 `InstanceDataStorage` tables + `RuntimeArmament` with slot 0 Heal removed so slots 1/4 are open and slots 2/3 carry pre-socketed Warrick and Echo Knight summon runes).
+- T-023: Added custom `512x512` PNG icon loading (`UserData/NRFWNecromancyBossRunes/necromancy_codex.png`), deep-cloned `HeroItemDataAsset.ItemNameMsg` localized title, and `ViewsLookup` prefab/audio mapping.
+- T-023: Added deferred `ParryActionView.OnStartView` repair for `tomeOfHealingView.prefab`'s broken `FieldID=0` `MoonReference<MoonAnimator>` links on `actions/parry`, restoring right-hand codex parry swing animation.
+- T-023: Added `@codex` grant support (retaining `@tome` compatibility) and updated `NecromancyBossRuneTests` (123 cases) + `NecromancyHookAudit` (30 hooks).
+
 ## Necromancy 0.21.0 — 2026-11-29
 
 - T-017: Reworked raised minion appearance to restrained ghostly-green / dark-ash corpse materials paired with skeletal black-green smoke, sparse ghostly-green wisp embers, and upward-drifting fine dust motes cloned from `PlaguePlasmaBoneParticles.prefab` (revived corpses use muted dark slate-teal; all 21 T-024 Boss runes use the dedicated `boss` profile with scaled VFX).
