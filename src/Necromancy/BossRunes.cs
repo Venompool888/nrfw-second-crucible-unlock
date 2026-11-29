@@ -41,6 +41,12 @@ namespace Necromancy
                 Write("boss-runes text hooks installed (deferred)");
             }
             catch (Exception e) { Write("boss-runes text hooks FAILED " + e.GetType().Name + ": " + e.Message); }
+            try
+            {
+                PatchPrefix(_bossHarmony, typeof(ParryActionView), "OnStartView", Type.EmptyTypes, nameof(BeforeCodexParryStart), typeof(void));
+                Write("codex parry hook installed (deferred)");
+            }
+            catch (Exception e) { Write("codex parry hook FAILED " + e.GetType().Name + ": " + e.Message); }
         }
 
         private sealed class BossSession

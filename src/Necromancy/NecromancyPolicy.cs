@@ -3,7 +3,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.20.0-t023.3";
+        internal const string Version = "0.20.0-t023.4";
 
         // Public Build 22928553 rune items (staff/wand, CompatibleClasses [25, 24], ThomasApproved=true).
         internal const long RaiseMinionRune = 2160606268309502004;   // raiseMinion: fixed npcRisenWildlingSwordA
@@ -14,6 +14,7 @@ namespace Necromancy
         // Its .actions reuse the released Heal rune action 2452854199486692768; special is the light-shield parry data.
         internal const long TomeOfHealing = 3937520191132810478;
         internal const long TomeOfHealingArmamentGuid = 1468002652873386458L;
+        internal const long SmallShieldParryActionGuid = 2429117898545971080L;
 
         // T-023 Necromancy Codex (死灵法典): runtime clone of Tome of Healing with an empty RuntimeArmament action selection.
         internal const long CodexItemGuid = unchecked((long)0xC000543032330001UL);
@@ -96,6 +97,7 @@ namespace Necromancy
             ("Il2CppQuantum.PathFollowingComponent", "SearchPath", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Void"),
             ("Il2CppQuantum.CommandProcessingSystem", "ExecutePerformGesturePlayerCommand",
                 new[] { "Il2CppQuantum.Frame", "System.Int32", "Il2CppQuantum.PerformGesturePlayerCommand" }, "Void"),
+            ("Il2CppMoon.Forsaken.ParryActionView", "OnStartView", new string[0], "Void"),
         };
 
         // Names of required systems absent from the created tree, in RequiredSystems order.

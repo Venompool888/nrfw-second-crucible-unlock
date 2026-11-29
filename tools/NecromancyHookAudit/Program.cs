@@ -72,8 +72,8 @@ var layouts = new HashSet<(string Type, string Field, string FieldType, int Offs
 var explicitLayouts = new HashSet<string>();
 var types = new HashSet<string>();
 var bases = new Dictionary<string, string>();
-var assemblies = new List<string> { "Il2Cppmoon.quantum.forsaken", "Il2Cpp__forsaken", "Il2CppQuantum.Engine",
-    "Il2CppQuantum.Deterministic", "Il2CppInterop.Runtime", "Il2Cppmscorlib", "UnityEngine.CoreModule" };
+var assemblies = new List<string> { "Il2Cppmoon.quantum.forsaken", "Il2Cpp__forsaken", "Il2Cpp__animation", "Il2Cpp__timeline",
+    "Il2Cpp__moonType", "Il2CppQuantum.Engine", "Il2CppQuantum.Deterministic", "Il2CppInterop.Runtime", "Il2Cppmscorlib", "UnityEngine.CoreModule" };
 bool bossPng = File.Exists(Path.Combine(args[0], "UnityEngine.ImageConversionModule.dll"));
 if (bossPng) assemblies.Add("UnityEngine.ImageConversionModule");
 foreach (string assembly in assemblies)
@@ -107,7 +107,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 27, "27 hooks: the 26 before T-018 (which added none) plus T-016 IsTargetStillValid");
+Check(NecromancyPolicy.Hooks.Length == 28, "28 hooks: 27 prior hooks plus T-023 ParryActionView.OnStartView");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -260,6 +260,28 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.TheLoop.ViewFrame", "get_IsDisposed", "System.Boolean", false, ""),
     ("Il2CppMoon.TheLoop.ViewFrame", "get_ArmamentViews", "Il2CppSystem.ValueTuple`2<Il2Cppframeworks.armaments.ArmamentViewState,Il2Cppframeworks.armaments.ArmamentViewAPI>", false, ""),
     ("Il2Cppframeworks.armaments.ArmamentViewState", "get_ViewsLookup", Collections + "Dictionary`2<" + Q + "AssetRefArmamentData,Il2Cppframeworks.armaments.RuntimeArmamentView>", false, ""),
+    // T-023 ParryActionView broken MoonReference<MoonAnimator> repair contracts.
+    ("Il2CppMoon.Forsaken.ParryActionView", "OnStartView", "Void", false, ""),
+    ("Il2CppMoon.Forsaken.ParryActionView", "get_Animator", "Il2CppMoon.MoonReference`1<Il2CppMoon.MoonAnimator>", false, ""),
+    ("Il2CppMoon.Forsaken.ParryActionView", "get_BaseTimeline", "Il2CppMoon.Timeline.MoonTimeline", false, ""),
+    ("Il2CppMoon.Forsaken.ParryActionView", "get_SuccessTimeline", "Il2CppMoon.Timeline.MoonTimeline", false, ""),
+    ("Il2CppMoon.Forsaken.ActionView", "get_QuantumAsset", "Il2Cpp.ActionDataAsset", false, ""),
+    ("Il2CppMoon.Forsaken.ForsakenAnimationPlayer", "get_Animator", "Il2CppMoon.MoonReference`1<Il2CppMoon.MoonAnimator>", false, ""),
+    ("Il2CppMoon.Forsaken.HeroItemView", "get_HeroAnimator", "Il2CppMoon.MoonAnimator", false, ""),
+    ("Il2CppMoon.Forsaken.HeroItemView", "get_m_dataResolver", "Il2CppMoon.DynamicDataResolver", false, ""),
+    ("Il2CppMoon.DynamicDataResolver", "get_SerializedDataItems", Collections + "List`1<Il2CppMoon.DynamicDataResolver+SerializedDynamicDataLinkItem>", false, ""),
+    ("Il2CppMoon.DynamicDataResolver+SerializedDynamicDataLinkItem", "get_Guid", "System.Int32", false, ""),
+    ("Il2CppMoon.DynamicDataResolver+SerializedDynamicDataLinkItem", "get_DataLinkItem", "Il2CppMoon.DynamicDataLinkSerializedData", false, ""),
+    ("Il2CppMoon.DynamicDataLinkSerializedData", "get_FieldID", "System.Int32", false, ""),
+    ("Il2CppMoon.MoonReference`1", "CanResolve", "System.Boolean", false, "Il2CppMoon.IMoonResolverContext"),
+    ("Il2CppMoon.MoonReference`1", "SetResolver", "Void", false, "Il2CppMoon.IMoonTypeResolver,UnityEngine.Object,System.Int32"),
+    ("Il2CppMoon.MoonReference`1", "SetStaticValue", "Void", false, "!0"),
+    ("UnityEngine.Component", "GetComponentInParent", "UnityEngine.Component", false, "Il2CppSystem.Type,System.Boolean"),
+    ("UnityEngine.Component", "get_transform", "UnityEngine.Transform", false, ""),
+    ("UnityEngine.Component", "get_gameObject", "UnityEngine.GameObject", false, ""),
+    ("UnityEngine.GameObject", "GetComponent", "UnityEngine.Component", false, "Il2CppSystem.Type"),
+    ("UnityEngine.Transform", "get_childCount", "System.Int32", false, ""),
+    ("UnityEngine.Transform", "GetChild", "UnityEngine.Transform", false, "System.Int32"),
 }) BossCall(type, name, result, isStatic, parameters.Length == 0 ? Array.Empty<string>() : parameters.Split(','));
 Check(types.Contains("Il2Cppframeworks.armaments.RuntimeArmamentView"), "RuntimeArmamentView type exists");
 foreach (string assetTable in new[] { "WeaponData", "EquipmentData", "ItemData", "CommodityData" })
@@ -552,6 +574,7 @@ using (var pe = new PEReader(s))
         ("AfterRaiseExecute", "Void", new[] { Frame, Entity, Q + "RaiseMinionActionData", "System.Boolean" }),
         ("AfterMinionSpawned", "Void", new[] { Entity, Guid }),
         ("BeforeTargetStillValid", "System.Boolean", new[] { Entity, "System.Boolean&" }),
+        ("BeforeCodexParryStart", "Void", new[] { "Il2CppMoon.Forsaken.ParryActionView" }),
     })
     {
         int matches = r.GetTypeDefinition(pluginType).GetMethods().Count(h =>
@@ -569,6 +592,7 @@ using (var pe = new PEReader(s))
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");
     Check(userStrings.Contains("codex ARMAMENT-VIEW mapped"), "plugin logs codex ARMAMENT-VIEW mapped");
+    Check(userStrings.Any(u => u.StartsWith("codex PARRY-VIEW repaired", StringComparison.Ordinal)), "plugin logs codex PARRY-VIEW repaired");
     Check(strings.Contains("set_ItemNameMsg") && userStrings.Any(u => u.StartsWith("codex NAME-MSG cloned", StringComparison.Ordinal)),
         "plugin clones ItemNameMsg and logs codex NAME-MSG cloned");
     Check(userStrings.Contains("CODEX") && userStrings.Any(u => u.StartsWith("boss-runes CODEX FAILED")) &&

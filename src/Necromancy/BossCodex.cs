@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using Il2Cpp;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
@@ -16,6 +19,7 @@ namespace Necromancy
         private const long HealActionGuid = 2452854199486692768L;
         private static BossCodexView _bossCodexView;
         private static bool _bossCodexViewFailed, _bossCodexWaitLogged;
+        private static int _codexParryRepairLogs;
 
         private sealed class BossCodexState
         {
@@ -326,6 +330,72 @@ namespace Necromancy
             }
             catch (Exception e) { BossError("codex ARMAMENT-VIEW remove", e); }
             _bossCodexView = null;
+        }
+
+        // Public 22928553 tomeOfHealingView.prefab lost its old FieldID=0 link (-371295843) when reparented onto
+        // HeroSecondaryItemView (-1870387706), leaving actions/parry (ParryActionView + parryBase + parrySuccess)
+        // with null Animator references. Rebind those MoonReference<MoonAnimator> entries to the active resolver
+        // right before ParryActionView.OnStartView runs so left-hand tome parry swings normally.
+        private static void BeforeCodexParryStart(ParryActionView __instance)
+        {
+            try
+            {
+                if (!_enabled || !_bossEnabled || __instance == null) return;
+                if (__instance.QuantumAsset?.AssetGuid.Value != NecromancyPolicy.SmallShieldParryActionGuid) return;
+                var secView = __instance.GetComponentInParent(Il2CppType.Of<HeroSecondaryItemView>(), true)?.TryCast<HeroSecondaryItemView>();
+                if (secView == null) return;
+
+                bool hasGuid = false;
+                int heroAnimGuid = 0;
+                var items = secView.m_dataResolver?.SerializedDataItems;
+                if (items != null)
+                {
+                    for (int i = 0; i < items.Count; ++i)
+                    {
+                        var item = items[i];
+                        if (item.DataLinkItem?.FieldID == 0) { heroAnimGuid = item.Guid; hasGuid = true; break; }
+                    }
+                }
+                var resolver = secView.m_dataResolver?.TryCast<IMoonTypeResolver>();
+                var heroAnimator = secView.HeroAnimator;
+                if ((!hasGuid || resolver == null) && heroAnimator == null) return;
+
+                var refs = new List<MoonReference<MoonAnimator>>();
+                var seen = new HashSet<IntPtr>();
+                void AddRef(MoonReference<MoonAnimator> animRef)
+                {
+                    if (animRef != null && seen.Add(animRef.Pointer)) refs.Add(animRef);
+                }
+                AddRef(__instance.Animator);
+
+                var visited = new HashSet<IntPtr>();
+                var playerType = Il2CppType.Of<ForsakenAnimationPlayer>();
+                void CollectPlayers(Transform root)
+                {
+                    if (root == null || !visited.Add(root.Pointer)) return;
+                    var player = root.gameObject?.GetComponent(playerType)?.TryCast<ForsakenAnimationPlayer>();
+                    if (player != null) AddRef(player.Animator);
+                    int count = root.childCount;
+                    for (int i = 0; i < count; ++i) CollectPlayers(root.GetChild(i));
+                }
+                CollectPlayers(__instance.transform);
+                CollectPlayers(__instance.BaseTimeline?.transform);
+                CollectPlayers(__instance.SuccessTimeline?.transform);
+
+                int fixedCount = 0, resolvedCount = 0;
+                foreach (var animRef in refs)
+                {
+                    if (animRef.CanResolve(null)) { ++resolvedCount; continue; }
+                    if (hasGuid && resolver != null) animRef.SetResolver(resolver, secView, heroAnimGuid);
+                    if (!animRef.CanResolve(null) && heroAnimator != null) animRef.SetStaticValue(heroAnimator);
+                    if (animRef.CanResolve(null)) ++resolvedCount;
+                    ++fixedCount;
+                }
+                if (fixedCount > 0 && Interlocked.Increment(ref _codexParryRepairLogs) <= 10)
+                    Write("codex PARRY-VIEW repaired fixed=" + fixedCount + "/" + refs.Count +
+                          " resolved=" + resolvedCount + " guid=" + (hasGuid ? heroAnimGuid.ToString() : "static"));
+            }
+            catch (Exception e) { BossError("codex parry", e); }
         }
     }
 }
