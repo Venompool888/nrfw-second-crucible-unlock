@@ -266,7 +266,7 @@ namespace EchoCombo
 
     internal static class EchoComboPolicy
     {
-        internal const string Version = "0.1.0-t026.1";
+        internal const string Version = "0.1.0-t026.2";
         internal const string ConfigFileName = "NRFWEchoCombos.json";
         internal const string LogFileName = "NRFWEchoCombo.log";
         internal const int MaxNodesPerCombo = 16;
@@ -278,7 +278,27 @@ namespace EchoCombo
         internal const long OpenerGraceRaw = 9830L;        // ~0.15s
         internal const long FollowUpGraceRaw = 16384L;     // 0.25s
         internal const long MaxRunDurationRaw = 25L << 16; // 25s hard safety ceiling
-        internal const double ParkHeightMeters = 18.0;
+        // Keep hidden Echo Knight at ground height (0m offset) so Boss camera never pulls up into the sky.
+        internal const double ParkHeightMeters = 0.0;
+
+        internal const float DefaultBlinkVfxScale = 1.45f;
+        internal const float BlinkVfxLifetimeSeconds = 3.5f;
+        internal const float BlinkVfxHeightOffset = 1.1f;
+
+        // Verified shipped Addressables keys for Blink smoke + bright flash + Wwise SoundHost.
+        internal static readonly string[] BlinkOutVfxKeys =
+        {
+            "Assets/AddressableAssets/quantumPrefabs/magic/teleportSourceView.prefab",
+            "pooled_prefab_e082643ed7d1643d3a393d43a6d7c335",
+            "pooled_prefab_3d64d1d73e6482e035c3d7a6433d393a",
+        };
+
+        internal static readonly string[] BlinkInVfxKeys =
+        {
+            "Assets/AddressableAssets/quantumPrefabs/magic/teleportTargetView.prefab",
+            "pooled_prefab_ab8a15ff4dee74ac68cd42f2ae551e16",
+            "pooled_prefab_ac74ee4dff158aab161e55aef242cd68",
+        };
 
         internal sealed record HookContract(string TypeName, string MethodName, string ReturnType, string[] ParamTypes);
 

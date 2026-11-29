@@ -27,9 +27,10 @@ namespace EchoCombo
             internal EchoComboRun Run;
             internal long VanishXRaw, VanishYRaw, VanishZRaw;
             internal double VanishYawRad;
-            internal long ParkYRaw;
+            internal EntityRef SavedTarget;
             internal QBoolean? SavedAiDisabled;
             internal QBoolean? SavedIgnoreDamage;
+            internal bool? SavedCcEnabled;
             internal long ActiveActionGuid;
         }
 
@@ -45,9 +46,13 @@ namespace EchoCombo
         private static readonly Dictionary<(ulong Entity, int RuleIdx), long> CooldownEnds = new();
         private static readonly Dictionary<ulong, HiddenViewState> HiddenViews = new();
 
+        private static EchoComboVfx _vfx;
+
         private static MelonPreferences_Entry<bool> _enabledEntry;
         private static MelonPreferences_Entry<bool> _allowMinionsEntry;
         private static MelonPreferences_Entry<bool> _logActionsEntry;
+        private static MelonPreferences_Entry<bool> _blinkVfxEnabledEntry;
+        private static MelonPreferences_Entry<float> _blinkVfxScaleEntry;
 
         private static ComboTable _table = new(Array.Empty<ComboRule>(), Array.Empty<string>());
         private static readonly Dictionary<long, List<ComboRule>> RulesByOpener = new();
@@ -55,6 +60,8 @@ namespace EchoCombo
         private static volatile bool _enabled = true;
         private static volatile bool _allowMinions;
         private static volatile bool _logActions = true;
+        private static volatile bool _blinkVfxEnabled = true;
+        private static float _blinkVfxScale = EchoComboPolicy.DefaultBlinkVfxScale;
         private static string _configPath;
         private static string _logPath;
         private static long _lastSimRaw;
@@ -67,13 +74,18 @@ namespace EchoCombo
             _enabledEntry = category.CreateEntry("enabled", true, "Enable custom Echo Knight AI combos");
             _allowMinionsEntry = category.CreateEntry("allow_minions", false, "Allow Necromancy Echo Knight minions to also run combos");
             _logActionsEntry = category.CreateEntry("log_all_echo_actions", true, "Log observed Echo Knight actions for playtest verification");
+            _blinkVfxEnabledEntry = category.CreateEntry("blink_vfx_enabled", true, "Spawn Blink smoke, flash, and audio VFX on vanish/reappear");
+            _blinkVfxScaleEntry = category.CreateEntry("blink_vfx_scale", EchoComboPolicy.DefaultBlinkVfxScale, "Scale multiplier for Echo Knight Blink smoke VFX");
 
             _enabled = _enabledEntry.Value;
             _allowMinions = _allowMinionsEntry.Value;
             _logActions = _logActionsEntry.Value;
+            _blinkVfxEnabled = _blinkVfxEnabledEntry.Value;
+            _blinkVfxScale = _blinkVfxScaleEntry.Value;
 
             _configPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, EchoComboPolicy.ConfigFileName);
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, EchoComboPolicy.LogFileName);
+            _vfx = new EchoComboVfx(Write);
 
             LoadConfig();
 
@@ -86,7 +98,9 @@ namespace EchoCombo
                     new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterAnimatedExecute), typeof(bool));
                 PatchPostfix(harmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
-                Write("installed " + EchoComboPolicy.Version + "; enabled=" + _enabled + " allow_minions=" + _allowMinions + " rules=" + _table.Rules.Length);
+                Write("installed " + EchoComboPolicy.Version + "; enabled=" + _enabled +
+                    " allow_minions=" + _allowMinions + " blink_vfx=" + _blinkVfxEnabled +
+                    " rules=" + _table.Rules.Length);
             }
             catch (Exception ex)
             {
@@ -101,6 +115,7 @@ namespace EchoCombo
         {
             HiddenEntities.Clear();
             RestoreAllHiddenViews();
+            _vfx?.CleanupAll();
             FlushLogs();
         }
 
@@ -161,11 +176,12 @@ namespace EchoCombo
             try
             {
                 SyncHiddenViews();
+                _vfx?.Pump(_enabled && _blinkVfxEnabled, _blinkVfxScale);
             }
             catch (Exception ex)
             {
                 if (++_runtimeErrorCount <= 10)
-                    Write("view-sync ERROR " + ex.GetType().Name + ": " + ex.Message);
+                    Write("update-sync ERROR " + ex.GetType().Name + ": " + ex.Message);
             }
             FlushLogs();
         }
@@ -214,9 +230,13 @@ namespace EchoCombo
                         Run = run,
                         ActiveActionGuid = actionGuid,
                     };
+                    // Capture target early while AI is active.
+                    if (TryResolveTargetEntity(f, entity, state, out var initialTarget))
+                        state.SavedTarget = initialTarget;
+
                     ActiveRuns[entity.Raw] = state;
                     Write("combo START entity=" + entity.Raw + " npc=" + npcGuid + " rule=" + rule.Label +
-                        " opener=" + actionGuid + " at=" + SecondsText(nowRaw));
+                        " opener=" + actionGuid + " target=" + state.SavedTarget.Raw + " at=" + SecondsText(nowRaw));
                     break;
                 }
             }
@@ -235,7 +255,6 @@ namespace EchoCombo
                 long nowRaw = __0.TimeSinceStart.RawValue;
                 if (nowRaw < _lastSimRaw)
                 {
-                    // Session/scene reset detected: drop stale runs and entity visibility locks cleanly.
                     if (ActiveRuns.Count > 0 || HiddenEntities.Count > 0)
                     {
                         ActiveRuns.Clear();
@@ -308,6 +327,11 @@ namespace EchoCombo
         private static unsafe void EnterHidden(Frame f, ActiveComboState state, long nowRaw)
         {
             var entity = state.Entity;
+
+            // Refresh target right before pausing AI so BlinkIn knows exactly where the player was/is.
+            if (TryResolveTargetEntity(f, entity, state, out var latestTarget))
+                state.SavedTarget = latestTarget;
+
             var ac = GetActions(f, entity);
             if (ac != null)
             {
@@ -319,11 +343,8 @@ namespace EchoCombo
             var enabled = new QBoolean { Value = 1 };
             try
             {
-                if (EntityRefExtensions.Has<AiControllerComponent>(entity, f))
-                {
-                    var ai = EntityRefExtensions.Get<AiControllerComponent>(entity, f);
-                    if (ai != null) { state.SavedAiDisabled = ai->IsDisabled; ai->IsDisabled = enabled; }
-                }
+                var ai = GetAiController(f, entity, state);
+                if (ai != null) { state.SavedAiDisabled = ai->IsDisabled; ai->IsDisabled = enabled; }
             }
             catch (Exception ex) { Write("ai-pause warning entity=" + entity.Raw + " " + ex.GetType().Name); }
 
@@ -337,6 +358,17 @@ namespace EchoCombo
             }
             catch (Exception ex) { Write("immunity warning entity=" + entity.Raw + " " + ex.GetType().Name); }
 
+            // Disable character controller collision while hidden at ground level (no sky-park -> no camera pull-up!).
+            try
+            {
+                if (EntityRefExtensions.Has<CharacterControllerComponent>(entity, f))
+                {
+                    var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
+                    if (cc != null) { state.SavedCcEnabled = cc->Enabled; cc->Enabled = false; }
+                }
+            }
+            catch (Exception ex) { Write("cc-disable warning entity=" + entity.Raw + " " + ex.GetType().Name); }
+
             var tf = GetTransform(f, entity);
             if (tf != null)
             {
@@ -347,24 +379,31 @@ namespace EchoCombo
                 double fx = fwd.X.RawValue / 65536.0;
                 double fz = fwd.Y.RawValue / 65536.0;
                 state.VanishYawRad = (fx * fx + fz * fz) > 1e-6 ? System.Math.Atan2(fx, fz) : 0.0;
-                state.ParkYRaw = state.VanishYRaw + EchoComboPolicy.SecondsRaw(EchoComboPolicy.ParkHeightMeters);
 
-                tf->RawPosition = MakeVec3Raw(state.VanishXRaw, state.ParkYRaw, state.VanishZRaw);
-                tf->SetHasDiscontinuousMovement();
+                if (_blinkVfxEnabled)
+                {
+                    _vfx?.Enqueue(
+                        isAppear: false,
+                        (float)(state.VanishXRaw / 65536.0),
+                        (float)(state.VanishYRaw / 65536.0),
+                        (float)(state.VanishZRaw / 65536.0));
+                }
             }
 
             HiddenEntities[entity.Raw] = 1;
             Write("combo BLINK_OUT entity=" + entity.Raw + " rule=" + state.Rule.Label +
+                " target=" + state.SavedTarget.Raw +
                 " vanish=(" + MetersText(state.VanishXRaw) + "," + MetersText(state.VanishYRaw) + "," + MetersText(state.VanishZRaw) +
                 ") at=" + SecondsText(nowRaw));
         }
 
         private static unsafe void HoldHidden(Frame f, ActiveComboState state)
         {
+            // Pin at ground vanish position (no +18m sky jump so Boss camera never pulls upward).
             var tf = GetTransform(f, state.Entity);
-            if (tf != null && state.ParkYRaw != 0)
+            if (tf != null)
             {
-                tf->RawPosition = MakeVec3Raw(state.VanishXRaw, state.ParkYRaw, state.VanishZRaw);
+                tf->RawPosition = MakeVec3Raw(state.VanishXRaw, state.VanishYRaw, state.VanishZRaw);
                 tf->SetHasDiscontinuousMovement();
             }
         }
@@ -373,6 +412,20 @@ namespace EchoCombo
         {
             var entity = state.Entity;
             HiddenEntities.TryRemove(entity.Raw, out _);
+
+            if (state.SavedCcEnabled.HasValue)
+            {
+                try
+                {
+                    if (EntityRefExtensions.Has<CharacterControllerComponent>(entity, f))
+                    {
+                        var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
+                        if (cc != null) cc->Enabled = state.SavedCcEnabled.Value;
+                    }
+                    state.SavedCcEnabled = null;
+                }
+                catch (Exception ex) { Write("restore-cc warning entity=" + entity.Raw + " " + ex.GetType().Name); }
+            }
 
             if (state.SavedIgnoreDamage.HasValue)
             {
@@ -397,7 +450,7 @@ namespace EchoCombo
 
             double targetX = vanishX, targetY = vanishY, targetZ = vanishZ;
             double targetFwdX = 0, targetFwdZ = -1;
-            bool hasTarget = TryGetTargetTransform(f, entity, out var targetTf);
+            bool hasTarget = TryGetTargetTransform(f, entity, state, out var targetTf);
             if (hasTarget && targetTf != null)
             {
                 targetX = targetTf->RawPosition.X.RawValue / 65536.0;
@@ -419,7 +472,6 @@ namespace EchoCombo
             if (!navSnapped)
                 finalPos = MakeVec3Raw(state.VanishXRaw, state.VanishYRaw, state.VanishZRaw);
 
-            // Recompute yaw from actual snapped landing position if FaceTarget is enabled.
             if (step.FaceTarget && hasTarget)
             {
                 double fx = finalPos.X.RawValue / 65536.0;
@@ -440,6 +492,15 @@ namespace EchoCombo
                 W = new FP { RawValue = qRaw.W },
             };
             tf->SetHasDiscontinuousMovement();
+
+            if (_blinkVfxEnabled)
+            {
+                _vfx?.Enqueue(
+                    isAppear: true,
+                    (float)(finalPos.X.RawValue / 65536.0),
+                    (float)(finalPos.Y.RawValue / 65536.0),
+                    (float)(finalPos.Z.RawValue / 65536.0));
+            }
 
             Write("combo BLINK_IN entity=" + entity.Raw + " rule=" + state.Rule.Label +
                 " hasTarget=" + hasTarget + " navSnapped=" + navSnapped +
@@ -471,16 +532,20 @@ namespace EchoCombo
         private static unsafe void FinishState(Frame f, ActiveComboState state, string reason, long nowRaw)
         {
             var entity = state.Entity;
-            bool wasHidden = HiddenEntities.TryRemove(entity.Raw, out _);
+            HiddenEntities.TryRemove(entity.Raw, out _);
 
-            if (wasHidden)
+            if (state.SavedCcEnabled.HasValue)
             {
-                var tf = GetTransform(f, entity);
-                if (tf != null && state.VanishYRaw != 0)
+                try
                 {
-                    tf->RawPosition = MakeVec3Raw(state.VanishXRaw, state.VanishYRaw, state.VanishZRaw);
-                    tf->SetHasDiscontinuousMovement();
+                    if (entity.IsValid && EntityRefExtensions.Has<CharacterControllerComponent>(entity, f))
+                    {
+                        var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
+                        if (cc != null) cc->Enabled = state.SavedCcEnabled.Value;
+                    }
                 }
+                catch (Exception ex) { Write("cleanup-cc warning entity=" + entity.Raw + " " + ex.GetType().Name); }
+                state.SavedCcEnabled = null;
             }
 
             if (state.SavedIgnoreDamage.HasValue)
@@ -501,11 +566,8 @@ namespace EchoCombo
             {
                 try
                 {
-                    if (entity.IsValid && EntityRefExtensions.Has<AiControllerComponent>(entity, f))
-                    {
-                        var ai = EntityRefExtensions.Get<AiControllerComponent>(entity, f);
-                        if (ai != null) ai->IsDisabled = state.SavedAiDisabled.Value;
-                    }
+                    var ai = GetAiController(f, entity, state);
+                    if (ai != null) ai->IsDisabled = state.SavedAiDisabled.Value;
                 }
                 catch (Exception ex) { Write("cleanup-ai warning entity=" + entity.Raw + " " + ex.GetType().Name); }
                 state.SavedAiDisabled = null;
@@ -531,27 +593,69 @@ namespace EchoCombo
             return true;
         }
 
-        private static unsafe bool TryGetTargetTransform(Frame f, EntityRef entity, out TransformComponent* targetTf)
+        private static unsafe AiControllerComponent* GetAiController(Frame f, EntityRef entity, ActiveComboState state)
+        {
+            try
+            {
+                if (AiUtils.TryGetAiControllerComponentFromPawn(f, entity, out var pawnAi) && pawnAi != null)
+                    return pawnAi;
+            }
+            catch { }
+
+            try
+            {
+                if (EntityRefExtensions.Has<AiControllerComponent>(entity, f))
+                    return EntityRefExtensions.Get<AiControllerComponent>(entity, f);
+            }
+            catch { }
+            return null;
+        }
+
+        private static unsafe bool TryResolveTargetEntity(Frame f, EntityRef entity, ActiveComboState state, out EntityRef target)
+        {
+            target = default;
+            try
+            {
+                if (AiUtils.TryGetTarget(f, entity, out target) && target.IsValid)
+                    return true;
+            }
+            catch { }
+
+            try
+            {
+                var ai = GetAiController(f, entity, state);
+                if (ai != null && ai->AttackTargetRef.IsValid)
+                {
+                    target = ai->AttackTargetRef;
+                    return true;
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (AiUtils.TryGetNearestValidTarget(f, entity, out target) && target.IsValid)
+                    return true;
+            }
+            catch { }
+
+            if (state != null && state.SavedTarget.IsValid && AiUtils.ExistsAlive(f, state.SavedTarget))
+            {
+                target = state.SavedTarget;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static unsafe bool TryGetTargetTransform(Frame f, EntityRef entity, ActiveComboState state, out TransformComponent* targetTf)
         {
             targetTf = null;
-            if (AiUtils.TryGetTarget(f, entity, out var target) && target.IsValid)
+            if (TryResolveTargetEntity(f, entity, state, out var target) && target.IsValid)
             {
                 targetTf = GetTransform(f, target);
                 if (targetTf != null) return true;
             }
-            try
-            {
-                if (EntityRefExtensions.Has<AiControllerComponent>(entity, f))
-                {
-                    var ai = EntityRefExtensions.Get<AiControllerComponent>(entity, f);
-                    if (ai != null && ai->AttackTargetRef.IsValid)
-                    {
-                        targetTf = GetTransform(f, ai->AttackTargetRef);
-                        if (targetTf != null) return true;
-                    }
-                }
-            }
-            catch { /* optional fallback */ }
             return false;
         }
 

@@ -50,7 +50,7 @@ internal static class Program
         };
         var fieldLookup = requiredFields.ToLookup(x => x.Type);
 
-        foreach (string asm in new[] { "Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.Deterministic", "Il2CppQuantum.Engine", "Il2Cpp__forsaken", "UnityEngine.CoreModule" })
+        foreach (string asm in new[] { "Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.Deterministic", "Il2CppQuantum.Engine", "Il2Cpp__forsaken", "UnityEngine.CoreModule", "UnityEngine.ParticleSystemModule", "Unity.Addressables", "Unity.ResourceManager" })
         {
             using var fs = File.OpenRead(Path.Combine(genDir, asm + ".dll"));
             using var pe = new PEReader(fs);
@@ -126,6 +126,18 @@ internal static class Program
             "TransformComponent.SetHasDiscontinuousMovement()");
         Check(HasMethod(Q + "TransformComponent", "GetForward2D", "Il2CppPhoton.Deterministic.FPVector2"),
             "TransformComponent.GetForward2D()");
+        Check(HasMethod(Q + "AiUtils", "TryGetAiControllerComponentFromPawn", "System.Boolean", Q + "Frame", Q + "EntityRef", Q + "AiControllerComponent*&"),
+            "AiUtils.TryGetAiControllerComponentFromPawn(Frame, EntityRef, out AiControllerComponent*)");
+        Check(HasMethod(Q + "AiUtils", "TryGetNearestValidTarget", "System.Boolean", Q + "Frame", Q + "EntityRef", Q + "EntityRef&"),
+            "AiUtils.TryGetNearestValidTarget(Frame, EntityRef, out EntityRef)");
+        Check(HasMethod(Q + "CharacterControllerComponent", "get_Enabled", "System.Boolean"),
+            "CharacterControllerComponent.get_Enabled()");
+        Check(HasMethod(Q + "CharacterControllerComponent", "set_Enabled", "System.Void", "System.Boolean"),
+            "CharacterControllerComponent.set_Enabled(bool)");
+        Check(HasMethod("UnityEngine.ParticleSystem", "Play", "System.Void", "System.Boolean"),
+            "UnityEngine.ParticleSystem.Play(bool)");
+        Check(HasMethod("UnityEngine.ParticleSystem", "Clear", "System.Void", "System.Boolean"),
+            "UnityEngine.ParticleSystem.Clear(bool)");
 
         // 4. Audit built plugin PE metadata, user strings, & zero unstripping stubs
         var stubMap = new Dictionary<(string Type, string Method, string Return, string Args), bool>();
@@ -178,6 +190,7 @@ internal static class Program
             Check(modText.Contains("combo START"), "Built DLL embeds combo START log marker");
             Check(modText.Contains("combo BLINK_OUT"), "Built DLL embeds combo BLINK_OUT log marker");
             Check(modText.Contains("combo BLINK_IN"), "Built DLL embeds combo BLINK_IN log marker");
+            Check(modText.Contains("blink-vfx"), "Built DLL embeds blink-vfx log marker");
 
             int checkedCalls = 0, stubHits = 0;
             foreach (var mrh in mr.MemberReferences)

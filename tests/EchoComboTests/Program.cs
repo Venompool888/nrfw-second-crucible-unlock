@@ -50,6 +50,9 @@ internal static class Program
         Check(EchoComboPolicy.IsEchoKnightNpc(790324362694538264L), "recognizes main Echo Knight NPC");
         Check(EchoComboPolicy.IsEchoKnightNpc(3396401964116667469L), "recognizes plagued Echo Knight NPC");
         Check(!EchoComboPolicy.IsEchoKnightNpc(123456L), "rejects unrelated NPC");
+        CheckClose(EchoComboPolicy.ParkHeightMeters, 0.0, "ground-level park avoids camera pull-up");
+        Check(EchoComboPolicy.BlinkOutVfxKeys.Length >= 2, "blink-out VFX keys populated");
+        Check(EchoComboPolicy.BlinkInVfxKeys.Length >= 2, "blink-in VFX keys populated");
     }
 
     private static void TestDirectStudioJsonExport()
