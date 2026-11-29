@@ -51,8 +51,11 @@ internal static class Program
         Check(EchoComboPolicy.IsEchoKnightNpc(3396401964116667469L), "recognizes plagued Echo Knight NPC");
         Check(!EchoComboPolicy.IsEchoKnightNpc(123456L), "rejects unrelated NPC");
         CheckClose(EchoComboPolicy.ParkHeightMeters, 0.0, "ground-level park avoids camera pull-up");
+        CheckClose(EchoComboPolicy.BlinkVfxHeightOffset, 0.0, "no extra VFX vertical offset above prefab children");
         Check(EchoComboPolicy.BlinkOutVfxKeys.Length >= 2, "blink-out VFX keys populated");
         Check(EchoComboPolicy.BlinkInVfxKeys.Length >= 2, "blink-in VFX keys populated");
+        Check(EchoComboPolicy.BlinkOutVfxKeys[0] == "pooled_prefab_3e6482e0d1d73d643a393d43a6d7c335", "primary blink-out key matches catalog.bin");
+        Check(EchoComboPolicy.BlinkInVfxKeys[0] == "pooled_prefab_ff158aabee4dac7468cd42f2ae551e16", "primary blink-in key matches catalog.bin");
     }
 
     private static void TestDirectStudioJsonExport()
@@ -74,6 +77,23 @@ internal static class Program
         Check(table.Errors.Length == 0, "direct studio export parses cleanly");
         Check(table.Rules.Length == 1 && table.Rules[0].Steps.Length == 5, "disabled node filtered out leaving 5 steps");
         Check(table.Rules[0].Steps[4].ActionGuid == 2209306885487320688L, "attackAoEE maps to echoKnightAttackEAttackData");
+
+        string orbFieldJson = @"{
+          ""schemaVersion"": 1,
+          ""name"": ""测试"",
+          ""arena"": { ""startPos"": { ""x"": 0, ""z"": -3, ""yawDeg"": 0 }, ""targetPos"": { ""x"": 0, ""z"": 3 } },
+          ""nodes"": [
+            { ""id"": ""move_28_5qpu"", ""type"": ""move"", ""enabled"": true, ""clipName"": ""attackDashForwardD1Step"", ""label"": ""疾冲突刺 · 一段"", ""startSec"": 0, ""endSec"": 1.687, ""speed"": 1, ""blendIn"": 0.16, ""rootMotion"": ""carry"", ""yawOffsetDeg"": 0, ""emitGhostOrb"": ""auto"", ""orbEmitSec"": null },
+            { ""id"": ""blink_out_29_3n64"", ""type"": ""blink_out"", ""enabled"": true, ""label"": ""闪现消失"", ""vfxDuration"": 0.22, ""vfxStyle"": ""echo_void"", ""leaveGhost"": true },
+            { ""id"": ""wait_30_xyv4"", ""type"": ""wait"", ""enabled"": true, ""label"": ""潜伏等待"", ""duration"": 1, ""visibleBehavior"": ""hold_pose"" },
+            { ""id"": ""blink_in_31_b94q"", ""type"": ""blink_in"", ""enabled"": true, ""label"": ""闪现现身"", ""vfxDuration"": 0.22, ""vfxStyle"": ""echo_void"", ""positionMode"": ""target_relative"", ""offsetX"": 0, ""offsetZ"": 2.8, ""faceTarget"": true, ""yawDeg"": 0 },
+            { ""id"": ""move_35_v8eb"", ""type"": ""move"", ""enabled"": true, ""clipName"": ""attackSwipeTripleA1stStep"", ""label"": ""三连横扫 · 一段"", ""startSec"": 0.612, ""endSec"": 5.98, ""speed"": 1, ""blendIn"": 0.16, ""rootMotion"": ""carry"", ""yawOffsetDeg"": 0, ""emitGhostOrb"": ""auto"", ""orbEmitSec"": null }
+          ]
+        }";
+        var orbTable = EchoComboPolicy.ParseConfig(orbFieldJson);
+        Check(orbTable.Errors.Length == 0, "studio export with emitGhostOrb fields parses cleanly");
+        Check(orbTable.Rules.Length == 1 && orbTable.Rules[0].Steps.Length == 5, "5 steps parsed from orbFieldJson");
+        Check(orbTable.Rules[0].Name == "测试", "rule name preserved");
     }
 
     private static void TestRejectsInvalidConfigs()

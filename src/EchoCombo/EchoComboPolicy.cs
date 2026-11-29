@@ -266,7 +266,7 @@ namespace EchoCombo
 
     internal static class EchoComboPolicy
     {
-        internal const string Version = "0.1.0-t026.2";
+        internal const string Version = "0.1.0-t026.3";
         internal const string ConfigFileName = "NRFWEchoCombos.json";
         internal const string LogFileName = "NRFWEchoCombo.log";
         internal const int MaxNodesPerCombo = 16;
@@ -283,21 +283,20 @@ namespace EchoCombo
 
         internal const float DefaultBlinkVfxScale = 1.45f;
         internal const float BlinkVfxLifetimeSeconds = 3.5f;
-        internal const float BlinkVfxHeightOffset = 1.1f;
+        // teleportSourceView / teleportTargetView child emitters already sit at localPosition.y = 1.0m.
+        internal const float BlinkVfxHeightOffset = 0.0f;
 
-        // Verified shipped Addressables keys for Blink smoke + bright flash + Wwise SoundHost.
+        // Verified catalog.bin Addressables keys for Blink smoke + bright flash + Wwise SoundHost.
         internal static readonly string[] BlinkOutVfxKeys =
         {
+            "pooled_prefab_3e6482e0d1d73d643a393d43a6d7c335",
             "Assets/AddressableAssets/quantumPrefabs/magic/teleportSourceView.prefab",
-            "pooled_prefab_e082643ed7d1643d3a393d43a6d7c335",
-            "pooled_prefab_3d64d1d73e6482e035c3d7a6433d393a",
         };
 
         internal static readonly string[] BlinkInVfxKeys =
         {
+            "pooled_prefab_ff158aabee4dac7468cd42f2ae551e16",
             "Assets/AddressableAssets/quantumPrefabs/magic/teleportTargetView.prefab",
-            "pooled_prefab_ab8a15ff4dee74ac68cd42f2ae551e16",
-            "pooled_prefab_ac74ee4dff158aab161e55aef242cd68",
         };
 
         internal sealed record HookContract(string TypeName, string MethodName, string ReturnType, string[] ParamTypes);
