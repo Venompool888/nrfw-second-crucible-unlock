@@ -21,7 +21,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
-| [T-017](T-017.md) | [#26](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/26) | feature | P3 | necromancy | 随从幽魂外观重做（不积血、分层冷色、可配置）——含骨骼死气烟雾/鬼火粒子 | PR #32 |
+| [T-017](T-017.md) | [#26](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/26) | feature | P3 | necromancy | 随从幽魂外观重做（不积血、分层冷色、可配置）——含骨骼死气烟雾/鬼火粒子 | PR #32 · `816d773` |
 | [T-024](T-024.md) | [#40](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/40) | feature | P2 | necromancy | 全部 Boss 召唤符文 + 每个 Boss 的默认表情反应 | PR #41 · `67f8bf7` |
 | [T-016](T-016.md) | [#24](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/24) | bug | P2 | necromancy | Boss 召唤符文召出的随从在试炼场景不跟随玩家（只靠 20 米传回追上） | PR #36 · `5960699` |
 | [T-014](T-014.md) | [#20](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/20) | feature | P2 | necromancy | 通用表情 → 招式反应（任何召唤物、多种表情各有反应）——第一阶段 + 多招 `pick` + 第二阶段离线对照表；第二阶段运行时部分、第四阶段未做 | PR #21 · `a05a963`；PR #39 · `539f55d` |
