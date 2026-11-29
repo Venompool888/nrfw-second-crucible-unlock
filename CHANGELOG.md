@@ -1,23 +1,11 @@
 # Version history
 
-## Necromancy 0.20.0-t017.9 (T-017 sync test build on main 0.20.0; renumbered at merge)
+## Necromancy 0.21.0 — 2026-11-29
 
-- T-017: Synced with `main` `0.20.0` (including T-024 all-Boss summon runes and per-Boss default gesture reactions, plus T-014 stage-2 offline action table). Confirmed all 21 T-024 Boss runes resolve through `IsPrivateBossAction` to the `boss` minion look/VFX profile.
-
-## Necromancy 0.19.1-t017.8 (T-017 test build on main 0.19.1; renumbered at merge)
-
-- T-017: Fixed 0 skeletal particles attaching by replacing the unstripped `Transform.SetParent(Transform, bool)` stub with `Transform.SetParent(Transform)`, forcing cloned particle material `renderQueue = 3000` (fixing native `2450` opaque queue), destroying root `ParticleSystemRenderer`/`ParticleSystem` to sever the root sub-emitter, cleaning up pending clones on exception, and logging child `isPlaying` states.
-- T-017: Fixed missed humanoid equipment and Boss weapon tinting by scanning `GetComponentsInChildren<Renderer>(false)` alongside `m_renderers`; eliminated `CollectRenderers` NRE (`ModelGroup == null`) by pre-filling `m_renderers` in `BeforeApplyTint`; fixed native `RaisedMinionVisualEffect` (`Attached=2`) tracking expiry; optionally disable static `forsaken/baseDecalDeferredBloodExperimental` decals when `blood = off` (restored on cleanup).
-- T-017: Calibrated `raise` / `boss` / `revive` body tints (stronger red-channel suppression for warm Boss/red-armor textures) and particle opacity/rates; added an automatic IL unstripping-stub scanner in `NecromancyHookAudit` across all referenced Unity/IL2CPP methods.
-
-## Necromancy 0.19.1-t017.7 (T-017 test build on main 0.19.1; renumbered at merge)
-
-- T-017: Fixed `0.19.1-t017.6` reverting to stock purple by clearing stock `RaisedMinionVisualEffect`'s whole-renderer `MaterialPropertyBlock` (`SetPropertyBlock(null)`) before applying ghost materials and on restore, scanning all `sharedMaterials` slots, allowing `AfterApplyTint` re-entry, and explicitly zeroing `_EffectColor`.
-- T-017: Fixed skeletal particle visibility and lifecycle — instantiate clones under an inactive persistent host before stripping pooled/follow/light scripts, normalize bone `lossyScale` (with `1.3x` Boss boost), calibrate `Smoke` / `Sparks` (`1.8x` lifetime) / `Dust` (upward negative gravity, `Billboard` mode, volume emission box, white-to-transparent fade), and add dedicated `boss` default parameters.
-
-## Necromancy 0.19.1-t017.6 (T-017 test build on main 0.19.1; renumbered at merge)
-
-- T-017: Switched default minion look from heavy painted shader glow to restrained pale/dark-ash corpse materials paired with skeletal black-green smoke, sparse ghostly-green wisp embers, and fine dust motes cloned from `PlaguePlasmaBoneParticles.prefab` (revived corpses use muted dark slate-teal), configurable and hot-reloadable via `UserData/NRFWNecromancyLook.cfg`.
+- T-017: Reworked raised minion appearance to restrained ghostly-green / dark-ash corpse materials paired with skeletal black-green smoke, sparse ghostly-green wisp embers, and upward-drifting fine dust motes cloned from `PlaguePlasmaBoneParticles.prefab` (revived corpses use muted dark slate-teal; all 21 T-024 Boss runes use the dedicated `boss` profile with scaled VFX).
+- T-017: Stopped minion blood buildup (`CharacterBloodAmount.AddBlood`) and disabled static `forsaken/baseDecalDeferredBloodExperimental` blood decals when `blood = off`, restoring all modified materials, property blocks, decals, and VFX clones cleanly on `RemoveTintEffect`, minion death, view recycling, or hot reload.
+- T-017: Cleared stock `RaisedMinionVisualEffect` whole-renderer purple `MaterialPropertyBlock` before applying ghost materials and on restore; scanned all active child renderers (`GetComponentsInChildren<Renderer>(false)`) alongside `m_renderers` to cover humanoid dynamic equipment and Boss weapons while preserving unrelated trail/VFX property blocks; pre-filled `m_renderers` when `CharacterAvatarView.ModelGroup == null` to eliminate `CollectRenderers` NRE; tracked native `RaisedMinionVisualEffect` components without premature 5 s eviction.
+- T-017: Added hot-reloadable configuration in `UserData/NRFWNecromancyLook.cfg` (`look = ghost|stock`, `blood = off|on`, `vfx = on|off`, `refresh_seconds`, per-profile `raise`/`revive`/`boss` material and particle parameters) and an automatic IL unstripping-stub scanner in `NecromancyHookAudit`.
 
 ## Main source — Third Crucible R17 integration, 2026-10-11
 
