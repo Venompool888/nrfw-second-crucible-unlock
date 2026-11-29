@@ -1,5 +1,12 @@
 # Version history
 
+## Necromancy 0.21.0 — 2026-11-29
+
+- T-017: Reworked raised minion appearance to restrained ghostly-green / dark-ash corpse materials paired with skeletal black-green smoke, sparse ghostly-green wisp embers, and upward-drifting fine dust motes cloned from `PlaguePlasmaBoneParticles.prefab` (revived corpses use muted dark slate-teal; all 21 T-024 Boss runes use the dedicated `boss` profile with scaled VFX).
+- T-017: Stopped minion blood buildup (`CharacterBloodAmount.AddBlood`) and disabled static `forsaken/baseDecalDeferredBloodExperimental` blood decals when `blood = off`, restoring all modified materials, property blocks, decals, and VFX clones cleanly on `RemoveTintEffect`, minion death, view recycling, or hot reload.
+- T-017: Cleared stock `RaisedMinionVisualEffect` whole-renderer purple `MaterialPropertyBlock` before applying ghost materials and on restore; scanned all active child renderers (`GetComponentsInChildren<Renderer>(false)`) alongside `m_renderers` to cover humanoid dynamic equipment and Boss weapons while preserving unrelated trail/VFX property blocks; pre-filled `m_renderers` when `CharacterAvatarView.ModelGroup == null` to eliminate `CollectRenderers` NRE; tracked native `RaisedMinionVisualEffect` components without premature 5 s eviction.
+- T-017: Added hot-reloadable configuration in `UserData/NRFWNecromancyLook.cfg` (`look = ghost|stock`, `blood = off|on`, `vfx = on|off`, `refresh_seconds`, per-profile `raise`/`revive`/`boss` material and particle parameters) and an automatic IL unstripping-stub scanner in `NecromancyHookAudit`.
+
 ## Main source — Third Crucible R17 integration, 2026-10-11
 
 - Integrated the user-approved R17 Third Crucible on the 0.9.17 main baseline: ten ordinary-enemy combat rooms, first-Crucible arenas, and second-Crucible progression/rewards. Rooms 5 and 6 share a sword/shield configuration; the route has nine distinct combinations. The six additional R16 combinations are excluded.
