@@ -710,6 +710,9 @@ using (var pe = new PEReader(s))
     Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),
         "plugin tops up Eleanor's existing shelves");
     Check(userStrings.Contains("tome-runes rune screen hooks installed (deferred)"), "plugin installs the rune screen hooks deferred");
+    Check(userStrings.Contains("late hooks installing at main menu (no world simulation)") &&
+          userStrings.Any(u => u.StartsWith("late hooks SKIPPED: a world started before the main-menu install window")),
+        "plugin installs late hooks only at the main menu, never during a world (0.22.0-t025.2 crash)");
     // T-023: built DLL contains Codex registration, view, armament-view mapping and grant markers.
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");

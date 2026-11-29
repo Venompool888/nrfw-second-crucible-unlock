@@ -44,6 +44,9 @@ namespace Necromancy
             (1, 1844235280710717142), (2, 2798529980391566206), (3, 2088651621857980134),
             (4, 529959757935818788), (5, 3300441053311872935), (6, 2603510368564507464),
         };
+        // Late hooks wait this long after the first OnUpdate (other mods finish their startup JIT work ~3 s in; the
+        // main menu appears ~15 s in) and are never installed once a world simulation has started.
+        internal const double MenuHookDelaySeconds = 8;
         // Ilaria's level-1 stock table: its shipped rune rows are unconditional, used as the Conditions template.
         internal const long IlariaLevel1StockTable = 924711130397017698;
         internal const string CodexGrantKey = "@codex";

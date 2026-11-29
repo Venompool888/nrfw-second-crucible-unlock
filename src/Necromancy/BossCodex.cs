@@ -238,7 +238,6 @@ namespace Necromancy
                     ctx.m_allAssets.Add(codex.Item);
                     _bossCodexView.ItemListed = true;
                     VerifyBossWrapper(ctx, codexGuid, cloned, codex.Item);
-                    EnsureBossTextHooks();
                     codex.ViewReady = true;
                     Write("codex VIEW READY item TryFindWrapperImpl verified");
                 }

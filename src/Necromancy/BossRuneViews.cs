@@ -98,7 +98,6 @@ namespace Necromancy
                             {
                                 RegisterBossView(ctx, view, item, action);
                                 BossViews.Add(id, view);
-                                EnsureBossTextHooks();
                                 rune.ViewReady = true;
                                 Write(BossLabel(rune.Rule) + " VIEW READY item/action TryFindWrapperImpl verified");
                             }

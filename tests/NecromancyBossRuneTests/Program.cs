@@ -42,6 +42,8 @@ internal static class Program
             Check(shelves.Select(s => s.Level).SequenceEqual(new[] { 1, 2, 3, 4, 5, 6 }) && shelves.Select(s => s.Activity).Distinct().Count() == 6 &&
                   shelves.All(s => s.Activity > 0) && !shelves.Any(s => tables.Any(t => t.Table == s.Activity)),
                 "T-025: Eleanor restock activities L1..L6, distinct, not stock tables");
+            Check(BossRunePolicy.MenuHookDelaySeconds >= 5 && BossRunePolicy.MenuHookDelaySeconds <= 12,
+                "T-025: late hooks wait 5-12 s after the first update (after other mods' startup, before the main menu)");
             Check(NecromancyPolicy.Hooks.Count(h => h.Type.StartsWith("Il2CppMoon.Forsaken.RuneScreen", StringComparison.Ordinal) && h.Return == "System.Boolean") == 2,
                 "T-025: rune screen unique check and rune list filter are both hooked");
         }

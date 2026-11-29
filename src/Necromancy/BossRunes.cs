@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -28,8 +29,41 @@ namespace Necromancy
         private static HarmonyLib.Harmony _bossHarmony;
         private static bool _bossTextHooked;
 
-        // Deferred until the first Boss rune wrapper is registered (game fully started, after other mods'
-        // startup JIT work). One attempt; failure only loses the custom names.
+        // Late hooks (Boss names, Codex parry, rune screen) are installed once, from the main thread, while the game
+        // sits in the main menu: after other mods' startup JIT work (view classes patched at launch crashed 0.18.0/0.18.1)
+        // and before any world simulation exists. Installing a native detour briefly freezes the other threads and
+        // moves any that stand in a hook trampoline. 0.22.0-t025.2 installed these when the Codex view became ready,
+        // about 1 s into world loading, while the simulation thread was inside CrucibleUnlock's StatsComponent.GetStat
+        // trampoline for every spawned NPC; it was moved back to GetStat+5 under the 5-byte patch and died with an
+        // illegal instruction (0xC000001D, twice, same address). So: never during a world, at most one attempt.
+        private static readonly Stopwatch _menuHookClock = new();
+        private static volatile bool _worldSimSeen;
+        private static bool _menuHookSkipLogged;
+
+        // Simulation thread, when a world creates its systems. Hooks not installed by then stay off for this run.
+        private static void MarkWorldSimulationStarted() => _worldSimSeen = true;
+
+        // Main thread, every OnUpdate.
+        private static void TryInstallMenuHooks()
+        {
+            if (_bossTextHooked || _bossHarmony == null) return;
+            if (_worldSimSeen)
+            {
+                if (!_menuHookSkipLogged)
+                {
+                    _menuHookSkipLogged = true;
+                    Write("late hooks SKIPPED: a world started before the main-menu install window (" +
+                        BossRunePolicy.MenuHookDelaySeconds + " s after start); Boss names, Codex parry and the rune-screen unlock stay off until the game restarts");
+                }
+                return;
+            }
+            if (!_menuHookClock.IsRunning) { _menuHookClock.Start(); return; }
+            if (_menuHookClock.Elapsed.TotalSeconds < BossRunePolicy.MenuHookDelaySeconds) return;
+            Write("late hooks installing at main menu (no world simulation)");
+            EnsureBossTextHooks();
+        }
+
+        // One attempt; each group fails on its own.
         private static void EnsureBossTextHooks()
         {
             if (_bossTextHooked || _bossHarmony == null) return;
