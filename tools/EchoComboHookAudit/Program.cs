@@ -41,6 +41,8 @@ internal static class Program
             (Type: Q + "AssetGuid", Field: "Value", FieldType: "System.Int64", Offset: 0x0),
             (Type: Q + "AiControllerComponent", Field: "IsDisabled", FieldType: Q + "QBoolean", Offset: 0x14),
             (Type: Q + "AiControllerComponent", Field: "AttackTargetRef", FieldType: Q + "EntityRef", Offset: 0x30),
+            // Boss AI lives on PawnComponent.ControllerRef's entity; AiUtils.TryGetAiControllerComponentFromPawn reads offset 0.
+            (Type: Q + "PawnComponent", Field: "ControllerRef", FieldType: Q + "EntityRef", Offset: 0x0),
             (Type: Q + "ActionComponent", Field: "BlockActionExecution", FieldType: Q + "QBoolean", Offset: 0x2C),
             (Type: Q + "DamageResolverComponent", Field: "IgnoreDamage", FieldType: Q + "QBoolean", Offset: 0x0),
             (Type: Q + "TransformComponent", Field: "RawPosition", FieldType: FPV3, Offset: 0x8),

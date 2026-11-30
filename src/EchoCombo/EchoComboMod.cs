@@ -29,6 +29,7 @@ namespace EchoCombo
             internal double VanishYawRad;
             internal EntityRef SavedTarget;
             internal QBoolean? SavedAiDisabled;
+            internal string AiPath = "";
             internal QBoolean? SavedBlockActions;
             internal QBoolean? SavedIgnoreDamage;
             internal bool? SavedCcEnabled;
@@ -355,13 +356,15 @@ namespace EchoCombo
             bool aiPaused = false;
             try
             {
-                var ai = GetAiController(f, entity, state);
+                var ai = GetAiController(f, entity, state, out var aiPath);
                 if (ai != null)
                 {
                     state.SavedAiDisabled = ai->IsDisabled;
                     ai->IsDisabled = enabled;
                     aiPaused = true;
                 }
+                else Write("ai-pause unavailable entity=" + entity.Raw + " why=" + aiPath);
+                state.AiPath = aiPath;
             }
             catch (Exception ex) { Write("ai-pause warning entity=" + entity.Raw + " " + ex.GetType().Name); }
 
@@ -409,7 +412,7 @@ namespace EchoCombo
 
             HiddenEntities[entity.Raw] = 1;
             Write("combo BLINK_OUT entity=" + entity.Raw + " rule=" + state.Rule.Label +
-                " target=" + state.SavedTarget.Raw + " aiPaused=" + aiPaused +
+                " target=" + state.SavedTarget.Raw + " aiPaused=" + aiPaused + " ai=" + state.AiPath +
                 " vanish=(" + MetersText(state.VanishXRaw) + "," + MetersText(state.VanishYRaw) + "," + MetersText(state.VanishZRaw) +
                 ") at=" + SecondsText(nowRaw));
         }
@@ -610,8 +613,9 @@ namespace EchoCombo
             if (!state.SavedAiDisabled.HasValue) return;
             try
             {
-                var ai = GetAiController(f, state.Entity, state);
+                var ai = GetAiController(f, state.Entity, state, out var aiPath);
                 if (ai != null) ai->IsDisabled = state.SavedAiDisabled.Value;
+                else Write("cleanup-ai warning entity=" + state.Entity.Raw + " controller lost why=" + aiPath);
             }
             catch (Exception ex) { Write("cleanup-ai warning entity=" + state.Entity.Raw + " " + ex.GetType().Name); }
             state.SavedAiDisabled = null;
@@ -632,21 +636,64 @@ namespace EchoCombo
             return true;
         }
 
+        // Bosses keep AiControllerComponent on a separate controller entity; the pawn only holds
+        // PawnComponent.ControllerRef (this is what AiUtils.TryGetAiControllerComponentFromPawn reads natively).
         private static unsafe AiControllerComponent* GetAiController(Frame f, EntityRef entity, ActiveComboState state)
+            => GetAiController(f, entity, state, out _);
+
+        private static unsafe AiControllerComponent* GetAiController(Frame f, EntityRef entity, ActiveComboState state, out string path)
         {
+            var notes = new List<string>(3);
             try
             {
-                if (AiUtils.TryGetAiControllerComponentFromPawn(f, entity, out var pawnAi) && pawnAi != null)
-                    return pawnAi;
+                if (EntityRefExtensions.Has<PawnComponent>(entity, f))
+                {
+                    var pawn = EntityRefExtensions.Get<PawnComponent>(entity, f);
+                    var controller = pawn != null ? pawn->ControllerRef : default;
+                    if (!controller.IsValid) notes.Add("pawn.controller=invalid");
+                    else if (!EntityRefExtensions.Has<AiControllerComponent>(controller, f)) notes.Add("controller=" + controller.Raw + " noAi");
+                    else
+                    {
+                        var ai = EntityRefExtensions.Get<AiControllerComponent>(controller, f);
+                        if (ai != null)
+                        {
+                            path = "pawn.controller=" + controller.Raw;
+                            return ai;
+                        }
+                        notes.Add("controller=" + controller.Raw + " aiNull");
+                    }
+                }
+                else notes.Add("noPawn");
             }
-            catch { }
+            catch (Exception ex) { notes.Add("pawn:" + ex.GetType().Name); }
 
             try
             {
                 if (EntityRefExtensions.Has<AiControllerComponent>(entity, f))
-                    return EntityRefExtensions.Get<AiControllerComponent>(entity, f);
+                {
+                    var ai = EntityRefExtensions.Get<AiControllerComponent>(entity, f);
+                    if (ai != null)
+                    {
+                        path = "self";
+                        return ai;
+                    }
+                }
+                notes.Add("selfNoAi");
             }
-            catch { }
+            catch (Exception ex) { notes.Add("self:" + ex.GetType().Name); }
+
+            try
+            {
+                if (AiUtils.TryGetAiControllerComponentFromPawn(f, entity, out var pawnAi) && pawnAi != null)
+                {
+                    path = "aiutils";
+                    return pawnAi;
+                }
+                notes.Add("aiutilsFalse");
+            }
+            catch (Exception ex) { notes.Add("aiutils:" + ex.GetType().Name); }
+
+            path = string.Join(",", notes);
             return null;
         }
 

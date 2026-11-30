@@ -18,7 +18,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 版本 |
 |---|---|---|---|---|---|---|
-| [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） | `0.1.0-t026.4` |
+| [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） | `0.1.0-t026.5` |
 
 ## 已合入（8）
 
