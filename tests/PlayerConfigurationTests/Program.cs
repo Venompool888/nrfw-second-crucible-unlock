@@ -13,7 +13,7 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "ritual-animator", "ritual-view",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view",
     };
 
     private static int Main()
@@ -92,13 +92,24 @@ internal static class Program
         {
             var mod = Initialize();
             mod.OnUpdate();
-            Equal("enemy-pump,third-flush,bowgun-update", string.Join(",", Boundary.Calls));
+            Equal("enemy-pump,third-flush,fourth-flush,bowgun-update", string.Join(",", Boundary.Calls));
+        });
+        Run("fourth installation failure seals fourth route while existing repairs still install", () =>
+        {
+            Boundary.RejectFourth = true;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.Calls.Contains("fourth-fail"), "fourth failure not sealed");
+            Assert(Boundary.Calls.Contains("fourth-entry-stop"), "fourth entry not stopped");
+            Assert(!Boundary.Calls.Contains("fourth-runtime"), "fourth runtime installed after entry failure");
+            Assert(Boundary.Calls.Contains("ritual-view") && Boundary.Calls.Contains("ritual-animator"), "accepted ritual repairs skipped");
+            Assert(mod.LoggerInstance.Errors.Any(message => message.Contains("fixture fourth installation failed")), "fourth install failure not reported");
         });
         Run("quit stops new helpers without native cleanup calls", () =>
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,third-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,third-flush,fourth-flush,phase2-stop", string.Join(",", Boundary.Calls));
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;

@@ -34,7 +34,7 @@ namespace CrucibleUnlock
         {
             if (!_enabled || director == null || frame == null || !frame.IsVerified || !director.IsDirectorActive(frame)) return false;
             var playlist = InfiniteDungeonAPI.GetSourcePlaylist(frame);
-            return playlist.Id.Value == TrialRepairPolicy.PlaylistGuid;
+            return FourthTrialPolicy.IsBossRushPlaylist(playlist.Id.Value);
         }
 
         private static void FloorStarted(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0, int __1)
@@ -42,8 +42,9 @@ namespace CrucibleUnlock
             try
             {
                 if (!Active(__instance, __0)) return;
+                long sourcePlaylist = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
                 var playlist = InfiniteDungeonAPI.GetRuntimePlaylist(__0);
-                if (!TrialRepairPolicy.ShouldSetFloor(__0.IsVerified, true, TrialRepairPolicy.PlaylistGuid, __1, playlist.Count))
+                if (!TrialRepairPolicy.ShouldSetFloor(__0.IsVerified, true, sourcePlaylist, __1, playlist.Count))
                 { TrialRepairLog.Write("[bossrush-progress] floor skipped index=" + __1 + "; count=" + playlist.Count); return; }
                 // Exactly once per native floor-start callback, never per update.
                 // Native SetFloor resets this director's state and binds the current streaming node.
@@ -51,7 +52,7 @@ namespace CrucibleUnlock
                 RoomReuseStreamingRepair.FloorStarted(__0, __1);
                 _floor = __1; _nextObservation = 0; _lastObservation = null;
                 TrialRepairLog.Write("[bossrush-progress] SET_FLOOR index=" + __1 + "; count=" + playlist.Count +
-                    "; director=" + __instance.Pointer + "; source=" + TrialRepairPolicy.PlaylistGuid + "; verified=true");
+                    "; director=" + __instance.Pointer + "; source=" + sourcePlaylist + "; verified=true");
                 Snapshot(__instance, __0);
             }
             catch (Exception e) { Error("SetFloor", e); }
