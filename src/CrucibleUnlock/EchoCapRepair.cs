@@ -72,7 +72,7 @@ namespace CrucibleUnlock
         private static void AfterPlaylist(Frame __0, AssetRefInfiniteDungeonPlaylist __result)
         {
             if (!_enabled || __0 == null || !__0.IsVerified ||
-                __result.Id.Value == TrialRepairPolicy.PlaylistGuid || Changed.Count == 0) return;
+                FourthTrialPolicy.IsBossRushPlaylist(__result.Id.Value) || Changed.Count == 0) return;
             try { Restore(__0); }
             catch (Exception e) { Error("restore/playlist", e); }
         }
