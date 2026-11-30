@@ -17,6 +17,46 @@ namespace Necromancy
             internal long Start;
             internal int Current;
             internal QBoolean? IgnoreDamage, AiDisabled;
+            internal EntityRef AiHost;
+        }
+
+        private static int _entrancePawnIndex = -1, _entranceAiIndex = -1;
+
+        // T-028: resolve through PawnComponent.ControllerRef first (where Boss AI lives), then the minion itself.
+        // Non-generic access (ComponentTypeId index + FrameBase.Has/GetPointer), as in T-016: managed generics over
+        // component types not yet used in play threw before (T-015 0.18.3). The indices are checked against
+        // Has<AiControllerComponent>, which every entrance since T-018 has called in play.
+        private static unsafe AiControllerComponent* FindEntranceAi(Frame f, EntityRef entity, out EntityRef host, out string path)
+        {
+            if (_entranceAiIndex < 0)
+            {
+                int pawnIndex = ComponentTypeId.GetComponentIndex("PawnComponent");
+                int aiIndex = ComponentTypeId.GetComponentIndex("AiControllerComponent");
+                bool ok = pawnIndex > 0 && aiIndex > 0 && pawnIndex != aiIndex &&
+                          f.Has(entity, aiIndex) == EntityRefExtensions.Has<AiControllerComponent>(entity, f);
+                Write("entrance AI component index pawn=" + pawnIndex + " ai=" + aiIndex + (ok ? " OK" : " MISMATCH"));
+                if (!ok) throw new InvalidOperationException("component index mismatch pawn=" + pawnIndex + " ai=" + aiIndex);
+                _entrancePawnIndex = pawnIndex;
+                _entranceAiIndex = aiIndex;
+            }
+            bool hasPawn = f.Has(entity, _entrancePawnIndex);
+            EntityRef controller = default;
+            AiControllerComponent* controllerAi = null, selfAi = null;
+            if (hasPawn)
+            {
+                var pawn = (PawnComponent*)f.GetPointer(entity, _entrancePawnIndex);
+                if (pawn != null) controller = pawn->ControllerRef;
+                if (controller.IsValid && f.Has(controller, _entranceAiIndex))
+                    controllerAi = (AiControllerComponent*)f.GetPointer(controller, _entranceAiIndex);
+            }
+            if (controllerAi == null && f.Has(entity, _entranceAiIndex))
+                selfAi = (AiControllerComponent*)f.GetPointer(entity, _entranceAiIndex);
+            switch (EntranceAiLookup.Choose(hasPawn, controller.IsValid, controller.Raw, controllerAi != null, selfAi != null, out path))
+            {
+                case EntranceAiHost.Controller: host = controller; return controllerAi;
+                case EntranceAiHost.Self: host = entity; return selfAi;
+                default: host = default; return null;
+            }
         }
 
         private static bool CanStartEntrance(BossSession session, BossEntrance spec) =>
@@ -55,6 +95,7 @@ namespace Necromancy
                 // (0.18.2 hit this with HealthComponent). These two are optional, so a failure must not cancel the entrance.
                 var enabled = new QBoolean { Value = 1 };
                 bool immune = false, paused = false;
+                string aiPath = "off";
                 if (spec.Invincible && !session.EntranceImmunityFailed)
                     try
                     {
@@ -68,12 +109,12 @@ namespace Necromancy
                 if (spec.PauseAi && !session.EntranceAiPauseFailed)
                     try
                     {
-                        var ai = EntityRefExtensions.Has<AiControllerComponent>(entity, f) ? EntityRefExtensions.Get<AiControllerComponent>(entity, f) : null;
-                        if (ai == null) Write("entrance: no AiControllerComponent on minion, AI not paused");
-                        else { active.AiDisabled = ai->IsDisabled; ai->IsDisabled = enabled; paused = true; }
+                        var ai = FindEntranceAi(f, entity, out var host, out aiPath);
+                        if (ai == null) Write("entrance: no AiControllerComponent for minion entity=" + entity.Raw + " (" + aiPath + "), AI not paused");
+                        else { active.AiHost = host; active.AiDisabled = ai->IsDisabled; ai->IsDisabled = enabled; paused = true; }
                     }
-                    catch (Exception e) { session.EntranceAiPauseFailed = true; Write("entrance pause-ai UNAVAILABLE " + e.GetType().Name + ": " + e.Message); }
-                Write("entrance guards entity=" + entity.Raw + " invincible=" + immune + " aiPaused=" + paused);
+                    catch (Exception e) { session.EntranceAiPauseFailed = true; aiPath = "error"; Write("entrance pause-ai UNAVAILABLE " + e.GetType().Name + ": " + e.Message); }
+                Write("entrance guards entity=" + entity.Raw + " invincible=" + immune + " aiPaused=" + paused + " ai=" + aiPath);
 
                 var first = active.Run.Start();
                 bool running = ExecuteEntranceStep(f, session, active, first.Index, first.StartRaw, first.Prelude, EntranceActions(f, entity), now);
@@ -188,10 +229,16 @@ namespace Necromancy
             }
             finally
             {
-                if (active.AiDisabled.HasValue && EntityRefExtensions.Has<AiControllerComponent>(entity, f))
+                if (active.AiDisabled.HasValue)
                 {
-                    var ai = EntityRefExtensions.Get<AiControllerComponent>(entity, f);
+                    // Restore the component that was paused; if that entity is gone, look it up again the same way.
+                    var host = active.AiHost;
+                    string path = "paused=" + host.Raw;
+                    var ai = host.IsValid && f.Has(host, _entranceAiIndex)
+                        ? (AiControllerComponent*)f.GetPointer(host, _entranceAiIndex) : null;
+                    if (ai == null) ai = FindEntranceAi(f, entity, out host, out path);
                     if (ai != null) ai->IsDisabled = active.AiDisabled.Value;
+                    else Write("entrance restore: no AiControllerComponent for minion entity=" + entity.Raw + " (" + path + "), AI not restored");
                 }
             }
         }

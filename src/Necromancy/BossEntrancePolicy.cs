@@ -152,4 +152,30 @@ namespace Necromancy
             return (EntranceCommand.Finish, _index, reason, 0, false);
         }
     }
+
+    internal enum EntranceAiHost { None, Controller, Self }
+
+    // T-028: Boss pawns do not carry AiControllerComponent themselves; it lives on the controller entity that
+    // PawnComponent.ControllerRef (offset 0x0) points to, which is what native AiUtils.TryGetAiControllerComponentFromPawn reads.
+    // So the controller wins, the pawn itself is only a fallback, and a miss reports every reason instead of a bare "none".
+    internal static class EntranceAiLookup
+    {
+        internal static EntranceAiHost Choose(bool hasPawn, bool controllerValid, ulong controllerRaw, bool controllerHasAi, bool selfHasAi,
+            out string path)
+        {
+            if (hasPawn && controllerValid && controllerHasAi)
+            {
+                path = "pawn.controller=" + controllerRaw;
+                return EntranceAiHost.Controller;
+            }
+            if (selfHasAi)
+            {
+                path = "self";
+                return EntranceAiHost.Self;
+            }
+            string pawn = !hasPawn ? "noPawn" : !controllerValid ? "pawn.controller=invalid" : "controller=" + controllerRaw + " noAi";
+            path = pawn + ",selfNoAi";
+            return EntranceAiHost.None;
+        }
+    }
 }

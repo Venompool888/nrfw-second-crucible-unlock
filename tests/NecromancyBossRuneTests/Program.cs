@@ -197,6 +197,28 @@ internal static class Program
             "player cut is independent of finish and due exactly once");
         Check(!new EntranceRun(entrance with { PlayerAction = 0 }, start).PlayerCutDue(start + 10 * second), "no cut with no player action");
 
+        // T-028: the Boss pawn has no AiControllerComponent; it is on PawnComponent.ControllerRef's entity.
+        // The pre-fix lookup (pawn only) answered None for exactly this case.
+        const ulong controllerRaw = 9223372049739682999;
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, true, false, out var aiPath) == EntranceAiHost.Controller &&
+              aiPath == "pawn.controller=" + controllerRaw, "T-028: Boss pawn without own AI resolves to its controller entity");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, true, true, out aiPath) == EntranceAiHost.Controller &&
+              aiPath == "pawn.controller=" + controllerRaw, "T-028: controller wins over AI on the pawn itself");
+        Check(EntranceAiLookup.Choose(true, false, 0, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: invalid ControllerRef falls back to the pawn's own AI");
+        Check(EntranceAiLookup.Choose(false, false, 0, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: no PawnComponent falls back to the entity's own AI");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: controller without AI falls back to the pawn's own AI");
+        Check(EntranceAiLookup.Choose(false, false, 0, false, false, out aiPath) == EntranceAiHost.None && aiPath == "noPawn,selfNoAi",
+            "T-028: miss without PawnComponent names both reasons");
+        Check(EntranceAiLookup.Choose(true, false, 0, false, false, out aiPath) == EntranceAiHost.None &&
+              aiPath == "pawn.controller=invalid,selfNoAi", "T-028: miss with invalid ControllerRef names both reasons");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, false, false, out aiPath) == EntranceAiHost.None &&
+              aiPath == "controller=" + controllerRaw + " noAi,selfNoAi", "T-028: miss with AI-less controller names the controller");
+        Check(EntranceAiLookup.Choose(false, true, controllerRaw, true, false, out _) == EntranceAiHost.None,
+            "T-028: a controller is only trusted when read from a PawnComponent");
+
         // T-023 Necromancy Codex pure-logic checks.
         Check(NecromancyPolicy.CodexItemGuid == unchecked((long)0xC000543032330001UL) &&
               NecromancyPolicy.CodexItemDataGuid == unchecked((long)0x8000543032330003UL) &&
