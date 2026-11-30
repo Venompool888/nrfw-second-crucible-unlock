@@ -6,7 +6,7 @@ namespace CrucibleUnlock
         public const int SecondTrialLimit = 2000;
 
         public static bool ShouldRaise(bool active, long playlist, int current) =>
-            active && playlist == TrialRepairPolicy.PlaylistGuid && current == NativeDefault;
+            active && FourthTrialPolicy.IsBossRushPlaylist(playlist) && current == NativeDefault;
 
         public static bool ShouldRestore(int current) => current == SecondTrialLimit;
     }
