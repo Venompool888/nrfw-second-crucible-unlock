@@ -1,5 +1,11 @@
 # Version history
 
+## Crucible Unlock 0.10.0 — 2026-11-30
+
+- T-027: Broken Vow (`executioner`) completeness: `IsBoss` set before content init (fixes camera distance, soft-lock weight, parry presentation, line-of-sight and damage resolution), Boss name bar shows the Broken Vow localized name instead of Falstead Darak, HP ×1.75, damage +15%, buildup threshold ×2, poise defense +1.0, poise damage +0.5, Warrick-style safe arena bounds and the `ExecutionerDefeated` world event flag.
+- T-027: Broken Vow AI restoration: ranged retaliation (5 ranged hits within 15 m), punishes healing, third Shield Bash B segment can fire, 3 unmounted body attacks and 2 unmounted Bulwark Shield attacks wired in, shieldless phase-2 teleport/combos restored, re-shield requires a living detached shield, one-time 60% HP taunt.
+- T-027: Fourth Crucible direct entry: runtime-only remap (no save or game file changes) of the fourth statue to a private one-floor BossRush route (Broken Vow fight + native reward room), reusing BossRush progression, trace drop and echo cap repairs, with ritual offering animation and teleport at the fourth bowl. Not yet play-tested.
+
 ## Necromancy 0.22.0 — 2026-11-29
 
 - T-023: Added the off-hand weapon **死灵法典 / Necromancy Codex** (`necromancyCodex`), cloned from `tomeOfHealing` (`WeaponStaticData` + 5 `InstanceDataStorage` tables + `RuntimeArmament` with slot 0 Heal removed so slots 1/4 are open and slots 2/3 carry pre-socketed Warrick and Echo Knight summon runes).

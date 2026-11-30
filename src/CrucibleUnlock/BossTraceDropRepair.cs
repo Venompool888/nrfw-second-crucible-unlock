@@ -45,7 +45,7 @@ namespace CrucibleUnlock
                 bool active = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);
                 if (!active) return;
                 long playlist = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
-                if (playlist != TrialRepairPolicy.PlaylistGuid) return;
+                if (!FourthTrialPolicy.IsBossRushPlaylist(playlist)) return;
                 bool boss = NpcAPI.IsBoss(__0, __1);
                 // This scene's configured boss has EntityData.IsBoss=false.
                 // Use its exact scene instance only; never grant ordinary enemies traces.
