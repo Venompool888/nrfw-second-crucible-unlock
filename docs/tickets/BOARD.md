@@ -15,11 +15,7 @@
 
 ## 进行中（0）
 
-## 测试中（1）
-
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
-|---|---|---|---|---|---|
-| [T-032](T-032.md) | [#56](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/56) | feature | P2 | necromancy | 联机同步：在线世界安全模式（双方都装同版本时不失步），第一轮（Necromancy 0.25.0-t032.1 已构建，游戏运行中未安装；待两人试玩；草稿 PR #58） |
+## 测试中（0）
 
 ## 搁置（1）
 
@@ -27,10 +23,11 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（16）
+## 已合入（17）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-032](T-032.md) | [#56](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/56) | feature | P2 | necromancy | 联机同步：在线世界安全模式（双方都装同版本时不失步），第一轮（Necromancy 0.26.0，合入版待安装；单机和两人都未试玩，待试玩验证） | PR #58（工单文档 PR #60 · `8a1a5b5`） |
 | [T-038](T-038.md) | [#66](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/66) | bug | P1 | third-trial | 第三试炼恢复敌人全面修复：去重换双匕首审判者、补正衣装/词条/反应/空SoundHost与巨锤喷火特效（`Crucible Unlock 0.10.1`，合入版已安装，待试玩验证） | PR #67 · `2f83238` |
 | [T-030](T-030.md) | [#51](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/51) | feature | P2 | necromancy / fourth-trial | 第四试炼背誓人奖励房宝箱掉落死灵法典（预镶沃里克、回声骑士符文；Necromancy 0.25.0，合入版已安装，待试玩验证） | PR #52 · `6a5c0cb` |
 | [T-029](T-029.md) | [#50](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/50) | bug | P3 | necromancy | 恢复死灵起尸与普通召唤的左手抬手动作（Necromancy 0.24.1，待试玩验证） | PR #53 · `3d817ba` |
