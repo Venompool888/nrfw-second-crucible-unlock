@@ -77,17 +77,30 @@ void Audio(HumanoidEnemyView view,GameObject obj,EnemyItemDataBaseAsset asset,bo
     if(callback!=null) callback.Invoke(null,new object[]{view,obj,asset,mainHand});
 }
 Audio(humanoid,clone,item,true);
-Check(EnemyRestorationAudioDiagnostics.Calls==0,"Disabled module performs no audio readback");
+Check(EnemyRestorationWeaponAudioRepair.Calls==0 && EnemyRestorationFireVfx.RegisterCalls==0,"Disabled module performs no repair or VFX registration");
 EnemyRestorationRuntime.CurrentViewsReady=true;
 Audio(humanoid,clone,item,false); Audio(null,clone,item,true); Audio(humanoid,null,item,true); Audio(humanoid,clone,null,true);
-Check(EnemyRestorationAudioDiagnostics.Calls==0,"Offhand/null inputs perform no audio readback");
+Check(EnemyRestorationAudioDiagnostics.Calls==0 && EnemyRestorationWeaponAudioRepair.Calls==0 && EnemyRestorationFireVfx.RegisterCalls==0,"Offhand/null inputs perform no audio/VFX work");
 Audio(humanoid,clone,item,true);
 Check(EnemyRestorationAudioDiagnostics.Calls==1 && ReferenceEquals(EnemyRestorationAudioDiagnostics.LastCatalog,EnemyRestorationRuntime.Catalog),
     "Native callback readback passes current module catalog once");
+Check(EnemyRestorationWeaponAudioRepair.Calls==1 && ReferenceEquals(EnemyRestorationWeaponAudioRepair.LastCatalog,EnemyRestorationRuntime.Catalog),
+    "Weapon audio repair runs on mainhand instantiation");
+Check(EnemyRestorationFireVfx.RegisterCalls==1 && ReferenceEquals(EnemyRestorationFireVfx.LastCatalog,EnemyRestorationRuntime.Catalog),
+    "Fire VFX owner registration runs on mainhand instantiation");
+EnemyRestorationWeaponAudioRepair.Throw=true; EnemyRestorationFireVfx.ThrowRegister=true;
+Audio(humanoid,clone,item,true);
+Check(EnemyRestorationAudioDiagnostics.Calls==2 && TrialRepairLog.Logs.Count(x=>x.Contains("[enemy-audio] weapon audio repair error"))==1,
+    "Audio repair and VFX registration failures do not block audio diagnostics");
+EnemyRestorationWeaponAudioRepair.Throw=false; EnemyRestorationFireVfx.ThrowRegister=false;
 EnemyRestorationAudioDiagnostics.Throw=true;
 Audio(humanoid,clone,item,true); Audio(humanoid,clone,item,true);
 Check(TrialRepairLog.Logs.Count(x=>x.Contains("audio wiring diagnostic error"))==1,
     "Diagnostic exceptions are bounded and cannot alter native equipment callback");
+EnemyRestorationFireVfx.ThrowRelease=true;
+Call("BeforeHumanoidReturned",new object[]{humanoid});
+Check(EnemyRestorationFireVfx.ReleaseCalls>0,"Cleanup invokes FireVfx release and isolates its errors");
+EnemyRestorationFireVfx.ThrowRelease=false;
 Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a=>a.GetName().Name.StartsWith("Il2Cpp")||a.GetName().Name.StartsWith("Unity")),"No game DLL loaded");
 if(args.Length>0) File.WriteAllText(args[0],JsonSerializer.Serialize(new {checks,failures,passed=failures.Count==0,actual_source_compiled=true,managed_fakes_only=true},new JsonSerializerOptions{WriteIndented=true}));
 foreach(var failure in failures) System.Console.WriteLine("FAIL: "+failure);
@@ -125,6 +138,24 @@ namespace CrucibleUnlock
   public static int Calls; public static bool Throw; public static EnemyRestorationCatalog LastCatalog;
   public static void ObserveEquipment(HumanoidEnemyView owner,GameObject clone,EnemyItemDataBaseAsset item,bool mainHand,EnemyRestorationCatalog catalog)
   { ++Calls;LastCatalog=catalog;if(Throw)throw new InvalidOperationException("injected audio diagnostic failure"); }
+ }
+ static class EnemyRestorationWeaponAudioRepair
+ {
+  public static int Calls; public static bool Throw; public static EnemyRestorationCatalog LastCatalog;
+  private static int _reported;
+  public static void TryRepair(HumanoidEnemyView owner,GameObject clone,EnemyItemDataBaseAsset item,bool mainHand,EnemyRestorationCatalog catalog)
+  { ++Calls;LastCatalog=catalog;if(Throw)throw new InvalidOperationException("injected audio repair failure"); }
+  public static void ReportError(Exception error)
+  { if(System.Threading.Interlocked.Exchange(ref _reported,1)==0) TrialRepairLog.Write("[enemy-audio] weapon audio repair error: "+error); }
+ }
+ static class EnemyRestorationFireVfx
+ {
+  public static int RegisterCalls,ReleaseCalls; public static bool ThrowRegister,ThrowRelease; public static EnemyRestorationCatalog LastCatalog;
+  public static void RegisterOwner(HumanoidEnemyView owner,GameObject clone,EnemyItemDataBaseAsset item,bool mainHand,EnemyRestorationCatalog catalog)
+  { ++RegisterCalls;LastCatalog=catalog;if(ThrowRegister)throw new InvalidOperationException("injected vfx register failure"); }
+  public static void Pump() { }
+  public static void Release(EntityView owner)
+  { ++ReleaseCalls;if(ThrowRelease)throw new InvalidOperationException("injected vfx release failure"); }
  }
  static class TrialRepairLog
  {

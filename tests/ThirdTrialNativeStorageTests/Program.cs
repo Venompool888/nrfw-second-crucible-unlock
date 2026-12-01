@@ -20,10 +20,11 @@ static class Program
             {
                 Add(new EntityData(),p.HostGuid);Add(new EntityViewData(),p.ViewGuid);
                 var ai=Add(new HumanoidEnemyAiControllerData(),p.ControllerGuid);
-                long weapon=p.BlockedActions.Length==0?p.WeaponGuid:p.PrivateWeaponGuid;
-                ai.Weapon.Id=new AssetGuid{Value=weapon};ai.OffHandItem.Id=new AssetGuid{Value=p.OffhandGuid};
+                long weapon=p.EffectiveMainWeaponGuid;
+                long offhand=p.EffectiveOffhandWeaponGuid;
+                ai.Weapon.Id=new AssetGuid{Value=weapon};ai.OffHandItem.Id=new AssetGuid{Value=offhand};
                 if(!Frame.Assets.ContainsKey(weapon))Add(new EnemyWeaponData(),weapon);
-                if(p.OffhandGuid!=0&&!Frame.Assets.ContainsKey(p.OffhandGuid))Add(new EnemyWeaponData(),p.OffhandGuid);
+                if(offhand!=0&&!Frame.Assets.ContainsKey(offhand))Add(new EnemyWeaponData(),offhand);
                 var npc=Add(new NpcData(),p.NpcGuid);
                 npc.CharacterType=p.CharacterType;npc.CharacterVersion=100+p.Index;
                 npc.Export.Id=123; // Production must replace the template/block Id.

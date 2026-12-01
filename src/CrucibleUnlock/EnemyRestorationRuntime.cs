@@ -105,7 +105,7 @@ namespace CrucibleUnlock
                 }
                 views[i] = view;
                 viewPointers[i] = view.Pointer;
-                if (profile.BlockedActions.Length > 0)
+                if (profile.HasPrivateWeapon)
                 {
                     var weapon = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = profile.PrivateWeaponGuid })?.TryCast<EnemyWeaponData>();
                     if (weapon == null || weapon.Pointer == IntPtr.Zero || weapon.Guid.Value != profile.PrivateWeaponGuid || weapon.Path != profile.Path("weapon"))
@@ -145,6 +145,8 @@ namespace CrucibleUnlock
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+            EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
+            EnemyRestorationFireVfx.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
         }
 
@@ -228,6 +230,12 @@ namespace CrucibleUnlock
                         ReportViewWait(128, "official sword parry reaction template");
                         return;
                     }
+                    if (!EnemyRestorationFireVfx.Ensure(ctx))
+                    {
+                        _currentViewsReady = false;
+                        ReportViewWait(256, "official room3 fire cascade template");
+                        return;
+                    }
                     bool current=true;
                     try
                     {
@@ -238,7 +246,7 @@ namespace CrucibleUnlock
                             if(!ctx.m_assetByGuid.TryGetValue(guid,out var data) || data==null ||
                                 !ctx.m_loadedWrappers.TryGetValue(guid,out var wrapper) || wrapper==null ||
                                 data.Pointer != snapshot.ViewPointers[i] || wrapper.AssetObject?.Pointer!=data.Pointer) { current=false; break; }
-                            if (p.BlockedActions.Length == 0) continue;
+                            if (!p.HasPrivateWeapon) continue;
                             var weaponGuid = new AssetGuid { Value = p.PrivateWeaponGuid };
                             if (!ctx.m_assetByGuid.TryGetValue(weaponGuid,out var weapon) || weapon == null ||
                                 !ctx.m_loadedWrappers.TryGetValue(weaponGuid,out var weaponWrapper) || weaponWrapper == null ||
@@ -253,6 +261,7 @@ namespace CrucibleUnlock
                     _currentViewsReady=current;
                     if(!current) { ReportViewWait(4, "global wrapper resolution"); return; }
                     EnemyRestorationVoiceRepair.ResumeAfterViewPublication();
+                    EnemyRestorationFireVfx.Pump();
                     if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager)
                     {
                         _lastReadyViewContext = ctx.Pointer;
@@ -315,6 +324,8 @@ namespace CrucibleUnlock
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+            EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
+            EnemyRestorationFireVfx.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
             // Do not touch native objects or unpatch hooks during process teardown.
         }
