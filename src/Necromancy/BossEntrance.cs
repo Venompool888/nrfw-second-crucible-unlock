@@ -46,8 +46,14 @@ namespace Necromancy
             {
                 var pawn = (PawnComponent*)f.GetPointer(entity, _entrancePawnIndex);
                 if (pawn != null) controller = pawn->ControllerRef;
+                // The pawn itself has no AI, so the startup self-check compares false with false; before writing
+                // through the index on the controller, require the in-play-proven generic Has to agree there too.
                 if (controller.IsValid && f.Has(controller, _entranceAiIndex))
+                {
+                    if (!EntityRefExtensions.Has<AiControllerComponent>(controller, f))
+                        throw new InvalidOperationException("component index mismatch on controller=" + controller.Raw + " ai=" + _entranceAiIndex);
                     controllerAi = (AiControllerComponent*)f.GetPointer(controller, _entranceAiIndex);
+                }
             }
             if (controllerAi == null && f.Has(entity, _entranceAiIndex))
                 selfAi = (AiControllerComponent*)f.GetPointer(entity, _entranceAiIndex);
