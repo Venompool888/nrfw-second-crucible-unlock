@@ -24,6 +24,7 @@ internal static unsafe class FloorShufflerModelTests
 
     private sealed class Model : IDisposable
     {
+        private const int HeapSize = 4 << 20;
         private readonly IntPtr _block;
         private readonly byte* _heap;
         private int _top = 64;
@@ -33,12 +34,13 @@ internal static unsafe class FloorShufflerModelTests
         private uint _rng = 12345;
         public readonly List<FloorShufflerPolicy.HealRecord> Healed = new List<FloorShufflerPolicy.HealRecord>();
         public List<(long floor, long chunk)> Runtime = new List<(long, long)>();
+        public int MaxEntries, SkippedHeals;
 
         public Model()
         {
-            _block = Marshal.AllocHGlobal(1 << 20);
+            _block = Marshal.AllocHGlobal(HeapSize);
             _heap = (byte*)_block;
-            for (int i = 0; i < 1 << 20; ++i) _heap[i] = 0;
+            for (int i = 0; i < HeapSize; ++i) _heap[i] = 0;
             Floor(EntranceFloor, Entrance, 1);
             for (int i = 0; i < ArenaChunks; ++i) Floor(ArenaBase + i, Arena, 10 + i);
             Floor(RewardA, Reward, 40);       // exactly one Reward chunk, as the crash implies
@@ -57,7 +59,16 @@ internal static unsafe class FloorShufflerModelTests
         public int TypeOf(long floor) => _floorType.TryGetValue(floor, out int t) ? t : 0;
 
         // ---- raw QList: header {Count@0, Capacity@4, Stride@8, Items@0xC}; element = heap + Items + Stride*i
-        private int Alloc(int size) { int at = _top; _top += (size + 15) & ~15; if (_top > (1 << 20)) throw new OutOfMemoryException(); return at; }
+        private int Alloc(int size) { int at = _top; _top += (size + 15) & ~15; if (_top > HeapSize) throw new OutOfMemoryException(); return at; }
+
+        // A late joiner restored from this peer's snapshot: same heap bytes at another address, fresh process statics.
+        public Model Clone()
+        {
+            var copy = new Model();
+            Buffer.MemoryCopy(_heap, copy._heap, HeapSize, HeapSize);
+            copy._top = _top; copy._rng = _rng; copy.Runtime = new List<(long, long)>(Runtime);
+            return copy;
+        }
         private int NewList(int stride) { int h = Alloc(16); I(h) = 0; I(h + 4) = 4; I(h + 8) = stride; I(h + 12) = Alloc(4 * stride); return h; }
         private ref int I(int offset) => ref *(int*)(_heap + offset);
         private ref long L(int offset) => ref *(long*)(_heap + offset);
@@ -145,7 +156,9 @@ internal static unsafe class FloorShufflerModelTests
             Runtime.Add(ReadNext(list));
         }
 
-        public void Generate(Playlist playlist, HealMode mode)
+        // injectError: this generation's heal sees an invalid table header (as if a read failed on this peer) and
+        // must skip with no writes; nothing carries over to later generations (the plugin has no latch either).
+        public void Generate(Playlist playlist, HealMode mode, bool injectError = false)
         {
             if (mode != HealMode.None)
             {
@@ -155,7 +168,12 @@ internal static unsafe class FloorShufflerModelTests
                     int t = FloorShufflerPolicy.SpecificType(e.Random, e.Type, TypeOf(e.Specific));
                     if (t != 0 && !specific.Contains(t)) specific.Add(t);
                 }
-                FloorShufflerPolicy.Heal(_heap, _shuffles, mode == HealMode.Full ? specific.ToArray() : null, Healed);
+                int stride = I(_shuffles + 8);
+                if (injectError) I(_shuffles + 8) = 12;
+                bool ok = FloorShufflerPolicy.TryHeal(_heap, _shuffles, mode == HealMode.Full ? specific.ToArray() : null, Healed, out string error);
+                I(_shuffles + 8) = stride;
+                if (ok == injectError) throw new InvalidOperationException("unexpected heal outcome: " + (error ?? "ok"));
+                if (!ok) ++SkippedHeals;
             }
             Runtime = new List<(long, long)> { (EntranceFloor, 1) };
             foreach (var e in playlist.Entries)
@@ -169,6 +187,7 @@ internal static unsafe class FloorShufflerModelTests
                 if (list >= 0) TryRemoveChunk(list, chunk);
                 Runtime.Add((e.Specific, chunk));
             }
+            MaxEntries = Math.Max(MaxEntries, EntryCount);
         }
 
         public int EntryCount => Count(_shuffles);
@@ -268,10 +287,12 @@ internal static unsafe class FloorShufflerModelTests
             Check(model.Healed.Count == 1 && model.Healed[0].Key == Reward && model.Healed[0].Reason == FloorShufflerPolicy.HealReason.SpecificEntry,
                 "before the first trial the Reward list is orphaned for the specific RewardA (not after it empties)");
             Check(model.ListCount(Reward) == -1, "orphan is invisible to TryGetValue");
+            Check(model.EntryCount == 2, "the orphaned entry is compacted out: Checkpoint + the new Arena list only");
             model.Generate(Second(), HealMode.Full);
-            Check(model.ListCount(Reward) == 1 && model.ReadIndex(Reward) == 0, "second trial rebuilds a fresh Reward list");
+            Check(model.ListCount(Reward) == 1 && model.ReadIndex(Reward) == 0 && model.EntryCount == 3,
+                "second trial rebuilds a fresh Reward list in the freed slot");
             model.RunEnded(9);
-            Check(true, "run end walks the orphan without throwing");
+            Check(true, "run end after compaction does not throw");
         }
         using (var model = new Model())
         {
@@ -281,26 +302,92 @@ internal static unsafe class FloorShufflerModelTests
                 "second -> second: specific BossC floors (entry FloorType 4) resolve to Boss and leave the Reward list alone");
         }
 
-        // Long mixed session: never throws, entry growth bounded by one orphan per specific-type list per generation.
+        // No latch (review finding): one failed heal skips only that generation. second -> first(heal fails) -> second:
+        // the first trial empties the Reward list unhealed, and the next generation's heal still detaches it.
+        using (var model = new Model())
+        {
+            model.Generate(Second(), HealMode.Full);
+            model.Generate(First(), HealMode.Full, injectError: true);
+            Check(model.SkippedHeals == 1 && model.ListCount(Reward) == 0, "a failed heal writes nothing and the first trial empties the Reward list");
+            int before = model.Healed.Count;
+            model.Generate(Second(), HealMode.Full);
+            Check(model.Healed.Count == before + 1 && model.Healed[before].Reason == FloorShufflerPolicy.HealReason.Empty &&
+                model.ListCount(Reward) == 1, "the next generation heals again: empty Reward list detached and rebuilt, no crash");
+        }
+        string latched = RunSequenceLatched(Second(), First(), Second());
+        Check(latched == "ImpossibleShuffle: Impossible shuffle, index out of range. 0, 0",
+            "a heal that latched off after that error would bring the crash back: " + latched);
+
+        // Long alternations (review finding: entries grew by one per generation and hit the 256 cap after ~256-511
+        // generations). With compaction the table never holds more than the three randomly read types.
+        foreach (var cycle in new[]
+        {
+            new Func<Playlist>[] { First, Third },
+            new Func<Playlist>[] { Second, First },
+            new Func<Playlist>[] { Second, Default },
+            new Func<Playlist>[] { Third, Default, First, Default },
+        })
+        {
+            string name = string.Join("/", Array.ConvertAll(cycle, c => c().Name));
+            foreach (bool runEnds in new[] { false, true })
+                using (var model = new Model())
+                {
+                    string failure = null;
+                    try
+                    {
+                        for (int i = 0; i < 600; ++i)
+                        {
+                            model.Generate(cycle[i % cycle.Length](), HealMode.Full);
+                            if (runEnds) model.RunEnded(model.Runtime.Count - 1);
+                        }
+                    }
+                    catch (Exception e) when (e is ImpossibleShuffle || e is IndexOutOfRangeException || e is ArgumentException) { failure = e.Message; }
+                    Check(failure == null && model.MaxEntries <= 3 && model.SkippedHeals == 0,
+                        "600 generations of " + name + (runEnds ? " with run ends" : "") + ": no throw, never more than 3 entries (max=" +
+                        model.MaxEntries + ", failure=" + (failure ?? "none") + ")");
+                }
+        }
+
+        // Mixed session with a late joiner: the host's heal fails once (process-local), then a peer joins from the
+        // host's snapshot at another heap address with fresh statics. Both continue identically.
         var session = new List<Playlist>();
         var kinds = new Func<Playlist>[] { First, Second, Third, Fourth, Default };
         uint seed = 7;
-        for (int i = 0; i < 200; ++i) { seed = seed * 1664525 + 1013904223; session.Add(kinds[(int)(seed >> 16) % kinds.Length]()); }
-        byte[] peerA, peerB;
-        int entries;
-        using (var a = new Model())
+        for (int i = 0; i < 300; ++i) { seed = seed * 1664525 + 1013904223; session.Add(kinds[(int)(seed >> 16) % kinds.Length]()); }
+        using (var host = new Model())
         {
-            foreach (var p in session) { a.Generate(p, HealMode.Full); a.RunEnded(a.Runtime.Count - 1); }
-            peerA = a.Snapshot(); entries = a.EntryCount;
+            host.Generate(Second(), HealMode.Full); host.RunEnded(host.Runtime.Count - 1);
+            // The unhealed first trial ends early (floor 2), before its Reward floor; a run end that reached the emptied
+            // Reward list would throw like vanilla, which is the cost of one skipped generation.
+            host.Generate(First(), HealMode.Full, injectError: true); host.RunEnded(2);
+            using (var joiner = host.Clone())
+            {
+                foreach (var p in session)
+                {
+                    host.Generate(p, HealMode.Full); host.RunEnded(host.Runtime.Count - 1);
+                    joiner.Generate(p, HealMode.Full); joiner.RunEnded(joiner.Runtime.Count - 1);
+                }
+                Check(host.MaxEntries <= 3 && joiner.MaxEntries <= 3, "300-generation mixed session stays at no more than 3 entries");
+                Check(host.Snapshot().AsSpan().SequenceEqual(joiner.Snapshot()),
+                    "host (with an earlier failed heal) and a late joiner at another address end with identical heap bytes");
+            }
         }
-        using (var b = new Model())
-        {
-            foreach (var p in session) { b.Generate(p, HealMode.Full); b.RunEnded(b.Runtime.Count - 1); }
-            peerB = b.Snapshot();
-        }
-        Check(entries <= 3 + session.Count, "shuffler entries stay bounded over 200 generations: " + entries);
-        Check(peerA.AsSpan().SequenceEqual(peerB), "two peers running the same session produce identical heap bytes");
 
-        Console.WriteLine("PASS: " + _checks + " native shuffler model checks (second->first->second, first->third->first, run-end reset, 200-generation session); no game assemblies loaded.");
+        Console.WriteLine("PASS: " + _checks + " native shuffler model checks (second->first->second, first->third->first, run-end reset, " +
+            "no-latch recovery, 600-generation alternations with a bounded table, late joiner); no game assemblies loaded.");
+    }
+
+    // What the previous build did after any heal error: stop healing for the rest of the process.
+    private static string RunSequenceLatched(params Playlist[] sequence)
+    {
+        using var model = new Model();
+        try
+        {
+            model.Generate(sequence[0], HealMode.Full);
+            model.Generate(sequence[1], HealMode.Full, injectError: true);
+            for (int i = 2; i < sequence.Length; ++i) model.Generate(sequence[i], HealMode.None);
+            return null;
+        }
+        catch (Exception e) when (e is ImpossibleShuffle || e is IndexOutOfRangeException || e is ArgumentException) { return e.GetType().Name + ": " + e.Message; }
     }
 }

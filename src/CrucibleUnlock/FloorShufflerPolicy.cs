@@ -13,15 +13,21 @@ namespace CrucibleUnlock
     //  - FloorTypeShufflerEntry (16 bytes) = { Key FloorType @0, ShuffledFloorTypeList @4 }, and
     //    ShuffledFloorTypeList = { FloorType @0, ReadIndex @4, Ptr ShuffledFloors @8 }
     //    (FloorTypeShuffler::Add 05C98A92..05C98AFA; ReadNextToAppendToPlaylist 05C9845C/05C984B8).
-    //  - TryGetValue (05C98B40) matches entry+0 only, so Key=0 is never found and the next random read
-    //    re-creates the list through Add + Reshuffle from the floor aggregator.
-    //  - ResetReadIndexUponRunCompleted (05C97C90) only walks a list whose FloorType equals a generated
-    //    floor's FloorData.FloorType; generated floors never have type 0 (UpdateGenerating filter 05C91591).
+    //  - TryGetValue (05C98B40) scans entries [0, Count) and matches entry+0 only, so a type whose entry is
+    //    gone is never found and the next random read re-creates the list through Add + Reshuffle.
+    //  - QList Add (04B9C010) treats header +4 as capacity and writes at Items + Stride * Count, so lowering
+    //    Count frees the tail slots for reuse. ResetReadIndexUponRunCompleted (via Reset 05C98CB0) also loops
+    //    [0, Count). No native code keeps an entry pointer or index across calls: FinishGenerating
+    //    (05C9265A..05C926A3), AddRandomFloorOfType (05C973F6..05C97484) and UpdateShufflesAfterRun (05C96715)
+    //    re-read GetFloorShuffler and TryGetValue each time, and they run after this heal returns.
+    //  - "Orphan" therefore removes the entry from the table (compaction, survivor order kept): the list is
+    //    detached, the table never holds more entries than there are floor types, and the detached list stays
+    //    in the frame heap (freeing needs the generic FreeList<T> path; at most one small list per orphan).
     internal static class FloorShufflerPolicy
     {
         internal const int EntrySize = 16;
         internal const int GeneratedEntrySize = 32;
-        internal const int MaxEntries = 256;
+        internal const int MaxEntries = 256;   // corruption guard only; compaction keeps Count at the floor type count
         internal const int MaxFloors = 4096;
 
         internal enum HealAction { Keep, Orphan, ResetIndex }
@@ -88,8 +94,19 @@ namespace CrucibleUnlock
             "[floor-shuffler] HEALED type=" + r.Key + " count=" + r.Count + " readIndex=" + r.ReadIndex +
             " action=" + ActionName(r.Action) + " reason=" + ReasonName(r.Reason) + " entry=" + r.Index;
 
+        // One heal attempt for one generation. It never latches: a failure skips this generation only, with no
+        // writes (Heal validates everything before writing), so later generations still heal and the result stays
+        // a function of frame memory and the playlist on every peer, late joiners included.
+        internal static unsafe bool TryHeal(byte* heap, int shufflesOffset, int[] specificTypes, List<HealRecord> healed, out string error)
+        {
+            error = null;
+            try { Heal(heap, shufflesOffset, specificTypes, healed); return true; }
+            catch (InvalidOperationException layout) { error = layout.Message; return false; }
+        }
+
         // Walks and heals the shuffler in place. heap = frame heap base, shufflesOffset = FloorTypeShuffles Ptr.Offset.
         // Validates every header before reading entries; throws on an unexpected layout without writing anything.
+        // Orphaned entries are compacted out of the table (see the header note); index resets are written in place.
         internal static unsafe int Heal(byte* heap, int shufflesOffset, int[] specificTypes, List<HealRecord> healed)
         {
             if (heap == null) throw new InvalidOperationException("Frame heap base is null.");
@@ -123,13 +140,29 @@ namespace CrucibleUnlock
                 plan.Add(new HealRecord { Index = i, Key = key, ListType = listType, Count = floorCount, ReadIndex = readIndex,
                     Action = decision.Action, Reason = decision.Reason });
             }
-            foreach (var record in plan)
+            if (plan.Count == 0) return 0;
+
+            int write = 0, next = 0;
+            for (int i = 0; i < count; ++i)
             {
-                byte* entry = heap + items + (long)stride * record.Index;
-                if (record.Action == HealAction.Orphan) { *(int*)entry = 0; *(int*)(entry + 4) = 0; }
-                else if (record.Action == HealAction.ResetIndex) *(int*)(entry + 8) = 0;
-                healed?.Add(record);
+                byte* entry = heap + items + (long)stride * i;
+                HealAction action = next < plan.Count && plan[next].Index == i ? plan[next++].Action : HealAction.Keep;
+                if (action == HealAction.Orphan) continue;
+                if (action == HealAction.ResetIndex) *(int*)(entry + 8) = 0;
+                if (write != i)
+                {
+                    int* from = (int*)entry, to = (int*)(heap + items + (long)stride * write);
+                    to[0] = from[0]; to[1] = from[1]; to[2] = from[2]; to[3] = from[3];
+                }
+                ++write;
             }
+            for (int i = write; i < count; ++i)
+            {
+                int* vacated = (int*)(heap + items + (long)stride * i);
+                vacated[0] = 0; vacated[1] = 0; vacated[2] = 0; vacated[3] = 0;   // native reads only [0, Count)
+            }
+            *(int*)header = write;
+            healed?.AddRange(plan);
             return plan.Count;
         }
     }
