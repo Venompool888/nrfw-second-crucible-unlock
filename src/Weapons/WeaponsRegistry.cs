@@ -1,0 +1,463 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using Il2Cpp;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppPhoton.Deterministic;
+using Il2CppQuantum;
+
+namespace NRFWWeapons
+{
+    public sealed partial class WeaponsMod
+    {
+        private static readonly HashSet<IntPtr> InitializedStorages = new();
+        private static volatile WeaponSession _session;
+        private static int _readWithoutSessionLogs;
+
+        private sealed class WeaponSession
+        {
+            internal IntPtr Storage;
+            internal IntPtr Manager;
+            internal readonly Dictionary<long, RegisteredWeapon> Weapons = new();
+            internal int HeroFrames;
+            internal bool ReadLogged;
+            internal bool ViewContextWaitLogged;
+            internal bool CoopSkipLogged;
+        }
+
+        private sealed class RegisteredWeapon
+        {
+            internal CustomWeaponSpec Spec;
+            internal WeaponStaticData Item;
+            internal RuntimeArmament Armament;
+            internal ArmamentActionSelectionData CustomActionSelection;
+            internal volatile bool ViewReady;
+            internal bool ArmamentViewMapped;
+            internal bool ShelfChecked;
+            internal bool GrantChecked;
+        }
+
+        private static void ResetSession()
+        {
+            _session = null;
+            InitializedStorages.Clear();
+            _readWithoutSessionLogs = 0;
+        }
+
+        private static WeaponSession SessionFor(Frame f)
+        {
+            var s = _session;
+            return s != null && f?.InstanceDataStorage?.Pointer == s.Storage ? s : null;
+        }
+
+        private static void AfterContentInit(Frame __0)
+        {
+            try
+            {
+                if (!_enabled || __0 == null) return;
+                var storage = __0.InstanceDataStorage ?? throw new InvalidOperationException("InstanceDataStorage missing");
+                var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("frame ResourceManager missing");
+                if (!InitializedStorages.Add(storage.Pointer)) return;
+
+                EnsureBalanceConfigWeaponTypes(__0);
+                if (_crossbowBowRunes) EnsureCrossbowRuneCompatibility(__0, storage);
+
+                var session = new WeaponSession { Storage = storage.Pointer, Manager = manager.Pointer };
+                foreach (var spec in _activeSpecs)
+                {
+                    try
+                    {
+                        var reg = RegisterCustomWeapon(__0, storage, spec);
+                        session.Weapons[spec.ItemGuid] = reg;
+                    }
+                    catch (Exception e)
+                    {
+                        Write("weapon " + spec.Key + " SIM NOT READY: " + e.GetType().Name + ": " + e.Message);
+                    }
+                }
+
+                _session = session;
+                if (_stockFillmore)
+                    StockFillmoreTables(__0, session, IsOfflineFrame(__0));
+                Write("content init done: registered=" + session.Weapons.Count + "/" + _activeSpecs.Length +
+                      " offline=" + IsOfflineFrame(__0));
+            }
+            catch (Exception e)
+            {
+                ReportError("content-init", e);
+            }
+        }
+
+        private static RegisteredWeapon RegisterCustomWeapon(Frame f, InstanceDataStorageSystem storage, CustomWeaponSpec spec)
+        {
+            var itemGuid = MakeGuid(spec.ItemGuid);
+            var itemDataGuid = MakeGuid(spec.ItemDataGuid);
+            var armGuid = MakeGuid(spec.ArmamentGuid);
+
+            if (f.DynamicAssetDB.FindAsset(itemGuid) != null || f.DynamicAssetDB.FindAsset(armGuid) != null)
+                throw new InvalidOperationException("dynamic asset GUID collision " + HexId(spec.ItemGuid));
+            if (storage.m_storageWeaponData.m_lookup.ContainsKey(itemGuid.Value))
+                throw new InvalidOperationException("WeaponData GUID collision");
+            if (storage.m_storageEquipmentData.m_lookup.ContainsKey(itemGuid.Value))
+                throw new InvalidOperationException("EquipmentData GUID collision");
+            if (storage.m_storageItemData.m_lookup.ContainsKey(itemDataGuid.Value))
+                throw new InvalidOperationException("ItemData GUID collision");
+            if (storage.m_storageCommodityData.m_lookup.ContainsKey(itemGuid.Value))
+                throw new InvalidOperationException("CommodityData GUID collision");
+            if (storage.m_storageItemAttachments.m_lookup.ContainsKey(itemGuid.Value))
+                throw new InvalidOperationException("ItemAttachments GUID collision");
+            if (storage.m_storageRuntimeArmament.m_lookup.ContainsKey(armGuid.Value))
+                throw new InvalidOperationException("RuntimeArmament GUID collision");
+
+            var templateGuid = MakeGuid(spec.TemplateWeaponGuid);
+            var origAttachments = storage.Resolve(new ItemAttachmentsId { InternalId = templateGuid.Value }).Get(f);
+            if (origAttachments == null || origAttachments.Guid.Value != templateGuid.Value ||
+                origAttachments.WeaponData.IsDefault || origAttachments.EquipmentData.IsDefault ||
+                origAttachments.ItemData.IsDefault || origAttachments.CommodityData.IsDefault)
+                throw new InvalidOperationException("template attachments mismatch for " + spec.TemplateWeaponGuid);
+
+            var origEquip = origAttachments.EquipmentData.Get(f);
+            var origCommodity = origAttachments.CommodityData.Get(f);
+            if (origEquip == null || origCommodity == null)
+                throw new InvalidOperationException("template storage data missing");
+
+            var armamentSystem = f.ArmamentSystem ?? throw new InvalidOperationException("ArmamentSystem missing");
+            var existingArmaments = armamentSystem.Armaments ?? throw new InvalidOperationException("ArmamentSystem.Armaments missing");
+            RuntimeArmament origArmament = null;
+            for (int idx = 0; idx < existingArmaments.Length; ++idx)
+            {
+                var candidate = existingArmaments[idx];
+                if (candidate != null && candidate.Id.Value == spec.TemplateArmamentGuid && candidate.Parent != null)
+                {
+                    origArmament = candidate;
+                    break;
+                }
+            }
+            if (origArmament == null)
+                throw new InvalidOperationException("template RuntimeArmament missing: " + spec.TemplateArmamentGuid);
+
+            var templateWeapon = Asset<WeaponStaticData>(f, spec.TemplateWeaponGuid)
+                ?? throw new InvalidOperationException("template WeaponStaticData missing: " + spec.TemplateWeaponGuid);
+            var cloned = CloneAsset(f, templateWeapon, "NRFW/Weapons/" + spec.Key + "/Item");
+
+            // Patch identity, weapon class/type, progression, and balanced stat multipliers while preserving template colliders & projectiles.
+            cloned.Class = (WeaponClass)spec.WeaponClass;
+            var itemType = cloned.ItemType;
+            itemType.WeaponType = (WeaponType)spec.WeaponType;
+            cloned.ItemType = itemType;
+            cloned.HandType = (HandType)spec.HandType;
+            cloned.BaseAttributes = (AttributeMask)spec.BaseAttributes;
+            cloned.DropLevel = spec.DropLevel;
+            cloned.BaseItemValue = spec.BaseItemValue;
+            cloned.ThomasApproved = true;
+            cloned.CanBeDropped = false;
+            cloned.CanBeSold = true;
+            cloned.CanBeDestroyed = true;
+            cloned.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
+            cloned.RequiredLearnedRecipe = default;
+            ApplyWeaponStatScaling(cloned, spec);
+
+            f.AddAsset(cloned, itemGuid);
+            if (f.DynamicAssetDB.FindAsset(itemGuid)?.Pointer != cloned.Pointer || cloned.Guid.Value != itemGuid.Value)
+                throw new InvalidOperationException("WeaponStaticData AddAsset readback failed");
+
+            // Prepare native or customized ArmamentActionSelectionData.
+            ArmamentActionSelectionData customSelection = null;
+            var selectionGuid = MakeGuid(spec.EffectiveActionSelectionGuid);
+            if (spec.CloneActionSelection)
+            {
+                if (f.DynamicAssetDB.FindAsset(selectionGuid) != null)
+                    throw new InvalidOperationException("ActionSelection GUID collision " + HexId(selectionGuid.Value));
+                var baseSelection = Asset<ArmamentActionSelectionData>(f, spec.BaseActionSelectionGuid)
+                    ?? throw new InvalidOperationException("base ActionSelectionData missing: " + spec.BaseActionSelectionGuid);
+                customSelection = CloneAsset(f, baseSelection, "NRFW/Weapons/" + spec.Key + "/Actions");
+                ApplyActionOverrides(f, customSelection, spec);
+                f.AddAsset(customSelection, selectionGuid);
+                if (f.DynamicAssetDB.FindAsset(selectionGuid)?.Pointer != customSelection.Pointer)
+                    throw new InvalidOperationException("ActionSelectionData AddAsset readback failed");
+            }
+            else
+            {
+                if (Asset<ArmamentActionSelectionData>(f, spec.BaseActionSelectionGuid) == null)
+                    throw new InvalidOperationException("native ActionSelectionData missing: " + spec.BaseActionSelectionGuid);
+            }
+
+            // Register the 5 item storage records.
+            var oldItem = new AssetRefHeroItemData { Id = itemGuid };
+            var weaponData = new WeaponData { Guid = itemGuid, Class = (WeaponClass)spec.WeaponClass };
+            var equipData = new EquipmentData { Guid = itemGuid, EquipType = origEquip.EquipType };
+            var itemData = new ItemData { Guid = itemDataGuid, OldItemData = oldItem };
+            var commodity = CloneCommodityData(itemGuid, origCommodity, spec.BaseItemValue);
+            var attachments = new ItemAttachments { Guid = itemGuid, OldItemId = oldItem };
+
+            attachments.WeaponData = storage.Add(weaponData);
+            if (storage.Resolve(new WeaponDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != weaponData.Pointer)
+                throw new InvalidOperationException("WeaponData Add readback failed");
+
+            attachments.EquipmentData = storage.Add(equipData);
+            if (storage.Resolve(new EquipmentDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != equipData.Pointer)
+                throw new InvalidOperationException("EquipmentData Add readback failed");
+
+            attachments.ItemData = storage.Add(itemData);
+            if (storage.Resolve(new ItemDataId { InternalId = itemDataGuid.Value }).Get(f)?.Pointer != itemData.Pointer)
+                throw new InvalidOperationException("ItemData Add readback failed");
+
+            attachments.CommodityData = storage.Add(commodity);
+            if (storage.Resolve(new CommodityDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != commodity.Pointer)
+                throw new InvalidOperationException("CommodityData Add readback failed");
+
+            var attached = storage.Add(attachments).Get(f);
+            if (attached?.Pointer != attachments.Pointer ||
+                storage.Resolve(new ItemAttachmentsId { InternalId = itemGuid.Value }).Get(f)?.Pointer != attachments.Pointer)
+                throw new InvalidOperationException("ItemAttachments Add readback failed");
+
+            // Construct and register the weapon's RuntimeArmament linked to our ActionSelection and template's WeaponCollider + Parent filter.
+            var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
+            weaponsList.Add(new AssetRefWeaponStaticData { Id = itemGuid });
+            var serializedPtr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<SerializedArmament>.NativeClassPtr);
+            if (serializedPtr == IntPtr.Zero)
+                throw new InvalidOperationException("SerializedArmament allocation failed");
+            var serialized = new SerializedArmament(serializedPtr)
+            {
+                Data = new AssetRefArmamentData { Id = armGuid },
+                Filter = default,
+                ActionSelection = new AssetRefArmamentActionSelectionData { Id = selectionGuid },
+                WeaponCollider = origArmament.WeaponCollider,
+                Weapons = weaponsList,
+                ViewAssets = new Il2CppSystem.Collections.Generic.List<SerializedArmament.ViewAssetData>(),
+            };
+
+            long seedId = spec.SelectionSeedId;
+            var armament = new RuntimeArmament(f, serialized, origArmament.Parent, ref seedId);
+            if (armament.Id.Value != armGuid.Value || armament.Weapons == null || armament.Weapons.Count != 1 ||
+                armament.Weapons[0].Id.Value != itemGuid.Value || armament.Parent?.Pointer != origArmament.Parent.Pointer)
+                throw new InvalidOperationException("RuntimeArmament verification failed");
+
+            var normalCombo = armament.GetCombo(f.Cast<IAssetResolutionContext>(), ArmamentActionType.NormalCombos);
+            if (normalCombo == null || normalCombo.Length == 0)
+                throw new InvalidOperationException("RuntimeArmament NormalCombos resolved empty");
+
+            var armRef = storage.Add(armament);
+            if (storage.Resolve(new RuntimeArmamentId { InternalId = armGuid.Value }).Get(f)?.Pointer != armament.Pointer ||
+                armRef.Get(f)?.Pointer != armament.Pointer)
+                throw new InvalidOperationException("RuntimeArmament Add readback failed");
+
+            var grown = new Il2CppReferenceArray<RuntimeArmament>(existingArmaments.Length + 1);
+            for (int idx = 0; idx < existingArmaments.Length; ++idx) grown[idx] = existingArmaments[idx];
+            grown[existingArmaments.Length] = armament;
+            armamentSystem.Armaments = grown;
+
+            if (armamentSystem.m_weaponToArmamentRef?.Count > 0)
+            {
+                armamentSystem.RebuildWeaponToArmamentLookup(f);
+                if (!armamentSystem.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = itemGuid }, out var mappedRef) ||
+                    mappedRef.IsDefault || mappedRef.Get(f)?.Pointer != armament.Pointer)
+                    throw new InvalidOperationException("TryGetArmamentRef readback failed");
+            }
+
+            Write("weapon " + spec.Key + " SIM READY I=" + HexId(spec.ItemGuid) + " arm=" + HexId(spec.ArmamentGuid) +
+                  " class=" + spec.WeaponClass + " wtype=" + spec.WeaponType + " normalCombo=" + normalCombo.Length);
+            return new RegisteredWeapon
+            {
+                Spec = spec,
+                Item = cloned,
+                Armament = armament,
+                CustomActionSelection = customSelection,
+            };
+        }
+
+        private static void ApplyWeaponStatScaling(WeaponStaticData weapon, CustomWeaponSpec spec)
+        {
+            var mods = weapon.ItemCoreStatsModifiers;
+            if (mods == null) return;
+
+            double dmgScale = WeaponsPolicy.EffectiveDamageMultiplier(spec, _damageScale);
+            ScaleStatMultiplier(mods, ItemStatType.Damage, dmgScale);
+            ScaleStatMultiplier(mods, ItemStatType.AttackStaminaCost, spec.StaminaMultiplier);
+        }
+
+        private static void ScaleStatMultiplier(ItemCoreStatsModifiers mods, ItemStatType stat, double factor)
+        {
+            if (!mods.ContainsKey(stat)) return;
+            var entry = mods[stat];
+            long baseRaw = entry.ValueMultiplier.RawValue;
+            if (baseRaw <= 0) baseRaw = 65536L;
+            double combined = (baseRaw / 65536.0) * factor;
+            entry.ValueMultiplier = new FP { RawValue = WeaponsPolicy.ToFpRaw(combined) };
+            mods[stat] = entry;
+        }
+
+        private static void ApplyActionOverrides(Frame f, ArmamentActionSelectionData selection, CustomWeaponSpec spec)
+        {
+            var map = selection.SelectionData ?? throw new InvalidOperationException("SelectionData missing on cloned ActionSelection");
+            foreach (var ov in spec.ActionOverrides)
+            {
+                var refs = new Il2CppStructArray<AssetRefActionData>(ov.ActionGuids.Length);
+                for (int i = 0; i < ov.ActionGuids.Length; ++i)
+                {
+                    long actionId = ov.ActionGuids[i];
+                    if (Asset<ActionData>(f, actionId) == null)
+                        throw new InvalidOperationException("missing native ActionData " + actionId + " for " + spec.Key);
+                    refs[i] = new AssetRefActionData { Id = MakeGuid(actionId) };
+                }
+
+                var entryPtr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<ActionSelectionData2>.NativeClassPtr);
+                if (entryPtr == IntPtr.Zero)
+                    throw new InvalidOperationException("ActionSelectionData2 allocation failed");
+                var entry = new ActionSelectionData2(entryPtr)
+                {
+                    Actions = ActionAndOverride.New(refs),
+                };
+                map[(ArmamentActionType)ov.ArmamentActionType] = entry;
+            }
+        }
+
+        // Ensures BalanceConfigData.Weapon.CoreStatModifiers has scaling rows for Nunchaku (34), Crossbow (23), and Katana (37).
+        private static void EnsureBalanceConfigWeaponTypes(Frame f)
+        {
+            try
+            {
+                var balance = Asset<BalanceConfigData>(f, WeaponsPolicy.BalanceConfigGuid);
+                var modifiers = balance?.Weapon?.CoreStatModifiers;
+                if (modifiers == null)
+                {
+                    Write("balance fallback SKIP: BalanceConfigData.Weapon.CoreStatModifiers unavailable");
+                    return;
+                }
+
+                int added = 0;
+                foreach (var (targetId, fallbackId) in WeaponsPolicy.BalanceTypeFallbacks)
+                {
+                    var target = (WeaponType)targetId;
+                    var fallback = (WeaponType)fallbackId;
+                    if (modifiers.ContainsKey(target)) continue;
+                    if (!modifiers.ContainsKey(fallback)) continue;
+                    modifiers[target] = modifiers[fallback];
+                    ++added;
+                    Write("balance fallback: WeaponType=" + targetId + " copied from WeaponType=" + fallbackId);
+                }
+                if (added == 0) Write("balance check: WeaponTypes 23/34/37 already present in CoreStatModifiers");
+            }
+            catch (Exception e)
+            {
+                ReportError("balance-fallback", e);
+            }
+        }
+
+        // Appends WeaponClass.Crossbow (30) to shipped Bow/Greatbow runes so Crossbows can socket ranged runes at Eleanor's shop.
+        private static void EnsureCrossbowRuneCompatibility(Frame f, InstanceDataStorageSystem storage)
+        {
+            try
+            {
+                var allRunes = f.ItemStatsSystem?.GetOrInitializeAllRunes(f);
+                if (allRunes == null) return;
+                int updated = 0;
+                for (int i = 0; i < allRunes.Count; ++i)
+                {
+                    var heroRune = allRunes[i];
+                    if (heroRune == null || heroRune.IsUtility) continue;
+                    var classes = heroRune.CompatibleClasses;
+                    if (classes == null || classes.Length == 0) continue;
+
+                    var ints = new int[classes.Length];
+                    for (int c = 0; c < classes.Length; ++c) ints[c] = (int)classes[c];
+                    if (!WeaponsPolicy.ShouldAddCrossbowCompatibility(ints)) continue;
+
+                    var grown = new Il2CppStructArray<WeaponClass>(classes.Length + 1);
+                    for (int c = 0; c < classes.Length; ++c) grown[c] = classes[c];
+                    grown[classes.Length] = (WeaponClass)WeaponsPolicy.WeaponClassCrossbow;
+                    heroRune.CompatibleClasses = grown;
+
+                    long runeGuid = heroRune.Guid.Value;
+                    if (storage.m_storageRuneData?.m_lookup?.ContainsKey(runeGuid) == true)
+                    {
+                        var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
+                        if (runtimeRune != null) runtimeRune.CompatibleClasses = grown;
+                    }
+                    ++updated;
+                }
+                Write("crossbow rune compatibility: appended Crossbow(30) to " + updated + " Bow/Greatbow rune(s)");
+            }
+            catch (Exception e)
+            {
+                ReportError("crossbow-runes", e);
+            }
+        }
+
+        private static T CloneAsset<T>(Frame f, T original, string path) where T : AssetObject
+        {
+            if (original == null) throw new InvalidOperationException("template missing: " + typeof(T).Name);
+            var serializer = f.Context.AssetSerializer;
+            var copies = IAssetSerializerExtensions.AssetsFromByteArray(serializer, IAssetSerializerExtensions.AssetToByteArray(serializer, original));
+            var copy = copies?.Length == 1 ? copies[0]?.TryCast<T>() : null;
+            if (copy == null || copy.Pointer == original.Pointer)
+                throw new InvalidOperationException("deep clone failed: " + typeof(T).Name);
+            copy.Path = path;
+            copy.Guid = default;
+            return copy;
+        }
+
+        private static CommodityData CloneCommodityData(AssetGuid guid, CommodityData source, int baseItemValue) => new()
+        {
+            Guid = guid,
+            MaxItemsInStack = source.MaxItemsInStack,
+            SalePrice = source.SalePrice,
+            ItemValue = baseItemValue > 0 ? baseItemValue : source.ItemValue,
+            CanBeSold = true,
+            CanBeDestroyed = true,
+            FilterType = source.FilterType,
+        };
+
+        private static void BeforeHeroLoad(Frame __0)
+        {
+            try
+            {
+                if (!_enabled || __0 == null) return;
+                var session = SessionFor(__0);
+                if (session?.ReadLogged == true) return;
+                if (session != null) session.ReadLogged = true;
+                else if (Interlocked.Increment(ref _readWithoutSessionLogs) > 1) return;
+
+                var states = new List<string>();
+                foreach (var spec in _activeSpecs)
+                {
+                    string state = "not-ready";
+                    if (session != null && session.Weapons.TryGetValue(spec.ItemGuid, out var reg))
+                    {
+                        state = reg.ViewReady ? "sim+view-ready" : "sim-ready";
+                        try
+                        {
+                            VerifyWeaponInFrame(__0, reg);
+                            state += "(arm=ok)";
+                        }
+                        catch (Exception e)
+                        {
+                            state += "(" + e.Message + ")";
+                        }
+                    }
+                    states.Add(spec.Key + "=" + HexId(spec.ItemGuid) + ":" + state);
+                }
+                Write("weapons READ frame=" + __0.Pointer + " storage=" + __0.InstanceDataStorage?.Pointer + "; " + string.Join(", ", states));
+            }
+            catch (Exception e)
+            {
+                ReportError("hero-load-read", e);
+            }
+        }
+
+        private static void VerifyWeaponInFrame(Frame f, RegisteredWeapon reg)
+        {
+            var guid = MakeGuid(reg.Spec.ItemGuid);
+            if (f.DynamicAssetDB.FindAsset(guid)?.Pointer != reg.Item.Pointer)
+                throw new InvalidOperationException("asset identity changed");
+            var att = f.InstanceDataStorage.Resolve(new ItemAttachmentsId { InternalId = guid.Value }).Get(f);
+            if (att == null || att.OldItemId.Id.Value != guid.Value)
+                throw new InvalidOperationException("attachments missing");
+            if (f.ArmamentSystem == null || !f.ArmamentSystem.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = guid }, out var armRef) ||
+                armRef.IsDefault || armRef.Get(f)?.Id.Value != reg.Spec.ArmamentGuid)
+                throw new InvalidOperationException("armament lookup missing");
+        }
+    }
+}

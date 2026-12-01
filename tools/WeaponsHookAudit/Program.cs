@@ -1,0 +1,336 @@
+using System.Collections.Immutable;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using NRFWWeapons;
+
+// Pure System.Reflection.Metadata audit: never loads an inspected game or plugin assembly.
+// args: <vendor/generated dir> <built NRFWWeapons.dll>
+if (args.Length < 2)
+{
+    Console.Error.WriteLine("Usage: WeaponsHookAudit <vendor/generated dir> <NRFWWeapons.dll>");
+    return 2;
+}
+
+string generatedDir = args[0];
+string pluginDll = args[1];
+
+var p = new Names();
+var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
+var fields = new Dictionary<(string Type, string Field), (string FieldType, int Offset, int? EnumInt)>();
+var types = new HashSet<string>();
+
+string[] assemblies =
+{
+    "Il2Cppmoon.quantum.forsaken",
+    "Il2Cppmoon.common",
+    "Il2Cpp__forsaken",
+    "Il2Cpp__moonCore",
+    "Il2Cpp__moonCoreCommon",
+    "Il2Cpp__moonType",
+    "Il2CppQuantum.Engine",
+    "Il2CppQuantum.Deterministic",
+    "Il2CppInterop.Runtime",
+    "Il2Cppmscorlib",
+    "UnityEngine.CoreModule",
+};
+
+foreach (string asm in assemblies)
+{
+    string dllPath = Path.Combine(generatedDir, asm + ".dll");
+    using var stream = File.OpenRead(dllPath);
+    using var pe = new PEReader(stream);
+    var r = pe.GetMetadataReader();
+    foreach (var th in r.TypeDefinitions)
+    {
+        string tn;
+        try { tn = p.GetTypeFromDefinition(r, th, 0); }
+        catch { continue; }
+        types.Add(tn);
+        var td = r.GetTypeDefinition(th);
+        foreach (var mh in td.GetMethods())
+        {
+            var m = r.GetMethodDefinition(mh);
+            var sg = m.DecodeSignature(p, null);
+            methods.Add((tn, r.GetString(m.Name), sg.ReturnType, sg.ParameterTypes.ToArray(),
+                m.Attributes.HasFlag(MethodAttributes.Static)));
+        }
+        foreach (var fh in td.GetFields())
+        {
+            var f = r.GetFieldDefinition(fh);
+            string fn = r.GetString(f.Name);
+            string ft = f.DecodeSignature(p, null);
+            int off = f.GetOffset();
+            int? enumInt = null;
+            var dv = f.GetDefaultValue();
+            if (!dv.IsNil)
+            {
+                var c = r.GetConstant(dv);
+                if (c.TypeCode == ConstantTypeCode.Int32)
+                    enumInt = r.GetBlobReader(c.Value).ReadInt32();
+            }
+            fields[(tn, fn)] = (ft, off, enumInt);
+        }
+    }
+}
+
+int passed = 0, failures = 0;
+void Check(bool ok, string what)
+{
+    if (ok) { ++passed; Console.WriteLine("PASS: " + what); }
+    else { ++failures; Console.WriteLine("FAIL: " + what); }
+}
+
+const string Q = "Il2CppQuantum.";
+const string Arrays = "Il2CppInterop.Runtime.InteropTypes.Arrays.";
+const string Collections = "Il2CppSystem.Collections.Generic.";
+const string Frame = Q + "Frame";
+const string AssetGuidType = Q + "AssetGuid";
+const string Entity = Q + "EntityRef";
+const string Asset = Q + "AssetObject";
+const string FP = "Il2CppPhoton.Deterministic.FP";
+const string Storage = Q + "InstanceDataStorageSystem";
+const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
+
+// 1. Audit all declared Harmony hook targets against generated game assemblies
+Check(WeaponsPolicy.Hooks.Length == 6, "6 Harmony hooks declared in WeaponsPolicy.Hooks");
+foreach (var h in WeaponsPolicy.Hooks)
+{
+    int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
+    Check(count == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique");
+}
+
+// 2. Audit enum constants relied upon by WeaponsPolicy
+var expectedEnums = new[]
+{
+    (Q + "WeaponClass", "Bow", WeaponsPolicy.WeaponClassBow),
+    (Q + "WeaponClass", "Greatbow", WeaponsPolicy.WeaponClassGreatbow),
+    (Q + "WeaponClass", "Crossbow", WeaponsPolicy.WeaponClassCrossbow),
+    (Q + "WeaponClass", "Nunchaku", WeaponsPolicy.WeaponClassNunchaku),
+    (Q + "WeaponClass", "Katana", WeaponsPolicy.WeaponClassKatana),
+    (Q + "WeaponType", "Crossbow", WeaponsPolicy.WeaponTypeCrossbow),
+    (Q + "WeaponType", "CurvedGreatsword", WeaponsPolicy.WeaponTypeCurvedGreatsword),
+    (Q + "WeaponType", "GreatBow", WeaponsPolicy.WeaponTypeGreatBow),
+    (Q + "WeaponType", "DoubleDagger", WeaponsPolicy.WeaponTypeDoubleDagger),
+    (Q + "WeaponType", "Nunchaku", WeaponsPolicy.WeaponTypeNunchaku),
+    (Q + "WeaponType", "Katana", WeaponsPolicy.WeaponTypeKatana),
+    (Q + "HandType", "TwoHandedMeleeWeapon", WeaponsPolicy.HandTypeTwoHandedMelee),
+    (Q + "HandType", "RangedMainHandWeapon", WeaponsPolicy.HandTypeRangedMainHand),
+    ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "Katana", WeaponsPolicy.MovesetKatana),
+    ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "HandToHand", WeaponsPolicy.MovesetHandToHand),
+    ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "Crossbow", WeaponsPolicy.MovesetCrossbow),
+    (Q + "ArmamentActionType", "Specials", WeaponsPolicy.ActionTypeSpecials),
+    (Q + "ArmamentActionType", "NormalCombos", WeaponsPolicy.ActionTypeNormalCombos),
+    (Q + "ArmamentActionType", "RunCombos", WeaponsPolicy.ActionTypeRunCombos),
+    (Q + "ArmamentActionType", "QuickstepCombos", WeaponsPolicy.ActionTypeQuickstepCombos),
+    (Q + "ArmamentActionType", "RollCombos", WeaponsPolicy.ActionTypeRollCombos),
+    (Q + "ArmamentActionType", "Knockdowns", WeaponsPolicy.ActionTypeKnockdowns),
+    (Q + "ArmamentActionType", "PlungeAttacks", WeaponsPolicy.ActionTypePlungeAttacks),
+    (Q + "ArmamentActionType", "Parries", WeaponsPolicy.ActionTypeParries),
+    (Q + "ItemStatType", "Damage", 1),
+    (Q + "ItemStatType", "AttackStaminaCost", 3),
+    (Q + "AttributeMask", "Strength", WeaponsPolicy.AttrStrength),
+    (Q + "AttributeMask", "Dexterity", WeaponsPolicy.AttrDexterity),
+    (Q + "ItemRarity", "White", WeaponsPolicy.GrantedWeaponRarity),
+};
+foreach (var (t, f, val) in expectedEnums)
+    Check(fields.TryGetValue((t, f), out var info) && info.EnumInt == val, $"enum {t}.{f} == {val}");
+
+// 3. Audit native struct field offsets & types
+var expectedLayouts = new[]
+{
+    (AssetGuidType, "Value", "System.Int64", 0x0),
+    (Entity, "Raw", "System.UInt64", 0x0),
+    (FP, "RawValue", "System.Int64", 0x0),
+    (Q + "ItemType", "WeaponType", Q + "WeaponType", 0x1C),
+    ("Il2CppMoon.SerializableGuid", "m_data1", "System.UInt64", 0x0),
+    ("Il2CppMoon.SerializableGuid", "m_data2", "System.UInt64", 0x8),
+    ("Il2CppMoon.Pooling.PooledPrefabRef", "Guid", "Il2CppMoon.SerializableGuid", 0x0),
+    (Q + "ItemCoreStatScalingModifier", "ValueMultiplier", FP, 0x10),
+    (Q + "WeaponDataId", "InternalId", "System.Int64", 0x0),
+    (Q + "EquipmentDataId", "InternalId", "System.Int64", 0x0),
+    (Q + "ItemDataId", "InternalId", "System.Int64", 0x0),
+    (Q + "CommodityDataId", "InternalId", "System.Int64", 0x0),
+    (Q + "ItemAttachmentsId", "InternalId", "System.Int64", 0x0),
+    (Q + "RuntimeArmamentId", "InternalId", "System.Int64", 0x0),
+    (Q + "RuntimeActivityId", "InternalId", "System.Int64", 0x0),
+    (Q + "RuneDataId", "InternalId", "System.Int64", 0x0),
+    (Q + "AssetRefHeroItemData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefWeaponStaticData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefArmamentData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefActionData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefArmamentActionSelectionData", "Id", AssetGuidType, 0x0),
+};
+foreach (var (t, f, ft, off) in expectedLayouts)
+    Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
+        $"layout {t}.{f} ({ft}) @ 0x{off:X}");
+
+// 4. Audit critical runtime methods called by NRFWWeapons
+var expectedCalls = new[]
+{
+    (Q + "Core.FrameBase", "AddAsset", "Void", false, new[] { Asset, AssetGuidType }),
+    (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
+    (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "DynamicAssetDB", "FindAsset", Asset, false, new[] { AssetGuidType }),
+    (Q + "IAssetSerializerExtensions", "AssetToByteArray", Arrays + "Il2CppStructArray`1<System.Byte>", true, new[] { Q + "IAssetSerializer", Asset }),
+    (Q + "IAssetSerializerExtensions", "AssetsFromByteArray", Arrays + "Il2CppReferenceArray`1<" + Asset + ">", true, new[] { Q + "IAssetSerializer", Arrays + "Il2CppStructArray`1<System.Byte>" }),
+    (Storage, "Add", Q + "WeaponDataRef", false, new[] { Q + "WeaponData" }),
+    (Storage, "Add", Q + "EquipmentDataRef", false, new[] { Q + "EquipmentData" }),
+    (Storage, "Add", Q + "ItemDataRef", false, new[] { Q + "ItemData" }),
+    (Storage, "Add", Q + "CommodityDataRef", false, new[] { Q + "CommodityData" }),
+    (Storage, "Add", Q + "ItemAttachmentsRef", false, new[] { Q + "ItemAttachments" }),
+    (Storage, "Add", Q + "RuntimeArmamentRef", false, new[] { Q + "RuntimeArmament" }),
+    (Storage, "Resolve", Q + "ItemAttachmentsRef", false, new[] { Q + "ItemAttachmentsId" }),
+    (Storage, "Resolve", Q + "RuntimeActivityRef", false, new[] { Q + "RuntimeActivityId" }),
+    (Q + "ArmamentSystem", "RebuildWeaponToArmamentLookup", "Void", false, new[] { Frame }),
+    (Q + "ArmamentSystem", "TryGetArmamentRef", "System.Boolean", false, new[] { Q + "AssetRefWeaponStaticData", Q + "RuntimeArmamentRef&" }),
+    (Q + "RuntimeArmament", ".ctor", "Void", false, new[] { Frame, Q + "SerializedArmament", Q + "RuntimeArmamentFilter", "System.Int64&" }),
+    (Q + "RuntimeArmament", "GetCombo", Arrays + "Il2CppReferenceArray`1<" + Q + "RuntimeActionInfo>", false, new[] { Q + "IAssetResolutionContext", Q + "ArmamentActionType" }),
+    (Q + "ActionAndOverride", "New", Arrays + "Il2CppReferenceArray`1<" + Q + "ActionAndOverride>", true, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
+    (Q + "BalanceConfigData", "get_Weapon", Q + "BalanceConfigData+WeaponConfig", false, Array.Empty<string>()),
+    (Q + "BalanceConfigData+WeaponConfig", "get_CoreStatModifiers", Q + "WeaponTypeCoreStatsModifiers", false, Array.Empty<string>()),
+    (Q + "ItemStatsSystem", "GetOrInitializeAllRunes", "Il2CppMoon.Collections.ListView`1<" + Q + "HeroRuneData>", false, new[] { Frame }),
+    (Q + "ItemsAPI", "Create", Entity, true, new[] { Frame, Q + "HeroItemData", "System.Int32", Q + "ItemRarity", Q + "NewInventoryItemSource" }),
+    (Q + "InventoryAPI", "TransferCount", "Il2CppSystem.ValueTuple`2<" + Entity + ",System.Int32>", true,
+        new[] { Frame, Entity, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean", "System.Boolean", "System.Boolean" }),
+    (Q + "InventoryAPI", "DirectlyAddItemToInventoryOrDropAsBag", "System.Boolean", true,
+        new[] { Frame, Entity, Entity, Q + "NewInventoryItemSource", "System.Boolean" }),
+    (Q + "InventoryAPI", "GetInventoryEntity", Entity, true, new[] { Frame, Entity }),
+    (Q + "InventoryAPI", "GetItemMatchingCount", "System.Int32", true, new[] { Frame, Entity, Q + "AssetRefHeroItemData", "System.Boolean" }),
+    ("Il2CppMoon.Forsaken.InventoryHelper", "get_s_hierarchicalItemTypeMap", Collections + "Dictionary`2<" + Q + "AssetRefHeroItemData,System.Int32>", true, Array.Empty<string>()),
+    (Resolver, "TryFindWrapperImpl", "System.Boolean", false, new[] { AssetGuidType, "Il2Cpp.AssetBase&", "System.Boolean" }),
+    (Q + "RuntimeCharacterDataAPI", "TryGetCharacterRef", "System.Boolean", true, new[] { Frame, Entity, Q + "RuntimeCharacterReference&" }),
+    (Q + "SavesAPIReferenceExtensions", "GetName", "System.String", true, new[] { Q + "RuntimeCharacterReference", Frame }),
+    ("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true, Array.Empty<string>()),
+    ("Il2CppMoon.SerializableGuid", ".ctor", "Void", false, new[] { "System.UInt64", "System.UInt64" }),
+    ("Il2Cpp.HeroItemDataAsset", "set_PrefabRef", "Void", false, new[] { "Il2CppMoon.Pooling.PooledPrefabRef" }),
+    ("Il2Cpp.WeaponStaticDataAsset", "set_Moveset", "Void", false, new[] { "Il2Cpp.WeaponStaticDataAsset+MovesetLabel" }),
+};
+foreach (var (t, m, ret, st, par) in expectedCalls)
+    Check(methods.Count(x => x.Type == t && x.Method == m && x.Return == ret && x.Static == st && x.Args.SequenceEqual(par)) == 1,
+        $"call {t}.{m}({string.Join(", ", par)}) -> {ret}");
+
+// 5. Inspect built NRFWWeapons.dll metadata: standalone refs, version, and Harmony patch surface
+Check(File.Exists(pluginDll), "built NRFWWeapons.dll exists");
+using (var ps = File.OpenRead(pluginDll))
+using (var ppe = new PEReader(ps))
+{
+    var pr = ppe.GetMetadataReader();
+    var asmRefs = new HashSet<string>();
+    foreach (var rh in pr.AssemblyReferences)
+        asmRefs.Add(pr.GetString(pr.GetAssemblyReference(rh).Name));
+
+    Check(!asmRefs.Contains("CrucibleUnlock"), "NRFWWeapons does not reference CrucibleUnlock");
+    Check(!asmRefs.Contains("NRFWNecromancy"), "NRFWWeapons does not reference NRFWNecromancy");
+    Check(asmRefs.Contains("0Harmony") && asmRefs.Contains("MelonLoader"), "NRFWWeapons references 0Harmony & MelonLoader");
+
+    // Verify no un-audited [HarmonyPatch] custom attributes exist in the plugin
+    int harmonyAttrCount = 0;
+    foreach (var cah in pr.CustomAttributes)
+    {
+        var ca = pr.GetCustomAttribute(cah);
+        if (ca.Constructor.Kind == HandleKind.MemberReference)
+        {
+            var mr = pr.GetMemberReference((MemberReferenceHandle)ca.Constructor);
+            if (mr.Parent.Kind == HandleKind.TypeReference)
+            {
+                var tr = pr.GetTypeReference((TypeReferenceHandle)mr.Parent);
+                if (pr.GetString(tr.Name).Contains("HarmonyPatch", StringComparison.Ordinal))
+                    ++harmonyAttrCount;
+            }
+        }
+    }
+    Check(harmonyAttrCount == 0, "no un-audited [HarmonyPatch] attributes (all hooks go through PatchPrefix/PatchPostfix)");
+
+    // Verify exact PatchPrefix/PatchPostfix call sites in WeaponsMod IL match WeaponsPolicy.Hooks count
+    int patchHelperCalls = 0;
+    foreach (var th in pr.TypeDefinitions)
+    {
+        var td = pr.GetTypeDefinition(th);
+        if (pr.GetString(td.Name) != "WeaponsMod") continue;
+        foreach (var mh in td.GetMethods())
+        {
+            var md = pr.GetMethodDefinition(mh);
+            string mn = pr.GetString(md.Name);
+            if (mn is not ("OnInitializeMelon" or "TryInstallDeferredTextHooks")) continue;
+            if (md.RelativeVirtualAddress == 0) continue;
+            var body = ppe.GetMethodBody(md.RelativeVirtualAddress);
+            var il = body.GetILBytes();
+            for (int i = 0; i + 4 < il.Length; ++i)
+            {
+                if (il[i] == 0x28) // call
+                {
+                    int token = BitConverter.ToInt32(il, i + 1);
+                    if ((token >> 24) == 0x06) // MethodDef
+                    {
+                        var targetHandle = System.Reflection.Metadata.Ecma335.MetadataTokens.MethodDefinitionHandle(token & 0x00FFFFFF);
+                        if (targetHandle.IsNil) continue;
+                        string targetName = pr.GetString(pr.GetMethodDefinition(targetHandle).Name);
+                        if (targetName is "PatchPostfix" or "PatchPrefix")
+                            ++patchHelperCalls;
+                    }
+                }
+            }
+        }
+    }
+    Check(patchHelperCalls == WeaponsPolicy.Hooks.Length,
+        $"WeaponsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == WeaponsPolicy.Hooks.Length ({WeaponsPolicy.Hooks.Length})");
+}
+
+Console.WriteLine($"WeaponsHookAudit: passed={passed} failures={failures}");
+return failures == 0 ? 0 : 1;
+
+sealed class Names : ISignatureTypeProvider<string, object>
+{
+    public string GetPrimitiveType(PrimitiveTypeCode c) => c switch
+    {
+        PrimitiveTypeCode.Void => "Void",
+        PrimitiveTypeCode.Boolean => "System.Boolean",
+        PrimitiveTypeCode.Byte => "System.Byte",
+        PrimitiveTypeCode.SByte => "System.SByte",
+        PrimitiveTypeCode.Int16 => "System.Int16",
+        PrimitiveTypeCode.UInt16 => "System.UInt16",
+        PrimitiveTypeCode.Int32 => "System.Int32",
+        PrimitiveTypeCode.UInt32 => "System.UInt32",
+        PrimitiveTypeCode.Int64 => "System.Int64",
+        PrimitiveTypeCode.UInt64 => "System.UInt64",
+        PrimitiveTypeCode.Single => "System.Single",
+        PrimitiveTypeCode.Double => "System.Double",
+        PrimitiveTypeCode.String => "System.String",
+        PrimitiveTypeCode.Object => "System.Object",
+        PrimitiveTypeCode.IntPtr => "System.IntPtr",
+        _ => c.ToString(),
+    };
+
+    public string GetTypeFromDefinition(MetadataReader r, TypeDefinitionHandle h, byte _)
+    {
+        var t = r.GetTypeDefinition(h);
+        string n = r.GetString(t.Name);
+        if (t.IsNested) return GetTypeFromDefinition(r, t.GetDeclaringType(), 0) + "+" + n;
+        string ns = r.GetString(t.Namespace);
+        return string.IsNullOrEmpty(ns) ? n : ns + "." + n;
+    }
+
+    public string GetTypeFromReference(MetadataReader r, TypeReferenceHandle h, byte _)
+    {
+        var t = r.GetTypeReference(h);
+        string n = r.GetString(t.Name);
+        if (t.ResolutionScope.Kind == HandleKind.TypeReference)
+            return GetTypeFromReference(r, (TypeReferenceHandle)t.ResolutionScope, 0) + "+" + n;
+        string ns = r.GetString(t.Namespace);
+        return string.IsNullOrEmpty(ns) ? n : ns + "." + n;
+    }
+
+    public string GetTypeFromSpecification(MetadataReader r, object _, TypeSpecificationHandle h, byte __) =>
+        r.GetTypeSpecification(h).DecodeSignature(this, null);
+    public string GetSZArrayType(string e) => e + "[]";
+    public string GetArrayType(string e, ArrayShape s) => e + "[,]";
+    public string GetByReferenceType(string e) => e + "&";
+    public string GetPointerType(string e) => e + "*";
+    public string GetPinnedType(string e) => e;
+    public string GetModifiedType(string m, string u, bool _) => u;
+    public string GetFunctionPointerType(MethodSignature<string> s) => "fn*";
+    public string GetGenericInstantiation(string g, ImmutableArray<string> a) => $"{g}<{string.Join(",", a)}>";
+    public string GetGenericMethodParameter(object _, int i) => $"!!{i}";
+    public string GetGenericTypeParameter(object _, int i) => $"!{i}";
+}

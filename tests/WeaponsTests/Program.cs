@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NRFWWeapons;
+
+internal static class Program
+{
+    private static int _passed;
+    private static int _failed;
+
+    private static void Check(bool condition, string name)
+    {
+        if (condition)
+        {
+            ++_passed;
+        }
+        else
+        {
+            ++_failed;
+            Console.WriteLine("FAIL: " + name);
+        }
+    }
+
+    private static void CheckThrows<TException>(Action action, string name) where TException : Exception
+    {
+        try
+        {
+            action();
+            ++_failed;
+            Console.WriteLine("FAIL (expected " + typeof(TException).Name + "): " + name);
+        }
+        catch (TException)
+        {
+            ++_passed;
+        }
+        catch (Exception e)
+        {
+            ++_failed;
+            Console.WriteLine("FAIL (unexpected " + e.GetType().Name + "): " + name);
+        }
+    }
+
+    private static int Main()
+    {
+        // 1. Version & BuildGuard constants
+        Check(WeaponsPolicy.Version == "0.1.0-t049.1", "version follows 0.1.0-t049.1 convention");
+        Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
+        Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
+        Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
+        Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Crossbow) == 2, "2 Crossbow weapons");
+        Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Katana) == 2, "2 Katana weapons");
+
+        // 2. GUID uniqueness & zero collision with QDB (positive GUIDs) and Necromancy (T-015 / T-023)
+        var allCustomGuids = new HashSet<long>();
+        var necromancyGuids = new HashSet<long>(WeaponsPolicy.KnownNecromancyCustomGuids);
+        for (int slot = 0; slot < 256; ++slot)
+        {
+            ulong b = 0x0000543031350000UL + (ulong)slot * 0x10UL;
+            necromancyGuids.Add(unchecked((long)((b + 1UL) | 0xC000000000000000UL)));
+            necromancyGuids.Add(unchecked((long)((b + 2UL) | 0xC000000000000000UL)));
+            necromancyGuids.Add(unchecked((long)((b + 3UL) | 0x8000000000000000UL)));
+        }
+
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var slots = new HashSet<int>();
+        foreach (var w in WeaponsPolicy.Weapons)
+        {
+            Check(keys.Add(w.Key), "unique weapon key: " + w.Key);
+            Check(slots.Add(w.Slot), "unique weapon slot: " + w.Slot);
+            Check(!string.IsNullOrWhiteSpace(w.NameZh) && !string.IsNullOrWhiteSpace(w.NameEn), "localized names present: " + w.Key);
+            Check(!string.IsNullOrWhiteSpace(w.DescZh) && !string.IsNullOrWhiteSpace(w.DescEn), "localized descriptions present: " + w.Key);
+
+            long[] guids = { w.ItemGuid, w.ItemDataGuid, w.ArmamentGuid, w.SelectionSeedId, w.CustomActionSelectionGuid };
+            foreach (long g in guids)
+            {
+                Check(g < 0, "custom GUID uses DynamicExplicit high-bit subspace (disjoint from positive QDB GUIDs): " + w.Key);
+                Check(allCustomGuids.Add(g), "custom GUID globally unique across all weapons: 0x" + g.ToString("X16"));
+                Check(!necromancyGuids.Contains(g), "custom GUID disjoint from Necromancy T-015/T-023: 0x" + g.ToString("X16"));
+            }
+
+            // Template & native assets must be positive QDB GUIDs
+            Check(w.TemplateWeaponGuid > 0 && w.TemplateArmamentGuid > 0 && w.BaseActionSelectionGuid > 0,
+                "template/base GUIDs are positive QDB ids: " + w.Key);
+
+            // Verify PooledPrefabRef 128-bit encoding matches hex32 Unity GUID
+            var (d1, d2) = WeaponsPolicy.ParseUnityPrefabGuid(w.PrefabGuidHex);
+            Check(d1 == w.PrefabGuidData1 && d2 == w.PrefabGuidData2,
+                "PooledPrefabRef SerializableGuid matches hex32 for " + w.Key);
+        }
+
+        // Negative tests for ParseUnityPrefabGuid
+        CheckThrows<ArgumentException>(() => WeaponsPolicy.ParseUnityPrefabGuid(""), "empty prefab GUID rejected");
+        CheckThrows<ArgumentException>(() => WeaponsPolicy.ParseUnityPrefabGuid("1234"), "short prefab GUID rejected");
+        CheckThrows<FormatException>(() => WeaponsPolicy.ParseUnityPrefabGuid("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), "non-hex prefab GUID rejected");
+
+        // 3. Action catalog completeness & uniqueness across all 3 weapon classes
+        Check(WeaponsPolicy.AllNunchakuActions.Length == 9, "9 native Nunchaku actions tracked");
+        Check(WeaponsPolicy.AllCrossbowActions.Length == 4, "4 native Crossbow actions tracked");
+        Check(WeaponsPolicy.AllKatanaActions.Length == 18, "18 native Katana actions tracked");
+
+        var allNativeActions = WeaponsPolicy.AllNunchakuActions
+            .Concat(WeaponsPolicy.AllCrossbowActions)
+            .Concat(WeaponsPolicy.AllKatanaActions)
+            .ToArray();
+        Check(allNativeActions.All(g => g > 0), "all native weapon action GUIDs are positive");
+        Check(allNativeActions.Distinct().Count() == allNativeActions.Length, "all 31 native weapon action GUIDs are unique");
+
+        // Verify custom overrides reference real tracked actions and cover all 4 Crossbow actions & Nunchaku specials & Katana ComboB
+        var overrideActionSet = new HashSet<long>(
+            WeaponsPolicy.Weapons.SelectMany(w => w.ActionOverrides).SelectMany(o => o.ActionGuids));
+        foreach (long a in WeaponsPolicy.AllCrossbowActions)
+            Check(overrideActionSet.Contains(a), "Crossbow action wired into weapon combos: " + a);
+        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckDoubleStrike), "Nunchaku doubleStrike wired");
+        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckWhirlwind), "Nunchaku nunchuckWhirlwind wired");
+        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckRoll), "Nunchaku nunchuckRoll wired");
+        foreach (long a in new[]
+        {
+            WeaponsPolicy.KatanaAttackA2Windup, WeaponsPolicy.KatanaAttackA2, WeaponsPolicy.KatanaAttackB2,
+            WeaponsPolicy.KatanaAttackC2, WeaponsPolicy.KatanaAttackD2, WeaponsPolicy.KatanaAttackE2,
+            WeaponsPolicy.KatanaRunAttackA1, WeaponsPolicy.KatanaRollAttackA1, WeaponsPolicy.KatanaAttackFromKnockdown
+        })
+            Check(overrideActionSet.Contains(a), "Katana ComboB/movement action wired: " + a);
+
+        // Verify CloneActionSelection <-> ActionOverrides consistency
+        foreach (var w in WeaponsPolicy.Weapons)
+        {
+            Check(w.CloneActionSelection == (w.ActionOverrides.Length > 0),
+                "CloneActionSelection matches ActionOverrides presence for " + w.Key);
+            foreach (var ov in w.ActionOverrides)
+                Check(ov.ActionGuids != null && ov.ActionGuids.Length > 0, "override action list non-empty for " + w.Key);
+        }
+
+        // 4. WeaponClass / WeaponType / HandType correctness
+        foreach (var w in WeaponsPolicy.Weapons.Where(x => x.Family == WeaponFamily.Nunchaku))
+            Check(w.WeaponClass == 32 && w.WeaponType == 34 && w.HandType == 2, "Nunchaku class=32/type=34/hand=2: " + w.Key);
+        foreach (var w in WeaponsPolicy.Weapons.Where(x => x.Family == WeaponFamily.Crossbow))
+            Check(w.WeaponClass == 30 && w.WeaponType == 23 && w.HandType == 5, "Crossbow class=30/type=23/hand=5: " + w.Key);
+        foreach (var w in WeaponsPolicy.Weapons.Where(x => x.Family == WeaponFamily.Katana))
+            Check(w.WeaponClass == 34 && w.WeaponType == 37 && w.HandType == 2, "Katana class=34/type=37/hand=2: " + w.Key);
+
+        // 5. Fillmore tables, activities, balance fallbacks
+        Check(WeaponsPolicy.FillmoreStockTables.Length == 5, "5 root Fillmore stock tables");
+        Check(WeaponsPolicy.FillmoreStockTables.Select(t => t.TableGuid).Distinct().Count() == 5, "Fillmore stock tables unique");
+        Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
+        Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
+        Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
+        Check(WeaponsPolicy.Hooks.Length == 6, "6 audited Harmony hooks declared");
+
+        // 6. Clamping & scaling (with negative/bad inputs)
+        Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");
+        Check(WeaponsPolicy.ClampDamageScale(0.01f) == WeaponsPolicy.MinDamageScale, "damage scale low clamp");
+        Check(WeaponsPolicy.ClampDamageScale(-5f) == WeaponsPolicy.MinDamageScale, "damage scale negative clamp");
+        Check(WeaponsPolicy.ClampDamageScale(99f) == WeaponsPolicy.MaxDamageScale, "damage scale high clamp");
+        Check(WeaponsPolicy.ClampDamageScale(float.NaN) == WeaponsPolicy.DefaultDamageScale, "damage scale NaN fallback");
+        Check(WeaponsPolicy.ClampDamageScale(float.PositiveInfinity) == WeaponsPolicy.DefaultDamageScale, "damage scale +Inf fallback");
+        Check(WeaponsPolicy.ClampDamageScale(float.NegativeInfinity) == WeaponsPolicy.DefaultDamageScale, "damage scale -Inf fallback");
+        Check(WeaponsPolicy.ToFpRaw(1.0) == 65536L, "FP raw 1.0 == 65536");
+        Check(WeaponsPolicy.ToFpRaw(double.NaN) == 65536L, "FP raw NaN fallback");
+        Check(WeaponsPolicy.ToFpRaw(-10.0) == (long)Math.Round(0.1 * 65536.0), "FP raw negative clamp");
+        Check(WeaponsPolicy.ToFpRaw(50.0) == (long)Math.Round(10.0 * 65536.0), "FP raw high clamp");
+
+        // 7. Config filtering & negative tests
+        Check(WeaponsPolicy.SelectEnabledWeapons(true, true, true, true, "").Length == 6, "all enabled -> 6");
+        Check(WeaponsPolicy.SelectEnabledWeapons(false, true, true, true, "").Length == 0, "master disabled -> 0");
+        Check(WeaponsPolicy.SelectEnabledWeapons(true, true, false, false, "").Length == 2, "nunchaku only -> 2");
+        Check(WeaponsPolicy.SelectEnabledWeapons(true, false, true, false, "").Length == 2, "crossbow only -> 2");
+        Check(WeaponsPolicy.SelectEnabledWeapons(true, false, false, true, "").Length == 2, "katana only -> 2");
+        Check(WeaponsPolicy.SelectEnabledWeapons(true, true, true, true, "nunchaku_ironwhip, KATANA_SAKURA").Length == 2, "CSV allowlist case-insensitive");
+        Check(WeaponsPolicy.SelectEnabledWeapons(true, false, true, true, "nunchaku_ironwhip").Length == 0, "family off overrides allowlist");
+        Check(WeaponsPolicy.SelectEnabledWeapons(true, true, true, true, "nonexistent_weapon").Length == 0, "unknown CSV key selects none");
+
+        // 8. Grant & character matching
+        Check(WeaponsPolicy.IsTargetCharacter("TestHeroA", "testheroa"), "target character match case-insensitive");
+        Check(!WeaponsPolicy.IsTargetCharacter("", "TestHeroA"), "empty target character never matches");
+        Check(!WeaponsPolicy.IsTargetCharacter("TestHeroA", ""), "empty actual character never matches");
+        string granted = WeaponsPolicy.AddGrant("", "TestHeroA", "nunchaku_ironwhip");
+        Check(WeaponsPolicy.HasGrant(granted, "testheroa", "NUNCHAKU_IRONWHIP"), "HasGrant detects granted key");
+        Check(!WeaponsPolicy.HasGrant(granted, "TestHeroA", "katana_sakura"), "HasGrant isolates different weapons");
+        Check(WeaponsPolicy.AddGrant(granted, "TestHeroA", "nunchaku_ironwhip") == granted, "AddGrant is idempotent");
+        string granted2 = WeaponsPolicy.AddGrant(granted, "TestHeroA", "katana_sakura");
+        Check(WeaponsPolicy.HasGrant(granted2, "TestHeroA", "katana_sakura") && WeaponsPolicy.HasGrant(granted2, "TestHeroA", "nunchaku_ironwhip"),
+            "AddGrant preserves prior grants");
+
+        // 9. Crossbow rune compatibility rules
+        Check(WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21 }), "Bow+Greatbow rune adds Crossbow");
+        Check(WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 21 }), "Greatbow rune adds Crossbow");
+        Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21, 30 }), "already containing Crossbow is skipped");
+        Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 14, 15, 32, 34 }), "melee-only rune is skipped");
+        Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(Array.Empty<int>()), "empty class list is skipped");
+        Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(null), "null class list is skipped");
+
+        // 10. BuildGuard negative tests (using temp fake Steam tree)
+        CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify("", null), "BuildGuard rejects empty mods path");
+        string tempRoot = Path.Combine(Path.GetTempPath(), "nrfw-weapons-guard-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string modsDir = Path.Combine(tempRoot, "common", "NoRestForTheWicked", "Mods");
+            Directory.CreateDirectory(modsDir);
+            string acfPath = Path.Combine(tempRoot, "appmanifest_1371980.acf");
+            File.WriteAllText(acfPath, "\"AppState\" { \"buildid\" \"99999999\" }");
+            CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify(modsDir, null), "BuildGuard rejects wrong buildid");
+
+            File.WriteAllText(acfPath, "\"AppState\" { \"buildid\" \"22928553\" }");
+            CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify(modsDir, null), "BuildGuard rejects missing GameAssembly.dll");
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+
+        Console.WriteLine($"WeaponsTests: passed={_passed} failed={_failed}");
+        return _failed == 0 ? 0 : 1;
+    }
+}
