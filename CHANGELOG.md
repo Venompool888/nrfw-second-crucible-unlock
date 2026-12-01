@@ -1,5 +1,10 @@
 # Version history
 
+## Necromancy 0.26.3 — 2026-12-01
+
+- T-036: Every raised minion re-picks its navmesh after changing area (into or out of a trial, through a portal), so it walks after its owner again instead of only catching up by stuck / far teleports. Before, only Boss rune minions did (T-016); the native world enemies that Raise Minion now brings back keep `NavMeshDynamicSearch=false` from their AI asset and stayed bound to the old area's navmesh. New setting `minion_nav_dynamic_search` (default on; `false` = the raised enemy's vanilla AI setting); `boss_minion_nav_dynamic_search` still covers Boss rune minions only. Co-op safe mode does the same (frame data and configuration only), and the new setting is part of the `coop-sync config` digest.
+- T-036: Log lines `minion NAV dynamic-search ON` / `minion NAV rebind … navIndex=old->new` (the `boss-minion NAV` prefix is now `minion NAV`); `minion FOLLOW` adds `nav=` / `ownerNav=`.
+- T-036: `NecromancyBossRuneTests` 5 new cases. Play-tested on `0.25.0-combo.t035-t036-t037.2`: after a ~1950 m area change all three raised minions rebound within 0.15 s and walked again.
 ## Necromancy 0.26.0 — 2026-12-01
 
 - T-032: Co-op sync safe mode, round 1. In an online session (`coop_sync`, default `auto`; `on` forces it, `off` keeps the old logic) the plugin writes to the simulation only what follows from frame data, assets and configuration, so that two players with the same plugin version and settings compute the same frames. Offline worlds behave as in 0.25.0.
