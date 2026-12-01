@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <!-- T-046 layer-1 tests: pure managed policy only. No game, Unity, MelonLoader or IL2CPP references. -->
+  <ItemGroup>
+    <Compile Include="../../src/Stealth/StealthPolicy.cs" Link="StealthPolicy.cs" />
+  </ItemGroup>
+</Project>
