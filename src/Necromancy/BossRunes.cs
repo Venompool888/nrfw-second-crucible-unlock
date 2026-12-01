@@ -184,6 +184,7 @@ namespace Necromancy
             internal IntPtr Storage, Manager;
             internal readonly Dictionary<long, BossRune> Runes = new();
             internal BossCodexState Codex;
+            internal ChestCodex ChestCodex;
             internal readonly Dictionary<(ulong Entity, long Action), EntityRef> Spawns = new();
             internal readonly Dictionary<ulong, ActiveEntrance> Entrances = new();
             internal readonly List<(EntityRef Hero, long Action, long Start, EntranceRun Run)> PlayerCuts = new();
@@ -216,7 +217,7 @@ namespace Necromancy
             try
             {
                 _bossGrantedEntry = category.CreateEntry("granted_boss_runes", "",
-                    description: "One-time Codex/tome grants, comma-separated character:@codex or character:@tome (older builds also recorded loose rune keys; those are ignored now). Remove a pair to allow another grant.");
+                    description: "One-time Codex/tome grants, comma-separated character:@codex-chest (fourth trial chest), character:@codex or character:@tome (older builds also recorded loose rune keys; those are ignored now). Remove a pair to allow another grant.");
                 _bossGranted = _bossGrantedEntry.Value;
                 string language = category.CreateEntry("text_language", "zh", description: "Boss rune text: zh or en.").Value;
                 _bossEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -227,7 +228,11 @@ namespace Necromancy
                 _bossShop = category.CreateEntry("boss_runes_in_shop", true,
                     description: "Eleanor sells one of each Boss rune: added to her restock tables and topped up on her existing shelves when you enter the world. Unsold stock is saved in the world; keep the rune enabled while any is in her shop.").Value;
                 _bossTomeCharacter = (category.CreateEntry("boss_tome_character", "",
-                    description: "Character (case-insensitive) that once gets a new White Necromancy Codex (or, without the Codex, a White Tome of Healing with every Boss rune socketed). Recorded in granted_boss_runes as character:@tome.").Value ?? "").Trim();
+                    description: "Only with codex_auto_grant on: character (case-insensitive) that once gets a new White Necromancy Codex in the bag (or, without the Codex, a White Tome of Healing with every Boss rune socketed). Recorded in granted_boss_runes as character:@codex / character:@tome.").Value ?? "").Trim();
+                _codexChest = category.CreateEntry("codex_in_fourth_trial_chest", BossRunePolicy.CodexChestDefault,
+                    description: "The fourth trial's final reward chest (after the Broken Vow) holds a White Necromancy Codex with Warrick and the Echo Knight socketed, once per character. Recorded in granted_boss_runes as character:@codex-chest when it is taken out of the chest.").Value;
+                _codexAutoGrant = category.CreateEntry("codex_auto_grant", BossRunePolicy.CodexAutoGrantDefault,
+                    description: "Older behaviour: put the Codex straight into boss_tome_character's bag on entering the world. Off since the Codex comes from the fourth trial chest.").Value;
                 string directory = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
                 _bossIconDirectory = Path.Combine(directory, BossRunePolicy.IconDirectory);
                 _bossRules = LoadBossRules(Path.Combine(directory, BossRunePolicy.FileName)).OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
@@ -242,6 +247,16 @@ namespace Necromancy
                     nameof(BeforeBossCount), typeof(int));
                 PatchPrefix(harmony, typeof(PlayerSerialization), "LoadHeroFromPlayerSerializedData",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(CharacterContents) }, nameof(BeforeBossHeroLoad), typeof(bool));
+                // T-030: simulation-only, so it is installed here with the others. On its own: a failure leaves
+                // the chest without the Codex and everything else working.
+                if (_codexChest)
+                    try
+                    {
+                        Patch(harmony, typeof(LinkedContainerData), "Interact", new[] { typeof(Frame), typeof(EntityRef), typeof(EntityRef) },
+                            nameof(AfterContainerInteract), typeof(ActionData));
+                        Write("boss-runes codex chest hook installed (fourth trial final reward chest)");
+                    }
+                    catch (Exception e) { _codexChest = false; Write("boss-runes codex chest hook FAILED " + e.GetType().Name + ": " + e.Message); }
                 _bossHarmony = harmony;
                 _bossEnabled = true;
                 Write("boss-runes hooks installed; enabled rules=" + _bossActions.Count);
@@ -614,12 +629,15 @@ namespace Necromancy
                 var session = BossSessionFor(f);
                 if (session == null) return;
                 LogBossSpawns(f, session);
+                TickChestCodex(f, session);
                 var codexRunes = SelectCodexRunes(session);
                 bool codexRunesReady = codexRunes.Length > 0 && codexRunes.All(r => r.ViewReady);
                 bool allRunesReady = session.Runes.Count > 0 && session.Runes.Values.All(r => r.ViewReady);
-                bool codexPending = session.Codex != null && !session.Codex.CodexAttempted &&
+                // T-030: the straight-to-bag grants only run with codex_auto_grant; the Codex comes from the
+                // fourth trial's final reward chest (CodexChest.cs).
+                bool codexPending = _codexAutoGrant && session.Codex != null && !session.Codex.CodexAttempted &&
                     !string.IsNullOrWhiteSpace(_bossTomeCharacter) && session.Codex.ViewReady && codexRunesReady;
-                bool tomePending = session.Codex == null && !session.TomeAttempted &&
+                bool tomePending = _codexAutoGrant && session.Codex == null && !session.TomeAttempted &&
                     !string.IsNullOrWhiteSpace(_bossTomeCharacter) && allRunesReady;
                 // T-025 round 2: Boss runes are no longer handed out loose. The old loose grant called
                 // PreviewAwardItemImmediate, which only creates the item and raises the pickup notice without putting

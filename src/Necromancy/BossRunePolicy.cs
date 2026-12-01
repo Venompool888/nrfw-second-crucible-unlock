@@ -58,6 +58,31 @@ namespace Necromancy
         // Ilaria's level-1 stock table: its shipped rune rows are unconditional, used as the Conditions template.
         internal const long IlariaLevel1StockTable = 924711130397017698;
         internal const string CodexGrantKey = "@codex";
+        // T-030: the Codex comes from the fourth trial's final reward chest, once per character. A separate key,
+        // so a character that got the older straight-to-bag Codex (@codex) still finds one in the chest.
+        internal const string CodexChestGrantKey = "@codex-chest";
+        // CrucibleUnlock's private Broken Vow BossRush playlist (FourthTrialPolicy.PrivatePlaylistGuid). This
+        // plugin does not reference CrucibleUnlock; without it the playlist never runs and nothing happens.
+        internal const long FourthTrialPlaylistGuid = -611686018427287903L;
+        internal static bool IsFourthTrial(long sourcePlaylist) => sourcePlaylist == FourthTrialPlaylistGuid;
+        // crucibleFinalRewardLootSourceData: the loot source of the reward room's one special chest.
+        internal const long FinalRewardLootSource = 230378855340384223L;
+        internal static bool IsFinalRewardChest(System.Collections.Generic.IEnumerable<long> lootSources) =>
+            lootSources != null && lootSources.Contains(FinalRewardLootSource);
+        internal const bool CodexChestDefault = true;        // codex_in_fourth_trial_chest
+        internal const bool CodexAutoGrantDefault = false;   // codex_auto_grant: the older straight-to-bag grant
+        internal enum ChestCodexPlacement { Place, LootNotGenerated, NoCharacter, AlreadyTaken, CodexNotReady, RunesNotReady }
+        internal static ChestCodexPlacement ChestCodexDecision(bool lootGenerated, string character, string grantedList, bool codexReady, bool runesReady) =>
+            !lootGenerated ? ChestCodexPlacement.LootNotGenerated :
+            string.IsNullOrWhiteSpace(character) ? ChestCodexPlacement.NoCharacter :
+            HasGrant(grantedList, character, CodexChestGrantKey) ? ChestCodexPlacement.AlreadyTaken :
+            !codexReady ? ChestCodexPlacement.CodexNotReady :
+            !runesReady ? ChestCodexPlacement.RunesNotReady : ChestCodexPlacement.Place;
+        // After the Codex was put in the chest: taken once it is no longer in the chest's inventory; a chest that
+        // is gone with the Codex still inside (the player left the room) is not recorded.
+        internal enum ChestCodexOutcome { Waiting, Taken, LeftBehind }
+        internal static ChestCodexOutcome ChestCodexState(bool chestExists, int codexInChest) =>
+            !chestExists ? ChestCodexOutcome.LeftBehind : codexInChest > 0 ? ChestCodexOutcome.Waiting : ChestCodexOutcome.Taken;
         internal const string CodexIconFile = "necromancy_codex.png";
         internal const string CodexNameZh = "死灵法典";
         internal const string CodexNameEn = "Necromancy Codex";
