@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <!-- Pure managed unit tests for T-045 NRFWWorldExtras. Zero Unity/IL2CPP/game references. -->
+  <ItemGroup>
+    <Compile Include="../../src/WorldExtras/WorldExtrasPolicy.cs" Link="WorldExtrasPolicy.cs" />
+  </ItemGroup>
+</Project>
