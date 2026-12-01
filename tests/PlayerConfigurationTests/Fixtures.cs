@@ -63,11 +63,13 @@ namespace CrucibleUnlock
     {
         public static readonly List<string> Calls = new List<string>();
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectHeal, RejectGate;
+        public static bool RejectRitualView, RejectGround, RejectPhase2;
         public static int ConfiguredWeaponClass;
         public static void Reset()
         {
             Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false;
-            RejectHeal = false; RejectGate = false; ConfiguredWeaponClass = -1;
+            RejectHeal = false; RejectGate = false; RejectRitualView = false; RejectGround = false; RejectPhase2 = false;
+            ConfiguredWeaponClass = -1;
         }
         public static void Install(string name) { Calls.Add(name); }
     }
@@ -95,7 +97,11 @@ namespace CrucibleUnlock
     }
     internal static class WarrickPhase2TargetRepair
     {
-        public static void Install(Action<string> info, Action<string> error) { Boundary.Install("phase2-repair"); }
+        public static void Install(Action<string> info, Action<string> error)
+        {
+            Boundary.Install("phase2-repair");
+            if (Boundary.RejectPhase2) throw new InvalidOperationException("fixture phase2 installation failed");
+        }
         public static void Tick() { Boundary.Calls.Add("phase2-tick"); }
         public static void StopWithoutUnityReads() { Boundary.Calls.Add("phase2-stop"); }
     }
@@ -104,7 +110,11 @@ namespace CrucibleUnlock
     internal static class BrokenVowBossRepair { public static void Install() { Boundary.Install("broken-vow"); } }
     internal static class BrokenVowGroundMark
     {
-        public static void Install() { Boundary.Install("broken-vow-ground"); }
+        public static void Install()
+        {
+            Boundary.Install("broken-vow-ground");
+            if (Boundary.RejectGround) throw new InvalidOperationException("fixture ground mark installation failed");
+        }
         public static void Tick() { Boundary.Calls.Add("ground-tick"); }
     }
     internal static class BossTracePickupDiagnostics { public static void Install() { Boundary.Install("trace-pickup"); } }
@@ -114,7 +124,11 @@ namespace CrucibleUnlock
     internal static class RitualViewRepair
     {
         public static void PrepareHelpers(Action<string> log) { Boundary.Install("ritual-preflight"); }
-        public static void Install(Action<string> log) { Boundary.Install("ritual-view"); }
+        public static void Install(Action<string> log)
+        {
+            Boundary.Install("ritual-view");
+            if (Boundary.RejectRitualView) throw new InvalidOperationException("fixture ritual view installation failed");
+        }
     }
     internal static class ThirdTrialEntry
     {

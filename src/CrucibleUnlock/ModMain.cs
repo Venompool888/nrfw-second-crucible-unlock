@@ -200,7 +200,18 @@ namespace CrucibleUnlock
                 // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
                 LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
                 BrokenVowGroundMark.Install();
-                // T-042: installed after every existing hook and helper preflight; each failure is isolated.
+                LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
+            }
+            catch (Exception error)
+            {
+                LoggerInstance.Error($"执行失败: {error}");
+            }
+            // T-042: installed last, after every hook above that did install, and outside that try so a failing
+            // view/cosmetic install (ritual animator/view, ground mark, bowgun ...) cannot silently drop the crash
+            // heal or the gate. They need only the build guard and the runtime unlock, the existing boundary at
+            // which this mod counts as active. Each failure is isolated.
+            if (_runtimeActive)
+            {
                 try { FloorShufflerHeal.Install(); }
                 catch (Exception healError)
                 {
@@ -213,11 +224,6 @@ namespace CrucibleUnlock
                     OfferingGate.StopWithoutNativeReads();
                     LoggerInstance.Error("[offer-gate] installation failed; vanilla offering checks only: " + gateError);
                 }
-                LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
-            }
-            catch (Exception error)
-            {
-                LoggerInstance.Error($"执行失败: {error}");
             }
         }
 
