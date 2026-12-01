@@ -5,32 +5,21 @@ namespace CrucibleUnlock
     internal static class BrokenVowGroundMarkPolicy
     {
         internal const long AreaGuid = 2349966605911163758L;
-        internal const int TextureSize = 256;
+        // Existing non-peak opacity keys of the public shield-slam decal tracks.
+        internal const float CoreHoldTime = 1.2267f;
+        internal const float SidesHoldTime = 1.51382f;
 
         internal static bool ShouldShow(long guid, int state) =>
             guid == AreaGuid && (state == 0 || state == 1); // Anticipation and Active in public build 22928553.
 
-        // Premade RGBA albedo for a projected disc. The outermost band is dark
-        // so the bright inner rim stays legible against pale and dark floors.
-        internal static byte[] MakeDisc()
+        // Preserve every authored intro key, including its tangents and weights.
+        // The caller clamps the new curve at its last key for the sustain.
+        internal static T[] HeldIntro<T>(T[] original, Func<T, float> time, float holdTime)
         {
-            var rgba = new byte[TextureSize * TextureSize * 4];
-            for (int y = 0; y < TextureSize; y++)
-            for (int x = 0; x < TextureSize; x++)
-            {
-                float u = (2 * x + 1f) / TextureSize - 1;
-                float v = (2 * y + 1f) / TextureSize - 1;
-                float r = MathF.Sqrt(u * u + v * v);
-                if (r >= 1) continue;
-                int i = 4 * (x + y * TextureSize);
-                bool outer = r >= .974f;
-                bool rim = r >= .915f;
-                rgba[i] = outer ? (byte)48 : (byte)255;
-                rgba[i + 1] = outer ? (byte)23 : rim ? (byte)192 : (byte)97;
-                rgba[i + 2] = outer ? (byte)17 : rim ? (byte)54 : (byte)21;
-                rgba[i + 3] = rim ? (byte)255 : (byte)45;
-            }
-            return rgba;
+            int index = Array.FindIndex(original, key => MathF.Abs(time(key) - holdTime) < .001f);
+            if (index < 1 || index >= original.Length - 1)
+                throw new InvalidOperationException("Missing authored hold key on shield slam decal");
+            return original[..(index + 1)];
         }
     }
 }

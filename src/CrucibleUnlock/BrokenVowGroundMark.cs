@@ -1,32 +1,28 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.ViewSynchronization;
 using Il2CppQuantum;
 using UnityEngine;
 using EntityView = Il2CppMoon.Forsaken.EntityView;
-using UObject = UnityEngine.Object;
 
 namespace CrucibleUnlock
 {
     internal sealed class BrokenVowGroundMark
     {
-        private const string DecalPath = "chargeLevel_Base/DecalScorchScale/DecalScorch";
         private static readonly List<BrokenVowGroundMark> Marks = new();
-        private static Texture2D _disc;
         private static int _errors, _reports;
         private readonly EntityView _view;
         private readonly EntityRef _entity;
-        private readonly float _diameter;
-        private GameObject _decal;
-        private Material _material;
+        private readonly float _radius;
+        private GroundLayer[] _layers;
+        private bool? _visible;
 
         private BrokenVowGroundMark(EntityView view, EntityRef entity, float radius)
         {
             _view = view;
             _entity = entity;
-            _diameter = radius * 2;
+            _radius = radius;
         }
 
         internal static void Install()
@@ -107,72 +103,91 @@ namespace CrucibleUnlock
                     }
                 }
             }
-            if (show && _decal == null) CreateDecal();
-            if (_decal != null && _decal.activeSelf != show)
+            if (_layers == null)
             {
-                _decal.SetActive(show);
+                if (phase < 0) return true;
+                var root = _view.transform;
+                _layers = new[]
+                {
+                    new GroundLayer(root, "Scorch", null),
+                    new GroundLayer(root, "Core", BrokenVowGroundMarkPolicy.CoreHoldTime),
+                    new GroundLayer(root, "Sides", BrokenVowGroundMarkPolicy.SidesHoldTime)
+                };
+            }
+            if (_visible != show)
+            {
+                foreach (var layer in _layers) layer.Show(show);
+                _visible = show;
                 if (_reports++ < 40) TrialRepairLog.Write("[broken-vow-ground] entity=" + _entity.Raw +
-                    " frame=" + frame?.Number + " phase=" + phase + " radius=" + (_diameter / 2) + " visible=" + show);
+                    " frame=" + frame?.Number + " phase=" + phase + " radius=" + _radius + " visible=" + show +
+                    " layers=native-scorch-core-sides");
             }
             return true;
         }
 
-        private void CreateDecal()
+        private sealed class GroundLayer
         {
-            var root = _view.transform;
-            var source = root.Find(DecalPath);
-            if (source == null) throw new InvalidOperationException("Missing ground decal on bound shield AOE");
-            _decal = UObject.Instantiate(source.gameObject, root, false);
-            _decal.SetActive(false);
-            _decal.name = "Broken Vow active damage area";
-            var tr = _decal.transform;
-            tr.localPosition = Vector3.zero;
-            tr.localRotation = source.parent.localRotation;
-            var scale = root.lossyScale;
-            tr.localScale = new Vector3(_diameter / MathF.Abs(scale.x), _diameter / MathF.Abs(scale.z), 6 / MathF.Abs(scale.y));
-            var renderer = _decal.GetComponent<MeshRenderer>();
-            _material = new Material(renderer.sharedMaterial);
-            _material.SetTexture("_AlbedoTex", GetDisc());
-            _material.SetColor("_AlbedoTint", Color.white);
-            _material.SetFloat("_UseAlbedoAlpha", 1);
-            _material.SetFloat("_UseAlphaMask", 0);
-            _material.SetFloat("_Alpha", 1);
-            renderer.sharedMaterial = _material;
-            renderer.SetPropertyBlock(null);
-            renderer.enabled = true;
-        }
+            private readonly FloatMaterialPropertyAnimator _track;
+            private readonly AnimationCurve _original, _held;
+            private readonly GameObject _target;
+            private readonly bool _activeSelf;
 
-        private static Texture2D GetDisc()
-        {
-            if (_disc != null) return _disc;
-            var bytes = BrokenVowGroundMarkPolicy.MakeDisc();
-            var tex = new Texture2D(BrokenVowGroundMarkPolicy.TextureSize, BrokenVowGroundMarkPolicy.TextureSize,
-                TextureFormat.RGBA32, false, false);
-            try
+            internal GroundLayer(Transform root, string layer, float? holdTime)
             {
-                var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-                try { tex.LoadRawTextureData(pin.AddrOfPinnedObject(), bytes.Length); }
-                finally { pin.Free(); }
-                tex.Apply(false, true);
-                tex.wrapMode = TextureWrapMode.Clamp;
-                tex.filterMode = FilterMode.Bilinear;
-                _disc = tex;
-                return tex;
+                var node = root.Find("chargeLevel_Base/timelineAnimators/" + layer + "Decal_Alpha");
+                _track = node == null ? null : node.GetComponent<FloatMaterialPropertyAnimator>();
+                _target = _track?.Target?.SafeResolve(null);
+                if (_target == null || !_target.transform.IsChildOf(root))
+                    throw new InvalidOperationException("Missing shield slam decal target: " + layer);
+                _activeSelf = _target.activeSelf;
+                if (!holdTime.HasValue) return; // The original scorch already fades over ten seconds.
+                _original = _track.Curve;
+                Keyframe[] intro = BrokenVowGroundMarkPolicy.HeldIntro<Keyframe>(
+                    _original.keys, key => key.time, holdTime.Value);
+                _held = new AnimationCurve(intro) { postWrapMode = WrapMode.ClampForever };
             }
-            catch { UObject.Destroy(tex); throw; }
+
+            internal void Show(bool visible)
+            {
+                if (_held != null && visible) ApplyCurve(_held);
+                // Hide only the decal leaf. Particle emitters, impact and sound
+                // are siblings and continue to follow the original timeline.
+                if (_target.activeSelf != (visible && _activeSelf)) _target.SetActive(visible && _activeSelf);
+            }
+
+            internal void Restore()
+            {
+                try
+                {
+                    if (_held != null && _track != null) ApplyCurve(_original);
+                }
+                finally
+                {
+                    if (_target != null && _target.activeSelf != _activeSelf) _target.SetActive(_activeSelf);
+                }
+            }
+
+            private void ApplyCurve(AnimationCurve curve)
+            {
+                _track.Curve = curve;
+                // A late bind or an early pool return can happen during playback.
+                // Sample at the track's own time without advancing the timeline.
+                var renderers = _track.m_renderers;
+                if (renderers != null && renderers.Count > 0)
+                    _track.Set(_track.m_time, renderers);
+            }
         }
 
         private static void Remove(int index)
         {
             var mark = Marks[index];
             Marks.RemoveAt(index);
-            try
+            if (mark._layers == null) return;
+            foreach (var layer in mark._layers)
             {
-                if (mark._decal != null) { mark._decal.SetActive(false); UObject.Destroy(mark._decal); }
-                if (mark._material != null) UObject.Destroy(mark._material);
-                if (Marks.Count == 0 && _disc != null) { UObject.Destroy(_disc); _disc = null; }
+                try { layer.Restore(); }
+                catch (Exception error) { Report(error); }
             }
-            catch (Exception error) { Report(error); }
         }
 
         private static void Report(Exception error)
