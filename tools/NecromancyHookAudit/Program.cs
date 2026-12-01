@@ -13,9 +13,19 @@ var layoutFields = new[]
     (Type: "Il2CppQuantum.Damage", Field: "HitEntity", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x28),
     (Type: "Il2CppQuantum.Damage", Field: "Proxy", FieldType: "Il2CppQuantum.PayloadProxyGroup", Offset: 0xb8),
     (Type: "Il2CppQuantum.DamageResponse", Field: "Type", FieldType: "Il2CppQuantum.DamagePayloadResponseType", Offset: 8),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "IsFollowing", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x04),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "Owner", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x10),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "EnemySearchRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x20),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowSpeed", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x30),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowStartDistance", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x38),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowStopDistance", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x40),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FormationRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x48),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "MaxDistanceBeforeTeleport", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x50),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "PlayerAvoidanceRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x58),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "PlayerAvoidanceSpeed", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x60),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "StuckDuration", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x70),
+    (Type: "Il2CppQuantum.NpcAttachmentComponent", Field: "NpcData", FieldType: "Il2CppQuantum.NpcDataRef", Offset: 0x18),
+    (Type: "Il2CppQuantum.AssetGuid", Field: "Value", FieldType: "System.Int64", Offset: 0x00),
     (Type: "Il2CppQuantum.TransformComponent", Field: "RawPosition", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x08),
     (Type: "Il2CppQuantum.ProjectileComponent", Field: "InstigatorRef", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x30),
     (Type: "Il2CppQuantum.CascadeInstanceComponent", Field: "Caster", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x40),
@@ -77,11 +87,14 @@ var entranceFields = new[]
     // T-028: Boss AI lives on PawnComponent.ControllerRef's entity; AiUtils.TryGetAiControllerComponentFromPawn reads offset 0.
     (Type: Q + "PawnComponent", Field: "ControllerRef", FieldType: Q + "EntityRef", Offset: 0x0),
 };
-var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).Concat(entranceFields).ToLookup(field => field.Type);
+// T-013 round 2: only the offset is checked (the field type is the generated flags enum).
+var assistFields = new[] { (Type: "Il2CppQuantum.HeroComponent", Field: "Flags", FieldType: "", Offset: 0) };
+var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).Concat(entranceFields).Concat(assistFields).ToLookup(field => field.Type);
 var layouts = new HashSet<(string Type, string Field, string FieldType, int Offset)>();
 var explicitLayouts = new HashSet<string>();
 var types = new HashSet<string>();
 var bases = new Dictionary<string, string>();
+var enemyTypes = new Dictionary<string, int>();
 var assemblies = new List<string> { "Il2Cppmoon.quantum.forsaken", "Il2Cpp__forsaken", "Il2Cpp__animation", "Il2Cpp__timeline",
     "Il2Cpp__moonType", "Il2CppQuantum.Engine", "Il2CppQuantum.Deterministic", "Il2CppInterop.Runtime", "Il2Cppmscorlib", "UnityEngine.CoreModule",
     "Unity.Addressables", "Unity.ResourceManager", "UnityEngine.ParticleSystemModule" };
@@ -103,6 +116,20 @@ foreach (string assembly in assemblies)
         {
             var m = r.GetMethodDefinition(mh); var sg = m.DecodeSignature(p, (object)null);
             methods.Add((tn, r.GetString(m.Name), sg.ReturnType, sg.ParameterTypes.ToArray(), m.Attributes.HasFlag(System.Reflection.MethodAttributes.Static)));
+        }
+        if (tn == "Il2CppQuantum.EnemyType")
+        {
+            foreach (var handle in r.GetTypeDefinition(th).GetFields())
+            {
+                var field = r.GetFieldDefinition(handle);
+                var value = field.GetDefaultValue();
+                if (!value.IsNil)
+                {
+                    var constant = r.GetConstant(value);
+                    if (constant.TypeCode == ConstantTypeCode.Int32)
+                        enemyTypes.Add(r.GetString(field.Name), r.GetBlobReader(constant.Value).ReadInt32());
+                }
+            }
         }
         foreach (var candidate in checkedFields[tn])
         {
@@ -504,6 +531,22 @@ Check(NecromancyPolicy.MatchesRoarAsset("  ROAR ", 123, "gestures/heroRoarData")
 Check(!NecromancyPolicy.LifetimeExpired(0, (3L << 16) - 1, NecromancyPolicy.RoarCooldownSeconds) &&
       NecromancyPolicy.LifetimeExpired(0, 3L << 16, NecromancyPolicy.RoarCooldownSeconds), "roar cooldown: exactly 3 sim seconds");
 
+foreach (var (type, method, result, parameters, isStatic) in new[]
+{
+    ("Il2CppQuantum.Frame+FrameEvents", "get__f", "Il2CppQuantum.Frame", Array.Empty<string>(), false),
+    ("Il2CppQuantum.NpcDataRef", "get_IsDefault", "System.Boolean", Array.Empty<string>(), false),
+    ("Il2CppQuantum.NpcDataRef", "Get", "Il2CppQuantum.NpcData", new[] { "Il2CppQuantum.Frame" }, false),
+    ("Il2CppQuantum.NpcData", "get_EnemyType", "Il2CppQuantum.EnemyType", Array.Empty<string>(), false),
+    ("Il2CppQuantum.AssetObject", "get_Guid", "Il2CppQuantum.AssetGuid", Array.Empty<string>(), false),
+    ("Il2CppQuantum.EntityRefExtensions", "Has", "System.Boolean", new[] { "Il2CppQuantum.EntityRef", "Il2CppQuantum.Frame" }, true),
+    ("Il2CppQuantum.EntityRefExtensions", "Get", "!!0*", new[] { "Il2CppQuantum.EntityRef", "Il2CppQuantum.Frame" }, true)
+})
+    Check(methods.Count(m => m.Type == type && m.Method == method && m.Return == result && m.Static == isStatic &&
+          m.Args.SequenceEqual(parameters)) == 1, "minion profile call " + type + "." + method);
+Check(bases.TryGetValue("Il2CppQuantum.EnemyType", out var enemyTypeBase) && enemyTypeBase == "System.Enum" && enemyTypes.Count == 6 &&
+      new[] { "Normal", "Giant", "Elite", "Boss", "Critters", "PlotEnemy" }.Select((name, i) => enemyTypes.TryGetValue(name, out int value) && value == i).All(ok => ok),
+      "EnemyType enum: Normal=0, Giant=1, Elite=2, Boss=3, Critters=4, PlotEnemy=5");
+
 // T-014/T-024: the default reaction table starts with T-012's rule (Warrick behaviour unchanged), then the per-Boss rules.
 {
     var table = GestureReactions.Parse(GestureReactions.DefaultJson(2126111680215882670, 4386907888524794362), out string tableError);
@@ -542,6 +585,42 @@ Check(NecromancyPolicy.ShouldHoldStuckTeleport(false, true, false, 11L << 16, 10
       NecromancyPolicy.ShouldHoldStuckTeleport(true, true, false, 9L << 16, 0, 20L << 16, null) &&
       !NecromancyPolicy.ShouldHoldStuckTeleport(false, false, false, 0, 0, 20L << 16, 20L << 16),
       "stuck teleport hold beyond near radius: off-follow and in range, recent hit or below cap, 0 uncaps");
+var profileErrors = new List<string>();
+var bossProfile = NecromancyPolicy.ParseMinionProfile(" Teleport=60,follow_start=8,follow_stop=2.5, formation_radius=3,enemy_search_radius=15,follow_speed=1.5,avoid_radius=1,avoid_speed=0.75,stuck=OFFFOLLOW,future_key=ignored ", profileErrors);
+Check(bossProfile == new MinionProfile(60, 8, 2.5, 3, 15, 1.5, 1, 0.75, StuckHoldMode.OffFollow) && profileErrors.Count == 0,
+      "minion profile parser: all fields, invariant decimals, ignores unknown keys");
+var normalProfile = NecromancyPolicy.ParseMinionProfile("teleport=NaN,follow_start=-1,follow_stop=,stuck=bad,avoid_speed=1e100,missing_equals,stuck=vanilla", profileErrors);
+Check(normalProfile == new MinionProfile(StuckHold: StuckHoldMode.Vanilla) && profileErrors.Count == 6 &&
+      NecromancyPolicy.ParseMinionProfile("", profileErrors) == new MinionProfile(), "minion profile parser: malformed values are reported, omitted fields stay null");
+profileErrors.Clear();
+var overrides = NecromancyPolicy.ParseMinionProfileOverrides("42:stuck=never; bad-guid:teleport=99; missing_colon; 77:follow_speed=x,follow_stop=3; 42:teleport=50,stuck=never", profileErrors);
+Check(overrides.Count == 2 && overrides[42] == new MinionProfile(TeleportDistance: 50, StuckHold: StuckHoldMode.Never) &&
+      overrides[77] == new MinionProfile(FollowStop: 3) && profileErrors.Count == 3 && profileErrors.Any(e => e.Contains("77") && e.Contains("follow_speed")),
+      "minion override parser: resolves decimal GUIDs, last entry wins, reports invalid entries and fields");
+var tiers = new Dictionary<string, MinionProfile>
+{
+    ["boss"] = bossProfile, ["giant"] = new(TeleportDistance: 60), ["elite"] = new(FollowStart: 6), ["normal"] = normalProfile
+};
+Check(NecromancyPolicy.SelectMinionProfile(42, 3, tiers, overrides) == ("npc:42", overrides[42]) &&
+      NecromancyPolicy.SelectMinionProfile(99, 3, tiers, overrides) == ("boss", bossProfile) &&
+      NecromancyPolicy.SelectMinionProfile(99, 1, tiers, overrides) == ("giant", tiers["giant"]) &&
+      NecromancyPolicy.SelectMinionProfile(99, 2, tiers, overrides) == ("elite", tiers["elite"]) &&
+      new[] { 0, 4, 5, 99 }.All(type => NecromancyPolicy.SelectMinionProfile(99, type, tiers, overrides) == ("normal", normalProfile)) &&
+      NecromancyPolicy.SelectMinionProfile(null, null, tiers, overrides) == ("default", normalProfile),
+      "minion profile selection: GUID wins over tier, unclassified types use normal, unresolved uses default");
+Check(NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.OffFollow, true, true, false, 5L << 16, 10, 20L << 16, null) &&
+      !NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.OffFollow, true, true, false, 11L << 16, 10, 20L << 16, 19L << 16) &&
+      NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.Never, true, true, false, 11L << 16, 10, 20L << 16, 19L << 16) &&
+      !NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.Never, true, true, false, 11L << 16, 10, 20L << 16, null) &&
+      NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.OffFollow, false, true, true, 11L << 16, 10, 20L << 16, null) &&
+      !NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.Vanilla, false, true, true, 0, 10, 20L << 16, 20L << 16) &&
+      !NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.Vanilla, false, true, false, 0, 0, 20L << 16, 20L << 16) &&
+      !NecromancyPolicy.ShouldHoldStuck(StuckHoldMode.Never, false, false, false, 0, 0, 20L << 16, 20L << 16),
+      "minion stuck mode: offfollow = 0.16.1 rules, never = following held like off-follow, vanilla never holds");
+Check(NecromancyPolicy.StuckModeOf(new MinionProfile(TeleportDistance: 50)) == StuckHoldMode.OffFollow &&
+      NecromancyPolicy.StuckModeOf(null) == StuckHoldMode.OffFollow &&
+      NecromancyPolicy.StuckModeOf(new MinionProfile(StuckHold: StuckHoldMode.Vanilla)) == StuckHoldMode.Vanilla,
+      "minion stuck mode: a profile without stuck= defaults to offfollow");
 Check(NecromancyPolicy.EntityLabel(9223372084099418004UL) == "E.01940.011" && NecromancyPolicy.EntityLabel(9223372118459156023UL) == "E.01591.019",
       "entity label matches the Unity log form E.index.version");
 Check(types.Contains("Il2CppQuantum.UseNavDataComponent") && types.Contains("Il2CppQuantum.CorpseMarkerComponent"), "UseNavDataComponent / CorpseMarkerComponent exist");
@@ -554,6 +633,32 @@ foreach (var (type, name, result, parameters) in new[]
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == (name == "GetComponentIndex") &&
         string.Join(",", m.Args) == parameters) == 1, $"nav call {type}.{name}({parameters}) -> {result}");
 Check(bases.TryGetValue("Il2CppQuantum.Frame", out var frameBase) && frameBase == "Il2CppQuantum.Core.FrameBase", "Frame derives from FrameBase (non-generic Has/GetPointer)");
+// T-013 round 2: assist teleport reads HeroComponent.Flags (bit 0x4000 = IsSelfInCombat, native getter 0x05B2FF20)
+// and HealthComponent Amount / MaxAmount (native +0x10 / +0x40) through the same non-generic index path.
+foreach (var (type, name, result) in new[]
+{
+    ("Il2CppQuantum.HeroComponent", "get_IsSelfInCombat", "System.Boolean"),
+    ("Il2CppQuantum.HealthComponent", "get_Amount", "Il2CppPhoton.Deterministic.FP"),
+    ("Il2CppQuantum.HealthComponent", "get_MaxAmount", "Il2CppPhoton.Deterministic.FP"),
+})
+    Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && !m.Static && m.Args.Length == 0) == 1,
+        $"assist read {type}.{name} -> {result}");
+Check(layouts.Any(l => l.Type == "Il2CppQuantum.HeroComponent" && l.Field == "Flags" && l.Offset == 0), "HeroComponent.Flags is the first field (combat bit read at +0)");
+{
+    var rings = NecromancyPolicy.AssignRings(new (ulong Id, double BaseRadius, double Spacing)[] { (7, 2, 1.5), (3, 2, 0.5), (5, 2, 0.5), (9, 2, 0) });
+    Check(rings.Count == 3 && rings[3] == 2 && rings[5] == 3 && rings[7] == 5 && !rings.ContainsKey(9),
+        "spacing rings: small personal radius innermost, one ring each, spacing 0 left alone");
+    Check(NecromancyPolicy.EffectiveRing(1, 2, 5) == 2 && NecromancyPolicy.EffectiveRing(3.5, 2, 5) == 3.5 && NecromancyPolicy.EffectiveRing(9, 2, 5) == 5,
+        "spacing ring only pulls inward");
+    var far = new (double Distance, bool Near, bool Fighting, bool Eligible)[] { (20, false, true, true), (12, false, false, true) };
+    var busy = new (double Distance, bool Near, bool Fighting, bool Eligible)[] { (20, false, true, true), (12, false, true, true) };
+    Check(NecromancyPolicy.ChooseAssist(true, 0.9, 0.5, far, 100, 6) == (1, AssistReason.IdleMinion) &&
+          NecromancyPolicy.ChooseAssist(true, 0.9, 0.5, busy, 100, 6) == (-1, AssistReason.None) &&
+          NecromancyPolicy.ChooseAssist(true, 0.4, 0.5, busy, 100, 6) == (1, AssistReason.LowHealth) &&
+          NecromancyPolicy.ChooseAssist(false, 0.1, 0.5, far, 100, 6) == (-1, AssistReason.None) &&
+          NecromancyPolicy.ChooseAssist(true, 0.1, 0.5, far, 2, 6) == (-1, AssistReason.None),
+        "assist teleport: idle minion at once, fighting minion only under the health threshold, never out of combat or inside the cooldown");
+}
 Check(NecromancyPolicy.InHoldRange(59, 7.9, 60, 8) && !NecromancyPolicy.InHoldRange(61, 0, 60, 8) && !NecromancyPolicy.InHoldRange(10, -8.1, 60, 8) &&
       NecromancyPolicy.InHoldRange(55, 30, 60, 0), "hold range: horizontal <= teleport distance and |dy| <= max dy (0 = no limit)");
 // T-010 summon swap: field types the plugin writes, and the setting/limit rules.
@@ -690,7 +795,10 @@ using (var pe = new PEReader(s))
         ("AfterBossDescription", "Void", new[] { "Il2Cpp.HeroItemDataAsset", "System.String&" }),
         ("AfterRaiseExecute", "Void", new[] { Frame, Entity, Q + "RaiseMinionActionData", "System.Boolean" }),
         ("AfterMinionSpawned", "Void", new[] { Entity, Guid }),
-        ("BeforeTargetStillValid", "System.Boolean", new[] { Entity, "System.Boolean&" }),
+        // T-013 round 2: the prefix also reads the frame and the target (assist retarget); the formation-slot
+        // postfix rewrites the slot of a ringed minion.
+        ("BeforeTargetStillValid", "System.Boolean", new[] { Frame, Entity, Entity, "System.Boolean&" }),
+        ("AfterFormationSlot", "Void", new[] { Frame, Entity, Entity, "System.Int32&" }),
         ("BeforeCodexParryStart", "Void", new[] { "Il2CppMoon.Forsaken.ParryActionView" }),
         ("BeforeRuneScreenUniqueCheck", "System.Boolean", new[] { "Il2CppMoon.Forsaken.RuneScreen", Frame, "System.Boolean&" }),
         ("AfterRuneScreenRuneFilter", "Void", new[] { "Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", Frame, Entity, "System.Boolean&" }),
@@ -754,6 +862,13 @@ using (var pe = new PEReader(s))
     Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("PawnComponent"))),
         "plugin has no generic instantiation over PawnComponent");
     Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
+    // T-013 round 2: owner health is read through the component index only; a managed generic over HealthComponent
+    // threw in play (T-015 0.18.2 / 0.18.3).
+    Check(userStrings.Any(u => u.StartsWith("minion ASSIST-TELEPORT ")) && userStrings.Any(u => u.StartsWith("minion SPACING ")) &&
+          userStrings.Contains("HeroComponent") && userStrings.Contains("HealthComponent"),
+        "plugin has the spacing rings and the assist teleport (component index path)");
+    Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("HealthComponent"))),
+        "plugin has no generic instantiation over HealthComponent");
     foreach (string shaderProp in new[] { "_EffectRimPower", "_EffectOpacity", "_EffectMaskLocalY", "_EffectMaskUV", "_EffectMaskUV2", "pooled_prefab_a1b6718c86a42414da2a92e41674369a", "_TintColor" })
         Check(userStrings.Contains(shaderProp), "plugin resolves look shader/vfx string '" + shaderProp + "'");
     foreach (var (type, name, sig) in new[] {

@@ -1,9 +1,196 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
 namespace Necromancy
 {
+    internal enum StuckHoldMode { Vanilla, OffFollow, Never }
+
+    internal sealed record MinionProfile(
+        double? TeleportDistance = null, double? FollowStart = null, double? FollowStop = null,
+        double? FormationRadius = null, double? EnemySearchRadius = null, double? FollowSpeed = null,
+        double? AvoidRadius = null, double? AvoidSpeed = null, StuckHoldMode? StuckHold = null, double? Spacing = null);
+
+    internal enum AssistReason { None, IdleMinion, LowHealth }
+
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.23.0";
+        internal const string Version = "0.24.0";
+
+        // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
+        // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus
+        // FormationRadius along the owner->minion bearing, rotated by the slot (slot 1/2 = +/-30 degrees, slot >= 3 =
+        // (slot-4)*22.5 degrees at 1.5x radius). The minion walks until it is within FollowStopDistance of that point
+        // (0x05B4A985). Shipped radius 2 / stop 2 put every minion's rest point in the same 2 m blob, and a rotated slot
+        // on a radius above stop/0.6 never comes to rest (the point stays 30 degrees ahead). So spacing is radial:
+        // every spaced minion uses slot 0 and gets a ring of its own, one personal radius after the other.
+        // The ring only pulls inward: a minion closer than its ring keeps the radius it stands at (EffectiveRing), so
+        // it is never sent outward into a wall. Minions that walk in behind their owner therefore stop one ring apart.
+        internal const double SpacingOwnerClearance = 1.0;
+
+        internal static double EffectiveRing(double horizontal, double baseRadius, double ring) =>
+            ring <= baseRadius || double.IsNaN(horizontal) ? ring : Math.Clamp(horizontal, baseRadius, ring);
+
+        // Ring radius per minion id, smallest personal radius innermost (ties by id). spacing <= 0 = not spaced.
+        internal static Dictionary<ulong, double> AssignRings(IReadOnlyList<(ulong Id, double BaseRadius, double Spacing)> minions)
+        {
+            var order = new List<(ulong Id, double BaseRadius, double Spacing)>();
+            foreach (var minion in minions)
+                if (minion.Spacing > 0 && !double.IsNaN(minion.Spacing) && !double.IsInfinity(minion.Spacing)) order.Add(minion);
+            order.Sort((a, b) => a.Spacing != b.Spacing ? a.Spacing.CompareTo(b.Spacing) : a.Id.CompareTo(b.Id));
+            var rings = new Dictionary<ulong, double>();
+            double previousRing = 0, previousSpacing = 0;
+            for (int i = 0; i < order.Count; ++i)
+            {
+                var (id, baseRadius, spacing) = order[i];
+                double floor = i == 0 ? SpacingOwnerClearance + spacing : previousRing + previousSpacing + spacing;
+                double ring = Math.Max(double.IsNaN(baseRadius) ? 0 : baseRadius, floor);
+                rings[id] = ring;
+                previousRing = ring;
+                previousSpacing = spacing;
+            }
+            return rings;
+        }
+
+        // Personal radius in meters when the profile has no spacing= key (interop EnemyType: Giant=1, Elite=2, Boss=3).
+        internal static double DefaultSpacing(int? enemyType) => enemyType switch { 3 => 1.5, 1 => 1.2, 2 => 0.8, _ => 0.5 };
+        internal static double SpacingOf(MinionProfile profile, int? enemyType) => profile?.Spacing ?? DefaultSpacing(enemyType);
+
+        // Rest distance from the owner for a minion that walked in from outside its ring.
+        internal static double RestDistance(double ring, double followStop) => ring + followStop;
+
+        // FollowStartDistance for a ringed minion: never below the value it had, and always outside its rest distance,
+        // so the native height pull-back and T-016 idle-follow do not treat a minion standing on its ring as away.
+        internal static double RingFollowStart(double baseStart, double ring, double followStop) =>
+            Math.Max(baseStart, RestDistance(ring, followStop) + 1.0);
+
+        // ---- T-013 round 2: assist teleport ----------------------------------------------------------------
+        // The owner fights alone when the hero is in combat (HeroComponent.IsSelfInCombat) and no minion is near.
+        // A minion that is not fighting comes at once; when every minion is fighting, one comes only while the
+        // owner's health is under the threshold. The closest candidate is taken.
+        internal const double AssistFightingSeconds = 5, AssistRetargetSeconds = 2;
+
+        internal static (int Index, AssistReason Reason) ChooseAssist(bool ownerInCombat, double? healthRatio, double healthThreshold,
+            IReadOnlyList<(double Distance, bool Near, bool Fighting, bool Eligible)> minions, double secondsSinceLast, double cooldownSeconds)
+        {
+            if (!ownerInCombat || minions.Count == 0 || secondsSinceLast < cooldownSeconds) return (-1, AssistReason.None);
+            int idle = -1, fighting = -1;
+            for (int i = 0; i < minions.Count; ++i)
+            {
+                var minion = minions[i];
+                if (minion.Near) return (-1, AssistReason.None);
+                if (!minion.Eligible) continue;
+                if (minion.Fighting) { if (fighting < 0 || minion.Distance < minions[fighting].Distance) fighting = i; }
+                else if (idle < 0 || minion.Distance < minions[idle].Distance) idle = i;
+            }
+            if (idle >= 0) return (idle, AssistReason.IdleMinion);
+            if (fighting >= 0 && healthRatio is double ratio && ratio < healthThreshold) return (fighting, AssistReason.LowHealth);
+            return (-1, AssistReason.None);
+        }
+
+        internal static bool MinionFighting(long nowRaw, long? lastHitRaw) =>
+            lastHitRaw is long hit && hit <= nowRaw && nowRaw - hit <= (long)(AssistFightingSeconds * 65536);
+
+        // Near = close enough to find what attacks the owner (shipped EnemySearchRadius is 6 m) and on the same level.
+        internal static bool AssistNear(double horizontal, double dy, double assistRadius) =>
+            horizontal <= assistRadius && Math.Abs(dy) <= 3.0;
+
+        // For AssistRetargetSeconds after an assist teleport the minion drops a target that is not around its owner
+        // (native IsTargetStillValid has no distance check, so it would run straight back to the old fight).
+        internal static double AssistTargetKeepRadius(double assistRadius) => Math.Max(assistRadius * 2, 12.0);
+        internal static bool AssistDropsTarget(double targetToOwner, double keepRadius) => targetToOwner > keepRadius;
+
+        internal static float ClampAssistRadius(float radius) => float.IsNaN(radius) ? 6f : Math.Clamp(radius, 2f, 30f);
+        internal static float ClampAssistHealthRatio(float ratio) => float.IsNaN(ratio) ? 0.5f : Math.Clamp(ratio, 0f, 1f);
+        internal static float ClampAssistCooldown(float seconds) => float.IsNaN(seconds) ? 6f : Math.Clamp(seconds, 1f, 120f);
+
+        // Native FP health: ratio = Amount / MaxAmount; null when the values cannot be a health component.
+        internal static double? HealthRatio(long amountRaw, long maxRaw) =>
+            maxRaw <= 0 || amountRaw < 0 || amountRaw > maxRaw * 8 ? null : Math.Min(1.0, amountRaw / (double)maxRaw);
+
+        internal static MinionProfile ParseMinionProfile(string text, ICollection<string> errors, string source = "")
+        {
+            var profile = new MinionProfile();
+            foreach (string token in (text ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                int equals = token.IndexOf('=');
+                if (equals < 0) { errors.Add(source + $"'{token}': expected key=value"); continue; }
+                string key = token[..equals].Trim().ToLowerInvariant();
+                string value = token[(equals + 1)..].Trim();
+                double? Number(double? previous)
+                {
+                    if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) &&
+                        number >= 0 && number * 65536d < long.MaxValue) return number;
+                    errors.Add(source + $"'{token}': expected a nonnegative number in FP range");
+                    return previous;
+                }
+                if (key == "stuck")
+                {
+                    StuckHoldMode? mode = value.ToLowerInvariant() switch
+                    {
+                        "vanilla" => StuckHoldMode.Vanilla,
+                        "offfollow" => StuckHoldMode.OffFollow,
+                        "never" => StuckHoldMode.Never,
+                        _ => null
+                    };
+                    if (mode.HasValue) profile = profile with { StuckHold = mode };
+                    else errors.Add(source + $"'{token}': expected vanilla, offfollow or never");
+                    continue;
+                }
+                profile = key switch
+                {
+                    "teleport" => profile with { TeleportDistance = Number(profile.TeleportDistance) },
+                    "follow_start" => profile with { FollowStart = Number(profile.FollowStart) },
+                    "follow_stop" => profile with { FollowStop = Number(profile.FollowStop) },
+                    "formation_radius" => profile with { FormationRadius = Number(profile.FormationRadius) },
+                    "enemy_search_radius" => profile with { EnemySearchRadius = Number(profile.EnemySearchRadius) },
+                    "follow_speed" => profile with { FollowSpeed = Number(profile.FollowSpeed) },
+                    "avoid_radius" => profile with { AvoidRadius = Number(profile.AvoidRadius) },
+                    "avoid_speed" => profile with { AvoidSpeed = Number(profile.AvoidSpeed) },
+                    "spacing" => profile with { Spacing = Number(profile.Spacing) },
+                    _ => profile
+                };
+            }
+            return profile;
+        }
+
+        internal static Dictionary<long, MinionProfile> ParseMinionProfileOverrides(string text, ICollection<string> errors)
+        {
+            var overrides = new Dictionary<long, MinionProfile>();
+            foreach (string token in (text ?? "").Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                int colon = token.IndexOf(':');
+                if (colon < 0 || !long.TryParse(token.AsSpan(0, colon), NumberStyles.Integer, CultureInfo.InvariantCulture, out long guid) || guid == 0)
+                {
+                    errors.Add($"'{token}': expected a nonzero decimal GUID followed by ':'");
+                    continue;
+                }
+                overrides[guid] = ParseMinionProfile(token[(colon + 1)..], errors, FormattableString.Invariant($"npc:{guid} "));
+            }
+            return overrides;
+        }
+
+        internal static (string Name, MinionProfile Profile) SelectMinionProfile(long? guid, int? enemyType,
+            IReadOnlyDictionary<string, MinionProfile> tiers, IReadOnlyDictionary<long, MinionProfile> overrides)
+        {
+            if (guid.HasValue && overrides.TryGetValue(guid.Value, out var profile))
+                return (FormattableString.Invariant($"npc:{guid.Value}"), profile);
+            // Interop EnemyType: Normal=0, Giant=1, Elite=2, Boss=3, Critters=4, PlotEnemy=5.
+            string tier = enemyType switch { 1 => "giant", 2 => "elite", 3 => "boss", _ => "normal" };
+            return (enemyType.HasValue ? tier : "default", tiers[tier]);
+        }
+
+        // A profile without stuck= (a tier or override that only sets distances) keeps the documented default, offfollow;
+        // default(StuckHoldMode) is Vanilla, so GetValueOrDefault() would silently turn the hold off for that minion.
+        internal static StuckHoldMode StuckModeOf(MinionProfile profile) => profile?.StuckHold ?? StuckHoldMode.OffFollow;
+
+        // Per-minion stuck mode on top of the 0.16.1 hold rules: offfollow = those rules unchanged (default);
+        // never = a following minion is held like an off-follow one (hits extend the hold); vanilla = no stuck hold.
+        internal static bool ShouldHoldStuck(StuckHoldMode mode, bool following, bool withinRange, bool near,
+            long heldRaw, int maxSeconds, long nowRaw, long? lastHitRaw) =>
+            mode != StuckHoldMode.Vanilla &&
+            ShouldHoldStuckTeleport(following && mode != StuckHoldMode.Never, withinRange, near, heldRaw, maxSeconds, nowRaw, lastHitRaw);
 
         // Public Build 22928553 rune items (staff/wand, CompatibleClasses [25, 24], ThomasApproved=true).
         internal const long RaiseMinionRune = 2160606268309502004;   // raiseMinion: fixed npcRisenWildlingSwordA

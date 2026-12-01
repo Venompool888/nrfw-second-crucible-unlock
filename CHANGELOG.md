@@ -1,5 +1,11 @@
 # Version history
 
+## Necromancy 0.24.0 — 2026-12-01
+
+- T-013: Per-summon minion behavior profiles. A profile (by rank or NPC GUID override) sets follow, teleport and stuck-hold behavior per summon; `stuck=` modes `offfollow` (default), `never` and `vanilla`. Reaction rules can match `profile:` names.
+- T-013: Spacing rings (`minion_spacing`, default on): each minion of one owner gets its own formation ring from its personal `spacing` radius (default Boss 1.5, giant 1.2, elite 0.8, others 0.5 m); rings only pull inward, never push a minion into a wall.
+- T-013: Assist teleport (`minion_assist_teleport`, default on): when the owner enters combat with no minion within `minion_assist_radius` (6 m), the nearest idle minion is pulled over through the native far-teleport branch; if all minions are fighting, one is pulled only when the owner's health is below `minion_assist_health_ratio` (0.5). Cooldown `minion_assist_cooldown_seconds` (6 s).
+- T-013: `NecromancyProfileTests` 29 cases; `NecromancyHookAudit` checks the new callback signatures, `HeroComponent.get_IsSelfInCombat` and `HealthComponent` amount getters.
 ## Necromancy 0.23.0 — 2026-12-01
 
 - T-025: Boss summon runes are sold by Eleanor instead of being granted loose (the old loose grant only raised pickup notices and never reached the bag). Her restock tables carry one of each rune, and her existing shelves are topped up when the hero enters the world; a bought rune is restocked on the next entry.
