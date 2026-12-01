@@ -43,7 +43,7 @@ namespace Necromancy
                     if (dyRaw <= SinkMinDy) continue;
                     SinkSamples[minion.Raw] = now;
 
-                    string above = ProbeFloor(f, pos, SinkHeadProbe, SinkHeadProbe + FloorProbeSlack);
+                    string above = ProbeFloor(f, pos, SinkHeadProbe, SinkHeadProbe + FloorProjectionStartOffset);
                     string feet = ProbeFloor(f, pos, SinkFeetProbe, SinkFeetProbe + 65536);
                     string ownerFeet = ProbeFloor(f, owner, SinkFeetProbe, SinkFeetProbe + 65536);
                     double horiz = Math.Sqrt(Sq(owner.X.RawValue - pos.X.RawValue) + Sq(owner.Z.RawValue - pos.Z.RawValue));
@@ -62,8 +62,6 @@ namespace Necromancy
                 Write("minion sink diagnostics disabled: " + e.GetType().Name + ": " + e.Message);
             }
         }
-
-        private const long FloorProbeSlack = 1311; // the native floor helper raises its ray origin by 0.02 m (T-035)
 
         private static double Sq(long raw) { double m = raw / 65536.0; return m * m; }
 

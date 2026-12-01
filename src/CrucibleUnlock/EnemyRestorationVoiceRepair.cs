@@ -200,6 +200,9 @@ namespace CrucibleUnlock
                 case "inquisitor_bruiser":
                     if (profile.Index == 2 && profile.CharacterType == 119 && profile.NpcTemplateGuid == 1476551916947896192) return 47;
                     break;
+                case "inquisitor_double_daggers":
+                    if (profile.Index == 5 && profile.CharacterType == 31 && profile.NpcTemplateGuid == 1566415545170177120) return 5;
+                    break;
                 case "dead_tide_curved_sword":
                     if (profile.Index == 6 && profile.CharacterType == 120 && profile.NpcTemplateGuid == 2685015411955791552) return 5;
                     break;

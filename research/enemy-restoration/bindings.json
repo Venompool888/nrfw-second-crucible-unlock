@@ -15,13 +15,27 @@
       "offhand_name": null,
       "character_type": 31,
       "enemy_faction": 32768,
+      "combat_style": 1,
+      "additional_affixes": [
+        4117339451090158496,
+        2216414519237540162,
+        3187961284090367721
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageDefault",
+        "enemyAffixPoiseDamage2Light",
+        "enemyAffixArmorMesh"
+      ],
+      "parried_hit_reaction_guid": 2167118018878239289,
+      "recoil_reaction_guid": 2092594356886952694,
       "view_template_guid": 119240058291119044,
+      "costume_source_view_guid": 1179561040136451724,
       "prefab_guid": {
         "m_data1": 15714284881407679963,
         "m_data2": 17268177040639563928
       },
       "prefab_name": "humanoidEnemyViewBase",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装取自官方 inquisitorViewData，武器补绑自带长戟弹反/格挡反应",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 1508770382251668049,
@@ -43,13 +57,25 @@
       "offhand_name": null,
       "character_type": 118,
       "enemy_faction": 32768,
+      "combat_style": 1,
+      "additional_affixes": [
+        3218236718236891113,
+        2216414519237540162,
+        1516907837436069122
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageHeavy",
+        "enemyAffixPoiseDamage2Light",
+        "enemyAffixArmorPlate"
+      ],
       "view_template_guid": 3052168366862240214,
+      "costume_source_view_guid": 3921529471912811674,
       "prefab_guid": {
         "m_data1": 11008008998908596235,
         "m_data2": 17623057921651270824
       },
       "prefab_name": "humanoidEnemyViewBaseGreatSword",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装取自官方 keeperViewData 黑衣圣徒套（仅 HumanoidCostumeSettings）",
       "blocked_actions": [
         4001970432849020003
       ],
@@ -75,13 +101,25 @@
       "offhand_name": null,
       "character_type": 119,
       "enemy_faction": 32768,
+      "combat_style": 1,
+      "additional_affixes": [
+        3218236718236891113,
+        810518737393086215,
+        1516907837436069122
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageHeavy",
+        "enemyAffixPoiseDamage3Medium",
+        "enemyAffixArmorPlate"
+      ],
       "view_template_guid": 2075775989851067815,
+      "costume_source_view_guid": 0,
       "prefab_guid": {
         "m_data1": 10012634928829641169,
         "m_data2": 2763112153280858104
       },
       "prefab_name": "bruiserViewBase",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "出货 bruiserViewBase 实体根；去除 FactionRisen 词条；inquisitorBruiserFlameThrowerData 动作期间挂载视觉火焰特效",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 3379152539033500564,
@@ -102,14 +140,26 @@
       "offhand_guid": 0,
       "offhand_name": null,
       "character_type": 21,
-      "enemy_faction": 0,
-      "view_template_guid": 3052168366862240214,
+      "enemy_faction": 32768,
+      "combat_style": 1,
+      "additional_affixes": [
+        3218236718236891113,
+        2216414519237540162,
+        1516907837436069122
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageHeavy",
+        "enemyAffixPoiseDamage2Light",
+        "enemyAffixArmorPlate"
+      ],
+      "view_template_guid": 383052750050437675,
+      "costume_source_view_guid": 0,
       "prefab_guid": {
-        "m_data1": 11008008998908596235,
-        "m_data2": 17623057921651270824
+        "m_data1": 1753237706385416658,
+        "m_data2": 378917256406329946
       },
-      "prefab_name": "humanoidEnemyViewBaseGreatSword",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "prefab_name": "humanoidEnemyKeeperGreatSwordViewVariant",
+      "presentation_note": "官方 keeperGreatSwordBossViewData（humanoidEnemyKeeperGreatSwordViewVariant 根 + 守卫精英金甲套装）",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 1768802788238584886,
@@ -122,7 +172,7 @@
     },
     {
       "key": "keeper_sword_shield_left",
-      "label": "左剑盾守卫",
+      "label": "剑盾守卫",
       "npc_template_guid": 864870403553114849,
       "npc_template_name": "npcRisenFortressBlackmouthSwordShield",
       "weapon_guid": 717510086814971040,
@@ -130,14 +180,28 @@
       "offhand_guid": 537577379193314381,
       "offhand_name": "enemyKeeperBladedShieldData",
       "character_type": 21,
-      "enemy_faction": 0,
-      "view_template_guid": 3641444237456556696,
+      "enemy_faction": 32768,
+      "combat_style": 1,
+      "additional_affixes": [
+        4117339451090158496,
+        571274165546956218,
+        3894659739603663180,
+        1516907837436069122
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageDefault",
+        "enemyAffixPoiseDamage1VeryLight",
+        "enemyAffixMediumShield",
+        "enemyAffixArmorPlate"
+      ],
+      "view_template_guid": 245547919822075436,
+      "costume_source_view_guid": 0,
       "prefab_guid": {
         "m_data1": 15714284881407679963,
         "m_data2": 17268177040639563928
       },
       "prefab_name": "humanoidEnemyViewBase",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "官方 keeperBossViewData（humanoidEnemyViewBase 根 + 守卫精英金甲套装）",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 1508770382251668049,
@@ -149,32 +213,41 @@
       "previous_r8_prefab_name": "keeperSwordShieldLeftView"
     },
     {
-      "key": "keeper_sword_shield_right",
-      "label": "右剑盾守卫",
-      "npc_template_guid": 864870403553114849,
-      "npc_template_name": "npcRisenFortressBlackmouthSwordShield",
-      "weapon_guid": 717510086814971040,
-      "weapon_name": "keeperSwordShieldData",
-      "offhand_guid": 537577379193314381,
-      "offhand_name": "enemyKeeperBladedShieldData",
-      "character_type": 21,
-      "enemy_faction": 0,
-      "view_template_guid": 3641444237456556696,
+      "key": "inquisitor_double_daggers",
+      "label": "双匕首审判者",
+      "npc_template_guid": 1566415545170177120,
+      "npc_template_name": "npcRisenFortressKnaveKnife",
+      "weapon_guid": 1552071003108639402,
+      "weapon_name": "inquisitorDoubleDaggersData",
+      "offhand_guid": 0,
+      "offhand_name": null,
+      "character_type": 31,
+      "enemy_faction": 32768,
+      "combat_style": 1,
+      "additional_affixes": [
+        4117339451090158496,
+        571274165546956218,
+        3187961284090367721
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageDefault",
+        "enemyAffixPoiseDamage1VeryLight",
+        "enemyAffixArmorMesh"
+      ],
+      "parried_hit_reaction_guid": 2122162585542657617,
+      "recoil_reaction_guid": 1496781608746759672,
+      "view_template_guid": 3427086223859630021,
+      "costume_source_view_guid": 1179561040136451724,
       "prefab_guid": {
         "m_data1": 15714284881407679963,
         "m_data2": 17268177040639563928
       },
       "prefab_name": "humanoidEnemyViewBase",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "替换原重复第6房；独占未放出双匕首审判者 + 官方 inquisitorViewData 套装 + 13轨剑类弹反/格挡反应",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 1508770382251668049,
-      "controller_template_guid": 3940725573447116692,
-      "previous_r8_prefab_guid": {
-        "m_data1": 1244142764045621440,
-        "m_data2": 9969492646731778954
-      },
-      "previous_r8_prefab_name": "keeperSwordShieldRightView"
+      "controller_template_guid": 2244106846573062092
     },
     {
       "key": "dead_tide_curved_sword",
@@ -187,13 +260,25 @@
       "offhand_name": null,
       "character_type": 120,
       "enemy_faction": 16384,
+      "combat_style": 1,
+      "additional_affixes": [
+        4117339451090158496,
+        571274165546956218,
+        3736894267327662761
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageDefault",
+        "enemyAffixPoiseDamage1VeryLight",
+        "enemyAffixArmorLeather"
+      ],
       "view_template_guid": 4069788601314390549,
+      "costume_source_view_guid": 0,
       "prefab_guid": {
         "m_data1": 15714284881407679963,
         "m_data2": 17268177040639563928
       },
       "prefab_name": "humanoidEnemyViewBase",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "出货 HumanoidEnemyView 实体根；轻装小贼衣装；补接剑类弹反/格挡反应与去除 FactionRisen",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 1508770382251668049,
@@ -215,13 +300,25 @@
       "offhand_name": null,
       "character_type": 120,
       "enemy_faction": 16384,
+      "combat_style": 1,
+      "additional_affixes": [
+        3218236718236891113,
+        2216414519237540162,
+        3187961284090367721
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageHeavy",
+        "enemyAffixPoiseDamage2Light",
+        "enemyAffixArmorMesh"
+      ],
       "view_template_guid": 3052168366862240214,
+      "costume_source_view_guid": 2296993486721618178,
       "prefab_guid": {
         "m_data1": 11008008998908596235,
         "m_data2": 17623057921651270824
       },
       "prefab_name": "humanoidEnemyViewBaseGreatSword",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装改用 risenGreatAxeViewAData 暗色链甲兜帽",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 1768802788238584886,
@@ -237,19 +334,34 @@
       "label": "弩手死潮",
       "npc_template_guid": 2387481653164533623,
       "npc_template_name": "npcRisenFortressStalkerCrossbow",
-      "weapon_guid": 2933674342037871266,
-      "weapon_name": "deadTiderCrossBowData",
-      "offhand_guid": 0,
-      "offhand_name": null,
+      "weapon_guid": 4385191011019394010,
+      "weapon_name": "deadTideKnifeData",
+      "offhand_guid": 2933674342037871266,
+      "offhand_name": "deadTiderCrossBowData",
       "character_type": 120,
       "enemy_faction": 16384,
+      "combat_style": 2,
+      "additional_affixes": [
+        4117339451090158496,
+        571274165546956218,
+        2285884441561521551,
+        4206116031543986510
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageDefault",
+        "enemyAffixPoiseDamage1VeryLight",
+        "enemyAffixHealthRanged",
+        "enemyAffixArmorCloth"
+      ],
       "view_template_guid": 4215792579854712723,
+      "costume_source_view_guid": 0,
       "prefab_guid": {
         "m_data1": 4702930141996401784,
         "m_data2": 11352759655438523896
       },
       "prefab_name": "humanoidEnemyViewBaseRanged",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "主手死潮匕首（deadTideKnifeData）+ 副手死潮弩（deadTiderCrossBowData 裁掉失效炸弹后跳），匹配官方近远切换架构",
+      "private_weapon_slot": "offhand",
       "blocked_actions": [
         2189899596957199823
       ],
@@ -275,13 +387,25 @@
       "offhand_name": null,
       "character_type": 121,
       "enemy_faction": 16384,
+      "combat_style": 1,
+      "additional_affixes": [
+        3218236718236891113,
+        2216414519237540162,
+        1516907837436069122
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageHeavy",
+        "enemyAffixPoiseDamage2Light",
+        "enemyAffixArmorPlate"
+      ],
       "view_template_guid": 2982238890988587382,
+      "costume_source_view_guid": 0,
       "prefab_guid": {
         "m_data1": 4662372578990294203,
         "m_data2": 8860761966306118266
       },
       "prefab_name": "risenBruiserVariantBase",
-      "presentation_note": "出货 HumanoidEnemyView 实体根；衣装沿用官方角色模板，武器由NPC Controller驱动，恢复外观实机待验证",
+      "presentation_note": "出货 risenBruiserVariantBase 实体根；去除模板错带的 FireInfusion 与 FactionRisen；运行时修复 69 条空 MoonSoundHost",
       "blocked_actions": [
         3305329071095191471
       ],

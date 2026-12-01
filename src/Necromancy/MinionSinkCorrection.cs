@@ -44,7 +44,7 @@ namespace Necromancy
                     long start = NecromancyPolicy.SinkCorrectionProbeStart(dyRaw);
                     var probe = pos;
                     probe.Y.RawValue += start;
-                    if (!Physics.TryProjectToFloor(f, probe, new FP { RawValue = start + FloorProbeSlack }, out var floor)) continue;
+                    if (!Physics.TryProjectToFloor(f, probe, new FP { RawValue = start + FloorProjectionStartOffset }, out var floor)) continue;
                     long riseRaw = floor.Y.RawValue - pos.Y.RawValue;
                     if (!NecromancyPolicy.IsSinkCorrectionRise(riseRaw, dyRaw)) continue;
 

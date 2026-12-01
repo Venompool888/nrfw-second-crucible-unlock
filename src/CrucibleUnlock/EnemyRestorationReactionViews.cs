@@ -229,13 +229,18 @@ namespace CrucibleUnlock
         private static bool NeedsReaction(EnemyRestorationProfile p, long guid, EnemyWeaponView weapon)
         {
             if (p == null) return false;
-            bool shield = p.Key == "keeper_sword_shield_left" || p.Key == "keeper_sword_shield_right";
-            bool curved = p.Key == "dead_tide_great_curved_sword";
-            if (guid == ParryGuid) return shield || curved;
-            // Direct Weapon.RecoilReaction in shipped QDB 22928553: only these
-            // two original weapons reference BlockedGuid; neither is private.
-            long canonical = shield ? 717510086814971040L : curved ? 1969620323811017082L : 0;
-            return guid == BlockedGuid && canonical != 0 && p.WeaponGuid == canonical && weapon.WeaponData.Id.Value == canonical;
+            bool shield = p.Key == "keeper_sword_shield_left";
+            bool daggers = p.Key == "inquisitor_double_daggers";
+            bool curved = p.Key == "dead_tide_curved_sword";
+            bool greatCurved = p.Key == "dead_tide_great_curved_sword";
+            if (!shield && !daggers && !curved && !greatCurved) return false;
+            if (guid == ParryGuid) return true;
+            // Direct Weapon.RecoilReaction in shipped QDB 22928553 (and T-038 private daggers override).
+            long canonical = shield ? 717510086814971040L
+                : daggers ? 1552071003108639402L
+                : curved ? 4091733801493987324L
+                : 1969620323811017082L;
+            return guid == BlockedGuid && p.WeaponGuid == canonical && weapon.WeaponData.Id.Value == canonical;
         }
         private static void VerifyTemplate(TimelineActionView template, long guid)
         {

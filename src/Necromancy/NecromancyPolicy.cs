@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.25.0-t037.2";
+        internal const string Version = "0.26.2-t037.3";
 
         // ---- T-037 round 2: lift a minion that sank into the ground (raw fixed point, 65536 = 1 m) ---------------
         internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner
@@ -285,6 +285,8 @@ namespace Necromancy
             ("Il2CppQuantum.RaisedMinionSystem", "IsTargetStillValid", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
             ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "ApplyTintEffect", new string[0], "Void"),
             ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "RemoveTintEffect", new string[0], "Void"),
+            ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "OnDisable", new string[0], "Void"),
+            ("Il2CppMoon.Forsaken.EntityView", "BindToEntity", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppMoon.ViewSynchronization.EntityViewState" }, "Void"),
             ("Il2Cpp.CharacterBloodAmount", "AddBlood", new[] { "System.Single", "System.Boolean" }, "Void"),
             ("Il2CppQuantum.HealthSystem", "UpdateEnemyHealthRegen", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.HealthComponent*" }, "Void"),
             ("Il2CppQuantum.CorpseMarkerSystem", "OnNpcDied", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.Damage", "Il2CppQuantum.DamageResponse", "System.Int32" }, "Void"),
@@ -343,6 +345,18 @@ namespace Necromancy
 
         // The shipped raise data has no minion lifetime; this is the plugin's default (0 = unlimited).
         internal const int DefaultMinionLifetimeSeconds = 600;   // maintainer 2026-11-26: 120 s was too short for boss rush
+
+        internal const long MinionLandingFloorBand = 3L << 14; // 0.75 m in 16.16
+        internal const long MinionLandingOwnerFootTolerance = 1L << 14;
+
+        internal static bool NeedsMinionLandingCorrection(long targetY, long ownerY) =>
+            ownerY - targetY > MinionLandingFloorBand;
+
+        internal static bool IsOwnerOnMinionLandingFloor(long ownerY, long floorY) =>
+            System.Math.Abs(ownerY - floorY) <= MinionLandingOwnerFootTolerance;
+
+        internal static bool IsMinionLandingOnOwnerLevel(long hitY, long floorY) =>
+            System.Math.Abs(hitY - floorY) <= MinionLandingFloorBand;
 
         // RaiseMinionActionData.MaxDistanceBeforeTeleport ships as 20 m; minions farther than that snap back to the
         // player. Maintainer 2026-11-26: at least 3x. <= 0 or NaN keeps the shipped value; capped at 50x.
