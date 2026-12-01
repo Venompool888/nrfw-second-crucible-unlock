@@ -19,7 +19,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-031](T-031.md) | [#54](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/54) | bug | P2 | necromancy | 活随从短暂失去幽魂外观（0.25.0-t031.1，暂不安装） |
+| [T-031](T-031.md) | [#54](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/54) | bug | P2 | necromancy | 活随从短暂失去幽魂外观（0.25.0-t031.2，暂不安装） |
 
 ## 搁置（1）
 
