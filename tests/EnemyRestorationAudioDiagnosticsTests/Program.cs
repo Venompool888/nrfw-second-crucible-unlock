@@ -112,6 +112,18 @@ Check(TrialRepairLog.Messages.Count == 1 && TrialRepairLog.Messages[0].Contains(
     "owner read error is bounded and cannot escape postfix");
 EnemyRestorationOwnerScope.Throw = false;
 
+EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+TrialRepairLog.Messages.Clear();
+var offhandPrivate = catalog.Profiles[7];
+offhandPrivate.PrivateWeaponSlot = "offhand";
+offhandPrivate.BlockedActions = new long[] { 11 };
+var wrongMainItem = new EnemyItemDataBaseAsset { AssetGuid = new AssetGuid { Value = offhandPrivate.PrivateWeaponGuid } };
+EnemyRestorationAudioDiagnostics.ObserveEquipment(owners[7], clones[7], wrongMainItem, true, catalog);
+Check(TrialRepairLog.Messages.Count == 0, "offhand private weapon rejects private weapon GUID on main hand");
+Observe(7);
+Check(TrialRepairLog.Messages.Count == 1 && TrialRepairLog.Messages[0].Contains("equipment profile=profile-7;"),
+    "offhand private weapon profile still observes static main-hand WeaponGuid");
+
 Console.WriteLine($"Audio diagnostics actual-source fake: {checks} checks, {errors.Count} failures");
 foreach (var error in errors) Console.WriteLine("FAIL " + error);
 return errors.Count == 0 ? 0 : 1;
