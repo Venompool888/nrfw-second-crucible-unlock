@@ -1,5 +1,10 @@
 # Version history
 
+## Necromancy 0.26.4 — 2026-12-01
+
+- T-037: A raised minion that has sunk into the ground is lifted back onto the floor. A minion more than 1 m below its owner, with no floor under its feet but a floor a little above it (looked for from at most 1 m above the owner), is moved onto that floor; a minion standing on a real lower floor (stairs, a slope, under a bridge) is left alone. The check reads only simulation state and is stateless, and like the T-035 landing it runs only in a local (offline) game. Setting `minion_sink_correction` (default on; `false` = vanilla). Log line `minion SINK lifted … rise= dyBefore=`.
+- T-037: Diagnostic `minion SINK` lines (gated by `minion_follow_diagnostics`, at most 400 per session): floor probes above and at a minion more than 1 m below its owner, and the navmesh tracker's first / last on-navmesh heights.
+- T-037: `NecromancyBossRuneTests` 3 new cases; `NecromancyHookAudit` checks `RaisedMinionComponent.LastCheckedPosition` and the tracker's `FirstPosOnNavmesh` / `LastPosOnNavmesh` offsets. Why the False Ones greatsword minion sank is not known yet, and the correction has not fired in play: the minion did not sink again in the playtest of `0.25.0-combo.t035-t036-t037.2`, and no wrong lift was logged.
 ## Necromancy 0.26.3 — 2026-12-01
 
 - T-036: Every raised minion re-picks its navmesh after changing area (into or out of a trial, through a portal), so it walks after its owner again instead of only catching up by stuck / far teleports. Before, only Boss rune minions did (T-016); the native world enemies that Raise Minion now brings back keep `NavMeshDynamicSearch=false` from their AI asset and stayed bound to the old area's navmesh. New setting `minion_nav_dynamic_search` (default on; `false` = the raised enemy's vanilla AI setting); `boss_minion_nav_dynamic_search` still covers Boss rune minions only. Co-op safe mode does the same (frame data and configuration only), and the new setting is part of the `coop-sync config` digest.

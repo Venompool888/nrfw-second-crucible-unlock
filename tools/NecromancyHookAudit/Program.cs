@@ -40,6 +40,9 @@ var layoutFields = new[]
     // T-016 round 3: Boss-rune minions get NavMeshTracker dynamic search; nav index is read for the log.
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "NavMeshDynamicSearch", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x08),
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "State", FieldType: "Il2CppQuantum.NavMeshTrackerState", Offset: 0),
+    // T-037 sink diagnostics read the tracker's first / last on-navmesh positions.
+    (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "FirstPosOnNavmesh", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x18),
+    (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "LastPosOnNavmesh", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x30),
     (Type: "Il2CppQuantum.UseNavDataComponent", Field: "NavDataIndex", FieldType: "Il2CppQuantum.RuntimeNavigationDataRef", Offset: 0),
     (Type: "Il2CppQuantum.RuntimeNavigationDataRef", Field: "m_index", FieldType: "System.Int32", Offset: 0),
     // T-016 idle-follow: zeroed for one Update so TryFindNearbyEnemy (radius read at comp+0x20) finds nothing.
@@ -172,6 +175,7 @@ foreach (var h in NecromancyPolicy.Hooks)
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique");
 }
+// T-035 minion landing calls; T-037 sink diagnostics and correction use the same get_IsOffline, SetHasDiscontinuousMovement and TryProjectToFloor.
 foreach (var (type, name, result, isStatic, parameters) in new[]
 {
     (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),

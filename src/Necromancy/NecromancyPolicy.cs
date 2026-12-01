@@ -16,7 +16,21 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.3";
+        internal const string Version = "0.26.4";
+
+        // ---- T-037 round 2: lift a minion that sank into the ground (raw fixed point, 65536 = 1 m) ---------------
+        internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner
+        internal const long SinkFeetProbeStart = 19661;         // feet probe: from 0.3 m above the feet, 1.0 m down
+        internal const long SinkCorrectionMaxStart = 3 * 65536; // never probe from more than 3 m above the minion
+
+        internal static bool IsSinkCorrectionCandidate(long dyRaw) => dyRaw > SinkCorrectionMinDy;
+
+        // Start at most 1 m above the owner's height (and at most 3 m above the minion): a roof over both is not a floor.
+        internal static long SinkCorrectionProbeStart(long dyRaw) => Math.Min(SinkCorrectionMaxStart, dyRaw + 65536);
+
+        // The floor found must be above the feet probe's reach and no higher than 1 m above the owner.
+        internal static bool IsSinkCorrectionRise(long riseRaw, long dyRaw) =>
+            riseRaw > SinkFeetProbeStart && riseRaw <= dyRaw + 65536;
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus

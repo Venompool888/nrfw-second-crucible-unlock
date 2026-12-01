@@ -372,6 +372,18 @@ internal static class Program
                   h.Args.SequenceEqual(new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" })) == 1,
               "T-030: the chest hook is declared once in the hook table");
 
+        const long M = 65536;
+        Check(!NecromancyPolicy.IsSinkCorrectionCandidate(M) && !NecromancyPolicy.IsSinkCorrectionCandidate(-3 * M) &&
+              NecromancyPolicy.IsSinkCorrectionCandidate(M + 1) && NecromancyPolicy.IsSinkCorrectionCandidate(2 * M),
+              "T-037: only minions more than 1 m below their owner are checked for sinking");
+        Check(NecromancyPolicy.SinkCorrectionProbeStart(2 * M) == 3 * M && NecromancyPolicy.SinkCorrectionProbeStart(3 * M / 2) == 5 * M / 2 &&
+              NecromancyPolicy.SinkCorrectionProbeStart(10 * M) == 3 * M,
+              "T-037: the sink probe starts 1 m above the owner's height, at most 3 m above the minion");
+        Check(NecromancyPolicy.IsSinkCorrectionRise(2 * M, 2 * M) && NecromancyPolicy.IsSinkCorrectionRise(3 * M, 2 * M) &&
+              !NecromancyPolicy.IsSinkCorrectionRise(3 * M + 1, 2 * M) && !NecromancyPolicy.IsSinkCorrectionRise(NecromancyPolicy.SinkFeetProbeStart, 2 * M) &&
+              !NecromancyPolicy.IsSinkCorrectionRise(-M, 2 * M),
+              "T-037: a lift goes up past the feet probe and never above 1 m over the owner");
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
     }
