@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using HarmonyLib;
+using Il2Cpp;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.TheLoop;
+using Il2CppQuantum;
+using MelonLoader;
+
+[assembly: MelonInfo(typeof(NRFWExotics.ExoticsMod), NRFWExotics.ExoticsPolicy.PluginName, NRFWExotics.ExoticsPolicy.Version, "NRFW research")]
+[assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
+[assembly: MelonAdditionalDependencies("0Harmony")]
+
+namespace NRFWExotics
+{
+    // T-059: Restores exotic offhand/special weapons (Jaw Gutter, Frigid Skull, Plague Whip),
+    // 4 practical offhand Pipes built from the 8 shipped 3D pipe models, Snap Trap, and 3 prototype spells.
+    // Modules A & C use shipped QDB GUIDs (safe to uninstall). Module B (Pipes) uses custom DynamicExplicit GUIDs:
+    // unequip/discard custom pipes or back up saves before uninstalling or disabling enable_offhand_pipes.
+    public sealed partial class ExoticsMod : MelonMod
+    {
+        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static string _logPath;
+        private static volatile bool _enabled;
+        private static ExoticsConfig _config = new();
+
+        private static HarmonyLib.Harmony _simHarmony;
+        private static HarmonyLib.Harmony _textHarmony;
+        private static readonly Stopwatch MenuHookClock = new();
+        private static volatile bool _worldSimSeen;
+        private static bool _textHooksAttempted;
+        private static bool _menuHookSkipLogged;
+        private static long _heroRaw;
+        private static int _errorCount;
+
+        public override void OnInitializeMelon()
+        {
+            _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWExotics.log");
+
+            var category = MelonPreferences.CreateCategory("NRFWExotics", "NRFW Exotics (Offhands / Pipes / Traps / Prototype Spells)");
+            bool masterEnabled = category.CreateEntry("enabled", true,
+                description: "Master switch for NRFWExotics.").Value;
+            bool enableExoticWeapons = category.CreateEntry("enable_exotic_weapons", true,
+                description: "Module A: Repair & stock Jaw Gutter (hook), Frigid Skull (orb), and Plague Whip (whip) using shipped QDB GUIDs.").Value;
+            bool enableOffhandPipes = category.CreateEntry("enable_offhand_pipes", true,
+                description: "Module B: Construct & stock 4 practical offhand Pipes (Stolen Wisdom, Calabash Vitality, Golden Ember, Ranger's Gale) with real 3D pipe models.").Value;
+            bool enableSnapTrap = category.CreateEntry("enable_snap_trap", true,
+                description: "Module C1: Repair Snap Trap placement animation (placeTrap.qanim), enable drops, and stock stacks of 5 at Markos.").Value;
+            bool enablePrototypeSpells = category.CreateEntry("enable_prototype_spells", true,
+                description: "Module C2: Repair 3 placeholder prototype spells (Delayed Flame Eruption, Flame Shockwave, Short-Range Flame Bolt) and stock them at Eleanor.").Value;
+            bool enableVendorStocking = category.CreateEntry("enable_vendor_stocking", true,
+                description: "Inject enabled items into Sacrament vendor root tables (Fillmore, Markos, Eleanor) and top up existing offline shelves.").Value;
+            bool useCustomPipePrefabs = category.CreateEntry("use_custom_pipe_prefabs", true,
+                description: "Bind real shipped 3D pipe view prefabs (stolenWisdom, calabashPipe, goldenEmber, rangersPipe). False falls back to Tome template visual.").Value;
+            string language = category.CreateEntry("text_language", "zh",
+                description: "Localized item name/description language: zh or en.").Value;
+            bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
+
+            _config = new ExoticsConfig(
+                EnableExoticWeapons: masterEnabled && enableExoticWeapons,
+                EnableOffhandPipes: masterEnabled && enableOffhandPipes,
+                EnableSnapTrap: masterEnabled && enableSnapTrap,
+                EnablePrototypeSpells: masterEnabled && enablePrototypeSpells,
+                EnableVendorStocking: masterEnabled && enableVendorStocking,
+                UseCustomPipePrefabs: useCustomPipePrefabs,
+                UseEnglishText: useEnglish);
+
+            string branch = ReadAssemblyMeta("GitBranch");
+            string commit = ReadAssemblyMeta("GitCommit");
+            Write("startup version=" + ExoticsPolicy.Version + " branch=" + branch + " commit=" + commit +
+                  " modules: exoticWeapons=" + _config.EnableExoticWeapons +
+                  " pipes=" + _config.EnableOffhandPipes + "(prefabs=" + _config.UseCustomPipePrefabs + ")" +
+                  " snapTrap=" + _config.EnableSnapTrap +
+                  " protoSpells=" + _config.EnablePrototypeSpells +
+                  " shop=" + _config.EnableVendorStocking +
+                  " lang=" + (useEnglish ? "en" : "zh"));
+            Write("UNINSTALL NOTICE: Module A (Jaw Gutter/Frigid Skull/Plague Whip) & Module C (Snap Trap/3 Prototype Spells) use shipped QDB GUIDs (safe to uninstall). Module B (4 Offhand Pipes) uses custom DynamicExplicit GUIDs (0xC00054303539xxxx): unequip & discard custom pipes or back up your save before uninstalling NRFWExotics or disabling enable_offhand_pipes.");
+
+            try
+            {
+                ExoticsBuildGuard.Verify(MelonLoader.Utils.MelonEnvironment.ModsDirectory, Write);
+            }
+            catch (Exception e)
+            {
+                _enabled = false;
+                Write("DISABLED build guard failed: " + e.GetType().Name + ": " + e.Message);
+                Flush();
+                return;
+            }
+
+            if (!_config.EnableExoticWeapons && !_config.EnableOffhandPipes &&
+                !_config.EnableSnapTrap && !_config.EnablePrototypeSpells)
+            {
+                _enabled = false;
+                Write("all modules disabled in [NRFWExotics]; plugin idle");
+                Flush();
+                return;
+            }
+
+            _simHarmony = new HarmonyLib.Harmony("NRFW.Exotics.Sim");
+            try
+            {
+                PatchPostfix(_simHarmony, typeof(SystemSetup), "CreateSystems",
+                    new[] { typeof(RuntimeConfig), typeof(SimulationConfig) },
+                    nameof(AfterCreateSystems), typeof(Il2CppReferenceArray<SystemBase>));
+                PatchPrefix(_simHarmony, typeof(InitializeContentSystem), "OnInit",
+                    new[] { typeof(Frame) }, nameof(BeforeContentInit), typeof(void));
+                PatchPostfix(_simHarmony, typeof(InitializeContentSystem), "OnInit",
+                    new[] { typeof(Frame) }, nameof(AfterContentInit), typeof(void));
+                PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update",
+                    new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
+
+                _enabled = true;
+                Write("sim hooks installed (3 targets / 4 patches)");
+            }
+            catch (Exception e)
+            {
+                try { _simHarmony.UnpatchSelf(); } catch { }
+                _simHarmony = null;
+                _enabled = false;
+                Write("DISABLED sim hooks install failed: " + e.GetType().Name + ": " + e.Message);
+            }
+
+            Flush();
+        }
+
+        public override void OnDeinitializeMelon()
+        {
+            try { _textHarmony?.UnpatchSelf(); } catch { }
+            try { _simHarmony?.UnpatchSelf(); } catch { }
+            _enabled = false;
+            Flush();
+        }
+
+        public override void OnUpdate()
+        {
+            if (!_enabled)
+            {
+                Flush();
+                return;
+            }
+
+            CaptureHero();
+            TryInstallDeferredTextHooks();
+            PumpExoticsViews();
+            Flush();
+        }
+
+        // Deferred main-menu UI/text hooks: installed once from main thread while still in the main menu
+        // before any simulation thread starts, avoiding startup JIT races with other mods.
+        private static void TryInstallDeferredTextHooks()
+        {
+            if (_textHooksAttempted) return;
+            if (_worldSimSeen)
+            {
+                if (!_menuHookSkipLogged)
+                {
+                    _menuHookSkipLogged = true;
+                    Write("deferred text hooks SKIPPED: world simulation started before main-menu window (" +
+                          ExoticsPolicy.MenuHookDelaySeconds + "s); ItemNameMsg patching still provides item titles");
+                }
+                return;
+            }
+
+            if (!MenuHookClock.IsRunning) { MenuHookClock.Start(); return; }
+            if (MenuHookClock.Elapsed.TotalSeconds < ExoticsPolicy.MenuHookDelaySeconds) return;
+
+            _textHooksAttempted = true;
+            _textHarmony = new HarmonyLib.Harmony("NRFW.Exotics.Text");
+            try
+            {
+                PatchPostfix(_textHarmony, typeof(HeroItemDataAsset), "GetName", Type.EmptyTypes,
+                    nameof(AfterItemGetName), typeof(string));
+                PatchPostfix(_textHarmony, typeof(HeroItemDataAsset), "GetDescription", Type.EmptyTypes,
+                    nameof(AfterItemGetDescription), typeof(string));
+                Write("deferred text hooks installed (2/2) at main menu");
+            }
+            catch (Exception e)
+            {
+                try { _textHarmony.UnpatchSelf(); } catch { }
+                _textHarmony = null;
+                Write("deferred text hooks FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
+        {
+            if (!_enabled || __result == null) return;
+            _worldSimSeen = true;
+            ResetSession();
+        }
+
+        private static void AfterEndOfFrame(Frame __0)
+        {
+            if (!_enabled || __0 == null || !__0.IsVerified) return;
+            try
+            {
+                TickVendorShelves(__0);
+            }
+            catch (Exception e)
+            {
+                ReportError("end-of-frame", e);
+            }
+        }
+
+        private static void CaptureHero()
+        {
+            try
+            {
+                var view = ViewFrame.Active;
+                ulong raw = 0;
+                if (view != null && !view.IsDisposed)
+                {
+                    var players = view.Players.Item2;
+                    if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
+                        raw = hero.Raw;
+                }
+                long prev = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
+                if (unchecked((ulong)prev) != raw && raw != 0) Write("hero bound=" + raw);
+            }
+            catch (Exception e) { ReportError("hero", e); }
+        }
+
+        private static bool IsOfflineFrame(Frame f)
+        {
+            try { return f?.Game == null || f.Game.IsOffline; }
+            catch { return true; }
+        }
+
+        private static AssetGuid MakeGuid(long value) => new AssetGuid { Value = value };
+        private static AssetRefHeroItemData ItemRef(long value) => new AssetRefHeroItemData { Id = MakeGuid(value) };
+        private static T Asset<T>(Frame f, long guid) where T : AssetObject =>
+            f.Context.ResourceManager.GetAsset(MakeGuid(guid))?.TryCast<T>();
+
+        private static string HexId(long value) => "0x" + unchecked((ulong)value).ToString("X16");
+
+        private static string ReadAssemblyMeta(string key)
+        {
+            try
+            {
+                foreach (var attr in typeof(ExoticsMod).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+                    if (attr.Key == key && !string.IsNullOrEmpty(attr.Value)) return attr.Value;
+            }
+            catch { }
+            return "unknown";
+        }
+
+        private static void PatchPrefix(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string handler, Type returns)
+        {
+            var method = ResolveMethod(type, name, args, returns);
+            harmony.Patch(method, prefix: new HarmonyMethod(typeof(ExoticsMod).GetMethod(handler, BindingFlags.NonPublic | BindingFlags.Static)));
+        }
+
+        private static void PatchPostfix(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string handler, Type returns)
+        {
+            var method = ResolveMethod(type, name, args, returns);
+            harmony.Patch(method, postfix: new HarmonyMethod(typeof(ExoticsMod).GetMethod(handler, BindingFlags.NonPublic | BindingFlags.Static)));
+        }
+
+        private static MethodInfo ResolveMethod(Type type, string name, Type[] args, Type returns)
+        {
+            var method = type.GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static, null, args, null);
+            if (method == null || method.ReturnType != (returns ?? typeof(void)))
+                throw new MissingMethodException(type.FullName, name);
+            return method;
+        }
+
+        private static void ReportError(string stage, Exception e)
+        {
+            if (Interlocked.Increment(ref _errorCount) <= 25)
+                Write("ERROR[" + stage + "] " + e.GetType().Name + ": " + e.Message);
+        }
+
+        private static void Write(string line) =>
+            PendingLogs.Enqueue("[" + DateTime.UtcNow.ToString("HH:mm:ss.fff") + "] " + line);
+
+        private static void Flush()
+        {
+            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
+            try
+            {
+                var batch = new List<string>();
+                while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
+                if (batch.Count > 0) File.AppendAllLines(_logPath, batch);
+            }
+            catch { }
+        }
+    }
+}

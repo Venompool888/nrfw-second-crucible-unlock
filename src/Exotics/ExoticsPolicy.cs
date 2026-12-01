@@ -1,0 +1,647 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace NRFWExotics
+{
+    internal enum ExoticsModule
+    {
+        ExoticWeapons,
+        OffhandPipes,
+        SnapTrap,
+        PrototypeSpells,
+    }
+
+    internal enum ExoticVendorBucket
+    {
+        Fillmore,
+        Markos,
+        Eleanor,
+    }
+
+    internal sealed record ExoticsConfig(
+        bool EnableExoticWeapons = true,
+        bool EnableOffhandPipes = true,
+        bool EnableSnapTrap = true,
+        bool EnablePrototypeSpells = true,
+        bool EnableVendorStocking = true,
+        bool UseCustomPipePrefabs = true,
+        bool UseEnglishText = false);
+
+    internal sealed record ExoticHookSpec(string Type, string Method, string Return, string[] Args, bool IsDeferred);
+
+    internal sealed record PipePrefabSpec(string Key, string PrefabName, string GuidHex, ulong Data1, ulong Data2);
+
+    internal sealed record CustomPipeSpec(
+        string Key,
+        int Slot,
+        int BaseAttributes,
+        int DropLevel,
+        int BaseItemValue,
+        long[] SpecialActionGuids,
+        long ParryActionGuid,
+        string PrefabKey,
+        string PrefabGuidHex,
+        ulong PrefabGuidData1,
+        ulong PrefabGuidData2,
+        string NameZh,
+        string NameEn,
+        string DescZh,
+        string DescEn)
+    {
+        private ulong GuidBase => ExoticsPolicy.GuidSubspaceBase + (ulong)Slot * 0x10UL;
+        internal long ItemGuid => unchecked((long)((GuidBase + 1UL) | 0xC000000000000000UL));
+        internal long ItemDataGuid => unchecked((long)((GuidBase + 2UL) | 0x8000000000000000UL));
+        internal long ArmamentGuid => unchecked((long)((GuidBase + 3UL) | 0xC000000000000000UL));
+        internal long SelectionSeedId => unchecked((long)((GuidBase + 4UL) | 0x8000000000000000UL));
+        internal long CustomActionSelectionGuid => unchecked((long)((GuidBase + 5UL) | 0xC000000000000000UL));
+    }
+
+    internal sealed record PrototypeSpellSpec(
+        string Key,
+        long RuneItemGuid,
+        long ActionGuid,
+        bool IsChargedNovaStyle,
+        int TargetActionType,
+        int TargetActionArchetype,
+        int TargetChargeTimeSeconds,
+        int TargetChargeLevels,
+        int TargetFocusCost,
+        string NameZh,
+        string NameEn,
+        string DescZh,
+        string DescEn);
+
+    internal sealed record ShopItemSpec(
+        string Key,
+        long ItemGuid,
+        ExoticsModule Module,
+        ExoticVendorBucket Vendor,
+        int StackCount = 1,
+        bool IsCustomGuid = false);
+
+    internal sealed record TextOverrideSpec(
+        long ItemGuid,
+        string Key,
+        ExoticsModule Module,
+        bool AlwaysOverride,
+        string NameZh,
+        string NameEn,
+        string DescZh,
+        string DescEn);
+
+    internal sealed record VendorSpec(
+        ExoticVendorBucket Bucket,
+        string Key,
+        (string Label, long TableGuid)[] StockTables,
+        (string Label, long ActivityGuid)[] RestockActivities);
+
+    // Pure managed policy & catalog for T-059 (NRFWExotics); zero Unity/IL2CPP dependencies
+    // so offline unit tests and PE metadata audits compile this file directly.
+    internal static class ExoticsPolicy
+    {
+        internal const string PluginName = "NRFW Exotics";
+        internal const string Version = "0.1.0-t059.1";
+        internal const string ExpectedBuildId = "22928553";
+        internal const long ExpectedGameAssemblyBytes = 217805824L;
+        internal const long ExpectedMetadataBytes = 31206504L;
+        internal const long ExpectedQdbBytes = 553621468L;
+
+        // Reserved DynamicExplicit GUID subspace for T-059 ("T059" = 0x54303539),
+        // mathematically disjoint from QDB positive GUIDs, Necromancy (T015/T023), and T-049 (T049).
+        internal const ulong GuidSubspaceBase = 0x0000543035390000UL;
+        internal const int PlagueWhipRuntimeSlot = 10;
+
+        internal static long PlagueWhipRuntimeArmamentGuid =>
+            unchecked((long)((GuidSubspaceBase + (ulong)PlagueWhipRuntimeSlot * 0x10UL + 3UL) | 0xC000000000000000UL));
+        internal static long PlagueWhipRuntimeSelectionSeedId =>
+            unchecked((long)((GuidSubspaceBase + (ulong)PlagueWhipRuntimeSlot * 0x10UL + 4UL) | 0x8000000000000000UL));
+        internal static long PlagueWhipRuntimeActionSelectionGuid =>
+            unchecked((long)((GuidSubspaceBase + (ulong)PlagueWhipRuntimeSlot * 0x10UL + 5UL) | 0xC000000000000000UL));
+
+        internal const double MenuHookDelaySeconds = 8.0;
+        internal const int ShelfSettleFrames = 90;
+
+        // ---- Verified IL2CPP enum values (public 22928553) ------------------------------------
+        internal const int HandTypeOneHandedMelee = 1;
+        internal const int HandTypeOffHandWeapon = 4;
+
+        internal const int WeaponClassOrb = 31;
+        internal const int WeaponClassWhip = 33;
+        internal const int WeaponClassPipe = 36;
+
+        internal const int WeaponTypeCurvedSword = 19;
+        internal const int WeaponTypeOrb = 32;
+        internal const int WeaponTypeWhip = 36;
+        internal const int WeaponTypeTome = 38;
+        internal const int WeaponTypePipe = 39;
+
+        internal const int DamageSchoolCold = 5;
+        internal const int DamageSchoolPlague = 7;
+
+        internal const int AttrStrength = 4;
+        internal const int AttrDexterity = 8;
+        internal const int AttrFaith = 16;
+        internal const int AttrIntelligence = 32;
+        internal const int AttrStrengthFaith = AttrStrength | AttrFaith;
+
+        internal const int ActionTypeRanged = 4;
+        internal const int ActionTypeRangedSpecial = 12;
+
+        internal const int ActionArchetypeNone = 0;
+        internal const int ActionArchetypeAoE = 1;
+        internal const int ActionArchetypeCombo = 3;
+        internal const int ActionArchetypeBasic = 13;
+
+        internal const int ArmamentActionSpecials = 0;
+        internal const int ArmamentActionNormalCombos = 1;
+        internal const int ArmamentActionParries = 7;
+
+        internal const int ResourceTypeEnergy = 0;
+        internal const int ResourceTypeStamina = 1;
+        internal const int ResourceTypeFocus = 3;
+
+        internal const int MovesetOrb = 8;
+        internal const int MovesetCurvedSword = 5;
+
+        // ---- Infrastructure QDB GUIDs (public 22928553) ---------------------------------------
+        internal const long BalanceConfigGuid = 2143217352858790467L;
+        internal const long IlariaLevel1StockTable = 924711130397017698L;
+        internal const long ReleasedHealRuneGuid = 4384702748080131279L;
+
+        // ---- Module A: 3 Shipped Exotic Offhand/Weapon GUIDs (0 StrippedAssetGuidsSet hits) ---
+        internal const long JawGutterItemGuid = 991199166842806880L;
+        internal const long JawGutterActionsGuid = 1428593222822555516L;
+        internal const long JawGutterArmamentGuid = 2040932802520699598L;
+        internal const long JawGutterSkill1Guid = 1066877901297556599L;
+        internal const long JawGutterSkill2Guid = 832943044956910865L;
+
+        internal const long FrigidSkullItemGuid = 1861471745139984486L;
+        internal const long FrigidSkullActionsGuid = 2085217218798014881L;
+        internal const long FrigidSkullArmamentGuid = 2607699250459360836L;
+        internal const long FrostOrbSkillAirSpearGuid = 857502569468727509L;
+
+        internal const long PlagueWhipItemGuid = 2232192930848503959L;
+        internal const string PlagueWhipPrefabHex = "98ab01d4d72cb2b44a564a2c67bca022";
+        internal const ulong PlagueWhipPrefabData1 = 0xB2B4D72C98AB01D4UL;
+        internal const ulong PlagueWhipPrefabData2 = 0x22A0BC672C4A564AUL;
+
+        // Verified shipped donors for Module A
+        internal const long CurvedSwordsActionsGuid = 182269162239210215L;
+        internal const long BloodRustedSwordItemGuid = 231897934933291761L;
+        internal const long BloodRustedSwordArmamentGuid = 2186038249459830461L;
+        internal const long PlagueWhirlActionGuid = 2622455281510889382L;
+        internal const long PlagueThrowActionGuid = 4447621910083601852L;
+        internal const long PlagueRetchActionGuid = 2100057459034896516L;
+        internal const long IceDartRuneGuid = 2355168337068596188L;
+        internal const long IceDartActionGuid = 87656094926508299L;
+        internal const long IceboltRuneGuid = 3649368061764522275L;
+        internal const long SmallShieldParryActionGuid = 2429117898545971080L;
+
+        // ---- Module B: Shipped Pipe template, smoke action, utility actions & all 8 3D Prefabs -
+        internal const long TomeOfHealingItemGuid = 3937520191132810478L;
+        internal const long TomeOfHealingActionsGuid = 2820927534275240956L;
+        internal const long TomeOfHealingArmamentGuid = 1468002652873386458L;
+        internal const long PipesArmamentFilterGuid = 3236412813044631704L;
+        internal const long PipeSmokeActionGuid = 3010914373111879939L;
+
+        internal const long ChannelActionGuid = 3168498475003987234L;
+        internal const long FocusHaloActionGuid = 3052640379486887359L;
+        internal const long HealAuraActionGuid = 3234143192806859133L;
+        internal const long HeatEnchantmentActionGuid = 3653424315929794162L;
+        internal const long DamageSurgeActionGuid = 4145794659665532877L;
+        internal const long BlinkActionGuid = 3269649565334730822L;
+
+        // All 8 shipped Pipe 3D view prefabs verified from public/22928553 Addressables catalog.bin
+        internal static readonly PipePrefabSpec[] AllPipePrefabs =
+        {
+            new("calabashPipe", "calabashPipeView.prefab", "59ed8ad5d4690bf46a20a24beab11348", 0x0BF4D46959ED8AD5UL, 0x4813B1EA4BA2206AUL),
+            new("churchwardenPipe", "churchwardenPipeView.prefab", "a569b502ea79b484caae21f4ec0d9ad0", 0xB484EA79A569B502UL, 0xD09A0DECF421AECAUL),
+            new("galewortPipe", "galewortPipeView.prefab", "df78e175f6ed7574899b5194552c411a", 0x7574F6EDDF78E175UL, 0x1A412C5594519B89UL),
+            new("goldenEmber", "goldenEmberView.prefab", "deaffd7636588044b8ab70c1be74dceb", 0x80443658DEAFFD76UL, 0xEBDC74BEC170ABB8UL),
+            new("haneenRone", "haneenRoneView.prefab", "fe1b706fc32f27f458bd7b815ae4a52b", 0x27F4C32FFE1B706FUL, 0x2BA5E45A817BBD58UL),
+            new("rangersPipe", "rangersPipeView.prefab", "9493b19ebad1c03438be493bd7b7edf6", 0xC034BAD19493B19EUL, 0xF6EDB7D73B49BE38UL),
+            new("slopedViridPipe", "slopedViridPipeView.prefab", "3c836aadf37766b4daba424c060b0e15", 0x66B4F3773C836AADUL, 0x150E0B064C42BADAUL),
+            new("stolenWisdom", "stolenWisdomView.prefab", "fbf6f78bafaccb741bda7493a592f8d5", 0xCB74AFACFBF6F78BUL, 0xD5F892A59374DA1BUL),
+        };
+
+        // 4 practical offhand Pipes built via dynamic WeaponStaticData cloning (uninstall note required!)
+        internal static readonly CustomPipeSpec[] CustomPipes =
+        {
+            new CustomPipeSpec(
+                Key: "pipe_stolen_wisdom",
+                Slot: 0,
+                BaseAttributes: AttrIntelligence,
+                DropLevel: 1,
+                BaseItemValue: 120,
+                SpecialActionGuids: new[] { ChannelActionGuid, FocusHaloActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "stolenWisdom",
+                PrefabGuidHex: "fbf6f78bafaccb741bda7493a592f8d5",
+                PrefabGuidData1: 0xCB74AFACFBF6F78BUL,
+                PrefabGuidData2: 0xD5F892A59374DA1BUL,
+                NameZh: "窃智烟斗",
+                NameEn: "Stolen Wisdom Pipe",
+                DescZh: "雕纹细密的秘术副手烟斗，内置专注引导、专注光环与烟雾重击，适合法系专注循环。",
+                DescEn: "An arcane offhand pipe bound with Channel, Focus Halo, and Smoke Smash for rapid Focus recovery."),
+
+            new CustomPipeSpec(
+                Key: "pipe_calabash_vitality",
+                Slot: 1,
+                BaseAttributes: AttrFaith,
+                DropLevel: 1,
+                BaseItemValue: 125,
+                SpecialActionGuids: new[] { HealAuraActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "calabashPipe",
+                PrefabGuidHex: "59ed8ad5d4690bf46a20a24beab11348",
+                PrefabGuidData1: 0x0BF4D46959ED8AD5UL,
+                PrefabGuidData2: 0x4813B1EA4BA2206AUL,
+                NameZh: "青藤葫芦烟斗",
+                NameEn: "Calabash Vitality Pipe",
+                DescZh: "以草药葫芦制成的副手烟斗，可呼出持续治疗灵光，危急时亦能招架反击。",
+                DescEn: "A herbalist's calabash offhand pipe channeling Healing Aura and Smoke Smash."),
+
+            new CustomPipeSpec(
+                Key: "pipe_golden_ember",
+                Slot: 2,
+                BaseAttributes: AttrStrengthFaith,
+                DropLevel: 11,
+                BaseItemValue: 155,
+                SpecialActionGuids: new[] { HeatEnchantmentActionGuid, DamageSurgeActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "goldenEmber",
+                PrefabGuidHex: "deaffd7636588044b8ab70c1be74dceb",
+                PrefabGuidData1: 0x80443658DEAFFD76UL,
+                PrefabGuidData2: 0xEBDC74BEC170ABB8UL,
+                NameZh: "金烬长烟斗",
+                NameEn: "Golden Ember Pipe",
+                DescZh: "斗钵常燃金红余烬的副手长烟斗，可为主手武器附火并触发伤害激涌。",
+                DescEn: "A smoldering gilded offhand pipe granting Heat Enchantment, Damage Surge, and Smoke Smash."),
+
+            new CustomPipeSpec(
+                Key: "pipe_rangers_gale",
+                Slot: 3,
+                BaseAttributes: AttrDexterity,
+                DropLevel: 11,
+                BaseItemValue: 150,
+                SpecialActionGuids: new[] { BlinkActionGuid, DamageSurgeActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "rangersPipe",
+                PrefabGuidHex: "9493b19ebad1c03438be493bd7b7edf6",
+                PrefabGuidData1: 0xC034BAD19493B19EUL,
+                PrefabGuidData2: 0xF6EDB7D73B49BE38UL,
+                NameZh: "游侠迅风烟斗",
+                NameEn: "Ranger's Gale Pipe",
+                DescZh: "轻巧便携的荒野斥候副手烟斗，内置闪现突进与伤害激涌，兼具高机动与爆发。",
+                DescEn: "A nimble scout's offhand pipe infused with Blink phase-step, Damage Surge, and Smoke Smash."),
+        };
+
+        // ---- Module C: Snap Trap & 3 Prototype Spells -----------------------------------------
+        internal const long SnapTrapItemGuid = 3807259670742831701L;
+        internal const long SnapTrapBlueprintGuid = 3692785576509798466L;
+        internal const long TrapSnapActionGuid = 1806992754389191559L;
+        internal const long PlaceTrapDonorActionGuid = 2861585506962347035L;
+        internal const long PlaceTrapQanimGuid = 4067412950103451461L;
+
+        internal static readonly PrototypeSpellSpec[] PrototypeSpells =
+        {
+            new PrototypeSpellSpec(
+                Key: "proto_delayedDamageArea",
+                RuneItemGuid: 2732087268654029007L,
+                ActionGuid: 291517825053101284L,
+                IsChargedNovaStyle: true,
+                TargetActionType: ActionTypeRangedSpecial,
+                TargetActionArchetype: ActionArchetypeAoE,
+                TargetChargeTimeSeconds: 2,
+                TargetChargeLevels: 4,
+                TargetFocusCost: 75,
+                NameZh: "烈焰延迟爆裂",
+                NameEn: "Delayed Flame Eruption",
+                DescZh: "蓄力在目标区域布下延迟引爆的炽焰法阵，蓄力越久范围与伤害越高（适配长杖／魔杖）。",
+                DescEn: "Charge to conjure a delayed flame detonation zone; charging expands radius and damage (Staff / Wand)."),
+
+            new PrototypeSpellSpec(
+                Key: "proto_waveBasedSpell",
+                RuneItemGuid: 4436657265679010306L,
+                ActionGuid: 1883260156094150432L,
+                IsChargedNovaStyle: true,
+                TargetActionType: ActionTypeRangedSpecial,
+                TargetActionArchetype: ActionArchetypeAoE,
+                TargetChargeTimeSeconds: 2,
+                TargetChargeLevels: 4,
+                TargetFocusCost: 75,
+                NameZh: "烈焰震荡波",
+                NameEn: "Flame Shockwave",
+                DescZh: "蓄力释放向外扩散的烈焰震荡波，击倒并灼伤范围内敌人（适配长杖／魔杖）。",
+                DescEn: "Charge to unleash an expanding wave of fire that knocks down and burns nearby foes (Staff / Wand)."),
+
+            new PrototypeSpellSpec(
+                Key: "proto_shortRangeProjectileSpell",
+                RuneItemGuid: 4509037407149065910L,
+                ActionGuid: 2990277567306550591L,
+                IsChargedNovaStyle: false,
+                TargetActionType: ActionTypeRanged,
+                TargetActionArchetype: ActionArchetypeBasic,
+                TargetChargeTimeSeconds: 0,
+                TargetChargeLevels: 0,
+                TargetFocusCost: 35,
+                NameZh: "短程炽焰弹",
+                NameEn: "Short-Range Flame Bolt",
+                DescZh: "迅速射出高爆发短程炽焰火镖，命中时灼烧并击退近距敌人（适配长杖／魔杖）。",
+                DescEn: "Rapidly fire a high-impact close-range flame bolt that scorches nearby enemies (Staff / Wand)."),
+        };
+
+        // ---- BalanceConfigData WeaponType fallback mappings -----------------------------------
+        internal static readonly (int TargetWeaponType, int FallbackWeaponType)[] BalanceTypeFallbacks =
+        {
+            (WeaponTypeOrb, WeaponTypeTome),
+            (WeaponTypeWhip, WeaponTypeCurvedSword),
+            (WeaponTypePipe, WeaponTypeTome),
+        };
+
+        // ---- Localized text overrides for unnamed prototype spells & fallback exotic items ----
+        internal static readonly TextOverrideSpec[] TextOverrides =
+        {
+            new(JawGutterItemGuid, "jawGutter", ExoticsModule.ExoticWeapons, false,
+                "下颌钩", "Jaw Gutter",
+                "挂于副手的畸变钩爪，可释放双段触手扑击并兼顾招架。",
+                "A grotesque hooked offhand unleashing dual tentacle strikes and parries."),
+            new(FrigidSkullItemGuid, "frigidSkull", ExoticsModule.ExoticWeapons, false,
+                "寒冰头骨", "Frigid Skull",
+                "凝结霜寒魔力的副手法球，可施放寒冰气矛与冰镖。",
+                "A frostbound offhand orb projecting glacial air spears and ice darts."),
+            new(PlagueWhipItemGuid, "plagueWhip", ExoticsModule.ExoticWeapons, false,
+                "瘟疫之鞭", "Plague Whip",
+                "沾染腐疫的异域长鞭，兼具连绵近战斩击与疫毒旋风特技。",
+                "A blighted whip combining agile melee slashes with plague whirlwind specials."),
+            new(SnapTrapItemGuid, "snapTrap", ExoticsModule.SnapTrap, false,
+                "捕兽夹", "Snap Trap",
+                "部署在脚下的机械捕兽夹，敌人踩中时触发夹击造成重创。",
+                "Deploy a toothed steel snap trap that springs shut on enemies stepping over it."),
+            new(2732087268654029007L, "proto_delayedDamageArea", ExoticsModule.PrototypeSpells, true,
+                "烈焰延迟爆裂", "Delayed Flame Eruption",
+                "蓄力在目标区域布下延迟引爆的炽焰法阵，蓄力越久范围与伤害越高（适配长杖／魔杖）。",
+                "Charge to conjure a delayed flame detonation zone; charging expands radius and damage (Staff / Wand)."),
+            new(4436657265679010306L, "proto_waveBasedSpell", ExoticsModule.PrototypeSpells, true,
+                "烈焰震荡波", "Flame Shockwave",
+                "蓄力释放向外扩散的烈焰震荡波，击倒并灼伤范围内敌人（适配长杖／魔杖）。",
+                "Charge to unleash an expanding wave of fire that knocks down and burns nearby foes (Staff / Wand)."),
+            new(4509037407149065910L, "proto_shortRangeProjectileSpell", ExoticsModule.PrototypeSpells, true,
+                "短程炽焰弹", "Short-Range Flame Bolt",
+                "迅速射出高爆发短程炽焰火镖，命中时灼烧并击退近距敌人（适配长杖／魔杖）。",
+                "Rapidly fire a high-impact close-range flame bolt that scorches nearby enemies (Staff / Wand)."),
+        };
+
+        // ---- 3 Sacrament vendors (L1/L4/L5/L6 root tables; L2/L3 inherit L1 without dupes) ----
+        internal static readonly VendorSpec[] Vendors =
+        {
+            new(ExoticVendorBucket.Fillmore, "fillmore",
+                new[]
+                {
+                    ("Early", 2521497767272842950L),
+                    ("L1", 2418284848483080240L),
+                    ("L4", 2314496376026865766L),
+                    ("L5", 95547329690038630L),
+                    ("L6", 1358472453313388265L),
+                },
+                new[]
+                {
+                    ("Early", 59929708785575250L),
+                    ("L1", 113447170936162732L),
+                    ("L2", 3557488696656098190L),
+                    ("L3", 352965262676778698L),
+                    ("L4", 649520977185005448L),
+                    ("L5", 3661398497315161345L),
+                    ("L6", 133279115703983241L),
+                }),
+            new(ExoticVendorBucket.Markos, "markos",
+                new[]
+                {
+                    ("L1", 4201541279165130965L),
+                    ("L4", 9573545475503747L),
+                    ("L5", 866736008363476349L),
+                    ("L6", 2085483207321723590L),
+                },
+                new[]
+                {
+                    ("L1", 853427148102060143L),
+                    ("L2", 229660141851018141L),
+                    ("L3", 47151323018238516L),
+                    ("L4", 4280089290189561015L),
+                    ("L5", 3501835194268685684L),
+                    ("L6", 3715540555136097543L),
+                }),
+            new(ExoticVendorBucket.Eleanor, "eleanor",
+                new[]
+                {
+                    ("L1", 2158456436930729744L),
+                    ("L4", 1333443564544948874L),
+                    ("L5", 114373307671387212L),
+                    ("L6", 3395828812775541147L),
+                },
+                new[]
+                {
+                    ("L1", 1844235280710717142L),
+                    ("L2", 2798529980391566206L),
+                    ("L3", 2088651621857980134L),
+                    ("L4", 529959757935818788L),
+                    ("L5", 3300441053311872935L),
+                    ("L6", 2603510368564507464L),
+                }),
+        };
+
+        // Exact Harmony hooks installed by NRFWExotics; audited 1:1 against generated IL2CPP assemblies & built DLL.
+        internal static readonly ExoticHookSpec[] Hooks =
+        {
+            new ExoticHookSpec(
+                "Il2CppQuantum.SystemSetup", "CreateSystems",
+                "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>",
+                new[] { "Il2CppQuantum.RuntimeConfig", "Il2CppQuantum.SimulationConfig" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppQuantum.InitializeContentSystem", "OnInit", "Void",
+                new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppQuantum.EndOfFrameSystem", "Update", "Void",
+                new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
+                Array.Empty<string>(), IsDeferred: true),
+            new ExoticHookSpec(
+                "Il2Cpp.HeroItemDataAsset", "GetDescription", "System.String",
+                Array.Empty<string>(), IsDeferred: true),
+        };
+
+        // Known custom GUID subspaces from Necromancy (T-015/T-023) & NRFWWeapons (T-049) for zero-collision unit tests.
+        internal static readonly long[] KnownNecromancyCodexGuids =
+        {
+            unchecked((long)0xC000543032330001UL),
+            unchecked((long)0x8000543032330003UL),
+            unchecked((long)0xC000543032330004UL),
+            unchecked((long)0x8000543032330005UL),
+        };
+
+        internal const ulong KnownNecromancyT015Base = 0x0000543031350000UL;
+        internal const ulong KnownT049WeaponsBase = 0x0000543034390000UL;
+
+        // ---- Pure Policy Helpers --------------------------------------------------------------
+
+        internal static bool IsModuleEnabled(ExoticsModule module, ExoticsConfig cfg)
+        {
+            if (cfg == null) return false;
+            return module switch
+            {
+                ExoticsModule.ExoticWeapons => cfg.EnableExoticWeapons,
+                ExoticsModule.OffhandPipes => cfg.EnableOffhandPipes,
+                ExoticsModule.SnapTrap => cfg.EnableSnapTrap,
+                ExoticsModule.PrototypeSpells => cfg.EnablePrototypeSpells,
+                _ => false,
+            };
+        }
+
+        internal static IReadOnlyList<ShopItemSpec> GetAllShoppableItems()
+        {
+            var list = new List<ShopItemSpec>
+            {
+                new("exotic_jawGutter", JawGutterItemGuid, ExoticsModule.ExoticWeapons, ExoticVendorBucket.Fillmore, 1, false),
+                new("exotic_frigidSkull", FrigidSkullItemGuid, ExoticsModule.ExoticWeapons, ExoticVendorBucket.Fillmore, 1, false),
+                new("exotic_plagueWhip", PlagueWhipItemGuid, ExoticsModule.ExoticWeapons, ExoticVendorBucket.Fillmore, 1, false),
+                new("trap_snapTrap", SnapTrapItemGuid, ExoticsModule.SnapTrap, ExoticVendorBucket.Markos, 5, false),
+            };
+            foreach (var pipe in CustomPipes)
+                list.Add(new ShopItemSpec(pipe.Key, pipe.ItemGuid, ExoticsModule.OffhandPipes, ExoticVendorBucket.Fillmore, 1, true));
+            foreach (var spell in PrototypeSpells)
+                list.Add(new ShopItemSpec(spell.Key, spell.RuneItemGuid, ExoticsModule.PrototypeSpells, ExoticVendorBucket.Eleanor, 1, false));
+            return list;
+        }
+
+        internal static HashSet<long> GetAllManagedShopGuids()
+        {
+            var set = new HashSet<long>();
+            foreach (var item in GetAllShoppableItems()) set.Add(item.ItemGuid);
+            return set;
+        }
+
+        internal static IReadOnlyList<ShopItemSpec> GetVendorItems(
+            ExoticVendorBucket bucket,
+            ExoticsConfig cfg,
+            bool isOffline,
+            IReadOnlyCollection<long> readyPipeGuids = null)
+        {
+            var result = new List<ShopItemSpec>();
+            if (cfg == null || !cfg.EnableVendorStocking) return result;
+            foreach (var item in GetAllShoppableItems())
+            {
+                if (item.Vendor != bucket || !IsModuleEnabled(item.Module, cfg)) continue;
+                // Custom-GUID pipes are offline-only in vendor tables to avoid multiplayer desync.
+                if (item.IsCustomGuid)
+                {
+                    if (!isOffline) continue;
+                    if (readyPipeGuids != null && !readyPipeGuids.Contains(item.ItemGuid)) continue;
+                }
+                result.Add(item);
+            }
+            return result;
+        }
+
+        internal static bool TryGetTextOverride(long itemGuid, ExoticsConfig cfg, out string name, out string desc, out bool alwaysOverride)
+        {
+            name = null;
+            desc = null;
+            alwaysOverride = false;
+            if (cfg == null) return false;
+
+            foreach (var pipe in CustomPipes)
+            {
+                if (pipe.ItemGuid == itemGuid)
+                {
+                    if (!cfg.EnableOffhandPipes) return false;
+                    name = cfg.UseEnglishText ? pipe.NameEn : pipe.NameZh;
+                    desc = cfg.UseEnglishText ? pipe.DescEn : pipe.DescZh;
+                    alwaysOverride = true;
+                    return true;
+                }
+            }
+
+            foreach (var ov in TextOverrides)
+            {
+                if (ov.ItemGuid == itemGuid)
+                {
+                    if (!IsModuleEnabled(ov.Module, cfg)) return false;
+                    name = cfg.UseEnglishText ? ov.NameEn : ov.NameZh;
+                    desc = cfg.UseEnglishText ? ov.DescEn : ov.DescZh;
+                    alwaysOverride = ov.AlwaysOverride;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        internal static IReadOnlyList<TextOverrideSpec> GetEnabledNameMsgTargets(ExoticsConfig cfg)
+        {
+            var list = new List<TextOverrideSpec>();
+            if (cfg == null) return list;
+            foreach (var ov in TextOverrides)
+            {
+                if (IsModuleEnabled(ov.Module, cfg))
+                    list.Add(ov);
+            }
+            return list;
+        }
+
+        internal static (ulong Data1, ulong Data2) ParseUnityPrefabGuid(string hex32)
+        {
+            if (string.IsNullOrWhiteSpace(hex32) || hex32.Trim().Length != 32)
+                throw new ArgumentException("Expected 32-hex Unity GUID", nameof(hex32));
+            var guid = Guid.ParseExact(hex32.Trim(), "N");
+            byte[] bytes = guid.ToByteArray();
+            return (BitConverter.ToUInt64(bytes, 0), BitConverter.ToUInt64(bytes, 8));
+        }
+
+        internal static long FocusAmountToFpRaw(int focusAmount)
+        {
+            if (focusAmount <= 0 || focusAmount > 500)
+                throw new ArgumentOutOfRangeException(nameof(focusAmount), "Focus cost must be in 1..500.");
+            return (long)focusAmount << 16;
+        }
+
+        internal static long SecondsToFpRaw(int seconds)
+        {
+            if (seconds < 0 || seconds > 30)
+                throw new ArgumentOutOfRangeException(nameof(seconds), "Seconds must be in 0..30.");
+            return (long)seconds << 16;
+        }
+
+        internal static bool ValidatePrototypeSpellSpec(PrototypeSpellSpec spec)
+        {
+            if (spec == null || spec.RuneItemGuid <= 0 || spec.ActionGuid <= 0) return false;
+            if (spec.TargetFocusCost <= 0 || spec.TargetFocusCost > 200) return false;
+            if (spec.TargetActionArchetype == ActionArchetypeNone) return false;
+            if (spec.IsChargedNovaStyle)
+            {
+                return spec.TargetActionType == ActionTypeRangedSpecial &&
+                       spec.TargetActionArchetype == ActionArchetypeAoE &&
+                       spec.TargetChargeTimeSeconds == 2 &&
+                       spec.TargetChargeLevels == 4;
+            }
+            return spec.TargetActionType == ActionTypeRanged &&
+                   spec.TargetActionArchetype == ActionArchetypeBasic &&
+                   spec.TargetChargeTimeSeconds == 0 &&
+                   spec.TargetChargeLevels == 0;
+        }
+
+        internal static bool ShouldAddOrbCompatibility(IReadOnlyList<int> compatibleClasses)
+        {
+            if (compatibleClasses == null || compatibleClasses.Count == 0) return false;
+            bool hasMagic = false;
+            for (int i = 0; i < compatibleClasses.Count; ++i)
+            {
+                int c = compatibleClasses[i];
+                if (c == WeaponClassOrb) return false;
+                if (c == 24 || c == 25) hasMagic = true; // Staff / Wand
+            }
+            return hasMagic;
+        }
+    }
+}
