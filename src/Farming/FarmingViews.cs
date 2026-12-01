@@ -84,8 +84,10 @@ namespace Farming
             for (int i = 0; i < count; ++i)
             {
                 var tileGo = new GameObject("Tile_" + i);
-                tileGo.transform.SetParent(root.transform, false);
+                tileGo.transform.parent = root.transform;
                 tileGo.transform.localPosition = new Vector3((float)rec.Offsets[i].X, 0f, (float)rec.Offsets[i].Z);
+                tileGo.transform.localRotation = Quaternion.identity;
+                tileGo.transform.localScale = Vector3.one;
 
                 var mf = tileGo.AddComponent<MeshFilter>();
                 mf.sharedMesh = quad;

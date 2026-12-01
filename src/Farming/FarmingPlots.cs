@@ -12,6 +12,28 @@ namespace Farming
         private static int _pendingPlotSpawns;
         private static readonly ConcurrentQueue<PlotSpawnNotice> PendingPlotViews = new();
 
+        private static int _farmableGroundIdx = -1;
+        private static int _heroCompIdx = -1;
+        private static int _transformCompIdx = -1;
+        private static int _interactableCompIdx = -1;
+        private static int _heroToolCompIdx = -1;
+
+        private static int ResolveCompIdx(ref int cached, string name)
+        {
+            if (cached > 0) return cached;
+            int idx = ComponentTypeId.GetComponentIndex(name);
+            if (idx > 0) cached = idx;
+            return idx;
+        }
+
+        private static unsafe T* TryGetCompPtr<T>(Frame f, EntityRef entity, ref int cachedIdx, string name) where T : unmanaged
+        {
+            if (f == null || !entity.IsValid) return null;
+            int idx = ResolveCompIdx(ref cachedIdx, name);
+            if (idx <= 0 || !f.Has(entity, idx)) return null;
+            return (T*)f.GetPointer(entity, idx);
+        }
+
         internal readonly struct TileVisualSnapshot
         {
             internal readonly FarmableTileState State;
@@ -50,8 +72,7 @@ namespace Farming
             if (!_enabled || __0 == null || !__2.IsValid) return;
             try
             {
-                if (!EntityRefExtensions.Has<FarmableGroundComponent>(__2, __0)) return;
-                var fg = EntityRefExtensions.Get<FarmableGroundComponent>(__2, __0);
+                var fg = TryGetCompPtr<FarmableGroundComponent>(__0, __2, ref _farmableGroundIdx, "FarmableGroundComponent");
                 if (fg == null) return;
                 long desired = FarmingPolicy.GrowthMultiplierToFpRaw(_growthMultiplier);
                 if (fg->GrowthRateMultiplier.RawValue != desired)
@@ -76,11 +97,8 @@ namespace Farming
             catch { }
             try
             {
-                if (EntityRefExtensions.Has<HeroComponent>(hero, f))
-                {
-                    var hc = EntityRefExtensions.Get<HeroComponent>(hero, f);
-                    if (hc != null) inCombat = hc->IsInCombat();
-                }
+                var hc = TryGetCompPtr<HeroComponent>(f, hero, ref _heroCompIdx, "HeroComponent");
+                if (hc != null) inCombat = hc->IsInCombat();
             }
             catch { }
 
@@ -106,10 +124,8 @@ namespace Farming
                 ?? throw new InvalidOperationException("shipped FarmableGroundData missing");
             var storage = f.InstanceDataStorage ?? throw new InvalidOperationException("InstanceDataStorage missing");
 
-            if (!EntityRefExtensions.Has<TransformComponent>(hero, f))
-                throw new InvalidOperationException("hero TransformComponent missing");
-            var heroTx = EntityRefExtensions.Get<TransformComponent>(hero, f);
-            if (heroTx == null) throw new InvalidOperationException("hero TransformComponent null");
+            var heroTx = TryGetCompPtr<TransformComponent>(f, hero, ref _transformCompIdx, "TransformComponent");
+            if (heroTx == null) throw new InvalidOperationException("hero TransformComponent missing");
 
             var heroPos = heroTx->RawPosition;
             var fwd2 = heroTx->GetForward2D();
@@ -182,7 +198,7 @@ namespace Farming
             f.Set(entity, linked);
 
             // Allocate FarmableTile array in the Quantum frame heap (matching FarmableGroundData.InitializeInstance).
-            var fgComp = EntityRefExtensions.Get<FarmableGroundComponent>(entity, f);
+            var fgComp = TryGetCompPtr<FarmableGroundComponent>(f, entity, ref _farmableGroundIdx, "FarmableGroundComponent");
             if (fgComp == null) throw new InvalidOperationException("FarmableGroundComponent missing on created plot");
             Ptr tilesPtr = f.HeapAllocateAndClear(offsets.Length * FarmingPolicy.FarmableTileNativeSize);
             fgComp->TilesLength = offsets.Length;
@@ -190,7 +206,7 @@ namespace Farming
             fgComp->GrowthRateMultiplier.RawValue = FarmingPolicy.GrowthMultiplierToFpRaw(_growthMultiplier);
 
             // Configure Box interaction trigger covering the entire farmable grid.
-            var interactable = EntityRefExtensions.Get<InteractableComponent>(entity, f);
+            var interactable = TryGetCompPtr<InteractableComponent>(f, entity, ref _interactableCompIdx, "InteractableComponent");
             if (interactable != null)
             {
                 interactable->IsInteractable = true;
@@ -250,7 +266,7 @@ namespace Farming
             {
                 if (++rec.SnapshotTick % 4 != 0) continue;
                 if (!EntityRefExtensions.ExistsAndNotPendingDestruction(rec.Entity, f)) continue;
-                var fg = EntityRefExtensions.Get<FarmableGroundComponent>(rec.Entity, f);
+                var fg = TryGetCompPtr<FarmableGroundComponent>(f, rec.Entity, ref _farmableGroundIdx, "FarmableGroundComponent");
                 if (fg == null || fg->TilesLength <= 0 || fg->TilesMemory.Offset == 0) continue;
 
                 void* rawPtr = heap.Void(fg->TilesMemory);

@@ -478,8 +478,7 @@ namespace Farming
                 var wcKey = new AssetRefHeroItemData { Id = MakeGuid(FarmingPolicy.WateringCanItemGuid) };
                 if (InventoryAPI.GetItemMatchingCount(f, hero, wcKey, true) <= 0) return;
                 session.WaterFillInitialized = true;
-                if (!EntityRefExtensions.Has<HeroToolComponent>(hero, f)) return;
-                var toolComp = EntityRefExtensions.Get<HeroToolComponent>(hero, f);
+                var toolComp = TryGetCompPtr<HeroToolComponent>(f, hero, ref _heroToolCompIdx, "HeroToolComponent");
                 if (toolComp == null) return;
                 if (toolComp->WateringCanWaterFillPercentage.RawValue <= 0)
                 {
