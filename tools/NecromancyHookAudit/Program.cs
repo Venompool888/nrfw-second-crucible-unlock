@@ -24,6 +24,7 @@ var layoutFields = new[]
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "PlayerAvoidanceRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x58),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "PlayerAvoidanceSpeed", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x60),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "StuckDuration", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x70),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "LastCheckedPosition", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x98),
     (Type: "Il2CppQuantum.NpcAttachmentComponent", Field: "NpcData", FieldType: "Il2CppQuantum.NpcDataRef", Offset: 0x18),
     (Type: "Il2CppQuantum.AssetGuid", Field: "Value", FieldType: "System.Int64", Offset: 0x00),
     (Type: "Il2CppQuantum.TransformComponent", Field: "RawPosition", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x08),
@@ -169,6 +170,11 @@ foreach (var h in NecromancyPolicy.Hooks)
 Check(methods.Count(m => m.Type == Q + "Physics" && m.Method == "TryProjectToFloor" && m.Return == "System.Boolean" && m.Static &&
     m.Args.SequenceEqual(new[] { Frame, "Il2CppPhoton.Deterministic.FPVector3", "Il2CppPhoton.Deterministic.FP", "Il2CppPhoton.Deterministic.FPVector3&" })) == 1,
     "sink diagnostic call Physics.TryProjectToFloor(Frame,FPVector3,FP,FPVector3&) -> System.Boolean");
+// T-037 round 2 sink correction: offline gate, discontinuous-move flag (same calls T-035 relies on).
+Check(methods.Count(m => m.Type == Q + "MoonQuantumGame" && m.Method == "get_IsOffline" && m.Return == "System.Boolean" && !m.Static && !m.Args.Any()) == 1,
+    "sink correction call MoonQuantumGame.get_IsOffline() -> System.Boolean");
+Check(methods.Count(m => m.Type == Q + "TransformComponent" && m.Method == "SetHasDiscontinuousMovement" && m.Return == "Void" && !m.Static && !m.Args.Any()) == 1,
+    "sink correction call TransformComponent.SetHasDiscontinuousMovement() -> Void");
 const string Renderer = "UnityEngine.Renderer";
 const string Color = "UnityEngine.Color";
 const string Flags = ShaderApi + "+Flags";

@@ -47,6 +47,8 @@ namespace Necromancy
                 description: "Characters already given the necromancy tome (comma-separated). Remove a name to grant it again.");
             _followDiagnosticsEnabled = category.CreateEntry("minion_follow_diagnostics", true,
                 description: "Log minion follow state and movement when away from the owner.").Value;
+            _sinkCorrectionEnabled = category.CreateEntry("minion_sink_correction", true,
+                description: "T-037: lift a raised minion back onto the floor when it has sunk into the ground (no floor under its feet, floor just above it). false = vanilla.").Value;
             _targetCharacter = (_targetEntry.Value ?? "").Trim();
             _grantRequested = NecromancyPolicy.ShouldGrantCharacter(_targetCharacter, _grantedEntry.Value);
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWNecromancy.log");
@@ -2266,6 +2268,7 @@ namespace Necromancy
             catch (Exception e) { BreakTeleportHolds(e); }
             LogMinionFollow(__0);
             LogMinionSink(__0);
+            CorrectSunkMinions(__0);
         }
 
         private static unsafe void LogMinionFollow(Frame f)
