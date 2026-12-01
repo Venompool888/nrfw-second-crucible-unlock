@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.24.0";
+        internal const string Version = "0.24.0-t029.1";
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus
@@ -196,6 +196,7 @@ namespace Necromancy
         internal const long RaiseMinionRune = 2160606268309502004;   // raiseMinion: fixed npcRisenWildlingSwordA
         internal const long ReviveRune = 565977864064423183;         // revive: UseCorpseNpcType=true
         internal const long HealMinionsRune = 4408421902141782894;   // healMinions: flat heal 50
+        internal const long RaiseMinionAction = 22455697660660456;
         internal const long ReviveAction = 943531419627853566;
 
         // Tome of Healing (治疗宝典): WeaponStaticData offhand, HandType 4, ThomasApproved=false, no loot/vendor/recipe source.
