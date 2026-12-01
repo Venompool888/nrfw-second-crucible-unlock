@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\CrucibleUnlock\CrucibleExpansionConfig.cs" Link="CrucibleExpansionConfig.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\ArenaF1Policy.cs" Link="ArenaF1Policy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\HiddenBoonPolicy.cs" Link="HiddenBoonPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\FifthTrialPolicy.cs" Link="FifthTrialPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\KeepersCoordinatorPolicy.cs" Link="KeepersCoordinatorPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\RitualViewPolicy.cs" Link="RitualViewPolicy.cs" />
+  </ItemGroup>
+</Project>

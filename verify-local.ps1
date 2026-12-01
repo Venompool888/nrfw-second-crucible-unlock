@@ -28,6 +28,7 @@ RunSdk @('build',(Join-Path $base 'src/Necromancy/Necromancy.csproj'),'-c','Rele
 RunSdk @('run','--project',(Join-Path $base 'tests/RuntimePolicyTests/RuntimePolicyTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/BowgunRepairTests/BowgunRepairTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj'),'-c','Release')
+RunSdk @('run','--project',(Join-Path $base 'tests/CrucibleExpansionTests/CrucibleExpansionTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyReactionTests/NecromancyReactionTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyBossRuneTests/NecromancyBossRuneTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyLookTests/NecromancyLookTests.csproj'),'-c','Release')
@@ -38,4 +39,5 @@ $necromancy = Join-Path $base 'src/Necromancy/bin/Release/NRFWNecromancy.dll'
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
 RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
-'PASS: 3 plugin builds, managed policy/unit test suites, and 3 PE metadata audits (no hash enforcement).'
+RunSdk @('run','--project',(Join-Path $base 'tools/CrucibleExpansionHookAudit/CrucibleExpansionHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
+'PASS: 3 plugin builds, managed policy/unit test suites, and 4 PE metadata audits (no hash enforcement).'

@@ -84,9 +84,11 @@ namespace CrucibleUnlock
                 string bowlName = bowl?.Data?.Name;
                 bool third = bowlName == "thirdStatueBowlInteraction";
                 bool fourth = bowlName == FourthTrialPolicy.BowlName;
+                bool fifth = bowlName == FifthTrialPolicy.BowlName;
                 bool thirdReady = third && ThirdTrialEntry.CurrentViewsReady;
                 bool fourthReady = fourth && FourthTrialEntry.Enabled;
-                if (bowl == null || (bowlName != "secondStatueBowlInteraction" && !thirdReady && !fourthReady) ||
+                bool fifthReady = fifth && FifthTrialEntry.Enabled;
+                if (bowl == null || (bowlName != "secondStatueBowlInteraction" && !thirdReady && !fourthReady && !fifthReady) ||
                     bowl.DataAsset.Id.Value != RitualViewPolicy.BowlDataGuid || !bowl.IsBoundToEntity) return;
 
                 GeneralInteractableView first = null;
@@ -98,14 +100,17 @@ namespace CrucibleUnlock
                 if (statues == null) throw new InvalidOperationException("Missing statue hierarchy");
                 count = FindOfferingTemplate(statues, out first, out template);
                 bool sameScene = first != null && first.gameObject.scene.handle == bowl.gameObject.scene.handle;
-                bool allowed = fourth
-                    ? RitualViewPolicy.ShouldCreateFourth(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
-                        bowl.IsBoundToEntity, count, sameScene, fourthReady)
-                    : third
-                        ? RitualViewPolicy.ShouldCreateThird(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
-                            bowl.IsBoundToEntity, count, sameScene, thirdReady)
-                        : RitualViewPolicy.ShouldCreate(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
-                            bowl.IsBoundToEntity, count, sameScene);
+                bool allowed = fifth
+                    ? RitualViewPolicy.ShouldCreateFifth(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
+                        bowl.IsBoundToEntity, count, sameScene, fifthReady)
+                    : fourth
+                        ? RitualViewPolicy.ShouldCreateFourth(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
+                            bowl.IsBoundToEntity, count, sameScene, fourthReady)
+                        : third
+                            ? RitualViewPolicy.ShouldCreateThird(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
+                                bowl.IsBoundToEntity, count, sameScene, thirdReady)
+                            : RitualViewPolicy.ShouldCreate(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
+                                bowl.IsBoundToEntity, count, sameScene);
                 if (!allowed) throw new InvalidOperationException("Offering template count=" + count);
 
                 stage = "copy-resolver";
@@ -117,7 +122,7 @@ namespace CrucibleUnlock
 
                 // Keep the new hierarchy inactive until every external reference is retargeted.
                 stage = "parent-inactive-root";
-                root = new GameObject(fourth ? "NRFW_FourthBowlOffering" : third ? "NRFW_ThirdBowlOffering" : "NRFW_SecondBowlOffering");
+                root = new GameObject(fifth ? "NRFW_FifthBowlOffering" : fourth ? "NRFW_FourthBowlOffering" : third ? "NRFW_ThirdBowlOffering" : "NRFW_SecondBowlOffering");
                 root.SetActive(false);
                 // Moon's Unity build only exports the three-argument overload; the two-argument
                 // generated method is a literal NotSupportedException (unstripping failed) stub.
@@ -153,7 +158,7 @@ namespace CrucibleUnlock
                 }
                 stage = "adapt-blood-route";
                 bool bloodAligned;
-                if (fourth)
+                if (fourth || fifth)
                 {
                     for (int decalIndex = 0; decalIndex < decals.Count; ++decalIndex)
                         if (decals[decalIndex] != null) decals[decalIndex].SetActive(false);
