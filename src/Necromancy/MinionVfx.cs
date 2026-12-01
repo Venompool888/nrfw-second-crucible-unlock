@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.Forsaken;
 using UnityEngine;
+using GibSystem = Il2CppMoon.Forsaken.Effects.GibSystem;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 
@@ -20,7 +21,7 @@ namespace Necromancy
         private static Transform _vfxStagingHost;
         private static AsyncOperationHandle<GameObject> _vfxHandle;
         private static bool _vfxLoading, _vfxExhausted;
-        private static int _vfxKeyIndex, _idTintColor, _vfxAttachLogs, _vfxCleanupLogs, _vfxWarnLogs;
+        private static int _vfxKeyIndex, _idTintColor, _vfxAttachLogs, _vfxCleanupLogs, _vfxWarnLogs, _vfxGibLogs;
 
         private static Transform GetVfxStagingHost()
         {
@@ -341,9 +342,63 @@ namespace Necromancy
             toPlay.Add((label, ps));
         }
 
+        // T-048: once a minion is hit, native GibSystem.m_allBones holds every Transform under its
+        // skeleton, these clones included. Destroying the clones left dead entries there, so every later
+        // melee hit on the minion threw in GibSystem.MarkWound (122 exceptions in 26 s online) until the
+        // native ProblemWatchDog quit the game. Drop the clones (and anything already dead) first.
+        private static void ForgetVfxInGibSystems(LookState state)
+        {
+            var owned = new HashSet<IntPtr>();
+            var gibs = new Dictionary<IntPtr, GibSystem>();
+            void AddGibs(Il2CppArrayBase<GibSystem> found)
+            {
+                if (found == null) return;
+                foreach (var gib in found)
+                    if (gib != null) gibs[gib.Pointer] = gib;
+            }
+
+            foreach (var clone in state.VfxClones)
+            {
+                if (clone == null) continue;
+                var transforms = clone.GetComponentsInChildren<Transform>(true);
+                if (transforms != null)
+                    foreach (var t in transforms)
+                        if (t != null) owned.Add(t.Pointer);
+                var bone = clone.transform.parent;
+                if (bone != null) AddGibs(bone.GetComponentsInParent<GibSystem>(true));
+            }
+            if (owned.Count == 0) return;
+            var view = state.Component != null ? state.Component.m_entityView : null;
+            if (view != null) AddGibs(view.GetComponentsInChildren<GibSystem>(true));
+
+            int removed = 0, dead = 0;
+            foreach (var gib in gibs.Values)
+            {
+                var bones = gib.m_allBones;
+                if (bones == null || bones.Count == 0) continue;
+                var snapshot = new List<(IntPtr Pointer, bool Alive)>(bones.Count);
+                for (int i = 0; i < bones.Count; ++i)
+                {
+                    var bone = bones[i];
+                    // Unity's == reports a destroyed Transform as null while the wrapper still exists.
+                    snapshot.Add(bone is null ? (IntPtr.Zero, false) : (bone.Pointer, bone != null));
+                }
+                foreach (int i in MinionLookPolicy.GibBoneRemovals(snapshot, owned))
+                {
+                    if (!snapshot[i].Alive) ++dead;
+                    bones.RemoveAt(i);
+                    ++removed;
+                }
+            }
+            if (removed > 0 && ++_vfxGibLogs <= 150 && state.Component != null)
+                Write($"look vfx GIB-FORGET go={state.Component.gameObject.name} gibSystems={gibs.Count} removed={removed} alreadyDead={dead}");
+        }
+
         private static void CleanupMinionVfx(LookState state)
         {
             int clones = 0, mats = 0;
+            try { ForgetVfxInGibSystems(state); }
+            catch (Exception e) { Error("look vfx gib forget", e); }
             foreach (var clone in state.VfxClones)
             {
                 if (clone == null) continue;
