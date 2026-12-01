@@ -62,10 +62,13 @@ namespace CrucibleUnlock
     internal static class Boundary
     {
         public static readonly List<string> Calls = new List<string>();
-        public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth;
+        public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectHeal, RejectGate;
         public static int ConfiguredWeaponClass;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; ConfiguredWeaponClass = -1; }
+        {
+            Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false;
+            RejectHeal = false; RejectGate = false; ConfiguredWeaponClass = -1;
+        }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -170,6 +173,24 @@ namespace CrucibleUnlock
         public static void Install() { Boundary.Install("fourth-runtime"); }
         public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
+    }
+    internal static class FloorShufflerHeal
+    {
+        public static void Install()
+        {
+            Boundary.Install("floor-shuffler-heal");
+            if (Boundary.RejectHeal) throw new InvalidOperationException("fixture heal installation failed");
+        }
+        public static void StopWithoutNativeReads() { Boundary.Install("floor-shuffler-stop"); }
+    }
+    internal static class OfferingGate
+    {
+        public static void Install()
+        {
+            Boundary.Install("offering-gate");
+            if (Boundary.RejectGate) throw new InvalidOperationException("fixture gate installation failed");
+        }
+        public static void StopWithoutNativeReads() { Boundary.Install("offering-gate-stop"); }
     }
     internal static class BowgunInputRepair
     {
