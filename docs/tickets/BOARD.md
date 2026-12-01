@@ -15,7 +15,13 @@
 
 ## 进行中（0）
 
-## 测试中（0）
+## 测试中（3）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-034](T-034.md) | [#61](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/61) | bug | P1 | 启动 | PR #55 合测包在献祭辅助方法预编译时退出 |
+| [T-031](T-031.md) | [#54](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/54) | bug | P2 | necromancy | 活随从短暂失去幽魂外观（0.25.0-t031.2，暂不安装） |
+| [T-033](T-033.md) | [#57](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/57) | bug | P2 | broken-vow | 背誓人盾砸地的地面图案淡出后仍会周期扣血 |
 
 ## 搁置（1）
 

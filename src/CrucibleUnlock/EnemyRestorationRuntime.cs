@@ -59,7 +59,7 @@ namespace CrucibleUnlock
                 lock (ViewSnapshotGate) ViewSnapshots.Clear();
                 _enabled = true;
                 TrialRepairLog.Write("[enemy-restoration] installed; profiles=" + catalog.Profiles.Length +
-                    "; build=" + catalog.SteamBuildId + "; qdb SHA256 match; spawn wiring deferred");
+                    "; build=" + catalog.SteamBuildId + "; QDB size matches; spawn wiring deferred");
             }
             catch
             {

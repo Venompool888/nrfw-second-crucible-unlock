@@ -36,6 +36,9 @@ namespace Necromancy
 
     internal static class MinionLookPolicy
     {
+        internal static bool KeepTintOnRemove(bool ghost, bool disabling, bool live, ulong owner, ulong binding, bool confirmed) =>
+            ghost && !disabling && live && owner != 0 && owner == binding && confirmed;
+
         private static readonly MinionLookProfile Raise = new(
             new(0.40f, 0.70f, 0.58f, 1f),
             new(0.02f, 0.12f, 0.07f, 0.48f),

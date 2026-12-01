@@ -6,6 +6,8 @@ using System.Reflection.Metadata.Ecma335;
 var provider=new Names();
 const string Q="Il2CppQuantum.";
 var hooks=new[] {
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","BindToEntity","Void",new[]{Q+"Frame",Q+"EntityRef","Il2CppMoon.ViewSynchronization.EntityViewState"},"BrokenVowGroundMark","AfterBind",false),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","UnbindFromEntity","Void",Array.Empty<string>(),"BrokenVowGroundMark","BeforeUnbind",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"InitializeContentSystem","OnInit","Void",new[]{Q+"Frame"},"ThirdTrialRuntime","AfterInit",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Playmode.InitializeQuantumAssetDatabase","InitializeResourceManager","Void",new[]{"Il2CppMoon.TheLoop.ViewFrame"},"EnemyRestorationRuntime","BeforeResourceManagerReset",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"QuestAPI","IsQuestStepComplete","System.Boolean",new[]{Q+"Frame",Q+"AssetRefGameQuestStepData"},"ThirdTrialEntry","QuestPrefix",true),

@@ -61,6 +61,7 @@ internal static class Program
         RitualBloodRouteDataTests.Run();
         BossTraceDropTests.Run();
         BrokenVowBossPolicyTests.Run();
+        BrokenVowGroundMarkTests.Run();
         BrokenVowCompletePolicyTests.Run();
         FourthTrialPolicyTests.Run();
         EchoCapPolicyTests.Run();

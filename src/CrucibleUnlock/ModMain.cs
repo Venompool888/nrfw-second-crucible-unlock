@@ -128,7 +128,7 @@ namespace CrucibleUnlock
         {
             try
             {
-                // Keep the existing build/hash guard before every repair installation.
+                // Keep the public build guard before every repair installation.
                 // Legacy preference keys cannot select probe mode or disable accepted repairs.
                 BuildGuard.Verify(_baseDirectory, message => LoggerInstance.Msg(message));
                 try { BossTraceDropApi.SetAmount(_bossTraceDropAmount.Value); }
@@ -196,6 +196,9 @@ namespace CrucibleUnlock
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
+                // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
+                LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
+                BrokenVowGroundMark.Install();
                 LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
             }
             catch (Exception error)
@@ -232,6 +235,7 @@ namespace CrucibleUnlock
         {
             if (_phase2RepairActive) WarrickPhase2TargetRepair.Tick();
             if (_motionActive) BossMotionTrace.LateUpdate();
+            BrokenVowGroundMark.Tick();
         }
 
         private void StartMotionTrace()
