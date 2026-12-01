@@ -296,11 +296,14 @@ namespace CrucibleUnlock
 
         // Future spawn code must request the NPC from its current simulation
         // callback frame. This never constructs entities or retains a Frame.
+        // T-043: Frame content only. Unity view readiness and this module's
+        // view-side enabled flag are process-local and never decide a spawn.
         public static bool TryGetNpc(Frame frame, string key, out AssetRefNpcData npc)
         {
             npc = default;
-            if (!IsSimulationViewsReady(frame) || key == null) return false;
-            foreach (var profile in _catalog.Profiles)
+            var catalog = _catalog;
+            if (frame == null || key == null || catalog?.Profiles == null) return false;
+            foreach (var profile in catalog.Profiles)
             {
                 if (!string.Equals(profile.Key, key, StringComparison.Ordinal)) continue;
                 var asset = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = profile.NpcGuid });

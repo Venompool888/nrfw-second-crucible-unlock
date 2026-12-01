@@ -45,14 +45,14 @@ static class Program
                 Add(new EntityData(),p.HostGuid);Add(new EntityViewData(),p.ViewGuid);
                 if(p.IsGeneric)
                 {
-                    Add(new GenericBossAiControllerData(),p.ControllerGuid);
+                    Add(new GenericBossAiControllerData{Path=p.Path("controller")},p.ControllerGuid);
                 }
                 else
                 {
-                    var ai=new HumanoidEnemyAiControllerData{Weapon=new(){Id=new(){Value=p.EffectiveMainWeaponGuid}},OffHandItem=new(){Id=new(){Value=p.EffectiveOffhandWeaponGuid}}};
+                    var ai=new HumanoidEnemyAiControllerData{Path=p.Path("controller"),Weapon=new(){Id=new(){Value=p.EffectiveMainWeaponGuid}},OffHandItem=new(){Id=new(){Value=p.EffectiveOffhandWeaponGuid}}};
                     Add(ai,p.ControllerGuid);Add(new EnemyWeaponData(),ai.Weapon.Id.Value);if(ai.OffHandItem.Id.Value!=0)Add(new EnemyWeaponData(),ai.OffHandItem.Id.Value);
                 }
-                var npc=new NpcData{CharacterType=p.CharacterType,CharacterVersion=p.Index+20};
+                var npc=new NpcData{Path=p.Path("npc"),CharacterType=p.CharacterType,CharacterVersion=p.Index+20};
                 npc.Export.EntityData.Id=new(){Value=p.HostGuid};npc.Export.Controller.Id=new(){Value=p.ControllerGuid};npc.Export.EntityView.Id=new(){Value=p.ViewGuid};npc.Export.TeamData.Id=new(){Value=p.TeamGuid};Add(npc,p.NpcGuid);
             }
             foreach(var s in Rooms.Stages){Add(new InfiniteDungeonFloorData(),s.FloorGuid);foreach(long id in s.EntryNuggetGuids)Add(new NuggetData(),id);}
@@ -126,30 +126,42 @@ static class Program
         int writes=f.Frame.InstanceDataStorage.Writes,adds=f.Frame.PlaylistAdds,trees=f.Frame.TreeBuilds,blocks=f.Frame.BlockBuilds;f.Init();
         Check(f.Frame.InstanceDataStorage.Writes==writes&&f.Frame.PlaylistAdds==adds&&f.Frame.TreeBuilds==trees&&f.Frame.BlockBuilds==blocks&&ThirdTrialRuntime.IsFrameReady(f.Frame),"repeat OnInit no duplicate writes");
         Check(EnemyRestorationRuntime.Publications==1,"repeat complete bootstrap does not duplicate published snapshot");
-        EnemyRestorationRuntime.CurrentViewsReady=false;Check(!ThirdTrialRuntime.IsFrameReady(f.Frame)&&ThirdTrialRuntime.ResolveReadyPlaylist(f.Frame)==null,"all current views gate");
-        EnemyRestorationRuntime.CurrentViewsReady=true;Check(ReferenceEquals(ThirdTrialRuntime.ResolveReadyPlaylist(f.Frame),p),"exact ready private source");
-        var other=new Frame();foreach(var a in f.Frame.Assets)other.Assets[a.Key]=a.Value;foreach(var a in f.Frame.DynamicAssetDB.Assets)other.DynamicAssetDB.Assets[a.Key]=a.Value;
-        Check(!ThirdTrialRuntime.IsFrameReady(other),"another storage identity not initialized");other.InstanceDataStorage=f.Frame.InstanceDataStorage;
-        Check(!ThirdTrialRuntime.IsFrameReady(other),"retired/different manager cannot borrow initialized storage and current ready flag");
-        other.Context.ResourceManager=f.Frame.Context.ResourceManager;
+        // T-043: Unity view state and resource-manager identity are not simulation inputs.
+        EnemyRestorationRuntime.CurrentViewsReady=false;EnemyRestorationRuntime.CurrentManager=null;Next(f.Frame);
+        Check(ThirdTrialRuntime.IsFrameReady(f.Frame)&&ReferenceEquals(ThirdTrialRuntime.ResolveReadyPlaylist(f.Frame),p),"views not ready: readiness unchanged");
+        f.Frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
+        Check((bool)Invoke("BeforeRuleUpdate",f.Frame)&&ThirdTrialRuntime.TryGetNpc(f.Frame,f.Catalog.Profiles[3].Key,out _),"views not ready: private rule update and NPC lookup unchanged");
+        EnemyRestorationRuntime.CurrentViewsReady=true;EnemyRestorationRuntime.CurrentManager=f.Frame.Context.ResourceManager;Next(f.Frame);
+        Check(ReferenceEquals(ThirdTrialRuntime.ResolveReadyPlaylist(f.Frame),p),"exact ready private source");
+        var other=new Frame{Number=5000};foreach(var a in f.Frame.Assets)other.Assets[a.Key]=a.Value;foreach(var a in f.Frame.DynamicAssetDB.Assets)other.DynamicAssetDB.Assets[a.Key]=a.Value;
+        Check(!ThirdTrialRuntime.IsFrameReady(other),"Frame resolving an empty InstanceDataStorage is not ready (content: storage NPC missing)");
+        other.InstanceDataStorage=f.Frame.InstanceDataStorage;Next(other);
+        Check(ThirdTrialRuntime.IsFrameReady(other),"resource-manager identity irrelevant once Frame content matches");
+        other.Context.ResourceManager=f.Frame.Context.ResourceManager;Next(other);
         Check(ThirdTrialRuntime.IsFrameReady(other),"same initialized storage valid for another Frame");
         foreach(var profile in f.Catalog.Profiles)foreach(long id in new[]{profile.NpcGuid,profile.ControllerGuid})
         {
-            var a=f.Frame.DynamicAssetDB.Assets[id];f.Frame.DynamicAssetDB.Assets.Remove(id);
+            var a=f.Frame.DynamicAssetDB.Assets[id];f.Frame.DynamicAssetDB.Assets.Remove(id);Next(f.Frame);
             Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"every profile dynamic NPC/controller gate");f.Frame.DynamicAssetDB.Assets[id]=a;
         }
+        Next(f.Frame);Check(ThirdTrialRuntime.IsFrameReady(f.Frame),"restored graph ready again");
+        Snapshots(f,p);
         Check(ThirdTrialRuntime.TryGetNpc(f.Frame,f.Catalog.Profiles[0].Key,out var npc)&&npc.Id.Value==f.Catalog.Profiles[0].NpcGuid,"actual TryGetNpc ready graph");
         var lastReady=f.Catalog.Profiles[9];var cached=f.Frame.InstanceDataStorage.m_storageNpcData;
         int cachedIndex=cached.m_lookup[lastReady.NpcGuid]-1;var cachedNpc=cached.m_storage[cachedIndex];
-        cached.m_storage[cachedIndex]=new NpcData{Guid=new(){Value=lastReady.NpcGuid}};
-        Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"same GUID foreign cached NPC pointer cannot grant readiness");cached.m_storage[cachedIndex]=cachedNpc;
+        cached.m_storage[cachedIndex]=new NpcData{Guid=new(){Value=lastReady.NpcGuid}};Next(f.Frame);
+        Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"same GUID but different content in the storage slot cannot grant readiness");
+        cached.m_storage[cachedIndex]=(NpcData)FakeSerializer.CopyOf(cachedNpc);Next(f.Frame);
+        Check(ThirdTrialRuntime.IsFrameReady(f.Frame),"content-equal storage object with another identity is ready");
+        cached.m_storage[cachedIndex]=cachedNpc;
         var blockSlot=f.Frame.InstanceDataStorage.m_storageRuntimeNpcAttachments;int blockIndex=blockSlot.m_lookup[lastReady.NpcGuid];
-        blockSlot.m_lookup.Remove(lastReady.NpcGuid);Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"missing tenth runtime block prevents readiness");blockSlot.m_lookup[lastReady.NpcGuid]=blockIndex;
+        blockSlot.m_lookup.Remove(lastReady.NpcGuid);Next(f.Frame);Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"missing tenth runtime block prevents readiness");blockSlot.m_lookup[lastReady.NpcGuid]=blockIndex;
         var treeSlot=f.Frame.InstanceDataStorage.m_storageTree;var tree=treeSlot.m_storage[treeSlot.m_lookup[lastReady.ControllerGuid]-1];
-        var owner=tree.OwnerGuid;tree.OwnerGuid=default;Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"tenth tree requires exact owner");tree.OwnerGuid=owner;
+        var owner=tree.OwnerGuid;tree.OwnerGuid=default;Next(f.Frame);Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"tenth tree requires exact owner");tree.OwnerGuid=owner;
+        Next(f.Frame);Check(ThirdTrialRuntime.IsFrameReady(f.Frame),"restored after storage mutations");
         var badOrder=new Fixture();badOrder.Catalog.Profiles[0].Key="unexpected_profile_key";
         bool orderRejected=false;try{badOrder.Install();}catch(InvalidOperationException){orderRejected=true;}Check(orderRejected&&!ThirdTrialRuntime.Enabled&&badOrder.Frame.InstanceDataStorage.Writes==0,"profile set mismatch before initialization");
-        foreach(string failure in new[]{"assets","npc","weapon","weaponGet","npcExport","tree","emptyTree","rootTree","treeAdd","blocks","blockMismatch","typeMismatch","versionMismatch","zeroInteraction","zeroSpawner","blockAdd","blockAddAfterInsert","template","clone","sameClone","cloneCount","reward","floor","nugget","spawn","foreign","sameShapeForeign","playlistAdd","afterAdd","readback","pointerReadback","lootFlag","healingFlag","experienceFlag","respite","publish"})
+        foreach(string failure in new[]{"assets","npc","weapon","weaponGet","npcExport","tree","emptyTree","rootTree","treeAdd","blocks","blockMismatch","typeMismatch","versionMismatch","zeroInteraction","zeroSpawner","blockAdd","blockAddAfterInsert","template","clone","sameClone","cloneCount","reward","floor","nugget","spawn","foreign","playlistAdd","afterAdd","readback","pointerReadback","lootFlag","healingFlag","experienceFlag","respite","publish"})
         {
             var b=new Fixture();var last=b.Catalog.Profiles[9];
             switch(failure)
@@ -181,9 +193,6 @@ static class Program
                 case "nugget":b.Frame.Assets.Remove(b.Rooms.Stages[6].EntryNuggetGuids[^1]);break;
                 case "spawn":b.Frame.Assets.Remove(ThirdTrialPolicy.SpawnPointGuid);break;
                 case "foreign":b.Frame.DynamicAssetDB.Assets.Add(ThirdTrialPolicy.PlaylistGuid,new InfiniteDungeonPlaylist{Guid=new(){Value=ThirdTrialPolicy.PlaylistGuid},Path="foreign"});break;
-                case "sameShapeForeign":
-                    var restored=p.Copy();Check(Snapshot(restored)==Snapshot(p)&&restored.Pointer!=p.Pointer,"deserialized foreign blob matches complete own shape but has new identity");
-                    b.Frame.DynamicAssetDB.Assets.Add(ThirdTrialPolicy.PlaylistGuid,restored);break;
                 case "playlistAdd":b.Frame.FailPlaylistAdd=true;break;
                 case "afterAdd":b.Frame.FailPlaylistAfterAdd=true;break;
                 case "readback":b.Frame.WrongPlaylistReadback=true;break;
@@ -205,8 +214,145 @@ static class Program
         var failedRepeat=new Fixture();failedRepeat.Install();failedRepeat.Init();failedRepeat.FailAssets=true;failedRepeat.Init();
         Check(!ThirdTrialRuntime.Enabled&&!ThirdTrialRuntime.IsFrameReady(failedRepeat.Frame)&&EnemyRestorationRuntime.Publications==1,
             "Failed repeated bootstrap does not republish or grant readiness from a prior snapshot");
+        AdoptsContentEqualPlaylist(p);
+        SelfTest();
+        FourthRuntime();
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a=>a.GetName().Name.StartsWith("Il2Cpp")||a.GetName().Name.StartsWith("Unity")),"no native/game assemblies loaded");
-        Console.WriteLine("Actual ThirdTrialRuntime source managed tests passed: "+checks+"; no game DLL references or execution.");
+        Console.WriteLine("Actual ThirdTrialRuntime/FourthTrialRuntime source managed tests passed: "+checks+"; no game DLL references or execution.");
+    }
+    // T-043 helpers. A new frame number models the next simulated frame; the readiness
+    // memo is keyed by (OnInit generation, Number, IsVerified), never by object identity.
+    static void Next(Frame frame)=>frame.Number++;
+    static int Logs(string text)=>TrialRepairLog.Messages.Count(m=>m.Contains(text));
+    static string Last(string text)=>TrialRepairLog.Messages.LastOrDefault(m=>m.Contains(text))??"";
+    static string DigestOf(string line){int i=line.IndexOf("digest=",StringComparison.Ordinal);return i<0?"":line.Substring(i+7,16);}
+    // Models a Frame rebuilt by Frame.Deserialize / MoonOverrideSerialize: the same
+    // per-game InstanceDataStorage, every dynamic asset a content-equal NEW object.
+    static Frame SnapshotOf(Frame source,int number,bool verified,Func<AssetObject,AssetObject> copy=null)
+    {
+        var snap=new Frame{Number=number,IsVerified=verified,InstanceDataStorage=source.InstanceDataStorage};
+        foreach(var a in source.Assets)snap.Assets[a.Key]=a.Value;
+        foreach(var a in source.DynamicAssetDB.Assets)snap.DynamicAssetDB.Assets[a.Key]=(copy??FakeSerializer.CopyOf)(a.Value);
+        return snap;
+    }
+    static Func<AssetObject,AssetObject> Changed(Action<AssetObject> change)=>a=>{var c=FakeSerializer.CopyOf(a);change(c);return c;};
+
+    static void Snapshots(Fixture f,InfiniteDungeonPlaylist own)
+    {
+        var snap=SnapshotOf(f.Frame,7000,false);
+        var copy=(InfiniteDungeonPlaylist)snap.DynamicAssetDB.Assets[ThirdTrialPolicy.PlaylistGuid];
+        Check(snap.DynamicAssetDB.Assets.All(a=>a.Value.Pointer!=f.Frame.DynamicAssetDB.Assets[a.Key].Pointer)&&copy.Pointer!=own.Pointer,
+            "snapshot Frame holds a new object for every dynamic asset");
+        Check(ThirdTrialRuntime.IsFrameReady(snap)&&ReferenceEquals(ThirdTrialRuntime.ResolveReadyPlaylist(snap),copy),
+            "rebuilt (online) Frame is ready and remaps to its own copy");
+        var last=f.Catalog.Profiles[13];
+        Check(ThirdTrialRuntime.TryGetNpc(snap,last.Key,out var npc)&&npc.Id.Value==last.NpcGuid,"rebuilt Frame exposes the restored NPC by GUID");
+        Check(Logs("[third-entry] READY (content)")==0,"predicted frames are not logged");
+        Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7001,true))&&ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7002,true)),"verified rebuilt Frames ready");
+        string ready=Last("[third-entry] READY (content)");
+        Check(Logs("[third-entry] READY (content)")==1&&ready.Contains("frame=7001")&&DigestOf(ready).Length==16,"verified READY logged once with frame and digest");
+        Check(DigestOf(ready)==DigestOf(Last("[third-trial] SIMULATION READY")),"OnInit original and rebuilt copy produce the same content digest");
+        var foreign=SnapshotOf(f.Frame,7003,true,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.SpawnPoint=new(){Id=new(){Value=1}};}));
+        Check(!ThirdTrialRuntime.IsFrameReady(foreign)&&ThirdTrialRuntime.ResolveReadyPlaylist(foreign)==null&&!ThirdTrialRuntime.TryGetNpc(foreign,last.Key,out _),
+            "content-different Frame fails closed");
+        Check(Logs("[third-entry] FOREIGN (content mismatch) field=SpawnPoint")==1&&Last("[third-entry] FOREIGN").Contains("frame=7003"),"FOREIGN logged with the field");
+        var npcForeign=SnapshotOf(f.Frame,7004,true,Changed(a=>{if(a is NpcData n&&n.Guid.Value==last.NpcGuid)n.Export.EntityData.Id=new(){Value=1};}));
+        Check(!ThirdTrialRuntime.IsFrameReady(npcForeign)&&Last("[third-entry] FOREIGN").Contains("field=Npc["+last.Key+"].EntityData"),"restored NPC content compared by GUID refs");
+        var absent=SnapshotOf(f.Frame,7005,true);absent.DynamicAssetDB.Assets.Remove(ThirdTrialPolicy.PlaylistGuid);
+        Check(!ThirdTrialRuntime.IsFrameReady(absent)&&Logs("[third-entry] WAIT (absent)")==1,"absent private playlist fails closed and logs WAIT (absent)");
+        int count=TrialRepairLog.Messages.Count;
+        Check(!ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7006,false,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.Path="x";})))&&TrialRepairLog.Messages.Count==count,
+            "predicted foreign Frame fails closed without logging");
+        Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7007,true))&&Logs("[third-entry] READY (content)")==2,"return to READY is a logged state change");
+        Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7007,true,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.Path="x";}))),
+            "memo: a frame with the same Number/IsVerified is answered from the per-frame memo (content is fixed within a game)");
+        f.Frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
+        foreach(var frame in new[]{snap,foreign,absent})
+            Check((bool)Invoke("BeforeRuleUpdate",frame),"rule update depends on module state only, not on views or this Frame's readiness");
+    }
+
+    static void AdoptsContentEqualPlaylist(InfiniteDungeonPlaylist own)
+    {
+        var b=new Fixture();var restored=own.Copy();
+        b.Frame.DynamicAssetDB.Assets.Add(ThirdTrialPolicy.PlaylistGuid,restored);
+        b.Install();b.Init();
+        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(b.Frame)&&b.Frame.PlaylistAdds==0&&ReferenceEquals(ThirdTrialRuntime.ResolveReadyPlaylist(b.Frame),restored),
+            "content-equal private playlist already in the Frame is adopted without a second AddAsset");
+        Check(Logs("[third-trial] private playlist already in this Frame with equal content")>=1,"adoption logged");
+    }
+
+    static void SelfTest()
+    {
+        var ok=new Fixture();ok.Install();ok.Init();
+        Check(Last("[third-trial] ONLINE-COPY CHECK").Contains("ONLINE-COPY CHECK ok;")&&Last("[third-trial] SIMULATION READY").Contains("predicate=strict"),
+            "self-test: serializer copies keep every compared field");
+        Check(ok.Frame.Context.AssetSerializer.Written.Count(x=>!FakeSerializer.IsTemplate(x))==29,"self-test round-trips the playlist plus 14 NPC and 14 controller assets");
+        Check(Last("[third-trial] SIMULATION READY").Contains("storageIndex digest="),"storage indices logged at OnInit for peer comparison");
+        var noPath=new Fixture();noPath.Frame.Context.AssetSerializer.DropPath=true;noPath.Install();noPath.Init();
+        Check(ThirdTrialRuntime.Enabled&&Last("[third-trial] ONLINE-COPY CHECK").Contains("Path dropped")&&Last("[third-trial] SIMULATION READY").Contains("predicate=without-path"),
+            "self-test: Path not kept -> Path dropped from the predicate");
+        Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(noPath.Frame,100,false,Changed(a=>a.Path=null))),"Path-less online copies ready after the Path drop");
+        var lost=new Fixture();lost.Frame.Context.AssetSerializer.DropSpawnPoint=true;lost.Install();lost.Init();
+        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(lost.Frame)&&Last("[third-trial] ONLINE-COPY CHECK").Contains("FAILED field=SpawnPoint"),
+            "self-test failure names the field; offline Frame unaffected");
+        Check(!ThirdTrialRuntime.IsFrameReady(SnapshotOf(lost.Frame,100,false,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.SpawnPoint=default;}))),
+            "copy that lost a compared field fails closed");
+        var broken=new Fixture();broken.Frame.Context.AssetSerializer.FailSelfTest=true;broken.Install();broken.Init();
+        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(broken.Frame)&&Last("[third-trial] ONLINE-COPY CHECK").Contains("FAILED exception="),
+            "self-test exception never fails initialization");
+    }
+
+    sealed class FourthFixture
+    {
+        public readonly Frame Frame=new();public readonly InfiniteDungeonPlaylist Original=Template();
+        public FourthFixture()
+        {
+            void Add(AssetObject a,long id){a.Guid=new(){Value=id};Frame.Assets[id]=a;}
+            Add(new InfiniteDungeonFloorData(),FourthTrialPolicy.BossFloorGuid);
+            Add(new NuggetData(),FourthTrialPolicy.ExecutionerNuggetGuid);
+            Add(new WorldSpawnPointData(),FourthTrialPolicy.SpawnPointGuid);
+            Frame.Context.ResourceManager.Assets.Add(FourthTrialPolicy.TemplatePlaylistGuid,Original);
+        }
+        public void Init()=>typeof(FourthTrialRuntime).GetMethod("AfterInit",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{Frame});
+        public InfiniteDungeonPlaylist Private=>Frame.DynamicAssetDB.FindAsset(new(){Value=FourthTrialPolicy.PrivatePlaylistGuid})?.TryCast<InfiniteDungeonPlaylist>();
+    }
+
+    static void FourthRuntime()
+    {
+        FourthTrialRuntime.StopWithoutNativeReads();FourthTrialRuntime.Install();
+        Check(TrialRepairLog.Hooks.Any(h=>h.PatchType==typeof(FourthTrialRuntime)&&h.Postfix=="AfterInit"&&h.TargetType==typeof(InitializeContentSystem)),"fourth: OnInit postfix registered");
+        var f=new FourthFixture();string source=Snapshot(f.Original);f.Init();var p=f.Private;
+        Check(FourthTrialRuntime.Enabled&&FourthTrialRuntime.IsFrameReady(f.Frame)&&f.Frame.FourthPlaylistAdds==1&&p!=null&&p.Pointer!=f.Original.Pointer,"fourth: OnInit registers a clone and is ready");
+        Check(p.Entries.Count==2&&(int)p.PlaylistType==2&&p.SpawnPoint.Id.Value==FourthTrialPolicy.SpawnPointGuid&&p.Path==FourthTrialPolicy.Path&&
+              !p.Entries[0].RandomizedFromType&&(int)p.Entries[0].FloorType==4&&p.Entries[0].SpecificFloor.Id.Value==FourthTrialPolicy.BossFloorGuid&&
+              p.Entries[0].Nuggets.Length==1&&p.Entries[0].Nuggets[0].Id.Value==FourthTrialPolicy.ExecutionerNuggetGuid&&
+              p.Entries[1].RandomizedFromType&&(int)p.Entries[1].FloorType==4&&p.RespiteRoomRange.X==0&&p.RespiteRoomRange.Y==0&&Snapshot(f.Original)==source,
+            "fourth: Broken Vow BossRush + native reward; template untouched");
+        Check(Last("[fourth-trial] ONLINE-COPY CHECK").Contains("ok;")&&DigestOf(Last("[fourth-trial] SIMULATION READY")).Length==16,"fourth: self-test ok and digest logged");
+        var snap=SnapshotOf(f.Frame,10,true);var copy=snap.DynamicAssetDB.FindAsset(new(){Value=FourthTrialPolicy.PrivatePlaylistGuid});
+        Check(copy.Pointer!=p.Pointer&&FourthTrialRuntime.IsFrameReady(snap)&&ReferenceEquals(FourthTrialRuntime.ResolveReadyPlaylist(snap),copy),
+            "fourth: rebuilt (online) Frame is ready and remaps to its own copy");
+        string ready=Last("[fourth-entry] READY (content)");
+        Check(Logs("[fourth-entry] READY (content)")==1&&ready.Contains("frame=10")&&DigestOf(ready)==DigestOf(Last("[fourth-trial] SIMULATION READY")),
+            "fourth: READY (content) logged once, digest equals the OnInit original's");
+        Check(!FourthTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,11,true,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.Entries[0].Nuggets[0]=new(){Id=new(){Value=1}};})))&&
+              Last("[fourth-entry] FOREIGN").Contains("field=Entries[0].Nuggets[0]"),"fourth: foreign nugget fails closed and is named");
+        var absent=SnapshotOf(f.Frame,12,true);absent.DynamicAssetDB.Assets.Clear();
+        Check(!FourthTrialRuntime.IsFrameReady(absent)&&FourthTrialRuntime.ResolveReadyPlaylist(absent)==null&&Logs("[fourth-entry] WAIT (absent)")==1,"fourth: absent fails closed and logs WAIT (absent)");
+        var noFloor=SnapshotOf(f.Frame,13,true);noFloor.Assets.Remove(FourthTrialPolicy.BossFloorGuid);
+        Check(!FourthTrialRuntime.IsFrameReady(noFloor)&&Last("[fourth-entry] FOREIGN").Contains("field=Dependency:"+FourthTrialPolicy.BossFloorGuid),"fourth: missing static dependency fails closed");
+        int count=TrialRepairLog.Messages.Count;
+        Check(!FourthTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,14,false,Changed(a=>a.Path="x")))&&TrialRepairLog.Messages.Count==count,"fourth: predicted frames not logged");
+        var adopt=new FourthFixture();var restored=p.Copy();adopt.Frame.DynamicAssetDB.Assets.Add(FourthTrialPolicy.PrivatePlaylistGuid,restored);adopt.Init();
+        Check(FourthTrialRuntime.Enabled&&adopt.Frame.FourthPlaylistAdds==0&&FourthTrialRuntime.IsFrameReady(adopt.Frame)&&
+              ReferenceEquals(FourthTrialRuntime.ResolveReadyPlaylist(adopt.Frame),restored)&&Logs("[fourth-trial] private playlist already in this Frame with equal content")==1,
+            "fourth: content-equal existing playlist adopted without a second AddAsset");
+        var collide=new FourthFixture();collide.Frame.DynamicAssetDB.Assets.Add(FourthTrialPolicy.PrivatePlaylistGuid,
+            new InfiniteDungeonPlaylist{Guid=new(){Value=FourthTrialPolicy.PrivatePlaylistGuid},Path="someone-else"});collide.Init();
+        Check(!FourthTrialRuntime.Enabled&&!FourthTrialRuntime.IsFrameReady(collide.Frame)&&!FourthTrialRuntime.IsFrameReady(snap)&&collide.Frame.FourthPlaylistAdds==0&&
+              Last("[fourth-trial] UNAVAILABLE").Contains("GUID collision: field=Path"),"fourth: content-different existing playlist is a collision and seals the route");
+        Next(snap);Check(!FourthTrialRuntime.IsFrameReady(snap)&&Logs("[fourth-entry] SEALED")==1,"fourth: sealed module never reads Ready, logged once");
+        FourthTrialRuntime.StopWithoutNativeReads();
     }
     static void CheckOfficialInitializationOrder()
     {

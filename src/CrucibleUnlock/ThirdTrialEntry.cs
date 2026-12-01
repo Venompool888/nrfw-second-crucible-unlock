@@ -7,6 +7,9 @@ namespace CrucibleUnlock
 {
     // Targeted read overrides and a source selection remap. Never writes a quest/save,
     // creates a Frame, or reads Unity objects from the simulation thread.
+    // T-043: every answer depends only on the Frame passed in (through the resolver, which
+    // reads Frame content) and on module state that changes only on a verified frame.
+    // Unity view readiness is never an input here; it is only exposed to view code.
     internal static class ThirdTrialEntry
     {
         internal const long TargetStepGuid = 3364572276970703445L;
@@ -24,15 +27,15 @@ namespace CrucibleUnlock
         private static int _reportedEntryStates;
         internal static bool Enabled => _enabled;
 
-        // Pure managed readiness provided by the loader. ResolveReadyPlaylist additionally
-        // checks all ten profiles, storage and private assets in the caller's exact Frame.
+        // View-side only (RitualViewRepair bowl presentation). Process-local Unity state:
+        // it must never feed a simulation decision, and a failure here never seals the route.
         internal static bool CurrentViewsReady
         {
             get
             {
                 if (!_enabled) return false;
                 try { return _currentViewsReady(); }
-                catch (Exception error) { RecordError(error); return false; }
+                catch { return false; }
             }
         }
 
@@ -59,7 +62,7 @@ namespace CrucibleUnlock
                     new[] { typeof(Frame) }, typeof(ThirdTrialEntry),
                     postfix: nameof(AfterSelectNextPlaylist), returnType: typeof(InfiniteDungeonPlaylist));
                 _harmony = harmony; _installed = true; _enabled = true;
-                SafeInvoke(_log, "[third-entry] installed targeted third-step reads and source remap; ready Frame assets + all current views required; source=" + PrivatePlaylistGuid);
+                SafeInvoke(_log, "[third-entry] installed targeted third-step reads and source remap; readiness from the current Frame content only (views are presentation only); source=" + PrivatePlaylistGuid);
             }
             catch (Exception installError)
             {
@@ -70,15 +73,15 @@ namespace CrucibleUnlock
             }
         }
 
+        // Ready, Absent and Foreign/sealed are told apart and logged (verified frames
+        // only, once per change) by ThirdTrialRuntime; anything but Ready fails closed.
         private static InfiniteDungeonPlaylist ResolveReady(Frame frame)
         {
             if (!_enabled || frame == null) return null;
-            if (!CurrentViewsReady) { ReportState(1, "WAIT current simulation and views"); return null; }
             var playlist = _resolveReadyPlaylist(frame);
-            if (playlist == null) { ReportState(2, "WAIT current Frame assets and runtime caches"); return null; }
+            if (playlist == null) return null;
             if (playlist.Guid.Value != PrivatePlaylistGuid || (int)playlist.PlaylistType != 1)
                 throw new InvalidOperationException("Third entry readiness returned a foreign source or non-Roguelite playlist.");
-            ReportState(4, "READY third-step condition; current Frame assets, runtime caches and views verified");
             return playlist;
         }
 
@@ -90,7 +93,7 @@ namespace CrucibleUnlock
                 __result = ResolveReady(__0) != null;
                 return false;
             }
-            catch (Exception error) { RecordError(error); __result = false; return false; }
+            catch (Exception error) { RecordError(__0, error); __result = false; return false; }
         }
 
         private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, Frame __0, ref bool __result)
@@ -108,7 +111,7 @@ namespace CrucibleUnlock
             }
             catch (Exception error)
             {
-                RecordError(error);
+                RecordError(__0, error);
                 if (!matched) return true;
                 // Inverted completion conditions remain true when unavailable.
                 __result = invert; return false;
@@ -129,11 +132,13 @@ namespace CrucibleUnlock
                 var replacement = ResolveReady(__0);
                 // Native UpdateGenerating explicitly tests a null selection before
                 // FinishGenerating and guards its later Guid read. Block the stripped
-                // Horde source even on saves that already completed the third step.
+                // Horde source even on saves that already completed the third step
+                // (Absent, Foreign or sealed: null, never the vanilla third playlist).
                 __result = replacement;
-                if(replacement!=null) ReportState(8, "SOURCE REMAPPED original Horde to private ten-room playlist");
+                if (replacement != null && __0.IsVerified)
+                    ReportState(8, "SOURCE REMAPPED original Horde to private ten-room playlist; frame=" + __0.Number);
             }
-            catch (Exception error) { RecordError(error); if (matched) __result = null; }
+            catch (Exception error) { RecordError(__0, error); if (matched) __result = null; }
         }
 
         private static void ReportState(int state, string message)
@@ -147,11 +152,29 @@ namespace CrucibleUnlock
             TrialRepairLog.Write("[third-entry] "+message+"; step="+TargetStepGuid+"; source="+PrivatePlaylistGuid);
         }
 
-        private static void RecordError(Exception error)
+        // T-043 latch rule (TrialLatchPolicy): only a verified frame seals the route. Every
+        // peer simulates the same verified frames, so an error caused by Frame content
+        // seals all of them at the same frame. A predicted-frame error fails closed for
+        // that read only and is not logged (logs follow verified frames). An error from
+        // this process alone can still desync this peer; the message says so.
+        private static void RecordError(Frame frame, Exception error)
         {
-            _enabled = false;
-            if (Interlocked.CompareExchange(ref _errorRecorded, 1, 0) == 0)
-                Interlocked.Exchange(ref _pendingError, "[third-entry] unavailable after readiness/read error; third completion reads false and original Horde selection blocked until shutdown: " + error.GetType().Name + ": " + error.Message);
+            bool verified = false;
+            int number = -1;
+            try
+            {
+                if (frame != null) { verified = frame.IsVerified; number = frame.Number; }
+            }
+            catch { verified = false; }
+            string detail = error.GetType().Name + ": " + error.Message;
+            if (TrialLatchPolicy.ShouldLatch(verified))
+            {
+                _enabled = false;
+                if (Interlocked.CompareExchange(ref _errorRecorded, 1, 0) == 0)
+                    Interlocked.Exchange(ref _pendingError, "[third-entry] readiness/read error on VERIFIED frame " + number +
+                        "; third route sealed on this peer until shutdown (completion reads false, original Horde selection blocked). " +
+                        "Caused by Frame content: every peer seals at this frame. Otherwise THIS PEER MAY DESYNC: " + detail);
+            }
         }
         internal static void Flush()
         {

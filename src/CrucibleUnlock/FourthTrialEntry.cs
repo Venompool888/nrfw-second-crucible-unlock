@@ -7,6 +7,8 @@ namespace CrucibleUnlock
 {
     // Targeted quest-step read overrides and playlist remap for Fourth Trial direct Broken Vow portal.
     // Never writes a quest/save, creates a Frame, or reads Unity objects from simulation callbacks.
+    // T-043: every answer depends only on the Frame passed in (through the resolver, which
+    // reads Frame content) and on module state that changes only on a verified frame.
     internal static class FourthTrialEntry
     {
         internal const long TargetStepGuid = FourthTrialPolicy.FourthStepGuid;
@@ -56,7 +58,7 @@ namespace CrucibleUnlock
                 _harmony = harmony;
                 _installed = true;
                 _enabled = true;
-                SafeInvoke(_log, "[fourth-entry] installed targeted fourth-step reads and source remap; source=" + PrivatePlaylistGuid);
+                SafeInvoke(_log, "[fourth-entry] installed targeted fourth-step reads and source remap; readiness from the current Frame content only; source=" + PrivatePlaylistGuid);
             }
             catch (Exception installError)
             {
@@ -68,18 +70,15 @@ namespace CrucibleUnlock
             }
         }
 
+        // Ready, Absent and Foreign/sealed are told apart and logged (verified frames
+        // only, once per change) by FourthTrialRuntime; anything but Ready fails closed.
         private static InfiniteDungeonPlaylist ResolveReady(Frame frame)
         {
             if (!_enabled || frame == null) return null;
             var playlist = _resolveReadyPlaylist(frame);
-            if (playlist == null)
-            {
-                ReportState(1, "WAIT current Frame private fourth-trial playlist");
-                return null;
-            }
+            if (playlist == null) return null;
             if (playlist.Guid.Value != PrivatePlaylistGuid || (int)playlist.PlaylistType != 2)
                 throw new InvalidOperationException("Fourth entry readiness returned a foreign source or non-BossRush playlist.");
-            ReportState(2, "READY fourth-step condition; private Broken Vow BossRush verified");
             return playlist;
         }
 
@@ -93,7 +92,7 @@ namespace CrucibleUnlock
             }
             catch (Exception error)
             {
-                RecordError(error);
+                RecordError(__0, error);
                 __result = false;
                 return false;
             }
@@ -114,7 +113,7 @@ namespace CrucibleUnlock
             }
             catch (Exception error)
             {
-                RecordError(error);
+                RecordError(__0, error);
                 if (!matched) return true;
                 __result = invert;
                 return false;
@@ -131,14 +130,15 @@ namespace CrucibleUnlock
                     InfiniteDungeonAPI.GetSelectedPlaylistKey(__0).Id.Value != TargetStepGuid)
                     return;
                 matched = true;
+                // Absent, Foreign or sealed: null, never the vanilla fourth playlist.
                 var replacement = ResolveReady(__0);
                 __result = replacement;
-                if (replacement != null)
-                    ReportState(4, "SOURCE REMAPPED fourth playlist to private Broken Vow BossRush");
+                if (replacement != null && __0.IsVerified)
+                    ReportState(4, "SOURCE REMAPPED fourth playlist to private Broken Vow BossRush; frame=" + __0.Number);
             }
             catch (Exception error)
             {
-                RecordError(error);
+                RecordError(__0, error);
                 if (matched) __result = null;
             }
         }
@@ -154,12 +154,33 @@ namespace CrucibleUnlock
             TrialRepairLog.Write("[fourth-entry] " + message + "; step=" + TargetStepGuid + "; source=" + PrivatePlaylistGuid);
         }
 
-        private static void RecordError(Exception error)
+        // T-043 latch rule (TrialLatchPolicy): only a verified frame seals the route. Every
+        // peer simulates the same verified frames, so an error caused by Frame content
+        // seals all of them at the same frame. A predicted-frame error fails closed for
+        // that read only and is not logged (logs follow verified frames). An error from
+        // this process alone can still desync this peer; the message says so.
+        private static void RecordError(Frame frame, Exception error)
         {
-            _enabled = false;
-            if (Interlocked.CompareExchange(ref _errorRecorded, 1, 0) == 0)
-                Interlocked.Exchange(ref _pendingError, "[fourth-entry] unavailable after read error; fourth route sealed until shutdown: " +
-                    error.GetType().Name + ": " + error.Message);
+            bool verified = false;
+            int number = -1;
+            try
+            {
+                if (frame != null)
+                {
+                    verified = frame.IsVerified;
+                    number = frame.Number;
+                }
+            }
+            catch { verified = false; }
+            string detail = error.GetType().Name + ": " + error.Message;
+            if (TrialLatchPolicy.ShouldLatch(verified))
+            {
+                _enabled = false;
+                if (Interlocked.CompareExchange(ref _errorRecorded, 1, 0) == 0)
+                    Interlocked.Exchange(ref _pendingError, "[fourth-entry] read error on VERIFIED frame " + number +
+                        "; fourth route sealed on this peer until shutdown (reads false, source remap blocked). " +
+                        "Caused by Frame content: every peer seals at this frame. Otherwise THIS PEER MAY DESYNC: " + detail);
+            }
         }
 
         internal static void Flush()

@@ -87,6 +87,7 @@ namespace Il2CppQuantum
         public long Source=ThirdTrialPolicy.PlaylistGuid;
         public bool ThrowSource {get;set;}
         public bool IsVerified {get;set;}=true;
+        public int Number {get;set;}=900;
         public bool ThrowNpcGet {get;set;}
         public bool NullDynamicGet {get;set;}
         public long PlayerCurrentChunk {get;set;}

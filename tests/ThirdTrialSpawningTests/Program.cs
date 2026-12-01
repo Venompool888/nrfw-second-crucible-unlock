@@ -111,6 +111,15 @@ static class Program
             var rejected=f.Call();
             Check(!rejected.Allow&&rejected.Result==0&&rejected.Npc==123456&&rejected.Reasons.Length==1,"Strict scope/readiness remains closed: "+failure);
         }
+        // T-043 latch rule: the spawn is blocked on every frame, the route is sealed only from a verified frame.
+        var predictedBlock=new Fixture();predictedBlock.Frame.IsVerified=false;predictedBlock.Ready=false;var predictedBlockCall=predictedBlock.Call();
+        Check(!predictedBlockCall.Allow&&predictedBlockCall.Result==0&&predictedBlockCall.Npc==123456&&predictedBlockCall.Reasons.Length==0,
+            "T-043: predicted-frame block fails closed without sealing the third route");
+        var verifiedBlock=new Fixture();verifiedBlock.Ready=false;var verifiedBlockCall=verifiedBlock.Call();
+        Check(!verifiedBlockCall.Allow&&verifiedBlockCall.Reasons.Length==1&&verifiedBlockCall.Reasons[0].Contains("verified frame 900")&&
+            verifiedBlockCall.Reasons[0].Contains("MAY DESYNC"),"T-043: verified-frame block seals with frame number and desync note");
+        var predictedScope=new Fixture();predictedScope.Frame.IsVerified=false;predictedScope.Frame.Integration.Nodes.Clear();var predictedScopeCall=predictedScope.Call();
+        Check(!predictedScopeCall.Allow&&predictedScopeCall.Reasons.Length==0,"T-043: predicted scope mismatch blocks this spawn only");
         var unknown=new Fixture();unknown.Frame.ThrowSource=true;var unknownCall=unknown.Call();
         Check(unknownCall.Allow&&unknownCall.Npc==123456&&unknown.Frame.ComponentReads.Count==0,"Unknown source identity passes native guard without scope reads");
         var repeated=new Fixture();int logCount=Logs.Count(m=>m.Contains("[third-spawn] REPLACED"));repeated.Call();repeated.Call();
