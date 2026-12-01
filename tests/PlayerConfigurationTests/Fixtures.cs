@@ -99,6 +99,11 @@ namespace CrucibleUnlock
     internal static class BossRushProgressionRepair { public static void Install() { Boundary.Install("progression-repair"); } }
     internal static class BossTraceDropRepair { public static void Install() { Boundary.Install("trace-drop"); } }
     internal static class BrokenVowBossRepair { public static void Install() { Boundary.Install("broken-vow"); } }
+    internal static class BrokenVowGroundMark
+    {
+        public static void Install() { Boundary.Install("broken-vow-ground"); }
+        public static void Tick() { Boundary.Calls.Add("ground-tick"); }
+    }
     internal static class BossTracePickupDiagnostics { public static void Install() { Boundary.Install("trace-pickup"); } }
     internal static class HuskBossNameRepair { public static void Install() { Boundary.Install("husk-name"); } }
     internal static class EchoCapRepair { public static void Install() { Boundary.Install("echo-cap"); } }

@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.10.0", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.10.0-t033.1", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -108,7 +108,7 @@ namespace CrucibleUnlock
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.10.0 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.10.0-t033.1 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -128,7 +128,7 @@ namespace CrucibleUnlock
         {
             try
             {
-                // Keep the existing build/hash guard before every repair installation.
+                // Keep the public build guard before every repair installation.
                 // Legacy preference keys cannot select probe mode or disable accepted repairs.
                 BuildGuard.Verify(_baseDirectory, message => LoggerInstance.Msg(message));
                 try { BossTraceDropApi.SetAmount(_bossTraceDropAmount.Value); }
@@ -155,6 +155,7 @@ namespace CrucibleUnlock
                 BossRushProgressionRepair.Install();
                 BossTraceDropRepair.Install();
                 BrokenVowBossRepair.Install();
+                BrokenVowGroundMark.Install();
                 BossTracePickupDiagnostics.Install();
                 HuskBossNameRepair.Install();
                 EchoCapRepair.Install();
@@ -232,6 +233,7 @@ namespace CrucibleUnlock
         {
             if (_phase2RepairActive) WarrickPhase2TargetRepair.Tick();
             if (_motionActive) BossMotionTrace.LateUpdate();
+            BrokenVowGroundMark.Tick();
         }
 
         private void StartMotionTrace()

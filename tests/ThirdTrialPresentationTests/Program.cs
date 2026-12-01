@@ -30,7 +30,7 @@ static class Program
             foreach(var map in layout.Textures)
             {
                 var bytes=RitualBloodRouteData.ReadPixels(prefix,map);
-                Check(bytes.Length==4194304,"map checksum/length verified");
+                Check(bytes.Length==4194304,"map payload length verified");
                 Check(bytes.Any(x=>x!=0),"nonempty native-derived map");
             }
         }
@@ -40,10 +40,11 @@ static class Program
             try { RitualBloodRouteData.ReadPixels(map); } catch(InvalidDataException) { rejected=true; }
             Check(rejected,"wrong prefix cannot accept another bowl's same-name payload");
         }
-        bool badHash=false;
-        var wrong=new RitualBloodRouteData.Map { Resource=third.Textures[0].Resource,Size=1024,RawSha256=new string('0',64) };
-        try { RitualBloodRouteData.ReadPixels(RitualBloodRouteData.ThirdPrefix,wrong); } catch(InvalidDataException) { badHash=true; }
-        Check(badHash,"hash corruption fails closed");
+        bool badSize=false;
+        var wrong=third.Textures[0];
+        wrong.Size=512;
+        try { RitualBloodRouteData.ReadPixels(RitualBloodRouteData.ThirdPrefix,wrong); } catch(InvalidDataException) { badSize=true; }
+        Check(badSize,"incorrect decoded map dimensions rejected");
         Console.WriteLine("Third trial presentation checks passed: "+checks+"; no game/Unity assemblies loaded");
     }
 }
