@@ -243,6 +243,14 @@ namespace PvpArena
                 return;
             }
 
+            ConditionCollection unconditionalConditions;
+            if (!TryResolveUnconditionalStockConditions(f, out unconditionalConditions, out string condError))
+            {
+                _arenaLastStatus = "armor stock skipped: " + condError;
+                Write("[arena-armor] skipped stock injection (trigger=" + trigger + "): " + condError);
+                return;
+            }
+
             long[] targetTables = PvpArenaPolicy.ResolveVendorStockTables(_armorVendorTarget);
             int touchedTables = 0;
             int addedEntries = 0;
@@ -297,7 +305,7 @@ namespace PvpArena
                     expanded[existingLen + j] = new VendorTableData.VendorTableItem
                     {
                         Item = persistent,
-                        Conditions = null
+                        Conditions = unconditionalConditions
                     };
                     addedEntries++;
                 }
@@ -314,6 +322,41 @@ namespace PvpArena
                       "; pieces=[Body:" + PvpArenaPolicy.ArenaMasterBodyArmorGuid + ", Pants:" + PvpArenaPolicy.ArenaMasterPantsArmorGuid +
                       "]; target=" + _armorVendorTarget + "; tablesReady=" + touchedTables + "; newlyAdded=" + addedEntries);
             }
+        }
+
+        // Reuse the shipped unconditional ConditionCollection from Ilaria L1 stock table (924711130397017698)
+        // instead of leaving Conditions = null (which can trigger NullReferenceException in TryRestockVendor).
+        private static bool TryResolveUnconditionalStockConditions(Frame f, out ConditionCollection conditions, out string error)
+        {
+            conditions = null;
+            error = "";
+            var templateTable = FindAsset<VendorTableData>(f, PvpArenaPolicy.UnconditionalStockTemplateTableGuid);
+            var rows = templateTable?.Items;
+            if (rows == null || rows.Length == 0 || rows[0] == null)
+            {
+                error = "unconditional template table " + PvpArenaPolicy.UnconditionalStockTemplateTableGuid + " missing or empty";
+                return false;
+            }
+
+            var c = rows[0].Conditions;
+            if (c == null)
+            {
+                error = "unconditional template row Conditions is null";
+                return false;
+            }
+
+            static int ArrLen<T>(Il2CppReferenceArray<T> a) where T : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase => a != null ? a.Length : 0;
+            int used = ArrLen(c.WorldEvents) + ArrLen(c.Quests) + ArrLen(c.QuestSteps) + ArrLen(c.Activities) +
+                       ArrLen(c.Boons) + ArrLen(c.HasItems) + ArrLen(c.HasModifiers) + ArrLen(c.TimesOfDay);
+            int goldReq = c.HasGold != null ? c.HasGold.Gold : 0;
+            if (used != 0 || goldReq != 0)
+            {
+                error = "unconditional template row unexpectedly conditional (count=" + used + ", gold=" + goldReq + ")";
+                return false;
+            }
+
+            conditions = c;
+            return true;
         }
 
         private static void TriggerSacramentVendorRestock(Frame f)

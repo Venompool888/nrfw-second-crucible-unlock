@@ -112,16 +112,20 @@ internal static class Program
             PvpArenaPolicy.NpcArenaMasterSacramentGuid,
             PvpArenaPolicy.NpcArenaMasterArenaGuid,
             PvpArenaPolicy.ArenaMasterEntityDataGuid,
-            PvpArenaPolicy.LocalTestMatchmakingStrategyGuid
+            PvpArenaPolicy.LocalTestMatchmakingStrategyGuid,
+            PvpArenaPolicy.UnconditionalStockTemplateTableGuid
         };
         allCoreGuids.AddRange(PvpArenaPolicy.SacramentArmorerStockTableGuids);
         allCoreGuids.AddRange(PvpArenaPolicy.EleanorStockTableGuids);
 
-        Assert(PvpArenaPolicy.AreAllDistinctPositiveGuids(allCoreGuids), "all 22 configured GUIDs are positive and unique");
+        Assert(PvpArenaPolicy.AreAllDistinctPositiveGuids(allCoreGuids), "all 19 configured GUIDs are positive and unique");
         Assert(PvpArenaPolicy.ArenaMasterArmorPieceGuids.Length == 2, "Arena Master armor set has 2 non-zero pieces (Body + Pants)");
-        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Armorer).Length == 6, "Armorer has 6 stock tables");
-        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Eleanor).Length == 6, "Eleanor has 6 stock tables");
-        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Both).Length == 12, "Both target resolves 12 stock tables");
+        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Armorer).Length == 4, "Armorer resolves 4 independent root stock tables (L1/L4/L5/L6)");
+        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Eleanor).Length == 4, "Eleanor resolves 4 independent root stock tables (L1/L4/L5/L6)");
+        var bothTables = new HashSet<long>(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Both));
+        Assert(bothTables.Count == 8, "Both target resolves 8 distinct root stock tables");
+        foreach (long inherited in PvpArenaPolicy.InheritedL2L3StockTableGuids)
+            Assert(!bothTables.Contains(inherited), "inherited L2/L3 table " + inherited + " excluded to prevent duplicate vendor rows");
         Assert(PvpArenaPolicy.ParseVendorTarget("Eleanor") == ArenaVendorTarget.Eleanor, "parse Eleanor target");
         Assert(PvpArenaPolicy.ParseVendorTarget("MiraAndMeri") == ArenaVendorTarget.Armorer, "parse MiraAndMeri alias");
         Assert(PvpArenaPolicy.ParseVendorTarget("garbage") == ArenaVendorTarget.Armorer, "unknown vendor target falls back to Armorer");

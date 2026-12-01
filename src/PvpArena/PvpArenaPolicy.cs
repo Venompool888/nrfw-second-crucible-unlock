@@ -249,26 +249,36 @@ namespace PvpArena
         // Dynamic strategy GUID reserved for local test MatchmakingPVPDirector (checked against DynamicAssetDB before registration).
         public const long LocalTestMatchmakingStrategyGuid = 4915200530000001001L;
 
-        // Sacrament Armorer (Mira & Meri) RewardVendorTableData stock tables (L1..L6).
+        // Shipped unconditional ConditionCollection template source (Ilaria L1 stock table).
+        public const long UnconditionalStockTemplateTableGuid = 924711130397017698L;
+
+        // Sacrament Armorer (Mira & Meri) independent root RewardVendorTableData stock tables (L1, L4, L5, L6).
+        // L2 (2921205890940851996) and L3 (2001550883718706408) inherit L1 via AdditionalTables and must NOT be written directly.
         public static readonly long[] SacramentArmorerStockTableGuids =
         {
             146417259757245415L,
-            2921205890940851996L,
-            2001550883718706408L,
             1058393572879376532L,
             3234531522379520587L,
             218541156741075969L
         };
 
-        // Sacrament Enchantress (Eleanor) RewardVendorTableData stock tables (L1..L6).
+        // Sacrament Enchantress (Eleanor) independent root RewardVendorTableData stock tables (L1, L4, L5, L6).
+        // L2 (3738671504455853270) and L3 (1832707910838892569) inherit L1 via AdditionalTables and must NOT be written directly.
         public static readonly long[] EleanorStockTableGuids =
         {
             2158456436930729744L,
-            3738671504455853270L,
-            1832707910838892569L,
             1333443564544948874L,
             114373307671387212L,
             3395828812775541147L
+        };
+
+        // Inherited L2/L3 tables kept as explicit regression guard (must stay excluded from injection targets).
+        public static readonly long[] InheritedL2L3StockTableGuids =
+        {
+            2921205890940851996L,
+            2001550883718706408L,
+            3738671504455853270L,
+            1832707910838892569L
         };
 
         public static readonly long[] ArenaMasterArmorPieceGuids =
