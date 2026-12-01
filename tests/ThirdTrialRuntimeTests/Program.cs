@@ -161,13 +161,12 @@ static class Program
         Next(f.Frame);Check(ThirdTrialRuntime.IsFrameReady(f.Frame),"restored after storage mutations");
         var badOrder=new Fixture();badOrder.Catalog.Profiles[0].Key="unexpected_profile_key";
         bool orderRejected=false;try{badOrder.Install();}catch(InvalidOperationException){orderRejected=true;}Check(orderRejected&&!ThirdTrialRuntime.Enabled&&badOrder.Frame.InstanceDataStorage.Writes==0,"profile set mismatch before initialization");
-        foreach(string failure in new[]{"assets","npc","weapon","weaponGet","npcExport","tree","emptyTree","rootTree","treeAdd","blocks","blockMismatch","typeMismatch","versionMismatch","zeroInteraction","zeroSpawner","blockAdd","blockAddAfterInsert","template","clone","sameClone","cloneCount","reward","floor","nugget","spawn","foreign","playlistAdd","afterAdd","readback","pointerReadback","lootFlag","healingFlag","experienceFlag","respite","publish"})
+        foreach(string failure in new[]{"assets","npc","weapon","weaponGet","npcExport","tree","emptyTree","rootTree","treeAdd","blocks","blockMismatch","typeMismatch","versionMismatch","zeroInteraction","zeroSpawner","blockAdd","blockAddAfterInsert","template","clone","sameClone","cloneCount","reward","floor","nugget","spawn","foreign","playlistAdd","afterAdd","readback","pointerReadback","lootFlag","healingFlag","experienceFlag","respite"})
         {
             var b=new Fixture();var last=b.Catalog.Profiles[9];
             switch(failure)
             {
                 case "assets":b.FailAssets=true;break;
-                case "publish":b.FailPublish=true;break;
                 case "npc":b.Frame.Assets.Remove(last.NpcGuid);break;
                 case "weapon":b.Frame.Assets.Remove(((HumanoidEnemyAiControllerData)b.Frame.Assets[last.ControllerGuid]).Weapon.Id.Value);break;
                 case "weaponGet":b.Frame.BadWeaponGet=((HumanoidEnemyAiControllerData)b.Frame.Assets[last.ControllerGuid]).Weapon.Id.Value;break;
@@ -203,7 +202,7 @@ static class Program
                 case "respite":b.Original.RespiteRoomRange.X=4;break;
             }
             string before=Snapshot(b.Original);
-            b.CheckFailed(failure,failure is "afterAdd" or "readback" or "pointerReadback" or "publish");
+            b.CheckFailed(failure,failure is "afterAdd" or "readback" or "pointerReadback");
             Check(Snapshot(b.Original)==before,"initialization failure leaves mainline second source untouched "+failure);
             foreach(long sourceGuid in new[]{ThirdTrialPolicy.PlaylistGuid,ThirdTrialPolicy.TemplatePlaylistGuid,ThirdTrialPolicy.OriginalPlaylistGuid,1485587607739743779L,0L})
             {
@@ -215,6 +214,9 @@ static class Program
         Check(!ThirdTrialRuntime.Enabled&&!ThirdTrialRuntime.IsFrameReady(failedRepeat.Frame)&&EnemyRestorationRuntime.Publications==1,
             "Failed repeated bootstrap does not republish or grant readiness from a prior snapshot");
         AdoptsContentEqualPlaylist(p);
+        PerGameInitialization();
+        ViewPublicationIsPresentationOnly();
+        AnswersAreFrameFunctions();
         SelfTest();
         FourthRuntime();
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a=>a.GetName().Name.StartsWith("Il2Cpp")||a.GetName().Name.StartsWith("Unity")),"no native/game assemblies loaded");
@@ -266,9 +268,89 @@ static class Program
         Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7007,true))&&Logs("[third-entry] READY (content)")==2,"return to READY is a logged state change");
         Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7007,true,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.Path="x";}))),
             "memo: a frame with the same Number/IsVerified is answered from the per-frame memo (content is fixed within a game)");
-        f.Frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
-        foreach(var frame in new[]{snap,foreign,absent})
-            Check((bool)Invoke("BeforeRuleUpdate",frame),"rule update depends on module state only, not on views or this Frame's readiness");
+        // T-043 review: the private run's progress freeze is a function of the Frame (its source
+        // and its content), not of a sticky seal: Ready advances, Foreign/Absent freeze, on
+        // every peer and late joiner alike. Other sources are never frozen.
+        foreach(var frame in new[]{snap,foreign,absent})frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
+        Check((bool)Invoke("BeforeRuleUpdate",snap),"private source on a Ready Frame advances");
+        Check(!(bool)Invoke("BeforeRuleUpdate",foreign)&&!(bool)Invoke("BeforeRuleUpdate",absent),"private source on a Foreign/Absent Frame freezes (content-derived)");
+        foreach(var frame in new[]{foreign,absent})frame.SourcePlaylist=ThirdTrialPolicy.TemplatePlaylistGuid;
+        Check((bool)Invoke("BeforeRuleUpdate",foreign)&&(bool)Invoke("BeforeRuleUpdate",absent),"other sources are never frozen by third-trial content");
+        Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(f.Frame,7100,true)),"after Foreign/Absent verified frames, a content-equal Frame reads Ready again (no sticky state)");
+    }
+
+    // T-043 review: OnInit success is per game. A failed OnInit closes that game only and the
+    // next game's OnInit runs the complete registration again without a reinstall, so a peer
+    // never carries a seal (or skipped InstanceDataStorage entries) into a later session.
+    static void PerGameInitialization()
+    {
+        var failedGame=new Fixture();failedGame.Install();failedGame.FailAssets=true;failedGame.Init();
+        Check(!ThirdTrialRuntime.Enabled&&!ThirdTrialRuntime.IsFrameReady(failedGame.Frame)&&Last("[third-trial] UNAVAILABLE for this game").Contains("MAY DESYNC"),
+            "failed OnInit closes this game and says this peer may desync");
+        failedGame.Frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
+        Check(!(bool)Invoke("BeforeRuleUpdate",failedGame.Frame)&&!ThirdTrialRuntime.TryGetNpc(failedGame.Frame,failedGame.Catalog.Profiles[0].Key,out _),
+            "failed OnInit: private progress frozen and no restored NPC for this game");
+        failedGame.FailAssets=false; // The installed Prepare delegate reads this fixture's flag.
+        var nextGame=new Fixture();
+        TrialRepairLog.Dispatch(typeof(InitializeContentSystem),"OnInit",nextGame.Frame,()=>new InitializeContentSystem().OnInit(nextGame.Frame));
+        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(nextGame.Frame)&&nextGame.Frame.PlaylistAdds==1,
+            "next game's OnInit (no reinstall) runs the full registration and reads Ready");
+        var events=nextGame.Frame.InstanceDataStorage.Events;
+        Check(events.Count(x=>x=="tree")==14&&events.Count(x=>x=="block")==14,"next game registers every restored storage entry again");
+        // Own frame number: within one OnInit generation the memo identifies content by frame number.
+        failedGame.Frame.Number=4242;
+        Check(!ThirdTrialRuntime.IsFrameReady(failedGame.Frame),"the failed game's incomplete Frame still fails closed on content");
+    }
+
+    // T-043 review: view publication is presentation only. Its failure is logged and the
+    // simulation (readiness, spawn lookup, progress) is unchanged.
+    static void ViewPublicationIsPresentationOnly()
+    {
+        var b=new Fixture{FailPublish=true};b.Install();b.Init();
+        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(b.Frame)&&EnemyRestorationRuntime.Publications==0&&b.Frame.PlaylistAdds==1,
+            "view publication failure leaves the simulation Ready");
+        Check(Last("[third-trial] VIEW PUBLICATION FAILED").Contains("simulation unaffected")&&Last("[third-trial] SIMULATION READY").Length>0,
+            "view publication failure logged as presentation-only");
+        b.Frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
+        Check((bool)Invoke("BeforeRuleUpdate",b.Frame)&&ThirdTrialRuntime.TryGetNpc(b.Frame,b.Catalog.Profiles[5].Key,out _),
+            "view publication failure: progress and spawn lookup unchanged");
+    }
+
+    // T-043 review: every simulation answer is a function of (Frame content, this game's
+    // OnInit result). A peer that just ran OnInit (a late joiner) answers exactly like a
+    // peer that already evaluated failing frames, for the same Frames.
+    static void AnswersAreFrameFunctions()
+    {
+        var host=new Fixture();host.Install();host.Init();
+        var frames=new[]
+        {
+            SnapshotOf(host.Frame,9000,true),
+            SnapshotOf(host.Frame,9001,true,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.Entries[2].Nuggets[0]=new(){Id=new(){Value=5}};})),
+            SnapshotOf(host.Frame,9002,true,Changed(a=>{if(a is NpcData n)n.Export.Controller.Id=new(){Value=6};})),
+            SnapshotOf(host.Frame,9003,false),
+        };
+        frames[3].DynamicAssetDB.Assets.Remove(ThirdTrialPolicy.PlaylistGuid);
+        string Answers()
+        {
+            var text=new List<string>();
+            foreach(var frame in frames)
+            {
+                frame.Number+=10000; // a different frame number each round: no memo reuse
+                var r=ThirdTrialRuntime.Evaluate(frame);
+                frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
+                text.Add(r.State+"|"+r.Field+"|"+(bool)Invoke("BeforeRuleUpdate",frame)+"|"+ThirdTrialRuntime.TryGetNpc(frame,host.Catalog.Profiles[7].Key,out _)+
+                    "|"+(ThirdTrialRuntime.ResolveReadyPlaylist(frame)!=null));
+            }
+            return string.Join(";",text);
+        }
+        string hostAnswers=Answers();
+        Check(hostAnswers.StartsWith("Ready||True|True|True;Foreign|Entries[2].Nuggets[0]|False|False|False;",StringComparison.Ordinal),
+            "host answers: Ready advances, Foreign freezes; got "+hostAnswers);
+        string again=Answers();
+        Check(again==hostAnswers,"repeating after Foreign/Absent verified frames gives the same answers (nothing sticky)");
+        var joiner=new Fixture();
+        TrialRepairLog.Dispatch(typeof(InitializeContentSystem),"OnInit",joiner.Frame,()=>new InitializeContentSystem().OnInit(joiner.Frame));
+        Check(Answers()==hostAnswers,"a fresh OnInit (late joiner) answers the same Frames exactly like the host");
     }
 
     static void AdoptsContentEqualPlaylist(InfiniteDungeonPlaylist own)
@@ -288,18 +370,48 @@ static class Program
             "self-test: serializer copies keep every compared field");
         Check(ok.Frame.Context.AssetSerializer.Written.Count(x=>!FakeSerializer.IsTemplate(x))==29,"self-test round-trips the playlist plus 14 NPC and 14 controller assets");
         Check(Last("[third-trial] SIMULATION READY").Contains("storageIndex digest="),"storage indices logged at OnInit for peer comparison");
+        var key=ok.Catalog.Profiles[11].Key;EnemyRestorationRuntime.LookupOptions.Clear();
+        Check(ThirdTrialRuntime.TryGetNpc(SnapshotOf(ok.Frame,90,false),key,out _)&&EnemyRestorationRuntime.LookupOptions.Single()==TrialContentOptions.Strict,
+            "strict self-test: the spawn lookup gets the strict predicate");
         var noPath=new Fixture();noPath.Frame.Context.AssetSerializer.DropPath=true;noPath.Install();noPath.Init();
         Check(ThirdTrialRuntime.Enabled&&Last("[third-trial] ONLINE-COPY CHECK").Contains("Path dropped")&&Last("[third-trial] SIMULATION READY").Contains("predicate=without-path"),
             "self-test: Path not kept -> Path dropped from the predicate");
-        Check(ThirdTrialRuntime.IsFrameReady(SnapshotOf(noPath.Frame,100,false,Changed(a=>a.Path=null))),"Path-less online copies ready after the Path drop");
+        var pathless=SnapshotOf(noPath.Frame,100,false,Changed(a=>a.Path=null));
+        Check(ThirdTrialRuntime.IsFrameReady(pathless),"Path-less online copies ready after the Path drop");
+        // T-043 review: readiness and the spawn lookup use the same options, so a Frame that
+        // reads Ready after the Path drop also resolves every restored NPC (no mid-run block).
+        EnemyRestorationRuntime.LookupOptions.Clear();
+        Check(noPath.Catalog.Profiles.All(profile=>ThirdTrialRuntime.TryGetNpc(pathless,profile.Key,out var n)&&n.Id.Value==profile.NpcGuid)&&
+              EnemyRestorationRuntime.LookupOptions.Count==14&&EnemyRestorationRuntime.LookupOptions.All(o=>o==TrialContentOptions.WithoutPath),
+            "Path-less online copies resolve every restored NPC; the lookup receives the without-path predicate");
+        // T-043 review: a failed self-test (any field other than Path) makes every Frame of the
+        // game read Foreign (online-copy), original objects and rebuilt copies alike.
         var lost=new Fixture();lost.Frame.Context.AssetSerializer.DropSpawnPoint=true;lost.Install();lost.Init();
-        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(lost.Frame)&&Last("[third-trial] ONLINE-COPY CHECK").Contains("FAILED field=SpawnPoint"),
-            "self-test failure names the field; offline Frame unaffected");
-        Check(!ThirdTrialRuntime.IsFrameReady(SnapshotOf(lost.Frame,100,false,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.SpawnPoint=default;}))),
-            "copy that lost a compared field fails closed");
+        Check(Last("[third-trial] ONLINE-COPY CHECK").Contains("FAILED field=SpawnPoint")&&Last("[third-trial] SIMULATION REGISTERED").Contains("closed on every Frame"),
+            "self-test failure names the field and closes the trial for this game");
+        Check(!ThirdTrialRuntime.Enabled&&lost.Frame.PlaylistAdds==1&&lost.Frame.InstanceDataStorage.Events.Count(x=>x=="block")==14,
+            "self-test failure still completes the storage registration (indices stay aligned with other peers)");
+        var original=ThirdTrialRuntime.Evaluate(lost.Frame);
+        var rebuilt=ThirdTrialRuntime.Evaluate(SnapshotOf(lost.Frame,101,false));
+        var lostCopy=ThirdTrialRuntime.Evaluate(SnapshotOf(lost.Frame,102,false,Changed(a=>{if(a is InfiniteDungeonPlaylist q)q.SpawnPoint=default;})));
+        Check(original.State==TrialFrameReadiness.Foreign&&original.Field=="online-copy:SpawnPoint"&&
+              rebuilt.State==original.State&&rebuilt.Field==original.Field&&lostCopy.State==original.State&&lostCopy.Field==original.Field,
+            "self-test failure: original objects, rebuilt copies and lossy copies give the identical answer");
+        lost.Frame.SourcePlaylist=ThirdTrialPolicy.PlaylistGuid;
+        Check(ThirdTrialRuntime.ResolveReadyPlaylist(lost.Frame)==null&&!(bool)Invoke("BeforeRuleUpdate",lost.Frame)&&
+              !ThirdTrialRuntime.TryGetNpc(lost.Frame,lost.Catalog.Profiles[0].Key,out _),"self-test failure: remap null, progress frozen, no NPC");
+        int onlineCopyLogs=Logs("[third-entry] FOREIGN (online-copy self-test failed)");
+        ThirdTrialRuntime.Evaluate(SnapshotOf(lost.Frame,103,true));ThirdTrialRuntime.Evaluate(SnapshotOf(lost.Frame,104,true));
+        Check(Logs("[third-entry] FOREIGN (online-copy self-test failed)")==onlineCopyLogs+1,"online-copy state logged once per state change (verified frames only)");
+        Check(Last("[third-entry] FOREIGN (online-copy self-test failed)").Contains("field=online-copy:SpawnPoint")&&Last("[third-entry] FOREIGN (online-copy").Contains("frame=103"),
+            "verified online-copy state logged once with frame number");
         var broken=new Fixture();broken.Frame.Context.AssetSerializer.FailSelfTest=true;broken.Install();broken.Init();
-        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(broken.Frame)&&Last("[third-trial] ONLINE-COPY CHECK").Contains("FAILED exception="),
-            "self-test exception never fails initialization");
+        var brokenResult=ThirdTrialRuntime.Evaluate(broken.Frame);
+        Check(!ThirdTrialRuntime.Enabled&&broken.Frame.PlaylistAdds==1&&Last("[third-trial] ONLINE-COPY CHECK").Contains("FAILED exception=")&&
+              brokenResult.State==TrialFrameReadiness.Foreign&&brokenResult.Field=="online-copy:exception:InvalidOperationException",
+            "self-test exception: registration completes, every Frame reads Foreign (online-copy)");
+        var recovered=new Fixture();recovered.Install();recovered.Init();
+        Check(ThirdTrialRuntime.Enabled&&ThirdTrialRuntime.IsFrameReady(recovered.Frame),"a later game with a passing self-test reads Ready again");
     }
 
     sealed class FourthFixture
@@ -352,6 +464,18 @@ static class Program
         Check(!FourthTrialRuntime.Enabled&&!FourthTrialRuntime.IsFrameReady(collide.Frame)&&!FourthTrialRuntime.IsFrameReady(snap)&&collide.Frame.FourthPlaylistAdds==0&&
               Last("[fourth-trial] UNAVAILABLE").Contains("GUID collision: field=Path"),"fourth: content-different existing playlist is a collision and seals the route");
         Next(snap);Check(!FourthTrialRuntime.IsFrameReady(snap)&&Logs("[fourth-entry] SEALED")==1,"fourth: sealed module never reads Ready, logged once");
+        Check(Last("[fourth-trial] UNAVAILABLE for this game").Contains("MAY DESYNC"),"fourth: failed OnInit names the desync risk");
+        // T-043 review: the failed OnInit closes that game only; the next game re-registers.
+        var nextGame=new FourthFixture();nextGame.Init();
+        Check(FourthTrialRuntime.Enabled&&FourthTrialRuntime.IsFrameReady(nextGame.Frame)&&nextGame.Frame.FourthPlaylistAdds==1,
+            "fourth: next game's OnInit (no reinstall) reads Ready again");
+        // T-043 review: a failed self-test gives every Frame the same Foreign (online-copy) answer.
+        var lost=new FourthFixture();lost.Frame.Context.AssetSerializer.DropSpawnPoint=true;lost.Init();
+        var original=FourthTrialRuntime.Evaluate(lost.Frame);var rebuilt=FourthTrialRuntime.Evaluate(SnapshotOf(lost.Frame,20,false));
+        Check(!FourthTrialRuntime.Enabled&&lost.Frame.FourthPlaylistAdds==1&&original.State==TrialFrameReadiness.Foreign&&original.Field=="online-copy:SpawnPoint"&&
+              rebuilt.State==original.State&&rebuilt.Field==original.Field&&FourthTrialRuntime.ResolveReadyPlaylist(lost.Frame)==null,
+            "fourth: self-test failure closes original and rebuilt Frames identically");
+        Check(Last("[fourth-trial] SIMULATION REGISTERED").Contains("ONLINE-COPY CHECK FAILED field=SpawnPoint"),"fourth: self-test failure logged");
         FourthTrialRuntime.StopWithoutNativeReads();
     }
     static void CheckOfficialInitializationOrder()

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using Il2CppQuantum;
 using PatchOwner = HarmonyLib.Harmony;
@@ -8,7 +9,8 @@ namespace CrucibleUnlock
     // Targeted quest-step read overrides and playlist remap for Fourth Trial direct Broken Vow portal.
     // Never writes a quest/save, creates a Frame, or reads Unity objects from simulation callbacks.
     // T-043: every answer depends only on the Frame passed in (through the resolver, which
-    // reads Frame content) and on module state that changes only on a verified frame.
+    // reads Frame content and this game's OnInit result) and on installation. No simulation
+    // callback changes module state: an error fails closed for that call only.
     internal static class FourthTrialEntry
     {
         internal const long TargetStepGuid = FourthTrialPolicy.FourthStepGuid;
@@ -21,8 +23,8 @@ namespace CrucibleUnlock
         private static volatile bool _installed;
         private static Func<Frame, InfiniteDungeonPlaylist> _resolveReadyPlaylist;
         private static Action<string> _log, _error;
-        private static string _pendingError;
-        private static int _errorRecorded;
+        private static readonly ConcurrentQueue<string> PendingErrors = new ConcurrentQueue<string>();
+        private static int _reportedErrors;
         private static int _reportedStates;
 
         internal static bool Enabled => _enabled;
@@ -38,8 +40,8 @@ namespace CrucibleUnlock
             _resolveReadyPlaylist = resolveReadyPlaylist;
             _log = log;
             _error = error;
-            _pendingError = null;
-            _errorRecorded = 0;
+            while (PendingErrors.TryDequeue(out _)) { }
+            _reportedErrors = 0;
             _reportedStates = 0;
             _enabled = false;
 
@@ -154,11 +156,11 @@ namespace CrucibleUnlock
             TrialRepairLog.Write("[fourth-entry] " + message + "; step=" + TargetStepGuid + "; source=" + PrivatePlaylistGuid);
         }
 
-        // T-043 latch rule (TrialLatchPolicy): only a verified frame seals the route. Every
-        // peer simulates the same verified frames, so an error caused by Frame content
-        // seals all of them at the same frame. A predicted-frame error fails closed for
-        // that read only and is not logged (logs follow verified frames). An error from
-        // this process alone can still desync this peer; the message says so.
+        // T-043 error rule (TrialErrorPolicy): no latch. The failing call already answered
+        // fail-closed (reads false, inverted condition true, remap null); later calls answer
+        // from the Frame again. A sticky seal in a process static is not in the Frame or its
+        // snapshots, so a late joiner or a peer resetting from a snapshot would never see it.
+        // Only verified frames are reported (bounded).
         private static void RecordError(Frame frame, Exception error)
         {
             bool verified = false;
@@ -172,21 +174,17 @@ namespace CrucibleUnlock
                 }
             }
             catch { verified = false; }
-            string detail = error.GetType().Name + ": " + error.Message;
-            if (TrialLatchPolicy.ShouldLatch(verified))
-            {
-                _enabled = false;
-                if (Interlocked.CompareExchange(ref _errorRecorded, 1, 0) == 0)
-                    Interlocked.Exchange(ref _pendingError, "[fourth-entry] read error on VERIFIED frame " + number +
-                        "; fourth route sealed on this peer until shutdown (reads false, source remap blocked). " +
-                        "Caused by Frame content: every peer seals at this frame. Otherwise THIS PEER MAY DESYNC: " + detail);
-            }
+            if (!TrialErrorPolicy.ShouldReport(verified, Volatile.Read(ref _reportedErrors))) return;
+            if (Interlocked.Increment(ref _reportedErrors) > TrialErrorPolicy.MaxVerifiedReports) return;
+            PendingErrors.Enqueue("[fourth-entry] read error on VERIFIED frame " + number +
+                "; failed closed for this call only (reads false, source remap blocked), no seal. " +
+                "If the cause is Frame content every peer fails the same call; if it is local to this peer, THIS PEER MAY DESYNC at this frame: " +
+                error.GetType().Name + ": " + error.Message);
         }
 
         internal static void Flush()
         {
-            string error = Interlocked.Exchange(ref _pendingError, null);
-            if (error != null) SafeInvoke(_error, error);
+            for (int i = 0; i < 8 && PendingErrors.TryDequeue(out var error); ++i) SafeInvoke(_error, error);
         }
 
         internal static void StopWithoutUnityReads()

@@ -212,9 +212,17 @@ namespace CrucibleUnlock
         public static bool IsSimulationViewsReady(Frame frame) => CurrentViewsReady && frame!=null &&
             frame.Context.ResourceManager.Pointer==CurrentManager?.Pointer && Published.ContainsKey(frame.Context.ResourceManager.Pointer);
         public static void EnsureSimulationAssets(Frame frame){Prepare(frame);}
-        public static bool TryGetNpc(Frame f,string key,out AssetRefNpcData npc)
+        // The real lookup is compiled and tested in EnemyRestorationRuntimeTests. This fake
+        // records the options ThirdTrialRuntime forwards and applies the same Path rule, so
+        // a Path-less online copy resolves exactly when readiness dropped Path.
+        public static readonly List<TrialContentOptions> LookupOptions=new();
+        public static bool TryGetNpc(Frame f,string key,TrialContentOptions options,out AssetRefNpcData npc)
         {
-            var p=Catalog.Profiles.FirstOrDefault(x=>x.Key==key);npc=p==null?null:new AssetRefNpcData{Id=new(){Value=p.NpcGuid}};return p!=null;
+            LookupOptions.Add(options);npc=null;
+            var p=Catalog.Profiles.FirstOrDefault(x=>x.Key==key);if(p==null)return false;
+            if(f.DynamicAssetDB.FindAsset(new(){Value=p.NpcGuid}) is not NpcData n||n.Guid.Value!=p.NpcGuid)return false;
+            if(options.ComparePath&&n.Path!=p.Path("npc"))return false;
+            npc=new AssetRefNpcData{Id=new(){Value=p.NpcGuid}};return true;
         }
     }
 }

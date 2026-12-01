@@ -116,7 +116,9 @@ static class Program
             Check(state==2 ? !runOriginal&&(bool)args[2]==!invert : runOriginal,"exact completion state scope/invert semantics");
         }
 
-        // T-043 latch: a predicted-frame error fails closed for that call only.
+        // T-043 review: no latch. An error fails closed for that call only, on predicted and
+        // verified frames alike; the next call answers from the Frame again. A peer that saw
+        // the error therefore answers like a late joiner that never simulated that frame.
         own=Playlist(123);
         Check(Select(predicted,original)==null&&ThirdTrialEntry.Enabled,"predicted invalid readiness blocks this call without latching");
         Check(!Read(predicted,ThirdTrialEntry.TargetStepGuid,out result)&&!result&&ThirdTrialEntry.Enabled,"predicted error read false, still enabled");
@@ -124,15 +126,28 @@ static class Program
         own=Playlist(ThirdTrialEntry.PrivatePlaylistGuid);
         Check(!Read(predicted,ThirdTrialEntry.TargetStepGuid,out result)&&result,"next predicted call answers from content again");
         own=Playlist(123);
-        Check(Select(verified,original)==null&&!ThirdTrialEntry.Enabled,"verified invalid readiness seals and blocks stripped source");
+        Check(Select(verified,original)==null&&ThirdTrialEntry.Enabled,"verified invalid readiness blocks the stripped source for this call, no seal");
+        var invertedFalse=new QuantumConditionQuestStepState { Step=Step(ThirdTrialEntry.TargetStepGuid),State=2,Invert=true };
+        object[] inverted={invertedFalse,verified,false};
+        Check(!(bool)Invoke(typeof(ThirdTrialEntry),"ConditionPrefix",inverted)&&(bool)inverted[2]&&ThirdTrialEntry.Enabled,"verified error keeps an inverted condition true, no seal");
         own=Playlist(ThirdTrialEntry.PrivatePlaylistGuid);
-        Check(!Read(verified,ThirdTrialEntry.TargetStepGuid,out result)&&!result&&Select(predicted,original)==null,"seal retains installed blocker");
+        var nextVerified=new Frame { IsVerified=true,Selected=ThirdTrialEntry.TargetStepGuid,AssetsReady=true,Number=101 };
+        Check(!Read(nextVerified,ThirdTrialEntry.TargetStepGuid,out result)&&result&&ReferenceEquals(Select(nextVerified,original),own),
+            "next verified frame answers from content again (same as a late joiner)");
         Check(errors==0,"simulation deferred error logging"); ThirdTrialEntry.Flush();
-        Check(errors==1&&ErrorText[0].Contains("VERIFIED frame 100")&&ErrorText[0].Contains("MAY DESYNC"),"loader flush reports verified frame and desync risk");
+        Check(errors==2&&ErrorText[0].Contains("VERIFIED frame 100")&&ErrorText[0].Contains("no seal")&&ErrorText[0].Contains("MAY DESYNC"),
+            "loader flush reports each verified error with frame, no-seal and desync risk");
+        own=Playlist(123);
+        for(int i=0;i<TrialErrorPolicy.MaxVerifiedReports+10;i++) Read(new Frame { IsVerified=true,Selected=ThirdTrialEntry.TargetStepGuid,AssetsReady=true,Number=300+i },ThirdTrialEntry.TargetStepGuid,out result);
+        for(int i=0;i<20;i++) ThirdTrialEntry.Flush();
+        Check(errors==TrialErrorPolicy.MaxVerifiedReports&&ThirdTrialEntry.Enabled,"verified error reports are bounded and never seal");
+        own=Playlist(ThirdTrialEntry.PrivatePlaylistGuid);
         ThirdTrialEntry.Dispose(); Check(HarmonyLib.Harmony.Removed==1,"unpatch own owner");
         own=Playlist(ThirdTrialEntry.PrivatePlaylistGuid,3); Install();
         Check(!Read(predicted,ThirdTrialEntry.TargetStepGuid,out result)&&!result&&ThirdTrialEntry.Enabled,"wrong type on predicted frame: fail closed, no seal");
-        Check(!Read(verified,ThirdTrialEntry.TargetStepGuid,out result)&&!result&&!ThirdTrialEntry.Enabled,"wrong type on verified frame: sealed");
+        Check(!Read(verified,ThirdTrialEntry.TargetStepGuid,out result)&&!result&&ThirdTrialEntry.Enabled,"wrong type on verified frame: fail closed, no seal");
+        own=Playlist(ThirdTrialEntry.PrivatePlaylistGuid);
+        Check(!Read(verified,ThirdTrialEntry.TargetStepGuid,out result)&&result,"after a wrong-type error the content answer returns");
         ThirdTrialEntry.Dispose(); own=Playlist(ThirdTrialEntry.PrivatePlaylistGuid); Install();
         ThirdTrialEntry.StopWithoutUnityReads();
         Check(!ThirdTrialEntry.CurrentViewsReady&&Read(verified,ThirdTrialEntry.TargetStepGuid,out result),"shutdown no entry reads");
@@ -186,11 +201,16 @@ static class Program
         object[] cargs={condition2,predicted,false};
         Check(!(bool)Invoke(type,"ConditionPrefix",cargs)&&(bool)cargs[2]&&FourthTrialEntry.Enabled,"fourth: predicted error keeps inverted condition true, no seal");
         FourthTrialEntry.Flush(); Check(fourthErrors==0,"fourth: predicted error not logged");
-        Check(!Read(type,verified,FourthTrialEntry.TargetStepGuid,out result)&&!result&&!FourthTrialEntry.Enabled,"fourth: verified error seals");
+        Check(!Read(type,verified,FourthTrialEntry.TargetStepGuid,out result)&&!result&&FourthTrialEntry.Enabled,"fourth: verified error fails closed, no seal");
+        Check(Select(type,verified,vanilla)==null&&FourthTrialEntry.Enabled,"fourth: verified error blocks the vanilla fourth playlist for this call");
         current=fourth;
-        Check(!Read(type,predicted,FourthTrialEntry.TargetStepGuid,out result)&&!result&&Select(type,predicted,vanilla)==null,"fourth: sealed blocker kept");
+        Check(!Read(type,predicted,FourthTrialEntry.TargetStepGuid,out result)&&result&&ReferenceEquals(Select(type,predicted,vanilla),fourth),
+            "fourth: next call answers from content again (no sticky seal)");
+        var later=new Frame { IsVerified=true,Selected=FourthTrialEntry.TargetStepGuid,AssetsReady=true,Number=201 };
+        Check(!Read(type,later,FourthTrialEntry.TargetStepGuid,out result)&&result,"fourth: next verified frame reads Ready, like a late joiner");
         FourthTrialEntry.Flush();
-        Check(fourthErrors==1&&fourthText[0].Contains("VERIFIED frame 200")&&fourthText[0].Contains("MAY DESYNC"),"fourth: verified error reported once with desync risk");
+        Check(fourthErrors==2&&fourthText[0].Contains("VERIFIED frame 200")&&fourthText[0].Contains("no seal")&&fourthText[0].Contains("MAY DESYNC"),
+            "fourth: verified errors reported with frame, no-seal and desync risk");
         FourthTrialEntry.StopWithoutUnityReads();
         Check(Read(type,verified,FourthTrialEntry.TargetStepGuid,out result),"fourth: shutdown no entry reads");
     }

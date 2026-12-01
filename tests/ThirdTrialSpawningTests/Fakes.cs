@@ -143,16 +143,16 @@ namespace Il2CppQuantum.StreamingGraph
 namespace CrucibleUnlock
 {
     static class EnemyRestorationRuntime { public static readonly EnemyRestorationCatalog Catalog=EnemyRestorationCatalog.Load(); }
+    // T-043 review: deliberately no Fail/seal entry point. ThirdTrialSpawning must not change
+    // runtime state from a simulation callback; reintroducing such a call fails to compile here.
     static class ThirdTrialRuntime
     {
         public static bool Ready=true;
-        public static readonly List<string> Failures=new();
         public static readonly List<string> Lookups=new();
         public static bool IsFrameReady(Frame f)=>Ready;
         public static bool TryGetNpc(Frame f,string key,out AssetRefNpcData npc)
         {Lookups.Add(key);npc=new(){Id=new(){Value=Replacement(key)}};return Ready;}
         public static long Replacement(string key)=>EnemyRestorationRuntime.Catalog.Profiles.Single(p=>p.Key==key).NpcGuid;
-        public static void Fail(string reason)=>Failures.Add(reason);
     }
     static class TrialRepairLog
     {

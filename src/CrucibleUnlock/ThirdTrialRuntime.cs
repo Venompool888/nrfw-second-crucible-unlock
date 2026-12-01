@@ -17,10 +17,16 @@ namespace CrucibleUnlock
     // identity and pointer-keyed caches are never inputs to a simulation decision.
     internal static class ThirdTrialRuntime
     {
+        // Process scope: hooks installed (cleared only by an installation failure or shutdown).
         private static volatile bool _enabled;
+        // Game scope: set by each InitializeContentSystem.OnInit, i.e. before the first frame
+        // of a game, and re-armed by the next game's OnInit. Never written by a simulation
+        // callback, so a failure in one game cannot carry into the next one or skip its
+        // storage registration (T-043 review).
         private static volatile bool _initialized;
         private static int _generation;
         private static TrialContentOptions _options = TrialContentOptions.Strict;
+        private static string _onlineCopyFailure;
         private static ThirdTrialCatalog _catalog;
         private static EnemyRestorationProfile[] _profiles;
         private static TrialPlaylistSpec _spec;
@@ -30,7 +36,9 @@ namespace CrucibleUnlock
         private static readonly List<InfiniteDungeonPlaylist> CreatedPlaylists = new();
         private static readonly TrialReadinessCache Cache = new();
         private static readonly TrialReadinessLogGate LogGate = new();
-        internal static bool Enabled => _enabled;
+        // Installed, this game's OnInit succeeded and its online-copy self-test passed. View
+        // code reads it (ritual bowl); simulation decisions go through Evaluate.
+        internal static bool Enabled => _enabled && _initialized && Volatile.Read(ref _onlineCopyFailure)==null;
         internal static void Install()
         {
             _catalog=ThirdTrialCatalog.LoadEmbedded();
@@ -44,6 +52,7 @@ namespace CrucibleUnlock
             _npcSpecs=TrialReadinessSpecs.ThirdNpcs(EnemyRestorationRuntime.Catalog);
             _initialized=false;
             Volatile.Write(ref _options,TrialContentOptions.Strict);
+            Volatile.Write(ref _onlineCopyFailure,null);
             Cache.Clear(); LogGate.Reset();
             var owner=new PatchOwner("NRFW.CrucibleUnlock.ThirdTrialRuntime");
             try
@@ -59,31 +68,36 @@ namespace CrucibleUnlock
             }
             catch { _enabled=false; owner.UnpatchSelf(); throw; }
         }
+        // This native method only advances enemy clear/progress. Dungeon death, disengage
+        // and exit handling remain in the separate main director. T-043: the freeze is a
+        // function of the current Frame (its source playlist and its private content) and
+        // of this game's OnInit result, never of a sticky seal or of Unity view state.
         private static bool BeforeRuleUpdate(Frame __0)
         {
             if(__0==null) return true;
-            // Installed, OnInit succeeded and not sealed: fixed before the first frame
-            // (a seal is only set from a verified frame). No Unity view state here.
-            if(_enabled && _initialized) return true;
-            // This native method only advances enemy clear/progress. Dungeon death,
-            // disengage and exit handling remain in the separate main director.
-            try
-            {
-                return ThirdTrialFailurePolicy.AllowRuleUpdate(InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value,false);
-            }
+            long source;
+            try { source=InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value; }
             catch
             {
                 // If no source can be read, its identity is unknown. Let the native
                 // director's own active-source guard handle it; never freeze all trials.
                 return true;
             }
+            if(source!=ThirdTrialPolicy.PlaylistGuid) return true;
+            try { return ThirdTrialFailurePolicy.AllowRuleUpdate(source,IsFrameReady(__0)); }
+            catch { return false; } // Private source whose readiness cannot be read: freeze this call only.
         }
         // InitializeContentSystem.OnInit runs only from QuantumGame.OnGameStart on a
         // fresh Frame (a late joiner runs it before the snapshot is applied), so the
         // pointer checks inside storage/playlist registration see freshly added objects.
+        // Every game runs the full registration, whatever happened in an earlier game:
+        // InstanceDataStorage indices must line up with the other peers.
         private static void AfterInit(Frame __0)
         {
             if(!_enabled || __0==null) return;
+            _initialized=false;
+            Interlocked.Increment(ref _generation);
+            Cache.Clear(); LogGate.Reset();
             try
             {
                 if(__0.DynamicAssetDB.FindAsset(new AssetGuid {Value=ThirdTrialPolicy.PlaylistGuid})!=null)
@@ -92,21 +106,33 @@ namespace CrucibleUnlock
                 EnemyRestorationRuntime.EnsureSimulationAssets(__0);
                 ThirdTrialStoragePolicy.Ensure(EnemyRestorationRuntime.Catalog,new ThirdTrialStorageBackend(__0));
                 EnsurePlaylist(__0);
-                EnemyRestorationRuntime.PublishSimulationViews(__0, requireStorage: true);
-                var options=OnlineCopyCheck(__0);
+                try { EnemyRestorationRuntime.PublishSimulationViews(__0, requireStorage: true); }
+                catch(Exception viewError)
+                {
+                    // Presentation only: the view pump on this peer gets no snapshot for this
+                    // resource manager and restored enemies may lack view repairs here. The
+                    // simulation (offering, remap, spawns, progress) is unaffected and stays
+                    // identical to the other peers.
+                    TrialRepairLog.Write("[third-trial] VIEW PUBLICATION FAILED (presentation only; simulation unaffected, restored enemies may look wrong on THIS peer): "+viewError);
+                }
+                var check=OnlineCopyCheck(__0);
+                var options=check.Ok?check.Options:TrialContentOptions.Strict;
                 var local=EvaluateContent(__0,options);
                 if(local.State!=TrialFrameReadiness.Ready)
                     throw new InvalidOperationException("Third trial content check failed after bootstrap: "+local.State+" field="+local.Field);
                 Volatile.Write(ref _options,options);
-                Interlocked.Increment(ref _generation);
-                Cache.Clear(); LogGate.Reset();
+                Volatile.Write(ref _onlineCopyFailure,check.Ok?null:check.Field??"unknown");
                 _initialized=true;
-                TrialRepairLog.Write("[third-trial] SIMULATION READY: " + _profiles.Length +
-                    " profiles, " + _profiles.Length + " private behavior trees, default NPC blocks, " +
-                    _catalog.Stages.Length + " dual-enemy arenas + native reward; source=" + ThirdTrialPolicy.PlaylistGuid +
-                    "; readiness=Frame content; digest=" + local.Digest + "; predicate=" + options.Name + "; " + StorageIndexSummary(__0));
+                if(check.Ok)
+                    TrialRepairLog.Write("[third-trial] SIMULATION READY: " + _profiles.Length +
+                        " profiles, " + _profiles.Length + " private behavior trees, default NPC blocks, " +
+                        _catalog.Stages.Length + " dual-enemy arenas + native reward; source=" + ThirdTrialPolicy.PlaylistGuid +
+                        "; readiness=Frame content; digest=" + local.Digest + "; predicate=" + options.Name + "; " + StorageIndexSummary(__0));
+                else
+                    TrialRepairLog.Write("[third-trial] SIMULATION REGISTERED but the third trial is closed on every Frame of this game: ONLINE-COPY CHECK FAILED field=" +
+                        check.Field + "; digest=" + local.Digest + "; " + StorageIndexSummary(__0));
             }
-            catch(Exception error) { Fail("Initialization failed: "+error); }
+            catch(Exception error) { FailInit(error); }
         }
 
         private static void EnsurePlaylist(Frame f)
@@ -114,8 +140,10 @@ namespace CrucibleUnlock
             var found=f.DynamicAssetDB.FindAsset(new AssetGuid {Value=ThirdTrialPolicy.PlaylistGuid});
             if(found!=null)
             {
-                // Same rule as the readiness check: equal content is ours, whatever object holds it.
-                var existing=TrialFrameReadinessPolicy.EvaluatePlaylist(TrialFrameContent.ReadPlaylist(found),_spec,Volatile.Read(ref _options),out string field);
+                // Equal content is ours, whatever object holds it. Strict predicate: this
+                // game's self-test has not run yet, and the decision must not depend on
+                // what an earlier game on this peer chose.
+                var existing=TrialFrameReadinessPolicy.EvaluatePlaylist(TrialFrameContent.ReadPlaylist(found),_spec,TrialContentOptions.Strict,out string field);
                 if(TrialFrameReadinessPolicy.DecideExisting(existing)!=TrialExistingAssetDecision.Accept)
                     throw new InvalidOperationException("Private playlist GUID collision: field="+field);
                 TrialRepairLog.Write("[third-trial] private playlist already in this Frame with equal content; adopted without a second AddAsset");
@@ -169,9 +197,11 @@ namespace CrucibleUnlock
 
         // T-043 self-test: the private playlist and every restored NPC/controller asset must
         // keep each compared field through the game's asset serializer (the path Frame
-        // snapshots take). Logged; on failure online Frames read Foreign and the third
-        // offering fails closed online. Offline is unaffected.
-        private static TrialContentOptions OnlineCopyCheck(Frame f)
+        // snapshots take). On failure (or an exception) the third trial reads Foreign
+        // (online-copy) on EVERY Frame of this game, original objects and rebuilt copies
+        // alike, so the answer never depends on this peer's snapshot history. The serializer
+        // is part of the build, so every peer on the same build fails the same way.
+        private static TrialOnlineCopyCheck OnlineCopyCheck(Frame f)
         {
             try
             {
@@ -191,18 +221,19 @@ namespace CrucibleUnlock
                 string liveDigest=EvaluateContent(f,options).Digest;
                 if(check.Ok)
                     TrialRepairLog.Write("[third-trial] ONLINE-COPY CHECK ok"+
-                        (check.PathDropped?" (AssetObject.Path not kept by the asset serializer; Path dropped from the content predicate)":"")+
+                        (check.PathDropped?" (AssetObject.Path not kept by the asset serializer; Path dropped from the content predicate and the spawn lookup)":"")+
                         "; assets="+(1+2*npcs.Length)+"; digest="+liveDigest+
                         (check.Copy.Digest!=liveDigest?"; WARNING copyDigest="+check.Copy.Digest+" differs outside the predicate":""));
                 else
                     TrialRepairLog.Write("[third-trial] ONLINE-COPY CHECK FAILED field="+check.Field+
-                        "; online Frames would read Foreign and the third offering fails closed online; offline is unaffected");
-                return options;
+                        "; the third trial reads Foreign (online-copy) on every Frame of this game, offline included, on every peer of this build");
+                return check;
             }
             catch(Exception error)
             {
-                TrialRepairLog.Write("[third-trial] ONLINE-COPY CHECK FAILED exception="+error.GetType().Name+": "+error.Message+"; offline is unaffected");
-                return TrialContentOptions.Strict;
+                TrialRepairLog.Write("[third-trial] ONLINE-COPY CHECK FAILED exception="+error.GetType().Name+": "+error.Message+
+                    "; the third trial reads Foreign (online-copy) on every Frame of this game, offline included");
+                return new TrialOnlineCopyCheck { Ok=false, Field="exception:"+error.GetType().Name };
             }
         }
 
@@ -249,32 +280,36 @@ namespace CrucibleUnlock
             return TrialFrameReadinessPolicy.Evaluate(playlist,_spec,0,npcs,_npcSpecs,options);
         }
 
-        // Simulation-side readiness. Inputs: the Frame's content, plus "installed, OnInit
-        // succeeded, not sealed", which is fixed before the first frame (a seal is only
-        // ever set from a verified frame). Memoized per (generation, Number, IsVerified).
+        // Simulation-side readiness. Inputs: the Frame's content, plus "installed" and this
+        // game's OnInit result (success, online-copy self-test, Path option), all fixed before
+        // the first frame of the game. No simulation callback writes any of them.
+        // Memoized per (generation, Number, IsVerified); a new OnInit starts a new generation.
         internal static TrialReadinessResult Evaluate(Frame frame)
         {
             if(frame==null) return TrialReadinessResult.Sealed;
             bool verified=frame.IsVerified;
             int number=frame.Number;
-            if(!_enabled || !_initialized)
-            {
-                if(verified) LogState(number,TrialReadinessResult.Sealed);
-                return TrialReadinessResult.Sealed;
-            }
+            bool installed=_enabled, initialized=_initialized;
             int generation=Volatile.Read(ref _generation);
-            if(Cache.TryGet(generation,number,verified,out var cached)) return cached;
-            var result=EvaluateContent(frame,Volatile.Read(ref _options));
-            Cache.Store(generation,number,verified,result);
+            bool live=installed && initialized;
+            if(live && Cache.TryGet(generation,number,verified,out var cached)) return cached;
+            var result=TrialModuleGate.Decide(installed,initialized,Volatile.Read(ref _onlineCopyFailure),
+                ()=>EvaluateContent(frame,Volatile.Read(ref _options)));
+            if(live) Cache.Store(generation,number,verified,result);
             if(verified) LogState(number,result);
             return result;
         }
         internal static bool IsFrameReady(Frame frame) => frame!=null && Evaluate(frame).State==TrialFrameReadiness.Ready;
         internal static InfiniteDungeonPlaylist ResolveReadyPlaylist(Frame f) => IsFrameReady(f)?f.DynamicAssetDB.FindAsset(new AssetGuid {Value=ThirdTrialPolicy.PlaylistGuid}).Cast<InfiniteDungeonPlaylist>():null;
+        // The spawn lookup uses the same Ready result and the same OnInit-chosen predicate
+        // options as readiness, so a Frame that reads Ready can always resolve its restored
+        // NPCs (a Path dropped from readiness is also dropped here).
         internal static bool TryGetNpc(Frame f,string key,out AssetRefNpcData npc)
         {
             npc=default;
-            return IsFrameReady(f) && EnemyRestorationRuntime.TryGetNpc(f,key,out npc);
+            if(f==null) return false;
+            var ready=Evaluate(f);
+            return ready.State==TrialFrameReadiness.Ready && EnemyRestorationRuntime.TryGetNpc(f,key,ready.Options,out npc);
         }
 
         // Verified frames only; one record per state change.
@@ -283,15 +318,28 @@ namespace CrucibleUnlock
             if(!LogGate.ShouldLog(result.LogKey)) return;
             string text;
             if(result.IsSealed)
-                text="SEALED: third-trial module unavailable on this peer (installation/OnInit failed or a verified-frame block/error); completion reads false and original Horde blocked";
+                text="SEALED: third-trial module unavailable on this peer for this game (not installed, or this game's OnInit failed); completion reads false and original Horde blocked";
             else if(result.State==TrialFrameReadiness.Ready)
                 text="READY (content) private ten-room playlist and "+_profiles.Length+" restored profiles match by content; digest="+result.Digest+"; predicate="+result.Options.Name;
             else if(result.State==TrialFrameReadiness.Absent)
                 text="WAIT (absent) private third-trial playlist is not in this Frame; offering fails closed";
+            else if(result.Field!=null && result.Field.StartsWith("online-copy:",StringComparison.Ordinal))
+                text="FOREIGN (online-copy self-test failed) field="+result.Field+"; closed on every Frame of this game for every peer of this build";
             else
                 text="FOREIGN (content mismatch) field="+result.Field+"; digest="+result.Digest+"; offering fails closed (every player needs the same Crucible Unlock build)";
             TrialRepairLog.Write("[third-entry] "+text+"; frame="+frameNumber+"; step="+ThirdTrialPolicy.ThirdStepGuid+"; source="+ThirdTrialPolicy.PlaylistGuid);
         }
+        // This game's OnInit failed on this peer. The route stays closed until the next
+        // game's OnInit (which runs the full registration again). Fixed before the first
+        // frame; if other players initialized, this peer answers differently from them.
+        private static void FailInit(Exception error)
+        {
+            _initialized=false;
+            Cache.Clear();
+            TrialRepairLog.Write("[third-trial] UNAVAILABLE for this game on this peer (OnInit failed); third entrance closed and original NPC spawn blocked "+
+                "until the next game's OnInit. If other players initialized, THIS PEER MAY DESYNC: "+error);
+        }
+        // Installation failure (ModMain): process scope, before any game.
         internal static void Fail(string reason)
         {
             if(!_enabled) return;

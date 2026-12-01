@@ -205,8 +205,47 @@ internal static class TrialFrameReadinessPolicyTests
         Check(TrialReadinessResult.Sealed.IsSealed && TrialReadinessResult.Sealed.State != TrialFrameReadiness.Ready &&
               TrialReadinessResult.Sealed.LogKey == "SEALED", "sealed is never Ready");
 
-        // Latch rule.
-        Check(TrialLatchPolicy.ShouldLatch(true) && !TrialLatchPolicy.ShouldLatch(false), "only verified frames latch");
+        // T-043 review: the spawn lookup shares the readiness predicate for the Frame's NpcData,
+        // including the OnInit-chosen Path option; storage/controller parts stay readiness-only.
+        var spawnSpec = npcSpecs[4];
+        var spawnNpc = NpcCopy(spawnSpec);
+        Check(TrialFrameReadinessPolicy.NpcAssetMismatch(spawnNpc, spawnSpec, TrialContentOptions.Strict) == null, "spawn lookup: content-equal NPC accepted");
+        spawnNpc.NpcPath = null;
+        Check(TrialFrameReadinessPolicy.NpcAssetMismatch(spawnNpc, spawnSpec, TrialContentOptions.Strict) == "Npc[" + spawnSpec.Key + "].Path" &&
+              TrialFrameReadinessPolicy.NpcAssetMismatch(spawnNpc, spawnSpec, TrialContentOptions.WithoutPath) == null,
+            "spawn lookup: Path-less copy rejected under strict, accepted under without-path (same as readiness)");
+        Check(TrialFrameReadinessPolicy.NpcMismatch(spawnNpc, spawnSpec, TrialContentOptions.WithoutPath) == null,
+            "readiness and spawn lookup agree on a Path-less copy under without-path");
+        spawnNpc.Host = 1;
+        Check(TrialFrameReadinessPolicy.NpcAssetMismatch(spawnNpc, spawnSpec, TrialContentOptions.WithoutPath) == "Npc[" + spawnSpec.Key + "].EntityData",
+            "spawn lookup: host still compared without Path");
+        Check(TrialFrameReadinessPolicy.NpcAssetMismatch(null, spawnSpec, null) == "Npc[" + spawnSpec.Key + "]", "spawn lookup: absent NPC rejected");
+        var storageOnly = NpcCopy(spawnSpec); storageOnly.StorageNpcGuid = 0; storageOnly.TreeOwnerGuid = 0;
+        Check(TrialFrameReadinessPolicy.NpcAssetMismatch(storageOnly, spawnSpec, TrialContentOptions.Strict) == null,
+            "spawn lookup reads only the Frame's NpcData (storage is checked by readiness)");
+
+        // T-043 review: module gate. Sealed = not installed or this game's OnInit failed;
+        // online-copy failure = Foreign for every Frame; otherwise the Frame content decides.
+        int evaluations = 0;
+        TrialReadinessResult Content() { ++evaluations; return a; }
+        Check(TrialModuleGate.Decide(false, true, null, Content).IsSealed && TrialModuleGate.Decide(true, false, null, Content).IsSealed &&
+              evaluations == 0, "gate: not installed / OnInit failed is Sealed without reading the Frame");
+        var copyFailure = TrialModuleGate.Decide(true, true, "SpawnPoint", Content);
+        var copyFailure2 = TrialModuleGate.Decide(true, true, "SpawnPoint", () => absent);
+        Check(copyFailure.State == TrialFrameReadiness.Foreign && !copyFailure.IsSealed && copyFailure.Field == "online-copy:SpawnPoint" &&
+              copyFailure2.Field == copyFailure.Field && copyFailure.LogKey == copyFailure2.LogKey && evaluations == 0,
+            "gate: online-copy failure gives the same Foreign answer whatever the Frame holds");
+        Check(ReferenceEquals(TrialModuleGate.Decide(true, true, null, Content), a) && evaluations == 1, "gate: otherwise Frame content decides");
+        Check(TrialModuleGate.Decide(true, true, null, () => null).IsSealed, "gate: no content result fails closed");
+
+        // T-043 review: no latch. Reports follow verified frames only and are bounded.
+        Check(TrialErrorPolicy.ShouldReport(true, 0) && !TrialErrorPolicy.ShouldReport(false, 0), "errors reported on verified frames only");
+        Check(TrialErrorPolicy.ShouldReport(true, TrialErrorPolicy.MaxVerifiedReports - 1) &&
+              !TrialErrorPolicy.ShouldReport(true, TrialErrorPolicy.MaxVerifiedReports), "error reports bounded");
+        Check(ThirdTrialFailurePolicy.AllowRuleUpdate(ThirdTrialPolicy.PlaylistGuid, true) &&
+              !ThirdTrialFailurePolicy.AllowRuleUpdate(ThirdTrialPolicy.PlaylistGuid, false) &&
+              ThirdTrialFailurePolicy.AllowRuleUpdate(ThirdTrialPolicy.TemplatePlaylistGuid, false),
+            "private progress freezes exactly when this Frame is not Ready; other sources never freeze");
 
         Console.WriteLine("PASS: " + _checks + " T-043 Frame-content readiness checks; no game assemblies loaded.");
     }

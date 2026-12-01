@@ -19,6 +19,7 @@ namespace CrucibleUnlock
         private static long _reportedProfiles;
         private static long _reportedResults;
         private static int _reportedLogError;
+        private static int _reportedBlocks;
         private static volatile bool _componentLayoutVerified;
 
         internal static void Install(Action<string> log, Action<string> error)
@@ -41,6 +42,7 @@ namespace CrucibleUnlock
                 _reportedProfiles = 0;
                 _reportedResults = 0;
                 _reportedLogError = 0;
+                _reportedBlocks = 0;
                 _enabled = true;
                 log("[third-spawn] native DynamicNpcSpawnerData.Spawn hook installed; 7 dual-enemy arena layers scoped (14 profiles)");
             }
@@ -288,21 +290,22 @@ namespace CrucibleUnlock
             return matches == 1;
         }
 
-        // T-043 latch rule (TrialLatchPolicy): the spawn is blocked on every frame, but the
-        // third route is sealed only from a verified frame. Every peer simulates the same
-        // verified frames, so a block caused by Frame content seals every peer at the same
-        // frame; a predicted frame never changes this peer's later answers on its own.
+        // T-043 error rule (TrialErrorPolicy): this spawn is blocked (the original NPC never
+        // spawns) and nothing else changes; there is no seal. A sticky seal in a process
+        // static is not in the Frame or its snapshots, so a late joiner would never see it.
+        // The private run's progress freeze is derived from the Frame instead
+        // (ThirdTrialRuntime.BeforeRuleUpdate: private source and not Ready). Verified
+        // frames only are logged, bounded.
         private static bool Block(Frame frame, ref EntityRef result, string reason)
         {
             result = default;
             try
             {
                 bool verified = frame != null && frame.IsVerified;
-                int number = frame != null ? frame.Number : -1;
-                // Predicted frames are not logged (logs follow verified frames only).
-                if (TrialLatchPolicy.ShouldLatch(verified))
-                    ThirdTrialRuntime.Fail("[third-spawn] blocked source NPC on verified frame " + number + ": " + reason +
-                        "; caused by Frame content every peer seals here, otherwise THIS PEER MAY DESYNC");
+                if (TrialErrorPolicy.ShouldReport(verified, Volatile.Read(ref _reportedBlocks)) &&
+                    Interlocked.Increment(ref _reportedBlocks) <= TrialErrorPolicy.MaxVerifiedReports)
+                    TrialRepairLog.Write("[third-spawn] BLOCKED source NPC on verified frame " + frame.Number + ": " + reason +
+                        "; this spawn only, no seal. A Frame-content cause blocks it on every peer; a cause local to this peer MAY DESYNC");
             }
             catch { } // A diagnostic failure must not invoke the original NPC Spawn.
             return false;

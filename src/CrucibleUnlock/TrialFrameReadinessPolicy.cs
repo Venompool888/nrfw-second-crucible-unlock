@@ -99,9 +99,19 @@ namespace CrucibleUnlock
 
     public sealed class TrialReadinessResult
     {
+        // Not installed, or this game's OnInit did not succeed on this peer. Both are fixed
+        // before the first frame of a game; neither is ever set from a simulation callback.
         public static readonly TrialReadinessResult Sealed = new TrialReadinessResult
         {
             State = TrialFrameReadiness.Foreign, Field = "module-unavailable", IsSealed = true,
+            Options = TrialContentOptions.Strict
+        };
+        // The OnInit online-copy self-test failed on a compared field other than Path. The
+        // build's asset serializer decides this, so every peer on the same build gets it, and
+        // it applies to every Frame (original objects or rebuilt copies alike).
+        public static TrialReadinessResult OnlineCopyUnavailable(string field) => new TrialReadinessResult
+        {
+            State = TrialFrameReadiness.Foreign, Field = "online-copy:" + (field ?? "unknown"),
             Options = TrialContentOptions.Strict
         };
         public TrialFrameReadiness State;
@@ -167,10 +177,12 @@ namespace CrucibleUnlock
             _ => TrialExistingAssetDecision.Collision
         };
 
-        // OnInit self-test over asset-serializer copies. A failure is only reported;
-        // online frames then read Foreign and the trial fails closed. The single
-        // exception is AssetObject.Path: if Path alone does not survive the round
-        // trip it is dropped from the predicate, for every peer on the same build.
+        // OnInit self-test over asset-serializer copies. On failure the runtime answers
+        // Foreign (field=online-copy:...) for EVERY Frame through TrialModuleGate, so the
+        // answer never depends on whether a Frame still holds the OnInit originals or
+        // rebuilt copies. The single exception is AssetObject.Path: if Path alone does
+        // not survive the round trip it is dropped from the predicate (readiness and
+        // spawn lookup alike), for every peer on the same build.
         public static TrialOnlineCopyCheck CheckOnlineCopy(Func<TrialContentOptions, TrialReadinessResult> evaluateCopy)
         {
             if (evaluateCopy == null) throw new ArgumentNullException(nameof(evaluateCopy));
@@ -228,16 +240,28 @@ namespace CrucibleUnlock
             return null;
         }
 
+        // The Frame's own NpcData asset for one profile. Shared by the readiness check and by
+        // the spawn lookup (EnemyRestorationRuntime.TryGetNpc), so both apply the same
+        // predicate under the same OnInit-chosen options (T-043: Path may be dropped).
+        public static string NpcAssetMismatch(TrialNpcContent a, TrialNpcSpec s, TrialContentOptions o)
+        {
+            if (s == null) throw new ArgumentNullException(nameof(s));
+            o ??= TrialContentOptions.Strict;
+            if (a == null || !a.NpcPresent) return "Npc[" + s.Key + "]";
+            if (a.NpcGuid != s.NpcGuid) return "Npc[" + s.Key + "].Guid";
+            if (o.ComparePath && !string.Equals(a.NpcPath, s.NpcPath, StringComparison.Ordinal)) return "Npc[" + s.Key + "].Path";
+            if (a.Host != s.Host) return "Npc[" + s.Key + "].EntityData";
+            if (a.Controller != s.Controller) return "Npc[" + s.Key + "].ControllerData";
+            return null;
+        }
+
         public static string NpcMismatch(TrialNpcContent a, TrialNpcSpec s, TrialContentOptions o)
         {
             if (s == null) throw new ArgumentNullException(nameof(s));
             o ??= TrialContentOptions.Strict;
+            string asset = NpcAssetMismatch(a, s, o);
+            if (asset != null) return asset;
             string k = "[" + s.Key + "]";
-            if (a == null || !a.NpcPresent) return "Npc" + k;
-            if (a.NpcGuid != s.NpcGuid) return "Npc" + k + ".Guid";
-            if (o.ComparePath && !string.Equals(a.NpcPath, s.NpcPath, StringComparison.Ordinal)) return "Npc" + k + ".Path";
-            if (a.Host != s.Host) return "Npc" + k + ".EntityData";
-            if (a.Controller != s.Controller) return "Npc" + k + ".ControllerData";
             if (a.Team != s.Team) return "Npc" + k + ".TeamData";
             if (a.StorageNpcGuid != s.NpcGuid) return "StorageNpc" + k;
             if (o.ComparePath && !string.Equals(a.StorageNpcPath, s.NpcPath, StringComparison.Ordinal)) return "StorageNpc" + k + ".Path";
@@ -379,12 +403,33 @@ namespace CrucibleUnlock
         }
     }
 
-    // T-043 error latch rule: a sticky "sealed" flag may only be set from a VERIFIED
-    // frame. Every peer simulates the same verified frames, so an error caused by Frame
-    // content seals every peer at the same frame. A predicted frame only fails closed
-    // for that one call; rollback re-simulates it from verified state anyway.
-    public static class TrialLatchPolicy
+    // T-043: what a simulation callback answers, from module state fixed before the first
+    // frame of a game plus the current Frame's content. There is deliberately no input that
+    // a simulation callback can change: a sticky seal kept in a process static is not in the
+    // Frame or its snapshots, so a late joiner (who starts from a snapshot and never
+    // simulates the sealing frame) or a peer resetting from a snapshot would answer
+    // differently from peers that did. Errors therefore fail closed per call only.
+    public static class TrialModuleGate
     {
-        public static bool ShouldLatch(bool frameIsVerified) => frameIsVerified;
+        public static TrialReadinessResult Decide(bool installed, bool initializedThisGame, string onlineCopyFailure,
+            Func<TrialReadinessResult> evaluateContent)
+        {
+            if (evaluateContent == null) throw new ArgumentNullException(nameof(evaluateContent));
+            if (!installed || !initializedThisGame) return TrialReadinessResult.Sealed;
+            if (onlineCopyFailure != null) return TrialReadinessResult.OnlineCopyUnavailable(onlineCopyFailure);
+            return evaluateContent() ?? TrialReadinessResult.Sealed;
+        }
+    }
+
+    // T-043 error rule: no latch. A simulation-side error (quest/condition/remap read,
+    // blocked spawn) fails closed for THAT call only and never changes a later answer.
+    // An error caused by Frame content repeats on every peer and late joiner alike; an
+    // error local to this process changes only that call on this peer, which may desync
+    // that frame and is logged loudly. Logs follow verified frames only and are bounded.
+    public static class TrialErrorPolicy
+    {
+        public const int MaxVerifiedReports = 64;
+        public static bool ShouldReport(bool frameIsVerified, int reportedSoFar) =>
+            frameIsVerified && reportedSoFar < MaxVerifiedReports;
     }
 }
