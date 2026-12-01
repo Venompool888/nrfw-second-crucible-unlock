@@ -4,11 +4,10 @@
 
 状态：待审批 → 待做 → 进行中 → 测试中 → 已合入 → 试玩验证通过。审批通过前不动工。
 
-## 待审批（3）
+## 待审批（2）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-028](T-028.md) | [#46](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/46) | bug | P2 | necromancy | Boss 随从出场演出从没暂停过 AI：`AiControllerComponent` 在控制器实体上 |
 | [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） |
 | [T-022](T-022.md) | [#37](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/37) | bug | P3 | necromancy | Boss 随从跟随的收尾：`IDLE-FOLLOW` 距离按编队算，减少兜底传送 |
 
@@ -22,10 +21,11 @@
 
 ## 测试中（0）
 
-## 已合入（9）
+## 已合入（10）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-028](T-028.md) | [#46](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/46) | bug | P2 | necromancy | Boss 随从出场演出从没暂停过 AI：`AiControllerComponent` 在控制器实体上 | PR #49 · `0c34a0c` |
 | [T-027](T-027.md) | [#47](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/47) | feature | P1 | broken-vow / fourth-trial | 背誓人完整化补完与第四试炼直通入口（Crucible Unlock 0.10.0，待试玩验证） | PR #48 · `135b8e3` |
 | [T-017](T-017.md) | [#26](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/26) | feature | P3 | necromancy | 随从幽魂外观重做（不积血、分层冷色、可配置）——含骨骼死气烟雾/鬼火粒子 | PR #32 · `816d773` |
 | [T-024](T-024.md) | [#40](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/40) | feature | P2 | necromancy | 全部 Boss 召唤符文 + 每个 Boss 的默认表情反应 | PR #41 · `67f8bf7` |

@@ -84,6 +84,8 @@ var entranceFields = new[]
 {
     (Type: Q + "AiControllerComponent", Field: "IsDisabled", FieldType: Q + "QBoolean", Offset: 0x14),
     (Type: Q + "DamageResolverComponent", Field: "IgnoreDamage", FieldType: Q + "QBoolean", Offset: 0),
+    // T-028: Boss AI lives on PawnComponent.ControllerRef's entity; AiUtils.TryGetAiControllerComponentFromPawn reads offset 0.
+    (Type: Q + "PawnComponent", Field: "ControllerRef", FieldType: Q + "EntityRef", Offset: 0x0),
 };
 // T-013 round 2: only the offset is checked (the field type is the generated flags enum).
 var assistFields = new[] { (Type: "Il2CppQuantum.HeroComponent", Field: "Flags", FieldType: "", Offset: 0) };
@@ -835,6 +837,12 @@ using (var pe = new PEReader(s))
         "plugin turns on Boss-minion nav dynamic search via ComponentTypeId index");
     Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("NavMeshTrackerComponent"))),
         "plugin has no generic instantiation over NavMeshTrackerComponent");
+    // T-028: the entrance finds Boss AI through PawnComponent.ControllerRef, reached only through the same index path.
+    Check(userStrings.Contains("PawnComponent") && userStrings.Contains("AiControllerComponent") &&
+          userStrings.Any(u => u.StartsWith("entrance AI component index ")),
+        "entrance resolves PawnComponent / AiControllerComponent via ComponentTypeId index");
+    Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("PawnComponent"))),
+        "plugin has no generic instantiation over PawnComponent");
     Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
     // T-013 round 2: owner health is read through the component index only; a managed generic over HealthComponent
     // threw in play (T-015 0.18.2 / 0.18.3).
