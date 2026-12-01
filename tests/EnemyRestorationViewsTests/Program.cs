@@ -374,6 +374,11 @@ internal static class Program
         });
         Throws(() => Ensure(ctx, catalog), "costume source without HumanoidCostumeSettings rejected");
         Empty(ctx, "costume validation failure leaves caches empty");
+
+        // 4. Null source ViewConfigsRef (both unfiltered and mixed-filtered) never calls set_ViewConfigsRef(null).
+        ctx = Context(); catalog = Catalog();
+        ctx.Sources[501].ForceNullViewConfigsRef();
+        Check(Ensure(ctx, catalog), "null source ViewConfigsRef skipped safely without NullReferenceException");
     }
     private static void Main()
     {
@@ -607,12 +612,18 @@ namespace Il2Cpp
         T TryCast<T>() where T : class;
     }
     public class EntityViewSettingsViewData { }
-    public struct GuidRef<T> { public long Id; public SerializableGuid Namespace; }
+    public class GuidRef<T> { public long Id; public SerializableGuid Namespace; }
     public class EntityViewDataAsset : AssetBase
     {
         public PooledPrefabRef ViewPrefabRef;
         public Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings> ViewConfigs;
-        public GuidRef<EntityViewSettingsViewData> ViewConfigsRef;
+        private GuidRef<EntityViewSettingsViewData> _viewConfigsRef = new GuidRef<EntityViewSettingsViewData>();
+        public GuidRef<EntityViewSettingsViewData> ViewConfigsRef
+        {
+            get => _viewConfigsRef;
+            set => _viewConfigsRef = value ?? throw new NullReferenceException("IL2CPP set_ViewConfigsRef cannot accept null");
+        }
+        public void ForceNullViewConfigsRef() => _viewConfigsRef = null;
         public EntityViewData Get(IAssetResolutionContext ctx) => (EntityViewData)ctx.FindAsset(AssetGuid);
     }
     public class WorldLUTAsset : AssetBase

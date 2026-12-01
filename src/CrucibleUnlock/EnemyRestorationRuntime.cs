@@ -230,12 +230,6 @@ namespace CrucibleUnlock
                         ReportViewWait(128, "official sword parry reaction template");
                         return;
                     }
-                    if (!EnemyRestorationFireVfx.Ensure(ctx))
-                    {
-                        _currentViewsReady = false;
-                        ReportViewWait(256, "official room3 fire cascade template");
-                        return;
-                    }
                     bool current=true;
                     try
                     {
@@ -261,7 +255,12 @@ namespace CrucibleUnlock
                     _currentViewsReady=current;
                     if(!current) { ReportViewWait(4, "global wrapper resolution"); return; }
                     EnemyRestorationVoiceRepair.ResumeAfterViewPublication();
-                    EnemyRestorationFireVfx.Pump();
+                    try
+                    {
+                        if (EnemyRestorationFireVfx.Ensure(ctx))
+                            EnemyRestorationFireVfx.Pump();
+                    }
+                    catch (Exception vfxError) { EnemyRestorationFireVfx.ReportError(vfxError); }
                     if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager)
                     {
                         _lastReadyViewContext = ctx.Pointer;
