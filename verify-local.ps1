@@ -30,10 +30,16 @@ RunSdk @('run','--project',(Join-Path $base 'tests/BowgunRepairTests/BowgunRepai
 RunSdk @('run','--project',(Join-Path $base 'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyReactionTests/NecromancyReactionTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyBossRuneTests/NecromancyBossRuneTests.csproj'),'-c','Release')
+RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyLookTests/NecromancyLookTests.csproj'),'-c','Release')
+RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyProfileTests/NecromancyProfileTests.csproj'),'-c','Release')
 $core = Join-Path $base 'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll'
 $audio = Join-Path $base 'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll'
 $necromancy = Join-Path $base 'src/Necromancy/bin/Release/NRFWNecromancy.dll'
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
 RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
-'PASS: 3 plugin builds, 5 managed policy/unit test suites, and 3 PE metadata audits.'
+RunSdk @('build',(Join-Path $base 'src/Performance/Performance.csproj'),'-c','Release','-v','minimal')
+RunSdk @('run','--project',(Join-Path $base 'tests/PerformancePolicyTests/PerformancePolicyTests.csproj'),'-c','Release')
+$perf = Join-Path $base 'src/Performance/bin/Release/NRFWPerformance.dll'
+RunSdk @('run','--project',(Join-Path $base 'tools/PerformanceHookAudit/PerformanceHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$perf)
+'PASS: 4 plugin builds, managed policy/unit test suites, and 4 PE metadata audits (no hash enforcement).'

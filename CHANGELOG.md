@@ -1,5 +1,49 @@
 # Version history
 
+## NRFW Performance 0.3.0 — 2026-12-01
+
+- T-021: New standalone plugin `NRFWPerformance.dll`. Tier 1 (no visual cost): unlocks the render job worker thread limit, blocks proactive/panic `UnloadUnusedAssets` during active play while free RAM is above `min_free_ram_mb` (1200 MB), guards `LadderData.KickDown` against streamed entities without `PhysicsComponent`, culls particle shadows. Tier 2: `UltraSmart` (default) / `BalancedPro` / `MaxFps` / `Vanilla` presets over `MoonRenderPipelineAsset` with a full vanilla snapshot that is re-captured after `UpdateQualityPreset`.
+- T-021: `F9` HUD (FPS, 1% low, GPU/CPU ms, render resolution, live toggles), `F10` instant A/B against vanilla with a 5-second settled snapshot, `F11` dump to `UserData/NRFWPerformance.log`.
+- T-021: 0.3.0 turns `half_res_ao` and `half_res_flashlight` off by default (they caused blocky artifacts under FSR) and migrates older configs (`config_schema_version = 3`); switching AO shading rate by hand resets the AO history. `PerformancePolicyTests` and `PerformanceHookAudit` join `verify-local.ps1`.
+## Necromancy 0.24.0 — 2026-12-01
+
+- T-013: Per-summon minion behavior profiles. A profile (by rank or NPC GUID override) sets follow, teleport and stuck-hold behavior per summon; `stuck=` modes `offfollow` (default), `never` and `vanilla`. Reaction rules can match `profile:` names.
+- T-013: Spacing rings (`minion_spacing`, default on): each minion of one owner gets its own formation ring from its personal `spacing` radius (default Boss 1.5, giant 1.2, elite 0.8, others 0.5 m); rings only pull inward, never push a minion into a wall.
+- T-013: Assist teleport (`minion_assist_teleport`, default on): when the owner enters combat with no minion within `minion_assist_radius` (6 m), the nearest idle minion is pulled over through the native far-teleport branch; if all minions are fighting, one is pulled only when the owner's health is below `minion_assist_health_ratio` (0.5). Cooldown `minion_assist_cooldown_seconds` (6 s).
+- T-013: `NecromancyProfileTests` 29 cases; `NecromancyHookAudit` checks the new callback signatures, `HeroComponent.get_IsSelfInCombat` and `HealthComponent` amount getters.
+## Necromancy 0.23.0 — 2026-12-01
+
+- T-025: Boss summon runes are sold by Eleanor instead of being granted loose (the old loose grant only raised pickup notices and never reached the bag). Her restock tables carry one of each rune, and her existing shelves are topped up when the hero enters the world; a bought rune is restocked on the next entry.
+- T-025: `boss_runes_any_weapon` (default on) makes Boss runes fit every real weapon class (shields, lanterns and torches stay out). In Eleanor's rune screen the Tome of Healing and the Necromancy Codex also accept Boss runes and the three necromancy runes: the unique-weapon lock and the weapon-class list filter are lifted for these two items only.
+- T-025: The Necromancy Codex and the Boss tome are granted as White items; an older Gold Codex in the bag is turned White with the native `EnchantmentsAPI.TryChangeItemRarity`.
+- T-025: Late view hooks (Boss names, Codex parry, rune screen) are installed once at the main menu and never during a world load. Installing them about one second into a world load crashed the game (`0xc000001d` at `StatsComponent.GetStat+5`) while the simulation thread sat in another plugin's detour trampoline. Entering a world within 8 seconds of start skips them for that run (`late hooks SKIPPED`).
+- T-025: Registered Boss runes and the Codex are entered in `InventoryHelper.s_hierarchicalItemTypeMap`; without an entry the vendor, bag and compendium sorters threw `KeyNotFoundException` and Eleanor's buy page stayed empty once a Boss rune was on her shelf.
+- T-025: Every Boss rune wrapper gets its own `ItemNameMsg` (tooltips showed `RAISEMINION(CLONE)`), and the 21 runes carry the maintainer's Chinese names and two-line descriptions (flavor line + effect line). `NecromancyBossRuneTests` 140 cases; `NecromancyHookAudit` adds checks for the shelf top-up, main-menu hook install, item order map, rarity change and name messages.
+- Known: unsold Boss runes are saved on Eleanor's shelves in the world save. A build without this change (or with a rune disabled) shows her buy page empty until the runes are sold or the build is restored.
+## Necromancy 0.22.1 — 2026-12-01
+
+- T-028: The Boss-summon entrance (T-018) now really pauses the minion's AI. Boss `AiControllerComponent` lives on the controller entity referenced by `PawnComponent.ControllerRef` (offset 0x0), not on the pawn, so the old pawn-only lookup never found it (`aiPaused=False` on every entrance). The lookup now tries the controller first, falls back to the pawn, logs the reason on a miss, and restores the exact entity it paused.
+- T-028: Component access uses the non-generic `ComponentTypeId` index + `FrameBase.Has/GetPointer` path, self-checked against `Has<AiControllerComponent>`. `NecromancyBossRuneTests` adds 9 lookup cases (132 total); `NecromancyHookAudit` checks `PawnComponent.ControllerRef @0x0` and bans generic instantiations over `PawnComponent`.
+## Crucible Unlock 0.10.0 — 2026-11-30
+
+- T-027: Broken Vow (`executioner`) completeness: `IsBoss` set before content init (fixes camera distance, soft-lock weight, parry presentation, line-of-sight and damage resolution), Boss name bar shows the Broken Vow localized name instead of Falstead Darak, HP ×1.75, damage +15%, buildup threshold ×2, poise defense +1.0, poise damage +0.5, Warrick-style safe arena bounds and the `ExecutionerDefeated` world event flag.
+- T-027: Broken Vow AI restoration: ranged retaliation (5 ranged hits within 15 m), punishes healing, third Shield Bash B segment can fire, 3 unmounted body attacks and 2 unmounted Bulwark Shield attacks wired in, shieldless phase-2 teleport/combos restored, re-shield requires a living detached shield, one-time 60% HP taunt.
+- T-027: Fourth Crucible direct entry: runtime-only remap (no save or game file changes) of the fourth statue to a private one-floor BossRush route (Broken Vow fight + native reward room), reusing BossRush progression, trace drop and echo cap repairs, with ritual offering animation and teleport at the fourth bowl. Not yet play-tested.
+
+## Necromancy 0.22.0 — 2026-11-29
+
+- T-023: Added the off-hand weapon **死灵法典 / Necromancy Codex** (`necromancyCodex`), cloned from `tomeOfHealing` (`WeaponStaticData` + 5 `InstanceDataStorage` tables + `RuntimeArmament` with slot 0 Heal removed so slots 1/4 are open and slots 2/3 carry pre-socketed Warrick and Echo Knight summon runes).
+- T-023: Added custom `512x512` PNG icon loading (`UserData/NRFWNecromancyBossRunes/necromancy_codex.png`), deep-cloned `HeroItemDataAsset.ItemNameMsg` localized title, and `ViewsLookup` prefab/audio mapping.
+- T-023: Added deferred `ParryActionView.OnStartView` repair for `tomeOfHealingView.prefab`'s broken `FieldID=0` `MoonReference<MoonAnimator>` links on `actions/parry`, restoring right-hand codex parry swing animation.
+- T-023: Added `@codex` grant support (retaining `@tome` compatibility) and updated `NecromancyBossRuneTests` (123 cases) + `NecromancyHookAudit` (30 hooks).
+
+## Necromancy 0.21.0 — 2026-11-29
+
+- T-017: Reworked raised minion appearance to restrained ghostly-green / dark-ash corpse materials paired with skeletal black-green smoke, sparse ghostly-green wisp embers, and upward-drifting fine dust motes cloned from `PlaguePlasmaBoneParticles.prefab` (revived corpses use muted dark slate-teal; all 21 T-024 Boss runes use the dedicated `boss` profile with scaled VFX).
+- T-017: Stopped minion blood buildup (`CharacterBloodAmount.AddBlood`) and disabled static `forsaken/baseDecalDeferredBloodExperimental` blood decals when `blood = off`, restoring all modified materials, property blocks, decals, and VFX clones cleanly on `RemoveTintEffect`, minion death, view recycling, or hot reload.
+- T-017: Cleared stock `RaisedMinionVisualEffect` whole-renderer purple `MaterialPropertyBlock` before applying ghost materials and on restore; scanned all active child renderers (`GetComponentsInChildren<Renderer>(false)`) alongside `m_renderers` to cover humanoid dynamic equipment and Boss weapons while preserving unrelated trail/VFX property blocks; pre-filled `m_renderers` when `CharacterAvatarView.ModelGroup == null` to eliminate `CollectRenderers` NRE; tracked native `RaisedMinionVisualEffect` components without premature 5 s eviction.
+- T-017: Added hot-reloadable configuration in `UserData/NRFWNecromancyLook.cfg` (`look = ghost|stock`, `blood = off|on`, `vfx = on|off`, `refresh_seconds`, per-profile `raise`/`revive`/`boss` material and particle parameters) and an automatic IL unstripping-stub scanner in `NecromancyHookAudit`.
+
 ## Main source — Third Crucible R17 integration, 2026-10-11
 
 - Integrated the user-approved R17 Third Crucible on the 0.9.17 main baseline: ten ordinary-enemy combat rooms, first-Crucible arenas, and second-Crucible progression/rewards. Rooms 5 and 6 share a sword/shield configuration; the route has nine distinct combinations. The six additional R16 combinations are excluded.

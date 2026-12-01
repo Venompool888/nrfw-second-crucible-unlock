@@ -9,5 +9,6 @@
     <Compile Include="../../src/CrucibleUnlock/RitualViewRepair.Template.cs" Link="ActualRitualViewRepair.Template.cs" />
     <Compile Include="../../src/CrucibleUnlock/RitualViewPolicy.cs" Link="ActualRitualViewPolicy.cs" />
     <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="ActualTrialRepairPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialPolicy.cs" Link="ActualFourthTrialPolicy.cs" />
   </ItemGroup>
 </Project>

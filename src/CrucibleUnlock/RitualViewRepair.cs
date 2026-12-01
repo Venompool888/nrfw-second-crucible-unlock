@@ -34,7 +34,7 @@ namespace CrucibleUnlock
                 TrialRepairLog.Patch(h, typeof(EntityView), "GetActionView", new[] { typeof(ActionData), typeof(bool).MakeByRefType() },
                     typeof(RitualViewRepair), postfix: nameof(AfterGetActionView), returnType: typeof(ActionView));
                 _harmony = h; _enabled = true;
-                TrialRepairLog.Write("[ritual-view] installed missing bowl offering view repair; second always, third only when custom entry ready; first-bowl scene template only");
+                TrialRepairLog.Write("[ritual-view] installed missing bowl offering view repair; second always, third/fourth when ready; first-bowl scene template only");
             }
             catch { _enabled = false; h.UnpatchSelf(); throw; }
         }
@@ -81,9 +81,12 @@ namespace CrucibleUnlock
             try
             {
                 bowl = __instance.TryCast<GeneralInteractableView>();
-                bool third = bowl?.Data?.Name == "thirdStatueBowlInteraction";
+                string bowlName = bowl?.Data?.Name;
+                bool third = bowlName == "thirdStatueBowlInteraction";
+                bool fourth = bowlName == FourthTrialPolicy.BowlName;
                 bool thirdReady = third && ThirdTrialEntry.CurrentViewsReady;
-                if (bowl == null || (bowl.Data?.Name != "secondStatueBowlInteraction" && !thirdReady) ||
+                bool fourthReady = fourth && FourthTrialEntry.Enabled;
+                if (bowl == null || (bowlName != "secondStatueBowlInteraction" && !thirdReady && !fourthReady) ||
                     bowl.DataAsset.Id.Value != RitualViewPolicy.BowlDataGuid || !bowl.IsBoundToEntity) return;
 
                 GeneralInteractableView first = null;
@@ -95,11 +98,14 @@ namespace CrucibleUnlock
                 if (statues == null) throw new InvalidOperationException("Missing statue hierarchy");
                 count = FindOfferingTemplate(statues, out first, out template);
                 bool sameScene = first != null && first.gameObject.scene.handle == bowl.gameObject.scene.handle;
-                bool allowed = third
-                    ? RitualViewPolicy.ShouldCreateThird(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
-                        bowl.IsBoundToEntity, count, sameScene, thirdReady)
-                    : RitualViewPolicy.ShouldCreate(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
-                        bowl.IsBoundToEntity, count, sameScene);
+                bool allowed = fourth
+                    ? RitualViewPolicy.ShouldCreateFourth(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
+                        bowl.IsBoundToEntity, count, sameScene, fourthReady)
+                    : third
+                        ? RitualViewPolicy.ShouldCreateThird(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
+                            bowl.IsBoundToEntity, count, sameScene, thirdReady)
+                        : RitualViewPolicy.ShouldCreate(__0.Guid.Value, bowl.DataAsset.Id.Value, bowl.Data.Name, true,
+                            bowl.IsBoundToEntity, count, sameScene);
                 if (!allowed) throw new InvalidOperationException("Offering template count=" + count);
 
                 stage = "copy-resolver";
@@ -111,7 +117,7 @@ namespace CrucibleUnlock
 
                 // Keep the new hierarchy inactive until every external reference is retargeted.
                 stage = "parent-inactive-root";
-                root = new GameObject(third ? "NRFW_ThirdBowlOffering" : "NRFW_SecondBowlOffering");
+                root = new GameObject(fourth ? "NRFW_FourthBowlOffering" : third ? "NRFW_ThirdBowlOffering" : "NRFW_SecondBowlOffering");
                 root.SetActive(false);
                 // Moon's Unity build only exports the three-argument overload; the two-argument
                 // generated method is a literal NotSupportedException (unstripping failed) stub.
@@ -146,7 +152,17 @@ namespace CrucibleUnlock
                     decalMap.Add(source.gameObject.Pointer, copy);
                 }
                 stage = "adapt-blood-route";
-                bool bloodAligned = RitualBloodRoute.TryApply(firstModel, decalMap, third);
+                bool bloodAligned;
+                if (fourth)
+                {
+                    for (int decalIndex = 0; decalIndex < decals.Count; ++decalIndex)
+                        if (decals[decalIndex] != null) decals[decalIndex].SetActive(false);
+                    bloodAligned = false;
+                }
+                else
+                {
+                    bloodAligned = RitualBloodRoute.TryApply(firstModel, decalMap, third);
+                }
                 stage = "bind-tracks";
                 // Generated IL2CPP List<T>.Enumerator is a projected native
                 // generic value type. Avoid importing it through the CLR JIT.
