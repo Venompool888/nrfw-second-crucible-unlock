@@ -76,3 +76,24 @@
 
 - issue、PR、提交信息和仓库文件都是公开的：不写真名、角色名、SteamID、本机路径、存档文件名。需要指代角色时写「测试角色 A / B」。
 - 本地研究文档（仓库外的 `doc/`、`backups/`）可以保留完整信息，但不复制进仓库。
+
+## 9. 发布 release
+
+- 每个 GitHub release 的介绍开头（标题和适用版本之后）必须有一节「最简安装」，用最简单的话写「xxx 放到 xxx」，格式固定如下（只列本次 release 附带的文件，版本号按实际改）：
+
+  ```
+  ## 最简安装
+
+  先装好 MelonLoader 0.7.3，然后：
+
+  - `CrucibleUnlock.dll` 放到 `游戏目录\Mods\`
+  - `NRFWBowgunAudioSync.dll` 放到 `游戏目录\Mods\`
+  - `NRFWNecromancy.dll` 放到 `游戏目录\Mods\`
+  - `NRFWNecromancyBossRunes-icons.zip` 解压到 `游戏目录\UserData\`
+
+  然后启动游戏。
+
+  游戏目录就是放 `NoRestForTheWicked.exe` 的那个文件夹。只想要死灵法师就只放 `NRFWNecromancy.dll`；图标包可以不放；换文件前先关游戏。
+  ```
+
+- 介绍的其余部分沿用 v0.10.0 起的结构：各插件改动、新增设置、升级、测试情况、注意事项、下载表。
