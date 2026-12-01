@@ -28,5 +28,6 @@
     <Compile Include="..\..\src\CrucibleUnlock\MotionActionSnapshot.cs" Link="MotionActionSnapshot.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\WarrickPhase2TargetPolicy.cs" Link="WarrickPhase2TargetPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\FloorShufflerPolicy.cs" Link="FloorShufflerPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\OfferingGatePolicy.cs" Link="OfferingGatePolicy.cs" />
   </ItemGroup>
 </Project>
