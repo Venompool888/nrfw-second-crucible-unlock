@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <!-- T-053 pure logic tests: no loader, game, Unity, or IL2CPP references. -->
+  <ItemGroup>
+    <Compile Include="../../src/PvpArena/PvpArenaPolicy.cs" Link="PvpArenaPolicy.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using PvpArena;
+
+internal static class Program
+{
+    private static int _passed;
+    private static int _failed;
+
+    private static void Assert(bool condition, string name)
+    {
+        if (condition)
+        {
+            _passed++;
+            Console.WriteLine("PASS: " + name);
+        }
+        else
+        {
+            _failed++;
+            Console.WriteLine("FAIL: " + name);
+        }
+    }
+
+    private static bool Approx(float a, float b) => Math.Abs(a - b) < 0.0001f;
+
+    private static int Main()
+    {
+        TestDuelClamping();
+        TestArenaClamping();
+        TestGuidRegistryAndNegatives();
+        TestGameFlagToggleGuard();
+        TestHotkeyChordDetector();
+        TestManifestBuildGuard();
+        TestHookTableIntegrity();
+
+        Console.WriteLine($"PvpArenaTests summary: passed={_passed}, failed={_failed}");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static void TestDuelClamping()
+    {
+        var valid = new DuelConfigValues(true, false, 22.5f, 5.0f, 1.5f, 75, DuelModePreset.TwoVTwo, 1.25f);
+        Assert(valid.DuelsEnabled && !valid.AutoAcceptDuels, "duel booleans preserved");
+        Assert(Approx(valid.DuelRadius, 22.5f), "duel radius in-range preserved");
+        Assert(Approx(valid.CountdownDuration, 5.0f), "duel countdown in-range preserved");
+        Assert(Approx(valid.DuelParryCooldown, 1.5f), "duel parry cooldown in-range preserved");
+        Assert(valid.StartingFocusValue == 75, "duel starting focus in-range preserved");
+        Assert(valid.ModePreset == DuelModePreset.TwoVTwo, "duel mode 2v2 preserved");
+        Assert(Approx(valid.PvpDamageScalar, 1.25f), "pvp damage scalar in-range preserved");
+
+        // Negative / out-of-range / NaN / Infinity inputs
+        var under = new DuelConfigValues(true, true, -10f, 0f, -2f, -50, (DuelModePreset)999, -5f);
+        Assert(Approx(under.DuelRadius, PvpArenaPolicy.MinDuelRadius), "duel radius underflow clamped to min");
+        Assert(Approx(under.CountdownDuration, PvpArenaPolicy.MinCountdownDuration), "countdown underflow clamped to min");
+        Assert(Approx(under.DuelParryCooldown, PvpArenaPolicy.MinDuelParryCooldown), "parry cooldown underflow clamped to min");
+        Assert(under.StartingFocusValue == PvpArenaPolicy.MinStartingFocus, "focus underflow clamped to min");
+        Assert(under.ModePreset == DuelModePreset.Vanilla, "invalid enum cast falls back to Vanilla");
+        Assert(Approx(under.PvpDamageScalar, PvpArenaPolicy.MinPvpDamageScalar), "damage scalar underflow clamped to min");
+
+        var over = new DuelConfigValues(false, false, 500f, 999f, 50f, 999, DuelModePreset.OneVOne, 99f);
+        Assert(Approx(over.DuelRadius, PvpArenaPolicy.MaxDuelRadius), "duel radius overflow clamped to max");
+        Assert(Approx(over.CountdownDuration, PvpArenaPolicy.MaxCountdownDuration), "countdown overflow clamped to max");
+        Assert(Approx(over.DuelParryCooldown, PvpArenaPolicy.MaxDuelParryCooldown), "parry cooldown overflow clamped to max");
+        Assert(over.StartingFocusValue == PvpArenaPolicy.MaxStartingFocus, "focus overflow clamped to max");
+        Assert(Approx(over.PvpDamageScalar, PvpArenaPolicy.MaxPvpDamageScalar), "damage scalar overflow clamped to max");
+
+        var nonFinite = new DuelConfigValues(true, true, float.NaN, float.PositiveInfinity, float.NegativeInfinity, 50, DuelModePreset.Vanilla, float.NaN);
+        Assert(Approx(nonFinite.DuelRadius, PvpArenaPolicy.DefaultDuelRadius), "NaN duel radius falls back to default");
+        Assert(Approx(nonFinite.CountdownDuration, PvpArenaPolicy.DefaultCountdownDuration), "+Inf countdown falls back to default");
+        Assert(Approx(nonFinite.DuelParryCooldown, PvpArenaPolicy.DefaultDuelParryCooldown), "-Inf parry cooldown falls back to default");
+        Assert(Approx(nonFinite.PvpDamageScalar, PvpArenaPolicy.DefaultPvpDamageScalar), "NaN damage scalar falls back to default");
+
+        Assert(PvpArenaPolicy.ParseDuelMode("1v1") == DuelModePreset.OneVOne, "parse 1v1");
+        Assert(PvpArenaPolicy.ParseDuelMode("2v2") == DuelModePreset.TwoVTwo, "parse 2v2");
+        Assert(PvpArenaPolicy.ParseDuelMode("3v3-unknown") == DuelModePreset.Vanilla, "parse unknown duel mode falls back to Vanilla");
+        Assert(PvpArenaPolicy.ParseDuelMode(null) == DuelModePreset.Vanilla, "parse null duel mode falls back to Vanilla");
+    }
+
+    private static void TestArenaClamping()
+    {
+        var clampedLow = new ArenaConfigValues(true, false, 0f, -1f, float.NaN, 0.1f, 0f, 0, 0, true);
+        Assert(Approx(clampedLow.TimeToStartFirstRound, PvpArenaPolicy.MinArenaFirstRoundSeconds), "arena first round min clamp");
+        Assert(Approx(clampedLow.TimeToStartSubsequentRound, PvpArenaPolicy.MinArenaTransitionSeconds), "arena subsequent round min clamp");
+        Assert(Approx(clampedLow.TimeToStartRestart, PvpArenaPolicy.DefaultArenaSubsequentRoundSeconds), "arena NaN restart fallback");
+        Assert(Approx(clampedLow.TimeToStartEnd, PvpArenaPolicy.MinArenaTransitionSeconds), "arena end min clamp");
+        Assert(Approx(clampedLow.TimeToAutoLeave, PvpArenaPolicy.MinArenaAutoLeaveSeconds), "arena auto-leave min clamp");
+        Assert(clampedLow.RoundWinsNeeded == PvpArenaPolicy.MinRoundWinsNeeded, "arena round wins min clamp");
+        Assert(clampedLow.MinPlayersRequired == PvpArenaPolicy.MinArenaPlayers, "arena min players min clamp");
+
+        var clampedHigh = new ArenaConfigValues(false, true, 120f, 120f, 120f, 120f, 999f, 50, 16, false);
+        Assert(Approx(clampedHigh.TimeToStartFirstRound, PvpArenaPolicy.MaxArenaFirstRoundSeconds), "arena first round max clamp");
+        Assert(Approx(clampedHigh.TimeToStartSubsequentRound, PvpArenaPolicy.MaxArenaTransitionSeconds), "arena subsequent round max clamp");
+        Assert(Approx(clampedHigh.TimeToAutoLeave, PvpArenaPolicy.MaxArenaAutoLeaveSeconds), "arena auto-leave max clamp");
+        Assert(clampedHigh.RoundWinsNeeded == PvpArenaPolicy.MaxRoundWinsNeeded, "arena round wins max clamp");
+        Assert(clampedHigh.MinPlayersRequired == PvpArenaPolicy.MaxArenaPlayers, "arena min players max clamp");
+
+        Assert(Approx(PvpArenaPolicy.ClampNpcSummonDistance(0.1f), PvpArenaPolicy.MinNpcSummonDistance), "npc summon distance min clamp");
+        Assert(Approx(PvpArenaPolicy.ClampNpcSummonDistance(25f), PvpArenaPolicy.MaxNpcSummonDistance), "npc summon distance max clamp");
+        Assert(Approx(PvpArenaPolicy.ClampNpcSummonDistance(float.NaN), PvpArenaPolicy.DefaultNpcSummonDistance), "npc summon distance NaN fallback");
+    }
+
+    private static void TestGuidRegistryAndNegatives()
+    {
+        var allCoreGuids = new List<long>
+        {
+            PvpArenaPolicy.DuelArenaDirectorStrategyGuid,
+            PvpArenaPolicy.SacramentGallowsFfaZoneStrategyGuid,
+            PvpArenaPolicy.FfaPvpTeamGuid,
+            PvpArenaPolicy.HeroArenaMasterArmorSetGuid,
+            PvpArenaPolicy.ArenaMasterBodyArmorGuid,
+            PvpArenaPolicy.ArenaMasterPantsArmorGuid,
+            PvpArenaPolicy.NpcArenaMasterSacramentGuid,
+            PvpArenaPolicy.NpcArenaMasterArenaGuid,
+            PvpArenaPolicy.ArenaMasterEntityDataGuid,
+            PvpArenaPolicy.LocalTestMatchmakingStrategyGuid,
+            PvpArenaPolicy.UnconditionalStockTemplateTableGuid
+        };
+        allCoreGuids.AddRange(PvpArenaPolicy.SacramentArmorerStockTableGuids);
+        allCoreGuids.AddRange(PvpArenaPolicy.EleanorStockTableGuids);
+
+        Assert(PvpArenaPolicy.AreAllDistinctPositiveGuids(allCoreGuids), "all 19 configured GUIDs are positive and unique");
+        Assert(PvpArenaPolicy.ArenaMasterArmorPieceGuids.Length == 2, "Arena Master armor set has 2 non-zero pieces (Body + Pants)");
+        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Armorer).Length == 4, "Armorer resolves 4 independent root stock tables (L1/L4/L5/L6)");
+        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Eleanor).Length == 4, "Eleanor resolves 4 independent root stock tables (L1/L4/L5/L6)");
+        var bothTables = new HashSet<long>(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Both));
+        Assert(bothTables.Count == 8, "Both target resolves 8 distinct root stock tables");
+        foreach (long inherited in PvpArenaPolicy.InheritedL2L3StockTableGuids)
+            Assert(!bothTables.Contains(inherited), "inherited L2/L3 table " + inherited + " excluded to prevent duplicate vendor rows");
+        Assert(PvpArenaPolicy.ParseVendorTarget("Eleanor") == ArenaVendorTarget.Eleanor, "parse Eleanor target");
+        Assert(PvpArenaPolicy.ParseVendorTarget("MiraAndMeri") == ArenaVendorTarget.Armorer, "parse MiraAndMeri alias");
+        Assert(PvpArenaPolicy.ParseVendorTarget("garbage") == ArenaVendorTarget.Armorer, "unknown vendor target falls back to Armorer");
+
+        // Negative cases
+        Assert(!PvpArenaPolicy.IsValidPositiveGuid(0), "zero GUID rejected");
+        Assert(!PvpArenaPolicy.IsValidPositiveGuid(-42), "negative GUID rejected");
+        Assert(!PvpArenaPolicy.AreAllDistinctPositiveGuids(Array.Empty<long>()), "empty GUID list rejected");
+        Assert(!PvpArenaPolicy.AreAllDistinctPositiveGuids(new[] { 100L, 100L }), "duplicate GUID list rejected");
+        Assert(!PvpArenaPolicy.AreAllDistinctPositiveGuids(new[] { 100L, 0L }), "list containing zero GUID rejected");
+        Assert(!PvpArenaPolicy.AreAllDistinctPositiveGuids(null), "null GUID list rejected");
+    }
+
+    private static void TestGameFlagToggleGuard()
+    {
+        var guard = new GameFlagToggleGuard();
+        const int unrelatedFlags = 16 | 4096 | 8192; // AllowCheats | IsQuickPlay | PlayPrologue
+
+        // Conservative off-state: never mutates flags
+        int untouched = guard.Apply(unrelatedFlags, ffaEnabled: false, enablePvpFlag: true, enableFriendlyFireFlag: true);
+        Assert(untouched == unrelatedFlags && !guard.HasBaseline && !guard.IsActive, "FFA off is a pure no-op");
+
+        // Enable PvP + FriendlyFire
+        int enabled = guard.Apply(unrelatedFlags, ffaEnabled: true, enablePvpFlag: true, enableFriendlyFireFlag: true);
+        Assert(enabled == (unrelatedFlags | 1 | 4), "FFA on sets Pvp(1) and FriendlyFire(4) while preserving unrelated bits");
+        Assert(guard.HasBaseline && guard.BaselineManagedBits == 0 && guard.IsActive, "baseline captured as 0");
+
+        // Simulate game changing an unrelated flag (e.g. +2048 IsGameStart) while FFA is active, then turning FFA off
+        int midSessionFlags = enabled | 2048;
+        int restored = guard.Apply(midSessionFlags, ffaEnabled: false, enablePvpFlag: true, enableFriendlyFireFlag: true);
+        Assert(restored == (unrelatedFlags | 2048), "FFA off restores ONLY managed bits and preserves game's new unrelated flag");
+        Assert(!guard.HasBaseline && !guard.IsActive, "guard clears baseline after restore");
+
+        // Idempotent restore when inactive
+        int restoredAgain = guard.Restore(restored);
+        Assert(restoredAgain == restored, "second Restore is idempotent");
+
+        // Non-zero baseline (Pvp bit 1 already set before mod enabled FFA)
+        int prePvp = unrelatedFlags | 1;
+        int subFfOnly = guard.Apply(prePvp, ffaEnabled: true, enablePvpFlag: false, enableFriendlyFireFlag: true);
+        Assert(subFfOnly == (unrelatedFlags | 4), "sub-flag selection toggles managed bits accurately");
+        int restoredNonZero = guard.Restore(subFfOnly);
+        Assert(restoredNonZero == prePvp, "restore recovers original non-zero Pvp baseline");
+    }
+
+    private static void TestHotkeyChordDetector()
+    {
+        var detector = new HotkeyChordDetector();
+
+        // Negative cases: bare F10, other modifiers, unfocused window
+        Assert(!detector.Update(appFocused: true, ctrlDown: false, altDown: false, shiftDown: false, f10Down: true), "bare F10 must NOT trigger");
+        detector.Update(true, false, false, false, false);
+        Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: true, shiftDown: false, f10Down: true), "Ctrl+Alt+F10 must NOT trigger");
+        detector.Update(true, false, false, false, false);
+        Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: true, f10Down: true), "Ctrl+Shift+F10 must NOT trigger");
+        detector.Update(true, false, false, false, false);
+        Assert(!detector.Update(appFocused: false, ctrlDown: true, altDown: false, shiftDown: false, f10Down: true), "unfocused Ctrl+F10 must NOT trigger");
+        Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: false, f10Down: false), "Ctrl alone must NOT trigger");
+
+        // Positive rising edge: Ctrl+F10 fires once
+        Assert(detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: false, f10Down: true), "Ctrl+F10 rising edge fires once");
+        // Held across next frames: must NOT re-fire
+        Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: false, f10Down: true), "held Ctrl+F10 does not repeat");
+        // Releasing Ctrl while F10 stays held, then pressing Ctrl again: must NOT double-fire
+        Assert(!detector.Update(appFocused: true, ctrlDown: false, altDown: false, shiftDown: false, f10Down: true), "releasing Ctrl while holding F10 does not fire");
+        Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: false, f10Down: true), "re-pressing Ctrl while F10 still held does not double-fire");
+
+        // Releasing F10 resets latch, next Ctrl+F10 fires once
+        Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: false, f10Down: false), "releasing F10 rearms detector");
+        Assert(detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: false, f10Down: true), "second Ctrl+F10 after release fires once");
+    }
+
+    private static void TestManifestBuildGuard()
+    {
+        const string validManifest = "\"AppState\" { \"appid\" \"1371980\" \"buildid\" \"22928553\" }";
+        Assert(PvpArenaPolicy.IsExpectedManifestBuild(validManifest, out string detected) && detected == "22928553",
+            "valid 22928553 appmanifest passes");
+
+        // Negative cases
+        Assert(!PvpArenaPolicy.IsExpectedManifestBuild("\"buildid\" \"22928554\"", out string wrong) && wrong == "22928554",
+            "mismatched buildid fails");
+        Assert(!PvpArenaPolicy.IsExpectedManifestBuild("\"appid\" \"1371980\"", out _),
+            "missing buildid fails");
+        Assert(!PvpArenaPolicy.IsExpectedManifestBuild("", out _), "empty manifest fails");
+        Assert(!PvpArenaPolicy.IsExpectedManifestBuild(null, out _), "null manifest fails");
+    }
+
+    private static void TestHookTableIntegrity()
+    {
+        Assert(PvpArenaPolicy.Hooks.Length == 13, "expected 13 registered Harmony hooks");
+        var seen = new HashSet<string>();
+        bool allValid = true;
+        foreach (var h in PvpArenaPolicy.Hooks)
+        {
+            if (string.IsNullOrWhiteSpace(h.Type) || string.IsNullOrWhiteSpace(h.Method) || string.IsNullOrWhiteSpace(h.Return) || h.Args == null)
+                allValid = false;
+            string key = h.Type + "::" + h.Method + "(" + string.Join(",", h.Args) + ")";
+            if (!seen.Add(key))
+                allValid = false;
+        }
+        Assert(allValid, "all hook descriptors are non-empty and unique");
+    }
+}
