@@ -3,7 +3,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.22.1";
+        internal const string Version = "0.23.0";
 
         // Public Build 22928553 rune items (staff/wand, CompatibleClasses [25, 24], ThomasApproved=true).
         internal const long RaiseMinionRune = 2160606268309502004;   // raiseMinion: fixed npcRisenWildlingSwordA
@@ -101,6 +101,10 @@ namespace Necromancy
             ("Il2CppQuantum.CommandProcessingSystem", "ExecutePerformGesturePlayerCommand",
                 new[] { "Il2CppQuantum.Frame", "System.Int32", "Il2CppQuantum.PerformGesturePlayerCommand" }, "Void"),
             ("Il2CppMoon.Forsaken.ParryActionView", "OnStartView", new string[0], "Void"),
+            // T-025 round 2: Eleanor's rune screen accepts runes for the Gold, class-less Tome of Healing and Codex.
+            ("Il2CppMoon.Forsaken.RuneScreen", "IsInspectingUniqueWeapon", new[] { "Il2CppQuantum.Frame", "System.Boolean" }, "System.Boolean"),
+            ("Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", "_OnAsyncRequestsAreCompleted_b__0",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
         };
 
         // Names of required systems absent from the created tree, in RequiredSystems order.

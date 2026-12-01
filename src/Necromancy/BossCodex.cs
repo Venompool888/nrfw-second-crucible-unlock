@@ -28,6 +28,7 @@ namespace Necromancy
             internal volatile bool ViewReady;
             internal bool ArmamentViewMapped;
             internal bool CodexAttempted;
+            internal bool PlainChecked;
         }
 
         private sealed class BossCodexView
@@ -238,7 +239,6 @@ namespace Necromancy
                     ctx.m_allAssets.Add(codex.Item);
                     _bossCodexView.ItemListed = true;
                     VerifyBossWrapper(ctx, codexGuid, cloned, codex.Item);
-                    EnsureBossTextHooks();
                     codex.ViewReady = true;
                     Write("codex VIEW READY item TryFindWrapperImpl verified");
                 }
