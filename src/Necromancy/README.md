@@ -80,6 +80,7 @@ minion_teleport_distance_multiplier = 3
 - 在 Boss 符文表的 `entrance` 里填 `minion_actions`（按顺序执行的 1–4 个动作 GUID）。`player_action` 省略或填 0 时不播放玩家动作；`player_action_seconds` 为 0.1–10 秒（默认 2）。GUID 建议用十进制字符串。
 - `minion_delay_seconds` 是首招前奏到重放的等待时间，`minion_start_seconds` 是首招正式播放的时间轴起点；两者均为 0–10 秒，默认 0。延迟为 0 时跳过前奏，直接从指定起点播放。
 - `invincible`、`pause_ai` 默认 `true`，只在出场期间生效；该随从也不会响应表情。配置无效或动作资产找不到时仍正常召出。修改后重启游戏。
+- `pause_ai` 关的是 Boss 控制器实体上的 AI（随从 `PawnComponent.ControllerRef` 指向的实体，找不到再用随从本体；T-028，0.22.1 起才真正生效）。日志 `entrance guards ... aiPaused=True ai=pawn.controller=<id>` 表示已暂停；查不到时写明原因。
 
 ## 构建与离线核验
 
