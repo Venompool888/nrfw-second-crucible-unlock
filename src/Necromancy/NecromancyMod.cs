@@ -85,6 +85,8 @@ namespace Necromancy
 
         public override void OnDeinitializeMelon() => StopRaisedMinionDamageProtection();
 
+        public override void OnLateUpdate() => UpdateRaiseCastView();
+
         // Tome of Healing accepts the three necromancy runes. Each overload is patched on its own
         // so a failure here leaves the rest of the plugin running.
         private static void InstallTomeRunes()
@@ -2343,7 +2345,7 @@ namespace Necromancy
             {
                 if (__instance != null && IsPrivateBossAction(__instance.Guid.Value)) LogBossExecute(__0, __1, __instance, __result);
                 else if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _executes) <= 200)
-                    Write("raise Execute caster=" + __1.Raw + " -> " + __result);
+                    Write("raise Execute caster=" + __1.Raw + " -> " + __result + " A=" + BossId(__instance?.Guid.Value ?? 0));
             }
             catch (Exception e) { BossError("Execute log", e); }
         }

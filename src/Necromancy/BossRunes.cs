@@ -15,7 +15,7 @@ namespace Necromancy
 {
     public sealed partial class NecromancyMod
     {
-        private const long RaiseMinionActionGuid = 22455697660660456;
+        private const long RaiseMinionActionGuid = NecromancyPolicy.RaiseMinionAction;
         private static BossRuneRule[] _bossRules = Array.Empty<BossRuneRule>();
         private static HashSet<long> _bossActions = new();
         private static readonly HashSet<IntPtr> BossStorages = new();

@@ -1,5 +1,10 @@
 # Version history
 
+## Necromancy 0.24.1 — 2026-12-01
+
+- T-029 restores the original left-hand `castWall` animation for Raise Minion, Revive, and standard Boss summon runes. The Echo Knight rune keeps its dedicated entrance.
+- The offline input metadata audit reports its PE checks without computing DLL hashes.
+
 ## Build infrastructure — 2026-12-01
 
 - T-019: `NRFWMods.sln` builds all 32 projects; `Directory.Build.props` holds the shared compile settings and stamps `GitBranch` / `GitCommit` assembly metadata. `verify-local.ps1` finds `./.dotnet/dotnet.exe` by itself and no longer runs the release-package hash gate. `.github/workflows/ci.yml` runs the 24 vendor-free test suites on pushes to `main` and on pull requests. `RitualTemplateDiscoveryTests` and `ThirdTrialPresentationTests` compile again (they lacked `FourthTrialPolicy.cs` since T-027).
