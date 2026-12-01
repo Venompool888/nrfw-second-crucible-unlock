@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\TownEconomy\TownEconomyPolicy.cs" Link="TownEconomyPolicy.cs" />
+    <None Include="stripped_guids_22928553.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

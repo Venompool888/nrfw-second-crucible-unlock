@@ -1,0 +1,323 @@
+using System;
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppQuantum;
+using MelonLoader;
+
+[assembly: MelonInfo(typeof(TownEconomy.TownEconomyMod), "NRFW Town Economy", TownEconomy.TownEconomyPolicy.Version, "NRFW research")]
+[assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
+[assembly: MelonAdditionalDependencies("0Harmony")]
+
+namespace TownEconomy
+{
+    // T-057: Independent plugin restoring:
+    //  A) Sacrament 10-vendor Tier 4 upgrades & L4-L6 restock tables with empty-shelf safety guards;
+    //  B) 17 verified unreferenced unique/event enchantments & 8 vanilla real-GUID high-tier rings (stocked at Eleanor);
+    //  C) Experimental native ORCA/RVO LocalAvoidanceSystem (default OFF).
+    public sealed partial class TownEconomyMod : MelonMod
+    {
+        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static string _logPath;
+        private static bool _enabled;
+
+        // Feature toggles & settings
+        private static bool _enableVendorTier4 = true;
+        private static bool _enableUnreferencedEnchants = true;
+        private static float _enchantWeightScale = 1.0f;
+        private static bool _enableUnreleasedRings = true;
+        private static bool _stockRingsAtEleanor = true;
+        private static bool _soloOnlyGuard = true;
+        private static AvoidanceSettings _avoidance = new(
+            TownEconomyPolicy.DefaultAvoidanceEnabled,
+            TownEconomyPolicy.DefaultMaxAgents,
+            TownEconomyPolicy.DefaultMaxObstacles,
+            TownEconomyPolicy.DefaultUpdateInterval,
+            TownEconomyPolicy.DefaultTimeHorizon,
+            TownEconomyPolicy.DefaultBoundRadiusScale);
+
+        // Per-session state (reset on CreateSystems)
+        private static volatile int _sessionSoloState; // 0 = undecided, 1 = allowed, 2 = blocked (online)
+        private static volatile int _sessionContentApplied;
+        private static volatile int _sessionSelectionApplied;
+        private static volatile int _sessionShelfTopupDone;
+        private static int _sessionVerifiedFrames;
+        private static int _runtimeErrors;
+
+        public override void OnInitializeMelon()
+        {
+            _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWTownEconomy.log");
+            Write("starting " + TownEconomyPolicy.Version + " (T-057)");
+
+            var category = MelonPreferences.CreateCategory("NRFWTownEconomy", "NRFW Town Economy");
+            _enableVendorTier4 = category.CreateEntry("enable_vendor_tier4", true,
+                description: "Restore Sacrament vendor Level 4 upgrades and safe Level 4-6 restock tables (skips empty Groups=[] shelves).").Value;
+            _enableUnreferencedEnchants = category.CreateEntry("enable_unreferenced_enchants", true,
+                description: "Add 17 verified non-empty unreferenced unique/event enchantments into the random enchantment pool.").Value;
+            _enchantWeightScale = TownEconomyPolicy.ClampEnchantWeightScale(category.CreateEntry("unreferenced_enchant_weight_scale", 1.0f,
+                description: "Drop weight scale (0.05..5.0) for restored unreferenced enchantments.").Value);
+            _enableUnreleasedRings = category.CreateEntry("enable_unreleased_rings", true,
+                description: "Restore 8 vanilla real-GUID high-tier rings/medallions with lore-matched real QDB enchantments.").Value;
+            _stockRingsAtEleanor = category.CreateEntry("stock_rings_at_eleanor", true,
+                description: "Stock all 8 restored rings in Eleanor's L1-L4 tables and top up her existing solo shelves.").Value;
+            _soloOnlyGuard = category.CreateEntry("solo_only_guard", true,
+                description: "Only run live shelf mutations and experimental avoidance in offline/solo sessions (prevents co-op desync).").Value;
+
+            bool avoidOn = category.CreateEntry("enable_local_avoidance", TownEconomyPolicy.DefaultAvoidanceEnabled,
+                description: "Experimental: register native ORCA/RVO Avoidance.LocalAvoidanceSystem and set SimulationConfig.Ai.AvoidanceEnabled=true.").Value;
+            int maxAgents = category.CreateEntry("avoidance_max_agents", TownEconomyPolicy.DefaultMaxAgents,
+                description: "ORCA MaxAgents (clamped 4..128).").Value;
+            int maxObstacles = category.CreateEntry("avoidance_max_obstacles", TownEconomyPolicy.DefaultMaxObstacles,
+                description: "ORCA MaxObstacles (clamped 4..128).").Value;
+            int updateInterval = category.CreateEntry("avoidance_update_interval", TownEconomyPolicy.DefaultUpdateInterval,
+                description: "ORCA UpdateInterval in frames (clamped 1..10).").Value;
+            float timeHorizon = category.CreateEntry("avoidance_time_horizon", TownEconomyPolicy.DefaultTimeHorizon,
+                description: "ORCA TimeHorizon in seconds (clamped 0.1..3.0).").Value;
+            float boundScale = category.CreateEntry("avoidance_bound_radius_scale", TownEconomyPolicy.DefaultBoundRadiusScale,
+                description: "ORCA BoundRadiusScale (clamped 0.5..2.0).").Value;
+            _avoidance = TownEconomyPolicy.SanitizeAvoidance(avoidOn, maxAgents, maxObstacles, updateInterval, timeHorizon, boundScale);
+
+            if (!BuildGuard.TryVerify(MelonLoader.Utils.MelonEnvironment.ModsDirectory, Write, out string guardReason))
+            {
+                _enabled = false;
+                Write("DISABLED by build guard: " + guardReason);
+                Flush();
+                return;
+            }
+
+            var harmony = new HarmonyLib.Harmony("NRFW.TownEconomy");
+            try
+            {
+                Patch(harmony, typeof(SystemSetup), "CreateSystems",
+                    new[] { typeof(RuntimeConfig), typeof(SimulationConfig) },
+                    postfix: nameof(AfterCreateSystems),
+                    returns: typeof(Il2CppReferenceArray<SystemBase>));
+
+                Patch(harmony, typeof(InitializeContentSystem), "OnInit",
+                    new[] { typeof(Frame) },
+                    prefix: nameof(BeforeContentInit),
+                    postfix: nameof(AfterContentInit));
+
+                Patch(harmony, typeof(SelectionSystem), "OnInit",
+                    new[] { typeof(Frame) },
+                    prefix: nameof(BeforeSelectionInit));
+
+                Patch(harmony, typeof(VendorUpgradeActivityDirectorStrategyData), "CreateDirector",
+                    new[] { typeof(Frame), typeof(RuntimeActivityRef) },
+                    prefix: nameof(BeforeCreateVendorUpgradeDirector),
+                    returns: typeof(RuntimeDirector));
+
+                Patch(harmony, typeof(EndOfFrameSystem), "Update",
+                    new[] { typeof(Frame) },
+                    postfix: nameof(AfterEndOfFrame));
+
+                _enabled = true;
+                Write("installed " + TownEconomyPolicy.Version
+                    + "; vendor_tier4=" + _enableVendorTier4
+                    + "; enchants=" + _enableUnreferencedEnchants + " (x" + _enchantWeightScale.ToString("0.##", CultureInfo.InvariantCulture) + ")"
+                    + "; rings=" + _enableUnreleasedRings + " (shop=" + _stockRingsAtEleanor + ")"
+                    + "; avoidance=" + _avoidance.Enabled + " (agents=" + _avoidance.MaxAgents + ", horizon=" + _avoidance.TimeHorizon.ToString("0.##", CultureInfo.InvariantCulture) + ")"
+                    + "; solo_only=" + _soloOnlyGuard);
+            }
+            catch (Exception e)
+            {
+                harmony.UnpatchSelf();
+                _enabled = false;
+                Write("DISABLED hook install failed: " + e.GetType().Name + ": " + e.Message);
+            }
+            Flush();
+        }
+
+        public override void OnUpdate() => Flush();
+
+        public override void OnDeinitializeMelon() => Flush();
+
+        private static void Patch(
+            HarmonyLib.Harmony harmony,
+            Type type,
+            string methodName,
+            Type[] parameterTypes,
+            string prefix = null,
+            string postfix = null,
+            Type returns = null)
+        {
+            const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+            var method = type.GetMethod(methodName, Flags, null, parameterTypes, null);
+            if (method == null || method.ReturnType != (returns ?? typeof(void)))
+                throw new MissingMethodException(type.FullName, methodName);
+            HarmonyMethod pre = prefix == null ? null : new HarmonyMethod(typeof(TownEconomyMod).GetMethod(prefix, BindingFlags.NonPublic | BindingFlags.Static));
+            HarmonyMethod post = postfix == null ? null : new HarmonyMethod(typeof(TownEconomyMod).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static));
+            harmony.Patch(method, prefix: pre, postfix: post);
+        }
+
+        private static void ResetSessionState()
+        {
+            _sessionSoloState = 0;
+            _sessionContentApplied = 0;
+            _sessionSelectionApplied = 0;
+            _sessionShelfTopupDone = 0;
+            _sessionVerifiedFrames = 0;
+        }
+
+        private static bool IsSessionAllowed(Frame f, string context)
+        {
+            if (!_soloOnlyGuard) return true;
+            int state = _sessionSoloState;
+            if (state != 0) return state == 1;
+
+            bool? offline = null;
+            try
+            {
+                var game = f?.Game;
+                if (game != null) offline = game.IsOffline;
+            }
+            catch (Exception) { }
+            if (offline == null && f != null)
+            {
+                try { if (f.IsVerified) offline = f.IsAuthoritativeVerified; }
+                catch (Exception) { }
+            }
+
+            if (offline == null) return false;
+            bool allowed = TownEconomyPolicy.AllowsSoloSessionMutation(offline, !_soloOnlyGuard);
+            _sessionSoloState = allowed ? 1 : 2;
+            Write("session gate (" + context + "): offline=" + offline.Value + " allowed=" + allowed);
+            return allowed;
+        }
+
+        private static T FindAsset<T>(Frame f, long guid) where T : AssetObject
+        {
+            if (f == null || guid == 0) return null;
+            return f.FindAsset<AssetObject>(new AssetGuid { Value = guid })?.TryCast<T>();
+        }
+
+        private static void LogError(string stage, Exception e)
+        {
+            if (Interlocked.Increment(ref _runtimeErrors) <= 15)
+                Write("ERROR [" + stage + "] " + e.GetType().Name + ": " + e.Message);
+        }
+
+        private static void Write(string line)
+        {
+            string stamped = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [TownEconomy] " + line;
+            PendingLogs.Enqueue(stamped);
+        }
+
+        private static void Flush()
+        {
+            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
+            try
+            {
+                using var writer = new StreamWriter(_logPath, append: true);
+                while (PendingLogs.TryDequeue(out string line))
+                    writer.WriteLine(line);
+            }
+            catch (Exception) { }
+        }
+
+        // ---- Harmony callbacks ----
+
+        private static void AfterCreateSystems(RuntimeConfig __0, SimulationConfig __1, ref Il2CppReferenceArray<SystemBase> __result)
+        {
+            if (!_enabled || __result == null) return;
+            ResetSessionState();
+            try
+            {
+                ApplyLocalAvoidanceOnCreateSystems(__1, ref __result);
+            }
+            catch (Exception e)
+            {
+                LogError("CreateSystems", e);
+            }
+        }
+
+        private static void BeforeSelectionInit(Frame __0)
+        {
+            if (!_enabled || __0 == null) return;
+            if (Interlocked.Exchange(ref _sessionSelectionApplied, 1) != 0) return;
+            try
+            {
+                if (!IsSessionAllowed(__0, "SelectionSystem.OnInit")) return;
+                if (_enableUnreferencedEnchants) ApplyUnreferencedEnchantments(__0);
+                if (_enableUnreleasedRings) ApplyUnreleasedRingsDefinitions(__0);
+            }
+            catch (Exception e)
+            {
+                LogError("SelectionSystem.OnInit", e);
+            }
+        }
+
+        private static void BeforeContentInit(Frame __0)
+        {
+            if (!_enabled || __0 == null) return;
+            if (Interlocked.Exchange(ref _sessionContentApplied, 1) != 0) return;
+            try
+            {
+                if (!IsSessionAllowed(__0, "InitializeContentSystem.OnInit"))
+                {
+                    DisableAvoidanceForOnlineSession(__0);
+                    return;
+                }
+                if (_enableVendorTier4) ApplyVendorTier4All(__0);
+                if (_enableUnreferencedEnchants) ApplyUnreferencedEnchantments(__0);
+                if (_enableUnreleasedRings) ApplyUnreleasedRingsDefinitions(__0);
+            }
+            catch (Exception e)
+            {
+                LogError("InitializeContentSystem.OnInit(pre)", e);
+            }
+        }
+
+        private static void AfterContentInit(Frame __0)
+        {
+            if (!_enabled || __0 == null) return;
+            try
+            {
+                if (!IsSessionAllowed(__0, "InitializeContentSystem.OnInit(post)")) return;
+                if (_enableUnreleasedRings && _stockRingsAtEleanor)
+                    StockRingsInEleanorTables(__0);
+            }
+            catch (Exception e)
+            {
+                LogError("InitializeContentSystem.OnInit(post)", e);
+            }
+        }
+
+        private static void BeforeCreateVendorUpgradeDirector(VendorUpgradeActivityDirectorStrategyData __instance, Frame __0, RuntimeActivityRef __1)
+        {
+            if (!_enabled || !_enableVendorTier4 || __instance == null || __0 == null) return;
+            try
+            {
+                if (!IsSessionAllowed(__0, "VendorUpgradeDirector.CreateDirector")) return;
+                EnsureVendorDirectorTier4(__instance);
+            }
+            catch (Exception e)
+            {
+                LogError("CreateVendorUpgradeDirector", e);
+            }
+        }
+
+        private static void AfterEndOfFrame(Frame __0)
+        {
+            if (!_enabled || __0 == null) return;
+            if (_sessionShelfTopupDone != 0) return;
+            if (!_enableUnreleasedRings || !_stockRingsAtEleanor) { _sessionShelfTopupDone = 1; return; }
+            try
+            {
+                if (!__0.IsVerified) return;
+                if (++_sessionVerifiedFrames < 30) return;
+                if (Interlocked.Exchange(ref _sessionShelfTopupDone, 1) != 0) return;
+                if (!IsSessionAllowed(__0, "EndOfFrame.ShelfTopup")) return;
+                TopUpEleanorRingShelves(__0);
+            }
+            catch (Exception e)
+            {
+                LogError("EndOfFrame", e);
+            }
+        }
+    }
+}
