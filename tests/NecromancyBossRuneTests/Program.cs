@@ -137,6 +137,13 @@ internal static class Program
               "idle-follow ends on a hit, on arrival or after the time limit");
         Check(NecromancyPolicy.ClampBossIdleFollowSeconds(-1f) == 0f && NecromancyPolicy.ClampBossIdleFollowSeconds(3f) == 3f &&
               NecromancyPolicy.ClampBossIdleFollowSeconds(99f) == 30f, "idle-follow config clamps to 0..30 seconds");
+        // T-036 regression: before the fix only Boss-rune minions got the navmesh re-pick, so a plain raised minion
+        // stood still after an area change.
+        Check(NecromancyPolicy.WantsNavDynamicSearch(false, true, true), "a plain raised minion gets the navmesh re-pick");
+        Check(NecromancyPolicy.WantsNavDynamicSearch(false, false, true), "the plain-minion re-pick does not depend on the Boss setting");
+        Check(!NecromancyPolicy.WantsNavDynamicSearch(false, true, false), "minion_nav_dynamic_search=false leaves plain minions vanilla");
+        Check(NecromancyPolicy.WantsNavDynamicSearch(true, true, false), "a Boss-rune minion follows the Boss setting");
+        Check(!NecromancyPolicy.WantsNavDynamicSearch(true, false, true), "boss_minion_nav_dynamic_search=false leaves Boss-rune minions vanilla");
         const long echo = 790324362694538264, warrick = 2680182020363611965, second = 1L << 16, quarter = second / 4;
         var entrance = BossEntrancePolicy.DefaultFor(echo);
         var expected = new BossEntrance(true, 203502697017737707, 131072, new[] { 2918908058815642059, 2653262915339319819 }, true, true, 0, 144179);

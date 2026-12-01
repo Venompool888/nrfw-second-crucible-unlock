@@ -133,7 +133,7 @@ namespace Necromancy
                 .Append(_stuckTeleportInCombat).Append('|').Append(_heightTeleportInRange).Append('|')
                 .Append(_stuckHoldNearRadius.ToString("R", inv)).Append('|').Append(_heightHoldMaxDy.ToString("R", inv)).Append('|')
                 .Append(_bossEnabled).Append('|').Append(_bossAnyWeapon).Append('|').Append(_bossShop).Append('|')
-                .Append(_bossEntranceEnabled).Append('|').Append(_bossNavDynamic).Append('|').Append(_roarEnabled);
+                .Append(_bossEntranceEnabled).Append('|').Append(_bossNavDynamic).Append('|').Append(_roarEnabled).Append('|').Append(_minionNavDynamic);
 
             var runes = new StringBuilder();
             int runeCount = 0;
@@ -178,7 +178,8 @@ namespace Necromancy
             try
             {
                 bool hold = !_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange);
-                bool bossNav = _bossEnabled && _bossNavDynamic && !_bossNavFailed;
+                // T-036: every raised minion re-picks its navmesh (frame data and config only, same write as the Boss rule).
+                bool bossNav = (_minionNavDynamic || _bossEnabled && _bossNavDynamic) && !_bossNavFailed;
                 if (!hold && !bossNav) return;
                 var minions = CoopMinions;
                 minions.Clear();
@@ -190,7 +191,7 @@ namespace Necromancy
                 {
                     var comp = EntityRefExtensions.Get<RaisedMinionComponent>(minion, f);
                     if (comp == null) continue;
-                    if (bossNav && !_bossNavFailed) EnsureBossNavDynamic(f, minion, comp, verified);
+                    if (bossNav && !_bossNavFailed) EnsureNavDynamic(f, minion, comp, verified);
                     if (!hold) continue;
                     long before = comp->StuckDuration.RawValue;
                     bool checkStuck = !_stuckTeleportInCombat && before > 0;
