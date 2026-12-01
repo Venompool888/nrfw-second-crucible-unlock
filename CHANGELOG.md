@@ -1,5 +1,12 @@
 # Version history
 
+## Crucible Unlock 0.11.0 — 2026-12-01
+
+- T-040: Reworked the Third Crucible from 10 single-enemy rooms into **7 dual-enemy combat rooms + 1 native reward room** (8 playlist entries, 81 spawners) without stacking extra floors. Each room deterministically pairs two complementary enemies across `SpawnerGuids` (even/odd index split).
+- T-040: Restored **4 additional unreleased enemies** alongside the 10 existing restored enemies (= **14 restored profiles** total): `inquisitor_staff` (staff ranged/blink inquisitor in official `inquisitorViewData` robes, bandit-5 voice pool fallback), `duelist_rapier` (`npcDuelist` + `risenRapierData` + exclusive duelist armor set), `cave_greathammer` (`npcTempEnemyCaves` + `enemyGreatHammerDData` + exclusive `brokenVows` armor set), and non-humanoid `brute_female` (`DONT_USE_npcBruteFemale`, `GenericNpcEntityData` / `GenericBossAiControllerData` / `NpcGenericData` / `GenericNpcEntityView`, native `femaleBrute` 568-WEM voice pool).
+- T-040: Added `is_generic` non-humanoid support across `EnemyRestorationCatalog`, `EnemyRestorationNativeBackend`, `EnemyRestorationViews` (`GenericNpcEntityView` root + empty/null `ViewConfigs` guard), `EnemyRestorationOwnerScope`, `EnemyRestorationAudioDiagnostics`, and `ThirdTrialStorageBackend` (`AiControllerData.CreateBehaviorTree`), plus 64-bit spawn logging masks in `ThirdTrialSpawning`.
+- T-040: Documented the 7-room dual-enemy table in `README.md` and `README.zh-CN.md`. Offline builds, all managed regression suites, `ThirdTrialHookAudit`, `RitualViewJitAudit`, and the 14-profile/7-room binding validator passed (`verify-local.ps1` and `verify-third-trial.ps1`); not yet play-tested.
+
 ## Necromancy 0.26.4 — 2026-12-01
 
 - T-037: A raised minion that has sunk into the ground is lifted back onto the floor. A minion more than 1 m below its owner, with no floor under its feet but a floor a little above it (looked for from at most 1 m above the owner), is moved onto that floor; a minion standing on a real lower floor (stairs, a slope, under a bridge) is left alone. The check reads only simulation state and is stateless, and like the T-035 landing it runs only in a local (offline) game. Setting `minion_sink_correction` (default on; `false` = vanilla). Log line `minion SINK lifted … rise= dyBefore=`.

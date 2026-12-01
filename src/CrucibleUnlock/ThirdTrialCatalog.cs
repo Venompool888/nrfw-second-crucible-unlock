@@ -32,23 +32,27 @@ namespace CrucibleUnlock
         }
         public void Validate()
         {
-            if (SchemaVersion != 1 || SourceQdbHash != EnemyRestorationCatalog.ExpectedQdbHash || Stages == null || Stages.Length != 10)
+            if (SchemaVersion != 1 || SourceQdbHash != EnemyRestorationCatalog.ExpectedQdbHash || Stages == null || Stages.Length != 7)
                 throw new InvalidOperationException("Third trial manifest/version mismatch.");
             var profiles = new HashSet<string>(StringComparer.Ordinal);
             var chunks = new HashSet<long>();
             var floors = new HashSet<long>();
             foreach (var s in Stages)
+            {
                 if (s == null || string.IsNullOrWhiteSpace(s.ProfileKey) || !profiles.Add(s.ProfileKey) ||
+                    string.IsNullOrWhiteSpace(s.SecondaryProfileKey) || !profiles.Add(s.SecondaryProfileKey) ||
                     s.FloorGuid <= 0 || !floors.Add(s.FloorGuid) || s.ChunkGuid <= 0 || !chunks.Add(s.ChunkGuid) ||
-                    s.BucketGuid <= 0 || s.NuggetGuid <= 0 || s.LayerGuid <= 0 || s.SpawnerGuids == null || s.SpawnerGuids.Length == 0 ||
+                    s.BucketGuid <= 0 || s.NuggetGuid <= 0 || s.LayerGuid <= 0 || s.SpawnerGuids == null || s.SpawnerGuids.Length < 2 ||
                     s.SpawnerGuids.Any(x => x == 0) || s.SpawnerGuids.Distinct().Count() != s.SpawnerGuids.Length ||
                     s.EntryNuggetGuids == null || !s.EntryNuggetGuids.Contains(s.NuggetGuid) || s.EntryNuggetGuids.Any(x => x <= 0))
                     throw new InvalidOperationException("Third trial room is invalid/duplicated.");
+            }
         }
     }
     public sealed class ThirdTrialStage
     {
         [JsonPropertyName("profile_key")] public string ProfileKey { get; set; }
+        [JsonPropertyName("secondary_profile_key")] public string SecondaryProfileKey { get; set; }
         [JsonPropertyName("floor_guid")] public long FloorGuid { get; set; }
         [JsonPropertyName("chunk_guid")] public long ChunkGuid { get; set; }
         [JsonPropertyName("bucket_guid")] public long BucketGuid { get; set; }
@@ -56,5 +60,12 @@ namespace CrucibleUnlock
         [JsonPropertyName("layer_guid")] public long LayerGuid { get; set; }
         [JsonPropertyName("spawner_guids")] public long[] SpawnerGuids { get; set; }
         [JsonPropertyName("entry_nugget_guids")] public long[] EntryNuggetGuids { get; set; }
+        [JsonIgnore] public string[] AllProfileKeys => string.IsNullOrWhiteSpace(SecondaryProfileKey) ? new[] { ProfileKey } : new[] { ProfileKey, SecondaryProfileKey };
+        public string ResolveProfileKey(long spawnerGuid)
+        {
+            if (string.IsNullOrWhiteSpace(SecondaryProfileKey) || SpawnerGuids == null) return ProfileKey;
+            int index = Array.IndexOf(SpawnerGuids, spawnerGuid);
+            return index >= 0 && (index & 1) == 1 ? SecondaryProfileKey : ProfileKey;
+        }
     }
 }

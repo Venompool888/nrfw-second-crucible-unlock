@@ -133,15 +133,15 @@ internal static class Program
         Check(ctx.m_assetByGuid[existing.Guid].Pointer == existing.Pointer && ctx.m_loadedWrappers.Count == 0,
             "foreign matching shape retained without owned wrapper");
 
-        // The release bootstrap has ten profiles. Model all ten dynamic/frame
-        // storage identities, rather than inferring full closure from two rows.
+        // The release bootstrap has fourteen profiles (including generic brute_female).
+        // Model all fourteen dynamic/frame storage identities cleanly.
         ctx = Context(); ctx.SimulationAssets.Clear(); ctx.SimulationStorage.Clear();
-        catalog = new EnemyRestorationCatalog { Profiles = new EnemyRestorationProfile[10] };
-        ctx.CanonicalViews = new EntityViewData[10];
-        var prefabs = new RuntimePooledPrefab[10]; var names = new string[10];
-        for (int i = 0; i < 10; ++i)
+        catalog = new EnemyRestorationCatalog { Profiles = new EnemyRestorationProfile[14] };
+        ctx.CanonicalViews = new EntityViewData[14];
+        var prefabs = new RuntimePooledPrefab[14]; var names = new string[14];
+        for (int i = 0; i < 14; ++i)
         {
-            var p = new EnemyRestorationProfile { Index = i, Key = "profile" + i, ViewTemplateGuid = 501 + i, PrefabName = "Prefab" + i,
+            var p = new EnemyRestorationProfile { Index = i, IsGeneric = i == 13, Key = "profile" + i, ViewTemplateGuid = 501 + i, PrefabName = "Prefab" + i,
                 PrefabGuid = new EnemyRestorationPrefabGuid { Data1 = (ulong)(100 + i), Data2 = (ulong)(200 + i) } };
             catalog.Profiles[i] = p;
             var data = new EntityViewData { Guid = new AssetGuid { Value = p.ViewGuid }, Path = p.Path("view") };
@@ -153,9 +153,9 @@ internal static class Program
         InitializeQuantumAssetDatabase.GeneratedLut = new WorldLUTAsset { PooledPrefabs = prefabs, DebugNames = names };
         SetupSources(ctx, catalog);
         created = EntityViewData.Created;
-        Check(Ensure(ctx, catalog), "complete ten profile canonical graph ready");
-        Check(ctx.m_assetByGuid.Count == 10 && ctx.m_loadedWrappers.Count == 10 && ctx.m_allAssets.Count == 10,
-            "ten canonical views registered in all Unity stores");
+        Check(Ensure(ctx, catalog), "complete fourteen profile canonical graph ready");
+        Check(ctx.m_assetByGuid.Count == 14 && ctx.m_loadedWrappers.Count == 14 && ctx.m_allAssets.Count == 14,
+            "fourteen canonical views registered in all Unity stores");
         foreach (var p in catalog.Profiles)
         {
             var guid = new AssetGuid { Value = p.ViewGuid };
@@ -164,9 +164,9 @@ internal static class Program
             Check(ctx.m_assetByGuid[guid].Pointer == canonical.Pointer && wrapper.Get(ctx).Pointer == canonical.Pointer &&
                 wrapper.AssetObject.Pointer == canonical.Pointer && ctx.SimulationAssets[p.ViewGuid].Pointer == canonical.Pointer &&
                 ctx.SimulationStorage[p.ViewGuid].Pointer == canonical.Pointer && canonical.Writes == 2,
-                "ten profile Unity/global/dynamic/frame storage identity and immutability: " + p.Index);
+                "fourteen profile Unity/global/dynamic/frame storage identity and immutability: " + p.Index);
         }
-        Check(EntityViewData.Created == created, "complete ten profile registration creates no data");
+        Check(EntityViewData.Created == created, "complete fourteen profile registration creates no data");
     }
     private const long OfficialLutGuid = 8265928748392077239L;
     private static WorldLUTAsset CacheOfficialLut(RuntimeAssetResolutionContext ctx)
@@ -259,12 +259,14 @@ internal static class Program
         var prefabs = new List<PoolingSystem.PrefabData>();
         foreach (var p in catalog.Profiles)
         {
-            var root = new UnityEngine.GameObject { Component = new HumanoidEnemyView() };
-            prefabs.Add(new PoolingSystem.PrefabData { RootInstance = root, LoadKey = p.PrefabName });
+            var component = p.IsGeneric ? (UnityEngine.Component)new GenericNpcEntityView() : new HumanoidEnemyView();
+            var root = new UnityEngine.GameObject { Component = component };
+            prefabs.Add(new PoolingSystem.PrefabData { RootInstance = root, DefaultComponent = component, LoadKey = p.PrefabName });
             var wrapper = new EntityViewDataAsset { AssetGuid = new AssetGuid { Value = p.ViewTemplateGuid },
                 ViewPrefabRef = new PooledPrefabRef { Guid = new SerializableGuid { m_data1 = p.PrefabGuid.Data1, m_data2 = p.PrefabGuid.Data2 } },
-                ViewConfigs = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(1),
+                ViewConfigs = p.IsGeneric ? null : new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(1),
                 ViewConfigsRef = new GuidRef<EntityViewSettingsViewData>() };
+            if (p.IsGeneric) wrapper.ForceNullViewConfigsRef();
             ctx.Sources.Add(p.ViewTemplateGuid, wrapper);
         }
         PoolingSystem.Active.m_prefabs = prefabs.ToArray();
@@ -379,6 +381,23 @@ internal static class Program
         ctx = Context(); catalog = Catalog();
         ctx.Sources[501].ForceNullViewConfigsRef();
         Check(Ensure(ctx, catalog), "null source ViewConfigsRef skipped safely without NullReferenceException");
+
+        // 5. Generic non-humanoid view validates GenericNpcEntityView root and allows null/empty ViewConfigs.
+        ctx = Context(); catalog = Catalog();
+        catalog.Profiles[1].IsGeneric = true;
+        SetupSources(ctx, catalog);
+        PoolingSystem.Active.m_prefabs[1].RootInstance.Component = new GenericNpcEntityView();
+        Check(Ensure(ctx, catalog), "generic profile accepts GenericNpcEntityView root and null ViewConfigs");
+        Check(Ensure(ctx, catalog), "generic profile repeat validation remains idempotent");
+        PoolingSystem.Active.m_prefabs[1].RootInstance.Component = new HumanoidEnemyView();
+        Throws(() => Ensure(ctx, catalog), "generic profile rejects HumanoidEnemyView-only root");
+
+        ctx = Context(); catalog = Catalog();
+        catalog.Profiles[1].IsGeneric = true;
+        SetupSources(ctx, catalog);
+        ctx.Sources[502].ViewConfigs = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(0);
+        PoolingSystem.Active.m_prefabs[1].RootInstance.Component = new GenericNpcEntityView();
+        Check(Ensure(ctx, catalog), "generic profile also accepts empty ViewConfigs array");
     }
     private static void Main()
     {
@@ -578,6 +597,7 @@ namespace Il2CppMoon.Forsaken
 {
     public class EntityView : UnityEngine.Component { }
     public class HumanoidEnemyView : EntityView { }
+    public class GenericNpcEntityView : EntityView { }
     public class HumanoidCostumeSettings : FakeNative, Il2Cpp.IEntityViewSettings { }
     public class CosmeticEquipmentSettings : FakeNative, Il2Cpp.IEntityViewSettings { }
 }
@@ -586,12 +606,12 @@ namespace Il2CppMoon.Pooling
     public class PoolingSystem : FakeNative
     {
         public static PoolingSystem Active;
-        public class PrefabData { public UnityEngine.GameObject RootInstance; public string LoadKey; }
-        public class Op { private readonly UnityEngine.GameObject root = new UnityEngine.GameObject { Component = new HumanoidEnemyView() }; private readonly PoolingSystem pool; public Op(PoolingSystem p) { pool = p; } public UnityEngine.GameObject Result => pool.FailResult ? null : root; }
+        public class PrefabData { public UnityEngine.GameObject RootInstance; public UnityEngine.Component DefaultComponent; public string LoadKey; }
+        public class Op { private readonly UnityEngine.GameObject root; private readonly PoolingSystem pool; public Op(PoolingSystem p, UnityEngine.Component c) { pool = p; root = new UnityEngine.GameObject { Component = c ?? new HumanoidEnemyView() }; } public UnityEngine.GameObject Result => pool.FailResult ? null : root; }
         public PrefabData[] m_prefabs;
         public bool Done = true, FailResult; public int Loads;
         public bool TryResolvePrefab(PooledPrefabRef p, out int index) { index = p.Guid.m_data1 >= 100 ? (int)p.Guid.m_data1 - 100 : p.Guid.m_data1 == 10 ? 0 : 1; return index >= 0 && index < m_prefabs.Length; }
-        public Op LoadOpCreate(string key) { ++Loads; return new Op(this); }
+        public Op LoadOpCreate(string key) { ++Loads; var m = m_prefabs == null ? null : Array.Find(m_prefabs, x => x != null && x.LoadKey == key); return new Op(this, m?.RootInstance?.Component ?? m?.DefaultComponent); }
         public bool LoadOpDone(Op op) => Done;
     }
     public struct PooledPrefabRef { public SerializableGuid Guid; }

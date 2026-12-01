@@ -44,7 +44,7 @@ namespace CrucibleUnlock
                 viewIndex > viewSlot.m_storage.Count || npcIndex > npcSlot.m_storage.Count)
                 return false;
             var viewData = viewSlot.m_storage[viewIndex - 1];
-            var npcData = npcSlot.m_storage[npcIndex - 1]?.TryCast<NpcHumanoidEnemyData>();
+            var npcData = npcSlot.m_storage[npcIndex - 1]?.TryCast<NpcData>();
             if (viewData == null || npcData == null || viewData.Pointer == IntPtr.Zero || npcData.Pointer == IntPtr.Zero)
                 return false;
             long viewGuid = viewData.Guid.Value;
@@ -60,9 +60,11 @@ namespace CrucibleUnlock
                     frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = viewGuid })?.Pointer == viewData.Pointer &&
                     frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = npcGuid })?.Pointer == npcData.Pointer &&
                     viewData.Path == candidate.Path("view") && npcData.Path == candidate.Path("npc") &&
-                    npcData.EntityData.Id.Value == candidate.HostGuid &&
-                    npcData.ControllerData.Id.Value == candidate.ControllerGuid &&
-                    npcData.ViewDataOverride.Id.Value == candidate.ViewGuid &&
+                    npcData.EntityDataAssetRef.Id.Value == candidate.HostGuid &&
+                    npcData.ControllerDataAssetRef.Id.Value == candidate.ControllerGuid &&
+                    (candidate.IsGeneric
+                        ? npcData.TryCast<NpcGenericData>()?.ViewDataOverride.Id.Value
+                        : npcData.TryCast<NpcHumanoidEnemyData>()?.ViewDataOverride.Id.Value) == candidate.ViewGuid &&
                     npcData.TeamData.Id.Value == candidate.TeamGuid)
                 {
                     profile = candidate;

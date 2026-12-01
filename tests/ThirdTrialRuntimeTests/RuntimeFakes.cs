@@ -101,7 +101,7 @@ namespace Il2CppQuantum
         public int OfficialContentExports,OfficialPooledExports;
         public void AddAsset(AssetObject value,AssetGuid guid)
         {
-            if(InstanceDataStorage.m_storageRuntimeNpcAttachments.m_storage.Count!=10||InstanceDataStorage.m_storageTree.m_storage.Count!=10)
+            if(InstanceDataStorage.m_storageRuntimeNpcAttachments.m_storage.Count!=14||InstanceDataStorage.m_storageTree.m_storage.Count!=14)
                 throw new InvalidOperationException("playlist before complete storage");
             InstanceDataStorage.Events.Add("playlist");
             if(FailPlaylistAdd)throw new InvalidOperationException("playlist Add failure");
@@ -164,7 +164,7 @@ namespace CrucibleUnlock
             if(!requireStorage)throw new InvalidOperationException("Third publisher must check storage");
             if(FailPublish)throw new InvalidOperationException("injected publisher failure");
             if(!frame.DynamicAssetDB.Assets.ContainsKey(ThirdTrialPolicy.PlaylistGuid) ||
-                frame.InstanceDataStorage.m_storageRuntimeNpcAttachments.m_storage.Count!=10 || frame.InstanceDataStorage.m_storageTree.m_storage.Count!=10)
+                frame.InstanceDataStorage.m_storageRuntimeNpcAttachments.m_storage.Count!=14 || frame.InstanceDataStorage.m_storageTree.m_storage.Count!=14)
                 throw new InvalidOperationException("publish before full bootstrap");
             var pointers=Catalog.Profiles.Select(p=>frame.DynamicAssetDB.Assets[p.ViewGuid].Pointer).ToArray();
             foreach(var p in Catalog.Profiles)

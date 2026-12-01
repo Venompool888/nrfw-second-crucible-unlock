@@ -14,8 +14,8 @@ namespace CrucibleUnlock
     {
         public static void Ensure(EnemyRestorationCatalog catalog, IThirdTrialStorageBackend backend)
         {
-            if (catalog?.Profiles == null || catalog.Profiles.Length != 10 || backend == null)
-                throw new InvalidOperationException("Third trial requires all ten profiles and a storage backend.");
+            if (catalog?.Profiles == null || catalog.Profiles.Length == 0 || backend == null)
+                throw new InvalidOperationException("Third trial requires restored profiles and a storage backend.");
             var ids = new HashSet<long>();
             foreach (var p in catalog.Profiles)
                 if (p == null || !ids.Add(p.NpcGuid)) throw new InvalidOperationException("Duplicate third-trial NPC.");

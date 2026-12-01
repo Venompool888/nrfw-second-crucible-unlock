@@ -18,21 +18,21 @@ internal static class Program
     private sealed class Fixture
     {
         public RuntimeAssetResolutionContext Ctx=new RuntimeAssetResolutionContext();
-        public EnemyRestorationCatalog Catalog=new EnemyRestorationCatalog {Profiles=new EnemyRestorationProfile[10]};
-        public EnemyWeaponData[] Weapons=new EnemyWeaponData[10];
+        public EnemyRestorationCatalog Catalog=new EnemyRestorationCatalog {Profiles=new EnemyRestorationProfile[14]};
+        public EnemyWeaponData[] Weapons=new EnemyWeaponData[14];
         public Fixture()
         {
-            var pool=new PoolingSystem {m_prefabs=new PoolingSystem.PrefabData[5]};
+            var pool=new PoolingSystem {m_prefabs=new PoolingSystem.PrefabData[8]};
             PoolingSystem.Active=pool;
             AssetBase.Resolve=g=>Ctx.FindAsset(g);
             int slot=0;
-            for(int i=0;i<10;++i)
+            for(int i=0;i<14;++i)
             {
                 var p=new EnemyRestorationProfile {
-                    Index=i, Key="profile"+i, WeaponGuid=1000+i,
+                    Index=i, IsGeneric=i==13, Key="profile"+i, WeaponGuid=i==13?0:1000+i,
                     OffhandGuid=i==8?3000+i:0,
                     PrivateWeaponSlot=i==8?"offhand":null,
-                    ParriedHitReactionGuid=(i==0||i==5)?500+i:0,
+                    ParriedHitReactionGuid=(i==0||i==5||i==10||i==11||i==12)?500+i:0,
                     BlockedActions=(i==1||i==8||i==9)?new long[]{200}:Array.Empty<long>()
                 };
                 Catalog.Profiles[i]=p;
@@ -51,9 +51,9 @@ internal static class Program
     public static void Main()
     {
         var f=new Fixture();int created=EnemyWeaponData.Created;
-        Check(f.Ensure(),"all five canonical weapons ready");
-        Check(f.Ctx.m_assetByGuid.Count==5 && f.Ctx.m_loadedWrappers.Count==5 && f.Ctx.m_allAssets.Count==5,"exact private5 registrations");
-        foreach(int i in new[]{0,1,5,8,9})
+        Check(f.Ensure(),"all eight canonical weapons ready");
+        Check(f.Ctx.m_assetByGuid.Count==8 && f.Ctx.m_loadedWrappers.Count==8 && f.Ctx.m_allAssets.Count==8,"exact private8 registrations");
+        foreach(int i in new[]{0,1,5,8,9,10,11,12})
         {
             var p=f.Catalog.Profiles[i];var data=f.Weapons[i];var source=(EnemyWeaponDataAsset)f.Ctx.Sources[p.PrivateWeaponSourceGuid];
             var wrapper=(EnemyWeaponDataAsset)f.Ctx.m_loadedWrappers[data.Guid];
@@ -62,7 +62,7 @@ internal static class Program
             Check(data.Writes==2 && source.AssetGuid.Value==p.PrivateWeaponSourceGuid,"no canonical or source writes");
         }
         Check(EnemyWeaponData.Created==created,"bridge creates zero simulation weapons");
-        Check(f.Ensure() && PoolingSystem.Active.Loads==5,"idempotent registration and resource handles");
+        Check(f.Ensure() && PoolingSystem.Active.Loads==8,"idempotent registration and resource handles");
         f.Weapons=(EnemyWeaponData[])f.Weapons.Clone();Check(f.Ensure(),"array clone same pointers accepted");
         foreach(string failure in new[]{"null","length","missing","extra","guid","path","pointer","duplicatePointer","index","sourceType","sourceGuid","zeroPrefab","unpooled","root","warmRoot","childOnly","loadKey","assetFailure","assetCollision","wrapperCollision","pendingCollision","listGuid","listPath","dictionaryPostAdd","wrapperPostAdd","listPostAdd","globalResolve"})
         {

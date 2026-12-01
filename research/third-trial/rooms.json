@@ -4,6 +4,7 @@
   "stages": [
     {
       "profile_key": "inquisitor_halberd",
+      "secondary_profile_key": "inquisitor_double_daggers",
       "floor_guid": 1676668850901957758,
       "chunk_guid": 1162150731654624086,
       "bucket_guid": 276256757180179899,
@@ -27,6 +28,7 @@
     },
     {
       "profile_key": "inquisitor_greatsword",
+      "secondary_profile_key": "inquisitor_staff",
       "floor_guid": 1016752125738297132,
       "chunk_guid": 3603473129889832548,
       "bucket_guid": 541228838208203027,
@@ -54,6 +56,7 @@
     },
     {
       "profile_key": "inquisitor_bruiser",
+      "secondary_profile_key": "keeper_sword_shield_left",
       "floor_guid": 3103710905659649176,
       "chunk_guid": 2547979328864573021,
       "bucket_guid": 2203651446901723488,
@@ -82,27 +85,7 @@
     },
     {
       "profile_key": "keeper_greatsword",
-      "floor_guid": 4365818211678520657,
-      "chunk_guid": 3205326399578760629,
-      "bucket_guid": 2196550197617434600,
-      "nugget_guid": 193013589783867545,
-      "layer_guid": 2848129209107406465,
-      "spawner_guids": [
-        -1881494333,
-        -1028794805,
-        341149461,
-        575900759,
-        738594475,
-        966623528
-      ],
-      "entry_nugget_guids": [
-        193013589783867545,
-        4517878853838991285,
-        951186201958680393
-      ]
-    },
-    {
-      "profile_key": "keeper_sword_shield_left",
+      "secondary_profile_key": "duelist_rapier",
       "floor_guid": 2908519023770133391,
       "chunk_guid": 535587780576717341,
       "bucket_guid": 1284928789498081633,
@@ -128,7 +111,8 @@
       ]
     },
     {
-      "profile_key": "inquisitor_double_daggers",
+      "profile_key": "dead_tide_curved_sword",
+      "secondary_profile_key": "dead_tide_crossbow",
       "floor_guid": 1332803496373479450,
       "chunk_guid": 1799591598803744395,
       "bucket_guid": 3985076939624593271,
@@ -155,7 +139,8 @@
       ]
     },
     {
-      "profile_key": "dead_tide_curved_sword",
+      "profile_key": "dead_tide_great_curved_sword",
+      "secondary_profile_key": "cave_greathammer",
       "floor_guid": 1162571193275743402,
       "chunk_guid": 259681551266054437,
       "bucket_guid": 174480329896160496,
@@ -182,71 +167,8 @@
       ]
     },
     {
-      "profile_key": "dead_tide_great_curved_sword",
-      "floor_guid": 1117331270060531772,
-      "chunk_guid": 3429972950290994832,
-      "bucket_guid": 1030586603786545048,
-      "nugget_guid": 3587723744507395401,
-      "layer_guid": 1317082848839007254,
-      "spawner_guids": [
-        -2076918957,
-        -2007480686,
-        -1644909761,
-        -1455613960,
-        -1304282470,
-        -1059283713,
-        -584892383,
-        -554236976,
-        -380407537,
-        -377286002,
-        -157223246,
-        -123851892,
-        -111286631,
-        282137685,
-        407835052,
-        663328844,
-        760821564,
-        1130131259,
-        1292459551,
-        1304490678,
-        1361727189,
-        1716807521,
-        1930129814
-      ],
-      "entry_nugget_guids": [
-        3587723744507395401,
-        2529716108021015575,
-        1190906467075733515
-      ]
-    },
-    {
-      "profile_key": "dead_tide_crossbow",
-      "floor_guid": 3449843559221664373,
-      "chunk_guid": 3955892002784340021,
-      "bucket_guid": 2895441425236870138,
-      "nugget_guid": 4131913166896686007,
-      "layer_guid": 3298096733989233180,
-      "spawner_guids": [
-        -1572110364,
-        -1508803857,
-        -720022302,
-        -548390834,
-        -504774955,
-        -504301384,
-        240659693,
-        814755727,
-        1083892048,
-        1822475288,
-        1933077274
-      ],
-      "entry_nugget_guids": [
-        4131913166896686007,
-        4277053543262497885,
-        507936970959980865
-      ]
-    },
-    {
       "profile_key": "dead_tide_bruiser",
+      "secondary_profile_key": "brute_female",
       "floor_guid": 2321573638193763754,
       "chunk_guid": 319178341702586113,
       "bucket_guid": 493810169451597455,

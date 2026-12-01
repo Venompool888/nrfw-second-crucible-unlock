@@ -71,6 +71,7 @@ namespace CrucibleUnlock
     {
         public int Index;
         public string Key;
+        public bool IsGeneric;
         public long WeaponGuid, PrivateWeaponGuid;
         public long[] BlockedActions;
         public string PrivateWeaponSlot;

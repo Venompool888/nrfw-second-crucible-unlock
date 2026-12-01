@@ -13,8 +13,8 @@ namespace CrucibleUnlock
     // that references are connected; they cannot establish audible playback.
     internal static class EnemyRestorationAudioDiagnostics
     {
-        private const int ProfileCount = 10;
-        private static int[] _reported = new int[ProfileCount];
+        private const int MaxProfiles = 32;
+        private static int[] _reported = new int[MaxProfiles];
         private static int _reportedError;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -29,8 +29,9 @@ namespace CrucibleUnlock
             {
                 if (owner.Pointer == IntPtr.Zero || clone.Pointer == IntPtr.Zero || item.Pointer == IntPtr.Zero ||
                     !EnemyRestorationOwnerScope.TryGetProfile(owner, catalog, out var profile) ||
-                    profile == null || profile.Index < 0 || profile.Index >= ProfileCount ||
-                    catalog.Profiles == null || catalog.Profiles.Length != ProfileCount ||
+                    profile == null || profile.IsGeneric || profile.Index < 0 ||
+                    catalog.Profiles == null || catalog.Profiles.Length == 0 ||
+                    catalog.Profiles.Length > MaxProfiles || profile.Index >= catalog.Profiles.Length ||
                     !ReferenceEquals(catalog.Profiles[profile.Index], profile))
                     return;
 
@@ -85,7 +86,7 @@ namespace CrucibleUnlock
         // Called during resolver reset; no Unity or IL2CPP object is read here.
         internal static void StopWithoutUnityReads()
         {
-            Volatile.Write(ref _reported, new int[ProfileCount]);
+            Volatile.Write(ref _reported, new int[MaxProfiles]);
             Interlocked.Exchange(ref _reportedError, 0);
         }
 
