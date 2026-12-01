@@ -19,7 +19,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-048](T-048.md) | [#81](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/81) | bug | P1 | crucible / necromancy | 联机第二试炼第 6 层刷成瘟疫达拉克（检查点后的场地内容没改写），击杀后因随从特效残留骨骼引用刷异常闪退（Crucible Unlock 0.11.0-t048.1 + Necromancy 0.26.4-t048.1，已构建未安装） |
+| [T-048](T-048.md) | [#81](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/81) | bug | P1 | crucible / necromancy | 联机第二试炼第 6 层刷成瘟疫达拉克（检查点后的场地内容没改写），击杀后因随从特效残留骨骼引用刷异常闪退（Crucible Unlock 0.11.1 + Necromancy 0.26.5，合入 `main` 中，待试玩验证） |
 
 ## 搁置（1）
 
