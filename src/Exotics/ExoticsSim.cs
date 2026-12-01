@@ -1,0 +1,707 @@
+using System;
+using System.Collections.Generic;
+using Il2Cpp;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppPhoton.Deterministic;
+using Il2CppQuantum;
+
+namespace NRFWExotics
+{
+    public sealed partial class ExoticsMod
+    {
+        private static readonly HashSet<IntPtr> PrefixStorages = new();
+        private static readonly HashSet<IntPtr> PostfixStorages = new();
+        private static volatile ExoticsSession _session;
+
+        private sealed class ExoticsSession
+        {
+            internal IntPtr Storage;
+            internal IntPtr Manager;
+            internal readonly Dictionary<long, RegisteredPipe> Pipes = new();
+            internal bool PlagueWhipArmamentReady;
+            internal bool PlagueWhipArmamentViewMapped;
+            internal bool ShelvesDone;
+            internal bool PipeShelvesDone;
+            internal int HeroFrames;
+            internal bool ViewContextWaitLogged;
+            internal bool CoopSkipLogged;
+        }
+
+        private sealed class RegisteredPipe
+        {
+            internal CustomPipeSpec Spec;
+            internal WeaponStaticData Item;
+            internal RuntimeArmament Armament;
+            internal ArmamentActionSelectionData CustomActionSelection;
+            internal volatile bool ViewReady;
+            internal bool ArmamentViewMapped;
+        }
+
+        private static void ResetSession()
+        {
+            _session = null;
+            PrefixStorages.Clear();
+            PostfixStorages.Clear();
+        }
+
+        private static ExoticsSession SessionFor(Frame f)
+        {
+            var s = _session;
+            return s != null && f?.InstanceDataStorage?.Pointer == s.Storage ? s : null;
+        }
+
+        // ---- Prefix: runs before InitializeContentSystem.OnInit builds RuntimeArmaments & storage tables ----
+
+        private static void BeforeContentInit(Frame __0)
+        {
+            _worldSimSeen = true;
+            if (!_enabled || __0 == null) return;
+            try
+            {
+                var storage = __0.InstanceDataStorage;
+                if (storage == null || !PrefixStorages.Add(storage.Pointer)) return;
+
+                EnsureBalanceConfigWeaponTypes(__0);
+
+                if (_config.EnableExoticWeapons)
+                {
+                    PatchJawGutterPrefix(__0);
+                    PatchFrigidSkullPrefix(__0);
+                    PatchPlagueWhipPrefix(__0);
+                }
+                if (_config.EnableSnapTrap)
+                {
+                    PatchSnapTrapPrefix(__0);
+                }
+                if (_config.EnablePrototypeSpells)
+                {
+                    PatchPrototypeSpellsPrefix(__0);
+                }
+            }
+            catch (Exception e)
+            {
+                ReportError("content-init-prefix", e);
+            }
+        }
+
+        // ---- Postfix: runs after InitializeContentSystem.OnInit; registers runtime armaments, pipes & shops ----
+
+        private static void AfterContentInit(Frame __0)
+        {
+            if (!_enabled || __0 == null) return;
+            try
+            {
+                var storage = __0.InstanceDataStorage ?? throw new InvalidOperationException("InstanceDataStorage missing");
+                var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("ResourceManager missing");
+                if (!PostfixStorages.Add(storage.Pointer)) return;
+
+                var session = new ExoticsSession { Storage = storage.Pointer, Manager = manager.Pointer };
+
+                if (_config.EnableExoticWeapons)
+                {
+                    VerifyShippedOffhandArmament(__0, "jawGutter", ExoticsPolicy.JawGutterItemGuid, ExoticsPolicy.JawGutterArmamentGuid);
+                    VerifyShippedOffhandArmament(__0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid, ExoticsPolicy.FrigidSkullArmamentGuid);
+                    EnsureOrbFrostRuneCompatibility(__0, storage);
+                    session.PlagueWhipArmamentReady = TryRegisterPlagueWhipArmament(__0, storage);
+                }
+
+                if (_config.EnableOffhandPipes)
+                {
+                    foreach (var spec in ExoticsPolicy.CustomPipes)
+                    {
+                        try
+                        {
+                            var reg = RegisterCustomPipe(__0, storage, spec);
+                            session.Pipes[spec.ItemGuid] = reg;
+                        }
+                        catch (Exception e)
+                        {
+                            Write("pipe " + spec.Key + " SIM NOT READY: " + e.GetType().Name + ": " + e.Message);
+                        }
+                    }
+                }
+
+                _session = session;
+
+                if (_config.EnableVendorStocking)
+                    StockAllVendorTables(__0, session, IsOfflineFrame(__0));
+
+                Write("content init done: pipes=" + session.Pipes.Count + "/" + (_config.EnableOffhandPipes ? ExoticsPolicy.CustomPipes.Length : 0) +
+                      " plagueWhipArm=" + session.PlagueWhipArmamentReady + " offline=" + IsOfflineFrame(__0));
+            }
+            catch (Exception e)
+            {
+                ReportError("content-init-postfix", e);
+            }
+        }
+
+        // ---- BalanceConfigData WeaponType Fallbacks (Orb=32, Whip=36, Pipe=39) ----------------
+
+        private static void EnsureBalanceConfigWeaponTypes(Frame f)
+        {
+            try
+            {
+                var balance = Asset<BalanceConfigData>(f, ExoticsPolicy.BalanceConfigGuid);
+                var modifiers = balance?.Weapon?.CoreStatModifiers;
+                if (modifiers == null)
+                {
+                    Write("balance fallback SKIP: CoreStatModifiers unavailable");
+                    return;
+                }
+                int added = 0;
+                foreach (var (targetId, fallbackId) in ExoticsPolicy.BalanceTypeFallbacks)
+                {
+                    var target = (WeaponType)targetId;
+                    var fallback = (WeaponType)fallbackId;
+                    if (modifiers.ContainsKey(target)) continue;
+                    if (!modifiers.ContainsKey(fallback)) continue;
+                    modifiers[target] = modifiers[fallback];
+                    ++added;
+                    Write("balance fallback: WeaponType=" + targetId + " copied from WeaponType=" + fallbackId);
+                }
+                if (added == 0) Write("balance check: WeaponTypes 32/36/39 already present");
+            }
+            catch (Exception e)
+            {
+                ReportError("balance-fallback", e);
+            }
+        }
+
+        // ---- Module A1: Jaw Gutter (991199166842806880) ---------------------------------------
+
+        private static void PatchJawGutterPrefix(Frame f)
+        {
+            var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.JawGutterItemGuid);
+            if (weapon == null) { Write("WARN missing jawGutter WeaponStaticData"); return; }
+
+            weapon.ThomasApproved = true;
+            weapon.CanBeDropped = true;
+            weapon.CanBeSold = true;
+            weapon.AllowOffhandSpecials = true;
+
+            bool anim1 = RepairEmptyActionAnimations(f, ExoticsPolicy.JawGutterSkill1Guid, ExoticsPolicy.PlagueRetchActionGuid,
+                ExoticsPolicy.ActionArchetypeAoE, "jawGutter_skill1");
+            bool anim2 = RepairEmptyActionAnimations(f, ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.PlagueRetchActionGuid,
+                ExoticsPolicy.ActionArchetypeCombo, "jawGutter_skill2");
+
+            var actions = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.JawGutterActionsGuid);
+            if (actions?.SelectionData != null)
+            {
+                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Specials,
+                    new[] { ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.JawGutterSkill1Guid }, "jawGutter.Specials");
+                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.NormalCombos,
+                    new[] { ExoticsPolicy.JawGutterSkill2Guid }, "jawGutter.NormalCombos");
+                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Parries,
+                    new[] { ExoticsPolicy.SmallShieldParryActionGuid }, "jawGutter.Parries");
+            }
+            Write("module-A jawGutter patched anim1=" + anim1 + " anim2=" + anim2 + " actions=" + (actions != null));
+        }
+
+        // ---- Module A2: Frigid Skull (1861471745139984486) ------------------------------------
+
+        private static void PatchFrigidSkullPrefix(Frame f)
+        {
+            var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.FrigidSkullItemGuid);
+            if (weapon == null) { Write("WARN missing frigidSkull WeaponStaticData"); return; }
+
+            weapon.ThomasApproved = true;
+            weapon.CanBeDropped = true;
+            weapon.CanBeSold = true;
+            weapon.Class = (WeaponClass)ExoticsPolicy.WeaponClassOrb;
+            weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolCold;
+            weapon.AllowOffhandSpecials = true;
+
+            bool animOk = RepairEmptyActionAnimations(f, ExoticsPolicy.FrostOrbSkillAirSpearGuid, ExoticsPolicy.IceDartActionGuid,
+                ExoticsPolicy.ActionArchetypeBasic, "frostOrbSkillAirSpear");
+
+            // Convert shipped obsolete ResourceType.Energy (0) cost on frostOrbSkillAirSpearData to ResourceType.Focus (3).
+            bool costFixed = false;
+            var spearAction = Asset<ActionData>(f, ExoticsPolicy.FrostOrbSkillAirSpearGuid);
+            if (spearAction?.Cost?.Costs != null && spearAction.Cost.Costs.Length > 0 && spearAction.Cost.Costs[0] != null)
+            {
+                if ((int)spearAction.Cost.Costs[0].Resource == ExoticsPolicy.ResourceTypeEnergy)
+                {
+                    spearAction.Cost.Costs[0].Resource = Il2Cpp.ResourceType.Focus;
+                    costFixed = true;
+                }
+            }
+
+            var actions = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.FrigidSkullActionsGuid);
+            if (actions?.SelectionData != null)
+            {
+                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Specials,
+                    new[] { ExoticsPolicy.FrostOrbSkillAirSpearGuid, ExoticsPolicy.IceDartActionGuid }, "frigidSkull.Specials");
+                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Parries,
+                    new[] { ExoticsPolicy.SmallShieldParryActionGuid }, "frigidSkull.Parries");
+            }
+            Write("module-A frigidSkull patched anim=" + animOk + " energyToFocus=" + costFixed + " actions=" + (actions != null));
+        }
+
+        private static void EnsureOrbFrostRuneCompatibility(Frame f, InstanceDataStorageSystem storage)
+        {
+            try
+            {
+                long[] frostRunes = { ExoticsPolicy.IceDartRuneGuid, ExoticsPolicy.IceboltRuneGuid };
+                int updated = 0;
+                foreach (long runeGuid in frostRunes)
+                {
+                    var heroRune = Asset<HeroRuneData>(f, runeGuid);
+                    var classes = heroRune?.CompatibleClasses;
+                    if (classes == null || classes.Length == 0) continue;
+
+                    var ints = new int[classes.Length];
+                    for (int i = 0; i < classes.Length; ++i) ints[i] = (int)classes[i];
+                    if (!ExoticsPolicy.ShouldAddOrbCompatibility(ints)) continue;
+
+                    var grown = new Il2CppStructArray<WeaponClass>(classes.Length + 1);
+                    for (int i = 0; i < classes.Length; ++i) grown[i] = classes[i];
+                    grown[classes.Length] = (WeaponClass)ExoticsPolicy.WeaponClassOrb;
+                    heroRune.CompatibleClasses = grown;
+
+                    if (storage.m_storageRuneData?.m_lookup?.ContainsKey(runeGuid) == true)
+                    {
+                        var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
+                        if (runtimeRune != null) runtimeRune.CompatibleClasses = grown;
+                    }
+                    ++updated;
+                }
+                Write("module-A frigidSkull orb frost-rune compat updated=" + updated);
+            }
+            catch (Exception e)
+            {
+                ReportError("orb-frost-runes", e);
+            }
+        }
+
+        private static void VerifyShippedOffhandArmament(Frame f, string label, long itemGuid, long expectedArmGuid)
+        {
+            var armSys = f.ArmamentSystem;
+            if (armSys == null) return;
+            if (!armSys.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = MakeGuid(itemGuid) }, out var armRef) || armRef.IsDefault)
+            {
+                Write("WARN " + label + " TryGetArmamentRef missing for " + itemGuid);
+                return;
+            }
+            var arm = armRef.Get(f);
+            var ctx = f.Cast<IAssetResolutionContext>();
+            int specials = arm?.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
+            int parries = arm?.GetCombo(ctx, ArmamentActionType.Parries)?.Length ?? 0;
+            Write("module-A " + label + " VERIFIED arm=" + (arm?.Id.Value ?? 0) +
+                  " (expected=" + expectedArmGuid + ") specials=" + specials + " parries=" + parries);
+        }
+
+        // ---- Module A3: Plague Whip (2232192930848503959) -------------------------------------
+
+        private static void PatchPlagueWhipPrefix(Frame f)
+        {
+            var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.PlagueWhipItemGuid);
+            if (weapon == null) { Write("WARN missing plagueWhip WeaponStaticData"); return; }
+
+            weapon.ThomasApproved = true;
+            weapon.CanBeDropped = true;
+            weapon.CanBeSold = true;
+            weapon.Class = (WeaponClass)ExoticsPolicy.WeaponClassWhip;
+            var itemType = weapon.ItemType;
+            itemType.WeaponType = (WeaponType)ExoticsPolicy.WeaponTypeWhip;
+            weapon.ItemType = itemType;
+            weapon.HandType = (HandType)ExoticsPolicy.HandTypeOneHandedMelee;
+            weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolPlague;
+            weapon.BaseAttributes = (AttributeMask)ExoticsPolicy.AttrDexterity;
+            weapon.AllowOffhandSpecials = true;
+            Write("module-A plagueWhip prefix patched class=33 wtype=36 hand=1 school=Plague");
+        }
+
+        private static bool TryRegisterPlagueWhipArmament(Frame f, InstanceDataStorageSystem storage)
+        {
+            try
+            {
+                var armamentSystem = f.ArmamentSystem ?? throw new InvalidOperationException("ArmamentSystem missing");
+                var existingArmaments = armamentSystem.Armaments ?? throw new InvalidOperationException("ArmamentSystem.Armaments missing");
+
+                var whipGuid = MakeGuid(ExoticsPolicy.PlagueWhipItemGuid);
+                if (armamentSystem.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = whipGuid }, out var existingRef) &&
+                    !existingRef.IsDefault)
+                {
+                    Write("module-A plagueWhip already has RuntimeArmament; keeping existing");
+                    return true;
+                }
+
+                var armGuid = MakeGuid(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid);
+                var selectionGuid = MakeGuid(ExoticsPolicy.PlagueWhipRuntimeActionSelectionGuid);
+                if (f.DynamicAssetDB.FindAsset(selectionGuid) != null ||
+                    storage.m_storageRuntimeArmament.m_lookup.ContainsKey(armGuid.Value))
+                    throw new InvalidOperationException("plagueWhip runtime armament GUID collision");
+
+                RuntimeArmament templateArm = FindRuntimeArmament(existingArmaments, ExoticsPolicy.BloodRustedSwordArmamentGuid)
+                    ?? throw new InvalidOperationException("bloodRustedSword RuntimeArmament missing");
+
+                var baseSelection = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.CurvedSwordsActionsGuid)
+                    ?? throw new InvalidOperationException("curvedSwords.actions missing");
+                var customSelection = CloneAsset(f, baseSelection, "NRFW/Exotics/plagueWhip/Actions");
+                SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Specials,
+                    new[] { ExoticsPolicy.PlagueWhirlActionGuid, ExoticsPolicy.PlagueThrowActionGuid }, "plagueWhip.Specials");
+                f.AddAsset(customSelection, selectionGuid);
+
+                var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
+                weaponsList.Add(new AssetRefWeaponStaticData { Id = whipGuid });
+
+                var serialized = AllocateSerializedArmament(armGuid, selectionGuid, templateArm.WeaponCollider, weaponsList);
+                long seedId = ExoticsPolicy.PlagueWhipRuntimeSelectionSeedId;
+                var whipArmament = new RuntimeArmament(f, serialized, templateArm.Parent, ref seedId);
+
+                var ctx = f.Cast<IAssetResolutionContext>();
+                int normalCount = whipArmament.GetCombo(ctx, ArmamentActionType.NormalCombos)?.Length ?? 0;
+                int specialCount = whipArmament.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
+                if (normalCount == 0 || specialCount == 0)
+                    throw new InvalidOperationException("plagueWhip combos empty normal=" + normalCount + " specials=" + specialCount);
+
+                storage.Add(whipArmament);
+                AppendRuntimeArmament(f, armamentSystem, whipArmament, whipGuid);
+
+                Write("module-A plagueWhip ARMAMENT READY item=" + ExoticsPolicy.PlagueWhipItemGuid +
+                      " arm=" + HexId(armGuid.Value) + " normal=" + normalCount + " specials=" + specialCount);
+                return true;
+            }
+            catch (Exception e)
+            {
+                ReportError("plagueWhip-armament", e);
+                return false;
+            }
+        }
+
+        // ---- Module B: 4 Dynamic Offhand Pipes cloned from TomeOfHealing ----------------------
+
+        private static RegisteredPipe RegisterCustomPipe(Frame f, InstanceDataStorageSystem storage, CustomPipeSpec spec)
+        {
+            var itemGuid = MakeGuid(spec.ItemGuid);
+            var itemDataGuid = MakeGuid(spec.ItemDataGuid);
+            var armGuid = MakeGuid(spec.ArmamentGuid);
+            var selectionGuid = MakeGuid(spec.CustomActionSelectionGuid);
+
+            if (f.DynamicAssetDB.FindAsset(itemGuid) != null || f.DynamicAssetDB.FindAsset(selectionGuid) != null)
+                throw new InvalidOperationException("pipe dynamic asset GUID collision " + HexId(spec.ItemGuid));
+            if (storage.m_storageWeaponData.m_lookup.ContainsKey(itemGuid.Value) ||
+                storage.m_storageEquipmentData.m_lookup.ContainsKey(itemGuid.Value) ||
+                storage.m_storageItemData.m_lookup.ContainsKey(itemDataGuid.Value) ||
+                storage.m_storageCommodityData.m_lookup.ContainsKey(itemGuid.Value) ||
+                storage.m_storageItemAttachments.m_lookup.ContainsKey(itemGuid.Value) ||
+                storage.m_storageRuntimeArmament.m_lookup.ContainsKey(armGuid.Value))
+                throw new InvalidOperationException("pipe storage GUID collision " + spec.Key);
+
+            var templateGuid = MakeGuid(ExoticsPolicy.TomeOfHealingItemGuid);
+            var origAttachments = storage.Resolve(new ItemAttachmentsId { InternalId = templateGuid.Value }).Get(f);
+            if (origAttachments == null || origAttachments.Guid.Value != templateGuid.Value ||
+                origAttachments.WeaponData.IsDefault || origAttachments.EquipmentData.IsDefault ||
+                origAttachments.ItemData.IsDefault || origAttachments.CommodityData.IsDefault)
+                throw new InvalidOperationException("template tomeOfHealing attachments mismatch");
+
+            var origEquip = origAttachments.EquipmentData.Get(f);
+            var origCommodity = origAttachments.CommodityData.Get(f);
+            if (origEquip == null || origCommodity == null)
+                throw new InvalidOperationException("template tomeOfHealing storage data missing");
+
+            var armamentSystem = f.ArmamentSystem ?? throw new InvalidOperationException("ArmamentSystem missing");
+            var existingArmaments = armamentSystem.Armaments ?? throw new InvalidOperationException("ArmamentSystem.Armaments missing");
+            var origArmament = FindRuntimeArmament(existingArmaments, ExoticsPolicy.TomeOfHealingArmamentGuid)
+                ?? throw new InvalidOperationException("template tomeOfHealing RuntimeArmament missing");
+
+            var templateWeapon = Asset<WeaponStaticData>(f, ExoticsPolicy.TomeOfHealingItemGuid)
+                ?? throw new InvalidOperationException("template tomeOfHealing WeaponStaticData missing");
+            var cloned = CloneAsset(f, templateWeapon, "NRFW/Exotics/Pipes/" + spec.Key + "/Item");
+
+            cloned.Class = (WeaponClass)ExoticsPolicy.WeaponClassPipe;
+            var itemType = cloned.ItemType;
+            itemType.WeaponType = (WeaponType)ExoticsPolicy.WeaponTypePipe;
+            cloned.ItemType = itemType;
+            cloned.HandType = (HandType)ExoticsPolicy.HandTypeOffHandWeapon;
+            cloned.BaseAttributes = (AttributeMask)spec.BaseAttributes;
+            cloned.DropLevel = spec.DropLevel;
+            cloned.BaseItemValue = spec.BaseItemValue;
+            cloned.ThomasApproved = true;
+            cloned.CanBeDropped = false;
+            cloned.CanBeSold = true;
+            cloned.CanBeDestroyed = true;
+            cloned.AllowOffhandSpecials = true;
+            cloned.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
+            cloned.RequiredLearnedRecipe = default;
+
+            f.AddAsset(cloned, itemGuid);
+            if (f.DynamicAssetDB.FindAsset(itemGuid)?.Pointer != cloned.Pointer || cloned.Guid.Value != itemGuid.Value)
+                throw new InvalidOperationException("pipe WeaponStaticData AddAsset readback failed");
+
+            var baseSelection = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.TomeOfHealingActionsGuid)
+                ?? throw new InvalidOperationException("tomeOfHealing.actions missing");
+            var customSelection = CloneAsset(f, baseSelection, "NRFW/Exotics/Pipes/" + spec.Key + "/Actions");
+            SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Specials, spec.SpecialActionGuids, spec.Key + ".Specials");
+            SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Parries, new[] { spec.ParryActionGuid }, spec.Key + ".Parries");
+            f.AddAsset(customSelection, selectionGuid);
+            if (f.DynamicAssetDB.FindAsset(selectionGuid)?.Pointer != customSelection.Pointer)
+                throw new InvalidOperationException("pipe ActionSelectionData AddAsset readback failed");
+
+            var oldItem = new AssetRefHeroItemData { Id = itemGuid };
+            var weaponData = new WeaponData { Guid = itemGuid, Class = (WeaponClass)ExoticsPolicy.WeaponClassPipe };
+            var equipData = new EquipmentData { Guid = itemGuid, EquipType = origEquip.EquipType };
+            var itemData = new ItemData { Guid = itemDataGuid, OldItemData = oldItem };
+            var commodity = CloneCommodityData(itemGuid, origCommodity, spec.BaseItemValue);
+            var attachments = new ItemAttachments { Guid = itemGuid, OldItemId = oldItem };
+
+            attachments.WeaponData = storage.Add(weaponData);
+            attachments.EquipmentData = storage.Add(equipData);
+            attachments.ItemData = storage.Add(itemData);
+            attachments.CommodityData = storage.Add(commodity);
+            var attached = storage.Add(attachments).Get(f);
+            if (attached?.Pointer != attachments.Pointer ||
+                storage.Resolve(new ItemAttachmentsId { InternalId = itemGuid.Value }).Get(f)?.Pointer != attachments.Pointer)
+                throw new InvalidOperationException("pipe ItemAttachments Add readback failed");
+
+            var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
+            weaponsList.Add(new AssetRefWeaponStaticData { Id = itemGuid });
+            var serialized = AllocateSerializedArmament(armGuid, selectionGuid, origArmament.WeaponCollider, weaponsList);
+            long seedId = spec.SelectionSeedId;
+            var pipeArmament = new RuntimeArmament(f, serialized, origArmament.Parent, ref seedId);
+
+            var ctx = f.Cast<IAssetResolutionContext>();
+            int specialsCount = pipeArmament.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
+            if (specialsCount == 0)
+                throw new InvalidOperationException("pipe RuntimeArmament Specials resolved empty");
+
+            storage.Add(pipeArmament);
+            AppendRuntimeArmament(f, armamentSystem, pipeArmament, itemGuid);
+
+            Write("module-B pipe " + spec.Key + " SIM READY I=" + HexId(spec.ItemGuid) +
+                  " arm=" + HexId(spec.ArmamentGuid) + " specials=" + specialsCount + " prefab=" + spec.PrefabKey);
+            return new RegisteredPipe
+            {
+                Spec = spec,
+                Item = cloned,
+                Armament = pipeArmament,
+                CustomActionSelection = customSelection,
+            };
+        }
+
+        // ---- Module C1: Snap Trap (3807259670742831701) ---------------------------------------
+
+        private static void PatchSnapTrapPrefix(Frame f)
+        {
+            var trap = Asset<HeroItemData>(f, ExoticsPolicy.SnapTrapItemGuid);
+            if (trap == null) { Write("WARN missing snapTrap HeroItemData"); return; }
+
+            trap.ThomasApproved = true;
+            trap.CanBeDropped = true;
+            trap.CanBeSold = true;
+
+            var blueprint = Asset<HeroItemData>(f, ExoticsPolicy.SnapTrapBlueprintGuid);
+            if (blueprint != null)
+            {
+                blueprint.ThomasApproved = true;
+                blueprint.CanBeDropped = true;
+                blueprint.CanBeSold = true;
+            }
+
+            bool animCopied = RepairEmptyActionAnimations(f, ExoticsPolicy.TrapSnapActionGuid,
+                ExoticsPolicy.PlaceTrapDonorActionGuid, ExoticsPolicy.ActionArchetypeNone, "trapSnapActionData");
+            Write("module-C1 snapTrap patched CanBeDropped=true animCopied=" + animCopied + " blueprint=" + (blueprint != null));
+        }
+
+        // ---- Module C2: 3 PlaceHolder Prototype Spells ----------------------------------------
+
+        private static void PatchPrototypeSpellsPrefix(Frame f)
+        {
+            int ok = 0, costFixed = 0, chargeFixed = 0;
+            foreach (var spec in ExoticsPolicy.PrototypeSpells)
+            {
+                var rune = Asset<HeroRuneData>(f, spec.RuneItemGuid);
+                if (rune == null) { Write("WARN missing prototype spell HeroRuneData: " + spec.Key); continue; }
+
+                rune.ThomasApproved = true;
+                rune.CanBeDropped = true;
+                rune.CanBeSold = true;
+
+                var action = Asset<ActionData>(f, spec.ActionGuid);
+                if (action == null) { Write("WARN missing prototype spell ActionData: " + spec.Key); continue; }
+
+                action.ActionType = (ActionType)spec.TargetActionType;
+                action.ActionArchetype = (ActionArchetype)spec.TargetActionArchetype;
+
+                if (spec.IsChargedNovaStyle)
+                {
+                    var charged = action.TryCast<ChargedMagicActionData>();
+                    if (charged != null)
+                    {
+                        charged.ChargeTime = new FP { RawValue = ExoticsPolicy.SecondsToFpRaw(spec.TargetChargeTimeSeconds) };
+                        charged.ChargeLevels = spec.TargetChargeLevels;
+                        ++chargeFixed;
+                    }
+                    else
+                    {
+                        Write("WARN prototype spell " + spec.Key + " ActionData is not ChargedMagicActionData");
+                    }
+                }
+
+                if (PatchActionFocusCost(action, spec.TargetFocusCost, spec.Key))
+                    ++costFixed;
+
+                ++ok;
+            }
+            Write("module-C2 prototype spells patched=" + ok + "/" + ExoticsPolicy.PrototypeSpells.Length +
+                  " chargeFixed=" + chargeFixed + " focusCostFixed=" + costFixed);
+        }
+
+        // Moves shipped AdditionalCost entry into Cost with Resource=Focus and clears AdditionalCost to avoid double-charging.
+        private static bool PatchActionFocusCost(ActionData action, int focusAmount, string label)
+        {
+            if (action == null) return false;
+            var currentCost = action.Cost;
+            if (currentCost?.Costs != null && currentCost.Costs.Length > 0)
+            {
+                Write("focus-cost " + label + " already has Cost.Costs=" + currentCost.Costs.Length + " (kept)");
+                return false;
+            }
+
+            var source = action.AdditionalCost;
+            var helpers = source?.Costs;
+            if (helpers == null || helpers.Length == 0 || helpers[0]?.Entries == null || helpers[0].Entries.Count == 0)
+            {
+                Write("WARN focus-cost " + label + " AdditionalCost empty; cannot migrate");
+                return false;
+            }
+
+            var helper = helpers[0];
+            helper.Resource = Il2Cpp.ResourceType.Focus;
+            var entry = helper.Entries[0];
+            entry.Mode = CostMode.Flat;
+            entry.Amount = new FP { RawValue = ExoticsPolicy.FocusAmountToFpRaw(focusAmount) };
+            helper.Entries[0] = entry;
+            action.Cost = source;
+            action.AdditionalCost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
+            Write("focus-cost " + label + " migrated AdditionalCost -> Cost Focus=" + focusAmount);
+            return true;
+        }
+
+        // ---- Shared Simulation Helpers --------------------------------------------------------
+
+        private static bool RepairEmptyActionAnimations(Frame f, long targetActionGuid, long donorActionGuid, int targetArchetype, string label)
+        {
+            var target = Asset<ActionData>(f, targetActionGuid);
+            if (target == null) { Write("WARN missing target ActionData: " + label + " " + targetActionGuid); return false; }
+
+            if (targetArchetype != ExoticsPolicy.ActionArchetypeNone && (int)target.ActionArchetype == ExoticsPolicy.ActionArchetypeNone)
+                target.ActionArchetype = (ActionArchetype)targetArchetype;
+
+            if (target.Animations != null && target.Animations.Count > 0)
+            {
+                Write("anim-repair " + label + " already has Animations=" + target.Animations.Count);
+                return true;
+            }
+
+            var donor = Asset<ActionData>(f, donorActionGuid);
+            if (donor == null || donor.Animations == null || donor.Animations.Count == 0)
+            {
+                Write("WARN anim-repair " + label + " donor missing/empty: " + donorActionGuid);
+                return false;
+            }
+
+            if (donor.Segments != null && donor.Segments.Count > 0)
+                target.Segments = donor.Segments;
+            if (donor.Actors != null && donor.Actors.Count > 0)
+                target.Actors = donor.Actors;
+            target.Animations = donor.Animations;
+            Write("anim-repair " + label + " copied Animations(" + donor.Animations.Count + ") from donor=" + donorActionGuid);
+            return true;
+        }
+
+        private static void SetSelectionEntry(Frame f, ArmamentActionSelectionSetNew map, ArmamentActionType actionType, long[] actionGuids, string label)
+        {
+            if (map == null || actionGuids == null || actionGuids.Length == 0) return;
+            var refs = new Il2CppStructArray<AssetRefActionData>(actionGuids.Length);
+            for (int i = 0; i < actionGuids.Length; ++i)
+            {
+                if (Asset<ActionData>(f, actionGuids[i]) == null)
+                    throw new InvalidOperationException("missing ActionData " + actionGuids[i] + " for " + label);
+                refs[i] = new AssetRefActionData { Id = MakeGuid(actionGuids[i]) };
+            }
+
+            var entryPtr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<ActionSelectionData2>.NativeClassPtr);
+            if (entryPtr == IntPtr.Zero)
+                throw new InvalidOperationException("ActionSelectionData2 allocation failed for " + label);
+            var entry = new ActionSelectionData2(entryPtr)
+            {
+                Actions = ActionAndOverride.New(refs),
+            };
+            map[actionType] = entry;
+        }
+
+        private static RuntimeArmament FindRuntimeArmament(Il2CppReferenceArray<RuntimeArmament> armaments, long armamentGuid)
+        {
+            for (int i = 0; i < armaments.Length; ++i)
+            {
+                var c = armaments[i];
+                if (c != null && c.Id.Value == armamentGuid && c.Parent != null)
+                    return c;
+            }
+            return null;
+        }
+
+        private static SerializedArmament AllocateSerializedArmament(
+            AssetGuid armGuid,
+            AssetGuid selectionGuid,
+            AssetRefWeaponColliderData weaponCollider,
+            Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData> weapons)
+        {
+            var ptr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<SerializedArmament>.NativeClassPtr);
+            if (ptr == IntPtr.Zero)
+                throw new InvalidOperationException("SerializedArmament allocation failed");
+            return new SerializedArmament(ptr)
+            {
+                Data = new AssetRefArmamentData { Id = armGuid },
+                Filter = default,
+                ActionSelection = new AssetRefArmamentActionSelectionData { Id = selectionGuid },
+                WeaponCollider = weaponCollider,
+                Weapons = weapons,
+                ViewAssets = new Il2CppSystem.Collections.Generic.List<SerializedArmament.ViewAssetData>(),
+            };
+        }
+
+        private static void AppendRuntimeArmament(Frame f, ArmamentSystem armamentSystem, RuntimeArmament armament, AssetGuid weaponGuid)
+        {
+            var existing = armamentSystem.Armaments;
+            var grown = new Il2CppReferenceArray<RuntimeArmament>(existing.Length + 1);
+            for (int i = 0; i < existing.Length; ++i) grown[i] = existing[i];
+            grown[existing.Length] = armament;
+            armamentSystem.Armaments = grown;
+
+            if (armamentSystem.m_weaponToArmamentRef?.Count > 0)
+            {
+                armamentSystem.RebuildWeaponToArmamentLookup(f);
+                if (!armamentSystem.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = weaponGuid }, out var mappedRef) ||
+                    mappedRef.IsDefault || mappedRef.Get(f)?.Pointer != armament.Pointer)
+                    throw new InvalidOperationException("TryGetArmamentRef readback failed for " + HexId(weaponGuid.Value));
+            }
+        }
+
+        private static T CloneAsset<T>(Frame f, T original, string path) where T : AssetObject
+        {
+            if (original == null) throw new InvalidOperationException("template missing: " + typeof(T).Name);
+            var serializer = f.Context.AssetSerializer;
+            var copies = IAssetSerializerExtensions.AssetsFromByteArray(serializer, IAssetSerializerExtensions.AssetToByteArray(serializer, original));
+            var copy = copies?.Length == 1 ? copies[0]?.TryCast<T>() : null;
+            if (copy == null || copy.Pointer == original.Pointer)
+                throw new InvalidOperationException("deep clone failed: " + typeof(T).Name);
+            copy.Path = path;
+            copy.Guid = default;
+            return copy;
+        }
+
+        private static CommodityData CloneCommodityData(AssetGuid guid, CommodityData source, int baseItemValue) => new()
+        {
+            Guid = guid,
+            MaxItemsInStack = source.MaxItemsInStack,
+            SalePrice = source.SalePrice,
+            ItemValue = baseItemValue > 0 ? baseItemValue : source.ItemValue,
+            CanBeSold = true,
+            CanBeDestroyed = true,
+            FilterType = source.FilterType,
+        };
+    }
+}

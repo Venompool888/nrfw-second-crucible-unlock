@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using Il2Cpp;
+using Il2CppMoon;
+using Il2CppMoon.Forsaken;
+using Il2CppMoon.Pooling;
+using Il2CppMoon.TheLoop;
+using Il2CppQuantum;
+using UnityEngine;
+using UnityObject = UnityEngine.Object;
+
+namespace NRFWExotics
+{
+    public sealed partial class ExoticsMod
+    {
+        private static RuntimeAssetResolutionContext _viewContext;
+        private static ExoticsSession _viewSession;
+        private static readonly Dictionary<long, PipeViewRecord> PipeViews = new();
+        private static readonly HashSet<long> PipeViewFailures = new();
+        private static bool _pipeTemplateWaitLogged;
+
+        private static IntPtr _nameMsgCtxPtr;
+        private static readonly Dictionary<long, LocalizedMessage> ShippedPatchedNameMsgs = new();
+        private static bool _nameMsgFailed, _nameMsgWaitLogged;
+
+        private static IntPtr _orderMapPtr;
+        private static int _orderRegisteredCount;
+        private static bool _orderFailed;
+
+        private sealed class PipeViewRecord
+        {
+            internal RegisteredPipe Pipe;
+            internal WeaponStaticDataAsset Wrapper;
+            internal LocalizedMessage NameMsg;
+            internal bool ItemListed;
+        }
+
+        private static void RetirePipeViews(IntPtr currentResolver)
+        {
+            foreach (var rec in PipeViews.Values)
+            {
+                if (rec.Pipe != null)
+                {
+                    rec.Pipe.ViewReady = false;
+                    rec.Pipe.ArmamentViewMapped = false;
+                }
+                try
+                {
+                    if (_viewContext != null && _viewContext.Pointer == currentResolver)
+                        RemoveWrapper(_viewContext, rec.Pipe?.Item, rec.Wrapper, rec.ItemListed);
+                    else if (rec.Wrapper != null)
+                        UnityObject.Destroy(rec.Wrapper);
+                }
+                catch (Exception e) { ReportError("pipe-view-retire", e); }
+
+                try { if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg); }
+                catch (Exception e) { ReportError("pipe-namemsg-destroy", e); }
+
+                try
+                {
+                    var viewFrame = ViewFrame.Active;
+                    var lookup = viewFrame != null && !viewFrame.IsDisposed ? viewFrame.ArmamentViews.Item1?.ViewsLookup : null;
+                    if (rec.Pipe != null)
+                        lookup?.Remove(new AssetRefArmamentData { Id = MakeGuid(rec.Pipe.Spec.ArmamentGuid) });
+                }
+                catch (Exception e) { ReportError("pipe-armview-remove", e); }
+            }
+
+            try
+            {
+                var viewFrame = ViewFrame.Active;
+                var lookup = viewFrame != null && !viewFrame.IsDisposed ? viewFrame.ArmamentViews.Item1?.ViewsLookup : null;
+                lookup?.Remove(new AssetRefArmamentData { Id = MakeGuid(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid) });
+            }
+            catch { }
+
+            PipeViews.Clear();
+            PipeViewFailures.Clear();
+            _pipeTemplateWaitLogged = false;
+            _orderRegisteredCount = 0;
+            _viewContext = null;
+            _viewSession = null;
+        }
+
+        private static void PumpExoticsViews()
+        {
+            try
+            {
+                var session = _session;
+                var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
+                var manager = Il2CppMoon.Forsaken.Core.ResourceManager;
+
+                if (_viewSession != null && (session != _viewSession ||
+                    resolver?.Pointer != _viewContext?.Pointer ||
+                    manager?.Pointer != _viewSession.Manager))
+                {
+                    RetirePipeViews(resolver?.Pointer ?? IntPtr.Zero);
+                }
+
+                var ctx = resolver?.TryCast<RuntimeAssetResolutionContext>();
+                if (session != null && manager?.Pointer == session.Manager &&
+                    ctx != null && ctx.m_assetByGuid != null && ctx.m_loadedWrappers != null && ctx.m_allAssets != null)
+                {
+                    _viewSession = session;
+                    _viewContext = ctx;
+
+                    foreach (var reg in session.Pipes.Values)
+                    {
+                        if (!reg.ViewReady && !PipeViewFailures.Contains(reg.Spec.ItemGuid))
+                        {
+                            if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer) return;
+                            TryRegisterPipeView(ctx, reg);
+                        }
+                        if (reg.ViewReady && !reg.ArmamentViewMapped)
+                        {
+                            TryMapArmamentView(reg.Spec.ArmamentGuid, ExoticsPolicy.TomeOfHealingArmamentGuid, reg.Spec.Key,
+                                () => reg.ArmamentViewMapped = true);
+                        }
+                    }
+
+                    if (session.PlagueWhipArmamentReady && !session.PlagueWhipArmamentViewMapped)
+                    {
+                        TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
+                            "plagueWhip", () => session.PlagueWhipArmamentViewMapped = true);
+                    }
+                }
+                else if (session != null && session.Pipes.Count > 0 && !session.ViewContextWaitLogged)
+                {
+                    session.ViewContextWaitLogged = true;
+                    Write("pipes VIEW waiting for runtime resolver");
+                }
+
+                EnsureShippedNameMessages(ctx);
+                EnsureItemSortOrder();
+            }
+            catch (Exception e)
+            {
+                ReportError("view-pump", e);
+            }
+        }
+
+        private static void TryRegisterPipeView(RuntimeAssetResolutionContext ctx, RegisteredPipe reg)
+        {
+            var spec = reg.Spec;
+            var templateGuid = MakeGuid(ExoticsPolicy.TomeOfHealingItemGuid);
+            if (!ctx.TryFindWrapperImpl(templateGuid, out var templateBase, true))
+            {
+                if (!_pipeTemplateWaitLogged)
+                {
+                    _pipeTemplateWaitLogged = true;
+                    Write("pipe VIEW waiting for shipped tomeOfHealing wrapper");
+                }
+                return;
+            }
+
+            WeaponStaticDataAsset cloned = null;
+            LocalizedMessage nameMsg = null;
+            bool listed = false;
+            try
+            {
+                var templateWrapper = templateBase?.TryCast<WeaponStaticDataAsset>();
+                if (templateWrapper == null || templateWrapper.AssetGuid.Value != ExoticsPolicy.TomeOfHealingItemGuid)
+                    throw new InvalidOperationException("tomeOfHealing template wrapper type/GUID mismatch");
+
+                var itemGuid = MakeGuid(spec.ItemGuid);
+                if (ctx.m_assetByGuid.ContainsKey(itemGuid) || ctx.m_loadedWrappers.ContainsKey(itemGuid) ||
+                    ctx.m_wrappersBeingLoaded?.ContainsKey(itemGuid) == true)
+                    throw new InvalidOperationException("resolver GUID collision " + HexId(spec.ItemGuid));
+
+                cloned = UnityObject.Instantiate(templateWrapper);
+                if (cloned == null) throw new InvalidOperationException("pipe WeaponStaticDataAsset clone failed");
+                cloned.AssetGuid = itemGuid;
+                cloned.hideFlags = HideFlags.DontSave;
+                cloned.name = _config.UseEnglishText ? spec.NameEn : spec.NameZh;
+
+                if (_config.UseCustomPipePrefabs && (spec.PrefabGuidData1 != 0 || spec.PrefabGuidData2 != 0))
+                {
+                    var prefabGuid = new SerializableGuid(spec.PrefabGuidData1, spec.PrefabGuidData2);
+                    cloned.PrefabRef = new PooledPrefabRef { Guid = prefabGuid };
+                }
+
+                nameMsg = CloneLocalizedMessage(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name", spec.NameZh, spec.NameEn);
+                if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
+
+                ctx.m_assetByGuid.Add(itemGuid, reg.Item);
+                ctx.m_loadedWrappers.Add(itemGuid, cloned);
+                ctx.m_allAssets.Add(reg.Item);
+                listed = true;
+
+                if (!ctx.TryFindWrapperImpl(itemGuid, out var found, false) || found?.Pointer != cloned.Pointer ||
+                    found.AssetGuid.Value != itemGuid.Value ||
+                    !ctx.m_assetByGuid.TryGetValue(itemGuid, out var data) || data?.Pointer != reg.Item.Pointer ||
+                    found.AssetObject?.Pointer != reg.Item.Pointer)
+                    throw new InvalidOperationException("pipe wrapper readback verification failed");
+
+                PipeViews[spec.ItemGuid] = new PipeViewRecord
+                {
+                    Pipe = reg,
+                    Wrapper = cloned,
+                    NameMsg = nameMsg,
+                    ItemListed = true,
+                };
+                reg.ViewReady = true;
+                Write("pipe " + spec.Key + " VIEW READY prefab=" + (_config.UseCustomPipePrefabs ? spec.PrefabGuidHex : "template"));
+            }
+            catch (Exception e)
+            {
+                PipeViewFailures.Add(spec.ItemGuid);
+                Write("pipe " + spec.Key + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
+                try { RemoveWrapper(ctx, reg.Item, cloned, listed); } catch { }
+                try { if (nameMsg != null) UnityObject.Destroy(nameMsg); } catch { }
+            }
+        }
+
+        private static void TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, Action onMapped)
+        {
+            var viewFrame = ViewFrame.Active;
+            if (viewFrame == null || viewFrame.IsDisposed) return;
+            var viewsLookup = viewFrame.ArmamentViews.Item1?.ViewsLookup;
+            if (viewsLookup == null) return;
+
+            var templateRef = new AssetRefArmamentData { Id = MakeGuid(templateArmGuid) };
+            if (!viewsLookup.TryGetValue(templateRef, out var templateView) || templateView == null) return;
+
+            var targetRef = new AssetRefArmamentData { Id = MakeGuid(targetArmGuid) };
+            if (!viewsLookup.ContainsKey(targetRef))
+                viewsLookup.Add(targetRef, templateView);
+
+            onMapped();
+            Write(label + " ARMAMENT-VIEW mapped");
+        }
+
+        private static void EnsureShippedNameMessages(RuntimeAssetResolutionContext ctx)
+        {
+            if (_nameMsgFailed || ctx == null || ctx.m_loadedWrappers == null) return;
+            var targets = ExoticsPolicy.GetEnabledNameMsgTargets(_config);
+            if (targets.Count == 0) return;
+
+            if (ctx.Pointer != _nameMsgCtxPtr)
+            {
+                _nameMsgCtxPtr = ctx.Pointer;
+                ShippedPatchedNameMsgs.Clear();
+                _nameMsgWaitLogged = false;
+            }
+            if (ShippedPatchedNameMsgs.Count >= targets.Count) return;
+
+            try
+            {
+                if (!ctx.TryFindWrapperImpl(MakeGuid(ExoticsPolicy.TomeOfHealingItemGuid), out var tplBase, true) ||
+                    tplBase?.TryCast<HeroItemDataAsset>()?.ItemNameMsg == null)
+                {
+                    if (!_nameMsgWaitLogged)
+                    {
+                        _nameMsgWaitLogged = true;
+                        Write("name-msg waiting for template LocalizedMessage wrapper");
+                    }
+                    return;
+                }
+
+                var template = tplBase.TryCast<HeroItemDataAsset>().ItemNameMsg;
+                int updated = 0;
+                foreach (var target in targets)
+                {
+                    if (ShippedPatchedNameMsgs.ContainsKey(target.ItemGuid)) continue;
+                    if (!ctx.TryFindWrapperImpl(MakeGuid(target.ItemGuid), out var wrapperBase, true)) continue;
+                    var wrapper = wrapperBase?.TryCast<HeroItemDataAsset>();
+                    if (wrapper == null) continue;
+
+                    // Keep shipped non-empty ItemNameMsg for items with AlwaysOverride=false; always patch unnamed prototype spells.
+                    if (!target.AlwaysOverride && wrapper.ItemNameMsg != null &&
+                        !string.IsNullOrWhiteSpace(wrapper.ItemNameMsg.English))
+                    {
+                        ShippedPatchedNameMsgs[target.ItemGuid] = wrapper.ItemNameMsg;
+                        continue;
+                    }
+
+                    var msg = CloneLocalizedMessage(template, "nrfw.exotics." + target.Key + ".Name", target.NameZh, target.NameEn);
+                    if (msg != null)
+                    {
+                        wrapper.ItemNameMsg = msg;
+                        wrapper.name = _config.UseEnglishText ? target.NameEn : target.NameZh;
+                        ShippedPatchedNameMsgs[target.ItemGuid] = msg;
+                        ++updated;
+                    }
+                }
+
+                if (updated > 0)
+                    Write("name-msg patched=" + updated + " (total=" + ShippedPatchedNameMsgs.Count + "/" + targets.Count + ")");
+            }
+            catch (Exception e)
+            {
+                _nameMsgFailed = true;
+                Write("name-msg FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static LocalizedMessage CloneLocalizedMessage(LocalizedMessage template, string id, string nameZh, string nameEn)
+        {
+            if (template == null) return null;
+            var msg = UnityObject.Instantiate(template);
+            if (msg == null) throw new InvalidOperationException("LocalizedMessage clone failed");
+            msg.hideFlags = HideFlags.DontSave;
+            string zh = _config.UseEnglishText ? nameEn : nameZh;
+            msg.Id = id;
+            msg.English = nameEn;
+            msg.SimplifiedChinese = zh;
+            msg.TraditionalChinese = zh;
+            msg.French = nameEn;
+            msg.Italian = nameEn;
+            msg.German = nameEn;
+            msg.Spanish = nameEn;
+            msg.BrazilianPortuguese = nameEn;
+            msg.Korean = nameEn;
+            msg.Russian = nameEn;
+            msg.Japanese = nameEn;
+            msg.Polish = nameEn;
+            return msg;
+        }
+
+        private static void EnsureItemSortOrder()
+        {
+            if (_orderFailed) return;
+            try
+            {
+                var map = InventoryHelper.s_hierarchicalItemTypeMap;
+                var all = ExoticsPolicy.GetAllShoppableItems();
+                if (map == null || (map.Pointer == _orderMapPtr && _orderRegisteredCount == all.Count)) return;
+
+                int tomeOrder = map.TryGetValue(ItemRef(ExoticsPolicy.TomeOfHealingItemGuid), out int tOrder) ? tOrder : map.Count;
+                int runeOrder = map.TryGetValue(ItemRef(ExoticsPolicy.ReleasedHealRuneGuid), out int rOrder) ? rOrder : map.Count;
+                int added = 0;
+
+                foreach (var entry in all)
+                {
+                    var key = ItemRef(entry.ItemGuid);
+                    if (map.ContainsKey(key)) continue;
+                    map[key] = entry.Module == ExoticsModule.PrototypeSpells ? runeOrder : tomeOrder;
+                    ++added;
+                }
+
+                _orderMapPtr = map.Pointer;
+                _orderRegisteredCount = all.Count;
+                if (added > 0)
+                    Write("item sort order backfilled=" + added + " (mapEntries=" + map.Count + ")");
+            }
+            catch (Exception e)
+            {
+                _orderFailed = true;
+                Write("item sort order FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static void RemoveWrapper(RuntimeAssetResolutionContext ctx, AssetObject data, AssetBase wrapper, bool listed)
+        {
+            if (wrapper == null) return;
+            if (ctx != null && data != null)
+            {
+                var guid = data.Guid;
+                if (ctx.m_loadedWrappers.TryGetValue(guid, out var old) && old?.Pointer == wrapper.Pointer)
+                    ctx.m_loadedWrappers.Remove(guid);
+                if (ctx.m_assetByGuid.TryGetValue(guid, out var asset) && asset?.Pointer == data.Pointer)
+                    ctx.m_assetByGuid.Remove(guid);
+                if (listed) ctx.m_allAssets.Remove(data);
+            }
+            UnityObject.Destroy(wrapper);
+        }
+
+        private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
+        {
+            if (!_enabled || __instance == null) return;
+            try
+            {
+                if (ExoticsPolicy.TryGetTextOverride(__instance.AssetGuid.Value, _config, out string name, out _, out bool always) &&
+                    !string.IsNullOrEmpty(name) &&
+                    (always || string.IsNullOrWhiteSpace(__result)))
+                {
+                    __result = name;
+                }
+            }
+            catch (Exception e) { ReportError("GetName", e); }
+        }
+
+        private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
+        {
+            if (!_enabled || __instance == null) return;
+            try
+            {
+                if (ExoticsPolicy.TryGetTextOverride(__instance.AssetGuid.Value, _config, out _, out string desc, out bool always) &&
+                    !string.IsNullOrEmpty(desc) &&
+                    (always || string.IsNullOrWhiteSpace(__result)))
+                {
+                    __result = desc;
+                }
+            }
+            catch (Exception e) { ReportError("GetDescription", e); }
+        }
+    }
+}
