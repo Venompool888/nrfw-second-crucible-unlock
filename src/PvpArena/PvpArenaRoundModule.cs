@@ -392,10 +392,29 @@ namespace PvpArena
             Write("[arena-armor] manual vendor restock complete: directorsRestocked=" + restocked + "; target=" + _armorVendorTarget);
         }
 
+        private static int _transformCompIdx = -1;
+
+        private static EntityRef ResolveSpawnScopeEntity(Frame f, EntityRef hero)
+        {
+            if (f == null) return default;
+            if (hero.IsValid && EntityRefExtensions.Exists(hero, f))
+            {
+                EntityRef chunkScope = StreamingAPI.FindScopeEntityForChunkContainingEntity(f, hero);
+                if (chunkScope.IsValid && EntityRefExtensions.Exists(chunkScope, f))
+                    return chunkScope;
+            }
+            EntityRef rootScope = IntegrationAPI.GetRootIntegrationGroup(f);
+            if (rootScope.IsValid && EntityRefExtensions.Exists(rootScope, f))
+                return rootScope;
+            return default;
+        }
+
         private static unsafe void SummonArenaMasterNpc(Frame f)
         {
             var hero = GetLocalHeroRef();
-            if (!hero.IsValid || !EntityRefExtensions.Has<TransformComponent>(hero, f))
+            if (_transformCompIdx <= 0)
+                _transformCompIdx = ComponentTypeId.GetComponentIndex("TransformComponent");
+            if (!hero.IsValid || _transformCompIdx <= 0 || !f.Has(hero, _transformCompIdx))
             {
                 _arenaLastStatus = "summon failed: local hero transform unavailable";
                 Write("[arena-npc] summon skipped: local hero invalid or missing TransformComponent");
@@ -410,7 +429,15 @@ namespace PvpArena
                 return;
             }
 
-            var heroTf = EntityRefExtensions.Get<TransformComponent>(hero, f);
+            EntityRef scopeEntity = ResolveSpawnScopeEntity(f, hero);
+            if (!scopeEntity.IsValid || !EntityRefExtensions.Exists(scopeEntity, f))
+            {
+                _arenaLastStatus = "summon failed: no valid streaming scopeEntity";
+                Write("[arena-npc] summon skipped: StreamingAPI/IntegrationAPI returned no valid scopeEntity");
+                return;
+            }
+
+            var heroTf = (TransformComponent*)f.GetPointer(hero, _transformCompIdx);
             if (heroTf == null)
             {
                 _arenaLastStatus = "summon failed: null TransformComponent";
@@ -439,7 +466,7 @@ namespace PvpArena
             // Face back toward the hero.
             FP rotation = heroTf->Rotation;
             var npcRef = new AssetRefNpcData { Id = new AssetGuid { Value = PvpArenaPolicy.NpcArenaMasterSacramentGuid } };
-            EntityRef spawned = SpawningAPI.SpawnEntity(f, npcRef, spawnPos, rotation, default(EntityRef), EnemyDifficulty.Normal);
+            EntityRef spawned = SpawningAPI.SpawnEntity(f, npcRef, spawnPos, rotation, scopeEntity, EnemyDifficulty.Normal);
             if (spawned.IsValid)
             {
                 _spawnedArenaMasterEntityRaw = spawned.Raw;
