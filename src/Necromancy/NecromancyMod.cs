@@ -2265,6 +2265,7 @@ namespace Necromancy
             }
             catch (Exception e) { BreakTeleportHolds(e); }
             LogMinionFollow(__0);
+            LogMinionSink(__0);
         }
 
         private static unsafe void LogMinionFollow(Frame f)

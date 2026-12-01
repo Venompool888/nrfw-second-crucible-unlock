@@ -32,6 +32,9 @@ var layoutFields = new[]
     // T-016 round 3: Boss-rune minions get NavMeshTracker dynamic search; nav index is read for the log.
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "NavMeshDynamicSearch", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x08),
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "State", FieldType: "Il2CppQuantum.NavMeshTrackerState", Offset: 0),
+    // T-037 sink diagnostics read the tracker's first / last on-navmesh positions.
+    (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "FirstPosOnNavmesh", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x18),
+    (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "LastPosOnNavmesh", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x30),
     (Type: "Il2CppQuantum.UseNavDataComponent", Field: "NavDataIndex", FieldType: "Il2CppQuantum.RuntimeNavigationDataRef", Offset: 0),
     (Type: "Il2CppQuantum.RuntimeNavigationDataRef", Field: "m_index", FieldType: "System.Int32", Offset: 0),
     // T-016 idle-follow: zeroed for one Update so TryFindNearbyEnemy (radius read at comp+0x20) finds nothing.
@@ -162,6 +165,10 @@ foreach (var h in NecromancyPolicy.Hooks)
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique");
 }
+// T-037 sink diagnostics: the native floor helper (same signature T-035 relies on).
+Check(methods.Count(m => m.Type == Q + "Physics" && m.Method == "TryProjectToFloor" && m.Return == "System.Boolean" && m.Static &&
+    m.Args.SequenceEqual(new[] { Frame, "Il2CppPhoton.Deterministic.FPVector3", "Il2CppPhoton.Deterministic.FP", "Il2CppPhoton.Deterministic.FPVector3&" })) == 1,
+    "sink diagnostic call Physics.TryProjectToFloor(Frame,FPVector3,FP,FPVector3&) -> System.Boolean");
 const string Renderer = "UnityEngine.Renderer";
 const string Color = "UnityEngine.Color";
 const string Flags = ShaderApi + "+Flags";
