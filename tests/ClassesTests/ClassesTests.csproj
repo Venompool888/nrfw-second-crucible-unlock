@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <!-- T-058 pure managed unit tests: zero loader, game, Unity or interop DLL references. -->
+  <ItemGroup>
+    <Compile Include="../../src/Classes/ClassesPolicy.cs" Link="ClassesPolicy.cs" />
+    <Compile Include="../../src/Classes/ClassesCatalog.cs" Link="ClassesCatalog.cs" />
+    <Compile Include="../../src/Classes/PublicBuildGate.cs" Link="PublicBuildGate.cs" />
+  </ItemGroup>
+</Project>
