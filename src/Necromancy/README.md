@@ -106,6 +106,23 @@ minion_profile_overrides = ""
 - `invincible`、`pause_ai` 默认 `true`，只在出场期间生效；该随从也不会响应表情。配置无效或动作资产找不到时仍正常召出。修改后重启游戏。
 - `pause_ai` 关的是 Boss 控制器实体上的 AI（随从 `PawnComponent.ControllerRef` 指向的实体，找不到再用随从本体；T-028，0.22.1 起才真正生效）。日志 `entrance guards ... aiPaused=True ai=pawn.controller=<id>` 表示已暂停；查不到时写明原因。
 
+### 联机同步安全模式（T-032，测试中）
+
+游戏联机时每端各跑一份模拟并互相比对校验和，插件写进模拟的东西各端必须在同一帧完全一样。安全模式下插件只做「只看帧内数据、资产和配置」的写入。**双方都要装同一版本，下面的配置也要一样。**
+
+- `coop_sync`：`auto`（默认）在线会话才进安全模式，离线世界行为不变；`on` 始终进安全模式，可以先单机试；`off` 始终按原逻辑。
+- 安全模式下照常工作：起尸、复活、治疗随从、Boss 符文召唤、任意武器镶嵌、防误伤、随从不回血、传回距离倍数、`minion_npc`、Boss 随从换区重绑导航、表情反应（任何玩家做表情，他的随从都会反应）、出场演出（任何召唤者）、随从外观。
+- 安全模式下换成固定规则：拦传送只看当前帧——离主人 `minion_stuck_hold_near_radius` 米内一律拦；在传回范围内且没在跟随时拦。没有 10 秒上限，也不看「最近打中过敌人」。表情反应的 `pick: cycle` 按 `random` 处理，`profile:` 规则按 NPC 现算。
+- 安全模式下关掉：随从时限、间距环、助战传送、Boss 随从兜底传送和闲置跟随、分档配置里的数值和 `stuck=` 模式、进世界时给附魔师货架补货、旧金色法典改白、法典／宝典／符文发放、第四试炼宝箱出法典。在线会话里附魔师的进货表也不加 Boss 符文（没卖掉的库存会随世界存档上传）。每项第一次跳过时写一行 `coop-sync SKIP <功能>`。
+- 两端必须相同：插件版本、`coop_sync`、`minion_team`、`minion_teleport_distance_multiplier`、`minion_npc`、`minion_max_active`、`minion_stuck_teleport_in_combat`、`minion_height_teleport_in_range`、`minion_stuck_hold_near_radius`、`minion_height_hold_max_dy`、`boss_runes_enabled`、`boss_runes_any_weapon`、`boss_runes_in_shop`、`boss_entrance_enabled`、`boss_minion_nav_dynamic_search`、`roar_enabled`，以及 `NRFWNecromancyBossRunes.json`、`NRFWNecromancyReactions.json`。其他改模拟的插件也要相同。外观配置 `NRFWNecromancyLook.cfg`、文字语言、图标可以不同。
+- 日志怎么比：
+  - `coop-sync session offline=<bool> ... safe=<bool> ... version=...`：每个会话一行，两人都应是 `safe=True`、版本相同。
+  - `coop-sync config settings=<十六进制> runes=<十六进制>(n) reactions=<十六进制>(n)`：三个值两人必须相同，哪个不同就是哪份配置不一样。
+  - `coop-sync FP frame=<帧号> minions=<n> hash=<十六进制> heroes=<n> heroHash=<十六进制>`：每 300 个确认帧一行（有随从时）。两人日志里相同帧号的 `hash` 相同，说明随从状态一致；第一处不同的帧号就是分叉点。`heroHash` 不同而 `hash` 相同，说明分叉不在随从身上。
+  - `coop-sync DESYNC counter a -> b`：游戏自己的失步计数变了。
+  - `coop-sync assets frame=... dynamicResolved=n sameObject=m runeTable=k`：Boss 符文资产在当前帧里能不能解析；后加入的一端 `sameObject` 可能小于 `dynamicResolved`，属于预期。
+- 已知没解决：出场演出进行中（约 7 秒）有人加入；表情反应冷却窗口内有人加入；服务器如果自己也跑模拟，双方都装也无法同步。详见工单 T-032。
+
 ## 构建与离线核验
 
 ```powershell

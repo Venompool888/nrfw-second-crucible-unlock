@@ -310,7 +310,7 @@ namespace Necromancy
                 try { RegisterBossCodex(__0, storage, session); }
                 catch (Exception e) { Write("codex SIM NOT READY: " + e.GetType().Name + ": " + e.Message); }
                 _bossSession = session;
-                if (_bossShop) StockEleanor(__0, session);
+                if (_bossShop) StockEleanor(__0, session, CoopShopRows(__0));
             }
             catch (Exception e) { BossError("content init", e); }
         }
@@ -319,10 +319,11 @@ namespace Necromancy
         // entries this plugin added before and then appends only the runes registered in this session:
         // a table row whose rune has no ItemAttachments would throw when the shop restocks. The rows
         // take effect on her next restock (daily), not on stock she already holds.
-        private static void StockEleanor(Frame f, BossSession session)
+        private static void StockEleanor(Frame f, BossSession session, bool addRows)
         {
             var mine = new HashSet<long>(_bossRules.Select(r => r.ItemGuid));
-            long[] ready = _bossRules.Where(r => session.Runes.ContainsKey(r.ItemGuid)).Select(r => r.ItemGuid).ToArray();
+            // T-032: without rows this only strips what an earlier session of this process added.
+            long[] ready = addRows ? _bossRules.Where(r => session.Runes.ContainsKey(r.ItemGuid)).Select(r => r.ItemGuid).ToArray() : Array.Empty<long>();
             ConditionCollection always;
             try { always = UnconditionalStockConditions(f); }
             catch (Exception e) { BossError("eleanor template", e); return; }
@@ -560,7 +561,10 @@ namespace Necromancy
                 if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
                 long guid = __instance.Guid.Value;
                 var rune = BossAction(BossSessionFor(__0), guid);
-                if (rune == null || rune.Action.Pointer != __instance.Pointer) return true;
+                // T-032: a late joiner's frame resolves the action from the snapshot's dynamic asset DB, a different object with
+                // the same GUID. Falling back to the native count on that peer only would fork; safe mode goes by the GUID.
+                if (rune == null || (rune.Action.Pointer != __instance.Pointer &&
+                    CoopSyncPolicy.Allows(CoopFeature.AssetPointerIdentity, CoopSafe(__0)))) return true;
                 int count = 0;
                 foreach (var pair in __0.GetComponentIterator<RaisedMinionComponent>())
                 {
@@ -630,6 +634,14 @@ namespace Necromancy
                 if (session == null) return;
                 LogBossSpawns(f, session);
                 TickChestCodex(f, session);
+                // T-032: the rest is decided by the local hero (bag, character name, the moment it entered the world). In a
+                // session with other peers none of them would make the same writes; Eleanor still restocks from her tables.
+                if (!CoopSyncPolicy.Allows(CoopFeature.ShelfTopUp, CoopSafe(f)))
+                {
+                    if (_bossShop) CoopSkips(f, CoopFeature.ShelfTopUp, "Eleanor shelf top-up on entering the world; her restock tables still carry the Boss runes");
+                    if (session.Codex != null) CoopSkips(f, CoopFeature.CodexPlain, "Gold-to-White change of an old Codex in the local bag");
+                    return;
+                }
                 var codexRunes = SelectCodexRunes(session);
                 bool codexRunesReady = codexRunes.Length > 0 && codexRunes.All(r => r.ViewReady);
                 bool allRunesReady = session.Runes.Count > 0 && session.Runes.Values.All(r => r.ViewReady);
