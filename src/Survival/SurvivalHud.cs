@@ -147,21 +147,18 @@ namespace Survival
             _headerStyle = new GUIStyle(baseLabel)
             {
                 fontSize = 13,
-                wordWrap = false,
             };
             _headerStyle.normal.textColor = new Color(0.96f, 0.84f, 0.52f, 1f);
 
             _lineStyle = new GUIStyle(baseLabel)
             {
                 fontSize = 12,
-                wordWrap = false,
             };
             _lineStyle.normal.textColor = new Color(0.92f, 0.94f, 0.96f, 1f);
 
             _warnStyle = new GUIStyle(baseLabel)
             {
                 fontSize = 12,
-                wordWrap = false,
             };
             _warnStyle.normal.textColor = new Color(1.0f, 0.42f, 0.36f, 1f);
         }
