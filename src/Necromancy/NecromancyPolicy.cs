@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.2";
+        internal const string Version = "0.26.3";
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus
@@ -423,6 +423,12 @@ namespace Necromancy
         internal const double BossIdleFollowMaxSeconds = 30, BossIdleHitGraceSeconds = 5;
 
         internal static float ClampBossIdleFollowSeconds(float seconds) => System.Math.Clamp(seconds, 0f, 30f);
+
+        // T-036: the navmesh re-pick from T-016 applies to every raised minion. Raised corpses keep their own world-enemy
+        // AI, which (like Warrick / Echo Knight) ships NavMeshDynamicSearch=false and never leaves its area in vanilla.
+        // Boss-rune minions follow boss_minion_nav_dynamic_search, all others minion_nav_dynamic_search.
+        internal static bool WantsNavDynamicSearch(bool bossRuneMinion, bool bossNavSetting, bool minionNavSetting) =>
+            bossRuneMinion ? bossNavSetting : minionNavSetting;
 
         // An action in progress doubles the wait instead of vetoing it: a wind-up should not be cut short, but a Boss
         // that keeps an idle action on the layer must not be stuck forever either.

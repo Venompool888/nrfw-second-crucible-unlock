@@ -1201,6 +1201,9 @@ namespace Necromancy
             _bossNavDynamic = category.CreateEntry("boss_minion_nav_dynamic_search", true,
                 description: "T-016: let Boss rune minions re-pick the navmesh after changing area (turns on their NavMeshTracker dynamic search). false = vanilla Boss AI setting.").Value;
             Write("boss_minion_nav_dynamic_search=" + _bossNavDynamic);
+            _minionNavDynamic = category.CreateEntry("minion_nav_dynamic_search", true,
+                description: "T-036: let raised minions (not Boss rune ones, see boss_minion_nav_dynamic_search) re-pick the navmesh after changing area. false = the raised enemy's vanilla AI setting.").Value;
+            Write("minion_nav_dynamic_search=" + _minionNavDynamic);
             _bossIdleFollowSeconds = NecromancyPolicy.ClampBossIdleFollowSeconds(
                 category.CreateEntry("boss_minion_idle_follow_seconds", 3f,
                     description: "T-016: seconds a Boss rune minion may stand still (not following, no hits) while its owner is beyond the follow distance before its attack target is dropped so it walks back; doubled while it is executing an action; <= 0 disables, capped at 30.").Value);
@@ -1355,11 +1358,11 @@ namespace Necromancy
                 _assistThisUpdate = 0;
                 if (verified) TickSpacingAndAssist(__0);
                 bool bossFollow = _bossEnabled && _bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed;
-                bool bossNav = _bossEnabled && _bossNavDynamic && !_bossNavFailed;
+                bool nav = (_minionNavDynamic || _bossEnabled && _bossNavDynamic) && !_bossNavFailed;
                 bool bossIdle = _bossEnabled && _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed;
                 // With spacing or assist on, the loop still runs so that vanished minions leave TeleportMinions.
-                if (!holdTeleports && !bossFollow && !bossNav && !bossIdle && !_spacingEnabled && !_assistEnabled) return;
-                if (!holdTeleports && !bossNav && !bossIdle && !verified) return;
+                if (!holdTeleports && !bossFollow && !nav && !bossIdle && !_spacingEnabled && !_assistEnabled) return;
+                if (!holdTeleports && !nav && !bossIdle && !verified) return;
                 List<ulong> gone = null;
                 foreach (ulong raw in TeleportMinions)
                 {
@@ -1375,7 +1378,7 @@ namespace Necromancy
                     var comp = EntityRefExtensions.Get<RaisedMinionComponent>(minion, __0);
                     if (comp == null) continue;
                     // Written on predicted and verified frames alike (sim state); only logging is verified-only.
-                    if (bossNav && !_bossNavFailed) EnsureBossNavDynamic(__0, minion, comp, verified);
+                    if (nav && !_bossNavFailed) EnsureNavDynamic(__0, minion, comp, verified);
                     if (bossIdle && !_bossIdleFollowFailed) ApplyBossIdleFollow(__0, minion, comp, verified);
                     long before = comp->StuckDuration.RawValue;
                     bool forceStuck = verified && bossFollow && !_bossFollowTeleportFailed && TryBossFollowTeleport(__0, minion, comp);
@@ -1510,22 +1513,24 @@ namespace Necromancy
         // SearchPath fails and it stands still. Turning the tracker flag on lets the native tracker rebind by itself.
         // Component access is non-generic (ComponentTypeId index + FrameBase.Has/GetPointer): managed generics for
         // component types this plugin has not used in play threw NullReferenceException before (T-015 0.18.3).
-        private static bool _bossNavDynamic, _bossNavFailed;
+        // T-036: raised corpses keep their own world-enemy AI, which has the same false flag, so this now covers every
+        // raised minion (Boss-rune ones under boss_minion_nav_dynamic_search, the rest under minion_nav_dynamic_search).
+        private static bool _bossNavDynamic, _minionNavDynamic, _bossNavFailed;
         private static int _trackerComponentIndex = -1, _useNavComponentIndex = -1, _bossNavLogs;
         private static readonly Dictionary<ulong, int> BossNavIndex = new(); // verified frames only
         private static readonly HashSet<ulong> BossNavMissing = new();
 
-        private static unsafe void EnsureBossNavDynamic(Frame f, EntityRef minion, RaisedMinionComponent* comp, bool verified)
+        private static unsafe void EnsureNavDynamic(Frame f, EntityRef minion, RaisedMinionComponent* comp, bool verified)
         {
             try
             {
                 long action = comp->RaiseActionGuid.Value;
-                if (!IsPrivateBossAction(action)) return;
+                if (!NecromancyPolicy.WantsNavDynamicSearch(IsPrivateBossAction(action), _bossNavDynamic, _minionNavDynamic)) return;
                 if (_trackerComponentIndex < 0 && !ResolveNavComponentIndices(f, minion)) return;
                 if (!f.Has(minion, _trackerComponentIndex))
                 {
                     if (verified && BossNavMissing.Add(minion.Raw) && Interlocked.Increment(ref _bossNavLogs) <= 200)
-                        Write("boss-minion NAV no NavMeshTrackerComponent entity=" + NecromancyPolicy.EntityLabel(minion.Raw) + " A=" + BossId(action));
+                        Write("minion NAV no NavMeshTrackerComponent entity=" + NecromancyPolicy.EntityLabel(minion.Raw) + " A=" + BossId(action));
                     return;
                 }
                 var tracker = (NavMeshTrackerComponent*)f.GetPointer(minion, _trackerComponentIndex);
@@ -1538,13 +1543,21 @@ namespace Necromancy
                 BossNavIndex[minion.Raw] = nav;
                 if ((!was || known && old != nav) && Interlocked.Increment(ref _bossNavLogs) <= 200)
                     Write(FormattableString.Invariant(
-                        $"boss-minion NAV {(was ? "rebind" : "dynamic-search ON")} entity={NecromancyPolicy.EntityLabel(minion.Raw)} A={BossId(action)} navIndex={(known ? old.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}->{nav} trackerState={(int)tracker->State}"));
+                        $"minion NAV {(was ? "rebind" : "dynamic-search ON")} entity={NecromancyPolicy.EntityLabel(minion.Raw)} A={BossId(action)} navIndex={(known ? old.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}->{nav} trackerState={(int)tracker->State}"));
             }
             catch (Exception e)
             {
                 _bossNavFailed = true;
-                Write("boss-minion NAV disabled: " + e.GetType().Name + ": " + e.Message);
+                Write("minion NAV disabled: " + e.GetType().Name + ": " + e.Message);
             }
+        }
+
+        // T-036 diagnostic: which navmesh an entity is bound to ("?" before the index self-check ran, "-" = none).
+        private static unsafe string NavIndexLabel(Frame f, EntityRef e)
+        {
+            if (_useNavComponentIndex < 0 || _bossNavFailed) return "?";
+            if (!e.IsValid || !f.Has(e, _useNavComponentIndex)) return "-";
+            return (*(int*)f.GetPointer(e, _useNavComponentIndex)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         private static bool ResolveNavComponentIndices(Frame f, EntityRef minion)
@@ -1556,7 +1569,7 @@ namespace Necromancy
             // minion we are iterating, and the UseNavDataComponent index must agree with Has<UseNavDataComponent>.
             bool ok = tracker > 0 && useNav > 0 && raised > 0 && tracker != useNav && f.Has(minion, raised) &&
                       f.Has(minion, useNav) == EntityRefExtensions.Has<UseNavDataComponent>(minion, f);
-            Write("boss-minion NAV component index tracker=" + tracker + " useNav=" + useNav + " raised=" + raised + (ok ? " OK" : " MISMATCH; fix disabled"));
+            Write("minion NAV component index tracker=" + tracker + " useNav=" + useNav + " raised=" + raised + (ok ? " OK" : " MISMATCH; fix disabled"));
             if (!ok) { _bossNavFailed = true; return false; }
             _trackerComponentIndex = tracker;
             _useNavComponentIndex = useNav;
@@ -1986,6 +1999,7 @@ namespace Necromancy
                 Minions[__0.Raw] = Environment.TickCount64;
                 if (_spacingEnabled || _assistEnabled ||
                     (!_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange)) ||
+                    (_minionNavDynamic && !_bossNavFailed) ||
                     ((_bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed || _bossNavDynamic && !_bossNavFailed ||
                       _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
                      IsPrivateBossAction(__2.Value)))
@@ -2494,7 +2508,7 @@ namespace Necromancy
 
                     string moved = sampled ? NecromancyPolicy.DistanceRaw(last.Position.X.RawValue, last.Position.Y.RawValue,
                         last.Position.Z.RawValue, pos.X.RawValue, pos.Y.RawValue, pos.Z.RawValue).ToString("0.##") + "m" : "?";
-                    Write(FormattableString.Invariant($"minion FOLLOW entity={NecromancyPolicy.EntityLabel(minion.Raw)} RaiseActionGuid=0x{comp->RaiseActionGuid.Value:X16} IsFollowing={(comp->IsFollowing.Value != 0)} moved={moved} ownerDist={ownerDist:0.##}m horiz={Math.Sqrt(horizSq):0.##}m dy={dy:0.##}m StuckDuration={comp->StuckDuration.RawValue / 65536.0:0.##}s FollowStartDistance={comp->FollowStartDistance.RawValue / 65536.0:0.##}m FollowStopDistance={stop:0.##}m MaxDistanceBeforeTeleport={comp->MaxDistanceBeforeTeleport.RawValue / 65536.0:0.##}m actionBusy={MinionActionBusy(f, minion)} idleFollow={BossTargetSuppressed.ContainsKey(minion.Raw)}"));
+                    Write(FormattableString.Invariant($"minion FOLLOW entity={NecromancyPolicy.EntityLabel(minion.Raw)} RaiseActionGuid=0x{comp->RaiseActionGuid.Value:X16} IsFollowing={(comp->IsFollowing.Value != 0)} moved={moved} ownerDist={ownerDist:0.##}m horiz={Math.Sqrt(horizSq):0.##}m dy={dy:0.##}m StuckDuration={comp->StuckDuration.RawValue / 65536.0:0.##}s FollowStartDistance={comp->FollowStartDistance.RawValue / 65536.0:0.##}m FollowStopDistance={stop:0.##}m MaxDistanceBeforeTeleport={comp->MaxDistanceBeforeTeleport.RawValue / 65536.0:0.##}m actionBusy={MinionActionBusy(f, minion)} idleFollow={BossTargetSuppressed.ContainsKey(minion.Raw)} nav={NavIndexLabel(f, minion)} ownerNav={NavIndexLabel(f, comp->Owner)}"));
                     if (++_followDiagnosticLines == FollowDiagnosticLimit)
                     {
                         Write($"minion follow diagnostics reached {FollowDiagnosticLimit} lines; stopped for this session");
