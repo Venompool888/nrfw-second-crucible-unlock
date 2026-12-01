@@ -291,6 +291,50 @@ if(!serializerRoundTrip.Contains(Q+"IAssetSerializerExtensions.AssetToByteArray"
 if(!ownerCalls.Contains("CrucibleUnlock.EnemyRestorationOwnerPolicy.Matches"))
  throw new Exception("Restored-enemy owner proof does not match the Frame copy by GUID/content.");
 Console.WriteLine("PASS: T-043 simulation closure of "+simulationRoots.Length+" roots ("+simulationVisited.Count+" plugin methods) has no view readiness, get_Pointer, pointer-keyed sets or Unity statics; Frame number/verified memo, content adapters, OnInit serializer self-test, content-equal adoption and GUID owner proof present.");
+// T-043 review (latches): a simulation decision must not write process state that a later
+// decision reads. Such a static is not in the Frame or its snapshots, so a late joiner (who
+// starts from a snapshot) or a peer that resets from one would answer differently. Only the
+// diagnostic counters below are exempt; they gate log lines, never an answer.
+var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
+ "CrucibleUnlock.ThirdTrialEntry._reportedEntryStates","CrucibleUnlock.ThirdTrialEntry._reportedErrors",
+ "CrucibleUnlock.FourthTrialEntry._reportedStates","CrucibleUnlock.FourthTrialEntry._reportedErrors",
+ "CrucibleUnlock.ThirdTrialSpawning._reportedProfiles","CrucibleUnlock.ThirdTrialSpawning._reportedResults",
+ "CrucibleUnlock.ThirdTrialSpawning._reportedLogError","CrucibleUnlock.ThirdTrialSpawning._reportedBlocks",
+ "CrucibleUnlock.ThirdTrialSpawning._componentLayoutVerified"};
+bool IsLogSink(string field)=>field.StartsWith("CrucibleUnlock.TrialRepairLog.",StringComparison.Ordinal);
+var decisionAccess=StaticAccess(simulationVisited);
+var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
+var sealCalls=simulationReferences.Where(c=>c.StartsWith("CrucibleUnlock.",StringComparison.Ordinal)&&
+ (c.EndsWith(".Fail",StringComparison.Ordinal)||c.EndsWith(".FailInit",StringComparison.Ordinal)||c.EndsWith(".FailViews",StringComparison.Ordinal)||c.Contains(".StopWithout",StringComparison.Ordinal)))
+ .OrderBy(c=>c,StringComparer.Ordinal).ToList();
+foreach(var field in latches)Console.WriteLine("FAIL: T-043 simulation decision writes state a later decision reads (process-local latch): "+field);
+foreach(var call in sealCalls)Console.WriteLine("FAIL: T-043 simulation decision calls a module seal/stop: "+call);
+if(latches.Count+sealCalls.Count!=0)throw new Exception("T-043 latch audit failed: "+latches.Count+" latch fields, "+sealCalls.Count+" seal calls.");
+// T-043 review (views): Unity view failures and resets stay on the view side. No static written
+// by the view pump/reset closure may be read by a simulation decision or by OnInit registration
+// (otherwise a view failure on one peer would close a later game's trial or skip its storage).
+var viewRoots=new (string Type,string Method)[]{("EnemyRestorationRuntime","PumpCurrentViews"),("EnemyRestorationRuntime","BeforeResourceManagerReset")};
+var viewVisited=Closure(viewRoots);
+var viewAccess=StaticAccess(viewVisited);
+var initRoots=simulationRoots.Concat(new[]{("ThirdTrialRuntime","AfterInit"),("FourthTrialRuntime","AfterInit"),("EnemyRestorationRuntime","EnsureSimulationAssets")}).ToArray();
+var initVisited=Closure(initRoots);
+var initAccess=StaticAccess(initVisited);
+var viewLeaks=viewAccess.Writes.Where(f=>initAccess.Reads.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
+foreach(var field in viewLeaks)Console.WriteLine("FAIL: T-043 simulation/OnInit reads state written by the Unity view pump/reset: "+field);
+if(viewLeaks.Count!=0)throw new Exception("T-043 view isolation audit failed: "+viewLeaks.Count+" fields.");
+var pumpCalls=Calls(pump);
+if(!pumpCalls.Contains("CrucibleUnlock.EnemyRestorationRuntime.FailViews")||pumpCalls.Contains("CrucibleUnlock.EnemyRestorationRuntime.Fail"))
+ throw new Exception("T-043: the view pump must fail through FailViews (view side only), never the module-wide Fail.");
+if(!viewAccess.Writes.Contains("CrucibleUnlock.EnemyRestorationRuntime._viewsFailed")||initAccess.Reads.Contains("CrucibleUnlock.EnemyRestorationRuntime._viewsFailed"))
+ throw new Exception("T-043: view failure flag missing from the view side or read by simulation/OnInit.");
+// View publication is presentation only: inside ThirdTrialRuntime.AfterInit it must sit in its own
+// catch that neither rethrows nor fails this game's initialization.
+var thirdInit=PluginMethod("CrucibleUnlock.ThirdTrialRuntime","AfterInit");
+if(!PresentationOnlyCall(thirdInit,"CrucibleUnlock.EnemyRestorationRuntime.PublishSimulationViews"))
+ throw new Exception("T-043: PublishSimulationViews failure can still fail third-trial OnInit.");
+Console.WriteLine("PASS: T-043 no latches: "+simulationVisited.Count+" decision methods write no state a later decision reads (exempt diagnostic counters: "+diagnosticOnly.Count+
+ ") and call no seal/stop; view pump/reset closure ("+viewVisited.Count+" methods, "+viewAccess.Writes.Count+" static writes) shares no state with simulation/OnInit ("+initVisited.Count+
+ " methods); pump fails through FailViews; view publication failure is non-fatal in OnInit.");
 Console.WriteLine("PASS: "+hooks.Length+" third-trial callbacks on "+hooks.Select(h=>h.Type+"."+h.Method+"("+string.Join(",",h.Args)+")").Distinct().Count()+" native targets and required embedded manifests/blood resources; PE metadata only.");
 
 MethodDefinitionHandle PluginMethod(string type, string method) {
@@ -348,6 +392,91 @@ List<(string Name,bool IsField,MethodDefinitionHandle? Callee)> References(Metho
   i+=size;
  }
  return result;
+}
+// IL instructions of one plugin method with their offsets and raw operand tokens.
+List<(int Offset,OpCode Op,int Token)> Decode(MethodDefinitionHandle method) {
+ var opcodes=typeof(OpCodes).GetFields().Where(f=>f.FieldType==typeof(OpCode)).Select(f=>(OpCode)f.GetValue(null)).ToDictionary(o=>unchecked((ushort)o.Value));
+ var il=pluginPe.GetMethodBody(plugin.GetMethodDefinition(method).RelativeVirtualAddress).GetILBytes();
+ var result=new List<(int,OpCode,int)>();
+ for(int i=0;i<il.Length;) {
+  int offset=i;
+  ushort code=il[i++]; if(code==0xfe)code=(ushort)(0xfe00|il[i++]);
+  var op=opcodes[code]; int size=op.OperandType switch {
+   OperandType.InlineNone=>0,
+   OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar=>1,
+   OperandType.InlineVar=>2,
+   OperandType.InlineI8 or OperandType.InlineR=>8,
+   OperandType.InlineSwitch=>4+4*BitConverter.ToInt32(il,i),
+   _=>4
+  };
+  int token=size==4&&op.OperandType!=OperandType.InlineBrTarget&&op.OperandType!=OperandType.InlineI&&op.OperandType!=OperandType.ShortInlineR?BitConverter.ToInt32(il,i):0;
+  result.Add((offset,op,token));
+  i+=size;
+ }
+ return result;
+}
+string FieldName(int token) {
+ var h=MetadataTokens.EntityHandle(token);
+ return h.Kind==HandleKind.FieldDefinition
+  ? provider.GetTypeFromDefinition(plugin,plugin.GetFieldDefinition((FieldDefinitionHandle)h).GetDeclaringType(),0)+"."+plugin.GetString(plugin.GetFieldDefinition((FieldDefinitionHandle)h).Name)
+  : MethodName(h);
+}
+// Static field reads and writes across a set of plugin methods. ldsfld reads, stsfld writes;
+// ldsflda is classified by the call that consumes the address (Volatile.Read reads,
+// Volatile.Write writes, Interlocked.* and anything else conservatively read and write).
+(HashSet<string> Reads,HashSet<string> Writes) StaticAccess(IEnumerable<MethodDefinitionHandle> methods) {
+ var reads=new HashSet<string>(StringComparer.Ordinal);var writes=new HashSet<string>(StringComparer.Ordinal);
+ foreach(var handle in methods) {
+  if(plugin.GetMethodDefinition(handle).RelativeVirtualAddress==0)continue;
+  var code=Decode(handle);
+  for(int k=0;k<code.Count;k++) {
+   var (_,op,token)=code[k];
+   if(op==OpCodes.Ldsfld)reads.Add(FieldName(token));
+   else if(op==OpCodes.Stsfld)writes.Add(FieldName(token));
+   else if(op==OpCodes.Ldsflda) {
+    string field=FieldName(token);
+    var next=code.Skip(k+1).FirstOrDefault(x=>x.Op.OperandType==OperandType.InlineMethod||x.Op==OpCodes.Stobj||x.Op==OpCodes.Initobj);
+    string consumer=next.Op.OperandType==OperandType.InlineMethod?MethodName(MetadataTokens.EntityHandle(next.Token)):"";
+    if(consumer.StartsWith("System.Threading.Volatile.Read",StringComparison.Ordinal))reads.Add(field);
+    else if(consumer.StartsWith("System.Threading.Volatile.Write",StringComparison.Ordinal)||next.Op==OpCodes.Stobj||next.Op==OpCodes.Initobj)writes.Add(field);
+    else {reads.Add(field);writes.Add(field);}
+   }
+  }
+ }
+ return (reads,writes);
+}
+// Plugin call graph (call/callvirt/newobj/ldftn) from the given roots; delegates' bodies are
+// reached through ldftn. Returns every visited plugin method.
+HashSet<MethodDefinitionHandle> Closure((string Type,string Method)[] roots) {
+ var visited=new HashSet<MethodDefinitionHandle>();var queue=new Queue<MethodDefinitionHandle>();
+ foreach(var root in roots)queue.Enqueue(PluginMethod("CrucibleUnlock."+root.Type,root.Method));
+ while(queue.Count>0) {
+  var handle=queue.Dequeue();
+  if(!visited.Add(handle))continue;
+  if(plugin.GetMethodDefinition(handle).RelativeVirtualAddress==0)continue;
+  foreach(var (_,_,callee) in References(handle))if(callee is MethodDefinitionHandle next)queue.Enqueue(next);
+ }
+ return visited;
+}
+// True when every call to `callee` in `method` is inside its own innermost catch region whose
+// handler neither throws/rethrows nor calls a Fail*/FailInit method.
+bool PresentationOnlyCall(MethodDefinitionHandle method,string callee) {
+ var body=pluginPe.GetMethodBody(plugin.GetMethodDefinition(method).RelativeVirtualAddress);
+ var code=Decode(method);
+ var offsets=code.Where(x=>x.Op.OperandType==OperandType.InlineMethod&&MethodName(MetadataTokens.EntityHandle(x.Token))==callee).Select(x=>x.Offset).ToList();
+ if(offsets.Count==0)return false;
+ foreach(int offset in offsets) {
+  var region=body.ExceptionRegions.Where(r=>r.Kind==ExceptionRegionKind.Catch&&r.TryOffset<=offset&&offset<r.TryOffset+r.TryLength)
+   .OrderBy(r=>r.TryLength).FirstOrDefault();
+  if(region.TryLength==0)return false;
+  // The innermost catch must be nested (not the method-wide one that fails initialization).
+  if(body.ExceptionRegions.Count(r=>r.Kind==ExceptionRegionKind.Catch&&r.TryOffset<=offset&&offset<r.TryOffset+r.TryLength)<2)return false;
+  var handler=code.Where(x=>x.Offset>=region.HandlerOffset&&x.Offset<region.HandlerOffset+region.HandlerLength).ToList();
+  if(handler.Any(x=>x.Op==OpCodes.Throw||x.Op==OpCodes.Rethrow))return false;
+  if(handler.Any(x=>x.Op.OperandType==OperandType.InlineMethod&&MethodName(MetadataTokens.EntityHandle(x.Token)) is string n&&
+   n.StartsWith("CrucibleUnlock.",StringComparison.Ordinal)&&(n.EndsWith(".Fail",StringComparison.Ordinal)||n.EndsWith(".FailInit",StringComparison.Ordinal))))return false;
+ }
+ return true;
 }
 string MethodName(EntityHandle h) {
  if(h.Kind==HandleKind.MethodSpecification) {
