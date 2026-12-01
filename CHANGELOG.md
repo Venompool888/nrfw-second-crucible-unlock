@@ -1,5 +1,9 @@
 # Version history
 
+## Necromancy 0.22.1 — 2026-12-01
+
+- T-028: The Boss-summon entrance (T-018) now really pauses the minion's AI. Boss `AiControllerComponent` lives on the controller entity referenced by `PawnComponent.ControllerRef` (offset 0x0), not on the pawn, so the old pawn-only lookup never found it (`aiPaused=False` on every entrance). The lookup now tries the controller first, falls back to the pawn, logs the reason on a miss, and restores the exact entity it paused.
+- T-028: Component access uses the non-generic `ComponentTypeId` index + `FrameBase.Has/GetPointer` path, self-checked against `Has<AiControllerComponent>`. `NecromancyBossRuneTests` adds 9 lookup cases (132 total); `NecromancyHookAudit` checks `PawnComponent.ControllerRef @0x0` and bans generic instantiations over `PawnComponent`.
 ## Crucible Unlock 0.10.0 — 2026-11-30
 
 - T-027: Broken Vow (`executioner`) completeness: `IsBoss` set before content init (fixes camera distance, soft-lock weight, parry presentation, line-of-sight and damage resolution), Boss name bar shows the Broken Vow localized name instead of Falstead Darak, HP ×1.75, damage +15%, buildup threshold ×2, poise defense +1.0, poise damage +0.5, Warrick-style safe arena bounds and the `ExecutionerDefeated` world event flag.
