@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0-t043.1", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.3", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -108,7 +108,7 @@ namespace CrucibleUnlock
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.11.0-t043.1 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.11.3 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -119,6 +119,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("third/fourth online = 按当前帧内容判定就绪（T-043）；联机时所有玩家须装同版本 Crucible Unlock 与 Necromancy");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
+            LoggerInstance.Msg("floor_shuffler_heal = True; offering_gate = True（内置，T-042；联机各端须装同一版本）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
             LoggerInstance.Msg($"bowgun_weapon_class = {BowgunWeaponClass}（Crossbow，内置）");
             LoggerInstance.Msg($"目标：quest step GUID {StepGuid} / PrimeState GUID {PrimeStateGuid}");
@@ -206,6 +207,25 @@ namespace CrucibleUnlock
             {
                 LoggerInstance.Error($"执行失败: {error}");
             }
+            // T-042: installed last, after every hook above that did install, and outside that try so a failing
+            // view/cosmetic install (ritual animator/view, ground mark, bowgun ...) cannot silently drop the crash
+            // heal or the gate. They need only the build guard and the runtime unlock, the existing boundary at
+            // which this mod counts as active. Each failure is isolated.
+            if (_runtimeActive)
+            {
+                try { FloorShufflerHeal.Install(); }
+                catch (Exception healError)
+                {
+                    FloorShufflerHeal.StopWithoutNativeReads();
+                    LoggerInstance.Error("[floor-shuffler] installation failed; heal disabled: " + healError);
+                }
+                try { OfferingGate.Install(); }
+                catch (Exception gateError)
+                {
+                    OfferingGate.StopWithoutNativeReads();
+                    LoggerInstance.Error("[offer-gate] installation failed; vanilla offering checks only: " + gateError);
+                }
+            }
         }
 
         public override void OnUpdate()
@@ -271,6 +291,8 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.StopWithoutUnityReads();
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
+            FloorShufflerHeal.StopWithoutNativeReads();
+            OfferingGate.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
             FourthTrialEntry.Flush();
             WarrickPhase2TargetRepair.StopWithoutUnityReads();

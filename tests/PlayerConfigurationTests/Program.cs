@@ -14,6 +14,7 @@ internal static class Program
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
         "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view", "broken-vow-ground",
+        "floor-shuffler-heal", "offering-gate",
     };
 
     private static int Main()
@@ -109,7 +110,50 @@ internal static class Program
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,third-flush,fourth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,floor-shuffler-stop,offering-gate-stop,third-flush,fourth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+        });
+        Run("T-042 heal installation failure keeps the offering gate and every accepted repair", () =>
+        {
+            Boundary.RejectHeal = true;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.Calls.Contains("floor-shuffler-stop") && Boundary.Calls.Contains("offering-gate"), "gate skipped after heal failure");
+            Assert(Boundary.Calls.Contains("broken-vow-ground") && Boundary.Calls.Contains("ritual-view"), "accepted repairs skipped");
+            Assert(mod.LoggerInstance.Errors.Count == 1 && mod.LoggerInstance.Errors[0].Contains("[floor-shuffler] installation failed"), "heal failure not reported once");
+        });
+        Run("T-042 gate installation failure is isolated and reported", () =>
+        {
+            Boundary.RejectGate = true;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.Calls.Contains("floor-shuffler-heal") && Boundary.Calls.Contains("offering-gate-stop"), "gate failure not stopped");
+            Assert(mod.LoggerInstance.Errors.Count == 1 && mod.LoggerInstance.Errors[0].Contains("[offer-gate] installation failed"), "gate failure not reported once");
+            Assert(mod.LoggerInstance.Messages.Any(m => m.Contains("[runtime-unlock]")), "loader did not finish after gate failure");
+        });
+        // T-042 review: an upstream view/cosmetic install failure must not silently drop the crash heal or the gate.
+        foreach (var upstream in new[]
+        {
+            (Name: "ritual view", Last: "ritual-view", Set: (Action)(() => Boundary.RejectRitualView = true), Message: "fixture ritual view installation failed"),
+            (Name: "ground mark", Last: "broken-vow-ground", Set: (Action)(() => Boundary.RejectGround = true), Message: "fixture ground mark installation failed"),
+            (Name: "phase2 repair", Last: "phase2-repair", Set: (Action)(() => Boundary.RejectPhase2 = true), Message: "fixture phase2 installation failed"),
+        })
+            Run("T-042 heal and gate still install last after an upstream " + upstream.Name + " failure", () =>
+            {
+                upstream.Set();
+                var mod = Initialize();
+                mod.OnLateInitializeMelon();
+                int failed = Boundary.Calls.IndexOf(upstream.Last);
+                Assert(failed >= 0, "upstream fixture not reached");
+                Equal(upstream.Last + ",floor-shuffler-heal,offering-gate", string.Join(",", Boundary.Calls.Skip(failed)));
+                Assert(!Boundary.Calls.Contains("floor-shuffler-stop") && !Boundary.Calls.Contains("offering-gate-stop"), "T-042 parts stopped");
+                Assert(mod.LoggerInstance.Errors.Count == 1 && mod.LoggerInstance.Errors[0].Contains(upstream.Message), "upstream failure not reported once");
+            });
+        Run("T-042 heal and gate are not installed when the runtime unlock fails", () =>
+        {
+            Boundary.RejectRuntime = true;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(!Boundary.Calls.Contains("floor-shuffler-heal") && !Boundary.Calls.Contains("offering-gate"), "T-042 installed without the runtime unlock");
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;

@@ -97,7 +97,7 @@ Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudio
 
 ## Technical details and building
 
-The source under [`src/`](src/) holds the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.11.0** (mainline source including the 7-room dual-enemy 14-profile Third Crucible rework and T-038/T-039/T-040 fixes; latest tagged release is `0.11.0`), the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.26.4**.
+The source under [`src/`](src/) holds the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.11.2** (mainline source including the 7-room dual-enemy 14-profile Third Crucible rework and T-038/T-039/T-040/T-048/T-042 fixes; latest tagged release is `0.11.0`), the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.26.5**.
 
 - The Crucible core checks the **exact supported game build** (`22928553`) before installing runtime hooks.
 - Building requires MelonLoader references and game-specific generated IL2CPP interop assemblies from the supported game; `NRFWMods.sln` and `Directory.Build.props` unify solution builds across `src/`, `tests/`, and `tools/`.

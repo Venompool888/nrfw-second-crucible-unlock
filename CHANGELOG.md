@@ -1,5 +1,21 @@
 # Version history
 
+## Crucible Unlock 0.11.2 — 2026-12-02
+
+- T-042: Fixes the "Impossible shuffle, index out of range. 0, 0" exception storm that quit the game right after a statue offering. The run's `FloorTypeShuffler` tables are shared by the whole session, and for every specific playlist entry native `FinishGenerating` calls `TryRemoveChunk` on the shared table without refilling it. Offering Second → First → Second therefore emptied the Reward table, the next random read threw on every verified frame, and the game's exception watchdog quit (solo as well; nothing is saved, a restart clears it). A postfix on `InfiniteDungeonDirector.SelectNextPlaylist` (`Priority.Last`, after the Third/Fourth Crucible playlist swaps) now heals the table before each generation: empty tables and tables of floor types the coming playlist names specifically are compacted out of the shuffler (native rebuilds them from the floor pool on the next random read), and out-of-range read indices are reset. It only reads and writes Frame memory, never latches off, and skips a single generation on any error. Log `[floor-shuffler] HEALED …` / `SKIPPED …`.
+- T-042: Player limit for statue offerings (maintainer request). A prefix on `MakeCrucibleOfferingActionData.Execute` refuses the offering while the run director is generating or resetting, while another player is in an active run, or while another player stands inside the Crucible area and the offerer does not. The altar prompt is hidden and the game's own "run already in progress" hint is shown. Log `[offer-gate] REFUSED …` / `ALLOWED …` (with `offererArea`, which play-testing must check).
+- T-042: `RuntimePolicyTests` gains 42 floor-shuffler policy checks, 35 native shuffler model checks (the Second → First → Second `0, 0` and First → Third → First `8, 3` crashes reproduce without the heal; 600 alternating generations stay crash-free and bounded with it) and 26 offering-gate checks; `PlayerConfigurationTests` 27/27; `ThirdTrialHookAudit` covers the three new hooks and 18 native APIs. All online players need the same Crucible Unlock version. Not play-tested yet.
+
+## Crucible Unlock 0.11.1 — 2026-12-02
+
+- T-048: In the Second Crucible, floor 6 (behind the checkpoint) is the Riven Twins again instead of a second plagued Darak. All seven Boss floors share one arena chunk, and native `InfiniteDungeonDirector.UpdateStreaming` gives that chunk's bucket to the first entry using it from `CompletedFloors - 1` on. In an online run the floor just cleared was not yet counted when the next floor streamed in, so floor 6's window started at floor 4. The room-reuse repair now keeps the current entry's content whenever any earlier entry uses the same chunk (before, only the directly previous entry was compared, and the checkpoint broke that).
+- T-048: `RuntimePolicyTests` room-reuse cases follow the shipped playlist layout (52 checks); with the old rule restored the floor-6 case fails. Not play-tested yet.
+
+## Necromancy 0.26.5 — 2026-12-02
+
+- T-048: Fixes the "Unstable environment, too many exceptions, terminating build" quit after Boss fights with raised minions. The minion ghost effects are parented under minion bones; once a minion has been hit, native `GibSystem` keeps every bone transform in `m_allBones`, and destroying the effects left dead transforms there, so every later melee hit on that minion threw a `NullReferenceException` in `GibSystem.MarkWound`. A long fight produced enough of them per second for the game's problem watchdog to quit after 15 s. The plugin now removes the effect transforms (and any already dead entries) from every `GibSystem` that holds them before destroying the effects. Log line `look vfx GIB-FORGET … removed= alreadyDead=`.
+- T-048: `NecromancyLookTests` 6 new cases (115 total). Not play-tested yet.
+
 ## Crucible Unlock 0.11.0 — 2026-12-01
 
 - T-040: Reworked the Third Crucible from 10 single-enemy rooms into **7 dual-enemy combat rooms + 1 native reward room** (8 playlist entries, 81 spawners) without stacking extra floors. Each room deterministically pairs two complementary enemies across `SpawnerGuids` (even/odd index split).
