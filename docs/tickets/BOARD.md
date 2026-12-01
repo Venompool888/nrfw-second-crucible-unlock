@@ -13,13 +13,13 @@
 
 ## 待做（0）
 
-## 进行中（1）
+## 进行中（0）
+
+## 测试中（1）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-032](T-032.md) | [#56](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/56) | feature | P2 | necromancy | 联机同步：在线世界安全模式（双方都装同版本时不失步），第一轮 |
-
-## 测试中（0）
+| [T-032](T-032.md) | [#56](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/56) | feature | P2 | necromancy | 联机同步：在线世界安全模式（双方都装同版本时不失步），第一轮（Necromancy 0.25.0-t032.1 已构建，游戏运行中未安装；待两人试玩） |
 
 ## 搁置（1）
 
