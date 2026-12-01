@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/SandboxTools/SandboxToolsPolicy.cs" Link="SandboxToolsPolicy.cs" />
+    <Compile Include="../../src/SandboxTools/SandboxToolsHookPlan.cs" Link="SandboxToolsHookPlan.cs" />
+  </ItemGroup>
+</Project>
