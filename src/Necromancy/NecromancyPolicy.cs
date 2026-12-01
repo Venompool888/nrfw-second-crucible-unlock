@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.22.2-t013.2";
+        internal const string Version = "0.23.1-t013.2";
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus
@@ -288,6 +288,10 @@ namespace Necromancy
             ("Il2CppQuantum.CommandProcessingSystem", "ExecutePerformGesturePlayerCommand",
                 new[] { "Il2CppQuantum.Frame", "System.Int32", "Il2CppQuantum.PerformGesturePlayerCommand" }, "Void"),
             ("Il2CppMoon.Forsaken.ParryActionView", "OnStartView", new string[0], "Void"),
+            // T-025 round 2: Eleanor's rune screen accepts runes for the Gold, class-less Tome of Healing and Codex.
+            ("Il2CppMoon.Forsaken.RuneScreen", "IsInspectingUniqueWeapon", new[] { "Il2CppQuantum.Frame", "System.Boolean" }, "System.Boolean"),
+            ("Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", "_OnAsyncRequestsAreCompleted_b__0",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
         };
 
         // Names of required systems absent from the created tree, in RequiredSystems order.

@@ -1,5 +1,14 @@
 # Version history
 
+## Necromancy 0.23.0 — 2026-12-01
+
+- T-025: Boss summon runes are sold by Eleanor instead of being granted loose (the old loose grant only raised pickup notices and never reached the bag). Her restock tables carry one of each rune, and her existing shelves are topped up when the hero enters the world; a bought rune is restocked on the next entry.
+- T-025: `boss_runes_any_weapon` (default on) makes Boss runes fit every real weapon class (shields, lanterns and torches stay out). In Eleanor's rune screen the Tome of Healing and the Necromancy Codex also accept Boss runes and the three necromancy runes: the unique-weapon lock and the weapon-class list filter are lifted for these two items only.
+- T-025: The Necromancy Codex and the Boss tome are granted as White items; an older Gold Codex in the bag is turned White with the native `EnchantmentsAPI.TryChangeItemRarity`.
+- T-025: Late view hooks (Boss names, Codex parry, rune screen) are installed once at the main menu and never during a world load. Installing them about one second into a world load crashed the game (`0xc000001d` at `StatsComponent.GetStat+5`) while the simulation thread sat in another plugin's detour trampoline. Entering a world within 8 seconds of start skips them for that run (`late hooks SKIPPED`).
+- T-025: Registered Boss runes and the Codex are entered in `InventoryHelper.s_hierarchicalItemTypeMap`; without an entry the vendor, bag and compendium sorters threw `KeyNotFoundException` and Eleanor's buy page stayed empty once a Boss rune was on her shelf.
+- T-025: Every Boss rune wrapper gets its own `ItemNameMsg` (tooltips showed `RAISEMINION(CLONE)`), and the 21 runes carry the maintainer's Chinese names and two-line descriptions (flavor line + effect line). `NecromancyBossRuneTests` 140 cases; `NecromancyHookAudit` adds checks for the shelf top-up, main-menu hook install, item order map, rarity change and name messages.
+- Known: unsold Boss runes are saved on Eleanor's shelves in the world save. A build without this change (or with a rune disabled) shows her buy page empty until the runes are sold or the build is restored.
 ## Necromancy 0.22.1 — 2026-12-01
 
 - T-028: The Boss-summon entrance (T-018) now really pauses the minion's AI. Boss `AiControllerComponent` lives on the controller entity referenced by `PawnComponent.ControllerRef` (offset 0x0), not on the pawn, so the old pawn-only lookup never found it (`aiPaused=False` on every entrance). The lookup now tries the controller first, falls back to the pawn, logs the reason on a miss, and restores the exact entity it paused.

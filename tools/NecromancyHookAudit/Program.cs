@@ -145,7 +145,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 30, "30 hooks: 29 on main (T-017) plus T-023 ParryActionView.OnStartView");
+Check(NecromancyPolicy.Hooks.Length == 32, "32 hooks: 30 on main (T-023) plus T-025 RuneScreen unique check and rune list filter");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -800,6 +800,8 @@ using (var pe = new PEReader(s))
         ("BeforeTargetStillValid", "System.Boolean", new[] { Frame, Entity, Entity, "System.Boolean&" }),
         ("AfterFormationSlot", "Void", new[] { Frame, Entity, Entity, "System.Int32&" }),
         ("BeforeCodexParryStart", "Void", new[] { "Il2CppMoon.Forsaken.ParryActionView" }),
+        ("BeforeRuneScreenUniqueCheck", "System.Boolean", new[] { "Il2CppMoon.Forsaken.RuneScreen", Frame, "System.Boolean&" }),
+        ("AfterRuneScreenRuneFilter", "Void", new[] { "Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", Frame, Entity, "System.Boolean&" }),
     })
     {
         int matches = r.GetTypeDefinition(pluginType).GetMethods().Count(h =>
@@ -813,6 +815,22 @@ using (var pe = new PEReader(s))
     }
     Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
     Check(strings.Contains("PreviewAwardItemImmediate"), "plugin calls PreviewAwardItemImmediate");
+    // T-025 round 2: Boss runes are sold, not granted loose; shelves are topped up with the native add path.
+    Check(!userStrings.Any(u => u.Contains("GRANT NOT ADDED")), "plugin no longer grants Boss runes loose");
+    Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),
+        "plugin tops up Eleanor's existing shelves");
+    Check(userStrings.Contains("tome-runes rune screen hooks installed (deferred)"), "plugin installs the rune screen hooks deferred");
+    Check(userStrings.Contains("late hooks installing at main menu (no world simulation)") &&
+          userStrings.Any(u => u.StartsWith("late hooks SKIPPED: a world started before the main-menu install window")),
+        "plugin installs late hooks only at the main menu, never during a world (0.22.0-t025.2 crash)");
+    // T-025 round 3: Boss runes and the Codex are entered in the UI item order map; the Codex is a White item.
+    Check(strings.Contains("get_s_hierarchicalItemTypeMap") &&userStrings.Any(u => u.StartsWith("boss-runes item order: added=")),
+        "plugin adds Boss runes and the Codex to InventoryHelper's item order map (empty vendor page)");
+    Check(strings.Contains("TryChangeItemRarity") && userStrings.Any(u => u.StartsWith("boss-runes CODEX plain: entity=")),
+        "plugin turns an older Gold Codex White with the native rarity change");
+    // T-025 round 4: tooltips read ItemNameMsg, which the shipped raise-minion rune lacks.
+    Check(strings.Contains("set_ItemNameMsg") && userStrings.Any(u => u.StartsWith("boss-runes NAME-MSG set on ")),
+        "plugin gives every Boss rune wrapper its own name message (tooltip title)");
     // T-023: built DLL contains Codex registration, view, armament-view mapping and grant markers.
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");

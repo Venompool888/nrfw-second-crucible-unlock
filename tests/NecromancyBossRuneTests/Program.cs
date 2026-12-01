@@ -12,12 +12,12 @@ internal static class Program
         var defaults = BossRunePolicy.Parse(BossRunePolicy.DefaultJson, out var errors, out var fallback);
         Check(!fallback && errors.Length == 0 && defaults.Length == 21 &&
               defaults.Select(r => r.Slot).SequenceEqual(Enumerable.Range(0, 21)) &&
-              defaults.All(r => r.Enabled && r.MaxActive == 1 && r.Icon == r.Key + ".png" && r.NameZh.EndsWith("召唤符文") &&
+              defaults.All(r => r.Enabled && r.MaxActive == 1 && r.Icon == r.Key + ".png" && r.NameZh.Length > 0 && r.NameZh.Length <= 8 && r.DescZh.EndsWith("为你作战（同时最多 1 个）。") &&
                   r.NameEn.StartsWith("Rune of ") && r.DescZh.Length > 0 && r.DescEn.Length > 0) &&
               defaults.Select(r => r.Npc).Distinct().Count() == 21 && defaults.Skip(2).All(r => r.Entrance == null), "T-024: 21 Boss runes, slots 0..20, one per NpcData");
-        Check(defaults[13] == new BossRuneRule("riven_twins", 13, 28886172581790096, true, 1, "riven_twins.png", "分裂双子召唤符文", "Rune of the Riven Twins",
-                  "在 8 米内的尸体上召出分裂双子为你作战（同时最多 1 个）。", "Summon the Riven Twins from a corpse within 8 meters to fight for you (maximum 1 active)."),
-              "T-024 rune text from the game's own Boss names");
+        Check(defaults[13] == new BossRuneRule("riven_twins", 13, 28886172581790096, true, 1, "riven_twins.png", "血脉折磨", "Rune of the Riven Twins",
+                  "采石场的囚犯说，这对逃犯是「我们当中最坏的」。他们躲在无名山口的塞利姆密室里。\n在 8 米内的尸体上召出分裂双子为你作战（同时最多 1 个）。", "Summon the Riven Twins from a corpse within 8 meters to fight for you (maximum 1 active)."),
+              "T-025 round 4: maintainer's rune name; description is flavor line + effect line");
         {
             // T-015's two-rune file: the 19 new defaults are appended; an old custom row keeps its key/slot and blocks the default it collides with.
             var old = BossRunePolicy.Parse("[{\"key\":\"warrick\",\"slot\":0,\"npc\":\"2680182020363611965\",\"health_scale\":0.2}," +
@@ -30,13 +30,32 @@ internal static class Program
             Check(merged.Length == 21 && !added.Contains("darak") && !added.Contains("riven_twins") && merged.Count(r => r.Key == "darak") == 1 &&
                   merged.Single(r => r.Key == "darak").Slot == 200, "T-024: a default whose key or slot is taken is not added");
             Check(BossRunePolicy.WithMissingDefaults(defaults, out added).Length == 21 && added.Length == 0, "T-024: full default file adds nothing");
+
+            var any = BossRunePolicy.AnyWeaponClasses;
+            Check(any.Length == 34 && any.Distinct().Count() == 34 && any.Min() == 1 && any.Max() == 37, "T-025: any-weapon list has 34 distinct classes 1..37");
+            Check(!any.Contains(0) && !any.Contains(19) && !any.Contains(26) && !any.Contains(28), "T-025: None (shields/lantern/tome), Unarmed, Torch and 28 are left out");
+            Check(new[] { 1, 13, 20, 24, 25, 30, 35, 37 }.All(any.Contains), "T-025: sword, great axe, bow, staff, wand, crossbow, tome class, bowgun fit");
+            var tables = BossRunePolicy.EleanorStockTables;
+            Check(tables.Select(t => t.Level).SequenceEqual(new[] { 1, 4, 5, 6 }) && tables.Select(t => t.Table).Distinct().Count() == 4 &&
+                  !tables.Any(t => t.Table == BossRunePolicy.IlariaLevel1StockTable), "T-025: Eleanor L1/L4/L5/L6 tables, distinct, not the template table");
+            var shelves = BossRunePolicy.EleanorRestockActivities;
+            Check(shelves.Select(s => s.Level).SequenceEqual(new[] { 1, 2, 3, 4, 5, 6 }) && shelves.Select(s => s.Activity).Distinct().Count() == 6 &&
+                  shelves.All(s => s.Activity > 0) && !shelves.Any(s => tables.Any(t => t.Table == s.Activity)),
+                "T-025: Eleanor restock activities L1..L6, distinct, not stock tables");
+            Check(BossRunePolicy.MenuHookDelaySeconds >= 5 && BossRunePolicy.MenuHookDelaySeconds <= 12,
+                "T-025: late hooks wait 5-12 s after the first update (after other mods' startup, before the main menu)");
+            Check(BossRunePolicy.GrantedBookRarity == 0 && !BossRunePolicy.ShouldMakeCodexPlain(0) &&
+                  new[] { 1, 2, 3 }.All(BossRunePolicy.ShouldMakeCodexPlain),
+                "T-025: granted Codex/tome is White; a Blue, Purple or Gold Codex from an older build is made White");
+            Check(NecromancyPolicy.Hooks.Count(h => h.Type.StartsWith("Il2CppMoon.Forsaken.RuneScreen", StringComparison.Ordinal) && h.Return == "System.Boolean") == 2,
+                "T-025: rune screen unique check and rune list filter are both hooked");
         }
         Check(!fallback && errors.Length == 0 &&
               defaults[0] == new BossRuneRule("warrick", 0, 2680182020363611965, true, 1, "warrick.png",
-                  "沃里克召唤符文", "Rune of Warrick", "在 8 米内的尸体上召出沃里克为你作战（同时最多 1 个）。",
+                  "未归人", "Rune of Warrick", "他曾经也是个人，家里有个叫西格莉德的妻子。灾疠把他留在了水手寨的门前，再没回去。\n在 8 米内的尸体上召出沃里克为你作战（同时最多 1 个）。",
                   "Summon Warrick from a corpse within 8 meters to fight for you (maximum 1 active).") &&
               (defaults[1] with { Entrance = null }) == new BossRuneRule("echo_knight", 1, 790324362694538264, true, 1, "echo_knight.png",
-                  "回声骑士召唤符文", "Rune of the Echo Knight", "在 8 米内的尸体上召出回声骑士为你作战（同时最多 1 个）。",
+                  "天选冠军", "Rune of the Echo Knight", "他们接受了试炼，经历了狂暴和沉默。他们没有成为英雄，成了非生非死的怨灵，在密室里猎杀后来的塞利姆。\n在 8 米内的尸体上召出回声骑士为你作战（同时最多 1 个）。",
                   "Summon the Echo Knight from a corpse within 8 meters to fight for you (maximum 1 active)."), "two default Boss runes");
         Check((defaults[0].ItemGuid, defaults[0].ActionGuid, defaults[0].ItemDataGuid) ==
               (unchecked((long)0xC000543031350001UL), unchecked((long)0xC000543031350002UL), unchecked((long)0x8000543031350003UL)), "Warrick I/A/L");

@@ -106,6 +106,7 @@ namespace Necromancy
         public override void OnUpdate()
         {
             if (_enabled) CaptureHero();
+            if (_enabled && _bossEnabled) TryInstallMenuHooks();
             if (_enabled && _bossEnabled) PumpBossViews();
             SaveBossGrants();
             if (_enabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
@@ -131,6 +132,7 @@ namespace Necromancy
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
             if (!_enabled || __result == null) return;
+            MarkWorldSimulationStarted();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;

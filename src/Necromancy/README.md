@@ -74,16 +74,28 @@ minion_profile_overrides = ""
 - `UserData/NRFWNecromancyBossRunes.json` 首次运行时生成，默认沃里克和步战回声骑士各一枚。仍需 8 米内有尸体；各自独立计数，默认每种最多 1 只，可同时在场。沿用原版起尸专注消耗和 Boss 倍率，可镶长杖、魔杖、治疗宝典。
 - JSON 是数组，支持注释和尾逗号。每条设唯一 `key`（小写字母、数字、下划线）、唯一 `slot`（整数 0–255）、`npc`（正数 NpcData GUID，建议用字符串）；可配 `enabled`（默认 `true`）、`max_active`（1–5，默认 1）、`icon` 和 `name_zh`／`name_en`／`desc_zh`／`desc_en`。非法条目跳过并记日志；整文件读不出则用默认表。改完重启游戏。
 - `slot` 决定存档 GUID，发放后不要改或复用。基数 `0x0000543031350000 + slot × 0x10`；物品 `I` 和动作 `A` 分别加 1、2，再置 `0xC000000000000000`，内部 ItemData 键加 3，再置 `0x8000000000000000`。`key` 用于发放记录。
-- `boss_runes_enabled` 默认 `true`；`text_language` 为 `zh`（默认）或 `en`。沿用 `grant_character`，但和宝典分开记录：模拟注册和 Unity 包装均就绪后，角色缺哪枚就发哪枚散装。`granted_boss_runes` 用逗号分隔 `角色名:key`，不区分大小写；移除某对可重新检查发放。
+- `boss_runes_enabled` 默认 `true`；`text_language` 为 `zh`（默认）或 `en`。**Boss 符文不再直接发进背包**（T-025 第 2 轮）：到埃莉诺那里买，见下面「附魔商店、任意武器与宝典／法典」。旧的散装发放调用的是只弹拾取提示、不把物品放进背包的接口，所以每次进游戏都提示获得一批符文而背包里没有。`granted_boss_runes` 现在只记 `角色名:@codex`／`角色名:@tome`；旧版本记下的 `角色名:符文key` 留着无害，不再读取。
 - 图标放 `UserData/NRFWNecromancyBossRunes/`，`icon` 只填文件名，例如 `warrick.png`。建议 **512×512 透明底 PNG**，主体居中，左右各留约 45 px、上下各留约 25 px。留空、缺图或解码失败时用原版图标。
 - **卸载前备份角色档**：卸载、关闭或删掉对应配置后，读档会跳过散装的未知 GUID，武器槽里的该符文会变成空槽；此时另存就会丢失。先用备份测试发放、镶嵌、施放和退出重读；本阶段只记录缺失的英雄 ActionView，不做重绑。
 
 ### 死灵法典副手（T-023）
 
-- **独立副手装备**：从治疗宝典克隆独立的 `WeaponStaticData`、5 张 `InstanceDataStorage` 查表记录及不带 0 号「治疗」格的 `RuntimeArmament`；发件时默认金色（`Gold`）、等级 1、0/1 宝石槽、1/4 附魔，2/3 号槽预装沃里克与回声骑士召唤符文，1/4 号槽留空。
+- **独立副手装备**：从治疗宝典克隆独立的 `WeaponStaticData`、5 张 `InstanceDataStorage` 查表记录及不带 0 号「治疗」格的 `RuntimeArmament`；发件时为白色（`White`，0.22.0-t025.4 起；之前是金色）、等级 1、0/1 宝石槽、1/4 附魔，2/3 号槽预装沃里克与回声骑士召唤符文，1/4 号槽留空。
 - **自定义图标与标题**：读取 `UserData/NRFWNecromancyBossRunes/necromancy_codex.png`（`512×512` 透明底 PNG），并深度克隆 `HeroItemDataAsset.ItemNameMsg` 覆盖标题为「死灵法典 / Necromancy Codex」，避免与治疗宝典共用 `LocalizedMessage` 资产。
 - **视图与弹反动作修复**：通过 `ViewsLookup` 映射音频与 `tomeOfHealingView.prefab`，并在 `ParryActionView.OnStartView` 补全原本丢失 `FieldID=0` DataLink 的 `MoonReference<MoonAnimator>` 解析，恢复右手持书挥击弹反动画。
 - **发放记录**：通过 `boss_tome_character` 自动向指定角色发 1 本（默认兼容旧记录 `@tome`，新发放写 `角色:@codex`）。卸载插件后存档中该自制物品无法解析，请保留备份。
+
+### 附魔商店、任意武器与宝典／法典（T-025）
+
+- `boss_runes_any_weapon` 默认 `true`：Boss 符文的 `CompatibleClasses` 换成全部真武器类别（`WeaponClass` 1–37，去掉 19 徒手、26 火把、28 空号），RuneData 和 HeroRuneData 两份都改。埃莉诺的符文界面直接读这份列表，所以她会列出所有武器。盾牌、提灯都是 `Class=None`，不在列表里。关掉则同原版起尸符文，只能镶长杖／魔杖（宝典和法典不受这个开关影响，见下一条）。
+- **治疗宝典和死灵法典**：在埃莉诺的符文界面里选中这两样时，背包里的 Boss 符文和三枚起尸符文都会出现在可镶列表里。原版界面有两道卡：金色品质的武器一律当「独特武器」锁住整个界面（T-001 发的治疗宝典是金色；法典从 0.22.0-t025.4 起是白色，不走这道卡）；符文列表按武器实例的类别筛，这两样类别为空，一枚都不显示。插件只对这两样物品放开这两道卡；模拟层的镶嵌命令本来就只看槽位（已解锁、空着、非固定、同一符文不重复）。盾牌不受影响。放开金色锁后，这两样上的符文在她那里也能提取和销毁。
+- `boss_runes_in_shop` 默认 `true`：埃莉诺每种 Boss 符文卖 1 枚，白色品质，价格沿用起尸符文的物品基值。两条路同时走：① 进货表（等级 1、4、5、6；2、3 继承 1）加行，每日进货时带上；② 进入世界约 5 秒后，直接给她**已有的货架**补上缺的符文（包装就绪的才补）。买走的符文下次进入世界会再补 1 枚。进货表写在共享的静态资源上，每次进入世界先删掉旧会话加的行再重加。
+- **生效时机**：进入世界后马上就能买（日志 `boss-runes eleanor L<n> shelf=… had=… added=…`）。她从没进过货的等级没有货架，等原版首次进货时由进货表带上。
+- **存档风险**：没卖掉的库存会存进世界档。某枚 Boss 符文还在她店里时，不要关闭它或卸载插件：读档时商店库存遇到未注册的物品会抛异常，是否整档读不出未验证。先备份世界档。
+- **法典是白板**（0.22.0-t025.4 起，维护者要求）：新发的死灵法典和 Boss 宝典用白色品质。存档里旧版本发的金色法典，进入世界约 5 秒后用游戏自带的 `EnchantmentsAPI.TryChangeItemRarity` 改成白色（它写 `ItemComponent.Rarity` 并按新品质重掷附魔，不动符文槽），日志 `boss-runes CODEX plain: entity=… rarity 3 -> 0 changed=True`。每次进入世界只处理背包里找到的第一本。金色锁的放行补丁保留，给金色治疗宝典和没改成功的法典兜底。
+- **界面排序表**（0.22.0-t025.4 起）：商店、背包和图鉴的排序都调 `InventoryHelper.GetItemTypeOrderNumber`，它查一张启动时按原版物品清单建好的表，表里没有的物品直接抛 `KeyNotFoundException`。0.22.0-t025.3 把 Boss 符文放上埃莉诺货架后，她的购买页整页不显示就是这个原因。现在每枚注册好的 Boss 符文按原版起尸符文的序号、法典按治疗宝典的序号补进这张表（日志 `boss-runes item order: added=…`）。**货架上的 Boss 符文已经存进世界档**，所以换成不含本单的插件版本（包括 `main` 和其他工单的测试版）时，她的购买页会一直是空的。- **符文名称与提示框标题**（0.22.0-t025.5 起）：21 枚 Boss 符文的中文名称和描述改为维护者定稿的版本，描述是「形容 + 换行 + 作用」两行。物品提示框读包装的 `ItemNameMsg`，原版起尸符文没有这条，克隆出的符文标题曾显示 `RAISEMINION(CLONE)`；现在每枚符文从治疗宝典克隆一条自己的名称消息（日志 `boss-runes NAME-MSG set on …`）。
+- 起尸施法动作只有一个长杖用的抬手（`castWall`），在剑、斧、弓上播放是否正常要试玩确认。
+- **后装钩子只在主菜单装**（0.22.0-t025.3 起）：Boss 名字、法典招架和符文界面这 5 个钩子，在游戏首帧后约 8 秒、还没进任何世界时一次装好（日志 `late hooks installing at main menu`）。装原生钩子会短暂冻结其他线程；0.22.0-t025.2 在进世界约 1 秒时装，模拟线程正停在 CrucibleUnlock 的 `StatsComponent.GetStat` 跳板里，被挪回 `GetStat+5` 后执行到半截指令，游戏以 `0xc000001d` 退出（两次必现）。如果启动后 8 秒内就进了世界，这次运行不装（日志 `late hooks SKIPPED`），名字、招架和宝典／法典镶嵌都不生效，重开游戏即可。
 
 ### Boss 召唤出场（T-018）
 
