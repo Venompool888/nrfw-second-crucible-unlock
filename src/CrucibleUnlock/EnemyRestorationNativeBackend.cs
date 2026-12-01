@@ -58,9 +58,9 @@ namespace CrucibleUnlock
                     var ai=a.Cast<HumanoidEnemyAiControllerData>();
                     RequireWeapon(p.WeaponGuid);
                     if(p.OffhandGuid!=0) RequireWeapon(p.OffhandGuid);
-                    ai.Weapon=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.BlockedActions.Length>0?p.PrivateWeaponGuid:p.WeaponGuid } };
-                    ai.OffHandItem=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.OffhandGuid } };
-                    ai.ActionList.ActionGroups=new Il2CppReferenceArray<ActionSelectionGroup>(0);
+                    ai.Weapon=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.EffectiveMainWeaponGuid } };
+                    ai.OffHandItem=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.EffectiveOffhandWeaponGuid } };
+                    // Preserve template ActionList (Unreachable / Player Is Healing anti-abuse actions).
                     ai.UnlockActions.Actions=new Il2CppReferenceArray<UnlockActionSelection>(0);
                     ai.AffixMoveset=new AssetRefAffixMovesetData();
                     break;
@@ -71,6 +71,12 @@ namespace CrucibleUnlock
                     npc.ViewDataOverride=new AssetRefEntityViewData { Id=new AssetGuid { Value=p.ViewGuid } };
                     npc.TeamData=new AssetRefTeamData { Id=new AssetGuid { Value=p.TeamGuid } };
                     npc.CharacterType=(CharacterType)p.CharacterType; npc.EnemyFaction=(EnemyFaction)p.EnemyFaction;
+                    if(p.CombatStyle>0) npc.EnemyCombatStyle=(Il2Cpp.EnemyCombatStyle)p.CombatStyle;
+                    if(p.AdditionalAffixes!=null)
+                    {
+                        for(int i=0;i<p.AdditionalAffixes.Length;i++) RequireAffix(p.AdditionalAffixes[i]);
+                        npc.AdditionalAffixes=BuildAffixArray(p.AdditionalAffixes);
+                    }
                     npc.UseRandomGender=false; npc.SpawnRate=new FP { RawValue=0 };
                     npc.NativeRegions=new Il2CppSystem.Collections.Generic.List<GameplayBalanceRegions>();
                     // LootSource is a native value struct projected as a managed class.
@@ -83,9 +89,28 @@ namespace CrucibleUnlock
                     ClearLoot(npc,"LootCollectionFourPlayer",emptyLoot);
                     break;
                 case EnemyAssetRole.Weapon:
-                    PruneWeapon(a.Cast<EnemyWeaponData>(),p.BlockedActions);
+                    var w=a.Cast<EnemyWeaponData>();
+                    if(p.BlockedActions!=null && p.BlockedActions.Length>0) PruneWeapon(w,p.BlockedActions);
+                    if(p.ParriedHitReactionGuid>0)
+                    {
+                        RequireAction(p.ParriedHitReactionGuid);
+                        w.ParriedHitReaction=new AssetRefActionData { Id=new AssetGuid { Value=p.ParriedHitReactionGuid } };
+                    }
+                    if(p.RecoilReactionGuid>0)
+                    {
+                        RequireAction(p.RecoilReactionGuid);
+                        w.RecoilReaction=new AssetRefActionData { Id=new AssetGuid { Value=p.RecoilReactionGuid } };
+                    }
                     break;
             }
+        }
+
+        private static Il2CppStructArray<AssetRefAffixData> BuildAffixArray(long[] guids)
+        {
+            var result=new Il2CppStructArray<AssetRefAffixData>(guids.Length);
+            for(int i=0;i<guids.Length;i++)
+                result[i]=new AssetRefAffixData { Id=new AssetGuid { Value=guids[i] } };
+            return result;
         }
 
         private static void ClearLoot(NpcData npc, string fieldName,
@@ -115,6 +140,20 @@ namespace CrucibleUnlock
             var asset=_frame.Context.ResourceManager.GetAsset(new AssetGuid { Value=guid });
             if(asset==null || asset.TryCast<EnemyWeaponData>()==null)
                 throw new InvalidOperationException("Original enemy weapon/shield is missing: " + guid);
+        }
+
+        private void RequireAffix(long guid)
+        {
+            var asset=_frame.Context.ResourceManager.GetAsset(new AssetGuid { Value=guid });
+            if(asset==null || asset.TryCast<AffixData>()==null)
+                throw new InvalidOperationException("Enemy affix asset is missing: " + guid);
+        }
+
+        private void RequireAction(long guid)
+        {
+            var asset=_frame.Context.ResourceManager.GetAsset(new AssetGuid { Value=guid });
+            if(asset==null || asset.TryCast<ActionData>()==null)
+                throw new InvalidOperationException("Enemy reaction action asset is missing: " + guid);
         }
 
         private static bool Keep(ActionSelection entry, long[] blocked)
@@ -242,6 +281,15 @@ namespace CrucibleUnlock
             return retained>0;
         }
 
+        private static bool AffixesMatch(Il2CppStructArray<AssetRefAffixData> actual, long[] expected)
+        {
+            if(expected==null) return true;
+            if(actual==null || actual.Length!=expected.Length) return false;
+            for(int i=0;i<expected.Length;i++)
+                if(actual[i].Id.Value!=expected[i]) return false;
+            return true;
+        }
+
         public bool Matches(object obj, EnemyAssetDefinition d)
         {
             var a=obj as AssetObject;
@@ -254,19 +302,26 @@ namespace CrucibleUnlock
                     return host.ViewData.Id.Value==p.ViewGuid && !host.IsBoss;
                 case EnemyAssetRole.Controller:
                     var ai=a.Cast<HumanoidEnemyAiControllerData>();
-                    return ai.Weapon.Id.Value==(p.BlockedActions.Length>0?p.PrivateWeaponGuid:p.WeaponGuid) &&
-                        ai.OffHandItem.Id.Value==p.OffhandGuid && ai.AffixMoveset.Id.Value==0 &&
-                        ai.ActionList.ActionGroups.Length==0 && ai.UnlockActions.Actions.Length==0;
+                    return ai.Weapon.Id.Value==p.EffectiveMainWeaponGuid &&
+                        ai.OffHandItem.Id.Value==p.EffectiveOffhandWeaponGuid && ai.AffixMoveset.Id.Value==0 &&
+                        ai.UnlockActions.Actions.Length==0;
                 case EnemyAssetRole.Npc:
                     var n=a.Cast<NpcHumanoidEnemyData>();
                     return n.EntityData.Id.Value==p.HostGuid && n.ControllerData.Id.Value==p.ControllerGuid &&
                         n.EntityDataAssetRef.Id.Value==p.HostGuid && n.ControllerDataAssetRef.Id.Value==p.ControllerGuid &&
                         n.ViewDataOverride.Id.Value==p.ViewGuid && n.TeamData.Id.Value==p.TeamGuid &&
                         (int)n.CharacterType==p.CharacterType && (int)n.EnemyFaction==p.EnemyFaction &&
+                        (p.CombatStyle<=0 || (int)n.EnemyCombatStyle==p.CombatStyle) &&
+                        AffixesMatch(n.AdditionalAffixes,p.AdditionalAffixes) &&
                         !n.UseRandomGender && n.SpawnRate.RawValue==0 && n.NativeRegions!=null && n.NativeRegions.Count==0 &&
                         EmptyLoot(n.LootCollection) && EmptyLoot(n.LootCollectionTwoPlayer) &&
                         EmptyLoot(n.LootCollectionThreePlayer) && EmptyLoot(n.LootCollectionFourPlayer);
-                case EnemyAssetRole.Weapon: return WeaponIsPruned(a.Cast<EnemyWeaponData>(),p.BlockedActions);
+                case EnemyAssetRole.Weapon:
+                    var w=a.Cast<EnemyWeaponData>();
+                    if(p.BlockedActions!=null && p.BlockedActions.Length>0 && !WeaponIsPruned(w,p.BlockedActions)) return false;
+                    if(p.ParriedHitReactionGuid>0 && w.ParriedHitReaction.Id.Value!=p.ParriedHitReactionGuid) return false;
+                    if(p.RecoilReactionGuid>0 && w.RecoilReaction.Id.Value!=p.RecoilReactionGuid) return false;
+                    return true;
                 default:return true;
             }
         }

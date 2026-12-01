@@ -13,7 +13,7 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view", "broken-vow-ground",
     };
 
     private static int Main()
@@ -149,6 +149,7 @@ internal static class Program
         Equal(0, mod.LoggerInstance.Errors.Count);
         mod.OnLateUpdate();
         Assert(Boundary.Calls.Contains("phase2-tick"), "phase2 repair not active");
+        Assert(Boundary.Calls.Contains("ground-tick"), "ground warning not updated on display frame");
         Assert(!Boundary.Calls.Contains("motion-sample"), "detailed motion sampling unexpectedly active");
     }
     private static void Assert(bool condition, string message)

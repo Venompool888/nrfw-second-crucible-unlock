@@ -125,7 +125,10 @@ namespace Necromancy
                 var first = active.Run.Start();
                 bool running = ExecuteEntranceStep(f, session, active, first.Index, first.StartRaw, first.Prelude, EntranceActions(f, entity), now);
                 // The summoner's pose is cosmetic: a failure here must not cancel the minion's entrance.
-                if (player != null && !session.EntrancePlayerFailed && owner.IsValid && owner.Raw == unchecked((ulong)Interlocked.Read(ref _heroRaw)))
+                // T-032: in safe mode the pose plays for whoever summoned, on every peer; offline keeps the local-hero gate.
+                bool anyOwner = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(f));
+                if (player != null && !session.EntrancePlayerFailed && owner.IsValid &&
+                    (anyOwner || owner.Raw == unchecked((ulong)Interlocked.Read(ref _heroRaw))))
                     try
                     {
                         var hero = EntranceActions(f, owner);
@@ -202,7 +205,8 @@ namespace Necromancy
                     session.PlayerCuts.RemoveAt(i);
                     try
                     {
-                        bool bound = cut.Hero.Raw == unchecked((ulong)Interlocked.Read(ref _heroRaw));
+                        bool bound = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(f)) ||
+                            cut.Hero.Raw == unchecked((ulong)Interlocked.Read(ref _heroRaw));
                         var actions = bound ? EntranceActions(f, cut.Hero) : null;
                         var action = actions == null ? null : Asset<ActionData>(f, cut.Action);
                         bool abort = action != null && actions->IsExecutingAction(f, action);

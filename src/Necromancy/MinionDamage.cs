@@ -162,7 +162,8 @@ namespace Necromancy
                             if (!EntityRefExtensions.Has<RaisedMinionComponent>(target.Entity, simulation))
                             {
                                 var source = ReadDamageSource(simulation, (IntPtr)(&damage->Proxy));
-                                if (source.RaisedByPlayer)
+                                // T-032: only the offline holds read this; safe mode keeps nothing outside the frame.
+                                if (source.RaisedByPlayer && !CoopSafeNow)
                                     MinionLastDamage[source.Entity.Raw] = simulation.TimeSinceStart.RawValue;
                             }
                         }
@@ -240,7 +241,8 @@ namespace Necromancy
                 }
             }
 
-            if (isRaised || useRetiredSource && !EntityRefExtensions.ExistsAndNotPendingDestruction(entity, frame))
+            // T-032: the retired-owner record is plugin state a late joiner does not have; safe mode goes by the frame alone.
+            if (!CoopSafeNow && (isRaised || useRetiredSource && !EntityRefExtensions.ExistsAndNotPendingDestruction(entity, frame)))
             {
                 var context = frame.Context;
                 if (context != null && RaisedDamageOwners.TryGetValue((context.Pointer, entity.Raw), out ulong owner) &&
