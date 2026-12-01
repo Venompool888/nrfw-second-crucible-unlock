@@ -4,10 +4,11 @@
 
 状态：待审批 → 待做 → 进行中 → 测试中 → 已合入 → 试玩验证通过；暂时放弃的工单放「搁置」，代码留在任务分支。审批通过前不动工。
 
-## 待审批（3）
+## 待审批（4）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
+| [T-030](T-030.md) | [#51](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/51) | feature | P2 | necromancy / fourth-trial | 第四试炼背誓人奖励房宝箱掉落死灵法典（预镶沃里克、回声骑士符文） |
 | [T-029](T-029.md) | [#50](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/50) | bug | P3 | necromancy | 恢复死灵起尸与普通召唤的左手抬手动作 |
 | [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） |
 | [T-022](T-022.md) | [#37](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/37) | bug | P3 | necromancy | Boss 随从跟随的收尾：`IDLE-FOLLOW` 距离按编队算，减少兜底传送 |
