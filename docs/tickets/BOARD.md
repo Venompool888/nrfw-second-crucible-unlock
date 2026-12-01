@@ -4,10 +4,11 @@
 
 状态：待审批 → 待做 → 进行中 → 测试中 → 已合入 → 试玩验证通过；暂时放弃的工单放「搁置」，代码留在任务分支。审批通过前不动工。
 
-## 待审批（2）
+## 待审批（3）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
+| [T-033](T-033.md) | [#57](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/57) | bug | P2 | broken-vow | 背誓人盾砸地的地面图案淡出后仍会周期扣血 |
 | [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） |
 | [T-022](T-022.md) | [#37](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/37) | bug | P3 | necromancy | Boss 随从跟随的收尾：`IDLE-FOLLOW` 距离按编队算，减少兜底传送 |
 
