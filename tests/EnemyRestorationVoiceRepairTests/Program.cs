@@ -33,11 +33,11 @@ pools[43] = Pool(donorAxeVoice);
 pools[5] = Pool(donorBanditVoice);
 var catalog = new EnemyRestorationCatalog { Profiles = new EnemyRestorationProfile[10] };
 var keys = new[] { "inquisitor_halberd", "inquisitor_greatsword", "inquisitor_bruiser", "keeper_greatsword",
-    "keeper_sword_shield_left", "keeper_sword_shield_right", "dead_tide_curved_sword",
+    "keeper_sword_shield_left", "inquisitor_double_daggers", "dead_tide_curved_sword",
     "dead_tide_great_curved_sword", "dead_tide_crossbow", "dead_tide_bruiser" };
-var types = new[] { 31, 118, 119, 21, 21, 21, 120, 120, 120, 121 };
+var types = new[] { 31, 118, 119, 21, 21, 31, 120, 120, 120, 121 };
 var sources = new long[] { 1084336240379028843, 3492132779696034020, 1476551916947896192,
-    3492132779696034020, 864870403553114849, 864870403553114849, 2685015411955791552,
+    3492132779696034020, 864870403553114849, 1566415545170177120, 2685015411955791552,
     3492132779696034020, 2387481653164533623, 231941218437941599 };
 for (int i = 0; i < 10; ++i) catalog.Profiles[i] = new() { Index = i, Key = keys[i], CharacterType = types[i], NpcTemplateGuid = sources[i] };
 EnemyRestorationRuntime.Catalog = catalog;
@@ -144,7 +144,7 @@ Check(ReferenceEquals(after.CustomVoiceSwitch, donorBruiser), "Resumed binding r
 // Resource-backed regression: all seven silent families have dangling shipped
 // dialogue leaf targets, while these exact source NPC families have complete
 // target/media closure. Keep simulation CharacterType intact while selecting.
-var voiceTypes = new[] { 5, 5, 47, 21, 21, 21, 5, 5, 5, 43 };
+var voiceTypes = new[] { 5, 5, 47, 21, 21, 5, 5, 5, 5, 43 };
 for (int i = 0; i < 10; ++i)
 {
     var actor = View(i, (ulong)(7000+i), null);

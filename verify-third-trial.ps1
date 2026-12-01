@@ -59,10 +59,9 @@ try {
     RunOffline 'bowgun-input-metadata' @('run','--project','tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj','-c','Release','--',$core,$audio)
     RunOffline 'third-trial-hooks' @('run','--project','tools/ThirdTrialHookAudit/ThirdTrialHookAudit.csproj','-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
     RunOffline 'ritual-jit-order' @('run','--project','tools/RitualViewJitAudit/RitualViewJitAudit.csproj','-c','Release','--',$core,(Join-Path $reportDir 'ritual-jit-order.json'),'--require-early-preflight')
-    RunSourceAudit 'curved-sword-source' 'research/third-trial/audit_r17_curved_sword.py'
-    RunSourceAudit 'r17-bindings' 'research/third-trial/check_r17_bindings.py'
+    RunSourceAudit 't038-bindings' 'research/third-trial/check_t038_bindings.py'
     $failed = @($results | Where-Object exit_code -ne 0)
-    [pscustomobject]@{utc=[DateTime]::UtcNow.ToString('o');core_sha256=(Get-FileHash -LiteralPath $core -Algorithm SHA256).Hash.ToLowerInvariant();checks=$results;passed=($failed.Count -eq 0);game_started=$false;installed=$false;game_dlls_executed=$false} |
+    [pscustomobject]@{utc=[DateTime]::UtcNow.ToString('o');core_size=(Get-Item -LiteralPath $core).Length;checks=$results;passed=($failed.Count -eq 0);game_started=$false;installed=$false;game_dlls_executed=$false} |
         ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $reportDir 'summary.json') -Encoding utf8
     if ($failed.Count -ne 0) { throw "Offline candidate checks failed: $($failed.name -join ', ')" }
     Write-Output "PASS: $($results.Count) candidate build, managed regression and PE metadata tasks; no installation or game launch."

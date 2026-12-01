@@ -15,11 +15,11 @@ namespace CrucibleUnlock
     // Owner proof and item/timeline lifecycle work live in isolated helpers.
     internal static class EnemyRestorationActionHooks
     {
-        private static int _equipFailure, _reactionFailure, _cleanupFailure, _keeperCleanupFailure, _audioFailure;
+        private static int _equipFailure, _reactionFailure, _cleanupFailure, _keeperCleanupFailure, _audioFailure, _vfxFailure;
 
         internal static void Install(PatchOwner owner)
         {
-            _equipFailure = _reactionFailure = _cleanupFailure = _keeperCleanupFailure = _audioFailure = 0;
+            _equipFailure = _reactionFailure = _cleanupFailure = _keeperCleanupFailure = _audioFailure = _vfxFailure = 0;
             Prepare(typeof(EnemyRestorationKeeperWeaponViews), nameof(EnemyRestorationKeeperWeaponViews.TryEquip));
             Prepare(typeof(EnemyRestorationKeeperWeaponViews), nameof(EnemyRestorationKeeperWeaponViews.Release));
             Prepare(typeof(EnemyRestorationReactionViews), nameof(EnemyRestorationReactionViews.TryRepair));
@@ -28,6 +28,10 @@ namespace CrucibleUnlock
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Repair));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Release));
             Prepare(typeof(EnemyRestorationAudioDiagnostics), nameof(EnemyRestorationAudioDiagnostics.ObserveEquipment));
+            Prepare(typeof(EnemyRestorationWeaponAudioRepair), nameof(EnemyRestorationWeaponAudioRepair.TryRepair));
+            Prepare(typeof(EnemyRestorationFireVfx), nameof(EnemyRestorationFireVfx.RegisterOwner));
+            Prepare(typeof(EnemyRestorationFireVfx), nameof(EnemyRestorationFireVfx.Pump));
+            Prepare(typeof(EnemyRestorationFireVfx), nameof(EnemyRestorationFireVfx.Release));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Audio));
             TrialRepairLog.Patch(owner, typeof(HumanoidEnemyView), "OnItemAssetResolved",
                 new[] { typeof(EnemyItemDataBaseAsset), typeof(bool) },
@@ -92,6 +96,14 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Audio(HumanoidEnemyView view, GameObject clone, EnemyItemDataBaseAsset item, bool mainHand)
         {
+            try { EnemyRestorationWeaponAudioRepair.TryRepair(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
+            catch (Exception error) { EnemyRestorationWeaponAudioRepair.ReportError(error); }
+            try { EnemyRestorationFireVfx.RegisterOwner(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
+            catch (Exception error)
+            {
+                if (Interlocked.Exchange(ref _vfxFailure, 1) == 0)
+                    TrialRepairLog.Write("[enemy-vfx] register error: " + error);
+            }
             try { EnemyRestorationAudioDiagnostics.ObserveEquipment(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
             catch (Exception error)
             {
@@ -133,6 +145,12 @@ namespace CrucibleUnlock
             {
                 if (Interlocked.Exchange(ref _keeperCleanupFailure, 1) == 0)
                     TrialRepairLog.Write("[enemy-animation] keeper cleanup error: " + error);
+            }
+            try { EnemyRestorationFireVfx.Release(owner); }
+            catch (Exception error)
+            {
+                if (Interlocked.Exchange(ref _cleanupFailure, 1) == 0)
+                    TrialRepairLog.Write("[enemy-vfx] cleanup error: " + error);
             }
         }
     }

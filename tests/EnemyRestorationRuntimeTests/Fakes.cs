@@ -117,7 +117,7 @@ namespace CrucibleUnlock
             {
                 if (!backend.Frame.DynamicAssetDB.Assets.ContainsKey(p.ViewGuid))
                     backend.Frame.DynamicAssetDB.Assets.Add(p.ViewGuid, new EntityViewData { Guid = new() { Value = p.ViewGuid }, Path = p.Path("view") });
-                if (p.BlockedActions.Length > 0 && !backend.Frame.DynamicAssetDB.Assets.ContainsKey(p.PrivateWeaponGuid))
+                if (p.HasPrivateWeapon && !backend.Frame.DynamicAssetDB.Assets.ContainsKey(p.PrivateWeaponGuid))
                     backend.Frame.DynamicAssetDB.Assets.Add(p.PrivateWeaponGuid, new EnemyWeaponData { Guid = new() { Value = p.PrivateWeaponGuid }, Path = p.Path("weapon") });
             }
             return backend.Frame.DynamicAssetDB.Assets.Values.ToList();
@@ -155,6 +155,20 @@ namespace CrucibleUnlock
         public static int Stops;
         public static void StopWithoutUnityReads() { ++Stops; }
     }
+    static class EnemyRestorationWeaponAudioRepair
+    {
+        public static int Stops;
+        public static void StopWithoutUnityReads() { ++Stops; }
+    }
+    static class EnemyRestorationFireVfx
+    {
+        public static bool Ready = true;
+        public static int EnsureCalls, PumpCalls, Stops;
+        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx)
+        { FakeRuntime.Reads.Read(); ++EnsureCalls; return Ready; }
+        public static void Pump() { ++PumpCalls; }
+        public static void StopWithoutUnityReads() { ++Stops; }
+    }
     static class EnemyRestorationWeaponViews
     {
         public static bool Ready;
@@ -167,7 +181,7 @@ namespace CrucibleUnlock
             for (int i = 0; i < catalog.Profiles.Length; ++i)
             {
                 var p = catalog.Profiles[i];
-                if (p.BlockedActions.Length == 0) continue;
+                if (!p.HasPrivateWeapon) continue;
                 var guid = new AssetGuid { Value = p.PrivateWeaponGuid };
                 if (!ctx.m_assetByGuid.ContainsKey(guid)) ctx.m_assetByGuid.Add(guid, weapons[i]);
                 if (!ctx.m_loadedWrappers.ContainsKey(guid)) ctx.m_loadedWrappers.Add(guid, new Il2Cpp.FakeWrapper { Guid = guid });

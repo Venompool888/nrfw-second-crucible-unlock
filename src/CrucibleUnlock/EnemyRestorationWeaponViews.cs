@@ -59,18 +59,19 @@ namespace CrucibleUnlock
                 var p = catalog.Profiles[i];
                 if (p == null || p.Index != i || string.IsNullOrWhiteSpace(p.Key))
                     throw new InvalidOperationException("Enemy weapon profile identity mismatch at index " + i);
-                if (p.BlockedActions == null || p.BlockedActions.Length == 0)
+                if (!p.HasPrivateWeapon)
                 {
                     if (weapons[i] != null) throw new InvalidOperationException("Unexpected private enemy weapon: " + p.Key);
                     continue;
                 }
                 var data = weapons[i];
-                if (p.WeaponGuid <= 0 || data == null || data.Pointer == IntPtr.Zero || data.Guid.Value != p.PrivateWeaponGuid ||
+                long sourceGuid = p.PrivateWeaponSourceGuid;
+                if (sourceGuid <= 0 || data == null || data.Pointer == IntPtr.Zero || data.Guid.Value != p.PrivateWeaponGuid ||
                     data.Path != p.Path("weapon") || ((ulong)data.Guid.Value >> 62) != 3 || !pointers.Add(data.Pointer) ||
                     !guids.Add(data.Guid.Value) || !paths.Add(data.Path))
                     throw new InvalidOperationException("Canonical enemy weapon identity mismatch: " + p.Key);
                 expected.Add(new Entry { Index = i, Key = p.Key, Path = p.Path("weapon"), Guid = p.PrivateWeaponGuid,
-                    SourceGuid = p.WeaponGuid, Data = data });
+                    SourceGuid = sourceGuid, Data = data });
             }
             if (Owners.TryGetValue(ctx.Pointer, out var owner))
             {

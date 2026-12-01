@@ -35,9 +35,9 @@ namespace CrucibleUnlock
                     return;
 
                 long itemGuid = item.AssetGuid.Value;
-                bool privateWeapon = profile.BlockedActions != null && profile.BlockedActions.Length != 0;
+                bool privateMainWeapon = profile.HasPrivateWeapon && !profile.UsesOffhandPrivateWeapon;
                 if (itemGuid != profile.WeaponGuid &&
-                    (!privateWeapon || itemGuid != profile.PrivateWeaponGuid))
+                    (!privateMainWeapon || itemGuid != profile.PrivateWeaponGuid))
                     return;
 
                 // A postfix can observe an unrelated or incomplete item callback.

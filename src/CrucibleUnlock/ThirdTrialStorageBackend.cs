@@ -95,7 +95,7 @@ namespace CrucibleUnlock
             if(raw.InteractionController.Id.Value!=0) Check(raw.InteractionController.Id.Value,Asset<InteractionControllerData>(raw.InteractionController.Id.Value),Interaction(raw.InteractionController.Id.Value));
             if(raw.Spawner.Id.Value!=0) Check(raw.Spawner.Id.Value,Asset<NpcSpawnerData>(raw.Spawner.Id.Value),Spawner(raw.Spawner.Id.Value));
             var ai=Asset<HumanoidEnemyAiControllerData>(p.ControllerGuid);
-            if(ai.Weapon.Id.Value!=(p.BlockedActions.Length>0?p.PrivateWeaponGuid:p.WeaponGuid) || ai.OffHandItem.Id.Value!=p.OffhandGuid ||
+            if(ai.Weapon.Id.Value!=p.EffectiveMainWeaponGuid || ai.OffHandItem.Id.Value!=p.EffectiveOffhandWeaponGuid ||
                 ai.Weapon.Get(_frame.Cast<IAssetResolutionContext>())?.Pointer!=Asset<EnemyWeaponData>(ai.Weapon.Id.Value).Pointer)
                 throw new InvalidOperationException("Controller weapon dependency mismatch: "+p.Key);
             if(ai.OffHandItem.Id.Value!=0 && ai.OffHandItem.Get(_frame.Cast<IAssetResolutionContext>())?.Pointer!=Asset<EnemyWeaponData>(ai.OffHandItem.Id.Value).Pointer)

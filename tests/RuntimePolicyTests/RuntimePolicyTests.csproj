@@ -13,6 +13,7 @@
     <Compile Include="..\..\src\CrucibleUnlock\BrokenVowCompletePolicy.cs" Link="BrokenVowCompletePolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\EchoCapPolicy.cs" Link="EchoCapPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationPolicies.cs" Link="EnemyRestorationPolicies.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\RitualBloodRouteData.cs" Link="RitualBloodRouteData.cs" />
     <EmbeddedResource Include="..\..\src\CrucibleUnlock\Assets\SecondBowlBlood\*" LogicalName="NRFW.SecondBowlBlood.%(Filename)%(Extension)" />
     <Compile Include="..\..\src\CrucibleUnlock\RoomReusePolicy.cs" Link="RoomReusePolicy.cs" />

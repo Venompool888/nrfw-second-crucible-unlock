@@ -317,6 +317,64 @@ internal static class Program
         changedSettings.Sources[501].ViewConfigs = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(1);
         Throws(() => Ensure(changedSettings, cat), "source settings pointer replacement fails closed");
     }
+    private static void CostumeChecks()
+    {
+        var pureCostume = new HumanoidCostumeSettings();
+        var cosmetic = new CosmeticEquipmentSettings();
+
+        // 1. Pure HumanoidCostumeSettings source reuses its configs and preserves Source prefab ref.
+        var ctx = Context(); var catalog = Catalog();
+        catalog.Profiles[0].CostumeSourceViewGuid = 601;
+        var costumeConfigs = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(1);
+        costumeConfigs[0] = pureCostume;
+        ctx.Sources.Add(601, new EntityViewDataAsset
+        {
+            AssetGuid = new AssetGuid { Value = 601 },
+            ViewConfigs = costumeConfigs,
+            ViewConfigsRef = new GuidRef<EntityViewSettingsViewData> { Id = 777 }
+        });
+        ctx.CanonicalViews[0] = new EntityViewData { Guid = new AssetGuid { Value = catalog.Profiles[0].ViewGuid }, Path = catalog.Profiles[0].Path("view") };
+        Check(Ensure(ctx, catalog), "pure costume override publishes readiness");
+        var owned = (EntityViewDataAsset)ctx.m_loadedWrappers[new AssetGuid { Value = catalog.Profiles[0].ViewGuid }];
+        Check(ReferenceEquals(owned.ViewConfigs, costumeConfigs) && owned.ViewConfigsRef.Id == 777, "pure costume settings retained with ref");
+        Check(owned.ViewPrefabRef.Guid.m_data1 == ctx.Sources[501].ViewPrefabRef.Guid.m_data1, "costume override retains native ViewPrefabRef");
+
+        // Replacing CostumeSource.ViewConfigs after registration fails closed.
+        ctx.Sources[601].ViewConfigs = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(1);
+        Throws(() => Ensure(ctx, catalog), "costume source ViewConfigs replacement fails closed");
+
+        // 2. Mixed [HumanoidCostumeSettings, CosmeticEquipmentSettings] filters out cosmetics and clears ViewConfigsRef.
+        ctx = Context(); catalog = Catalog();
+        catalog.Profiles[0].CostumeSourceViewGuid = 602;
+        var mixedConfigs = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(2);
+        mixedConfigs[0] = pureCostume;
+        mixedConfigs[1] = cosmetic;
+        ctx.Sources.Add(602, new EntityViewDataAsset
+        {
+            AssetGuid = new AssetGuid { Value = 602 },
+            ViewConfigs = mixedConfigs,
+            ViewConfigsRef = new GuidRef<EntityViewSettingsViewData> { Id = 888 }
+        });
+        Check(Ensure(ctx, catalog), "mixed costume source strips cosmetics cleanly");
+        owned = (EntityViewDataAsset)ctx.m_loadedWrappers[new AssetGuid { Value = catalog.Profiles[0].ViewGuid }];
+        Check(owned.ViewConfigs.Length == 1 && ReferenceEquals(owned.ViewConfigs[0], pureCostume) && owned.ViewConfigsRef.Id == 0,
+            "mixed costume source keeps only HumanoidCostumeSettings and clears ViewConfigsRef");
+        ctx.Sources.Remove(602);
+        Throws(() => Ensure(ctx, catalog), "lost costume source wrapper fails closed");
+
+        // 3. Costume source with zero HumanoidCostumeSettings fails closed cleanly.
+        ctx = Context(); catalog = Catalog();
+        catalog.Profiles[0].CostumeSourceViewGuid = 603;
+        var noCostumeConfigs = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<IEntityViewSettings>(1);
+        noCostumeConfigs[0] = cosmetic;
+        ctx.Sources.Add(603, new EntityViewDataAsset
+        {
+            AssetGuid = new AssetGuid { Value = 603 },
+            ViewConfigs = noCostumeConfigs
+        });
+        Throws(() => Ensure(ctx, catalog), "costume source without HumanoidCostumeSettings rejected");
+        Empty(ctx, "costume validation failure leaves caches empty");
+    }
     private static void Main()
     {
         var catalog = Catalog();
@@ -327,6 +385,7 @@ internal static class Program
         Empty(ctx, "LUT wait leaves caches empty");
         Check(UnityEngine.ScriptableObject.Created == created, "LUT wait creates no wrapper");
         RootChecks();
+        CostumeChecks();
         CanonicalChecks();
         FallbackChecks();
 
@@ -409,7 +468,12 @@ internal static class Program
 public class FakeNative
 {
     private static long next;
-    public IntPtr Pointer { get; } = new IntPtr(++next);
+    public IntPtr Pointer { get; }
+    public FakeNative()
+    {
+        Pointer = new IntPtr(System.Threading.Interlocked.Increment(ref next));
+        Il2CppInterop.Runtime.IL2CPP.ByPointer[Pointer] = this;
+    }
     public T TryCast<T>() where T : class => this as T;
 }
 public sealed class FakeDictionary<TKey, TValue> : FakeNative
@@ -444,8 +508,14 @@ namespace Il2CppInterop.Runtime.InteropTypes.Arrays
 {
     public class Il2CppReferenceArray<T> : FakeNative
     {
-        public int Length;
-        public Il2CppReferenceArray(int length) { Length = length; }
+        private readonly T[] items;
+        public int Length => items.Length;
+        public T this[int index] { get => items[index]; set => items[index] = value; }
+        public Il2CppReferenceArray(int length)
+        {
+            items = new T[length];
+            Il2CppInterop.Runtime.IL2CPP.ArraySetters[Pointer] = (i, v) => items[i] = (T)v;
+        }
     }
 }
 namespace UnityEngine
@@ -483,8 +553,29 @@ namespace Il2CppQuantum
     public interface IAssetResolutionContext { AssetObject FindAsset(AssetGuid guid); }
 }
 namespace Il2CppMoon { public struct SerializableGuid { public ulong m_data1, m_data2; } }
-namespace Il2CppInterop.Runtime { public static class Il2CppType { public static System.Type Of<T>() => typeof(T); } }
-namespace Il2CppMoon.Forsaken { public class EntityView : UnityEngine.Component { } public class HumanoidEnemyView : EntityView { } }
+namespace Il2CppInterop.Runtime
+{
+    public static class Il2CppType { public static System.Type Of<T>() => typeof(T); }
+    public static class IL2CPP
+    {
+        public static readonly Dictionary<IntPtr, object> ByPointer = new Dictionary<IntPtr, object>();
+        public static readonly Dictionary<IntPtr, Action<int, object>> ArraySetters = new Dictionary<IntPtr, Action<int, object>>();
+        public static IntPtr il2cpp_object_get_class(IntPtr obj) => obj;
+        public static int il2cpp_array_element_size(IntPtr klass) => IntPtr.Size;
+        public static void il2cpp_gc_wbarrier_set_field(IntPtr obj, IntPtr targetAddress, IntPtr value)
+        {
+            int index = checked((int)((targetAddress.ToInt64() - obj.ToInt64() - 4L * IntPtr.Size) / IntPtr.Size));
+            ArraySetters[obj](index, ByPointer[value]);
+        }
+    }
+}
+namespace Il2CppMoon.Forsaken
+{
+    public class EntityView : UnityEngine.Component { }
+    public class HumanoidEnemyView : EntityView { }
+    public class HumanoidCostumeSettings : FakeNative, Il2Cpp.IEntityViewSettings { }
+    public class CosmeticEquipmentSettings : FakeNative, Il2Cpp.IEntityViewSettings { }
+}
 namespace Il2CppMoon.Pooling
 {
     public class PoolingSystem : FakeNative
@@ -510,7 +601,11 @@ namespace Il2Cpp
         public static Func<AssetGuid, AssetObject> Resolve;
         public AssetObject AssetObject => Resolve(AssetGuid);
     }
-    public interface IEntityViewSettings { }
+    public interface IEntityViewSettings
+    {
+        IntPtr Pointer { get; }
+        T TryCast<T>() where T : class;
+    }
     public class EntityViewSettingsViewData { }
     public struct GuidRef<T> { public long Id; public SerializableGuid Namespace; }
     public class EntityViewDataAsset : AssetBase
