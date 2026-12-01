@@ -85,7 +85,9 @@ var entranceFields = new[]
     (Type: Q + "AiControllerComponent", Field: "IsDisabled", FieldType: Q + "QBoolean", Offset: 0x14),
     (Type: Q + "DamageResolverComponent", Field: "IgnoreDamage", FieldType: Q + "QBoolean", Offset: 0),
 };
-var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).Concat(entranceFields).ToLookup(field => field.Type);
+// T-013 round 2: only the offset is checked (the field type is the generated flags enum).
+var assistFields = new[] { (Type: "Il2CppQuantum.HeroComponent", Field: "Flags", FieldType: "", Offset: 0) };
+var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).Concat(entranceFields).Concat(assistFields).ToLookup(field => field.Type);
 var layouts = new HashSet<(string Type, string Field, string FieldType, int Offset)>();
 var explicitLayouts = new HashSet<string>();
 var types = new HashSet<string>();
@@ -629,6 +631,32 @@ foreach (var (type, name, result, parameters) in new[]
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == (name == "GetComponentIndex") &&
         string.Join(",", m.Args) == parameters) == 1, $"nav call {type}.{name}({parameters}) -> {result}");
 Check(bases.TryGetValue("Il2CppQuantum.Frame", out var frameBase) && frameBase == "Il2CppQuantum.Core.FrameBase", "Frame derives from FrameBase (non-generic Has/GetPointer)");
+// T-013 round 2: assist teleport reads HeroComponent.Flags (bit 0x4000 = IsSelfInCombat, native getter 0x05B2FF20)
+// and HealthComponent Amount / MaxAmount (native +0x10 / +0x40) through the same non-generic index path.
+foreach (var (type, name, result) in new[]
+{
+    ("Il2CppQuantum.HeroComponent", "get_IsSelfInCombat", "System.Boolean"),
+    ("Il2CppQuantum.HealthComponent", "get_Amount", "Il2CppPhoton.Deterministic.FP"),
+    ("Il2CppQuantum.HealthComponent", "get_MaxAmount", "Il2CppPhoton.Deterministic.FP"),
+})
+    Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && !m.Static && m.Args.Length == 0) == 1,
+        $"assist read {type}.{name} -> {result}");
+Check(layouts.Any(l => l.Type == "Il2CppQuantum.HeroComponent" && l.Field == "Flags" && l.Offset == 0), "HeroComponent.Flags is the first field (combat bit read at +0)");
+{
+    var rings = NecromancyPolicy.AssignRings(new (ulong Id, double BaseRadius, double Spacing)[] { (7, 2, 1.5), (3, 2, 0.5), (5, 2, 0.5), (9, 2, 0) });
+    Check(rings.Count == 3 && rings[3] == 2 && rings[5] == 3 && rings[7] == 5 && !rings.ContainsKey(9),
+        "spacing rings: small personal radius innermost, one ring each, spacing 0 left alone");
+    Check(NecromancyPolicy.EffectiveRing(1, 2, 5) == 2 && NecromancyPolicy.EffectiveRing(3.5, 2, 5) == 3.5 && NecromancyPolicy.EffectiveRing(9, 2, 5) == 5,
+        "spacing ring only pulls inward");
+    var far = new (double Distance, bool Near, bool Fighting, bool Eligible)[] { (20, false, true, true), (12, false, false, true) };
+    var busy = new (double Distance, bool Near, bool Fighting, bool Eligible)[] { (20, false, true, true), (12, false, true, true) };
+    Check(NecromancyPolicy.ChooseAssist(true, 0.9, 0.5, far, 100, 6) == (1, AssistReason.IdleMinion) &&
+          NecromancyPolicy.ChooseAssist(true, 0.9, 0.5, busy, 100, 6) == (-1, AssistReason.None) &&
+          NecromancyPolicy.ChooseAssist(true, 0.4, 0.5, busy, 100, 6) == (1, AssistReason.LowHealth) &&
+          NecromancyPolicy.ChooseAssist(false, 0.1, 0.5, far, 100, 6) == (-1, AssistReason.None) &&
+          NecromancyPolicy.ChooseAssist(true, 0.1, 0.5, far, 2, 6) == (-1, AssistReason.None),
+        "assist teleport: idle minion at once, fighting minion only under the health threshold, never out of combat or inside the cooldown");
+}
 Check(NecromancyPolicy.InHoldRange(59, 7.9, 60, 8) && !NecromancyPolicy.InHoldRange(61, 0, 60, 8) && !NecromancyPolicy.InHoldRange(10, -8.1, 60, 8) &&
       NecromancyPolicy.InHoldRange(55, 30, 60, 0), "hold range: horizontal <= teleport distance and |dy| <= max dy (0 = no limit)");
 // T-010 summon swap: field types the plugin writes, and the setting/limit rules.
@@ -765,7 +793,10 @@ using (var pe = new PEReader(s))
         ("AfterBossDescription", "Void", new[] { "Il2Cpp.HeroItemDataAsset", "System.String&" }),
         ("AfterRaiseExecute", "Void", new[] { Frame, Entity, Q + "RaiseMinionActionData", "System.Boolean" }),
         ("AfterMinionSpawned", "Void", new[] { Entity, Guid }),
-        ("BeforeTargetStillValid", "System.Boolean", new[] { Entity, "System.Boolean&" }),
+        // T-013 round 2: the prefix also reads the frame and the target (assist retarget); the formation-slot
+        // postfix rewrites the slot of a ringed minion.
+        ("BeforeTargetStillValid", "System.Boolean", new[] { Frame, Entity, Entity, "System.Boolean&" }),
+        ("AfterFormationSlot", "Void", new[] { Frame, Entity, Entity, "System.Int32&" }),
         ("BeforeCodexParryStart", "Void", new[] { "Il2CppMoon.Forsaken.ParryActionView" }),
     })
     {
@@ -805,6 +836,13 @@ using (var pe = new PEReader(s))
     Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("NavMeshTrackerComponent"))),
         "plugin has no generic instantiation over NavMeshTrackerComponent");
     Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
+    // T-013 round 2: owner health is read through the component index only; a managed generic over HealthComponent
+    // threw in play (T-015 0.18.2 / 0.18.3).
+    Check(userStrings.Any(u => u.StartsWith("minion ASSIST-TELEPORT ")) && userStrings.Any(u => u.StartsWith("minion SPACING ")) &&
+          userStrings.Contains("HeroComponent") && userStrings.Contains("HealthComponent"),
+        "plugin has the spacing rings and the assist teleport (component index path)");
+    Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("HealthComponent"))),
+        "plugin has no generic instantiation over HealthComponent");
     foreach (string shaderProp in new[] { "_EffectRimPower", "_EffectOpacity", "_EffectMaskLocalY", "_EffectMaskUV", "_EffectMaskUV2", "pooled_prefab_a1b6718c86a42414da2a92e41674369a", "_TintColor" })
         Check(userStrings.Contains(shaderProp), "plugin resolves look shader/vfx string '" + shaderProp + "'");
     foreach (var (type, name, sig) in new[] {
