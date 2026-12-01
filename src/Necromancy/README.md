@@ -83,7 +83,7 @@ minion_profile_overrides = ""
 - **独立副手装备**：从治疗宝典克隆独立的 `WeaponStaticData`、5 张 `InstanceDataStorage` 查表记录及不带 0 号「治疗」格的 `RuntimeArmament`；发件时为白色（`White`，0.22.0-t025.4 起；之前是金色）、等级 1、0/1 宝石槽、1/4 附魔，2/3 号槽预装沃里克与回声骑士召唤符文，1/4 号槽留空。
 - **自定义图标与标题**：读取 `UserData/NRFWNecromancyBossRunes/necromancy_codex.png`（`512×512` 透明底 PNG），并深度克隆 `HeroItemDataAsset.ItemNameMsg` 覆盖标题为「死灵法典 / Necromancy Codex」，避免与治疗宝典共用 `LocalizedMessage` 资产。
 - **视图与弹反动作修复**：通过 `ViewsLookup` 映射音频与 `tomeOfHealingView.prefab`，并在 `ParryActionView.OnStartView` 补全原本丢失 `FieldID=0` DataLink 的 `MoonReference<MoonAnimator>` 解析，恢复右手持书挥击弹反动画。
-- **获取方式**（T-030，`0.24.0-t030.1` 起）：打败第四试炼的背誓人后进奖励房，那只特殊大箱（出独特武器的那只）里多一本白色死灵法典，已镶好沃里克和回声骑士符文。每个角色只出一次：法典从箱子里拿走后，`granted_boss_runes` 记 `角色:@codex-chest`；开了箱但没拿就离开不记，下次通关还会出。只认 CrucibleUnlock 的第四试炼私有路线，第二试炼的奖励房不出；箱子原来的战利品照出。开关 `codex_in_fourth_trial_chest`（默认开）。日志看 `boss-runes CODEX chest:`。
+- **获取方式**（T-030，`0.25.0` 起）：打败第四试炼的背誓人后进奖励房，那只特殊大箱（出独特武器的那只）里多一本白色死灵法典，已镶好沃里克和回声骑士符文。每个角色只出一次：法典从箱子里拿走后，`granted_boss_runes` 记 `角色:@codex-chest`；开了箱但没拿就离开不记，下次通关还会出。只认 CrucibleUnlock 的第四试炼私有路线，第二试炼的奖励房不出；箱子原来的战利品照出。开关 `codex_in_fourth_trial_chest`（默认开）。日志看 `boss-runes CODEX chest:`。
 - **旧的自动发放**：`codex_auto_grant`（默认关）打开后，才会像以前那样进世界时给 `boss_tome_character` 指定的角色直接发 1 本（记 `角色:@codex`，没有法典时退回治疗宝典记 `@tome`）。已经在背包里的法典不受影响。卸载插件后存档中该自制物品无法解析，请保留备份。
 
 ### 附魔商店、任意武器与宝典／法典（T-025）
@@ -95,7 +95,7 @@ minion_profile_overrides = ""
 - **存档风险**：没卖掉的库存会存进世界档。某枚 Boss 符文还在她店里时，不要关闭它或卸载插件：读档时商店库存遇到未注册的物品会抛异常，是否整档读不出未验证。先备份世界档。
 - **法典是白板**（0.22.0-t025.4 起，维护者要求）：新发的死灵法典和 Boss 宝典用白色品质。存档里旧版本发的金色法典，进入世界约 5 秒后用游戏自带的 `EnchantmentsAPI.TryChangeItemRarity` 改成白色（它写 `ItemComponent.Rarity` 并按新品质重掷附魔，不动符文槽），日志 `boss-runes CODEX plain: entity=… rarity 3 -> 0 changed=True`。每次进入世界只处理背包里找到的第一本。金色锁的放行补丁保留，给金色治疗宝典和没改成功的法典兜底。
 - **界面排序表**（0.22.0-t025.4 起）：商店、背包和图鉴的排序都调 `InventoryHelper.GetItemTypeOrderNumber`，它查一张启动时按原版物品清单建好的表，表里没有的物品直接抛 `KeyNotFoundException`。0.22.0-t025.3 把 Boss 符文放上埃莉诺货架后，她的购买页整页不显示就是这个原因。现在每枚注册好的 Boss 符文按原版起尸符文的序号、法典按治疗宝典的序号补进这张表（日志 `boss-runes item order: added=…`）。**货架上的 Boss 符文已经存进世界档**，所以换成不含本单的插件版本（包括 `main` 和其他工单的测试版）时，她的购买页会一直是空的。- **符文名称与提示框标题**（0.22.0-t025.5 起）：21 枚 Boss 符文的中文名称和描述改为维护者定稿的版本，描述是「形容 + 换行 + 作用」两行。物品提示框读包装的 `ItemNameMsg`，原版起尸符文没有这条，克隆出的符文标题曾显示 `RAISEMINION(CLONE)`；现在每枚符文从治疗宝典克隆一条自己的名称消息（日志 `boss-runes NAME-MSG set on …`）。
-- 起尸施法动作只有一个长杖用的抬手（`castWall`），在剑、斧、弓上播放是否正常要试玩确认。
+- T-029 从原版起尸与复生共用的 `castWall` 恢复玩家左手抬手。在英雄动画层识别实际施放的起尸与普通 Boss 召唤动作，原生未起播时补上同一片段。试玩可用 `raise castWall NATIVE` 与 `START` 对照播放路径。步战回声骑士使用 T-018 演出。
 - **后装钩子只在主菜单装**（0.22.0-t025.3 起）：Boss 名字、法典招架和符文界面这 5 个钩子，在游戏首帧后约 8 秒、还没进任何世界时一次装好（日志 `late hooks installing at main menu`）。装原生钩子会短暂冻结其他线程；0.22.0-t025.2 在进世界约 1 秒时装，模拟线程正停在 CrucibleUnlock 的 `StatsComponent.GetStat` 跳板里，被挪回 `GetStat+5` 后执行到半截指令，游戏以 `0xc000001d` 退出（两次必现）。如果启动后 8 秒内就进了世界，这次运行不装（日志 `late hooks SKIPPED`），名字、招架和宝典／法典镶嵌都不生效，重开游戏即可。
 
 ### Boss 召唤出场（T-018）

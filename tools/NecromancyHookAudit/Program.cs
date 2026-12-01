@@ -93,7 +93,14 @@ var entranceFields = new[]
 };
 // T-013 round 2: only the offset is checked (the field type is the generated flags enum).
 var assistFields = new[] { (Type: "Il2CppQuantum.HeroComponent", Field: "Flags", FieldType: "", Offset: 0) };
-var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).Concat(entranceFields).Concat(assistFields).ToLookup(field => field.Type);
+var castFields = new[]
+{
+    (Type: Q + "ActionComponent", Field: "CurrentExecutionRequestId",
+        FieldType: Q + "ActionComponent+_CurrentExecutionRequestId_e__FixedBuffer", Offset: 0x14),
+    (Type: Q + "ActionComponent+_CurrentExecutionRequestId_e__FixedBuffer", Field: "FixedElementField",
+        FieldType: "System.Int32", Offset: 0),
+};
+var checkedFields = layoutFields.Concat(roarFields).Concat(bossFields).Concat(lookEnumMembers).Concat(entranceFields).Concat(assistFields).Concat(castFields).ToLookup(field => field.Type);
 var layouts = new HashSet<(string Type, string Field, string FieldType, int Offset)>();
 var explicitLayouts = new HashSet<string>();
 var types = new HashSet<string>();
@@ -659,6 +666,24 @@ foreach (var (type, name, result) in new[]
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && !m.Static && m.Args.Length == 0) == 1,
         $"assist read {type}.{name} -> {result}");
 Check(layouts.Any(l => l.Type == "Il2CppQuantum.HeroComponent" && l.Field == "Flags" && l.Offset == 0), "HeroComponent.Flags is the first field (combat bit read at +0)");
+// T-029 reads the live action request and plays only the local hero's missing view animation.
+foreach (var field in castFields)
+    Check(layouts.Contains(field), $"cast layout {field.Type}.{field.Field} at +0x{field.Offset:x}");
+const string CastState = "Il2CppMoon.IActiveAnimation";
+foreach (var (type, name, result, parameters) in new[]
+{
+    (Q + "ActionComponent", "get_ActionLayerData", Q + "AssetRefActionData", ""),
+    (Q + "ActionComponent", "GetData", Q + "ActionData", Frame + ",System.Int32"),
+    ("Il2Cpp.QuantumAnimationDataAsset", "get_SourceAnim", "Il2CppMoon.ClipAnimation", ""),
+    ("Il2CppMoon.MoonAnimator", "GetActiveAnimation", CastState, "Il2CppMoon.IAnimation"),
+    ("Il2CppMoon.MoonAnimator", "Play", CastState,
+        "Il2CppMoon.IAnimation,System.Int32,Il2CppSystem.Func`1<System.Boolean>,Il2CppSystem.Nullable`1<Il2CppMoon.MoonAnimatorLayerName>,Il2CppSystem.Action"),
+    (CastState, "get_IsScheduledOrPlaying", "System.Boolean", ""),
+    (CastState, "set_Time", "Void", "System.Single"),
+    (CastState, "RequestStop", "Void", ""),
+})
+    Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && !m.Static &&
+        string.Join(",", m.Args) == parameters) == 1, $"cast call {type}.{name}({parameters}) -> {result}");
 {
     var rings = NecromancyPolicy.AssignRings(new (ulong Id, double BaseRadius, double Spacing)[] { (7, 2, 1.5), (3, 2, 0.5), (5, 2, 0.5), (9, 2, 0) });
     Check(rings.Count == 3 && rings[3] == 2 && rings[5] == 3 && rings[7] == 5 && !rings.ContainsKey(9),

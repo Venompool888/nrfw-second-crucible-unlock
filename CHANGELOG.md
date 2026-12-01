@@ -1,14 +1,19 @@
 # Version history
 
-## Build infrastructure — 2026-12-01
-
-- T-019: `NRFWMods.sln` builds all 32 projects; `Directory.Build.props` holds the shared compile settings and stamps `GitBranch` / `GitCommit` assembly metadata. `verify-local.ps1` finds `./.dotnet/dotnet.exe` by itself and no longer runs the release-package hash gate. `.github/workflows/ci.yml` runs the 24 vendor-free test suites on pushes to `main` and on pull requests. `RitualTemplateDiscoveryTests` and `ThirdTrialPresentationTests` compile again (they lacked `FourthTrialPolicy.cs` since T-027).
-
-## Necromancy 0.24.0-t030.1 (T-030 branch test build, not on main) — 2026-12-01
+## Necromancy 0.25.0 — 2026-12-01
 
 - T-030: The Necromancy Codex is found in the fourth trial's final reward chest (the special chest of the reward room after the Broken Vow), White, with Warrick and the Echo Knight socketed, once per character. The plugin adds it to the chest's own inventory right after the native `LinkedContainerData.Interact` has generated the chest loot, only when the run's source playlist is CrucibleUnlock's private fourth-trial playlist; the shared loot source asset is not edited, so the second trial's reward room is unchanged. `granted_boss_runes` records `character:@codex-chest` once the Codex has left the chest; a Codex left behind is offered again on the next clear. Setting `codex_in_fourth_trial_chest` (default on).
 - T-030: The straight-to-bag Codex grant on entering the world is off by default (`codex_auto_grant`, default off; `boss_tome_character` only matters with it on). A Codex already in a bag is kept.
-- T-030: `NecromancyBossRuneTests` 149 cases; `NecromancyHookAudit` checks the new hook and callback, `LootContainerComponent.Roll` and the container / dungeon calls.
+- T-030: `NecromancyBossRuneTests` 152 cases; `NecromancyHookAudit` checks the new hook and callback, `LootContainerComponent.Roll` and the container / dungeon calls.
+
+## Necromancy 0.24.1 — 2026-12-01
+
+- T-029 restores the original left-hand `castWall` animation for Raise Minion, Revive, and standard Boss summon runes. The Echo Knight rune keeps its dedicated entrance.
+- The offline input metadata audit reports its PE checks without computing DLL hashes.
+
+## Build infrastructure — 2026-12-01
+
+- T-019: `NRFWMods.sln` builds all 32 projects; `Directory.Build.props` holds the shared compile settings and stamps `GitBranch` / `GitCommit` assembly metadata. `verify-local.ps1` finds `./.dotnet/dotnet.exe` by itself and no longer runs the release-package hash gate. `.github/workflows/ci.yml` runs the 24 vendor-free test suites on pushes to `main` and on pull requests. `RitualTemplateDiscoveryTests` and `ThirdTrialPresentationTests` compile again (they lacked `FourthTrialPolicy.cs` since T-027).
 
 ## Necromancy 0.24.0 — 2026-12-01
 

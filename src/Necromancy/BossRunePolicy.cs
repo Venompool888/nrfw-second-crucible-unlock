@@ -25,6 +25,10 @@ namespace Necromancy
         internal const double DefaultHealthScale = 0.05, MinHealthScale = 0.01, MaxHealthScale = 1.0;
         internal const string TomeGrantKey = "@tome";   // not a valid rule key, so it cannot clash with a rune grant
 
+        internal static bool ShouldRestoreRaiseCast(long action, BossRuneRule rule) =>
+            action == NecromancyPolicy.RaiseMinionAction || action == NecromancyPolicy.ReviveAction ||
+            (rule?.Enabled == true && rule.ActionGuid == action && rule.Key != "echo_knight");
+
         // T-025: Quantum.WeaponClass values a Boss rune fits when boss_runes_any_weapon is on. Every real
         // weapon class; left out: None=0 (shields, lantern and tome are all Class=None), Unarmed=19,
         // Torch=26 (off-hand light), 28 (unassigned). Eleanor's rune screen reads CompatibleClasses

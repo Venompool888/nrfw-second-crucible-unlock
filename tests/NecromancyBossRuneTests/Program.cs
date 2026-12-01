@@ -61,6 +61,18 @@ internal static class Program
               (unchecked((long)0xC000543031350001UL), unchecked((long)0xC000543031350002UL), unchecked((long)0x8000543031350003UL)), "Warrick I/A/L");
         Check((defaults[1].ItemGuid, defaults[1].ActionGuid, defaults[1].ItemDataGuid) ==
               (unchecked((long)0xC000543031350011UL), unchecked((long)0xC000543031350012UL), unchecked((long)0x8000543031350013UL)), "Echo Knight I/A/L");
+        Check(BossRunePolicy.ShouldRestoreRaiseCast(22455697660660456, null) &&
+              BossRunePolicy.ShouldRestoreRaiseCast(943531419627853566, null),
+              "T-029: both shipped corpse-raising actions use the left-hand cast");
+        Check(defaults.Where(r => BossRunePolicy.ShouldRestoreRaiseCast(r.ActionGuid, r)).Select(r => r.Slot)
+                  .SequenceEqual(new[] { 0 }.Concat(Enumerable.Range(2, 19))),
+              "T-029: the T-018 Echo Knight rune is the sole default Boss cast excluded");
+        Check(!BossRunePolicy.ShouldRestoreRaiseCast(2754443711296488034, null) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(203502697017737707, null) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(defaults[0].ItemGuid, defaults[0]) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(defaults[0].ActionGuid, null) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(defaults[0].ActionGuid, defaults[0] with { Enabled = false }),
+              "T-029: healing, the special entrance action and absent or inactive rune actions are excluded");
         foreach (var (field, value) in new[] { ("key", "\"one\""), ("slot", "0"), ("key", "\"UPPER\""), ("key", "\"a-b\""), ("key", "\"\""),
                      ("key", "\"\\uD800\""), ("slot", "-1"), ("slot", "256"), ("slot", "1.5"), ("slot", "null"), ("npc", "0"), ("npc", "-1"), ("npc", "1.5"),
                      ("max_active", "0"), ("max_active", "6"), ("max_active", "false"), ("enabled", "7"),

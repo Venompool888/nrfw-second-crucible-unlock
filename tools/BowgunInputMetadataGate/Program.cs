@@ -3,7 +3,6 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Reflection.Emit;
 using System.Reflection.Metadata.Ecma335;
-using System.Security.Cryptography;
 
 // Inspect PE metadata only. Never load an inspected assembly or game DLL.
 int checks=0;
@@ -107,4 +106,3 @@ while (pending.Count>0)
 }
 Check(blocked.Count==0,"Input callback reaches main-thread view API: "+string.Join(", ",blocked));
 Console.WriteLine($"{checks} input CLR metadata checks; 0 failures");
-foreach (var path in args) Console.WriteLine(Path.GetFileName(path)+" SHA256 "+Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant());
