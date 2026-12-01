@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Arsenal;
+
+internal static class Program
+{
+    private static int _failures;
+
+    private static void Check(bool condition, string message)
+    {
+        if (condition) Console.WriteLine("PASS: " + message);
+        else { Console.WriteLine("FAIL: " + message); _failures++; }
+    }
+
+    private static int Main()
+    {
+        TestCatalogCountsAndGuidUniqueness();
+        TestStrippedAssetGuidsZeroIntersection();
+        TestShieldRuneCompatibility();
+        TestVendorBucketingAndModuleToggles();
+        TestTextOverrides();
+        TestHookContracts();
+        Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    private static void TestCatalogCountsAndGuidUniqueness()
+    {
+        Check(ArsenalCatalog.Version == "0.1.0-t047.1", "plugin version matches 0.1.0-t047.1");
+        Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
+        Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
+        Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
+        Check(ArsenalCatalog.BleedEnchantments.Length == 3, "3 bleed enchantments defined");
+        Check(ArsenalCatalog.Vendors.Length == 4, "4 Sacrament vendors defined");
+
+        var allShoppable = ArsenalPolicy.GetAllShoppableItems();
+        Check(allShoppable.Count == 82, "82 total shoppable items (11+9+4+7+4+1+6+3+26+2+7+2)");
+
+        // Unique shoppable item GUIDs
+        var itemGuids = new HashSet<long>();
+        foreach (var item in allShoppable)
+            Check(item.ItemGuid > 0 && itemGuids.Add(item.ItemGuid), $"unique positive item GUID {item.Key}={item.ItemGuid}");
+
+        // Unique keys across all shoppable items
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in allShoppable)
+            Check(keys.Add(item.Key), $"unique item key {item.Key}");
+
+        // Unique action GUIDs across all 20 runes (no collision with item GUIDs)
+        var actionGuids = new HashSet<long>();
+        foreach (var r in ArsenalCatalog.ShieldRunes)
+            Check(r.ActionGuid > 0 && actionGuids.Add(r.ActionGuid) && !itemGuids.Contains(r.ActionGuid), $"unique shield action GUID {r.Key}");
+        foreach (var r in ArsenalCatalog.PlugAndPlayRunes)
+            Check(r.ActionGuid > 0 && actionGuids.Add(r.ActionGuid) && !itemGuids.Contains(r.ActionGuid), $"unique plug-and-play action GUID {r.Key}");
+
+        // Unique vendor stock table & restock activity GUIDs across all 4 vendors
+        var vendorGuids = new HashSet<long>();
+        foreach (var v in ArsenalCatalog.Vendors)
+        {
+            Check(v.StockTables.Length == 4, $"{v.Key} has 4 independent stock tables (L1/L4/L5/L6)");
+            Check(v.RestockActivities.Length == 6, $"{v.Key} has 6 restock activities (L1-L6)");
+            foreach (var (_, t) in v.StockTables) Check(vendorGuids.Add(t), $"unique stock table GUID {v.Key}:{t}");
+            foreach (var (_, a) in v.RestockActivities) Check(vendorGuids.Add(a), $"unique restock activity GUID {v.Key}:{a}");
+        }
+
+        // Verify shield rune counts by tier: 4 Great, 5 Medium, 2 Light
+        Check(ArsenalCatalog.ShieldRunes.Count(r => r.RequiredShieldType == ArsenalCatalog.ShieldTypeGreat) == 4, "4 Great Shield runes");
+        Check(ArsenalCatalog.ShieldRunes.Count(r => r.RequiredShieldType == ArsenalCatalog.ShieldTypeMedium) == 5, "5 Medium Shield runes");
+        Check(ArsenalCatalog.ShieldRunes.Count(r => r.RequiredShieldType == ArsenalCatalog.ShieldTypeLight) == 2, "2 Light Shield runes");
+
+        // Verify arrow compatibility fix and frostBlade/curse Focus cost fix
+        var arrow = ArsenalCatalog.PlugAndPlayRunes.Single(r => r.Key == "rune_arrow");
+        Check(arrow.CompatibleClassesOverride != null && arrow.CompatibleClassesOverride.SequenceEqual(new[] { 20, 21 }), "arrow patched to Bow/Greatbow [20, 21]");
+        var frostBlade = ArsenalCatalog.PlugAndPlayRunes.Single(r => r.Key == "rune_frostBlade");
+        Check(frostBlade.FocusCostOverride == 50, "frostBlade Focus cost override is 50");
+        var curse = ArsenalCatalog.PlugAndPlayRunes.Single(r => r.Key == "rune_curse");
+        Check(curse.FocusCostOverride == 25, "curse Focus cost override is 25");
+    }
+
+    private static void TestStrippedAssetGuidsZeroIntersection()
+    {
+        string fixturePath = Path.Combine(AppContext.BaseDirectory, "stripped_guids_22928553.json");
+        Check(File.Exists(fixturePath), "StrippedAssetGuidsSet fixture present");
+        if (!File.Exists(fixturePath)) return;
+
+        var stripped = JsonSerializer.Deserialize<long[]>(File.ReadAllText(fixturePath))!.ToHashSet();
+        Check(stripped.Count == 4475, "StrippedAssetGuidsSet has all 4475 public/22928553 GUIDs");
+
+        // Negative control: known stripped item boleinPolearm (1058171437415247066) MUST be in stripped set
+        const long boleinPolearm = 1058171437415247066L;
+        Check(stripped.Contains(boleinPolearm), "negative control: boleinPolearm is detected in StrippedAssetGuidsSet");
+
+        // Zero intersection with every managed item, action, enchantment, and vendor GUID
+        var allGuids = new List<(string Label, long Guid)>();
+        foreach (var item in ArsenalPolicy.GetAllShoppableItems()) allGuids.Add((item.Key, item.ItemGuid));
+        foreach (var r in ArsenalCatalog.ShieldRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
+        foreach (var r in ArsenalCatalog.PlugAndPlayRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
+        foreach (var e in ArsenalCatalog.BleedEnchantments) allGuids.Add((e.Key, e.EnchantmentGuid));
+        allGuids.Add(("bleedInfusion", ArsenalCatalog.BleedInfusionModifierGuid));
+        foreach (var v in ArsenalCatalog.Vendors)
+        {
+            foreach (var (lvl, t) in v.StockTables) allGuids.Add(($"{v.Key}.tableL{lvl}", t));
+            foreach (var (lvl, a) in v.RestockActivities) allGuids.Add(($"{v.Key}.actL{lvl}", a));
+        }
+
+        var hits = allGuids.Where(x => stripped.Contains(x.Guid)).ToList();
+        Check(hits.Count == 0, $"0 intersection with StrippedAssetGuidsSet across {allGuids.Count} catalog GUIDs");
+        foreach (var h in hits) Console.WriteLine($"  STRIPPED COLLISION: {h.Label} = {h.Guid}");
+    }
+
+    private static void TestShieldRuneCompatibility()
+    {
+        long greatRune = 4573976572552600279L; // pushBack (Great)
+        long medRune = 181307658755416007L;    // charge (Medium)
+        long lightRune = 756428970821212210L;  // shieldSmash (Light)
+        long nonShieldRune = 704992378633742206L; // tremorSlam
+
+        // Positive cases: exact tier matching (allowAnyShield = false)
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(greatRune, 0, ArsenalCatalog.ShieldTypeGreat, true, false, out bool ok) && ok,
+            "Great shield accepts Great shield rune");
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(medRune, 0, ArsenalCatalog.ShieldTypeMedium, true, false, out ok) && ok,
+            "Medium shield accepts Medium shield rune");
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(lightRune, 0, ArsenalCatalog.ShieldTypeLight, true, false, out ok) && ok,
+            "Light shield accepts Light shield rune");
+
+        // Negative cases: cross-tier mismatch when allowAnyShield = false
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(greatRune, 0, ArsenalCatalog.ShieldTypeLight, true, false, out ok) && !ok,
+            "Light shield rejects Great shield rune in strict mode");
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(medRune, 0, ArsenalCatalog.ShieldTypeGreat, true, false, out ok) && !ok,
+            "Great shield rejects Medium shield rune in strict mode");
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(lightRune, 0, ArsenalCatalog.ShieldTypeMedium, true, false, out ok) && !ok,
+            "Medium shield rejects Light shield rune in strict mode");
+
+        // Positive cross-tier when allowAnyShield = true
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(greatRune, 0, ArsenalCatalog.ShieldTypeLight, true, true, out ok) && ok,
+            "Light shield accepts Great shield rune when allowAnyShield=true");
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(lightRune, 0, ArsenalCatalog.ShieldTypeGreat, true, true, out ok) && ok,
+            "Great shield accepts Light shield rune when allowAnyShield=true");
+
+        // Negative cases: bows, greatbows, swords, classless non-shields (lantern/tome) MUST ALWAYS BE REJECTED even if allowAnyShield=true
+        foreach (var rune in ArsenalCatalog.ShieldRunes)
+        {
+            Check(ArsenalPolicy.TryEvaluateRuneCompatibility(rune.ItemGuid, ArsenalCatalog.WeaponClassBow, 0, true, true, out ok) && !ok,
+                $"Bow rejects shield rune {rune.Key}");
+            Check(ArsenalPolicy.TryEvaluateRuneCompatibility(rune.ItemGuid, ArsenalCatalog.WeaponClassGreatbow, 0, true, true, out ok) && !ok,
+                $"Greatbow rejects shield rune {rune.Key}");
+            Check(ArsenalPolicy.TryEvaluateRuneCompatibility(rune.ItemGuid, 1, 0, true, true, out ok) && !ok,
+                $"StraightSword rejects shield rune {rune.Key}");
+            Check(ArsenalPolicy.TryEvaluateRuneCompatibility(rune.ItemGuid, 0, 0, true, true, out ok) && !ok,
+                $"Classless non-shield (tome/lantern) rejects shield rune {rune.Key}");
+        }
+
+        // Negative case: bow carrying bogus shieldType still rejected because weaponClass != None
+        Check(ArsenalPolicy.TryEvaluateRuneCompatibility(greatRune, ArsenalCatalog.WeaponClassBow, ArsenalCatalog.ShieldTypeGreat, true, true, out ok) && !ok,
+            "Weapon with non-zero WeaponClass rejects shield rune even if shieldType non-zero");
+
+        // Pass-through for non-shield runes and disabled feature toggle
+        Check(!ArsenalPolicy.TryEvaluateRuneCompatibility(nonShieldRune, 0, ArsenalCatalog.ShieldTypeGreat, true, true, out _),
+            "Non-shield rune does not trigger shield compatibility override");
+        Check(!ArsenalPolicy.TryEvaluateRuneCompatibility(greatRune, 0, ArsenalCatalog.ShieldTypeGreat, false, true, out _),
+            "Disabled enable_shield_runes does not override compatibility");
+    }
+
+    private static void TestVendorBucketingAndModuleToggles()
+    {
+        var allOn = new ArsenalConfig();
+        var eleanor = ArsenalPolicy.GetVendorItems(VendorBucket.Eleanor, allOn);
+        var fillmore = ArsenalPolicy.GetVendorItems(VendorBucket.Fillmore, allOn);
+        var mira = ArsenalPolicy.GetVendorItems(VendorBucket.MiraAndMeri, allOn);
+        var markos = ArsenalPolicy.GetVendorItems(VendorBucket.Markos, allOn);
+
+        Check(eleanor.Count == 29, $"Eleanor gets 29 items (11 shield + 9 plug runes + 7 clear gems + 2 spikes), actual={eleanor.Count}");
+        Check(fillmore.Count == 25, $"Fillmore gets 25 items (4 quivers + 7 shields + 4 gauntlets + 1 greataxe + 6 bows + 3 lights), actual={fillmore.Count}");
+        Check(mira.Count == 26, $"Mira & Meri gets 26 items (6x4 armor sets + 2 loose), actual={mira.Count}");
+        Check(markos.Count == 2, $"Markos gets 2 items (blood/poison bomb), actual={markos.Count}");
+        Check(markos.All(x => x.Count == 5), "Bombs stock in stacks of 5");
+
+        // Zero cross-vendor overlaps
+        var seen = new HashSet<long>();
+        foreach (var entry in eleanor.Concat(fillmore).Concat(mira).Concat(markos))
+            Check(seen.Add(entry.ItemGuid), $"no cross-vendor overlap for {entry.Key}");
+        Check(seen.Count == 82, "82 distinct items across all 4 vendors");
+
+        // Negative toggle tests: disabling each module removes ONLY that module's items
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.Eleanor, allOn with { EnableShieldRunes = false }).Count == 18,
+            "disabling ShieldRunes drops Eleanor 29 -> 18");
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.Eleanor, allOn with { EnablePlugAndPlayRunes = false }).Count == 20,
+            "disabling PlugAndPlayRunes drops Eleanor 29 -> 20");
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.Eleanor, allOn with { EnableClearGems = false }).Count == 22,
+            "disabling ClearGems drops Eleanor 29 -> 22");
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.Eleanor, allOn with { EnableBleedSystem = false }).Count == 27,
+            "disabling BleedSystem drops Eleanor 29 -> 27");
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.Fillmore, allOn with { EnableWeaponsAndQuivers = false }).Count == 0,
+            "disabling WeaponsAndQuivers empties Fillmore additions");
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.MiraAndMeri, allOn with { EnableArmor = false }).Count == 0,
+            "disabling Armor empties Mira & Meri additions");
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.Markos, allOn with { EnableBombs = false }).Count == 0,
+            "disabling Bombs empties Markos additions");
+
+        // Global vendor stocking switch off -> all 4 vendors empty
+        var shopOff = allOn with { EnableVendorStocking = false };
+        Check(ArsenalPolicy.GetVendorItems(VendorBucket.Eleanor, shopOff).Count == 0 &&
+              ArsenalPolicy.GetVendorItems(VendorBucket.Fillmore, shopOff).Count == 0 &&
+              ArsenalPolicy.GetVendorItems(VendorBucket.MiraAndMeri, shopOff).Count == 0 &&
+              ArsenalPolicy.GetVendorItems(VendorBucket.Markos, shopOff).Count == 0,
+            "EnableVendorStocking=false disables all vendor injections");
+    }
+
+    private static void TestTextOverrides()
+    {
+        var cfg = new ArsenalConfig();
+        var zhNames = new HashSet<string>(StringComparer.Ordinal);
+        var enNames = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var s in ArsenalCatalog.ShieldRunes)
+        {
+            Check(ArsenalPolicy.TryGetTextOverride(s.ItemGuid, false, cfg, out string zh, out string dzh) &&
+                  !string.IsNullOrWhiteSpace(zh) && !string.IsNullOrWhiteSpace(dzh) && zh != "天坠箭",
+                $"shield rune {s.Key} has non-placeholder zh name ({zh})");
+            Check(ArsenalPolicy.TryGetTextOverride(s.ItemGuid, true, cfg, out string en, out string den) &&
+                  !string.IsNullOrWhiteSpace(en) && !string.IsNullOrWhiteSpace(den) && en != "Skyfall Shot",
+                $"shield rune {s.Key} has non-placeholder en name ({en})");
+            Check(zhNames.Add(zh), $"unique zh name for {s.Key}");
+            Check(enNames.Add(en), $"unique en name for {s.Key}");
+        }
+
+        // 4 unnamed plug-and-play runes get overrides; named ones (like tremorSlam) keep shipped text
+        foreach (long g in new[] { 2521376681474687373L, 3876313629377318510L, 959019902052665792L, 4341968543321769936L })
+        {
+            Check(ArsenalPolicy.TryGetTextOverride(g, false, cfg, out string zh, out _) && !string.IsNullOrWhiteSpace(zh),
+                $"unnamed rune {g} has zh override ({zh})");
+            Check(ArsenalPolicy.TryGetTextOverride(g, true, cfg, out string en, out _) && !string.IsNullOrWhiteSpace(en),
+                $"unnamed rune {g} has en override ({en})");
+        }
+        Check(!ArsenalPolicy.TryGetTextOverride(704992378633742206L, false, cfg, out _, out _),
+            "tremorSlam keeps shipped localization (no override)");
+        Check(ArsenalPolicy.GetAllNameMsgTargets(cfg).Count == 15,
+            "15 ItemNameMsg override targets (11 shield runes + 4 unnamed plug-and-play runes)");
+    }
+
+    private static void TestHookContracts()
+    {
+        Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hook contracts declared");
+        Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
+    }
+}
