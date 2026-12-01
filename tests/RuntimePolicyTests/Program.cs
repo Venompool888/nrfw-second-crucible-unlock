@@ -66,5 +66,8 @@ internal static class Program
         FourthTrialPolicyTests.Run();
         EchoCapPolicyTests.Run();
         EnemyRestorationPolicyTests.Run();
+        FloorShufflerPolicyTests.Run();
+        FloorShufflerModelTests.Run();
+        OfferingGatePolicyTests.Run();
     }
 }

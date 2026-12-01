@@ -28,13 +28,41 @@ var hooks=new[] {
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","FulfillVoiceAssignment","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","AfterFulfill",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","OnUnboundFromEntity","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeUnbound",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","OnReturnedToPool","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeReturned",true),
- new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","OnDestroy","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeDestroyed",true)
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","OnDestroy","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeDestroyed",true),
+ // T-042: floor shuffler heal (runs after the third/fourth remap postfixes) and the offering gate.
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonDirector","SelectNextPlaylist",Q+"InfiniteDungeonPlaylist",new[]{Q+"Frame"},"FloorShufflerHeal","AfterSelectNextPlaylist",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"MakeCrucibleOfferingActionData","Execute","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"OfferingGate","BeforeExecute",true),
+ new Spec("Il2Cpp__forsaken","Il2Cpp.CrucibleAltarInteractableDataAsset","ShowInteractionHint","System.Boolean",new[]{Q+"Frame",Q+"EntityRef",Q+"EntityRef"},"OfferingGate","AfterShowInteractionHint",false)
+};
+// T-042: every native API the heal and the gate call must exist exactly once with this signature,
+// be referenced by the compiled plugin with the same signature, and not be an unstripping stub.
+var callees=new[] {
+ new Callee(Q+"InfiniteDungeonAPI","GetFloorShuffler",Q+"FloorTypeShuffler*",new[]{Q+"Frame"}),
+ new Callee(Q+"InfiniteDungeonAPI","GetState",Q+"InfiniteDungeonStateComponent*",new[]{Q+"Frame"}),
+ new Callee(Q+"Core.FrameBase","ResolveList",Q+"Collections.QListInternal*",new[]{Q+"Ptr"}),
+ new Callee(Q+"InfiniteDungeonAPI","GetDungeonState",Q+"InfiniteDungeonState",new[]{Q+"Frame"}),
+ new Callee(Q+"InfiniteDungeonAPI","GetSelectedPlaylistKey",Q+"AssetRefGameQuestStepData",new[]{Q+"Frame"}),
+ new Callee(Q+"InfiniteDungeonAPI","IsPlayerInActiveRun","System.Boolean",new[]{Q+"Frame",Q+"RuntimeCharacterReference"}),
+ new Callee(Q+"InfiniteDungeonAPI","IsPlayerInsideCrucibleArea","System.Boolean",new[]{Q+"Frame",Q+"RuntimeCharacterReference"}),
+ new Callee(Q+"RuntimeCharacterDataAPI","TryGetCharacterRef","System.Boolean",new[]{Q+"Frame",Q+"PlayerRef",Q+"RuntimeCharacterReference&"}),
+ new Callee(Q+"RuntimeCharacterDataAPI","TryGetCharacterRef","System.Boolean",new[]{Q+"Frame",Q+"EntityRef",Q+"RuntimeCharacterReference&"}),
+ new Callee(Q+"RuntimeCharacterDataAPI","GetCharacterHero",Q+"EntityRef",new[]{Q+"Frame",Q+"RuntimeCharacterReference"}),
+ new Callee(Q+"EntityRefExtensions","ExistsAndNotPendingDestruction","System.Boolean",new[]{Q+"EntityRef",Q+"Frame"}),
+ new Callee(Q+"Frame","get_PlayerCount","System.Int32",Array.Empty<string>()),
+ new Callee(Q+"InfiniteDungeonFloorData","get_FloorType",Q+"InfiniteDungeonFloorType",Array.Empty<string>()),
+ new Callee("Il2Cpp.CrucibleAltarInteractableDataAsset","get_CrucibleRunAlreadyInProgressHint","Il2CppMoon.Forsaken.LocalizedMessage",Array.Empty<string>()),
+ new Callee("Il2CppMoon.ViewSynchronization.Player.PlayerViewsAPI","TryGetBoundHud","System.Boolean",new[]{"Il2CppMoon.Forsaken.PlayerHUD&"}),
+ new Callee("Il2CppMoon.Forsaken.PlayerHUD","get_Hint","Il2CppMoon.Forsaken.PlayerHint",Array.Empty<string>()),
+ new Callee("Il2CppMoon.Forsaken.LocalizedMessageExtensions","GetText","System.String",new[]{"Il2CppMoon.Forsaken.LocalizedMessage","System.String"}),
+ new Callee("Il2CppMoon.Forsaken.PlayerHint","Show","Void",new[]{"System.String","System.Single","System.Int32","UnityEngine.AudioClip",
+  "Il2CppMoon.Wwise.MoonWwiseTypes.EventReference","Il2CppMoon.Wwise.MoonWwiseTypes.SwitchReference","System.Single"})
 };
 using var pluginFile=File.OpenRead(args[1]);using var pluginPe=new PEReader(pluginFile);var plugin=pluginPe.GetMetadataReader();
 // A signature can exist while its generated implementation only throws.
 // Audit every supplied generated assembly referenced by this plugin before
 // treating hook/clone method signatures as usable native bridges.
 var stubs=new HashSet<string>();
+var definitions=new Dictionary<string,int>();
 int inspectedDependencies=0;
 foreach(var reference in plugin.AssemblyReferences) {
  var dependencyPath=Path.Combine(args[0],plugin.GetString(plugin.GetAssemblyReference(reference).Name)+".dll");
@@ -42,7 +70,11 @@ foreach(var reference in plugin.AssemblyReferences) {
  using var dependencyFile=File.OpenRead(dependencyPath);using var dependencyPe=new PEReader(dependencyFile);
  var dependency=dependencyPe.GetMetadataReader();++inspectedDependencies;
  foreach(var th in dependency.TypeDefinitions)foreach(var mh in dependency.GetTypeDefinition(th).GetMethods()) {
-  var method=dependency.GetMethodDefinition(mh);if(method.RelativeVirtualAddress==0)continue;
+  var method=dependency.GetMethodDefinition(mh);
+  var defSig=method.DecodeSignature(provider,(object)null);
+  var defKey=provider.GetTypeFromDefinition(dependency,th,0)+"::"+dependency.GetString(method.Name)+"("+string.Join(",",defSig.ParameterTypes)+")->"+defSig.ReturnType;
+  definitions[defKey]=definitions.TryGetValue(defKey,out int seen)?seen+1:1;
+  if(method.RelativeVirtualAddress==0)continue;
   var il=dependencyPe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
   if(il.Length<5||il[0]!=0x72||(BitConverter.ToInt32(il,1)&unchecked((int)0xff000000))!=0x70000000)continue;
   var message=dependency.GetUserString(MetadataTokens.UserStringHandle(BitConverter.ToInt32(il,1)&0xffffff));
@@ -61,6 +93,19 @@ foreach(var mh in plugin.MemberReferences) {
 }
 if(stubFailures!=0){Environment.ExitCode=1;return;}
 Console.WriteLine("PASS: throwing interop stub references=0; generated dependencies inspected="+inspectedDependencies+"; PE metadata only.");
+var pluginCallees=new HashSet<string>();
+foreach(var mh in plugin.MemberReferences) {
+ var member=plugin.GetMemberReference(mh);
+ if(member.GetKind()!=MemberReferenceKind.Method||member.Parent.Kind!=HandleKind.TypeReference)continue;
+ var sig=member.DecodeMethodSignature(provider,(object)null);
+ pluginCallees.Add(provider.GetTypeFromReference(plugin,(TypeReferenceHandle)member.Parent,0)+"::"+plugin.GetString(member.Name)+"("+string.Join(",",sig.ParameterTypes)+")->"+sig.ReturnType);
+}
+foreach(var callee in callees) {
+ string key=callee.Type+"::"+callee.Method+"("+string.Join(",",callee.Args)+")->"+callee.Return;
+ if(!definitions.TryGetValue(key,out int defined)||defined!=1)throw new Exception("T-042 native API missing or ambiguous in generated assemblies: "+key);
+ if(!pluginCallees.Contains(key))throw new Exception("T-042 plugin does not reference the audited native API: "+key);
+}
+Console.WriteLine("PASS: T-042 "+callees.Length+" native APIs (shuffler pointers, ResolveList(Ptr), dungeon state, player run/area, character refs, HUD hint) exist once, are referenced with exact signatures and are not stubs.");
 foreach(var hook in hooks) {
  using var file=File.OpenRead(Path.Combine(args[0],hook.Assembly+".dll"));using var pe=new PEReader(file);var reader=pe.GetMetadataReader();
  var type=reader.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(reader,t,0)==hook.Type);
@@ -225,17 +270,96 @@ if(!animationInstall.Contains("CrucibleUnlock.EnemyRestorationVoiceRepair.Instal
  !Calls(PluginMethod("CrucibleUnlock.EnemyRestorationVoiceRepair","Apply")).Contains("CrucibleUnlock.EnemyRestorationOwnerScope.TryGetProfile"))
  throw new Exception("Voice helper installation lacks module transaction or exact private owner proof.");
 Console.WriteLine("PASS: new HUD/voice hooks have full early and repeated local helper preflight, short NoInlining callbacks, scoped owner proof; no native enumerators or forced sound playback.");
+// T-042 install order and shape: after every existing hook/preflight, local preflight before Patch,
+// short NoInlining callbacks, no wrapper around the throwing shuffler code, no generic QListPtr resolve.
+int groundInstall=startupCalls.IndexOf("CrucibleUnlock.BrokenVowGroundMark.Install");
+int healInstall=startupCalls.IndexOf("CrucibleUnlock.FloorShufflerHeal.Install");
+int gateInstall=startupCalls.IndexOf("CrucibleUnlock.OfferingGate.Install");
+if(groundInstall<0 || healInstall<=groundInstall || gateInstall<=healInstall)
+ throw new Exception("T-042 heal/gate must install after every existing hook (BrokenVowGroundMark) in loader order.");
+foreach(var helper in new[]{"FloorShufflerHeal","OfferingGate"}) {
+ var local=Calls(PluginMethod("CrucibleUnlock."+helper,"Install"));
+ int prepare=local.IndexOf("CrucibleUnlock."+helper+".PrepareHelpers"), patch=local.IndexOf("CrucibleUnlock.TrialRepairLog.Patch");
+ if(prepare<0 || patch<0 || prepare>patch || !Calls(PluginMethod("CrucibleUnlock."+helper,"PrepareHelpers")).Contains("System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod"))
+  throw new Exception("T-042 helper preflight must precede Patch: "+helper);
+ foreach(var callback in hooks.Where(h=>h.CallbackType==helper).Select(h=>h.Callback).Distinct()) {
+  var d=plugin.GetMethodDefinition(PluginMethod("CrucibleUnlock."+helper,callback));
+  if((d.ImplAttributes & System.Reflection.MethodImplAttributes.NoInlining)==0 || pluginPe.GetMethodBody(d.RelativeVirtualAddress).GetILBytes().Length>128)
+   throw new Exception("T-042 callback must be short NoInlining: "+helper+"."+callback);
+ }
+ var th=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock."+helper);
+ var calls=plugin.GetTypeDefinition(th).GetMethods().Where(m=>plugin.GetMethodDefinition(m).RelativeVirtualAddress!=0).SelectMany(Calls).ToArray();
+ if(calls.Any(c=>c.Contains("ResolveList<")))
+  throw new Exception("T-042 helper uses the generic QListPtr ResolveList path: "+helper);
+}
+// T-042 review: an upstream install failure must not skip the heal or the gate, so their call sites in
+// OnLateInitializeMelon lie outside every try block that holds BrokenVowGroundMark.Install (the last view install).
+var startupHandle=PluginMethod("CrucibleUnlock.ModMain","OnLateInitializeMelon");
+var startupSites=CallSites(startupHandle);
+var startupRegions=pluginPe.GetMethodBody(plugin.GetMethodDefinition(startupHandle).RelativeVirtualAddress).ExceptionRegions;
+int groundSite=startupSites.Single(s=>s.Name=="CrucibleUnlock.BrokenVowGroundMark.Install").Offset;
+foreach(string install in new[]{"CrucibleUnlock.FloorShufflerHeal.Install","CrucibleUnlock.OfferingGate.Install"}) {
+ int site=startupSites.Single(s=>s.Name==install).Offset;
+ if(startupRegions.Any(r=>r.TryOffset<=groundSite && groundSite<r.TryOffset+r.TryLength && r.TryOffset<=site && site<r.TryOffset+r.TryLength))
+  throw new Exception("T-042: "+install+" shares a try block with the upstream installs; an earlier failure would skip it.");
+}
+// No per-call latch: every static field the simulation-thread entry reads to decide whether to act (the guard
+// that gates frame writes or refusals) is written only by Install and the quit-time stop, never during play.
+foreach(var (helper,entry) in new[]{("FloorShufflerHeal","AfterSelectNextPlaylist"),("OfferingGate","Gate")}) {
+ var guards=StaticLoads(PluginMethod("CrucibleUnlock."+helper,entry)).Where(f=>f.StartsWith("CrucibleUnlock."+helper+".")).Distinct().ToArray();
+ if(guards.Length==0)throw new Exception("T-042: "+helper+"."+entry+" has no install guard.");
+ var th=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock."+helper);
+ foreach(var mh in plugin.GetTypeDefinition(th).GetMethods()) {
+  var md=plugin.GetMethodDefinition(mh);string name=plugin.GetString(md.Name);
+  if(md.RelativeVirtualAddress==0 || name=="Install" || name=="StopWithoutNativeReads")continue;
+  foreach(string guard in guards)
+   if(StaticStores(mh).Contains(guard))
+    throw new Exception("T-042: "+helper+"."+name+" writes "+guard+" during play (simulation behaviour would depend on process history).");
+ }
+}
+if(!Calls(PluginMethod("CrucibleUnlock.FloorShufflerHeal","Heal")).Contains("CrucibleUnlock.FloorShufflerPolicy.TryHeal"))
+ throw new Exception("T-042: the heal does not go through the per-generation FloorShufflerPolicy.TryHeal.");
+Console.WriteLine("PASS: T-042 heal/gate installs sit outside the upstream install try block; simulation entry guards are written only by Install/Stop (no per-call latch); heal uses TryHeal.");
+var userStrings=new List<string>();
+for(var us=MetadataTokens.UserStringHandle(1);!us.IsNil;us=plugin.GetNextHandle(us))userStrings.Add(plugin.GetUserString(us));
+foreach(string forbidden in new[]{"FinishGenerating","UpdateShufflesAfterRun","ReadNextToAppendToPlaylist","TryRemoveChunk","UpdateGenerating"})
+ if(userStrings.Contains(forbidden))throw new Exception("T-042: plugin names throwing native shuffler code as a hook target: "+forbidden);
+if(!userStrings.Contains("SelectNextPlaylist") || !userStrings.Contains("Execute") || !userStrings.Contains("ShowInteractionHint"))
+ throw new Exception("T-042 hook target names missing.");
+Console.WriteLine("PASS: T-042 heal/gate install after existing hooks with local preflight, short NoInlining callbacks, raw ResolveList(Ptr) only, and no hook names on FinishGenerating/shuffler/UpdateGenerating.");
 Console.WriteLine("PASS: "+hooks.Length+" third-trial callbacks on "+hooks.Select(h=>h.Type+"."+h.Method+"("+string.Join(",",h.Args)+")").Distinct().Count()+" native targets and required embedded manifests/blood resources; PE metadata only.");
 
 MethodDefinitionHandle PluginMethod(string type, string method) {
  var t=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)==type);
  return plugin.GetTypeDefinition(t).GetMethods().Single(m=>plugin.GetString(plugin.GetMethodDefinition(m).Name)==method);
 }
-List<string> Calls(MethodDefinitionHandle method) {
+List<string> Calls(MethodDefinitionHandle method) => CallSites(method).Select(s=>s.Name).ToList();
+List<(int Offset,string Name)> CallSites(MethodDefinitionHandle method) {
+ var calls=new List<(int,string)>();
+ foreach(var (offset,op,operand) in Instructions(method))
+  if(op.OperandType==OperandType.InlineMethod && (op==OpCodes.Call || op==OpCodes.Callvirt || op==OpCodes.Newobj))
+   calls.Add((offset,MethodName(MetadataTokens.EntityHandle(operand))));
+ return calls;
+}
+List<string> StaticStores(MethodDefinitionHandle method) => StaticFields(method,OpCodes.Stsfld);
+List<string> StaticLoads(MethodDefinitionHandle method) => StaticFields(method,OpCodes.Ldsfld);
+List<string> StaticFields(MethodDefinitionHandle method, OpCode access) {
+ var stores=new List<string>();
+ foreach(var (offset,op,operand) in Instructions(method)) {
+  if(op!=access)continue;
+  var h=MetadataTokens.EntityHandle(operand);
+  if(h.Kind!=HandleKind.FieldDefinition)continue;
+  var f=plugin.GetFieldDefinition((FieldDefinitionHandle)h);
+  stores.Add(provider.GetTypeFromDefinition(plugin,f.GetDeclaringType(),0)+"."+plugin.GetString(f.Name));
+ }
+ return stores;
+}
+List<(int Offset,OpCode Op,int Operand)> Instructions(MethodDefinitionHandle method) {
  var opcodes=typeof(OpCodes).GetFields().Where(f=>f.FieldType==typeof(OpCode)).Select(f=>(OpCode)f.GetValue(null)).ToDictionary(o=>unchecked((ushort)o.Value));
  var il=pluginPe.GetMethodBody(plugin.GetMethodDefinition(method).RelativeVirtualAddress).GetILBytes();
- var calls=new List<string>();
+ var result=new List<(int,OpCode,int)>();
  for(int i=0;i<il.Length;) {
+  int start=i;
   ushort code=il[i++]; if(code==0xfe)code=(ushort)(0xfe00|il[i++]);
   var op=opcodes[code]; int size=op.OperandType switch {
    OperandType.InlineNone=>0,
@@ -245,11 +369,10 @@ List<string> Calls(MethodDefinitionHandle method) {
    OperandType.InlineSwitch=>4+4*BitConverter.ToInt32(il,i),
    _=>4
   };
-  if(op.OperandType==OperandType.InlineMethod && (op==OpCodes.Call || op==OpCodes.Callvirt || op==OpCodes.Newobj))
-   calls.Add(MethodName(MetadataTokens.EntityHandle(BitConverter.ToInt32(il,i))));
+  result.Add((start,op,size==4 && op.OperandType!=OperandType.InlineSwitch ? BitConverter.ToInt32(il,i) : 0));
   i+=size;
  }
- return calls;
+ return result;
 }
 string MethodName(EntityHandle h) {
  if(h.Kind==HandleKind.MethodSpecification) {
@@ -270,6 +393,7 @@ string MethodName(EntityHandle h) {
  return owner+"."+plugin.GetString(r.Name);
 }
 record Spec(string Assembly,string Type,string Method,string Return,string[] Args,string CallbackType,string Callback,bool Prefix);
+record Callee(string Type,string Method,string Return,string[] Args);
 
 sealed class Names : ISignatureTypeProvider<string, object>
 {
