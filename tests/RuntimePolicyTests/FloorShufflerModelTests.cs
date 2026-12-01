@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using CrucibleUnlock;
+
+// T-042: managed model of the native FloorTypeShuffler on the native raw layout (build 22928553 disassembly):
+// Add 05C98970, TryGetValue 05C98B40, Reshuffle 05C97F80, ReadNextToAppendToPlaylist 05C983F0,
+// TryRemoveChunk 05C98660, ResetReadIndexUponRunCompleted 05C97C90, Reset 05C98CB0 and the FinishGenerating
+// playlist walk 05C91D60. The real FloorShufflerPolicy.Heal walker runs on the model heap before generation.
+internal static unsafe class FloorShufflerModelTests
+{
+    private static int _checks;
+    private static void Check(bool value, string label) { if (!value) throw new Exception("FAIL: " + label); ++_checks; }
+
+    private const int Entrance = 1, Arena = 2, Reward = 4, Checkpoint = 5, Boss = 6;
+    private const long EntranceFloor = 100, RewardA = 400, CheckpointA = 500, BossC = 600, ArenaBase = 200;
+    private const int ArenaChunks = 10;
+
+    private sealed class Entry { public bool Random; public int Type; public long Specific; }
+    private sealed class Playlist { public string Name; public int Respite = -1; public List<Entry> Entries = new List<Entry>(); }
+    private enum HealMode { None, EmptyAndRangeOnly, Full }
+
+    private sealed class ImpossibleShuffle : Exception { public ImpossibleShuffle(string m) : base(m) { } }
+
+    private sealed class Model : IDisposable
+    {
+        private readonly IntPtr _block;
+        private readonly byte* _heap;
+        private int _top = 64;
+        private readonly int _shuffles;
+        private readonly Dictionary<int, List<(long floor, long chunk)>> _aggregator = new Dictionary<int, List<(long, long)>>();
+        private readonly Dictionary<long, int> _floorType = new Dictionary<long, int>();
+        private uint _rng = 12345;
+        public readonly List<FloorShufflerPolicy.HealRecord> Healed = new List<FloorShufflerPolicy.HealRecord>();
+        public List<(long floor, long chunk)> Runtime = new List<(long, long)>();
+
+        public Model()
+        {
+            _block = Marshal.AllocHGlobal(1 << 20);
+            _heap = (byte*)_block;
+            for (int i = 0; i < 1 << 20; ++i) _heap[i] = 0;
+            Floor(EntranceFloor, Entrance, 1);
+            for (int i = 0; i < ArenaChunks; ++i) Floor(ArenaBase + i, Arena, 10 + i);
+            Floor(RewardA, Reward, 40);       // exactly one Reward chunk, as the crash implies
+            Floor(CheckpointA, Checkpoint, 50);
+            Floor(BossC, Boss, 60);           // BossC chunk reused by every boss room
+            _shuffles = NewList(FloorShufflerPolicy.EntrySize);   // allocated with the state component
+        }
+        public void Dispose() => Marshal.FreeHGlobal(_block);
+
+        private void Floor(long floor, int type, long chunk)
+        {
+            _floorType[floor] = type;
+            if (!_aggregator.TryGetValue(type, out var list)) _aggregator[type] = list = new List<(long, long)>();
+            list.Add((floor, chunk));
+        }
+        public int TypeOf(long floor) => _floorType.TryGetValue(floor, out int t) ? t : 0;
+
+        // ---- raw QList: header {Count@0, Capacity@4, Stride@8, Items@0xC}; element = heap + Items + Stride*i
+        private int Alloc(int size) { int at = _top; _top += (size + 15) & ~15; if (_top > (1 << 20)) throw new OutOfMemoryException(); return at; }
+        private int NewList(int stride) { int h = Alloc(16); I(h) = 0; I(h + 4) = 4; I(h + 8) = stride; I(h + 12) = Alloc(4 * stride); return h; }
+        private ref int I(int offset) => ref *(int*)(_heap + offset);
+        private ref long L(int offset) => ref *(long*)(_heap + offset);
+        private int Count(int list) => I(list);
+        private int At(int list, int i) { if ((uint)i >= (uint)I(list)) throw new IndexOutOfRangeException(); return I(list + 12) + I(list + 8) * i; }
+        private int Append(int list)
+        {
+            if (I(list) == I(list + 4))
+            {
+                int stride = I(list + 8), items = Alloc(2 * I(list + 4) * stride);
+                Buffer.MemoryCopy(_heap + I(list + 12), _heap + items, I(list) * stride, I(list) * stride);
+                I(list + 12) = items; I(list + 4) *= 2;
+            }
+            return I(list + 12) + I(list + 8) * I(list)++;
+        }
+        private void RemoveAt(int list, int index)
+        {
+            int stride = I(list + 8), items = I(list + 12), n = I(list);
+            Buffer.MemoryCopy(_heap + items + stride * (index + 1), _heap + items + stride * index, (n - index - 1) * stride, (n - index - 1) * stride);
+            I(list)--;
+        }
+
+        // ---- shuffler. Entry (16) = {Key@0, List.FloorType@4, List.ReadIndex@8, List.ShuffledFloors@12}
+        private int TryGetValue(int type)
+        {
+            for (int i = 0; i < Count(_shuffles); ++i) { int e = At(_shuffles, i); if (I(e) == type) return e + 4; }
+            return -1;
+        }
+        private void Add(int type)
+        {
+            int floors = NewList(FloorShufflerPolicy.GeneratedEntrySize);
+            int list = Alloc(12); I(list) = type; I(list + 4) = 0; I(list + 8) = floors;
+            Reshuffle(list);
+            int e = Append(_shuffles); I(e) = type; I(e + 4) = type; I(e + 8) = 0; I(e + 12) = floors;
+        }
+        private void Reshuffle(int list)
+        {
+            int floors = I(list + 8);
+            I(floors) = 0;
+            var options = _aggregator.TryGetValue(I(list), out var o) ? new List<(long floor, long chunk)>(o) : new List<(long, long)>();
+            for (int i = options.Count - 1; i > 0; --i) { _rng = _rng * 1103515245 + 12345; int j = (int)(_rng % (uint)(i + 1)); (options[i], options[j]) = (options[j], options[i]); }
+            foreach (var (floor, chunk) in options) { int g = Append(floors); L(g) = 0; L(g + 8) = floor; L(g + 16) = chunk; L(g + 24) = 0; }
+        }
+        private (long floor, long chunk) ReadNext(int list)
+        {
+            int floors = I(list + 8);
+            if (I(list + 4) >= Count(floors)) throw new ImpossibleShuffle("Impossible shuffle, index out of range. " + I(list + 4) + ", " + Count(floors));
+            int g = At(floors, I(list + 4)++);
+            var item = (L(g + 8), L(g + 16));
+            if (I(list + 4) >= Count(floors)) { Reshuffle(list); I(list + 4) = 0; }
+            return item;
+        }
+        private void TryRemoveChunk(int list, long chunk)
+        {
+            int floors = I(list + 8);
+            for (int i = Count(floors) - 1; i >= 0; --i) if (L(At(floors, i) + 16) == chunk) RemoveAt(floors, i);
+        }
+        private void ResetReadIndex(int list, int floorIndex)
+        {
+            if (floorIndex < 0 || floorIndex > Runtime.Count) return;            // native warns and returns
+            for (int idx = floorIndex; idx >= 0; --idx)
+            {
+                if (idx >= Runtime.Count) throw new IndexOutOfRangeException("runtime playlist index");
+                long floor = Runtime[idx].floor;
+                if (TypeOf(floor) != I(list)) continue;
+                int floors = I(list + 8);
+                for (int ri = I(list + 4); ri >= 0; --ri)
+                {
+                    if (L(At(floors, ri) + 8) != floor) continue;          // At() bounds-checks like the native indexer
+                    if (Count(floors) - 1 < 0) throw new ArgumentException("Clamp min > max");
+                    I(list + 4) = Math.Clamp(ri + 1, 0, Count(floors) - 1);
+                    return;
+                }
+            }
+        }
+        public void RunEnded(int floorIndex)   // UpdateShufflesAfterRun -> FloorTypeShuffler.Reset
+        {
+            for (int i = 0; i < Count(_shuffles); ++i) ResetReadIndex(At(_shuffles, i) + 4, floorIndex);
+        }
+
+        private void AddRandom(int type)
+        {
+            int list = TryGetValue(type);
+            if (list < 0) { Add(type); list = TryGetValue(type); }
+            Runtime.Add(ReadNext(list));
+        }
+
+        public void Generate(Playlist playlist, HealMode mode)
+        {
+            if (mode != HealMode.None)
+            {
+                var specific = new List<int>();
+                foreach (var e in playlist.Entries)
+                {
+                    int t = FloorShufflerPolicy.SpecificType(e.Random, e.Type, TypeOf(e.Specific));
+                    if (t != 0 && !specific.Contains(t)) specific.Add(t);
+                }
+                FloorShufflerPolicy.Heal(_heap, _shuffles, mode == HealMode.Full ? specific.ToArray() : null, Healed);
+            }
+            Runtime = new List<(long, long)> { (EntranceFloor, 1) };
+            foreach (var e in playlist.Entries)
+            {
+                if (Runtime.Count == playlist.Respite) AddRandom(Checkpoint);
+                if (e.Random) { AddRandom(e.Type); continue; }
+                long chunk = -1;
+                foreach (var option in _aggregator[TypeOf(e.Specific)]) if (option.floor == e.Specific) { chunk = option.chunk; break; }
+                if (chunk < 0) continue;
+                int list = TryGetValue(TypeOf(e.Specific));      // resolved floor type, not entry.Type
+                if (list >= 0) TryRemoveChunk(list, chunk);
+                Runtime.Add((e.Specific, chunk));
+            }
+        }
+
+        public int EntryCount => Count(_shuffles);
+        public int ListCount(int type) { int l = TryGetValue(type); return l < 0 ? -1 : Count(I(l + 8)); }
+        public int ReadIndex(int type) { int l = TryGetValue(type); return l < 0 ? -1 : I(l + 4); }
+        public byte[] Snapshot() { var copy = new byte[_top]; Marshal.Copy(_block, copy, 0, _top); return copy; }
+    }
+
+    private static Playlist First()
+    {
+        var p = new Playlist { Name = "first", Respite = 5 };
+        for (int i = 0; i < 8; ++i) p.Entries.Add(new Entry { Random = true, Type = Arena });
+        p.Entries.Add(new Entry { Type = Boss, Specific = BossC });
+        p.Entries.Add(new Entry { Type = Reward, Specific = RewardA });
+        return p;
+    }
+    private static Playlist Second()
+    {
+        var p = new Playlist { Name = "second", Respite = 5 };
+        p.Entries.Add(new Entry { Type = Reward, Specific = BossC });   // native data: unused FloorType 4 on a BossC floor
+        for (int i = 0; i < 6; ++i) p.Entries.Add(new Entry { Specific = BossC });
+        p.Entries.Add(new Entry { Random = true, Type = Reward });
+        return p;
+    }
+    private static Playlist Third()
+    {
+        var p = new Playlist { Name = "third", Respite = 5 };
+        for (int i = 0; i < 7; ++i) p.Entries.Add(new Entry { Type = Arena, Specific = ArenaBase + i });
+        p.Entries.Add(new Entry { Random = true, Type = Reward });
+        return p;
+    }
+    private static Playlist Fourth()
+    {
+        var p = new Playlist { Name = "fourth" };
+        p.Entries.Add(new Entry { Type = Reward, Specific = BossC });
+        p.Entries.Add(new Entry { Random = true, Type = Reward });
+        return p;
+    }
+    private static Playlist Default()
+    {
+        var p = new Playlist { Name = "default", Respite = 5 };
+        p.Entries.Add(new Entry { Type = Reward, Specific = RewardA });
+        return p;
+    }
+
+    private static string RunSequence(HealMode mode, params Playlist[] sequence) => RunSequence(mode, null, sequence);
+
+    // Returns null on success or the first exception message. runEnds[i] >= 0 ends run i at that floor index.
+    private static string RunSequence(HealMode mode, int[] runEnds, params Playlist[] sequence)
+    {
+        using var model = new Model();
+        try
+        {
+            for (int i = 0; i < sequence.Length; ++i)
+            {
+                model.Generate(sequence[i], mode);
+                if (runEnds != null && i < runEnds.Length && runEnds[i] >= 0) model.RunEnded(runEnds[i]);
+            }
+            return null;
+        }
+        catch (Exception e) when (e is ImpossibleShuffle || e is IndexOutOfRangeException || e is ArgumentException) { return e.GetType().Name + ": " + e.Message; }
+    }
+
+    public static void Run()
+    {
+        _checks = 0;
+        // The crash: second -> first -> second (solo or online; players are not involved).
+        string crash = RunSequence(HealMode.None, Second(), First(), Second());
+        Check(crash == "ImpossibleShuffle: Impossible shuffle, index out of range. 0, 0", "vanilla second -> first -> second reproduces the crash: " + crash);
+        Check(RunSequence(HealMode.None, Second(), Second(), Second()) == null, "vanilla second -> second is fine");
+        Check(RunSequence(HealMode.None, First(), Second(), Second()) == null, "vanilla first -> second -> second is fine");
+        Check(RunSequence(HealMode.Full, Second(), First(), Second()) == null, "full heal: second -> first -> second survives");
+        Check(RunSequence(HealMode.EmptyAndRangeOnly, Second(), First(), Second()) == null, "empty-list orphan alone also prevents the throw");
+        Check(RunSequence(HealMode.None, Third(), First(), Fourth()) != null, "vanilla third -> first -> fourth also crashes");
+        Check(RunSequence(HealMode.Full, Third(), First(), Fourth()) == null, "full heal: third -> first -> fourth survives");
+        Check(RunSequence(HealMode.None, Second(), Default(), Second()) != null, "vanilla default playlist (specific RewardA) also empties Reward");
+        Check(RunSequence(HealMode.Full, Second(), Default(), Second()) == null, "full heal covers the default playlist");
+
+        // Arena shrink: first -> third -> first.
+        string arena = RunSequence(HealMode.None, First(), Third(), First());
+        Check(arena != null && arena.StartsWith("ImpossibleShuffle: Impossible shuffle, index out of range. 8, 3"), "vanilla first -> third -> first throws on the shrunk Arena list: " + arena);
+        Check(RunSequence(HealMode.Full, First(), Third(), First()) == null, "full heal: first -> third -> first survives");
+        Check(RunSequence(HealMode.EmptyAndRangeOnly, First(), Third(), First()) == null, "out-of-range reset alone also prevents the throw");
+
+        // Run-end reset (FinalizeCerimCryptRun -> UpdateShufflesAfterRun) on the shrunk Arena list.
+        string runEnd = RunSequence(HealMode.None, new[] { -1, 7 }, First(), Third());
+        Check(runEnd != null && runEnd.StartsWith("IndexOutOfRangeException"), "vanilla third run end throws on the shrunk Arena list: " + runEnd);
+        Check(RunSequence(HealMode.Full, new[] { -1, 7 }, First(), Third()) == null, "full heal: lists never shrink, run end is safe");
+        Check(RunSequence(HealMode.Full, new[] { 10, 8, 7, 2, 9 }, First(), Second(), Third(), Fourth(), First()) == null, "run ends after every trial are safe with heal");
+
+        // What the full heal did in the crash sequence, and its bounded cost.
+        using (var model = new Model())
+        {
+            model.Generate(Second(), HealMode.Full);
+            Check(model.ListCount(Reward) == 1 && model.EntryCount == 2, "second trial creates Reward and Checkpoint lists");
+            model.Generate(First(), HealMode.Full);
+            Check(model.Healed.Count == 1 && model.Healed[0].Key == Reward && model.Healed[0].Reason == FloorShufflerPolicy.HealReason.SpecificEntry,
+                "before the first trial the Reward list is orphaned for the specific RewardA (not after it empties)");
+            Check(model.ListCount(Reward) == -1, "orphan is invisible to TryGetValue");
+            model.Generate(Second(), HealMode.Full);
+            Check(model.ListCount(Reward) == 1 && model.ReadIndex(Reward) == 0, "second trial rebuilds a fresh Reward list");
+            model.RunEnded(9);
+            Check(true, "run end walks the orphan without throwing");
+        }
+        using (var model = new Model())
+        {
+            model.Generate(Second(), HealMode.Full);
+            model.Generate(Second(), HealMode.Full);
+            Check(model.Healed.Count == 0 && model.EntryCount == 2,
+                "second -> second: specific BossC floors (entry FloorType 4) resolve to Boss and leave the Reward list alone");
+        }
+
+        // Long mixed session: never throws, entry growth bounded by one orphan per specific-type list per generation.
+        var session = new List<Playlist>();
+        var kinds = new Func<Playlist>[] { First, Second, Third, Fourth, Default };
+        uint seed = 7;
+        for (int i = 0; i < 200; ++i) { seed = seed * 1664525 + 1013904223; session.Add(kinds[(int)(seed >> 16) % kinds.Length]()); }
+        byte[] peerA, peerB;
+        int entries;
+        using (var a = new Model())
+        {
+            foreach (var p in session) { a.Generate(p, HealMode.Full); a.RunEnded(a.Runtime.Count - 1); }
+            peerA = a.Snapshot(); entries = a.EntryCount;
+        }
+        using (var b = new Model())
+        {
+            foreach (var p in session) { b.Generate(p, HealMode.Full); b.RunEnded(b.Runtime.Count - 1); }
+            peerB = b.Snapshot();
+        }
+        Check(entries <= 3 + session.Count, "shuffler entries stay bounded over 200 generations: " + entries);
+        Check(peerA.AsSpan().SequenceEqual(peerB), "two peers running the same session produce identical heap bytes");
+
+        Console.WriteLine("PASS: " + _checks + " native shuffler model checks (second->first->second, first->third->first, run-end reset, 200-generation session); no game assemblies loaded.");
+    }
+}
