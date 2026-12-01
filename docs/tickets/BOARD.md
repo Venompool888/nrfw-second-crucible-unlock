@@ -20,7 +20,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-030](T-030.md) | [#51](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/51) | feature | P2 | necromancy / fourth-trial | 第四试炼背誓人奖励房宝箱掉落死灵法典（预镶沃里克、回声骑士符文）（Necromancy 0.24.0-t030.1，待安装、待试玩） |
+| [T-030](T-030.md) | [#51](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/51) | feature | P2 | necromancy / fourth-trial | 第四试炼背誓人奖励房宝箱掉落死灵法典（预镶沃里克、回声骑士符文）（Necromancy 0.24.0-t030.1 已安装，待试玩；PR #52） |
 
 ## 搁置（1）
 
