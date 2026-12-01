@@ -9,9 +9,9 @@ Unlock the **Second Crucible**, with encounter fixes and multiplayer support, pl
 
 ![Second Crucible: unlock and encounter fixes, Build 22928553](media/header.png)
 
-**[Download 0.10.0 core](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/CrucibleUnlock.dll)** · **[Download bowgun audio/input 0.3.3](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWBowgunAudioSync.dll)** · **[Download Necromancer 0.24.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancy.dll)** · [0.10.0 quick install](INSTALL-QUICK.md) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108)
+**[Download 0.10.0 core](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/CrucibleUnlock.dll)** · **[Download bowgun audio/input 0.3.3](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWBowgunAudioSync.dll)** · **[Download Necromancer 0.25.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/necromancy-0.25.0/NRFWNecromancy.dll)** · [0.10.0 quick install](INSTALL-QUICK.md) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108)
 
-Latest stable release: **`0.10.0`** ([release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0)) · Supported game: **Steam public Build 22928553** · Unofficial community mod
+Latest stable release: core **`0.10.0`** ([release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0)), Necromancer **`0.25.0`** ([release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/necromancy-0.25.0)) · Supported game: **Steam public Build 22928553** · Unofficial community mod
 
 **The Necromancer is here.** Raise, revive and heal minions, 21 Boss summon runes, the Necromancy Codex, and minions that fight alongside you. See [Necromancer](#necromancer).
 
@@ -45,7 +45,7 @@ Supports multiplayer. When the surviving team members defeat a floor's Boss, tea
 
 ## Necromancer
 
-`NRFWNecromancy.dll` (0.24.0) is a standalone plugin; it does not need the Crucible core. The game data still holds an unreleased necromancy kit: Raise Minion, Revive and Heal Minions runes plus the minion system itself. The shipped game never registers that system, so the kit could not work. This plugin restores it and builds a full summoner playstyle on top.
+`NRFWNecromancy.dll` (0.25.0) is a standalone plugin; it does not need the Crucible core. The game data still holds an unreleased necromancy kit: Raise Minion, Revive and Heal Minions runes plus the minion system itself. The shipped game never registers that system, so the kit could not work. This plugin restores it and builds a full summoner playstyle on top.
 
 - **Raise, revive, heal.** Raise a minion from a corpse within 8 m, bring the corpse's own enemy back to fight for you, and heal your minions. These three runes fit staves, wands and the Tome of Healing.
 - **21 Boss summon runes.** Summon a Boss from a corpse within 8 m: Warrick, the Echo Knight (on foot and mounted), Broken Vow, the Golden Titan, the Caretaker, Tusk, the Lost Huntress and more, each with its own name, description and icon. Eleanor's enchantment shop sells one of each and restocks a bought rune the next time you enter the world. Boss runes fit every weapon except shields, lanterns and torches, and they also fit the Tome of Healing and the Necromancy Codex.
@@ -55,7 +55,7 @@ Supports multiplayer. When the surviving team members defeat a floor's Boss, tea
 - **Gesture commands.** Doing the Bestial Power gesture makes your Warrick cast its delayed area attack. Edit `UserData/NRFWNecromancyReactions.json` to change the reactions.
 - **Ghost look.** Minions turn pale ash-grey with black-green smoke and sparse green wisps, and no longer collect blood. Tune it or return to the stock look in `UserData/NRFWNecromancyLook.cfg`.
 
-**Getting the runes and the Codex.** Start the game once and quit, then set character names (case-insensitive) in the `[NRFWNecromancy]` section of `UserData/MelonPreferences.cfg`: `grant_character = "name"` gives a Tome of Healing and the three raise runes, and `boss_tome_character = "name"` gives a Necromancy Codex, once per character each. Both are empty by default, so nothing is granted. Buy the other Boss runes from Eleanor. The custom icons are in [`NRFWNecromancyBossRunes-icons.zip`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip); extract it into `UserData`. Without it the runes use stock icons. Full settings are in the [plugin notes](src/Necromancy/README.md) (Chinese).
+**Getting the runes and the Codex.** Start the game once and quit, then set character names (case-insensitive) in the `[NRFWNecromancy]` section of `UserData/MelonPreferences.cfg`: `grant_character = "name"` gives a Tome of Healing and the three raise runes once per character; it is empty by default, so nothing is granted. The **Necromancy Codex** (since 0.25.0) is in the Fourth Crucible reward chest: offer at the fourth statue, defeat the Broken Vow and open the large chest that holds the unique weapon, once per character; this route needs the core installed as well. With the Necromancer alone, set `codex_auto_grant = true` and `boss_tome_character = "name"` to get one on entering the world. Buy the other Boss runes from Eleanor. The custom icons are in [`NRFWNecromancyBossRunes-icons.zip`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip); extract it into `UserData`. Without it the runes use stock icons. Full settings are in the [plugin notes](src/Necromancy/README.md) (Chinese).
 
 **Before you play.** Single-player only; multiplayer may desync. Back up your saves before uninstalling: the custom Boss runes and the Codex are only known while the plugin is loaded, socketed Boss runes become empty slots without it, and unsold Boss runes on Eleanor's shelf are stored in the world save (loading without the plugin may fail; not verified). If you enter a world within 8 seconds of starting the game, Boss names, Codex parry and tome/codex socketing are off for that run; restart the game.
 
@@ -76,6 +76,7 @@ Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudio
 
 ## Compatibility and safety
 
+- **Necromancer 0.25.0:** the Codex in the Fourth Crucible reward chest and the left-hand raise cast passed offline builds, tests and metadata audits only; neither has been play-tested.
 - **0.10.0 release:** offline builds, managed tests and PE metadata audits passed for all three plugins. The Necromancer's main features were confirmed in play and logs on their own test builds; the combined 0.24.0 build, and minion spacing and assist teleport, have not been played yet. The Fourth Crucible entry has not been play-tested.
 - **Earlier baseline test:** one full nine-floor Second Crucible run on 2026-10-05 on Steam public **Build 22928553** showed the seven expected Boss encounters, checkpoint, reward room, and return to the second bowl. On 2026-10-10 the user tried 0.9.17 in-game and reported no issues. Neither establishes coverage of every encounter, controller, multiplayer path or other game builds. See the [version history](CHANGELOG.md).
 - **0.9.16 bowgun validation:** 24 bowgun shots were recorded in a local test (18 during keyboard/mouse input and 6 during Gamepad input), with no input-thread errors. Sixteen shots had independent audio/playback IDs matching the projectile-release frame. PS controller models and audible onset remain unverified.
@@ -85,7 +86,7 @@ Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudio
 
 ## Technical details and building
 
-The source under [`src/`](src/) is what the 0.10.0 release was built from: the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.10.0**, the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.24.0**.
+The source under [`src/`](src/) is what the current releases were built from: the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.10.0**, the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.25.0**.
 
 - The Crucible core checks the **exact supported game build** (`22928553`) before installing runtime hooks.
 - Building requires MelonLoader references and game-specific generated IL2CPP interop assemblies from the supported game; `NRFWMods.sln` and `Directory.Build.props` unify solution builds across `src/`, `tests/`, and `tools/`.

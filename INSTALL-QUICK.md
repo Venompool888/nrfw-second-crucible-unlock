@@ -4,7 +4,7 @@
 
 For Windows Steam players. Have the official game, a browser, and File Explorer ready.
 
-For: **Steam public Build 22928553 · Mod 0.10.0 stable release** (with Necromancer 0.24.0). Offline builds and tests passed; the [release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0) list what has not been play-tested yet.
+For: **Steam public Build 22928553 · Mod 0.10.0 stable release** (with Necromancer 0.25.0). Offline builds and tests passed; the [0.10.0 release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0) and the [Necromancer 0.25.0 release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/necromancy-0.25.0) list what has not been play-tested yet.
 
 ## 1 · Download MelonLoader
 
@@ -18,7 +18,7 @@ Open the installer. Find **No Rest for the Wicked**, select **0.7.3**, and click
 
 Download [CrucibleUnlock.dll 0.10.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/CrucibleUnlock.dll) and [NRFWBowgunAudioSync.dll 0.3.3](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWBowgunAudioSync.dll). No extraction is needed. The audio/input component remains a separate dependency for the full bowgun input and sound behavior.
 
-For the Necromancer, also download [NRFWNecromancy.dll 0.24.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancy.dll) and, optionally, the [rune icon pack](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip). The Necromancer does not need the other two DLLs.
+For the Necromancer, also download [NRFWNecromancy.dll 0.25.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/necromancy-0.25.0/NRFWNecromancy.dll) and, optionally, the [rune icon pack](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip). The Necromancer does not need the other two DLLs.
 
 ## 4 · Place the DLLs in Mods
 
@@ -26,7 +26,7 @@ In Steam, right-click the game → **Manage** → **Browse local files**. Open t
 
 The loader creates `UserData\MelonPreferences.cfg` on first launch. The mod enables its accepted runtime behavior and repairs by default, so a fresh install needs no configuration edits. To change Boss trace quantity, edit only `boss_trace_drop_amount` in the existing `[CrucibleUnlock]` section. It accepts 0–1000, defaults to 300, and 0 means no target Boss traces drop. Edit while the game is closed. Preserve other mods' sections. Legacy `mode`, repair toggles, and `bowgun_weapon_class` are ignored; bowgun class 30 is built in. See [the full setting notes](src/CrucibleUnlock/PLAYER-CONFIG-0.9.17.md) (unchanged in 0.10.0).
 
-**Necromancer runes and Codex:** start the game once and quit, then in the `[NRFWNecromancy]` section of the same file set `grant_character = "name"` (Tome of Healing and the three raise runes) and/or `boss_tome_character = "name"` (Necromancy Codex); each is granted once per character. Buy the other Boss runes from Eleanor's enchantment shop. The Necromancer is single-player only; back up your saves before uninstalling it.
+**Necromancer runes and Codex:** start the game once and quit, then in the `[NRFWNecromancy]` section of the same file set `grant_character = "name"` (Tome of Healing and the three raise runes, once per character). The Necromancy Codex is in the Fourth Crucible reward chest: offer at the fourth statue, defeat the Broken Vow and open the large chest that holds the unique weapon, once per character (needs the core installed as well); with the Necromancer alone, set `codex_auto_grant = true` and `boss_tome_character = "name"` to get one on entering the world. Buy the other Boss runes from Eleanor's enchantment shop. The Necromancer is single-player only; back up your saves before uninstalling it.
 
 An optional [`MelonPreferences.cfg` example](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.9.17/MelonPreferences.cfg) contains only the Crucible Unlock setting. It is not required; never replace an existing shared preferences file with it.
 

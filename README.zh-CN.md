@@ -9,9 +9,9 @@
 
 ![第二试炼：解锁与遭遇战修复，Build 22928553](media/header.png)
 
-**[下载 0.10.0 核心 DLL](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/CrucibleUnlock.dll)** · **[下载弩箭音效／输入组件（0.3.3）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWBowgunAudioSync.dll)** · **[下载死灵法师（0.24.0）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancy.dll)** · [0.10.0 快速安装](INSTALL-QUICK.zh-CN.md) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108)
+**[下载 0.10.0 核心 DLL](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/CrucibleUnlock.dll)** · **[下载弩箭音效／输入组件（0.3.3）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWBowgunAudioSync.dll)** · **[下载死灵法师（0.25.0）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/necromancy-0.25.0/NRFWNecromancy.dll)** · [0.10.0 快速安装](INSTALL-QUICK.zh-CN.md) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108)
 
-最新正式版：**`0.10.0`**（[发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0)） · 支持 **Steam public Build 22928553** · 非官方社区 Mod
+最新正式版：核心 **`0.10.0`**（[发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0)）、死灵法师 **`0.25.0`**（[发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/necromancy-0.25.0)） · 支持 **Steam public Build 22928553** · 非官方社区 Mod
 
 **死灵法师正式上线。** 起尸、复活、治疗随从，21 枚 Boss 召唤符文，死灵法典，以及会跟着你打的随从，详见[死灵法师](#死灵法师)。
 
@@ -45,7 +45,7 @@
 
 ## 死灵法师
 
-独立插件 `NRFWNecromancy.dll`（0.24.0），不依赖第二试炼核心，可以单独安装。游戏数据里留着一套没放出的死灵玩法：起尸、复活、治疗随从三枚符文，加上随从系统本身。原版没有注册这套系统，所以它一直用不了。这个插件把它补全，并在此基础上做成了一个完整的召唤流派。
+独立插件 `NRFWNecromancy.dll`（0.25.0），不依赖第二试炼核心，可以单独安装。游戏数据里留着一套没放出的死灵玩法：起尸、复活、治疗随从三枚符文，加上随从系统本身。原版没有注册这套系统，所以它一直用不了。这个插件把它补全，并在此基础上做成了一个完整的召唤流派。
 
 - **起尸、复活、治疗随从。** 起尸会在 8 米内的尸体上召出随从，复活让尸体原本的敌人站起来为你作战，治疗随从给随从回血。这三枚符文可以镶在长杖、魔杖和治疗宝典上。
 - **21 枚 Boss 召唤符文。** 在 8 米内的尸体上召出一位 Boss 为你作战，包括沃里克、回声骑士（步战和骑马）、背誓人、黄金泰坦、看守人、凶牙、失落女猎手等，每枚都有自己的名字、描述和图标。埃莉诺的附魔商店每种卖 1 枚，买走后下次进入世界会补货。Boss 符文可以镶在任何武器上（盾牌、提灯、火把除外），也能镶进治疗宝典和死灵法典。
@@ -55,7 +55,7 @@
 - **用表情指挥随从。** 做「凶残之力」表情时，你的沃里克会放延迟范围攻击。反应表可以自己改：`UserData/NRFWNecromancyReactions.json`。
 - **幽魂外观。** 随从变成暗灰苍白的尸身，带骨骼上的黑绿烟雾和零星幽绿鬼火，也不再积血。可在 `UserData/NRFWNecromancyLook.cfg` 里调整，或退回原版外观。
 
-**怎么拿到符文和法典。** 先启动一次游戏再退出，然后在 `UserData/MelonPreferences.cfg` 的 `[NRFWNecromancy]` 区块里填角色名（不区分大小写）：`grant_character = "角色名"` 发一本治疗宝典和三枚起尸符文，`boss_tome_character = "角色名"` 发一本死灵法典，每个角色各发一次；两项默认都是空的，也就是不发放。其余 Boss 符文到埃莉诺的附魔商店购买。自定义图标在 [`NRFWNecromancyBossRunes-icons.zip`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip) 里，解压到 `UserData`；不放图标时符文显示原版图标。完整配置见[插件说明](src/Necromancy/README.md)。
+**怎么拿到符文和法典。** 先启动一次游戏再退出，然后在 `UserData/MelonPreferences.cfg` 的 `[NRFWNecromancy]` 区块里填角色名（不区分大小写）：`grant_character = "角色名"` 发一本治疗宝典和三枚起尸符文，每个角色只发一次；默认是空的，也就是不发放。**死灵法典**（0.25.0 起）在第四试炼的奖励箱里：在第四座雕像献祭，打败背誓人，打开奖励房里出独特武器的那只大箱，每个角色能拿一次；这条路线需要同时装核心。只装死灵法师的话，把 `codex_auto_grant` 设为 `true` 并填 `boss_tome_character = "角色名"`，进入世界时直接发一本。其余 Boss 符文到埃莉诺的附魔商店购买。自定义图标在 [`NRFWNecromancyBossRunes-icons.zip`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip) 里，解压到 `UserData`；不放图标时符文显示原版图标。完整配置见[插件说明](src/Necromancy/README.md)。
 
 **使用前请注意。** 只支持单机，联机可能失步。卸载前先备份存档：自制的 Boss 符文和死灵法典只有插件在时游戏才认得，卸载后镶在武器上的 Boss 符文会变成空槽，埃莉诺货架上没卖掉的 Boss 符文也存在世界档里，插件不在时读档可能出错（尚未验证）。启动游戏后 8 秒内就进入世界的话，这一次 Boss 名字、法典弹反和宝典／法典镶嵌都不会生效，重开游戏即可。
 
@@ -76,6 +76,7 @@
 
 ## 兼容性与安全说明
 
+- **死灵法师 0.25.0：**第四试炼奖励箱出死灵法典、起尸左手抬手动作只通过了离线构建、测试和元数据审计，还没有实机试玩。
 - **0.10.0 正式版：**三个插件离线构建、纯托管测试和 PE 元数据审计已通过。死灵法师的主要功能在各自的测试版里经过实机试玩和日志确认；0.24.0 这个合并版本，以及随从间距和助战传送，还没有实机试玩。第四试炼直通还没有实机试玩。
 - **此前基线的实机验证：** 2026-10-05 在 Steam public **Build 22928553** 上完成过一次第二试炼九层完整流程，包含预期的七场 Boss 遭遇战、检查点、奖励房，以及返回第二献祭盆。用户于 2026-10-10 实机试用 0.9.17 后反馈没有问题。这些都不代表每场战斗、所有控制器、联机路径或其他游戏版本均已验收。详见[版本记录](CHANGELOG.md)。
 - **0.9.16 弩枪验证：**本地记录了 24 发弩箭（键鼠阶段 18 发、Gamepad 阶段 6 发），无输入线程异常，前 16 发有独立音效 ID 与释放同帧对照。PS 具体型号、可听起点尚未验证。
@@ -85,7 +86,7 @@
 
 ## 技术说明与源码构建
 
-[`src/`](src/) 下是 0.10.0 发布所用的源码：第二／第三／第四试炼核心 **`CrucibleUnlock` 0.10.0**、音效／输入组件 **`NRFWBowgunAudioSync` 0.3.3**，以及独立的单机死灵法师插件 **`NRFWNecromancy` 0.24.0**。
+[`src/`](src/) 下是当前发布所用的源码：第二／第三／第四试炼核心 **`CrucibleUnlock` 0.10.0**、音效／输入组件 **`NRFWBowgunAudioSync` 0.3.3**，以及独立的单机死灵法师插件 **`NRFWNecromancy` 0.25.0**。
 
 - 第二试炼核心在安装运行时钩子之前，会检查**精确匹配的受支持游戏版本**（`22928553`）。
 - 构建需要 MelonLoader 引用，以及从受支持游戏版本生成的 IL2CPP 互操作程序集；仓库通过 `NRFWMods.sln` 与 `Directory.Build.props` 统一管理 `src/`、`tests/`、`tools/` 的编译配置。
