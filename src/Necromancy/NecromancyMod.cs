@@ -403,7 +403,10 @@ namespace Necromancy
         // attach the effect to their EntityView on the main thread.
 
         private static readonly ConcurrentDictionary<ulong, long> Minions = new();
-        private sealed record VisualEffectBinding(Il2CppMoon.Forsaken.EntityView View, UnityEngine.Component Component, int ComponentId, bool Owned);
+        private sealed record VisualEffectBinding(Il2CppMoon.Forsaken.EntityView View, UnityEngine.Component Component, int ComponentId, bool Owned)
+        {
+            internal readonly int ViewId = View.GetInstanceID();
+        }
         private static readonly Dictionary<ulong, VisualEffectBinding> AddedEffects = new();
         private static readonly Dictionary<int, UnityEngine.Component> OwnedEffects = new();
         private static readonly Dictionary<int, UnityEngine.Component> PendingEffectDestroy = new();
@@ -608,6 +611,9 @@ namespace Necromancy
             // skip CollectRenderers safely.
             try
             {
+                // A handoff can leave the old view with an empty filtered native cache. Recollect
+                // on its next application, including the ModelGroup-null fallback below.
+                if (__instance.m_renderers is { Length: 0 }) __instance.m_renderers = null;
                 if (__instance.m_renderers == null)
                 {
                     var avatar = __instance.m_entityView?.TryCast<Il2CppMoon.Forsaken.CharacterView>()?.CharacterAvatarView;
@@ -628,8 +634,9 @@ namespace Necromancy
                         }
                     }
                 }
+                FenceNativeApply(__instance);
             }
-            catch (Exception e) { Error("tint-prefill", e); }
+            catch (Exception e) { Error("tint-prefill", e); return false; }
             _tintInFlight = key;   // the postfix counts a success only for a call that really ran
             return true;
         }
@@ -647,7 +654,7 @@ namespace Necromancy
                     bool stillSameView = currentView != null && entry.View != null &&
                                          currentView.GetInstanceID() == entry.View.GetInstanceID();
                     bool? currentRaised = current != 0 ? VerifiedRaisedLookEntity(current) : null;
-                    RestoreMinionLook(entry.Component.Pointer, reason, minion);
+                    RestoreMinionLook(entry.Component.Pointer, reason, minion, entry.ViewId);
                     if (current != minion && currentRaised == true)
                         Minions[current] = Environment.TickCount64;
                     // Keep watching an owned effect whose rebound owner is still unknown. Otherwise it could

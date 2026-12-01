@@ -9,6 +9,9 @@ internal static class Program
     private static int Main()
     {
         CheckVisualLifetime();
+        RendererHandoffTests.Run(Check);
+        MaterialBaselineTests.Run(Check);
+        ModelChangeTests.Run(Check);
         var raise = new MinionLookProfile(
             new(0.40f, 0.70f, 0.58f, 1f), new(0.02f, 0.12f, 0.07f, 0.48f), new(0f, 0f, 0f, 1f), null,
             0f, null, null, null, null, null, null, 0.92f,

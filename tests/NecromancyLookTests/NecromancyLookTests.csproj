@@ -8,6 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Necromancy/MinionLookPolicy.cs" Link="MinionLookPolicy.cs" />
+    <Compile Include="../../src/Necromancy/RendererLookOwnership.cs" Link="RendererLookOwnership.cs" />
+    <Compile Include="../../src/Necromancy/LookMaterialBaselines.cs" Link="LookMaterialBaselines.cs" />
     <Compile Include="../../src/Necromancy/MinionVisualLifetimePolicy.cs" Link="MinionVisualLifetimePolicy.cs" />
+    <Compile Include="../../src/Necromancy/MinionLookModelTracker.cs" Link="MinionLookModelTracker.cs" />
   </ItemGroup>
 </Project>

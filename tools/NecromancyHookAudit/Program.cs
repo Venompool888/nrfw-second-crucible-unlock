@@ -175,9 +175,7 @@ foreach (var (name, result, parameters) in new[]
 {
     ("HasColorProperty", "System.Boolean", new[] { Renderer, ColorId }),
     ("HasProperty", "System.Boolean", new[] { Renderer, FloatId }),
-    ("GetColor", Color, new[] { Renderer, ColorId, Flags }),
     ("SetColor", "Void", new[] { Renderer, ColorId, Color, Flags }),
-    ("GetFloat", "System.Single", new[] { Renderer, FloatId, Flags }),
     ("SetFloat", "Void", new[] { Renderer, FloatId, "System.Single", Flags }),
 })
     Check(methods.Count(m => m.Type == ShaderApi && m.Method == name && m.Return == result && m.Static &&
@@ -199,9 +197,14 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (MaterialPropertyBlock, "SetVector", "Void", false, new[] { "System.Int32", Vector4 }),
     (Material, "HasFloat", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "GetFloat", "System.Single", false, new[] { "System.Int32" }),
+    (Material, "SetFloat", "Void", false, new[] { "System.Int32", "System.Single" }),
+    (Material, "HasColor", "System.Boolean", false, new[] { "System.Int32" }),
+    (Material, "GetColor", Color, false, new[] { "System.Int32" }),
+    (Material, "SetColor", "Void", false, new[] { "System.Int32", Color }),
     (Material, "HasVector", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "GetVector", Vector4, false, new[] { "System.Int32" }),
     (Renderer, "get_sharedMaterials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
+    (Renderer, "get_materials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
     (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock }),
     (Renderer, "GetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
     (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
@@ -267,6 +270,7 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.Forsaken.CharacterView", "get_CharacterAvatarView", "Il2CppMoon.Forsaken.CharacterViewAvatar", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewAvatar", "get_ModelGroup", "UnityEngine.GameObject", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_renderers", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<" + Renderer + ">" }),
+    ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "CollectRenderers", "Void", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_raiseActionGuid", "Void", false, new[] { Guid }),
     ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_tintColor", "Void", false, new[] { Color }),
     ("Il2CppMoon.TheLoop.ViewFrame", "GetQtnVerified", Frame, false, Array.Empty<string>()),
