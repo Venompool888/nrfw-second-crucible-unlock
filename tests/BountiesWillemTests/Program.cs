@@ -24,6 +24,10 @@ Check(BountiesWillemPolicy.TargetBuildId == "22928553", "target Steam build is p
 Check(BountiesWillemPolicy.ExpectedGameAssemblyBytes == 217805824L, "GameAssembly size constant matches build 22928553");
 Check(BountiesWillemPolicy.ExpectedGlobalMetadataBytes == 31206504L, "global-metadata size constant matches build 22928553");
 Check(BountiesWillemPolicy.ExpectedQuantumDatabaseBytes == 553621468L, "quantumDatabase size constant matches build 22928553");
+Check(BountiesWillemPolicy.ValidateHealthComponentOffsets(0x10, 0x40), "HealthComponent offset guard accepts verified (0x10, 0x40)");
+Check(!BountiesWillemPolicy.ValidateHealthComponentOffsets(0x00, 0x40), "HealthComponent offset guard rejects wrong amount offset (counter-example)");
+Check(!BountiesWillemPolicy.ValidateHealthComponentOffsets(0x10, 0x38), "HealthComponent offset guard rejects wrong maxAmount offset (counter-example)");
+Check(!BountiesWillemPolicy.ValidateHealthComponentOffsets(-1, -1), "HealthComponent offset guard rejects negative offsets (counter-example)");
 
 // ---- 2. Module A: Bounty & Firebomb Catalog Integrity + Counter-Examples --------------------
 Check(BountiesWillemPolicy.BountyHunts.Length == 4, "4 bounty hunts configured (3 core + duo bruisers)");

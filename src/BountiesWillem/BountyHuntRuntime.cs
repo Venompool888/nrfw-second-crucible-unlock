@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using Il2CppInterop.Runtime;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 
@@ -34,6 +35,9 @@ namespace BountiesWillem
 
         private static int _transformComponentIndex = -1;
         private static int _healthComponentIndex = -1;
+        private static int _healthAmountOffset = -1;
+        private static int _healthMaxAmountOffset = -1;
+        private static bool _healthOffsetsValid;
         private static bool _indicesResolved;
 
         private static volatile BountyHuntSnapshot _snapshot = new();
@@ -70,6 +74,9 @@ namespace BountiesWillem
                 _indicesResolved = false;
                 _transformComponentIndex = -1;
                 _healthComponentIndex = -1;
+                _healthAmountOffset = -1;
+                _healthMaxAmountOffset = -1;
+                _healthOffsetsValid = false;
                 _lastRewardCopper = 0;
                 _lastBanner = "";
                 PublishSnapshotLocked();
@@ -107,11 +114,56 @@ namespace BountiesWillem
             UpdateActiveHunt(frame, hero, isOffline, log);
         }
 
-        private static void ResolveIndices(Frame frame)
+        // 6-arg SpawningAPI.SpawnEntity asserts Quantum.Assert.Always(frame.Exists(scopeEntity)) inside 0x185b47200.
+        // Always resolve a live chunk scope entity (fallback: root integration group) before spawning.
+        internal static EntityRef ResolveSpawnScopeEntity(Frame frame, EntityRef hero)
+        {
+            if (frame == null) return default;
+            if (hero.IsValid && EntityRefExtensions.Exists(hero, frame))
+            {
+                EntityRef chunkScope = StreamingAPI.FindScopeEntityForChunkContainingEntity(frame, hero);
+                if (chunkScope.IsValid && EntityRefExtensions.Exists(chunkScope, frame))
+                    return chunkScope;
+            }
+            EntityRef rootScope = IntegrationAPI.GetRootIntegrationGroup(frame);
+            if (rootScope.IsValid && EntityRefExtensions.Exists(rootScope, frame))
+                return rootScope;
+            return default;
+        }
+
+        private static void ResolveIndices(Frame frame, Action<string> log)
         {
             if (_indicesResolved) return;
             _transformComponentIndex = ComponentTypeId.GetComponentIndex("TransformComponent");
             _healthComponentIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
+
+            try
+            {
+                IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
+                IntPtr fAmount = healthClass != IntPtr.Zero ? IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_amount") : IntPtr.Zero;
+                IntPtr fMaxAmount = healthClass != IntPtr.Zero ? IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_maxAmount") : IntPtr.Zero;
+                if (fAmount != IntPtr.Zero && fMaxAmount != IntPtr.Zero)
+                {
+                    int amountOff = checked((int)IL2CPP.il2cpp_field_get_offset(fAmount)) - 2 * IntPtr.Size;
+                    int maxOff = checked((int)IL2CPP.il2cpp_field_get_offset(fMaxAmount)) - 2 * IntPtr.Size;
+                    if (BountiesWillemPolicy.ValidateHealthComponentOffsets(amountOff, maxOff))
+                    {
+                        _healthAmountOffset = amountOff;
+                        _healthMaxAmountOffset = maxOff;
+                        _healthOffsetsValid = true;
+                    }
+                    else
+                    {
+                        log?.Invoke("health offset mismatch: runtime amount=0x" + amountOff.ToString("X") +
+                                    " max=0x" + maxOff.ToString("X") + "; disabling raw HP read");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log?.Invoke("health offset resolve failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+
             _indicesResolved = true;
         }
 
@@ -126,7 +178,15 @@ namespace BountiesWillem
 
             // Clean up previous active targets before starting a new hunt.
             CancelActiveHunt(frame, log);
-            ResolveIndices(frame);
+            ResolveIndices(frame, log);
+
+            EntityRef scopeEntity = ResolveSpawnScopeEntity(frame, hero);
+            if (!scopeEntity.IsValid || !EntityRefExtensions.Exists(scopeEntity, frame))
+            {
+                SetBanner("当前区块未就绪（缺少有效 scopeEntity），暂不可发起悬赏。");
+                log?.Invoke("bounty spawn aborted: no valid scopeEntity");
+                return;
+            }
 
             if (_transformComponentIndex <= 0 || !frame.Has(hero, _transformComponentIndex))
             {
@@ -179,7 +239,7 @@ namespace BountiesWillem
                         npcRef,
                         grounded,
                         default(FP),
-                        default(EntityRef),
+                        scopeEntity,
                         EnemyDifficulty.Normal);
 
                     if (!entity.IsValid || !EntityRefExtensions.Exists(entity, frame))
@@ -193,6 +253,7 @@ namespace BountiesWillem
                     EphemeralEntities.Add(entity.Raw);
                     spawned.Add((entity.Raw, target.AssetName, target.NpcGuid));
                     log?.Invoke("bounty spawned: " + target.AssetName + " entity=" + entity.Raw +
+                                " scope=" + scopeEntity.Raw +
                                 (firebombGuid > 0 ? " firebombOffHand=" + firebombGuid : ""));
                 }
 
@@ -221,7 +282,7 @@ namespace BountiesWillem
             lock (Sync)
             {
                 if (Tracker.ActiveHunt == null || Tracker.Completed) return;
-                ResolveIndices(frame);
+                ResolveIndices(frame, log);
 
                 rewardToGrant = Tracker.UpdateTargets(entityRaw =>
                 {
@@ -229,13 +290,13 @@ namespace BountiesWillem
                     if (!e.IsValid || !EntityRefExtensions.ExistsAndNotPendingDestruction(e, frame))
                         return (false, 0.0, 1.0);
 
-                    if (_healthComponentIndex > 0 && frame.Has(e, _healthComponentIndex))
+                    if (_healthOffsetsValid && _healthComponentIndex > 0 && frame.Has(e, _healthComponentIndex))
                     {
                         var hpPtr = (byte*)frame.GetPointer(e, _healthComponentIndex);
                         if (hpPtr != null)
                         {
-                            long curRaw = *(long*)(hpPtr + BountiesWillemPolicy.HealthAmountOffset);
-                            long maxRaw = *(long*)(hpPtr + BountiesWillemPolicy.HealthMaxAmountOffset);
+                            long curRaw = *(long*)(hpPtr + _healthAmountOffset);
+                            long maxRaw = *(long*)(hpPtr + _healthMaxAmountOffset);
                             double cur = curRaw / 65536.0;
                             double max = maxRaw > 0 ? maxRaw / 65536.0 : 1.0;
                             return (true, cur, max);

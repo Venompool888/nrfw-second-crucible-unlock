@@ -23,6 +23,8 @@ string pluginDll = args[1];
 var provider = new Names();
 var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
 var layouts = new HashSet<(string Type, string Field, string FieldType, int Offset)>();
+var fieldPresence = new HashSet<(string Type, string Field, string FieldType)>();
+var typeBases = new Dictionary<string, string>();
 var explicitLayouts = new HashSet<string>();
 var enumConstants = new Dictionary<(string Type, string Field), int>();
 
@@ -87,6 +89,15 @@ foreach (string asm in inspectedAssemblies)
         string tn = provider.GetTypeFromDefinition(r, th, 0);
         if ((td.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout)
             explicitLayouts.Add(tn);
+        if (!td.BaseType.IsNil)
+        {
+            string bt = td.BaseType.Kind == HandleKind.TypeDefinition
+                ? provider.GetTypeFromDefinition(r, (TypeDefinitionHandle)td.BaseType, 0)
+                : td.BaseType.Kind == HandleKind.TypeReference
+                    ? provider.GetTypeFromReference(r, (TypeReferenceHandle)td.BaseType, 0)
+                    : "";
+            if (bt.Length > 0) typeBases[tn] = bt;
+        }
 
         foreach (var mh in td.GetMethods())
         {
@@ -94,6 +105,15 @@ foreach (string asm in inspectedAssemblies)
             var sg = m.DecodeSignature(provider, null);
             methods.Add((tn, r.GetString(m.Name), sg.ReturnType, sg.ParameterTypes.ToArray(),
                 m.Attributes.HasFlag(MethodAttributes.Static)));
+        }
+
+        if (tn == Q + "HealthComponent")
+        {
+            foreach (var fh in td.GetFields())
+            {
+                var f = r.GetFieldDefinition(fh);
+                fieldPresence.Add((tn, r.GetString(f.Name), f.DecodeSignature(provider, null)));
+            }
         }
 
         if (tn is Q + "ComfortCategory" or Q + "EnemyDifficulty" or Q + "NewInventoryItemSource")
@@ -151,6 +171,18 @@ foreach (var req in requiredFields)
         $"field layout {req.Type}.{req.Field} ({req.FieldType}) @0x{req.Offset:X}");
 }
 
+// 2b. Verify non-blittable IL2CPP ValueType wrapper for HealthComponent (runtime offset lookup via IL2CPP.il2cpp_field_get_offset).
+Check(typeBases.TryGetValue(Q + "HealthComponent", out string hcBase) && hcBase == "Il2CppSystem.ValueType",
+    "Il2CppQuantum.HealthComponent is non-blittable Il2CppSystem.ValueType wrapper");
+Check(!explicitLayouts.Contains(Q + "HealthComponent"),
+    "Il2CppQuantum.HealthComponent has no managed ExplicitLayout (must resolve m_amount/m_maxAmount offsets via IL2CPP)");
+Check(fieldPresence.Contains((Q + "HealthComponent", "NativeFieldInfoPtr_m_amount", "System.IntPtr")),
+    "Il2CppQuantum.HealthComponent.NativeFieldInfoPtr_m_amount (IntPtr) present");
+Check(fieldPresence.Contains((Q + "HealthComponent", "NativeFieldInfoPtr_m_maxAmount", "System.IntPtr")),
+    "Il2CppQuantum.HealthComponent.NativeFieldInfoPtr_m_maxAmount (IntPtr) present");
+Check(BountiesWillemPolicy.HealthAmountOffset == 0x10 && BountiesWillemPolicy.HealthMaxAmountOffset == 0x40,
+    "HealthComponent expected native offsets match verified public 22928553 get_Amount=0x10 / get_MaxAmount=0x40");
+
 // 3. Verify enum values used at runtime.
 var expectedEnums = new[]
 {
@@ -175,6 +207,8 @@ var requiredApis = new[]
     (Q + "SpawningAPI", "SpawnEntity", Entity, true, new[] { Frame, Q + "AssetRefNpcData", FPVector3, FP, Entity, Q + "EnemyDifficulty" }),
     (Q + "SpawningAPI", "SnapPositionToGround", FPVector3, true, new[] { Frame, FPVector3 }),
     (Q + "SpawningAPI", "AddDespawnOnCulledComponent", "Void", true, new[] { Frame, Entity }),
+    (Q + "StreamingAPI", "FindScopeEntityForChunkContainingEntity", Entity, true, new[] { Frame, Entity }),
+    (Q + "IntegrationAPI", "GetRootIntegrationGroup", Entity, true, new[] { Frame }),
     (Q + "InventoryAPI", "AddGold", "System.Int32", true, new[] { Frame, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean" }),
     (Q + "ComfortAPI", "CalculateHouseComfort", Q + "ComfortAPI+ComfortCalculationResult", true, new[] { Frame, Q + "AssetRefHouseData", Q + "ComfortConfigData" }),
     (Q + "ComfortAPI", "GetComfortGrade", Q + "ComfortGradeData", true, new[] { Frame, "System.Int32", Q + "ComfortConfigData" }),
@@ -186,6 +220,10 @@ var requiredApis = new[]
     (Q + "HumanoidEnemyAiControllerData", "set_OffHandItem", "Void", false, new[] { Q + "AssetRefEnemyWeaponData" }),
     (Q + "HealthComponent", "get_Amount", FP, false, Array.Empty<string>()),
     (Q + "HealthComponent", "get_MaxAmount", FP, false, Array.Empty<string>()),
+    (Q + "HealthComponent", "get_m_amount", FP, false, Array.Empty<string>()),
+    (Q + "HealthComponent", "get_m_maxAmount", FP, false, Array.Empty<string>()),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_class_get_field_from_name", "System.IntPtr", true, new[] { "System.IntPtr", "System.String" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_field_get_offset", "System.UInt32", true, new[] { "System.IntPtr" }),
     (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
     (Q + "ComponentTypeId", "GetComponentIndex", "System.Int32", true, new[] { "System.String" }),
     (Q + "EntityRefExtensions", "Exists", "System.Boolean", true, new[] { Entity, Frame }),
@@ -255,6 +293,9 @@ if (File.Exists(pluginDll))
     var unresolvedInterop = new List<string>();
     bool usesTryGetPointer = false;
     bool usesCryptoHash = false;
+    bool callsFindScopeEntity = false;
+    bool callsRootIntegrationGroup = false;
+    bool callsFieldGetOffset = false;
 
     foreach (var mrh in pr.MemberReferences)
     {
@@ -264,6 +305,9 @@ if (File.Exists(pluginDll))
         string methodName = pr.GetString(mr.Name);
 
         if (methodName == "TryGetPointer") usesTryGetPointer = true;
+        if (targetType == Q + "StreamingAPI" && methodName == "FindScopeEntityForChunkContainingEntity") callsFindScopeEntity = true;
+        if (targetType == Q + "IntegrationAPI" && methodName == "GetRootIntegrationGroup") callsRootIntegrationGroup = true;
+        if (targetType == "Il2CppInterop.Runtime.IL2CPP" && methodName == "il2cpp_field_get_offset") callsFieldGetOffset = true;
         if (targetType != null && targetType.StartsWith("System.Security.Cryptography.", StringComparison.Ordinal))
             usesCryptoHash = true;
 
@@ -286,7 +330,20 @@ if (File.Exists(pluginDll))
         if (stubState.Value) foundStubs.Add($"{scopeAsm}!{targetType}.{methodName}({argSig})");
     }
 
+    bool hasGenericQuantumHealthCall = false;
+    for (int i = 1; i <= pr.GetTableRowCount(TableIndex.MethodSpec); ++i)
+    {
+        var ms = pr.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i));
+        var typeArgs = ms.DecodeSignature(provider, null);
+        if (typeArgs.Any(a => a.Contains("HealthComponent", StringComparison.Ordinal)))
+            hasGenericQuantumHealthCall = true;
+    }
+
     Check(!usesTryGetPointer, "compiled plugin never calls IL2CPP-unsafe Frame.TryGetPointer");
+    Check(!hasGenericQuantumHealthCall, "compiled plugin has zero generic MethodSpec calls over HealthComponent");
+    Check(callsFindScopeEntity && callsRootIntegrationGroup,
+        "compiled plugin resolves SpawnEntity scopeEntity via StreamingAPI + IntegrationAPI fallback");
+    Check(callsFieldGetOffset, "compiled plugin resolves HealthComponent field offsets via IL2CPP.il2cpp_field_get_offset");
     Check(!usesCryptoHash, "compiled plugin uses zero local cryptographic hash APIs");
     Check(scannedInteropCalls >= 25, $"IL unstripping-stub scanner checked {scannedInteropCalls} referenced Unity/IL2CPP methods");
     Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved in vendor/generated" +

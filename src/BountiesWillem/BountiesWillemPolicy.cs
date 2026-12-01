@@ -115,6 +115,11 @@ namespace BountiesWillem
         internal const int HealthAmountOffset = 0x10;
         internal const int HealthMaxAmountOffset = 0x40;
 
+        // Runtime cross-check: IL2CPP unboxed struct offsets for HealthComponent.m_amount / m_maxAmount
+        // must match the verified public 22928553 disassembly (get_Amount=0x10, get_MaxAmount=0x40).
+        internal static bool ValidateHealthComponentOffsets(int amountOffset, int maxAmountOffset) =>
+            amountOffset == HealthAmountOffset && maxAmountOffset == HealthMaxAmountOffset;
+
         // ---- Harmony hook manifest (single source of truth for runtime + PE metadata audit) ----
         private const string Q = "Il2CppQuantum.";
         private const string Arrays = "Il2CppInterop.Runtime.InteropTypes.Arrays.";

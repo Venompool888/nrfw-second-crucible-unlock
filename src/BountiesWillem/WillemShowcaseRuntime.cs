@@ -262,8 +262,9 @@ namespace BountiesWillem
             long viewGuid = BountiesWillemPolicy.ResolveWillemViewGuid(variant);
             bool npcReady = frame.FindAsset<AssetObject>(new AssetGuid(npcGuid))?.TryCast<NpcData>() != null;
             bool viewReady = frame.FindAsset<AssetObject>(new AssetGuid(viewGuid)) != null;
+            EntityRef scopeEntity = BountyHuntRuntime.ResolveSpawnScopeEntity(frame, hero);
 
-            if (npcReady && viewReady)
+            if (npcReady && viewReady && scopeEntity.IsValid && EntityRefExtensions.Exists(scopeEntity, frame))
             {
                 try
                 {
@@ -272,7 +273,7 @@ namespace BountiesWillem
                         new AssetRefNpcData(new AssetGuid(npcGuid)),
                         grounded,
                         default(FP),
-                        default(EntityRef),
+                        scopeEntity,
                         EnemyDifficulty.Normal);
 
                     if (spawned.IsValid && EntityRefExtensions.Exists(spawned, frame))
