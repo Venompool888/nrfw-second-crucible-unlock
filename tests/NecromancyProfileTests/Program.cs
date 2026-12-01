@@ -32,6 +32,16 @@ internal static class Program
             Assert(!NecromancyPolicy.IsMinionLandingOnOwnerLevel(ownerY - S, ownerY), "lower floor");
             Assert(!NecromancyPolicy.IsMinionLandingOnOwnerLevel(ownerY + S, ownerY), "overhead platform");
         });
+        Run("deep-drop rescue only triggers >= 8 m below owner within 20 m horizontal", () =>
+        {
+            Assert(Math.Abs(NecromancyPolicy.HorizontalDistanceRaw(0, 0, 3 * S, 4 * S) - 5.0) < 1e-6, "3-4-5 horizontal distance");
+            Assert(NecromancyPolicy.IsDeepDropRescueCandidate(17 * S, 2.5), "17 m cliff drop nearby");
+            Assert(NecromancyPolicy.IsDeepDropRescueCandidate(8 * S, 20.0), "boundary 8 m dy and 20 m horizontal");
+            Assert(!NecromancyPolicy.IsDeepDropRescueCandidate(8 * S - 1, 1.0), "stairs/bridges under 8 m stay untouched");
+            Assert(!NecromancyPolicy.IsDeepDropRescueCandidate(-2 * S, 1.0), "minion above owner");
+            Assert(!NecromancyPolicy.IsDeepDropRescueCandidate(17 * S, 20.01), "far away minion is not snatched");
+            Assert(!NecromancyPolicy.IsDeepDropRescueCandidate(17 * S, -0.1), "negative horizontal distance rejected");
+        });
 
         // ---- parser ----
         Run("all fields parse with invariant decimals and any key case", () =>
