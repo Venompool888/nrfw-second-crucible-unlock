@@ -13,18 +13,15 @@
 
 ## 待做（0）
 
-## 进行中（1）
-
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
-|---|---|---|---|---|---|
-| [T-013](T-013.md) | [#17](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/17) | feature | P2 | necromancy | 召唤物分档行为配置 |
+## 进行中（0）
 
 ## 测试中（0）
 
-## 已合入（11）
+## 已合入（12）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-013](T-013.md) | [#17](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/17) | feature | P2 | necromancy | 召唤物分档行为配置 + 随从间距环与助战传送（Necromancy 0.24.0；测试版 0.22.0-t013.2 已安装未试玩，合入版待试玩验证） | PR #22 · `c055932` |
 | [T-025](T-025.md) | [#42](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/42) | feature | P2 | necromancy | Boss 符文进附魔商店，可镶到任何武器（盾牌除外）以及治疗宝典、死灵法典（Necromancy 0.23.0；测试版 0.22.0-t025.5 已试玩，合入版待试玩验证） | PR #43 · `eb859ec` |
 | [T-028](T-028.md) | [#46](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/46) | bug | P2 | necromancy | Boss 随从出场演出从没暂停过 AI：`AiControllerComponent` 在控制器实体上 | PR #49 · `0c34a0c` |
 | [T-027](T-027.md) | [#47](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/47) | feature | P1 | broken-vow / fourth-trial | 背誓人完整化补完与第四试炼直通入口（Crucible Unlock 0.10.0，待试玩验证） | PR #48 · `135b8e3` |
