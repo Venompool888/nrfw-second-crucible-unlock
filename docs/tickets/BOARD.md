@@ -23,7 +23,7 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（22）
+## 已合入（23）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
