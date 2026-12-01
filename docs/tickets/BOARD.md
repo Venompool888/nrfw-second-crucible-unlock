@@ -15,11 +15,12 @@
 
 ## 进行中（0）
 
-## 测试中（1）
+## 测试中（2）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-039](T-039.md) | [#68](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/68) | bug | P1 | third-trial | 修复第三试炼视图注册 `set_ViewConfigsRef(null)` 空引用导致无法割血进入（`0.10.1-t039.1` 已安装，待试玩验证） |
+| [T-039](T-039.md) | [#68](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/68) | bug | P1 | third-trial | 修复第三试炼视图注册 `set_ViewConfigsRef(null)` 空引用导致无法割血进入（`0.10.2` 准备合入） |
+| [T-032](T-032.md) | [#56](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/56) | feature | P2 | necromancy | 联机同步：在线世界安全模式（双方都装同版本时不失步），第一轮（Necromancy 0.25.0-t032.1 已构建，游戏运行中未安装；待两人试玩；草稿 PR #58） |
 
 ## 搁置（1）
 
