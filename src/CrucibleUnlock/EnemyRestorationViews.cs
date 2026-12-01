@@ -30,6 +30,10 @@ namespace CrucibleUnlock
             public EntityViewData Data;
             public EntityViewDataAsset Wrapper;
             public EntityViewDataAsset Source;
+            public EntityViewDataAsset CostumeSource;
+            public Il2CppReferenceArray<IEntityViewSettings> ExpectedViewConfigs;
+            public GuidRef<EntityViewSettingsViewData> ExpectedViewConfigsRef;
+            public IntPtr SourceViewConfigsPointer;
             public GameObject Root;
             public int ListIndex;
         }
@@ -97,6 +101,7 @@ namespace CrucibleUnlock
             }
             var profiles = catalog.Profiles;
             var sources = new EntityViewDataAsset[profiles.Length];
+            var costumeSources = new EntityViewDataAsset[profiles.Length];
             var roots = new GameObject[profiles.Length];
             var pool = PoolingSystem.Active;
             if (pool == null || pool.m_prefabs == null) return false;
@@ -118,6 +123,15 @@ namespace CrucibleUnlock
                 var source = sourceBase?.TryCast<EntityViewDataAsset>();
                 if (source == null || source.AssetGuid.Value != p.ViewTemplateGuid || source.ViewConfigs == null)
                     throw new InvalidOperationException("Enemy native view wrapper mismatch: " + p.Key);
+                if (p.CostumeSourceViewGuid > 0)
+                {
+                    if (!ctx.TryFindWrapperImpl(new AssetGuid { Value = p.CostumeSourceViewGuid }, out var costumeBase, true))
+                        return false;
+                    var costumeSource = costumeBase?.TryCast<EntityViewDataAsset>();
+                    if (costumeSource == null || costumeSource.AssetGuid.Value != p.CostumeSourceViewGuid || costumeSource.ViewConfigs == null)
+                        throw new InvalidOperationException("Enemy costume source wrapper mismatch: " + p.Key);
+                    costumeSources[p.Index] = costumeSource;
+                }
                 var nativeGuid = source.ViewPrefabRef.Guid;
                 if (nativeGuid.m_data1 != p.PrefabGuid.Data1 || nativeGuid.m_data2 != p.PrefabGuid.Data2)
                     throw new InvalidOperationException("Enemy native view root GUID mismatch: " + p.Key);
@@ -151,9 +165,10 @@ namespace CrucibleUnlock
                     {
                         Key = p.Key, Index = p.Index, PrefabName = p.PrefabName,
                         ViewTemplateGuid = p.ViewTemplateGuid,
+                        CostumeSourceViewGuid = p.CostumeSourceViewGuid,
                         PrefabGuid = new EnemyRestorationPrefabGuid { Data1 = p.PrefabGuid.Data1, Data2 = p.PrefabGuid.Data2 }
                     };
-                    var entry = new Entry { Profile = snapshot, Data = views[i], Source = sources[i], Root = roots[i], ListIndex = -1 };
+                    var entry = new Entry { Profile = snapshot, Data = views[i], Source = sources[i], CostumeSource = costumeSources[i], Root = roots[i], ListIndex = -1 };
                     // Track the wrapper immediately so later configuration failure
                     // destroys only this attempt's ScriptableObject.
                     entries.Add(entry);
@@ -163,10 +178,17 @@ namespace CrucibleUnlock
                     entry.Wrapper.hideFlags = HideFlags.DontSave;
                     entry.Wrapper.AssetGuid = Guid(p);
                     // Official settings are read-only shared references. Preserve
-                    // native costume and view configuration instead of dropping it.
+                    // native view root and apply official costume override when configured,
+                    // filtering out any non-costume CosmeticEquipmentSettings.
                     entry.Wrapper.ViewPrefabRef = entry.Source.ViewPrefabRef;
-                    entry.Wrapper.ViewConfigs = entry.Source.ViewConfigs;
-                    entry.Wrapper.ViewConfigsRef = entry.Source.ViewConfigsRef;
+                    var configSource = entry.CostumeSource ?? entry.Source;
+                    if (configSource.ViewConfigs == null)
+                        throw new InvalidOperationException("Enemy view configs are unavailable: " + p.Path("view"));
+                    entry.SourceViewConfigsPointer = configSource.ViewConfigs.Pointer;
+                    SelectViewConfigs(configSource, p.CostumeSourceViewGuid > 0,
+                        out entry.ExpectedViewConfigs, out entry.ExpectedViewConfigsRef);
+                    entry.Wrapper.ViewConfigs = entry.ExpectedViewConfigs;
+                    entry.Wrapper.ViewConfigsRef = entry.ExpectedViewConfigsRef;
                     ValidateEntry(entry);
                 }
 
@@ -281,6 +303,46 @@ namespace CrucibleUnlock
             if (matches != 1) throw new InvalidOperationException("Enemy pooled prefab binding is missing/ambiguous: " + p.Key);
         }
 
+        private static void SelectViewConfigs(EntityViewDataAsset source, bool costumeOnly,
+            out Il2CppReferenceArray<IEntityViewSettings> configs, out GuidRef<EntityViewSettingsViewData> configsRef)
+        {
+            if (!costumeOnly)
+            {
+                configs = source.ViewConfigs;
+                configsRef = source.ViewConfigsRef;
+                return;
+            }
+            var raw = source.ViewConfigs;
+            if (raw == null || raw.Length == 0)
+                throw new InvalidOperationException("Costume source view has no ViewConfigs: " + source.AssetGuid.Value);
+            var kept = new List<IEntityViewSettings>(raw.Length);
+            for (int i = 0; i < raw.Length; ++i)
+            {
+                var item = raw[i];
+                if (item != null && item.TryCast<HumanoidCostumeSettings>() != null)
+                    kept.Add(item);
+            }
+            if (kept.Count == 0)
+                throw new InvalidOperationException("Costume source view lacks HumanoidCostumeSettings: " + source.AssetGuid.Value);
+            if (kept.Count == raw.Length)
+            {
+                configs = raw;
+                configsRef = source.ViewConfigsRef;
+                return;
+            }
+            var filtered = new Il2CppReferenceArray<IEntityViewSettings>(kept.Count);
+            var elementSize = IL2CPP.il2cpp_array_element_size(IL2CPP.il2cpp_object_get_class(filtered.Pointer));
+            if (elementSize != IntPtr.Size)
+                throw new InvalidOperationException("ViewConfigs reference array ABI is incompatible.");
+            for (int i = 0; i < kept.Count; ++i)
+            {
+                var target = IntPtr.Add(filtered.Pointer, checked(4 * IntPtr.Size + i * elementSize));
+                IL2CPP.il2cpp_gc_wbarrier_set_field(filtered.Pointer, target, kept[i].Pointer);
+            }
+            configs = filtered;
+            configsRef = default;
+        }
+
         private static void ValidateEntry(Entry entry)
         {
             var p = entry.Profile;
@@ -289,15 +351,19 @@ namespace CrucibleUnlock
                 throw new InvalidOperationException("Enemy view object is unavailable: " + p.Path("view"));
             var prefab = w.ViewPrefabRef.Guid;
             var settings = w.ViewConfigsRef;
-            var sourceSettings = entry.Source.ViewConfigsRef;
+            var expectedSettings = entry.ExpectedViewConfigsRef;
             VerifyRoot(entry.Root, p.Key);
+            var configSource = entry.CostumeSource ?? entry.Source;
             if (entry.Data.Guid.Value != p.ViewGuid ||
                 entry.Data.Path != p.Path("view") || w.AssetGuid.Value != p.ViewGuid ||
                 prefab.m_data1 != p.PrefabGuid.Data1 || prefab.m_data2 != p.PrefabGuid.Data2 ||
                 entry.Source.AssetGuid.Value != p.ViewTemplateGuid ||
+                (p.CostumeSourceViewGuid > 0 && (entry.CostumeSource == null || entry.CostumeSource.AssetGuid.Value != p.CostumeSourceViewGuid)) ||
                 entry.Source.ViewPrefabRef.Guid.m_data1 != prefab.m_data1 || entry.Source.ViewPrefabRef.Guid.m_data2 != prefab.m_data2 ||
-                w.ViewConfigs == null || w.ViewConfigs.Pointer != entry.Source.ViewConfigs.Pointer || settings.Id != sourceSettings.Id ||
-                settings.Namespace.m_data1 != sourceSettings.Namespace.m_data1 || settings.Namespace.m_data2 != sourceSettings.Namespace.m_data2)
+                configSource.ViewConfigs == null || configSource.ViewConfigs.Pointer != entry.SourceViewConfigsPointer ||
+                w.ViewConfigs == null || entry.ExpectedViewConfigs == null || w.ViewConfigs.Pointer != entry.ExpectedViewConfigs.Pointer ||
+                settings.Id != expectedSettings.Id ||
+                settings.Namespace.m_data1 != expectedSettings.Namespace.m_data1 || settings.Namespace.m_data2 != expectedSettings.Namespace.m_data2)
                 throw new InvalidOperationException("Enemy view configuration changed: " + p.Path("view"));
         }
 
@@ -315,11 +381,16 @@ namespace CrucibleUnlock
                 var entry = owned.Entries[i];
                 var p = catalog.Profiles[i];
                 if (p == null || p.PrefabGuid == null || p.ViewGuid != entry.Profile.ViewGuid || p.Key != entry.Profile.Key ||
-                    p.PrefabName != entry.Profile.PrefabName || p.ViewTemplateGuid != entry.Profile.ViewTemplateGuid || canonicalViews[i].Pointer != entry.Data.Pointer ||
+                    p.PrefabName != entry.Profile.PrefabName || p.ViewTemplateGuid != entry.Profile.ViewTemplateGuid ||
+                    p.CostumeSourceViewGuid != entry.Profile.CostumeSourceViewGuid || canonicalViews[i].Pointer != entry.Data.Pointer ||
                     p.PrefabGuid.Data1 != entry.Profile.PrefabGuid.Data1 ||
                     p.PrefabGuid.Data2 != entry.Profile.PrefabGuid.Data2)
                     throw new InvalidOperationException("Enemy view catalog changed after registration.");
                 ValidateEntry(entry);
+                if (entry.CostumeSource != null &&
+                    (!ctx.TryFindWrapperImpl(new AssetGuid { Value = entry.Profile.CostumeSourceViewGuid }, out var costumeNow, false) ||
+                     costumeNow?.Pointer != entry.CostumeSource.Pointer))
+                    throw new InvalidOperationException("Enemy costume source wrapper ownership was lost: " + p.Key);
                 if (!TryReadRoot(ctx, PoolingSystem.Active, entry.Wrapper.ViewPrefabRef, out var loadedRoot) ||
                     loadedRoot.Pointer != entry.Root.Pointer)
                     throw new InvalidOperationException("Enemy source root ownership was lost: " + p.Key);

@@ -40,7 +40,7 @@ namespace CrucibleUnlock
                 void Add(EnemyAssetRole role, long guid, long source, string suffix) => result.Add(new EnemyAssetDefinition
                     { Profile = p, Role = role, Guid = guid, SourceGuid = source, Path = p.Path(suffix) });
                 Add(EnemyAssetRole.View, p.ViewGuid, 0, "view");
-                if (p.BlockedActions.Length != 0) Add(EnemyAssetRole.Weapon, p.PrivateWeaponGuid, p.WeaponGuid, "weapon");
+                if (p.HasPrivateWeapon) Add(EnemyAssetRole.Weapon, p.PrivateWeaponGuid, p.PrivateWeaponSourceGuid, "weapon");
                 Add(EnemyAssetRole.Host, p.HostGuid, p.HostTemplateGuid, "host");
                 Add(EnemyAssetRole.Controller, p.ControllerGuid, p.ControllerTemplateGuid, "controller");
                 Add(EnemyAssetRole.Npc, p.NpcGuid, p.NpcTemplateGuid, "npc");

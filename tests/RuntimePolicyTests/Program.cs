@@ -64,5 +64,6 @@ internal static class Program
         BrokenVowCompletePolicyTests.Run();
         FourthTrialPolicyTests.Run();
         EchoCapPolicyTests.Run();
+        EnemyRestorationPolicyTests.Run();
     }
 }

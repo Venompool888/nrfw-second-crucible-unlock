@@ -32,9 +32,15 @@ namespace CrucibleUnlock
                 if (p == null || string.IsNullOrWhiteSpace(p.Key) || !keys.Add(p.Key) || p.NpcTemplateGuid <= 0 ||
                     p.HostTemplateGuid <= 0 || p.ControllerTemplateGuid <= 0 || p.ViewTemplateGuid <= 0 || p.WeaponGuid <= 0 || p.PrefabGuid == null)
                     throw new InvalidOperationException("Enemy restoration profile is invalid or duplicated.");
+                if (p.UsesOffhandPrivateWeapon && p.OffhandGuid <= 0)
+                    throw new InvalidOperationException("Offhand private weapon requires OffhandGuid: " + p.Key);
                 p.Index = i;
                 p.TeamGuid = result.TeamGuid;
                 p.BlockedActions ??= Array.Empty<long>();
+                if (p.AdditionalAffixes != null)
+                    for (int a = 0; a < p.AdditionalAffixes.Length; a++)
+                        if (p.AdditionalAffixes[a] <= 0)
+                            throw new InvalidOperationException("Invalid affix GUID in profile: " + p.Key);
             }
             return result;
         }
@@ -59,8 +65,14 @@ namespace CrucibleUnlock
         [JsonPropertyName("offhand_guid")] public long OffhandGuid { get; set; }
         [JsonPropertyName("character_type")] public int CharacterType { get; set; }
         [JsonPropertyName("enemy_faction")] public int EnemyFaction { get; set; }
+        [JsonPropertyName("combat_style")] public int CombatStyle { get; set; }
+        [JsonPropertyName("additional_affixes")] public long[] AdditionalAffixes { get; set; }
         [JsonPropertyName("blocked_actions")] public long[] BlockedActions { get; set; }
+        [JsonPropertyName("private_weapon_slot")] public string PrivateWeaponSlot { get; set; }
+        [JsonPropertyName("parried_hit_reaction_guid")] public long ParriedHitReactionGuid { get; set; }
+        [JsonPropertyName("recoil_reaction_guid")] public long RecoilReactionGuid { get; set; }
         [JsonPropertyName("view_template_guid")] public long ViewTemplateGuid { get; set; }
+        [JsonPropertyName("costume_source_view_guid")] public long CostumeSourceViewGuid { get; set; }
         [JsonPropertyName("prefab_guid")] public EnemyRestorationPrefabGuid PrefabGuid { get; set; }
         [JsonPropertyName("prefab_name")] public string PrefabName { get; set; }
         [JsonIgnore] public int Index { get; set; }
@@ -71,6 +83,11 @@ namespace CrucibleUnlock
         [JsonIgnore] public long ViewGuid => Id(2);
         [JsonIgnore] public long NpcGuid => Id(3);
         [JsonIgnore] public long PrivateWeaponGuid => Id(4);
+        [JsonIgnore] public bool UsesOffhandPrivateWeapon => string.Equals(PrivateWeaponSlot, "offhand", StringComparison.Ordinal);
+        [JsonIgnore] public bool HasPrivateWeapon => (BlockedActions != null && BlockedActions.Length > 0) || ParriedHitReactionGuid > 0 || RecoilReactionGuid > 0;
+        [JsonIgnore] public long PrivateWeaponSourceGuid => UsesOffhandPrivateWeapon ? OffhandGuid : WeaponGuid;
+        [JsonIgnore] public long EffectiveMainWeaponGuid => HasPrivateWeapon && !UsesOffhandPrivateWeapon ? PrivateWeaponGuid : WeaponGuid;
+        [JsonIgnore] public long EffectiveOffhandWeaponGuid => HasPrivateWeapon && UsesOffhandPrivateWeapon ? PrivateWeaponGuid : OffhandGuid;
         public string Path(string role) => "enemy-restoration/" + Key + "/" + role;
     }
     public sealed class EnemyRestorationPrefabGuid
