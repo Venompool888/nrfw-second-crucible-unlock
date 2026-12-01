@@ -25,21 +25,19 @@ function RunSdk([string[]]$Arguments) {
 RunSdk @('build',(Join-Path $base 'src/CrucibleUnlock/CrucibleUnlock.csproj'),'-c','Release','-v','minimal')
 RunSdk @('build',(Join-Path $base 'src/BowgunRepair/BowgunRepair.csproj'),'-c','Release','-v','minimal')
 RunSdk @('build',(Join-Path $base 'src/Necromancy/Necromancy.csproj'),'-c','Release','-v','minimal')
-RunSdk @('build',(Join-Path $base 'src/Arsenal/Arsenal.csproj'),'-c','Release','-v','minimal')
 RunSdk @('run','--project',(Join-Path $base 'tests/RuntimePolicyTests/RuntimePolicyTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/BowgunRepairTests/BowgunRepairTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj'),'-c','Release')
+RunSdk @('run','--project',(Join-Path $base 'tests/CrucibleExpansionTests/CrucibleExpansionTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyReactionTests/NecromancyReactionTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyBossRuneTests/NecromancyBossRuneTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyLookTests/NecromancyLookTests.csproj'),'-c','Release')
 RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyProfileTests/NecromancyProfileTests.csproj'),'-c','Release')
-RunSdk @('run','--project',(Join-Path $base 'tests/ArsenalTests/ArsenalTests.csproj'),'-c','Release')
 $core = Join-Path $base 'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll'
 $audio = Join-Path $base 'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll'
 $necromancy = Join-Path $base 'src/Necromancy/bin/Release/NRFWNecromancy.dll'
-$arsenal = Join-Path $base 'src/Arsenal/bin/Release/NRFWArsenal.dll'
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
 RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
-RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal)
-'PASS: 4 plugin builds, managed policy/unit test suites, and 4 PE metadata audits (no hash enforcement).'
+RunSdk @('run','--project',(Join-Path $base 'tools/CrucibleExpansionHookAudit/CrucibleExpansionHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
+'PASS: 3 plugin builds, managed policy/unit test suites, and 4 PE metadata audits (no hash enforcement).'

@@ -62,10 +62,11 @@ namespace CrucibleUnlock
     internal static class Boundary
     {
         public static readonly List<string> Calls = new List<string>();
-        public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth;
+        public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectExpansion;
         public static int ConfiguredWeaponClass;
+        public static CrucibleExpansionConfig ConfiguredExpansion;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; ConfiguredWeaponClass = -1; }
+        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -170,6 +171,25 @@ namespace CrucibleUnlock
         public static void Install() { Boundary.Install("fourth-runtime"); }
         public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
+    }
+    internal static class CrucibleExpansionRuntime
+    {
+        public static object ResolveReadyFifthPlaylist(object frame) => null;
+        public static void Configure(CrucibleExpansionConfig config) { Boundary.ConfiguredExpansion = config; }
+        public static void Install()
+        {
+            Boundary.Install("expansion-runtime");
+            if (Boundary.RejectExpansion) throw new InvalidOperationException("fixture expansion installation failed");
+        }
+        public static void Fail(string stage) { Boundary.Install("expansion-fail"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("expansion-runtime-stop"); }
+    }
+    internal static class FifthTrialEntry
+    {
+        public static void Install(Func<object, object> resolve, Action<string> log, Action<string> error)
+        { Boundary.Install("fifth-entry"); }
+        public static void Flush() { Boundary.Install("fifth-flush"); }
+        public static void StopWithoutUnityReads() { Boundary.Install("fifth-entry-stop"); }
     }
     internal static class BowgunInputRepair
     {

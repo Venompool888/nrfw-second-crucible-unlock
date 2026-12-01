@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0-t050.1", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -91,6 +91,12 @@ namespace CrucibleUnlock
         }
 
         private MelonPreferences_Entry<int> _bossTraceDropAmount;
+        private MelonPreferences_Entry<bool> _enableArenaF1;
+        private MelonPreferences_Entry<bool> _enableHiddenBoons;
+        private MelonPreferences_Entry<bool> _enableSkipFloorBoons;
+        private MelonPreferences_Entry<bool> _enableFifthTrial;
+        private MelonPreferences_Entry<bool> _enableKeepersCoordinator;
+        private MelonPreferences_Entry<bool> _enableBountyElitesExpansion;
         private MotionTraceSink _motionSink;
         private bool _motionActive;
         private long _lastMotionHealth;
@@ -105,10 +111,22 @@ namespace CrucibleUnlock
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
+            _enableArenaF1 = category.CreateEntry("enable_arena_f1", true,
+                "激活隐藏试炼房 infiniteDungeonArenaF1", "运行期将 ArenaF1 FloorType 从 Unknown(0) 修正为 Arena(2)，回归试炼随机池；重启生效");
+            _enableHiddenBoons = category.CreateEntry("enable_hidden_boons", true,
+                "启用实证真逻辑 Weight=0 试炼回声", "恢复 13 条实证带真实载荷的核心/复活试炼回声权重，绝不启用空壳 NYI/POC；重启生效");
+            _enableSkipFloorBoons = category.CreateEntry("enable_skip_floor_boons", true,
+                "启用安全跳层/直达试炼回声", "恢复 5 条经边界核查的 SkipRooms 回声权重（不含无边界 SetNextRoom 回声）；重启生效");
+            _enableFifthTrial = category.CreateEntry("enable_fifth_trial", true,
+                "解锁第五试炼 BossHorde（7-Boss 车轮战）", "运行期解锁第五尊雕像并启用 BossHorde 波次诊断与可重复游玩保护；重启生效");
+            _enableKeepersCoordinator = category.CreateEntry("enable_keepers_coordinator", false,
+                "启用守誓者 3-Boss 协同战（Keepers）", "动态注册 KeepersBossAiCoordinatorData（BossBattleType=110），不影响第三试炼 7 房双怪平衡；重启生效");
+            _enableBountyElitesExpansion = category.CreateEntry("enable_bounty_elites_expansion", false,
+                "启用冥使/血红悬赏精英扩展核验", "核验并允许在第五试炼扩展中引用冥使（ReaperHammer）与血红（TheRedKnife）元数据；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.11.0 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.11.0-t050.1 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -116,6 +134,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("trace_boss_motion = False（内置）");
             LoggerInstance.Msg("third_trial = True（内置；7房双怪搭配，14种恢复敌人；沿用正式版固定修复）");
             LoggerInstance.Msg("fourth_trial = True（直通背誓人 BossRush 测试入口，T-027）；broken_vow_complete = True");
+            LoggerInstance.Msg($"t050_expansion: arena_f1={_enableArenaF1.Value}; hidden_boons={_enableHiddenBoons.Value}; skip_boons={_enableSkipFloorBoons.Value}; fifth_trial={_enableFifthTrial.Value}; keepers={_enableKeepersCoordinator.Value}; bounty_elites={_enableBountyElitesExpansion.Value}");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
@@ -193,6 +212,31 @@ namespace CrucibleUnlock
                     FourthTrialEntry.StopWithoutUnityReads();
                     LoggerInstance.Error("[fourth-trial] installation failed; fourth route sealed: " + fourthError);
                 }
+                try
+                {
+                    var expansionConfig = new CrucibleExpansionConfig
+                    {
+                        EnableArenaF1 = _enableArenaF1.Value,
+                        EnableHiddenBoons = _enableHiddenBoons.Value,
+                        EnableSkipFloorBoons = _enableSkipFloorBoons.Value,
+                        EnableFifthTrial = _enableFifthTrial.Value,
+                        EnableKeepersCoordinator = _enableKeepersCoordinator.Value,
+                        EnableBountyElitesExpansion = _enableBountyElitesExpansion.Value,
+                    };
+                    CrucibleExpansionRuntime.Configure(expansionConfig);
+                    CrucibleExpansionRuntime.Install();
+                    if (expansionConfig.EnableFifthTrial)
+                    {
+                        FifthTrialEntry.Install(CrucibleExpansionRuntime.ResolveReadyFifthPlaylist,
+                            message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
+                    }
+                }
+                catch (Exception expansionError)
+                {
+                    CrucibleExpansionRuntime.Fail("module installation: " + expansionError);
+                    FifthTrialEntry.StopWithoutUnityReads();
+                    LoggerInstance.Error("[crucible-expansion] installation failed; expansion sealed: " + expansionError);
+                }
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
@@ -212,6 +256,7 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.PumpCurrentViews();
             ThirdTrialEntry.Flush();
             FourthTrialEntry.Flush();
+            FifthTrialEntry.Flush();
             BowgunInputRepair.UpdateLocalHero();
             TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
             if (_runtimeActive) RuntimeUnlock.Flush();
@@ -270,8 +315,11 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.StopWithoutUnityReads();
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
+            FifthTrialEntry.StopWithoutUnityReads();
+            CrucibleExpansionRuntime.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
             FourthTrialEntry.Flush();
+            FifthTrialEntry.Flush();
             WarrickPhase2TargetRepair.StopWithoutUnityReads();
             if (_runtimeActive) RuntimeUnlock.Flush();
             if (_motionSink != null)

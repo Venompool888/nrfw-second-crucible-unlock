@@ -13,7 +13,7 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view", "broken-vow-ground",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "broken-vow-ground",
     };
 
     private static int Main()
@@ -24,10 +24,11 @@ internal static class Program
             mod.OnLateInitializeMelon();
             AssertRuntime(mod, 300);
         });
-        Run("only boss trace quantity is exposed to player preferences", () =>
+        Run("player preferences expose boss trace quantity and T-050 expansion toggles", () =>
         {
             Initialize();
-            Equal("boss_trace_drop_amount", string.Join(",", MelonPreferences.Registered));
+            Equal("boss_trace_drop_amount,enable_arena_f1,enable_hidden_boons,enable_skip_floor_boons,enable_fifth_trial,enable_keepers_coordinator,enable_bounty_elites_expansion",
+                string.Join(",", MelonPreferences.Registered));
         });
         foreach (string mode in new[] { "probe", "runtime-unlock", "unknown", "unlock", "unlock-dry", "" })
             Run("legacy mode '" + mode + "' and disabled repairs cannot block release", () =>
@@ -92,7 +93,7 @@ internal static class Program
         {
             var mod = Initialize();
             mod.OnUpdate();
-            Equal("enemy-pump,third-flush,fourth-flush,bowgun-update", string.Join(",", Boundary.Calls));
+            Equal("enemy-pump,third-flush,fourth-flush,fifth-flush,bowgun-update", string.Join(",", Boundary.Calls));
         });
         Run("fourth installation failure seals fourth route while existing repairs still install", () =>
         {
@@ -105,11 +106,31 @@ internal static class Program
             Assert(Boundary.Calls.Contains("ritual-view") && Boundary.Calls.Contains("ritual-animator"), "accepted ritual repairs skipped");
             Assert(mod.LoggerInstance.Errors.Any(message => message.Contains("fixture fourth installation failed")), "fourth install failure not reported");
         });
+        Run("expansion installation failure seals expansion while existing trials still install", () =>
+        {
+            Boundary.RejectExpansion = true;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.Calls.Contains("expansion-fail"), "expansion failure not sealed");
+            Assert(Boundary.Calls.Contains("fifth-entry-stop"), "fifth entry not stopped");
+            Assert(!Boundary.Calls.Contains("fifth-entry"), "fifth entry installed after expansion runtime failure");
+            Assert(Boundary.Calls.Contains("fourth-runtime") && Boundary.Calls.Contains("ritual-view"), "existing trials skipped");
+            Assert(mod.LoggerInstance.Errors.Any(message => message.Contains("fixture expansion installation failed")), "expansion install failure not reported");
+        });
+        Run("disabling enable_fifth_trial skips fifth entry installation", () =>
+        {
+            MelonPreferences.Existing["enable_fifth_trial"] = false;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.Calls.Contains("expansion-runtime"), "expansion runtime missing");
+            Assert(!Boundary.Calls.Contains("fifth-entry"), "fifth entry installed while disabled");
+            Assert(Boundary.ConfiguredExpansion != null && !Boundary.ConfiguredExpansion.EnableFifthTrial, "config flag not propagated");
+        });
         Run("quit stops new helpers without native cleanup calls", () =>
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,third-flush,fourth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;
