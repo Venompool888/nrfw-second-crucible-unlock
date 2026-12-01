@@ -1,5 +1,10 @@
 # Version history
 
+## NRFW Performance 0.3.0 — 2026-12-01
+
+- T-021: New standalone plugin `NRFWPerformance.dll`. Tier 1 (no visual cost): unlocks the render job worker thread limit, blocks proactive/panic `UnloadUnusedAssets` during active play while free RAM is above `min_free_ram_mb` (1200 MB), guards `LadderData.KickDown` against streamed entities without `PhysicsComponent`, culls particle shadows. Tier 2: `UltraSmart` (default) / `BalancedPro` / `MaxFps` / `Vanilla` presets over `MoonRenderPipelineAsset` with a full vanilla snapshot that is re-captured after `UpdateQualityPreset`.
+- T-021: `F9` HUD (FPS, 1% low, GPU/CPU ms, render resolution, live toggles), `F10` instant A/B against vanilla with a 5-second settled snapshot, `F11` dump to `UserData/NRFWPerformance.log`.
+- T-021: 0.3.0 turns `half_res_ao` and `half_res_flashlight` off by default (they caused blocky artifacts under FSR) and migrates older configs (`config_schema_version = 3`); switching AO shading rate by hand resets the AO history. `PerformancePolicyTests` and `PerformanceHookAudit` join `verify-local.ps1`.
 ## Necromancy 0.24.0 — 2026-12-01
 
 - T-013: Per-summon minion behavior profiles. A profile (by rank or NPC GUID override) sets follow, teleport and stuck-hold behavior per summon; `stuck=` modes `offfollow` (default), `never` and `vanilla`. Reaction rules can match `profile:` names.
