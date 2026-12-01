@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.25.0";
+        internal const string Version = "0.25.0-t031.1";
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus
@@ -271,6 +271,8 @@ namespace Necromancy
             ("Il2CppQuantum.RaisedMinionSystem", "IsTargetStillValid", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
             ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "ApplyTintEffect", new string[0], "Void"),
             ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "RemoveTintEffect", new string[0], "Void"),
+            ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "OnDisable", new string[0], "Void"),
+            ("Il2CppMoon.Forsaken.EntityView", "BindToEntity", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppMoon.ViewSynchronization.EntityViewState" }, "Void"),
             ("Il2Cpp.CharacterBloodAmount", "AddBlood", new[] { "System.Single", "System.Boolean" }, "Void"),
             ("Il2CppQuantum.HealthSystem", "UpdateEnemyHealthRegen", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.HealthComponent*" }, "Void"),
             ("Il2CppQuantum.CorpseMarkerSystem", "OnNpcDied", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.Damage", "Il2CppQuantum.DamageResponse", "System.Int32" }, "Void"),

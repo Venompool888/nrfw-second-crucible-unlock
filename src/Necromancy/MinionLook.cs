@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Il2CppMoon.Forsaken;
+using Il2CppMoon.TheLoop;
+using Il2CppQuantum;
 using UnityEngine;
 using CharacterBloodAmount = Il2Cpp.CharacterBloodAmount;
+using EntityView = Il2CppMoon.Forsaken.EntityView;
 
 namespace Necromancy
 {
@@ -25,7 +28,7 @@ namespace Necromancy
         private static int _idEffectRimPower, _idEffectOpacity, _idEffectMaskLocalY, _idEffectMaskUv, _idEffectMaskUv2;
         private static MaterialPropertyBlock _extraBlock;
 
-        private sealed record LookState(RaisedMinionVisualEffect Component, string Profile)
+        private sealed record LookState(RaisedMinionVisualEffect Component, ulong Entity, string Profile)
         {
             internal readonly List<LookOriginal> Originals = new();
             internal readonly List<LookExtraOriginal> ExtraOriginals = new();
@@ -34,6 +37,8 @@ namespace Necromancy
             internal readonly List<Material> VfxMaterials = new();
             internal bool VfxAttached;
             internal int VfxAttempts;
+            internal bool Disabling, ReportedKeep;
+            internal string RemoveReason;
         }
 
         private static MinionLookProfile ProfileFor(string name) =>
@@ -53,6 +58,10 @@ namespace Necromancy
             _nextLookCheck = now + 1000;
             _nextLookRefresh = now + _lookConfig.RefreshSeconds * 1000d;
             Patch(harmony, typeof(RaisedMinionVisualEffect), "RemoveTintEffect", Type.EmptyTypes, nameof(AfterRemoveTint));
+            PatchPrefix(harmony, typeof(RaisedMinionVisualEffect), "RemoveTintEffect", Type.EmptyTypes, nameof(BeforeRemoveTint), typeof(void));
+            PatchPrefix(harmony, typeof(RaisedMinionVisualEffect), "OnDisable", Type.EmptyTypes, nameof(BeforeLookDisable), typeof(void));
+            Patch(harmony, typeof(RaisedMinionVisualEffect), "OnDisable", Type.EmptyTypes, nameof(AfterLookDisable));
+            Patch(harmony, typeof(EntityView), "BindToEntity", new[] { typeof(Frame), typeof(EntityRef), typeof(Il2CppMoon.ViewSynchronization.EntityViewState) }, nameof(AfterLookViewBound));
             PatchPrefix(harmony, typeof(CharacterBloodAmount), "AddBlood", new[] { typeof(float), typeof(bool) }, nameof(BeforeAddBlood), typeof(void));
         }
 
@@ -90,13 +99,21 @@ namespace Necromancy
             {
                 if (component == null || !component.m_effectApplied) return;
                 IntPtr key = component.Pointer;
+                ulong entity = component.m_entityView?.EntityRef.Raw ?? 0;
+                if (entity == 0) return;
                 bool first = !LookStates.TryGetValue(key, out var state);
+                if (!first && state.Entity != entity)
+                {
+                    if (refresh) return;
+                    RestoreMinionLook(key, "rebind", state.Entity);
+                    first = true;
+                }
                 if (first)
                 {
                     long action = component.m_raiseActionGuid.Value;
                     string name = MinionLookPolicy.ProfileName(IsPrivateBossAction(action), action == NecromancyPolicy.ReviveAction);
                     // Track stock components too, so hot reload can switch live minions back to ghost.
-                    LookStates.Add(key, state = new LookState(component, name));
+                    LookStates.Add(key, state = new LookState(component, entity, name));
                 }
                 if (!_lookConfig.Ghost) return;
                 // A dying minion fades out through the same dithered alpha; a timed rewrite would pop it back in.
@@ -161,7 +178,7 @@ namespace Necromancy
                     if (HasExtraProperties(profile)) ApplyExtraProperties(renderer, state, profile, written);
                 }
                 if (written != null)
-                    Write($"look APPLY go={component.gameObject.name} profile={state.Profile} renderers={renderers.Count} clearedMpb={clearedMpb} bloodDecalsOff={bloodDecals} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
+                    Write($"look APPLY go={component.gameObject.name} profile={state.Profile} entity={entity} renderers={renderers.Count} clearedMpb={clearedMpb} bloodDecalsOff={bloodDecals} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
 
                 void SetColor(Renderer renderer, ShaderPropertyIdColor property, LookColor? setting)
                 {
@@ -344,9 +361,9 @@ namespace Necromancy
             }
         }
 
-        private static void RestoreMinionLook(IntPtr key)
+        private static void RestoreMinionLook(IntPtr key, string reason, ulong? expectedEntity = null)
         {
-            if (!LookStates.TryGetValue(key, out var state)) return;
+            if (!LookStates.TryGetValue(key, out var state) || (expectedEntity.HasValue && state.Entity != expectedEntity.Value)) return;
             int restored = 0;
             foreach (var original in state.Originals)
             {
@@ -394,7 +411,7 @@ namespace Necromancy
                 try { r.SetPropertyBlock(null); }
                 catch (Exception e) { Error("look clear mpb", e); }
             }
-            if (state.Component != null)
+            if (state.Component != null && state.Component.m_entityView?.EntityRef.Raw == state.Entity)
             {
                 var renderers = state.Component.m_renderers;
                 if (renderers != null)
@@ -405,12 +422,102 @@ namespace Necromancy
             CleanupMinionVfx(state);
             LookStates.Remove(key);
             if (++_lookRestoreLogs <= 150 && state.Component != null)
-                Write($"look RESTORE go={state.Component.gameObject.name} properties={restored}");
+                Write($"look RESTORE go={state.Component.gameObject.name} properties={restored} entity={state.Entity} source={reason}");
+        }
+
+        private static Frame VerifiedLookFrame()
+        {
+            var view = ViewFrame.Active;
+            return view != null && !view.IsDisposed ? view.GetQtnVerified() : null;
+        }
+
+        private static bool? VerifiedRaisedLookEntity(ulong raw)
+        {
+            var frame = VerifiedLookFrame();
+            if (frame == null) return null;
+            return EntityRefExtensions.Has<RaisedMinionComponent>(new EntityRef { Raw = raw }, frame);
+        }
+
+        // Read the confirmed frame only while handling the current binding. Never cache a simulation pointer.
+        private static unsafe RaisedMinionComponent* VerifiedTint(EntityRef entity)
+        {
+            var frame = VerifiedLookFrame();
+            if (frame == null || !EntityRefExtensions.Has<RaisedMinionComponent>(entity, frame)) return null;
+            var raised = EntityRefExtensions.Get<RaisedMinionComponent>(entity, frame);
+            return raised != null && raised->ApplyTintOverlay.Value > 0 ? raised : null;
+        }
+
+        private static unsafe void RepairVerifiedLook(RaisedMinionVisualEffect component)
+        {
+            if (!_lookConfig.Ghost || component == null || !component.isActiveAndEnabled) return;
+            var view = component.m_entityView;
+            // IsBoundToEntity aliases the predicted-frame flag. Unbind clears EntityRef itself.
+            if (view == null || !view.EntityRef.IsValid || view.TryCast<CharacterView>() is { IsDead: true }) return;
+            var entity = view.EntityRef;
+            if (component.m_effectApplied && LookStates.TryGetValue(component.Pointer, out var state) && state.Entity == entity.Raw) return;
+            // Let the stock path handle its own initialization when prediction already has the component.
+            if (!component.m_effectApplied && view.IsBoundToEntityInPredictedFrame && view.PredictedFrame is { } predicted &&
+                EntityRefExtensions.Has<RaisedMinionComponent>(entity, predicted)) return;
+            var raised = VerifiedTint(entity);
+            if (raised == null) return;
+            // Mirror the inputs that the native LateUpdate would take from a predicted component.
+            // This also handles a view which returns from the pool while prediction still lacks it.
+            component.m_tintColor = new Color(raised->TintColorR.RawValue / 65536f, raised->TintColorG.RawValue / 65536f,
+                raised->TintColorB.RawValue / 65536f, raised->TintColorA.RawValue / 65536f);
+            component.m_raiseActionGuid = raised->RaiseActionGuid;
+            component.ApplyTintEffect();
+            if (component.m_effectApplied && !LookStates.ContainsKey(component.Pointer)) ApplyLook(component);
+        }
+
+        private static void AfterLookViewBound(EntityView __instance, EntityRef __1)
+        {
+            if (_enabled && _visualsOn && __instance != null && __1.IsValid)
+                ObserveBoundLookView(__instance, __1.Raw);
+        }
+
+        private static void BeforeLookDisable(RaisedMinionVisualEffect __instance)
+        {
+            if (__instance != null && LookStates.TryGetValue(__instance.Pointer, out var state)) state.Disabling = true;
+        }
+
+        private static void AfterLookDisable(RaisedMinionVisualEffect __instance)
+        {
+            // OnDisable skips native removal if its applied flag was already cleared.
+            try { if (__instance != null) RestoreMinionLook(__instance.Pointer, "OnDisable"); }
+            catch (Exception e) { Error("look disable", e); }
+        }
+
+        private static unsafe bool BeforeRemoveTint(RaisedMinionVisualEffect __instance)
+        {
+            if (__instance == null || !LookStates.TryGetValue(__instance.Pointer, out var state)) return true;
+            // Leave a reason for the postfix only if native removal actually runs.
+            state.RemoveReason = state.Disabling ? "OnDisable" : "LateUpdate";
+            try
+            {
+                var view = __instance.m_entityView;
+                if (view == null || !view.IsBoundToEntity) return true;
+                var entity = view.EntityRef;
+                bool live = __instance.isActiveAndEnabled && view.TryCast<CharacterView>() is not { IsDead: true };
+                if (!MinionLookPolicy.KeepTintOnRemove(_enabled && _lookConfig.Ghost, state.Disabling, live,
+                    state.Entity, entity.Raw, !state.Disabling && live && VerifiedTint(entity) != null)) return true;
+                state.RemoveReason = null;
+                if (!state.ReportedKeep)
+                {
+                    state.ReportedKeep = true;
+                    Write($"look KEEP entity={entity.Raw} source=LateUpdate predicted=missing verified=raised");
+                }
+                return false;
+            }
+            catch (Exception e) { Error("look verify removal", e); return true; }
         }
 
         private static void AfterRemoveTint(RaisedMinionVisualEffect __instance)
         {
-            try { if (__instance != null) RestoreMinionLook(__instance.Pointer); }
+            try
+            {
+                if (__instance != null && LookStates.TryGetValue(__instance.Pointer, out var state) && state.RemoveReason != null)
+                    RestoreMinionLook(__instance.Pointer, state.RemoveReason, state.Entity);
+            }
             catch (Exception e) { Error("look remove tint", e); }
         }
 
@@ -422,6 +529,8 @@ namespace Necromancy
                     CleanupMinionVfx(pair.Value);
                     LookStates.Remove(pair.Key);
                 }
+                else if (pair.Value.Component.m_entityView?.EntityRef.Raw != pair.Value.Entity)
+                    RestoreMinionLook(pair.Key, "rebind", pair.Value.Entity);
 
             if (now >= _nextLookCheck)
             {
@@ -429,8 +538,10 @@ namespace Necromancy
                 if (LoadMinionLook(startup: false))
                 {
                     var active = LookStates.ToArray();
-                    foreach (var pair in active) RestoreMinionLook(pair.Key);
-                    foreach (var pair in active) ApplyLook(pair.Value.Component);
+                    foreach (var pair in active) RestoreMinionLook(pair.Key, "config-reload");
+                    foreach (var pair in active)
+                        if (pair.Value.Component != null && pair.Value.Component.m_entityView?.EntityRef.Raw == pair.Value.Entity)
+                            ApplyLook(pair.Value.Component);
                     _nextLookRefresh = now + _lookConfig.RefreshSeconds * 1000d;
                     Write("look RELOAD live minions=" + active.Length);
                     PumpMinionVfx();

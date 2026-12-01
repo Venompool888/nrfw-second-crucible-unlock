@@ -14,6 +14,12 @@ var layoutFields = new[]
     (Type: "Il2CppQuantum.Damage", Field: "Proxy", FieldType: "Il2CppQuantum.PayloadProxyGroup", Offset: 0xb8),
     (Type: "Il2CppQuantum.DamageResponse", Field: "Type", FieldType: "Il2CppQuantum.DamagePayloadResponseType", Offset: 8),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "IsFollowing", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x04),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "ApplyTintOverlay", FieldType: "Il2CppQuantum.QBoolean", Offset: 0),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "RaiseActionGuid", FieldType: "Il2CppQuantum.AssetGuid", Offset: 0x08),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorA", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x78),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorB", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x80),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorG", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x88),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorR", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x90),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "Owner", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x10),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "EnemySearchRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x20),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowSpeed", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x30),
@@ -156,7 +162,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 33, "33 hooks: 32 on main (T-025) plus T-030 LinkedContainerData.Interact for the fourth trial Codex chest");
+Check(NecromancyPolicy.Hooks.Length == 35, "35 hooks including T-031 view disable and binding callbacks");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -261,6 +267,12 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.Forsaken.CharacterView", "get_CharacterAvatarView", "Il2CppMoon.Forsaken.CharacterViewAvatar", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewAvatar", "get_ModelGroup", "UnityEngine.GameObject", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_renderers", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<" + Renderer + ">" }),
+    ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_raiseActionGuid", "Void", false, new[] { Guid }),
+    ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_tintColor", "Void", false, new[] { Color }),
+    ("Il2CppMoon.TheLoop.ViewFrame", "GetQtnVerified", Frame, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.EntityView", "get_IsBoundToEntity", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.EntityView", "get_IsBoundToEntityInPredictedFrame", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.EntityView", "get_PredictedFrame", Frame, false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Spine4Joint", Transform, false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Pelvis", Transform, false, Array.Empty<string>()),
     ("UnityEngine.SkinnedMeshRenderer", "get_bones", Arrays + "Il2CppReferenceArray`1<" + Transform + ">", false, Array.Empty<string>()),

@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Necromancy/MinionLookPolicy.cs" Link="MinionLookPolicy.cs" />
+    <Compile Include="../../src/Necromancy/MinionVisualLifetimePolicy.cs" Link="MinionVisualLifetimePolicy.cs" />
   </ItemGroup>
 </Project>
