@@ -1,3 +1,4 @@
+using System.Reflection.Emit;
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -14,6 +15,12 @@ var layoutFields = new[]
     (Type: "Il2CppQuantum.Damage", Field: "Proxy", FieldType: "Il2CppQuantum.PayloadProxyGroup", Offset: 0xb8),
     (Type: "Il2CppQuantum.DamageResponse", Field: "Type", FieldType: "Il2CppQuantum.DamagePayloadResponseType", Offset: 8),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "IsFollowing", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x04),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "ApplyTintOverlay", FieldType: "Il2CppQuantum.QBoolean", Offset: 0),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "RaiseActionGuid", FieldType: "Il2CppQuantum.AssetGuid", Offset: 0x08),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorA", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x78),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorB", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x80),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorG", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x88),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "TintColorR", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x90),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "Owner", FieldType: "Il2CppQuantum.EntityRef", Offset: 0x10),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "EnemySearchRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x20),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowSpeed", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x30),
@@ -159,7 +166,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 33, "33 hooks: 32 on main (T-025) plus T-030 LinkedContainerData.Interact for the fourth trial Codex chest");
+Check(NecromancyPolicy.Hooks.Length == 35, "35 hooks including T-031 view disable and binding callbacks");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -182,9 +189,7 @@ foreach (var (name, result, parameters) in new[]
 {
     ("HasColorProperty", "System.Boolean", new[] { Renderer, ColorId }),
     ("HasProperty", "System.Boolean", new[] { Renderer, FloatId }),
-    ("GetColor", Color, new[] { Renderer, ColorId, Flags }),
     ("SetColor", "Void", new[] { Renderer, ColorId, Color, Flags }),
-    ("GetFloat", "System.Single", new[] { Renderer, FloatId, Flags }),
     ("SetFloat", "Void", new[] { Renderer, FloatId, "System.Single", Flags }),
 })
     Check(methods.Count(m => m.Type == ShaderApi && m.Method == name && m.Return == result && m.Static &&
@@ -206,9 +211,14 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (MaterialPropertyBlock, "SetVector", "Void", false, new[] { "System.Int32", Vector4 }),
     (Material, "HasFloat", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "GetFloat", "System.Single", false, new[] { "System.Int32" }),
+    (Material, "SetFloat", "Void", false, new[] { "System.Int32", "System.Single" }),
+    (Material, "HasColor", "System.Boolean", false, new[] { "System.Int32" }),
+    (Material, "GetColor", Color, false, new[] { "System.Int32" }),
+    (Material, "SetColor", "Void", false, new[] { "System.Int32", Color }),
     (Material, "HasVector", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "GetVector", Vector4, false, new[] { "System.Int32" }),
     (Renderer, "get_sharedMaterials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
+    (Renderer, "get_materials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
     (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock }),
     (Renderer, "GetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
     (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
@@ -274,6 +284,13 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.Forsaken.CharacterView", "get_CharacterAvatarView", "Il2CppMoon.Forsaken.CharacterViewAvatar", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewAvatar", "get_ModelGroup", "UnityEngine.GameObject", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_renderers", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<" + Renderer + ">" }),
+    ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "CollectRenderers", "Void", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_raiseActionGuid", "Void", false, new[] { Guid }),
+    ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_tintColor", "Void", false, new[] { Color }),
+    ("Il2CppMoon.TheLoop.ViewFrame", "GetQtnVerified", Frame, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.EntityView", "get_IsBoundToEntity", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.EntityView", "get_IsBoundToEntityInPredictedFrame", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.EntityView", "get_PredictedFrame", Frame, false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Spine4Joint", Transform, false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Pelvis", Transform, false, Array.Empty<string>()),
     ("UnityEngine.SkinnedMeshRenderer", "get_bones", Arrays + "Il2CppReferenceArray`1<" + Transform + ">", false, Array.Empty<string>()),
@@ -472,6 +489,31 @@ BossCall(Q + "InventoryAPI", "TransferCount", "Il2CppSystem.ValueTuple`2<" + Ent
     Frame, Entity, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean", "System.Boolean", "System.Boolean");
 Check(bases.TryGetValue(Q + "ContainerStaticInstanceData", out var csidBase) && csidBase == Q + "LinkedEntityInstanceData",
       "ContainerStaticInstanceData derives from LinkedEntityInstanceData (InstanceGuid)");
+// T-032: online-session detection and the sync diagnostics read these; no new hooks.
+void CoopCall(string type, string name, string result, bool isStatic, params string[] parameters)
+{
+    bool ok = methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
+        m.Args.SequenceEqual(parameters)) == 1;
+    Check(ok, $"coop call {type}.{name}({string.Join(",", parameters)}) -> {result}");
+    if (!ok)
+        foreach (var m in methods.Where(m => m.Type == type && m.Method == name))
+            Console.WriteLine("      found: " + m.Return + " (" + string.Join(",", m.Args) + ") static=" + m.Static);
+}
+CoopCall(Frame, "get_Game", Q + "MoonQuantumGame", false);
+CoopCall(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false);
+CoopCall(Q + "MoonQuantumGame", "get_DesyncCounter", "System.Int32", false);
+CoopCall(Frame, "get_IsAuthoritativeVerified", "System.Boolean", false);
+CoopCall(Frame, "get_PlayerCount", "System.Int32", false);
+CoopCall(Frame, "get_PlayerConnectedCount", "System.Int32", false);
+CoopCall(Frame, "GetPlayerHero", Entity, false, Q + "PlayerRef");
+CoopCall(Q + "PlayerRef", "op_Implicit", Q + "PlayerRef", true, "System.Int32");
+CoopCall("Il2CppPhoton.Deterministic.DeterministicFrame", "get_Number", "System.Int32", false);
+CoopCall("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false);
+foreach (var field in new[]
+{
+    (Type: Q + "RaisedMinionComponent", Field: "RaiseActionGuid", FieldType: Guid, Offset: 0x08),
+})
+    Check(layouts.Contains(field), "coop fingerprint field " + field.Type + "." + field.Field);
 BossCall("Il2Cpp.HeroItemDataAsset", "set_ItemNameMsg", "Void", false, "Il2CppMoon.Forsaken.LocalizedMessage");
 foreach (string prop in new[] { "Id", "English", "SimplifiedChinese", "TraditionalChinese", "French", "Italian", "German",
              "Spanish", "BrazilianPortuguese", "Korean", "Russian", "Japanese", "Polish" })
@@ -839,6 +881,13 @@ using (var pe = new PEReader(s))
     }
 
     var pluginType = r.TypeDefinitions.Single(h => p.GetTypeFromDefinition(r, h, 0) == "Necromancy.NecromancyMod");
+    var modMethods = r.GetTypeDefinition(pluginType).GetMethods();
+    var installVisuals = modMethods.Single(h => r.GetString(r.GetMethodDefinition(h).Name) == "InstallMinionVisuals");
+    var installCallers = modMethods.Where(h => CallsMethod(pe, r.GetMethodDefinition(h), installVisuals))
+        .Select(h => r.GetString(r.GetMethodDefinition(h).Name)).ToArray();
+    Check(installCallers.SequenceEqual(new[] { "OnUpdate" }),
+        "visual hooks register only in OnUpdate after loader startup (callers: " + string.Join(", ", installCallers) + ")");
+
     foreach (var (name, result, parameters) in new[]
     {
         ("AfterBossContentInit", "Void", new[] { Frame }),
@@ -1030,6 +1079,31 @@ static string StripGenericArgs(string typeName)
     return lt < 0 ? typeName : typeName[..lt];
 }
 
+// Decode instruction boundaries: a metadata token can also occur inside unrelated operands.
+static bool CallsMethod(PEReader pe, MethodDefinition caller, MethodDefinitionHandle callee)
+{
+    if (caller.RelativeVirtualAddress == 0) return false;
+    var il = pe.GetMethodBody(caller.RelativeVirtualAddress).GetILBytes();
+    for (int i = 0; i < il.Length;)
+    {
+        ushort code = il[i++];
+        if (code == 0xfe) code = (ushort)(0xfe00 | il[i++]);
+        var opcode = AuditOpcodes.ByValue[code];
+        if (opcode == OpCodes.Call &&
+            BitConverter.ToInt32(il, i) == MetadataTokens.GetToken(callee)) return true;
+        i += opcode.OperandType switch
+        {
+            OperandType.InlineNone => 0,
+            OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+            OperandType.InlineVar => 2,
+            OperandType.InlineI8 or OperandType.InlineR => 8,
+            OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, i),
+            _ => 4
+        };
+    }
+    return false;
+}
+
 static bool HasUnstrippingFailedStub(PEReader pe, MetadataReader r, MethodDefinition md)
 {
     if (md.RelativeVirtualAddress == 0) return false;
@@ -1149,4 +1223,14 @@ sealed class Names : ISignatureTypeProvider<string, object>
             : r.GetString(t.Namespace) + "." + r.GetString(t.Name);
     }
     public string GetTypeFromSpecification(MetadataReader r, object c, TypeSpecificationHandle h, byte k) => r.GetTypeSpecification(h).DecodeSignature(this, c);
+}
+
+
+static class AuditOpcodes
+{
+    public static readonly Dictionary<ushort, OpCode> ByValue =
+        typeof(OpCodes).GetFields()
+        .Where(f => f.FieldType == typeof(OpCode))
+        .Select(f => (OpCode)f.GetValue(null))
+        .ToDictionary(op => unchecked((ushort)op.Value));
 }

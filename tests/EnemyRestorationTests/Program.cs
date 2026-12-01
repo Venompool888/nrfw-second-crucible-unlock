@@ -11,14 +11,23 @@ Check(!EnemyRestorationRegistration.KeepAction(11, Array.Empty<long>(), new long
 Check(!EnemyRestorationRegistration.KeepAction(6, new long[] {11}, new long[] {11}), "bad required combo removes entry");
 var backend = new MemoryBackend();
 var definitions = EnemyRestorationRegistration.Register(catalog, backend);
-Check(definitions.Count == 43, "all roles really registered, including three private weapons");
+Check(definitions.Count == 45, "all roles really registered, including five private weapons");
+Check(catalog.Profiles.Count(p => p.HasPrivateWeapon) == 5, "five profiles require private weapons");
 foreach (var p in catalog.Profiles) {
     var npc = backend.Assets[p.NpcGuid];
     Check(npc.Refs["host"] == p.HostGuid && npc.Refs["controller"] == p.ControllerGuid && npc.Refs["view"] == p.ViewGuid, "NPC connections " + p.Key);
     Check(backend.Assets[p.HostGuid].Refs["view"] == p.ViewGuid, "host view " + p.Key);
-    Check(backend.Assets[p.ControllerGuid].Refs["weapon"] == (p.BlockedActions.Length > 0 ? p.PrivateWeaponGuid : p.WeaponGuid), "original/private weapon " + p.Key);
-    Check(backend.Assets[p.ControllerGuid].Refs["offhand"] == p.OffhandGuid, "shield connection " + p.Key);
+    Check(backend.Assets[p.ControllerGuid].Refs["weapon"] == p.EffectiveMainWeaponGuid, "original/private main weapon " + p.Key);
+    Check(backend.Assets[p.ControllerGuid].Refs["offhand"] == p.EffectiveOffhandWeaponGuid, "original/private offhand " + p.Key);
 }
+Check(catalog.Profiles.All(p => p.AdditionalAffixes == null || !p.AdditionalAffixes.Contains(1088964236333637769L)), "no profile carries FactionRisen");
+Check(!catalog.Profiles[9].AdditionalAffixes.Contains(1369230947554964141L), "dead tide bruiser has no fire infusion");
+Check(catalog.Profiles[5].Key == "inquisitor_double_daggers" && catalog.Profiles[5].WeaponGuid == 1552071003108639402L, "room 6 is inquisitor double daggers");
+Check(catalog.Profiles[0].ParriedHitReactionGuid == 2167118018878239289L && catalog.Profiles[0].RecoilReactionGuid == 2092594356886952694L, "room 1 halberd has parry/recoil reactions");
+Check(catalog.Profiles[5].ParriedHitReactionGuid == 2122162585542657617L && catalog.Profiles[5].RecoilReactionGuid == 1496781608746759672L, "room 6 double daggers has parry/recoil reactions");
+Check(catalog.Profiles[8].WeaponGuid == 4385191011019394010L && catalog.Profiles[8].OffhandGuid == 2933674342037871266L && catalog.Profiles[8].UsesOffhandPrivateWeapon && catalog.Profiles[8].CombatStyle == 2, "room 9 uses knife mainhand and pruned crossbow offhand");
+Check(catalog.Profiles[3].EnemyFaction == 32768 && catalog.Profiles[4].EnemyFaction == 32768, "keepers use enemy faction");
+Check(catalog.Profiles[0].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[1].CostumeSourceViewGuid == 3921529471912811674L && catalog.Profiles[5].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[7].CostumeSourceViewGuid == 2296993486721618178L, "expected costume source views configured");
 int originalCount = backend.RegisterCalls;
 EnemyRestorationRegistration.Register(catalog, backend);
 Check(backend.RegisterCalls == originalCount, "initialization repeated without replacing assets");
@@ -34,7 +43,7 @@ EnemyRestorationRegistration.Register(catalog, incomplete);
 incomplete.Assets.Remove(catalog.Profiles[0].NpcGuid);
 int priorWrites = incomplete.RegisterCalls;
 try { EnemyRestorationRegistration.Register(catalog, incomplete); throw new Exception("partial graph accepted"); }
-catch (InvalidOperationException) { Check(incomplete.RegisterCalls == priorWrites && incomplete.Assets.Count == 42, "partial existing graph is left intact, with no repair writes"); }
+catch (InvalidOperationException) { Check(incomplete.RegisterCalls == priorWrites && incomplete.Assets.Count == 44, "partial existing graph is left intact, with no repair writes"); }
 var prepareFailure = new MemoryBackend { FailClone = 4 };
 try { EnemyRestorationRegistration.Register(catalog, prepareFailure); throw new Exception("clone failure swallowed"); }
 catch (InvalidOperationException) { Check(prepareFailure.RegisterCalls == 0 && prepareFailure.Assets.Count == 0, "all graph preparation completes before the first write"); }
@@ -61,8 +70,8 @@ sealed class MemoryBackend : IEnemyRestorationBackend {
         var p=def.Profile;
         if(def.Role==EnemyAssetRole.Host) t.Refs["view"]=p.ViewGuid;
         if(def.Role==EnemyAssetRole.Controller) {
-            t.Refs["weapon"]=p.BlockedActions.Length>0?p.PrivateWeaponGuid:p.WeaponGuid;
-            t.Refs["offhand"]=p.OffhandGuid;
+            t.Refs["weapon"]=p.EffectiveMainWeaponGuid;
+            t.Refs["offhand"]=p.EffectiveOffhandWeaponGuid;
         }
         if(def.Role==EnemyAssetRole.Npc) {
             t.Refs["host"]=p.HostGuid;t.Refs["controller"]=p.ControllerGuid;t.Refs["view"]=p.ViewGuid;

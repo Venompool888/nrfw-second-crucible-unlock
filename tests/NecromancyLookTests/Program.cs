@@ -8,6 +8,10 @@ internal static class Program
 
     private static int Main()
     {
+        CheckVisualLifetime();
+        RendererHandoffTests.Run(Check);
+        MaterialBaselineTests.Run(Check);
+        ModelChangeTests.Run(Check);
         var raise = new MinionLookProfile(
             new(0.40f, 0.70f, 0.58f, 1f), new(0.02f, 0.12f, 0.07f, 0.48f), new(0f, 0f, 0f, 1f), null,
             0f, null, null, null, null, null, null, 0.92f,
@@ -125,6 +129,14 @@ internal static class Program
               MathF.Abs(MinionLookPolicy.NormalizeBoneScale(0.0005f, 1f) - 1f) < 1e-5f &&
               MathF.Abs(MinionLookPolicy.NormalizeBoneScale(float.NaN, 1.3f) - 1.3f) < 1e-5f,
             "bone lossyScale reciprocal normalization handles 1x, Boss 1.3x, 0.01 rigs, mirrored bones, and tiny/NaN guards");
+        bool Keep(bool live = true, ulong binding = 17, bool disable = false, bool ghost = true, bool confirmed = true) =>
+            MinionLookPolicy.KeepTintOnRemove(ghost, disable, live, 17, binding, confirmed);
+        Check(Keep(), "predicted component gap preserves the verified living minion");
+        Check(!Keep(disable: true), "disable restores even when the simulation still owns the minion");
+        Check(!Keep(binding: 18) && !Keep(binding: 0), "rebound and unbound views never inherit ghost tint");
+        Check(!Keep(live: false), "death fade or an inactive view permits cleanup");
+        Check(!Keep(confirmed: false), "missing verified tint permission permits cleanup");
+        Check(!Keep(ghost: false), "stock appearance keeps its native removal");
         Console.WriteLine($"{_tests - _failures}/{_tests} minion look checks passed.");
         return _failures == 0 ? 0 : 1;
     }
@@ -134,5 +146,31 @@ internal static class Program
         ++_tests;
         if (!ok) ++_failures;
         Console.WriteLine((ok ? "PASS: " : "FAIL: ") + label);
+    }
+
+    private static void CheckVisualLifetime()
+    {
+        Check(MinionVisualLifetimePolicy.SameBinding(7, 7, 11, 11, 21, 21) &&
+              !MinionVisualLifetimePolicy.SameBinding(7, 7, 11, 12, 21, 21) &&
+              !MinionVisualLifetimePolicy.SameBinding(7, 8, 11, 11, 21, 21) &&
+              !MinionVisualLifetimePolicy.SameBinding(7, 7, 11, 11, 21, 22),
+            "attachment latch requires the same entity, view and effect instance");
+        Check(MinionVisualLifetimePolicy.Retention(true, false, 9000) == MinionVisualRetention.Confirmed,
+            "confirmed minion survives stale formation timestamp and missing stock effect");
+        Check(MinionVisualLifetimePolicy.Retention(false, true, 0) == MinionVisualRetention.OrdinaryEntity,
+            "confirmed ordinary enemy overrides cached entity and pooled stock effect");
+        Check(MinionVisualLifetimePolicy.Retention(null, false, 200) == MinionVisualRetention.Recent,
+            "fresh hook can bridge unavailable confirmed frame");
+        Check(MinionVisualLifetimePolicy.Retention(null, true, 9000) == MinionVisualRetention.NativeEffect,
+            "current live stock effect bridges an unavailable frame");
+        Check(MinionVisualLifetimePolicy.Retention(null, false, 9000) == MinionVisualRetention.Expired,
+            "stale hook without current effect expires when frame unavailable");
+        Check(!MinionVisualLifetimePolicy.MayDestroyOwned(false, true),
+            "old owner cannot destroy a component rebound to confirmed minion");
+        Check(!MinionVisualLifetimePolicy.MayDestroyOwned(false, null),
+            "old owner defers destruction while rebound identity is unknown");
+        Check(MinionVisualLifetimePolicy.MayDestroyOwned(false, false) &&
+              MinionVisualLifetimePolicy.MayDestroyOwned(true, false),
+            "owned effect may be cleaned after confirmed ordinary rebind or expiry");
     }
 }

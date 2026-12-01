@@ -36,6 +36,7 @@ namespace Necromancy
         private static readonly Dictionary<string, SystemBase> Found = new();
         private static int _heroFrames, _enableChecks, _corpseTicks, _raisedTicks, _executes, _canRaise, _heals, _errors;
         private static bool _enabled;
+        private bool _minionVisualInstallPending;
         private static string _logPath;
 
         public override void OnInitializeMelon()
@@ -73,8 +74,8 @@ namespace Necromancy
                 _enabled = false;
                 Write("DISABLED install failed: " + e.GetType().Name + ": " + e.Message);
             }
+            if (_enabled) InstallCoopSync(category);
             if (_enabled) InstallTomeRunes();
-            if (_enabled) InstallMinionVisuals();
             if (_enabled) InstallMinionFriendlyFire();
             if (_enabled) InstallRaisedMinionDamageProtection();
             if (_enabled) InstallMinionLifecycle(category);
@@ -83,7 +84,15 @@ namespace Necromancy
             Flush();
         }
 
-        public override void OnDeinitializeMelon() => StopRaisedMinionDamageProtection();
+        // MelonLoader dispatches late initialization before regular frame updates.
+        // Crucible prepares its offering-view helpers during that late initialization.
+        public override void OnLateInitializeMelon() => _minionVisualInstallPending = _enabled;
+
+        public override void OnDeinitializeMelon()
+        {
+            _minionVisualInstallPending = false;
+            StopRaisedMinionDamageProtection();
+        }
 
         public override void OnLateUpdate() => UpdateRaiseCastView();
 
@@ -107,6 +116,12 @@ namespace Necromancy
 
         public override void OnUpdate()
         {
+            if (_minionVisualInstallPending)
+            {
+                _minionVisualInstallPending = false;
+                LoggerInstance.Msg("[minion-visuals] first update after startup; installing view hooks");
+                InstallMinionVisuals();
+            }
             if (_enabled) CaptureHero();
             if (_enabled && _bossEnabled) TryInstallMenuHooks();
             if (_enabled && _bossEnabled) PumpBossViews();
@@ -135,6 +150,7 @@ namespace Necromancy
         {
             if (!_enabled || __result == null) return;
             MarkWorldSimulationStarted();
+            ResetCoopSession();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -204,13 +220,18 @@ namespace Necromancy
             try
             {
                 EnsureEnabled(__0);
-                if (_grantRequested && !_grantDone) TryGrant(__0);
+                bool coopSafe = CoopSafe(__0);
+                if (_grantRequested && !_grantDone &&
+                    !CoopSkips(__0, CoopFeature.Grants, "one-time tome and rune grant (decided by the local character)")) TryGrant(__0);
                 if (_bossEnabled)
                 {
                     TickEntrances(__0);
                     TickBossRunes(__0);
                 }
-                TickLifetime(__0);
+                if (_lifetimeSeconds <= 0 ||
+                    !CoopSkips(__0, CoopFeature.Lifetime, "minion_lifetime_seconds (spawn times are kept outside the frame); minions stay until killed"))
+                    TickLifetime(__0);
+                if (coopSafe) TickCoopDiagnostics(__0);
                 if (_roarEnabled) try { TickRoarTraces(__0); } catch (Exception e) { RoarTraces.Clear(); Write("roar trace FAILED " + e.GetType().Name + ": " + e.Message); }
             }
             catch (Exception e) { Error("end-of-frame", e); return; }
@@ -403,8 +424,14 @@ namespace Necromancy
         // attach the effect to their EntityView on the main thread.
 
         private static readonly ConcurrentDictionary<ulong, long> Minions = new();
-        private static readonly Dictionary<ulong, int> Attached = new();
-        private static readonly Dictionary<ulong, (UnityEngine.Component Component, bool Owned)> AddedEffects = new();   // tracked visual components by minion (Owned = added by plugin)
+        private sealed record VisualEffectBinding(Il2CppMoon.Forsaken.EntityView View, UnityEngine.Component Component, int ComponentId, bool Owned)
+        {
+            internal readonly int ViewId = View.GetInstanceID();
+        }
+        private static readonly Dictionary<ulong, VisualEffectBinding> AddedEffects = new();
+        private static readonly Dictionary<int, UnityEngine.Component> OwnedEffects = new();
+        private static readonly Dictionary<int, UnityEngine.Component> PendingEffectDestroy = new();
+        private static readonly Dictionary<ulong, Il2CppMoon.Forsaken.EntityView> RecentlyBoundLookViews = new();
         private static readonly Dictionary<IntPtr, int> TintAttempts = new(), TintSuccesses = new();
         private static int _tintGiveUps;
         private static IntPtr _tintInFlight;
@@ -605,6 +632,9 @@ namespace Necromancy
             // skip CollectRenderers safely.
             try
             {
+                // A handoff can leave the old view with an empty filtered native cache. Recollect
+                // on its next application, including the ModelGroup-null fallback below.
+                if (__instance.m_renderers is { Length: 0 }) __instance.m_renderers = null;
                 if (__instance.m_renderers == null)
                 {
                     var avatar = __instance.m_entityView?.TryCast<Il2CppMoon.Forsaken.CharacterView>()?.CharacterAvatarView;
@@ -625,29 +655,58 @@ namespace Necromancy
                         }
                     }
                 }
+                FenceNativeApply(__instance);
             }
-            catch (Exception e) { Error("tint-prefill", e); }
+            catch (Exception e) { Error("tint-prefill", e); return false; }
             _tintInFlight = key;   // the postfix counts a success only for a call that really ran
             return true;
         }
 
-        private static void RemoveAddedEffect(ulong minion)
+        private static void RemoveAddedEffect(ulong minion, string reason, bool obsoleteView = false)
         {
             if (!AddedEffects.TryGetValue(minion, out var entry)) return;
-            AddedEffects.Remove(minion);
             try
             {
                 if (entry.Component != null)
                 {
-                    RestoreMinionLook(entry.Component.Pointer);
-                    TintAttempts.Remove(entry.Component.Pointer);
-                    TintSuccesses.Remove(entry.Component.Pointer);
-                    if (entry.Owned) UnityEngine.Object.Destroy(entry.Component);
+                    var effectView = entry.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>()?.m_entityView;
+                    var currentView = effectView != null ? effectView : entry.View;
+                    ulong current = currentView != null ? currentView.EntityRef.Raw : 0;
+                    bool stillSameView = currentView != null && entry.View != null &&
+                                         currentView.GetInstanceID() == entry.View.GetInstanceID();
+                    bool? currentRaised = current != 0 ? VerifiedRaisedLookEntity(current) : null;
+                    RestoreMinionLook(entry.Component.Pointer, reason, minion, entry.ViewId);
+                    if (current != minion && currentRaised == true)
+                        Minions[current] = Environment.TickCount64;
+                    // Keep watching an owned effect whose rebound owner is still unknown. Otherwise it could
+                    // become an ordinary enemy with a plugin component that no longer has any cleanup handle.
+                    if (entry.Owned && current != 0 && current != minion && currentRaised == null && currentView != null)
+                        return;
+                    AddedEffects.Remove(minion);
+                    if (current == minion || currentRaised != true)
+                    {
+                        TintAttempts.Remove(entry.Component.Pointer);
+                        TintSuccesses.Remove(entry.Component.Pointer);
+                    }
+                    if (entry.Owned && !PendingEffectDestroy.ContainsKey(entry.ComponentId))
+                    {
+                        bool destroy = currentView == null || current == 0 || obsoleteView && stillSameView && current == minion ||
+                            MinionVisualLifetimePolicy.MayDestroyOwned(current == minion, currentRaised);
+                        if (destroy)
+                        {
+                            PendingEffectDestroy[entry.ComponentId] = entry.Component;
+                            OwnedEffects.Remove(entry.ComponentId);
+                            // Destroy is deferred. Never choose this exact instance for a later pool rebind.
+                            var behaviour = entry.Component.TryCast<UnityEngine.Behaviour>();
+                            if (behaviour != null) behaviour.enabled = false;
+                            UnityEngine.Object.Destroy(entry.Component);
+                        }
+                    }
                 }
+                else AddedEffects.Remove(minion);
                 if (++_visualLogs <= 150)
-                    Write(entry.Owned
-                        ? "tint REMOVED added effect from pooled view of gone minion " + minion
-                        : "tint DETACHED native effect tracking of gone minion " + minion);
+                    Write("tint DETACHED entity=" + minion + " reason=" + reason + " owned=" + entry.Owned +
+                          " componentId=" + entry.ComponentId);
             }
             catch (Exception e) { Error("tint-remove", e); }
         }
@@ -658,6 +717,15 @@ namespace Necromancy
             _tintInFlight = IntPtr.Zero;
             TintSuccesses.TryGetValue(__instance.Pointer, out int ok);
             TintSuccesses[__instance.Pointer] = ok + 1;
+            // Stock effects can become visible without a formation-slot call (e.g. a stationary Boss).
+            // Seed only this component's verified current entity; the periodic scan remains bounded.
+            try
+            {
+                ulong raw = __instance.m_entityView?.EntityRef.Raw ?? 0;
+                if (raw != 0 && VerifiedRaisedLookEntity(raw) == true)
+                    Minions[raw] = Environment.TickCount64;
+            }
+            catch (Exception e) { Error("tint-seed", e); }
             ApplyLook(__instance);
             if (Interlocked.Increment(ref _effectLogs) > 20) return;
             try
@@ -671,14 +739,26 @@ namespace Necromancy
 
         // The stock LateUpdate clears m_effectApplied once the view's entity has no RaisedMinionComponent; a pooled
         // (inactive) view stops updating, so it must also be active to count.
-        private static bool MinionEffectLive(ulong minion)
+        private static bool MinionEffectLive(ulong minion, Il2CppMoon.Forsaken.EntityView currentView = null)
         {
             try
             {
-                return AddedEffects.TryGetValue(minion, out var entry) && entry.Component != null &&
-                       entry.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>() is { isActiveAndEnabled: true, m_effectApplied: true };
+                if (!AddedEffects.TryGetValue(minion, out var entry) || entry.View == null || entry.Component == null) return false;
+                var effect = entry.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>();
+                return effect != null && effect.m_entityView != null &&
+                       effect.m_entityView.GetInstanceID() == entry.View.GetInstanceID() &&
+                       entry.View.EntityRef.Raw == minion && entry.View.gameObject.activeInHierarchy &&
+                       (currentView == null || entry.View.GetInstanceID() == currentView.GetInstanceID()) &&
+                       effect.isActiveAndEnabled && effect.m_effectApplied;
             }
             catch { return false; }
+        }
+
+        private static void ObserveBoundLookView(Il2CppMoon.Forsaken.EntityView view, ulong raw)
+        {
+            if (view == null || raw == 0 || (!Minions.ContainsKey(raw) && !AddedEffects.ContainsKey(raw))) return;
+            RecentlyBoundLookViews[raw] = view;
+            _visualTick = 19; // next OnUpdate scans the new binding instead of waiting for the normal interval
         }
 
         private static void EnsureMinionVisuals()
@@ -686,46 +766,127 @@ namespace Necromancy
             try
             {
                 long now = Environment.TickCount64;
-                foreach (var pair in Minions)
+                foreach (var pair in new List<KeyValuePair<int, UnityEngine.Component>>(OwnedEffects))
+                    if (pair.Value == null) OwnedEffects.Remove(pair.Key);
+                foreach (var pair in new List<KeyValuePair<int, UnityEngine.Component>>(PendingEffectDestroy))
+                    if (pair.Value == null) PendingEffectDestroy.Remove(pair.Key);
+                // A pooled view can change EntityRef without changing its component pointer. Detach its old
+                // owner before any new owner's look is applied, so late cleanup cannot undo the new tint.
+                foreach (var pair in new List<KeyValuePair<ulong, VisualEffectBinding>>(AddedEffects))
                 {
-                    if (now - pair.Value > 5000)
-                    {
-                        // 0.19.17 playtest: Boss-rune minions that are not following stop calling GetMinionFormationSlot, so
-                        // they were dropped after 5 s and lost their look for ~25 s. The stock component still knows.
-                        if (MinionEffectLive(pair.Key)) { Minions[pair.Key] = now; continue; }
-                        // T-013: remove only if no other hook refreshed the timestamp since it was read.
-                        if (Minions.TryRemove(new KeyValuePair<ulong, long>(pair.Key, pair.Value)))
-                        {
-                            Attached.Remove(pair.Key);
-                            RemoveAddedEffect(pair.Key);
-                        }
-                    }
+                    var binding = pair.Value;
+                    var effectView = binding.Component != null
+                        ? binding.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>()?.m_entityView : null;
+                    if (binding.View == null || binding.Component == null || binding.View.EntityRef.Raw != pair.Key ||
+                        effectView != null && (effectView.EntityRef.Raw != pair.Key || effectView.GetInstanceID() != binding.View.GetInstanceID()))
+                        RemoveAddedEffect(pair.Key, "view-rebound");
                 }
                 PumpMinionLook(now);
-                if (Minions.IsEmpty) return;
+                if (Minions.IsEmpty && AddedEffects.Count == 0) return;
+                var verification = new Dictionary<ulong, bool?>();
+                bool? Verified(ulong raw)
+                {
+                    if (!verification.TryGetValue(raw, out var result))
+                        verification[raw] = result = VerifiedRaisedLookEntity(raw);
+                    return result;
+                }
                 var effectType = Il2CppInterop.Runtime.Il2CppType.Of<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>();
                 var views = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<Il2CppMoon.Forsaken.EntityView>());
-                if (views == null) return;
+                var currentViews = new Dictionary<ulong, Il2CppMoon.Forsaken.EntityView>();
+                if (views != null)
                 foreach (var obj in views)
                 {
                     var view = obj?.TryCast<Il2CppMoon.Forsaken.EntityView>();
                     if (view == null) continue;
                     ulong raw = view.EntityRef.Raw;
-                    if (!Minions.ContainsKey(raw) || Attached.ContainsKey(raw)) continue;
+                    if (raw == 0 || (!Minions.ContainsKey(raw) && !AddedEffects.ContainsKey(raw))) continue;
+                    // During a view swap the old and new instances may overlap for one scan. Use one
+                    // candidate per entity; keep the tracked instance unless BindToEntity named a successor.
+                    if (!currentViews.TryGetValue(raw, out var selected) ||
+                        !AddedEffects.TryGetValue(raw, out var trackedView) || trackedView.View == null ||
+                        selected.GetInstanceID() != trackedView.View.GetInstanceID())
+                        currentViews[raw] = view;
+                }
+                foreach (var pair in RecentlyBoundLookViews)
+                {
+                    var view = pair.Value;
+                    if (view != null && view.gameObject.activeInHierarchy && view.EntityRef.Raw == pair.Key &&
+                        (Minions.ContainsKey(pair.Key) || AddedEffects.ContainsKey(pair.Key)))
+                        currentViews[pair.Key] = view;
+                }
+                RecentlyBoundLookViews.Clear();
+                foreach (var pair in currentViews)
+                {
+                    ulong raw = pair.Key;
+                    var view = pair.Value;
+                    bool? verified = Verified(raw);
+                    if (!Minions.TryGetValue(raw, out long seen)) continue;
+                    var retention = MinionVisualLifetimePolicy.Retention(verified, MinionEffectLive(raw, view), now - seen);
+                    if (retention == MinionVisualRetention.OrdinaryEntity)
+                    {
+                        // A predicted spawn can appear before the confirmed frame. Preserve its recent hook
+                        // timestamp, but never attach a ghost effect on evidence saying ordinary.
+                        // Native removal and pool cleanup already cover an existing effect. Restoring
+                        // here would strip a newly predicted summon before its first confirmation.
+                        continue;
+                    }
+                    if (retention == MinionVisualRetention.Expired) continue;
+                    if (AddedEffects.TryGetValue(raw, out var tracked))
+                    {
+                        if (tracked.View != null && tracked.Component != null &&
+                            MinionVisualLifetimePolicy.SameBinding(raw, view.EntityRef.Raw,
+                                tracked.View.GetInstanceID(), view.GetInstanceID(),
+                                tracked.ComponentId, tracked.Component.GetInstanceID()))
+                        {
+                            if (verified == true)
+                                RepairVerifiedLook(tracked.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>());
+                            continue;
+                        }
+                        RemoveAddedEffect(raw, "view-switched", obsoleteView: true);
+                        if (AddedEffects.ContainsKey(raw)) continue; // previous owner still awaits a confirmed frame
+                    }
                     var go = view.gameObject;
-                    var existing = go.GetComponent(effectType);
+                    UnityEngine.Component existing = null;
+                    foreach (var candidate in go.GetComponents(effectType))
+                        if (candidate != null && !PendingEffectDestroy.ContainsKey(candidate.GetInstanceID()))
+                        {
+                            existing = candidate;
+                            break;
+                        }
                     if (existing == null)
                     {
-                        AddedEffects[raw] = (go.AddComponent(effectType), true);
-                        Attached[raw] = 1;
+                        existing = go.AddComponent(effectType);
+                        int id = existing.GetInstanceID();
+                        OwnedEffects[id] = existing;
+                        AddedEffects[raw] = new VisualEffectBinding(view, existing, id, true);
                         if (++_visualLogs <= 150) Write("tint ATTACHED RaisedMinionVisualEffect to minion entity=" + raw + " go=" + go.name);
                     }
                     else
                     {
-                        AddedEffects[raw] = (existing, false);
-                        Attached[raw] = 2;
+                        int id = existing.GetInstanceID();
+                        bool owned = OwnedEffects.TryGetValue(id, out var ownedComponent) &&
+                                     ownedComponent != null && ownedComponent.Pointer == existing.Pointer;
+                        AddedEffects[raw] = new VisualEffectBinding(view, existing, id, owned);
                         if (++_visualLogs <= 150) Write("tint minion entity=" + raw + " already has RaisedMinionVisualEffect (enabled=" +
                                                        existing.TryCast<UnityEngine.Behaviour>()?.enabled + ")");
+                    }
+                    if (verified == true) RepairVerifiedLook(existing.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>());
+                }
+                foreach (var pair in Minions)
+                {
+                    bool? verified = Verified(pair.Key);
+                    var retention = MinionVisualLifetimePolicy.Retention(verified, MinionEffectLive(pair.Key), now - pair.Value);
+                    if (retention == MinionVisualRetention.Confirmed || retention == MinionVisualRetention.NativeEffect)
+                    {
+                        Minions[pair.Key] = now;
+                        continue;
+                    }
+                    if (retention == MinionVisualRetention.Recent ||
+                        retention == MinionVisualRetention.OrdinaryEntity && now - pair.Value <= 5000) continue;
+                    // A hook on the simulation thread may have refreshed the entry since this snapshot.
+                    if (Minions.TryRemove(new KeyValuePair<ulong, long>(pair.Key, pair.Value)))
+                    {
+                        RemoveAddedEffect(pair.Key, retention == MinionVisualRetention.OrdinaryEntity ? "confirmed-ordinary" : "stale-expired");
                     }
                 }
             }
@@ -825,7 +986,10 @@ namespace Necromancy
             try
             {
                 EntityRef hero = __0.GetPlayerHero(__1);
-                if (!hero.IsValid || hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
+                if (!hero.IsValid) return;
+                // T-032: every peer must react to every player's gesture the same way. Offline keeps the local-hero gate.
+                bool coopSafe = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(__0));
+                if (!coopSafe && hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
                 var table = _reactions;
                 long gestureGuid = __2.GestureData.Id.Value;
                 string path = gestureGuid > 0 ? Asset<CollectableGestureData>(__0, gestureGuid)?.Path : null;
@@ -845,8 +1009,11 @@ namespace Necromancy
                 int fromIterator = 0;
                 foreach (var pair in __0.GetComponentIterator<RaisedMinionComponent>())
                     if (keys.Add(pair.Entity.Raw)) { candidates.Add(pair.Entity); ++fromIterator; }
-                foreach (var raw in Minions.Keys)
-                    if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
+                // Safe mode: the plugin's own record is filled at different times on each peer; the frame decides, in entity order.
+                if (coopSafe) candidates.Sort(static (a, b) => a.Raw.CompareTo(b.Raw));
+                else
+                    foreach (var raw in Minions.Keys)
+                        if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
                 seen.Add("iterator=" + fromIterator + " recorded=" + Minions.Count);
                 var entrances = _bossSession?.Entrances.Count > 0 ? BossSessionFor(__0)?.Entrances : null;
                 foreach (var minion in candidates)
@@ -862,7 +1029,7 @@ namespace Necromancy
                     var npcData = MinionNpcData(__0, minion);
                     long npc = npcData?.Guid.Value ?? 0;
                     string tier = npcData == null ? "" : npcData.EnemyType.ToString();
-                    string profile = MinionProfileName(__0, minion);
+                    string profile = coopSafe ? CoopProfileName(npcData) : MinionProfileName(__0, minion);
                     string who = NecromancyPolicy.NpcName(npc) + "/" + (tier.Length > 0 ? tier : "?");
                     var rule = GestureReactions.Match(table, gestureGuid, npc, profile, tier);
                     if (rule == null) { seen.Add(who + "(no rule)"); continue; }
@@ -876,7 +1043,8 @@ namespace Necromancy
 
                     var cycleKey = (minion.Raw, rule.Index);
                     int cycle = ReactionCycle.TryGetValue(cycleKey, out int c) ? c : 0;
-                    long actionGuid = rule.Actions[GestureReactions.PickIndex(rule.Pick, rule.Actions.Length, minion.Raw, now, cycle)];
+                    var pick = coopSafe ? CoopSyncPolicy.StatelessPick(rule.Pick) : rule.Pick;
+                    long actionGuid = rule.Actions[GestureReactions.PickIndex(pick, rule.Actions.Length, minion.Raw, now, cycle)];
                     // Advance before resolving: an unresolvable GUID in a cycle list is skipped next time instead of
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
@@ -1167,6 +1335,22 @@ namespace Necromancy
                 if (!_enabled || __0 == null) return;
                 _simFrame = __0;
                 bool verified = __0.IsVerified;
+                if (CoopSafe(__0))
+                {
+                    // T-032: spacing rings, assist teleport, Boss follow fallbacks, profile values and the hold timers all read
+                    // state kept outside the frame. Safe mode runs the stateless holds only.
+                    if (verified)
+                    {
+                        CoopSkips(__0, CoopFeature.StuckHoldTimers, "stuck-hold cap and stuck= modes; fixed rule: hold near the owner, or in range while not following");
+                        if (_spacingEnabled) CoopSkips(__0, CoopFeature.SpacingRings, "minion_spacing");
+                        if (_assistEnabled) CoopSkips(__0, CoopFeature.AssistTeleport, "minion_assist_teleport");
+                        if (_bossEnabled && _bossFollowTeleportSeconds > 0) CoopSkips(__0, CoopFeature.BossFollowTeleport, "boss_minion_follow_teleport_seconds");
+                        if (_bossEnabled && _bossIdleFollowSeconds > 0) CoopSkips(__0, CoopFeature.BossIdleFollow, "boss_minion_idle_follow_seconds");
+                        CoopSkips(__0, CoopFeature.ProfileValues, "minion_profile_* numeric overrides");
+                    }
+                    CoopRaisedUpdate(__0, verified);
+                    return;
+                }
                 if (verified) RetryMinionProfiles(__0);
                 _assistThisUpdate = 0;
                 if (verified) TickSpacingAndAssist(__0);
@@ -1806,7 +1990,7 @@ namespace Necromancy
                       _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
                      IsPrivateBossAction(__2.Value)))
                     TeleportMinions.Add(__0.Raw);
-                if (!MinionProfiles.ContainsKey(__0.Raw))
+                if (!CoopSafeNow && !MinionProfiles.ContainsKey(__0.Raw))
                     PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
                 TrackBossSpawn(__0, __2);
             }

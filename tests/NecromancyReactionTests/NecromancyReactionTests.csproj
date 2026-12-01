@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="../../src/Necromancy/NecromancyPolicy.cs" Link="NecromancyPolicy.cs" />
     <Compile Include="../../src/Necromancy/GestureReactions.cs" Link="GestureReactions.cs" />
+    <Compile Include="../../src/Necromancy/CoopSyncPolicy.cs" Link="CoopSyncPolicy.cs" />
   </ItemGroup>
 </Project>

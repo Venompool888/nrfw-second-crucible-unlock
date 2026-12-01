@@ -43,8 +43,8 @@ static class Program
             foreach(var p in Catalog.Profiles)
             {
                 Add(new EntityData(),p.HostGuid);Add(new EntityViewData(),p.ViewGuid);
-                var ai=new HumanoidEnemyAiControllerData{Weapon=new(){Id=new(){Value=p.BlockedActions.Length==0?p.WeaponGuid:p.PrivateWeaponGuid}},OffHandItem=new(){Id=new(){Value=p.OffhandGuid}}};
-                Add(ai,p.ControllerGuid);Add(new EnemyWeaponData(),ai.Weapon.Id.Value);if(p.OffhandGuid!=0)Add(new EnemyWeaponData(),p.OffhandGuid);
+                var ai=new HumanoidEnemyAiControllerData{Weapon=new(){Id=new(){Value=p.EffectiveMainWeaponGuid}},OffHandItem=new(){Id=new(){Value=p.EffectiveOffhandWeaponGuid}}};
+                Add(ai,p.ControllerGuid);Add(new EnemyWeaponData(),ai.Weapon.Id.Value);if(ai.OffHandItem.Id.Value!=0)Add(new EnemyWeaponData(),ai.OffHandItem.Id.Value);
                 var npc=new NpcData{CharacterType=p.CharacterType,CharacterVersion=p.Index+20};
                 npc.Export.EntityData.Id=new(){Value=p.HostGuid};npc.Export.Controller.Id=new(){Value=p.ControllerGuid};npc.Export.EntityView.Id=new(){Value=p.ViewGuid};npc.Export.TeamData.Id=new(){Value=p.TeamGuid};Add(npc,p.NpcGuid);
             }
@@ -63,8 +63,8 @@ static class Program
                 f.InstanceDataStorage.Events.Add("assets");if(FailAssets)throw new InvalidOperationException("owned graph preparation failure");
                 foreach(var p in Catalog.Profiles)foreach(long id in new[]{p.NpcGuid,p.HostGuid,p.ControllerGuid,p.ViewGuid})
                     f.DynamicAssetDB.Assets[id]=f.Assets[id];
-                foreach(var p in Catalog.Profiles.Where(p=>p.BlockedActions.Length>0))f.DynamicAssetDB.Assets[p.PrivateWeaponGuid]=f.Assets[p.PrivateWeaponGuid];
-                f.PrivateAssetsPrepared=Catalog.Profiles.Length*4+Catalog.Profiles.Count(p=>p.BlockedActions.Length>0);
+                foreach(var p in Catalog.Profiles.Where(p=>p.HasPrivateWeapon))f.DynamicAssetDB.Assets[p.PrivateWeaponGuid]=f.Assets[p.PrivateWeaponGuid];
+                f.PrivateAssetsPrepared=Catalog.Profiles.Length*4+Catalog.Profiles.Count(p=>p.HasPrivateWeapon);
             };
             ThirdTrialRuntime.Install();
         }
@@ -221,7 +221,7 @@ static class Program
         Check(installed.TargetType==typeof(InitializeContentSystem),"bootstrap registered at verified content completion");
         var events=f.Frame.InstanceDataStorage.Events;
         Check(events.IndexOf("official-content-complete")<events.IndexOf("assets"),"all private asset creation after native content export");
-        Check(f.Frame.PrivateAssetsPrepared==43,"all forty-three graph assets prepared only after native export");
+        Check(f.Frame.PrivateAssetsPrepared==45,"all forty-five graph assets prepared only after native export");
         Check(f.Frame.OfficialContentExports==1&&f.Frame.OfficialPooledExports==1,"unrelated official pooled exports continue");
         Check(f.Frame.InstanceDataStorage.m_storageTeamData.m_storage.Count==1,"official static Team reused without duplicate Add");
         var team=f.Frame.InstanceDataStorage.m_storageTeamData.m_storage[0];
