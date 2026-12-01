@@ -19,7 +19,7 @@
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-035](T-035.md) | [#62](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/62) | bug | P2 | necromancy | 随从召出后先出现在地面下（0.25.0-t035.1） |
+| [T-035](T-035.md) | [#62](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/62) | bug | P2 | necromancy | 随从召出后先出现在地面下（0.25.0-t035.1，试玩通过，待合入） |
 
 ## 搁置（1）
 
