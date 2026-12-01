@@ -10,12 +10,52 @@ internal static class Program
     private static int Main()
     {
         var defaults = BossRunePolicy.Parse(BossRunePolicy.DefaultJson, out var errors, out var fallback);
-        Check(!fallback && errors.Length == 0 && defaults.Length == 2 &&
+        Check(!fallback && errors.Length == 0 && defaults.Length == 21 &&
+              defaults.Select(r => r.Slot).SequenceEqual(Enumerable.Range(0, 21)) &&
+              defaults.All(r => r.Enabled && r.MaxActive == 1 && r.Icon == r.Key + ".png" && r.NameZh.Length > 0 && r.NameZh.Length <= 8 && r.DescZh.EndsWith("为你作战（同时最多 1 个）。") &&
+                  r.NameEn.StartsWith("Rune of ") && r.DescZh.Length > 0 && r.DescEn.Length > 0) &&
+              defaults.Select(r => r.Npc).Distinct().Count() == 21 && defaults.Skip(2).All(r => r.Entrance == null), "T-024: 21 Boss runes, slots 0..20, one per NpcData");
+        Check(defaults[13] == new BossRuneRule("riven_twins", 13, 28886172581790096, true, 1, "riven_twins.png", "血脉折磨", "Rune of the Riven Twins",
+                  "采石场的囚犯说，这对逃犯是「我们当中最坏的」。他们躲在无名山口的塞利姆密室里。\n在 8 米内的尸体上召出分裂双子为你作战（同时最多 1 个）。", "Summon the Riven Twins from a corpse within 8 meters to fight for you (maximum 1 active)."),
+              "T-025 round 4: maintainer's rune name; description is flavor line + effect line");
+        {
+            // T-015's two-rune file: the 19 new defaults are appended; an old custom row keeps its key/slot and blocks the default it collides with.
+            var old = BossRunePolicy.Parse("[{\"key\":\"warrick\",\"slot\":0,\"npc\":\"2680182020363611965\",\"health_scale\":0.2}," +
+                                           "{\"key\":\"echo_knight\",\"slot\":1,\"npc\":\"790324362694538264\",\"enabled\":false}]", out _, out _);
+            var merged = BossRunePolicy.WithMissingDefaults(old, out var added);
+            Check(merged.Length == 21 && added.Length == 19 && added[0] == "echo_knight_mounted" && merged[0].HealthScale == 0.2 && !merged[1].Enabled &&
+                  merged.Select(r => r.Slot).Distinct().Count() == 21, "T-024: old file gets the 19 missing defaults, keeps its own rows");
+            var mine = BossRunePolicy.Parse("[{\"key\":\"darak\",\"slot\":200,\"npc\":\"1\"},{\"key\":\"mine\",\"slot\":13,\"npc\":\"2\"}]", out _, out _);
+            merged = BossRunePolicy.WithMissingDefaults(mine, out added);
+            Check(merged.Length == 21 && !added.Contains("darak") && !added.Contains("riven_twins") && merged.Count(r => r.Key == "darak") == 1 &&
+                  merged.Single(r => r.Key == "darak").Slot == 200, "T-024: a default whose key or slot is taken is not added");
+            Check(BossRunePolicy.WithMissingDefaults(defaults, out added).Length == 21 && added.Length == 0, "T-024: full default file adds nothing");
+
+            var any = BossRunePolicy.AnyWeaponClasses;
+            Check(any.Length == 34 && any.Distinct().Count() == 34 && any.Min() == 1 && any.Max() == 37, "T-025: any-weapon list has 34 distinct classes 1..37");
+            Check(!any.Contains(0) && !any.Contains(19) && !any.Contains(26) && !any.Contains(28), "T-025: None (shields/lantern/tome), Unarmed, Torch and 28 are left out");
+            Check(new[] { 1, 13, 20, 24, 25, 30, 35, 37 }.All(any.Contains), "T-025: sword, great axe, bow, staff, wand, crossbow, tome class, bowgun fit");
+            var tables = BossRunePolicy.EleanorStockTables;
+            Check(tables.Select(t => t.Level).SequenceEqual(new[] { 1, 4, 5, 6 }) && tables.Select(t => t.Table).Distinct().Count() == 4 &&
+                  !tables.Any(t => t.Table == BossRunePolicy.IlariaLevel1StockTable), "T-025: Eleanor L1/L4/L5/L6 tables, distinct, not the template table");
+            var shelves = BossRunePolicy.EleanorRestockActivities;
+            Check(shelves.Select(s => s.Level).SequenceEqual(new[] { 1, 2, 3, 4, 5, 6 }) && shelves.Select(s => s.Activity).Distinct().Count() == 6 &&
+                  shelves.All(s => s.Activity > 0) && !shelves.Any(s => tables.Any(t => t.Table == s.Activity)),
+                "T-025: Eleanor restock activities L1..L6, distinct, not stock tables");
+            Check(BossRunePolicy.MenuHookDelaySeconds >= 5 && BossRunePolicy.MenuHookDelaySeconds <= 12,
+                "T-025: late hooks wait 5-12 s after the first update (after other mods' startup, before the main menu)");
+            Check(BossRunePolicy.GrantedBookRarity == 0 && !BossRunePolicy.ShouldMakeCodexPlain(0) &&
+                  new[] { 1, 2, 3 }.All(BossRunePolicy.ShouldMakeCodexPlain),
+                "T-025: granted Codex/tome is White; a Blue, Purple or Gold Codex from an older build is made White");
+            Check(NecromancyPolicy.Hooks.Count(h => h.Type.StartsWith("Il2CppMoon.Forsaken.RuneScreen", StringComparison.Ordinal) && h.Return == "System.Boolean") == 2,
+                "T-025: rune screen unique check and rune list filter are both hooked");
+        }
+        Check(!fallback && errors.Length == 0 &&
               defaults[0] == new BossRuneRule("warrick", 0, 2680182020363611965, true, 1, "warrick.png",
-                  "沃里克召唤符文", "Rune of Warrick", "在 8 米内的尸体上召出沃里克为你作战（同时最多 1 个）。",
+                  "未归人", "Rune of Warrick", "他曾经也是个人，家里有个叫西格莉德的妻子。灾疠把他留在了水手寨的门前，再没回去。\n在 8 米内的尸体上召出沃里克为你作战（同时最多 1 个）。",
                   "Summon Warrick from a corpse within 8 meters to fight for you (maximum 1 active).") &&
-              defaults[1] == new BossRuneRule("echo_knight", 1, 790324362694538264, true, 1, "echo_knight.png",
-                  "回声骑士召唤符文", "Rune of the Echo Knight", "在 8 米内的尸体上召出回声骑士为你作战（同时最多 1 个）。",
+              (defaults[1] with { Entrance = null }) == new BossRuneRule("echo_knight", 1, 790324362694538264, true, 1, "echo_knight.png",
+                  "天选冠军", "Rune of the Echo Knight", "他们接受了试炼，经历了狂暴和沉默。他们没有成为英雄，成了非生非死的怨灵，在密室里猎杀后来的塞利姆。\n在 8 米内的尸体上召出回声骑士为你作战（同时最多 1 个）。",
                   "Summon the Echo Knight from a corpse within 8 meters to fight for you (maximum 1 active)."), "two default Boss runes");
         Check((defaults[0].ItemGuid, defaults[0].ActionGuid, defaults[0].ItemDataGuid) ==
               (unchecked((long)0xC000543031350001UL), unchecked((long)0xC000543031350002UL), unchecked((long)0x8000543031350003UL)), "Warrick I/A/L");
@@ -36,7 +76,9 @@ internal static class Program
         foreach (string invalid in new[] { "[", "{}", "null" })
         {
             var rules = BossRunePolicy.Parse(invalid, out errors, out fallback);
-            Check(fallback && errors.Length == 1 && rules.SequenceEqual(defaults), "whole file fallback: " + invalid);
+            Check(fallback && errors.Length == 1 && rules.Length == defaults.Length && rules.Zip(defaults).All(pair =>
+                  (pair.First with { Entrance = pair.Second.Entrance }) == pair.Second && SameEntrance(pair.First.Entrance, pair.Second.Entrance)),
+                  "whole file fallback: " + invalid);
         }
         var custom = BossRunePolicy.Parse("/* table */[{\"key\":\"a_2\",\"slot\":255,\"npc\":\"42\",\"max_active\":5,\"enabled\":false,\"icon\":null,}," + Valid + ",]", out errors, out fallback);
         Check(!fallback && errors.Length == 0 && custom.Length == 2 && !custom[0].Enabled && custom[0].MaxActive == 5 && custom[0].Npc == 42 &&
@@ -60,9 +102,217 @@ internal static class Program
               BossRunePolicy.RemoveGrant(ledger, "Hero B", "echo_knight") == ledger, "grant removal exact, case-insensitive");
         Check(NecromancyPolicy.DefaultMinionNpc == "native" && NecromancyPolicy.MinionNpcGuid(NecromancyPolicy.DefaultMinionNpc) == 0 &&
               NecromancyPolicy.MinionNpcGuid("warrick_boss") != 0, "native minion default, explicit boss still available");
+        Check(!NecromancyPolicy.BossFollowStillExpired(20, 0), "zero follow teleport limit disables the fallback");
+        Check(!NecromancyPolicy.BossFollowStillExpired(20, -1), "negative follow teleport limit disables the fallback");
+        Check(!NecromancyPolicy.BossFollowStillExpired(1.49, 1.5), "follow teleport does not expire below the limit");
+        Check(NecromancyPolicy.BossFollowStillExpired(1.5, 1.5), "follow teleport expires at the limit");
+        Check(NecromancyPolicy.BossFollowStillExpired(2, 1.5), "follow teleport expires above the limit");
+        Check(NecromancyPolicy.ClampBossFollowTeleportSeconds(-1f) == 0f, "negative follow teleport config clamps to zero");
+        Check(NecromancyPolicy.ClampBossFollowTeleportSeconds(1.5f) == 1.5f, "follow teleport config preserves fractional seconds");
+        Check(NecromancyPolicy.ClampBossFollowTeleportSeconds(12f) == 10f, "follow teleport config caps at ten seconds");
+        long t20 = 20L << 16;
+        Check(NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 3, 3, false, t20, null), "idle Boss minion away from its owner starts following");
+        Check(!NecromancyPolicy.BossIdleShouldFollow(true, 8, 3, 3, 3, false, t20, null), "idle-follow leaves an already following minion alone");
+        Check(!NecromancyPolicy.BossIdleShouldFollow(false, 3, 3, 9, 3, false, t20, null), "idle-follow needs the owner beyond the follow start distance");
+        Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 2.9, 3, false, t20, null), "idle-follow waits for the still time");
+        Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 5.9, 3, true, t20, null) &&
+              NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 6, 3, true, t20, null), "an action in progress doubles the idle-follow wait");
+        Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 9, 3, false, t20, 16L << 16) &&
+              NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 9, 3, false, t20, 14L << 16), "a hit in the last five seconds keeps the minion in combat");
+        Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 99, 0, false, t20, null), "zero idle-follow seconds disables it");
+        Check(NecromancyPolicy.BossIdleFollowEnd(10, 2, 1, true) == "hit" && NecromancyPolicy.BossIdleFollowEnd(3, 2, 1, false) == "arrived" &&
+              NecromancyPolicy.BossIdleFollowEnd(10, 2, 30, false) == "timeout" && NecromancyPolicy.BossIdleFollowEnd(10, 2, 29, false) == null,
+              "idle-follow ends on a hit, on arrival or after the time limit");
+        Check(NecromancyPolicy.ClampBossIdleFollowSeconds(-1f) == 0f && NecromancyPolicy.ClampBossIdleFollowSeconds(3f) == 3f &&
+              NecromancyPolicy.ClampBossIdleFollowSeconds(99f) == 30f, "idle-follow config clamps to 0..30 seconds");
+        const long echo = 790324362694538264, warrick = 2680182020363611965, second = 1L << 16, quarter = second / 4;
+        var entrance = BossEntrancePolicy.DefaultFor(echo);
+        var expected = new BossEntrance(true, 203502697017737707, 131072, new[] { 2918908058815642059, 2653262915339319819 }, true, true, 0, 144179);
+        var automatic = BossRunePolicy.Parse($"[{{\"key\":\"one\",\"slot\":0,\"npc\":{echo}}},{{\"key\":\"two\",\"slot\":1,\"npc\":{warrick}}}]", out errors, out fallback);
+        Check(!fallback && errors.Length == 0 && SameEntrance(automatic[0].Entrance, expected) && automatic[1].Entrance == null,
+            "missing entrance defaults only for Echo Knight");
+        Check(SameEntrance(defaults[1].Entrance, entrance) && defaults[0].Entrance == null, "shipped entrance matches DefaultFor");
+        var disabled = BossRunePolicy.Parse($"[{{\"key\":\"one\",\"slot\":0,\"npc\":{echo},\"entrance\":{{\"enabled\":false}}}}]", out errors, out fallback);
+        Check(!fallback && errors.Length == 0 && disabled.Single().Entrance is { Enabled: false }, "enabled:false overrides default without minion_actions");
+        var overrides = BossRunePolicy.Parse("[{\"key\":\"one\",\"slot\":0,\"npc\":1,\"entrance\":{\"player_action\":\"0\",\"player_action_seconds\":0.1,\"minion_actions\":[\"2\",3],\"invincible\":false,\"pause_ai\":false}}]", out errors, out fallback);
+        Check(!fallback && errors.Length == 0 && SameEntrance(overrides.Single().Entrance,
+            new BossEntrance(true, 0, 6554, new long[] { 2, 3 }, false, false)), "entrance overrides, mixed GUID forms and 16.16 seconds");
+        Check(overrides.Single().Entrance is { MinionDelayRaw: 0, MinionStartRaw: 0 }, "omitted minion timings default to zero");
+        var timings = BossRunePolicy.Parse("[{\"key\":\"one\",\"slot\":0,\"npc\":1,\"entrance\":{\"minion_actions\":[1],\"minion_delay_seconds\":10,\"minion_start_seconds\":2.25}}]", out errors, out fallback);
+        Check(!fallback && errors.Length == 0 && timings.Single().Entrance is { MinionDelayRaw: 10 * second, MinionStartRaw: 2 * second + quarter },
+            "explicit minion timings use 16.16 seconds");
+        foreach (var (field, json) in new[]
+        {
+            ("entrance", "null"), ("extra", "{\"enabled\":false,\"extra\":true}"),
+            ("player_action", "{\"minion_actions\":[1],\"player_action\":\"bad\"}"),
+            ("minion_actions", "{\"minion_actions\":[0]}"), ("minion_actions", "{\"minion_actions\":[]}"),
+            ("minion_actions", "{\"minion_actions\":[1,2,3,4,5]}"), ("minion_actions", "{}"),
+            ("player_action_seconds", "{\"minion_actions\":[1],\"player_action_seconds\":0}"),
+            ("player_action_seconds", "{\"minion_actions\":[1],\"player_action_seconds\":11}"),
+            ("player_action_seconds", "{\"minion_actions\":[1],\"player_action_seconds\":\"2\"}"),
+            ("enabled", "{\"enabled\":1,\"minion_actions\":[1]}"),
+            ("invincible", "{\"enabled\":false,\"invincible\":null}"), ("pause_ai", "{\"enabled\":false,\"pause_ai\":0}")
+        }.Concat(from field in new[] { "minion_delay_seconds", "minion_start_seconds" }
+                 from value in new[] { "-1", "11", "\"2\"" }
+                 select (field, $"{{\"minion_actions\":[1],\"{field}\":{value}}}")))
+        {
+            var rules = BossRunePolicy.Parse("[" + Valid[..^1] + ",\"entrance\":" + json + "}]", out errors, out fallback);
+            Check(!fallback && rules.Length == 1 && rules[0].Key == "one" &&
+                rules[0].Entrance == null && errors.Length == 1 && errors[0].StartsWith("#1 entrance: ") &&
+                errors[0]["#1 entrance: ".Length..].Contains(field), "reject entrance only: " + json);
+        }
+
+        // The shipped Echo Knight default has no delay; exercise the prelude path with an explicit one.
+        Check(new EntranceRun(entrance, 0).Start() == (EntranceCommand.Execute, 0, null, 144179L, false), "default entrance starts mid-timeline without prelude");
+        var delayedSpec = entrance with { MinionDelayRaw = 101581, MinionStartRaw = 160563 };
+        const long start = 100 * second;
+        long restart = start + delayedSpec.MinionDelayRaw;
+        var delayed = new EntranceRun(delayedSpec, start);
+        Check(delayed.Start() == (EntranceCommand.Execute, 0, null, 0L, true), "entrance plays prelude from zero");
+        delayed.Executed(start, false);
+        Check(delayed.Next(start, true, false).Command == EntranceCommand.Wait, "failed prelude does not end the entrance");
+        Check(delayed.Next(restart - 1, true, false).Command == EntranceCommand.Wait, "prelude waits even when action is not executing");
+        Check(delayed.Next(restart, true, true) == (EntranceCommand.Execute, 0, null, delayedSpec.MinionStartRaw, false),
+            "prelude restarts step 0 at the configured time and offset");
+        delayed.Executed(restart, true);
+        Check(delayed.Next(restart + quarter - 1, true, false).Command == EntranceCommand.Wait, "grace period starts at the formal execute");
+        Check(delayed.Next(restart + quarter, true, false) == (EntranceCommand.Execute, 1, null, 0L, false), "delayed entrance advances normally");
+        delayed.Executed(restart + quarter, true);
+        Check(delayed.Next(restart + 2 * quarter, true, false) is (EntranceCommand.Finish, _, "done", _, _), "delayed entrance finishes normally");
+        var lost = new EntranceRun(delayedSpec, start);
+        lost.Start();
+        lost.Executed(start, true);
+        Check(lost.Next(start + 1, false, true) is (EntranceCommand.Finish, _, "minion gone", _, _), "prelude handles minion loss");
+        var reversed = new EntranceRun(delayedSpec, start);
+        reversed.Start();
+        Check(reversed.Next(start - 1, true, false) is (EntranceCommand.Finish, _, "clock went backwards", _, _), "prelude handles clock reversal");
+
+        var noDelay = entrance with { MinionDelayRaw = 0 };
+        EntranceRun Started(bool running = true)
+        {
+            var run = new EntranceRun(noDelay, start);
+            run.Start();
+            run.Executed(start, running);
+            return run;
+        }
+        var normal = new EntranceRun(noDelay, start);
+        Check(normal.Start() == (EntranceCommand.Execute, 0, null, noDelay.MinionStartRaw, false), "no delay starts step 0 at the configured offset");
+        normal.Executed(start, true);
+        Check(normal.Next(start + quarter - 1, true, false).Command == EntranceCommand.Wait, "entrance waits at least 0.25 seconds");
+        Check(normal.Next(start + quarter, true, true).Command == EntranceCommand.Wait, "entrance waits while action is running");
+        Check(normal.Next(start + second, true, false) == (EntranceCommand.Execute, 1, null, 0L, false), "entrance executes step 1 after step 0 stops");
+        normal.Executed(start + second, true);
+        Check(normal.Next(start + second + quarter, true, false) is (EntranceCommand.Finish, _, "done", _, _), "entrance finishes after step 1 stops");
+        Check(normal.Next(start, false, true) is (EntranceCommand.Finish, _, "done", _, _) && normal.Start().Command == EntranceCommand.Finish,
+            "entrance finish is terminal");
+        Check(Started(false).Next(start, true, false) is (EntranceCommand.Finish, _, "action 1 did not start", _, _), "entrance handles failed start immediately");
+        var timeout = Started();
+        Check(timeout.Next(start + 20 * second, true, true).Command == EntranceCommand.Wait &&
+            timeout.Next(start + 20 * second + 1, true, true) is (EntranceCommand.Finish, _, "action 1 timed out", _, _), "entrance times out after 20 seconds");
+        Check(Started().Next(start + 1, false, true) is (EntranceCommand.Finish, _, "minion gone", _, _), "entrance handles minion loss");
+        Check(Started().Next(start - 1, true, true) is (EntranceCommand.Finish, _, "clock went backwards", _, _), "entrance handles clock reversal");
+        long cut = start + expected.PlayerCutRaw;
+        Check(!normal.PlayerCutDue(cut - 1) && normal.PlayerCutDue(cut) && !normal.PlayerCutDue(start + 3 * second),
+            "player cut is independent of finish and due exactly once");
+        Check(!new EntranceRun(entrance with { PlayerAction = 0 }, start).PlayerCutDue(start + 10 * second), "no cut with no player action");
+
+        // T-028: the Boss pawn has no AiControllerComponent; it is on PawnComponent.ControllerRef's entity.
+        // The pre-fix lookup (pawn only) answered None for exactly this case.
+        const ulong controllerRaw = 9223372049739682999;
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, true, false, out var aiPath) == EntranceAiHost.Controller &&
+              aiPath == "pawn.controller=" + controllerRaw, "T-028: Boss pawn without own AI resolves to its controller entity");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, true, true, out aiPath) == EntranceAiHost.Controller &&
+              aiPath == "pawn.controller=" + controllerRaw, "T-028: controller wins over AI on the pawn itself");
+        Check(EntranceAiLookup.Choose(true, false, 0, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: invalid ControllerRef falls back to the pawn's own AI");
+        Check(EntranceAiLookup.Choose(false, false, 0, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: no PawnComponent falls back to the entity's own AI");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: controller without AI falls back to the pawn's own AI");
+        Check(EntranceAiLookup.Choose(false, false, 0, false, false, out aiPath) == EntranceAiHost.None && aiPath == "noPawn,selfNoAi",
+            "T-028: miss without PawnComponent names both reasons");
+        Check(EntranceAiLookup.Choose(true, false, 0, false, false, out aiPath) == EntranceAiHost.None &&
+              aiPath == "pawn.controller=invalid,selfNoAi", "T-028: miss with invalid ControllerRef names both reasons");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, false, false, out aiPath) == EntranceAiHost.None &&
+              aiPath == "controller=" + controllerRaw + " noAi,selfNoAi", "T-028: miss with AI-less controller names the controller");
+        Check(EntranceAiLookup.Choose(false, true, controllerRaw, true, false, out _) == EntranceAiHost.None,
+            "T-028: a controller is only trusted when read from a PawnComponent");
+
+        // T-023 Necromancy Codex pure-logic checks.
+        Check(NecromancyPolicy.CodexItemGuid == unchecked((long)0xC000543032330001UL) &&
+              NecromancyPolicy.CodexItemDataGuid == unchecked((long)0x8000543032330003UL) &&
+              NecromancyPolicy.CodexArmamentGuid == unchecked((long)0xC000543032330004UL) &&
+              NecromancyPolicy.CodexSelectionSeedId == unchecked((long)0x8000543032330005UL) &&
+              NecromancyPolicy.TomeOfHealingArmamentGuid == 1468002652873386458L,
+              "T-023 Codex fixed GUIDs and TomeOfHealing armament GUID match spec");
+        long[] distinctGuids = new[]
+        {
+            NecromancyPolicy.CodexItemGuid, NecromancyPolicy.CodexItemDataGuid,
+            NecromancyPolicy.CodexArmamentGuid, NecromancyPolicy.CodexSelectionSeedId,
+            NecromancyPolicy.TomeOfHealing, NecromancyPolicy.TomeOfHealingArmamentGuid,
+            NecromancyPolicy.RaiseMinionRune, NecromancyPolicy.ReviveRune, NecromancyPolicy.HealMinionsRune,
+        }.Concat(defaults.SelectMany(r => new[] { r.ItemGuid, r.ActionGuid, r.ItemDataGuid })).ToArray();
+        Check(distinctGuids.Distinct().Count() == distinctGuids.Length, "T-023 Codex GUIDs do not collide with any of the 21 Boss runes or shipped items");
+
+        Check(BossRunePolicy.SelectCodexRuneKeys(defaults.Select(r => (r.Key, r.Slot))).SequenceEqual(new[] { "warrick", "echo_knight" }),
+              "T-023/T-024: SelectCodexRuneKeys picks Warrick and Echo Knight from all 21 default Boss runes");
+        Check(BossRunePolicy.SelectCodexRuneKeys(new[] { ("darak", 6), ("echo_knight", 1), ("boar_mutated", 3) }).SequenceEqual(new[] { "echo_knight" }) &&
+              BossRunePolicy.SelectCodexRuneKeys(new[] { ("warrick", 0), ("darak", 6) }).SequenceEqual(new[] { "warrick" }),
+              "SelectCodexRuneKeys keeps whichever default codex rune is enabled");
+        Check(BossRunePolicy.SelectCodexRuneKeys(new[] { ("darak", 6), ("boar_mutated", 3), ("golden_knight", 4) }).SequenceEqual(new[] { "boar_mutated", "golden_knight" }) &&
+              BossRunePolicy.SelectCodexRuneKeys(Array.Empty<(string, int)>()).Length == 0,
+              "SelectCodexRuneKeys falls back to lowest two slots when defaults disabled, or empty");
+
+        Check(NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.TomeOfHealing) &&
+              NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.CodexItemGuid) &&
+              !NecromancyPolicy.IsNecromancyTome(0) &&
+              !NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.CodexArmamentGuid) &&
+              !NecromancyPolicy.IsNecromancyTome(NecromancyPolicy.RaiseMinionRune),
+              "IsNecromancyTome matches Tome of Healing and Necromancy Codex only");
+        Check(NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.RaiseMinionRune) &&
+              NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.ReviveRune) &&
+              NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.HealMinionsRune) &&
+              NecromancyPolicy.TomeAccepts(NecromancyPolicy.TomeOfHealing, NecromancyPolicy.RaiseMinionRune) &&
+              !NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, NecromancyPolicy.ReleasedHealRune) &&
+              !NecromancyPolicy.TomeAccepts(NecromancyPolicy.CodexItemGuid, 0) &&
+              !NecromancyPolicy.TomeAccepts(12345L, NecromancyPolicy.RaiseMinionRune),
+              "TomeAccepts allows the three necromancy runes on Codex and Tome of Healing only");
+
+        Check(BossRunePolicy.CodexGrantKey == "@codex" &&
+              BossRunePolicy.CodexGrantKey != BossRunePolicy.TomeGrantKey &&
+              BossRunePolicy.CodexIconFile == "necromancy_codex.png" &&
+              BossRunePolicy.CodexNameZh == "死灵法典" &&
+              BossRunePolicy.CodexNameEn == "Necromancy Codex" &&
+              !string.IsNullOrWhiteSpace(BossRunePolicy.CodexDescZh) &&
+              !string.IsNullOrWhiteSpace(BossRunePolicy.CodexDescEn),
+              "T-023 Codex grant key, icon filename, and localized text constants match spec");
+        string withLegacyTome = BossRunePolicy.AddGrant(ledger, "Hero A", BossRunePolicy.TomeGrantKey);
+        Check(BossRunePolicy.ShouldGrantCodex("Hero A", "hero a", withLegacyTome, true, true) &&
+              !BossRunePolicy.HasGrant(withLegacyTome, "Hero A", BossRunePolicy.CodexGrantKey),
+              "@codex and @tome are isolated: a hero with @tome still qualifies for @codex");
+        string withCodex = BossRunePolicy.AddGrant(withLegacyTome, "Hero A", BossRunePolicy.CodexGrantKey);
+        Check(BossRunePolicy.HasGrant(withCodex, "hero a", BossRunePolicy.TomeGrantKey) &&
+              BossRunePolicy.HasGrant(withCodex, "hero a", BossRunePolicy.CodexGrantKey) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "hero a", withCodex, true, true) &&
+              BossRunePolicy.RemoveGrant(withCodex, "HERO A", BossRunePolicy.CodexGrantKey) == withLegacyTome,
+              "@codex does not re-grant once recorded and preserves @tome");
+        Check(!BossRunePolicy.ShouldGrantCodex("", "Hero A", "", true, true) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "Hero B", "", true, true) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "Hero A", "", false, true) &&
+              !BossRunePolicy.ShouldGrantCodex("Hero A", "Hero A", "", true, false) &&
+              !BossRunePolicy.ShouldGrantLegacyTome("Hero A", "Hero A", "", true, true) &&
+              BossRunePolicy.ShouldGrantLegacyTome("Hero A", "Hero A", "", false, true),
+              "Codex grant decision requires target match, codex/runes ready, and suppresses legacy tome when codex is active");
+        Check(BossRunePolicy.Parse("[{\"key\":\"@codex\",\"slot\":9,\"npc\":\"1\"}]", out var codexKeyErrors, out _).Length == 0 &&
+              codexKeyErrors.Length == 1,
+              "@codex is rejected as a rule JSON key");
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
     }
+
+    private static bool SameEntrance(BossEntrance a, BossEntrance b) => a == null || b == null ? a == b :
+        (a with { MinionActions = b.MinionActions }) == b && a.MinionActions.SequenceEqual(b.MinionActions);
 
     private static void Check(bool ok, string label)
     {
