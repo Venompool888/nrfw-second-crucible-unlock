@@ -28,6 +28,7 @@ namespace Necromancy
             internal volatile bool ViewReady;
             internal bool ArmamentViewMapped;
             internal bool CodexAttempted;
+            internal bool PlainChecked;
         }
 
         private sealed class BossCodexView

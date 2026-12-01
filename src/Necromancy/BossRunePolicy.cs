@@ -47,6 +47,10 @@ namespace Necromancy
         // Late hooks wait this long after the first OnUpdate (other mods finish their startup JIT work ~3 s in; the
         // main menu appears ~15 s in) and are never installed once a world simulation has started.
         internal const double MenuHookDelaySeconds = 8;
+        // T-025 round 3: the Codex and the Boss tome are plain White items (ItemRarity.White = 0). Gold (3) made the
+        // native rune screen treat them as unique weapons and lock every slot.
+        internal const int GrantedBookRarity = 0;
+        internal static bool ShouldMakeCodexPlain(int rarity) => rarity != GrantedBookRarity;
         // Ilaria's level-1 stock table: its shipped rune rows are unconditional, used as the Conditions template.
         internal const long IlariaLevel1StockTable = 924711130397017698;
         internal const string CodexGrantKey = "@codex";

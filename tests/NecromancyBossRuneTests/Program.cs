@@ -44,6 +44,9 @@ internal static class Program
                 "T-025: Eleanor restock activities L1..L6, distinct, not stock tables");
             Check(BossRunePolicy.MenuHookDelaySeconds >= 5 && BossRunePolicy.MenuHookDelaySeconds <= 12,
                 "T-025: late hooks wait 5-12 s after the first update (after other mods' startup, before the main menu)");
+            Check(BossRunePolicy.GrantedBookRarity == 0 && !BossRunePolicy.ShouldMakeCodexPlain(0) &&
+                  new[] { 1, 2, 3 }.All(BossRunePolicy.ShouldMakeCodexPlain),
+                "T-025: granted Codex/tome is White; a Blue, Purple or Gold Codex from an older build is made White");
             Check(NecromancyPolicy.Hooks.Count(h => h.Type.StartsWith("Il2CppMoon.Forsaken.RuneScreen", StringComparison.Ordinal) && h.Return == "System.Boolean") == 2,
                 "T-025: rune screen unique check and rune list filter are both hooked");
         }

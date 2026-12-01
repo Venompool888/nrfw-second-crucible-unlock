@@ -42,6 +42,7 @@ namespace Necromancy
             catch (Exception e) { BossError("codex VIEW remove", e); }
             BossViews.Clear();
             BossViewFailures.Clear();
+            _bossOrderCount = 0;
             _bossCodexViewFailed = false;
             _bossCodexWaitLogged = false;
             _bossViewContext = null;
@@ -73,6 +74,7 @@ namespace Necromancy
                 }
                 _bossViewSession = session;
                 _bossViewContext = ctx;
+                EnsureBossItemOrder();
                 bool runesPending = BossViews.Count + BossViewFailures.Count < session.Runes.Count;
                 bool codexPending = session.Codex != null && !_bossCodexViewFailed && (!session.Codex.ViewReady || !session.Codex.ArmamentViewMapped);
                 if (!runesPending && !codexPending) return;
@@ -116,6 +118,49 @@ namespace Necromancy
                     PumpBossCodexView(session, ctx);
             }
             catch (Exception e) { BossError("VIEW pump", e); }
+        }
+
+        // T-025 round 3: the vendor, bag and compendium sorters call InventoryHelper.GetItemTypeOrderNumber, which
+        // looks the item up in a Dictionary<AssetRefHeroItemData,int> built once from the shipped item list
+        // (LoadHierarchicalItemTypeMap, value = position in that list) and throws KeyNotFoundException for anything
+        // else. One Boss rune on Eleanor's shelf therefore left her whole buy page empty. Every registered Boss rune
+        // gets the shipped raise-minion rune's number, the Codex the Tome of Healing's. Main thread, same as the UI.
+        private static IntPtr _bossOrderMap;
+        private static int _bossOrderCount;
+        private static bool _bossOrderFailed;
+
+        private static void EnsureBossItemOrder()
+        {
+            if (_bossOrderFailed) return;
+            try
+            {
+                int ready = BossViews.Count + (_bossCodexView != null ? 1 : 0);
+                if (ready == 0) return;
+                var map = InventoryHelper.s_hierarchicalItemTypeMap;
+                if (map == null || (map.Pointer == _bossOrderMap && ready == _bossOrderCount)) return;
+                int runeOrder = BossItemOrder(map, NecromancyPolicy.RaiseMinionRune), added = 0;
+                foreach (long id in BossViews.Keys) added += AddBossItemOrder(map, id, runeOrder);
+                if (_bossCodexView != null) added += AddBossItemOrder(map, NecromancyPolicy.CodexItemGuid, BossItemOrder(map, NecromancyPolicy.TomeOfHealing));
+                _bossOrderMap = map.Pointer;
+                _bossOrderCount = ready;
+                Write("boss-runes item order: added=" + added + " of " + ready + " runeOrder=" + runeOrder + " entries=" + map.Count);
+            }
+            catch (Exception e)
+            {
+                _bossOrderFailed = true;
+                Write("boss-runes item order FAILED (shop and bag sorting will break on Boss runes) " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static int BossItemOrder(Il2CppSystem.Collections.Generic.Dictionary<AssetRefHeroItemData, int> map, long template) =>
+            map.TryGetValue(new AssetRefHeroItemData { Id = BossGuid(template) }, out int order) ? order : map.Count;
+
+        private static int AddBossItemOrder(Il2CppSystem.Collections.Generic.Dictionary<AssetRefHeroItemData, int> map, long item, int order)
+        {
+            var key = new AssetRefHeroItemData { Id = BossGuid(item) };
+            if (map.ContainsKey(key)) return 0;
+            map[key] = order;
+            return 1;
         }
 
         private static void RegisterBossView(RuntimeAssetResolutionContext ctx, BossView view, HeroRuneDataAsset item, RaiseMinionActionDataAsset action)

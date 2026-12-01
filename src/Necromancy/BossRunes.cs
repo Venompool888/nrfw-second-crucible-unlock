@@ -227,7 +227,7 @@ namespace Necromancy
                 _bossShop = category.CreateEntry("boss_runes_in_shop", true,
                     description: "Eleanor sells one of each Boss rune: added to her restock tables and topped up on her existing shelves when you enter the world. Unsold stock is saved in the world; keep the rune enabled while any is in her shop.").Value;
                 _bossTomeCharacter = (category.CreateEntry("boss_tome_character", "",
-                    description: "Character (case-insensitive) that once gets a new Gold Tome of Healing with every Boss rune socketed. Recorded in granted_boss_runes as character:@tome.").Value ?? "").Trim();
+                    description: "Character (case-insensitive) that once gets a new White Necromancy Codex (or, without the Codex, a White Tome of Healing with every Boss rune socketed). Recorded in granted_boss_runes as character:@tome.").Value ?? "").Trim();
                 string directory = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
                 _bossIconDirectory = Path.Combine(directory, BossRunePolicy.IconDirectory);
                 _bossRules = LoadBossRules(Path.Combine(directory, BossRunePolicy.FileName)).OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
@@ -625,10 +625,12 @@ namespace Necromancy
                 // PreviewAwardItemImmediate, which only creates the item and raises the pickup notice without putting
                 // it in the bag: every session showed 19 pickups and the bag stayed empty. Runes come from Eleanor.
                 bool shelfPending = _bossShop && session.Runes.Values.Any(r => r.ViewReady && !r.ShelfChecked);
-                if (!codexPending && !tomePending && !shelfPending) return;
+                bool plainPending = session.Codex != null && !session.Codex.PlainChecked;
+                if (!codexPending && !tomePending && !shelfPending && !plainPending) return;
                 var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
                 if (!hero.IsValid || !InventoryAPI.GetInventoryEntity(f, hero).IsValid) { session.HeroFrames = 0; return; }
                 if (session.HeroFrames < NecromancyPolicy.GrantSettleFrames && ++session.HeroFrames < NecromancyPolicy.GrantSettleFrames) return;
+                if (plainPending) MakeCodexPlain(f, hero, session);
                 if (shelfPending) StockEleanorShelves(f, session);
                 if (!codexPending && !tomePending) return;
                 string name = HeroName(f, hero);
@@ -636,6 +638,26 @@ namespace Necromancy
                 else if (tomePending && NecromancyPolicy.IsTargetCharacter(_bossTomeCharacter, name)) GrantBossTome(f, hero, name, session);
             }
             catch (Exception e) { BossError("tick", e); }
+        }
+
+        // T-025 round 3 (maintainer: "it should not be a unique item; a plain white one is the easiest to work
+        // with"). A Gold Codex made by an older build is turned White with the game's own
+        // EnchantmentsAPI.TryChangeItemRarity: it writes ItemComponent.Rarity and re-rolls the enchantments for the
+        // new rarity, and leaves the rune slots alone. One attempt per session, for the first Codex in the bag.
+        private static void MakeCodexPlain(Frame f, EntityRef hero, BossSession session)
+        {
+            session.Codex.PlainChecked = true;
+            try
+            {
+                var data = session.Codex.Item;
+                var codex = data == null ? default : InventoryAPI.GetFirstItemOfType(f, hero, data);
+                if (!codex.IsValid) { Write("boss-runes CODEX plain: no Codex in the bag"); return; }
+                int before = (int)ItemsAPI.GetRarity(f, codex);
+                if (!BossRunePolicy.ShouldMakeCodexPlain(before)) { Write("boss-runes CODEX plain: already White entity=" + codex.Raw); return; }
+                bool changed = EnchantmentsAPI.TryChangeItemRarity(f, codex, (ItemRarity)BossRunePolicy.GrantedBookRarity, default);
+                Write("boss-runes CODEX plain: entity=" + codex.Raw + " rarity " + before + " -> " + (int)ItemsAPI.GetRarity(f, codex) + " changed=" + changed);
+            }
+            catch (Exception e) { Write("boss-runes CODEX plain FAILED " + e.GetType().Name + ": " + e.Message); }
         }
 
         // T-025 round 2: TryRestockVendor only runs on Eleanor's first stocking and on her daily reset, so the
@@ -696,7 +718,7 @@ namespace Necromancy
             return keys.Select(k => session.Runes.Values.First(r => string.Equals(r.Rule.Key, k, StringComparison.Ordinal))).ToArray();
         }
 
-        // One-time: a new Gold Necromancy Codex with Warrick and Echo Knight written into its slots.
+        // One-time: a new White Necromancy Codex with Warrick and Echo Knight written into its slots.
         private static void GrantBossCodex(Frame f, EntityRef hero, string name, BossSession session)
         {
             var codexState = session.Codex;
@@ -713,7 +735,7 @@ namespace Necromancy
             catch (Exception e) { Write("boss-runes CODEX FAILED " + e.GetType().Name + ": " + e.Message); }
         }
 
-        // Fallback when Codex simulation registration is unavailable: a new Gold Tome of Healing with every ready Boss rune.
+        // Fallback when Codex simulation registration is unavailable: a new White Tome of Healing with every ready Boss rune.
         private static void GrantBossTome(Frame f, EntityRef hero, string name, BossSession session)
         {
             session.TomeAttempted = true;
@@ -730,7 +752,7 @@ namespace Necromancy
         {
             var keys = runes.Select(r => r.Rule.Key).ToArray();
             var indices = runes.Select(r => ReadBossRune(f, r).m_index).ToArray();
-            var item = ItemsAPI.Create(f, itemData, 1, ItemRarity.Gold, NewInventoryItemSource.Loot);
+            var item = ItemsAPI.Create(f, itemData, 1, (ItemRarity)BossRunePolicy.GrantedBookRarity, NewInventoryItemSource.Loot);
             bool added = item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
             Write("boss-runes " + tag + " created for '" + name + "' entity=" + item.Raw + " added=" + added);
             if (!added) return;

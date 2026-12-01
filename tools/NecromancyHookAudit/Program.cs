@@ -713,6 +713,11 @@ using (var pe = new PEReader(s))
     Check(userStrings.Contains("late hooks installing at main menu (no world simulation)") &&
           userStrings.Any(u => u.StartsWith("late hooks SKIPPED: a world started before the main-menu install window")),
         "plugin installs late hooks only at the main menu, never during a world (0.22.0-t025.2 crash)");
+    // T-025 round 3: Boss runes and the Codex are entered in the UI item order map; the Codex is a White item.
+    Check(strings.Contains("get_s_hierarchicalItemTypeMap") &&userStrings.Any(u => u.StartsWith("boss-runes item order: added=")),
+        "plugin adds Boss runes and the Codex to InventoryHelper's item order map (empty vendor page)");
+    Check(strings.Contains("TryChangeItemRarity") && userStrings.Any(u => u.StartsWith("boss-runes CODEX plain: entity=")),
+        "plugin turns an older Gold Codex White with the native rarity change");
     // T-023: built DLL contains Codex registration, view, armament-view mapping and grant markers.
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");
