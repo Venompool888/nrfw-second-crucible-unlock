@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.5";
+        internal const string Version = "0.26.5-t064.1";
 
         // ---- T-037 round 2: lift a minion that sank into the ground (raw fixed point, 65536 = 1 m) ---------------
         internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner
@@ -311,7 +311,12 @@ namespace Necromancy
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
             // T-030: the fourth trial's final reward chest gets the Codex once its loot is generated.
             ("Il2CppQuantum.LinkedContainerData", "Interact", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" }, "Il2CppQuantum.ActionData"),
+            // T-064: multiple boss-summon runes on the Codex clone raiseMinionView with the shipped raiseMinion GUID.
+            ("Il2CppMoon.Forsaken.EntityView", "RegisterActionView", new[] { "Il2CppMoon.Forsaken.ActionView" }, "Void"),
+            ("Il2CppMoon.Forsaken.HeroItemView", "RegisterActionView", new[] { "Il2CppMoon.Forsaken.ActionView" }, "Void"),
         };
+
+        internal static bool IsDuplicateRaiseMinionAction(long actionGuid) => actionGuid == RaiseMinionAction;
 
         // Names of required systems absent from the created tree, in RequiredSystems order.
         internal static string[] Missing(System.Collections.Generic.ICollection<string> present)

@@ -169,7 +169,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 35, "35 hooks including T-031 view disable and binding callbacks");
+Check(NecromancyPolicy.Hooks.Length == 37, "37 hooks including T-031 view disable and T-064 duplicate ActionView guard");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -457,6 +457,8 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.Forsaken.ActionView", "get_QuantumAsset", "Il2Cpp.ActionDataAsset", false, ""),
     ("Il2CppMoon.Forsaken.ForsakenAnimationPlayer", "get_Animator", "Il2CppMoon.MoonReference`1<Il2CppMoon.MoonAnimator>", false, ""),
     ("Il2CppMoon.Forsaken.HeroItemView", "get_HeroAnimator", "Il2CppMoon.MoonAnimator", false, ""),
+    ("Il2CppMoon.Forsaken.EntityView", "get_m_actionViewMap", Collections + "Dictionary`2<" + Guid + ",Il2CppMoon.Forsaken.ActionView>", false, ""),
+    ("Il2CppMoon.Forsaken.HeroItemView", "HasActionView", "System.Boolean", false, "Il2Cpp.ActionDataAsset"),
     ("Il2CppMoon.Forsaken.HeroItemView", "get_m_dataResolver", "Il2CppMoon.DynamicDataResolver", false, ""),
     ("Il2CppMoon.DynamicDataResolver", "get_SerializedDataItems", Collections + "List`1<Il2CppMoon.DynamicDataResolver+SerializedDynamicDataLinkItem>", false, ""),
     ("Il2CppMoon.DynamicDataResolver+SerializedDynamicDataLinkItem", "get_Guid", "System.Int32", false, ""),
