@@ -21,4 +21,5 @@
 ## 分支
 
 - 每张工单一个分支 `t/T-xxx-slug`，每个分支一个 worktree（`..\crucible-mod-wt\T-xxx`），不在主目录切分支。
-- 一组紧密相关的 bug 若在同一分支里修完（例如 T-001 的子问题），在各自工单里写明「随 T-xxx 合入」，PR 里一起 `Closes`。
+- 一组紧密相关的 bug 若在同一分支里修完（例如 T-001 的子问题），在各自工单里写明「随 T-xxx 合入」，PR 里一起 `Refs`。
+- PR 写 `Refs #n`，不写 `Closes`：合入后 issue 保持打开并加「待试玩验证」，试玩日志核对通过后才改「已验证」并关闭（见 `../DEVELOPMENT-PROCESS.md` 第 7a 节）。
