@@ -249,6 +249,96 @@ internal static class Program
                    "rejects sign, zero, exponent, hex, overflow, null");
         });
 
+
+        // ---- T-032 co-op sync safe mode ----
+        Run("T-032 mode: auto is safe only when the session is not offline; unknown counts as online", () =>
+        {
+            Equal(CoopSyncMode.Auto, CoopSyncPolicy.ParseMode(null));
+            Equal(CoopSyncMode.Auto, CoopSyncPolicy.ParseMode("  AUTO "));
+            Equal(CoopSyncMode.Auto, CoopSyncPolicy.ParseMode("typo"));
+            Equal(CoopSyncMode.On, CoopSyncPolicy.ParseMode("On"));
+            Equal(CoopSyncMode.Off, CoopSyncPolicy.ParseMode(" off"));
+            Assert(!CoopSyncPolicy.Safe(CoopSyncMode.Auto, true), "auto + offline session must keep the offline behaviour");
+            Assert(CoopSyncPolicy.Safe(CoopSyncMode.Auto, false), "auto + online session must be safe");
+            Assert(CoopSyncPolicy.Safe(CoopSyncMode.Auto, null), "auto + unreadable flag must be safe");
+            Assert(CoopSyncPolicy.Safe(CoopSyncMode.On, true) && CoopSyncPolicy.Safe(CoopSyncMode.On, false), "on is always safe");
+            Assert(!CoopSyncPolicy.Safe(CoopSyncMode.Off, false) && !CoopSyncPolicy.Safe(CoopSyncMode.Off, null), "off is never safe");
+            Assert(CoopSyncPolicy.SafeWhileUndecided(CoopSyncMode.Auto) && CoopSyncPolicy.SafeWhileUndecided(CoopSyncMode.On) &&
+                   !CoopSyncPolicy.SafeWhileUndecided(CoopSyncMode.Off), "before the first verified frame only off writes");
+        });
+        Run("T-032 features: nothing that reads the local player or state outside the frame survives safe mode", () =>
+        {
+            var all = (CoopFeature[])Enum.GetValues(typeof(CoopFeature));
+            Equal(15, all.Length);
+            foreach (var feature in all)
+            {
+                Assert(!CoopSyncPolicy.Allows(feature, true), feature + " must be off in safe mode");
+                Assert(CoopSyncPolicy.Allows(feature, false), feature + " must stay on offline");
+            }
+        });
+        Run("T-032 shop rows: left out only when the session is known to be online, or with coop_sync = on", () =>
+        {
+            Assert(CoopSyncPolicy.ShopRows(CoopSyncMode.Auto, true), "offline world keeps the rows");
+            Assert(CoopSyncPolicy.ShopRows(CoopSyncMode.Auto, null), "unreadable flag keeps the offline behaviour");
+            Assert(!CoopSyncPolicy.ShopRows(CoopSyncMode.Auto, false), "online world gets no rows");
+            Assert(!CoopSyncPolicy.ShopRows(CoopSyncMode.On, true) && !CoopSyncPolicy.ShopRows(CoopSyncMode.On, null), "on never adds rows");
+            Assert(CoopSyncPolicy.ShopRows(CoopSyncMode.Off, false) && CoopSyncPolicy.ShopRows(CoopSyncMode.Off, null), "off always adds rows");
+        });
+        Run("T-032 stuck hold: near the owner always; in range only while not following", () =>
+        {
+            Assert(CoopSyncPolicy.HoldsStuck(following: true, withinRange: false, near: true), "near + following");
+            Assert(CoopSyncPolicy.HoldsStuck(following: false, withinRange: true, near: false), "in range, has a target");
+            Assert(!CoopSyncPolicy.HoldsStuck(following: true, withinRange: true, near: false), "a following minion that is stuck must get the shipped teleport");
+            Assert(!CoopSyncPolicy.HoldsStuck(following: false, withinRange: false, near: false), "out of range");
+            // Same answers as the offline rule with no timer and no hit record (stuck=offfollow, cap spent).
+            foreach (bool following in new[] { false, true })
+                foreach (bool withinRange in new[] { false, true })
+                    foreach (bool near in new[] { false, true })
+                        Equal(NecromancyPolicy.ShouldHoldStuckTeleport(following, withinRange, near, long.MaxValue, 0, 0, null),
+                              CoopSyncPolicy.HoldsStuck(following, withinRange, near));
+        });
+        Run("T-032 pick: cycle needs a counter outside the frame, so it becomes the (minion, time) hash", () =>
+        {
+            Equal(ReactionPick.Random, CoopSyncPolicy.StatelessPick(ReactionPick.Cycle));
+            Equal(ReactionPick.Random, CoopSyncPolicy.StatelessPick(ReactionPick.Random));
+            Equal(ReactionPick.First, CoopSyncPolicy.StatelessPick(ReactionPick.First));
+            // Whatever the cycle counter says, two peers with different counters pick the same index.
+            var pick = CoopSyncPolicy.StatelessPick(ReactionPick.Cycle);
+            Equal(GestureReactions.PickIndex(pick, 3, 77, 123456, 0), GestureReactions.PickIndex(pick, 3, 77, 123456, 5));
+        });
+        Run("T-032 fingerprint: order of iteration does not matter, any changed value does", () =>
+        {
+            long a = unchecked((long)0x8000000100000005UL), b = unchecked((long)0x8000000100000002UL);
+            var one = new System.Collections.Generic.List<long[]> { new[] { a, 1L, 2L }, new[] { b, 3L, 4L } };
+            var two = new System.Collections.Generic.List<long[]> { new[] { b, 3L, 4L }, new[] { a, 1L, 2L } };
+            ulong h1 = CoopSyncPolicy.Fingerprint(one), h2 = CoopSyncPolicy.Fingerprint(two);
+            Equal(h1, h2);
+            Assert(one[0][0] == b, "rows are sorted by entity as unsigned (flag bit 63 set on both)");
+            var moved = new System.Collections.Generic.List<long[]> { new[] { a, 1L, 2L }, new[] { b, 3L, 5L } };
+            Assert(CoopSyncPolicy.Fingerprint(moved) != h1, "one changed value must change the hash");
+            var fewer = new System.Collections.Generic.List<long[]> { new[] { a, 1L, 2L } };
+            Assert(CoopSyncPolicy.Fingerprint(fewer) != h1, "a missing minion must change the hash");
+            var empty = new System.Collections.Generic.List<long[]>();
+            Equal(CoopSyncPolicy.Mix(CoopSyncPolicy.FingerprintSeed, 0), CoopSyncPolicy.Fingerprint(empty));
+            // Split rows must not collide with one joined row.
+            var joined = new System.Collections.Generic.List<long[]> { new[] { a, 1L, 2L, b, 3L, 4L } };
+            Assert(CoopSyncPolicy.Fingerprint(joined) != h1, "row boundaries are part of the hash");
+            // Known answers pin the algorithm: FNV-1a 64, eight bytes per value / two per code unit, low byte first.
+            Equal(0x89CD31291D2AEFA4UL, CoopSyncPolicy.Mix(CoopSyncPolicy.FingerprintSeed, 1));
+            Equal(0x089BE207B544F1E4UL, CoopSyncPolicy.Digest("a"));
+        });
+        Run("T-032 fingerprint cadence and config digest", () =>
+        {
+            Assert(CoopSyncPolicy.FingerprintDue(300, 300) && CoopSyncPolicy.FingerprintDue(600, 300), "every 300 verified frames");
+            Assert(!CoopSyncPolicy.FingerprintDue(0, 300) && !CoopSyncPolicy.FingerprintDue(301, 300) && !CoopSyncPolicy.FingerprintDue(300, 0), "not at frame 0, off the grid, or with interval 0");
+            Equal(CoopSyncPolicy.Digest("0.25.0|x"), CoopSyncPolicy.Digest("0.25.0|x"));
+            Assert(CoopSyncPolicy.Digest("0.25.0|x") != CoopSyncPolicy.Digest("0.25.0|y"), "one changed character");
+            Assert(CoopSyncPolicy.Digest("ab") != CoopSyncPolicy.Digest("ba"), "order matters");
+            Assert(CoopSyncPolicy.Digest("\u0100") != CoopSyncPolicy.Digest("\u0001"), "high byte of a code unit is hashed");
+            Equal(CoopSyncPolicy.FingerprintSeed, CoopSyncPolicy.Digest(""));
+            Equal(CoopSyncPolicy.FingerprintSeed, CoopSyncPolicy.Digest(null));
+        });
+
         Console.WriteLine(_failures == 0 ? $"PASS: {_tests}/{_tests} reaction tests" : $"FAIL: {_failures} of {_tests} reaction tests");
         return _failures == 0 ? 0 : 1;
     }

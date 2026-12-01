@@ -476,6 +476,31 @@ BossCall(Q + "InventoryAPI", "TransferCount", "Il2CppSystem.ValueTuple`2<" + Ent
     Frame, Entity, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean", "System.Boolean", "System.Boolean");
 Check(bases.TryGetValue(Q + "ContainerStaticInstanceData", out var csidBase) && csidBase == Q + "LinkedEntityInstanceData",
       "ContainerStaticInstanceData derives from LinkedEntityInstanceData (InstanceGuid)");
+// T-032: online-session detection and the sync diagnostics read these; no new hooks.
+void CoopCall(string type, string name, string result, bool isStatic, params string[] parameters)
+{
+    bool ok = methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
+        m.Args.SequenceEqual(parameters)) == 1;
+    Check(ok, $"coop call {type}.{name}({string.Join(",", parameters)}) -> {result}");
+    if (!ok)
+        foreach (var m in methods.Where(m => m.Type == type && m.Method == name))
+            Console.WriteLine("      found: " + m.Return + " (" + string.Join(",", m.Args) + ") static=" + m.Static);
+}
+CoopCall(Frame, "get_Game", Q + "MoonQuantumGame", false);
+CoopCall(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false);
+CoopCall(Q + "MoonQuantumGame", "get_DesyncCounter", "System.Int32", false);
+CoopCall(Frame, "get_IsAuthoritativeVerified", "System.Boolean", false);
+CoopCall(Frame, "get_PlayerCount", "System.Int32", false);
+CoopCall(Frame, "get_PlayerConnectedCount", "System.Int32", false);
+CoopCall(Frame, "GetPlayerHero", Entity, false, Q + "PlayerRef");
+CoopCall(Q + "PlayerRef", "op_Implicit", Q + "PlayerRef", true, "System.Int32");
+CoopCall("Il2CppPhoton.Deterministic.DeterministicFrame", "get_Number", "System.Int32", false);
+CoopCall("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false);
+foreach (var field in new[]
+{
+    (Type: Q + "RaisedMinionComponent", Field: "RaiseActionGuid", FieldType: Guid, Offset: 0x08),
+})
+    Check(layouts.Contains(field), "coop fingerprint field " + field.Type + "." + field.Field);
 BossCall("Il2Cpp.HeroItemDataAsset", "set_ItemNameMsg", "Void", false, "Il2CppMoon.Forsaken.LocalizedMessage");
 foreach (string prop in new[] { "Id", "English", "SimplifiedChinese", "TraditionalChinese", "French", "Italian", "German",
              "Spanish", "BrazilianPortuguese", "Korean", "Russian", "Japanese", "Polish" })

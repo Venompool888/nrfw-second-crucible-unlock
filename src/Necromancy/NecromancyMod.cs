@@ -74,6 +74,7 @@ namespace Necromancy
                 _enabled = false;
                 Write("DISABLED install failed: " + e.GetType().Name + ": " + e.Message);
             }
+            if (_enabled) InstallCoopSync(category);
             if (_enabled) InstallTomeRunes();
             if (_enabled) InstallMinionFriendlyFire();
             if (_enabled) InstallRaisedMinionDamageProtection();
@@ -149,6 +150,7 @@ namespace Necromancy
         {
             if (!_enabled || __result == null) return;
             MarkWorldSimulationStarted();
+            ResetCoopSession();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -218,13 +220,18 @@ namespace Necromancy
             try
             {
                 EnsureEnabled(__0);
-                if (_grantRequested && !_grantDone) TryGrant(__0);
+                bool coopSafe = CoopSafe(__0);
+                if (_grantRequested && !_grantDone &&
+                    !CoopSkips(__0, CoopFeature.Grants, "one-time tome and rune grant (decided by the local character)")) TryGrant(__0);
                 if (_bossEnabled)
                 {
                     TickEntrances(__0);
                     TickBossRunes(__0);
                 }
-                TickLifetime(__0);
+                if (_lifetimeSeconds <= 0 ||
+                    !CoopSkips(__0, CoopFeature.Lifetime, "minion_lifetime_seconds (spawn times are kept outside the frame); minions stay until killed"))
+                    TickLifetime(__0);
+                if (coopSafe) TickCoopDiagnostics(__0);
                 if (_roarEnabled) try { TickRoarTraces(__0); } catch (Exception e) { RoarTraces.Clear(); Write("roar trace FAILED " + e.GetType().Name + ": " + e.Message); }
             }
             catch (Exception e) { Error("end-of-frame", e); return; }
@@ -979,7 +986,10 @@ namespace Necromancy
             try
             {
                 EntityRef hero = __0.GetPlayerHero(__1);
-                if (!hero.IsValid || hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
+                if (!hero.IsValid) return;
+                // T-032: every peer must react to every player's gesture the same way. Offline keeps the local-hero gate.
+                bool coopSafe = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(__0));
+                if (!coopSafe && hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
                 var table = _reactions;
                 long gestureGuid = __2.GestureData.Id.Value;
                 string path = gestureGuid > 0 ? Asset<CollectableGestureData>(__0, gestureGuid)?.Path : null;
@@ -999,8 +1009,11 @@ namespace Necromancy
                 int fromIterator = 0;
                 foreach (var pair in __0.GetComponentIterator<RaisedMinionComponent>())
                     if (keys.Add(pair.Entity.Raw)) { candidates.Add(pair.Entity); ++fromIterator; }
-                foreach (var raw in Minions.Keys)
-                    if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
+                // Safe mode: the plugin's own record is filled at different times on each peer; the frame decides, in entity order.
+                if (coopSafe) candidates.Sort(static (a, b) => a.Raw.CompareTo(b.Raw));
+                else
+                    foreach (var raw in Minions.Keys)
+                        if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
                 seen.Add("iterator=" + fromIterator + " recorded=" + Minions.Count);
                 var entrances = _bossSession?.Entrances.Count > 0 ? BossSessionFor(__0)?.Entrances : null;
                 foreach (var minion in candidates)
@@ -1016,7 +1029,7 @@ namespace Necromancy
                     var npcData = MinionNpcData(__0, minion);
                     long npc = npcData?.Guid.Value ?? 0;
                     string tier = npcData == null ? "" : npcData.EnemyType.ToString();
-                    string profile = MinionProfileName(__0, minion);
+                    string profile = coopSafe ? CoopProfileName(npcData) : MinionProfileName(__0, minion);
                     string who = NecromancyPolicy.NpcName(npc) + "/" + (tier.Length > 0 ? tier : "?");
                     var rule = GestureReactions.Match(table, gestureGuid, npc, profile, tier);
                     if (rule == null) { seen.Add(who + "(no rule)"); continue; }
@@ -1030,7 +1043,8 @@ namespace Necromancy
 
                     var cycleKey = (minion.Raw, rule.Index);
                     int cycle = ReactionCycle.TryGetValue(cycleKey, out int c) ? c : 0;
-                    long actionGuid = rule.Actions[GestureReactions.PickIndex(rule.Pick, rule.Actions.Length, minion.Raw, now, cycle)];
+                    var pick = coopSafe ? CoopSyncPolicy.StatelessPick(rule.Pick) : rule.Pick;
+                    long actionGuid = rule.Actions[GestureReactions.PickIndex(pick, rule.Actions.Length, minion.Raw, now, cycle)];
                     // Advance before resolving: an unresolvable GUID in a cycle list is skipped next time instead of
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
@@ -1319,6 +1333,22 @@ namespace Necromancy
                 if (!_enabled || __0 == null) return;
                 _simFrame = __0;
                 bool verified = __0.IsVerified;
+                if (CoopSafe(__0))
+                {
+                    // T-032: spacing rings, assist teleport, Boss follow fallbacks, profile values and the hold timers all read
+                    // state kept outside the frame. Safe mode runs the stateless holds only.
+                    if (verified)
+                    {
+                        CoopSkips(__0, CoopFeature.StuckHoldTimers, "stuck-hold cap and stuck= modes; fixed rule: hold near the owner, or in range while not following");
+                        if (_spacingEnabled) CoopSkips(__0, CoopFeature.SpacingRings, "minion_spacing");
+                        if (_assistEnabled) CoopSkips(__0, CoopFeature.AssistTeleport, "minion_assist_teleport");
+                        if (_bossEnabled && _bossFollowTeleportSeconds > 0) CoopSkips(__0, CoopFeature.BossFollowTeleport, "boss_minion_follow_teleport_seconds");
+                        if (_bossEnabled && _bossIdleFollowSeconds > 0) CoopSkips(__0, CoopFeature.BossIdleFollow, "boss_minion_idle_follow_seconds");
+                        CoopSkips(__0, CoopFeature.ProfileValues, "minion_profile_* numeric overrides");
+                    }
+                    CoopRaisedUpdate(__0, verified);
+                    return;
+                }
                 if (verified) RetryMinionProfiles(__0);
                 _assistThisUpdate = 0;
                 if (verified) TickSpacingAndAssist(__0);
@@ -1958,7 +1988,7 @@ namespace Necromancy
                       _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
                      IsPrivateBossAction(__2.Value)))
                     TeleportMinions.Add(__0.Raw);
-                if (!MinionProfiles.ContainsKey(__0.Raw))
+                if (!CoopSafeNow && !MinionProfiles.ContainsKey(__0.Raw))
                     PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
                 TrackBossSpawn(__0, __2);
             }

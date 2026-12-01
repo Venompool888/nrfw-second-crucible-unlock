@@ -1,5 +1,13 @@
 # Version history
 
+## Necromancy 0.26.0 — 2026-12-01
+
+- T-032: Co-op sync safe mode, round 1. In an online session (`coop_sync`, default `auto`; `on` forces it, `off` keeps the old logic) the plugin writes to the simulation only what follows from frame data, assets and configuration, so that two players with the same plugin version and settings compute the same frames. Offline worlds behave as in 0.25.0.
+- T-032: In safe mode gesture reactions and the Boss entrance apply to any player's minions instead of only the local hero's; the stuck-teleport hold uses a per-frame rule; `pick: cycle` is treated as `random`. Minion lifetime, spacing rings, assist teleport, Boss follow teleport and idle follow, per-profile values, Eleanor's shelf top-up and restock rows, the Gold-to-White Codex change, grants and the fourth-trial chest Codex are off; each logs one `coop-sync SKIP` line.
+- T-032: Log lines for comparing two players' logs: `coop-sync session`, `coop-sync config` (digests of the settings, the rune table and the reaction table), `coop-sync FP` (a fingerprint of minion and hero state every 300 verified frames), `coop-sync DESYNC counter` and `coop-sync assets`.
+- T-032: Not play-tested, alone or with two players. Whether the game's servers run a simulation of their own is unknown; if they do, two modded players cannot stay in sync.
+- T-032: `NecromancyReactionTests` 58 cases; `NecromancyHookAudit` checks the session and frame getters the safe mode reads.
+
 ## Necromancy 0.25.0 — 2026-12-01
 
 - T-030: The Necromancy Codex is found in the fourth trial's final reward chest (the special chest of the reward room after the Broken Vow), White, with Warrick and the Echo Knight socketed, once per character. The plugin adds it to the chest's own inventory right after the native `LinkedContainerData.Interact` has generated the chest loot, only when the run's source playlist is CrucibleUnlock's private fourth-trial playlist; the shared loot source asset is not edited, so the second trial's reward room is unchanged. `granted_boss_runes` records `character:@codex-chest` once the Codex has left the chest; a Codex left behind is offered again on the next clear. Setting `codex_in_fourth_trial_chest` (default on).
