@@ -1,5 +1,15 @@
 # Version history
 
+## Crucible Unlock 0.11.1 — 2026-12-02
+
+- T-048: In the Second Crucible, floor 6 (behind the checkpoint) is the Riven Twins again instead of a second plagued Darak. All seven Boss floors share one arena chunk, and native `InfiniteDungeonDirector.UpdateStreaming` gives that chunk's bucket to the first entry using it from `CompletedFloors - 1` on. In an online run the floor just cleared was not yet counted when the next floor streamed in, so floor 6's window started at floor 4. The room-reuse repair now keeps the current entry's content whenever any earlier entry uses the same chunk (before, only the directly previous entry was compared, and the checkpoint broke that).
+- T-048: `RuntimePolicyTests` room-reuse cases follow the shipped playlist layout (52 checks); with the old rule restored the floor-6 case fails. Not play-tested yet.
+
+## Necromancy 0.26.5 — 2026-12-02
+
+- T-048: Fixes the "Unstable environment, too many exceptions, terminating build" quit after Boss fights with raised minions. The minion ghost effects are parented under minion bones; once a minion has been hit, native `GibSystem` keeps every bone transform in `m_allBones`, and destroying the effects left dead transforms there, so every later melee hit on that minion threw a `NullReferenceException` in `GibSystem.MarkWound`. A long fight produced enough of them per second for the game's problem watchdog to quit after 15 s. The plugin now removes the effect transforms (and any already dead entries) from every `GibSystem` that holds them before destroying the effects. Log line `look vfx GIB-FORGET … removed= alreadyDead=`.
+- T-048: `NecromancyLookTests` 6 new cases (115 total). Not play-tested yet.
+
 ## Crucible Unlock 0.11.0 — 2026-12-01
 
 - T-040: Reworked the Third Crucible from 10 single-enemy rooms into **7 dual-enemy combat rooms + 1 native reward room** (8 playlist entries, 81 spawners) without stacking extra floors. Each room deterministically pairs two complementary enemies across `SpawnerGuids` (even/odd index split).
