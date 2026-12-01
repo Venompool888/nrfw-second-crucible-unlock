@@ -74,7 +74,7 @@ minion_profile_overrides = ""
 - `UserData/NRFWNecromancyBossRunes.json` 首次运行时生成，默认沃里克和步战回声骑士各一枚。仍需 8 米内有尸体；各自独立计数，默认每种最多 1 只，可同时在场。沿用原版起尸专注消耗和 Boss 倍率，可镶长杖、魔杖、治疗宝典。
 - JSON 是数组，支持注释和尾逗号。每条设唯一 `key`（小写字母、数字、下划线）、唯一 `slot`（整数 0–255）、`npc`（正数 NpcData GUID，建议用字符串）；可配 `enabled`（默认 `true`）、`max_active`（1–5，默认 1）、`icon` 和 `name_zh`／`name_en`／`desc_zh`／`desc_en`。非法条目跳过并记日志；整文件读不出则用默认表。改完重启游戏。
 - `slot` 决定存档 GUID，发放后不要改或复用。基数 `0x0000543031350000 + slot × 0x10`；物品 `I` 和动作 `A` 分别加 1、2，再置 `0xC000000000000000`，内部 ItemData 键加 3，再置 `0x8000000000000000`。`key` 用于发放记录。
-- `boss_runes_enabled` 默认 `true`；`text_language` 为 `zh`（默认）或 `en`。**Boss 符文不再直接发进背包**（T-025 第 2 轮）：到埃莉诺那里买，见下面「附魔商店、任意武器与宝典／法典」。旧的散装发放调用的是只弹拾取提示、不把物品放进背包的接口，所以每次进游戏都提示获得一批符文而背包里没有。`granted_boss_runes` 现在只记 `角色名:@codex`／`角色名:@tome`；旧版本记下的 `角色名:符文key` 留着无害，不再读取。
+- `boss_runes_enabled` 默认 `true`；`text_language` 为 `zh`（默认）或 `en`。**Boss 符文不再直接发进背包**（T-025 第 2 轮）：到埃莉诺那里买，见下面「附魔商店、任意武器与宝典／法典」。旧的散装发放调用的是只弹拾取提示、不把物品放进背包的接口，所以每次进游戏都提示获得一批符文而背包里没有。`granted_boss_runes` 现在只记 `角色名:@codex-chest`（第四试炼箱子，T-030）、`角色名:@codex`／`角色名:@tome`；旧版本记下的 `角色名:符文key` 留着无害，不再读取。
 - 图标放 `UserData/NRFWNecromancyBossRunes/`，`icon` 只填文件名，例如 `warrick.png`。建议 **512×512 透明底 PNG**，主体居中，左右各留约 45 px、上下各留约 25 px。留空、缺图或解码失败时用原版图标。
 - **卸载前备份角色档**：卸载、关闭或删掉对应配置后，读档会跳过散装的未知 GUID，武器槽里的该符文会变成空槽；此时另存就会丢失。先用备份测试发放、镶嵌、施放和退出重读；本阶段只记录缺失的英雄 ActionView，不做重绑。
 
@@ -83,7 +83,8 @@ minion_profile_overrides = ""
 - **独立副手装备**：从治疗宝典克隆独立的 `WeaponStaticData`、5 张 `InstanceDataStorage` 查表记录及不带 0 号「治疗」格的 `RuntimeArmament`；发件时为白色（`White`，0.22.0-t025.4 起；之前是金色）、等级 1、0/1 宝石槽、1/4 附魔，2/3 号槽预装沃里克与回声骑士召唤符文，1/4 号槽留空。
 - **自定义图标与标题**：读取 `UserData/NRFWNecromancyBossRunes/necromancy_codex.png`（`512×512` 透明底 PNG），并深度克隆 `HeroItemDataAsset.ItemNameMsg` 覆盖标题为「死灵法典 / Necromancy Codex」，避免与治疗宝典共用 `LocalizedMessage` 资产。
 - **视图与弹反动作修复**：通过 `ViewsLookup` 映射音频与 `tomeOfHealingView.prefab`，并在 `ParryActionView.OnStartView` 补全原本丢失 `FieldID=0` DataLink 的 `MoonReference<MoonAnimator>` 解析，恢复右手持书挥击弹反动画。
-- **发放记录**：通过 `boss_tome_character` 自动向指定角色发 1 本（默认兼容旧记录 `@tome`，新发放写 `角色:@codex`）。卸载插件后存档中该自制物品无法解析，请保留备份。
+- **获取方式**（T-030，`0.24.0-t030.1` 起）：打败第四试炼的背誓人后进奖励房，那只特殊大箱（出独特武器的那只）里多一本白色死灵法典，已镶好沃里克和回声骑士符文。每个角色只出一次：法典从箱子里拿走后，`granted_boss_runes` 记 `角色:@codex-chest`；开了箱但没拿就离开不记，下次通关还会出。只认 CrucibleUnlock 的第四试炼私有路线，第二试炼的奖励房不出；箱子原来的战利品照出。开关 `codex_in_fourth_trial_chest`（默认开）。日志看 `boss-runes CODEX chest:`。
+- **旧的自动发放**：`codex_auto_grant`（默认关）打开后，才会像以前那样进世界时给 `boss_tome_character` 指定的角色直接发 1 本（记 `角色:@codex`，没有法典时退回治疗宝典记 `@tome`）。已经在背包里的法典不受影响。卸载插件后存档中该自制物品无法解析，请保留备份。
 
 ### 附魔商店、任意武器与宝典／法典（T-025）
 

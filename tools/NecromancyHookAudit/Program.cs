@@ -37,7 +37,11 @@ var layoutFields = new[]
     // T-016 idle-follow: zeroed for one Update so TryFindNearbyEnemy (radius read at comp+0x20) finds nothing.
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "EnemySearchRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x20),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "IsFollowing", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x04),
-    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowStopDistance", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x40)
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "FollowStopDistance", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x40),
+    // T-030: Roll is zeroed by LootSystem.GenerateLootContent once the chest loot is in the container.
+    (Type: "Il2CppQuantum.LootContainerComponent", Field: "Roll", FieldType: "System.Int32", Offset: 0x04),
+    (Type: "Il2CppQuantum.AssetRefLootSourceData", Field: "Id", FieldType: "Il2CppQuantum.AssetGuid", Offset: 0),
+    (Type: "Il2CppQuantum.AssetRefInfiniteDungeonPlaylist", Field: "Id", FieldType: "Il2CppQuantum.AssetGuid", Offset: 0)
 };
 var roarFields = new[]
 {
@@ -145,7 +149,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 32, "32 hooks: 30 on main (T-023) plus T-025 RuneScreen unique check and rune list filter");
+Check(NecromancyPolicy.Hooks.Length == 33, "33 hooks: 32 on main (T-025) plus T-030 LinkedContainerData.Interact for the fourth trial Codex chest");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -437,6 +441,17 @@ Check(bases.TryGetValue("Il2Cpp.WeaponStaticDataAsset", out var wsdaBase) && wsd
 Check(bases.TryGetValue("Il2CppMoon.Forsaken.LocalizedMessage", out var lmBase) && lmBase == "UnityEngine.ScriptableObject",
       "LocalizedMessage derives from UnityEngine.ScriptableObject");
 BossCall("Il2Cpp.HeroItemDataAsset", "get_ItemNameMsg", "Il2CppMoon.Forsaken.LocalizedMessage", false);
+// T-030: the Codex in the fourth trial's final reward chest.
+BossCall(Q + "LinkedContainerData", "GetInstanceData", Q + "ContainerStaticInstanceData", false, Frame, Entity);
+BossCall(Q + "ContainerStaticInstanceData", "get_Loot", Q + "LootSource", false);
+BossCall(Q + "LootSource", "get_Sources", Arrays + "Il2CppStructArray`1<" + Q + "AssetRefLootSourceData>", false);
+BossCall(Q + "LinkedEntityInstanceData", "get_InstanceGuid", "System.Int64", false);
+BossCall(Q + "InfiniteDungeonAPI", "GetSourcePlaylist", Q + "AssetRefInfiniteDungeonPlaylist", true, Frame);
+BossCall(Q + "EntityRefExtensions", "ExistsAndNotPendingDestruction", "System.Boolean", true, Entity, Frame);
+BossCall(Q + "InventoryAPI", "TransferCount", "Il2CppSystem.ValueTuple`2<" + Entity + ",System.Int32>", true,
+    Frame, Entity, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean", "System.Boolean", "System.Boolean");
+Check(bases.TryGetValue(Q + "ContainerStaticInstanceData", out var csidBase) && csidBase == Q + "LinkedEntityInstanceData",
+      "ContainerStaticInstanceData derives from LinkedEntityInstanceData (InstanceGuid)");
 BossCall("Il2Cpp.HeroItemDataAsset", "set_ItemNameMsg", "Void", false, "Il2CppMoon.Forsaken.LocalizedMessage");
 foreach (string prop in new[] { "Id", "English", "SimplifiedChinese", "TraditionalChinese", "French", "Italian", "German",
              "Spanish", "BrazilianPortuguese", "Korean", "Russian", "Japanese", "Polish" })
@@ -802,6 +817,7 @@ using (var pe = new PEReader(s))
         ("BeforeCodexParryStart", "Void", new[] { "Il2CppMoon.Forsaken.ParryActionView" }),
         ("BeforeRuneScreenUniqueCheck", "System.Boolean", new[] { "Il2CppMoon.Forsaken.RuneScreen", Frame, "System.Boolean&" }),
         ("AfterRuneScreenRuneFilter", "Void", new[] { "Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", Frame, Entity, "System.Boolean&" }),
+        ("AfterContainerInteract", "Void", new[] { Q + "LinkedContainerData", Frame, Entity, Entity }),
     })
     {
         int matches = r.GetTypeDefinition(pluginType).GetMethods().Count(h =>
@@ -820,6 +836,14 @@ using (var pe = new PEReader(s))
     Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),
         "plugin tops up Eleanor's existing shelves");
     Check(userStrings.Contains("tome-runes rune screen hooks installed (deferred)"), "plugin installs the rune screen hooks deferred");
+    // T-030: the Codex goes into the fourth trial's final reward chest and is recorded once it is taken out.
+    Check(userStrings.Contains("boss-runes codex chest hook installed (fourth trial final reward chest)") &&
+          userStrings.Any(u => u.StartsWith("boss-runes CODEX chest: fourth trial final reward chest=")) &&
+          userStrings.Any(u => u.StartsWith("boss-runes CODEX chest: taken by '")) &&
+          strings.Contains("GetSourcePlaylist") && strings.Contains("GetInstanceData"),
+        "plugin puts the Codex in the fourth trial's final reward chest and records it when taken");
+    Check(userStrings.Contains("codex_in_fourth_trial_chest") && userStrings.Contains("codex_auto_grant"),
+        "plugin has the codex_in_fourth_trial_chest and codex_auto_grant settings");
     Check(userStrings.Contains("late hooks installing at main menu (no world simulation)") &&
           userStrings.Any(u => u.StartsWith("late hooks SKIPPED: a world started before the main-menu install window")),
         "plugin installs late hooks only at the main menu, never during a world (0.22.0-t025.2 crash)");

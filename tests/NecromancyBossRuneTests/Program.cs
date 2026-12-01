@@ -307,6 +307,52 @@ internal static class Program
               codexKeyErrors.Length == 1,
               "@codex is rejected as a rule JSON key");
 
+        // T-030: the Codex in the fourth trial's final reward chest.
+        Check(BossRunePolicy.FourthTrialPlaylistGuid == CrucibleUnlock.FourthTrialPolicy.PrivatePlaylistGuid &&
+              BossRunePolicy.IsFourthTrial(CrucibleUnlock.FourthTrialPolicy.PrivatePlaylistGuid) &&
+              !BossRunePolicy.IsFourthTrial(CrucibleUnlock.TrialRepairPolicy.PlaylistGuid) &&
+              !BossRunePolicy.IsFourthTrial(CrucibleUnlock.FourthTrialPolicy.OriginalPlaylistGuid) &&
+              !BossRunePolicy.IsFourthTrial(0),
+              "T-030: the fourth trial is CrucibleUnlock's private Broken Vow playlist, not the second trial or the shipped fourth playlist");
+        Check(BossRunePolicy.IsFinalRewardChest(new[] { 230378855340384223L }) &&
+              BossRunePolicy.IsFinalRewardChest(new[] { 1L, BossRunePolicy.FinalRewardLootSource }) &&
+              !BossRunePolicy.IsFinalRewardChest(new[] { 1L, 2L }) &&
+              !BossRunePolicy.IsFinalRewardChest(new long[0]) &&
+              !BossRunePolicy.IsFinalRewardChest(null),
+              "T-030: only a chest whose loot sources include crucibleFinalRewardLootSourceData is the final reward chest");
+        Check(BossRunePolicy.CodexChestGrantKey == "@codex-chest" &&
+              BossRunePolicy.CodexChestGrantKey != BossRunePolicy.CodexGrantKey &&
+              BossRunePolicy.CodexChestGrantKey != BossRunePolicy.TomeGrantKey &&
+              BossRunePolicy.CodexChestDefault && !BossRunePolicy.CodexAutoGrantDefault,
+              "T-030: chest grant has its own key; the chest is on and the straight-to-bag grant is off by default");
+        Check(BossRunePolicy.ChestCodexDecision(true, "Hero A", "", true, true) == BossRunePolicy.ChestCodexPlacement.Place &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero A", withCodex, true, true) == BossRunePolicy.ChestCodexPlacement.Place,
+              "T-030: a character with the older @codex / @tome grants still finds the Codex in the chest");
+        string withChest = BossRunePolicy.AddGrant(withCodex, "Hero A", BossRunePolicy.CodexChestGrantKey);
+        Check(BossRunePolicy.ChestCodexDecision(true, "hero a", withChest, true, true) == BossRunePolicy.ChestCodexPlacement.AlreadyTaken &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero B", withChest, true, true) == BossRunePolicy.ChestCodexPlacement.Place &&
+              BossRunePolicy.HasGrant(withChest, "Hero A", BossRunePolicy.CodexGrantKey) &&
+              BossRunePolicy.RemoveGrant(withChest, "HERO A", BossRunePolicy.CodexChestGrantKey) == withCodex,
+              "T-030: once per character (case-insensitive); other characters and other grant keys are unaffected");
+        Check(BossRunePolicy.ChestCodexDecision(false, "Hero A", "", true, true) == BossRunePolicy.ChestCodexPlacement.LootNotGenerated &&
+              BossRunePolicy.ChestCodexDecision(true, "", "", true, true) == BossRunePolicy.ChestCodexPlacement.NoCharacter &&
+              BossRunePolicy.ChestCodexDecision(true, "  ", "", true, true) == BossRunePolicy.ChestCodexPlacement.NoCharacter &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero A", "", false, true) == BossRunePolicy.ChestCodexPlacement.CodexNotReady &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero A", "", true, false) == BossRunePolicy.ChestCodexPlacement.RunesNotReady,
+              "T-030: no Codex before the chest loot exists, without a character name, or before the Codex and its runes are ready");
+        Check(BossRunePolicy.ChestCodexState(true, 1) == BossRunePolicy.ChestCodexOutcome.Waiting &&
+              BossRunePolicy.ChestCodexState(true, 0) == BossRunePolicy.ChestCodexOutcome.Taken &&
+              BossRunePolicy.ChestCodexState(false, 0) == BossRunePolicy.ChestCodexOutcome.LeftBehind &&
+              BossRunePolicy.ChestCodexState(false, 1) == BossRunePolicy.ChestCodexOutcome.LeftBehind,
+              "T-030: recorded only when the Codex has left a chest that still exists; a chest that is gone is not recorded");
+        Check(BossRunePolicy.Parse("[{\"key\":\"@codex-chest\",\"slot\":9,\"npc\":\"1\"}]", out var chestKeyErrors, out _).Length == 0 &&
+              chestKeyErrors.Length == 1,
+              "T-030: @codex-chest is rejected as a rule JSON key");
+        Check(NecromancyPolicy.Hooks.Count(h => h.Type == "Il2CppQuantum.LinkedContainerData" && h.Method == "Interact" &&
+                  h.Return == "Il2CppQuantum.ActionData" &&
+                  h.Args.SequenceEqual(new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" })) == 1,
+              "T-030: the chest hook is declared once in the hook table");
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
     }

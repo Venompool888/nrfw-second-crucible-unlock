@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework><PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWNecromancy</AssemblyName><RootNamespace>Necromancy</RootNamespace><Version>0.24.0</Version>
-    <InformationalVersion>0.24.0</InformationalVersion>
+    <InformationalVersion>0.24.0-t030.1</InformationalVersion>
     <LangVersion>latest</LangVersion><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath><DebugType>none</DebugType>
   </PropertyGroup>

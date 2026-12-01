@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.24.0";
+        internal const string Version = "0.24.0-t030.1";
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus
@@ -292,6 +292,8 @@ namespace Necromancy
             ("Il2CppMoon.Forsaken.RuneScreen", "IsInspectingUniqueWeapon", new[] { "Il2CppQuantum.Frame", "System.Boolean" }, "System.Boolean"),
             ("Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", "_OnAsyncRequestsAreCompleted_b__0",
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
+            // T-030: the fourth trial's final reward chest gets the Codex once its loot is generated.
+            ("Il2CppQuantum.LinkedContainerData", "Interact", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" }, "Il2CppQuantum.ActionData"),
         };
 
         // Names of required systems absent from the created tree, in RequiredSystems order.
