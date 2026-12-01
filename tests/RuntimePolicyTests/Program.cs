@@ -69,5 +69,7 @@ internal static class Program
         FloorShufflerPolicyTests.Run();
         FloorShufflerModelTests.Run();
         OfferingGatePolicyTests.Run();
+        TrialFrameReadinessPolicyTests.Run();
+        EnemyRestorationOwnerPolicyTests.Run();
     }
 }
