@@ -32,7 +32,9 @@ namespace CrucibleUnlock
             public EntityViewDataAsset Source;
             public EntityViewDataAsset CostumeSource;
             public Il2CppReferenceArray<IEntityViewSettings> ExpectedViewConfigs;
-            public GuidRef<EntityViewSettingsViewData> ExpectedViewConfigsRef;
+            public long ExpectedViewConfigsRefId;
+            public ulong ExpectedViewConfigsRefData1;
+            public ulong ExpectedViewConfigsRefData2;
             public IntPtr SourceViewConfigsPointer;
             public GameObject Root;
             public int ListIndex;
@@ -186,9 +188,14 @@ namespace CrucibleUnlock
                         throw new InvalidOperationException("Enemy view configs are unavailable: " + p.Path("view"));
                     entry.SourceViewConfigsPointer = configSource.ViewConfigs.Pointer;
                     SelectViewConfigs(configSource, p.CostumeSourceViewGuid > 0,
-                        out entry.ExpectedViewConfigs, out entry.ExpectedViewConfigsRef);
+                        out entry.ExpectedViewConfigs, out var configsRef);
                     entry.Wrapper.ViewConfigs = entry.ExpectedViewConfigs;
-                    entry.Wrapper.ViewConfigsRef = entry.ExpectedViewConfigsRef;
+                    if (configsRef != null)
+                        entry.Wrapper.ViewConfigsRef = configsRef;
+                    var appliedRef = entry.Wrapper.ViewConfigsRef;
+                    entry.ExpectedViewConfigsRefId = appliedRef?.Id ?? 0;
+                    entry.ExpectedViewConfigsRefData1 = appliedRef?.Namespace.m_data1 ?? 0;
+                    entry.ExpectedViewConfigsRefData2 = appliedRef?.Namespace.m_data2 ?? 0;
                     ValidateEntry(entry);
                 }
 
@@ -340,7 +347,7 @@ namespace CrucibleUnlock
                 IL2CPP.il2cpp_gc_wbarrier_set_field(filtered.Pointer, target, kept[i].Pointer);
             }
             configs = filtered;
-            configsRef = default;
+            configsRef = null;
         }
 
         private static void ValidateEntry(Entry entry)
@@ -351,7 +358,9 @@ namespace CrucibleUnlock
                 throw new InvalidOperationException("Enemy view object is unavailable: " + p.Path("view"));
             var prefab = w.ViewPrefabRef.Guid;
             var settings = w.ViewConfigsRef;
-            var expectedSettings = entry.ExpectedViewConfigsRef;
+            long settingsId = settings?.Id ?? 0;
+            ulong settingsData1 = settings?.Namespace.m_data1 ?? 0;
+            ulong settingsData2 = settings?.Namespace.m_data2 ?? 0;
             VerifyRoot(entry.Root, p.Key);
             var configSource = entry.CostumeSource ?? entry.Source;
             if (entry.Data.Guid.Value != p.ViewGuid ||
@@ -362,8 +371,8 @@ namespace CrucibleUnlock
                 entry.Source.ViewPrefabRef.Guid.m_data1 != prefab.m_data1 || entry.Source.ViewPrefabRef.Guid.m_data2 != prefab.m_data2 ||
                 configSource.ViewConfigs == null || configSource.ViewConfigs.Pointer != entry.SourceViewConfigsPointer ||
                 w.ViewConfigs == null || entry.ExpectedViewConfigs == null || w.ViewConfigs.Pointer != entry.ExpectedViewConfigs.Pointer ||
-                settings.Id != expectedSettings.Id ||
-                settings.Namespace.m_data1 != expectedSettings.Namespace.m_data1 || settings.Namespace.m_data2 != expectedSettings.Namespace.m_data2)
+                settingsId != entry.ExpectedViewConfigsRefId ||
+                settingsData1 != entry.ExpectedViewConfigsRefData1 || settingsData2 != entry.ExpectedViewConfigsRefData2)
                 throw new InvalidOperationException("Enemy view configuration changed: " + p.Path("view"));
         }
 

@@ -98,11 +98,14 @@ static class Program
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationReactionViews.Calls == 1,
             "R10: route remains closed until sword parry source clip/timeline is available");
         EnemyRestorationReactionViews.Ready = true; EnemyRestorationFireVfx.Ready = false; LoaderUpdate();
-        Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.EnsureCalls == 1,
-            "T-038: route remains closed until room3 fire cascade template is available");
-        EnemyRestorationFireVfx.Ready = true; LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady, "Loader pump retries and publishes ready");
-        Check(EnemyRestorationFireVfx.PumpCalls >= 1, "Ready pump ticks room3 fire VFX");
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.EnsureCalls == 1 && EnemyRestorationFireVfx.PumpCalls == 0,
+            "T-039: waiting optional room3 fire VFX does not block readiness or third trial entry");
+        EnemyRestorationFireVfx.ThrowEnsure = true; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.ErrorReports == 1,
+            "T-039: optional room3 fire VFX error is isolated and does not block readiness");
+        EnemyRestorationFireVfx.ThrowEnsure = false; EnemyRestorationFireVfx.Ready = true; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.PumpCalls >= 1,
+            "Ready pump activates room3 fire VFX once template loads");
         Check(first.m_assetByGuid.Count == 15 && first.m_loadedWrappers.Count == 15, "All ten character and five private weapon wrappers available before ready");
         var publishedWeapons = EnemyRestorationWeaponViews.LastWeapons;
         Check(publishedWeapons != null && publishedWeapons.Length == 10 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>

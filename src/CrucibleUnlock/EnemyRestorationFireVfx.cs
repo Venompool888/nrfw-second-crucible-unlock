@@ -281,7 +281,7 @@ namespace CrucibleUnlock
             Interlocked.Exchange(ref _reportedError, 0);
         }
 
-        private static void ReportError(Exception error)
+        internal static void ReportError(Exception error)
         {
             if (Interlocked.Exchange(ref _reportedError, 1) == 0)
                 TrialRepairLog.Write("[enemy-vfx] room3 flamethrower VFX failed: " + error);

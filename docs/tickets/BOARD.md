@@ -15,7 +15,11 @@
 
 ## 进行中（0）
 
-## 测试中（0）
+## 测试中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-039](T-039.md) | [#68](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/68) | bug | P1 | third-trial | 修复第三试炼视图注册 `set_ViewConfigsRef(null)` 空引用导致无法割血进入（`0.10.2` 准备合入） |
 
 ## 搁置（1）
 

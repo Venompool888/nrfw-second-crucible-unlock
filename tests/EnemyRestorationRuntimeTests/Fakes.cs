@@ -163,10 +163,16 @@ namespace CrucibleUnlock
     static class EnemyRestorationFireVfx
     {
         public static bool Ready = true;
-        public static int EnsureCalls, PumpCalls, Stops;
+        public static bool ThrowEnsure;
+        public static int EnsureCalls, PumpCalls, ErrorReports, Stops;
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx)
-        { FakeRuntime.Reads.Read(); ++EnsureCalls; return Ready; }
+        {
+            FakeRuntime.Reads.Read(); ++EnsureCalls;
+            if (ThrowEnsure) throw new InvalidOperationException("Injected optional VFX failure");
+            return Ready;
+        }
         public static void Pump() { ++PumpCalls; }
+        public static void ReportError(Exception error) { ++ErrorReports; }
         public static void StopWithoutUnityReads() { ++Stops; }
     }
     static class EnemyRestorationWeaponViews
