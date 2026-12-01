@@ -718,6 +718,9 @@ using (var pe = new PEReader(s))
         "plugin adds Boss runes and the Codex to InventoryHelper's item order map (empty vendor page)");
     Check(strings.Contains("TryChangeItemRarity") && userStrings.Any(u => u.StartsWith("boss-runes CODEX plain: entity=")),
         "plugin turns an older Gold Codex White with the native rarity change");
+    // T-025 round 4: tooltips read ItemNameMsg, which the shipped raise-minion rune lacks.
+    Check(strings.Contains("set_ItemNameMsg") && userStrings.Any(u => u.StartsWith("boss-runes NAME-MSG set on ")),
+        "plugin gives every Boss rune wrapper its own name message (tooltip title)");
     // T-023: built DLL contains Codex registration, view, armament-view mapping and grant markers.
     Check(userStrings.Any(u => u.Contains("codex VIEW READY")), "plugin logs codex VIEW READY");
     Check(userStrings.Any(u => u.StartsWith("codex I=")), "plugin logs codex SIM READY");

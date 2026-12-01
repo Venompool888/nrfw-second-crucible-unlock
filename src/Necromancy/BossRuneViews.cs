@@ -25,6 +25,7 @@ namespace Necromancy
             internal HeroRuneDataAsset Item;
             internal RaiseMinionActionDataAsset Action;
             internal bool ItemListed, ActionListed;
+            internal LocalizedMessage NameMsg;
         }
 
         private static void RetireBossViews(IntPtr currentResolver)
@@ -43,6 +44,8 @@ namespace Necromancy
             BossViews.Clear();
             BossViewFailures.Clear();
             _bossOrderCount = 0;
+            _bossNameCount = 0;
+            _bossNameWaitLogged = false;
             _bossCodexViewFailed = false;
             _bossCodexWaitLogged = false;
             _bossViewContext = null;
@@ -75,6 +78,7 @@ namespace Necromancy
                 _bossViewSession = session;
                 _bossViewContext = ctx;
                 EnsureBossItemOrder();
+                EnsureBossRuneNames(ctx);
                 bool runesPending = BossViews.Count + BossViewFailures.Count < session.Runes.Count;
                 bool codexPending = session.Codex != null && !_bossCodexViewFailed && (!session.Codex.ViewReady || !session.Codex.ArmamentViewMapped);
                 if (!runesPending && !codexPending) return;
@@ -163,6 +167,54 @@ namespace Necromancy
             return 1;
         }
 
+        // T-025 round 4: the item tooltip (vendor, bag) does not call HeroItemDataAsset.GetName; it reads the
+        // wrapper's ItemNameMsg, and without one shows the Unity object name. The shipped raise-minion rune has no
+        // ItemNameMsg, so every Boss rune was titled "RAISEMINION(CLONE)". Each wrapper gets its own message, cloned
+        // from the Tome of Healing's (the Codex does the same), and its object name is set to the rune name as the
+        // fallback. Retried each pump until the tome wrapper is loaded; stops for good after a failure.
+        private static int _bossNameCount;
+        private static bool _bossNameFailed, _bossNameWaitLogged;
+
+        private static void EnsureBossRuneNames(RuntimeAssetResolutionContext ctx)
+        {
+            if (_bossNameFailed || BossViews.Count == 0 || BossViews.Count == _bossNameCount) return;
+            try
+            {
+                if (!ctx.TryFindWrapperImpl(BossGuid(NecromancyPolicy.TomeOfHealing), out var tomeBase, true) ||
+                    tomeBase?.TryCast<HeroItemDataAsset>()?.ItemNameMsg == null)
+                {
+                    if (!_bossNameWaitLogged) { _bossNameWaitLogged = true; Write("boss-runes NAME-MSG waiting for the Tome of Healing wrapper"); }
+                    return;
+                }
+                var template = tomeBase.TryCast<HeroItemDataAsset>().ItemNameMsg;
+                int made = 0;
+                foreach (var view in BossViews.Values)
+                {
+                    if (view.NameMsg != null || view.Item == null) continue;
+                    var rule = view.Rune.Rule;
+                    string en = rule.NameEn, zh = _bossEnglish ? en : rule.NameZh;
+                    var msg = UnityObject.Instantiate(template);
+                    if (msg == null) throw new InvalidOperationException("ItemNameMsg clone failed");
+                    msg.hideFlags = HideFlags.DontSave;
+                    msg.Id = "nrfw.necromancy.bossRune." + rule.Key + ".Name";
+                    msg.English = en; msg.SimplifiedChinese = zh; msg.TraditionalChinese = zh;
+                    msg.French = en; msg.Italian = en; msg.German = en; msg.Spanish = en; msg.BrazilianPortuguese = en;
+                    msg.Korean = en; msg.Russian = en; msg.Japanese = en; msg.Polish = en;
+                    view.NameMsg = msg;
+                    view.Item.ItemNameMsg = msg;
+                    view.Item.name = zh;
+                    ++made;
+                }
+                _bossNameCount = BossViews.Count;
+                Write("boss-runes NAME-MSG set on " + made + " rune wrapper(s), " + _bossNameCount + " total");
+            }
+            catch (Exception e)
+            {
+                _bossNameFailed = true;
+                Write("boss-runes NAME-MSG FAILED (tooltips keep the internal name) " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
         private static void RegisterBossView(RuntimeAssetResolutionContext ctx, BossView view, HeroRuneDataAsset item, RaiseMinionActionDataAsset action)
         {
             if (item == null || item.AssetGuid.Value != NecromancyPolicy.RaiseMinionRune || action == null || action.AssetGuid.Value != RaiseMinionActionGuid)
@@ -204,6 +256,7 @@ namespace Necromancy
         {
             RemoveBossWrapper(ctx, view.Rune.Item, view.Item, view.ItemListed);
             RemoveBossWrapper(ctx, view.Rune.Action, view.Action, view.ActionListed);
+            if (view.NameMsg != null) { UnityObject.Destroy(view.NameMsg); view.NameMsg = null; }
         }
 
         private static void RemoveBossWrapper(RuntimeAssetResolutionContext ctx, AssetObject data, AssetBase wrapper, bool listed)
