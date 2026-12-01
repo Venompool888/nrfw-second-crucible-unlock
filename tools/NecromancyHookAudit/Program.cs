@@ -900,8 +900,8 @@ using (var pe = new PEReader(s))
         "plugin does not touch PendingDestructionComponent from managed code (use AiUtils.ExistsAlive)");
     // T-016 round 3: the tracker is reached only through the non-generic index path; no managed generic over
     // NavMeshTrackerComponent (unproven in play) may be compiled into the plugin.
-    Check(strings.Contains("GetComponentIndex") && strings.Contains("GetPointer") && userStrings.Any(u => u.StartsWith("boss-minion NAV ")),
-        "plugin turns on Boss-minion nav dynamic search via ComponentTypeId index");
+    Check(strings.Contains("GetComponentIndex") && strings.Contains("GetPointer") && userStrings.Any(u => u.StartsWith("minion NAV ")),
+        "plugin turns on minion nav dynamic search via ComponentTypeId index");
     Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("NavMeshTrackerComponent"))),
         "plugin has no generic instantiation over NavMeshTrackerComponent");
     // T-028: the entrance finds Boss AI through PawnComponent.ControllerRef, reached only through the same index path.
