@@ -1,0 +1,110 @@
+# Build all 19 plugins (3 core + 16 excavation) and run all 17 excavation pure-managed test suites
+# plus all 17 excavation PE metadata Hook Audits. No installation, no hash enforcement, no game launch.
+[CmdletBinding()]
+param([string]$Dotnet = '')
+$ErrorActionPreference = 'Stop'
+$base = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($Dotnet)) {
+    $localDotnet = Join-Path $base '.dotnet/dotnet.exe'
+    $Dotnet = if (Test-Path -LiteralPath $localDotnet -PathType Leaf) { $localDotnet } else { 'dotnet' }
+}
+$env:DOTNET_CLI_HOME = Join-Path $base '.dotnet-home'
+$env:NUGET_PACKAGES = Join-Path $base '.nuget'
+$env:TEMP = Join-Path $base '.tmp'
+$env:TMP = $env:TEMP
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_NOLOGO = '1'
+$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+foreach ($directory in @($env:DOTNET_CLI_HOME, $env:NUGET_PACKAGES, $env:TEMP)) {
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+}
+
+function RunSdk([string[]]$Arguments) {
+    & $Dotnet @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Excavation verification failed: $($Arguments -join ' ')" }
+}
+
+$plugins = @(
+    # 3 core plugins
+    'src/CrucibleUnlock/CrucibleUnlock.csproj',
+    'src/BowgunRepair/BowgunRepair.csproj',
+    'src/Necromancy/Necromancy.csproj',
+    # 16 independent excavation plugins
+    'src/ThirdPerson/ThirdPerson.csproj',
+    'src/WorldExtras/WorldExtras.csproj',
+    'src/Stealth/Stealth.csproj',
+    'src/Arsenal/Arsenal.csproj',
+    'src/Weapons/Weapons.csproj',
+    'src/Survival/Survival.csproj',
+    'src/Farming/Farming.csproj',
+    'src/PvpArena/PvpArena.csproj',
+    'src/Allies/Allies.csproj',
+    'src/BossRematch/BossRematch.csproj',
+    'src/SandboxTools/SandboxTools.csproj',
+    'src/TownEconomy/TownEconomy.csproj',
+    'src/Classes/Classes.csproj',
+    'src/Exotics/Exotics.csproj',
+    'src/WorldEvents/WorldEvents.csproj',
+    'src/BountiesWillem/BountiesWillem.csproj'
+)
+
+$tests = @(
+    'tests/ThirdPersonTests/ThirdPersonTests.csproj',
+    'tests/WorldExtrasTests/WorldExtrasTests.csproj',
+    'tests/StealthTests/StealthTests.csproj',
+    'tests/ArsenalTests/ArsenalTests.csproj',
+    'tests/WeaponsTests/WeaponsTests.csproj',
+    'tests/CrucibleExpansionTests/CrucibleExpansionTests.csproj',
+    'tests/SurvivalTests/SurvivalTests.csproj',
+    'tests/FarmingTests/FarmingTests.csproj',
+    'tests/PvpArenaTests/PvpArenaTests.csproj',
+    'tests/AlliesTests/AlliesTests.csproj',
+    'tests/BossRematchTests/BossRematchTests.csproj',
+    'tests/SandboxToolsTests/SandboxToolsTests.csproj',
+    'tests/TownEconomyTests/TownEconomyTests.csproj',
+    'tests/ClassesTests/ClassesTests.csproj',
+    'tests/ExoticsTests/ExoticsTests.csproj',
+    'tests/WorldEventsTests/WorldEventsTests.csproj',
+    'tests/BountiesWillemTests/BountiesWillemTests.csproj'
+)
+
+$audits = @(
+    @{ Tool = 'tools/ThirdPersonHookAudit/ThirdPersonHookAudit.csproj';             Dll = 'src/ThirdPerson/bin/Release/NRFWThirdPerson.dll' },
+    @{ Tool = 'tools/WorldExtrasHookAudit/WorldExtrasHookAudit.csproj';             Dll = 'src/WorldExtras/bin/Release/NRFWWorldExtras.dll' },
+    @{ Tool = 'tools/StealthHookAudit/StealthHookAudit.csproj';                     Dll = 'src/Stealth/bin/Release/NRFWStealth.dll' },
+    @{ Tool = 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj';                     Dll = 'src/Arsenal/bin/Release/NRFWArsenal.dll' },
+    @{ Tool = 'tools/WeaponsHookAudit/WeaponsHookAudit.csproj';                     Dll = 'src/Weapons/bin/Release/NRFWWeapons.dll' },
+    @{ Tool = 'tools/CrucibleExpansionHookAudit/CrucibleExpansionHookAudit.csproj'; Dll = 'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll' },
+    @{ Tool = 'tools/SurvivalHookAudit/SurvivalHookAudit.csproj';                   Dll = 'src/Survival/bin/Release/NRFWSurvival.dll' },
+    @{ Tool = 'tools/FarmingHookAudit/FarmingHookAudit.csproj';                     Dll = 'src/Farming/bin/Release/NRFWFarming.dll' },
+    @{ Tool = 'tools/PvpArenaHookAudit/PvpArenaHookAudit.csproj';                   Dll = 'src/PvpArena/bin/Release/NRFWPvpArena.dll' },
+    @{ Tool = 'tools/AlliesHookAudit/AlliesHookAudit.csproj';                       Dll = 'src/Allies/bin/Release/NRFWAllies.dll' },
+    @{ Tool = 'tools/BossRematchHookAudit/BossRematchHookAudit.csproj';             Dll = 'src/BossRematch/bin/Release/NRFWBossRematch.dll' },
+    @{ Tool = 'tools/SandboxToolsHookAudit/SandboxToolsHookAudit.csproj';           Dll = 'src/SandboxTools/bin/Release/NRFWSandboxTools.dll' },
+    @{ Tool = 'tools/TownEconomyHookAudit/TownEconomyHookAudit.csproj';             Dll = 'src/TownEconomy/bin/Release/NRFWTownEconomy.dll' },
+    @{ Tool = 'tools/ClassesHookAudit/ClassesHookAudit.csproj';                     Dll = 'src/Classes/bin/Release/NRFWClasses.dll' },
+    @{ Tool = 'tools/ExoticsHookAudit/ExoticsHookAudit.csproj';                     Dll = 'src/Exotics/bin/Release/NRFWExotics.dll' },
+    @{ Tool = 'tools/WorldEventsHookAudit/WorldEventsHookAudit.csproj';             Dll = 'src/WorldEvents/bin/Release/NRFWWorldEvents.dll' },
+    @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' }
+)
+
+Write-Host "=== [1/3] Building all $($plugins.Count) plugins (Release) ==="
+foreach ($proj in $plugins) {
+    RunSdk @('build', (Join-Path $base $proj), '-c', 'Release', '-v', 'minimal')
+}
+
+Write-Host "=== [2/3] Running all $($tests.Count) excavation pure-managed test suites ==="
+foreach ($testProj in $tests) {
+    Write-Host "--- $testProj ---"
+    RunSdk @('run', '--project', (Join-Path $base $testProj), '-c', 'Release')
+}
+
+$generatedDir = Join-Path $base 'vendor/generated'
+Write-Host "=== [3/3] Running all $($audits.Count) excavation PE metadata Hook Audits ==="
+foreach ($entry in $audits) {
+    Write-Host "--- $($entry.Tool) ---"
+    RunSdk @('run', '--project', (Join-Path $base $entry.Tool), '-c', 'Release', '--', $generatedDir, (Join-Path $base $entry.Dll))
+}
+
+"PASS: $($plugins.Count) plugin builds (3 core + 16 excavation), $($tests.Count) excavation pure-managed test suites, and $($audits.Count) excavation PE metadata hook audits (no hash enforcement, no game launch)."

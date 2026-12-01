@@ -2,7 +2,7 @@ name: Pure Managed Tests
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, excavation ]
   pull_request:
 
 jobs:
@@ -23,7 +23,13 @@ jobs:
           $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
           $env:DOTNET_NOLOGO = '1'
           $tests = @(
+            'tests/AlliesTests/AlliesTests.csproj',
+            'tests/ArsenalTests/ArsenalTests.csproj',
+            'tests/BossRematchTests/BossRematchTests.csproj',
+            'tests/BountiesWillemTests/BountiesWillemTests.csproj',
             'tests/BowgunRepairTests/BowgunRepairTests.csproj',
+            'tests/ClassesTests/ClassesTests.csproj',
+            'tests/CrucibleExpansionTests/CrucibleExpansionTests.csproj',
             'tests/EnemyRestorationActionHooksTests/EnemyRestorationActionHooksTests.csproj',
             'tests/EnemyRestorationAudioDiagnosticsTests/EnemyRestorationAudioDiagnosticsTests.csproj',
             'tests/EnemyRestorationKeeperWeaponViewsTests/EnemyRestorationKeeperWeaponViewsTests.csproj',
@@ -33,20 +39,31 @@ jobs:
             'tests/EnemyRestorationViewsTests/EnemyRestorationViewsTests.csproj',
             'tests/EnemyRestorationVoiceRepairTests/EnemyRestorationVoiceRepairTests.csproj',
             'tests/EnemyRestorationWeaponViewsTests/EnemyRestorationWeaponViewsTests.csproj',
+            'tests/ExoticsTests/ExoticsTests.csproj',
+            'tests/FarmingTests/FarmingTests.csproj',
             'tests/NecromancyBossRuneTests/NecromancyBossRuneTests.csproj',
             'tests/NecromancyLookTests/NecromancyLookTests.csproj',
             'tests/NecromancyProfileTests/NecromancyProfileTests.csproj',
             'tests/NecromancyReactionTests/NecromancyReactionTests.csproj',
             'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj',
+            'tests/PvpArenaTests/PvpArenaTests.csproj',
             'tests/RitualTemplateDiscoveryTests/RitualTemplateDiscoveryTests.csproj',
             'tests/RuntimePolicyTests/RuntimePolicyTests.csproj',
+            'tests/SandboxToolsTests/SandboxToolsTests.csproj',
+            'tests/StealthTests/StealthTests.csproj',
+            'tests/SurvivalTests/SurvivalTests.csproj',
+            'tests/ThirdPersonTests/ThirdPersonTests.csproj',
             'tests/ThirdTrialEntryTests/ThirdTrialEntryTests.csproj',
             'tests/ThirdTrialHudRepairTests/ThirdTrialHudRepairTests.csproj',
             'tests/ThirdTrialNativeStorageTests/ThirdTrialNativeStorageTests.csproj',
             'tests/ThirdTrialPresentationTests/ThirdTrialPresentationTests.csproj',
             'tests/ThirdTrialRuntimeTests/ThirdTrialRuntimeTests.csproj',
             'tests/ThirdTrialSpawningTests/ThirdTrialSpawningTests.csproj',
-            'tests/ThirdTrialStorageTests/ThirdTrialStorageTests.csproj'
+            'tests/ThirdTrialStorageTests/ThirdTrialStorageTests.csproj',
+            'tests/TownEconomyTests/TownEconomyTests.csproj',
+            'tests/WeaponsTests/WeaponsTests.csproj',
+            'tests/WorldEventsTests/WorldEventsTests.csproj',
+            'tests/WorldExtrasTests/WorldExtrasTests.csproj'
           )
           foreach ($project in $tests) {
             Write-Host "=== $project ==="
