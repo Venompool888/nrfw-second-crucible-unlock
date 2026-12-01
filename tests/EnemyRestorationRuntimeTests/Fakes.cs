@@ -123,6 +123,7 @@ namespace CrucibleUnlock
             return backend.Frame.DynamicAssetDB.Assets.Values.ToList();
         }
     }
+    static class EnemyRestorationActionRepair { public static void Apply(Frame frame) { } }
     static class EnemyRestorationActionHooks
     {
         public static int Installs;

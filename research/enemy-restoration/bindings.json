@@ -453,11 +453,11 @@
         "m_data2": 17268177040639563928
       },
       "prefab_name": "humanoidEnemyViewBase",
-      "presentation_note": "未放出法杖审判者（inquisitorStaffData 10/10 动作 + 74/74 音效宿主）；官方 inquisitorViewData 审判者长袍；补接 13 轨弹反/格挡反应",
+      "presentation_note": "未放出法杖审判者（inquisitorStaffData 10/10 动作 + 74/74 音效宿主，运行时修复 3 个已删施法实体引用）；改用远程 risenFortressCrossbowAiControllerData 行为距；官方 inquisitorViewData 审判者长袍；补接 13 轨弹反/格挡反应",
       "blocked_actions": [],
       "blocked_action_names": [],
       "host_template_guid": 1508770382251668049,
-      "controller_template_guid": 3735771363204133609
+      "controller_template_guid": 1879094964923569590
     },
     {
       "key": "duelist_rapier",

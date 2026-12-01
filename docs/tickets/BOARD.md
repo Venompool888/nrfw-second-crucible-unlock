@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-041](T-041.md) | [#74](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/74) | bug | P1 | third-trial | 修复第三试炼恢复敌人实战缺陷（双匕首0伤、法杖弹幕崩游与AI错位、动作级弹反视图缺失） |
 
 ## 测试中（0）
 

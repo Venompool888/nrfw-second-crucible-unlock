@@ -108,7 +108,9 @@ def validate(bindings, rooms):
         raise ValueError("dead_tide_bruiser must not carry fire infusion")
 
     p10 = profiles[10]
-    if p10["key"] != "inquisitor_staff" or p10["weapon_guid"] != 1394824603177888154 or p10.get("costume_source_view_guid") != INQUISITOR_VIEW or p10.get("combat_style") != 2 or p10.get("is_generic"):
+    if (p10["key"] != "inquisitor_staff" or p10["weapon_guid"] != 1394824603177888154 or
+            p10.get("costume_source_view_guid") != INQUISITOR_VIEW or p10.get("combat_style") != 2 or
+            p10.get("is_generic") or p10.get("controller_template_guid") != 1879094964923569590):
         raise ValueError("inquisitor_staff configuration mismatch")
 
     p11 = profiles[11]

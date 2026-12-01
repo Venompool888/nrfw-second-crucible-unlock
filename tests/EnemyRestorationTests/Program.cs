@@ -28,7 +28,26 @@ Check(catalog.Profiles[5].ParriedHitReactionGuid == 2122162585542657617L && cata
 Check(catalog.Profiles[8].WeaponGuid == 4385191011019394010L && catalog.Profiles[8].OffhandGuid == 2933674342037871266L && catalog.Profiles[8].UsesOffhandPrivateWeapon && catalog.Profiles[8].CombatStyle == 2, "crossbow uses knife mainhand and pruned crossbow offhand");
 Check(catalog.Profiles[3].EnemyFaction == 32768 && catalog.Profiles[4].EnemyFaction == 32768, "keepers use enemy faction");
 Check(catalog.Profiles[0].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[1].CostumeSourceViewGuid == 3921529471912811674L && catalog.Profiles[5].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[7].CostumeSourceViewGuid == 2296993486721618178L, "expected costume source views configured");
-Check(catalog.Profiles[10].Key == "inquisitor_staff" && catalog.Profiles[10].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[10].CombatStyle == 2 && !catalog.Profiles[10].IsGeneric, "T-040 inquisitor_staff configured");
+Check(catalog.Profiles[10].Key == "inquisitor_staff" && catalog.Profiles[10].ControllerTemplateGuid == 1879094964923569590L && catalog.Profiles[10].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[10].CombatStyle == 2 && !catalog.Profiles[10].IsGeneric, "T-040/T-041 inquisitor_staff configured with ranged controller");
+Check(EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids.Length == 12 && new HashSet<long>(EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids).Count == 12 && EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids.All(g => g > 0), "T-041 all 12 double-dagger action GUIDs distinct and non-zero");
+Check(EnemyRestorationActionRepairPolicy.StaffActionGuids.Length == 10 && new HashSet<long>(EnemyRestorationActionRepairPolicy.StaffActionGuids).Count == 10 && EnemyRestorationActionRepairPolicy.StaffActionGuids.All(g => g > 0), "T-041 all 10 staff action GUIDs distinct and non-zero");
+foreach (long g in EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids) {
+    Check(EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(g, -65536L, 0), "double dagger action requires -100% damage/school=0 repair: " + g);
+    Check(EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(g, -65536L, 9), "double dagger action with -100% damage still requires repair: " + g);
+    Check(!EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(g, 0L, 9), "repaired double dagger action does not re-repair: " + g);
+}
+Check(!EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(1355227966272691741L, -65536L, 0), "shared enemyKnifeBackAttackData must never be globally mutated");
+Check(!EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(4425359972549590176L, -65536L, 0), "shared enemyRapierAttackAData must never be globally mutated");
+Check(EnemyRestorationActionRepairPolicy.TryMapStaffSpawnEntity(1517195206467649175L, out long repProj) && repProj == 2264231442976667368L, "deleted staff projectile entity maps to fireballMageGirlProjectileData");
+Check(EnemyRestorationActionRepairPolicy.TryMapStaffSpawnEntity(1216095536748647184L, out long repBoom) && repBoom == 4378538294066780787L, "deleted staff boom entity maps to fireBurstCascadeData");
+Check(EnemyRestorationActionRepairPolicy.TryMapStaffSpawnEntity(3691129084533141998L, out long repAoe) && repAoe == 2396034504303850539L, "deleted staff AOE entity maps to inquisitorFireDamageOverTimeCascadeData");
+Check(!EnemyRestorationActionRepairPolicy.TryMapStaffSpawnEntity(2264231442976667368L, out _), "live replacement entity does not remap again");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(1270755729702382302L, out long pKnife) && pKnife == 2122162585542657617L, "knife parry maps to SwordParryReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(4012230656336904338L, out long pRapier) && pRapier == 2122162585542657617L, "rapier parry maps to SwordParryReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(2167118018878239289L, out long pHalberd) && pHalberd == 2122162585542657617L, "halberd parry maps to SwordParryReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(3097876857612476600L, out long bKnife) && bKnife == 1496781608746759672L, "knife blocked maps to SwordBlockedReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(3179814013655028468L, out long bRapier) && bRapier == 1496781608746759672L, "rapier blocked maps to SwordBlockedReactionGuid");
+Check(!EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(42L, out _), "unrelated action does not resolve reaction template");
 Check(catalog.Profiles[11].Key == "duelist_rapier" && catalog.Profiles[11].ViewTemplateGuid == 2068748903748226794L && catalog.Profiles[11].CharacterType == 21 && !catalog.Profiles[11].IsGeneric, "T-040 duelist_rapier configured");
 Check(catalog.Profiles[12].Key == "cave_greathammer" && catalog.Profiles[12].ViewTemplateGuid == 2052555454811022408L && catalog.Profiles[12].CharacterType == 21 && !catalog.Profiles[12].IsGeneric, "T-040 cave_greathammer configured");
 Check(catalog.Profiles[13].Key == "brute_female" && catalog.Profiles[13].IsGeneric && catalog.Profiles[13].WeaponGuid == 0 && catalog.Profiles[13].CharacterType == 17 && !catalog.Profiles[13].HasPrivateWeapon, "T-040 brute_female generic profile configured");

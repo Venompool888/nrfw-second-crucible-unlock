@@ -80,8 +80,7 @@ namespace CrucibleUnlock
         private static void AfterGetActionView(EntityView __instance, ActionData __0, ref ActionView __result)
         {
             if (!EnemyRestorationRuntime.CurrentViewsReady || __instance == null || __result != null ||
-                __0 == null || (__0.Guid.Value != EnemyRestorationReactionViews.ParryGuid &&
-                __0.Guid.Value != EnemyRestorationReactionViews.BlockedGuid)) return;
+                __0 == null || !EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(__0.Guid.Value, out _)) return;
             Repair(__instance, __0, ref __result);
         }
 

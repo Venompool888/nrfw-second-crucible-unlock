@@ -75,6 +75,7 @@ namespace CrucibleUnlock
         {
             if(!_enabled || _catalog==null) throw new InvalidOperationException("Enemy module is unavailable.");
             EnemyRestorationRegistration.Register(_catalog,new EnemyRestorationNativeBackend(frame));
+            EnemyRestorationActionRepair.Apply(frame);
         }
 
         internal static void PublishSimulationViews(Frame frame, bool requireStorage = false)
@@ -156,6 +157,7 @@ namespace CrucibleUnlock
             try
             {
                 var assets = EnemyRestorationRegistration.Register(_catalog, new EnemyRestorationNativeBackend(__0));
+                EnemyRestorationActionRepair.Apply(__0);
                 PublishSimulationViews(__0);
                 TrialRepairLog.Write("[enemy-restoration] SIMULATION READY profiles=" + _catalog.Profiles.Length +
                     "; assets=" + assets.Count + "; independent hosts/controllers/views/NPCs; no spawn changes");

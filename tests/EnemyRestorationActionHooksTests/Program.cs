@@ -50,6 +50,8 @@ EnemyRestorationReactionViews.Result=repaired;
 Check(ReferenceEquals(Repair(humanoid,parry),repaired),"Exact missing result takes owned reaction view");
 var blocked = new ActionData { Guid=new(){Value=EnemyRestorationReactionViews.BlockedGuid} };
 Check(ReferenceEquals(Repair(humanoid,blocked),repaired),"Canonical blocked sword recoil can request its separate owned view");
+Check(ReferenceEquals(Repair(humanoid,new ActionData{Guid=new(){Value=4012230656336904338L}}),repaired),"T-041 rapier parry alias passes hook filter");
+Check(ReferenceEquals(Repair(humanoid,new ActionData{Guid=new(){Value=3097876857612476600L}}),repaired),"T-041 knife blocked alias passes hook filter");
 var existingBlocked = new ActionView();
 Check(ReferenceEquals(Repair(humanoid,blocked,existingBlocked),existingBlocked),
     "Existing blocked sword reaction remains preserved");
