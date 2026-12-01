@@ -4,7 +4,7 @@
 
 For Windows Steam players. Have the official game, a browser, and File Explorer ready.
 
-For: **Steam public Build 22928553 · Mod 0.10.0 stable release** (with Necromancer 0.25.0). Offline builds and tests passed; the [0.10.0 release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0) and the [Necromancer 0.25.0 release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/necromancy-0.25.0) list what has not been play-tested yet.
+For: **Steam public Build 22928553 · Mod 0.11.0 stable release** (with Necromancer 0.26.4). Offline builds and tests passed; the [0.11.0 release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0) list what has not been play-tested yet.
 
 ## 1 · Download MelonLoader
 
@@ -16,9 +16,9 @@ Open the installer. Find **No Rest for the Wicked**, select **0.7.3**, and click
 
 ## 3 · Download the mod DLLs
 
-Download [CrucibleUnlock.dll 0.10.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/CrucibleUnlock.dll) and [NRFWBowgunAudioSync.dll 0.3.3](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWBowgunAudioSync.dll). No extraction is needed. The audio/input component remains a separate dependency for the full bowgun input and sound behavior.
+Download [CrucibleUnlock.dll 0.11.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/CrucibleUnlock.dll) and [NRFWBowgunAudioSync.dll 0.3.3](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWBowgunAudioSync.dll). No extraction is needed. The audio/input component remains a separate dependency for the full bowgun input and sound behavior.
 
-For the Necromancer, also download [NRFWNecromancy.dll 0.25.0](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/necromancy-0.25.0/NRFWNecromancy.dll) and, optionally, the [rune icon pack](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip). The Necromancer does not need the other two DLLs.
+For the Necromancer, also download [NRFWNecromancy.dll 0.26.4](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancy.dll) and, optionally, the [rune icon pack](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancyBossRunes-icons.zip). The Necromancer does not need the other two DLLs.
 
 ## 4 · Place the DLLs in Mods
 

@@ -4,7 +4,7 @@
 
 适用于 Windows Steam 玩家。准备好官方游戏、浏览器和文件资源管理器。
 
-适用：**Steam public Build 22928553 · Mod 0.10.0 正式版**（含死灵法师 0.25.0）。离线构建和测试已通过；尚未实机试玩的部分见 [0.10.0 发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.10.0)和[死灵法师 0.25.0 发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/necromancy-0.25.0)。
+适用：**Steam public Build 22928553 · Mod 0.11.0 正式版**（含死灵法师 0.26.4）。离线构建和测试已通过；尚未实机试玩的部分见 [0.11.0 发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)。
 
 ## 1 · 下载 MelonLoader
 
@@ -16,9 +16,9 @@
 
 ## 3 · 下载 Mod DLL
 
-从 GitHub 下载 [CrucibleUnlock.dll（0.10.0）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/CrucibleUnlock.dll)和 [NRFWBowgunAudioSync.dll（0.3.3）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWBowgunAudioSync.dll)，无需解压。完整弩枪输入和音效仍依赖独立的音频／输入组件。
+从 GitHub 下载 [CrucibleUnlock.dll（0.11.0）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/CrucibleUnlock.dll)和 [NRFWBowgunAudioSync.dll（0.3.3）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWBowgunAudioSync.dll)，无需解压。完整弩枪输入和音效仍依赖独立的音频／输入组件。
 
-想用死灵法师，再下载 [NRFWNecromancy.dll（0.25.0）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/necromancy-0.25.0/NRFWNecromancy.dll)，以及可选的[符文图标包](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.10.0/NRFWNecromancyBossRunes-icons.zip)。死灵法师不依赖前两个 DLL，可以单独装。
+想用死灵法师，再下载 [NRFWNecromancy.dll（0.26.4）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancy.dll)，以及可选的[符文图标包](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancyBossRunes-icons.zip)。死灵法师不依赖前两个 DLL，可以单独装。
 
 ## 4 · 把 DLL 放进 Mods
 
