@@ -24,6 +24,7 @@ var layoutFields = new[]
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "PlayerAvoidanceRadius", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x58),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "PlayerAvoidanceSpeed", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x60),
     (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "StuckDuration", FieldType: "Il2CppPhoton.Deterministic.FP", Offset: 0x70),
+    (Type: "Il2CppQuantum.RaisedMinionComponent", Field: "LastCheckedPosition", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x98),
     (Type: "Il2CppQuantum.NpcAttachmentComponent", Field: "NpcData", FieldType: "Il2CppQuantum.NpcDataRef", Offset: 0x18),
     (Type: "Il2CppQuantum.AssetGuid", Field: "Value", FieldType: "System.Int64", Offset: 0x00),
     (Type: "Il2CppQuantum.TransformComponent", Field: "RawPosition", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x08),
@@ -57,6 +58,8 @@ const string Collections = "Il2CppSystem.Collections.Generic.";
 const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 const string Frame = Q + "Frame";
+const string FP = "Il2CppPhoton.Deterministic.FP";
+const string FPVector3 = "Il2CppPhoton.Deterministic.FPVector3";
 const string Guid = Q + "AssetGuid";
 const string Entity = Q + "EntityRef";
 const string Asset = Q + "AssetObject";
@@ -162,6 +165,16 @@ foreach (var h in NecromancyPolicy.Hooks)
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique");
 }
+foreach (var (type, name, result, isStatic, parameters) in new[]
+{
+    (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
+    (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "TransformComponent", "SetHasDiscontinuousMovement", "Void", false, Array.Empty<string>()),
+    (Q + "Physics", "TryProjectToFloor", "System.Boolean", true, new[] { Frame, FPVector3, FP, FPVector3 + "&" }),
+    (Q + "EventRaisedMinionTeleported", "set_TargetPosition", "Void", false, new[] { FPVector3 }),
+})
+    Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
+        m.Args.SequenceEqual(parameters)) == 1, $"minion landing call {type}.{name}({string.Join(",", parameters)}) -> {result}");
 const string Renderer = "UnityEngine.Renderer";
 const string Color = "UnityEngine.Color";
 const string Flags = ShaderApi + "+Flags";
@@ -835,6 +848,7 @@ using (var pe = new PEReader(s))
         ("AfterBossDescription", "Void", new[] { "Il2Cpp.HeroItemDataAsset", "System.String&" }),
         ("AfterRaiseExecute", "Void", new[] { Frame, Entity, Q + "RaiseMinionActionData", "System.Boolean" }),
         ("AfterMinionSpawned", "Void", new[] { Entity, Guid }),
+        ("AfterMinionTeleported", "Void", new[] { Entity, FPVector3, FPVector3, Q + "EventRaisedMinionTeleported" }),
         // T-013 round 2: the prefix also reads the frame and the target (assist retarget); the formation-slot
         // postfix rewrites the slot of a ringed minion.
         ("BeforeTargetStillValid", "System.Boolean", new[] { Frame, Entity, Entity, "System.Boolean&" }),
@@ -852,7 +866,7 @@ using (var pe = new PEReader(s))
             var sg = m.DecodeSignature(p, (object)null);
             return sg.ReturnType == result && sg.ParameterTypes.SequenceEqual(parameters);
         });
-        Check(matches == 1 && userStrings.Contains(name), "compiled boss-rune callback " + name);
+        Check(matches == 1 && userStrings.Contains(name), "compiled Necromancy callback " + name);
     }
     Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
     Check(strings.Contains("PreviewAwardItemImmediate"), "plugin calls PreviewAwardItemImmediate");
