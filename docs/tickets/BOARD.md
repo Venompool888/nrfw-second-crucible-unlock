@@ -23,10 +23,12 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（26）
+## 已合入（28）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-043](T-043.md) | [#76](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/76) | bug | P1 | crucible | 在线世界里第三、第四试炼的雕像无法献祭（就绪改为只按帧内容判定，Crucible Unlock 0.11.3，待试玩验证） | PR #101 · `5a60e21` |
+| [T-042](T-042.md) | [#75](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/75) | bug | P1 | crucible | 献祭后 Impossible shuffle 闪退（会话级洗牌表被指定楼层删空，生成前自愈）；加献祭玩家限制（Crucible Unlock 0.11.2，待试玩验证） | PR #100 · `73d046f` |
 | [T-048](T-048.md) | [#81](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/81) | bug | P1 | crucible / necromancy | 联机第二试炼第 6 层刷成瘟疫达拉克（检查点后的场地内容没改写），击杀后因随从特效残留骨骼引用刷异常闪退（Crucible Unlock 0.11.1 + Necromancy 0.26.5，待试玩验证） | PR #82 · `f5f55d4` |
 | [T-040](T-040.md) | [#72](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/72) | feature | P1 | third-trial | 第三试炼改版为 7 房双怪搭配并新增 4 种未放出敌人（共 14 种，Crucible Unlock 0.11.0，待试玩验证） | PR #73 · `97ca9a9` |
 | [T-037](T-037.md) | [#65](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/65) | bug | P2 | necromancy | 部分起尸随从沉到地面以下约 2 米（Necromancy 0.26.4：沉入地下时抬回地面；根因未查清，矫正未实机触发，待试玩验证） | PR #71 · `1db9115` |
