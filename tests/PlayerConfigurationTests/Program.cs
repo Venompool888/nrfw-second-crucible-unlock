@@ -11,9 +11,9 @@ internal static class Program
     private static readonly string[] ExpectedInstall =
     {
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
-        "progression-repair", "trace-drop", "broken-vow", "broken-vow-ground", "trace-pickup",
+        "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view", "broken-vow-ground",
     };
 
     private static int Main()

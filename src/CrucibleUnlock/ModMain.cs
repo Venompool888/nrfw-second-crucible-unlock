@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.10.0-combo.t031-t033.1", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.10.0-combo.t031-t033.2", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -108,7 +108,7 @@ namespace CrucibleUnlock
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.10.0-combo.t031-t033.1 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.10.0-combo.t031-t033.2 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -155,7 +155,6 @@ namespace CrucibleUnlock
                 BossRushProgressionRepair.Install();
                 BossTraceDropRepair.Install();
                 BrokenVowBossRepair.Install();
-                BrokenVowGroundMark.Install();
                 BossTracePickupDiagnostics.Install();
                 HuskBossNameRepair.Install();
                 EchoCapRepair.Install();
@@ -197,6 +196,9 @@ namespace CrucibleUnlock
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
+                // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
+                LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
+                BrokenVowGroundMark.Install();
                 LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
             }
             catch (Exception error)

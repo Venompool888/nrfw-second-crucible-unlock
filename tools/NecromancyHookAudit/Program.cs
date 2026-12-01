@@ -1,3 +1,4 @@
+using System.Reflection.Emit;
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -842,6 +843,13 @@ using (var pe = new PEReader(s))
     }
 
     var pluginType = r.TypeDefinitions.Single(h => p.GetTypeFromDefinition(r, h, 0) == "Necromancy.NecromancyMod");
+    var modMethods = r.GetTypeDefinition(pluginType).GetMethods();
+    var installVisuals = modMethods.Single(h => r.GetString(r.GetMethodDefinition(h).Name) == "InstallMinionVisuals");
+    var installCallers = modMethods.Where(h => CallsMethod(pe, r.GetMethodDefinition(h), installVisuals))
+        .Select(h => r.GetString(r.GetMethodDefinition(h).Name)).ToArray();
+    Check(installCallers.SequenceEqual(new[] { "OnUpdate" }),
+        "visual hooks register only in OnUpdate after loader startup (callers: " + string.Join(", ", installCallers) + ")");
+
     foreach (var (name, result, parameters) in new[]
     {
         ("AfterBossContentInit", "Void", new[] { Frame }),
@@ -1032,6 +1040,31 @@ static string StripGenericArgs(string typeName)
     return lt < 0 ? typeName : typeName[..lt];
 }
 
+// Decode instruction boundaries: a metadata token can also occur inside unrelated operands.
+static bool CallsMethod(PEReader pe, MethodDefinition caller, MethodDefinitionHandle callee)
+{
+    if (caller.RelativeVirtualAddress == 0) return false;
+    var il = pe.GetMethodBody(caller.RelativeVirtualAddress).GetILBytes();
+    for (int i = 0; i < il.Length;)
+    {
+        ushort code = il[i++];
+        if (code == 0xfe) code = (ushort)(0xfe00 | il[i++]);
+        var opcode = AuditOpcodes.ByValue[code];
+        if (opcode == OpCodes.Call &&
+            BitConverter.ToInt32(il, i) == MetadataTokens.GetToken(callee)) return true;
+        i += opcode.OperandType switch
+        {
+            OperandType.InlineNone => 0,
+            OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+            OperandType.InlineVar => 2,
+            OperandType.InlineI8 or OperandType.InlineR => 8,
+            OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, i),
+            _ => 4
+        };
+    }
+    return false;
+}
+
 static bool HasUnstrippingFailedStub(PEReader pe, MetadataReader r, MethodDefinition md)
 {
     if (md.RelativeVirtualAddress == 0) return false;
@@ -1151,4 +1184,14 @@ sealed class Names : ISignatureTypeProvider<string, object>
             : r.GetString(t.Namespace) + "." + r.GetString(t.Name);
     }
     public string GetTypeFromSpecification(MetadataReader r, object c, TypeSpecificationHandle h, byte k) => r.GetTypeSpecification(h).DecodeSignature(this, c);
+}
+
+
+static class AuditOpcodes
+{
+    public static readonly Dictionary<ushort, OpCode> ByValue =
+        typeof(OpCodes).GetFields()
+        .Where(f => f.FieldType == typeof(OpCode))
+        .Select(f => (OpCode)f.GetValue(null))
+        .ToDictionary(op => unchecked((ushort)op.Value));
 }

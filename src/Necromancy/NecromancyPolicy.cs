@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.25.0-combo.t031-t033.1";
+        internal const string Version = "0.25.0-combo.t031-t033.2";
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus

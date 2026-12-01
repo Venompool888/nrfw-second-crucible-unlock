@@ -36,6 +36,7 @@ namespace Necromancy
         private static readonly Dictionary<string, SystemBase> Found = new();
         private static int _heroFrames, _enableChecks, _corpseTicks, _raisedTicks, _executes, _canRaise, _heals, _errors;
         private static bool _enabled;
+        private bool _minionVisualInstallPending;
         private static string _logPath;
 
         public override void OnInitializeMelon()
@@ -74,7 +75,6 @@ namespace Necromancy
                 Write("DISABLED install failed: " + e.GetType().Name + ": " + e.Message);
             }
             if (_enabled) InstallTomeRunes();
-            if (_enabled) InstallMinionVisuals();
             if (_enabled) InstallMinionFriendlyFire();
             if (_enabled) InstallRaisedMinionDamageProtection();
             if (_enabled) InstallMinionLifecycle(category);
@@ -83,7 +83,15 @@ namespace Necromancy
             Flush();
         }
 
-        public override void OnDeinitializeMelon() => StopRaisedMinionDamageProtection();
+        // MelonLoader dispatches late initialization before regular frame updates.
+        // Crucible prepares its offering-view helpers during that late initialization.
+        public override void OnLateInitializeMelon() => _minionVisualInstallPending = _enabled;
+
+        public override void OnDeinitializeMelon()
+        {
+            _minionVisualInstallPending = false;
+            StopRaisedMinionDamageProtection();
+        }
 
         public override void OnLateUpdate() => UpdateRaiseCastView();
 
@@ -107,6 +115,12 @@ namespace Necromancy
 
         public override void OnUpdate()
         {
+            if (_minionVisualInstallPending)
+            {
+                _minionVisualInstallPending = false;
+                LoggerInstance.Msg("[minion-visuals] first update after startup; installing view hooks");
+                InstallMinionVisuals();
+            }
             if (_enabled) CaptureHero();
             if (_enabled && _bossEnabled) TryInstallMenuHooks();
             if (_enabled && _bossEnabled) PumpBossViews();
