@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace CrucibleUnlock
@@ -36,7 +35,7 @@ namespace CrucibleUnlock
             public string Property { get; set; }
             public string Resource { get; set; }
             public int Size { get; set; }
-            public string RawSha256 { get; set; }
+            internal string ResourcePrefix { get; set; }
             public int? SourceColorSpace { get; set; }
         }
         internal static Stream Open(string name) => Open(Prefix, name);
@@ -56,18 +55,19 @@ namespace CrucibleUnlock
                     if (layout.Textures.Count(t => t.Part == part && t.Property == property && t.Size == 1024 &&
                         (t.SourceColorSpace == 0 || t.SourceColorSpace == 1)) != 1)
                         throw new InvalidDataException("Invalid blood route map set");
+            foreach (var map in layout.Textures) map.ResourcePrefix = prefix;
             return layout;
         }
         internal static byte[] ReadPixels(Map map) => ReadPixels(Prefix, map);
         internal static byte[] ReadPixels(string prefix, Map map)
         {
+            if (map.ResourcePrefix != prefix) throw new InvalidDataException("Blood route map belongs to another layout");
             using var stream = Open(prefix, map.Resource);
             using var gzip = new GZipStream(stream, CompressionMode.Decompress);
             using var decoded = new MemoryStream();
             gzip.CopyTo(decoded);
             byte[] pixels = decoded.ToArray();
-            if (pixels.Length != map.Size * map.Size * 4 ||
-                !Convert.ToHexString(SHA256.HashData(pixels)).Equals(map.RawSha256, StringComparison.OrdinalIgnoreCase))
+            if (pixels.LongLength != (long)map.Size * map.Size * 4)
                 throw new InvalidDataException("Invalid blood route pixel payload: " + map.Resource);
             return pixels;
         }
