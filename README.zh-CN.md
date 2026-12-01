@@ -69,7 +69,7 @@
 
 - Mod 在安装运行时钩子之前，会检查**精确匹配的受支持游戏版本**（`22928553`）。
 - 构建需要 MelonLoader 引用，以及从受支持游戏版本生成的 IL2CPP 互操作程序集；仓库通过 `NRFWMods.sln` 与 `Directory.Build.props` 统一管理 `src/`、`tests/`、`tools/` 的编译配置。
-- `verify-local.ps1` 负责构建全部 4 个插件并运行快速纯托管测试与 4 项 PE 元数据审计；`.github/workflows/ci.yml` 在无 `vendor/` 环境下运行 `tests/` 下的全部 25 个纯托管测试项目。
+- `verify-local.ps1` 负责构建全部 3 个插件并运行快速纯托管测试与 3 项 PE 元数据审计；`.github/workflows/ci.yml` 在无 `vendor/` 环境下运行 `tests/` 下的全部 24 个纯托管测试项目。
 - 本仓库**不包含**游戏、MelonLoader 二进制文件或生成的互操作程序集。
 
 本地环境要求、构建命令、测试和打包流程见 **[BUILD.md](BUILD.md)**。

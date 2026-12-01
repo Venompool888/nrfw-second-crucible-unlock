@@ -37,7 +37,6 @@ jobs:
             'tests/NecromancyLookTests/NecromancyLookTests.csproj',
             'tests/NecromancyProfileTests/NecromancyProfileTests.csproj',
             'tests/NecromancyReactionTests/NecromancyReactionTests.csproj',
-            'tests/PerformancePolicyTests/PerformancePolicyTests.csproj',
             'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj',
             'tests/RitualTemplateDiscoveryTests/RitualTemplateDiscoveryTests.csproj',
             'tests/RuntimePolicyTests/RuntimePolicyTests.csproj',
