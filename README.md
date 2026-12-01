@@ -33,7 +33,17 @@ Latest stable release: core **`0.10.0`** ([release notes](https://github.com/Ven
 - **Play in multiplayer.** When the surviving team members defeat a floor's Boss, teammates who died during that Boss fight can revive and rejoin.
 - **Collect Boss traces and choose more echoes.** Eligible Second Crucible Bosses award 300 traces by default, and the mod raises the active hero's echo limit to 2000.
 - **See corrected Boss presentation.** The Broken Vow and Wallowing Husk encounters receive scoped HUD fixes, including the Husk name in the game's 12 supported languages.
-- **Third Crucible (since 0.10.0).** Ten combat rooms using first-Crucible arenas and second-Crucible progression and rewards; rooms 5 and 6 share a sword-and-shield setup, so there are nine combinations. Weapon sounds in rooms 5, 6, 8 and 10 and the room 3 charge flame are unresolved. See the [R17 integration record](research/third-trial/r17-main-integration.md).
+- **Third Crucible (since 0.10.0; reworked in 0.11.0 into 7 dual-enemy rooms, 14 restored enemies).** Uses first-Crucible arenas and second-Crucible progression and rewards across 7 dual-enemy combat rooms + 1 native reward room. Fixes costumes (strips misapplied `FactionRisen` / fire-infusion affixes), parry/block reactions, null `MoonSoundHost` weapon audio hosts, and room 3's flamethrower fire VFX, and restores 4 new unreleased enemies (**Inquisitor Staff**, **Rapier Duelist**, **Cave Greathammer**, and the non-humanoid **Female Brute**):
+
+| Room | Dual-Enemy Pairing | Combat Role Pairing |
+|---|---|---|
+| Room 1 | Inquisitor Halberd + Inquisitor Double Daggers | Inquisitor vanguard: mid-range sweeps + fast close-range blades |
+| Room 2 | Inquisitor Greatsword + **Inquisitor Staff** (New) | Inquisitor elite: black-cloaked greatsword pressure + blinking caster barrages |
+| Room 3 | Inquisitor Bruiser + Sword-and-Shield Keeper | Sanctum heavies: flamethrower greathammer + shield parry/counter keeper |
+| Room 4 | Greatsword Keeper + **Rapier Duelist** (New) | Knightly bladework: golden greatsword + agile rapier thrusts |
+| Room 5 | Dead Tide Curved Sword + Dead Tide Knife & Crossbow | Dead Tide skirmishers: melee curved-sword pressure + repeating crossbow fire |
+| Room 6 | Dead Tide Great Curved Sword + **Cave Greathammer** (New) | Heavy weapons: great curved-sword chains + whirlwind two-handed greathammer slams |
+| Room 7 | Dead Tide Bruiser + **Female Brute** (New) | Finale giants: berserk whirlwind greataxe + spitting & boulder-throwing brute |
 - **Broken Vow completed (since 0.10.0).** Proper Boss setup (camera distance, lock-on, parry and damage handling) and its own localized name; HP ×1.75, damage +15%; ranged retaliation, healing punishment and the shieldless phase-2 teleport and combos are back.
 - **Fourth Crucible entry (since 0.10.0).** At runtime the fourth statue becomes a one-floor Broken Vow fight followed by the shipped reward room, without changing saves or game files. Not play-tested yet.
 
@@ -86,7 +96,7 @@ Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudio
 
 ## Technical details and building
 
-The source under [`src/`](src/) is what the current releases were built from: the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.10.0**, the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.25.0**.
+The source under [`src/`](src/) holds the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.11.0** (mainline source including the 7-room dual-enemy 14-profile Third Crucible rework and T-038/T-039/T-040 fixes; latest tagged release is `0.10.0`), the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.26.4**.
 
 - The Crucible core checks the **exact supported game build** (`22928553`) before installing runtime hooks.
 - Building requires MelonLoader references and game-specific generated IL2CPP interop assemblies from the supported game; `NRFWMods.sln` and `Directory.Build.props` unify solution builds across `src/`, `tests/`, and `tools/`.

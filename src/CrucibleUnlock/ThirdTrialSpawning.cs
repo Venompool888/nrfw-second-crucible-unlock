@@ -16,8 +16,8 @@ namespace CrucibleUnlock
         private static PatchOwner _harmony;
         private static ThirdTrialCatalog _catalog;
         private static volatile bool _enabled;
-        private static int _reportedProfiles;
-        private static int _reportedResults;
+        private static long _reportedProfiles;
+        private static long _reportedResults;
         private static int _reportedLogError;
         private static volatile bool _componentLayoutVerified;
 
@@ -27,8 +27,8 @@ namespace CrucibleUnlock
             if (error == null) throw new ArgumentNullException(nameof(error));
             if (_harmony != null) throw new InvalidOperationException("Third-trial spawn hook is already installed.");
             var catalog = ThirdTrialCatalog.LoadEmbedded();
-            if (catalog == null || catalog.Stages == null || catalog.Stages.Length != 10)
-                throw new InvalidOperationException("Third-trial spawn catalog requires ten ordinary rooms.");
+            if (catalog == null || catalog.Stages == null || catalog.Stages.Length != 7)
+                throw new InvalidOperationException("Third-trial spawn catalog requires seven dual-enemy rooms.");
             var harmony = new PatchOwner(OwnerId);
             try
             {
@@ -42,7 +42,7 @@ namespace CrucibleUnlock
                 _reportedResults = 0;
                 _reportedLogError = 0;
                 _enabled = true;
-                log("[third-spawn] native DynamicNpcSpawnerData.Spawn hook installed; 10 arena layers scoped");
+                log("[third-spawn] native DynamicNpcSpawnerData.Spawn hook installed; 7 dual-enemy arena layers scoped (14 profiles)");
             }
             catch (Exception installError)
             {
@@ -153,18 +153,20 @@ namespace CrucibleUnlock
                         "; nugget=" + stage.NuggetGuid + "; spawner=" + spawnerGuid +
                         "; integration=" + group.IntegrationId + "; mappedOwner=" + integrationMapsToOwner +
                         "; generatedEntry=" + entryMatches);
-                phase = "restored-readiness; profile=" + stage.ProfileKey;
-                if (!ThirdTrialRuntime.IsFrameReady(__0) ||
-                    !ThirdTrialRuntime.TryGetNpc(__0, stage.ProfileKey, out var replacement))
-                    return Block(ref __result, "restored NPC not ready for " + stage.ProfileKey);
+                string profileKey = stage.ResolveProfileKey(spawnerGuid);
+                int profileIndex = FindProfileIndex(profileKey);
+                phase = "restored-readiness; profile=" + profileKey;
+                if (profileIndex < 0 || profileIndex >= 32 || !ThirdTrialRuntime.IsFrameReady(__0) ||
+                    !ThirdTrialRuntime.TryGetNpc(__0, profileKey, out var replacement))
+                    return Block(ref __result, "restored NPC not ready for " + profileKey);
                 __2 = replacement;
                 try
                 {
                     bool verified = __0.IsVerified;
-                    int mask = 1 << (stageIndex + (verified ? 10 : 0));
+                    long mask = 1L << (profileIndex + (verified ? 32 : 0));
                     if ((Interlocked.Or(ref _reportedProfiles, mask) & mask) == 0)
                         TrialRepairLog.Write("[third-spawn] REPLACED source=" + origin.Raw + "; new=" + __1.Raw +
-                            "; spawner=" + spawnerGuid + "; profile=" + stage.ProfileKey + "; NPC=" + replacement.Id.Value +
+                            "; spawner=" + spawnerGuid + "; profile=" + profileKey + "; NPC=" + replacement.Id.Value +
                             "; verified=" + verified);
                 }
                 catch (Exception error) { ReportLogError("replacement", error); }
@@ -178,6 +180,15 @@ namespace CrucibleUnlock
             }
         }
 
+        private static int FindProfileIndex(string key)
+        {
+            var profiles = EnemyRestorationRuntime.Catalog?.Profiles;
+            if (profiles == null || string.IsNullOrEmpty(key)) return -1;
+            for (int i = 0; i < profiles.Length; ++i)
+                if (string.Equals(profiles[i]?.Key, key, StringComparison.Ordinal)) return i;
+            return -1;
+        }
+
         private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
         {
             if (!_enabled || __0 == null) return;
@@ -189,9 +200,9 @@ namespace CrucibleUnlock
                 int index = -1;
                 for (int i = 0; i < profiles.Length; i++)
                     if (profiles[i].NpcGuid == __2.Id.Value) { index = i; break; }
-                if (index < 0 || !__0.Has<DynamicNpcSpawnerComponent>(__1)) return;
+                if (index < 0 || index >= 32 || !__0.Has<DynamicNpcSpawnerComponent>(__1)) return;
                 bool verified = __0.IsVerified;
-                int mask = 1 << (index + (verified ? 10 : 0));
+                long mask = 1L << (index + (verified ? 32 : 0));
                 if ((Volatile.Read(ref _reportedResults) & mask) != 0) return;
                 VerifyComponentLayout();
                 long storedNpc = ReadStoredNpcRef(__0, __1).Id.Value;

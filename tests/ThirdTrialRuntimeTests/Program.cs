@@ -43,8 +43,15 @@ static class Program
             foreach(var p in Catalog.Profiles)
             {
                 Add(new EntityData(),p.HostGuid);Add(new EntityViewData(),p.ViewGuid);
-                var ai=new HumanoidEnemyAiControllerData{Weapon=new(){Id=new(){Value=p.EffectiveMainWeaponGuid}},OffHandItem=new(){Id=new(){Value=p.EffectiveOffhandWeaponGuid}}};
-                Add(ai,p.ControllerGuid);Add(new EnemyWeaponData(),ai.Weapon.Id.Value);if(ai.OffHandItem.Id.Value!=0)Add(new EnemyWeaponData(),ai.OffHandItem.Id.Value);
+                if(p.IsGeneric)
+                {
+                    Add(new GenericBossAiControllerData(),p.ControllerGuid);
+                }
+                else
+                {
+                    var ai=new HumanoidEnemyAiControllerData{Weapon=new(){Id=new(){Value=p.EffectiveMainWeaponGuid}},OffHandItem=new(){Id=new(){Value=p.EffectiveOffhandWeaponGuid}}};
+                    Add(ai,p.ControllerGuid);Add(new EnemyWeaponData(),ai.Weapon.Id.Value);if(ai.OffHandItem.Id.Value!=0)Add(new EnemyWeaponData(),ai.OffHandItem.Id.Value);
+                }
                 var npc=new NpcData{CharacterType=p.CharacterType,CharacterVersion=p.Index+20};
                 npc.Export.EntityData.Id=new(){Value=p.HostGuid};npc.Export.Controller.Id=new(){Value=p.ControllerGuid};npc.Export.EntityView.Id=new(){Value=p.ViewGuid};npc.Export.TeamData.Id=new(){Value=p.TeamGuid};Add(npc,p.NpcGuid);
             }
@@ -102,20 +109,20 @@ static class Program
             "Actual Third AfterInit publishes once only after full storage and playlist bootstrap");
         Check(p!=null&&p.Pointer!=f.Original.Pointer&&Snapshot(f.Original)==source,"real second fixture independently cloned and unchanged");
         Check(f.Frame.Context.AssetSerializer.Original.Pointer==f.Original.Pointer&&f.Original.Guid.Value==ThirdTrialPolicy.TemplatePlaylistGuid,"cloned exact mainline second source");
-        Check(p.Entries.Count==11&&(int)p.PlaylistType==1&&p.SpawnPoint.Id.Value==ThirdTrialPolicy.SpawnPointGuid,"ten Arena plus reward and third spawn/type");
+        Check(p.Entries.Count==8&&(int)p.PlaylistType==1&&p.SpawnPoint.Id.Value==ThirdTrialPolicy.SpawnPointGuid,"seven dual-enemy Arenas plus reward and third spawn/type");
         Check(p.RespiteRoomRange.X==5&&p.RespiteRoomRange.Y==5&&p.DisableLootDrops&&!p.DisableHealingItemsUsage&&!p.DisableExperienceGain&&p.LootDropModifierRaw==65536,"second respite and loot/experience flags cloned");
         Check(p.ExtraLootSettings["template-clone-marker"]==73&&!ReferenceEquals(p.ExtraLootSettings,f.Original.ExtraLootSettings),"unmodified serialized settings deep copied");
-        Check(!ReferenceEquals(p.Entries,f.Original.Entries)&&!ReferenceEquals(p.Entries[10],f.Original.Entries[7]),"entries and reward independent");
-        for(int i=0;i<10;i++)
+        Check(!ReferenceEquals(p.Entries,f.Original.Entries)&&!ReferenceEquals(p.Entries[7],f.Original.Entries[7]),"entries and reward independent");
+        for(int i=0;i<7;i++)
         {
             var e=p.Entries[i];var s=f.Rooms.Stages[i];
             Check(!e.RandomizedFromType&&(int)e.FloorType==2&&e.SpecificFloor.Id.Value==s.FloorGuid&&Enumerable.Range(0,e.Nuggets.Length).Select(j=>e.Nuggets[j].Id.Value).SequenceEqual(s.EntryNuggetGuids),"fixed full nugget stage "+i);
         }
-        Check(p.Entries[10].RandomizedFromType&&(int)p.Entries[10].FloorType==4,"native second reward retained");
+        Check(p.Entries[7].RandomizedFromType&&(int)p.Entries[7].FloorType==4,"native second reward retained");
         var events=f.Frame.InstanceDataStorage.Events;
-        Check(events.IndexOf("official-content-complete")<events.IndexOf("assets")&&events.Count(x=>x=="tree")==10&&events.Count(x=>x=="block")==10,"native content then asset graph before private storage");
+        Check(events.IndexOf("official-content-complete")<events.IndexOf("assets")&&events.Count(x=>x=="tree")==14&&events.Count(x=>x=="block")==14,"native content then asset graph before private storage");
         Check(events.IndexOf("block")>events.LastIndexOf("tree")&&events.IndexOf("playlist")>events.LastIndexOf("block"),"Trees then all blocks then playlist order");
-        Check(events.Skip(events.IndexOf("official-content-complete")+1).TakeWhile(x=>x!="block").Count(x=>x=="dependency")==50,"all fifty private typed dependencies before blocks; official Team reused");
+        Check(events.Skip(events.IndexOf("official-content-complete")+1).TakeWhile(x=>x!="block").Count(x=>x=="dependency")==70,"all seventy private typed dependencies before blocks; official Team reused");
         int writes=f.Frame.InstanceDataStorage.Writes,adds=f.Frame.PlaylistAdds,trees=f.Frame.TreeBuilds,blocks=f.Frame.BlockBuilds;f.Init();
         Check(f.Frame.InstanceDataStorage.Writes==writes&&f.Frame.PlaylistAdds==adds&&f.Frame.TreeBuilds==trees&&f.Frame.BlockBuilds==blocks&&ThirdTrialRuntime.IsFrameReady(f.Frame),"repeat OnInit no duplicate writes");
         Check(EnemyRestorationRuntime.Publications==1,"repeat complete bootstrap does not duplicate published snapshot");
@@ -140,8 +147,8 @@ static class Program
         blockSlot.m_lookup.Remove(lastReady.NpcGuid);Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"missing tenth runtime block prevents readiness");blockSlot.m_lookup[lastReady.NpcGuid]=blockIndex;
         var treeSlot=f.Frame.InstanceDataStorage.m_storageTree;var tree=treeSlot.m_storage[treeSlot.m_lookup[lastReady.ControllerGuid]-1];
         var owner=tree.OwnerGuid;tree.OwnerGuid=default;Check(!ThirdTrialRuntime.IsFrameReady(f.Frame),"tenth tree requires exact owner");tree.OwnerGuid=owner;
-        var badOrder=new Fixture();(badOrder.Catalog.Profiles[0],badOrder.Catalog.Profiles[1])=(badOrder.Catalog.Profiles[1],badOrder.Catalog.Profiles[0]);
-        bool orderRejected=false;try{badOrder.Install();}catch(InvalidOperationException){orderRejected=true;}Check(orderRejected&&!ThirdTrialRuntime.Enabled&&badOrder.Frame.InstanceDataStorage.Writes==0,"profile order collision before initialization");
+        var badOrder=new Fixture();badOrder.Catalog.Profiles[0].Key="unexpected_profile_key";
+        bool orderRejected=false;try{badOrder.Install();}catch(InvalidOperationException){orderRejected=true;}Check(orderRejected&&!ThirdTrialRuntime.Enabled&&badOrder.Frame.InstanceDataStorage.Writes==0,"profile set mismatch before initialization");
         foreach(string failure in new[]{"assets","npc","weapon","weaponGet","npcExport","tree","emptyTree","rootTree","treeAdd","blocks","blockMismatch","typeMismatch","versionMismatch","zeroInteraction","zeroSpawner","blockAdd","blockAddAfterInsert","template","clone","sameClone","cloneCount","reward","floor","nugget","spawn","foreign","sameShapeForeign","playlistAdd","afterAdd","readback","pointerReadback","lootFlag","healingFlag","experienceFlag","respite","publish"})
         {
             var b=new Fixture();var last=b.Catalog.Profiles[9];
@@ -170,8 +177,8 @@ static class Program
                 case "sameClone":b.Frame.Context.AssetSerializer.ReturnOriginal=true;break;
                 case "cloneCount":b.Frame.Context.AssetSerializer.WrongCount=true;break;
                 case "reward":b.Frame.Context.AssetSerializer.WrongReward=true;break;
-                case "floor":b.Frame.Assets.Remove(b.Rooms.Stages[9].FloorGuid);break;
-                case "nugget":b.Frame.Assets.Remove(b.Rooms.Stages[9].EntryNuggetGuids[^1]);break;
+                case "floor":b.Frame.Assets.Remove(b.Rooms.Stages[6].FloorGuid);break;
+                case "nugget":b.Frame.Assets.Remove(b.Rooms.Stages[6].EntryNuggetGuids[^1]);break;
                 case "spawn":b.Frame.Assets.Remove(ThirdTrialPolicy.SpawnPointGuid);break;
                 case "foreign":b.Frame.DynamicAssetDB.Assets.Add(ThirdTrialPolicy.PlaylistGuid,new InfiniteDungeonPlaylist{Guid=new(){Value=ThirdTrialPolicy.PlaylistGuid},Path="foreign"});break;
                 case "sameShapeForeign":
@@ -221,7 +228,7 @@ static class Program
         Check(installed.TargetType==typeof(InitializeContentSystem),"bootstrap registered at verified content completion");
         var events=f.Frame.InstanceDataStorage.Events;
         Check(events.IndexOf("official-content-complete")<events.IndexOf("assets"),"all private asset creation after native content export");
-        Check(f.Frame.PrivateAssetsPrepared==45,"all forty-five graph assets prepared only after native export");
+        Check(f.Frame.PrivateAssetsPrepared==64,"all sixty-four graph assets prepared only after native export");
         Check(f.Frame.OfficialContentExports==1&&f.Frame.OfficialPooledExports==1,"unrelated official pooled exports continue");
         Check(f.Frame.InstanceDataStorage.m_storageTeamData.m_storage.Count==1,"official static Team reused without duplicate Add");
         var team=f.Frame.InstanceDataStorage.m_storageTeamData.m_storage[0];

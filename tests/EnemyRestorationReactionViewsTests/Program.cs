@@ -26,8 +26,8 @@ internal static class Program
    MoonReference<MoonAnimator>.BadCopy=MoonReference<MoonAnimator>.BadResolve=false;
    MoonReference<Il2CppMoon.Wwise.SoundHost>.BadCopy=MoonReference<Il2CppMoon.Wwise.SoundHost>.BadResolve=false;
    WwiseWeaponAnimator.BadCompanion=WwiseWeaponAnimator.BadHost=false;
-   long weaponGuid=key switch{"dead_tide_great_curved_sword"=>1969620323811017082L,"dead_tide_curved_sword"=>4091733801493987324L,"inquisitor_double_daggers"=>1552071003108639402L,_=>717510086814971040L};
-   EnemyRestorationOwnerScope.Profile=new EnemyRestorationProfile{Key=key,WeaponGuid=weaponGuid};EnemyRestorationOwnerScope.Allowed=true;
+   long weaponGuid=key switch{"dead_tide_great_curved_sword"=>1969620323811017082L,"dead_tide_curved_sword"=>4091733801493987324L,"inquisitor_double_daggers"=>1552071003108639402L,"inquisitor_staff"=>1394824603177888154L,"duelist_rapier"=>2394601029858631339L,"cave_greathammer"=>2556205555541014452L,"brute_female"=>0L,_=>717510086814971040L};
+   EnemyRestorationOwnerScope.Profile=new EnemyRestorationProfile{Key=key,IsGeneric=key=="brute_female",WeaponGuid=weaponGuid};EnemyRestorationOwnerScope.Allowed=true;
    Core.AssetCtx=Ctx;
    var definition=new MoonAnimatorDefinition{name="playerMoonAnimatorDefinition"};
    var sourceAnimator=new MoonAnimator{Definition=definition};
@@ -64,7 +64,7 @@ internal static class Program
  }
  public static void Main()
  {
-  foreach(string key in new[]{"keeper_sword_shield_left","inquisitor_double_daggers","dead_tide_curved_sword","dead_tide_great_curved_sword"})
+  foreach(string key in new[]{"keeper_sword_shield_left","inquisitor_double_daggers","dead_tide_curved_sword","dead_tide_great_curved_sword","inquisitor_staff","duelist_rapier","cave_greathammer"})
   {
    var f=new Fixture(key);Check(f.Ensure(),key+" template ready");
    var sourceAnim=(ForsakenAnimationPlayer)f.Template.Timeline.EntityRecords[0].TimelineItem;var sourceSound=(WwiseSoundAnimator)f.Template.Timeline.EntityRecords[12].TimelineItem;
@@ -125,7 +125,7 @@ internal static class Program
   }
   int profilesLogged=0;
   foreach(var line in TrialRepairLog.Lines)if(line.Contains("SWORD PARRY READY profile="))++profilesLogged;
-  Check(profilesLogged==4,"successful clone logs bounded to four scoped profiles");
+  Check(profilesLogged==7,"successful clone logs bounded to seven scoped profiles");
   {
    var f=new Fixture();Check(f.Ensure(),"foreign-map fixture ready");var foreign=new ActionView();f.Owner.Registered=foreign;int clones=UO.Instantiated;
    Throws(()=>f.Repair(),"foreign map collision");Check(f.Owner.Registered==foreign && UO.Instantiated==clones,"foreign action preserved without cloning");
@@ -166,7 +166,7 @@ internal static class Program
  private static ActionView RepairBlocked(Fixture f)=>EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=Blocked},f.Catalog);
  private static void BlockedTests()
  {
-  foreach(var key in new[]{"keeper_sword_shield_left","inquisitor_double_daggers","dead_tide_curved_sword","dead_tide_great_curved_sword"})
+  foreach(var key in new[]{"keeper_sword_shield_left","inquisitor_double_daggers","dead_tide_curved_sword","dead_tide_great_curved_sword","inquisitor_staff","duelist_rapier","cave_greathammer"})
   {
    var f=new Fixture(key);Check(f.Ensure(),"both canonical sources ready "+key);
    var parry=f.Repair();var blocked=(TimelineActionView)RepairBlocked(f);
@@ -184,7 +184,7 @@ internal static class Program
    int destroyed=UO.Destroyed;EnemyRestorationReactionViews.StopWithoutUnityReads();EnemyRestorationReactionViews.Release(f.Owner);
    Check(parry.Returned&&blocked.Returned&&f.Owner.m_actionViewMap.Count==0&&UO.Destroyed==destroyed+2,"both reaction copies release after context stop");
   }
-  foreach(var key in new[]{"inquisitor_halberd","inquisitor_greatsword","inquisitor_bruiser","keeper_greatsword","dead_tide_crossbow","dead_tide_bruiser"})
+  foreach(var key in new[]{"inquisitor_halberd","inquisitor_greatsword","inquisitor_bruiser","keeper_greatsword","dead_tide_crossbow","dead_tide_bruiser","brute_female"})
   {
    var f=new Fixture(key);Check(f.Ensure(),"blocked excluded fixture ready");int clones=UO.Instantiated;
    Check(RepairBlocked(f)==null&&UO.Instantiated==clones,"excluded weapon recoil cannot clone "+key);

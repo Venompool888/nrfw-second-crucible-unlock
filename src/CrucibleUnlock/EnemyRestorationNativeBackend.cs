@@ -36,9 +36,9 @@ namespace CrucibleUnlock
         private static bool IsRole(AssetObject a, EnemyAssetRole role) => role switch {
             EnemyAssetRole.View => a.TryCast<EntityViewData>()!=null,
             EnemyAssetRole.Weapon => a.TryCast<EnemyWeaponData>()!=null,
-            EnemyAssetRole.Host => a.TryCast<HumanoidEnemyData>()!=null,
-            EnemyAssetRole.Controller => a.TryCast<HumanoidEnemyAiControllerData>()!=null,
-            EnemyAssetRole.Npc => a.TryCast<NpcHumanoidEnemyData>()!=null,
+            EnemyAssetRole.Host => a.TryCast<HumanoidEnemyData>()!=null || a.TryCast<GenericNpcEntityData>()!=null,
+            EnemyAssetRole.Controller => a.TryCast<HumanoidEnemyAiControllerData>()!=null || a.TryCast<GenericBossAiControllerData>()!=null || a.TryCast<GenericAiControllerData>()!=null,
+            EnemyAssetRole.Npc => a.TryCast<NpcHumanoidEnemyData>()!=null || a.TryCast<NpcGenericData>()!=null,
             _ => false
         };
 
@@ -50,43 +50,76 @@ namespace CrucibleUnlock
             switch(d.Role)
             {
                 case EnemyAssetRole.Host:
-                    var host=a.Cast<HumanoidEnemyData>();
-                    host.ViewData=new AssetRefEntityViewData { Id=new AssetGuid { Value=p.ViewGuid } };
-                    host.IsBoss=false;
+                    if(p.IsGeneric)
+                    {
+                        var ghost=a.Cast<GenericNpcEntityData>();
+                        ghost.ViewData=new AssetRefEntityViewData { Id=new AssetGuid { Value=p.ViewGuid } };
+                        ghost.IsBoss=false;
+                    }
+                    else
+                    {
+                        var host=a.Cast<HumanoidEnemyData>();
+                        host.ViewData=new AssetRefEntityViewData { Id=new AssetGuid { Value=p.ViewGuid } };
+                        host.IsBoss=false;
+                    }
                     break;
                 case EnemyAssetRole.Controller:
-                    var ai=a.Cast<HumanoidEnemyAiControllerData>();
-                    RequireWeapon(p.WeaponGuid);
-                    if(p.OffhandGuid!=0) RequireWeapon(p.OffhandGuid);
-                    ai.Weapon=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.EffectiveMainWeaponGuid } };
-                    ai.OffHandItem=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.EffectiveOffhandWeaponGuid } };
-                    // Preserve template ActionList (Unreachable / Player Is Healing anti-abuse actions).
-                    ai.UnlockActions.Actions=new Il2CppReferenceArray<UnlockActionSelection>(0);
-                    ai.AffixMoveset=new AssetRefAffixMovesetData();
+                    if(p.IsGeneric)
+                    {
+                        if(a.TryCast<HumanoidEnemyAiControllerData>()!=null)
+                            throw new InvalidOperationException("Generic profile received humanoid AI controller: " + p.Key);
+                        var gai=a.Cast<AiControllerData>();
+                        if(gai.UnlockActions!=null)
+                            gai.UnlockActions.Actions=new Il2CppReferenceArray<UnlockActionSelection>(0);
+                        gai.AffixMoveset=new AssetRefAffixMovesetData();
+                    }
+                    else
+                    {
+                        var ai=a.Cast<HumanoidEnemyAiControllerData>();
+                        RequireWeapon(p.WeaponGuid);
+                        if(p.OffhandGuid!=0) RequireWeapon(p.OffhandGuid);
+                        ai.Weapon=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.EffectiveMainWeaponGuid } };
+                        ai.OffHandItem=new AssetRefEnemyWeaponData { Id=new AssetGuid { Value=p.EffectiveOffhandWeaponGuid } };
+                        // Preserve template ActionList (Unreachable / Player Is Healing anti-abuse actions).
+                        ai.UnlockActions.Actions=new Il2CppReferenceArray<UnlockActionSelection>(0);
+                        ai.AffixMoveset=new AssetRefAffixMovesetData();
+                    }
                     break;
                 case EnemyAssetRole.Npc:
-                    var npc=a.Cast<NpcHumanoidEnemyData>();
-                    npc.EntityData=new AssetRefHumanoidEnemyData { Id=new AssetGuid { Value=p.HostGuid } };
-                    npc.ControllerData=new AssetRefHumanoidEnemyAiControllerData { Id=new AssetGuid { Value=p.ControllerGuid } };
-                    npc.ViewDataOverride=new AssetRefEntityViewData { Id=new AssetGuid { Value=p.ViewGuid } };
-                    npc.TeamData=new AssetRefTeamData { Id=new AssetGuid { Value=p.TeamGuid } };
-                    npc.CharacterType=(CharacterType)p.CharacterType; npc.EnemyFaction=(EnemyFaction)p.EnemyFaction;
-                    if(p.CombatStyle>0) npc.EnemyCombatStyle=(Il2Cpp.EnemyCombatStyle)p.CombatStyle;
+                    var npcBase=a.Cast<NpcData>();
+                    if(p.IsGeneric)
+                    {
+                        var gnpc=a.Cast<NpcGenericData>();
+                        gnpc.EntityData=new AssetRefEntityData { Id=new AssetGuid { Value=p.HostGuid } };
+                        gnpc.ControllerData=new AssetRefAiControllerData { Id=new AssetGuid { Value=p.ControllerGuid } };
+                        gnpc.ViewDataOverride=new AssetRefEntityViewData { Id=new AssetGuid { Value=p.ViewGuid } };
+                    }
+                    else
+                    {
+                        var npc=a.Cast<NpcHumanoidEnemyData>();
+                        npc.EntityData=new AssetRefHumanoidEnemyData { Id=new AssetGuid { Value=p.HostGuid } };
+                        npc.ControllerData=new AssetRefHumanoidEnemyAiControllerData { Id=new AssetGuid { Value=p.ControllerGuid } };
+                        npc.ViewDataOverride=new AssetRefEntityViewData { Id=new AssetGuid { Value=p.ViewGuid } };
+                        npc.UseRandomGender=false;
+                    }
+                    npcBase.TeamData=new AssetRefTeamData { Id=new AssetGuid { Value=p.TeamGuid } };
+                    npcBase.CharacterType=(CharacterType)p.CharacterType; npcBase.EnemyFaction=(EnemyFaction)p.EnemyFaction;
+                    if(p.CombatStyle>0) npcBase.EnemyCombatStyle=(Il2Cpp.EnemyCombatStyle)p.CombatStyle;
                     if(p.AdditionalAffixes!=null)
                     {
                         for(int i=0;i<p.AdditionalAffixes.Length;i++) RequireAffix(p.AdditionalAffixes[i]);
-                        npc.AdditionalAffixes=BuildAffixArray(p.AdditionalAffixes);
+                        npcBase.AdditionalAffixes=BuildAffixArray(p.AdditionalAffixes);
                     }
-                    npc.UseRandomGender=false; npc.SpawnRate=new FP { RawValue=0 };
-                    npc.NativeRegions=new Il2CppSystem.Collections.Generic.List<GameplayBalanceRegions>();
+                    npcBase.SpawnRate=new FP { RawValue=0 };
+                    npcBase.NativeRegions=new Il2CppSystem.Collections.Generic.List<GameplayBalanceRegions>();
                     // LootSource is a native value struct projected as a managed class.
                     // Its generated parameterless constructors collide; the getters box
                     // the existing native value, and the setters copy the complete value.
                     var emptyLoot=new Il2CppStructArray<AssetRefLootSourceData>(0);
-                    ClearLoot(npc,"LootCollection",emptyLoot);
-                    ClearLoot(npc,"LootCollectionTwoPlayer",emptyLoot);
-                    ClearLoot(npc,"LootCollectionThreePlayer",emptyLoot);
-                    ClearLoot(npc,"LootCollectionFourPlayer",emptyLoot);
+                    ClearLoot(npcBase,"LootCollection",emptyLoot);
+                    ClearLoot(npcBase,"LootCollectionTwoPlayer",emptyLoot);
+                    ClearLoot(npcBase,"LootCollectionThreePlayer",emptyLoot);
+                    ClearLoot(npcBase,"LootCollectionFourPlayer",emptyLoot);
                     break;
                 case EnemyAssetRole.Weapon:
                     var w=a.Cast<EnemyWeaponData>();
@@ -298,24 +331,49 @@ namespace CrucibleUnlock
             switch(d.Role)
             {
                 case EnemyAssetRole.Host:
-                    var host=a.Cast<HumanoidEnemyData>();
-                    return host.ViewData.Id.Value==p.ViewGuid && !host.IsBoss;
+                    if(p.IsGeneric)
+                    {
+                        var ghost=a.TryCast<GenericNpcEntityData>();
+                        return ghost!=null && ghost.ViewData.Id.Value==p.ViewGuid && !ghost.IsBoss;
+                    }
+                    var host=a.TryCast<HumanoidEnemyData>();
+                    return host!=null && host.ViewData.Id.Value==p.ViewGuid && !host.IsBoss;
                 case EnemyAssetRole.Controller:
-                    var ai=a.Cast<HumanoidEnemyAiControllerData>();
-                    return ai.Weapon.Id.Value==p.EffectiveMainWeaponGuid &&
+                    if(p.IsGeneric)
+                    {
+                        if(a.TryCast<HumanoidEnemyAiControllerData>()!=null) return false;
+                        var gai=a.TryCast<AiControllerData>();
+                        return gai!=null && gai.AffixMoveset.Id.Value==0 &&
+                            (gai.UnlockActions?.Actions==null || gai.UnlockActions.Actions.Length==0);
+                    }
+                    var ai=a.TryCast<HumanoidEnemyAiControllerData>();
+                    return ai!=null && ai.Weapon.Id.Value==p.EffectiveMainWeaponGuid &&
                         ai.OffHandItem.Id.Value==p.EffectiveOffhandWeaponGuid && ai.AffixMoveset.Id.Value==0 &&
                         ai.UnlockActions.Actions.Length==0;
                 case EnemyAssetRole.Npc:
-                    var n=a.Cast<NpcHumanoidEnemyData>();
-                    return n.EntityData.Id.Value==p.HostGuid && n.ControllerData.Id.Value==p.ControllerGuid &&
-                        n.EntityDataAssetRef.Id.Value==p.HostGuid && n.ControllerDataAssetRef.Id.Value==p.ControllerGuid &&
-                        n.ViewDataOverride.Id.Value==p.ViewGuid && n.TeamData.Id.Value==p.TeamGuid &&
-                        (int)n.CharacterType==p.CharacterType && (int)n.EnemyFaction==p.EnemyFaction &&
-                        (p.CombatStyle<=0 || (int)n.EnemyCombatStyle==p.CombatStyle) &&
-                        AffixesMatch(n.AdditionalAffixes,p.AdditionalAffixes) &&
-                        !n.UseRandomGender && n.SpawnRate.RawValue==0 && n.NativeRegions!=null && n.NativeRegions.Count==0 &&
-                        EmptyLoot(n.LootCollection) && EmptyLoot(n.LootCollectionTwoPlayer) &&
-                        EmptyLoot(n.LootCollectionThreePlayer) && EmptyLoot(n.LootCollectionFourPlayer);
+                    var nb=a.Cast<NpcData>();
+                    bool identityOk;
+                    if(p.IsGeneric)
+                    {
+                        var gn=a.TryCast<NpcGenericData>();
+                        identityOk=gn!=null && gn.EntityData.Id.Value==p.HostGuid && gn.ControllerData.Id.Value==p.ControllerGuid &&
+                            gn.ViewDataOverride.Id.Value==p.ViewGuid;
+                    }
+                    else
+                    {
+                        var n=a.TryCast<NpcHumanoidEnemyData>();
+                        identityOk=n!=null && n.EntityData.Id.Value==p.HostGuid && n.ControllerData.Id.Value==p.ControllerGuid &&
+                            n.ViewDataOverride.Id.Value==p.ViewGuid && !n.UseRandomGender;
+                    }
+                    return identityOk &&
+                        nb.EntityDataAssetRef.Id.Value==p.HostGuid && nb.ControllerDataAssetRef.Id.Value==p.ControllerGuid &&
+                        nb.TeamData.Id.Value==p.TeamGuid &&
+                        (int)nb.CharacterType==p.CharacterType && (int)nb.EnemyFaction==p.EnemyFaction &&
+                        (p.CombatStyle<=0 || (int)nb.EnemyCombatStyle==p.CombatStyle) &&
+                        AffixesMatch(nb.AdditionalAffixes,p.AdditionalAffixes) &&
+                        nb.SpawnRate.RawValue==0 && nb.NativeRegions!=null && nb.NativeRegions.Count==0 &&
+                        EmptyLoot(nb.LootCollection) && EmptyLoot(nb.LootCollectionTwoPlayer) &&
+                        EmptyLoot(nb.LootCollectionThreePlayer) && EmptyLoot(nb.LootCollectionFourPlayer);
                 case EnemyAssetRole.Weapon:
                     var w=a.Cast<EnemyWeaponData>();
                     if(p.BlockedActions!=null && p.BlockedActions.Length>0 && !WeaponIsPruned(w,p.BlockedActions)) return false;

@@ -228,18 +228,21 @@ namespace CrucibleUnlock
         private static string Label(long guid) => guid == ParryGuid ? "SWORD PARRY" : "SWORD BLOCKED";
         private static bool NeedsReaction(EnemyRestorationProfile p, long guid, EnemyWeaponView weapon)
         {
-            if (p == null) return false;
-            bool shield = p.Key == "keeper_sword_shield_left";
-            bool daggers = p.Key == "inquisitor_double_daggers";
-            bool curved = p.Key == "dead_tide_curved_sword";
-            bool greatCurved = p.Key == "dead_tide_great_curved_sword";
-            if (!shield && !daggers && !curved && !greatCurved) return false;
+            if (p == null || p.IsGeneric) return false;
+            long canonical = p.Key switch
+            {
+                "keeper_sword_shield_left" => 717510086814971040L,
+                "inquisitor_double_daggers" => 1552071003108639402L,
+                "dead_tide_curved_sword" => 4091733801493987324L,
+                "dead_tide_great_curved_sword" => 1969620323811017082L,
+                "inquisitor_staff" => 1394824603177888154L,
+                "duelist_rapier" => 2394601029858631339L,
+                "cave_greathammer" => 2556205555541014452L,
+                _ => 0L
+            };
+            if (canonical == 0L) return false;
             if (guid == ParryGuid) return true;
-            // Direct Weapon.RecoilReaction in shipped QDB 22928553 (and T-038 private daggers override).
-            long canonical = shield ? 717510086814971040L
-                : daggers ? 1552071003108639402L
-                : curved ? 4091733801493987324L
-                : 1969620323811017082L;
+            // Direct Weapon.RecoilReaction in shipped QDB 22928553 (and T-038/T-040 private reaction overrides).
             return guid == BlockedGuid && p.WeaponGuid == canonical && weapon.WeaponData.Id.Value == canonical;
         }
         private static void VerifyTemplate(TimelineActionView template, long guid)

@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-040](T-040.md) | [#72](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/72) | feature | P1 | third-trial | 第三试炼改版为 7 房双怪搭配并新增 4 种未放出敌人（共 14 种，Crucible Unlock 0.11.0） |
 
 ## 测试中（0）
 

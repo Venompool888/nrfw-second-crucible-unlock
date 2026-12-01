@@ -30,8 +30,11 @@ namespace CrucibleUnlock
             {
                 var p = result.Profiles[i];
                 if (p == null || string.IsNullOrWhiteSpace(p.Key) || !keys.Add(p.Key) || p.NpcTemplateGuid <= 0 ||
-                    p.HostTemplateGuid <= 0 || p.ControllerTemplateGuid <= 0 || p.ViewTemplateGuid <= 0 || p.WeaponGuid <= 0 || p.PrefabGuid == null)
+                    p.HostTemplateGuid <= 0 || p.ControllerTemplateGuid <= 0 || p.ViewTemplateGuid <= 0 ||
+                    (!p.IsGeneric && p.WeaponGuid <= 0) || p.PrefabGuid == null)
                     throw new InvalidOperationException("Enemy restoration profile is invalid or duplicated.");
+                if (p.IsGeneric && (p.WeaponGuid != 0 || p.OffhandGuid != 0 || p.HasPrivateWeapon || p.CostumeSourceViewGuid != 0))
+                    throw new InvalidOperationException("Generic enemy profile cannot configure weapons or costume override: " + p.Key);
                 if (p.UsesOffhandPrivateWeapon && p.OffhandGuid <= 0)
                     throw new InvalidOperationException("Offhand private weapon requires OffhandGuid: " + p.Key);
                 p.Index = i;
@@ -58,6 +61,7 @@ namespace CrucibleUnlock
     {
         [JsonPropertyName("key")] public string Key { get; set; }
         [JsonPropertyName("label")] public string Label { get; set; }
+        [JsonPropertyName("is_generic")] public bool IsGeneric { get; set; }
         [JsonPropertyName("npc_template_guid")] public long NpcTemplateGuid { get; set; }
         [JsonPropertyName("host_template_guid")] public long HostTemplateGuid { get; set; }
         [JsonPropertyName("controller_template_guid")] public long ControllerTemplateGuid { get; set; }

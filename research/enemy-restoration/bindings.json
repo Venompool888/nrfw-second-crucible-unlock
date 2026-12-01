@@ -419,6 +419,155 @@
         "m_data2": 6515899690775579354
       },
       "previous_r8_prefab_name": "deadTideBruiserGreatAxeAViewVariant"
+    },
+    {
+      "key": "inquisitor_staff",
+      "label": "法杖审判者",
+      "npc_template_guid": 1084336240379028843,
+      "npc_template_name": "npcHumanoidHalberdFighterA_DONOTUSE",
+      "weapon_guid": 1394824603177888154,
+      "weapon_name": "inquisitorStaffData",
+      "offhand_guid": 0,
+      "offhand_name": null,
+      "character_type": 31,
+      "enemy_faction": 32768,
+      "combat_style": 2,
+      "additional_affixes": [
+        4117339451090158496,
+        571274165546956218,
+        2285884441561521551,
+        4206116031543986510
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageDefault",
+        "enemyAffixPoiseDamage1VeryLight",
+        "enemyAffixHealthRanged",
+        "enemyAffixArmorCloth"
+      ],
+      "parried_hit_reaction_guid": 2122162585542657617,
+      "recoil_reaction_guid": 1496781608746759672,
+      "view_template_guid": 119240058291119044,
+      "costume_source_view_guid": 1179561040136451724,
+      "prefab_guid": {
+        "m_data1": 15714284881407679963,
+        "m_data2": 17268177040639563928
+      },
+      "prefab_name": "humanoidEnemyViewBase",
+      "presentation_note": "未放出法杖审判者（inquisitorStaffData 10/10 动作 + 74/74 音效宿主）；官方 inquisitorViewData 审判者长袍；补接 13 轨弹反/格挡反应",
+      "blocked_actions": [],
+      "blocked_action_names": [],
+      "host_template_guid": 1508770382251668049,
+      "controller_template_guid": 3735771363204133609
+    },
+    {
+      "key": "duelist_rapier",
+      "label": "刺剑决斗者",
+      "npc_template_guid": 3530714546651076487,
+      "npc_template_name": "npcDuelist",
+      "weapon_guid": 2394601029858631339,
+      "weapon_name": "risenRapierData",
+      "offhand_guid": 0,
+      "offhand_name": null,
+      "character_type": 21,
+      "enemy_faction": 32768,
+      "combat_style": 1,
+      "additional_affixes": [
+        4117339451090158496,
+        2216414519237540162,
+        3736894267327662761
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageDefault",
+        "enemyAffixPoiseDamage2Light",
+        "enemyAffixArmorLeather"
+      ],
+      "parried_hit_reaction_guid": 2122162585542657617,
+      "recoil_reaction_guid": 1496781608746759672,
+      "view_template_guid": 2068748903748226794,
+      "costume_source_view_guid": 0,
+      "prefab_guid": {
+        "m_data1": 15714284881407679963,
+        "m_data2": 17268177040639563928
+      },
+      "prefab_name": "humanoidEnemyViewBase",
+      "presentation_note": "未放出刺剑决斗者（npcDuelist + risenRapierData 7/7 动作 + 独占 duelist 套装）；CharacterType=21 保障发声；补接 13 轨弹反/格挡反应",
+      "blocked_actions": [],
+      "blocked_action_names": [],
+      "host_template_guid": 1508770382251668049,
+      "controller_template_guid": 3042553410042274103
+    },
+    {
+      "key": "cave_greathammer",
+      "label": "洞窟双手重锤手",
+      "npc_template_guid": 2560689218566558532,
+      "npc_template_name": "npcTempEnemyCaves",
+      "weapon_guid": 2556205555541014452,
+      "weapon_name": "enemyGreatHammerDData",
+      "offhand_guid": 0,
+      "offhand_name": null,
+      "character_type": 21,
+      "enemy_faction": 16384,
+      "combat_style": 1,
+      "additional_affixes": [
+        3218236718236891113,
+        810518737393086215,
+        1516907837436069122
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageHeavy",
+        "enemyAffixPoiseDamage3Medium",
+        "enemyAffixArmorPlate"
+      ],
+      "parried_hit_reaction_guid": 2122162585542657617,
+      "recoil_reaction_guid": 1496781608746759672,
+      "view_template_guid": 2052555454811022408,
+      "costume_source_view_guid": 0,
+      "prefab_guid": {
+        "m_data1": 15714284881407679963,
+        "m_data2": 17268177040639563928
+      },
+      "prefab_name": "humanoidEnemyViewBase",
+      "presentation_note": "未放出洞窟双手重锤手（npcTempEnemyCaves + enemyGreatHammerDData 7/7 动作 + 独占 brokenVows 护甲套）；CharacterType=21 保障发声；补接 13 轨弹反/格挡反应",
+      "blocked_actions": [],
+      "blocked_action_names": [],
+      "host_template_guid": 1698508927967870962,
+      "controller_template_guid": 2196048538720297594
+    },
+    {
+      "key": "brute_female",
+      "label": "未放出女巨汉",
+      "is_generic": true,
+      "npc_template_guid": 3849849111957931604,
+      "npc_template_name": "DONT_USE_npcBruteFemale",
+      "weapon_guid": 0,
+      "weapon_name": null,
+      "offhand_guid": 0,
+      "offhand_name": null,
+      "character_type": 17,
+      "enemy_faction": 16384,
+      "combat_style": 1,
+      "additional_affixes": [
+        3218236718236891113,
+        810518737393086215,
+        1516907837436069122
+      ],
+      "additional_affix_names": [
+        "enemyAffixDamageHeavy",
+        "enemyAffixPoiseDamage3Medium",
+        "enemyAffixArmorPlate"
+      ],
+      "view_template_guid": 722855385675698443,
+      "costume_source_view_guid": 0,
+      "prefab_guid": {
+        "m_data1": 2090833705053520034,
+        "m_data2": 17456112370602684554
+      },
+      "prefab_name": "bruteFemaleBaseVariant",
+      "presentation_note": "未放出女巨汉（DONT_USE_npcBruteFemale 非人形 Generic 架构 + bruteFemaleBaseVariant 独立模型/51 ActionViews/9 招式 + 原生 femaleBrute 语音库）",
+      "blocked_actions": [],
+      "blocked_action_names": [],
+      "host_template_guid": 2861391700730333396,
+      "controller_template_guid": 2406765753239997552
     }
   ]
 }

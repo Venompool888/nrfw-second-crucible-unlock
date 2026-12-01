@@ -3,7 +3,7 @@ using CrucibleUnlock;
 int checks = 0;
 void Check(bool ok, string detail) { checks++; if (!ok) throw new Exception(detail); }
 var catalog = EnemyRestorationCatalog.Load();
-Check(catalog.Profiles.Length == 10, "embedded catalog must supply all approved enemies");
+Check(catalog.Profiles.Length == 14, "embedded catalog must supply all approved enemies");
 Check(EnemyRestorationCatalog.DynamicGuid(0) == -4611686018427387904L, "explicit dynamic GUID tag");
 Check(EnemyRestorationCatalog.DynamicGuid(4000000000000000000L) == -611686018427387904L, "large local ID conversion");
 Check(EnemyRestorationRegistration.KeepAction(6, new long[] {7}, new long[] {11}), "good combo retained");
@@ -11,8 +11,8 @@ Check(!EnemyRestorationRegistration.KeepAction(11, Array.Empty<long>(), new long
 Check(!EnemyRestorationRegistration.KeepAction(6, new long[] {11}, new long[] {11}), "bad required combo removes entry");
 var backend = new MemoryBackend();
 var definitions = EnemyRestorationRegistration.Register(catalog, backend);
-Check(definitions.Count == 45, "all roles really registered, including five private weapons");
-Check(catalog.Profiles.Count(p => p.HasPrivateWeapon) == 5, "five profiles require private weapons");
+Check(definitions.Count == 64, "all roles really registered, including eight private weapons");
+Check(catalog.Profiles.Count(p => p.HasPrivateWeapon) == 8, "eight profiles require private weapons");
 foreach (var p in catalog.Profiles) {
     var npc = backend.Assets[p.NpcGuid];
     Check(npc.Refs["host"] == p.HostGuid && npc.Refs["controller"] == p.ControllerGuid && npc.Refs["view"] == p.ViewGuid, "NPC connections " + p.Key);
@@ -22,12 +22,17 @@ foreach (var p in catalog.Profiles) {
 }
 Check(catalog.Profiles.All(p => p.AdditionalAffixes == null || !p.AdditionalAffixes.Contains(1088964236333637769L)), "no profile carries FactionRisen");
 Check(!catalog.Profiles[9].AdditionalAffixes.Contains(1369230947554964141L), "dead tide bruiser has no fire infusion");
-Check(catalog.Profiles[5].Key == "inquisitor_double_daggers" && catalog.Profiles[5].WeaponGuid == 1552071003108639402L, "room 6 is inquisitor double daggers");
-Check(catalog.Profiles[0].ParriedHitReactionGuid == 2167118018878239289L && catalog.Profiles[0].RecoilReactionGuid == 2092594356886952694L, "room 1 halberd has parry/recoil reactions");
-Check(catalog.Profiles[5].ParriedHitReactionGuid == 2122162585542657617L && catalog.Profiles[5].RecoilReactionGuid == 1496781608746759672L, "room 6 double daggers has parry/recoil reactions");
-Check(catalog.Profiles[8].WeaponGuid == 4385191011019394010L && catalog.Profiles[8].OffhandGuid == 2933674342037871266L && catalog.Profiles[8].UsesOffhandPrivateWeapon && catalog.Profiles[8].CombatStyle == 2, "room 9 uses knife mainhand and pruned crossbow offhand");
+Check(catalog.Profiles[5].Key == "inquisitor_double_daggers" && catalog.Profiles[5].WeaponGuid == 1552071003108639402L, "profile 5 is inquisitor double daggers");
+Check(catalog.Profiles[0].ParriedHitReactionGuid == 2167118018878239289L && catalog.Profiles[0].RecoilReactionGuid == 2092594356886952694L, "halberd has parry/recoil reactions");
+Check(catalog.Profiles[5].ParriedHitReactionGuid == 2122162585542657617L && catalog.Profiles[5].RecoilReactionGuid == 1496781608746759672L, "double daggers has parry/recoil reactions");
+Check(catalog.Profiles[8].WeaponGuid == 4385191011019394010L && catalog.Profiles[8].OffhandGuid == 2933674342037871266L && catalog.Profiles[8].UsesOffhandPrivateWeapon && catalog.Profiles[8].CombatStyle == 2, "crossbow uses knife mainhand and pruned crossbow offhand");
 Check(catalog.Profiles[3].EnemyFaction == 32768 && catalog.Profiles[4].EnemyFaction == 32768, "keepers use enemy faction");
 Check(catalog.Profiles[0].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[1].CostumeSourceViewGuid == 3921529471912811674L && catalog.Profiles[5].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[7].CostumeSourceViewGuid == 2296993486721618178L, "expected costume source views configured");
+Check(catalog.Profiles[10].Key == "inquisitor_staff" && catalog.Profiles[10].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[10].CombatStyle == 2 && !catalog.Profiles[10].IsGeneric, "T-040 inquisitor_staff configured");
+Check(catalog.Profiles[11].Key == "duelist_rapier" && catalog.Profiles[11].ViewTemplateGuid == 2068748903748226794L && catalog.Profiles[11].CharacterType == 21 && !catalog.Profiles[11].IsGeneric, "T-040 duelist_rapier configured");
+Check(catalog.Profiles[12].Key == "cave_greathammer" && catalog.Profiles[12].ViewTemplateGuid == 2052555454811022408L && catalog.Profiles[12].CharacterType == 21 && !catalog.Profiles[12].IsGeneric, "T-040 cave_greathammer configured");
+Check(catalog.Profiles[13].Key == "brute_female" && catalog.Profiles[13].IsGeneric && catalog.Profiles[13].WeaponGuid == 0 && catalog.Profiles[13].CharacterType == 17 && !catalog.Profiles[13].HasPrivateWeapon, "T-040 brute_female generic profile configured");
+Check(!catalog.Profiles[13].AdditionalAffixes.Contains(4414630792612860875L), "brute_female omits PrisonnerBruteBoss affix");
 int originalCount = backend.RegisterCalls;
 EnemyRestorationRegistration.Register(catalog, backend);
 Check(backend.RegisterCalls == originalCount, "initialization repeated without replacing assets");
@@ -43,7 +48,7 @@ EnemyRestorationRegistration.Register(catalog, incomplete);
 incomplete.Assets.Remove(catalog.Profiles[0].NpcGuid);
 int priorWrites = incomplete.RegisterCalls;
 try { EnemyRestorationRegistration.Register(catalog, incomplete); throw new Exception("partial graph accepted"); }
-catch (InvalidOperationException) { Check(incomplete.RegisterCalls == priorWrites && incomplete.Assets.Count == 44, "partial existing graph is left intact, with no repair writes"); }
+catch (InvalidOperationException) { Check(incomplete.RegisterCalls == priorWrites && incomplete.Assets.Count == 63, "partial existing graph is left intact, with no repair writes"); }
 var prepareFailure = new MemoryBackend { FailClone = 4 };
 try { EnemyRestorationRegistration.Register(catalog, prepareFailure); throw new Exception("clone failure swallowed"); }
 catch (InvalidOperationException) { Check(prepareFailure.RegisterCalls == 0 && prepareFailure.Assets.Count == 0, "all graph preparation completes before the first write"); }

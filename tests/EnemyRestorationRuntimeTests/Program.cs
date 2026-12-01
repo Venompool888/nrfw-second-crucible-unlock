@@ -65,7 +65,7 @@ static class Program
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);
         Check(BuildGuard.Checks == 1, "Actual Install invokes build guard");
         Check(EnemyRestorationActionHooks.Installs == 1, "R10: view hooks install within module owner transaction");
-        Check(EnemyRestorationRuntime.Catalog.Profiles.Length == 10, "Actual embedded catalog has all ten profiles");
+        Check(EnemyRestorationRuntime.Catalog.Profiles.Length == 14, "Actual embedded catalog has all fourteen profiles");
         Check(!TrialRepairLog.Hooks.Any(h => h.TargetType == typeof(RuntimeAssetResolutionContext) && h.Method == "Update"),
             "Install must not depend on the uncalled RuntimeAssetResolutionContext.Update hook");
         Check(TrialRepairLog.Hooks.Count(h => h.TargetType == typeof(Il2CppMoon.Playmode.InitializeQuantumAssetDatabase) && h.Method == "InitializeResourceManager") == 1,
@@ -90,10 +90,10 @@ static class Program
         EnemyRestorationViews.LutReady = true; EnemyRestorationWeaponViews.Ready = false; LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationWeaponViews.Calls == 1,
             "R10: character views alone cannot open third route while private weapon wrappers wait");
-        Check(first.m_assetByGuid.Count == 10, "Weapon wrapper wait preserves only the ten completed character views");
+        Check(first.m_assetByGuid.Count == 14, "Weapon wrapper wait preserves only the fourteen completed character views");
         EnemyRestorationWeaponViews.Ready = true; EnemyRestorationKeeperWeaponViews.Ready = false; LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationKeeperWeaponViews.Calls == 1 && EnemyRestorationReactionViews.Calls == 0,
-            "R10: three private wrappers cannot open route before keeper true item root is available");
+            "R10: private wrappers cannot open route before keeper true item root is available");
         EnemyRestorationKeeperWeaponViews.Ready = true; EnemyRestorationReactionViews.Ready = false; LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationReactionViews.Calls == 1,
             "R10: route remains closed until sword parry source clip/timeline is available");
@@ -106,14 +106,14 @@ static class Program
         EnemyRestorationFireVfx.ThrowEnsure = false; EnemyRestorationFireVfx.Ready = true; LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.PumpCalls >= 1,
             "Ready pump activates room3 fire VFX once template loads");
-        Check(first.m_assetByGuid.Count == 15 && first.m_loadedWrappers.Count == 15, "All ten character and five private weapon wrappers available before ready");
+        Check(first.m_assetByGuid.Count == 22 && first.m_loadedWrappers.Count == 22, "All fourteen character and eight private weapon wrappers available before ready");
         var publishedWeapons = EnemyRestorationWeaponViews.LastWeapons;
-        Check(publishedWeapons != null && publishedWeapons.Length == 10 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>
+        Check(publishedWeapons != null && publishedWeapons.Length == 14 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>
             !p.HasPrivateWeapon ? publishedWeapons[i] == null : ReferenceEquals(publishedWeapons[i],simulation.DynamicAssetDB.Assets[p.PrivateWeaponGuid])).All(v=>v),
-            "R10/T-038: weapon publication uses exact five simulation clones; five unmodified weapons are absent");
-        Check(EnemyRestorationViews.LastViews != null && EnemyRestorationViews.LastViews.Length == 10 &&
+            "R10/T-040: weapon publication uses exact eight simulation clones; six unmodified/generic profiles are absent");
+        Check(EnemyRestorationViews.LastViews != null && EnemyRestorationViews.LastViews.Length == 14 &&
             EnemyRestorationViews.LastViews.Select((v,i) => ReferenceEquals(v,simulation.DynamicAssetDB.Assets[EnemyRestorationRuntime.Catalog.Profiles[i].ViewGuid])).All(v=>v),
-            "Ensure receives the exact ten simulation objects rather than Unity-created duplicates");
+            "Ensure receives the exact fourteen simulation objects rather than Unity-created duplicates");
         Check(Publish(simulation) && TrialRepairLog.Messages.Count(m=>m.Contains("SIMULATION VIEWS PUBLISHED")) == 1,
             "Same manager/same pointers republish is idempotent");
         var weakManager=PublishUnobservedManager(); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
@@ -153,7 +153,7 @@ static class Program
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == calls && retired.m_assetByGuid.Count == 0,
             "Resolver identity changes before Ensure: retired context receives no validation or writes");
         LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, racedCurrent) && racedCurrent.m_assetByGuid.Count == 15,
+        Check(EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, racedCurrent) && racedCurrent.m_assetByGuid.Count == 22,
             "Identity race does not permanently disable module; next update readies current resolver");
 
         TrialRepairLog.ResetResourceManager(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Actual reset hook clears readiness synchronously");
@@ -165,7 +165,7 @@ static class Program
         var second = Context(); LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, second), "Resolver swap reads new Core.AssetCtx and waits for LUT");
         EnemyRestorationViews.LutReady = true; LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady && second.m_assetByGuid.Count == 15, "Resolver swap becomes ready with ten character and five weapon wrappers");
+        Check(EnemyRestorationRuntime.CurrentViewsReady && second.m_assetByGuid.Count == 22, "Resolver swap becomes ready with fourteen character and eight weapon wrappers");
         Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY")) == 3, "One ready record for each first/raced/second successful context");
         Use(null); LoaderUpdate(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Loss of active context clears a prior ready flag");
         Use(second); LoaderUpdate(); Check(EnemyRestorationRuntime.CurrentViewsReady, "Current context restoration can retry");
@@ -247,7 +247,7 @@ static class Program
         var standaloneContext=Context();
         typeof(EnemyRestorationRuntime).GetMethod("AfterSimulationInit",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{standalone});
         LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady&&standaloneContext.m_assetByGuid.Count==15&&standalone.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==0,
+        Check(EnemyRestorationRuntime.CurrentViewsReady&&standaloneContext.m_assetByGuid.Count==22&&standalone.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==0,
             "Actual standalone AfterSimulationInit publishes registered views without requiring third-trial storage");
         EnemyRestorationRuntime.StopWithoutUnityReads();
         Check(missingPumps == 0, "Actual runtime must expose the loader-driven PumpCurrentViews entry");

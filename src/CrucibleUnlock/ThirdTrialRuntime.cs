@@ -17,8 +17,10 @@ namespace CrucibleUnlock
         internal static void Install()
         {
             _catalog=ThirdTrialCatalog.LoadEmbedded();
-            if(!_catalog.Stages.Select(x=>x.ProfileKey).SequenceEqual(EnemyRestorationRuntime.Catalog.Profiles.Select(x=>x.Key)))
-                throw new InvalidOperationException("Third trial profile order does not match restored catalog.");
+            var stageKeys=_catalog.Stages.SelectMany(x=>x.AllProfileKeys).ToArray();
+            var catalogKeys=EnemyRestorationRuntime.Catalog.Profiles.Select(x=>x.Key).ToArray();
+            if(stageKeys.Length!=catalogKeys.Length || !new HashSet<string>(stageKeys,StringComparer.Ordinal).SetEquals(catalogKeys))
+                throw new InvalidOperationException("Third trial profile set does not match restored catalog.");
             var owner=new PatchOwner("NRFW.CrucibleUnlock.ThirdTrialRuntime");
             try
             {
@@ -60,7 +62,9 @@ namespace CrucibleUnlock
                 EnsurePlaylist(__0);
                 EnemyRestorationRuntime.PublishSimulationViews(__0, requireStorage: true);
                 ReadyStorages.Add(__0.InstanceDataStorage.Pointer);
-                TrialRepairLog.Write("[third-trial] SIMULATION READY: 10 profiles, 10 private behavior trees, default NPC blocks, 10 distinct arenas + native reward; source="+ThirdTrialPolicy.PlaylistGuid);
+                TrialRepairLog.Write("[third-trial] SIMULATION READY: " + EnemyRestorationRuntime.Catalog.Profiles.Length +
+                    " profiles, " + EnemyRestorationRuntime.Catalog.Profiles.Length + " private behavior trees, default NPC blocks, " +
+                    _catalog.Stages.Length + " dual-enemy arenas + native reward; source=" + ThirdTrialPolicy.PlaylistGuid);
             }
             catch(Exception error) { Fail("Initialization failed: "+error); }
         }
@@ -118,16 +122,17 @@ namespace CrucibleUnlock
         }
         private static bool MatchesPlaylist(InfiniteDungeonPlaylist p)
         {
+            int stageCount=_catalog.Stages.Length;
             if(p==null || p.Guid.Value!=ThirdTrialPolicy.PlaylistGuid || p.Path!=ThirdTrialPolicy.Path || (int)p.PlaylistType!=1 ||
                 p.SpawnPoint.Id.Value!=ThirdTrialPolicy.SpawnPointGuid || !p.DisableLootDrops || p.DisableHealingItemsUsage ||
-                p.DisableExperienceGain || p.RespiteRoomRange.X!=5 || p.RespiteRoomRange.Y!=5 || p.Entries?.Count!=11) return false;
-            for(int i=0;i<10;i++)
+                p.DisableExperienceGain || p.RespiteRoomRange.X!=5 || p.RespiteRoomRange.Y!=5 || p.Entries?.Count!=stageCount+1) return false;
+            for(int i=0;i<stageCount;i++)
             {
                 var e=p.Entries[i]; var s=_catalog.Stages[i];
                 if(e.RandomizedFromType || (int)e.FloorType!=2 || e.SpecificFloor.Id.Value!=s.FloorGuid || e.Nuggets==null || e.Nuggets.Length!=s.EntryNuggetGuids.Length) return false;
                 for(int j=0;j<e.Nuggets.Length;j++) if(e.Nuggets[j].Id.Value!=s.EntryNuggetGuids[j]) return false;
             }
-            return p.Entries[10].RandomizedFromType && (int)p.Entries[10].FloorType==4;
+            return p.Entries[stageCount].RandomizedFromType && (int)p.Entries[stageCount].FloorType==4;
         }
         internal static bool IsFrameReady(Frame frame)
         {
