@@ -23,10 +23,11 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（21）
+## 已合入（22）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-035](T-035.md) | [#62](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/62) | bug | P2 | necromancy | 随从召出后先出现在地面下（Necromancy 0.26.2，待试玩验证） | PR #64 |
 | [T-034](T-034.md) | [#61](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/61) | bug | P1 | 启动 | PR #55 合测包在献祭辅助方法预编译时退出（Necromancy 0.26.1 / Crucible Unlock 0.10.3，待试玩验证） | PR #55 |
 | [T-031](T-031.md) | [#54](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/54) | bug | P2 | necromancy | 活随从短暂失去幽魂外观（Necromancy 0.26.1 / Crucible Unlock 0.10.3，待试玩验证） | PR #55 |
 | [T-033](T-033.md) | [#57](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/57) | bug | P2 | broken-vow | 背誓人盾砸地的地面图案淡出后仍会周期扣血（Necromancy 0.26.1 / Crucible Unlock 0.10.3，待试玩验证） | PR #55 |

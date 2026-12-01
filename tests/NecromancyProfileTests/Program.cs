@@ -13,6 +13,26 @@ internal static class Program
 
     private static int Main()
     {
+        Run("teleport landing rejects a lower floor while allowing an ordinary step", () =>
+        {
+            const long ownerY = 40 * S;
+            Assert(!NecromancyPolicy.NeedsMinionLandingCorrection(ownerY - 3 * S / 4, ownerY), "ordinary step");
+            Assert(NecromancyPolicy.NeedsMinionLandingCorrection(ownerY - 3 * S / 4 - 1, ownerY), "drop past the floor band");
+            Assert(NecromancyPolicy.NeedsMinionLandingCorrection(ownerY - 5 * S, ownerY), "lower map level");
+            Assert(!NecromancyPolicy.NeedsMinionLandingCorrection(ownerY + S, ownerY), "native landing above the owner");
+        });
+        Run("floor correction requires a supported owner and a nearby level hit", () =>
+        {
+            const long ownerY = -40 * S;
+            Assert(NecromancyPolicy.IsOwnerOnMinionLandingFloor(ownerY, ownerY - S / 4), "feet close to floor");
+            Assert(!NecromancyPolicy.IsOwnerOnMinionLandingFloor(ownerY, ownerY - S / 4 - 1), "airborne owner");
+            Assert(!NecromancyPolicy.IsOwnerOnMinionLandingFloor(ownerY, ownerY + S / 2), "surface above the owner's feet");
+            Assert(NecromancyPolicy.IsMinionLandingOnOwnerLevel(ownerY - 3 * S / 4, ownerY), "stairs below the owner");
+            Assert(NecromancyPolicy.IsMinionLandingOnOwnerLevel(ownerY + 3 * S / 4, ownerY), "stairs above the owner");
+            Assert(!NecromancyPolicy.IsMinionLandingOnOwnerLevel(ownerY - S, ownerY), "lower floor");
+            Assert(!NecromancyPolicy.IsMinionLandingOnOwnerLevel(ownerY + S, ownerY), "overhead platform");
+        });
+
         // ---- parser ----
         Run("all fields parse with invariant decimals and any key case", () =>
         {

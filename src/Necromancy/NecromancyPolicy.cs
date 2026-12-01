@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.1";
+        internal const string Version = "0.26.2";
 
         // ---- T-013 round 2: spacing rings ------------------------------------------------------------------
         // Native GetFormationPosition (0x05B4AF40, public 22928553): the follow point is the owner position plus
@@ -331,6 +331,18 @@ namespace Necromancy
 
         // The shipped raise data has no minion lifetime; this is the plugin's default (0 = unlimited).
         internal const int DefaultMinionLifetimeSeconds = 600;   // maintainer 2026-11-26: 120 s was too short for boss rush
+
+        internal const long MinionLandingFloorBand = 3L << 14; // 0.75 m in 16.16
+        internal const long MinionLandingOwnerFootTolerance = 1L << 14;
+
+        internal static bool NeedsMinionLandingCorrection(long targetY, long ownerY) =>
+            ownerY - targetY > MinionLandingFloorBand;
+
+        internal static bool IsOwnerOnMinionLandingFloor(long ownerY, long floorY) =>
+            System.Math.Abs(ownerY - floorY) <= MinionLandingOwnerFootTolerance;
+
+        internal static bool IsMinionLandingOnOwnerLevel(long hitY, long floorY) =>
+            System.Math.Abs(hitY - floorY) <= MinionLandingFloorBand;
 
         // RaiseMinionActionData.MaxDistanceBeforeTeleport ships as 20 m; minions farther than that snap back to the
         // player. Maintainer 2026-11-26: at least 3x. <= 0 or NaN keeps the shipped value; capped at 50x.

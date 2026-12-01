@@ -1325,6 +1325,8 @@ namespace Necromancy
 
         private static unsafe void BeforeRaisedUpdate(Frame __0)
         {
+            _simFrame = null;
+            MinionLandingCorrections.Clear();
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
             bool holdTeleports = !_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange);
             try
@@ -2076,7 +2078,8 @@ namespace Necromancy
         // Which native branch fired (static analysis T-011): far = 3D owner distance > comp.MaxDistanceBeforeTeleport;
         // height = |dy| > 3 m and horizontal > comp.FollowStartDistance; stuck = StuckDuration >= 3 s (not yet reset
         // when the event is raised). Read-only.
-        private static unsafe string ClassifyTeleport(EntityRef minion, Il2CppPhoton.Deterministic.FPVector3 from)
+        private static unsafe string ClassifyTeleport(EntityRef minion, Il2CppPhoton.Deterministic.FPVector3 from,
+            Il2CppPhoton.Deterministic.FPVector3 nativeTarget, Il2CppPhoton.Deterministic.FPVector3 landing)
         {
             var f = _simFrame;
             if (f == null || !EntityRefExtensions.Has<RaisedMinionComponent>(minion, f)) return "state=?";
@@ -2096,7 +2099,8 @@ namespace Necromancy
                 else if (branch != "stuck" && Math.Abs(dy) > 3.0 && dh > start) branch = "height";
                 where = " offFollowWithinRange=" + OffFollowWithinRange(comp, d3) +
                         " ownerDist=" + d3.ToString("0.#") + " horiz=" + dh.ToString("0.#") + " dy=" + dy.ToString("0.#") +
-                        " max=" + maxD.ToString("0.#") + " followStart=" + start.ToString("0.#");
+                        " max=" + maxD.ToString("0.#") + " followStart=" + start.ToString("0.#") +
+                        FormattableString.Invariant($" nativeTargetDy={(nativeTarget.Y.RawValue - owner.Y.RawValue) / 65536.0:0.##}m landedDy={(landing.Y.RawValue - owner.Y.RawValue) / 65536.0:0.##}m");
             }
             return "branch=" + branch + " stuck=" + (comp->StuckDuration.RawValue / 65536.0).ToString("0.##") +
                    "s following=" + (comp->IsFollowing.Value != 0) + where;
@@ -2107,12 +2111,14 @@ namespace Necromancy
         private static readonly Dictionary<ulong, long> LastTeleportLog = new();
         private static int _teleportLogs;
 
-        private static void AfterMinionTeleported(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1, Il2CppPhoton.Deterministic.FPVector3 __2)
+        private static void AfterMinionTeleported(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1,
+            Il2CppPhoton.Deterministic.FPVector3 __2, EventRaisedMinionTeleported __result)
         {
             try
             {
                 FirstHit(ref _minionTeleportedHit, nameof(AfterMinionTeleported));
                 if (!_enabled) return;
+                string landingMode = ApplyMinionLanding(_simFrame, __0, __1, __2, __result, out var landing);
                 long now = Environment.TickCount64;
                 lock (LastTeleportLog)
                 {
@@ -2120,11 +2126,12 @@ namespace Necromancy
                     LastTeleportLog[__0.Raw] = now;
                 }
                 if (Interlocked.Increment(ref _teleportLogs) > 400) return;
-                double d = NecromancyPolicy.DistanceRaw(__1.X.RawValue, __1.Y.RawValue, __1.Z.RawValue, __2.X.RawValue, __2.Y.RawValue, __2.Z.RawValue);
+                double d = NecromancyPolicy.DistanceRaw(__1.X.RawValue, __1.Y.RawValue, __1.Z.RawValue, landing.X.RawValue, landing.Y.RawValue, landing.Z.RawValue);
                 Minions[__0.Raw] = Environment.TickCount64;
                 string state;
-                try { state = ClassifyTeleport(__0, __1); } catch (Exception ce) { state = "state=ERR " + ce.GetType().Name; }
-                Write("minion TELEPORTED entity=" + __0.Raw + " " + NecromancyPolicy.EntityLabel(__0.Raw) + " moved=" + d.ToString("0.#") + " m " + state);
+                try { state = ClassifyTeleport(__0, __1, __2, landing); } catch (Exception ce) { state = "state=ERR " + ce.GetType().Name; }
+                Write("minion TELEPORTED entity=" + __0.Raw + " " + NecromancyPolicy.EntityLabel(__0.Raw) + " moved=" + d.ToString("0.#") + " m " + state +
+                    " landing=" + landingMode);
             }
             catch (Exception e) { Error("teleport-log", e); }
         }
@@ -2442,6 +2449,8 @@ namespace Necromancy
 
         private static void AfterRaisedUpdate(Frame __0)
         {
+            _simFrame = null;
+            FinishMinionLandings(__0);
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
             try
             {
