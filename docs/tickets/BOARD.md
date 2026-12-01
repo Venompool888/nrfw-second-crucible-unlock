@@ -18,10 +18,11 @@
 
 ## 测试中（0）
 
-## 已合入（13）
+## 已合入（14）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-019](T-019.md) | [#28](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/28) | task | P1 | workflow | 统一工程基建与离线验证门禁（`NRFWMods.sln`、`Directory.Build.props`、无哈希 `verify-local.ps1`、纯逻辑 CI） | PR #30 · `e1b0758` |
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；0.2.0 已试玩，0.3.0 修方块伪影待复测） | PR #34 · `710acf3` |
 | [T-013](T-013.md) | [#17](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/17) | feature | P2 | necromancy | 召唤物分档行为配置 + 随从间距环与助战传送（Necromancy 0.24.0；测试版 0.22.0-t013.2 已安装未试玩，合入版待试玩验证） | PR #22 · `c055932` |
 | [T-025](T-025.md) | [#42](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/42) | feature | P2 | necromancy | Boss 符文进附魔商店，可镶到任何武器（盾牌除外）以及治疗宝典、死灵法典（Necromancy 0.23.0；测试版 0.22.0-t025.5 已试玩，合入版待试玩验证） | PR #43 · `eb859ec` |

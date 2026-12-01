@@ -1,5 +1,8 @@
 # Version history
 
+## Build infrastructure — 2026-12-01
+
+- T-019: `NRFWMods.sln` builds all 35 projects; `Directory.Build.props` holds the shared compile settings and stamps `GitBranch` / `GitCommit` assembly metadata. `verify-local.ps1` finds `./.dotnet/dotnet.exe` by itself and no longer runs the release-package hash gate. `.github/workflows/ci.yml` runs the 25 vendor-free test suites on pushes to `main` and on pull requests. `RitualTemplateDiscoveryTests` and `ThirdTrialPresentationTests` compile again (they lacked `FourthTrialPolicy.cs` since T-027).
 ## NRFW Performance 0.3.0 — 2026-12-01
 
 - T-021: New standalone plugin `NRFWPerformance.dll`. Tier 1 (no visual cost): unlocks the render job worker thread limit, blocks proactive/panic `UnloadUnusedAssets` during active play while free RAM is above `min_free_ram_mb` (1200 MB), guards `LadderData.KickDown` against streamed entities without `PhysicsComponent`, culls particle shadows. Tier 2: `UltraSmart` (default) / `BalancedPro` / `MaxFps` / `Vanilla` presets over `MoonRenderPipelineAsset` with a full vanilla snapshot that is re-captured after `UpdateQualityPreset`.
