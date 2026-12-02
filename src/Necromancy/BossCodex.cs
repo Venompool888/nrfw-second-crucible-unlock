@@ -36,7 +36,6 @@ namespace Necromancy
             internal BossCodexState Codex;
             internal WeaponStaticDataAsset Item;
             internal LocalizedMessage NameMsg;
-            internal bool ItemListed;
         }
 
         // Clones Tome of Healing into an independent off-hand Necromancy Codex with empty CraftingIngredients
@@ -236,8 +235,7 @@ namespace Necromancy
 
                     ctx.m_assetByGuid.Add(codexGuid, codex.Item);
                     ctx.m_loadedWrappers.Add(codexGuid, cloned);
-                    ctx.m_allAssets.Add(codex.Item);
-                    _bossCodexView.ItemListed = true;
+                    RegisterBossListAsset(ctx, codex.Item);
                     VerifyBossWrapper(ctx, codexGuid, cloned, codex.Item);
                     codex.ViewReady = true;
                     Write("codex VIEW READY item TryFindWrapperImpl verified");
@@ -316,7 +314,7 @@ namespace Necromancy
                 _bossCodexView.Codex.ArmamentViewMapped = false;
             }
             if (ctx != null && _bossCodexView != null)
-                RemoveBossWrapper(ctx, _bossCodexView.Codex.Item, _bossCodexView.Item, _bossCodexView.ItemListed);
+                RemoveBossWrapper(ctx, _bossCodexView.Codex.Item, _bossCodexView.Item);
             try
             {
                 if (_bossCodexView?.NameMsg != null) UnityObject.Destroy(_bossCodexView.NameMsg);

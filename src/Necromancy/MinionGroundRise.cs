@@ -109,6 +109,8 @@ namespace Necromancy
         {
             while (PendingSimRises.TryDequeue(out _)) { }
             ActiveSimRises.Clear();
+            _riseImmunityFailed = false;
+            _riseAiPauseFailed = false;
             PendingVisualRises.Clear();
             _riseVisualResetPending = true;
         }
@@ -124,6 +126,7 @@ namespace Necromancy
         private static void ResetMinionGroundRiseVisuals()
         {
             _riseVisualResetPending = false;
+            _riseSoundFailed = false;
             MinionGroundRisePolicy.ClearActiveVisuals(ActiveVisualRises, ActiveMeltPools, UndoRiseOffset, DestroyMeltPool);
             _meltTemplate = null;
             _riseTemplateLogged = false;

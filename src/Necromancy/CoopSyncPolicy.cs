@@ -28,6 +28,7 @@ namespace Necromancy
         AssetPointerIdentity, // dynamic assets compared by object identity (replaced by a snapshot on a late joiner)
         GroundRiseSim,        // restoring immunity and AI needs the local rise record
         GestureReaction,      // LastReaction cooldown and ReactionCycle
+        SummonNpcReplacement, // minion_npc depends on the local resource manager loading the requested asset
     }
 
     internal static class CoopSyncPolicy

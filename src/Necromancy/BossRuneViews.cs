@@ -17,6 +17,8 @@ namespace Necromancy
         private static BossSession _bossViewSession;
         private static readonly Dictionary<long, BossView> BossViews = new();
         private static readonly HashSet<long> BossViewFailures = new();
+        private static readonly Dictionary<long, (int Index, IntPtr DataPointer)> BossListSlots = new();
+        private static IntPtr _bossAssetList;
         private static bool _bossViewWaitLogged;
 
         private sealed class BossView
@@ -24,7 +26,6 @@ namespace Necromancy
             internal BossRune Rune;
             internal HeroRuneDataAsset Item;
             internal RaiseMinionActionDataAsset Action;
-            internal bool ItemListed, ActionListed;
             internal LocalizedMessage NameMsg;
         }
 
@@ -44,7 +45,9 @@ namespace Necromancy
             BossViews.Clear();
             BossViewFailures.Clear();
             _bossOrderCount = 0;
+            _bossOrderFailed = false;
             _bossNameCount = 0;
+            _bossNameFailed = false;
             _bossNameWaitLogged = false;
             _bossCodexViewFailed = false;
             _bossCodexWaitLogged = false;
@@ -237,10 +240,8 @@ namespace Necromancy
             ctx.m_assetByGuid.Add(a, rune.Action);
             ctx.m_loadedWrappers.Add(i, view.Item);
             ctx.m_loadedWrappers.Add(a, view.Action);
-            ctx.m_allAssets.Add(rune.Item);
-            view.ItemListed = true;
-            ctx.m_allAssets.Add(rune.Action);
-            view.ActionListed = true;
+            RegisterBossListAsset(ctx, rune.Item);
+            RegisterBossListAsset(ctx, rune.Action);
             VerifyBossWrapper(ctx, i, view.Item, rune.Item);
             VerifyBossWrapper(ctx, a, view.Action, rune.Action);
         }
@@ -252,20 +253,42 @@ namespace Necromancy
                 throw new InvalidOperationException("wrapper readback failed " + BossId(guid.Value));
         }
 
+        private static void RegisterBossListAsset(RuntimeAssetResolutionContext ctx, AssetObject data)
+        {
+            var assets = ctx.m_allAssets;
+            if (_bossAssetList != assets.Pointer)
+            {
+                BossListSlots.Clear();
+                _bossAssetList = assets.Pointer;
+            }
+            long guid = data.Guid.Value;
+            if (BossListSlots.TryGetValue(guid, out var slot) && slot.Index < assets.Count &&
+                assets[slot.Index]?.Pointer == slot.DataPointer)
+            {
+                assets[slot.Index] = data;
+                BossListSlots[guid] = (slot.Index, data.Pointer);
+                return;
+            }
+            int index = assets.Count;
+            assets.Add(data);
+            BossListSlots[guid] = (index, data.Pointer);
+        }
+
         private static void RemoveBossView(RuntimeAssetResolutionContext ctx, BossView view)
         {
-            RemoveBossWrapper(ctx, view.Rune.Item, view.Item, view.ItemListed);
-            RemoveBossWrapper(ctx, view.Rune.Action, view.Action, view.ActionListed);
+            RemoveBossWrapper(ctx, view.Rune.Item, view.Item);
+            RemoveBossWrapper(ctx, view.Rune.Action, view.Action);
             if (view.NameMsg != null) { UnityObject.Destroy(view.NameMsg); view.NameMsg = null; }
         }
 
-        private static void RemoveBossWrapper(RuntimeAssetResolutionContext ctx, AssetObject data, AssetBase wrapper, bool listed)
+        // Retire only the GUID lookups. Keep the non-null data in its list slot: removing it shifts
+        // CrucibleUnlock's cached ListIndex values for later entries. Registration can reuse that slot.
+        private static void RemoveBossWrapper(RuntimeAssetResolutionContext ctx, AssetObject data, AssetBase wrapper)
         {
             if (wrapper == null) return;
             var guid = data.Guid;
             if (ctx.m_loadedWrappers.TryGetValue(guid, out var old) && old?.Pointer == wrapper.Pointer) ctx.m_loadedWrappers.Remove(guid);
             if (ctx.m_assetByGuid.TryGetValue(guid, out var asset) && asset?.Pointer == data.Pointer) ctx.m_assetByGuid.Remove(guid);
-            if (listed) ctx.m_allAssets.Remove(data);
             UnityObject.Destroy(wrapper);
         }
 

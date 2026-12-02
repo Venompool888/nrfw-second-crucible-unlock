@@ -406,7 +406,7 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Collections + "Dictionary`2", "Add", "Void", false, "!0,!1"),
     (Collections + "Dictionary`2", "Remove", "System.Boolean", false, "!0"),
     (Collections + "List`1", "Add", "Void", false, "!0"),
-    (Collections + "List`1", "Remove", "System.Boolean", false, "!0"),
+    (Collections + "List`1", "set_Item", "Void", false, "System.Int32,!0"),
     ("UnityEngine.Object", "Instantiate", "!!0", true, "!!0"),
     ("UnityEngine.Object", "Destroy", "Void", true, "UnityEngine.Object"),
     ("UnityEngine.Object", "set_hideFlags", "Void", false, "UnityEngine.HideFlags"),
