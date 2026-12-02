@@ -112,7 +112,7 @@ namespace CrucibleUnlock
             {
                 _versionLabelMixed = build.Mixed;
                 _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, build.Commit, build.Dirty, build.Line, build.Mixed);
-                LoggerInstance.Msg($"[version-label] shown text={_versionLabelText}");
+                LoggerInstance.Msg($"[version-label] enabled text={_versionLabelText}");
             }
             else
             {

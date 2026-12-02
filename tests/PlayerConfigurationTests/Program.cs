@@ -29,8 +29,9 @@ internal static class Program
         {
             var mod = Initialize();
             Equal("show_version_label,boss_trace_drop_amount", string.Join(",", MelonPreferences.Registered));
-            Assert(mod.LoggerInstance.Messages.Any(message => message.StartsWith("[version-label] shown text=NRFW ")),
-                "version label should be shown by default");
+            var labelLog = mod.LoggerInstance.Messages.Single(message => message.StartsWith("[version-label]"));
+            Assert(labelLog.StartsWith("[version-label] enabled text=NRFW "),
+                "initialization should report the label enabled, not shown");
         });
         Run("version label can be disabled", () =>
         {

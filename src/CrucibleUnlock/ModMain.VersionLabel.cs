@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace CrucibleUnlock;
@@ -7,31 +8,52 @@ public partial class ModMain
     private GUIContent _versionLabelContent;
     private GUIStyle _versionLabelStyle;
     private Vector2 _versionLabelSize;
+    private string _versionLabelCachedText;
+    private bool _versionLabelCachedMixed;
+    private bool _versionLabelShown;
+    private bool _versionLabelGuiWarningLogged;
 
     public override void OnGUI()
     {
         try
         {
-            if (_versionLabelText == null || Event.current.type != EventType.Repaint) return;
-            if (_versionLabelStyle == null)
+            var text = _versionLabelText;
+            if (text == null) return;
+
+            _versionLabelStyle ??= new GUIStyle(GUI.skin.label)
             {
-                var style = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 13,
-                    padding = new RectOffset(6, 6, 3, 3),
-                    wordWrap = false
-                };
-                style.normal.textColor = _versionLabelMixed ? new Color(1f, 0.35f, 0.35f) : Color.white;
-                _versionLabelContent = new GUIContent(_versionLabelText);
-                _versionLabelSize = style.CalcSize(_versionLabelContent);
-                _versionLabelStyle = style;
+                fontSize = 13,
+                padding = new RectOffset(6, 6, 3, 3),
+                wordWrap = false
+            };
+            _versionLabelContent ??= new GUIContent();
+            if (Event.current.type != EventType.Repaint) return;
+
+            var mixed = _versionLabelMixed;
+            if (_versionLabelCachedText != text || _versionLabelCachedMixed != mixed)
+            {
+                _versionLabelContent.text = text;
+                _versionLabelStyle.normal.textColor = mixed ? new Color(1f, 0.35f, 0.35f) : Color.white;
+                _versionLabelSize = _versionLabelStyle.CalcSize(_versionLabelContent);
+                _versionLabelCachedText = text;
+                _versionLabelCachedMixed = mixed;
             }
 
             var rect = new Rect(8, Screen.height - _versionLabelSize.y - 8, _versionLabelSize.x, _versionLabelSize.y);
             GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
                 new Color(0f, 0f, 0f, 0.55f), 0f, 0f);
             GUI.Label(rect, _versionLabelContent, _versionLabelStyle);
+            if (!_versionLabelShown)
+            {
+                _versionLabelShown = true;
+                LoggerInstance.Msg($"[version-label] shown text={text}");
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            if (_versionLabelGuiWarningLogged) return;
+            _versionLabelGuiWarningLogged = true;
+            LoggerInstance.Warning($"[version-label] OnGUI failed: {ex.GetType().Name}");
+        }
     }
 }
