@@ -124,11 +124,15 @@ namespace NRFWExotics
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
                 PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroPlagueWhipView), "OnUpdate",
                     new[] { typeof(float) }, nameof(BeforeHeroPlagueWhipOnUpdate), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.ActionView), "RegisterToParentOwner",
+                    Type.EmptyTypes, nameof(BeforeJawGutterReflect), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.ActionView), "OnInstantiatedFromPool",
+                    Type.EmptyTypes, nameof(BeforeJawGutterReflect), typeof(void));
                 PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.QuantumLocalInputSource), "UpdateRInputQuantumInput",
                     new[] { typeof(Frame) }, nameof(AfterLocalInput), typeof(void));
 
                 _enabled = true;
-                Write("sim hooks installed (6 targets / 7 patches)");
+                Write("sim hooks installed (8 targets / 9 patches)");
             }
             catch (Exception e)
             {

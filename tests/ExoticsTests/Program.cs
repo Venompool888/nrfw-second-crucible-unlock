@@ -47,6 +47,7 @@ internal static class Program
         TestFixedPointBounds();
         TestHealAuraRuneCollisionGuard();
         TestJawGutterAndPlagueWhipRound2();
+        TestActionReferenceRepair();
 
         Console.WriteLine(_failed == 0
             ? $"ALL PASS (ExoticsTests: {_passed}/{_passed})"
@@ -54,16 +55,34 @@ internal static class Program
         return _failed == 0 ? 0 : 1;
     }
 
+    private static void TestActionReferenceRepair()
+    {
+        const long tentacle = 3335164190140140999, spear = 3555732802435110832, dart = 4089414164339768698;
+        var missing = new HashSet<long> { tentacle, spear };
+        bool Exists(long guid) => !missing.Contains(guid);
+        const long other = 3970910828868079020;
+        Check(ExoticsPolicy.IceDartProjectileGuid == dart, "spear donor matches the shipped iceDart event");
+        long[] mixed = { dart, tentacle, dart, spear, other };
+        Check(mixed.Where(id => ExoticsPolicy.ResolveTarget(id, Exists) != 0).SequenceEqual(new[] { dart, dart, other }),
+            "remove only missing spawn targets; preserve survivors and order");
+        Check(ExoticsPolicy.ResolveTarget(spear, Exists, dart) == dart, "replace missing spear target with existing dart");
+        Check(ExoticsPolicy.ResolveTarget(spear, Exists, tentacle) == 0, "reject a dangling replacement");
+        Check(ExoticsPolicy.ResolveTarget(dart, Exists, tentacle) == dart, "do not overwrite an existing target");
+        missing.Remove(tentacle);
+        Check(ExoticsPolicy.ResolveTarget(tentacle, Exists) == tentacle, "restored target is not blacklisted by name or GUID");
+        Check(ExoticsPolicy.ResolveTarget(0, Exists) == 0, "unset spawn target is not an asset");
+    }
+
     private static void TestVersionAndCounts()
     {
-        Check(ExoticsPolicy.Version == "0.1.0-t082.2", "version == 0.1.0-t082.2");
+        Check(ExoticsPolicy.Version == "0.1.0-t082.3", "version == 0.1.0-t082.3");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 8, "8 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 10, "10 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
@@ -180,6 +199,7 @@ internal static class Program
             ("lightShieldBlockData", ExoticsPolicy.LightShieldBlockDataGuid),
             ("iceDart.rune", ExoticsPolicy.IceDartRuneGuid),
             ("iceDart.action", ExoticsPolicy.IceDartActionGuid),
+            ("iceDart.projectile", ExoticsPolicy.IceDartProjectileGuid),
             ("icebolt.rune", ExoticsPolicy.IceboltRuneGuid),
             ("smallShieldParry", ExoticsPolicy.SmallShieldParryActionGuid),
             ("oneHandSharedParry", ExoticsPolicy.OneHandSharedParryActionGuid),

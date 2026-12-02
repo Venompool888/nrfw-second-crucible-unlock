@@ -82,6 +82,9 @@ namespace NRFWExotics
 
                 if (_config.EnableExoticWeapons)
                 {
+                    SanitizeHookSpawns(__0, ExoticsPolicy.JawGutterSkill1Guid);
+                    SanitizeHookSpawns(__0, ExoticsPolicy.JawGutterSkill2Guid);
+                    RepairSpearProjectile(__0);
                     PatchJawGutterPrefix(__0);
                     PatchFrigidSkullPrefix(__0);
                     PatchPlagueWhipPrefix(__0);
@@ -222,6 +225,48 @@ namespace NRFWExotics
         }
 
         // ---- Module A1: Jaw Gutter (991199166842806880) ---------------------------------------
+
+        private static void SanitizeHookSpawns(Frame f, long actionGuid)
+        {
+            var timeline = Asset<ActionData>(f, actionGuid)?.TimelineData
+                ?? throw new InvalidOperationException("missing jawGutter timeline " + actionGuid);
+            var events = timeline.SpawnEntityEvents;
+            int before = events.Count;
+            var kept = new List<long>(before);
+            bool Exists(long id) => Asset<EntityData>(f, id) != null;
+            for (int i = before - 1; i >= 0; --i)
+            {
+                long target = events[i]?.entityToSpawn.Id.Value ?? 0;
+                if (ExoticsPolicy.ResolveTarget(target, Exists) == 0) events.RemoveAt(i);
+                else kept.Add(target);
+            }
+            var read = timeline.SpawnEntityEvents;
+            if (read.Count != kept.Count) throw new InvalidOperationException("jawGutter spawn count mismatch " + actionGuid);
+            for (int i = 0; i < kept.Count; ++i)
+                if (read[i].entityToSpawn.Id.Value != kept[kept.Count - 1 - i])
+                    throw new InvalidOperationException("jawGutter spawn target mismatch " + actionGuid);
+            Write("jawGutter actions sanitized action=" + actionGuid + " removed=" + (before - read.Count) + " kept=" + read.Count);
+        }
+
+        private static void RepairSpearProjectile(Frame f)
+        {
+            var spear = Asset<RangedAttackData>(f, ExoticsPolicy.FrostOrbSkillAirSpearGuid)
+                ?? throw new InvalidOperationException("missing frostOrbSkillAirSpear");
+            var donor = Asset<ActionData>(f, ExoticsPolicy.IceDartActionGuid)?.TimelineData?.ProjectileEvents;
+            const long dart = ExoticsPolicy.IceDartProjectileGuid;
+            bool Exists(long id) => Asset<ProjectileData>(f, id) != null;
+            if (donor?.Count != 1 || donor[0]?.OverrideProjectile.Id.Value != dart || !Exists(dart))
+                throw new InvalidOperationException("iceDart projectile donor mismatch");
+            long target = ExoticsPolicy.ResolveTarget(spear.ProjectileData.Id.Value, Exists, dart);
+            spear.ProjectileData = new AssetRefProjectileData { Id = MakeGuid(target) };
+            // Reuse the shipped timeline event (including bone, spawn and release parameters); never edit the donor.
+            spear.TimelineData.ProjectileEvents = donor;
+            var read = spear.TimelineData.ProjectileEvents;
+            long actual = spear.ProjectileData.Id.Value;
+            if (actual != target || read?.Count != 1 || read[0]?.Pointer != donor[0].Pointer || read[0].OverrideProjectile.Id.Value != dart)
+                throw new InvalidOperationException("frostOrbSkillAirSpear projectile readback mismatch");
+            Write("frigidSkull spear verified default=" + actual + " events=" + read.Count + " override=" + read[0].OverrideProjectile.Id.Value);
+        }
 
         private static void PatchJawGutterPrefix(Frame f)
         {

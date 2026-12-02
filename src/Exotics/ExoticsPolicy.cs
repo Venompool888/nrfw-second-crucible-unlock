@@ -102,7 +102,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.0-t082.2";
+        internal const string Version = "0.1.0-t082.3";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -122,6 +122,9 @@ namespace NRFWExotics
 
         internal const double MenuHookDelaySeconds = 0.0;
         internal const int ShelfSettleFrames = 90;
+
+        internal static long ResolveTarget(long id, Func<long, bool> exists, long fallback = 0) =>
+            id != 0 && exists(id) ? id : fallback != 0 && exists(fallback) ? fallback : 0;
 
         internal static bool ShouldCopyDonorList(int targetCount, int donorCount) =>
             targetCount <= 0 && donorCount > 0;
@@ -216,6 +219,7 @@ namespace NRFWExotics
         internal const long RecoilStrikeActionGuid = 2666424911653487389L;
         internal const long ClawColliderDataGuid = 1722145324918213037L;
         internal const long LightShieldBlockDataGuid = 3789562506794011799L;
+        internal const long IceDartProjectileGuid = 4089414164339768698L;
         internal const long IceDartRuneGuid = 2355168337068596188L;
         internal const long IceDartActionGuid = 87656094926508299L;
         internal const long IceboltRuneGuid = 3649368061764522275L;
@@ -509,6 +513,8 @@ namespace NRFWExotics
             new ExoticHookSpec(
                 "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnUpdate", "Void",
                 new[] { "System.Single" }, IsDeferred: false),
+            new ExoticHookSpec("Il2CppMoon.Forsaken.ActionView", "RegisterToParentOwner", "Void", Array.Empty<string>(), IsDeferred: false),
+            new ExoticHookSpec("Il2CppMoon.Forsaken.ActionView", "OnInstantiatedFromPool", "Void", Array.Empty<string>(), IsDeferred: false),
             new ExoticHookSpec(
                 "Il2CppMoon.Forsaken.QuantumLocalInputSource", "UpdateRInputQuantumInput", "Void",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
