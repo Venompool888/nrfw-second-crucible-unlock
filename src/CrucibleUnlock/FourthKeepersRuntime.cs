@@ -19,9 +19,11 @@ namespace CrucibleUnlock
     // three keepers stand in the Frame, and destroyed when nobody is left, because native
     // code never destroys it and the floor's clear condition waits for it to be gone.
     //
-    // Every decision below is a function of the Frame passed to the callback, plus values
-    // fixed by InitializeContentSystem.OnInit before the first frame of the game. No entity
-    // is remembered between callbacks.
+    // Every decision below is proved from the Frame passed to the callback, plus values fixed
+    // by InitializeContentSystem.OnInit before the first frame of the game. The only thing kept
+    // between callbacks is a hint (which NPC spawner entity last served each slot); it says
+    // where to look and is re-proved from the Frame on every use. A missing hint can only mean
+    // "no coordinator", never a wrong one. The Keepers route runs in offline games only.
     internal static class FourthKeepersRuntime
     {
         private const string OwnerId = "NRFW.CrucibleUnlock.FourthKeepersRuntime";
@@ -34,6 +36,9 @@ namespace CrucibleUnlock
         private const int OffsetBossBattle = 0x04, OffsetPhase = 0x0C, OffsetStaticData = 0x18, OffsetAgents = 0x20, OffsetOwner = 0x40;
         // HealthComponent: native "is alive" is (uint at +4) > 0 || (amount at +0x10) > 0.
         private const int OffsetHealthFlag = 0x04, OffsetHealthAmount = 0x10;
+        // DynamicNpcSpawnerComponent (80 bytes): MainNpc, the spawned entity, at +0x40
+        // (native GetSpawnedEntityInstanceRef returns exactly this field).
+        private const int OffsetSpawnerMainNpc = 0x40;
         private const int MaxLogs = 12;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -52,6 +57,8 @@ namespace CrucibleUnlock
         private static long _greatSwordNpcGuid, _swordShieldNpcGuid;
         // GC root for the coordinator assets this process created.
         private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
+        // Hint only, see the class comment: NPC spawner entity (raw) last seen per agent index.
+        private static readonly long[] SlotSpawnerHints = new long[3];
         private static int _spawnLogs, _councilLogs, _guardLogs, _errorLogs;
 
         internal static bool Installed => _enabled;
@@ -70,9 +77,14 @@ namespace CrucibleUnlock
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.BossBattle)).ToInt64() != OffsetBossBattle ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Phase)).ToInt64() != OffsetPhase ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.StaticData)).ToInt64() != OffsetStaticData ||
-                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner ||
-                Marshal.OffsetOf<HealthComponent>(nameof(HealthComponent.m_amount)).ToInt64() != OffsetHealthAmount)
-                throw new InvalidOperationException("Coordinator/health component layout differs from the verified build.");
+                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner)
+                throw new InvalidOperationException("Coordinator component layout differs from the verified build.");
+            // HealthComponent is a boxed wrapper in the generated interop, so its layout comes
+            // from the native field table (offsets there include the 16-byte object header).
+            IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
+            IntPtr amountField = healthClass == IntPtr.Zero ? IntPtr.Zero : IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_amount");
+            if (amountField == IntPtr.Zero || (long)IL2CPP.il2cpp_field_get_offset(amountField) - 2 * IntPtr.Size != OffsetHealthAmount)
+                throw new InvalidOperationException("Health component layout differs from the verified build.");
 
             var field = typeof(AiCoordinatorSystem).GetField(CreateMethodField, BindingFlags.NonPublic | BindingFlags.Static);
             if (field == null || field.FieldType != typeof(IntPtr))
@@ -130,6 +142,7 @@ namespace CrucibleUnlock
         internal static bool PrepareGame(Frame f)
         {
             _routeActive = false;
+            for (int i = 0; i < SlotSpawnerHints.Length; ++i) Volatile.Write(ref SlotSpawnerHints[i], 0L);
             if (!_enabled || f == null) return false;
             try
             {
@@ -263,16 +276,16 @@ namespace CrucibleUnlock
             }
         }
 
-        private static void AfterSpawn(DynamicNpcSpawnerData __instance, Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
+        private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
         {
-            if (!_enabled || !_routeActive || __0 == null || __instance == null) return;
+            if (!_enabled || !_routeActive || __0 == null) return;
             long npc = __2.Id.Value;
             if (npc != _greatSwordNpcGuid && npc != _swordShieldNpcGuid) return;
             try
             {
                 if (__result.Raw == 0 || InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid)
                     return;
-                TryFormCouncil(__instance, __0, __1, __result);
+                TryFormCouncil(__0, __1, __result);
             }
             catch (Exception error)
             {
@@ -296,34 +309,49 @@ namespace CrucibleUnlock
         }
 
         // All three keepers present, alive and not yet coordinated: create the native coordinator.
-        // The three entities are found in the Frame (NPC spawner components), never remembered.
-        private static void TryFormCouncil(DynamicNpcSpawnerData spawnerData, Frame frame, EntityRef currentSpawner, EntityRef currentNpc)
+        private static void TryFormCouncil(Frame frame, EntityRef currentSpawner, EntityRef currentNpc)
         {
+            if (!TryReadSpawnerGuid(frame, currentSpawner, out long currentGuid)) return;
+            int current = FourthKeepersPolicy.AgentIndexFor(FourthKeepersPolicy.SlotFor(currentGuid));
+            if (current < 0) return;
+            Volatile.Write(ref SlotSpawnerHints[current], unchecked((long)currentSpawner.Raw));
+
             EntityRef first = default, second = default, third = default;
-            foreach (var pair in frame.GetComponentIterator<DynamicNpcSpawnerComponent>())
+            for (int index = 0; index < 3; ++index)
             {
-                EntityRef spawner = pair.Entity;
-                if (spawner.Raw == 0) continue;
-                long stored = ThirdTrialSpawning.ReadStoredNpcRef(frame, spawner).Id.Value;
-                if (stored != _greatSwordNpcGuid && stored != _swordShieldNpcGuid) continue;
-                if (!TryReadSpawnerGuid(frame, spawner, out long spawnerGuid)) continue;
-                var slot = FourthKeepersPolicy.SlotFor(spawnerGuid);
-                if (slot == FourthKeeperSlot.None) continue;
-                if (stored != (slot == FourthKeeperSlot.GreatSword ? _greatSwordNpcGuid : _swordShieldNpcGuid)) continue;
-                EntityRef npc = spawner.Raw == currentSpawner.Raw ? currentNpc : spawnerData.GetSpawnedEntityInstanceRef(frame, spawner);
-                if (npc.Raw == 0 || !IsAlive(frame, npc) || !AiUtils.IsAiControlled(frame, npc)) continue;
-                switch (FourthKeepersPolicy.AgentIndexFor(slot))
+                EntityRef npc;
+                if (index == current) npc = currentNpc;
+                else
                 {
-                    case 0: first = npc; break;
-                    case 1: second = npc; break;
-                    case 2: third = npc; break;
+                    var spawner = new EntityRef { Raw = unchecked((ulong)Volatile.Read(ref SlotSpawnerHints[index])) };
+                    if (!TryProveSlotSpawner(frame, spawner, index)) return;
+                    npc = ReadMainNpc(frame, spawner);
                 }
+                if (npc.Raw == 0 || !IsAlive(frame, npc) || !AiUtils.IsAiControlled(frame, npc)) return;
+                if (index == 0) first = npc; else if (index == 1) second = npc; else third = npc;
             }
-            if (first.Raw == 0 || second.Raw == 0 || third.Raw == 0) return;
+            if (first.Raw == second.Raw || first.Raw == third.Raw || second.Raw == third.Raw) return;
             if (HasCoordinator(frame, first) || HasCoordinator(frame, second) || HasCoordinator(frame, third)) return;
             EntityRef coordinator = CreateCoordinator(frame, first, second, third);
             Report(ref _councilLogs, frame, (coordinator.Raw != 0 ? "COUNCIL FORMED" : "COUNCIL NOT FORMED (native create returned no entity)") +
                 " ss1=" + first.Raw + " ss2=" + second.Raw + " gs=" + third.Raw + " coordinator=" + coordinator.Raw);
+        }
+
+        // Frame proof that this entity is the live NPC spawner of the given agent slot and holds
+        // the restored keeper for it.
+        private static bool TryProveSlotSpawner(Frame frame, EntityRef spawner, int agentIndex)
+        {
+            if (!Exists(frame, spawner) || !TryReadSpawnerGuid(frame, spawner, out long spawnerGuid)) return false;
+            var slot = FourthKeepersPolicy.SlotFor(spawnerGuid);
+            if (FourthKeepersPolicy.AgentIndexFor(slot) != agentIndex) return false;
+            long expected = slot == FourthKeeperSlot.GreatSword ? _greatSwordNpcGuid : _swordShieldNpcGuid;
+            return ThirdTrialSpawning.ReadStoredNpcRef(frame, spawner).Id.Value == expected;
+        }
+
+        private static unsafe EntityRef ReadMainNpc(Frame frame, EntityRef spawner)
+        {
+            var pointer = EntityRefExtensions.Get<DynamicNpcSpawnerComponent>(spawner, frame);
+            return pointer == null ? default : *(EntityRef*)((byte*)pointer + OffsetSpawnerMainNpc);
         }
 
         private static unsafe bool HasCoordinator(Frame frame, EntityRef agent) =>
