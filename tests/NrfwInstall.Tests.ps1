@@ -87,7 +87,10 @@ try {
     $commit = FixtureGit $repo @('rev-parse', '--short', 'main')
     $digCommit = FixtureGit $repo @('rev-parse', '--short', 'excavation')
     [IO.Directory]::CreateDirectory($tools) | Out-Null
-    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/nrfw-*.ps1" -Destination $tools
+    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/NrfwTicketSnapshot.ps1", "$sourceTools/nrfw-*.ps1" -Destination $tools
+    foreach ($line in 'public', 'excavation') {
+        Put "$tools/ticket-snapshots/$line.json" (@{ schemaVersion=1; line=$line; updatedUtc='2026-12-02T00:00:00Z'; tickets=@() } | ConvertTo-Json)
+    }
     . "$tools/NrfwInstall.Common.ps1"
     . "$tools/NrfwInstall.Transaction.ps1"
     . "$tools/NrfwInstall.Status.ps1"
@@ -228,6 +231,23 @@ try {
     Fixture "$public/Mods/DemoCore.dll" DemoCore '' '' '0.9.0' 'false' 'unknown' 'NRFW research'
     Fixture "$public/Mods/RenamedBowgun.dll" RenamedBowgun '' '' '0.3.3' 'false' 'unknown' 'NRFW research'
     Fixture "$public/Mods/NRFWTrainer.dll" NRFWTrainer '' '' '1.0.0' 'false' 'unknown' 'nrfwmods'
+    # Check actual status output against three ticket stages, including contradictory closure.
+    $stageGame = Join-Path $root 'stage-fixture'
+    $stageLines = @{ public = @{ gameRoot = $stageGame } }
+    Put "$stageGame/Mods/NRFW-INSTALLED.json" (@{ line='public'; current=@{ installedUtc='2026-12-02T00:00:00Z'; tickets=@('T-901','T-902','T-903') } } | ConvertTo-Json -Depth 5)
+    $stagePath = "$env:LOCALAPPDATA/NRFW/ticket-snapshots/public.json"
+    $stageTickets = @(
+        @{ id='T-901'; issue=901; state='closed'; labels=@('已验证','待试玩验证'); commits=@() },
+        @{ id='T-902'; issue=902; state='closed'; labels=@('已验证','待决定'); commits=@() },
+        @{ id='T-903'; issue=903; state='closed'; labels=@('待决定'); commits=@() }
+    )
+    Put $stagePath (@{ schemaVersion=1; line='public'; updatedUtc='2026-12-02T00:00:00Z'; tickets=$stageTickets } | ConvertTo-Json -Depth 5)
+    $stages = (Get-NrfwStatusColumn public $stageLines) -join "`n"
+    Assert ($stages -match '工单验收 T-901：待核对') 'closed ticket with conflicting stages requires reconciliation'
+    Assert ($stages -match '工单验收 T-902：已验证') 'auxiliary labels do not conflict with a unique stage'
+    Assert ($stages -match '工单验收 T-903：待核对') 'closed ticket without a stage requires reconciliation'
+    Remove-Item -LiteralPath $stagePath
+
     $baselineStatus = & $status | Out-String
     $baselineText = (@($baselineStatus) -join "`n")
 Assert ($baselineText -match 'Extra NRFW DLLs:(?:[^\n]|\n    )*?NRFWEchoCombo\.dll' -and $baselineText -notmatch 'NRFWTrainer\.dll') 'status sees legacy NRFW but not third-party NRFWTrainer'
@@ -495,6 +515,11 @@ Assert ($baselineText -match 'Extra NRFW DLLs:(?:[^\n]|\n    )*?NRFWEchoCombo\.d
     Assert (Test-NrfwGameplay @("[$clock] [Bowgun_Audio_Sync] [bowgun-repair] utc=2026-12-02T00:00:00Z HERO entity=42")) 'bowgun hero runtime marker'
     Assert (Test-NrfwGameplay @("[$clock] [NRFW_World_Events_Director] [world-events] new Quantum simulation detected; session baselines reset")) 'excavation runtime marker'
     Assert (-not (Test-NrfwGameplay @("[$clock] [NRFW_Third_Person_Camera] READY: press F8 in gameplay to toggle Gameplay <-> ThirdPerson."))) 'startup ready is not gameplay'
+    $starting = "[$clock] [NRFW_World_Events_Director] [world-events] new Quantum simulation detected"
+    $failure = "[$clock] [Unity] Destroying session due to content validation errors"
+    Assert ((Get-NrfwWorldEvidence @($starting)) -eq 'unconfirmed') 'simulation startup is insufficient to confirm world entry'
+    Assert ((Get-NrfwWorldEvidence @($play,$failure)) -eq 'failed') 'world-load failure supersedes earlier activity'
+    Assert ((Get-NrfwWorldEvidence @($failure,$play)) -eq 'observed') 'world activity after a successful retry'
     $log = "$public/MelonLoader/Latest.log"
     Put $log $loading
     Reject { & $status -MarkPlaytested -Line public $log -LinesConfig $config } 'gameplay'
@@ -507,7 +532,8 @@ Assert ($baselineText -match 'Extra NRFW DLLs:(?:[^\n]|\n    )*?NRFWEchoCombo\.d
     Put "$excavation/MelonLoader/Latest.log" "[$clock] [DemoDig] [nrfw-build] plugin=DemoDig version=1.1.0 line=excavation branch=excavation commit=$digCommit dirty=false built=2026-12-02T00:00:00Z`n"
     Put $csv $csvText
     $view = & $status -Html "$root/settings/status.html" -LinesConfig $config
-    Assert (($view -join "`n") -match 'public +\| +excavation' -and ($view -join "`n") -match '1 launch\(es\); gameplay: yes' -and ($view -join "`n") -match 'DemoDig 1.1.0.* OK') 'side by side log status, banner and archived Latest deduplication'
+    Assert (($view -join "`n") -match '工单快照：仓库种子') 'offline status identifies the timestamped seed on first use'
+    Assert (($view -join "`n") -match 'public +\| +excavation' -and ($view -join "`n") -match '1 launch\(es\); activity: yes' -and ($view -join "`n") -match '已观察到世界内活动' -and ($view -join "`n") -match 'DemoDig 1.1.0.* OK') 'side by side activity, world evidence, banner and archived Latest deduplication'
     Assert ((Get-Content "$root/settings/status.html" -Raw) -match '仅 csv') 'HTML includes same report'
     & $status -Html | Out-Null
     Assert (Test-Path "$env:LOCALAPPDATA/NRFW/nrfw-status.html") 'optional HTML path defaults to LocalAppData'

@@ -22,6 +22,8 @@ foreach ($directory in @($env:DOTNET_CLI_HOME,$env:NUGET_PACKAGES,$env:TEMP)) {
 & (Join-Path $base 'tests/NrfwInstall.Tests.ps1')
 & (Join-Path $base 'tests/NrfwPlaytestScan.Tests.ps1')
 & (Join-Path $base 'tests/NrfwTree.Tests.ps1')
+& (Join-Path $base 'tests/NrfwTicketSnapshot.Tests.ps1')
+& (Join-Path $base 'tests/TicketStatus.Tests.ps1')
 function RunSdk([string[]]$Arguments) {
     & $Dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Offline verification failed: $($Arguments -join ' ')" }
@@ -44,4 +46,4 @@ RunSdk @('run','--project',(Join-Path $base 'tests/NrfwBuildInfoTests/NrfwBuildI
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
 RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
-'PASS: 3 plugin builds, 8 managed test suites (including build metadata), 4 PowerShell regression suites, and 3 hook/IL metadata audits (no hash enforcement).'
+'PASS: 3 plugin builds, 8 managed test suites (including build metadata), 6 PowerShell regression suites, and 3 hook/IL metadata audits (no hash enforcement).'
