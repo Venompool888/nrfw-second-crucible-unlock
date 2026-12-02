@@ -11,8 +11,9 @@ using Il2CppMoon.TheLoop;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using MelonLoader;
+using Nrfw;
 
-[assembly: MelonInfo(typeof(Necromancy.NecromancyMod), "NRFW Necromancy", Necromancy.NecromancyPolicy.Version, "NRFW research")]
+[assembly: MelonInfo(typeof(Necromancy.NecromancyMod), Necromancy.NecromancyMod.PluginName, NrfwPluginVersion.Value, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -26,6 +27,7 @@ namespace Necromancy
     // Single-player only: every peer of a session would need identical systems.
     public sealed partial class NecromancyMod : MelonMod
     {
+        internal const string PluginName = "NRFW Necromancy";
         private static readonly ConcurrentQueue<string> Pending = new();
         private static MelonPreferences_Entry<string> _grantedEntry;
         private static MelonPreferences_Entry<string> _targetEntry;
@@ -41,6 +43,7 @@ namespace Necromancy
 
         public override void OnInitializeMelon()
         {
+            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             var category = MelonPreferences.CreateCategory("NRFWNecromancy", "NRFW Necromancy");
             _targetEntry = category.CreateEntry("grant_character", NecromancyPolicy.DefaultTargetCharacter,
                 description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots, plus the runes loose. Once per character.");
@@ -68,7 +71,7 @@ namespace Necromancy
                 Patch(harmony, typeof(HealMinionsActionData), "Execute", new[] { typeof(Frame), typeof(EntityRef) },
                     postfix: nameof(AfterHealExecute), returns: typeof(bool));
                 _enabled = true;
-                Write("installed " + NecromancyPolicy.Version + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
+                Write("installed " + NrfwPluginVersion.Value + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
             }
             catch (Exception e)
             {

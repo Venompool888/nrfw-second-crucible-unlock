@@ -13,17 +13,25 @@
 
 ## 2. 分支和提交
 
-- `main` 上不能有坏代码。每张工单一个分支 `t/T-xxx-slug`，从最新的 `main` 拉出。
+- `main` 上不能有坏代码。公开线每张工单一个分支 `t/T-xxx-slug`，从最新的 `main` 拉出。
 - 每个分支用自己的 worktree：`git worktree add ..\crucible-mod-wt\T-xxx -b t/T-xxx-slug main`。**不在主目录切分支。** worktree 里没有被忽略的 `vendor/` 和 `.dotnet/`，用目录联接指回主目录。
 - 提交小而完整，信息以工单号开头：`T-001: …`。提交身份用 GitHub noreply 邮箱，AI 参与的提交带 `Co-Authored-By`。
 - 经常把 `main` 合进自己的分支，合完重跑测试。
 
 ## 2a. 版本号与构建标识
 
-- `main` 独占纯三段版本号 `X.Y.Z`（仅在合入 `main` 时递增：`Z` 用于 bug 修复/小改，`Y` 用于新功能）。
+- 公开线的纯三段版本号 `X.Y.Z` 由 `main` 独占（仅在合入 `main` 时递增：`Z` 用于 bug 修复/小改，`Y` 用于新功能）。
 - 单工单分支与试玩版必须使用 `<基线main版本>-t<工单号>.<轮次>`（例如 `0.18.4-t017.1`、`0.18.4-t018.1`、`0.18.4-t020.2`），**禁止**在未合入分支上抢占纯数字主线版本号。
 - 临时多分支合测包使用 `<基线main版本>-combo.t<号>-t<号>.<轮次>`（例如 `0.18.4-combo.t017-t018.1`）。
-- `Directory.Build.props` 在编译时自动注入 `GitBranch` / `GitCommit` 到 `AssemblyMetadata`（无 `.git` 时回退 `unknown`），插件启动日志建议同时打印版本、分支与短 commit。
+- 挖掘线叠加插件在 `excavation` 上独立维护自己的 `X.Y.Z`，单工单构建用 `<excavation基线>-tNNN.r`。挖掘安装包中的三个核心插件必须使用 `main` 的正式版本号，不带后缀。
+- 线：优先使用 `-p:NrfwLine=xxx` 显式覆盖。否则 `main`、`combo/*` 为 `public`，`excavation`、`excavation/*`、`x/*` 为 `excavation`。
+- 其他分支（包括 `t/*` 和 detached HEAD）按本地 Git 历史判断：若 `git merge-base HEAD excavation` 得到的提交是 `main` 或 `origin/main` 任一可用引用的祖先，则为 `public`；两者均不包含时为 `excavation`。缺少 `excavation`、没有任何可用的公开线引用或 Git 无法判定时，`t/*` 回退为 `public`，其余为 `unknown`。
+- 新的挖掘线工单分支从 `excavation` 拉出，推荐命名 `x/T-xxx-slug`；旧的 `t/*` 分支也可按祖先关系判定。
+- 构建把 `GitBranch`、`GitCommit`、`GitDirty`、`BuildTimeUtc`、`NrfwLine` 写入 `AssemblyMetadata`。分支、提交或工作区状态不可用时记为 `unknown`。插件启动时打印：
+  ```text
+  [nrfw-build] plugin=<名> version=<版本> line=<线> branch=<分支> commit=<短提交> dirty=<true/false/unknown> built=<UTC ISO8601>
+  ```
+  若工作区状态未知，横幅的 `dirty` 字段打印 `unknown`；公开线和挖掘线混装时仅告警。
 
 ## 3. 测试分层（本项目的「CI」）
 
@@ -81,7 +89,7 @@
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File tools/playtest-ticket-check.ps1 -Log <这次试玩的日志>
    ```
-   脚本只读：逐张工单找出它在 `main` 上的全部合入提交（看板「合入」列里的提交，加上标题含该工单号的 `Merge …` 提交），看它们改了哪些插件（`src/<插件>/`），再判断这次加载的那个插件版本是否包含它。判断方法：版本里带 `t<工单号>`（单工单测试版或合测包）直接算包含；否则取版本的主线基线 `X.Y.Z`，看改过该插件的最新一次合入是否在 `main` 把该插件版本从 `X.Y.Z` 改走之前。结果为 `INCLUDED`（包含）、`NOT-INCLUDED`、`PARTIAL`（改了多个插件，只有一部分包含）、`UNKNOWN`（判断不了，人工核对）、`NO-PLUGIN-CODE`（只改了文档或工具）。
+   脚本只读：逐张工单找出所选分支上的合入提交（默认 `origin/main`，挖掘线可传 `-Ref excavation`），确认改了哪些插件。对有 `[nrfw-build]` 横幅的插件，检查其最新相关合入或该合入的第二父提交是否为构建提交的祖先；没有横幅的插件仍按版本的 `t<工单号>` 后缀或 `X.Y.Z` 基线判断。仅有启动日志的会话判为「未进入游戏，不能验证」。结果为 `INCLUDED`（包含）、`NOT-INCLUDED`、`PARTIAL`（改了多个插件，只有一部分包含）、`UNKNOWN`（判断不了，人工核对）、`NO-PLUGIN-CODE`（只改了文档或工具）。
 3. **逐条核对**：对每张「包含」的工单，按工单「试玩验收」一节里写的日志判据逐条核对（看哪一行、什么值算修好），同时看这次日志里有没有与该改动相关的异常、`FAIL`、`SKIPPED`、`DESYNC` 等。日志分析仍按项目约定委派，主会话核对关键证据。
 4. **全部确认没有问题 → 关单**：
    - `gh issue edit <n> --remove-label 待试玩验证 --add-label 已验证`，`gh issue close <n> --comment "<核对说明>"`（issue 已关闭的只改标签并留言）。核对说明写：日志会话时间、加载版本、逐条判据和对应日志行（脱敏，不写角色名、本机路径）。
