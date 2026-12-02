@@ -66,6 +66,8 @@ namespace ThirdPerson
     public static class ThirdPersonHookPlan
     {
         private const string Forsaken = "Il2Cpp__forsaken";
+        private const string Quantum = "Il2Cppmoon.quantum.forsaken";
+        public const string SystemArray = "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>";
         private const string UnityCore = "UnityEngine.CoreModule";
         private const string PlayerCamera = "Il2CppMoon.Forsaken.PlayerCamera";
         private const string FeatureToggle = "Il2CppMoon.Forsaken.ThirdPersonCameraFeatureToggle";
@@ -78,6 +80,12 @@ namespace ThirdPerson
 
         public static readonly ThirdPersonHookSpec[] Hooks =
         {
+            new ThirdPersonHookSpec(Forsaken, "Il2CppMoon.Forsaken.MainMenu", "Initialize", "Void",
+                Array.Empty<string>(), false, postfix: "AfterMainMenu"),
+            new ThirdPersonHookSpec(Quantum, "Il2CppQuantum.SystemSetup", "CreateSystems", SystemArray,
+                new[] { "Il2CppQuantum.RuntimeConfig", "Il2CppQuantum.SimulationConfig" }, true, postfix: "AfterCreateSystems"),
+            new ThirdPersonHookSpec(Quantum, "Il2CppQuantum.EndOfFrameSystem", "Update", "Void",
+                new[] { "Il2CppQuantum.Frame" }, false, postfix: "AfterEndOfFrame"),
             new ThirdPersonHookSpec(
                 Forsaken,
                 FeatureToggle,
@@ -132,6 +140,18 @@ namespace ThirdPerson
 
         public static readonly ThirdPersonDependencySpec[] Dependencies =
         {
+            new ThirdPersonDependencySpec(UnityCore, "UnityEngine.Object", "Instantiate", "UnityEngine.Object", new[] { "UnityEngine.Object" }, true),
+            new ThirdPersonDependencySpec(UnityCore, "UnityEngine.Object", "Destroy", "Void", new[] { "UnityEngine.Object" }, true),
+            new ThirdPersonDependencySpec(UnityCore, "UnityEngine.Object", "get_hideFlags", "UnityEngine.HideFlags", Array.Empty<string>(), false),
+            new ThirdPersonDependencySpec("UnityEngine.IMGUIModule", "UnityEngine.GUIUtility", "get_keyboardControl", "System.Int32", Array.Empty<string>(), true),
+            new ThirdPersonDependencySpec(Quantum, "Il2CppQuantum.Frame", "get_Game", "Il2CppQuantum.MoonQuantumGame", Array.Empty<string>(), false),
+            new ThirdPersonDependencySpec(Quantum, "Il2CppQuantum.Frame", "TryGetPlayerRef", "System.Boolean", new[] { "Il2CppQuantum.EntityRef", "Il2CppQuantum.PlayerRef&" }, false),
+            new ThirdPersonDependencySpec(Quantum, "Il2CppQuantum.Frame", "GetPlayerHero", "Il2CppQuantum.EntityRef", new[] { "Il2CppQuantum.PlayerRef" }, false),
+            new ThirdPersonDependencySpec(Quantum, "Il2CppQuantum.MoonQuantumGame", "get_IsOffline", "System.Boolean", Array.Empty<string>(), false),
+            new ThirdPersonDependencySpec("Il2CppQuantum.Deterministic", "Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", Array.Empty<string>(), false),
+            new ThirdPersonDependencySpec(Forsaken, ControllerView, "get_HeroView", "Il2CppMoon.Forsaken.HeroView", Array.Empty<string>(), false),
+            new ThirdPersonDependencySpec(Forsaken, "Il2CppMoon.Forsaken.EntityView", "get_IsBoundToEntity", "System.Boolean", Array.Empty<string>(), false),
+            new ThirdPersonDependencySpec(Forsaken, "Il2CppMoon.Forsaken.EntityView", "get_EntityRef", "Il2CppQuantum.EntityRef", Array.Empty<string>(), false),
             // PlayerCamera runtime reads & calls
             new ThirdPersonDependencySpec(Forsaken, PlayerCamera, "get_All", "Il2CppSystem.Collections.Generic.List`1<" + PlayerCamera + ">", Array.Empty<string>(), true),
             new ThirdPersonDependencySpec(Forsaken, PlayerCamera, "get_Mode", CameraMode, Array.Empty<string>(), false),

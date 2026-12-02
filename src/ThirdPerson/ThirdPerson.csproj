@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWThirdPerson</AssemblyName>
     <RootNamespace>ThirdPerson</RootNamespace>
-    <Version>0.1.0-t044.1</Version>
-    <InformationalVersion>0.1.0-t044.1</InformationalVersion>
+    <Version>0.1.0-t100.1</Version>
+    <InformationalVersion>0.1.0-t100.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -20,6 +20,9 @@
     <Reference Include="Il2CppInterop.Runtime"><HintPath>../../vendor/generated/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cppmscorlib"><HintPath>../../vendor/generated/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppSystem"><HintPath>../../vendor/generated/Il2CppSystem.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmoon.quantum.forsaken"><HintPath>../../vendor/generated/Il2Cppmoon.quantum.forsaken.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Engine"><HintPath>../../vendor/generated/Il2CppQuantum.Engine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Deterministic"><HintPath>../../vendor/generated/Il2CppQuantum.Deterministic.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__forsaken"><HintPath>../../vendor/generated/Il2Cpp__forsaken.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonCore"><HintPath>../../vendor/generated/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>../../vendor/generated/Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>

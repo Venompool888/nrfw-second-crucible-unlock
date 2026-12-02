@@ -178,8 +178,10 @@ Check(!BuildGuardPolicy.Validate("22928553", 12345, ThirdPersonPolicy.ExpectedMe
 Check(!BuildGuardPolicy.Validate("22928553", ThirdPersonPolicy.ExpectedGameAssemblySize, 12345, out _), "wrong metadata size fails closed");
 
 // 8. Hook plan integrity & bare hotkey modifier guard
-Check(ThirdPersonHookPlan.Hooks.Length == 6, "6 Harmony hooks declared");
-Check(ThirdPersonHookPlan.Dependencies.Length >= 30, "all runtime API dependencies declared for PE audit");
+Check(ThirdPersonPolicy.Version == "0.1.0-t100.1", "T-100 version");
+Check(ThirdPersonHookPlan.Hooks.Length == 9, "9 Harmony hooks declared");
+Check(CameraModeStateMachine.ShouldForceSafeExit(new ToggleSafetyContext(true, false, false, false, false, false, false, false, 0, CameraModeKind.Default), out _), "lost camera clears tracking even when mode unreadable");
+Check(ThirdPersonHookPlan.Dependencies.Length == 59, "all runtime API dependencies declared for PE audit");
 Check(ThirdPersonHookPlan.Hooks.Select(h => h.Type + "." + h.Method).Distinct().Count() == ThirdPersonHookPlan.Hooks.Length, "all hook targets are distinct");
 Check(ThirdPersonPolicy.IsBareHotkeyPressed(true, false, false, false), "bare F7 allowed");
 Check(!ThirdPersonPolicy.IsBareHotkeyPressed(true, true, false, false), "Ctrl+F7 blocked (no Allies conflict)");
@@ -187,5 +189,23 @@ Check(!ThirdPersonPolicy.IsBareHotkeyPressed(true, false, true, false), "Alt+F7 
 Check(!ThirdPersonPolicy.IsBareHotkeyPressed(true, false, false, true), "Shift+F7 blocked");
 Check(!ThirdPersonPolicy.IsBareHotkeyPressed(false, false, false, false), "unpressed F7 false");
 
+Check(RequestPolicy.CanApprove(1,1,7,7,true,true), "verified offline owner accepted");
+Check(!RequestPolicy.CanApprove(1,2,7,7,true,true), "raw reused across sessions rejected");
+Check(!RequestPolicy.CanApprove(1,1,7,8,true,true), "different hero rejected");
+Check(!RequestPolicy.CanApprove(1,1,0,0,true,true), "unbound hero rejected");
+Check(!RequestPolicy.CanApprove(1,1,7,7,false,true), "predicted frame rejected");
+Check(!RequestPolicy.CanApprove(1,1,7,7,true,false), "not positively offline rejected");
+Check(!RequestPolicy.CanApprove(0,0,7,7,true,true), "before session start rejected");
+Check(ThirdPersonPolicy.KeyConflicts(0x76,"0x76",0x71), "hex alias conflicts with Hub");
+Check(ThirdPersonPolicy.KeyConflicts(0x71,null,0x71), "missing Hub preference reserves default");
+Check(!ThirdPersonPolicy.KeyConflicts(0x76,"F2",0x71), "default bare F7 has no conflict");
+var budget = new FailureBudget(); var ex = new Exception("sample");
+Check(budget.Fail("site",ex,0).Contains("sample"), "first error detail");
+for (int i=1;i<=6;i++) Check(budget.Fail("site",ex,i)==null, "burst suppressed " + i);
+budget.Success();
+Check(budget.Fail("site",ex,10000)?.Contains("suppressed=7")==true && !budget.Disabled,"successful recovery breaks streak but preserves suppression count");
+for (int i=1;i<=6;i++) budget.Fail("site",ex,10000+i);
+Check(budget.Fail("site",ex,10007)?.Contains("DISABLED site; consecutive=8; suppressed=7")==true && budget.Disabled, "consecutive failures isolate site");
+Check(budget.Fail("site",ex,30000)==null, "no repeat DISABLED");
 Console.WriteLine($"{checks} checks; {failures} failures");
 Environment.ExitCode = failures == 0 ? 0 : 1;

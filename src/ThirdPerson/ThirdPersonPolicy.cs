@@ -13,7 +13,7 @@ namespace ThirdPerson
         ThirdPerson = 4,
     }
 
-    public readonly struct ThirdPersonSettings
+    public sealed class ThirdPersonSettings
     {
         public bool Enabled { get; }
         public string ToggleKeyName { get; }
@@ -233,7 +233,7 @@ namespace ThirdPerson
 
     public static class ThirdPersonPolicy
     {
-        public const string Version = "0.1.0-t044.1";
+        public const string Version = "0.1.0-t100.1";
         public const string CategoryId = "NRFWThirdPerson";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
@@ -275,6 +275,9 @@ namespace ThirdPerson
         // Direct quick-key (F7) must never fire on modifier chords such as Ctrl+F7 (Allies).
         public static bool IsBareHotkeyPressed(bool keyDown, bool ctrlDown, bool altDown, bool shiftDown) =>
             keyDown && !ctrlDown && !altDown && !shiftDown;
+
+        internal static bool KeyConflicts(int vk, string binding, int fallback) =>
+            vk == (TryParseVirtualKey(binding, out int key, out _) ? key : fallback);
 
         public static readonly string[] DefaultCollisionLayerNames =
         {
@@ -527,6 +530,36 @@ namespace ThirdPerson
         }
     }
 
+    internal sealed class FailureBudget
+    {
+        private volatile int _streak;
+        private int _suppressed;
+        private long? _last;
+        internal bool Disabled => _streak >= 8;
+        internal void Success() => _streak = 0;
+
+        internal string Fail(string site, Exception error, long now)
+        {
+            if (Disabled) return null;
+            _streak++;
+            if (!_last.HasValue) { _last = now; return site + ": " + error; }
+            _suppressed++;
+            if (!Disabled && now - _last.Value < 10000) return null;
+            string message = (Disabled ? "DISABLED " : "") + site + "; consecutive=" + _streak + "; suppressed=" + _suppressed;
+            _last = now;
+            _suppressed = 0;
+            return message;
+        }
+    }
+
+    internal static class RequestPolicy
+    {
+        internal static bool Matches(long issued, long current, ulong hero, ulong actual) =>
+            issued > 0 && issued == current && hero != 0 && hero == actual;
+        internal static bool CanApprove(long issued, long current, ulong hero, ulong actual, bool verified, bool offline) =>
+            verified && offline && Matches(issued, current, hero, actual);
+    }
+
     public static class CameraModeStateMachine
     {
         public static ToggleDecision EvaluateToggle(ToggleSafetyContext context)
@@ -558,7 +591,7 @@ namespace ThirdPerson
 
         public static bool ShouldForceSafeExit(ToggleSafetyContext context, out string reason)
         {
-            if (context.CurrentMode != CameraModeKind.ThirdPerson)
+            if (context.HasCamera && context.CurrentMode != CameraModeKind.ThirdPerson)
             {
                 reason = "";
                 return false;

@@ -20,17 +20,19 @@ namespace ThirdPerson
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
+        private static Func<int, short> ReadKey = GetAsyncKeyState;
+        private static bool _keyConflict;
         private static ThirdPersonMod _self;
         private static HarmonyLib.Harmony _harmony;
-        private static ThirdPersonSettings _settings;
+        private static volatile ThirdPersonSettings _settings;
         private static readonly KeyEdgeDetector ToggleKeyEdge = new KeyEdgeDetector(ThirdPersonPolicy.DefaultToggleCooldownMs);
 
         private static ThirdPersonCameraConfig _runtimeConfig;
-        private static IntPtr _configuredCameraPtr = IntPtr.Zero;
-        private static string _configuredSource = "";
-        private static bool _enabled;
+        private static PlayerCamera _owner;
+        private static ThirdPersonCameraConfig _originalConfig;
+        private static ThirdPersonSettings _appliedSettings;
+        private static volatile bool _enabled;
         private static bool _trackedThirdPerson;
-        private static int _runtimeErrors;
         private static string _baseDirectory = "";
         private static string _logPath = "";
 
@@ -121,9 +123,14 @@ namespace ThirdPerson
             try
             {
                 ThirdPersonBuildGuard.Verify(_baseDirectory, Log);
+                int vk = _settings.ToggleVirtualKey;
+                _keyConflict = ThirdPersonPolicy.KeyConflicts(vk, MelonPreferences.GetEntry<string>("NRFWExcavationHub", "hotkey")?.Value, 0x71) ||
+                    ThirdPersonPolicy.KeyConflicts(vk, MelonPreferences.GetEntry<string>("NRFWSandboxTools", "photo_key")?.Value, 0x7A) ||
+                    ThirdPersonPolicy.KeyConflicts(vk, MelonPreferences.GetEntry<string>("NRFWSandboxTools", "panel_key")?.Value, 0x79);
+                if (_keyConflict) Warn("DISABLED hotkey: reserved binding " + _settings.ToggleKeyName + "; use Hub");
                 InstallHooks();
                 _enabled = true;
-                Log("READY: press " + _settings.ToggleKeyName + " in gameplay to toggle Gameplay <-> ThirdPerson.");
+                Log("READY: camera toggle via " + (_keyConflict ? "Hub only" : _settings.ToggleKeyName + " / Hub"));
             }
             catch (Exception e)
             {
@@ -138,15 +145,7 @@ namespace ThirdPerson
         {
             try
             {
-                if (_enabled)
-                {
-                    PlayerCamera camera = FindLocalPlayerCamera();
-                    if (camera != null && camera.Mode == PlayerCameraMode.ThirdPerson)
-                    {
-                        camera.SetCameraMode(PlayerCameraMode.Gameplay);
-                        Log("Deinitialize restored camera mode to Gameplay.");
-                    }
-                }
+                ExitOwnedCamera("unload");
             }
             catch (Exception e)
             {
@@ -156,8 +155,7 @@ namespace ThirdPerson
             {
                 _enabled = false;
                 _trackedThirdPerson = false;
-                _configuredCameraPtr = IntPtr.Zero;
-                _configuredSource = "";
+                ResetRequests();
                 ToggleKeyEdge.Reset();
                 _harmony?.UnpatchSelf();
                 _harmony = null;
@@ -166,37 +164,53 @@ namespace ThirdPerson
 
         public override void OnUpdate()
         {
-            if (!_enabled || !_settings.Enabled) return;
-
             try
             {
-                PlayerCamera camera = FindLocalPlayerCamera();
-                ToggleSafetyContext ctx = CaptureSafetyContext(camera);
-
-                if (_trackedThirdPerson && CameraModeStateMachine.ShouldForceSafeExit(ctx, out string exitReason))
-                {
-                    _trackedThirdPerson = false;
-                    if (camera != null && camera.Mode == PlayerCameraMode.ThirdPerson)
-                    {
-                        camera.SetCameraMode(PlayerCameraMode.Gameplay);
-                    }
-                    Log("auto-exit third-person: reason=" + exitReason + "; hasCamera=" + ctx.HasCamera + "; hasTarget=" + ctx.HasTarget);
-                }
-
-                bool rawKeyDown = (GetAsyncKeyState(_settings.ToggleVirtualKey) & 0x8000) != 0;
-                bool ctrlDown = (GetAsyncKeyState(ThirdPersonPolicy.VkControl) & 0x8000) != 0;
-                bool altDown = (GetAsyncKeyState(ThirdPersonPolicy.VkAlt) & 0x8000) != 0;
-                bool shiftDown = (GetAsyncKeyState(ThirdPersonPolicy.VkShift) & 0x8000) != 0;
-                bool keyDown = ThirdPersonPolicy.IsBareHotkeyPressed(rawKeyDown, ctrlDown, altDown, shiftDown);
-                bool triggered = ToggleKeyEdge.Update(keyDown, Application.isFocused, Environment.TickCount64);
-                if (!triggered) return;
-
-                ExecuteCameraToggle(camera, ctx, "hotkey");
+                if (!_enabled) return;
+                SyncViewSession();
+                if (!ViewReady || Disabled("OnUpdate")) return;
+                UpdateView();
+                Success("OnUpdate");
             }
             catch (Exception e)
             {
                 RecordRuntimeError("OnUpdate", e);
+                if (Disabled("OnUpdate"))
+                {
+                    var request = System.Threading.Interlocked.Exchange(ref _viewSession.Request, null);
+                    if (request != null) Dropped(request, "view-disabled");
+                }
             }
+        }
+
+        private static void UpdateView()
+        {
+            PlayerCamera camera = FindLocalPlayerCamera();
+            if (!ReferenceEquals(_owner, null) && (_owner == null || _owner != camera)) ExitOwnedCamera("camera-lost");
+            ToggleSafetyContext ctx = CaptureSafetyContext(camera);
+            if (_owner != null && CameraModeStateMachine.ShouldForceSafeExit(ctx, out string reason)) ExitOwnedCamera(reason);
+            else if (_owner != null && ctx.CurrentMode != CameraModeKind.ThirdPerson) ReleaseConfig("view-exit");
+            _trackedThirdPerson = ctx.CurrentMode == CameraModeKind.ThirdPerson && ctx.HasTarget;
+            if (_owner != null && _appliedSettings != _settings) RefreshOwnedConfig(camera);
+            bool applied = ApplyApprovedToggle(camera, ctx);
+            if (_keyConflict || Disabled("Hotkey")) return;
+            try
+            {
+                PollHotkey(camera, ctx, applied);
+                Success("Hotkey");
+            }
+            catch (Exception e) { RecordRuntimeError("Hotkey", e); }
+        }
+
+        private static void PollHotkey(PlayerCamera camera, ToggleSafetyContext ctx, bool hubApplied)
+        {
+            bool rawKeyDown = (ReadKey(_settings.ToggleVirtualKey) & 0x8000) != 0;
+            bool ctrlDown = (ReadKey(ThirdPersonPolicy.VkControl) & 0x8000) != 0;
+            bool altDown = (ReadKey(ThirdPersonPolicy.VkAlt) & 0x8000) != 0;
+            bool shiftDown = (ReadKey(ThirdPersonPolicy.VkShift) & 0x8000) != 0;
+            bool bare = ThirdPersonPolicy.IsBareHotkeyPressed(rawKeyDown, ctrlDown, altDown, shiftDown);
+            if (ToggleKeyEdge.Update(rawKeyDown, bare && !hubApplied && Application.isFocused && GUIUtility.keyboardControl == 0, Environment.TickCount64))
+                ExecuteCameraToggle(camera, ctx, "hotkey");
         }
 
         private static bool ExecuteCameraToggle(PlayerCamera camera, ToggleSafetyContext ctx, string source, out string statusMessage)
@@ -211,9 +225,20 @@ namespace ThirdPerson
 
             if (decision.TargetMode == CameraModeKind.ThirdPerson)
             {
-                EnsureThirdPersonConfig(camera, source + "-enter");
+                if (!EnsureThirdPersonConfig(camera, source + "-enter"))
+                {
+                    statusMessage = "无可用本地相机";
+                    return false;
+                }
                 camera.SetCameraMode(PlayerCameraMode.ThirdPerson);
                 _trackedThirdPerson = camera.Mode == PlayerCameraMode.ThirdPerson;
+                if (!_trackedThirdPerson)
+                {
+                    ReleaseConfig("enter-rejected");
+                    statusMessage = "原生相机未进入第三人称";
+                    Log("toggle rejected (" + source + "): requested=ThirdPerson");
+                    return false;
+                }
                 statusMessage = "已切换为越肩第三人称视角";
                 Log("toggle applied (" + source + "): " + ctx.CurrentMode + " -> " + camera.Mode + " (reason=" + decision.Reason + ")");
                 return true;
@@ -221,6 +246,13 @@ namespace ThirdPerson
             else
             {
                 camera.SetCameraMode(PlayerCameraMode.Gameplay);
+                if (camera.Mode == PlayerCameraMode.ThirdPerson)
+                {
+                    statusMessage = "原生相机未退出第三人称";
+                    Log("toggle rejected (" + source + "): requested=Gameplay");
+                    return false;
+                }
+                ReleaseConfig("toggle-exit");
                 _trackedThirdPerson = false;
                 statusMessage = "已恢复默认俯视角 (Gameplay)";
                 Log("toggle applied (" + source + "): " + ctx.CurrentMode + " -> " + camera.Mode + " (reason=" + decision.Reason + ")");
@@ -278,6 +310,9 @@ namespace ThirdPerson
             {
                 "Il2CppMoon.Forsaken.ThirdPersonCameraFeatureToggle" => typeof(ThirdPersonCameraFeatureToggle),
                 "Il2CppMoon.Forsaken.PlayerCamera" => typeof(PlayerCamera),
+                "Il2CppMoon.Forsaken.MainMenu" => typeof(MainMenu),
+                "Il2CppQuantum.SystemSetup" => typeof(Il2CppQuantum.SystemSetup),
+                "Il2CppQuantum.EndOfFrameSystem" => typeof(Il2CppQuantum.EndOfFrameSystem),
                 _ => throw new InvalidOperationException("Unsupported hook target type: " + spec.Type),
             };
 
@@ -328,6 +363,10 @@ namespace ThirdPerson
                 "System.Single" => typeof(float),
                 "Il2CppMoon.Forsaken.PlayerCameraMode" => typeof(PlayerCameraMode),
                 "UnityEngine.Vector3" => typeof(Vector3),
+                "Il2CppQuantum.RuntimeConfig" => typeof(Il2CppQuantum.RuntimeConfig),
+                "Il2CppQuantum.SimulationConfig" => typeof(Il2CppQuantum.SimulationConfig),
+                "Il2CppQuantum.Frame" => typeof(Il2CppQuantum.Frame),
+                ThirdPersonHookPlan.SystemArray => typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppQuantum.SystemBase>),
                 _ => throw new InvalidOperationException("Unsupported signature type in hook plan: " + name),
             };
         }
@@ -336,18 +375,22 @@ namespace ThirdPerson
 
         private static void AfterFeatureToggleIsEnabled(ref bool __result)
         {
-            if (_enabled && _settings.Enabled)
+            try
             {
+                if (!ViewReady || Disabled("Feature")) return;
                 __result = true;
+                Success("Feature");
             }
+            catch (Exception e) { RecordRuntimeError("Feature", e); }
         }
 
         private static void BeforeInitializeThirdPersonMode(PlayerCamera __instance)
         {
-            if (!_enabled || !_settings.Enabled || __instance == null) return;
             try
             {
+                if (!ViewReady || Disabled("BeforeInitializeThirdPersonMode")) return;
                 EnsureThirdPersonConfig(__instance, "InitializeThirdPersonMode");
+                Success("BeforeInitializeThirdPersonMode");
             }
             catch (Exception e)
             {
@@ -357,10 +400,11 @@ namespace ThirdPerson
 
         private static void BeforeOnEnterThirdPersonMode(PlayerCamera __instance, bool __0)
         {
-            if (!_enabled || !_settings.Enabled || __instance == null) return;
             try
             {
-                EnsureThirdPersonConfig(__instance, "OnEnterThirdPersonMode(forceBehind=" + __0 + ")");
+                if (!ViewReady || Disabled("BeforeOnEnterThirdPersonMode")) return;
+                EnsureThirdPersonConfig(__instance, "OnEnterThirdPersonMode");
+                Success("BeforeOnEnterThirdPersonMode");
             }
             catch (Exception e)
             {
@@ -370,37 +414,39 @@ namespace ThirdPerson
 
         private static void BeforeSetCameraMode(PlayerCamera __instance, PlayerCameraMode __0, out PlayerCameraMode __state)
         {
-            __state = __instance != null ? __instance.Mode : PlayerCameraMode.Default;
-            if (!_enabled || !_settings.Enabled || __instance == null) return;
             try
             {
+                __state = PlayerCameraMode.Default;
+                if (!ViewReady || Disabled("BeforeSetCameraMode") || !IsLocalCamera(__instance)) return;
+                __state = __instance.Mode;
                 if (__0 == PlayerCameraMode.ThirdPerson)
                 {
                     EnsureThirdPersonConfig(__instance, "SetCameraMode(ThirdPerson)");
                 }
+                Success("BeforeSetCameraMode");
             }
             catch (Exception e)
             {
+                __state = PlayerCameraMode.Default;
                 RecordRuntimeError("BeforeSetCameraMode", e);
             }
         }
 
         private static void AfterSetCameraMode(PlayerCamera __instance, PlayerCameraMode __0, PlayerCameraMode __state)
         {
-            if (!_enabled || __instance == null) return;
             try
             {
+                if (!ViewReady || Disabled("AfterSetCameraMode") || !IsLocalCamera(__instance)) return;
                 PlayerCameraMode current = __instance.Mode;
-                if (__instance.IsLocalPlayerCamera)
-                {
-                    _trackedThirdPerson = current == PlayerCameraMode.ThirdPerson;
-                }
+                _trackedThirdPerson = current == PlayerCameraMode.ThirdPerson;
+                if (!_trackedThirdPerson && _owner == __instance) ReleaseConfig("mode-exit");
 
                 if (__state != current || __0 != current)
                 {
                     Log("SetCameraMode: requested=" + __0 + "; prev=" + __state + "; current=" + current +
-                        "; local=" + __instance.IsLocalPlayerCamera + "; hasConfig=" + (__instance.ThirdPersonConfig != null));
+                        "; local=true; hasConfig=" + (__instance.ThirdPersonConfig != null));
                 }
+                Success("AfterSetCameraMode");
             }
             catch (Exception e)
             {
@@ -414,47 +460,40 @@ namespace ThirdPerson
             ref Vector3 __1,
             float __2)
         {
-            if (!_enabled || !_settings.Enabled || __instance == null || !__instance.IsLocalPlayerCamera) return;
-            if (MathF.Abs(_settings.RightShoulderOffset) < 0.001f) return;
-
             try
             {
-                // During lock-on, ThirdPersonCameraConfig.LockOnOffset already provides lateral framing.
-                if (__instance.IsTargetingEnemy()) return;
-
-                ShoulderShiftResult shifted = ThirdPersonPolicy.ApplyHorizontalShoulderOffset(
-                    __0.x, __0.y, __0.z,
-                    __1.x, __1.y, __1.z,
-                    _settings.RightShoulderOffset);
-                if (!shifted.Applied) return;
-
-                Vector3 candidate = new Vector3(shifted.X, shifted.Y, shifted.Z);
-                Transform target = __instance.Target;
-                if (target != null)
-                {
-                    Vector3 targetPos = target.position;
-                    Vector3 orbitCenter = new Vector3(targetPos.x, targetPos.y + _settings.LookAtHeight, targetPos.z);
-                    candidate = __instance.ApplyCollisionConstraints(orbitCenter, candidate);
-                }
-
-                __0 = candidate;
+                if (!ViewReady || Disabled("AfterCalculateDesiredThirdPersonTransform")) return;
+                ShiftShoulder(__instance, ref __0, __1, _settings);
+                Success("AfterCalculateDesiredThirdPersonTransform");
             }
-            catch (Exception e)
+            catch (Exception e) { RecordRuntimeError("AfterCalculateDesiredThirdPersonTransform", e); }
+        }
+
+        private static void ShiftShoulder(PlayerCamera __instance, ref Vector3 __0, Vector3 __1, ThirdPersonSettings settings)
+        {
+            if (!IsLocalCamera(__instance) || MathF.Abs(settings.RightShoulderOffset) < 0.001f) return;
+            // During lock-on, ThirdPersonCameraConfig.LockOnOffset already provides lateral framing.
+            if (__instance.IsTargetingEnemy()) return;
+            ShoulderShiftResult shifted = ThirdPersonPolicy.ApplyHorizontalShoulderOffset(
+                __0.x, __0.y, __0.z, __1.x, __1.y, __1.z, settings.RightShoulderOffset);
+            if (!shifted.Applied) return;
+            Vector3 candidate = new Vector3(shifted.X, shifted.Y, shifted.Z);
+            Transform target = __instance.Target;
+            if (target != null)
             {
-                RecordRuntimeError("AfterCalculateDesiredThirdPersonTransform", e);
+                Vector3 p = target.position;
+                candidate = __instance.ApplyCollisionConstraints(new Vector3(p.x, p.y + settings.LookAtHeight, p.z), candidate);
             }
+            __0 = candidate;
         }
 
         private static void AfterOnExitThirdPerson(PlayerCamera __instance)
         {
-            if (!_enabled || __instance == null) return;
             try
             {
-                if (__instance.IsLocalPlayerCamera)
-                {
-                    _trackedThirdPerson = false;
-                }
-                Log("OnExitThirdPerson completed: mode=" + __instance.Mode + "; local=" + __instance.IsLocalPlayerCamera);
+                if (!_enabled || Disabled("AfterOnExitThirdPerson") || __instance == null) return;
+                if (__instance == _owner) ReleaseConfig("OnExitThirdPerson");
+                Success("AfterOnExitThirdPerson");
             }
             catch (Exception e)
             {
@@ -464,82 +503,78 @@ namespace ThirdPerson
 
         // ---- Config lookup, creation & synchronization ----------------------------------
 
-        private static void EnsureThirdPersonConfig(PlayerCamera camera, string reason)
+        private static bool EnsureThirdPersonConfig(PlayerCamera camera, string reason)
         {
-            if (camera == null) return;
-
-            ThirdPersonCameraConfig config = camera.ThirdPersonConfig;
-            string source;
-            bool isFreshRuntime = false;
-
-            if (config != null)
+            if (!IsLocalCamera(camera) || camera.Target == null) return false;
+            if (_owner == camera && _runtimeConfig != null && camera.ThirdPersonConfig == _runtimeConfig) return true;
+            if (_owner != camera) ExitOwnedCamera("owner-changed");
+            else ReleaseConfig("rebind");
+            var original = camera.ThirdPersonConfig;
+            var template = original != null ? original : TryFindNativeConfigAsset();
+            var settings = _settings;
+            var config = template != null
+                ? UnityEngine.Object.Instantiate((UnityEngine.Object)template).Cast<ThirdPersonCameraConfig>()
+                : ScriptableObject.CreateInstance<ThirdPersonCameraConfig>();
+            _originalConfig = original;
+            _runtimeConfig = config;
+            _owner = camera;
+            try
             {
-                source = (_runtimeConfig != null && config.Pointer == _runtimeConfig.Pointer)
-                    ? "runtime-cached"
-                    : "camera-existing";
-            }
-            else
-            {
-                ThirdPersonCameraConfig nativeAsset = TryFindNativeConfigAsset();
-                if (nativeAsset != null)
-                {
-                    config = nativeAsset;
-                    source = "native-asset(" + (nativeAsset.name ?? "unnamed") + ")";
-                }
-                else
-                {
-                    if (_runtimeConfig == null)
-                    {
-                        _runtimeConfig = ScriptableObject.CreateInstance<ThirdPersonCameraConfig>();
-                        _runtimeConfig.name = "NRFWThirdPersonCameraConfig";
-                        _runtimeConfig.hideFlags = HideFlags.HideAndDontSave;
-                        isFreshRuntime = true;
-                    }
-                    config = _runtimeConfig;
-                    source = isFreshRuntime ? "runtime-created" : "runtime-reused";
-                }
-
+                config.name = "NRFWThirdPersonCameraConfig";
+                config.hideFlags = HideFlags.HideAndDontSave;
+                ApplyProfileToConfig(config, settings, template == null);
                 camera.ThirdPersonConfig = config;
+                _appliedSettings = settings;
             }
+            catch { ReleaseConfig("bind-failed"); throw; }
+            Log("config bound: reason=" + reason + "; cloned=" + (template != null) + "; distance=" + settings.Distance + "; fov=" + settings.Fov);
+            return true;
+        }
 
-            ApplyProfileToConfig(config, _settings, isFreshRuntime);
-
-            if (_configuredCameraPtr != camera.Pointer || _configuredSource != source)
+        private static void RefreshOwnedConfig(PlayerCamera camera)
+        {
+            try
             {
-                _configuredCameraPtr = camera.Pointer;
-                _configuredSource = source;
-                Log("ThirdPersonConfig bound (" + reason + "): source=" + source +
-                    "; distance=" + FormatFloat(config.DefaultDistance) +
-                    " [" + FormatFloat(config.MinDistance) + ".." + FormatFloat(config.MaxDistance) + "]" +
-                    "; height=" + FormatFloat(config.DefaultHeight) +
-                    "; lookAt=" + FormatFloat(config.LookAtHeight) +
-                    "; shoulderX=" + FormatFloat(_settings.RightShoulderOffset) +
-                    "; fov=" + FormatFloat(config.ThirdPersonFOV) +
-                    "; mouseSens=(" + FormatFloat(config.MouseSensitivityX) + "," + FormatFloat(config.MouseSensitivityY) + ")" +
-                    "; collisionMask=0x" + config.CollisionLayers.value.ToString("X", CultureInfo.InvariantCulture) +
-                    "; disableCurvedWorld=" + config.DisableCurvedWorld +
-                    "; disableDOF=" + config.DisableDOF +
-                    "; disableFaders=" + config.DisableFaderGroups);
+                if (Disabled("LiveProfile") || camera.ThirdPersonConfig != _runtimeConfig || !camera.IsLocalPlayerCamera) return;
+                var settings = _settings;
+                ApplyProfileToConfig(_runtimeConfig, settings, false);
+                _appliedSettings = settings;
+                Success("LiveProfile");
             }
+            catch (Exception e) { RecordRuntimeError("LiveProfile", e); }
+        }
+
+        private static void ExitOwnedCamera(string reason)
+        {
+            try
+            {
+                if (IsLocalCamera(_owner) && _owner.Mode == PlayerCameraMode.ThirdPerson)
+                    _owner.SetCameraMode(PlayerCameraMode.Gameplay);
+            }
+            finally { ReleaseConfig(reason); }
+        }
+
+        private static void ReleaseConfig(string reason)
+        {
+            if (ReferenceEquals(_runtimeConfig, null)) return;
+            bool restore = _owner != null && _owner.ThirdPersonConfig == _runtimeConfig;
+            if (restore) _owner.ThirdPersonConfig = _originalConfig;
+            if (_runtimeConfig != null) UnityEngine.Object.Destroy(_runtimeConfig);
+            _owner = null;
+            _runtimeConfig = _originalConfig = null;
+            _appliedSettings = null;
+            _trackedThirdPerson = false;
+            Log("config released: reason=" + reason + "; restored=" + restore);
         }
 
         private static ThirdPersonCameraConfig TryFindNativeConfigAsset()
         {
-            try
+            var found = Resources.FindObjectsOfTypeAll<ThirdPersonCameraConfig>();
+            if (found == null) return null;
+            for (int i = 0; i < found.Length; i++)
             {
-                var found = Resources.FindObjectsOfTypeAll<ThirdPersonCameraConfig>();
-                if (found == null) return null;
-                for (int i = 0; i < found.Length; i++)
-                {
-                    ThirdPersonCameraConfig candidate = found[i];
-                    if (candidate == null) continue;
-                    if (_runtimeConfig != null && candidate.Pointer == _runtimeConfig.Pointer) continue;
-                    return candidate;
-                }
-            }
-            catch (Exception e)
-            {
-                Warn("Resources.FindObjectsOfTypeAll<ThirdPersonCameraConfig> failed: " + e.GetType().Name + ": " + e.Message);
+                var candidate = found[i];
+                if (candidate != null && candidate.hideFlags != HideFlags.HideAndDontSave) return candidate;
             }
             return null;
         }
@@ -635,23 +670,28 @@ namespace ThirdPerson
 
         // ---- Camera discovery & safety context ------------------------------------------
 
+        private static bool IsLocalCamera(PlayerCamera camera)
+        {
+            if (camera == null) return false;
+            var controller = camera.m_playerControllerView;
+            return controller != null && controller.HeroView != null && camera.IsLocalPlayerCamera;
+        }
+
         private static PlayerCamera FindLocalPlayerCamera()
         {
             var all = PlayerCamera.All;
             if (all == null) return null;
 
-            PlayerCamera fallback = null;
             int count = all.Count;
             for (int i = 0; i < count; i++)
             {
                 PlayerCamera candidate = all[i];
                 if (candidate == null || !candidate.isActiveAndEnabled) continue;
                 if (candidate.Camera == null) continue;
-                if (candidate.IsLocalPlayerCamera) return candidate;
-                if (fallback == null) fallback = candidate;
+                if (IsLocalCamera(candidate)) return candidate;
             }
 
-            return fallback;
+            return null;
         }
 
         private static ToggleSafetyContext CaptureSafetyContext(PlayerCamera camera)
@@ -706,14 +746,6 @@ namespace ThirdPerson
         private static string FormatFloat(float value) =>
             value.ToString("0.##", CultureInfo.InvariantCulture);
 
-        private static void RecordRuntimeError(string stage, Exception e)
-        {
-            _runtimeErrors++;
-            if (_runtimeErrors <= 10 || (_runtimeErrors % 100) == 0)
-            {
-                Error(stage + " error #" + _runtimeErrors + ": " + e.GetType().Name + ": " + e.Message);
-            }
-        }
 
         private static void Log(string message)
         {
@@ -743,7 +775,7 @@ namespace ThirdPerson
             {
                 string dir = Path.GetDirectoryName(_logPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.AppendAllText(_logPath, DateTime.UtcNow.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [" + level + "] " + message + Environment.NewLine);
+                File.AppendAllText(_logPath, DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture) + " [" + level + "] " + message + Environment.NewLine);
             }
             catch
             {

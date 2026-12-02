@@ -8,7 +8,7 @@ namespace ThirdPerson
 {
     public sealed partial class ThirdPersonMod
     {
-        private static string _hubBanner = "";
+        private static volatile string _hubBanner = "";
 
         internal static string BuildHubStatusSummary()
         {
@@ -19,25 +19,7 @@ namespace ThirdPerson
 
         internal static bool TryToggleFromHub()
         {
-            if (!_enabled || !_settings.Enabled)
-            {
-                _hubBanner = "插件未启用";
-                return false;
-            }
-            try
-            {
-                PlayerCamera camera = FindLocalPlayerCamera();
-                ToggleSafetyContext ctx = CaptureSafetyContext(camera);
-                bool ok = ExecuteCameraToggle(camera, ctx, "hub", out string msg);
-                _hubBanner = msg;
-                return ok;
-            }
-            catch (Exception e)
-            {
-                _hubBanner = "切换失败：" + e.GetType().Name + ": " + e.Message;
-                RecordRuntimeError("HubToggle", e);
-                return false;
-            }
+            return QueueHubToggle();
         }
 
         private static void ApplyLiveSettings(
@@ -64,22 +46,6 @@ namespace ThirdPerson
                 disableDof,
                 disableFaderGroups);
 
-            try
-            {
-                PlayerCamera camera = FindLocalPlayerCamera();
-                if (camera != null && camera.ThirdPersonConfig != null)
-                {
-                    ApplyProfileToConfig(camera.ThirdPersonConfig, _settings, isFreshRuntime: false);
-                }
-                else if (_runtimeConfig != null)
-                {
-                    ApplyProfileToConfig(_runtimeConfig, _settings, isFreshRuntime: false);
-                }
-            }
-            catch (Exception e)
-            {
-                RecordRuntimeError("ApplyLiveSettings", e);
-            }
         }
 
         private static void SaveLiveSettingsToPreferences()

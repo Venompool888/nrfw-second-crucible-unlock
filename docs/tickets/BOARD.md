@@ -21,6 +21,9 @@
 |---|---|---|---|---|---|
 | [T-091](T-091.md) | #152 | fix | P1 | pvp-arena | 修复进世界时 FFA 读取全局标志的空引用，隔离模拟钩子异常 |
 | [T-098](T-098.md) | #166 | fix | P1 | Survival | 硬核会话隔离、帧异常边界与常驻 HUD |
+| 工单 | GitHub | 线 | 模块 | 标题 |
+|---|---|---|---|---|
+| [T-100](T-100.md) | [#168](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/168) | excavation | ThirdPerson | 本地相机保护、配置归还与会话隔离 |
 
 ## 测试中（0）
 
