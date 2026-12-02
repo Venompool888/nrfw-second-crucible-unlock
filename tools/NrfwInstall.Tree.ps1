@@ -22,7 +22,7 @@ function Invoke-NrfwGitLines([string]$Repo, [string[]]$Arguments, [switch]$Optio
         if ($previous) { try { [Console]::OutputEncoding = $previous } catch { } }
     }
     if ($code -ne 0) {
-        if ($Optional) { return }
+        if ($Optional) { $global:LASTEXITCODE = 0; return }   # an expected miss is not a failure for callers
         throw "Git failed: $($Arguments -join ' ')"
     }
     # Keep one-line output as an array so callers can index lines, not characters.
