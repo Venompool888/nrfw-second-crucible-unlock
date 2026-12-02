@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWExotics</AssemblyName>
     <RootNamespace>NRFWExotics</RootNamespace>
-    <Version>0.1.0-t059.1</Version>
-    <InformationalVersion>0.1.0-t059.1</InformationalVersion>
+    <Version>0.1.0-t082.1</Version>
+    <InformationalVersion>0.1.0-t082.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -14,7 +14,11 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Icons\*.png" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Reference Include="UnityEngine.ImageConversionModule" Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')"><HintPath>../../vendor/generated/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime"><HintPath>../../vendor/generated/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>

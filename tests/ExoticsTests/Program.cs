@@ -45,6 +45,7 @@ internal static class Program
         TestVendorBucketingAndToggles();
         TestOrbCompatibilityAndTextOverrides();
         TestFixedPointBounds();
+        TestHealAuraRuneCollisionGuard();
 
         Console.WriteLine(_failed == 0
             ? $"ALL PASS (ExoticsTests: {_passed}/{_passed})"
@@ -54,14 +55,14 @@ internal static class Program
 
     private static void TestVersionAndCounts()
     {
-        Check(ExoticsPolicy.Version == "0.1.0-t059.1", "version == 0.1.0-t059.1");
+        Check(ExoticsPolicy.Version == "0.1.0-t082.1", "version == 0.1.0-t082.1");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 5, "5 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 6, "6 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
@@ -165,15 +166,22 @@ internal static class Program
             ("frostOrbSkillAirSpear", ExoticsPolicy.FrostOrbSkillAirSpearGuid),
             ("plagueWhip", ExoticsPolicy.PlagueWhipItemGuid),
             ("curvedSwords.actions", ExoticsPolicy.CurvedSwordsActionsGuid),
+            ("wakizashis.actions", ExoticsPolicy.WakizashisActionsGuid),
             ("bloodRustedSword", ExoticsPolicy.BloodRustedSwordItemGuid),
             ("bloodRustedSword.armament", ExoticsPolicy.BloodRustedSwordArmamentGuid),
+            ("plagueSweep", ExoticsPolicy.PlagueSweepActionGuid),
             ("plagueWhirl", ExoticsPolicy.PlagueWhirlActionGuid),
+            ("plagueStrike", ExoticsPolicy.PlagueStrikeActionGuid),
             ("plagueThrow", ExoticsPolicy.PlagueThrowActionGuid),
             ("plagueRetch", ExoticsPolicy.PlagueRetchActionGuid),
+            ("recoilStrike", ExoticsPolicy.RecoilStrikeActionGuid),
+            ("clawCollider", ExoticsPolicy.ClawColliderDataGuid),
+            ("lightShieldBlockData", ExoticsPolicy.LightShieldBlockDataGuid),
             ("iceDart.rune", ExoticsPolicy.IceDartRuneGuid),
             ("iceDart.action", ExoticsPolicy.IceDartActionGuid),
             ("icebolt.rune", ExoticsPolicy.IceboltRuneGuid),
             ("smallShieldParry", ExoticsPolicy.SmallShieldParryActionGuid),
+            ("oneHandSharedParry", ExoticsPolicy.OneHandSharedParryActionGuid),
             ("tomeOfHealing", ExoticsPolicy.TomeOfHealingItemGuid),
             ("tomeOfHealing.actions", ExoticsPolicy.TomeOfHealingActionsGuid),
             ("tomeOfHealing.armament", ExoticsPolicy.TomeOfHealingArmamentGuid),
@@ -182,6 +190,7 @@ internal static class Program
             ("channel", ExoticsPolicy.ChannelActionGuid),
             ("focusHalo", ExoticsPolicy.FocusHaloActionGuid),
             ("healAura", ExoticsPolicy.HealAuraActionGuid),
+            ("healAura.rune", ExoticsPolicy.HealAuraRuneGuid),
             ("heatEnchantment", ExoticsPolicy.HeatEnchantmentActionGuid),
             ("damageSurge", ExoticsPolicy.DamageSurgeActionGuid),
             ("blink", ExoticsPolicy.BlinkActionGuid),
@@ -191,6 +200,8 @@ internal static class Program
             ("placeTrap.action", ExoticsPolicy.PlaceTrapDonorActionGuid),
             ("placeTrap.qanim", ExoticsPolicy.PlaceTrapQanimGuid),
         };
+        foreach (var g in ExoticsPolicy.HealAuraPlaceholderRuneGuids)
+            allShippedQdbGuids.Add(("healAura.placeholder." + g, g));
         foreach (var s in ExoticsPolicy.PrototypeSpells)
         {
             allShippedQdbGuids.Add((s.Key + ".rune", s.RuneItemGuid));
@@ -229,27 +240,32 @@ internal static class Program
 
         var (w1, w2) = ExoticsPolicy.ParseUnityPrefabGuid(ExoticsPolicy.PlagueWhipPrefabHex);
         Check(w1 == ExoticsPolicy.PlagueWhipPrefabData1 && w2 == ExoticsPolicy.PlagueWhipPrefabData2,
-            "SerializableGuid matches hex32 for heroPlagueWhipView.prefab");
+            "SerializableGuid matches hex32 for whipAView.prefab");
 
         // Negative tests for ParseUnityPrefabGuid
         CheckThrows<ArgumentException>(() => ExoticsPolicy.ParseUnityPrefabGuid(""), "empty prefab GUID rejected");
         CheckThrows<ArgumentException>(() => ExoticsPolicy.ParseUnityPrefabGuid("abcd"), "short prefab GUID rejected");
         CheckThrows<FormatException>(() => ExoticsPolicy.ParseUnityPrefabGuid("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), "non-hex prefab GUID rejected");
 
-        // Verify 4 constructed Pipes use 4 distinct real prefabs and include smoke + parry + bilingual names
+        // Verify 4 constructed Pipes use 4 distinct real prefabs + 4 distinct icon resource names and include smoke + parry + bilingual names
         var usedPrefabs = new HashSet<string>(StringComparer.Ordinal);
+        var usedIcons = new HashSet<string>(StringComparer.Ordinal);
         foreach (var pipe in ExoticsPolicy.CustomPipes)
         {
             Check(prefabMap.TryGetValue(pipe.PrefabKey, out var pf) && pf.GuidHex == pipe.PrefabGuidHex &&
                   pf.Data1 == pipe.PrefabGuidData1 && pf.Data2 == pipe.PrefabGuidData2,
                 $"pipe {pipe.Key} binds cataloged prefab {pipe.PrefabKey}");
             Check(usedPrefabs.Add(pipe.PrefabKey), $"pipe {pipe.Key} uses unique 3D prefab");
+            Check(!string.IsNullOrWhiteSpace(pipe.IconResourceName) && usedIcons.Add(pipe.IconResourceName),
+                $"pipe {pipe.Key} binds unique embedded PNG icon");
             Check(pipe.SpecialActionGuids.Length >= 2, $"pipe {pipe.Key} has >= 2 specials");
             Check(pipe.SpecialActionGuids.Contains(ExoticsPolicy.PipeSmokeActionGuid), $"pipe {pipe.Key} includes native smoke action");
             Check(pipe.ParryActionGuid == ExoticsPolicy.SmallShieldParryActionGuid, $"pipe {pipe.Key} binds parry action");
             Check(!string.IsNullOrWhiteSpace(pipe.NameZh) && !string.IsNullOrWhiteSpace(pipe.NameEn), $"pipe {pipe.Key} bilingual names");
             Check(!string.IsNullOrWhiteSpace(pipe.DescZh) && !string.IsNullOrWhiteSpace(pipe.DescEn), $"pipe {pipe.Key} bilingual descriptions");
         }
+        Check(!string.IsNullOrWhiteSpace(ExoticsPolicy.PlagueWhipIconResourceName) &&
+              usedIcons.Add(ExoticsPolicy.PlagueWhipIconResourceName), "plagueWhip icon resource unique");
     }
 
     private static void TestPrototypeSpellSpecsAndNegatives()
@@ -363,5 +379,25 @@ internal static class Program
         Check(ExoticsPolicy.ShouldCopyDonorList(0, 2), "copies donor list when target is empty and donor is non-empty");
         Check(!ExoticsPolicy.ShouldCopyDonorList(1, 2), "preserves non-empty target Segments/Actors");
         Check(!ExoticsPolicy.ShouldCopyDonorList(0, 0), "skips empty donor list");
+    }
+
+    private static void TestHealAuraRuneCollisionGuard()
+    {
+        Check(ExoticsPolicy.HealAuraPlaceholderRuneGuids.Length == 4, "4 known colliding HealAura placeholder runes registered");
+        Check(!ExoticsPolicy.HealAuraPlaceholderRuneGuids.Contains(ExoticsPolicy.HealAuraRuneGuid),
+            "released healAura rune excluded from placeholder strip list");
+
+        foreach (long g in ExoticsPolicy.HealAuraPlaceholderRuneGuids)
+        {
+            Check(ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(g, new[] { ExoticsPolicy.HealAuraActionGuid }),
+                $"strips HealAura action from placeholder rune {g}");
+            Check(!ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(g, new[] { ExoticsPolicy.PipeSmokeActionGuid }),
+                $"does not strip unrelated action on placeholder rune {g}");
+            Check(!ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(g, Array.Empty<long>()),
+                $"skips already empty placeholder rune {g}");
+        }
+
+        Check(!ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(ExoticsPolicy.HealAuraRuneGuid,
+            new[] { ExoticsPolicy.HealAuraActionGuid }), "preserves HealAura action on released healAura rune");
     }
 }

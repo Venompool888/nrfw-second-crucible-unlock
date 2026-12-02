@@ -12,6 +12,7 @@ namespace NRFWExotics
     {
         private static readonly HashSet<IntPtr> PrefixStorages = new();
         private static readonly HashSet<IntPtr> PostfixStorages = new();
+        private static readonly HashSet<IntPtr> ArmamentPostStorages = new();
         private static volatile ExoticsSession _session;
 
         private sealed class ExoticsSession
@@ -43,6 +44,7 @@ namespace NRFWExotics
             _session = null;
             PrefixStorages.Clear();
             PostfixStorages.Clear();
+            ArmamentPostStorages.Clear();
         }
 
         private static ExoticsSession SessionFor(Frame f)
@@ -69,6 +71,10 @@ namespace NRFWExotics
                     PatchJawGutterPrefix(__0);
                     PatchFrigidSkullPrefix(__0);
                     PatchPlagueWhipPrefix(__0);
+                }
+                if (_config.EnableOffhandPipes)
+                {
+                    StripHealAuraPlaceholderRunes(__0, null);
                 }
                 if (_config.EnableSnapTrap)
                 {
@@ -100,14 +106,13 @@ namespace NRFWExotics
 
                 if (_config.EnableExoticWeapons)
                 {
-                    VerifyShippedOffhandArmament(__0, "jawGutter", ExoticsPolicy.JawGutterItemGuid, ExoticsPolicy.JawGutterArmamentGuid);
-                    VerifyShippedOffhandArmament(__0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid, ExoticsPolicy.FrigidSkullArmamentGuid);
                     EnsureOrbFrostRuneCompatibility(__0, storage);
                     session.PlagueWhipArmamentReady = TryRegisterPlagueWhipArmament(__0, storage);
                 }
 
                 if (_config.EnableOffhandPipes)
                 {
+                    StripHealAuraPlaceholderRunes(__0, storage);
                     foreach (var spec in ExoticsPolicy.CustomPipes)
                     {
                         try
@@ -133,6 +138,31 @@ namespace NRFWExotics
             catch (Exception e)
             {
                 ReportError("content-init-postfix", e);
+            }
+        }
+
+        // Runs after ArmamentSystem.OnInit finishes populating m_weaponToArmamentRef for shipped and dynamic weapons.
+        private static void AfterArmamentSystemInit(ArmamentSystem __instance, Frame __0)
+        {
+            if (!_enabled || __instance == null || __0 == null) return;
+            try
+            {
+                var storage = __0.InstanceDataStorage;
+                if (storage == null || !ArmamentPostStorages.Add(storage.Pointer)) return;
+
+                if (_config.EnableExoticWeapons)
+                {
+                    VerifyRegisteredArmament(__instance, __0, "jawGutter", ExoticsPolicy.JawGutterItemGuid,
+                        ExoticsPolicy.JawGutterArmamentGuid, ExoticsPolicy.ClawColliderDataGuid);
+                    VerifyRegisteredArmament(__instance, __0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid,
+                        ExoticsPolicy.FrigidSkullArmamentGuid);
+                    VerifyRegisteredArmament(__instance, __0, "plagueWhip", ExoticsPolicy.PlagueWhipItemGuid,
+                        ExoticsPolicy.PlagueWhipRuntimeArmamentGuid);
+                }
+            }
+            catch (Exception e)
+            {
+                ReportError("armament-init-postfix", e);
             }
         }
 
@@ -179,23 +209,19 @@ namespace NRFWExotics
             weapon.CanBeDropped = true;
             weapon.CanBeSold = true;
             weapon.AllowOffhandSpecials = true;
-
-            bool anim1 = RepairEmptyActionAnimations(f, ExoticsPolicy.JawGutterSkill1Guid, ExoticsPolicy.PlagueRetchActionGuid,
-                ExoticsPolicy.ActionArchetypeAoE, "jawGutter_skill1");
-            bool anim2 = RepairEmptyActionAnimations(f, ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.PlagueRetchActionGuid,
-                ExoticsPolicy.ActionArchetypeCombo, "jawGutter_skill2");
+            weapon.Block = new AssetRefWeaponBlockData { Id = MakeGuid(ExoticsPolicy.LightShieldBlockDataGuid) };
+            weapon.WeaponCollider = new AssetRefWeaponColliderData { Id = MakeGuid(ExoticsPolicy.ClawColliderDataGuid) };
 
             var actions = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.JawGutterActionsGuid);
             if (actions?.SelectionData != null)
             {
+                // Replace empty/stripped tentacle-spawn stubs with real working claw lunge + plague wave specials & self-contained parry.
                 SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Specials,
-                    new[] { ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.JawGutterSkill1Guid }, "jawGutter.Specials");
-                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.NormalCombos,
-                    new[] { ExoticsPolicy.JawGutterSkill2Guid }, "jawGutter.NormalCombos");
+                    new[] { ExoticsPolicy.RecoilStrikeActionGuid, ExoticsPolicy.PlagueRetchActionGuid }, "jawGutter.Specials");
                 SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Parries,
-                    new[] { ExoticsPolicy.SmallShieldParryActionGuid }, "jawGutter.Parries");
+                    new[] { ExoticsPolicy.OneHandSharedParryActionGuid }, "jawGutter.Parries");
             }
-            Write("module-A jawGutter patched anim1=" + anim1 + " anim2=" + anim2 + " actions=" + (actions != null));
+            Write("module-A jawGutter patched block=lightShield parry=oneHandShared specials=recoilStrike+plagueRetch actions=" + (actions != null));
         }
 
         // ---- Module A2: Frigid Skull (1861471745139984486) ------------------------------------
@@ -274,9 +300,8 @@ namespace NRFWExotics
             }
         }
 
-        private static void VerifyShippedOffhandArmament(Frame f, string label, long itemGuid, long expectedArmGuid)
+        private static void VerifyRegisteredArmament(ArmamentSystem armSys, Frame f, string label, long itemGuid, long expectedArmGuid, long fallbackColliderGuid = 0)
         {
-            var armSys = f.ArmamentSystem;
             if (armSys == null) return;
             if (!armSys.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = MakeGuid(itemGuid) }, out var armRef) || armRef.IsDefault)
             {
@@ -284,11 +309,16 @@ namespace NRFWExotics
                 return;
             }
             var arm = armRef.Get(f);
+            if (arm != null && arm.WeaponCollider.Id.Value == 0 && fallbackColliderGuid != 0)
+                arm.WeaponCollider = new AssetRefWeaponColliderData { Id = MakeGuid(fallbackColliderGuid) };
             var ctx = f.Cast<IAssetResolutionContext>();
+            int normal = arm?.GetCombo(ctx, ArmamentActionType.NormalCombos)?.Length ?? 0;
             int specials = arm?.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
             int parries = arm?.GetCombo(ctx, ArmamentActionType.Parries)?.Length ?? 0;
+            long colliderId = arm?.WeaponCollider.Id.Value ?? 0;
             Write("module-A " + label + " VERIFIED arm=" + (arm?.Id.Value ?? 0) +
-                  " (expected=" + expectedArmGuid + ") specials=" + specials + " parries=" + parries);
+                  " (expected=" + expectedArmGuid + ") normal=" + normal + " specials=" + specials +
+                  " parries=" + parries + " collider=" + colliderId);
         }
 
         // ---- Module A3: Plague Whip (2232192930848503959) -------------------------------------
@@ -309,6 +339,10 @@ namespace NRFWExotics
             weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolPlague;
             weapon.BaseAttributes = (AttributeMask)ExoticsPolicy.AttrDexterity;
             weapon.AllowOffhandSpecials = true;
+
+            var sweep = Asset<ActionData>(f, ExoticsPolicy.PlagueSweepActionGuid);
+            PatchActionFocusCost(sweep, 25, "plagueSweep");
+
             Write("module-A plagueWhip prefix patched class=33 wtype=36 hand=1 school=Plague");
         }
 
@@ -336,11 +370,13 @@ namespace NRFWExotics
                 RuntimeArmament templateArm = FindRuntimeArmament(existingArmaments, ExoticsPolicy.BloodRustedSwordArmamentGuid)
                     ?? throw new InvalidOperationException("bloodRustedSword RuntimeArmament missing");
 
-                var baseSelection = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.CurvedSwordsActionsGuid)
-                    ?? throw new InvalidOperationException("curvedSwords.actions missing");
+                // Use Wakizashis (Katana-style wide sweeping combos) instead of CurvedSwords so it is distinct from Sailor Cutlass.
+                var baseSelection = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.WakizashisActionsGuid)
+                    ?? throw new InvalidOperationException("wakizashis.actions missing");
                 var customSelection = CloneAsset(f, baseSelection, "NRFW/Exotics/plagueWhip/Actions");
                 SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Specials,
-                    new[] { ExoticsPolicy.PlagueWhirlActionGuid, ExoticsPolicy.PlagueThrowActionGuid }, "plagueWhip.Specials");
+                    new[] { ExoticsPolicy.PlagueSweepActionGuid, ExoticsPolicy.PlagueWhirlActionGuid, ExoticsPolicy.PlagueStrikeActionGuid },
+                    "plagueWhip.Specials");
                 f.AddAsset(customSelection, selectionGuid);
 
                 var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
@@ -371,6 +407,42 @@ namespace NRFWExotics
         }
 
         // ---- Module B: 4 Dynamic Offhand Pipes cloned from TomeOfHealing ----------------------
+
+        // Prevent Weapon.InitializeStaticRunes from binding unreleased placeholder runes (e.g. eagleEye) to pipe_calabash_vitality.
+        private static void StripHealAuraPlaceholderRunes(Frame f, InstanceDataStorageSystem storage)
+        {
+            static bool HasCollidingAction(long runeGuid, Il2CppStructArray<AssetRefActionData> actions)
+            {
+                if (actions == null || actions.Length == 0) return false;
+                var ids = new long[actions.Length];
+                for (int i = 0; i < ids.Length; ++i) ids[i] = actions[i].Id.Value;
+                return ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(runeGuid, ids);
+            }
+
+            int cleared = 0;
+            var empty = new Il2CppStructArray<AssetRefActionData>(0);
+            foreach (long runeGuid in ExoticsPolicy.HealAuraPlaceholderRuneGuids)
+            {
+                var heroRune = Asset<HeroRuneData>(f, runeGuid);
+                if (heroRune != null && HasCollidingAction(runeGuid, heroRune.Actions))
+                {
+                    heroRune.Actions = empty;
+                    ++cleared;
+                }
+                if (storage != null && storage.m_storageRuneData?.m_lookup?.ContainsKey(runeGuid) == true)
+                {
+                    var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
+                    if (runtimeRune != null && HasCollidingAction(runeGuid, runtimeRune.Actions))
+                    {
+                        runtimeRune.Actions = empty;
+                        ++cleared;
+                    }
+                }
+            }
+            if (cleared > 0)
+                Write("module-B healAura placeholder rune collision guard cleared=" + cleared +
+                      " (stage=" + (storage == null ? "prefix" : "storage") + ")");
+        }
 
         private static RegisteredPipe RegisterCustomPipe(Frame f, InstanceDataStorageSystem storage, CustomPipeSpec spec)
         {

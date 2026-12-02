@@ -44,6 +44,7 @@ namespace NRFWExotics
         string PrefabGuidHex,
         ulong PrefabGuidData1,
         ulong PrefabGuidData2,
+        string IconResourceName,
         string NameZh,
         string NameEn,
         string DescZh,
@@ -101,7 +102,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.0-t059.1";
+        internal const string Version = "0.1.0-t082.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -166,6 +167,7 @@ namespace NRFWExotics
 
         internal const int MovesetOrb = 8;
         internal const int MovesetCurvedSword = 5;
+        internal const int MovesetKatana = 6;
 
         // ---- Infrastructure QDB GUIDs (public 22928553) ---------------------------------------
         internal const long BalanceConfigGuid = 2143217352858790467L;
@@ -185,21 +187,30 @@ namespace NRFWExotics
         internal const long FrostOrbSkillAirSpearGuid = 857502569468727509L;
 
         internal const long PlagueWhipItemGuid = 2232192930848503959L;
-        internal const string PlagueWhipPrefabHex = "98ab01d4d72cb2b44a564a2c67bca022";
-        internal const ulong PlagueWhipPrefabData1 = 0xB2B4D72C98AB01D4UL;
-        internal const ulong PlagueWhipPrefabData2 = 0x22A0BC672C4A564AUL;
+        // Assets/armaments/root/oneHanded/whips/whipA/whipAView.prefab (real HeroWeaponView + whipA_MDL; shipped heroPlagueWhipView has mesh=NONE)
+        internal const string PlagueWhipPrefabHex = "c1aeb66e0db27cf41904f2f7d43647e5";
+        internal const ulong PlagueWhipPrefabData1 = 0x7CF40DB2C1AEB66EUL;
+        internal const ulong PlagueWhipPrefabData2 = 0xE54736D4F7F20419UL;
+        internal const string PlagueWhipIconResourceName = "NRFWExotics.Icons.plague_whip.png";
 
         // Verified shipped donors for Module A
         internal const long CurvedSwordsActionsGuid = 182269162239210215L;
+        internal const long WakizashisActionsGuid = 1915619474133158127L;
         internal const long BloodRustedSwordItemGuid = 231897934933291761L;
         internal const long BloodRustedSwordArmamentGuid = 2186038249459830461L;
+        internal const long PlagueSweepActionGuid = 4213524548969913111L;
         internal const long PlagueWhirlActionGuid = 2622455281510889382L;
+        internal const long PlagueStrikeActionGuid = 573465965040642173L;
         internal const long PlagueThrowActionGuid = 4447621910083601852L;
         internal const long PlagueRetchActionGuid = 2100057459034896516L;
+        internal const long RecoilStrikeActionGuid = 2666424911653487389L;
+        internal const long ClawColliderDataGuid = 1722145324918213037L;
+        internal const long LightShieldBlockDataGuid = 3789562506794011799L;
         internal const long IceDartRuneGuid = 2355168337068596188L;
         internal const long IceDartActionGuid = 87656094926508299L;
         internal const long IceboltRuneGuid = 3649368061764522275L;
         internal const long SmallShieldParryActionGuid = 2429117898545971080L;
+        internal const long OneHandSharedParryActionGuid = 1956619381356224791L;
 
         // ---- Module B: Shipped Pipe template, smoke action, utility actions & all 8 3D Prefabs -
         internal const long TomeOfHealingItemGuid = 3937520191132810478L;
@@ -211,9 +222,19 @@ namespace NRFWExotics
         internal const long ChannelActionGuid = 3168498475003987234L;
         internal const long FocusHaloActionGuid = 3052640379486887359L;
         internal const long HealAuraActionGuid = 3234143192806859133L;
+        internal const long HealAuraRuneGuid = 2252989086070227011L;
         internal const long HeatEnchantmentActionGuid = 3653424315929794162L;
         internal const long DamageSurgeActionGuid = 4145794659665532877L;
         internal const long BlinkActionGuid = 3269649565334730822L;
+
+        // Unreleased placeholder runes in QDB that share HealAuraActionGuid and hijack Weapon.InitializeStaticRunes.
+        internal static readonly long[] HealAuraPlaceholderRuneGuids =
+        {
+            1620775253696789185L, // deflect
+            587677334792764302L,  // eagleEye
+            2993128257209861237L, // lifeLeech
+            3556325401090777583L, // slowAura
+        };
 
         // All 8 shipped Pipe 3D view prefabs verified from public/22928553 Addressables catalog.bin
         internal static readonly PipePrefabSpec[] AllPipePrefabs =
@@ -229,6 +250,7 @@ namespace NRFWExotics
         };
 
         // 4 practical offhand Pipes built via dynamic WeaponStaticData cloning (uninstall note required!)
+        // Bound to 4 distinct 3D pipe meshes (pipeD / pipeA / pipeE / pipeC) + 4 embedded 3D-rendered PNG icons.
         internal static readonly CustomPipeSpec[] CustomPipes =
         {
             new CustomPipeSpec(
@@ -243,6 +265,7 @@ namespace NRFWExotics
                 PrefabGuidHex: "fbf6f78bafaccb741bda7493a592f8d5",
                 PrefabGuidData1: 0xCB74AFACFBF6F78BUL,
                 PrefabGuidData2: 0xD5F892A59374DA1BUL,
+                IconResourceName: "NRFWExotics.Icons.pipe_stolen_wisdom.png",
                 NameZh: "窃智烟斗",
                 NameEn: "Stolen Wisdom Pipe",
                 DescZh: "雕纹细密的秘术副手烟斗，内置专注引导、专注光环与烟雾重击，适合法系专注循环。",
@@ -260,6 +283,7 @@ namespace NRFWExotics
                 PrefabGuidHex: "59ed8ad5d4690bf46a20a24beab11348",
                 PrefabGuidData1: 0x0BF4D46959ED8AD5UL,
                 PrefabGuidData2: 0x4813B1EA4BA2206AUL,
+                IconResourceName: "NRFWExotics.Icons.pipe_calabash_vitality.png",
                 NameZh: "青藤葫芦烟斗",
                 NameEn: "Calabash Vitality Pipe",
                 DescZh: "以草药葫芦制成的副手烟斗，可呼出持续治疗灵光，危急时亦能招架反击。",
@@ -273,14 +297,15 @@ namespace NRFWExotics
                 BaseItemValue: 155,
                 SpecialActionGuids: new[] { HeatEnchantmentActionGuid, DamageSurgeActionGuid, PipeSmokeActionGuid },
                 ParryActionGuid: SmallShieldParryActionGuid,
-                PrefabKey: "goldenEmber",
-                PrefabGuidHex: "deaffd7636588044b8ab70c1be74dceb",
-                PrefabGuidData1: 0x80443658DEAFFD76UL,
-                PrefabGuidData2: 0xEBDC74BEC170ABB8UL,
+                PrefabKey: "haneenRone",
+                PrefabGuidHex: "fe1b706fc32f27f458bd7b815ae4a52b",
+                PrefabGuidData1: 0x27F4C32FFE1B706FUL,
+                PrefabGuidData2: 0x2BA5E45A817BBD58UL,
+                IconResourceName: "NRFWExotics.Icons.pipe_golden_ember.png",
                 NameZh: "金烬长烟斗",
                 NameEn: "Golden Ember Pipe",
-                DescZh: "斗钵常燃金红余烬的副手长烟斗，可为主手武器附火并触发伤害激涌。",
-                DescEn: "A smoldering gilded offhand pipe granting Heat Enchantment, Damage Surge, and Smoke Smash."),
+                DescZh: "嵌骨雕木的温润副手长烟斗，可为主手武器附火并触发伤害激涌。",
+                DescEn: "A bone-inlaid long offhand pipe granting Heat Enchantment, Damage Surge, and Smoke Smash."),
 
             new CustomPipeSpec(
                 Key: "pipe_rangers_gale",
@@ -290,14 +315,15 @@ namespace NRFWExotics
                 BaseItemValue: 150,
                 SpecialActionGuids: new[] { BlinkActionGuid, DamageSurgeActionGuid, PipeSmokeActionGuid },
                 ParryActionGuid: SmallShieldParryActionGuid,
-                PrefabKey: "rangersPipe",
-                PrefabGuidHex: "9493b19ebad1c03438be493bd7b7edf6",
-                PrefabGuidData1: 0xC034BAD19493B19EUL,
-                PrefabGuidData2: 0xF6EDB7D73B49BE38UL,
+                PrefabKey: "slopedViridPipe",
+                PrefabGuidHex: "3c836aadf37766b4daba424c060b0e15",
+                PrefabGuidData1: 0x66B4F3773C836AADUL,
+                PrefabGuidData2: 0x150E0B064C42BADAUL,
+                IconResourceName: "NRFWExotics.Icons.pipe_rangers_gale.png",
                 NameZh: "游侠迅风烟斗",
                 NameEn: "Ranger's Gale Pipe",
-                DescZh: "轻巧便携的荒野斥候副手烟斗，内置闪现突进与伤害激涌，兼具高机动与爆发。",
-                DescEn: "A nimble scout's offhand pipe infused with Blink phase-step, Damage Surge, and Smoke Smash."),
+                DescZh: "翠绿斜角的荒野斥候副手烟斗，内置闪现突进与伤害激涌，兼具高机动与爆发。",
+                DescEn: "A viridian scout's offhand pipe infused with Blink phase-step, Damage Surge, and Smoke Smash."),
         };
 
         // ---- Module C: Snap Trap & 3 Prototype Spells -----------------------------------------
@@ -368,16 +394,16 @@ namespace NRFWExotics
         {
             new(JawGutterItemGuid, "jawGutter", ExoticsModule.ExoticWeapons, false,
                 "下颌钩", "Jaw Gutter",
-                "挂于副手的畸变钩爪，可释放双段触手扑击并兼顾招架。",
-                "A grotesque hooked offhand unleashing dual tentacle strikes and parries."),
+                "挂于副手的畸变钩爪，支持格挡与招架反击，并可施放疾步突刺与瘟疫冲击波。",
+                "A grotesque hooked offhand capable of blocking, parrying, lunge strikes, and plague wave bursts."),
             new(FrigidSkullItemGuid, "frigidSkull", ExoticsModule.ExoticWeapons, false,
                 "寒冰头骨", "Frigid Skull",
                 "凝结霜寒魔力的副手法球，可施放寒冰气矛与冰镖。",
                 "A frostbound offhand orb projecting glacial air spears and ice darts."),
             new(PlagueWhipItemGuid, "plagueWhip", ExoticsModule.ExoticWeapons, false,
                 "瘟疫之鞭", "Plague Whip",
-                "沾染腐疫的异域长鞭，兼具连绵近战斩击与疫毒旋风特技。",
-                "A blighted whip combining agile melee slashes with plague whirlwind specials."),
+                "沾染腐疫的异域长鞭，搭载疾斩连段模组，并可施放疫毒横扫、瘟疫旋风与瘟疫重击。",
+                "A blighted whip featuring swift sweeping combos alongside plague sweep, whirl, and strike specials."),
             new(SnapTrapItemGuid, "snapTrap", ExoticsModule.SnapTrap, false,
                 "捕兽夹", "Snap Trap",
                 "部署在脚下的机械捕兽夹，敌人踩中时触发夹击造成重创。",
@@ -463,6 +489,9 @@ namespace NRFWExotics
                 new[] { "Il2CppQuantum.RuntimeConfig", "Il2CppQuantum.SimulationConfig" }, IsDeferred: false),
             new ExoticHookSpec(
                 "Il2CppQuantum.InitializeContentSystem", "OnInit", "Void",
+                new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppQuantum.ArmamentSystem", "OnInit", "Void",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
             new ExoticHookSpec(
                 "Il2CppQuantum.EndOfFrameSystem", "Update", "Void",
@@ -645,6 +674,18 @@ namespace NRFWExotics
                 if (c == 24 || c == 25) hasMagic = true; // Staff / Wand
             }
             return hasMagic;
+        }
+
+        internal static bool ShouldStripPlaceholderHealAuraAction(long runeGuid, IReadOnlyList<long> actionGuids)
+        {
+            if (!HealAuraPlaceholderRuneGuids.Contains(runeGuid) || actionGuids == null || actionGuids.Count == 0)
+                return false;
+            for (int i = 0; i < actionGuids.Count; ++i)
+            {
+                if (actionGuids[i] == HealAuraActionGuid)
+                    return true;
+            }
+            return false;
         }
     }
 }

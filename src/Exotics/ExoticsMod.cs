@@ -118,11 +118,13 @@ namespace NRFWExotics
                     new[] { typeof(Frame) }, nameof(BeforeContentInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(InitializeContentSystem), "OnInit",
                     new[] { typeof(Frame) }, nameof(AfterContentInit), typeof(void));
+                PatchPostfix(_simHarmony, typeof(ArmamentSystem), "OnInit",
+                    new[] { typeof(Frame) }, nameof(AfterArmamentSystemInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
 
                 _enabled = true;
-                Write("sim hooks installed (3 targets / 4 patches)");
+                Write("sim hooks installed (4 targets / 5 patches)");
             }
             catch (Exception e)
             {

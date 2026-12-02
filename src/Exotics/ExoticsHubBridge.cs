@@ -23,16 +23,16 @@ namespace NRFWExotics
             GUILayout.Space(6f);
 
             GUILayout.Label("<b>■ 模块 A：原生异域武器（存档安全 · 圣礼城菲尔莫出售）</b>", opts);
-            GUILayout.Label("  • 下颌钩 (Jaw Gutter)：副手钩爪，修复动作动画并保留原技能判定段。", opts);
+            GUILayout.Label("  • 下颌钩 (Jaw Gutter)：副手钩爪，补全格挡、招架反击与突进/瘟疫特技。", opts);
             GUILayout.Label("  • 寒冰头骨 (Frigid Skull)：副手冰球，能量消耗已转专注，兼容冰霜符文。", opts);
-            GUILayout.Label("  • 瘟疫之鞭 (Plague Whip)：单手瘟疫鞭，动态注册独立 Armament 与疫毒特技。", opts);
+            GUILayout.Label("  • 瘟疫之鞭 (Plague Whip)：单手瘟疫鞭，绑定 whipA 3D 模型、独立图标与疾斩/疫毒连招。", opts);
             GUILayout.Space(4f);
 
             GUILayout.Label("<b>■ 模块 B：4 把实用副手烟斗（菲尔莫出售 · 自定义 GUID）</b>", opts);
-            GUILayout.Label("  • 窃智烟斗（专注引导/光环） / 青藤葫芦烟斗（持续治疗光环）", opts);
+            GUILayout.Label("  • 窃智烟斗（专注引导/光环） / 青藤葫芦烟斗（治疗灵光/烟雾）", opts);
             GUILayout.Label("  • 金烬长烟斗（主手附火/伤害激涌） / 游侠迅风烟斗（闪现/伤害激涌）", opts);
             GUILayout.Label("<color=#F2B84B>⚠ 存档安全提示：4 把副手烟斗使用自定义 DynamicExplicit GUID (0xC00054303539xxxx)。卸载 NRFWExotics 或关闭 enable_offhand_pipes 前，请先卸下并丢弃这 4 把烟斗（模块 A/C 使用原生 GUID，可随时卸载）。</color>", opts);
-            GUILayout.Label("  • 考古备注：库内其余 4 个 3D 烟斗模型 (churchwarden/galewort/haneenRone/slopedVirid) 保留为模型档案。", opts);
+            GUILayout.Label("  • 4 把烟斗分别绑定不同 3D 烟斗模型与 3D 渲染物品图标（其余 4 个预制体保留为模型档案）。", opts);
             GUILayout.Space(4f);
 
             GUILayout.Label("<b>■ 模块 C：捕兽夹与 3 枚原型烈焰法术（存档安全）</b>", opts);
