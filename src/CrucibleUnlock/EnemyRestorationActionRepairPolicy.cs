@@ -10,6 +10,8 @@ namespace CrucibleUnlock
         internal const long SwordParryReactionGuid = 2122162585542657617L;
         internal const long SwordBlockedReactionGuid = 1496781608746759672L;
 
+        internal const long KeeperBlinkGuid = 3343704259559081122L;
+
         // Verified 0 vanilla enemy users in public QDB (22928553):
         // exclusive unreleased moveset of inquisitorDoubleDaggersData (1552071003108639402).
         internal static readonly long[] DoubleDaggerActionGuids =
@@ -51,6 +53,9 @@ namespace CrucibleUnlock
                 case 3179814013655028468L: // enemyRapierBlockedReactionData
                 case 2092594356886952694L: // enemyHalberdBlockedReactionData
                     templateGuid = SwordBlockedReactionGuid;
+                    return true;
+                case KeeperBlinkGuid:
+                    templateGuid = KeeperBlinkGuid;
                     return true;
                 default:
                     templateGuid = 0L;
