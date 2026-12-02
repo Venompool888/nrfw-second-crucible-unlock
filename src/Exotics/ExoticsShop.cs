@@ -24,7 +24,9 @@ namespace NRFWExotics
 
             foreach (var vendor in ExoticsPolicy.Vendors)
             {
-                var entries = ExoticsPolicy.GetVendorItems(vendor.Bucket, _config, isOffline, readyPipes);
+                // T-074: an item whose shipped action selection could not be patched is left vanilla and is not stocked.
+                var entries = ExoticsPolicy.GetVendorItems(vendor.Bucket, _config, isOffline, readyPipes)
+                    .Where(e => !SelectionBlockedItems.Contains(e.ItemGuid)).ToList();
                 foreach (var (label, tableGuid) in vendor.StockTables)
                 {
                     try
@@ -145,7 +147,7 @@ namespace NRFWExotics
             foreach (var vendor in ExoticsPolicy.Vendors)
             {
                 var entries = ExoticsPolicy.GetVendorItems(vendor.Bucket, _config, isOffline: true, readyPipes)
-                    .Where(e => e.IsCustomGuid == customPipesOnly)
+                    .Where(e => e.IsCustomGuid == customPipesOnly && !SelectionBlockedItems.Contains(e.ItemGuid))
                     .ToList();
                 if (entries.Count == 0) continue;
 

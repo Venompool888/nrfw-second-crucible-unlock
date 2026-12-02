@@ -7,6 +7,9 @@ namespace ExcavationMode;
 
 internal sealed record ExcavationConfig(string DataStoreRoot, string ExpectedGameRoot, string OriginalGameRoot);
 
+// T-074: where the in-game version label is drawn. Pure numbers so the layout is testable without Unity.
+internal readonly record struct LabelLayout(float Scale, int FontSize, float X, float Y, float Width, float Height, float Padding);
+
 internal static class ExcavationModePolicy
 {
     internal static ExcavationConfig ParseConfig(string json)
@@ -166,6 +169,58 @@ internal static class ExcavationModePolicy
         if (offline == false) return ("failed", "game is online");
         return storeMatches == true && offline == true ? ("ready", "-") : ("pending", "-");
     }
+
+    // ---- T-074: poll cadence -------------------------------------------------------------------------------------------
+    // A session that dies during world load lives well under a second, so "pending" is polled fast enough to observe it.
+    // "ready" keeps the T-068 cadence. "failed" (or anything else) is terminal and is not polled.
+    internal const int PendingPollMs = 250;
+    internal const int ReadyPollMs = 2000;
+    internal const int StoreRecheckMs = 2000; // filesystem checks (Directory.Exists, reparse points) stay at this cadence
+
+    internal static int PollIntervalMs(string state) => state switch
+    {
+        "pending" => PendingPollMs,
+        "ready" => ReadyPollMs,
+        _ => 0,
+    };
+
+    // ---- T-074: version label layout -----------------------------------------------------------------------------------
+    // The T-068 label was a fixed 12 px font in a 380x20 px strip, which is close to invisible on a 3840x2160 display.
+    internal const float LabelReferenceHeight = 1080f;
+    internal const float LabelMinScale = 1f;
+    internal const float LabelMaxScale = 3f;
+    internal const int LabelBaseFontSize = 13;
+    internal const float LabelBaseHeight = 22f;
+
+    internal static float LabelScale(int screenHeight) =>
+        Math.Clamp(screenHeight / LabelReferenceHeight, LabelMinScale, LabelMaxScale);
+
+    // Deliberately generous: CJK and symbol glyphs count as a full em, everything else as 0.62 em, plus 8% slack.
+    internal static float EstimateTextWidth(string text, int fontSize)
+    {
+        if (string.IsNullOrEmpty(text) || fontSize <= 0) return 0f;
+        float em = 0f;
+        foreach (char c in text)
+        {
+            if (c == '\r' || c == '\n') continue;
+            em += c == ' ' ? 0.35f : c >= 0x2000 ? 1f : 0.62f;
+        }
+        return em * fontSize * 1.08f;
+    }
+
+    internal static LabelLayout ComputeLabelLayout(int screenWidth, int screenHeight, string text)
+    {
+        float scale = LabelScale(screenHeight);
+        int fontSize = (int)MathF.Round(LabelBaseFontSize * scale);
+        float height = MathF.Round(LabelBaseHeight * scale);
+        float padding = MathF.Round(6f * scale);
+        float margin = MathF.Round(8f * scale);
+        float maxWidth = Math.Max(0f, screenWidth - 20f);
+        float width = Math.Min(maxWidth, MathF.Ceiling(EstimateTextWidth(text, fontSize) + 2f * padding));
+        float x = Math.Max(0f, Math.Min(margin, screenWidth - width - 10f));
+        float y = Math.Max(0f, screenHeight - height - margin);
+        return new LabelLayout(scale, fontSize, x, y, width, height, padding);
+    }
 }
 
 internal sealed class ExcavationRuntimeChecks
@@ -174,16 +229,41 @@ internal sealed class ExcavationRuntimeChecks
     private bool _wasInitialized;
     private long? _missingDirectorySince;
     private int _consecutiveExceptions;
+    private long? _firstException;
+
+    // T-074: five in a row AND eight seconds. At the 2000 ms "ready" cadence this is the T-068 rule unchanged (the fifth
+    // consecutive failure arrives 8 s after the first); at the 250 ms "pending" cadence it no longer trips after 1.25 s.
+    internal const int ExceptionLimit = 5;
+    internal const long ExceptionWindowMs = 8000;
 
     internal void ObserveViewFrame(long now) => _firstActiveViewFrame ??= now;
 
-    internal bool RecordException() => ++_consecutiveExceptions >= 5;
+    internal bool RecordException(long now)
+    {
+        _firstException ??= now;
+        return ++_consecutiveExceptions >= ExceptionLimit && now - _firstException.Value >= ExceptionWindowMs;
+    }
+
+    // T-074: reading the Quantum session throws while a session is being created or torn down (GetQtnSession dereferences
+    // ViewFrame state that is null then). That means "offline unknown", not a broken mode: it must not count toward the
+    // exception rule above, which unloads every overlay.
+    internal bool? ReadOffline(Func<bool?> read, out Exception error)
+    {
+        error = null;
+        try { return read?.Invoke(); }
+        catch (Exception e)
+        {
+            error = e;
+            return null;
+        }
+    }
 
     internal (string State, string Reason) Check(long now, bool initialized, string expectedStore,
         string actualStore, bool? offline, bool hasReparsePoint)
     {
         var decision = ExcavationModePolicy.CheckRuntime(expectedStore, actualStore, offline, hasReparsePoint);
         _consecutiveExceptions = 0;
+        _firstException = null;
         _wasInitialized |= initialized;
         if (decision.State != "pending")
         {
