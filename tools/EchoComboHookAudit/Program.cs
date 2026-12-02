@@ -44,6 +44,8 @@ internal static class Program
             (Type: Q + "AiControllerComponent", Field: "AttackTargetRef", FieldType: Q + "EntityRef", Offset: 0x30),
             // Boss AI lives on PawnComponent.ControllerRef's entity; AiUtils.TryGetAiControllerComponentFromPawn reads offset 0.
             (Type: Q + "PawnComponent", Field: "ControllerRef", FieldType: Q + "EntityRef", Offset: 0x0),
+            (Type: Q + "ActionComponent", Field: "CurrentExecutionRequestId", FieldType: Q + "ActionComponent+_CurrentExecutionRequestId_e__FixedBuffer", Offset: 0x14),
+            (Type: Q + "ActionComponent+_CurrentExecutionRequestId_e__FixedBuffer", Field: "FixedElementField", FieldType: "System.Int32", Offset: 0),
             (Type: Q + "ActionComponent", Field: "BlockActionExecution", FieldType: Q + "QBoolean", Offset: 0x2C),
             (Type: Q + "DamageResolverComponent", Field: "IgnoreDamage", FieldType: Q + "QBoolean", Offset: 0x0),
             (Type: Q + "TransformComponent", Field: "RawPosition", FieldType: FPV3, Offset: 0x8),
@@ -113,8 +115,7 @@ internal static class Program
 
         Check(HasMethod(Q + "Frame", "get_Game", Q + "MoonQuantumGame"), "Frame.Game");
         Check(HasMethod(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean"), "MoonQuantumGame.IsOffline");
-        Check(HasMethod(Q + "QuantumGame", "get_Frames", Q + "QuantumGame+FramesContainer"), "QuantumGame.Frames");
-        Check(HasMethod(Q + "QuantumGame+FramesContainer", "get_Verified", Q + "Frame"), "FramesContainer.Verified");
+        Check(HasMethod(Q + "ActionComponent", "get_ActionLayerData", Q + "AssetRefActionData"), "ActionComponent.ActionLayerData");
         Check(HasMethod(Q + "ActionComponent", "Execute", "System.Int32",
             Q + "Frame", Q + "ActionData", Q + "ActionComponent+BeforeActionExecutedDelegate", "System.Boolean", FP, "System.Int32", "System.Boolean", "System.Boolean", Q + "RuntimeActionAndOverrideRef"),
             "ActionComponent.Execute 9-arg overload");
@@ -214,6 +215,8 @@ internal static class Program
                     continue;
                 var msig = mref.DecodeMethodSignature(p, (object)null);
                 string keyMethod = mr.GetString(mref.Name);
+                if (targetType == Q + "QuantumGame+FramesContainer" && keyMethod == "get_Verified")
+                    Check(false, "Use only the offline verified Frame supplied to the simulation hook");
                 string keyArgs = string.Join(",", msig.ParameterTypes);
                 if (stubMap.TryGetValue((targetType, keyMethod, msig.ReturnType, keyArgs), out bool isStub))
                 {

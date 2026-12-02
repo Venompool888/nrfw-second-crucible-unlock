@@ -284,8 +284,36 @@ namespace EchoCombo
         }
     }
 
+    // One queue per owning game; only the end-of-frame hook drains it.
+    internal sealed class PendingRestores<T>
+    {
+        internal const int MaxAttempts = 5;
+        private readonly Dictionary<ulong, (T State, int Attempts)> _entries = new();
+        internal int Count => _entries.Count;
+        internal bool Contains(ulong entity) => _entries.ContainsKey(entity);
+        internal void Add(ulong entity, T state) => _entries.TryAdd(entity, (state, 0));
+
+        internal void Drain(Func<T, bool> restore, Action<T> exhausted)
+        {
+            foreach (var entity in new List<ulong>(_entries.Keys))
+            {
+                var (state, attempts) = _entries[entity];
+                if (restore(state)) _entries.Remove(entity);
+                else if (++attempts == MaxAttempts)
+                {
+                    _entries.Remove(entity);
+                    exhausted(state);
+                }
+                else _entries[entity] = (state, attempts);
+            }
+        }
+    }
+
     internal static class EchoComboPolicy
     {
+        internal static bool SameExecution(long expectedGuid, long layerGuid, int? savedRequest, int currentRequest) =>
+            savedRequest.HasValue && savedRequest.Value == currentRequest && expectedGuid == layerGuid;
+
         internal static bool AllowsSimulation(bool? offline) => offline == true;
 
         internal static void RestoreSaved<T>(ref T? saved, Action<T> restore) where T : struct

@@ -27,6 +27,7 @@ internal static class Program
         TestStateMachineHappyPath();
         TestStateMachineEdgeCases();
         TestRuntimeSafety();
+        TestDeferredRestore();
         Console.WriteLine($"PASS: EchoComboTests {_passed}/{_passed} checks passed.");
         return 0;
     }
@@ -210,6 +211,35 @@ internal static class Program
             var cut = run.Tick(appear + rule.Steps[4].PlayDurationRaw, true, executing);
             Check(cut.Command == RunCommandKind.Finish && cut.AbortCurrent == executing, "cut only aborts the still-playing followup: " + executing);
         }
+    }
+
+    private static void TestDeferredRestore()
+    {
+        var pending = new PendingRestores<string>();
+        int? block = 0, ai = 0;
+        int blockWrites = 0, aiAttempts = 0, abandoned = 0;
+        pending.Add(42, "boss");
+        Check(pending.Contains(42) && blockWrites == 0, "enqueue on unload does not touch simulation");
+        bool Attempt(string _)
+        {
+            EchoComboPolicy.RestoreSaved(ref block, x => blockWrites++);
+            try { EchoComboPolicy.RestoreSaved(ref ai, x => { if (++aiAttempts == 1) throw new InvalidOperationException(); }); }
+            catch (InvalidOperationException) { }
+            return !block.HasValue && !ai.HasValue;
+        }
+        pending.Drain(Attempt, _ => abandoned++);
+        Check(pending.Contains(42) && block == null && ai.HasValue, "partial failure retains only the unwritten flag");
+        pending.Drain(Attempt, _ => abandoned++);
+        Check(!pending.Contains(42) && blockWrites == 1 && aiAttempts == 2 && abandoned == 0, "next drain recovers without replaying successful writes");
+        pending.Add(42, "boss");
+        for (int i = 0; i < 4; i++) pending.Drain(_ => false, _ => abandoned++);
+        Check(pending.Contains(42) && abandoned == 0, "four failing frames retain ownership");
+        pending.Drain(_ => false, _ => abandoned++);
+        Check(!pending.Contains(42) && abandoned == 1, "fifth failure abandons once");
+
+        Check(EchoComboPolicy.SameExecution(123, 123, 7, 7), "cut matches exact action-layer request");
+        Check(!EchoComboPolicy.SameExecution(123, 123, 7, 8), "same GUID restarted natively is not cut");
+        Check(!EchoComboPolicy.SameExecution(123, 123, null, 7) && !EchoComboPolicy.SameExecution(123, 456, 7, 7), "unbound request or different layer action cannot be cut");
     }
 
     private static void TestStateMachineEdgeCases()

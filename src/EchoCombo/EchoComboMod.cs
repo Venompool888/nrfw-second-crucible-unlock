@@ -39,6 +39,9 @@ namespace EchoCombo
             internal QBoolean? SavedIgnoreDamage;
             internal bool? SavedCcEnabled;
             internal long ActiveActionGuid;
+            internal int? ActionRequest;
+            internal bool NeedsHiddenRestore => SavedBlockActions.HasValue || SavedIgnoreDamage.HasValue || SavedCcEnabled.HasValue;
+            internal bool NeedsRestore => NeedsHiddenRestore || SavedAiDisabled.HasValue;
         }
 
         private sealed class HiddenViewState
@@ -59,6 +62,7 @@ namespace EchoCombo
         // Serialize unload with the simulation hooks. Never retain a Frame or component pointer.
         private static readonly object SimLock = new();
         private static MoonQuantumGame _session;
+        private static readonly Dictionary<MoonQuantumGame, PendingRestores<ActiveComboState>> Restores = new();
         private const int RuntimeErrorLimit = 10;
         private static bool _onlineSkipLogged;
         private static MelonPreferences_Entry<bool> _logActionsEntry;
@@ -126,7 +130,7 @@ namespace EchoCombo
         {
             lock (SimLock)
             {
-                ResetSession(null, "unload");
+                QueueSessionCleanup("unload");
                 _enabled = false;
             }
             RestoreAllHiddenViews();
@@ -221,7 +225,8 @@ namespace EchoCombo
                         " action=" + actionGuid + " time=" + SecondsText(f.TimeSinceStart.RawValue));
                 }
 
-                if (ActiveRuns.ContainsKey(entity.Raw)) return;
+                if (ActiveRuns.ContainsKey(entity.Raw) ||
+                    (Restores.TryGetValue(_session, out var pending) && pending.Contains(entity.Raw))) return;
                 if (!RulesByOpener.TryGetValue(actionGuid, out var candidates) || candidates.Count == 0) return;
 
                 foreach (var rule in candidates)
@@ -244,6 +249,9 @@ namespace EchoCombo
                         Run = run,
                         ActiveActionGuid = actionGuid,
                     };
+                    var ac = GetActions(f, entity);
+                    if (ac != null && ac->ActionLayerData.Id.Value == actionGuid)
+                        state.ActionRequest = LayerRequest(ac);
                     // Capture target early while AI is active.
                     if (TryResolveTargetEntity(f, entity, state, out var initialTarget))
                         state.SavedTarget = initialTarget;
@@ -267,13 +275,12 @@ namespace EchoCombo
 
         private static void TickVerifiedFrame(Frame __0)
         {
-            if (!_enabled) return;
-            Frame verified = null;
+            if (!_enabled && Restores.Count == 0) return;
             try
             {
                 if (__0 == null || !PrepareFrame(__0, out long nowRaw)) return;
-                verified = __0;
-                if (ActiveRuns.Count == 0 || _runtimeErrorCount >= RuntimeErrorLimit) return;
+                DrainRestores(__0);
+                if (!_enabled || ActiveRuns.Count == 0 || _runtimeErrorCount >= RuntimeErrorLimit) return;
 
                 var keys = new List<ulong>(ActiveRuns.Keys);
                 foreach (ulong raw in keys)
@@ -288,7 +295,7 @@ namespace EchoCombo
                     {
                         RecordRuntimeError("tick entity=" + raw, ex);
                         if (++state.ConsecutiveErrors >= 3)
-                            FinishState(__0, state, "repeated tick failure", nowRaw);
+                            FinishState(state, "repeated tick failure", nowRaw);
                     }
                     if (_runtimeErrorCount >= RuntimeErrorLimit) break;
                 }
@@ -300,9 +307,9 @@ namespace EchoCombo
             finally
             {
                 // Also handles failures in frame getters and the Unity update hook.
-                if (_runtimeErrorCount >= RuntimeErrorLimit)
+                if (_enabled && _runtimeErrorCount >= RuntimeErrorLimit)
                 {
-                    ResetSession(verified, "runtime error limit");
+                    QueueSessionCleanup("runtime error limit");
                     _enabled = false;
                     Write("DISABLED runtime error limit");
                 }
@@ -322,43 +329,52 @@ namespace EchoCombo
             if (!EchoComboPolicy.AllowsSimulation(game?.IsOffline))
             {
                 if (!_onlineSkipLogged) { Write("[echo-combo] ONLINE_SKIP"); _onlineSkipLogged = true; }
-                if (_session != null) ResetSession(null, "offline session ended");
+                if (_session != null) QueueSessionCleanup("offline session ended");
                 return false;
             }
             if (!f.IsVerified) return false;
             nowRaw = f.TimeSinceStart.RawValue;
-            if (_session != null && _session.Pointer != game.Pointer) ResetSession(null, "session changed");
-            else if (nowRaw < _lastSimRaw) ResetSession(f, "clock went backwards");
+            if (_session != null && _session.Pointer != game.Pointer) QueueSessionCleanup("session changed");
+            else if (nowRaw < _lastSimRaw) QueueSessionCleanup("clock went backwards");
             _session = game;
             _lastSimRaw = nowRaw;
             return true;
         }
 
-        private static void ResetSession(Frame verified, string reason)
+        private static void QueueSessionCleanup(string reason)
         {
-            try
-            {
-                if (ActiveRuns.Count == 0) return;
-                // Outside a tick (e.g. unload) resolve the owning game's current verified frame.
-                var f = verified ?? (_session?.IsOffline == true ? _session.Frames?.Verified : null);
-                if (f?.Game?.IsOffline != true || f.Game.Pointer != _session.Pointer)
-                {
-                    Write("cannot restore: no owning offline verified frame; reason=" + reason);
-                    return;
-                }
-                foreach (var state in new List<ActiveComboState>(ActiveRuns.Values))
-                    FinishState(f, state, reason, _lastSimRaw);
-            }
-            catch (Exception ex) { Write("session cleanup ERROR " + ex.Message); }
-            finally
-            {
-                ActiveRuns.Clear();
-                CooldownEnds.Clear();
-                HiddenEntities.Clear();
-                _session = null;
-                _lastSimRaw = 0;
-            }
+            foreach (var state in ActiveRuns.Values) QueueRestore(state);
+            if (ActiveRuns.Count != 0) Write("queued combo cleanup: " + reason);
+            ActiveRuns.Clear();
+            CooldownEnds.Clear();
+            HiddenEntities.Clear();
+            _session = null;
+            _lastSimRaw = 0;
         }
+
+        private static void QueueRestore(ActiveComboState state)
+        {
+            if (!state.NeedsRestore) return;
+            if (!Restores.TryGetValue(_session, out var pending))
+                Restores.Add(_session, pending = new PendingRestores<ActiveComboState>());
+            pending.Add(state.Entity.Raw, state);
+        }
+
+        private static void DrainRestores(Frame f)
+        {
+            if (!Restores.TryGetValue(_session, out var pending)) return;
+            pending.Drain(state =>
+            {
+                RestoreHiddenFlags(f, state);
+                RestoreAiDisabled(f, state);
+                return !state.NeedsRestore;
+            }, state => Write("restore ERROR entity=" + state.Entity.Raw + " giving up after " + PendingRestores<ActiveComboState>.MaxAttempts + " verified frames"));
+            if (pending.Count == 0) Restores.Remove(_session);
+            if (!_enabled) FlushLogs(); // OnUpdate may no longer run after unload.
+        }
+
+        private static unsafe int LayerRequest(ActionComponent* ac) =>
+            ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
 
         private static unsafe void TickState(Frame f, ActiveComboState state, long nowRaw)
         {
@@ -377,13 +393,14 @@ namespace EchoCombo
             var cmd = state.Run.Tick(nowRaw, alive, executingCurrent);
             try
             {
-                if (cmd.AbortCurrent) ac->Abort(f, ActionComponent.ActionLayer);
+                if (cmd.AbortCurrent && EchoComboPolicy.SameExecution(state.ActiveActionGuid, ac->ActionLayerData.Id.Value,
+                    state.ActionRequest, LayerRequest(ac))) ac->Abort(f, ActionComponent.ActionLayer);
                 ApplyCommand(f, state, cmd, nowRaw);
             }
             catch
             {
                 // Tick already advanced. Never replay a half-applied hide, teleport or attack.
-                FinishState(f, state, "command failed", nowRaw);
+                FinishState(state, "command failed", nowRaw);
                 throw;
             }
         }
@@ -405,15 +422,19 @@ namespace EchoCombo
 
                 case RunCommandKind.ExitHiddenTeleportAndAdvance:
                     ExitHiddenAndTeleport(f, state, cmd.BlinkInStep, nowRaw);
+                    if (!ActiveRuns.ContainsKey(state.Entity.Raw)) break;
                     if (cmd.ActionGuid != 0)
                     {
                         ExecuteFollowUpMove(f, state, cmd.ActionGuid, cmd.StartRaw, nowRaw);
                         if (ActiveRuns.ContainsKey(state.Entity.Raw))
+                        {
                             RestoreAiDisabled(f, state);
+                            if (state.NeedsRestore) FinishState(state, "AI restore pending", nowRaw);
+                        }
                     }
                     else if (cmd.Reason != null)
                     {
-                        FinishState(f, state, cmd.Reason, nowRaw);
+                        FinishState(state, cmd.Reason, nowRaw);
                     }
                     break;
 
@@ -422,7 +443,7 @@ namespace EchoCombo
                     break;
 
                 case RunCommandKind.Finish:
-                    FinishState(f, state, cmd.Reason ?? "done", nowRaw);
+                    FinishState(state, cmd.Reason ?? "done", nowRaw);
                     break;
             }
         }
@@ -533,6 +554,11 @@ namespace EchoCombo
             var entity = state.Entity;
             HiddenEntities.TryRemove(entity.Raw, out _);
             RestoreHiddenFlags(f, state);
+            if (state.NeedsHiddenRestore)
+            {
+                FinishState(state, "hidden flags restore pending", nowRaw);
+                return;
+            }
 
             var tf = GetTransform(f, entity);
             if (tf == null || step == null) return;
@@ -609,26 +635,29 @@ namespace EchoCombo
             var action = Asset<ActionData>(f, actionGuid);
             if (ac == null || action == null)
             {
-                FinishState(f, state, "missing followup action " + actionGuid, nowRaw);
+                FinishState(state, "missing followup action " + actionGuid, nowRaw);
                 return;
             }
 
             var startTime = new FP { RawValue = startRaw };
+            int previousRequest = LayerRequest(ac);
             int result = ac->Execute(f, action, null, false, startTime, ActionComponent.ActionLayer, false, true, default);
             bool running = ac->IsExecutingAction(f, action);
+            int request = LayerRequest(ac);
+            state.ActionRequest = running && result >= 0 && result == request && previousRequest != request && ac->ActionLayerData.Id.Value == actionGuid
+                ? request : null;
             state.ActiveActionGuid = actionGuid;
             Write("combo FOLLOWUP entity=" + entity.Raw + " rule=" + state.Rule.Label +
                 " action=" + actionGuid + " start=" + SecondsText(startRaw) + "s -> " + result + " executingNow=" + running);
             if (!running)
-                FinishState(f, state, "followup did not start", nowRaw);
+                FinishState(state, "followup did not start", nowRaw);
         }
 
-        private static unsafe void FinishState(Frame f, ActiveComboState state, string reason, long nowRaw)
+        private static void FinishState(ActiveComboState state, string reason, long nowRaw)
         {
             var entity = state.Entity;
             HiddenEntities.TryRemove(entity.Raw, out _);
-            RestoreHiddenFlags(f, state);
-            RestoreAiDisabled(f, state);
+            QueueRestore(state);
 
             CooldownEnds[(entity.Raw, state.Rule.Index)] = nowRaw;
             ActiveRuns.Remove(entity.Raw);
@@ -641,19 +670,20 @@ namespace EchoCombo
             Restore("block", entity, ref state.SavedBlockActions, value =>
             {
                 var ac = GetActions(f, entity);
-                if (ac != null) ac->BlockActionExecution = value;
+                if (ac == null) throw new InvalidOperationException("action component unavailable");
+                ac->BlockActionExecution = value;
             });
             Restore("cc", entity, ref state.SavedCcEnabled, value =>
             {
-                if (!EntityRefExtensions.Has<CharacterControllerComponent>(entity, f)) return;
-                var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
-                if (cc != null) cc->Enabled = value;
+                var cc = EntityRefExtensions.Has<CharacterControllerComponent>(entity, f) ? EntityRefExtensions.Get<CharacterControllerComponent>(entity, f) : null;
+                if (cc == null) throw new InvalidOperationException("character controller unavailable");
+                cc->Enabled = value;
             });
             Restore("immunity", entity, ref state.SavedIgnoreDamage, value =>
             {
-                if (!EntityRefExtensions.Has<DamageResolverComponent>(entity, f)) return;
-                var dmg = EntityRefExtensions.Get<DamageResolverComponent>(entity, f);
-                if (dmg != null) dmg->IgnoreDamage = value;
+                var dmg = EntityRefExtensions.Has<DamageResolverComponent>(entity, f) ? EntityRefExtensions.Get<DamageResolverComponent>(entity, f) : null;
+                if (dmg == null) throw new InvalidOperationException("damage resolver unavailable");
+                dmg->IgnoreDamage = value;
             });
         }
 
@@ -668,9 +698,9 @@ namespace EchoCombo
             var host = state.AiHost;
             Restore("ai", host, ref state.SavedAiDisabled, value =>
             {
-                if (!EntityRefExtensions.Has<AiControllerComponent>(host, f)) return;
-                var ai = EntityRefExtensions.Get<AiControllerComponent>(host, f);
-                if (ai != null) ai->IsDisabled = value;
+                var ai = EntityRefExtensions.Has<AiControllerComponent>(host, f) ? EntityRefExtensions.Get<AiControllerComponent>(host, f) : null;
+                if (ai == null) throw new InvalidOperationException("AI controller unavailable");
+                ai->IsDisabled = value;
             });
         }
 
