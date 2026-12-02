@@ -4,6 +4,39 @@ using System.Text.RegularExpressions;
 
 namespace PvpArena
 {
+    internal sealed class SimFailurePolicy
+    {
+        public const int Threshold = 30;
+        private int _consecutive, _suppressed;
+        private long _nextLog;
+        private bool _logged;
+        public bool Disabled => _consecutive == Threshold;
+
+        public (bool Log, bool Full, int Suppressed) Failure(long nowMs, bool allowDisable = true)
+        {
+            if (Disabled) return default;
+            if (allowDisable) ++_consecutive;
+            if (_logged && nowMs < _nextLog && !Disabled)
+            {
+                ++_suppressed;
+                return default;
+            }
+            var decision = (true, !_logged, _suppressed);
+            _logged = true;
+            _nextLog = nowMs + 10000;
+            _suppressed = 0;
+            return decision;
+        }
+
+        public void Success() { if (!Disabled) _consecutive = 0; }
+        public void Reset()
+        {
+            _consecutive = _suppressed = 0;
+            _nextLog = 0;
+            _logged = false;
+        }
+    }
+
     public enum DuelModePreset
     {
         Vanilla = 0,
@@ -221,7 +254,7 @@ namespace PvpArena
     /// </summary>
     public static class PvpArenaPolicy
     {
-        public const string Version = "0.1.0-t053.2";
+        public const string Version = "0.1.0-t091.1";
         public const string AssemblyName = "NRFWPvpArena";
         public const string PreferencesCategory = "NRFWPvpArena";
 

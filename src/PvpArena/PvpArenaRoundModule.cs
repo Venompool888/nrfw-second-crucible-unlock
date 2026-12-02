@@ -170,9 +170,17 @@ namespace PvpArena
 
         private static void ApplySimulationArenaConfig(Frame f)
         {
-            var simConfig = f._simulationConfig;
-            var arena = simConfig?.Arena;
-            if (arena == null) return;
+            bool reset = _arenaResetRequested, waiting = false;
+            SimulationConfig.ArenaConfig arena;
+            try
+            {
+                arena = f._simulationConfig?.Arena;
+                if (arena == null) { waiting = true; return; }
+            }
+            finally
+            {
+                if (!waiting) { _arenaDirty = false; _arenaResetRequested = false; }
+            }
 
             if (!_arenaVanillaCaptured)
             {
@@ -198,17 +206,14 @@ namespace PvpArena
                       "; teams=" + teamCount);
             }
 
-            if (_arenaResetRequested)
+            if (reset)
             {
-                _arenaResetRequested = false;
-                _arenaDirty = false;
                 UpdateArenaConfig(_arenaVanillaSnapshot);
                 _arenaDirty = false;
                 WriteArenaConfig(arena, _arenaVanillaSnapshot, "reset-vanilla");
                 return;
             }
 
-            _arenaDirty = false;
             var cfg = _arenaOverrideEnabled ? _arenaConfig : _arenaVanillaSnapshot;
             WriteArenaConfig(arena, cfg, _arenaOverrideEnabled ? "override" : "vanilla");
 
@@ -403,7 +408,7 @@ namespace PvpArena
                 }
                 catch (Exception ex)
                 {
-                    Write("[arena-armor] TryRestockVendor error: " + ex.GetType().Name + ": " + ex.Message);
+                    HookFailed(nameof(TriggerSacramentVendorRestock), ex);
                 }
             }
 
@@ -580,7 +585,8 @@ namespace PvpArena
 
             if (_localTestArenaDirector.HasActiveMatch(f) && _localTestMatchIndex >= 0)
             {
-                try { _localTestArenaDirector.AbortMatch(f, _localTestMatchIndex); } catch { }
+                try { _localTestArenaDirector.AbortMatch(f, _localTestMatchIndex); }
+                catch (Exception ex) { HookFailed(nameof(StartLocalTestArenaMatch), ex); }
             }
 
             int matchIndex = _localTestArenaDirector.StartMatch(f, involved);
@@ -616,7 +622,7 @@ namespace PvpArena
             }
             catch (Exception ex)
             {
-                Write("[arena-test] AbortMatch error: " + ex.GetType().Name + ": " + ex.Message);
+                HookFailed(nameof(AbortLocalTestArenaMatch), ex);
             }
 
             _localTestMatchIndex = -1;
@@ -639,7 +645,7 @@ namespace PvpArena
             }
             catch (Exception ex)
             {
-                Write("[arena-test] Update error (stopping local director): " + ex.GetType().Name + ": " + ex.Message);
+                HookFailed(nameof(TickLocalTestArenaDirector), ex);
                 _localTestMatchIndex = -1;
                 _arenaLastStatus = "local arena stopped on error";
             }
@@ -665,27 +671,35 @@ namespace PvpArena
 
         private static void BeforeTryRestockVendor(VendorInventoryRestockDirector __instance, Frame __0)
         {
-            if (!_enabled || !_unlockArenaMasterArmor || __0 == null || !__0.IsVerified) return;
-            EnsureArenaMasterArmorStocked(__0, "vendor-restock-hook");
+            try
+            {
+                if (!_enabled || ArenaTick.Disabled || !_unlockArenaMasterArmor || __0 == null || !__0.IsVerified) return;
+                EnsureArenaMasterArmorStocked(__0, "vendor-restock-hook");
+            }
+            catch (Exception ex) { HookFailed(nameof(BeforeTryRestockVendor), ex); }
         }
 
         private static void BeforeMatchmakingUpdateNoActiveMatch(MatchmakingPVPDirector __instance, Frame __0)
         {
-            if (!_enabled || !_arenaOverrideEnabled || __instance == null || __0 == null) return;
-            var strategy = FindAsset<MatchmakingPVPDirectorStrategyData>(__0, __instance.MatchmakingStrategy.Id.Value);
-            if (strategy == null) return;
-            if (strategy.BypassMatchmakingCheck != _arenaConfig.BypassMatchmakingCheck)
-                strategy.BypassMatchmakingCheck = _arenaConfig.BypassMatchmakingCheck;
-            if (strategy.OnlyRequireOneReadyRematch != _arenaConfig.OnlyRequireOneReadyRematch)
-                strategy.OnlyRequireOneReadyRematch = _arenaConfig.OnlyRequireOneReadyRematch;
-
-            long guid = strategy.Guid.Value;
-            if (__0.IsVerified && LoggedBypassStrategies.Add(guid))
+            try
             {
-                Write("[arena] MatchmakingPVPDirector unlocked strategy guid=" + guid +
-                      "; BypassMatchmakingCheck=" + strategy.BypassMatchmakingCheck +
-                      "; OnlyRequireOneReadyRematch=" + strategy.OnlyRequireOneReadyRematch);
+                if (!_enabled || ArenaTick.Disabled || !_arenaOverrideEnabled || __instance == null || __0 == null) return;
+                var strategy = FindAsset<MatchmakingPVPDirectorStrategyData>(__0, __instance.MatchmakingStrategy.Id.Value);
+                if (strategy == null) return;
+                if (strategy.BypassMatchmakingCheck != _arenaConfig.BypassMatchmakingCheck)
+                    strategy.BypassMatchmakingCheck = _arenaConfig.BypassMatchmakingCheck;
+                if (strategy.OnlyRequireOneReadyRematch != _arenaConfig.OnlyRequireOneReadyRematch)
+                    strategy.OnlyRequireOneReadyRematch = _arenaConfig.OnlyRequireOneReadyRematch;
+
+                long guid = strategy.Guid.Value;
+                if (__0.IsVerified && LoggedBypassStrategies.Add(guid))
+                {
+                    Write("[arena] MatchmakingPVPDirector unlocked strategy guid=" + guid +
+                          "; BypassMatchmakingCheck=" + strategy.BypassMatchmakingCheck +
+                          "; OnlyRequireOneReadyRematch=" + strategy.OnlyRequireOneReadyRematch);
+                }
             }
+            catch (Exception ex) { HookFailed(nameof(BeforeMatchmakingUpdateNoActiveMatch), ex); }
         }
 
         private static void AfterMatchmakingResultsEnter(MatchmakingArenaResultsScreen __instance)
