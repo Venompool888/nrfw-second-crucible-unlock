@@ -64,6 +64,7 @@ public sealed partial class ClassesMod
 
     private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         lock (SimLock) if (_enabled) { ResetSession(); _sessionStarted = __result != null; }
     }
 
@@ -112,6 +113,7 @@ public sealed partial class ClassesMod
 
     private static void AfterEndOfFrame(Frame __0)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (SimLock)
@@ -160,6 +162,7 @@ public sealed partial class ClassesMod
 
     private static unsafe void AfterExtractStats(Frame __0, EntityRef __1, AttributeComponent* __2, StatsComponent* __3)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (SimLock)

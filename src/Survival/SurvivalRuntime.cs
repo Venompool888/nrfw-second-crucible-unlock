@@ -69,6 +69,7 @@ public sealed partial class SurvivalMod
 
     private static void AfterCreateRuntimeConfig(Session __instance, RealmContents __0, ref RuntimeConfig __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Gate)
@@ -90,6 +91,7 @@ public sealed partial class SurvivalMod
 
     private static void AfterCreateSystems(RuntimeConfig __0, SimulationConfig __1, ref Il2CppReferenceArray<SystemBase> __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Gate)
@@ -110,6 +112,7 @@ public sealed partial class SurvivalMod
 
     private static void AfterSessionDestroy(Session __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Gate)
@@ -125,6 +128,7 @@ public sealed partial class SurvivalMod
 
     public override void OnLateUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Gate)
@@ -189,6 +193,7 @@ public sealed partial class SurvivalMod
 
     private static void AfterGetSurvivalConfig(ref SurvivalModeConfig __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try { lock (Gate) { if (Disabled("config-view")) return;
             if (_sessionActive && __result is not null && __result.Pointer == _source.Pointer) __result = _copy;
             Success("config-view"); } }
@@ -197,12 +202,14 @@ public sealed partial class SurvivalMod
 
     private static void AfterIsSurvivalModeActiveNoArg(ref bool __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try { if (_sessionActive) __result = true; }
         catch (Exception e) { LogError("active", e); }
     }
 
     private static void AfterIsSurvivalModeActiveFrame(Frame __0, ref bool __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try { lock (Gate) { if (!_sessionActive || Disabled("active-frame")) return;
             if (Owns(__0) && __0.Game?.IsOffline == true) __result = true;
             Success("active-frame"); } }
@@ -226,6 +233,7 @@ public sealed partial class SurvivalMod
 
     private static void AfterEndOfFrame(Frame __0)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Gate)
@@ -268,6 +276,7 @@ public sealed partial class SurvivalMod
 
     private static void AfterSurvivalPlayerDied(Frame __0, EntityRef __1, Damage __2, DamageResponse __3, int __4)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Gate)
@@ -289,6 +298,7 @@ public sealed partial class SurvivalMod
 
     public override void OnUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             FlushLogs();
@@ -310,6 +320,7 @@ public sealed partial class SurvivalMod
 
     public override void OnDeinitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         lock (Gate) { _installed = false; ResetSessionState("unload"); }
         try { OnUpdate(); Hud.Dispose(); }
         catch (Exception e) { LogError("unload", e); }

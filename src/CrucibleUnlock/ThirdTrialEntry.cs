@@ -89,6 +89,7 @@ namespace CrucibleUnlock
 
         private static bool QuestPrefix(Frame __0, AssetRefGameQuestStepData __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_installed) return true;
             try
             {
@@ -101,6 +102,7 @@ namespace CrucibleUnlock
 
         private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_installed || __instance == null) return true;
             bool matched = false;
             bool invert = false;
@@ -123,6 +125,7 @@ namespace CrucibleUnlock
 
         private static void AfterSelectNextPlaylist(Frame __0, ref InfiniteDungeonPlaylist __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || __0 == null || __result == null) return;
             bool matched = false;
             try

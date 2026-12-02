@@ -40,8 +40,16 @@ namespace Arsenal
         private static bool _menuHooksInstalled, _menuHookSkipLogged;
         private static HarmonyLib.Harmony _simHarmony, _menuHarmony;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -368,6 +376,7 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByEntity(Frame __0, EntityRef __1, RuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
@@ -392,6 +401,7 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByComponent(Frame __0, WeaponComponent* __1, HeroRuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
@@ -422,6 +432,7 @@ namespace Arsenal
 
         private static void AfterRuneScreenFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {

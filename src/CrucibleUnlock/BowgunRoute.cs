@@ -25,6 +25,7 @@ namespace CrucibleUnlock
             Volatile.Write(ref _shot, new Shot(generation, hero.Raw, item.Raw, Environment.TickCount64 + 2500));
         private static void AfterInput(QuantumLocalInputSource __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (Interlocked.Exchange(ref _callbackSeen, 1) == 0)
                 TrialRepairLog.Write("[bowgun-lb/r2] INPUT_CALLBACK_ENTERED frame=" + (__0 != null));
             if (!_enabled || __instance == null || __0 == null) { CancelRoute(); return; }
@@ -89,6 +90,7 @@ namespace CrucibleUnlock
         }
         private static void BeforeHudState(Frame __0, EntityRef __1, out bool __state)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) { __state = default; return; }
             __state = _suppressHudBlock;
             _suppressHudBlock = false;
             if (!_enabled) return;
@@ -102,6 +104,7 @@ namespace CrucibleUnlock
         }
         private static void AfterHudButton(RevisedInput __instance, int __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_suppressHudBlock || !__result) return;
             try
             {
@@ -113,6 +116,9 @@ namespace CrucibleUnlock
             }
             catch (Exception e) { Error("hud-read", e); }
         }
-        private static void AfterHudState(bool __state) => _suppressHudBlock = __state;
+        private static void AfterHudState(bool __state) {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            _suppressHudBlock = __state;
+        }
     }
 }

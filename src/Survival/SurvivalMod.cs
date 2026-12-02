@@ -37,8 +37,16 @@ namespace Survival
         private static bool PollHudHotkey() => Hud.PollToggleHotkey(_settings.HudToggleVk, _generation);
         private static void Unpatch() => _harmony?.UnpatchSelf();
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _installed = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();

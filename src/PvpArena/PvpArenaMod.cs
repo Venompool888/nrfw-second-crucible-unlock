@@ -70,8 +70,16 @@ namespace PvpArena
 
         internal static bool IsModEnabled => _enabled;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -118,7 +126,9 @@ namespace PvpArena
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _overlayVisible = false;
+            ResetFfaStateOnShutdown();
             if (_harmony != null)
             {
                 try { _harmony.UnpatchSelf(); } catch { }

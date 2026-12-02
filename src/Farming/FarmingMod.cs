@@ -89,8 +89,17 @@ namespace Farming
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Releases.Finish();
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -188,6 +197,12 @@ namespace Farming
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            if (Nrfw.ProcessLifetime.IsQuitting)
+            {
+                Nrfw.FrameWriteGate.RetireStock(Write);
+                Releases.Finish();
+                return;
+            }
             lock (SimLifecycle)
             {
                 _session?.Commands.Bind(0);
@@ -213,6 +228,7 @@ namespace Farming
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || Blocked("update")) return;
@@ -289,6 +305,7 @@ namespace Farming
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (SimLifecycle)
@@ -318,6 +335,7 @@ namespace Farming
 
         private static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (SimLifecycle)
@@ -338,6 +356,7 @@ namespace Farming
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (SimLifecycle)

@@ -58,8 +58,15 @@ public sealed partial class ExcavationModeMod : MelonMod
     private bool _overlayInitLogged;
     private bool _overlayInitFailed;
 
+    public override void OnApplicationQuit()
+    {
+        Nrfw.ProcessLifetime.BeginQuit();
+        RevokePermission();
+    }
+
     public override void OnInitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         RevokePermission();
         string reason;
         try { reason = InitializeMode(); }
@@ -137,6 +144,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     private static bool OverrideString(string __0, ref string __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return true;
         string store = Volatile.Read(ref _expectedStore);
         if (store == null) return true;
         switch (__0)
@@ -149,6 +157,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     public override void OnUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         TrySyncOverlayUi();
 
         try
@@ -257,6 +266,7 @@ public sealed partial class ExcavationModeMod : MelonMod
     public override void OnDeinitializeMelon()
     {
         RevokePermission();
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         _overlayInitFailed = false;
         DestroyOverlayUi();
         UguiCanvasHelper.ReleaseResources();

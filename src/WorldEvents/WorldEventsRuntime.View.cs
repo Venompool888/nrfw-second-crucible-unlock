@@ -34,6 +34,7 @@ namespace WorldEvents
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if(!Active(Site.View) || Environment.CurrentManagedThreadId!=_mainThread) return;
                 ViewTick(__instance,__1); Guard(Site.View).Success();
             }
@@ -67,6 +68,7 @@ namespace WorldEvents
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if(Environment.CurrentManagedThreadId!=_mainThread || _manager==null || _manager.Pointer!=__instance.Pointer) return;
                 try { ReleaseView(); } finally { _manager=null; _snapshot=null; _hasView=false; }
                 Guard(Site.Dispose).Success();

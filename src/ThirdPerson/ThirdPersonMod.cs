@@ -48,8 +48,15 @@ namespace ThirdPerson
         private MelonPreferences_Entry<bool> _prefDisableDof;
         private MelonPreferences_Entry<bool> _prefDisableFaderGroups;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -112,6 +119,7 @@ namespace ThirdPerson
 
         public override void OnLateInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(null)) return;
 
             if (!_settings.Enabled)
@@ -143,6 +151,7 @@ namespace ThirdPerson
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 ExitOwnedCamera("unload");
@@ -164,6 +173,7 @@ namespace ThirdPerson
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled) return;
@@ -375,6 +385,7 @@ namespace ThirdPerson
 
         private static void AfterFeatureToggleIsEnabled(ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!ViewReady || Disabled("Feature")) return;
@@ -386,6 +397,7 @@ namespace ThirdPerson
 
         private static void BeforeInitializeThirdPersonMode(PlayerCamera __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!ViewReady || Disabled("BeforeInitializeThirdPersonMode")) return;
@@ -400,6 +412,7 @@ namespace ThirdPerson
 
         private static void BeforeOnEnterThirdPersonMode(PlayerCamera __instance, bool __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!ViewReady || Disabled("BeforeOnEnterThirdPersonMode")) return;
@@ -414,6 +427,7 @@ namespace ThirdPerson
 
         private static void BeforeSetCameraMode(PlayerCamera __instance, PlayerCameraMode __0, out PlayerCameraMode __state)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) { __state = default; return; }
             try
             {
                 __state = PlayerCameraMode.Default;
@@ -434,6 +448,7 @@ namespace ThirdPerson
 
         private static void AfterSetCameraMode(PlayerCamera __instance, PlayerCameraMode __0, PlayerCameraMode __state)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!ViewReady || Disabled("AfterSetCameraMode") || !IsLocalCamera(__instance)) return;
@@ -460,6 +475,7 @@ namespace ThirdPerson
             ref Vector3 __1,
             float __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!ViewReady || Disabled("AfterCalculateDesiredThirdPersonTransform")) return;
@@ -489,6 +505,7 @@ namespace ThirdPerson
 
         private static void AfterOnExitThirdPerson(PlayerCamera __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || Disabled("AfterOnExitThirdPerson") || __instance == null) return;

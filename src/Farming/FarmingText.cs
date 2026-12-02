@@ -7,12 +7,14 @@ public sealed partial class FarmingMod
 {
     private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try { ReadToolText(__instance, ref __result, true); }
         catch (Exception e) { Error("item-name", e); }
     }
 
     private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try { ReadToolText(__instance, ref __result, false); }
         catch (Exception e) { Error("item-description", e); }
     }

@@ -108,6 +108,7 @@ namespace CrucibleUnlock
 
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
@@ -145,6 +146,7 @@ namespace CrucibleUnlock
 
         public override void OnLateInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 // Keep the public build guard before every repair installation.
@@ -265,6 +267,7 @@ namespace CrucibleUnlock
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             EnemyRestorationRuntime.PumpCurrentViews();
             ThirdTrialEntry.Flush();
             FourthTrialEntry.Flush();
@@ -290,6 +293,7 @@ namespace CrucibleUnlock
 
         public override void OnLateUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_phase2RepairActive) WarrickPhase2TargetRepair.Tick();
             if (_motionActive) BossMotionTrace.LateUpdate();
             BrokenVowGroundMark.Tick();
@@ -319,6 +323,7 @@ namespace CrucibleUnlock
 
         public override void OnApplicationQuit()
         {
+            Nrfw.ProcessLifetime.BeginQuit();
             _phase2RepairActive = false;
             FloorShufflerHeal.StopWithoutNativeReads();
             ThirdTrialHudRepair.StopWithoutUnityReads();

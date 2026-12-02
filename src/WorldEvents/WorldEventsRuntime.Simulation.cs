@@ -132,7 +132,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeUpdateTimeOfDay(Frame __0)
         {
-            try { if(!Active(Site.Time)) return; SetSpeed(__0); Guard(Site.Time).Success(); }
+            try { if (Nrfw.ProcessLifetime.IsQuitting) return; if(!Active(Site.Time)) return; SetSpeed(__0); Guard(Site.Time).Success(); }
             catch(Exception e) { _frozen=-1; Failed(Site.Time,e); }
         }
         private static void SetSpeed(Frame f)
@@ -159,6 +159,7 @@ namespace WorldEvents
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if(!Active(Site.Frozen)) return;
                 if(_frozen>=0 && __0!=null && __0._globals!=null && IsFrameOffline(__0) && __0.IsVerified && __0.GameComponent!=null)
                     __0.GameComponent->TimeOfDay=new FP{RawValue=_frozen};

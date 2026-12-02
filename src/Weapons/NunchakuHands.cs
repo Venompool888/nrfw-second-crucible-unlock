@@ -43,6 +43,7 @@ public sealed partial class WeaponsMod
 
     private static void AfterHandUpdate(HeroWeaponView __instance, float __0)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             if (!_enabled || _gripFaults >= 3 || __instance == null) return;

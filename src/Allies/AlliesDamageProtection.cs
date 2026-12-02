@@ -228,7 +228,7 @@ namespace Allies
         {
             try
             {
-                if (_damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero && damage != null && response != null && !Faults.Disabled("damage-resolve"))
+                if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero && damage != null && response != null && !Faults.Disabled("damage-resolve"))
                 {
                     var sim = new Frame(frame);
                     if (!sim.IsVerified || sim.Game?.IsOffline != true) return 0;
@@ -258,7 +258,7 @@ namespace Allies
         {
             try
             {
-                if (_damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero && !Faults.Disabled("projectile-impact"))
+                if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero && !Faults.Disabled("projectile-impact"))
                 {
                     var sim = new Frame(frame);
                     if (!sim.IsVerified || sim.Game?.IsOffline != true) return 0;
@@ -285,6 +285,7 @@ namespace Allies
 
         private static void AfterAreAllies(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__result || !_enabled || !_hasTrackedCompanions || Faults.Disabled("are-allies") || __0 == null || !__1.IsValid || !__2.IsValid) return;

@@ -128,6 +128,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterSelectNextPlaylist(Frame __0, ref InfiniteDungeonPlaylist __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || __0 is null) return;
             try { Heal(__0, __result); }
             catch (Exception error) { Error(__0, "generation", error.Message, "generation check interrupted"); }

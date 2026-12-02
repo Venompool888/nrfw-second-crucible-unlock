@@ -208,7 +208,7 @@ namespace Necromancy
 
         private static unsafe byte BeforeResolveRaisedDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
         {
-            if (_damageProtectionActive && frame != IntPtr.Zero && damage != null && response != null)
+            if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && frame != IntPtr.Zero && damage != null && response != null)
             {
                 try
                 {
@@ -247,7 +247,7 @@ namespace Necromancy
         private static byte BeforeRaisedProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
         {
-            if (_damageProtectionActive && frame != IntPtr.Zero)
+            if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && frame != IntPtr.Zero)
             {
                 try
                 {

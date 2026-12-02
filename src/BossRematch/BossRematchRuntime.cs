@@ -54,11 +54,13 @@ namespace BossRematch
 
         internal static void AfterCreateSystems(Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (__result != null) ResetSession(); }
             catch (Exception e) { Fail(nameof(AfterCreateSystems), e); }
         }
         internal static void BeforeGameDestroy()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { ResetSession(); }
             catch (Exception e) { Fail(nameof(BeforeGameDestroy), e); }
         }
@@ -136,6 +138,7 @@ namespace BossRematch
         private static void Fail(string site, Exception e) => HookFaults.Fail(site, e, BossRematchLog.Write);
         private static void AfterIsBossAlreadyDefeated(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { const string s = nameof(AfterIsBossAlreadyDefeated); if (HookFaults.Disabled(s)) return;
                 if (__result && Observe(__0) && BossRematchPolicy.TryGetBossByStrategyGuid(__instance.Guid.Value, out var b) && Bypass(b.Key)) __result = false;
                 HookFaults.Success(s); }
@@ -143,6 +146,7 @@ namespace BossRematch
         }
         private static void AfterIsBossBlockedByConditions(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { const string s = nameof(AfterIsBossBlockedByConditions); if (HookFaults.Disabled(s)) return;
                 if (__result && Observe(__0) && BossRematchPolicy.TryGetBossByStrategyGuid(__instance.Guid.Value, out var b) && Bypass(b.Key)) __result = false;
                 HookFaults.Success(s); }
@@ -150,6 +154,7 @@ namespace BossRematch
         }
         private static void AfterDoesMeetSpawnConditions(Frame __0, NpcInstanceData __1, NpcSpawnerData.SpawnFlags __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { const string s = nameof(AfterDoesMeetSpawnConditions); if (HookFaults.Disabled(s)) return;
                 if (!__result && Observe(__0) && __1 != null && BossRematchPolicy.TryGetBossBySpawnerOverrideGuid(__1.SpawnerOverride.Id.Value, out var b) && Bypass(b.Key)) __result = true;
                 HookFaults.Success(s); }
@@ -157,6 +162,7 @@ namespace BossRematch
         }
         internal static void AfterBossBattleDirectorUpdate(BossBattleDirector __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { const string s = nameof(AfterBossBattleDirectorUpdate); if (HookFaults.Disabled(s)) return;
                 if (Observe(__0) && __instance != null) Director(__instance, __0);
                 HookFaults.Success(s); }
@@ -197,6 +203,7 @@ namespace BossRematch
         }
         internal static void AfterBossSpawnerUpdate(BossEnemySpawnerOverride __instance, Frame __0, FP __1, EntityRef __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { const string s = nameof(AfterBossSpawnerUpdate); if (HookFaults.Disabled(s)) return;
                 if (Observe(__0) && __instance != null && BossRematchPolicy.TryGetBossBySpawnerOverrideGuid(__instance.Guid.Value, out var b))
                 {

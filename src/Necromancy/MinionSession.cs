@@ -19,6 +19,7 @@ public sealed partial class NecromancyMod
 
     private static void AfterFormationSlot(Frame __0, EntityRef __1, EntityRef __2, ref int __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             if (!_enabled || Faults.Off("formation-slot") || __0 == null || !__2.IsValid) return;
@@ -34,6 +35,7 @@ public sealed partial class NecromancyMod
 
     private static bool BeforeNpcDied(Frame __0, EntityRef __1)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return true;
         try
         {
             if (!_enabled || Faults.Off("npc-died") || !Expired.Contains(__1.Raw) || __0 == null ||
@@ -46,6 +48,7 @@ public sealed partial class NecromancyMod
 
     private static unsafe void RestoreFollowStartDistances(Frame frame)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         Exception failure = null;
         for (int i = FollowStartRestore.Count - 1; i >= 0; --i)
         {

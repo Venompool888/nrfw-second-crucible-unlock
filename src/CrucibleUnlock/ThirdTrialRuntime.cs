@@ -74,6 +74,7 @@ namespace CrucibleUnlock
         // of this game's OnInit result, never of a sticky seal or of Unity view state.
         private static bool BeforeRuleUpdate(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if(__0==null) return true;
             long source;
             try { source=InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value; }
@@ -94,6 +95,7 @@ namespace CrucibleUnlock
         // InstanceDataStorage indices must line up with the other peers.
         private static void AfterInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if(!_enabled || __0==null) return;
             _initialized=false;
             CreatedPlaylists.Clear();

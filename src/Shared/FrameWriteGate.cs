@@ -13,6 +13,7 @@ internal static class FrameWriteGate
 
     internal static void PublishStock(VendorTableData table, Il2CppReferenceArray<VendorTableData.VendorTableItem> items, int kept)
     {
+        if (ProcessLifetime.IsQuitting) return;
         var added = new List<VendorTableData.VendorTableItem>();
         for (int i = kept; i < items.Length; ++i) added.Add(items[i]);
         if (added.Count > 0) Stock.Add((table, added));
@@ -21,6 +22,11 @@ internal static class FrameWriteGate
 
     internal static void RetireStock(Action<string> log)
     {
+        if (ProcessLifetime.IsQuitting)
+        {
+            Stock.Clear();
+            return;
+        }
         for (int i = Stock.Count - 1; i >= 0; --i)
         {
             try
@@ -45,6 +51,7 @@ internal static class FrameWriteGate
 
     internal static bool Allows(Frame f)
     {
+        if (ProcessLifetime.IsQuitting) return false;
         var game = f?.Game;
         var storage = f?.InstanceDataStorage;
         return game != null && storage != null && ExcavationModeGate.IsConfirmedOfflineSession(game.Pointer, storage.Pointer, game.IsOffline);

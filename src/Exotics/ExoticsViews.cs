@@ -444,6 +444,7 @@ namespace NRFWExotics
 
         private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             try
             {
@@ -459,6 +460,7 @@ namespace NRFWExotics
 
         private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             try
             {
@@ -474,6 +476,7 @@ namespace NRFWExotics
 
         private static bool BeforeJawGutterReflect(ActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || !_config.EnableExoticWeapons || __instance is null || __instance.QuantumAsset is not null) return true;
@@ -490,6 +493,7 @@ namespace NRFWExotics
         // Prevent HeroPlagueWhipView.OnUpdate from applying lassoBlockLoop spin postprocess to jawGutterView.
         private static bool BeforeHeroPlagueWhipOnUpdate(HeroPlagueWhipView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || !_config.EnableExoticWeapons || __instance == null) return true;
             try
             {
@@ -512,6 +516,7 @@ namespace NRFWExotics
         // triggers OffhandAttack1 (katarAttackA1) while preserving hold-LB blocking & LB+X/Y specials.
         private static void AfterLocalInput(QuantumLocalInputSource __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableExoticWeapons || __instance == null || __0 == null) return;
             try
             {

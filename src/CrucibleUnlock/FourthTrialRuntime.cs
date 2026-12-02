@@ -59,6 +59,7 @@ namespace CrucibleUnlock
         // re-runs the registration, whatever happened in an earlier game.
         private static void AfterInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             _initialized = false;
             CreatedPlaylists.Clear();

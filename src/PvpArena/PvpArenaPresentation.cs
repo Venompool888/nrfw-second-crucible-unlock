@@ -12,6 +12,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled) return;
                 if (ExcavationHubBridge.HubControlled) _wasDocked = true;
                 else if (!SiteDisabled(nameof(OnUpdate)))
@@ -36,6 +37,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || ExcavationHubBridge.HubControlled || SiteDisabled(nameof(OnGUI))) return;
                 DrawOverlay();
                 SiteSuccess(nameof(OnGUI));

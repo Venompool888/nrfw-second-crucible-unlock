@@ -27,8 +27,16 @@ namespace BossRematch
         internal static RematchUi ActiveUi => _self?._ui;
         internal static BossRematchConfig ActiveConfig => _self?._config;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _active = false;
+            BossRematchLog.Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -83,6 +91,7 @@ namespace BossRematch
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_active) return;
@@ -94,12 +103,14 @@ namespace BossRematch
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (_active && !Nrfw.HookFaults.Disabled(nameof(OnGUI))) { _ui?.Draw(); Nrfw.HookFaults.Success(nameof(OnGUI)); } }
             catch (Exception e) { Nrfw.HookFaults.Fail(nameof(OnGUI), e, BossRematchLog.Write); }
         }
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _active = false;
             BossRematchRuntime.ResetSession();
             _harmony?.UnpatchSelf();

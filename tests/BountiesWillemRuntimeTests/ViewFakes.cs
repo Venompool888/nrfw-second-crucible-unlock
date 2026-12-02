@@ -79,7 +79,7 @@ namespace MelonLoader
     public class MelonMod
     {
         public HarmonyLib.Harmony HarmonyInstance=new("fake-loader");public Logger LoggerInstance=new();public class Logger { public void Warning(string s){} }
-        public void Unregister(string reason,bool silent){} public virtual void OnInitializeMelon(){} public virtual void OnDeinitializeMelon(){} public virtual void OnGUI(){}public virtual void OnUpdate(){}
+        public void Unregister(string reason,bool silent){} public virtual void OnApplicationQuit(){} public virtual void OnInitializeMelon(){} public virtual void OnDeinitializeMelon(){} public virtual void OnGUI(){}public virtual void OnUpdate(){}
     }
     public class MelonPreferences_Entry<T> { public T Value; }
     public class MelonPreferences

@@ -82,6 +82,7 @@ namespace BossRematch
 
         private static void BeforeContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || Nrfw.HookFaults.Disabled(nameof(BeforeContentInit)) || __0?.Game?.IsOffline != true ||

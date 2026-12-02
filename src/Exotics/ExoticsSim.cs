@@ -80,6 +80,7 @@ namespace NRFWExotics
 
         private static void BeforeContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _worldSimSeen = true;
             if (!_enabled || __0 == null) return;
             try
@@ -139,6 +140,7 @@ namespace NRFWExotics
 
         private static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {
@@ -197,6 +199,7 @@ namespace NRFWExotics
         // Runs after ArmamentSystem.OnInit finishes populating m_weaponToArmamentRef for shipped and dynamic weapons.
         private static void AfterArmamentSystemInit(ArmamentSystem __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null) return;
             try
             {

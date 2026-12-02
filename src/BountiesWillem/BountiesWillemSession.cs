@@ -78,6 +78,7 @@ public sealed partial class BountiesWillemMod
     }
     private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Lifecycle)
@@ -97,6 +98,7 @@ public sealed partial class BountiesWillemMod
     }
     private static void AfterEndOfFrame(Frame __0)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             lock (Lifecycle)
@@ -163,6 +165,7 @@ public sealed partial class BountiesWillemMod
     }
     private static bool BeforeStoreEntitySaveData(Frame __0, EntityRef __1, AssetGuid __2)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return true;
         try
         {
             lock (Lifecycle) return !BountyHuntRuntime.IsEphemeralEntity(__1.Raw) && !WillemShowcaseRuntime.IsTrackedWillemEntity(__1.Raw);

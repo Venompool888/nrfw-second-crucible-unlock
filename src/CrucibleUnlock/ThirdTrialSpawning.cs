@@ -61,6 +61,7 @@ namespace CrucibleUnlock
         // __2 is an 8-byte AssetRefNpcData value, never an Il2Cpp array wrapper.
         private static bool BeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || __0 == null) return true;
             bool privateSource = false;
             string phase = "source-playlist";
@@ -193,6 +194,7 @@ namespace CrucibleUnlock
 
         private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {

@@ -93,6 +93,7 @@ namespace CrucibleUnlock
         // __1 selects the second original argument, avoiding generated parameter-name assumptions.
         private static bool QuestPrefix(AssetRefGameQuestStepData __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled) return true;
             try
             {
@@ -106,6 +107,7 @@ namespace CrucibleUnlock
 
         private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled) return true;
             try
             {

@@ -51,8 +51,19 @@ public sealed class Repair : MelonMod
         internal MoonQuantumGame Game;
     }
 
+    public override void OnApplicationQuit()
+    {
+        Nrfw.ProcessLifetime.BeginQuit();
+        _enabled = false;
+        CancelActive("process exit");
+        Saved.Clear();
+        _hero = null;
+        _heroRaw = 0;
+    }
+
     public override void OnInitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         _self = this;
         try
         {
@@ -82,6 +93,7 @@ public sealed class Repair : MelonMod
 
     public override void OnLateUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             // Cleanup remains available after fail-closed disabling. Never
@@ -147,6 +159,7 @@ public sealed class Repair : MelonMod
 
     private static void BeforeStart(ActionView __0, EntityView __1)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (__0 == null) return;
         try
         {
@@ -283,6 +296,7 @@ public sealed class Repair : MelonMod
 
     private static void BeforeWeaponInstantiation(HeroWeaponView __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (!_enabled) return;
         try
         {
@@ -295,6 +309,7 @@ public sealed class Repair : MelonMod
 
     private static void BeforeProjectileBound(Frame __0, EntityRef __1)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         var shot = _active;
         if (!_enabled || shot == null || shot.Fired) return;
         try
@@ -308,6 +323,7 @@ public sealed class Repair : MelonMod
 
     private static void AfterProjectileReleased(ProjectileView __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         var shot = _active;
         if (!_enabled || shot == null || shot.Fired) return;
         try
@@ -371,6 +387,7 @@ public sealed class Repair : MelonMod
 
     private static void BeforeReturn(ActionView __0)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (__0 == null) return;
         try
         {
@@ -426,6 +443,7 @@ public sealed class Repair : MelonMod
     }
     private static void SweepSaved()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         long now = Environment.TickCount64;
         if (now < _cleanupAt) return;
         _cleanupAt = now+250;
@@ -473,6 +491,7 @@ public sealed class Repair : MelonMod
     }
     public override void OnDeinitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         BlockInputRouting.Shutdown();
         _enabled = false; CancelActive("shutdown");
         _cleanupAt = 0;

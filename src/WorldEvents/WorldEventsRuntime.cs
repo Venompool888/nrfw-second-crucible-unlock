@@ -142,7 +142,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
-            try { if (_installed && __result!=null) { ResetSessionBaselines(!_unloading); if (_unloading) FinishUnload(); } }
+            try { if (Nrfw.ProcessLifetime.IsQuitting) return; if (_installed && __result!=null) { ResetSessionBaselines(!_unloading); if (_unloading) FinishUnload(); } }
             catch(Exception e) { Failed(Site.Setup,e); }
         }
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -150,6 +150,7 @@ namespace WorldEvents
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_installed || __instance == null || _game == null || _game.Pointer != __instance.Pointer) return;
                 try
                 {
@@ -171,6 +172,7 @@ namespace WorldEvents
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_installed || !_started || Guard(Site.Frame).Disabled && !_unloading) return;
                 FrameTick(__instance,__0); Guard(Site.Frame).Success();
             }
@@ -236,6 +238,7 @@ namespace WorldEvents
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if(!Active(Site.Experience)) return;
                 var cfg=_settings;
                 if(cfg.EnableDirector && !WorldEventsPolicy.IsVanillaMultiplier(cfg.XpMultiplier) && IsFrameOffline(__0) && __2.Amount.RawValue>0)
@@ -249,6 +252,7 @@ namespace WorldEvents
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if(!Active(Site.Loot)) return;
                 var cfg=_settings;
                 if(cfg.EnableDirector && !WorldEventsPolicy.IsVanillaMultiplier(cfg.LootCountMultiplier) && IsFrameOffline(__0) && __result.RawValue>0)
@@ -260,13 +264,13 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGetActiveXpMultiplier(ref int __result)
         {
-            try { if(!Active(Site.CalendarXp)) return; var cfg=_settings; if(_session.Offline && cfg.EnableDirector && !WorldEventsPolicy.IsVanillaMultiplier(cfg.XpMultiplier)) __result=Math.Max(__result,WorldEventsPolicy.ToCalendarIntXpMultiplier(cfg.XpMultiplier)); Guard(Site.CalendarXp).Success(); }
+            try { if (Nrfw.ProcessLifetime.IsQuitting) return; if(!Active(Site.CalendarXp)) return; var cfg=_settings; if(_session.Offline && cfg.EnableDirector && !WorldEventsPolicy.IsVanillaMultiplier(cfg.XpMultiplier)) __result=Math.Max(__result,WorldEventsPolicy.ToCalendarIntXpMultiplier(cfg.XpMultiplier)); Guard(Site.CalendarXp).Success(); }
             catch(Exception e) { Failed(Site.CalendarXp,e); }
         }
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterIsEventActive(string __0, ref bool __result)
         {
-            try { if(!Active(Site.Tags)) return; var cfg=_settings; if(!__result && _session.Offline && cfg.EnableDirector && cfg.Matches(__0)) __result=true; Guard(Site.Tags).Success(); }
+            try { if (Nrfw.ProcessLifetime.IsQuitting) return; if(!Active(Site.Tags)) return; var cfg=_settings; if(!__result && _session.Offline && cfg.EnableDirector && cfg.Matches(__0)) __result=true; Guard(Site.Tags).Success(); }
             catch(Exception e) { Failed(Site.Tags,e); }
         }
     }

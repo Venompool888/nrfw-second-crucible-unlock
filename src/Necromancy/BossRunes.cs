@@ -155,6 +155,7 @@ namespace Necromancy
 
         private static bool BeforeRuneScreenUniqueCheck(RuneScreen __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || !_bossEnabled || __0 == null || RuneScreenTome(__instance, __0, out _) == 0) return true;
@@ -166,6 +167,7 @@ namespace Necromancy
 
         private static void AfterRuneScreenRuneFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__result || !_enabled || !_bossEnabled || Faults.Off("rune-filter") || __instance == null || __0 == null) return;
@@ -299,6 +301,7 @@ namespace Necromancy
 
         private static void AfterBossContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_bossEnabled || __0 == null) return;
@@ -535,6 +538,7 @@ namespace Necromancy
 
         private static void BeforeBossHeroLoad(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_bossEnabled) return;
@@ -570,6 +574,7 @@ namespace Necromancy
 
         private static unsafe bool BeforeBossCount(Frame __0, EntityRef __1, RaiseMinionActionData __instance, ref int __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || !_bossEnabled || Faults.Off("CountActiveMinions") || __instance == null || __0 == null) return true;

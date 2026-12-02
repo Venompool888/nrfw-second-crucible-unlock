@@ -46,8 +46,16 @@ namespace Allies
 
         private static HarmonyLib.Harmony _harmony;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -125,6 +133,7 @@ namespace Allies
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             lock (SessionGate)
             {
                 _enabled = false;
@@ -154,6 +163,7 @@ namespace Allies
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (_enabled && !Faults.Disabled("update"))
@@ -185,6 +195,7 @@ namespace Allies
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (_enabled && !Faults.Disabled("gui")) DrawAlliesPanel();

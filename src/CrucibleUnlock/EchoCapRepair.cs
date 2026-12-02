@@ -35,6 +35,7 @@ namespace CrucibleUnlock
 
         private static void BeforeRoll(Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try
             {
@@ -75,6 +76,7 @@ namespace CrucibleUnlock
 
         private static void AfterRunStatus(Frame __0, bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result || Changed.Count == 0) return;
             try { if (__0 != null && __0.IsVerified) Restore(__0); }
             catch (Exception e) { Error("restore/run", e); }
@@ -82,6 +84,7 @@ namespace CrucibleUnlock
 
         private static void AfterPlaylist(Frame __0, AssetRefInfiniteDungeonPlaylist __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || Changed.Count == 0) return;
             try { if (__0 != null && __0.IsVerified && !FourthTrialPolicy.IsBossRushPlaylist(__result.Id.Value)) Restore(__0); }
             catch (Exception e) { Error("restore/playlist", e); }

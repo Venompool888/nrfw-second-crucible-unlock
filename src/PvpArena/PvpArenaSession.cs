@@ -57,6 +57,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || __result == null) return;
                 _session = false;
                 ++_epoch;
@@ -77,6 +78,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || __instance != _game) return;
                 try
                 {
@@ -99,6 +101,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || !_session || SiteDisabled(nameof(AfterEndOfFrame))) return;
                 if (__0 == null || !__0.IsVerified || __0.Game is not { } game || !game.IsOffline || (_game != null && _game != game))
                 {

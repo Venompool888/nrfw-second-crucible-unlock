@@ -318,6 +318,7 @@ namespace Necromancy
 
         private static void AfterBossName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (IsBossCodexWrapper(__instance)) { __result = _bossEnglish ? BossRunePolicy.CodexNameEn : BossRunePolicy.CodexNameZh; return; }
@@ -329,6 +330,7 @@ namespace Necromancy
 
         private static void AfterBossDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (IsBossCodexWrapper(__instance)) { __result = _bossEnglish ? BossRunePolicy.CodexDescEn : BossRunePolicy.CodexDescZh; return; }

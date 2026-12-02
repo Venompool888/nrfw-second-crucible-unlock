@@ -183,6 +183,12 @@ Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name.StartsW
 var output = new { checks, failures, passed = failures.Count == 0,
     actual_source_compiled = Environment.GetEnvironmentVariable("NRFW_BASELINE") != "1", managed_fakes_only = true };
 if (args.Length != 0) File.WriteAllText(args[0], JsonSerializer.Serialize(output, new JsonSerializerOptions { WriteIndented = true }));
+int castsBeforeQuit = EntityView.Casts;
+int readsBeforeQuit = CharacterView.VoiceReads;
+Nrfw.ProcessLifetime.BeginQuit();
+foreach (string callback in new[] { "BeforeDestroyed", "BeforeReturned", "BeforeDestroyed" })
+    typeof(EnemyRestorationVoiceRepair).GetMethod(callback, BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { bruiser });
+Check(EntityView.Casts == castsBeforeQuit && CharacterView.VoiceReads == readsBeforeQuit, "Late destroy/return makes no cast or voice read");
 foreach (var failure in failures) Console.WriteLine("FAIL: " + failure);
 Console.WriteLine($"Voice repair actual-source managed tests: {checks} checks, {failures.Count} failures");
 return failures.Count == 0 ? 0 : 1;

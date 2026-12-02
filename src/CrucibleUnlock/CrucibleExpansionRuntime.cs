@@ -61,6 +61,7 @@ namespace CrucibleUnlock
 
         private static void AfterInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _verified = _deferred = null;
             OwnedKeepersCoordinators.Clear();
             FifthTrialEntry.ResetProgress();

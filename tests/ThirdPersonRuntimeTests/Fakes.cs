@@ -99,7 +99,7 @@ namespace MelonLoader
     public class MelonMod
     {
         public TestLog LoggerInstance = new(); public HarmonyLib.Harmony HarmonyInstance;
-        public virtual void OnInitializeMelon() { } public virtual void OnLateInitializeMelon() { }
+        public virtual void OnApplicationQuit() { } public virtual void OnInitializeMelon() { } public virtual void OnLateInitializeMelon() { }
         public virtual void OnUpdate() { } public virtual void OnDeinitializeMelon() { }
         public void Unregister(string m, bool silent) { }
     }

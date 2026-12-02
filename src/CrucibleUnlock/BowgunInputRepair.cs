@@ -45,6 +45,7 @@ namespace CrucibleUnlock
         // times per actual equipment binding. Native code retains ownership of cleanup.
         private static void AfterEquipmentUpdate(HeroView __instance, Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || _viewRepairErrors >= 3 || __instance == null || __0 == null ||
                 __1.Raw != unchecked((ulong)Volatile.Read(ref _boundHeroRaw))) return;
             try
@@ -94,6 +95,7 @@ namespace CrucibleUnlock
         private static void AfterCollectItemActions(HeroView __instance, Frame __0, EntityRef __1,
             Il2CppSystem.Collections.Generic.List<AssetRefActionData> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || _viewRepairErrors >= 3) return;
             try
             {
@@ -199,6 +201,7 @@ namespace CrucibleUnlock
         // Poll return after m_input has been copied and cleared by native code.
         private static void AfterPoll(Input __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || _pollLogs >= 24) return;
             try
             {
@@ -217,6 +220,7 @@ namespace CrucibleUnlock
 
         private static void AfterControllerUpdate(Frame __0, EntityRef __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || _actionLogs >= 32 ||
                 Environment.TickCount64 > _captureUntil) return;
             try
@@ -244,6 +248,7 @@ namespace CrucibleUnlock
         private static void AfterArmamentCombo(RuntimeArmament __instance, ArmamentActionType __1,
             Il2CppReferenceArray<RuntimeActionInfo> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || _armamentLogs >= 16) return;
             try
             {
@@ -260,6 +265,7 @@ namespace CrucibleUnlock
         private static bool BeforeSpecialComboList(WeaponStaticData __instance, Frame __0, HeroSpecialType __1,
             EntityRef __2, EntityRef __3, bool __4, ref PooledList<RuntimeActionInfo> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || __instance == null) return true;
             try
             {
@@ -279,6 +285,7 @@ namespace CrucibleUnlock
 
         private static void BeforeProjectile(WeaponStaticData __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             try
             {
@@ -307,6 +314,7 @@ namespace CrucibleUnlock
         // disable the independently verified firing path.
         private static void AfterAnimationBridge(ActionView __instance, bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || _animationRuns >= 6) return;
             try
             {
@@ -352,6 +360,7 @@ namespace CrucibleUnlock
 
         private static void AfterEntityActionView(EntityView __instance, Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_viewLogs >= 36) return;
             try
             {
@@ -372,6 +381,7 @@ namespace CrucibleUnlock
 
         private static void AfterResolveActionView(EntityView __instance, ActionData __0, ActionView __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_resolveLogs >= 24) return;
             try
             {
@@ -386,6 +396,7 @@ namespace CrucibleUnlock
 
         private static void BeforeAnimationStart(ActionView __instance, EntityView __0, int __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_startLogs >= 24) return;
             try
             {
@@ -400,6 +411,7 @@ namespace CrucibleUnlock
 
         private static void AfterAnimationStart(ActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance == null) return;
             try
             {
@@ -436,6 +448,7 @@ namespace CrucibleUnlock
 
         private static void BeforeAnimationReturn(ActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_animationView == null || __instance == null) return;
             try
             {

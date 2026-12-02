@@ -20,6 +20,7 @@ public sealed partial class TownEconomyMod
     private static void BeforeRestock(Frame __0, out RestockScope __state)
     {
         __state = null;
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             if (!_enabled || !_enableVendorTier4 || __0 == null || !__0.IsVerified || !Nrfw.FrameWriteGate.Allows(__0)) return;
@@ -66,7 +67,7 @@ public sealed partial class TownEconomyMod
 
     private static void AfterRestock(RestockScope __state)
     {
-        if (__state == null) return;
+        if (Nrfw.ProcessLifetime.IsQuitting || __state == null) return;
         while (__state.Applied > 0)
         {
             var c = __state.Changes[--__state.Applied];

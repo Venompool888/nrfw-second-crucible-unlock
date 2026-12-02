@@ -22,7 +22,8 @@ namespace Stealth
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
         private readonly HarmonyLib.Harmony _hooks = new("NRFW.Stealth");
-        private static bool _enabled, _invisibilityEnabled, _spectreInShop, _riposteAllMeleeEnabled;
+        private static bool _enabled => _installed && !Nrfw.ProcessLifetime.IsQuitting;
+        private static bool _installed, _invisibilityEnabled, _spectreInShop, _riposteAllMeleeEnabled;
         private static float _groupAlertRadiusMeters;
         private static StealthCoopMode _coopMode;
         private static int _desiredFlags;
@@ -30,8 +31,16 @@ namespace Stealth
         private static string _targetCharacter, _grantReceipt;
         private static volatile bool _grantRequested;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _installed = false;
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -77,7 +86,7 @@ namespace Stealth
                     Patch(typeof(AiControllerData), "CreateBehaviorTree", new[] { typeof(IAssetResolutionContext) }, nameof(BeforeAiCreateBehaviorTree), typeof(Tree));
                 if (_riposteAllMeleeEnabled)
                     Patch(typeof(FinisherWeaponConfig), "GetAction", new[] { typeof(WeaponClass) }, nameof(BeforeFinisherGetAction), typeof(AssetRefFinisherPairedActionData));
-                _enabled = true;
+                _installed = true;
                 Write("installed all enabled hooks cleanly");
             }
             catch (Exception e) { _hooks.UnpatchSelf(); Write("DISABLED installation: " + e); }

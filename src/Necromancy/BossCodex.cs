@@ -355,6 +355,7 @@ namespace Necromancy
         // right before ParryActionView.OnStartView runs so left-hand tome parry swings normally.
         private static void BeforeCodexParryStart(ParryActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_bossEnabled || __instance == null) return;

@@ -177,6 +177,7 @@ namespace Stealth
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!Active("update")) return;

@@ -44,6 +44,19 @@ namespace TownEconomy
         static Condition CopyUnconditionalStockConditions(Frame f) => new();
         static void Write(string s) { }
         static void LogError(string where, Exception e) => throw new Exception(where, e);
+        internal static void CheckLateRestock(Frame f, Action<bool,string> check)
+        {
+            var old = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(Array.Empty<VendorTableData.VendorTableItem>());
+            var visible = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(Array.Empty<VendorTableData.VendorTableItem>());
+            var table = new RewardVendorTableData { Items = visible };
+            var scope = new RestockScope { Applied = 1 };
+            scope.Changes.Add((table, old, visible));
+            Nrfw.ProcessLifetime.BeginQuit();
+            AfterRestock(scope);
+            check(table.Items == visible && scope.Applied == 1, "late finalizer does not inspect or restore projected rows");
+            BeforeRestock(f, out var late);
+            check(late == null, "late restock cannot publish a projection");
+        }
         internal static void CheckWorld(Frame f, Action<bool,string> check)
         {
             var systems = new Il2CppReferenceArray<SystemBase>(Array.Empty<SystemBase>());

@@ -11,7 +11,7 @@ namespace MelonLoader
     public class MelonGameAttribute:Attribute { public MelonGameAttribute(string a,string b){} }
     public class MelonAdditionalDependenciesAttribute:Attribute { public MelonAdditionalDependenciesAttribute(string s){} }
     public class MelonBase { public static List<MelonBase> RegisteredMelons = new(){new()}; public (Assembly Assembly,int Index) MelonAssembly => (typeof(Program).Assembly,0); }
-    public class MelonMod : MelonBase { public virtual void OnInitializeMelon(){} public virtual void OnLateInitializeMelon(){} public virtual void OnDeinitializeMelon(){} public virtual void OnUpdate(){} public virtual void OnGUI(){} public Log LoggerInstance=new(); public HarmonyLib.Harmony HarmonyInstance=new("fake"); public void Unregister(string s,bool silent){} }
+    public class MelonMod : MelonBase { public virtual void OnApplicationQuit(){} public virtual void OnInitializeMelon(){} public virtual void OnLateInitializeMelon(){} public virtual void OnDeinitializeMelon(){} public virtual void OnUpdate(){} public virtual void OnGUI(){} public Log LoggerInstance=new(); public HarmonyLib.Harmony HarmonyInstance=new("fake"); public void Unregister(string s,bool silent){} }
     public class Log { public void Warning(string s){} }
     public class MelonPreferences_Entry<T> { public T Value; }
     public class Category { public MelonPreferences_Entry<T> CreateEntry<T>(string s,T v,string description)=>new(){Value=v}; }

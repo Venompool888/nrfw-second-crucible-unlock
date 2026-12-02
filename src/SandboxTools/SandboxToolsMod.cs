@@ -70,8 +70,16 @@ namespace SandboxTools
         private MelonPreferences_Entry<int> _prefMaxActiveSpawns;
         private MelonPreferences_Entry<float> _prefSpawnDistance;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -128,6 +136,7 @@ namespace SandboxTools
 
         public override void OnLateInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(null)) return;
 
             if (!_settings.Enabled)
@@ -156,6 +165,7 @@ namespace SandboxTools
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 ResetTimeScaleSafe("deinitialize");
@@ -180,6 +190,7 @@ namespace SandboxTools
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_settings.Enabled || Nrfw.HookFaults.Disabled(nameof(OnUpdate))) return;
@@ -236,6 +247,7 @@ namespace SandboxTools
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_settings.Enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _cleanPhotoActive || Nrfw.HookFaults.Disabled(nameof(OnGUI))) return;
@@ -534,6 +546,7 @@ namespace SandboxTools
 
         private static void AfterSetCameraMode(PlayerCamera __instance, PlayerCameraMode __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __instance == null || Nrfw.HookFaults.Disabled(nameof(AfterSetCameraMode))) return;

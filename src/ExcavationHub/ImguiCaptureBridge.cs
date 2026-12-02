@@ -62,7 +62,8 @@ namespace ExcavationHub
     {
         private static HarmonyLib.Harmony _harmony;
         private static bool _installed;
-        private static bool _capturing;
+        private static bool _capturePending;
+        private static bool _capturing => _capturePending && !Nrfw.ProcessLifetime.IsQuitting;
 
         private static CapturedNode _root;
         private static readonly Stack<CapturedNode> GroupStack = new Stack<CapturedNode>();
@@ -147,7 +148,7 @@ namespace ExcavationHub
 
         internal static void Uninstall()
         {
-            _capturing = false;
+            _capturePending = false;
             ClearPendingInteractions("");
             LatestTree = null;
             if (_harmony != null)
@@ -225,14 +226,14 @@ namespace ExcavationHub
             OptionHints.Clear();
 
             bool ok;
-            _capturing = true;
+            _capturePending = true;
             try
             {
                 ok = registry.SafeDrawContent(entry, contentWidth);
             }
             finally
             {
-                _capturing = false;
+                _capturePending = false;
                 OptionHints.Clear();
                 GroupStack.Clear();
             }

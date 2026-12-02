@@ -51,6 +51,7 @@ namespace NRFWWeapons
 
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -153,20 +154,9 @@ namespace NRFWWeapons
             Flush();
         }
 
-        public override void OnDeinitializeMelon()
-        {
-            _enabled = false;
-            ResetSession();
-            RetireWeaponViews();
-            Releases.Finish();
-            _textHooksAttempted = _worldSimSeen = _menuHookSkipLogged = false;
-            try { _textHarmony?.UnpatchSelf(); } catch { }
-            try { _simHarmony?.UnpatchSelf(); } catch { }
-            Flush();
-        }
-
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled) return;
@@ -234,6 +224,7 @@ namespace NRFWWeapons
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             _worldSimSeen = true;
             _tickFaults = _errors = 0;
@@ -242,6 +233,7 @@ namespace NRFWWeapons
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || _tickFaults >= 3 || __0 == null || !__0.IsVerified) return;

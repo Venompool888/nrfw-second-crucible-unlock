@@ -109,6 +109,7 @@ namespace SandboxTools
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __result == null) return;
@@ -119,6 +120,7 @@ namespace SandboxTools
 
         private static void BeforeGameDestroy()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { ResetSimulation(); }
             catch (Exception e) { RecordRuntimeError(nameof(BeforeGameDestroy), e); }
         }
@@ -152,6 +154,7 @@ namespace SandboxTools
             BitStream __2,
             FrameSerializer __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || Nrfw.HookFaults.Disabled(nameof(BeforeDispatchPlayerCommand)) || __0 == null || __2 == null || __3 == null || __2.Done || !__2.Reading) return true;
@@ -225,6 +228,7 @@ namespace SandboxTools
 
         private static unsafe void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || Nrfw.HookFaults.Disabled(nameof(AfterEndOfFrame)) || __0 == null) return;

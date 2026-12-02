@@ -42,6 +42,7 @@ namespace CrucibleUnlock
 
         private static unsafe void AfterBind(EntityView __instance, Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!__instance.IsBoundToEntity || __instance.EntityRef.Raw != __1.Raw ||
@@ -67,6 +68,7 @@ namespace CrucibleUnlock
 
         private static void BeforeUnbind(EntityView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 for (int i = Marks.Count - 1; i >= 0; i--)

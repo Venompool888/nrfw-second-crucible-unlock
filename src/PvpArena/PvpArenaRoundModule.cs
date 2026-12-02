@@ -644,6 +644,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || ArenaTick.Disabled || SiteDisabled(nameof(BeforeTryRestockVendor))) return;
                 if (_unlockArenaMasterArmor && Writable(__0)) EnsureArenaMasterArmorStocked(__0, "vendor-restock-hook");
                 SiteSuccess(nameof(BeforeTryRestockVendor));
@@ -655,6 +656,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || ArenaTick.Disabled || SiteDisabled(nameof(BeforeMatchmakingUpdateNoActiveMatch))) return;
                 UpdateMatchmaking(__instance, __0);
                 SiteSuccess(nameof(BeforeMatchmakingUpdateNoActiveMatch));
@@ -683,6 +685,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || SiteDisabled(nameof(AfterMatchmakingResultsEnter))) return;
                 bool allowRematch = __instance != null && __instance.AllowRematch;
                 _arenaLastStatus = "ResultsScreen entered (allowRematch=" + allowRematch + ")";

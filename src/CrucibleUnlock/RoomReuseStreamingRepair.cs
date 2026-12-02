@@ -54,6 +54,7 @@ namespace CrucibleUnlock
 
         private static void BeforeTeleport(Frame __0, int __4)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             string operation = "scope";
             try
             {
@@ -69,6 +70,7 @@ namespace CrucibleUnlock
 
         private static void AfterStreaming(InfiniteDungeonDirector __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             string operation = "scope";
             try
             {

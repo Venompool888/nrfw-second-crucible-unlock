@@ -7,7 +7,7 @@ namespace HarmonyLib
 namespace MelonLoader
 {
     class MelonInfoAttribute:Attribute {public MelonInfoAttribute(Type type,string name,string version,string author){}}class MelonGameAttribute:Attribute{public MelonGameAttribute(string a,string b){}}class MelonAdditionalDependenciesAttribute:Attribute {public MelonAdditionalDependenciesAttribute(string id){}}
-    public class MelonMod {public class Logger {public void Warning(string msg){}}public Logger LoggerInstance=new();public HarmonyLib.Harmony HarmonyInstance;public void Unregister(string message,bool silent){}public virtual void OnUpdate(){}public virtual void OnInitializeMelon(){}public virtual void OnDeinitializeMelon(){} }
+    public class MelonMod {public class Logger {public void Warning(string msg){}}public Logger LoggerInstance=new();public HarmonyLib.Harmony HarmonyInstance;public void Unregister(string message,bool silent){}public virtual void OnUpdate(){}public virtual void OnApplicationQuit(){} public virtual void OnInitializeMelon(){}public virtual void OnDeinitializeMelon(){} }
     class MelonPreferences_Entry<T>{public T Value;}class Category {public MelonPreferences_Entry<T> CreateEntry<T>(string k,T v,string description)=>new(){Value=v};}static class MelonPreferences{public static Category CreateCategory(string k,string v)=>new();public static void Save(){}}static class MelonLogger {public static void Msg(string line){} }
 }
 namespace MelonLoader.Utils {static class MelonEnvironment {public static string UserDataDirectory=>AppContext.BaseDirectory;public static string ModsDirectory=>"";}}

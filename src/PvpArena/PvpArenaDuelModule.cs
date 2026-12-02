@@ -165,6 +165,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || DuelTick.Disabled || !_duelHudDiagnostics || SiteDisabled(nameof(AfterExecuteDuelCommand)) || __0 == null || !__0.IsVerified) return;
                 _duelLastEvent = "Cmd:" + __2.CommandType + " p=" + __1 + " target=" + __2.TargetPlayer.Raw;
                 Write("[duel-cmd] playerIndex=" + __1 + "; type=" + __2.CommandType + "; target=" + __2.TargetPlayer.Raw +
@@ -178,6 +179,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || DuelTick.Disabled || !_duelHudDiagnostics || SiteDisabled(nameof(AfterStartDuelMatch)) || __0 == null || !__0.IsVerified) return;
                 int active = __instance != null ? __instance.GetActiveDuelCount(__0) : 0;
                 _duelActiveCount = active;
@@ -192,6 +194,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || DuelTick.Disabled || !_duelHudDiagnostics || SiteDisabled(nameof(AfterEndDuelWithWinner)) || __0 == null || !__0.IsVerified) return;
                 _duelLastEvent = "End idx=" + __1 + " reason=" + __4;
                 Write("[duel] EndDuelWithWinner duelIndex=" + __1 + "; winner=" + __2.Raw + "; loser=" + __3.Raw +
@@ -205,6 +208,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || DuelTick.Disabled || SiteDisabled(nameof(AfterTryGetPvpDamageScalarOverride))) return;
                 if (_duelOverrideEnabled && _duelConfig.ModePreset != DuelModePreset.Vanilla && Writable(__0))
                 {
@@ -220,6 +224,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || SiteDisabled(nameof(AfterDuelHudSetVisible))) return;
                 _duelHudLastVisible = __0;
                 if (!_duelHudDiagnostics) return;
@@ -241,6 +246,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || !_duelOverrideEnabled || SiteDisabled(nameof(BeforeDuelHudSetTwoVTwo))) return;
                 var preset = _duelConfig.ModePreset;
                 if (preset != DuelModePreset.Vanilla) __0 = preset == DuelModePreset.TwoVTwo;
@@ -253,6 +259,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || SiteDisabled(nameof(AfterDuelHudSetTwoVTwo))) return;
                 _duelHudLastTwoVTwo = __0;
                 if (_duelHudDiagnostics && AllowEvent(nameof(AfterDuelHudSetTwoVTwo)))

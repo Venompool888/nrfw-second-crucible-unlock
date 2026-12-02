@@ -209,6 +209,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return true;
                 if (!_enabled || FfaTick.Disabled || SiteDisabled(nameof(BeforeFfaCharacterEngaged)) || !Writable(__0)) return true;
                 long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
                 if (PvpArenaPolicy.ShouldBlockFfaZone(_ffaEnabled, _ffaAllowGallowsZone, strategyGuid))
@@ -228,6 +229,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || FfaTick.Disabled || SiteDisabled(nameof(AfterFfaCharacterEngaged)) || __0 == null || !__0.IsVerified) return;
                 long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
                 _ffaLastStatus = "Zone engaged char=" + __1.Index;
@@ -242,6 +244,7 @@ namespace PvpArena
         {
             try
             {
+                if (Nrfw.ProcessLifetime.IsQuitting) return;
                 if (!_enabled || FfaTick.Disabled || SiteDisabled(nameof(AfterFfaCharacterDisengaged)) || __0 == null || !__0.IsVerified) return;
                 long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
                 _ffaLastStatus = "Zone disengaged char=" + __1.Index;

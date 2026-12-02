@@ -87,15 +87,21 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeReleaseHud(PlayerCrucibleHUD __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance != null) Release(__instance.Pointer);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static bool BeforeUpdateCurrentFloor(PlayerCrucibleHUD __instance) => RepairCurrentFloor(__instance);
+        private static bool BeforeUpdateCurrentFloor(PlayerCrucibleHUD __instance)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
+            return RepairCurrentFloor(__instance);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool RepairCurrentFloor(PlayerCrucibleHUD __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (__instance == null) return true;
             bool privateSource = false;
             try

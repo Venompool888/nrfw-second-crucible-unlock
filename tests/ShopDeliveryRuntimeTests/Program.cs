@@ -43,6 +43,7 @@ NRFWExotics.HookSpawnRepair.Apply(first, second, id => id == 2, _ => {});
 Check(first.SpawnEntityEvents.Count == 0 && second.SpawnEntityEvents.Count == 1, "keep only verified spawn targets");
 TownEconomy.TownEconomyMod.CheckWorld(frame, Check);
 NRFWWeapons.WeaponsMod.CheckHands(Check);
+TownEconomy.TownEconomyMod.CheckLateRestock(frame, Check);
 Console.WriteLine($"ShopDeliveryRuntimeTests: {cases}/{cases} scenarios passed");
 
 namespace Nrfw { internal static class ExcavationModeGate { internal static bool IsConfirmedOfflineSession(IntPtr game, IntPtr storage, bool offline) => game == (IntPtr)1 && storage == (IntPtr)2 && offline; } }

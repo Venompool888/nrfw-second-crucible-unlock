@@ -57,8 +57,16 @@ namespace BountiesWillem
         private static MelonPreferences_Entry<bool> _openOnStart;
         private static MelonPreferences_Entry<bool> _defaultFirebomb;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -137,6 +145,7 @@ namespace BountiesWillem
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             StopRuntime();
             if (_cjkFontObject is UnityEngine.Object font) UnityEngine.Object.Destroy(font);
             _cjkFontObject = null; _cjkFontChecked = false;
@@ -145,6 +154,7 @@ namespace BountiesWillem
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (Lifecycle)
@@ -164,6 +174,7 @@ namespace BountiesWillem
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || GuiGate.Disabled || ExcavationHubBridge.HubControlled || !_panelVisible) return;

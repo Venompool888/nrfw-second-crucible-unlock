@@ -28,8 +28,16 @@ public sealed partial class ClassesMod : MelonMod
     private static Binding _uiBinding;
     private static int _screenPreviewClassId;
 
+    public override void OnApplicationQuit()
+    {
+        Nrfw.ProcessLifetime.BeginQuit();
+        _enabled = false;
+        FlushLogs();
+    }
+
     public override void OnInitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
         {
             HarmonyInstance.UnpatchSelf();
@@ -63,6 +71,7 @@ public sealed partial class ClassesMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         lock (SimLock) { _enabled = false; ResetSession(); }
         try { _harmony?.UnpatchSelf(); }
         finally
@@ -79,6 +88,7 @@ public sealed partial class ClassesMod : MelonMod
 
     public override void OnUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             FlushLogs();
@@ -110,6 +120,7 @@ public sealed partial class ClassesMod : MelonMod
 
     public override void OnGUI()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             if (!_enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _guiFault.Disabled) return;
@@ -140,6 +151,7 @@ public sealed partial class ClassesMod : MelonMod
 
     private static void AfterClassScreenShow(CharacterClassScreenMain __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             if (!_enabled || _screenFault.Disabled || __instance == null) return;

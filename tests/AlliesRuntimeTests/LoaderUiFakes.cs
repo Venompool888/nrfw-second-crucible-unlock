@@ -14,7 +14,7 @@ namespace MelonLoader
     public class MelonLogger { public static readonly List<string> Lines=new(); public void Warning(string msg){} public static void Msg(string msg)=>Lines.Add(msg); }
     public class MelonMod
     {
-        public virtual void OnInitializeMelon(){} public virtual void OnUpdate(){} public virtual void OnGUI(){} public virtual void OnDeinitializeMelon(){}
+        public virtual void OnApplicationQuit(){} public virtual void OnInitializeMelon(){} public virtual void OnUpdate(){} public virtual void OnGUI(){} public virtual void OnDeinitializeMelon(){}
         public HarmonyLib.Harmony HarmonyInstance=>null; public MelonLogger LoggerInstance=>null; public void Unregister(string s,bool silent){}
     }
     public class MelonPreferences_Entry<T> { public T Value; }

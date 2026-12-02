@@ -796,18 +796,21 @@ namespace Necromancy
 
         private static void AfterLookViewBound(EntityView __instance, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (_enabled && _visualsOn && !Faults.Off("look-bind") && __instance != null && __1.IsValid) ObserveBoundLookView(__instance, __1.Raw); }
             catch (Exception e) { Error("look-bind", e); }
         }
 
         private static void BeforeLookDisable(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (!Faults.Off("look-disabling") && __instance != null && LookStates.TryGetValue(__instance.Pointer, out var state)) state.Disabling = true; }
             catch (Exception e) { Error("look-disabling", e); }
         }
 
         private static void AfterLookDisable(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             // OnDisable skips native removal if its applied flag was already cleared.
             try { if (__instance != null) RestoreMinionLook(__instance.Pointer, "OnDisable"); }
             catch (Exception e) { Error("look disable", e); }
@@ -815,6 +818,7 @@ namespace Necromancy
 
         private static unsafe bool BeforeRemoveTint(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
             if (Faults.Off("look verify removal") || __instance == null) return true;
@@ -844,6 +848,7 @@ namespace Necromancy
 
         private static void AfterRemoveTint(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance != null && LookStates.TryGetValue(__instance.Pointer, out var state) && state.RemoveReason != null)
@@ -888,6 +893,7 @@ namespace Necromancy
 
         private static bool BeforeAddBlood(CharacterBloodAmount __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || _lookConfig.Blood || __instance == null) return true;
