@@ -15,13 +15,17 @@ namespace UnityEngine
     public class Object
     {
         private static long _next;
-        public IntPtr Pointer { get; } = new IntPtr(Interlocked.Increment(ref _next));
+        public IntPtr Pointer { get; set; } = new IntPtr(Interlocked.Increment(ref _next));
         public T TryCast<T>() where T : class => this as T;
     }
     public class Component : Object { }
+    public class Transform : Object { public GameObject gameObject; public int childCount => 0; public Transform GetChild(int i) => throw new IndexOutOfRangeException(); }
     public class GameObject : Object
     {
         public Il2Cpp.EnemyWeaponView Weapon;
+        public Transform transform => new Transform { gameObject = this };
+        public Component[] Tracks;
+        public Component[] GetComponents(Type type) => Tracks;
         public int ComponentReads;
         public Component GetComponent(Type type)
         {
@@ -30,6 +34,17 @@ namespace UnityEngine
         }
     }
 }
+namespace Il2CppMoon
+{
+    public class MoonReference<T> : UnityEngine.Object where T : class
+    {
+        private T value;
+        public T SafeResolve(object _) => value;
+        public MoonReference<T> Copy() => new MoonReference<T> { value = value };
+        public void SetStaticValue(T target) => value = target;
+    }
+}
+namespace Il2CppMoon.Timeline { public class WwiseSoundAnimator : UnityEngine.Component { public MoonReference<Wwise.SoundHost> MoonSoundHost; } }
 namespace Il2CppMoon.Wwise
 {
     public class SoundHost : UnityEngine.Object { }
@@ -73,6 +88,7 @@ namespace CrucibleUnlock
         public string Key;
         public bool IsGeneric;
         public long WeaponGuid, PrivateWeaponGuid;
+        public long EffectiveMainWeaponGuid => HasPrivateWeapon && !UsesOffhandPrivateWeapon ? PrivateWeaponGuid : WeaponGuid;
         public long[] BlockedActions;
         public string PrivateWeaponSlot;
         public long ParriedHitReactionGuid, RecoilReactionGuid;

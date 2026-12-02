@@ -13,7 +13,8 @@ namespace CrucibleUnlock
     {
         private static EnemyRestorationCatalog _catalog;
         private static volatile bool _enabled;
-        private static IntPtr _lastReadyViewContext;
+        private static IntPtr _lastReadyViewContext, _generationContext, _generationPool;
+        private static int _retireRequested;
         private static int _reportedFailure;
         private static int _reportedViewWaitStates;
         private static volatile bool _currentViewsReady;
@@ -142,7 +143,11 @@ namespace CrucibleUnlock
 
         internal static void BeginSession()
         {
-            lock (ViewSnapshotGate) ViewSnapshots.Clear();
+            lock (ViewSnapshotGate)
+            {
+                ViewSnapshots.Clear();
+                Interlocked.Exchange(ref _retireRequested, 1);
+            }
             _viewsFailed = false;
             _currentViewsReady = false;
         }
@@ -152,6 +157,7 @@ namespace CrucibleUnlock
             _currentViewsReady=false;
             _readyViewManager=IntPtr.Zero;
             _lastReadyViewContext=IntPtr.Zero;
+            Interlocked.Exchange(ref _retireRequested, 1);
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
@@ -178,11 +184,29 @@ namespace CrucibleUnlock
             // Official UpdateAsyncQuantumViewAssetLoading.Tick inlines the
             // resolver Update body, so a detour on that body has no live caller.
             // Melon OnUpdate supplies retries without relying on native inlining.
-            if (!_enabled || _viewsFailed) return;
+            if (!_enabled) return;
             try
             {
+                if (Interlocked.Exchange(ref _retireRequested, 0) != 0) RetireGeneration();
+                try { EnemyRestorationFireVfx.DrainRetired(); }
+                catch (Exception e) { EnemyRestorationFireVfx.ReportError(e); }
+                if (_viewsFailed) return;
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
                 var ctx = resolver?.TryCast<RuntimeAssetResolutionContext>();
+                var ctxId = ctx?.Pointer ?? IntPtr.Zero;
+                var poolId = Il2CppMoon.Pooling.PoolingSystem.Active?.Pointer ?? IntPtr.Zero;
+                if (_generationContext != IntPtr.Zero && (_generationContext != ctxId || _generationPool != poolId))
+                {
+                    if ((Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer ?? IntPtr.Zero) != ctxId)
+                    {
+                        _currentViewsReady = false;
+                        ReportViewWait(2, "current resolver changed");
+                        return;
+                    }
+                    RetireGeneration();
+                }
+                _generationContext = ctxId;
+                _generationPool = poolId;
                 if (ctx == null)
                 {
                     _currentViewsReady = false;
@@ -196,6 +220,7 @@ namespace CrucibleUnlock
                 if (_readyViewManager != managerPointer) _currentViewsReady = false;
                 SimulationViewSnapshot snapshot;
                 lock (ViewSnapshotGate) ViewSnapshots.TryGetValue(managerPointer, out snapshot);
+                if (Volatile.Read(ref _retireRequested) != 0) { _currentViewsReady = false; return; }
                 if (snapshot == null)
                 {
                     _currentViewsReady = false;
@@ -285,6 +310,21 @@ namespace CrucibleUnlock
                 }
             }
             catch (Exception error) { FailViews("Unity view resolution", error); }
+        }
+
+        private static void RetireGeneration()
+        {
+            _currentViewsReady = false;
+            _lastReadyViewContext = IntPtr.Zero;
+            int fire = 0;
+            try { fire = EnemyRestorationFireVfx.Retire(); }
+            catch (Exception e) { EnemyRestorationFireVfx.ReportError(e); }
+            var weapons = EnemyRestorationWeaponViews.Retire();
+            var views = EnemyRestorationViews.Retire();
+            if (fire + weapons.Loads + views.Loads != 0)
+                TrialRepairLog.Write("[enemy-restoration] VIEWS RETIRED ctx=" + _generationContext + "; pool=" + _generationPool +
+                    "; wrappers=" + (weapons.Wrappers + views.Wrappers) + "; prefabLeases=" + (weapons.Loads + views.Loads) + "; fire=" + fire);
+            _generationContext = _generationPool = IntPtr.Zero;
         }
 
         // T-043: a Unity view failure stops only the view pump and view repairs on this peer.

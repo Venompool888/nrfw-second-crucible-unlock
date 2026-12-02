@@ -126,6 +126,24 @@ Observe(7);
 Check(TrialRepairLog.Messages.Count == 1 && TrialRepairLog.Messages[0].Contains("equipment profile=profile-7;"),
     "offhand private weapon profile still observes static main-hand WeaponGuid");
 
+catalog.Profiles[0].Key = "inquisitor_double_daggers";
+for (int i = 0; i < 1000; i++)
+{
+    var weapon = new EnemyWeaponView { Pointer = (IntPtr)17, WeaponData = clones[0].Weapon.WeaponData,
+        AudioCompanion = new WwiseWeaponCompanion() };
+    var track = new Il2CppMoon.Timeline.WwiseSoundAnimator { MoonSoundHost = new Il2CppMoon.MoonReference<SoundHost>() };
+    var clone = new GameObject { Weapon = weapon, Tracks = new Component[] { track } };
+    owners[0].MainWeaponView = weapon;
+    void Repair() => EnemyRestorationWeaponAudioRepair.TryRepair(owners[0], clone, items[0], true, catalog);
+    if (i == 2) Repair(); // host not ready on first callback
+    weapon.AudioCompanion.WeaponSoundHost = new SoundHost();
+    Repair();
+    var installed = track.MoonSoundHost;
+    Repair();
+    Check(installed.SafeResolve(null) == weapon.AudioCompanion.WeaponSoundHost && track.MoonSoundHost == installed,
+        "same address, new weapon repaired exactly once: " + i);
+}
+
 Console.WriteLine($"Audio diagnostics actual-source fake: {checks} checks, {errors.Count} failures");
 foreach (var error in errors) Console.WriteLine("FAIL " + error);
 return errors.Count == 0 ? 0 : 1;

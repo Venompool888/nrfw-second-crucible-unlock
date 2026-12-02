@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable><LangVersion>latest</LangVersion></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/EnemyRestorationFireVfx.cs;../../src/CrucibleUnlock/EnemyRestorationPolicies.cs;../../src/CrucibleUnlock/VisualCloneAttempt.cs" />
+    <Compile Include="../../src/CrucibleUnlock/EnemyPrefabLease.cs;../CrucibleUnlockTests/FakeAddressables.cs" />
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationWeaponViews.cs" Link="EnemyRestorationWeaponViews.cs" />
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
   </ItemGroup>

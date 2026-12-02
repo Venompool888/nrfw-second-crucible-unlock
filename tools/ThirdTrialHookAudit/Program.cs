@@ -102,6 +102,22 @@ if (!Calls(pump).Contains("Il2CppMoon.Forsaken.Core.get_AssetCtx"))
  throw new Exception("View pump does not read the official current resolver.");
 if (!Calls(pump).Contains("Il2CppMoon.Forsaken.Core.get_ResourceManager"))
  throw new Exception("View pump does not bind the simulation snapshot to the current resource manager.");
+var leaseCalls = plugin.TypeDefinitions.Where(t => provider.GetTypeFromDefinition(plugin,t,0).Split('+')[0] == "CrucibleUnlock.EnemyPrefabLease")
+ .SelectMany(t => plugin.GetTypeDefinition(t).GetMethods()).SelectMany(Calls).ToHashSet();
+string[] leaseContract = { "Il2CppMoon.Pooling.PoolingSystem.LoadOpCreate", "Il2CppMoon.Pooling.PoolingSystem.LoadOpDone",
+ "UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.GameObject>.op_Implicit",
+ "UnityEngine.AddressableAssets.Addressables.Release" };
+foreach (var call in leaseContract) if (!leaseCalls.Contains(call)) throw new Exception("Missing prefab lease call: " + call);
+foreach (var (type, method) in new[]{("KeeperWeaponViews", "RetryFailedClones"), ("ReactionViews", "Release")}) {
+ var sweep = Calls(PluginMethod("CrucibleUnlock.EnemyRestoration" + type, method));
+ foreach (var call in new[]{"UnityEngine.Object.op_Equality", "UnityEngine.GameObject.get_activeSelf", "UnityEngine.Transform.get_parent", "UnityEngine.Object.Destroy"})
+  if (!sweep.Contains(call)) throw new Exception("Missing dead-owner contract: " + type + " / " + call);
+}
+foreach (var (type, method) in new[]{("BowgunInputRepair","AfterAnimationStart"),("RitualAnimatorRepair","AfterTimeline"),
+ ("RitualAnimatorRepair","KneelStarted"),("BossTracePickupDiagnostics","Generated"),("BossTracePickupDiagnostics","AfterDeliver"),
+ ("WarrickPhase2TargetRepair","Executed"),("BrokenWarrickMusicGuard","Prefix")})
+ if (!Calls(PluginMethod("CrucibleUnlock."+type,method)).Contains("CrucibleUnlock.DiagnosticBudget.Take")) throw new Exception("Missing diagnostic budget: " + method);
+Console.WriteLine("PASS: 4 native prefab lease contracts, 2 dead-owner sweeps and 7 bounded diagnostic callbacks.");
 var viewEnsure=PluginMethod("CrucibleUnlock.EnemyRestorationViews", "Ensure");
 if(Calls(viewEnsure).Contains("Il2CppQuantum.EntityViewData..ctor"))
  throw new Exception("Unity view registration constructs a second simulation data object.");

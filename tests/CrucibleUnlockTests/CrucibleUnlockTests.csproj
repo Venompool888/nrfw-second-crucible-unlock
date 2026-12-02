@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="FakeAddressables.cs" />
+    <Compile Include="../../src/CrucibleUnlock/DiagnosticBudget.cs" />
+    <ProjectReference Include="../EnemyRestorationAudioDiagnosticsTests/*.csproj;../EnemyRestorationViewsTests/*.csproj;../EnemyRestorationWeaponViewsTests/*.csproj;../EnemyRestorationKeeperWeaponViewsTests/*.csproj;../EnemyRestorationReactionViewsTests/*.csproj;../EnemyRestorationRuntimeTests/*.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
