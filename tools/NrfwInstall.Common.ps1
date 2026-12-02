@@ -365,7 +365,7 @@ function Build-NrfwPlugins([string]$Worktree) {
     $oldGlobalTools = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
     Push-Location -LiteralPath $Worktree
     try {
-        $env:PATH = Get-NrfwShortPath
+        $env:PATH = Get-NrfwShortPath -Extra (Split-Path -Parent $dotnet)
         $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
         foreach ($project in Get-ChildItem -LiteralPath (Join-Path $Worktree 'src') -Recurse -Filter '*.csproj' -File) {
             if ($project.DirectoryName -match '[/\\](?:bin|obj)[/\\]') { continue }

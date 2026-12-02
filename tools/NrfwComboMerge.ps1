@@ -66,6 +66,28 @@ function Resolve-NrfwVersionOnlyConflicts {
     [pscustomobject]@{ Resolved = $resolved; Remaining = $remaining }
 }
 
+# Public combo builds derive their suffix from the branch, even when an old csproj merged cleanly.
+function Reset-NrfwPluginVersions([string]$Root) {
+    $changed = foreach ($file in (Invoke-NrfwGit $Root @('ls-files','--','src/*.csproj')).Lines) {
+        $path = Join-Path $Root $file
+        $project = [Xml.XmlDocument]::new()
+        $project.PreserveWhitespace = $true
+        $project.Load($path)
+        $edited = $false
+        foreach ($version in $project.SelectNodes('/Project/PropertyGroup/Version')) {
+            if ($version.InnerText -match '^(\d+\.\d+\.\d+)-\S+$') {
+                $version.InnerText = $Matches[1]
+                $edited = $true
+            }
+        }
+        if ($edited) { $project.Save($path); $file }
+    }
+    if ($changed) {
+        Invoke-NrfwGit $Root (@('commit','--only','-m','combo: normalize plugin versions','--') + @($changed)) | Out-Null
+        Write-Host 'Normalized public combo plugin versions in a separate commit.'
+    }
+}
+
 # For merge commit $Merge: every line the merged-in side (second parent) added relative to the merge base
 # should appear in the merge result's copy of that file, at least as often as the merged-in side has it.
 # Version strings are normalised on both sides, so a line that differs only by version still counts.

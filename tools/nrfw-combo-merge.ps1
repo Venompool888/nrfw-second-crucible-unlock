@@ -72,6 +72,7 @@ if ($merge.Code) {
     exit 0
 }
 $after = (Invoke-NrfwGit $Root @('rev-parse', 'HEAD')).Lines[0]
+if ($branch -clike 'combo/public-*') { Reset-NrfwPluginVersions $Root }
 if ($after -eq $before) { Write-Host "ALREADY CONTAINED: $Source is already merged into $branch; nothing to do."; exit 0 }
 Write-Host ("MERGED $Source into $branch at " + $after.Substring(0, 12))
-exit (Write-Completeness 'HEAD')
+exit (Write-Completeness $after 'HEAD')

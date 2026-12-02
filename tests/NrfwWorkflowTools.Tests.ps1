@@ -168,6 +168,25 @@ try {
     Assert ($project.Project.PropertyGroup.Version -ceq '0.1.1' -and 'New.cs' -in $project.Project.ItemGroup.Compile.Include) 'pure combo baseline and clean ticket addition both survive'
     Assert ($null -eq (Resolve-NrfwVersionOnlyText -Text (Block "Package=0.1.0`n" "Package=0.1.1`n"))) 'arbitrary pure version-like data is not auto-resolved'
 
+    # A clean merge can bring legacy suffixes in without producing conflict markers.
+    G $repo @('checkout', '-q', '-b', 't/T-1003-clean', 'main') | Out-Null
+    foreach ($file in 'src/Demo/Crlf.csproj','src/Second/Second.csproj','tests/Test.csproj') {
+        Put "$repo/$file" ($csprojLines -replace '0\.1\.0','0.1.0-t1003.2' -join "`r`n")
+    }
+    Commit $repo 'T-1003: old test versions'
+    G $repo @('checkout', '-q', '-b', 'combo/public-20261203-2', 'main') | Out-Null
+    $cleanMerge = Invoke-Merge $repo @('-Source','t/T-1003-clean')
+    Assert ($cleanMerge.Code -eq 0 -and (G $repo @('log','-1','--format=%s')) -ceq 'combo: normalize plugin versions') "clean merge has a separate normalization commit: $($cleanMerge.Text)"
+    Assert (((G $repo @('rev-list','--parents','-n','1','HEAD^')) -split ' ').Count -eq 3) 'normalization follows the merge commit'
+    foreach ($file in 'src/Demo/Crlf.csproj','src/Second/Second.csproj') {
+        Assert ((Get-Content "$repo/$file" -Raw).Contains('<Version>0.1.0</Version>')) 'all plugin projects normalized'
+    }
+    Assert ((Get-Content "$repo/tests/Test.csproj" -Raw).Contains('0.1.0-t1003.2')) 'non-plugin project left alone'
+    G $repo @('branch','x/T-1003-clean','t/T-1003-clean') | Out-Null
+    G $repo @('checkout','-q','-b','combo/excavation-20261203-4','main') | Out-Null
+    $digMerge = Invoke-Merge $repo @('-Source','x/T-1003-clean')
+    Assert ($digMerge.Code -eq 0 -and (Get-Content "$repo/src/Demo/Crlf.csproj" -Raw).Contains('0.1.0-t1003.2')) 'excavation keeps handwritten suffix after a clean merge'
+
     # --- 6. safety rails -------------------------------------------------------------------------------
     G $repo @('checkout', '-q', 'main') | Out-Null
     $s = Invoke-Merge $repo @('-Source', 'x/T-091-demo')

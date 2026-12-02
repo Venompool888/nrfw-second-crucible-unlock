@@ -57,7 +57,12 @@ try {
         throw 'Changed board accepted on ticket branch'
     }
     Assert-NrfwBoardUnchanged $dir
-    Add-Content $board 'working tree edit'; ExpectBlocked
+    & {
+        function git { throw 'fixture: early Git probe failed' }
+        ExpectWarning { Assert-NrfwBoardUnchanged $dir } 'early Git probe failed'
+    }
+    Add-Content $board 'working tree edit'
+    & { $PSNativeCommandUseErrorActionPreference = $true; ExpectBlocked }
     G commit -qam 'board edit'; ExpectBlocked
     G switch -qc combo/public-20261203-2
     CheckVersion '1.2.3-combo.20261203-2'; Assert-NrfwBoardUnchanged $dir
