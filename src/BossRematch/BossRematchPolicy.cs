@@ -161,7 +161,7 @@ namespace BossRematch
     /// </summary>
     public static class BossRematchPolicy
     {
-        public const string Version = "0.1.0-t055.1";
+        public const string Version = "0.1.0-t094.1";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
         public const long ExpectedGlobalMetadataSize = 31206504L;
@@ -310,6 +310,24 @@ namespace BossRematch
         };
 
         // Module B: 10 audited complete deleted Boss moves (non-looping, verified hitboxes/spawns/teleport).
+        // 22928553 reverse join: NpcData.ControllerDataAssetRef -> EntityDataAssetRef.
+        internal static readonly System.Collections.Generic.Dictionary<long, long[]> ReceiverPrototypes = new()
+        {
+            [2895634703520083434] = new long[] { 2469098057792173322 },
+            [1448411717488949595] = new long[] { 2974101788458324728 },
+            [3053135812674463754] = new long[] { 2232906608837135418, 3051644529864502207 },
+            [3479520837228285190] = new long[] { 3802586458850777048 },
+            [2951324610637866988] = new long[] { 4019970076171318397 },
+            [389180414294562955] = new long[] { 1081185545027183981, 3844123077131761498 },
+            [2167931288036491221] = new long[] { 2092142954582607516 },
+            [774827447084699151] = new long[] { 895887519152665893, 3095025603241005266 },
+            [3836824886329467157] = new long[] { 598999938441111287 },
+            [3789382124569982324] = new long[] { 1937790481213108903 },
+            [171747888185563922] = new long[] { 140027468360859047 },
+            [4287851429106899768] = new long[] { 4162688844233426683 },
+            [1487086897162628551] = new long[] { 1575542604781941664, 3396411001817173654 },
+        };
+
         public static readonly DeletedBossMoveSpec[] DeletedBossMoves =
         {
             // 1. BoarMutated (凶牙): Teleport charge start (auto-follows up into boarMutatedAttackAAttackENDData).

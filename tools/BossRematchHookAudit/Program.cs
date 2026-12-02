@@ -141,6 +141,20 @@ var requiredApis = new[]
     ("Il2CppQuantum.Engine", Q + "IAssetSerializerExtensions", "AssetsFromByteArray", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.AssetObject>", new[] { Q + "IAssetSerializer", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<System.Byte>" }),
 };
 
+int preflightChecks = 0;
+ActionPreflightContracts.Require(false, (type, name, ret, parameters) =>
+{
+    if (methods.Count(m => !m.Static && m.Type == type && m.Method == name && m.Return == ret && m.Args.SequenceEqual(parameters)) != 1)
+        throw new Exception($"FAIL: preflight call {type}.{name} -> {ret}");
+    preflightChecks++;
+}, (type, name, ft, offset) =>
+{
+    if (!fieldLayouts.Contains((type, name, ft, offset))) throw new Exception($"FAIL: preflight field {type}.{name}");
+    preflightChecks++;
+});
+if (preflightChecks != 35) throw new Exception("FAIL: incomplete move preflight contract registry");
+Console.WriteLine($"PASS: {preflightChecks} move preflight calls and fields verified.");
+
 foreach (var api in requiredApis)
 {
     int c = CountMethod(api.Item1, api.Item2, api.Item3, api.Item4, api.Item5);

@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Shared/ActionPreflightPolicy.cs" Link="ActionPreflightPolicy.cs" />
     <Compile Include="../../src/BossRematch/BossRematchPolicy.cs" Link="BossRematchPolicy.cs" />
   </ItemGroup>
 </Project>

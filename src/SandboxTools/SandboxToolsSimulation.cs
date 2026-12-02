@@ -46,6 +46,7 @@ namespace SandboxTools
         private static OriginAnchor _savedOrigin;
 
         // Snapshot fields read by IMGUI on the main thread
+        private static volatile bool[] _presetSafe;
         private static volatile int _trackedSpawnCountSnapshot;
         private static volatile bool _hasOriginSnapshot;
         private static volatile string _originSummarySnapshot = "未记录";
@@ -118,6 +119,7 @@ namespace SandboxTools
                 _savedOrigin = default;
                 _spawnSpreadCounter = 0;
                 _sessionOfflineState = 0;
+                _presetSafe = null;
                 _trackedSpawnCountSnapshot = 0;
                 _hasOriginSnapshot = false;
                 _originSummarySnapshot = "未记录";
@@ -233,6 +235,18 @@ namespace SandboxTools
                 bool isOffline = IsOfflineSinglePlayer(__0);
                 EntityRef hero = ResolveLocalHero(__0, out PlayerRef playerRef);
 
+                if (isOffline && hero.IsValid && _presetSafe == null)
+                {
+                    var presets = SandboxToolsPolicy.NpcPresets;
+                    var safe = new bool[presets.Length];
+                    for (int i = 0; i < presets.Length; i++)
+                    {
+                        string miss = NpcPreflight.Inspect(__0, presets[i].NpcGuid);
+                        safe[i] = miss == null;
+                        if (miss != null) Warn("preset hidden: " + miss);
+                    }
+                    _presetSafe = safe;
+                }
                 if (hero.IsValid)
                 {
                     TransformComponent* heroTransform = GetSimTransform(__0, hero);
@@ -447,10 +461,6 @@ namespace SandboxTools
             {
                 SetStatus("已生成 " + assetName + "（追踪 " + TrackedSpawns.Count + "/" + _settings.MaxActiveSpawns + "，不写存档）");
             }
-            else
-            {
-                SetStatus("生成失败：" + assetName + "（详见日志）");
-            }
         }
 
         private static unsafe void ExecuteCheatSpawnEnemy(Frame frame, int playerIndex, SpawnEnemyCheatData spawnData)
@@ -509,9 +519,17 @@ namespace SandboxTools
             FP angleRotation,
             string source)
         {
+            string miss = NpcPreflight.Inspect(frame, npcRef.Id.Value);
+            if (miss != null)
+            {
+                Warn("spawn blocked (" + source + "): " + miss);
+                SetStatus("拒绝生成：" + miss);
+                return default;
+            }
             EntityRef scopeEntity = StreamingAPI.FindScopeEntityForChunkContainingEntity(frame, hero);
             if (!scopeEntity.IsValid)
             {
+                SetStatus("生成失败：区块未就绪");
                 Warn("spawn aborted (" + source + "): FindScopeEntityForChunkContainingEntity returned invalid EntityRef.");
                 return default;
             }
@@ -527,6 +545,7 @@ namespace SandboxTools
 
             if (!spawned.IsValid)
             {
+                SetStatus("生成失败：详见日志");
                 Warn("SpawningAPI.SpawnEntity returned invalid EntityRef for guid=" + npcRef.Id.Value + " (source=" + source + ")");
                 return default;
             }
