@@ -52,17 +52,12 @@ namespace BossRematch
                 var serializer = __0.Context?.AssetSerializer;
                 if (rm == null || serializer == null) return;
 
-                int bossMovesAdded = ApplyDeletedBossMoves(__0, serializer);
-                int grabsAdded = _config.EnableEnemyGrabs.Value ? ApplyEnemyGrabs(__0, serializer) : 0;
-
-                if (bossMovesAdded > 0 || grabsAdded > 0)
-                {
-                    LastInjectedBossMoves += bossMovesAdded;
-                    LastInjectedEnemyGrabs += grabsAdded;
-                    BossRematchLog.Write("[moves] APPLIED before behavior-tree compilation: bossMoves=" + bossMovesAdded +
-                        "; enemyGrabs=" + grabsAdded + "; totalBossMoves=" + LastInjectedBossMoves +
-                        "; totalGrabs=" + LastInjectedEnemyGrabs);
-                }
+                var preflight = new MovePreflight(__0);
+                int bossMovesAdded = ApplyDeletedBossMoves(__0, serializer, preflight);
+                int grabsAdded = _config.EnableEnemyGrabs.Value ? ApplyEnemyGrabs(__0, serializer, preflight) : 0;
+                LastInjectedBossMoves += bossMovesAdded;
+                LastInjectedEnemyGrabs += grabsAdded;
+                BossRematchLog.Write($"moves APPLIED bossMoves={bossMovesAdded} skipped={preflight.Skipped} enemyGrabs={grabsAdded}");
             }
             catch (Exception error)
             {
@@ -76,7 +71,7 @@ namespace BossRematch
             }
         }
 
-        private static int ApplyDeletedBossMoves(Frame frame, IAssetSerializer serializer)
+        private static int ApplyDeletedBossMoves(Frame frame, IAssetSerializer serializer, MovePreflight preflight)
         {
             var rm = frame.Context.ResourceManager;
             // Group enabled move specs by target AiControllerData GUID so each controller is cloned at most once.
@@ -120,6 +115,8 @@ namespace BossRematch
                         if (ContainsAction(existing, move.ActionGuid)) continue;
 
                         bool wantsCombo = move.ComboFollowUpActionGuid > 0L;
+                        if (!preflight.Allow(kv.Key, move.ActionGuid) ||
+                            (wantsCombo && !preflight.Allow(kv.Key, move.ComboFollowUpActionGuid))) continue;
                         ActionSelection template = TakeTemplate(scratchPool, usedScratch, wantsCombo ? 1 : 0);
                         if (template == null && wantsCombo)
                             template = TakeTemplate(scratchPool, usedScratch, 0);
@@ -167,7 +164,7 @@ namespace BossRematch
             return totalAdded;
         }
 
-        private static int ApplyEnemyGrabs(Frame frame, IAssetSerializer serializer)
+        private static int ApplyEnemyGrabs(Frame frame, IAssetSerializer serializer, MovePreflight preflight)
         {
             var rm = frame.Context.ResourceManager;
             int totalAdded = 0;
@@ -183,6 +180,7 @@ namespace BossRematch
                     var existing = groups[grab.TargetGroupIndex].Actions;
                     if (existing == null || ContainsAction(existing, grab.PairedActionGuid)) continue;
 
+                    if (!preflight.Allow(grab.HostAssetGuid, grab.PairedActionGuid)) continue;
                     var scratchPool = BuildScratchPool(serializer, controller, 1);
                     var used = new HashSet<IntPtr>();
                     var template = TakeTemplate(scratchPool, used, 0);
@@ -212,6 +210,7 @@ namespace BossRematch
                     var existing = groups[grab.TargetGroupIndex].Actions;
                     if (existing == null || ContainsAction(existing, grab.PairedActionGuid)) continue;
 
+                    if (!preflight.Allow(grab.HostAssetGuid, grab.PairedActionGuid, weapon)) continue;
                     var scratchPool = BuildWeaponScratchPool(serializer, weapon, 1);
                     var used = new HashSet<IntPtr>();
                     var template = TakeTemplate(scratchPool, used, 0);

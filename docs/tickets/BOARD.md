@@ -17,6 +17,12 @@
 
 ## 测试中（0）
 
+## 待合入（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-094](T-094.md) | [#155](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/155) | fix | P1 | SandboxTools / BossRematch | 挖掘线刷怪与招式注入前检查生成目标、接收方碰撞体 |
+
 ## 搁置（1）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 代码 |

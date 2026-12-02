@@ -209,8 +209,10 @@ namespace SandboxTools
             GUILayout.Label("── 训练木桩场 & 隐藏调试商人（不写存档）──", Array.Empty<GUILayoutOption>());
             GUILayout.Label("当前追踪生成体：" + _trackedSpawnCountSnapshot + " / " + _settings.MaxActiveSpawns, Array.Empty<GUILayoutOption>());
 
-            for (int i = 0; i < SandboxToolsPolicy.NpcPresets.Length; i++)
+            var safe = _presetSafe;
+            for (int i = 0; safe != null && i < SandboxToolsPolicy.NpcPresets.Length; i++)
             {
+                if (!safe[i]) continue;
                 SandboxNpcPreset preset = SandboxToolsPolicy.NpcPresets[i];
                 if (GUILayout.Button("前方生成：" + preset.DisplayName + " (" + preset.AssetName + ")", Array.Empty<GUILayoutOption>()))
                 {

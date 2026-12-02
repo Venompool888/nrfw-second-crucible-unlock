@@ -21,6 +21,7 @@ string pluginPath = args[1];
 var provider = new SignatureNameProvider();
 
 var methods = new List<(string Assembly, string Type, string Method, string Return, string[] Args, bool IsStatic)>();
+var fieldLayouts = new HashSet<(string Type, string Field, string FieldType, int Offset)>();
 var enumValues = new Dictionary<(string Assembly, string Type, string Field), int>();
 
 string[] inspectedAssemblies =
@@ -29,6 +30,7 @@ string[] inspectedAssemblies =
     "Il2Cppmoon.quantum.forsaken",
     "Il2CppQuantum.Deterministic",
     "Il2CppQuantum.Engine",
+    "Il2Cppmscorlib",
     "UnityEngine.CoreModule",
     "UnityEngine.IMGUIModule",
 };
@@ -48,6 +50,8 @@ foreach (string assembly in inspectedAssemblies)
         foreach (var fh in type.GetFields())
         {
             var field = reader.GetFieldDefinition(fh);
+            if (field.GetOffset() >= 0)
+                fieldLayouts.Add((typeName, reader.GetString(field.Name), field.DecodeSignature(provider, null), field.GetOffset()));
             var defaultValue = field.GetDefaultValue();
             if (!defaultValue.IsNil)
             {
@@ -141,6 +145,16 @@ foreach (var dep in SandboxToolsHookPlan.Dependencies)
         count == 1,
         $"dependency {dep.Type}.{dep.Method}({string.Join(", ", dep.Parameters)}) -> {dep.ReturnType} [static={dep.IsStatic}] unique (count={count})");
 }
+
+int beforePreflight = checks;
+ActionPreflightContracts.Require(true, (type, name, ret, parameters) =>
+{
+    string formatted = System.Text.RegularExpressions.Regex.Replace(ret, @"`\d+<", "<").Replace(",", ", ");
+    Check(methods.Count(m => !m.IsStatic && m.Type == type && m.Method == name && m.Return == formatted && m.Args.SequenceEqual(parameters)) == 1,
+        $"preflight call {type}.{name} -> {ret}");
+}, (type, name, ft, offset) => Check(fieldLayouts.Contains((type, name, ft, offset)), $"preflight field {type}.{name} @ {offset}"));
+
+Check(checks - beforePreflight == 53, "complete spawn preflight contract registry");
 
 // 5. Audit the built NRFWSandboxTools.dll PE metadata without loading it.
 using (var pluginStream = File.OpenRead(pluginPath))
