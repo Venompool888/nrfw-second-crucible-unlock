@@ -68,6 +68,8 @@ namespace Necromancy
         private static readonly ConcurrentDictionary<ulong, PendingVisualRise> PendingVisualRises = new();
         private static readonly Dictionary<ulong, ActiveVisualRise> ActiveVisualRises = new();
         private static readonly List<ActiveMeltPool> ActiveMeltPools = new();
+        private static NecromancyIntervalGate _riseScanGate;
+        private static long _riseUpdateFrame;
 
         private static GameObject _meltTemplate;
         private static volatile bool _riseVisualResetPending;
@@ -127,6 +129,7 @@ namespace Necromancy
         {
             _riseVisualResetPending = false;
             _riseSoundFailed = false;
+            _riseScanGate = default;
             MinionGroundRisePolicy.ClearActiveVisuals(ActiveVisualRises, ActiveMeltPools, UndoRiseOffset, DestroyMeltPool);
             _meltTemplate = null;
             _riseTemplateLogged = false;
@@ -318,7 +321,7 @@ namespace Necromancy
         private static void NotifyBoundRiseView(EntityView view, ulong raw)
         {
             if (!_riseEnabled || view == null || raw == 0) return;
-            if (PendingVisualRises.ContainsKey(raw))
+            if (PendingVisualRises.ContainsKey(raw) && IsActiveMinionView(view, raw))
                 TryStartVisualRise(view, raw);
         }
 
@@ -326,15 +329,18 @@ namespace Necromancy
         {
             if (!_enabled || !_riseEnabled) return;
             if (_riseVisualResetPending) ResetMinionGroundRiseVisuals();
+            ++_riseUpdateFrame;
             if (!PendingVisualRises.IsEmpty)
             {
                 long nowMs = Environment.TickCount64;
                 foreach (var pair in PendingVisualRises)
                 {
                     if (nowMs - pair.Value.CreatedMs > 3000)
-                        PendingVisualRises.TryRemove(pair.Key, out _);
+                        PendingVisualRises.TryRemove(pair);
+                    else if (TryGetTrackedMinionView(pair.Key, out var view))
+                        TryStartVisualRise(view, pair.Key);
                 }
-                if (!PendingVisualRises.IsEmpty)
+                if (!PendingVisualRises.IsEmpty && _riseScanGate.TryTake(_riseUpdateFrame, 10))
                 {
                     var views = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<EntityView>());
                     if (views != null)
@@ -355,8 +361,8 @@ namespace Necromancy
 
         private static void TryStartVisualRise(EntityView view, ulong raw)
         {
-            if (!_enabled || _visualsDisabled || !PendingVisualRises.TryRemove(raw, out var pending)) return;
-            if (view == null || !view.gameObject.activeInHierarchy || ActiveVisualRises.ContainsKey(raw)) return;
+            // All callers supply a live view for raw; an inactive binding must not consume the pending rise.
+            if (!_enabled || _visualsDisabled || !PendingVisualRises.TryRemove(raw, out var pending) || ActiveVisualRises.ContainsKey(raw)) return;
             try
             {
                 double height = MeasureMinionHeight(view);

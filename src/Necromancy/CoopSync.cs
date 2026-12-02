@@ -185,6 +185,8 @@ namespace Necromancy
                 foreach (var pair in f.GetComponentIterator<RaisedMinionComponent>())
                     if (pair.Entity.IsValid) minions.Add(pair.Entity);
                 if (minions.Count == 0) return;
+                // Preserve deterministic write/restore order. Nav's first candidate can also trip the
+                // session-wide failure gate, which changes whether subsequent candidates are written.
                 minions.Sort(static (a, b) => a.Raw.CompareTo(b.Raw));
                 foreach (var minion in minions)
                 {

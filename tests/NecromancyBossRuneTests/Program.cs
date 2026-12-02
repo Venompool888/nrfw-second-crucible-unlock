@@ -25,6 +25,15 @@ internal static class Program
 
     private static int Main()
     {
+        var fallbackGate = new NecromancyIntervalGate();
+        Check(fallbackGate.TryTake(100, 10), "fallback scans immediately on first miss");
+        Check(!fallbackGate.TryTake(100, 10) && !fallbackGate.TryTake(109, 10) && fallbackGate.TryTake(110, 10),
+            "fallback scans no more than once per ten update frames");
+        fallbackGate = default;
+        Check(fallbackGate.TryTake(113, 10), "new world clears fallback cooldown");
+        var fileFlush = new NecromancyIntervalGate();
+        Check(fileFlush.TryTake(1000, 500) && !fileFlush.TryTake(1499, 500) && fileFlush.TryTake(1500, 500),
+            "file batches flush no more than once per half second");
         var defaults = BossRunePolicy.Parse(BossRunePolicy.DefaultJson, out var errors, out var fallback);
         Check(!fallback && errors.Length == 0 && defaults.Length == 21 &&
               defaults.Select(r => r.Slot).SequenceEqual(Enumerable.Range(0, 21)) &&

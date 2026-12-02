@@ -194,7 +194,7 @@ namespace CrucibleUnlock
         public static bool Ready = true;
         public static int Calls, Stops;
         public static ActionData[] LastActions;
-        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] actions)
+        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] actions, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastActions = actions;
             if (!Ready) return false;
@@ -220,7 +220,8 @@ namespace CrucibleUnlock
         public static bool Ready;
         public static int Calls;
         public static EnemyWeaponData[] LastWeapons;
-        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] weapons)
+        public static void StopWithoutUnityReads() { }
+        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] weapons, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastWeapons = weapons;
             if (!Ready) return false;

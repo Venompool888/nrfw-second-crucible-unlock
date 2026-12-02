@@ -8,6 +8,7 @@ using System.Threading;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.TheLoop;
+using EntityView = Il2CppMoon.Forsaken.EntityView;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using MelonLoader;
@@ -29,6 +30,8 @@ namespace Necromancy
     {
         internal const string PluginName = "NRFW Necromancy";
         private static readonly ConcurrentQueue<string> Pending = new();
+        private static readonly List<string> FileLogBatch = new(); // main thread only
+        private static NecromancyIntervalGate _fileLogGate;
         private static MelonPreferences_Entry<string> _grantedEntry;
         private static MelonPreferences_Entry<string> _targetEntry;
         private static string _targetCharacter = "";
@@ -89,7 +92,7 @@ namespace Necromancy
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
             if (_enabled) InstallMinionGroundRise(category);
-            Flush();
+            Flush(force: true);
         }
 
         // MelonLoader dispatches late initialization before regular frame updates.
@@ -100,9 +103,13 @@ namespace Necromancy
         {
             DisableSimulation();
             _minionVisualInstallPending = false;
-            ResetMinionGroundRiseSim();
-            ResetMinionGroundRiseVisuals();
-            StopRaisedMinionDamageProtection();
+            try
+            {
+                ResetMinionGroundRiseSim();
+                ResetMinionGroundRiseVisuals();
+                StopRaisedMinionDamageProtection();
+            }
+            finally { Flush(force: true); }
         }
 
         public override void OnLateUpdate()
@@ -465,7 +472,12 @@ namespace Necromancy
         private static readonly Dictionary<ulong, VisualEffectBinding> AddedEffects = new();
         private static readonly Dictionary<int, UnityEngine.Component> OwnedEffects = new();
         private static readonly Dictionary<int, UnityEngine.Component> PendingEffectDestroy = new();
-        private static readonly Dictionary<ulong, Il2CppMoon.Forsaken.EntityView> RecentlyBoundLookViews = new();
+        private static readonly Dictionary<ulong, EntityView> RecentlyBoundLookViews = new();
+        private static readonly Dictionary<ulong, EntityView> VisualViewScratch = new();
+        private static readonly HashSet<ulong> VisualMissingScratch = new();
+        private static readonly Dictionary<ulong, bool?> VisualVerificationScratch = new();
+        private static readonly List<KeyValuePair<int, UnityEngine.Component>> VisualComponentScratch = new();
+        private static readonly List<KeyValuePair<ulong, VisualEffectBinding>> VisualBindingScratch = new();
         private static readonly Dictionary<IntPtr, int> TintAttempts = new(), TintSuccesses = new();
         private static int _tintGiveUps;
         private static IntPtr _tintInFlight;
@@ -795,7 +807,25 @@ namespace Necromancy
         {
             if (view == null || raw == 0 || (!Minions.ContainsKey(raw) && !AddedEffects.ContainsKey(raw))) return;
             RecentlyBoundLookViews[raw] = view;
-            _visualTick = 19; // next OnUpdate scans the new binding instead of waiting for the normal interval
+            _visualTick = 19; // next OnUpdate repairs the new binding without waiting for the normal interval
+        }
+
+        private static bool IsActiveMinionView(EntityView view, ulong raw) =>
+            view != null && view.EntityRef.Raw == raw && view.gameObject.activeInHierarchy;
+
+        private static bool TryGetTrackedMinionView(ulong raw, out EntityView view) =>
+            Il2CppMoon.Forsaken.EntityViewTracker.TryGetByEntityRef(new EntityRef { Raw = raw }, out view) &&
+            view != null && view.IsBoundToEntity && view.EntityRef.Raw == raw && view.gameObject.activeInHierarchy;
+
+        private static bool CollectKnownLookView(ulong raw)
+        {
+            if (VisualViewScratch.ContainsKey(raw)) return true;
+            if (AddedEffects.TryGetValue(raw, out var binding) && IsActiveMinionView(binding.View, raw))
+                VisualViewScratch[raw] = binding.View;
+            else if (TryGetTrackedMinionView(raw, out var view))
+                VisualViewScratch[raw] = view;
+            else return false;
+            return true;
         }
 
         private static void EnsureMinionVisuals()
@@ -803,13 +833,18 @@ namespace Necromancy
             try
             {
                 long now = Environment.TickCount64;
-                foreach (var pair in new List<KeyValuePair<int, UnityEngine.Component>>(OwnedEffects))
+                VisualComponentScratch.AddRange(OwnedEffects);
+                foreach (var pair in VisualComponentScratch)
                     if (pair.Value == null) OwnedEffects.Remove(pair.Key);
-                foreach (var pair in new List<KeyValuePair<int, UnityEngine.Component>>(PendingEffectDestroy))
+                VisualComponentScratch.Clear();
+                VisualComponentScratch.AddRange(PendingEffectDestroy);
+                foreach (var pair in VisualComponentScratch)
                     if (pair.Value == null) PendingEffectDestroy.Remove(pair.Key);
+                VisualComponentScratch.Clear();
                 // A pooled view can change EntityRef without changing its component pointer. Detach its old
                 // owner before any new owner's look is applied, so late cleanup cannot undo the new tint.
-                foreach (var pair in new List<KeyValuePair<ulong, VisualEffectBinding>>(AddedEffects))
+                VisualBindingScratch.AddRange(AddedEffects);
+                foreach (var pair in VisualBindingScratch)
                 {
                     var binding = pair.Value;
                     var effectView = binding.Component != null
@@ -819,39 +854,40 @@ namespace Necromancy
                         RemoveAddedEffect(pair.Key, "view-rebound");
                 }
                 PumpMinionLook(now);
-                if (Minions.IsEmpty && AddedEffects.Count == 0) return;
-                var verification = new Dictionary<ulong, bool?>();
+                if (Minions.IsEmpty && AddedEffects.Count == 0)
+                {
+                    RecentlyBoundLookViews.Clear();
+                    return;
+                }
                 bool? Verified(ulong raw)
                 {
-                    if (!verification.TryGetValue(raw, out var result))
-                        verification[raw] = result = VerifiedRaisedLookEntity(raw);
+                    if (!VisualVerificationScratch.TryGetValue(raw, out var result))
+                        VisualVerificationScratch[raw] = result = VerifiedRaisedLookEntity(raw);
                     return result;
                 }
-                var effectType = Il2CppInterop.Runtime.Il2CppType.Of<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>();
-                var views = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<Il2CppMoon.Forsaken.EntityView>());
-                var currentViews = new Dictionary<ulong, Il2CppMoon.Forsaken.EntityView>();
-                if (views != null)
-                foreach (var obj in views)
-                {
-                    var view = obj?.TryCast<Il2CppMoon.Forsaken.EntityView>();
-                    if (view == null) continue;
-                    ulong raw = view.EntityRef.Raw;
-                    if (raw == 0 || (!Minions.ContainsKey(raw) && !AddedEffects.ContainsKey(raw))) continue;
-                    // During a view swap the old and new instances may overlap for one scan. Use one
-                    // candidate per entity; keep the tracked instance unless BindToEntity named a successor.
-                    if (!currentViews.TryGetValue(raw, out var selected) ||
-                        !AddedEffects.TryGetValue(raw, out var trackedView) || trackedView.View == null ||
-                        selected.GetInstanceID() != trackedView.View.GetInstanceID())
-                        currentViews[raw] = view;
-                }
+                var currentViews = VisualViewScratch;
+                // Keep a live tracked instance unless BindToEntity named a successor.
                 foreach (var pair in RecentlyBoundLookViews)
-                {
-                    var view = pair.Value;
-                    if (view != null && view.gameObject.activeInHierarchy && view.EntityRef.Raw == pair.Key &&
-                        (Minions.ContainsKey(pair.Key) || AddedEffects.ContainsKey(pair.Key)))
-                        currentViews[pair.Key] = view;
-                }
+                    if (IsActiveMinionView(pair.Value, pair.Key) && (Minions.ContainsKey(pair.Key) || AddedEffects.ContainsKey(pair.Key)))
+                        currentViews[pair.Key] = pair.Value;
                 RecentlyBoundLookViews.Clear();
+                foreach (var pair in Minions)
+                    if (!CollectKnownLookView(pair.Key)) VisualMissingScratch.Add(pair.Key);
+                if (VisualMissingScratch.Count != 0)
+                {
+                    // Fallback at the existing repair cadence if a relevant view escaped both binding and tracker.
+                    var views = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<EntityView>());
+                    if (views != null)
+                        foreach (var obj in views)
+                        {
+                            var view = obj?.TryCast<EntityView>();
+                            if (view == null) continue;
+                            ulong raw = view.EntityRef.Raw;
+                            if (VisualMissingScratch.Contains(raw))
+                                currentViews[raw] = view;
+                        }
+                }
+                var effectType = Il2CppInterop.Runtime.Il2CppType.Of<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>();
                 foreach (var pair in currentViews)
                 {
                     ulong raw = pair.Key;
@@ -928,6 +964,14 @@ namespace Necromancy
                 }
             }
             catch (Exception e) { VisualError("minion-visuals", e); }
+            finally
+            {
+                VisualComponentScratch.Clear();
+                VisualBindingScratch.Clear();
+                VisualViewScratch.Clear();
+                VisualMissingScratch.Clear();
+                VisualVerificationScratch.Clear();
+            }
         }
 
         // ---- gesture reactions (T-014; T-012's Warrick roar is the default rule) --------------
@@ -2323,6 +2367,7 @@ namespace Necromancy
 
         private static void LogRoster(Frame f)
         {
+            if (Volatile.Read(ref _rosterLogs) >= 1000) return;
             long now = f.TimeSinceStart.RawValue;
             if (now - _lastRosterRaw < (5L << 16) && now >= _lastRosterRaw) return;
             var parts = new List<string>();
@@ -2685,12 +2730,20 @@ namespace Necromancy
             if (Pending.Count < 512) Pending.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void Flush()
+        private static void Flush(bool force = false)
         {
-            if (Pending.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && Pending.TryDequeue(out var line)) { lines.Add(line); MelonLogger.Msg("[necromancy] " + line); }
-            try { File.AppendAllLines(_logPath, lines); } catch { }
+            // Keep the MelonLoader echo in its original order and update cadence.
+            int remaining = force ? Pending.Count : 64;
+            while (remaining-- > 0 && Pending.TryDequeue(out var line))
+            {
+                FileLogBatch.Add(line);
+                MelonLogger.Msg("[necromancy] " + line);
+            }
+            if (FileLogBatch.Count == 0) return;
+            bool due = _fileLogGate.TryTake(Environment.TickCount64, 500);
+            if (!force && !due) return;
+            try { File.AppendAllLines(_logPath, FileLogBatch); } catch { }
+            finally { FileLogBatch.Clear(); }
         }
     }
 }

@@ -201,6 +201,7 @@ namespace CrucibleUnlock
             _currentViewsReady=false;
             _readyViewManager=IntPtr.Zero;
             _lastReadyViewContext=IntPtr.Zero;
+            EnemyRestorationWeaponViews.StopWithoutUnityReads();
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationActionViews.StopWithoutUnityReads();
@@ -278,9 +279,9 @@ namespace CrucibleUnlock
                     ReportViewWait(2, "current resolver changed");
                     return;
                 }
-                if (EnemyRestorationWeaponViews.Ensure(ctx, _catalog, snapshot.Weapons))
+                if (EnemyRestorationWeaponViews.Ensure(ctx, _catalog, snapshot.Weapons, publishedSnapshot: true))
                 {
-                    if (!EnemyRestorationActionViews.Ensure(ctx, _catalog, snapshot.Actions))
+                    if (!EnemyRestorationActionViews.Ensure(ctx, _catalog, snapshot.Actions, publishedSnapshot: true))
                     {
                         _currentViewsReady = false;
                         ReportViewWait(256, "repaired enemy action views");
@@ -434,6 +435,7 @@ namespace CrucibleUnlock
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
             lock (ViewSnapshotGate) ViewSnapshots.Clear();
+            EnemyRestorationWeaponViews.StopWithoutUnityReads();
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationActionViews.StopWithoutUnityReads();

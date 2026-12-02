@@ -40,14 +40,31 @@ namespace CrucibleUnlock
         private static readonly Dictionary<IntPtr, Owner> Owners = new Dictionary<IntPtr, Owner>();
         // Independent Addressables references survive pool pruning. At most three
         // distinct weapon roots per context/pool are retained until process exit.
-        private static readonly Dictionary<string, Load> Loads = new Dictionary<string, Load>();
+        private static readonly Dictionary<(IntPtr Context, IntPtr Pool, int Index), Load> Loads = new();
 
-        public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] canonicalWeapons)
+        private sealed record Validated(IntPtr Context, EnemyRestorationCatalog Catalog, EnemyRestorationProfile[] Profiles, EnemyWeaponData[] Weapons);
+        private static volatile Validated _validated;
+
+        public static void StopWithoutUnityReads() => _validated = default;
+
+        public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] canonicalWeapons,
+            bool publishedSnapshot = false)
         {
             if (ctx == null) throw new ArgumentNullException(nameof(ctx));
             if (catalog?.Profiles == null || catalog.Profiles.Length == 0 || canonicalWeapons == null ||
                 canonicalWeapons.Length != catalog.Profiles.Length)
                 throw new InvalidOperationException("Canonical enemy weapon snapshot is incomplete.");
+            var pointer = ctx.Pointer;
+            var generation = _validated;
+            if (publishedSnapshot && generation != null && generation.Context == pointer && ReferenceEquals(generation.Catalog, catalog) &&
+                ReferenceEquals(generation.Profiles, catalog.Profiles) && ReferenceEquals(generation.Weapons, canonicalWeapons) &&
+                Owners.TryGetValue(pointer, out var cached))
+            {
+                // The manager publishes immutable canonical arrays. Native caches and pool contents are still live.
+                ValidateOwned(ctx, catalog.Profiles.Length, null, cached);
+                return true;
+            }
+            _validated = default;
             RequireCaches(ctx);
             var weapons = (EnemyWeaponData[])canonicalWeapons.Clone();
             var pointers = new HashSet<IntPtr>();
@@ -76,6 +93,7 @@ namespace CrucibleUnlock
             if (Owners.TryGetValue(ctx.Pointer, out var owner))
             {
                 ValidateOwned(ctx, catalog.Profiles.Length, expected, owner);
+                if (publishedSnapshot) _validated = new(pointer, catalog, catalog.Profiles, canonicalWeapons);
                 return true;
             }
             var pool = PoolingSystem.Active;
@@ -127,7 +145,8 @@ namespace CrucibleUnlock
                 foreach (var entry in expected)
                     if (entry.Wrapper.Get(resolution)?.Pointer != entry.Data.Pointer || entry.Wrapper.AssetObject?.Pointer != entry.Data.Pointer)
                         throw new InvalidOperationException("Enemy weapon wrapper canonical lookup failed: " + entry.Path);
-                Owners.Add(ctx.Pointer, owner);
+                Owners.Add(pointer, owner);
+                if (publishedSnapshot) _validated = new(pointer, catalog, catalog.Profiles, canonicalWeapons);
                 return true;
             }
             catch (Exception error)
@@ -147,31 +166,42 @@ namespace CrucibleUnlock
         }
         private static void VerifyRoot(GameObject root, string key)
         {
-            if (root == null || root.GetComponent(Il2CppType.Of<EnemyWeaponView>())?.TryCast<EnemyWeaponView>() == null)
+            if (root == null || !HasWeaponView(root))
                 throw new InvalidOperationException("Enemy weapon pooled root lacks EnemyWeaponView: " + key);
+        }
+        private static bool HasWeaponView(GameObject root) =>
+            root.GetComponent(Il2CppType.Of<EnemyWeaponView>())?.TryCast<EnemyWeaponView>() != null;
+
+        private static Load BeginRootLoad(RuntimeAssetResolutionContext ctx, PoolingSystem pool, string loadKey)
+        {
+            var op = pool.LoadOpCreate(loadKey);
+            return new Load { Context = ctx, Pool = pool, LoadKey = loadKey, Read = () => {
+                if (!pool.LoadOpDone(op)) return null;
+                var result = op.Result; // Asset result only, never activating LoadOpResult.
+                if (result == null) throw new InvalidOperationException("Enemy weapon source root load failed: " + loadKey);
+                return result;
+            } };
         }
         private static bool ReadRoot(RuntimeAssetResolutionContext ctx, PoolingSystem pool, PooledPrefabRef prefab, out GameObject root)
         {
             root = null;
+            var prefabs = pool.m_prefabs;
             if ((prefab.Guid.m_data1 == 0 && prefab.Guid.m_data2 == 0) ||
-                !pool.TryResolvePrefab(prefab, out var index) || index < 0 || index >= pool.m_prefabs.Length)
+                !pool.TryResolvePrefab(prefab, out var index) || index < 0 || index >= prefabs.Length)
                 throw new InvalidOperationException("Enemy weapon prefab is absent from current pool.");
-            var native = pool.m_prefabs[index];
-            if (native.RootInstance != null) VerifyRoot(native.RootInstance, "pool-index=" + index);
-            if (string.IsNullOrWhiteSpace(native.LoadKey)) throw new InvalidOperationException("Enemy weapon prefab load key is missing.");
-            var key = ctx.Pointer.ToString() + ":" + pool.Pointer.ToString() + ":" + index;
+            var native = prefabs[index];
+            var instance = native.RootInstance;
+            if (instance != null && !HasWeaponView(instance))
+                throw new InvalidOperationException("Enemy weapon pooled root lacks EnemyWeaponView: pool-index=" + index);
+            var loadKey = native.LoadKey;
+            if (string.IsNullOrWhiteSpace(loadKey)) throw new InvalidOperationException("Enemy weapon prefab load key is missing.");
+            var key = (ctx.Pointer, pool.Pointer, index);
             if (!Loads.TryGetValue(key, out var load))
             {
-                var op = pool.LoadOpCreate(native.LoadKey);
-                load = new Load { Context = ctx, Pool = pool, LoadKey = native.LoadKey, Read = () => {
-                    if (!pool.LoadOpDone(op)) return null;
-                    var result = op.Result; // Asset result only, never activating LoadOpResult.
-                    if (result == null) throw new InvalidOperationException("Enemy weapon source root load failed: " + native.LoadKey);
-                    return result;
-                } };
+                load = BeginRootLoad(ctx, pool, loadKey);
                 Loads.Add(key, load);
             }
-            if (load.Context.Pointer != ctx.Pointer || load.Pool.Pointer != pool.Pointer || load.LoadKey != native.LoadKey)
+            if (load.Context.Pointer != ctx.Pointer || load.Pool.Pointer != pool.Pointer || load.LoadKey != loadKey)
                 throw new InvalidOperationException("Enemy weapon root load ownership changed.");
             root = load.Read();
             return root != null;
@@ -186,26 +216,36 @@ namespace CrucibleUnlock
         }
         private static void ValidateOwned(RuntimeAssetResolutionContext ctx, int count, List<Entry> expected, Owner owner)
         {
-            RequireCaches(ctx);
-            if (owner.Context.Pointer != ctx.Pointer || owner.Assets != ctx.m_assetByGuid.Pointer || owner.Wrappers != ctx.m_loadedWrappers.Pointer ||
-                owner.List != ctx.m_allAssets.Pointer || owner.ProfileCount != count || owner.Entries.Count != expected.Count ||
-                (expected.Count > 0 && (PoolingSystem.Active == null || PoolingSystem.Active.Pointer != owner.Pool)))
+            var assets = ctx.m_assetByGuid;
+            var wrappers = ctx.m_loadedWrappers;
+            var list = ctx.m_allAssets;
+            if (assets == null || wrappers == null || list == null)
+                throw new InvalidOperationException("Enemy weapon resolver caches are unavailable.");
+            var pool = owner.Entries.Count > 0 ? PoolingSystem.Active : null;
+            if (owner.Context.Pointer != ctx.Pointer || owner.Assets != assets.Pointer || owner.Wrappers != wrappers.Pointer ||
+                owner.List != list.Pointer || owner.ProfileCount != count || expected != null && owner.Entries.Count != expected.Count ||
+                owner.Entries.Count > 0 && (pool == null || pool.Pointer != owner.Pool))
                 throw new InvalidOperationException("Enemy weapon context/catalog/pool changed after registration.");
-            for (int i = 0; i < expected.Count; ++i)
+            int listCount = list.Count;
+            var resolution = owner.Entries.Count > 0 ? ctx.Cast<IAssetResolutionContext>() : null;
+            for (int i = 0; i < owner.Entries.Count; ++i)
             {
-                var e = owner.Entries[i]; var p = expected[i];
-                if (e.Index != p.Index || e.Key != p.Key || e.Guid != p.Guid || e.Path != p.Path || e.SourceGuid != p.SourceGuid || e.Data.Pointer != p.Data.Pointer)
-                    throw new InvalidOperationException("Enemy weapon canonical snapshot changed after registration.");
+                var e = owner.Entries[i];
+                if (expected != null)
+                {
+                    var p = expected[i];
+                    if (e.Index != p.Index || e.Key != p.Key || e.Guid != p.Guid || e.Path != p.Path || e.SourceGuid != p.SourceGuid || e.Data.Pointer != p.Data.Pointer)
+                        throw new InvalidOperationException("Enemy weapon canonical snapshot changed after registration.");
+                }
                 ValidateEntry(e);
                 if (!ctx.TryFindWrapperImpl(new AssetGuid { Value = e.SourceGuid }, out var source, false) || source?.Pointer != e.Source.Pointer ||
-                    !ReadRoot(ctx, PoolingSystem.Active, e.Prefab, out var root) || root.Pointer != e.Root.Pointer)
+                    !ReadRoot(ctx, pool, e.Prefab, out var root) || root.Pointer != e.Root.Pointer)
                     throw new InvalidOperationException("Enemy weapon source ownership was lost: " + e.Key);
                 var guid = new AssetGuid { Value = e.Guid };
-                if (!ctx.m_assetByGuid.TryGetValue(guid, out var data) || data?.Pointer != e.Data.Pointer ||
-                    !ctx.m_loadedWrappers.TryGetValue(guid, out var wrapper) || wrapper?.Pointer != e.Wrapper.Pointer ||
-                    e.ListIndex < 0 || e.ListIndex >= ctx.m_allAssets.Count || ctx.m_allAssets[e.ListIndex]?.Pointer != e.Data.Pointer)
+                if (!assets.TryGetValue(guid, out var data) || data?.Pointer != e.Data.Pointer ||
+                    !wrappers.TryGetValue(guid, out var wrapper) || wrapper?.Pointer != e.Wrapper.Pointer ||
+                    e.ListIndex < 0 || e.ListIndex >= listCount || list[e.ListIndex]?.Pointer != e.Data.Pointer)
                     throw new InvalidOperationException("Enemy weapon registration ownership was lost: " + e.Path);
-                var resolution = ctx.Cast<IAssetResolutionContext>();
                 if (e.Wrapper.Get(resolution)?.Pointer != e.Data.Pointer || e.Wrapper.AssetObject?.Pointer != e.Data.Pointer)
                     throw new InvalidOperationException("Enemy weapon resolver identity changed: " + e.Path);
             }

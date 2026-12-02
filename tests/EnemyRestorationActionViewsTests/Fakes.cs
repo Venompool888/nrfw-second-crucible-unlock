@@ -77,7 +77,8 @@ namespace Il2CppQuantum
         private string path;
         public int Writes;
         public AssetGuid Guid { get => guid; set { guid = value; ++Writes; } }
-        public string Path { get => path; set { path = value; ++Writes; } }
+        public int PathReads;
+        public string Path { get { ++PathReads; return path; } set { path = value; ++Writes; } }
     }
     public abstract class ActionData : AssetObject
     {
