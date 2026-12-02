@@ -62,7 +62,9 @@ $markdown = @"
 - 游戏根：$($record.gameRoot)
 - 日志：$($record.logPath)
 - 会话：$($start.ToString('o')) 至 $($end.ToString('o')) (UTC)
-- 是否进入游戏：$(if ($record.gameplay) { '是' } else { '否' })
+- 游戏活动：$(if ($record.gameplay) { '是' } else { '未见' })
+- 世界进入证据：$(Format-NrfwWorldEvidence $record.worldEvidence)
+- 工单验收：逐项填写下方判据及日志证据
 
 ## 安装来源与工单
 
