@@ -55,6 +55,13 @@ namespace Survival
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWSurvival.log");
             var category = MelonPreferences.CreateCategory("NRFWSurvival", "NRFW Official Hardcore Survival Mode");
             _settings = LoadPreferences(category);

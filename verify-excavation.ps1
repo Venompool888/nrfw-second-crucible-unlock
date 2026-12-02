@@ -1,5 +1,5 @@
-# Build all 19 plugins (3 core + 16 excavation) and run all 17 excavation pure-managed test suites
-# plus all 17 excavation PE metadata Hook Audits. No installation, no hash enforcement, no game launch.
+# Build all 20 plugins (3 core + mode + 16 overlays), run 18 excavation pure-managed test suites,
+# and check the mode DLL's PE metadata plus all 17 excavation Hook Audits. No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
 param([string]$Dotnet = '')
 $ErrorActionPreference = 'Stop'
@@ -30,7 +30,8 @@ $plugins = @(
     'src/CrucibleUnlock/CrucibleUnlock.csproj',
     'src/BowgunRepair/BowgunRepair.csproj',
     'src/Necromancy/Necromancy.csproj',
-    # 16 independent excavation plugins
+    'src/ExcavationMode/ExcavationMode.csproj',
+    # 16 independent excavation overlays
     'src/ThirdPerson/ThirdPerson.csproj',
     'src/WorldExtras/WorldExtras.csproj',
     'src/Stealth/Stealth.csproj',
@@ -49,7 +50,9 @@ $plugins = @(
     'src/BountiesWillem/BountiesWillem.csproj'
 )
 
+$modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
+    $modeTests,
     'tests/ThirdPersonTests/ThirdPersonTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
     'tests/StealthTests/StealthTests.csproj',
@@ -97,7 +100,11 @@ foreach ($proj in $plugins) {
 Write-Host "=== [2/3] Running all $($tests.Count) excavation pure-managed test suites ==="
 foreach ($testProj in $tests) {
     Write-Host "--- $testProj ---"
-    RunSdk @('run', '--project', (Join-Path $base $testProj), '-c', 'Release')
+    $testArgs = @('run', '--project', (Join-Path $base $testProj), '-c', 'Release')
+    if ($testProj -eq $modeTests) {
+        $testArgs += @('--', (Join-Path $base 'src/ExcavationMode/bin/Release/NRFWExcavationMode.dll'))
+    }
+    RunSdk $testArgs
 }
 
 $generatedDir = Join-Path $base 'vendor/generated'
@@ -107,4 +114,4 @@ foreach ($entry in $audits) {
     RunSdk @('run', '--project', (Join-Path $base $entry.Tool), '-c', 'Release', '--', $generatedDir, (Join-Path $base $entry.Dll))
 }
 
-"PASS: $($plugins.Count) plugin builds (3 core + 16 excavation), $($tests.Count) excavation pure-managed test suites, and $($audits.Count) excavation PE metadata hook audits (no hash enforcement, no game launch)."
+"PASS: $($plugins.Count) plugin builds (3 core + mode + 16 overlays), $($tests.Count) excavation pure-managed test suites, and $($audits.Count) excavation PE metadata hook audits (no hash enforcement, no game launch)."

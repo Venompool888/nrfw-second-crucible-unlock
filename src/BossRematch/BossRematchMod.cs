@@ -24,6 +24,13 @@ namespace BossRematch
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             BossRematchLog.Init(MelonLoader.Utils.MelonEnvironment.UserDataDirectory);
             string branch = ReadAssemblyMetadata("GitBranch") ?? "unknown";
             string commit = ReadAssemblyMetadata("GitCommit") ?? "unknown";

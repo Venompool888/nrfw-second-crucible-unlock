@@ -10,7 +10,7 @@
 
 ## 全部 17 个模块清单（插件 DLL、版本与默认热键）
 
-> 说明：本分支共包含 **19 个插件**（原有 3 个核心插件 `CrucibleUnlock.dll`、`NRFWBowgunAudioSync.dll`、`NRFWNecromancy.dll` + 16 个新增独立挖掘插件）。以下 17 个工单均已通过离线纯托管单测与 PE 元数据 Hook 审计。
+> 说明：本分支共包含 **20 个插件**（3 个核心插件、16 个独立挖掘叠加插件及 `NRFWExcavationMode.dll`）。以下 17 个工单均已通过离线纯托管单测与 PE 元数据 Hook 审计。
 
 | 工单 | 模块简介 | 插件 DLL | 版本号 | 默认热键 | 对应单测 / PE 审计 |
 |---|---|---|---|---|---|
@@ -60,7 +60,15 @@
 1. **版本门控**：各插件均校验目标构建版本（公测 `public / 22928553`），遇到版本不匹配时安全退化为只读/不生效状态，避免盲打偏移或破坏帧状态。
 2. **单机离线优先**：凡涉及刷怪、数值改写、状态机干预、职业/特质、生存/世界导演与 PvP 试验的模块，均带有联机/非单机门控或默认保守（Vanilla-Safe）开关；请勿在公开联机或共享多人世界中盲目启用实验项。
 3. **源存档保护**：自研持久化状态（如职业点数、配置偏好、面板记忆等）均写入独立插件配置或匿名槽位 JSON，**不直接改写游戏源存档文件**；实机试玩前仍建议先手动备份角色与世界存档。
-4. **按需启用**：16 个新模块均为独立 DLL，可按个人需要单独放入或移出 `Mods/`，卸载即完全恢复原版行为。
+4. **按需启用**：16 个叠加插件均为独立 DLL，可按需在挖掘副本中启用，但依赖下面的挖掘模式检查。
+
+## 挖掘模式（T-068）
+
+`NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。游戏先靠 CSV 指定 `DataStorePath` 和 `ForceOfflineMode`，插件在前置检查通过后加装 Harmony 兜底，不写配置或存档。
+
+查看日志中最后一条 `EXCAVATION MODE`：`pending` 表示允许叠加插件初始化，但尚未确认存档根及离线状态；两项实测均正确才变为 `ready`。缺少模式插件或状态为 `failed` 时，16 个叠加插件停用；运行时检查失败还会撤掉叠加补丁并显示红色警告。三个核心插件不受此门控。
+
+挖掘存档默认放在副本 Steam 库根下的 `DataStore`，必须位于 LocalLow 之外。公开线存档只读复制一次；以后两个存档根不再同步，挖掘档永不回流公开线。挖掘档无云备份，由安装器在安装前按大小和时间做本地备份，不算哈希。
 
 ---
 
@@ -69,10 +77,10 @@
 > 所有命令均在仓库根目录（或本分支独立 worktree 根目录）执行；不启动游戏、不自动安装插件、不校验本地文件哈希。
 
 ```powershell
-# 1. 全量编译解决方案（19 插件 + 41 纯托管测试 + 22 工具，要求 0 Warning / 0 Error）
+# 1. 全量编译解决方案（20 插件 + 42 纯托管测试 + 22 工具，要求 0 Warning / 0 Error）
 .\.dotnet\dotnet.exe build NRFWMods.sln -c Release
 
-# 2. 一键运行 excavation 全量验证（19 插件构建 + 17 套新纯托管测试 + 17 套新 PE 元数据 Hook 审计）
+# 2. 一键运行 excavation 全量验证（20 插件构建 + 18 套纯托管测试 + 模式 DLL PE 元数据检查 + 17 套 PE 元数据 Hook 审计）
 powershell -ExecutionPolicy Bypass -File .\verify-excavation.ps1
 
 # 3. 运行原有核心插件与第三/第四试炼离线验证
@@ -80,4 +88,4 @@ powershell -ExecutionPolicy Bypass -File .\verify-local.ps1
 powershell -ExecutionPolicy Bypass -File .\verify-third-trial.ps1
 ```
 
-无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 41 套纯托管测试（详见 `.github/workflows/ci.yml`）。
+无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 42 套纯托管测试（详见 `.github/workflows/ci.yml`）。

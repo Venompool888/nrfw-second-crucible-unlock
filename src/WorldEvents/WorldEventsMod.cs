@@ -33,6 +33,13 @@ namespace WorldEvents
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             BindPreferences();
             string branch = ReadAssemblyMetadata("GitBranch");
             string commit = ReadAssemblyMetadata("GitCommit");

@@ -64,6 +64,13 @@ namespace Arsenal
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWArsenal.log");
             var category = MelonPreferences.CreateCategory("NRFWArsenal", "NRFW Arsenal");
             bool enableShieldRunes = category.CreateEntry("enable_shield_runes", true,
