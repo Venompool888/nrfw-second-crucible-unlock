@@ -453,9 +453,122 @@
         "m_data2": 17268177040639563928
       },
       "prefab_name": "humanoidEnemyViewBase",
-      "presentation_note": "未放出法杖审判者（inquisitorStaffData 10/10 动作 + 74/74 音效宿主）；官方 inquisitorViewData 审判者长袍；补接 13 轨弹反/格挡反应",
+      "presentation_note": "未放出法杖审判者（inquisitorStaffData 完整 10/10 动作恢复：5 个缺失原型的法术通过克隆 ActionData 接入现存火球/范围爆破原型并桥接原 ActionView，解静音 4 段连击 enemyStaffAttackMultiHitData，克隆 AI 控制器调为施法者间距并启用右手解锁招式；74/74 音效宿主）；官方 inquisitorViewData 审判者长袍；补接 13 轨弹反/格挡反应",
       "blocked_actions": [],
       "blocked_action_names": [],
+      "unmuted_actions": [
+        1869440178793326423
+      ],
+      "unmuted_action_names": [
+        "enemyStaffAttackMultiHitData"
+      ],
+      "action_repairs": [
+        {
+          "source_action_guid": 3356984145834573191,
+          "source_action_name": "enemyStaffMagicProjectileData",
+          "mode": "convert_spawn_to_projectile",
+          "replaced_missing_guid": 1517195206467649175,
+          "target_guid": 2264231442976667368,
+          "target_name": "fireballMageGirlProjectileData",
+          "target_group": 2,
+          "target_mode": 0,
+          "charge": -1.0,
+          "direction_enabled": true,
+          "direction_include_movement": true,
+          "direction_target_move_speed_max": 2.9,
+          "direction_horizontal_angle_max": 5.0,
+          "direction_horizontal_angle_offset": 0.0,
+          "direction_target_snap_cone_angle": 0.0,
+          "direction_disable_homing": false,
+          "projectiles": [
+            {
+              "spawn_time": 0.5,
+              "release_time": 0.5333,
+              "local_pos": [0.0, 1.2, 0.8]
+            }
+          ]
+        },
+        {
+          "source_action_guid": 1980494871944493826,
+          "source_action_name": "enemyStaffMagicMultipleProjectilesData",
+          "mode": "convert_spawn_to_projectile",
+          "replaced_missing_guid": 1517195206467649175,
+          "target_guid": 2264231442976667368,
+          "target_name": "fireballMageGirlProjectileData",
+          "target_group": 2,
+          "target_mode": 0,
+          "charge": -1.0,
+          "direction_enabled": true,
+          "direction_include_movement": true,
+          "direction_target_move_speed_max": 2.9,
+          "direction_horizontal_angle_max": 5.0,
+          "direction_horizontal_angle_offset": 0.0,
+          "direction_target_snap_cone_angle": 0.0,
+          "direction_disable_homing": false,
+          "projectiles": [
+            {
+              "spawn_time": 1.0833,
+              "release_time": 1.1333,
+              "local_pos": [0.0, 2.2, 0.5]
+            },
+            {
+              "spawn_time": 1.75,
+              "release_time": 1.8,
+              "local_pos": [0.0, 2.2, 0.5]
+            },
+            {
+              "spawn_time": 2.4167,
+              "release_time": 2.4667,
+              "local_pos": [0.0, 2.2, 0.5]
+            },
+            {
+              "spawn_time": 3.2,
+              "release_time": 3.25,
+              "local_pos": [0.0, 2.2, 0.5]
+            },
+            {
+              "spawn_time": 3.95,
+              "release_time": 4.0,
+              "local_pos": [0.0, 2.2, 0.5]
+            }
+          ]
+        },
+        {
+          "source_action_guid": 276077059702575896,
+          "source_action_name": "enemyStaffBackstabProtectionData",
+          "mode": "replace_spawn_entity",
+          "replaced_missing_guid": 1517195206467649175,
+          "target_guid": 2891859845749015254,
+          "target_name": "bountyHuntsmenAoESlam",
+          "local_pos_override": [0.0, 0.0, 2.0],
+          "local_rot_override": [0.0, 0.0, 0.0, 1.0]
+        },
+        {
+          "source_action_guid": 1551878732143769872,
+          "source_action_name": "enemyStaffMagicBoomData",
+          "mode": "replace_spawn_entity",
+          "replaced_missing_guid": 1216095536748647184,
+          "target_guid": 1731200086129670444,
+          "target_name": "executionerAOESmallData"
+        },
+        {
+          "source_action_guid": 231513580776679527,
+          "source_action_name": "enemyStaffMagicAOEData",
+          "mode": "replace_spawn_entity",
+          "replaced_missing_guid": 3691129084533141998,
+          "target_guid": 938345782660645469,
+          "target_name": "echoKnightAOEBigData"
+        }
+      ],
+      "combat_spacing": {
+        "unlock_actions_from_slot": 1,
+        "enable_strafe": true,
+        "strafe_distance_min": 3.0,
+        "strafe_distance_opt": 6.0,
+        "strafe_distance_max": 9.0,
+        "back_away_speed": 3.0,
+        "enable_chase": false
+      },
       "host_template_guid": 1508770382251668049,
       "controller_template_guid": 3735771363204133609
     },
