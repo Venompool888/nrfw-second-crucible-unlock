@@ -1686,7 +1686,9 @@ namespace Necromancy
                 long now = f.TimeSinceStart.RawValue;
                 long? lastHit = MinionLastDamage.TryGetValue(raw, out long hit) ? hit : null;
                 bool following = comp->IsFollowing.Value != 0;
-                double rest = NecromancyPolicy.RestDistance(comp->FormationRadius.RawValue / 65536.0, comp->FollowStopDistance.RawValue / 65536.0);
+                // A ringed minion (T-013 spacing) rests on its ring, not on the formation radius.
+                double formation = SpacingRings.TryGetValue(raw, out double ring) ? ring : comp->FormationRadius.RawValue / 65536.0;
+                double rest = NecromancyPolicy.RestDistance(formation, comp->FollowStopDistance.RawValue / 65536.0);
                 if (active && verified)
                 {
                     long started = session.Started;
