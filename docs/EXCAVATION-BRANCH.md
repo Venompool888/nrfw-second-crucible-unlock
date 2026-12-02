@@ -65,9 +65,11 @@
 
 ## 挖掘模式（T-068）
 
-`NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。游戏先靠 CSV 指定 `DataStorePath` 和 `ForceOfflineMode`，插件在前置检查通过后加装 Harmony 兜底，不写配置或存档。
+`NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。插件校验 CSV 的 `Path,Configuration,Override` 表头、独立存档路径和 `ForceOfflineMode=true`，并拒绝存档根、其直属子目录及构建号目录下一级的 junction／symlink；通过后才加装 Harmony 兜底。
 
-查看日志中最后一条 `EXCAVATION MODE`：`pending` 表示允许叠加插件初始化，但尚未确认存档根及离线状态；两项实测均正确才变为 `ready`。缺少模式插件或状态为 `failed` 时，16 个叠加插件停用；运行时检查失败还会撤掉叠加补丁并显示红色警告。三个核心插件不受此门控。
+查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（初始化后 60 秒仍无目录，或启动后 180 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 16 个叠加插件及总控台、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件及总控台；三个核心插件不受此门控。
+
+左下角默认显示 `NRFW 挖掘版`、插件版本、短提交号，以及离线／独立存档的 `✓`、`?` 或 `✗`。绿＝就绪，黄＝等待确认，红＝失败。在副本的 `UserData/MelonPreferences.cfg` 将 `[NRFWExcavationMode]` 下的 `show_version_label` 设为 `false` 可关闭角标；失败红框仍会显示。
 
 挖掘存档默认放在副本 Steam 库根下的 `DataStore`，必须位于 LocalLow 之外。公开线存档只读复制一次；以后两个存档根不再同步，挖掘档永不回流公开线。挖掘档无云备份，由安装器在安装前按大小和时间做本地备份，不算哈希。
 
@@ -89,4 +91,6 @@ powershell -ExecutionPolicy Bypass -File .\verify-local.ps1
 powershell -ExecutionPolicy Bypass -File .\verify-third-trial.ps1
 ```
 
-无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 43 套纯托管测试（常规 CI 入口见 `.github/workflows/ci.yml`）。
+全量 ICF 审计需要离线 `MethodAddressToToken.db`：放入 `vendor/generated/`，或将 `NRFW_METHOD_DB` 指向独立离线副本。验证脚本不会从 Steam 安装目录查找它。
+
+无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 43 套纯托管测试（入口见 `.github/workflows/ci.yml`）。

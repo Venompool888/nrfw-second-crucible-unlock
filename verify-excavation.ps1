@@ -144,7 +144,9 @@ foreach ($entry in $audits) {
 }
 
 Write-Host "=== [4/4] Running ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate) across all $($allPluginDlls.Count) plugins ==="
-$icfArgs = @('run', '--project', (Join-Path $base 'tools/ExcavationIcfAudit/ExcavationIcfAudit.csproj'), '-c', 'Release', '--', $generatedDir)
+# Pass an explicit offline DB path so the standalone tool never probes a Steam install.
+$methodDb = if ([string]::IsNullOrWhiteSpace($env:NRFW_METHOD_DB)) { Join-Path $generatedDir 'MethodAddressToToken.db' } else { $env:NRFW_METHOD_DB }
+$icfArgs = @('run', '--project', (Join-Path $base 'tools/ExcavationIcfAudit/ExcavationIcfAudit.csproj'), '-c', 'Release', '--', $generatedDir, '--db', $methodDb)
 foreach ($relDll in $allPluginDlls) {
     $icfArgs += (Join-Path $base $relDll)
 }

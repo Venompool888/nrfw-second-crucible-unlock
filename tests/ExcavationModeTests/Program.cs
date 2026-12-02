@@ -50,7 +50,8 @@ foreach (var row in new (ExcavationConfig Config, string DataPath, bool Store, b
     (config, dataPath, true, false, true, "seed marker missing"),
     (config, dataPath, true, true, false, "override CSV missing"),
 })
-    Check(ExcavationModePolicy.CheckStartup(row.Config, row.DataPath, localLow, row.Store, row.Seeded, row.Csv) == row.Error,
+    Check((ExcavationModePolicy.CheckStartupPaths(row.Config, row.DataPath, localLow) ??
+        ExcavationModePolicy.CheckStartupFiles(row.Store, row.Seeded, row.Csv)) == row.Error,
         "startup: " + (row.Error ?? "accepted"));
 
 foreach (var row in new (string Store, bool? Offline, string State)[]
@@ -62,6 +63,67 @@ foreach (var row in new (string Store, bool? Offline, string State)[]
 })
     Check(ExcavationModePolicy.CheckRuntime(store, row.Store, row.Offline).State == row.State,
         $"runtime: store={row.Store ?? "unknown"}, offline={row.Offline?.ToString() ?? "unknown"} -> {row.State}");
+
+string Csv(string rows) => "Path,Configuration,Override\r\n" + rows;
+string StoreRow(string value) => ",DataStorePath," + value + "\r\n";
+string OfflineRow(string value) => ",ForceOfflineMode," + value + "\r\n";
+string validRows = StoreRow(store) + OfflineRow("true");
+foreach (var row in new (string Csv, string ExpectedStore, string Error)[]
+{
+    (Csv(validRows), store, null),
+    ("Bad,Configuration,Override\r\n" + validRows, store, "override CSV header must be Path,Configuration,Override"),
+    ("Configuration,Path,Override\r\n" + validRows, store, "override CSV header must be Path,Configuration,Override"),
+    (Csv("DataStorePath,," + store + "\r\n" + OfflineRow("true")), store, "override CSV missing DataStorePath"),
+    (Csv(StoreRow(store)), store, "override CSV missing ForceOfflineMode"),
+    (Csv(OfflineRow("true")), store, "override CSV missing DataStorePath"),
+    (Csv(StoreRow(store + "-different") + OfflineRow("true")), store, "override CSV DataStorePath mismatch"),
+    (Csv(validRows + StoreRow(store + "-different")), store, "override CSV DataStorePath mismatch"),
+    (Csv(StoreRow(store.ToUpperInvariant() + "/./") + OfflineRow("\"TrUe\"")), store, null),
+    (Csv(StoreRow(store) + OfflineRow("false")), store, "override CSV ForceOfflineMode must be true"),
+    (Csv(StoreRow(store) + OfflineRow("1")), store, "override CSV ForceOfflineMode must be true"),
+    (Csv(StoreRow("\"" + store + ", copy\"") + OfflineRow(" true ")), store + ", copy", null),
+    (Csv("\"a,\"\"b\"\"\",Other,\"first\r\nsecond\"\r\n" + validRows), store, null),
+    (Csv("\"" + dataPath + "\",DataStorePath," + store + "\r\n" + OfflineRow("true")), store, null),
+    (Csv("ignored,DataStorePath," + store + "\r\n" + OfflineRow("true")), store, "override CSV missing DataStorePath"),
+    (Csv(validRows + ",Other,too,many\r\n"), store, "override CSV row must contain three columns"),
+    (Csv(validRows + ",Other,\"unterminated"), store, "override CSV invalid quoting"),
+    (Csv(validRows + ",Other,un\"quoted"), store, "override CSV invalid quoting"),
+    (Csv(validRows + ",Other,\"quoted\"text"), store, "override CSV invalid quoting"),
+    (Csv(validRows.TrimEnd('\r', '\n')), store, null),
+})
+    Check(ExcavationModePolicy.CheckOverrideCsv(row.Csv, row.ExpectedStore, dataPath) == row.Error,
+        "override CSV: " + (row.Error ?? "accepted"));
+
+Check(ExcavationModePolicy.CheckStartupFiles(true, true, true, true) == "datastore contains a reparse point",
+    "startup rejects a root or scanned descendant reparse point");
+Check(ExcavationModePolicy.CheckRuntime(store, store, true, true) == ("failed", "datastore contains a reparse point"),
+    "runtime rejects a reparse point at the root");
+Check(ExcavationModePolicy.CheckRuntime(store, store + "/29466/child", true, true) == ("failed", "datastore contains a reparse point"),
+    "runtime rejects a reparse point in the path to a descendant");
+
+var monitor = new ExcavationRuntimeChecks(1000);
+Check(monitor.Check(180999, false, store, null, null, false).State == "pending", "uninitialized before 180 seconds");
+Check(monitor.Check(181000, false, store, null, null, false) == ("failed", "timeout"), "uninitialized for 180 seconds");
+monitor = new ExcavationRuntimeChecks(1000);
+Check(monitor.Check(179000, true, store, null, null, false).State == "pending", "directory timeout starts upon initialization");
+Check(monitor.Check(238999, true, store, " ", true, false).State == "pending", "initialized and missing directory for under 60 seconds");
+Check(monitor.Check(239000, true, store, null, null, false) == ("failed", "timeout"), "initialized and missing directory for 60 seconds");
+monitor = new ExcavationRuntimeChecks(1000);
+Check(monitor.Check(181000, true, store, store, null, false).State == "pending", "initialized with a directory: no game-entry timeout");
+Check(monitor.Check(240000, true, store, null, null, false).State == "pending", "losing a known directory starts a new timeout");
+Check(monitor.Check(250000, true, store, store, true, false).State == "ready", "directory recovers and game is offline");
+Check(monitor.Check(251000, true, store, null, null, false).State == "pending", "ready can return to pending");
+Check(monitor.Check(302000, true, store, null, null, false).State == "pending", "a successful directory read reset the missing timer");
+Check(monitor.Check(303000, true, store, store, true, false).State == "ready" &&
+    monitor.Check(305000, true, store, store + "-different", true, false).State == "failed", "datastore mismatch fails after ready");
+monitor = new ExcavationRuntimeChecks(0);
+Check(monitor.Check(1000, true, store, store, true, false).State == "ready" &&
+    monitor.Check(3000, true, store, store, false, false).State == "failed", "going online fails after ready");
+monitor = new ExcavationRuntimeChecks(0);
+for (int i = 1; i <= 4; i++) Check(!monitor.RecordException(), "ignore consecutive exception " + i);
+monitor.Check(1000, false, store, null, null, false);
+for (int i = 1; i <= 4; i++) Check(!monitor.RecordException(), "success reset exception streak: " + i);
+Check(monitor.RecordException(), "fail after five consecutive exceptions");
 
 var domain = AppDomain.CurrentDomain;
 object savedState = domain.GetData(ExcavationModeGate.StateKey);
