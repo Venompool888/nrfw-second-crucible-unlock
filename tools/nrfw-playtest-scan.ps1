@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'NrfwInstall.Common.ps1')
 . (Join-Path $PSScriptRoot 'NrfwInstall.Transaction.ps1')
 . (Join-Path $PSScriptRoot 'NrfwInstall.Status.ps1')
+. (Join-Path $PSScriptRoot 'NrfwPlaytest.Unity.ps1')
 
 function Get-NrfwPlaytestStart([IO.FileInfo]$File, [string[]]$Header) {
     $culture = [Globalization.CultureInfo]::InvariantCulture
@@ -122,9 +123,15 @@ function Add-NrfwPlaytestSessions($Lines, $Seen, [string]$SeenPath, $Recorded, [
                 if ($plugin.commit) { $banners[$name] = @{ version = $plugin.version; commit = $plugin.commit; line = $plugin.line } }
             }
             $id = [guid]::NewGuid().ToString('N')
+            $endUtc = ([datetimeoffset]$details.endUtc).UtcDateTime
+            $unity = Save-NrfwUnityLog $id $gameRoot $candidate.startUtc $endUtc
+            if ($unity.stats -and ([datetimeoffset]$unity.stats.lastUtc).UtcDateTime -gt $endUtc) {
+                $endUtc = ([datetimeoffset]$unity.stats.lastUtc).UtcDateTime
+            }
+            $exit = Get-NrfwExitEvidence $gameRoot $endUtc $unity.stats ([bool]($logLines -match '\[session\] application quit\b'))
             $record = @{
                 id = $id; key = $key; line = $line; gameRoot = $gameRoot; logPath = $run.path
-                startUtc = $startUtc; endUtc = $details.endUtc
+                startUtc = $startUtc; endUtc = $endUtc.ToString('o'); unity = $unity; exit = $exit
                 install = @{
                     ref = $current.ref; commit = $current.commit; session = $current.session
                     installedUtc = $installedUtc.ToString('o'); tickets = @($current.tickets | Where-Object { $_ })
@@ -181,7 +188,7 @@ try {
     } else {
         "New queued sessions: $($new.Count)"
         foreach ($record in $new) {
-            "$($record.id) $($record.line) $($record.startUtc) gameplay=$($record.gameplay) errors=$($record.errors.count) ($([IO.Path]::GetFileName($record.logPath)))"
+            "$($record.id) $($record.line) $($record.startUtc) gameplay=$($record.gameplay) melonErrors=$($record.errors.count) unityErrors=$($record.unity.stats.errorCount ?? 'n/a') exit=$($record.exit.type) ($([IO.Path]::GetFileName($record.logPath)))"
         }
     }
 } finally { $lock.Dispose() }

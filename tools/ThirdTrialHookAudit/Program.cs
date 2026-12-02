@@ -170,6 +170,36 @@ if(!weaponRootChecks.Contains("UnityEngine.GameObject.GetComponent") ||
  !weaponRootChecks.Any(c=>c.EndsWith(".TryCast<Il2Cpp.EnemyWeaponView>")))
  throw new Exception("Private weapon root is not validated through native EnemyWeaponView.");
 Console.WriteLine("PASS: private weapon wrappers require canonical simulation data and native item roots; no duplicate data or activating load result.");
+// T-077: repaired action wrappers must instantiate concrete ActionDataAsset subclasses
+// (ActionDataAsset/CommonActionDataAsset/MeleeAttackDataBaseAsset/AnimatedActionDataBaseAsset
+// are abstract in IL2CPP global-metadata.dat even though Il2CppInterop strips abstract on proxies).
+var actionEnsure = PluginMethod("CrucibleUnlock.EnemyRestorationActionViews", "Ensure");
+var actionSignature = plugin.GetMethodDefinition(actionEnsure).DecodeSignature(provider,(object)null);
+if (!actionSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"ActionData[]"}) ||
+    !Calls(pump).Contains("CrucibleUnlock.EnemyRestorationActionViews.Ensure"))
+ throw new Exception("Main-thread pump does not require canonical repaired action wrappers before readiness.");
+var actionViewType=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock.EnemyRestorationActionViews");
+var actionViewCalls=plugin.GetTypeDefinition(actionViewType).GetMethods().Where(h=>plugin.GetMethodDefinition(h).RelativeVirtualAddress!=0).SelectMany(Calls).ToArray();
+if(!actionViewCalls.Contains("UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.MeleeAttackDataAsset>"))
+ throw new Exception("Repaired action wrappers do not instantiate concrete MeleeAttackDataAsset.");
+var forbiddenAbstractAssets=new HashSet<string>(StringComparer.Ordinal){
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.AssetBase>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.CommonActionDataAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.ActionDataAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.MeleeAttackDataBaseAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.AnimatedActionDataCommonAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.AnimatedActionDataBaseAsset>"};
+foreach(var th in plugin.TypeDefinitions) {
+ string ownerName=provider.GetTypeFromDefinition(plugin,th,0);
+ foreach(var mh in plugin.GetTypeDefinition(th).GetMethods()) {
+  var md=plugin.GetMethodDefinition(mh);
+  if(md.RelativeVirtualAddress==0)continue;
+  foreach(string call in Calls(mh))
+   if(forbiddenAbstractAssets.Contains(call))
+    throw new Exception("Plugin instantiates abstract IL2CPP ScriptableObject wrapper in "+ownerName+"."+plugin.GetString(md.Name)+": "+call);
+ }
+}
+Console.WriteLine("PASS: T-077 repaired action wrappers use concrete ActionDataAsset subclasses; zero CreateInstance calls on abstract IL2CPP ActionDataAsset/AssetBase types.");
 foreach(string helper in new[]{"EnemyRestorationKeeperWeaponViews","EnemyRestorationReactionViews"})
  if(!Calls(pump).Contains("CrucibleUnlock."+helper+".Ensure"))
   throw new Exception("Pump does not gate animation source readiness: "+helper);
@@ -192,7 +222,7 @@ var animationHooks=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefiniti
 var helperCalls=plugin.GetTypeDefinition(animationHooks).GetMethods().Where(h=>plugin.GetMethodDefinition(h).RelativeVirtualAddress!=0).SelectMany(Calls).ToArray();
 if(!helperCalls.Contains("System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod"))
  throw new Exception("Animation hooks lack startup helper compilation.");
-foreach(string type in new[]{"EnemyRestorationActionHooks","EnemyRestorationKeeperWeaponViews","EnemyRestorationReactionViews","EnemyRestorationOwnerScope","EnemyRestorationAudioDiagnostics"}) {
+foreach(string type in new[]{"EnemyRestorationActionHooks","EnemyRestorationActionViews","EnemyRestorationActionViewBridge","EnemyRestorationKeeperWeaponViews","EnemyRestorationReactionViews","EnemyRestorationOwnerScope","EnemyRestorationAudioDiagnostics"}) {
  var h=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock."+type);
  var calls=plugin.GetTypeDefinition(h).GetMethods().Where(m=>plugin.GetMethodDefinition(m).RelativeVirtualAddress!=0).SelectMany(Calls);
  if(calls.Any(c=>c.Contains("Il2Cpp")&&c.EndsWith(".GetEnumerator")))
