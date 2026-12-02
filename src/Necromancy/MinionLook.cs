@@ -25,13 +25,13 @@ namespace Necromancy
         private static bool _lookReadFailed;
         private static long _nextLookCheck;
         private static double _nextLookRefresh;
-        private static int _lookApplyLogs, _lookRestoreLogs;
+        private static int _lookApplyLogs, _lookRestoreLogs, _lookSwapLogs;
         private static long _bloodSkips, _nextBloodLog = 1;
         private static bool _propIdsInitialized;
         private static int _idEffectRimPower, _idEffectOpacity, _idEffectMaskLocalY, _idEffectMaskUv, _idEffectMaskUv2;
         private static MaterialPropertyBlock _extraBlock;
 
-        private sealed record LookState(RaisedMinionVisualEffect Component, ulong Entity, int ViewId, string Profile)
+        private sealed record LookState(RaisedMinionVisualEffect Component, GameObject ViewRoot, ulong Entity, int ViewId, string Profile)
         {
             internal readonly long Order = ++_lookOrder;
             internal readonly List<GameObject> VfxClones = new();
@@ -50,6 +50,7 @@ namespace Necromancy
         private sealed record RendererOriginals(Renderer Renderer)
         {
             internal LookMaterialSlot[] Materials = Array.Empty<LookMaterialSlot>();
+            internal readonly LookSlotLifetime Slots = new();
             internal readonly LookMaterialBaselines<LookOriginal> Originals = new();
             internal readonly List<LookExtraOriginal> ExtraOriginals = new();
             internal readonly Dictionary<(int Slot, int Property), bool> SyntheticExtra = new();
@@ -150,7 +151,7 @@ namespace Necromancy
                     long action = component.m_raiseActionGuid.Value;
                     string name = MinionLookPolicy.ProfileName(IsPrivateBossAction(action), action == NecromancyPolicy.ReviveAction);
                     // Track stock components too, so hot reload can switch live minions back to ghost.
-                    LookStates.Add(key, state = new LookState(component, entity, view.GetInstanceID(), name));
+                    LookStates.Add(key, state = new LookState(component, view.gameObject, entity, view.GetInstanceID(), name));
                 }
                 if (!_lookConfig.Ghost) return false;
                 // A dying minion fades out through the same dithered alpha; a timed rewrite would pop it back in.
@@ -167,7 +168,8 @@ namespace Necromancy
                 if (renderers == null || stockSet == null)
                     renderers = CollectLookRenderers(component, state.VfxClones, out stockSet);
                 var model = currentModel ?? CaptureLookModel(renderers);
-                ReleaseMissingLookRenderers(state, renderers);
+                using var releases = new LookReleaseBatch(component, state.ViewRoot);
+                ReleaseMissingLookRenderers(state, renderers, releases);
                 var written = first && ++_lookApplyLogs <= 150 ? new Dictionary<string, string>() : null;
                 int skipped = 0, clearedMpb = 0, bloodDecals = 0;
                 var skippedShaders = written != null ? new SortedDictionary<string, int>(StringComparer.Ordinal) : null;
@@ -181,7 +183,7 @@ namespace Necromancy
                     {
                         int id = renderer.GetInstanceID();
                         if (ReferenceEquals(RendererOwners.OwnerOf(id), state))
-                            RendererOwners.Release(state, candidate => candidate == id, previous => RestoreLookRenderer(previous));
+                            RendererOwners.Release(state, candidate => candidate == id, previous => RestoreLookRenderer(previous, releases));
                         ++skipped;
                         if (skippedShaders != null)
                             skippedShaders[skippedReason] = skippedShaders.TryGetValue(skippedReason, out int n) ? n + 1 : 1;
@@ -189,6 +191,12 @@ namespace Necromancy
                     }
                     var saved = ClaimLookRenderer(state, renderer);
                     if (saved == null) continue;
+                    if ((!character || bloodDecal) && saved.Materials.Length != 0)
+                    {
+                        RestoreLookRenderer(saved, releases);
+                        saved.Materials = Array.Empty<LookMaterialSlot>();
+                        saved.ExtraOriginals.Clear();
+                    }
                     if (saved.DisabledBloodDecal && !bloodDecal)
                     {
                         renderer.enabled = true;
@@ -222,7 +230,7 @@ namespace Necromancy
                             skippedShaders[skippedReason] = skippedShaders.TryGetValue(skippedReason, out int n) ? n + 1 : 1;
                         continue;
                     }
-                    RefreshLookMaterials(saved, instantiate: true);
+                    RefreshLookMaterials(saved, true, releases);
                     if (!fromStock)
                     {
                         // Clear any whole-renderer MPB on scanned baseCharacter equipment/weapon renderers without
@@ -241,6 +249,9 @@ namespace Necromancy
                     SetFloat(saved, renderer, ShaderPropertyIdFloat.DitheredAlpha, profile.DitheredAlpha);
                     if (HasExtraProperties(profile)) ApplyExtraProperties(renderer, saved, profile, written);
                 }
+                releases.Dispose();
+                if ((releases.Destroyed != 0 || releases.Adopted != 0) && _lookSwapLogs++ < 8)
+                    Write($"look model retire entity={entity} copiesReleased={releases.Destroyed} adopted={releases.Adopted}");
                 if (written != null)
                     Write($"look APPLY go={component.gameObject.name} profile={state.Profile} entity={entity} renderers={renderers.Count} clearedMpb={clearedMpb} bloodDecalsOff={bloodDecals} skipped={skipped} written=[{string.Join(" ", written.Values)}] skippedShaders=[{string.Join(", ", skippedShaders.Select(p => p.Key + " x" + p.Value))}]");
                 // Scheduled writes pass their exact scan; their shared dispatcher accepts it on success.
@@ -573,12 +584,12 @@ namespace Necromancy
             renderer.SetPropertyBlock(_extraBlock, slot);
         }
 
-        private static void RefreshLookMaterials(RendererOriginals saved, bool instantiate)
+        private static void RefreshLookMaterials(RendererOriginals saved, bool instantiate, LookReleaseBatch releases)
         {
             var renderer = saved.Renderer;
             if (renderer == null) return;
             // Use private instances only for writes. Cleanup must not instantiate an ordinary successor's materials.
-            var live = instantiate ? renderer.materials : renderer.sharedMaterials;
+            var live = saved.Slots.Read(renderer, instantiate);
             var current = new LookMaterialSlot[live?.Length ?? 0];
             for (int i = 0; i < current.Length; ++i)
             {
@@ -621,6 +632,7 @@ namespace Necromancy
                 saved.ExtraOriginals.RemoveAll(o => o.MaterialIndex == i);
             }
             saved.Materials = current;
+            if (instantiate) saved.Slots.Reconcile(renderer, false, releases);
         }
 
         private static RendererOriginals ClaimLookRenderer(LookState state, Renderer renderer)
@@ -676,20 +688,20 @@ namespace Necromancy
                 !BelongsToOtherView(r, component, state, RendererOwners.OwnerOf(r.GetInstanceID())));
         }
 
-        private static void ReleaseMissingLookRenderers(LookState state, List<Renderer> renderers)
+        private static void ReleaseMissingLookRenderers(LookState state, List<Renderer> renderers, LookReleaseBatch releases)
         {
             var current = new HashSet<int>(renderers.Where(r => r != null).Select(r => r.GetInstanceID()));
             RendererOwners.Release(state, id => !current.Contains(id), saved =>
             {
                 if (saved.Renderer != null) ForgetNativeRenderer(state.Component, saved.Renderer.GetInstanceID());
-                RestoreLookRenderer(saved);
+                RestoreLookRenderer(saved, releases);
             });
         }
 
-        private static int RestoreLookRenderer(RendererOriginals saved)
+        private static int RestoreLookRenderer(RendererOriginals saved, LookReleaseBatch releases)
         {
             var renderer = saved.Renderer;
-            if (renderer != null) RefreshLookMaterials(saved, instantiate: false);
+            if (renderer != null) RefreshLookMaterials(saved, false, releases);
             int restored = 0;
             saved.Originals.Release(original =>
             {
@@ -700,7 +712,7 @@ namespace Necromancy
                 }
                 catch (Exception e) { Error("look restore", e); }
             });
-            if (renderer == null) return restored;
+            if (renderer == null) { saved.Slots.Reconcile(null, true, releases); return restored; }
             if (saved.ExtraOriginals.Count > 0)
             {
                 _extraBlock ??= new MaterialPropertyBlock();
@@ -726,6 +738,7 @@ namespace Necromancy
                 try { renderer.SetPropertyBlock(null); }
                 catch (Exception e) { Error("look clear mpb", e); }
             }
+            saved.Slots.Reconcile(renderer, true, releases);
             return restored;
         }
 
@@ -738,11 +751,12 @@ namespace Necromancy
             if (retiring && state.Component != null && state.Component.m_effectApplied)
                 FilterNativeRenderers(state.Component, r => !ReferenceEquals(RendererOwners.OwnerOf(r.GetInstanceID()), state));
             int restored = 0;
-            RendererOwners.Release(state, _ => true, saved => restored += RestoreLookRenderer(saved));
+            var releases = new LookReleaseBatch(state.Component, state.ViewRoot);
+            using (releases) RendererOwners.Release(state, _ => true, saved => restored += RestoreLookRenderer(saved, releases));
             CleanupMinionVfx(state);
             LookStates.Remove(key);
             if (++_lookRestoreLogs <= 150 && state.Component != null)
-                Write($"look RESTORE go={state.Component.gameObject.name} properties={restored} entity={state.Entity} source={reason}");
+                Write($"look RESTORE go={state.Component.gameObject.name} properties={restored} copiesReleased={releases.Destroyed} adopted={releases.Adopted} entity={state.Entity} source={reason}");
         }
 
         private static Frame VerifiedLookFrame()
@@ -809,7 +823,12 @@ namespace Necromancy
         private static void AfterLookDisable(RaisedMinionVisualEffect __instance)
         {
             // OnDisable skips native removal if its applied flag was already cleared.
-            try { if (__instance != null) RestoreMinionLook(__instance.Pointer, "OnDisable"); }
+            try
+            {
+                if (__instance == null) return;
+                TintAttempts.Remove(__instance.Pointer); TintSuccesses.Remove(__instance.Pointer);
+                RestoreMinionLook(__instance.Pointer, "OnDisable");
+            }
             catch (Exception e) { Error("look disable", e); }
         }
 

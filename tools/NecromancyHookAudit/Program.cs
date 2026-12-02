@@ -222,6 +222,7 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Material, "HasVector", "System.Boolean", false, new[] { "System.Int32" }),
     (Material, "GetVector", Vector4, false, new[] { "System.Int32" }),
     (Renderer, "get_sharedMaterials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
+    (Renderer, "set_sharedMaterials", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<" + Material + ">" }),
     (Renderer, "get_materials", Arrays + "Il2CppReferenceArray`1<" + Material + ">", false, Array.Empty<string>()),
     (Renderer, "SetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock }),
     (Renderer, "GetPropertyBlock", "Void", false, new[] { MaterialPropertyBlock, "System.Int32" }),
