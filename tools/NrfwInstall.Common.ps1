@@ -316,7 +316,7 @@ function Invoke-NrfwGit([string]$Repo, [string[]]$Arguments) {
 
 function Get-NrfwTickets([string]$Source, [string[]]$Titles) {
     $tickets = foreach ($title in $Titles) {
-        foreach ($m in [regex]::Matches($title, 'T-\d{3}\b')) { $m.Value }
+        foreach ($m in [regex]::Matches($title, 'T-\d{3}(?!\d)')) { $m.Value }
     }
     if ($Source -match '^combo/t\d{3}(?:-t\d{3})+$') {
         $tickets += foreach ($m in [regex]::Matches($Source, 't(\d{3})')) { 'T-' + $m.Groups[1].Value }
@@ -448,7 +448,7 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     } else { Get-NrfwMainRefs | Select-Object -First 1 }
     if (-not $base) { throw "Cannot calculate tickets: trunk ref for line '$Line' not found." }
     $titles = @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$base..$evidence"))
-    @{ ref = $Source; commit = $identity; dirty = $dirty; dlls = $dlls; tickets = @(Get-NrfwTickets $Source $titles) }
+    @{ ref = $Source; commit = $identity; dirty = $dirty; dlls = $dlls; tickets = @(Get-NrfwTickets $Source $titles); sourceCommit = $evidence }
 }
 
 function Get-NrfwRefreshRules {

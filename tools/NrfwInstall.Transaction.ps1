@@ -254,6 +254,12 @@ function Invoke-NrfwReplacement([string]$Game, [string]$Line, [string]$BackupRoo
             session = $Session; overwrote = $Overwrote; backup = $backup; playtested = $null
         }
     }
+    # T-075: keep "no dependency record" (older installs, rollbacks to them) distinct from "no dependencies".
+    $hasDependencies = if ($Manifest -is [Collections.IDictionary]) { $Manifest.Contains('dependencies') } else { $null -ne $Manifest.PSObject.Properties['dependencies'] }
+    if ($hasDependencies) {
+        $next.current.dependencies = @($Manifest.dependencies | Where-Object { $_ })
+        $next.current.allowMissingDependencies = [bool]$Manifest.allowMissingDependencies
+    }
     if ($Line -eq 'excavation') {
         $next.current.allowNoModePlugin = if ($Rollback) { $Manifest.allowNoModePlugin } else { $options.allowNoModePlugin }
         $next.current.reseedNewRoot = if ($Rollback) { $Manifest.reseedNewRoot } else { $options.reseedNewRoot }
