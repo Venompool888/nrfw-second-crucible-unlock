@@ -26,7 +26,7 @@ namespace CrucibleUnlock
             var opts = Array.Empty<GUILayoutOption>();
             var cfg = CrucibleExpansionRuntime.Config;
 
-            GUILayout.Label("<b>塞利姆试炼全解锁与 T-050 扩展 (CrucibleUnlock 0.11.0-t050.1)</b>", opts);
+            GUILayout.Label("<b>塞利姆试炼全解锁与 T-050 扩展 (CrucibleUnlock 0.11.0-t090.1)</b>", opts);
             GUILayout.Label("状态：" + GetStatusSummary(), opts);
             GUILayout.Space(6f);
 
