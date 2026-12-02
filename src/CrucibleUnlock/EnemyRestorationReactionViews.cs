@@ -16,7 +16,7 @@ namespace CrucibleUnlock
     {
         public const long ParryGuid = 2122162585542657617L;
         internal const long BlockedGuid = 1496781608746759672L;
-        internal const long KeeperBlinkGuid = 3343704259559081122L;
+        internal const long KeeperBlinkGuid = EnemyRestorationActionRepairPolicy.KeeperBlinkGuid;
         private sealed class Ready
         {
             public RuntimeAssetResolutionContext Context;
@@ -96,8 +96,10 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static ActionView TryRepair(EntityView owner, Il2CppQuantum.ActionData action, EnemyRestorationCatalog catalog)
         {
-            var guid = action?.Guid.Value ?? 0;
-            if (_ready == null || owner == null || !_ready.TryGetValue(guid, out var ready) || Core.AssetCtx?.Pointer != ready.Context.Pointer ||
+            var requestedGuid = action?.Guid.Value ?? 0;
+            if (_ready == null || owner == null ||
+                !EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(requestedGuid, out var guid) ||
+                !_ready.TryGetValue(guid, out var ready) || Core.AssetCtx?.Pointer != ready.Context.Pointer ||
                 !EnemyRestorationOwnerScope.TryGetProfile(owner, catalog, out var profile)) return null;
             var humanoid = owner.TryCast<HumanoidEnemyView>();
             bool blink = guid == KeeperBlinkGuid;
@@ -275,10 +277,12 @@ namespace CrucibleUnlock
             if (guid == KeeperBlinkGuid) return p.Key is "keeper_greatsword" or "keeper_sword_shield_left";
             long canonical = p.Key switch
             {
+                "inquisitor_halberd" => 4005849407915979722L,
                 "keeper_sword_shield_left" => 717510086814971040L,
                 "inquisitor_double_daggers" => 1552071003108639402L,
                 "dead_tide_curved_sword" => 4091733801493987324L,
                 "dead_tide_great_curved_sword" => 1969620323811017082L,
+                "dead_tide_crossbow" => 4385191011019394010L,
                 "inquisitor_staff" => 1394824603177888154L,
                 "duelist_rapier" => 2394601029858631339L,
                 "cave_greathammer" => 2556205555541014452L,
@@ -286,8 +290,10 @@ namespace CrucibleUnlock
             };
             if (canonical == 0L) return false;
             if (guid == ParryGuid) return true;
-            // Direct Weapon.RecoilReaction in shipped QDB 22928553 (and T-038/T-040 private reaction overrides).
-            return guid == BlockedGuid && p.WeaponGuid == canonical && weapon.WeaponData.Id.Value == canonical;
+            // Direct Weapon.RecoilReaction in shipped QDB 22928553 (and T-038/T-040/T-041 private reaction overrides).
+            long weaponGuid = weapon.WeaponData.Id.Value;
+            return guid == BlockedGuid && p.WeaponGuid == canonical &&
+                (weaponGuid == canonical || weaponGuid == p.EffectiveMainWeaponGuid);
         }
         private static void VerifyTemplate(TimelineActionView template, long guid)
         {

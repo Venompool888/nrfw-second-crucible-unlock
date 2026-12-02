@@ -69,8 +69,8 @@ static class Program
         bool registered = true;
         try { EnemyRestorationRuntime.EnsureSimulationAssets(nextGame); }
         catch (InvalidOperationException) { registered = false; }
-        Check(registered && nextGame.DynamicAssetDB.Assets.Count == 22,
-            "T-043: after a view failure the next game's simulation registration still runs (module not disabled)");
+        Check(registered && nextGame.DynamicAssetDB.Assets.Count == 27,
+            "T-043/T-077: after a view failure the next game's simulation registration still runs (module not disabled)");
         Check(!RejectsPublication(nextGame), "T-043: after a view failure simulation view publication still succeeds");
         Check(!EnemyRestorationRuntime.CurrentViewsReady, "T-043: view readiness stays false after a view failure");
     }
@@ -138,7 +138,11 @@ static class Program
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationWeaponViews.Calls == 1,
             "R10: character views alone cannot open third route while private weapon wrappers wait");
         Check(first.m_assetByGuid.Count == 14, "Weapon wrapper wait preserves only the fourteen completed character views");
-        EnemyRestorationWeaponViews.Ready = true; EnemyRestorationKeeperWeaponViews.Ready = false; LoaderUpdate();
+        EnemyRestorationWeaponViews.Ready = true; EnemyRestorationActionViews.Ready = false; LoaderUpdate();
+        Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationActionViews.Calls == 1 && EnemyRestorationKeeperWeaponViews.Calls == 0,
+            "T-077: route stays closed while repaired enemy action wrappers wait");
+        Check(first.m_assetByGuid.Count == 22, "Repaired action wait preserves only the fourteen character and eight weapon views");
+        EnemyRestorationActionViews.Ready = true; EnemyRestorationKeeperWeaponViews.Ready = false; LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationKeeperWeaponViews.Calls == 1 && EnemyRestorationReactionViews.Calls == 0,
             "R10: private wrappers cannot open route before keeper true item root is available");
         EnemyRestorationKeeperWeaponViews.Ready = true; EnemyRestorationReactionViews.Ready = false; LoaderUpdate();
@@ -153,13 +157,18 @@ static class Program
         EnemyRestorationFireVfx.ThrowEnsure = false; EnemyRestorationFireVfx.Ready = true; LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.PumpCalls >= 1,
             "Ready pump activates room3 fire VFX once template loads");
-        Check(first.m_assetByGuid.Count == 22 && first.m_loadedWrappers.Count == 22, "All fourteen character and eight private weapon wrappers available before ready");
+        Check(first.m_assetByGuid.Count == 27 && first.m_loadedWrappers.Count == 27, "All fourteen character, eight private weapon, and five repaired action wrappers available before ready");
         Check(EnemyRestorationRuntime.CurrentViewsReady && !first.m_assetByGuid.ContainsKey(new AssetGuid { Value = 3343704259559081122L }),
             "Embedded keeper blink needs no entry in the published private view set");
         var publishedWeapons = EnemyRestorationWeaponViews.LastWeapons;
         Check(publishedWeapons != null && publishedWeapons.Length == 14 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>
             !p.HasPrivateWeapon ? publishedWeapons[i] == null : ReferenceEquals(publishedWeapons[i],simulation.DynamicAssetDB.Assets[p.PrivateWeaponGuid])).All(v=>v),
             "R10/T-040: weapon publication uses exact eight simulation clones; six unmodified/generic profiles are absent");
+        var allRepairs = EnemyRestorationRuntime.Catalog.Profiles.SelectMany(p => p.ActionRepairs ?? Array.Empty<EnemyActionRepair>()).ToArray();
+        var publishedActions = EnemyRestorationActionViews.LastActions;
+        Check(publishedActions != null && publishedActions.Length == 5 && allRepairs.Length == 5 &&
+            allRepairs.Select((r, i) => ReferenceEquals(publishedActions[i], simulation.DynamicAssetDB.Assets[r.ClonedActionGuid])).All(v => v),
+            "T-077: repaired action publication uses exact five simulation ActionData clones");
         Check(EnemyRestorationViews.LastViews != null && EnemyRestorationViews.LastViews.Length == 14 &&
             EnemyRestorationViews.LastViews.Select((v,i) => ReferenceEquals(v,simulation.DynamicAssetDB.Assets[EnemyRestorationRuntime.Catalog.Profiles[i].ViewGuid])).All(v=>v),
             "Ensure receives the exact fourteen simulation objects rather than Unity-created duplicates");
@@ -180,6 +189,11 @@ static class Program
         simulation.DynamicAssetDB.Assets[privateGuid] = new EnemyWeaponData { Guid=retainedWeapon.Guid,Path=retainedWeapon.Path };
         Check(RejectsPublication(simulation), "R10: same manager cannot republish different private weapon pointer");
         simulation.DynamicAssetDB.Assets[privateGuid] = retainedWeapon;
+        var repairedActionGuid = allRepairs[0].ClonedActionGuid;
+        var retainedAction = simulation.DynamicAssetDB.Assets[repairedActionGuid];
+        simulation.DynamicAssetDB.Assets[repairedActionGuid] = new ActionData { Guid = retainedAction.Guid, Path = retainedAction.Path };
+        Check(RejectsPublication(simulation), "T-077: same manager cannot republish different repaired action pointer");
+        simulation.DynamicAssetDB.Assets[repairedActionGuid] = retainedAction;
         Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY")) == 1, "One first-context ready record");
         int calls = EnemyRestorationViews.Calls; LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == calls + 1, "Healthy same context remains ready and is strictly revalidated");
@@ -191,6 +205,9 @@ static class Program
         Global.Resolve = guid => guid.Value == privateGuid ? new EnemyWeaponData { Guid = guid } : first.m_assetByGuid.GetValueOrDefault(guid);
         LoaderUpdate(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "R10: private weapon global lookup pointer mismatch blocks readiness");
         Use(first); LoaderUpdate(); Check(EnemyRestorationRuntime.CurrentViewsReady, "Private weapon global mismatch is retryable");
+        Global.Resolve = guid => guid.Value == repairedActionGuid ? new ActionData { Guid = guid } : first.m_assetByGuid.GetValueOrDefault(guid);
+        LoaderUpdate(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "T-077: repaired action global lookup pointer mismatch blocks readiness");
+        Use(first); LoaderUpdate(); Check(EnemyRestorationRuntime.CurrentViewsReady, "T-077: repaired action global mismatch is retryable");
         Global.Resolve = _ => throw new InvalidOperationException("New resolver not loaded");
         LoaderUpdate(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Global lookup exception blocks readiness without permanent disable");
         Use(first); LoaderUpdate(); Check(EnemyRestorationRuntime.CurrentViewsReady, "Global lookup exception retries on later loader update");
@@ -202,19 +219,19 @@ static class Program
         Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == calls && retired.m_assetByGuid.Count == 0,
             "Resolver identity changes before Ensure: retired context receives no validation or writes");
         LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, racedCurrent) && racedCurrent.m_assetByGuid.Count == 22,
+        Check(EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, racedCurrent) && racedCurrent.m_assetByGuid.Count == 27,
             "Identity race does not permanently disable module; next update readies current resolver");
 
         TrialRepairLog.ResetResourceManager(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Actual reset hook clears readiness synchronously");
-        Check(EnemyRestorationKeeperWeaponViews.Stops == 1 && EnemyRestorationReactionViews.Stops == 1,
-            "R10: resolver reset withdraws both animation templates without retaining retired context");
+        Check(EnemyRestorationKeeperWeaponViews.Stops == 1 && EnemyRestorationReactionViews.Stops == 1 && EnemyRestorationActionViews.Stops == 1 && EnemyRestorationActionViewBridge.Stops == 1,
+            "R10/T-077: resolver reset withdraws animation/action helpers without retaining retired context");
         Check(EnemyRestorationAudioDiagnostics.Stops == 1 && EnemyRestorationWeaponAudioRepair.Stops == 1 && EnemyRestorationFireVfx.Stops == 1,
             "R13/T-038: resolver reset clears audio/vfx helpers without native reads");
         EnemyRestorationViews.LutReady = false;
         var second = Context(); LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, second), "Resolver swap reads new Core.AssetCtx and waits for LUT");
         EnemyRestorationViews.LutReady = true; LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady && second.m_assetByGuid.Count == 22, "Resolver swap becomes ready with fourteen character and eight weapon wrappers");
+        Check(EnemyRestorationRuntime.CurrentViewsReady && second.m_assetByGuid.Count == 27, "Resolver swap becomes ready with fourteen character, eight weapon, and five repaired action wrappers");
         Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY")) == 3, "One ready record for each first/raced/second successful context");
         Use(null); LoaderUpdate(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Loss of active context clears a prior ready flag");
         Use(second); LoaderUpdate(); Check(EnemyRestorationRuntime.CurrentViewsReady, "Current context restoration can retry");
@@ -265,6 +282,12 @@ static class Program
         Check(RejectsPublication(badWeaponPath), "R10: incorrect private weapon path rejected");
         var badWeaponType=Simulation(); badWeaponType.DynamicAssetDB.Assets[profiles[9].PrivateWeaponGuid]=new EntityViewData {Guid=new(){Value=profiles[9].PrivateWeaponGuid},Path=profiles[9].Path("weapon")};
         Check(RejectsPublication(badWeaponType), "R10: incorrect private weapon asset type rejected");
+        var missingAction=Simulation(); missingAction.DynamicAssetDB.Assets.Remove(repairedActionGuid);
+        Check(RejectsPublication(missingAction), "T-077: missing canonical repaired action prevents publication");
+        var badActionPath=Simulation(); badActionPath.DynamicAssetDB.Assets[repairedActionGuid].Path="foreign";
+        Check(RejectsPublication(badActionPath), "T-077: incorrect repaired action path rejected");
+        var badActionType=Simulation(); badActionType.DynamicAssetDB.Assets[repairedActionGuid]=new EntityViewData {Guid=new(){Value=repairedActionGuid},Path=retainedAction.Path};
+        Check(RejectsPublication(badActionType), "T-077: incorrect repaired action asset type rejected");
         Core.ResourceManager=nextSimulation.Context.ResourceManager;
         Use(nextContext);
 
@@ -280,8 +303,8 @@ static class Program
         LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "T-043: failed view pump stays stopped after simulation-side use");
         EnemyRestorationRuntime.StopWithoutUnityReads();
         LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "Explicit shutdown also performs no Unity reads");
-        Check(EnemyRestorationKeeperWeaponViews.Stops == 2 && EnemyRestorationReactionViews.Stops == 2,
-            "R10: shutdown withdraws helper readiness without native teardown reads");
+        Check(EnemyRestorationKeeperWeaponViews.Stops == 2 && EnemyRestorationReactionViews.Stops == 2 && EnemyRestorationActionViews.Stops == 2 && EnemyRestorationActionViewBridge.Stops == 2,
+            "R10/T-077: shutdown withdraws helper readiness without native teardown reads");
         Check(EnemyRestorationAudioDiagnostics.Stops == 2 && EnemyRestorationWeaponAudioRepair.Stops == 2 && EnemyRestorationFireVfx.Stops == 2,
             "R13/T-038: shutdown clears audio/vfx helpers without native reads");
         FakeRuntime.Reads.Forbidden = false;
@@ -301,7 +324,7 @@ static class Program
         var standaloneContext=Context();
         typeof(EnemyRestorationRuntime).GetMethod("AfterSimulationInit",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{standalone});
         LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady&&standaloneContext.m_assetByGuid.Count==22&&standalone.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==0,
+        Check(EnemyRestorationRuntime.CurrentViewsReady&&standaloneContext.m_assetByGuid.Count==27&&standalone.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==0,
             "Actual standalone AfterSimulationInit publishes registered views without requiring third-trial storage");
         EnemyRestorationRuntime.StopWithoutUnityReads();
         Check(missingPumps == 0, "Actual runtime must expose the loader-driven PumpCurrentViews entry");
