@@ -29,6 +29,7 @@
 |---|---|---|---|---|---|
 | [T-093](T-093.md) | [#154](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/154) | fix | P3 | WorldExtras | 挖掘线 Items 图鉴补齐工具符文集合视图 |
 | [T-094](T-094.md) | [#155](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/155) | fix | P1 | SandboxTools / BossRematch | 挖掘线刷怪与招式注入前检查生成目标、接收方碰撞体 |
+| [T-096](T-096.md) | [#164](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/164) | fix | P1 | CrucibleUnlock | 试炼洗牌表自愈移植（含第五试炼与 ArenaF1） |
 
 ## 搁置（1）
 

@@ -13,7 +13,7 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "broken-vow-ground",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "broken-vow-ground", "floor-shuffler",
     };
 
     private static int Main()
@@ -78,6 +78,22 @@ internal static class Program
             Equal("verify-build,music-guard,runtime-unlock,music-rollback", string.Join(",", Boundary.Calls));
             Assert(mod.LoggerInstance.Errors.Any(message => message.Contains("fixture runtime installation failed")), "install failure not reported");
         });
+        foreach (string upstream in new[] { "phase2-repair", "ritual-view", "broken-vow-ground" })
+            Run("floor shuffler survives failed " + upstream, () =>
+            {
+                Boundary.RejectInstall = upstream;
+                var mod = Initialize();
+                mod.OnLateInitializeMelon();
+                Equal("floor-shuffler", Boundary.Calls.Last());
+            });
+        Run("heal installation failure is reported separately", () =>
+        {
+            Boundary.RejectInstall = "floor-shuffler";
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(mod.LoggerInstance.Errors.Single().Contains("[floor-shuffler]"), "missing heal install diagnostic");
+            Assert(Boundary.Calls.Contains("fifth-entry"), "fifth route was not installed");
+        });
         Run("HUD installation failure seals third route while existing repairs still install", () =>
         {
             Boundary.RejectHud = true;
@@ -130,7 +146,7 @@ internal static class Program
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("floor-shuffler-stop,third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;
@@ -165,6 +181,7 @@ internal static class Program
     private static void AssertRuntime(ModMain mod, int traces)
     {
         Equal(string.Join(",", ExpectedInstall), string.Join(",", Boundary.Calls));
+        Assert(mod.LoggerInstance.Messages.Contains("Crucible Unlock 0.11.0-t096.1 已加载"), "wrong loaded version");
         Equal(30, Boundary.ConfiguredWeaponClass);
         Equal(traces, BossTraceDropApi.Amount);
         Equal(0, mod.LoggerInstance.Errors.Count);
