@@ -30,6 +30,7 @@ namespace EchoCombo
             internal readonly string Tag;
             internal readonly string[] Keys;
             internal int KeyIndex;
+            internal bool HasHandle;
             internal bool Loading;
             internal bool Exhausted;
             internal AsyncOperationHandle<GameObject> Handle;
@@ -92,6 +93,20 @@ namespace EchoCombo
         {
             while (_queue.TryDequeue(out _)) { }
             CleanupExpired(forceAll: true);
+            ReleaseSlot(_outSlot);
+            ReleaseSlot(_inSlot);
+            if (_stagingHost != null) UnityEngine.Object.Destroy(_stagingHost.gameObject);
+            _stagingHost = null;
+        }
+
+        private void ReleaseSlot(Slot slot)
+        {
+            if (!slot.HasHandle) return;
+            try { if (slot.Handle.IsValid()) Addressables.Release(slot.Handle); }
+            catch (Exception ex) { _log($"blink-vfx release {slot.Tag} ERROR {ex.Message}"); }
+            slot.Handle = default;
+            slot.HasHandle = slot.Loading = false;
+            slot.Prefab = null;
         }
 
         private Transform GetStagingHost()
@@ -119,7 +134,7 @@ namespace EchoCombo
                     return;
                 }
                 _log($"blink-vfx {slot.Tag} FAILED key={slot.Keys[slot.KeyIndex]} status={slot.Handle.Status}");
-                try { Addressables.Release(slot.Handle); } catch { }
+                ReleaseSlot(slot);
                 slot.KeyIndex++;
             }
 
@@ -135,7 +150,7 @@ namespace EchoCombo
             {
                 string key = slot.Keys[slot.KeyIndex];
                 slot.Handle = Addressables.LoadAssetAsync<GameObject>((Il2CppSystem.Object)(Il2CppSystem.String)key);
-                slot.Loading = true;
+                slot.HasHandle = slot.Loading = true;
             }
             catch (Exception ex)
             {

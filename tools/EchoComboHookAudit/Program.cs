@@ -111,6 +111,10 @@ internal static class Program
         bool HasMethod(string t, string name, string ret, params string[] argsList) =>
             methods.Any(m => m.Type == t && m.Method == name && m.Return == ret && m.Args.SequenceEqual(argsList));
 
+        Check(HasMethod(Q + "Frame", "get_Game", Q + "MoonQuantumGame"), "Frame.Game");
+        Check(HasMethod(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean"), "MoonQuantumGame.IsOffline");
+        Check(HasMethod(Q + "QuantumGame", "get_Frames", Q + "QuantumGame+FramesContainer"), "QuantumGame.Frames");
+        Check(HasMethod(Q + "QuantumGame+FramesContainer", "get_Verified", Q + "Frame"), "FramesContainer.Verified");
         Check(HasMethod(Q + "ActionComponent", "Execute", "System.Int32",
             Q + "Frame", Q + "ActionData", Q + "ActionComponent+BeforeActionExecutedDelegate", "System.Boolean", FP, "System.Int32", "System.Boolean", "System.Boolean", Q + "RuntimeActionAndOverrideRef"),
             "ActionComponent.Execute 9-arg overload");

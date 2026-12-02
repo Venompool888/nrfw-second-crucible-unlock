@@ -26,6 +26,7 @@ internal static class Program
         TestLandingAndQuaternionMath();
         TestStateMachineHappyPath();
         TestStateMachineEdgeCases();
+        TestRuntimeSafety();
         Console.WriteLine($"PASS: EchoComboTests {_passed}/{_passed} checks passed.");
         return 0;
     }
@@ -165,6 +166,50 @@ internal static class Program
         // Follow-up ends early -> Finish done
         var a6 = run.Tick(t0 + EchoComboPolicy.SecondsRaw(5.0), true, false);
         Check(a6.Command == RunCommandKind.Finish && a6.Reason == "done", "finishes cleanly");
+    }
+
+    private static void TestRuntimeSafety()
+    {
+        Check(EchoComboPolicy.AllowsSimulation(true), "explicit offline permits simulation");
+        Check(!EchoComboPolicy.AllowsSimulation(false) && !EchoComboPolicy.AllowsSimulation(null), "online/unknown never permit writes");
+
+        int? saved = null;
+        int value = 7;
+        EchoComboPolicy.RestoreSaved(ref saved, x => value = x);
+        Check(value == 7, "unowned flag untouched");
+        saved = 1;
+        EchoComboPolicy.RestoreSaved(ref saved, x => value = x);
+        Check(value == 1 && saved == null, "restore original lock and relinquish ownership");
+        value = 9;
+        EchoComboPolicy.RestoreSaved(ref saved, x => value = x);
+        Check(value == 9, "cleanup does not overwrite subsequent lock");
+
+        var changed = new System.Collections.Generic.List<int>();
+        bool[] visible = { true, false, true };
+        try
+        {
+            EchoComboPolicy.HideEnabled(new[] { 0, 1, 2 }, changed, i => visible[i], i =>
+            {
+                if (i == 2) throw new InvalidOperationException();
+                visible[i] = false;
+            });
+        }
+        catch (InvalidOperationException) { }
+        Check(changed.Count == 1 && changed[0] == 0 && !visible[0], "partial hide records each successful disable immediately");
+        foreach (var i in changed) visible[i] = true;
+        Check(visible[0] && !visible[1] && visible[2], "partial restore preserves pre-hidden renderers");
+
+        var rule = EchoComboPolicy.ParseConfig(EchoComboPolicy.DefaultConfigJson).Rules[0];
+        foreach (bool executing in new[] { true, false })
+        {
+            var run = new EchoComboRun(rule, 0);
+            long hide = rule.Steps[0].PlayDurationRaw;
+            long appear = hide + rule.Steps[2].DurationRaw;
+            run.Tick(hide, true, true);
+            run.Tick(appear, true, false);
+            var cut = run.Tick(appear + rule.Steps[4].PlayDurationRaw, true, executing);
+            Check(cut.Command == RunCommandKind.Finish && cut.AbortCurrent == executing, "cut only aborts the still-playing followup: " + executing);
+        }
     }
 
     private static void TestStateMachineEdgeCases()

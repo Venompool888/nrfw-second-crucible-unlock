@@ -33,6 +33,8 @@ namespace EchoCombo
             internal EntityRef SavedTarget;
             internal QBoolean? SavedAiDisabled;
             internal string AiPath = "";
+            internal EntityRef AiHost;
+            internal int ConsecutiveErrors;
             internal QBoolean? SavedBlockActions;
             internal QBoolean? SavedIgnoreDamage;
             internal bool? SavedCcEnabled;
@@ -54,7 +56,11 @@ namespace EchoCombo
         private static EchoComboVfx _vfx;
 
         private static MelonPreferences_Entry<bool> _enabledEntry;
-        private static MelonPreferences_Entry<bool> _allowMinionsEntry;
+        // Serialize unload with the simulation hooks. Never retain a Frame or component pointer.
+        private static readonly object SimLock = new();
+        private static MoonQuantumGame _session;
+        private const int RuntimeErrorLimit = 10;
+        private static bool _onlineSkipLogged;
         private static MelonPreferences_Entry<bool> _logActionsEntry;
         private static MelonPreferences_Entry<bool> _blinkVfxEnabledEntry;
         private static MelonPreferences_Entry<float> _blinkVfxScaleEntry;
@@ -63,7 +69,6 @@ namespace EchoCombo
         private static readonly Dictionary<long, List<ComboRule>> RulesByOpener = new();
 
         private static volatile bool _enabled = true;
-        private static volatile bool _allowMinions;
         private static volatile bool _logActions = true;
         private static volatile bool _blinkVfxEnabled = true;
         private static float _blinkVfxScale = EchoComboPolicy.DefaultBlinkVfxScale;
@@ -78,13 +83,13 @@ namespace EchoCombo
             NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             var category = MelonPreferences.CreateCategory("NRFWEchoCombo", PluginName);
             _enabledEntry = category.CreateEntry("enabled", true, "Enable custom Echo Knight AI combos");
-            _allowMinionsEntry = category.CreateEntry("allow_minions", false, "Allow Necromancy Echo Knight minions to also run combos");
             _logActionsEntry = category.CreateEntry("log_all_echo_actions", true, "Log observed Echo Knight actions for playtest verification");
             _blinkVfxEnabledEntry = category.CreateEntry("blink_vfx_enabled", true, "Spawn Blink smoke, flash, and audio VFX on vanish/reappear");
             _blinkVfxScaleEntry = category.CreateEntry("blink_vfx_scale", EchoComboPolicy.DefaultBlinkVfxScale, "Scale multiplier for Echo Knight Blink smoke VFX");
 
             _enabled = _enabledEntry.Value;
-            _allowMinions = _allowMinionsEntry.Value;
+            _runtimeErrorCount = 0;
+            _onlineSkipLogged = false;
             _logActions = _logActionsEntry.Value;
             _blinkVfxEnabled = _blinkVfxEnabledEntry.Value;
             _blinkVfxScale = _blinkVfxScaleEntry.Value;
@@ -105,7 +110,7 @@ namespace EchoCombo
                 PatchPostfix(harmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
                 Write("installed " + NrfwPluginVersion.Value + "; enabled=" + _enabled +
-                    " allow_minions=" + _allowMinions + " blink_vfx=" + _blinkVfxEnabled +
+                    " minions=excluded blink_vfx=" + _blinkVfxEnabled +
                     " rules=" + _table.Rules.Length);
             }
             catch (Exception ex)
@@ -119,7 +124,11 @@ namespace EchoCombo
 
         public override void OnDeinitializeMelon()
         {
-            HiddenEntities.Clear();
+            lock (SimLock)
+            {
+                ResetSession(null, "unload");
+                _enabled = false;
+            }
             RestoreAllHiddenViews();
             _vfx?.CleanupAll();
             FlushLogs();
@@ -186,8 +195,7 @@ namespace EchoCombo
             }
             catch (Exception ex)
             {
-                if (++_runtimeErrorCount <= 10)
-                    Write("update-sync ERROR " + ex.GetType().Name + ": " + ex.Message);
+                RecordRuntimeError("update-sync", ex);
             }
             FlushLogs();
         }
@@ -200,22 +208,22 @@ namespace EchoCombo
 
         private static unsafe void OnActionExecuted(ActionData action, Frame f, EntityRef entity, bool executed)
         {
-            if (!_enabled || !executed || action == null || f == null || !f.IsVerified || !entity.IsValid) return;
+            lock (SimLock)
             try
             {
-                if (!IsEligibleEchoKnight(f, entity, out long npcGuid, out bool isMinion)) return;
+                if (!_enabled || !executed || action == null || f == null || !PrepareFrame(f, out long nowRaw) ||
+                    _runtimeErrorCount >= RuntimeErrorLimit || !entity.IsValid || !IsEligibleEchoKnight(f, entity, out long npcGuid)) return;
 
                 long actionGuid = action.Guid.Value;
                 if (_logActions && ++_actionLogCount <= 200)
                 {
-                    Write("echo action entity=" + entity.Raw + " npc=" + npcGuid + " minion=" + isMinion +
+                    Write("echo action entity=" + entity.Raw + " npc=" + npcGuid +
                         " action=" + actionGuid + " time=" + SecondsText(f.TimeSinceStart.RawValue));
                 }
 
                 if (ActiveRuns.ContainsKey(entity.Raw)) return;
                 if (!RulesByOpener.TryGetValue(actionGuid, out var candidates) || candidates.Count == 0) return;
 
-                long nowRaw = f.TimeSinceStart.RawValue;
                 foreach (var rule in candidates)
                 {
                     if (CooldownEnds.TryGetValue((entity.Raw, rule.Index), out long lastEnd) &&
@@ -248,42 +256,107 @@ namespace EchoCombo
             }
             catch (Exception ex)
             {
-                if (++_runtimeErrorCount <= 10)
-                    Write("execute-hook ERROR " + ex.GetType().Name + ": " + ex.Message);
+                RecordRuntimeError("execute-hook", ex);
             }
         }
 
         private static unsafe void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
+            lock (SimLock) TickVerifiedFrame(__0);
+        }
+
+        private static void TickVerifiedFrame(Frame __0)
+        {
+            if (!_enabled) return;
+            Frame verified = null;
             try
             {
-                long nowRaw = __0.TimeSinceStart.RawValue;
-                if (nowRaw < _lastSimRaw)
-                {
-                    if (ActiveRuns.Count > 0 || HiddenEntities.Count > 0)
-                    {
-                        ActiveRuns.Clear();
-                        CooldownEnds.Clear();
-                        HiddenEntities.Clear();
-                        Write("session reset detected; cleared active combo state");
-                    }
-                }
-                _lastSimRaw = nowRaw;
-
-                if (ActiveRuns.Count == 0) return;
+                if (__0 == null || !PrepareFrame(__0, out long nowRaw)) return;
+                verified = __0;
+                if (ActiveRuns.Count == 0 || _runtimeErrorCount >= RuntimeErrorLimit) return;
 
                 var keys = new List<ulong>(ActiveRuns.Keys);
                 foreach (ulong raw in keys)
                 {
                     if (!ActiveRuns.TryGetValue(raw, out var state)) continue;
-                    TickState(__0, state, nowRaw);
+                    try
+                    {
+                        TickState(__0, state, nowRaw);
+                        state.ConsecutiveErrors = 0;
+                    }
+                    catch (Exception ex)
+                    {
+                        RecordRuntimeError("tick entity=" + raw, ex);
+                        if (++state.ConsecutiveErrors >= 3)
+                            FinishState(__0, state, "repeated tick failure", nowRaw);
+                    }
+                    if (_runtimeErrorCount >= RuntimeErrorLimit) break;
                 }
             }
             catch (Exception ex)
             {
-                if (++_runtimeErrorCount <= 10)
-                    Write("end-of-frame ERROR " + ex.GetType().Name + ": " + ex.Message);
+                RecordRuntimeError("end-of-frame", ex);
+            }
+            finally
+            {
+                // Also handles failures in frame getters and the Unity update hook.
+                if (_runtimeErrorCount >= RuntimeErrorLimit)
+                {
+                    ResetSession(verified, "runtime error limit");
+                    _enabled = false;
+                    Write("DISABLED runtime error limit");
+                }
+            }
+        }
+
+        private static void RecordRuntimeError(string where, Exception ex)
+        {
+            if (System.Threading.Interlocked.Increment(ref _runtimeErrorCount) <= RuntimeErrorLimit)
+                Write(where + " ERROR " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        private static bool PrepareFrame(Frame f, out long nowRaw)
+        {
+            nowRaw = 0;
+            var game = f.Game;
+            if (!EchoComboPolicy.AllowsSimulation(game?.IsOffline))
+            {
+                if (!_onlineSkipLogged) { Write("[echo-combo] ONLINE_SKIP"); _onlineSkipLogged = true; }
+                if (_session != null) ResetSession(null, "offline session ended");
+                return false;
+            }
+            if (!f.IsVerified) return false;
+            nowRaw = f.TimeSinceStart.RawValue;
+            if (_session != null && _session.Pointer != game.Pointer) ResetSession(null, "session changed");
+            else if (nowRaw < _lastSimRaw) ResetSession(f, "clock went backwards");
+            _session = game;
+            _lastSimRaw = nowRaw;
+            return true;
+        }
+
+        private static void ResetSession(Frame verified, string reason)
+        {
+            try
+            {
+                if (ActiveRuns.Count == 0) return;
+                // Outside a tick (e.g. unload) resolve the owning game's current verified frame.
+                var f = verified ?? (_session?.IsOffline == true ? _session.Frames?.Verified : null);
+                if (f?.Game?.IsOffline != true || f.Game.Pointer != _session.Pointer)
+                {
+                    Write("cannot restore: no owning offline verified frame; reason=" + reason);
+                    return;
+                }
+                foreach (var state in new List<ActiveComboState>(ActiveRuns.Values))
+                    FinishState(f, state, reason, _lastSimRaw);
+            }
+            catch (Exception ex) { Write("session cleanup ERROR " + ex.Message); }
+            finally
+            {
+                ActiveRuns.Clear();
+                CooldownEnds.Clear();
+                HiddenEntities.Clear();
+                _session = null;
+                _lastSimRaw = 0;
             }
         }
 
@@ -292,15 +365,31 @@ namespace EchoCombo
             var entity = state.Entity;
             bool alive = entity.IsValid && AiUtils.ExistsAlive(f, entity);
             bool executingCurrent = false;
+            ActionComponent* ac = null;
             if (alive && state.ActiveActionGuid != 0)
             {
-                var ac = GetActions(f, entity);
+                ac = GetActions(f, entity);
                 var data = Asset<ActionData>(f, state.ActiveActionGuid);
                 if (ac != null && data != null)
                     executingCurrent = ac->IsExecutingAction(f, data);
             }
 
             var cmd = state.Run.Tick(nowRaw, alive, executingCurrent);
+            try
+            {
+                if (cmd.AbortCurrent) ac->Abort(f, ActionComponent.ActionLayer);
+                ApplyCommand(f, state, cmd, nowRaw);
+            }
+            catch
+            {
+                // Tick already advanced. Never replay a half-applied hide, teleport or attack.
+                FinishState(f, state, "command failed", nowRaw);
+                throw;
+            }
+        }
+
+        private static void ApplyCommand(Frame f, ActiveComboState state, RunAction cmd, long nowRaw)
+        {
             switch (cmd.Command)
             {
                 case RunCommandKind.Wait:
@@ -319,7 +408,7 @@ namespace EchoCombo
                     if (cmd.ActionGuid != 0)
                     {
                         ExecuteFollowUpMove(f, state, cmd.ActionGuid, cmd.StartRaw, nowRaw);
-                        if (ActiveRuns.ContainsKey(entity.Raw))
+                        if (ActiveRuns.ContainsKey(state.Entity.Raw))
                             RestoreAiDisabled(f, state);
                     }
                     else if (cmd.Reason != null)
@@ -347,10 +436,8 @@ namespace EchoCombo
                 state.SavedTarget = latestTarget;
 
             var ac = GetActions(f, entity);
-            if (ac != null)
+            if (ac != null && ac->BlockActionExecution.Value == 0)
             {
-                try { ac->Abort(f, ActionComponent.ActionLayer); }
-                catch (Exception ex) { Write("abort warning entity=" + entity.Raw + " " + ex.GetType().Name + ": " + ex.Message); }
                 state.SavedBlockActions = ac->BlockActionExecution;
                 ac->BlockActionExecution = new QBoolean { Value = 1 };
             }
@@ -360,11 +447,15 @@ namespace EchoCombo
             bool aiPaused = false;
             try
             {
-                var ai = GetAiController(f, entity, state, out var aiPath);
-                if (ai != null)
+                var ai = GetAiController(f, entity, out var host, out var aiPath);
+                if (ai != null && host.IsValid)
                 {
-                    state.SavedAiDisabled = ai->IsDisabled;
-                    ai->IsDisabled = enabled;
+                    if (ai->IsDisabled.Value == 0)
+                    {
+                        state.AiHost = host;
+                        state.SavedAiDisabled = ai->IsDisabled;
+                        ai->IsDisabled = enabled;
+                    }
                     aiPaused = true;
                 }
                 else Write("ai-pause unavailable entity=" + entity.Raw + " why=" + aiPath);
@@ -377,7 +468,7 @@ namespace EchoCombo
                 if (EntityRefExtensions.Has<DamageResolverComponent>(entity, f))
                 {
                     var dmg = EntityRefExtensions.Get<DamageResolverComponent>(entity, f);
-                    if (dmg != null) { state.SavedIgnoreDamage = dmg->IgnoreDamage; dmg->IgnoreDamage = enabled; }
+                    if (dmg != null && dmg->IgnoreDamage.Value == 0) { state.SavedIgnoreDamage = dmg->IgnoreDamage; dmg->IgnoreDamage = enabled; }
                 }
             }
             catch (Exception ex) { Write("immunity warning entity=" + entity.Raw + " " + ex.GetType().Name); }
@@ -388,7 +479,7 @@ namespace EchoCombo
                 if (EntityRefExtensions.Has<CharacterControllerComponent>(entity, f))
                 {
                     var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
-                    if (cc != null) { state.SavedCcEnabled = cc->Enabled; cc->Enabled = false; }
+                    if (cc != null && cc->Enabled) { cc->Enabled = false; state.SavedCcEnabled = true; }
                 }
             }
             catch (Exception ex) { Write("cc-disable warning entity=" + entity.Raw + " " + ex.GetType().Name); }
@@ -430,44 +521,18 @@ namespace EchoCombo
                 tf->RawPosition = MakeVec3Raw(state.VanishXRaw, state.VanishYRaw, state.VanishZRaw);
                 tf->SetHasDiscontinuousMovement();
             }
-            var ac = GetActions(f, state.Entity);
-            if (ac != null)
-                ac->BlockActionExecution = new QBoolean { Value = 1 };
+            if (state.SavedBlockActions.HasValue)
+            {
+                var ac = GetActions(f, state.Entity);
+                if (ac != null) ac->BlockActionExecution = new QBoolean { Value = 1 };
+            }
         }
 
         private static unsafe void ExitHiddenAndTeleport(Frame f, ActiveComboState state, ComboStep step, long nowRaw)
         {
             var entity = state.Entity;
             HiddenEntities.TryRemove(entity.Raw, out _);
-            RestoreBlockActions(f, state);
-
-            if (state.SavedCcEnabled.HasValue)
-            {
-                try
-                {
-                    if (EntityRefExtensions.Has<CharacterControllerComponent>(entity, f))
-                    {
-                        var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
-                        if (cc != null) cc->Enabled = state.SavedCcEnabled.Value;
-                    }
-                    state.SavedCcEnabled = null;
-                }
-                catch (Exception ex) { Write("restore-cc warning entity=" + entity.Raw + " " + ex.GetType().Name); }
-            }
-
-            if (state.SavedIgnoreDamage.HasValue)
-            {
-                try
-                {
-                    if (EntityRefExtensions.Has<DamageResolverComponent>(entity, f))
-                    {
-                        var dmg = EntityRefExtensions.Get<DamageResolverComponent>(entity, f);
-                        if (dmg != null) dmg->IgnoreDamage = state.SavedIgnoreDamage.Value;
-                    }
-                    state.SavedIgnoreDamage = null;
-                }
-                catch (Exception ex) { Write("restore-immunity warning entity=" + entity.Raw + " " + ex.GetType().Name); }
-            }
+            RestoreHiddenFlags(f, state);
 
             var tf = GetTransform(f, entity);
             if (tf == null || step == null) return;
@@ -548,7 +613,6 @@ namespace EchoCombo
                 return;
             }
 
-            ac->BlockActionExecution = new QBoolean { Value = 0 };
             var startTime = new FP { RawValue = startRaw };
             int result = ac->Execute(f, action, null, false, startTime, ActionComponent.ActionLayer, false, true, default);
             bool running = ac->IsExecutingAction(f, action);
@@ -563,36 +627,7 @@ namespace EchoCombo
         {
             var entity = state.Entity;
             HiddenEntities.TryRemove(entity.Raw, out _);
-            RestoreBlockActions(f, state);
-
-            if (state.SavedCcEnabled.HasValue)
-            {
-                try
-                {
-                    if (entity.IsValid && EntityRefExtensions.Has<CharacterControllerComponent>(entity, f))
-                    {
-                        var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
-                        if (cc != null) cc->Enabled = state.SavedCcEnabled.Value;
-                    }
-                }
-                catch (Exception ex) { Write("cleanup-cc warning entity=" + entity.Raw + " " + ex.GetType().Name); }
-                state.SavedCcEnabled = null;
-            }
-
-            if (state.SavedIgnoreDamage.HasValue)
-            {
-                try
-                {
-                    if (entity.IsValid && EntityRefExtensions.Has<DamageResolverComponent>(entity, f))
-                    {
-                        var dmg = EntityRefExtensions.Get<DamageResolverComponent>(entity, f);
-                        if (dmg != null) dmg->IgnoreDamage = state.SavedIgnoreDamage.Value;
-                    }
-                }
-                catch (Exception ex) { Write("cleanup-immunity warning entity=" + entity.Raw + " " + ex.GetType().Name); }
-                state.SavedIgnoreDamage = null;
-            }
-
+            RestoreHiddenFlags(f, state);
             RestoreAiDisabled(f, state);
 
             CooldownEnds[(entity.Raw, state.Rule.Index)] = nowRaw;
@@ -600,53 +635,62 @@ namespace EchoCombo
             Write("combo END entity=" + entity.Raw + " rule=" + state.Rule.Label + " reason=" + reason + " at=" + SecondsText(nowRaw));
         }
 
-        private static unsafe void RestoreBlockActions(Frame f, ActiveComboState state)
+        private static unsafe void RestoreHiddenFlags(Frame f, ActiveComboState state)
         {
-            if (!state.SavedBlockActions.HasValue) return;
-            try
+            var entity = state.Entity;
+            Restore("block", entity, ref state.SavedBlockActions, value =>
             {
-                var ac = GetActions(f, state.Entity);
-                if (ac != null) ac->BlockActionExecution = state.SavedBlockActions.Value;
-            }
-            catch (Exception ex) { Write("cleanup-block warning entity=" + state.Entity.Raw + " " + ex.GetType().Name); }
-            state.SavedBlockActions = null;
+                var ac = GetActions(f, entity);
+                if (ac != null) ac->BlockActionExecution = value;
+            });
+            Restore("cc", entity, ref state.SavedCcEnabled, value =>
+            {
+                if (!EntityRefExtensions.Has<CharacterControllerComponent>(entity, f)) return;
+                var cc = EntityRefExtensions.Get<CharacterControllerComponent>(entity, f);
+                if (cc != null) cc->Enabled = value;
+            });
+            Restore("immunity", entity, ref state.SavedIgnoreDamage, value =>
+            {
+                if (!EntityRefExtensions.Has<DamageResolverComponent>(entity, f)) return;
+                var dmg = EntityRefExtensions.Get<DamageResolverComponent>(entity, f);
+                if (dmg != null) dmg->IgnoreDamage = value;
+            });
+        }
+
+        private static void Restore<T>(string flag, EntityRef entity, ref T? saved, Action<T> restore) where T : struct
+        {
+            try { EchoComboPolicy.RestoreSaved(ref saved, restore); }
+            catch (Exception ex) { Write("cleanup-" + flag + " warning entity=" + entity.Raw + " " + ex.Message); }
         }
 
         private static unsafe void RestoreAiDisabled(Frame f, ActiveComboState state)
         {
-            if (!state.SavedAiDisabled.HasValue) return;
-            try
+            var host = state.AiHost;
+            Restore("ai", host, ref state.SavedAiDisabled, value =>
             {
-                var ai = GetAiController(f, state.Entity, state, out var aiPath);
-                if (ai != null) ai->IsDisabled = state.SavedAiDisabled.Value;
-                else Write("cleanup-ai warning entity=" + state.Entity.Raw + " controller lost why=" + aiPath);
-            }
-            catch (Exception ex) { Write("cleanup-ai warning entity=" + state.Entity.Raw + " " + ex.GetType().Name); }
-            state.SavedAiDisabled = null;
+                if (!EntityRefExtensions.Has<AiControllerComponent>(host, f)) return;
+                var ai = EntityRefExtensions.Get<AiControllerComponent>(host, f);
+                if (ai != null) ai->IsDisabled = value;
+            });
         }
 
-        private static unsafe bool IsEligibleEchoKnight(Frame f, EntityRef entity, out long npcGuid, out bool isMinion)
+        private static unsafe bool IsEligibleEchoKnight(Frame f, EntityRef entity, out long npcGuid)
         {
             npcGuid = 0;
-            isMinion = false;
             if (!EntityRefExtensions.Has<NpcAttachmentComponent>(entity, f)) return false;
             var npc = EntityRefExtensions.Get<NpcAttachmentComponent>(entity, f);
             if (npc == null || npc->NpcData.IsDefault) return false;
             npcGuid = npc->NpcData.Get(f)?.Guid.Value ?? 0;
             if (!EchoComboPolicy.IsEchoKnightNpc(npcGuid)) return false;
 
-            isMinion = EntityRefExtensions.Has<RaisedMinionComponent>(entity, f);
-            if (isMinion && !_allowMinions) return false;
-            return true;
+            return !EntityRefExtensions.Has<RaisedMinionComponent>(entity, f);
         }
 
         // Bosses keep AiControllerComponent on a separate controller entity; the pawn only holds
         // PawnComponent.ControllerRef (this is what AiUtils.TryGetAiControllerComponentFromPawn reads natively).
-        private static unsafe AiControllerComponent* GetAiController(Frame f, EntityRef entity, ActiveComboState state)
-            => GetAiController(f, entity, state, out _);
-
-        private static unsafe AiControllerComponent* GetAiController(Frame f, EntityRef entity, ActiveComboState state, out string path)
+        private static unsafe AiControllerComponent* GetAiController(Frame f, EntityRef entity, out EntityRef host, out string path)
         {
+            host = default;
             var notes = new List<string>(3);
             try
             {
@@ -661,6 +705,7 @@ namespace EchoCombo
                         var ai = EntityRefExtensions.Get<AiControllerComponent>(controller, f);
                         if (ai != null)
                         {
+                            host = controller;
                             path = "pawn.controller=" + controller.Raw;
                             return ai;
                         }
@@ -678,6 +723,7 @@ namespace EchoCombo
                     var ai = EntityRefExtensions.Get<AiControllerComponent>(entity, f);
                     if (ai != null)
                     {
+                        host = entity;
                         path = "self";
                         return ai;
                     }
@@ -690,7 +736,8 @@ namespace EchoCombo
             {
                 if (AiUtils.TryGetAiControllerComponentFromPawn(f, entity, out var pawnAi) && pawnAi != null)
                 {
-                    path = "aiutils";
+                    // Safe to read for targeting, but not to pause without a known restore host.
+                    path = "aiutils (unknown host)";
                     return pawnAi;
                 }
                 notes.Add("aiutilsFalse");
@@ -713,7 +760,7 @@ namespace EchoCombo
 
             try
             {
-                var ai = GetAiController(f, entity, state);
+                var ai = GetAiController(f, entity, out _, out _);
                 if (ai != null && ai->AttackTargetRef.IsValid)
                 {
                     target = ai->AttackTargetRef;
@@ -805,17 +852,19 @@ namespace EchoCombo
 
                         if (existing != null) RestoreViewState(existing);
                         var hv = new HiddenViewState { ViewPtr = view.Pointer };
-                        var renderers = view.gameObject.GetComponentsInChildren<Renderer>(true);
-                        if (renderers != null)
-                        {
-                            foreach (var r in renderers)
-                            {
-                                if (r == null || !r.enabled) continue;
-                                r.enabled = false;
-                                hv.Renderers.Add(r);
-                            }
-                        }
                         HiddenViews[raw] = hv;
+                        try
+                        {
+                            var renderers = view.gameObject.GetComponentsInChildren<Renderer>(true);
+                            if (renderers != null)
+                                EchoComboPolicy.HideEnabled(renderers, hv.Renderers, r => r != null && r.enabled, r => r.enabled = false);
+                        }
+                        catch
+                        {
+                            RestoreViewState(hv);
+                            HiddenViews.Remove(raw);
+                            throw;
+                        }
                     }
                 }
             }

@@ -80,7 +80,8 @@ namespace EchoCombo
         long ActionGuid,
         long StartRaw,
         ComboStep BlinkInStep,
-        string Reason);
+        string Reason,
+        bool AbortCurrent = false);
 
     internal sealed class EchoComboRun
     {
@@ -122,7 +123,7 @@ namespace EchoCombo
                 {
                     if (elapsed >= step.PlayDurationRaw)
                     {
-                        return AdvanceFrom(nowRaw);
+                        return AdvanceFrom(nowRaw) with { AbortCurrent = executingOpenerOrFollowup };
                     }
                     // After brief 0.15s grace, if the opener was parried/aborted externally, cancel cleanly.
                     if (elapsed >= EchoComboPolicy.OpenerGraceRaw && !executingOpenerOrFollowup)
@@ -196,9 +197,7 @@ namespace EchoCombo
                     }
                     if (elapsed >= step.PlayDurationRaw)
                     {
-                        if (_index + 1 < _rule.Steps.Length)
-                            return AdvanceFrom(nowRaw);
-                        return Finish("done");
+                        return AdvanceFrom(nowRaw) with { AbortCurrent = executingOpenerOrFollowup };
                     }
                     if (elapsed >= EchoComboPolicy.FollowUpGraceRaw && !executingOpenerOrFollowup)
                     {
@@ -287,6 +286,25 @@ namespace EchoCombo
 
     internal static class EchoComboPolicy
     {
+        internal static bool AllowsSimulation(bool? offline) => offline == true;
+
+        internal static void RestoreSaved<T>(ref T? saved, Action<T> restore) where T : struct
+        {
+            if (!saved.HasValue) return;
+            restore(saved.Value);
+            saved = null;
+        }
+
+        internal static void HideEnabled<T>(IEnumerable<T> items, List<T> changed, Func<T, bool> enabled, Action<T> disable)
+        {
+            foreach (var item in items)
+            {
+                if (!enabled(item)) continue;
+                disable(item);
+                changed.Add(item);
+            }
+        }
+
         internal const string ConfigFileName = "NRFWEchoCombos.json";
         internal const string LogFileName = "NRFWEchoCombo.log";
         internal const int MaxNodesPerCombo = 16;
