@@ -12,6 +12,7 @@ namespace CrucibleUnlock
     internal static class EnemyRestorationActionViewBridge
     {
         private static readonly HashSet<string> LoggedBridges = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly HashSet<string> LoggedMisses = new HashSet<string>(StringComparer.Ordinal);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static ActionView TryResolve(EntityView owner, ActionData action, EnemyRestorationCatalog catalog)
@@ -26,7 +27,17 @@ namespace CrucibleUnlock
                 return null;
             var map = owner.m_actionViewMap;
             if (map == null || !map.TryGetValue(new AssetGuid { Value = sourceGuid }, out var view) || view == null)
+            {
+                try
+                {
+                    if (LoggedMisses.Add(profile.Key + ":" + clonedGuid))
+                        TrialRepairLog.Write("[enemy-animation] ACTION VIEW BRIDGE MISS profile=" + profile.Key +
+                            "; cloned=" + clonedGuid + "; source=" + sourceGuid + "; entity=" + owner.EntityRef.Raw +
+                            "; map=" + (map == null ? "null" : "count=" + map.Count));
+                }
+                catch { }
                 return null;
+            }
             try
             {
                 if (LoggedBridges.Add(profile.Key + ":" + clonedGuid))
@@ -53,6 +64,7 @@ namespace CrucibleUnlock
         public static void StopWithoutUnityReads()
         {
             LoggedBridges.Clear();
+            LoggedMisses.Clear();
         }
     }
 }
