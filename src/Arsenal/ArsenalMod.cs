@@ -256,6 +256,7 @@ namespace Arsenal
                 ++ok;
             }
             Write("shield-runes prefix patched=" + ok + "/" + ArsenalCatalog.ShieldRunes.Length);
+            ArsenalActionRepair.PatchGreatshieldActionTimelines(f);
         }
 
         private static void SyncShieldRuneData(Frame f)
@@ -830,6 +831,7 @@ namespace Arsenal
                 Write("ERROR[" + stage + "] " + e.GetType().Name + ": " + e.Message);
         }
 
+        internal static void WriteLog(string line) => Write(line);
         private static void Write(string line) =>
             PendingLogs.Enqueue("[" + DateTime.UtcNow.ToString("HH:mm:ss.fff") + "] " + line);
 
