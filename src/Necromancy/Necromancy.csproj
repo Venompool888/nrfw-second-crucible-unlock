@@ -2,8 +2,8 @@
   <!-- 死灵起尸恢复插件：独立 DLL，不依赖 CrucibleUnlock。 -->
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework><PlatformTarget>x64</PlatformTarget>
-    <AssemblyName>NRFWNecromancy</AssemblyName><RootNamespace>Necromancy</RootNamespace><Version>0.26.4-t074.3</Version>
-    <InformationalVersion>0.26.4-t074.3</InformationalVersion>
+    <AssemblyName>NRFWNecromancy</AssemblyName><RootNamespace>Necromancy</RootNamespace><Version>0.26.4-t110.1</Version>
+    <InformationalVersion>0.26.4-t110.1</InformationalVersion>
     <LangVersion>latest</LangVersion><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath><DebugType>none</DebugType>
   </PropertyGroup>
@@ -14,6 +14,7 @@
     <Compile Include="../Shared/ExcavationModeGate.cs" />
     <Compile Include="../Shared/FrameWriteGate.cs" />
     <Compile Include="../Shared/ViewOwnership.cs" />
+    <Compile Include="../Shared/ArmamentPublication.cs" />
     <Compile Include="../Shared/ResolverViews.cs" />
     <Reference Include="UnityEngine.ImageConversionModule" Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')"><HintPath>../../vendor/generated/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
