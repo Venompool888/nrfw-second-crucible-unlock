@@ -4,18 +4,21 @@
 
 状态：待审批 → 待做 → 进行中 → 测试中 → 已合入 → 试玩验证通过；暂时放弃的工单放「搁置」，代码留在任务分支。审批通过前不动工。
 
-## 待审批（4）
+## 待审批（2）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-066](T-066.md) | [#102](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/102) | task | P1 | workflow | 统一安装流水线：整套安装、状态文件、并发保护、一条命令查「现在装的是什么」 |
-| [T-067](T-067.md) | [#103](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/103) | task | P1 | workflow | 构建标识统一：全部插件启动横幅打印线／分支／提交／脏标记；混装告警；修 playtest-ticket-check |
 | [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） |
 | [T-022](T-022.md) | [#37](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/37) | bug | P3 | necromancy | Boss 随从跟随的收尾：`IDLE-FOLLOW` 距离按编队算，减少兜底传送 |
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（2）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 分支 |
+|---|---|---|---|---|---|---|
+| [T-066](T-066.md) | [#102](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/102) | task | P1 | workflow | 统一安装流水线：两份游戏各装一条线、整套安装、状态文件、并发保护、一条命令看两边装的是什么 | `t/T-066-install-pipeline` |
+| [T-067](T-067.md) | [#103](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/103) | task | P1 | workflow | 构建标识统一：全部插件启动横幅打印线／分支／提交／脏标记；混装告警；修 playtest-ticket-check | `t/T-067-build-identity` |
 
 ## 测试中（0）
 
