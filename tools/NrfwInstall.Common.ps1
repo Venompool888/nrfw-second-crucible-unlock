@@ -359,10 +359,14 @@ function Get-NrfwWorktree([string]$Source) {
 }
 
 function Build-NrfwPlugins([string]$Worktree) {
-    $dotnet = Join-Path $Worktree '.dotnet/dotnet.exe'
-    if (-not [IO.File]::Exists($dotnet)) { $dotnet = 'dotnet' }
+    . (Join-Path $PSScriptRoot 'NrfwEnv.ps1')
+    $dotnet = Resolve-NrfwDotnet -Root $Worktree # Resolve before shortening PATH.
+    $oldPath = $env:PATH
+    $oldGlobalTools = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
     Push-Location -LiteralPath $Worktree
     try {
+        $env:PATH = Get-NrfwShortPath
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
         foreach ($project in Get-ChildItem -LiteralPath (Join-Path $Worktree 'src') -Recurse -Filter '*.csproj' -File) {
             if ($project.DirectoryName -match '[/\\](?:bin|obj)[/\\]') { continue }
             $xml = [xml](Get-Content -LiteralPath $project.FullName -Raw)
@@ -371,7 +375,11 @@ function Build-NrfwPlugins([string]$Worktree) {
             if ($LASTEXITCODE -ne 0) { throw "Build failed: $($project.Name)" }
             Get-Item -LiteralPath (Join-Path $project.DirectoryName "bin/Release/$assembly.dll")
         }
-    } finally { Pop-Location }
+    } finally {
+        $env:PATH = $oldPath
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = $oldGlobalTools
+        Pop-Location
+    }
 }
 
 function Get-NrfwWorktreeChanges([string]$Tree) {
@@ -401,9 +409,13 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
         }
     }
     if (-not $files.Count) { throw 'No plugin DLLs in the source set.' }
+    $rebuildHint = '构建时 PATH 过长可能导致 git 不可用。请确认 git 可用，用短 PATH 从目标源提交重新构建整套插件后再安装。'
     $dlls = @(foreach ($file in $files | Sort-Object Name) {
         $dll = Read-NrfwDll $file
         if (-not $dll -or -not (Test-NrfwPlugin $file.Name @() $dll)) { throw "Not an NRFW plugin build: $($file.Name)" }
+        if ($dll.commit -notmatch '^[a-f0-9]{7,64}$') {
+            throw "拒绝安装：$($file.Name) 的 GitCommit 无效（'$($dll.commit)'）。$rebuildHint"
+        }
         $dll
     })
     Assert-NrfwLine $Line $null $dlls
@@ -411,20 +423,27 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     if (-not $Source -and $branches.Count -eq 1) { $Source = $branches[0] }
     if (-not $Source -or $branches.Count -gt 1 -or ($branches.Count -eq 1 -and $branches[0] -cne $Source)) { throw 'DLL GitBranch values must match a single -Source.' }
     $sourceTip = & git -C $NrfwRepo rev-parse --verify --quiet --end-of-options "$Source^{commit}"
-    $commits = @($dlls.commit | Where-Object { $_ -and $_ -ne 'unknown' } | Sort-Object -Unique)
+    $commits = @($dlls.commit | Sort-Object -Unique)
     $identities = @(foreach ($commit in $commits) {
-        if ($commit -notmatch '^[a-f0-9]{7,64}$') { throw "Invalid GitCommit metadata: $commit" }
         $resolved = & git -C $NrfwRepo rev-parse --verify --quiet "$commit^{commit}"
-        if ($LASTEXITCODE -eq 0) { @{ id = $resolved; resolved = $true } }
-        else { @{ id = $commit; resolved = $false } }
+        if ($LASTEXITCODE -eq 0) { @{ id = $resolved; resolved = $true } } else { @{ id = $commit; resolved = $false } }
     })
-    $identityIds = @($identities.id | Sort-Object -Unique)
-    if ($identityIds.Count -gt 1) { throw 'Source set mixes different GitCommit values.' }
-    $identity = if (@($dlls | Where-Object { -not $_.commit -or $_.commit -eq 'unknown' }).Count) { 'unknown' } else { $identityIds[0] }
+    if (@($identities.id | Sort-Object -Unique).Count -gt 1) { throw "拒绝安装：插件来自不同的提交（$($commits -join ', ')）。$rebuildHint" }
+    $identity = $identities[0].id
     $evidence = $sourceTip
     $lineRef = $Source
-    if ($ArtifactsDir -and $identities.Count -and $identities[0].resolved) {
-        $evidence = $identities[0].id
+    if (-not $ArtifactsDir) {
+        # Built from the source worktree just now: the stamped commit must be exactly that worktree's HEAD
+        # (not "$Source^{commit}", which a tag of the same name could shadow).
+        $sourceTip = & git -C $tree rev-parse --verify --quiet HEAD
+        $evidence = $sourceTip
+        if (-not $sourceTip) { throw "拒绝安装：无法解析源 '$Source' 的提交，不能核对插件。请确认本地源分支存在后重试。" }
+        if (-not $identities[0].resolved -or $identity -ne $sourceTip) {
+            throw "拒绝安装：插件 GitCommit '$($commits[0])' 与源 '$Source' 的提交 '$sourceTip' 不匹配。$rebuildHint"
+        }
+    } elseif ($identities[0].resolved) {
+        # Prebuilt artifacts may come from an older commit of the branch (T-066 behaviour, kept).
+        $evidence = $identity
         if (-not $sourceTip) {
             Write-Warning "Source ref '$Source' not found; using artifact GitCommit $evidence."
             $lineRef = $evidence
@@ -436,9 +455,7 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
             } elseif ($LASTEXITCODE -ne 0) { throw "Could not compare artifact ancestry: $Source" }
         }
     } elseif (-not $sourceTip) { throw "Source ref '$Source' not found and no artifact GitCommit can be resolved." }
-    elseif ($ArtifactsDir -and $identityIds.Count) {
-        Write-Warning "Artifact GitCommit $($identityIds[0]) cannot be resolved; using '$Source' for ticket and line inference only."
-    }
+    else { Write-Warning "Artifact GitCommit $identity cannot be resolved; using '$Source' for ticket and line inference only." }
     if (@($dlls | Where-Object { $null -eq $_.line }).Count -and (Get-NrfwSourceLine $lineRef $evidence) -ne $Line) { throw "Source '$Source' does not belong to line '$Line' at $evidence." }
     if ($dlls.dirty -contains $true) { $dirty = $true }
     elseif ($null -eq $dirty -and $dlls.dirty -notcontains $null) { $dirty = $false }
