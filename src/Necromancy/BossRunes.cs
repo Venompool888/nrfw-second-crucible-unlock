@@ -193,7 +193,8 @@ namespace Necromancy
             internal readonly Dictionary<long, BossRune> Runes = new();
             internal BossCodexState Codex;
             internal ChestCodex ChestCodex;
-            internal readonly Dictionary<(ulong Entity, long Action), EntityRef> Spawns = new();
+            internal bool ReportedSpawnBlock;
+            internal readonly SpawnBatch<(ulong Entity, long Action), EntityRef> Spawns = new();
             internal readonly Dictionary<ulong, ActiveEntrance> Entrances = new();
             internal readonly List<(EntityRef Hero, long Action, long Start, EntranceRun Run)> PlayerCuts = new();
             internal int HeroFrames;
@@ -619,16 +620,16 @@ namespace Necromancy
             if (!IsPrivateBossAction(action.Value)) return;
             var session = _bossSession;
             var rune = BossAction(session, action.Value);
-            if (rune != null && (CanStartEntrance(session, rune.Rule.Entrance) || (rune.SpawnLogs < 3 && session.Spawns.Count < 64)))
-                session.Spawns[(entity.Raw, action.Value)] = entity;
+            if (rune == null || !_bossDistribution || Faults.Off("boss-tick")) return;
+            if (session.Spawns.Add((entity.Raw, action.Value), entity, CanStartEntrance(session, rune.Rule.Entrance) || rune.SpawnLogs < 3))
+                Write($"boss spawn batch full pending={session.Spawns.Count} limit={ResourceLifetime.SpawnLimit}");
         }
 
         private static unsafe void LogBossSpawns(Frame f, BossSession session)
         {
             if (session.Spawns.Count == 0) return;
             // Executing an entrance action can raise another spawn event; handle it on the next frame.
-            var spawns = session.Spawns.ToArray();
-            session.Spawns.Clear();
+            var spawns = session.Spawns.Drain();
             foreach (var spawn in spawns)
             {
                 var rune = BossAction(session, spawn.Key.Action);
@@ -651,7 +652,16 @@ namespace Necromancy
             {
                 var session = BossSessionFor(f);
                 if (session == null) return;
-                if (!_bossDistribution || Faults.Off("boss-tick") || !Nrfw.FrameWriteGate.Allows(f)) return;
+                int pending = session.Spawns.Count;
+                if (!session.Spawns.Allow(_bossDistribution && !Faults.Off("boss-tick") && Nrfw.FrameWriteGate.Allows(f)))
+                {
+                    if (!session.ReportedSpawnBlock)
+                    {
+                        session.ReportedSpawnBlock = true;
+                        Write($"boss spawn gate blocked discarded={pending} remaining={session.Spawns.Count}");
+                    }
+                    return;
+                }
                 LogBossSpawns(f, session);
                 if (_bossShop && !session.StockWritten) { StockEleanor(f, session, CoopShopRows(f)); session.StockWritten = true; }
                 TickChestCodex(f, session);

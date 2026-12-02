@@ -44,6 +44,7 @@ internal struct EntityRef { public ulong Raw; public bool IsValid => Raw != 0; }
 internal struct RaisedMinionComponent { public FP MaxDistanceBeforeTeleport, EnemySearchRadius, FollowStartDistance; }
 internal static unsafe class EntityRefExtensions
 {
+    public static bool ExistsAndNotPendingDestruction(EntityRef e, Frame f) => f.Raised;
     public static bool Has<T>(EntityRef e, Frame f) { ++f.Probes; if (e.Raw == 2) throw new Exception("injected component fault"); return f.Raised; }
     public static T* Get<T>(EntityRef e, Frame f) where T : unmanaged => (T*)f.Component;
 }

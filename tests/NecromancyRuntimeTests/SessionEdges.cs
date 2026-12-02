@@ -8,8 +8,9 @@ namespace Necromancy
     {
         private static bool _enabled = true;
         private static readonly RuntimeFaults Faults = new();
-        private static readonly Dictionary<ulong,long> SpacingRings = new(), Minions = new();
-        private static int teams, logs;
+        private static readonly Dictionary<ulong,long> SpacingRings = new();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<ulong,long> Minions = new();
+        private static int teams, logs, _lifetimeSeconds = 600;
         private static bool teamReady;
         private static void RememberRaisedDamageSource(Frame f, EntityRef e) { }
         private static bool SetMinionTeam(Frame f, EntityRef owner, EntityRef e) { ++teams; return teamReady; }
@@ -27,6 +28,8 @@ namespace Necromancy
             ResetEntityState(); f.Raised = true; f.Offline = false; f.TimeSinceStart.RawValue = 77; Tick();
             check(BeforeNpcDied(f,entity) && MinionBirth[1] == 77 && teams == 2, "raw reuse gets new birth; pending gate prevents team write");
             f.Offline = true; Tick(); check(teams == 3, "same raw team initialized in new session");
+            ResetEntityState(); _lifetimeSeconds = 0; Tick();
+            check(MinionBirth.Count == 0, "disabled lifetime never allocates birth records");
             f.BadVerified = true; int start = f.Reads; logs = 0;
             for (int i = 0; i < 1800; i++) Tick();
             check(f.Reads == start + 5 && logs == 2, "1800 bad verified frames isolated at formation entry");

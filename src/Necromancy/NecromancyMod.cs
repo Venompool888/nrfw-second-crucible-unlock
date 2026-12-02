@@ -145,15 +145,7 @@ namespace Necromancy
             _bossTextHooked = _bossEnabled = _roarEnabled = _visualsOn = false;
             _bossHarmony = null;
             _menuHookClock.Reset();
-            foreach (var row in TeleportWritten.Values)
-                try
-                {
-                    if (row.Asset.Guid.Value != row.Guid) continue;
-                    var d = row.Asset.MaxDistanceBeforeTeleport;
-                    if (d.RawValue == row.Scaled) { d.RawValue = row.Original; row.Asset.MaxDistanceBeforeTeleport = d; }
-                }
-                catch (Exception e) { Error("retire-distance", e); }
-            TeleportWritten.Clear();
+            RetireTeleportDistances("unload");
             Nrfw.FrameWriteGate.RetireStock(Write);
             _bossSession = null;
             SaveBossGrants();
@@ -242,6 +234,8 @@ namespace Necromancy
                 if (!_enabled || __result == null) return;
                 MarkWorldSimulationStarted();
                 ResetCoopSession();
+                RetireTeleportDistances("new-world");
+                _lastSweep = _sweepLogs = 0;
                 Interlocked.Increment(ref _generation);
                 _heroBinding = null;
                 Interlocked.Exchange(ref _heroRaw, 0);
@@ -249,7 +243,9 @@ namespace Necromancy
                 MinionLandingCorrections.Clear(); _simFrame = null; _stuckHoldOff = false;
                 _sinkLines = _sinkCorrectionLines = 0; _sinkFailed = _sinkCorrectionFailed = _minionLandingFailed = false;
                 _reactions = _loadedReactions;
-                SinkSamples.Clear(); SinkCorrectionSamples.Clear(); LastTeleportLog.Clear(); NoNavLogged.Clear(); RoarTraces.Clear();
+                SinkSamples.Clear(); SinkCorrectionSamples.Clear(); RoarTraces.Clear();
+                lock (LastTeleportLog) LastTeleportLog.Clear();
+                lock (NoNavLogged) { NoNavLogged.Clear(); GuardLogged.Clear(); }
                 SummonWritten.Clear(); SummonSkipLogged.Clear(); _lastRosterRaw = _rosterSample = 0; _lastRoster = ""; _rosterOff = false;
                 Write("minion session generation=" + _generation + " entity and restore queues reset");
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -316,9 +312,12 @@ namespace Necromancy
         private static void AfterEndOfFrame(Frame __0)
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
+            try { if (!_enabled || Faults.Off("end-verified") || __0 == null || !__0.IsVerified) return; }
+            catch (Exception e) { Error("end-verified", e); return; }
+            try { SweepMinionState(__0); } catch (Exception e) { Error("minion-sweep", e); }
             try
             {
-                if (!_enabled || Faults.Off("end-of-frame") || __0 == null || !__0.IsVerified) return;
+                if (Faults.Off("end-of-frame")) return;
                 EnsureEnabled(__0);
                 bool coopSafe = CoopSafe(__0);
                 if (_grantRequested && !_grantFailed && !_grantDone && Nrfw.FrameWriteGate.Allows(__0) &&
@@ -535,6 +534,7 @@ namespace Necromancy
         private sealed record VisualEffectBinding(Il2CppMoon.Forsaken.EntityView View, UnityEngine.Component Component, int ComponentId, bool Owned)
         {
             internal readonly int ViewId = View.GetInstanceID();
+            internal readonly IntPtr EffectPointer = Component.Pointer;
         }
         private static readonly Dictionary<ulong, VisualEffectBinding> AddedEffects = new();
         private static readonly Dictionary<int, UnityEngine.Component> OwnedEffects = new();
@@ -811,7 +811,11 @@ namespace Necromancy
                         }
                     }
                 }
-                else AddedEffects.Remove(minion);
+                else
+                {
+                    AddedEffects.Remove(minion);
+                    TintAttempts.Remove(entry.EffectPointer); TintSuccesses.Remove(entry.EffectPointer);
+                }
                 if (++_visualLogs <= 150)
                     Write("tint DETACHED entity=" + minion + " reason=" + reason + " owned=" + entry.Owned +
                           " componentId=" + entry.ComponentId);
@@ -1065,6 +1069,8 @@ namespace Necromancy
 
         // Writes the default table when the file is missing, then (re)loads it when it changed. A file that cannot be
         // used as a whole falls back to the built-in default rule so T-012's behaviour stays; bad rules are skipped.
+        private static readonly ReadFailureBudget ReactionReads = new();
+
         private static void LoadReactions(bool force)
         {
             if (_reactionsPath == null) return;
@@ -1074,14 +1080,16 @@ namespace Necromancy
             {
                 if (!File.Exists(_reactionsPath))
                 {
-                    if (NecromancyPolicy.RoarAssetGuid(_seedGesture) == null || NecromancyPolicy.RoarAssetGuid(_seedAction) == null)
+                    if (ReactionReads.Attempts == 0 && (NecromancyPolicy.RoarAssetGuid(_seedGesture) == null || NecromancyPolicy.RoarAssetGuid(_seedAction) == null))
                         Write("reactions: roar_gesture/roar_action keywords are not supported (runtime asset paths are empty); seeding with GUIDs");
                     File.WriteAllText(_reactionsPath, GestureReactions.DefaultJson(gesture, action));
                     Write("reactions: wrote default table " + GestureReactions.FileName + " (gesture " + gesture + " -> action " + action + ")");
                 }
                 var stamp = File.GetLastWriteTimeUtc(_reactionsPath);
-                if (!force && stamp == _reactionsStamp && _loadedReactions != null) return;
+                if (!force && ReactionReads.Attempts == 0 && stamp == _reactionsStamp && _loadedReactions != null) return;
                 string text = File.ReadAllText(_reactionsPath);
+                int failures = ReactionReads.Recover();
+                if (failures > 0) Write($"reactions read RECOVERED failures={failures}");
                 // Record the stamp only after a successful read, so a file locked by an editor is retried next session.
                 _reactionsStamp = stamp;
                 var table = GestureReactions.Parse(text, out string fileError);
@@ -1103,7 +1111,9 @@ namespace Necromancy
             {
                 bool had = _loadedReactions != null;
                 _loadedReactions ??= GestureReactions.Default(gesture, action);
-                Write("reactions load FAILED " + e.GetType().Name + ": " + e.Message + (had ? "; keeping the current table" : "; using the built-in Warrick rule"));
+                bool sample = ReactionReads.Failed();
+                _nextReactionCheck = Environment.TickCount64 + ReactionReads.DelayMs;
+                if (sample) Write($"reactions load FAILED {e.GetType().Name} attempt={ReactionReads.Attempts}/{ResourceLifetime.FailureSamples} retryMs={ReactionReads.DelayMs} keepingPrevious={had}");
             }
         }
 
@@ -1384,7 +1394,6 @@ namespace Necromancy
         // Every minion comes from RaiseMinionActionData.Execute, so scaling the asset there (and in CanRaiseNearby)
         // covers all of them. Written values are remembered per asset so a reused asset is never scaled twice, and a
         // reloaded asset (back at the shipped value) is scaled again.
-        private static readonly Dictionary<IntPtr, (RaiseMinionActionData Asset, long Guid, long Original, long Scaled)> TeleportWritten = new();
         private static float _teleportMultiplier = NecromancyPolicy.DefaultTeleportDistanceMultiplier;
 
         private static bool _stuckTeleportInCombat, _heightTeleportInRange;
@@ -1641,7 +1650,7 @@ namespace Necromancy
                 if (_trackerComponentIndex < 0 && !ResolveNavComponentIndices(f, minion)) return;
                 if (!f.Has(minion, _trackerComponentIndex))
                 {
-                    if (verified && BossNavMissing.Add(minion.Raw) && Interlocked.Increment(ref _bossNavLogs) <= 200)
+                    if (verified && _bossNavLogs < 200 && BossNavMissing.Add(minion.Raw) && Interlocked.Increment(ref _bossNavLogs) <= 200)
                         Write("minion NAV no NavMeshTrackerComponent entity=" + NecromancyPolicy.EntityLabel(minion.Raw) + " A=" + BossId(action));
                     return;
                 }
@@ -1649,7 +1658,7 @@ namespace Necromancy
                 if (tracker == null) return;
                 bool was = tracker->NavMeshDynamicSearch.Value != 0;
                 if (!was) tracker->NavMeshDynamicSearch.Value = 1;
-                if (!verified) return;
+                if (!verified || _bossNavLogs >= 200) return;
                 int nav = f.Has(minion, _useNavComponentIndex) ? *(int*)f.GetPointer(minion, _useNavComponentIndex) : 0;
                 bool known = BossNavIndex.TryGetValue(minion.Raw, out int old);
                 BossNavIndex[minion.Raw] = nav;
@@ -2124,7 +2133,7 @@ namespace Necromancy
                     PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
                 TrackBossSpawn(__0, __2);
             }
-            catch (Exception e) { Write("spawn-register ERROR " + e.GetType().Name + ": " + e.Message); }
+            catch (Exception e) { Error("spawn-register", e); }
         }
 
         private static void RetryMinionProfiles(Frame frame)
@@ -2253,6 +2262,7 @@ namespace Necromancy
                 long now = Environment.TickCount64;
                 lock (LastTeleportLog)
                 {
+                    if (_teleportLogs >= 400) return;
                     if (LastTeleportLog.TryGetValue(__0.Raw, out long last) && now - last < 1000) return;
                     LastTeleportLog[__0.Raw] = now;
                 }
@@ -2330,6 +2340,7 @@ namespace Necromancy
             {
                 FirstHit(ref _raiseDataHit, nameof(BeforeRaiseData));
                 if (!_enabled || Faults.Off("teleport-distance") || __instance == null || !Nrfw.FrameWriteGate.Allows(__0)) return true;
+                SelectDistanceContext(__0.InstanceDataStorage.Pointer, __0.Context.ResourceManager.Pointer);
                 // Boss rune actions keep their own summon target; they still get the teleport-distance multiplier below.
                 if (!IsPrivateBossAction(__instance.Guid.Value)) try { ApplySummon(__0, __instance); } catch (Exception e) { Error("summon", e); }
                 var d = __instance.MaxDistanceBeforeTeleport;
@@ -2382,12 +2393,11 @@ namespace Necromancy
             if (now - _rosterSample < (5L << 16) && now >= _rosterSample) return;
             _rosterSample = now;
             var parts = new List<string>();
-            foreach (var pair in MinionBirth)
+            foreach (var pair in f.GetComponentIterator<RaisedMinionComponent>())
             {
-                var minion = new EntityRef { Raw = pair.Key };
-                if (!EntityRefExtensions.Has<RaisedMinionComponent>(minion, f)) continue;
+                var minion = pair.Entity;
                 bool nav = EntityRefExtensions.Has<UseNavDataComponent>(minion, f);
-                parts.Add(NecromancyPolicy.EntityLabel(pair.Key) + (nav ? "" : "(NO-NAV)"));
+                parts.Add(NecromancyPolicy.EntityLabel(minion.Raw) + (nav ? "" : "(NO-NAV)"));
             }
             parts.Sort(StringComparer.Ordinal);
             string roster = string.Join(" ", parts);
@@ -2403,7 +2413,7 @@ namespace Necromancy
         // skip SearchPath for an agent without UseNavDataComponent (the entity simply gets no new path this frame;
         // NavMeshTrackerSystem adds the component once it stands on an active navmesh). The probe on
         // ResolveNavDataAttachment stays read-only and catches any other caller that still reaches the throw.
-        private static readonly HashSet<ulong> NoNavLogged = new();
+        private static readonly HashSet<ulong> NoNavLogged = new(), GuardLogged = new();
         private static int _noNavCount, _guardCount, _navHookErrors;
 
         private static bool BeforeSearchPath(Frame __0, EntityRef __1)
@@ -2444,14 +2454,18 @@ namespace Necromancy
 
         private static void LogNoNav(Frame f, EntityRef e, string what, int n)
         {
-            bool first;
-            lock (NoNavLogged) first = NoNavLogged.Add(e.Raw ^ (ulong)what.Length);
-            if (!first) { if (n % 500 == 0) Write(what + " count=" + n); return; }
+            int samples;
+            lock (NoNavLogged)
+            {
+                var site = what == "GUARD skipped SearchPath" ? GuardLogged : NoNavLogged;
+                if (!ResourceLifetime.Sample(site, e.Raw)) return;
+                samples = site.Count;
+            }
             bool minion = EntityRefExtensions.Has<RaisedMinionComponent>(e, f);
             bool corpse = EntityRefExtensions.Has<CorpseMarkerComponent>(e, f);
             Write(what + " entity=" + e.Raw + " " + NecromancyPolicy.EntityLabel(e.Raw) + " minion=" + minion + " corpseMarker=" + corpse +
                   " knownMinion=" + MinionBirth.ContainsKey(e.Raw) + " expired=" + Expired.Contains(e.Raw) + " seenAsMinion=" + Minions.ContainsKey(e.Raw) +
-                  " verified=" + f.IsVerified + " count=" + n);
+                  " verified=" + f.IsVerified + " count=" + n + " samples=" + samples + "/" + ResourceLifetime.NavSamples);
         }
 
         private static void TickLifetime(Frame f)

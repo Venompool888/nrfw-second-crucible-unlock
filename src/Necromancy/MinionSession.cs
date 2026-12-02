@@ -27,7 +27,7 @@ public sealed partial class NecromancyMod
             Minions[__2.Raw] = Environment.TickCount64;
             if (!__0.IsVerified) return;
             RememberRaisedDamageSource(__0, __2);
-            if (!MinionBirth.ContainsKey(__2.Raw) && !Expired.Contains(__2.Raw)) MinionBirth[__2.Raw] = __0.TimeSinceStart.RawValue;
+            if (_lifetimeSeconds > 0 && !MinionBirth.ContainsKey(__2.Raw) && !Expired.Contains(__2.Raw)) MinionBirth[__2.Raw] = __0.TimeSinceStart.RawValue;
             if (!TeamChecked.Contains(__2.Raw) && Nrfw.FrameWriteGate.Allows(__0) && SetMinionTeam(__0, __1, __2)) TeamChecked.Add(__2.Raw);
         }
         catch (Exception e) { Error("formation-slot", e); }
