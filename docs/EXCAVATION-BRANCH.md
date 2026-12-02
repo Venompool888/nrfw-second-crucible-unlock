@@ -1,5 +1,7 @@
 # `excavation` 分支说明（永久独立挖掘与复原分支）
 
+> **2026-12-02 两线独立（T-069）**：`excavation` 是独立主干，不再与 `main` 同步或合并；跨线带修复走「移植」工单。挖掘线工单分支用 `x/T-xxx-slug`，合测包 `combo/excavation-YYYYMMDD-n`，工单与看板放本主干 `docs/tickets/`。完整流程见 `docs/DEVELOPMENT-PROCESS.md`（与 main 同一份），AI 操作摘要见仓库根 `AGENTS.md`。安装与状态工具只在 `main` 维护，从主检出运行。
+
 ## 分支定位与边界
 
 - **永久独立长期分支**：`excavation` 基于 `main` 创建，用于汇总公测版（`public / 22928553`）全部挖掘与复原特性（共 17 个已过审工单：T-044～T-047、T-049～T-061）。
