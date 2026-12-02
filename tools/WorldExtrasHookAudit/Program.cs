@@ -131,7 +131,7 @@ void Check(bool ok, string label)
 }
 
 // 1. Audit every Harmony hook target declared in WorldExtrasPolicy.Hooks
-Check(WorldExtrasPolicy.Hooks.Length == 6, "6 declared Harmony hooks in WorldExtrasPolicy");
+Check(WorldExtrasPolicy.Hooks.Length == 8, "8 declared Harmony hooks in WorldExtrasPolicy");
 foreach (var h in WorldExtrasPolicy.Hooks)
 {
     int matches = methods.Count(m =>
@@ -159,6 +159,13 @@ foreach (var e in checkedEnums)
 // 4. Audit every game API call used by WhisperUpgradesModule and ItemCompendiumModule
 var apiCalls = new (string Type, string Name, string Return, bool Static, string[] Args)[]
 {
+    (SimCfg, "set_WhisperUpgrades", "Void", false, new[] { WhisperCfg }),
+    (WhisperCfg, ".ctor", "Void", false, Array.Empty<string>()),
+    (WhisperCfg, "set_RestEffects", "Void", false, new[] { Collections + "List`1<" + WhisperRest + ">" }),
+    (WhisperCfg, "get_GlobalItemValueMultiplier", FP, false, Array.Empty<string>()),
+    (WhisperCfg, "set_GlobalItemValueMultiplier", "Void", false, new[] { FP }),
+    ("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "get_Pointer", "System.IntPtr", false, Array.Empty<string>()),
     (SimCfg, "get_WhisperUpgrades", WhisperCfg, false, Array.Empty<string>()),
     (WhisperCfg, "get_ItemValueExpPerLevel", Arrays + "Il2CppStructArray`1<" + FP + ">", false, Array.Empty<string>()),
     (WhisperCfg, "set_ItemValueExpPerLevel", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + FP + ">" }),

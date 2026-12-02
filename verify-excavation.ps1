@@ -60,6 +60,7 @@ $tests = @(
     'tests/CrucibleRuntimeRegressionTests/CrucibleRuntimeRegressionTests.csproj',
     'tests/ThirdPersonTests/ThirdPersonTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
+    'tests/WorldExtrasRuntimeTests/WorldExtrasRuntimeTests.csproj',
     'tests/StealthTests/StealthTests.csproj',
     'tests/ArsenalTests/ArsenalTests.csproj',
     'tests/ArsenalRuntimeHarnessTests/ArsenalRuntimeHarnessTests.csproj',
