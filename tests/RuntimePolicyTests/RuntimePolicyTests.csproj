@@ -4,6 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\CrucibleUnlock\BowgunInputPolicy.cs" Link="BowgunInputPolicy.cs" />
@@ -26,5 +27,15 @@
     <Compile Include="..\..\src\CrucibleUnlock\MotionPresentationSnapshot.cs" Link="MotionPresentationSnapshot.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\MotionActionSnapshot.cs" Link="MotionActionSnapshot.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\WarrickPhase2TargetPolicy.cs" Link="WarrickPhase2TargetPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\FloorShufflerPolicy.cs" Link="FloorShufflerPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\OfferingGatePolicy.cs" Link="OfferingGatePolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\TrialFrameReadinessPolicy.cs" Link="TrialFrameReadinessPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\TrialReadinessSpecs.cs" Link="TrialReadinessSpecs.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationOwnerPolicy.cs" Link="EnemyRestorationOwnerPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\ThirdTrialFailurePolicy.cs" Link="ThirdTrialFailurePolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\ThirdTrialCatalog.cs" Link="ThirdTrialCatalog.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
+    <EmbeddedResource Include="..\..\research\enemy-restoration\bindings.json" LogicalName="NRFW.EnemyRestoration.Bindings.json" />
+    <EmbeddedResource Include="..\..\research\third-trial\rooms.json" LogicalName="NRFW.ThirdTrial.Rooms.json" />
   </ItemGroup>
 </Project>

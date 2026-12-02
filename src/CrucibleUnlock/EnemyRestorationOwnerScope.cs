@@ -47,25 +47,44 @@ namespace CrucibleUnlock
             var npcData = npcSlot.m_storage[npcIndex - 1]?.TryCast<NpcData>();
             if (viewData == null || npcData == null || viewData.Pointer == IntPtr.Zero || npcData.Pointer == IntPtr.Zero)
                 return false;
-            long viewGuid = viewData.Guid.Value;
-            long npcGuid = npcData.Guid.Value;
+            // T-043: read every value once, then match by GUID and content. The Frame's
+            // dynamic assets are rebuilt copies online and never pointer-equal storage.
+            var probe = new EnemyOwnerProbe
+            {
+                ViewGuid = viewData.Guid.Value,
+                NpcGuid = npcData.Guid.Value,
+                ViewIndex = viewIndex,
+                NpcIndex = npcIndex,
+                ViewPath = viewData.Path,
+                NpcPath = npcData.Path,
+                NpcHost = npcData.EntityDataAssetRef.Id.Value,
+                NpcController = npcData.ControllerDataAssetRef.Id.Value,
+                NpcTeam = npcData.TeamData.Id.Value
+            };
+            probe.ViewMapped = viewSlot.m_lookup.TryGetValue(probe.ViewGuid, out probe.MappedViewIndex);
+            probe.NpcMapped = npcSlot.m_lookup.TryGetValue(probe.NpcGuid, out probe.MappedNpcIndex);
+            var generic = npcData.TryCast<NpcGenericData>();
+            if (generic != null) { probe.HasGenericViewOverride = true; probe.GenericViewOverride = generic.ViewDataOverride.Id.Value; }
+            var humanoid = npcData.TryCast<NpcHumanoidEnemyData>();
+            if (humanoid != null) { probe.HasHumanoidViewOverride = true; probe.HumanoidViewOverride = humanoid.ViewDataOverride.Id.Value; }
+            var frameView = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = probe.ViewGuid })?.TryCast<EntityViewData>();
+            if (frameView != null) { probe.FrameViewPresent = true; probe.FrameViewGuid = frameView.Guid.Value; }
+            var frameNpc = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = probe.NpcGuid })?.TryCast<NpcData>();
+            if (frameNpc != null)
+            {
+                probe.FrameNpcPresent = true;
+                probe.FrameNpcGuid = frameNpc.Guid.Value;
+                probe.FrameNpcHost = frameNpc.EntityDataAssetRef.Id.Value;
+                probe.FrameNpcController = frameNpc.ControllerDataAssetRef.Id.Value;
+            }
             var candidates = catalog.Profiles;
             for (int i = 0; i < candidates.Length; ++i)
             {
                 var candidate = candidates[i];
-                if (candidate != null && candidate.Index == i && candidate.ViewGuid == viewGuid &&
-                    candidate.NpcGuid == npcGuid &&
-                    viewSlot.m_lookup.TryGetValue(viewGuid, out int mappedView) && mappedView == viewIndex &&
-                    npcSlot.m_lookup.TryGetValue(npcGuid, out int mappedNpc) && mappedNpc == npcIndex &&
-                    frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = viewGuid })?.Pointer == viewData.Pointer &&
-                    frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = npcGuid })?.Pointer == npcData.Pointer &&
-                    viewData.Path == candidate.Path("view") && npcData.Path == candidate.Path("npc") &&
-                    npcData.EntityDataAssetRef.Id.Value == candidate.HostGuid &&
-                    npcData.ControllerDataAssetRef.Id.Value == candidate.ControllerGuid &&
-                    (candidate.IsGeneric
-                        ? npcData.TryCast<NpcGenericData>()?.ViewDataOverride.Id.Value
-                        : npcData.TryCast<NpcHumanoidEnemyData>()?.ViewDataOverride.Id.Value) == candidate.ViewGuid &&
-                    npcData.TeamData.Id.Value == candidate.TeamGuid)
+                if (candidate != null && candidate.Index == i &&
+                    EnemyRestorationOwnerPolicy.Matches(probe, candidate.ViewGuid, candidate.NpcGuid,
+                        candidate.Path("view"), candidate.Path("npc"), candidate.HostGuid, candidate.ControllerGuid,
+                        candidate.TeamGuid, candidate.IsGeneric))
                 {
                     profile = candidate;
                     return true;

@@ -59,6 +59,54 @@ static class Program
         Publish(frame);
         return new WeakReference(frame.Context.ResourceManager);
     }
+    // T-043 review: a Unity view failure (PumpCurrentViews) must stop only the view side.
+    // The next game's simulation registration and view publication stay available, so a
+    // view problem on one peer can never close the third trial or skip its storage entries.
+    static void ViewFailureKeepsSimulation()
+    {
+        Check(TrialRepairLog.Messages.Any(m => m.Contains("VIEWS DISABLED") && m.Contains("presentation only")),
+            "T-043: view failure is logged as presentation-only");
+        var nextGame = new Frame();
+        bool registered = true;
+        try { EnemyRestorationRuntime.EnsureSimulationAssets(nextGame); }
+        catch (InvalidOperationException) { registered = false; }
+        Check(registered && nextGame.DynamicAssetDB.Assets.Count == 22,
+            "T-043: after a view failure the next game's simulation registration still runs (module not disabled)");
+        Check(!RejectsPublication(nextGame), "T-043: after a view failure simulation view publication still succeeds");
+        Check(!EnemyRestorationRuntime.CurrentViewsReady, "T-043: view readiness stays false after a view failure");
+    }
+
+    // T-043 review: the real spawn lookup applies the readiness predicate
+    // (TrialFrameReadinessPolicy.NpcAssetMismatch) under the OnInit-chosen options.
+    // Unity view state is not an input (views are failed and not ready here).
+    static void SpawnLookupUsesReadinessOptions(EnemyRestorationProfile[] profiles)
+    {
+        var p = profiles[3];
+        NpcData Npc(string path, long host) => new NpcData
+        {
+            Guid = new() { Value = p.NpcGuid }, Path = path,
+            EntityDataAssetRef = new() { Id = new() { Value = host } },
+            ControllerDataAssetRef = new() { Id = new() { Value = p.ControllerGuid } }
+        };
+        var frame = new Frame();
+        Check(!EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.Strict, out _), "T-043: absent Frame NPC is not resolved");
+        frame.DynamicAssetDB.Assets[p.NpcGuid] = Npc(p.Path("npc"), p.HostGuid);
+        Check(EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.Strict, out var npc) && npc.Id.Value == p.NpcGuid,
+            "T-043: content-equal Frame NPC resolves by GUID under strict");
+        Check(EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.WithoutPath, out npc) && npc.Id.Value == p.NpcGuid,
+            "T-043: content-equal Frame NPC resolves under without-path");
+        frame.DynamicAssetDB.Assets[p.NpcGuid] = Npc(null, p.HostGuid);
+        Check(!EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.Strict, out _),
+            "T-043: Path-less copy is rejected when the self-test kept Path (strict)");
+        Check(EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.WithoutPath, out npc) && npc.Id.Value == p.NpcGuid,
+            "T-043: Path-less copy is accepted when the self-test dropped Path, matching readiness");
+        frame.DynamicAssetDB.Assets[p.NpcGuid] = Npc(null, p.HostGuid + 1);
+        Check(!EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.WithoutPath, out _),
+            "T-043: a different host is rejected even without Path");
+        frame.DynamicAssetDB.Assets[p.NpcGuid] = new EntityViewData { Guid = new() { Value = p.NpcGuid }, Path = p.Path("npc") };
+        Check(!EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.WithoutPath, out _), "T-043: wrong asset type is rejected");
+        Check(!EnemyRestorationRuntime.TryGetNpc(frame, "unknown_profile", TrialContentOptions.WithoutPath, out _), "T-043: unknown key is rejected");
+    }
     static int Main(string[] args)
     {
         string source = args.Length == 0 ? "../../src/CrucibleUnlock/EnemyRestorationRuntime.cs" : args[0];
@@ -224,6 +272,11 @@ static class Program
         EnemyRestorationViews.ThrowEnsure = false;
         int reads = FakeRuntime.Reads.Unity; FakeRuntime.Reads.Forbidden = true;
         LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "Disabled pump performs no Unity reads");
+        FakeRuntime.Reads.Forbidden = false;
+        ViewFailureKeepsSimulation();
+        SpawnLookupUsesReadinessOptions(profiles);
+        reads = FakeRuntime.Reads.Unity; FakeRuntime.Reads.Forbidden = true;
+        LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "T-043: failed view pump stays stopped after simulation-side use");
         EnemyRestorationRuntime.StopWithoutUnityReads();
         LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "Explicit shutdown also performs no Unity reads");
         Check(EnemyRestorationKeeperWeaponViews.Stops == 2 && EnemyRestorationReactionViews.Stops == 2,

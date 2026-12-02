@@ -77,7 +77,9 @@ See the mod in action:
 
 ## Download and installation
 
-Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudioSync.dll` in `Mods`; add `NRFWNecromancy.dll` for the Necromancer. The core enables the accepted runtime behavior by default; no preference-file setup is needed. To change Boss trace quantity, edit only `boss_trace_drop_amount` in the existing `[CrucibleUnlock]` section. The setting accepts 0–1000, defaults to 300, and 0 means no target Boss traces drop.
+**Local test builds:** use [`tools/nrfw-install.ps1`](BUILD.md#local-test-installation), not the manual release steps below. The build guide covers creating, launching and refreshing the separate excavation copy.
+
+**Published release:** Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudioSync.dll` in `Mods`; add `NRFWNecromancy.dll` for the Necromancer. The core enables the accepted runtime behavior by default; no preference-file setup is needed. To change Boss trace quantity, edit only `boss_trace_drop_amount` in the existing `[CrucibleUnlock]` section. The setting accepts 0–1000, defaults to 300, and 0 means no target Boss traces drop.
 
 [![简体中文快速安装](media/install-quick-zh-CN.svg)](INSTALL-QUICK.zh-CN.md)
 [![English Quick Install](media/install-quick-en.svg)](INSTALL-QUICK.md)
@@ -97,11 +99,11 @@ Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudio
 
 ## Technical details and building
 
-The source under [`src/`](src/) holds the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.11.0** (mainline source including the 7-room dual-enemy 14-profile Third Crucible rework and T-038/T-039/T-040 fixes; latest tagged release is `0.11.0`), the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.26.4**.
+The source under [`src/`](src/) holds the Second/Third/Fourth Crucible core **`CrucibleUnlock` 0.11.3** (mainline source including the 7-room dual-enemy 14-profile Third Crucible rework and T-038/T-039/T-040/T-048/T-042/T-043 fixes; latest tagged release is `0.11.0`), the audio/input component **`NRFWBowgunAudioSync` 0.3.3**, and the standalone single-player Necromancer plugin **`NRFWNecromancy` 0.26.5**.
 
 - The Crucible core checks the **exact supported game build** (`22928553`) before installing runtime hooks.
 - Building requires MelonLoader references and game-specific generated IL2CPP interop assemblies from the supported game; `NRFWMods.sln` and `Directory.Build.props` unify solution builds across `src/`, `tests/`, and `tools/`.
-- `verify-local.ps1` builds all three plugins and runs the fast managed suites and PE metadata audits; `.github/workflows/ci.yml` runs all 24 pure-managed test suites under `tests/` (zero `vendor/` dependencies).
+- `verify-local.ps1` builds all three plugins, runs eight managed suites including a build-identity PE audit, runs the PowerShell playtest checker regression, and runs three hook/IL metadata audits. `.github/workflows/ci.yml` runs all 25 pure-managed suites and the PowerShell playtest checker regression under `tests/` (zero `vendor/` dependencies).
 - The game, MelonLoader binaries, and generated interop assemblies are **not included**.
 
 See **[BUILD.md](BUILD.md)** for local requirements, build commands, tests, and packaging.
