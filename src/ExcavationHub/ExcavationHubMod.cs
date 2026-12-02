@@ -51,6 +51,7 @@ namespace ExcavationHub
 
         // Shared simulation / main-thread state
         private static volatile bool _hubOpen;
+        private static volatile bool _hubUiFailed;
         private static long _suppressEscapeUntilTick;
         private static int _offlineState; // 0 = menu/unknown, 1 = offline safe, 2 = online read-only
         private static int _worldEntered; // 0 = not yet in world, 1 = entered world
@@ -123,6 +124,7 @@ namespace ExcavationHub
             try
             {
                 InstallHooks(_harmony);
+                ImguiCaptureBridge.Install(Write);
                 _enabled = true;
                 Write("installed " + HubPolicy.Version + "; hooks=" + HubPolicy.Hooks.Length + "/" + HubPolicy.Hooks.Length +
                       "; codex=" + ArchaeologyCodexCatalog.All.Length + " fragments; hotkey=" + _settings.HotkeyName);
@@ -155,8 +157,10 @@ namespace ExcavationHub
 
         public override void OnDeinitializeMelon()
         {
-            _hubOpen = false;
-            RestoreCursorIfSaved();
+            _hubUiFailed = false;
+            ForceHubClosedAndRestoreInput();
+            DestroyHubCanvasUi();
+            ImguiCaptureBridge.Uninstall();
             try { Registry.ReleaseAll(); } catch { }
 
             if (_harmony != null)
@@ -174,6 +178,13 @@ namespace ExcavationHub
         {
             if (!_enabled) return;
 
+            if (_hubUiFailed)
+            {
+                if (_hubOpen) ForceHubClosedAndRestoreInput();
+                FlushLogs();
+                return;
+            }
+
             PollHotkeys();
 
             if (_hubOpen)
@@ -181,24 +192,32 @@ namespace ExcavationHub
                 AssertCursorUnlocked();
             }
 
+            try
+            {
+                SyncHubCanvasUi();
+            }
+            catch (Exception e)
+            {
+                TripHubUiCircuitBreaker("SyncHubCanvasUi", e);
+            }
+
             FlushLogs();
         }
 
         public override void OnGUI()
         {
-            if (!_enabled) return;
+            if (!_enabled || _hubUiFailed || !_hubOpen) return;
             try
             {
-                HubTheme.EnsureReady(Write);
+                Event ev = Event.current;
+                if (ev == null || ev.type != EventType.Repaint) return;
 
-                if (_hubOpen)
-                {
-                    DrawHubWindow();
-                }
-                else
-                {
-                    DrawWelcomeToastIfEligible();
-                }
+                DockedModuleEntry active = ResolveCurrentlySelectedDockedModule();
+                if (active == null || !active.HasDrawContent) return;
+
+                HubTheme.EnsureReady(Write);
+                HubTheme.ApplySkinForDockedContent();
+                ImguiCaptureBridge.CaptureDraw(Registry, active, 860f);
             }
             catch (Exception e)
             {
@@ -380,7 +399,7 @@ namespace ExcavationHub
 
         private static bool BeforeUpdateQuantumInput(QuantumLocalInputSource __instance, Frame __0)
         {
-            if (!_enabled || !_hubOpen) return true;
+            if (!_enabled || _hubUiFailed || !_hubOpen) return true;
             try
             {
                 if (__instance != null) __instance.Clear();
@@ -396,14 +415,14 @@ namespace ExcavationHub
 
         private static bool BeforeProcessEscapeMenu()
         {
-            if (!_enabled) return true;
+            if (!_enabled || _hubUiFailed) return true;
             if (_hubOpen) return false;
             return Environment.TickCount64 >= Interlocked.Read(ref _suppressEscapeUntilTick);
         }
 
         private static bool BeforeBlockMenuShortcut()
         {
-            if (!_enabled) return true;
+            if (!_enabled || _hubUiFailed) return true;
             return !_hubOpen;
         }
 
@@ -455,6 +474,11 @@ namespace ExcavationHub
 
         internal static void SetHubOpen(bool open, bool closedByEscape = false)
         {
+            if (open && _hubUiFailed)
+            {
+                ForceHubClosedAndRestoreInput();
+                return;
+            }
             if (_hubOpen == open) return;
             _hubOpen = open;
 
@@ -484,6 +508,7 @@ namespace ExcavationHub
                 {
                     Interlocked.Exchange(ref _suppressEscapeUntilTick, Environment.TickCount64 + HubPolicy.EscapeGraceMs);
                 }
+                RestoreEventSystemMouse();
                 RestoreCursorIfSaved();
             }
         }
@@ -589,6 +614,26 @@ namespace ExcavationHub
             }
             catch { }
             return branch + "@" + commit;
+        }
+
+        private static void TripHubUiCircuitBreaker(string stage, Exception e)
+        {
+            bool firstTrip = !_hubUiFailed;
+            _hubUiFailed = true;
+            ForceHubClosedAndRestoreInput();
+            DestroyHubCanvasUi();
+            if (firstTrip)
+            {
+                Write("CRITICAL [" + stage + "] uGUI circuit-breaker tripped; Hub UI disabled and input restored:\n" + e);
+            }
+        }
+
+        private static void ForceHubClosedAndRestoreInput()
+        {
+            _hubOpen = false;
+            _welcomeDismissedSession = true;
+            RestoreEventSystemMouse();
+            RestoreCursorIfSaved();
         }
 
         private static void RecordError(string stage, Exception e)
