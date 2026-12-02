@@ -64,15 +64,25 @@ namespace Farming
                 var session = _session;
                 if (_plotViewSession != session) RetirePlotViews();
                 if (session == null) return;
+                int previous = ActivePlotViews.Count, dropped = 0;
+                for (int i = previous - 1; i >= 0; --i)
+                    if (ActivePlotViews[i].Record.Retired) { ReleasePlot(ActivePlotViews[i]); ActivePlotViews.RemoveAt(i); }
+                bool stopped = Blocked("pump-plot-views");
+                if (stopped || Blocked("plot-snapshot"))
+                {
+                    while (session.Notices.TryDequeue(out _)) ++dropped;
+                    if (dropped != 0 || previous != ActivePlotViews.Count)
+                        Write($"plot fuse cleanup released={previous-ActivePlotViews.Count} dropped={dropped} views={ActivePlotViews.Count} notices={session.Notices.Count}");
+                }
                 var live = Releases.LiveStorage();
                 if (!live.HasValue) return;
                 if (live.Value != session.Storage) { RetirePlotViews(); return; }
-                if (Blocked("pump-plot-views")) return;
+                if (stopped) return;
                 _plotViewSession = session;
                 while (session.Notices.TryDequeue(out var record))
                 {
                     if (record.Retired || _session != session) continue;
-                    try { CreatePlotVisual(record); } catch (Exception e) { Error("build-plot-view-" + record.InstanceGuid, e); }
+                    try { CreatePlotVisual(record); } catch (Exception e) { Error("build-plot-view", e, record.InstanceGuid); }
                 }
 
                 if (ActivePlotViews.Count == 0) return;
@@ -80,11 +90,10 @@ namespace Farming
                 for (int i = ActivePlotViews.Count - 1; i >= 0; --i)
                 {
                     var v = ActivePlotViews[i];
-                    if (v.Record.Retired) { ReleasePlot(v); ActivePlotViews.RemoveAt(i); }
-                    else if (v.UpdateFailures < 3)
+                    if (!v.Record.Retired && v.UpdateFailures < 3)
                     {
                         try { UpdatePlotVisual(v, ctx); }
-                        catch (Exception e) { ++v.UpdateFailures; Error("plot-view-" + v.Record.InstanceGuid, e); }
+                        catch (Exception e) { ++v.UpdateFailures; Error("plot-view", e, v.Record.InstanceGuid); }
                     }
                 }
             }

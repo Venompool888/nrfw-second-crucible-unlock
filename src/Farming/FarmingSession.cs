@@ -30,7 +30,8 @@ public sealed partial class FarmingMod
         internal int HeroFrames, TableDelay, ShelfDelay, WaterDelay, GrantDelay;
         internal readonly HashSet<long> AutoGrant = new(), HubGrant = new(), UncertainGrants = new();
         internal bool ShelvesToppedUp, StockWritten, StarterGrantAttempted, WaterFillInitialized, ViewWaitLogged;
-        internal int NextPlotSequence;
+        internal int NextPlotSequence, PublishedRows, RetireTick;
+        internal bool BudgetLogged;
         internal bool ToolsViewReady
         {
             get

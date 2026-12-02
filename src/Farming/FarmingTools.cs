@@ -29,10 +29,9 @@ namespace Farming
         private static readonly Dictionary<long, CustomToolViewState> ToolViews = new();
         private static readonly HashSet<long> ToolViewFailures = new();
         private static bool _toolTemplateWaitLogged;
-        private static IntPtr _itemOrderMap;
         private static int _itemOrderCount;
         private static bool _itemOrderFailed;
-        private static ViewOwnership _sortRows = new();
+        private static FarmSortRows _sortRows = new();
 
         private static void RegisterCustomTools(Frame f, InstanceDataStorageSystem storage, FarmingSession session)
         {
@@ -236,9 +235,8 @@ namespace Farming
             _toolViewContext = null;
             _toolViewSession = null;
             _toolTemplateWaitLogged = false;
-            Releases.Retire(_sortRows, () => { });
-            _sortRows = new ViewOwnership();
-            _itemOrderMap = IntPtr.Zero;
+            Releases.Retire(_sortRows.Rows, () => { });
+            _sortRows = new FarmSortRows();
             _itemOrderCount = 0;
             _itemOrderFailed = false;
         }
@@ -423,7 +421,9 @@ namespace Farming
                 int ready = ToolViews.Count;
                 if (ready == 0) return;
                 var map = InventoryHelper.s_hierarchicalItemTypeMap;
-                if (map == null || (map.Pointer == _itemOrderMap && ready == _itemOrderCount)) return;
+                if (map == null || (map.Pointer == _sortRows.Map && ready == _itemOrderCount)) return;
+                int retired = map.Pointer == _sortRows.Map ? 0 : _sortRows.Rows.Count;
+                _sortRows.Select(map.Pointer, e => Error("sort-release", e));
 
                 var shovelKey = new AssetRefHeroItemData { Id = MakeGuid(FarmingPolicy.CopperShovelTemplateGuid) };
                 int toolOrder = map.TryGetValue(shovelKey, out int o) ? o : map.Count;
@@ -434,7 +434,7 @@ namespace Farming
                     var key = new AssetRefHeroItemData { Id = MakeGuid(id) };
                     if (!map.ContainsKey(key))
                     {
-                        _sortRows.Insert(() => map.Add(key, toolOrder), () => map.TryGetValue(key, out int v) && v == toolOrder, () => map.Remove(key));
+                        _sortRows.Rows.Insert(() => map.Add(key, toolOrder), () => map.TryGetValue(key, out int v) && v == toolOrder, () => map.Remove(key));
                         ++added;
                     }
                 }
@@ -451,14 +451,13 @@ namespace Farming
                     var key = new AssetRefHeroItemData { Id = MakeGuid(seed.SeedGuid) };
                     if (!map.ContainsKey(key))
                     {
-                        _sortRows.Insert(() => map.Add(key, seedOrder), () => map.TryGetValue(key, out int v) && v == seedOrder, () => map.Remove(key));
+                        _sortRows.Rows.Insert(() => map.Add(key, seedOrder), () => map.TryGetValue(key, out int v) && v == seedOrder, () => map.Remove(key));
                         ++added;
                     }
                 }
 
-                _itemOrderMap = map.Pointer;
                 _itemOrderCount = ready;
-                Write("item sort order ensured: added=" + added + " entries=" + map.Count);
+                Write("item sort order ensured: added=" + added + " entries=" + map.Count + " oldRowsReleased=" + retired);
             }
             catch (Exception e)
             {
