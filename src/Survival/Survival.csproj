@@ -17,6 +17,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="NrfwLine" Value="excavation" />
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Compile Include="../Shared/UguiButtonInput.cs" />
     <Compile Include="../Shared/UguiCanvasHelper.cs" Link="UguiCanvasHelper.cs" />
     <Compile Include="../Shared/UguiReflectionGuard.cs" Link="UguiReflectionGuard.cs" />
     <Reference Include="UnityEngine.UI"><HintPath>$(VendorGeneratedDir)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
