@@ -29,7 +29,19 @@ function FixtureGit([string[]]$GitArgs) {
     & git -C $root @GitArgs
     if ($LASTEXITCODE -ne 0) { throw "Fixture git failed: $GitArgs" }
 }
-# Only mock process enumeration; the real path-based check and real checker run below.
+# Replace the two OS queries; keep the actual scanner, XML decoder and checker.
+function Get-WinEvent {
+    [CmdletBinding()] param([hashtable]$FilterHashtable)
+    $eventFixture.filters.Add($FilterHashtable)
+    $eventFixture.events
+}
+function FixtureEvent($Game, $When, $Code, $Offset, $Module = 'GameAssembly.dll') {
+    $event = [pscustomobject]@{ TimeCreated = $When; Xml = @"
+<Event><EventData><Data Name="AppName">NoRestForTheWicked.exe</Data><Data Name="AppPath">$([Security.SecurityElement]::Escape((Join-Path $Game 'NoRestForTheWicked.exe')))</Data><Data Name="ModuleName">$Module</Data><Data Name="ExceptionCode">$Code</Data><Data Name="FaultingOffset">$Offset</Data></EventData></Event>
+"@ }
+    $event | Add-Member ScriptMethod ToXml { $this.Xml }
+    $event
+}
 function Get-Process {
     [CmdletBinding()] param([string]$Name)
     $processFixture.checks++
@@ -112,6 +124,20 @@ $startup
 untimed trailer
 "@ $day.AddHours(23).AddMinutes(59)
 
+    $player = "$localLow/Moon Studios/NoRestForTheWicked/Player.log"
+    $prev = Join-Path (Split-Path -Parent $player) 'Player-prev.log'
+    $clock = $day.AddHours(23).AddMinutes(58).AddSeconds(2).ToUniversalTime()
+    function Stamp([int]$ms) { $clock.AddMilliseconds($ms).ToString('yyyy-MM-ddTHH:mm:ss.fff') }
+    function Header($game, $ms) { "$(Stamp $ms)|?|42||[Subsystems] Discovering subsystems at path $($game.Replace('\','/'))/NoRestForTheWicked_Data/UnitySubsystems" }
+    $storm = @(
+        Header $dig 0
+        foreach ($ms in 100,200,300,400,500,600,1100) { "$(Stamp $ms)|E|42||catching exception at UpdateActionLayerAction Quantum.LookupException: ID -$ms"; '   at stack only' }
+        "$(Stamp 1200)|X|42||other error"
+        "$(Stamp 4000)|E|42||Unstable environment, too many exceptions, terminating build."
+    ) -join "`n"
+    Put $prev $storm
+    Put $player (Header $public 300000) # Same root as public sessions, but starts too late.
+    $eventFixture = @{ filters = [Collections.Generic.List[hashtable]]::new(); events = @() }
     $processFixture = @{ checks = 0; runningChecks = @(2) }
     Assert ((& $scan | Select-Object -First 1) -eq 'New queued sessions: 3') 'process started during enumeration: skip both newest public files, keep distinct same-time archives'
     Assert ($processFixture.checks -eq 4) "process checked twice per line, got $($processFixture.checks)"
@@ -138,6 +164,17 @@ untimed trailer
     Assert ($pubRun.install.ref -eq 'main' -and $pubRun.install.session -eq 'fixture-public' -and $pubRun.install.dlls[0].name -eq 'DemoCore' -and $pubRun.install.dlls[0].version -eq '1.2.3') 'persist install snapshot'
     Assert ($null -eq $pubRun.excavationMode -and $digRun.excavationMode.state -eq 'ready' -and $digRun.excavationMode.offline -eq 'True' -and $digRun.excavationMode.datastore -eq $save) 'last excavation mode wins, including spaces in datastore'
 
+    $u = $digRun.unity
+    Assert ($u.archivePath -eq (Join-Path $state "unity-logs/$($digRun.id).log") -and [IO.File]::ReadAllText($u.archivePath) -ceq $storm) 'archive matching previous log byte-for-byte before rotation'
+    Assert ($pubRun.unity.status -eq 'unity log unavailable (overwritten)' -and -not $pubRun.unity.archivePath) 'neither overlapping foreign root nor non-overlapping same root is archived'
+    Assert ($u.stats.errorCount -eq 9 -and $u.stats.peakPerSecond -eq 6 -and $u.stats.longestRunSeconds -eq 2) 'count only E/X headers; gaps break consecutive seconds'
+    $g = $u.stats.groups[0]
+    Assert ($u.stats.groups.Count -eq 1 -and $g.method -ceq 'UpdateActionLayerAction' -and $g.exception -ceq 'Quantum.LookupException' -and $g.message -ceq 'ID -#' -and $g.count -eq 7) 'group by method, exception and number-normalized message'
+    Assert (([datetime]$g.firstUtc).ToUniversalTime() -eq $clock.AddMilliseconds(100) -and ([datetime]$g.lastUtc).ToUniversalTime() -eq $clock.AddMilliseconds(1100)) 'retain first and last group timestamps'
+    Assert ($u.stats.watchdogUtc -and $digRun.exit.type -ceq '看门狗异常风暴' -and $digRun.errors.count -eq 0) 'Unity terminal marker alone identifies watchdog despite clean MelonLoader log'
+    $clean = "$(Header $public 1055000)`n$(Stamp 1056000)|?|42||Input System module state changed to: Shutdown."
+    Put $player $clean
+    Put $prev 'rotated away'
     $processFixture.runningChecks = @()
     Log "$pLogs/Latest.log" "$activePrefix`n[00:15:06.000] Latest tail" $afterMidnight.AddDays(5).AddMinutes(16)
     $lock = [IO.File]::Open("$state/scan.lock", 'OpenOrCreate', 'ReadWrite', 'None')
@@ -146,6 +183,9 @@ untimed trailer
     $queue = & $scan -Json -LinesConfig $config | ConvertFrom-Json -NoEnumerate
     $fallback = $queue | Where-Object logPath -like '*26-12-3_0-15-0.log'
     Assert ($queue.Count -eq 4 -and [datetime]$fallback.startUtc -eq $afterMidnight.AddMinutes(15).ToUniversalTime()) 'undated logs use the archive timestamp, not mtime or first log clock'
+    Assert ($fallback.unity.stats.errorCount -eq 0 -and $fallback.unity.stats.groups.Count -eq 0 -and $fallback.unity.stats.shutdownUtc) 'clean current log has a shutdown marker and no storm'
+    Assert ($pubRun.exit.type -eq '未知' -and -not $pubRun.exit.events.Count) 'no exit evidence stays unknown'
+    Assert ($eventFixture.filters.Count -eq 4 -and @($eventFixture.filters | Where-Object { $_.LogName -ne 'Application' -or $_.Id -ne 1000 -or $_.StartTime -notmatch '\.\d{7}Z$' -or (([datetimeoffset]$_.EndTime) - ([datetimeoffset]$_.StartTime)).TotalSeconds -ne 30 }).Count -eq 0) 'query only new sessions in their post-end 30 second windows'
     Assert ($fallback.playtestTicketCheck -match '未进入游戏' -and -not $fallback.gameplay) 'checker still reports gameplay verdict when no plugin loaded'
     Assert (@(Get-ChildItem -LiteralPath $state -Recurse -Filter '*.tmp').Count -eq 0) 'atomic writes leave no temporary files'
 
@@ -182,6 +222,35 @@ untimed trailer
     $text = Get-Content -LiteralPath (& $report -Id $digRun.id -OutDir $out) -Raw
     Assert ($text.Contains('是否进入游戏：是') -and $text.Contains('DemoCore 1.2.3 (version only): OK') -and $text.Contains("datastore=$save") -and $text.Contains('| T-067 |  |  |  |')) 'report covers legacy versions, excavation state and real checker ticket rows'
 
+    foreach ($field in '## Unity 日志与退出原因', '退出类型：看门狗异常风暴', '错误/异常：9 行', 'MelonLoader：0', 'Unity E/X：9', 'UpdateActionLayerAction', 'Quantum.LookupException', 'ID -#', $u.archivePath) {
+        Assert ($text.Contains($field)) "rotated crash report contains $field"
+    }
+    . (Join-Path $tools 'NrfwPlaytest.Unity.ps1')
+    $ranked = @(foreach ($i in 1..7) {
+        foreach ($j in 1..($i + 1)) { "$(Stamp $j)|X|19||catching exception at Method$i Demo.Exception: code $j" }
+    }) -join "`n"
+    Put $prev $ranked
+    $rankStats = Read-NrfwUnityStats $prev
+    Assert ($rankStats.groups.Count -eq 5 -and ($rankStats.groups.method -join ',') -ceq 'Method7,Method6,Method5,Method4,Method3') 'report only the five most frequent groups in descending order'
+    $end = [datetime]::UtcNow.AddDays(-1)
+    Assert ((Get-NrfwExitEvidence $dig $end $rankStats $false).type -eq '未知') 'high-frequency exceptions alone cannot establish a watchdog kill'
+    Assert ((Get-NrfwExitEvidence $public $end $fallback.unity.stats $false).type -eq '正常退出') 'completed event window with explicit shutdown and no matching event is normal'
+    foreach ($case in @(
+        @('c0000409','000000000097a815','看门狗异常风暴'), @('0xc00000fd','0x995340','栈溢出'),
+        @('C0000409','00000000009AAA29','退出时 abort'), @('c0000409','995340','未知')
+    )) {
+        $eventFixture.events = @(
+            FixtureEvent $public $end $case[0] $case[1]
+            FixtureEvent $dig $end.AddSeconds(-1) $case[0] $case[1]
+            FixtureEvent $dig $end.AddSeconds(31) $case[0] $case[1]
+            FixtureEvent $dig $end.AddSeconds(30) $case[0] $case[1]
+        )
+        $exit = Get-NrfwExitEvidence $dig $end $null $true
+        Assert ($exit.type -eq $case[2] -and $exit.events.Count -eq 1) "filter by root/time and classify $($case[1]) ahead of quit marker"
+    }
+    $eventFixture.events = @(FixtureEvent $dig $end 'c0000409' '97a815' 'Other.dll')
+    Assert ((Get-NrfwExitEvidence $dig $end $null $true).type -eq '未知') 'unrelated module at same offset is not a watchdog'
+    Assert ((Get-NrfwExitEvidence $dig $end $null $true { throw 'access denied' }).type -eq '未知') 'failed event query is not evidence of a normal exit'
     & $scan -Ack $pubRun.id -Note 'reviewed' | Out-Null
     Assert (-not (Test-Path -LiteralPath "$state/queue/$($pubRun.id).json") -and (Get-Content -LiteralPath "$state/done/$($pubRun.id).json" -Raw | ConvertFrom-Json).note -eq 'reviewed') 'Ack moves the record and writes the note'
     Remove-Item -LiteralPath "$state/seen.json"
