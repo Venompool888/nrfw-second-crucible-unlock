@@ -1,114 +1,383 @@
-# NRFW mod 开发流程（仓库标准）
+# NRFW mod 开发流程（两条线，仓库标准）
 
-维护者 2026-11-26 定：本仓库按 OriCoop 的工作流开发（工单先行、一单一分支、分层测试、审查后合入、PR 走公开仓库）。下面只写这个项目怎么落地，以及和 OriCoop 不同的地方。
+本文是本仓库两条产品线的完整流程。2026-12-02 维护者授权协调会话（Claude）自主决定并执行，取代旧规则里「`main` 单向同步到 `excavation`」「挖掘线叠加只增不改核心插件」两条。
 
-适用对象：维护者、协作者、所有 AI 会话和小弟（pi / Codex / DSH / agy）。
+适用对象：维护者、协作者、所有 AI 会话和小弟（pi / Codex / DSH / agy）。挖掘线的补充说明在 `excavation` 主干的 `docs/EXCAVATION-BRANCH.md`。
 
-## 1. 工单先行
+本文是公开文件：不写本机绝对路径、用户名、邮箱、SteamID、存档文件名。本机路径一律用占位符，例如 `<副本库根>`、`<主检出>`（`main` 所在的主目录）。
 
-- 所有工作都先有工单：GitHub issue（`Venompool888/nrfw-second-crucible-unlock`）加本地副本 `docs/tickets/T-xxx.md`，一张工单只管一件事。总览在 `docs/tickets/BOARD.md`，细则见 `docs/tickets/README.md`。
-- 类型：**feature**（玩家用得到的功能或规则）、**task**（几小时内能完成的具体工作；大 feature 先拆成 task）、**bug**（写清在做什么、复现步骤、实际结果、期望结果、证据）。
-- **维护者审批通过（去掉「待审批」标签）之前不动工。** 例外：开发中新发现的 bug 建单后可以直接修。
-- 设计讨论、决定和决定的变更都写进工单的进度记录，不要只留在聊天里。
+## 0. 两条线一页纸
 
-## 2. 分支和提交
+| | 公开线 public | 挖掘线 excavation |
+|---|---|---|
+| 用途 | 公众可玩、可联机，打磨后发布 | 恢复和挖掘未放出内容的沙盒 |
+| 主干 | `main` | `excavation` |
+| 工单分支 | `t/T-xxx-slug`，从最新 `main` 拉 | `x/T-xxx-slug`，从最新 `excavation` 拉 |
+| 工单文件与看板 | `main` 的 `docs/tickets/` | `excavation` 的 `docs/tickets/` |
+| 游戏 | Steam 原安装目录 | 副本 `<副本库根>\steamapps\common\NoRestForTheWicked`（Steam 库结构，勿挪动） |
+| 存档 | 游戏默认 DataStore（Steam 云） | `<副本库根>\DataStore`，强制离线、不上云（T-068） |
+| 第 2 层测试 | `verify-local.ps1` | `verify-excavation.ps1` |
+| 版本与 CHANGELOG | 本线自己的 `X.Y.Z` 和 CHANGELOG | 本线自己的 `X.Y.Z` 和 CHANGELOG（核心插件也是） |
+| GitHub 标签 | `line:public` | `line:excavation` |
 
-- `main` 上不能有坏代码。公开线每张工单一个分支 `t/T-xxx-slug`，从最新的 `main` 拉出。
-- 每个分支用自己的 worktree：`git worktree add ..\crucible-mod-wt\T-xxx -b t/T-xxx-slug main`。**不在主目录切分支。** worktree 里没有被忽略的 `vendor/` 和 `.dotnet/`，用目录联接指回主目录。
+- **两条主干互不同步、互不合并。** 禁止把 `main` 合进 `excavation`，也禁止反过来。一边的修复要带到另一边，走第 6 节的移植工单。
+- 核心插件（CrucibleUnlock、Necromancy、BowgunRepair）两线各维护一份，各自递增版本。
+- 挖掘存档以公开线存档为基准：挖掘模式第一次启用前一次性复制，之后两边各走各的，任何方向都不同步。
+- 两线共用的只有：
+  - 工具链 `tools/`（安装、状态、日志核对脚本）。只在 `main` 上维护，从 `<主检出>` 运行，两条线都用它。
+  - GitHub issue 编号空间。
+  - 隐私规则和项目铁律（第 9 节）。
+- 第三种工单线 **tooling**：只改 `main` 上的 `tools/` 和流程文档，两线共用。分支 `t/T-xxx-slug`，工单放 `main`，标签 `line:tooling`。
+
+## 1. 工单
+
+### 1.1 先有工单再动工
+
+- 所有工作先建工单：GitHub issue（`Venompool888/nrfw-second-crucible-unlock`）加本地文件 `docs/tickets/T-xxx.md`，两边一一对应。一张工单只管一件事。
+- 类型：**feature**（玩家用得到的功能或规则）、**task**（几小时内能完成的具体工作，大 feature 先拆）、**bug**（写清在做什么、复现步骤、实际结果、期望结果、脱敏后的证据）。
+- 设计讨论、决定和决定的变更都写进工单进度记录，不只留在聊天里。
+
+### 1.2 编号
+
+编号全局唯一，两条线共用。建单前查 issue 里的最大 T 号，新号 = 最大号 + 1，建好马上提交工单文件：
+
+```powershell
+gh issue list -R Venompool888/nrfw-second-crucible-unlock --state all --limit 1000 --json title --jq '.[].title' |
+  Select-String -Pattern 'T-(\d{3})' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Maximum
+```
+
+只看本地 `docs/tickets/` 不够：另一条线的工单不在当前分支上。
+
+### 1.3 线、标签与存放
+
+- 工单表头必须有「线」一行：`public`、`excavation` 或 `tooling`。issue 加对应标签 `line:public` / `line:excavation` / `line:tooling`。
+- 其他标签：类型（`feature`、`task`、`bug`）、优先级（`P0`–`P3`）、模块（`area:*`）、流程（`待审批`、`待决定`、`待试玩验证`、`已验证`）。
+- 存放：public 和 tooling 工单在 `main` 的 `docs/tickets/`；excavation 工单在 `excavation` 的 `docs/tickets/`。每条线各有自己的 `BOARD.md`。移植工单放目标线。
+
+### 1.4 审批
+
+- 审批人：维护者，或维护者授权的协调会话。2026-12-02 起 Claude 协调会话可以自主批准、合入、关单，**每次都要在工单进度记录里写明依据**。
+- 审批前不动工（去掉 issue 的「待审批」标签才算批准）。例外：开发中新发现的 bug，建单后可以直接修。
+
+### 1.5 状态
+
+| 状态 | 含义 | GitHub |
+|---|---|---|
+| 待审批 | 刚建单 | 标签 `待审批` |
+| 待做 | 已批准，没开工 | — |
+| 进行中 | 有分支在做 | — |
+| 待合入 | PR 已开，第 1、2 层通过，审查通过 | PR 打开 |
+| 已合入·待试玩验证 | 已合入本线主干 | 标签 `待试玩验证`，issue 打开 |
+| 已验证 | 试玩日志核对通过 | 标签 `已验证`，issue 关闭 |
+| 试玩未通过 | 回到「进行中」，或另开修复单 | 进度记录写明 |
+| 搁置 | 暂时不做，代码留在任务分支 | 看板单列 |
+
+## 2. 分支与 worktree
+
+- 主干上不能有坏代码。一单一分支一 worktree：
+
+  | 线 | 分支 | 拉出点 |
+  |---|---|---|
+  | public | `t/T-xxx-slug` | 最新 `main` |
+  | excavation | `x/T-xxx-slug` | 最新 `excavation` |
+  | tooling | `t/T-xxx-slug` | 最新 `main` |
+
+- 建 worktree（在 `<主检出>` 里运行）：
+
+  ```powershell
+  git fetch origin
+  git worktree add ..\crucible-mod-wt\T-xxx -b t/T-xxx-slug origin/main          # public / tooling
+  git worktree add ..\crucible-mod-wt\T-xxx -b x/T-xxx-slug origin/excavation    # excavation
+  ```
+
+  worktree 里没有被忽略的 `vendor/` 和 `.dotnet/`，用目录联接指回 `<主检出>`：
+
+  ```powershell
+  cmd /c mklink /J ..\crucible-mod-wt\T-xxx\vendor vendor
+  cmd /c mklink /J ..\crucible-mod-wt\T-xxx\.dotnet .dotnet
+  ```
+
+- **不在 `<主检出>` 里切分支。** 它始终停在 `main`。
 - 提交小而完整，信息以工单号开头：`T-001: …`。提交身份用 GitHub noreply 邮箱，AI 参与的提交带 `Co-Authored-By`。
-- 经常把 `main` 合进自己的分支，合完重跑测试。
+- 经常把**本线主干**合进自己的分支，合完重跑测试。只同步本线主干，不碰另一条线。
+- 不把别的会话没合入的工单分支混进自己的分支。唯一例外是合测包分支（第 4 节），它只用来试玩，永不合入主干。
 
 ## 2a. 版本号与构建标识
 
-- 公开线的纯三段版本号 `X.Y.Z` 由 `main` 独占（仅在合入 `main` 时递增：`Z` 用于 bug 修复/小改，`Y` 用于新功能）。
-- 单工单分支与试玩版必须使用 `<基线main版本>-t<工单号>.<轮次>`（例如 `0.18.4-t017.1`、`0.18.4-t018.1`、`0.18.4-t020.2`），**禁止**在未合入分支上抢占纯数字主线版本号。
-- 新建多分支合测包用分支名 `combo/YYYYMMDD-n`（如 `combo/20261202-1`），相关提交标题写明工单号。旧名 `combo/t041-t062-t063` 仍可识别。插件版本仍用 `<基线main版本>-combo.t<号>-t<号>.<轮次>`（例如 `0.18.4-combo.t017-t018.1`）。
-- 挖掘线叠加插件在 `excavation` 上独立维护自己的 `X.Y.Z`，单工单构建用 `<excavation基线>-tNNN.r`。挖掘安装包中的三个核心插件必须使用 `main` 的正式版本号，不带后缀。
-- 线：优先使用 `-p:NrfwLine=xxx` 显式覆盖。否则 `main`、`combo/*` 为 `public`，`excavation`、`excavation/*`、`x/*` 为 `excavation`。
-- 其他分支（包括 `t/*` 和 detached HEAD）按本地 Git 历史判断：若 `git merge-base HEAD excavation` 得到的提交是 `main` 或 `origin/main` 任一可用引用的祖先，则为 `public`；两者均不包含时为 `excavation`。缺少 `excavation`、没有任何可用的公开线引用或 Git 无法判定时，`t/*` 回退为 `public`，其余为 `unknown`。
-- 新的挖掘线工单分支从 `excavation` 拉出，推荐命名 `x/T-xxx-slug`；旧的 `t/*` 分支也可按祖先关系判定。
-- 构建把 `GitBranch`、`GitCommit`、`GitDirty`、`BuildTimeUtc`、`NrfwLine` 写入 `AssemblyMetadata`。分支、提交或工作区状态不可用时记为 `unknown`。插件启动时打印：
+### 线由构建元数据判定
+
+- 构建把 `GitBranch`、`GitCommit`、`GitDirty`、`BuildTimeUtc`、`NrfwLine` 写进 `AssemblyMetadata`（T-067）。取不到的项记为 `unknown`。
+- `NrfwLine` 的判定顺序：
+  1. 显式覆盖 `-p:NrfwLine=public|excavation` 优先。
+  2. 按分支名：`main`、`combo/*` 为 `public`；`excavation`、`excavation/*`、`x/*` 为 `excavation`。
+  3. 其他分支（含 `t/*` 和 detached HEAD）按 Git 历史：`git merge-base HEAD excavation` 是 `main` 或 `origin/main` 的祖先时为 `public`，否则为 `excavation`。判定不了时，`t/*` 回退为 `public`，其余为 `unknown`。
+- 插件在 `OnInitializeMelon` 一开始打印横幅：
+
   ```text
   [nrfw-build] plugin=<名> version=<版本> line=<线> branch=<分支> commit=<短提交> dirty=<true/false/unknown> built=<UTC ISO8601>
   ```
-  若工作区状态未知，横幅的 `dirty` 字段打印 `unknown`；公开线和挖掘线混装时仅告警。
+
+  同一份游戏里公开线和挖掘线插件混装时打印 `WARN`。
+- **版本号只在本线内比较。** 两条线的 `0.12.0` 不是同一个东西。看版本必须同时看 `line`。
+
+### 两线各自的版本规则
+
+| | 公开线 | 挖掘线 |
+|---|---|---|
+| 主干正式版 | `main` 独占纯 `X.Y.Z` | `excavation` 独占本线的纯 `X.Y.Z`，核心插件也在本线自己递增 |
+| 单工单测试版 | `<main版本>-tNNN.r`，例 `0.11.4-t070.1` | `<本线版本>-tNNN.r`，例 `0.12.0-t068.2` |
+| 合测包 | `<main版本>-combo.YYYYMMDD-n` | `<本线版本>-combo.YYYYMMDD-n` |
+
+- 未合入的分支禁止使用纯 `X.Y.Z`。
+- 合入主干时把版本定为纯 `X.Y.Z`（`Z`：bug 修复和小改；`Y`：新功能），写进本线的 CHANGELOG。
+- 旧格式（`<基线>-combo.t017-t018.1`、分支 `combo/t041-t062-t063`）仍可被工具识别，新包不再用。
 
 ## 3. 测试分层（本项目的「CI」）
 
-本项目**不能自动启动游戏**（项目约束），所以没有 OriCoop 那样的实机自动测试层，由维护者试玩加插件日志代替。
+本项目**不能自动启动游戏**，没有实机自动测试层，由维护者试玩加插件日志代替。
 
-| 层 | 什么时候跑 | 跑什么 |
-|---|---|---|
-| 1 | 每次改动 | 对应插件的构建 + 纯逻辑测试 + PE 元数据审计（如 `tools/NecromancyHookAudit`），几秒，不开游戏 |
-| 2 | 合入分支前 | `verify-local.ps1`；涉及试炼内容时再跑 `verify-third-trial.ps1`（需要本地离线资源） |
-| 3 | 维护者试玩 | 只能由维护者本人启动游戏。插件把关键步骤写进日志，试玩后由会话读日志核对，结果记进工单 |
+| 层 | 什么时候 | public / tooling | excavation |
+|---|---|---|---|
+| 1 | 每次改动 | 对应插件构建 + 纯逻辑测试 + PE 元数据审计（如 `tools/NecromancyHookAudit`），不开游戏 | 同左，用本线的测试和审计 |
+| 2 | 开 PR 前、合入前 | `./verify-local.ps1`；涉及试炼内容再跑 `./verify-third-trial.ps1`（需要本地离线资源） | `./verify-excavation.ps1`（全部插件构建、纯逻辑测试、Hook 审计、ICF 审计） |
+| 3 | 维护者试玩 | 维护者本人启动游戏，插件把关键步骤写进日志，试玩后按第 7 节核对 | 同左 |
 
-- 挂 hook 的方法签名必须由第 1 层的元数据审计逐个核对，不能只靠编译通过。
-- bug 修复要带回归测试：能写成纯逻辑测试的就写（修复前失败、修复后通过）；只能实机观察的，在工单里写明日志判据（看哪一行、什么值算修好）。
-- 新测试要能失败：用几组错误输入证明判定会挂。不准用改弱或删除断言、跳过测试、对特定输入特判的办法让测试变绿。
+- 挂 hook 的方法签名必须由第 1 层元数据审计逐个核对，不能只靠编译通过。
+- bug 修复带回归测试：能写成纯逻辑测试的就写（修复前失败、修复后通过）；只能实机观察的，在工单「试玩验收」一节写明日志判据（看哪一行、什么值算修好）。
+- 新测试要能失败：用几组错误输入证明判定会挂。不准改弱或删除断言、跳过测试、对特定输入特判。
+- 插件日志带来源、时间和关键参数（实体、槽位、版本），方便和试玩时间点对上。调试循环：先有可复现的失败（日志哪一行）→ 加诊断或测试验证猜想 → 定位 → 修 → 回归。不靠猜着改。
 
 ## 4. 安装测试版
 
-- 自研 mod 通过第 1、2 层后，**只用 `tools/nrfw-install.ps1` 安装测试版**，不手抄 DLL。公开线装 Steam 原目录；挖掘线装完整副本。每份游戏各占一个试玩槽。配置、建副本、启动、刷新和回滚命令见 [BUILD.md](../BUILD.md#local-test-installation)。
-- 安装和回滚必须传自己的唯一 `-Session`（例如 Claude 会话 ID）；同一会话沿用自己的标识，不要照抄示例或其他会话。脚本先检查目标游戏已退出，备份相关 DLL、配置和日志，再整套替换 NRFW 插件并写 `Mods/NRFW-INSTALLED.json`；不结束进程、不碰存档、不算哈希。
-- 测试版涉及存档状态时，安装前按项目单次授权规则先备份相关角色存档；脚本不碰存档。挖掘模式（T-068）落地前，副本与公开线共用存档。
-- 若报告另一会话的槽被占用，**停下**：只能重建合测包把对方工单一起带上，并与槽持有者协调安装，或者在看板上排队。不要擅自用 `-Force`；经维护者批准的强制覆盖会记录被覆盖的会话。
-- `tools/nrfw-status.ps1` 并排显示两边。按第 7a 节分析实际试玩日志后，执行 `tools/nrfw-status.ps1 -MarkPlaytested -Line <线> -Log <本次日志>`，再释放该试玩槽。仅启动到菜单不算试玩。
+### 4.1 基本规则
 
-## 5. 合入 main（相当于 PR 审查）
+- **只用 `tools/nrfw-install.ps1` 安装**，禁止手抄 DLL。命令在 `<主检出>` 根目录的 PowerShell 7 里运行。本机线路配置、建副本、刷新和回滚见 [BUILD.md](../BUILD.md#local-test-installation)。
+- 每份游戏一个试玩槽：公开线一个，挖掘线一个，互不占用。
+- 每次都传自己的唯一 `-Session`（例如本会话 ID）。不要照抄示例或别的会话的标识。
+- 脚本自己会：检查目标游戏已退出（在运行就停下，不结束进程）；备份相关 DLL、配置和日志；整套替换 NRFW 插件；写 `Mods\NRFW-INSTALLED.json`；生成回滚脚本。不计算哈希。
+- 挖掘线安装还会（T-068）：在副本的 `StreamingAssets\` 写 `config_overrides.csv`；清单里必须有 `NRFWExcavationMode.dll`；公开线目标里出现这个 csv 时拒绝安装。存档种子按挖掘存档根的状态处理：
+  - 根为空、没有 `NRFW-SEEDED.json`：一次性从公开线 DataStore 复制种子（只读源存档，写标记）。两份游戏都须已退出，否则拒绝。
+  - 有 `NRFW-SEEDED.json`：跳过复制。
+  - 根非空但没有标记，或已绑定的根缺标记：拒绝安装。先查明原因，不要手动补标记。
+  - 改换存档根：加 `-ReseedNewRoot`。
 
-合入前必须全部满足：
+```powershell
+./tools/nrfw-install.ps1 -Line public -Source main -Session '<会话标识>'
+./tools/nrfw-install.ps1 -Line excavation -Source excavation -Session '<会话标识>'
+./tools/nrfw-install.ps1 -Line public -Source t/T-xxx-slug -Session '<会话标识>'
+./tools/nrfw-install.ps1 -Rollback '<备份目录>\install-<时间>-<线>' -Session '<会话标识>'
+```
 
-1. 已合入最新 `main`，第 1、2 层测试通过。
-2. 审查过 diff，**包括测试的改动**。
-3. 隐私扫描干净：分支的全部补丁和提交信息里没有真实邮箱、玩家或角色名、SteamID、本机路径、服务器地址。
-4. **维护者明确同意合入**（项目约束：测试通过、试玩说「很好」都不等于合入授权）。
-5. 用 `git merge --no-ff` 合入，更新工单和 `BOARD.md`。
+`-Source` 选中已检出的对应 worktree。来源有未提交改动时默认拒绝，`-AllowDirty` 才继续，并在状态里标为 dirty。
 
-## 5a. Push 和 PR
+### 4.2 默认节奏：主干优先
 
-1. 隐私扫描通过后 `git push -u origin t/T-xxx-slug`。
-2. `gh pr create`：正文写 `Refs #<issue>`（**不写 `Closes`**，合入时不自动关单）、改了什么、第 1/2 层测试结果（附通过数）、风险、维护者试玩要确认的地方。
-3. 合入：维护者同意后，本地 `git merge --no-ff` 合入 `main`，推送 `main`，GitHub 上 PR 随之显示已合入；**issue 保持打开**。
-4. 合入后给 issue 加「待试玩验证」，并留一条完成说明（原因、改法、测试结果、PR 链接、维护者怎么在游戏里验收）。之后按第 7a 节在试玩日志里核对，确认没有问题才改「已验证」并关闭 issue。
+- 工单通过第 1、2 层和审查后，尽快合入本线主干（第 5 节）。
+- 试玩槽平时装**本线主干最新版**。一次试玩同时验证所有「已合入·待试玩验证」的工单，不用轮流排队。
+- 主干合入新工单后，槽空闲（上次安装已标记试玩）就重装主干。
 
-## 6. 日志和调试
+### 4.3 高风险工单：先试玩再合入
 
-- 插件日志带来源、时间和关键参数（实体、角色、槽位、版本），方便和试玩时间点对上；有用的日志合入时保留。
-- 调试循环：先有可复现的失败（日志里的哪一行）→ 怀疑原因 → 加诊断或测试验证 → 定位 → 修 → 回归。不靠猜着改。
-- 日志分析按项目约定委派，主会话核对关键证据后再下结论。
+可能崩溃、会改存档、会改联机协议的工单，先实机验证再合入：
 
-## 7. 试玩
+- 同线没有别的待测工单：装单工单测试版（`-Source t/T-xxx-slug` 或 `x/T-xxx-slug`）。
+- 同线还有别的待测工单：建合测包分支 `combo/<线>-YYYYMMDD-n`，从本线主干拉，依次合入各工单分支：
 
-- 试玩前定具体目标（例如「召一个随从，传送后血量不回满」）。
+  ```powershell
+  git fetch origin
+  git worktree add ..\crucible-mod-wt\combo-public-20261203-1 -b combo/public-20261203-1 origin/main
+  git -C ..\crucible-mod-wt\combo-public-20261203-1 merge --no-ff t/T-xxx-slug
+  git -C ..\crucible-mod-wt\combo-public-20261203-1 merge --no-ff t/T-yyy-slug
+  ```
+
+  把涉及插件的版本改为 `<主干版本>-combo.YYYYMMDD-n` 并提交，提交标题写成员工单号。跑第 1、2 层，再 `-Source combo/public-20261203-1` 安装。
+- 合测包分支只用于试玩，**永不合入主干**。试玩通过后，各成员工单分别走第 5 节合入。
+- 注意：截至本文，`Directory.Build.props` 和安装脚本按分支名把 `combo/*` 一律判为 public。工具识别 `combo/excavation-*` 之前（另开 tooling 工单），挖掘线高风险工单逐个装单工单测试版，不建挖掘线合测包。
+
+### 4.4 槽被占用
+
+脚本报告槽被别的会话「已安装未试玩」占用时：
+
+1. **停下，不覆盖。** 先 `./tools/nrfw-status.ps1` 看对方装的是什么分支、哪些工单。
+2. 二选一：
+   - 等对方试玩结束、标记试玩后再装；
+   - 把自己的工单并进对方的合测包（或以对方的来源为基础新建合测包），新包**完整包含对方安装的全部工单**，再安装。只有这种情况可以加 `-Force`，状态文件会记录被覆盖的会话；同时在相关工单进度记录里写明。
+3. 不在其他情况下用 `-Force`。
+
+### 4.5 释放试玩槽
+
+按第 7 节分析完这次试玩日志后，标记试玩，释放槽：
+
+```powershell
+./tools/nrfw-status.ps1 -MarkPlaytested -Line public -Log '<队列记录里的 logPath>'
+```
+
+`-Log` 用扫描队列记录里的 `logPath`，即归档日志 `MelonLoader\Logs\<会话>.log`。之后又启动过游戏时不要用 `Latest.log`：它已被新会话覆盖。
+
+只标记安装之后、插件身份一致、确实进入了游戏的日志。只启动到菜单不算试玩。
+
+## 5. 合入主干
+
+### 5.1 谁来合
+
+协调会话（维护者授权主导本项目的 Claude 会话）可以自主判断并合入，在工单进度记录里写明依据。其他会话和小弟把工单做到「待合入」为止。
+
+### 5.2 合入前判断清单（全部满足）
+
+1. 工单已批准。
+2. 分支已与**本线主干**同步，同步后重跑测试。
+3. 第 1 层 + 第 2 层通过（public / tooling：`verify-local.ps1`；excavation：`verify-excavation.ps1`）。
+4. 至少一次独立审查（另一个模型审 diff，或多角度审查加反驳复核），没有未处理的高、中严重度问题。审查要包括测试的改动。
+5. PR 已开：正文写 `Refs #n`、改了什么、第 1/2 层结果（附通过数）、风险、试玩验收点。
+6. 隐私扫描通过（5.3）。
+7. 高风险工单（4.3）已有一次通过的试玩。
+
+**不合入：** 任何会改动源存档、会自动启动游戏、违反只读铁律的改动；维护者明确说「暂缓」的工单。
+
+### 5.3 隐私扫描
+
+分支的全部补丁和提交信息里不能出现真实邮箱、玩家名或角色名、SteamID、本机路径、存档文件名、服务器地址。指代角色写「测试角色 A / B」。先跑机器检查，再人工看一遍补丁里的名字和文件名：
+
+```powershell
+git log -p --format='%an <%ae>%n%B' origin/main..HEAD |
+  Select-String -Pattern '\b[A-Za-z]:[\\/](?!path[\\/]to)', '\b7656119\d{10}\b', '(?<!noreply)@(?!users\.noreply\.github\.com)[\w-]+\.[a-z]{2,}'
+```
+
+挖掘线把 `origin/main` 换成 `origin/excavation`。盘符路径规则会命中所有本机路径（包括 `D:` 上的副本库、备份根、`SteamLibrary`），逐条人工判断；真实路径改成占位符再推。
+
+### 5.4 推送、PR、合入
+
+```powershell
+git push -u origin t/T-xxx-slug
+gh pr create --base main --title 'T-xxx: <标题>' --body-file <PR说明文件>
+```
+
+挖掘线用 `--base excavation`。正文写 `Refs #n`，**不写 `Closes`**，合入时不自动关单。
+
+满足 5.2 后合入（保留合并提交）：
+
+```powershell
+gh pr merge <PR号> --merge
+```
+
+### 5.5 合入后立即做
+
+1. 在本线主干上把涉及插件的版本定为纯 `X.Y.Z`，写本线 CHANGELOG，提交 `T-xxx: Release …` 并推送。
+2. 工单状态改「已合入·待试玩验证」，填「合入提交」，补进度记录（含合入依据）；本线 `BOARD.md` 同步。
+3. issue 去掉无关流程标签，加 `待试玩验证`，留一条完成说明：原因、改法、测试结果、PR 链接、试玩验收点。
+4. 拉取最新主干：public / tooling 在 `<主检出>` 里 `git pull --ff-only`；excavation 在 `excavation` 的 worktree 里 `git pull --ff-only`。
+5. 本线试玩槽空闲时，重装本线主干（4.2）。
+
+## 6. 跨线移植
+
+- 想把一条线的修复带到另一条线：在**目标线**开一张移植工单，标题写「移植 T-xxx 到 <线>」，正文引用原工单。
+- 在目标线的工单分支上重新实现，或 `git cherry-pick -x <提交>`，按目标线的规则构建、测试、审查、合入，版本也按目标线递增。
+- 禁止用 `git merge main` 进 `excavation` 或反过来来「顺便」带改动。
+- tooling 工单不需要移植：工具只在 `main` 上，两线都从 `<主检出>` 运行。
+
+## 7. 试玩后核对
+
+- 试玩只能由维护者本人进行。试玩前在工单里定具体目标（例如「召一个随从，传送后血量不回满」）。
 - 原始素材（日志、截图、录音）只留本机，不进仓库。问题对应到工单，严重程度按影响 × 频率。
-- 修好的工单在下一次试玩确认后才标「已验证」，做法见第 7a 节。
+- 修好的工单在包含它的那次试玩核对通过后才标「已验证」。
+- 维护者玩完不一定会说。核对由 7b 的定时任务自动触发；会话里收到试玩消息时按 7a 手动做。两者判据相同。
 
-## 7a. 试玩后核对待验证工单（每次试玩都做，2026-12-02 维护者要求）
+## 7a. 试玩后核对待验证工单（手动）
 
-每次分析试玩日志，都要顺带核对所有带「待试玩验证」标签的工单（不管 issue 当前是打开还是已关闭）：
+每次分析试玩日志，都要顺带核对本线所有带「待试玩验证」标签的工单（issue 开着或已关都算）：
 
-1. **先确认这次实际加载的版本**：从这次试玩的 MelonLoader 日志里读（`<插件名> v<版本>` 下一行是 `by NRFW research`），不要看游戏目录里现在装的文件——其他会话可能在试玩后已经换过。
-2. **列出本次包含哪些待验证工单**：
+1. **先确认这次实际加载的版本。** 从这次试玩的 MelonLoader 日志读 `[nrfw-build]` 横幅（老插件读 `<插件名> v<版本>`），不要看游戏目录里现在装的文件，别的会话可能在试玩后换过。同时看 `line=`，确认是哪条线。
+2. **列出这次包含哪些待验证工单**（在 `<主检出>` 运行）：
+
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File tools/playtest-ticket-check.ps1 -Log <这次试玩的日志>
+   ./tools/playtest-ticket-check.ps1 -Log '<这次试玩的日志>'
+   ./tools/playtest-ticket-check.ps1 -Log '<这次试玩的日志>' -Ref excavation
    ```
-   脚本只读：逐张工单找出所选分支上的合入提交（默认 `origin/main`，挖掘线可传 `-Ref excavation`），确认改了哪些插件。对有 `[nrfw-build]` 横幅的插件，检查其最新相关合入或该合入的第二父提交是否为构建提交的祖先；没有横幅的插件仍按版本的 `t<工单号>` 后缀或 `X.Y.Z` 基线判断。仅有启动日志的会话判为「未进入游戏，不能验证」。结果为 `INCLUDED`（包含）、`NOT-INCLUDED`、`PARTIAL`（改了多个插件，只有一部分包含）、`UNKNOWN`（判断不了，人工核对）、`NO-PLUGIN-CODE`（只改了文档或工具）。
-3. **逐条核对**：对每张「包含」的工单，按工单「试玩验收」一节里写的日志判据逐条核对（看哪一行、什么值算修好），同时看这次日志里有没有与该改动相关的异常、`FAIL`、`SKIPPED`、`DESYNC` 等。日志分析仍按项目约定委派，主会话核对关键证据。
-4. **全部确认没有问题 → 关单**：
-   - `gh issue edit <n> --remove-label 待试玩验证 --add-label 已验证`，`gh issue close <n> --comment "<核对说明>"`（issue 已关闭的只改标签并留言）。核对说明写：日志会话时间、加载版本、逐条判据和对应日志行（脱敏，不写角色名、本机路径）。
-   - 工单状态改「已验证」并补一条进度记录；`BOARD.md` 从「已合入」移到「试玩验证通过」，「验证」列写日期和加载版本。
-5. **只覆盖了一部分**（例如联机验收点这次没玩到）或**发现问题**：工单保持「待试玩验证」不关，在进度记录里写清楚这次确认了哪几条、还差哪几条；发现的问题按第 6 节处理，需要时重新打开开发或另开工单。
-6. 本次加载的版本不包含的工单：不动，留到包含它的那次试玩。
 
-## 8. 公开内容
+   第一行用于公开线，第二行用于挖掘线；无网络时加 `-Offline`。脚本只读：按横幅提交号判断每张工单的合入提交是否被这次构建包含，没有横幅的插件按版本后缀或基线判断。结论：
+   - `INCLUDED`：包含；
+   - `NOT-INCLUDED`：不包含；
+   - `PARTIAL`：改了多个插件，只包含一部分；
+   - `UNKNOWN`：判断不了，人工核对；
+   - `NO-PLUGIN-CODE`：只改了文档或工具。
 
-- issue、PR、提交信息和仓库文件都是公开的：不写真名、角色名、SteamID、本机路径、存档文件名。需要指代角色时写「测试角色 A / B」。
-- 本地研究文档（仓库外的 `doc/`、`backups/`）可以保留完整信息，但不复制进仓库。
+   只有启动日志、没进入游戏的会话判为「未进入游戏，不能验证」。
+3. **逐条核对。** 对每张包含的工单，按工单「试玩验收」一节的日志判据逐条核对，同时看这次日志里有没有与该改动相关的异常、`FAIL`、`SKIPPED`、`DESYNC`。日志读取按项目约定委派子代理，主会话核对关键证据。
+4. **全部通过 → 关单：**
 
-## 9. 发布 release
+   ```powershell
+   gh issue edit <n> --remove-label 待试玩验证 --add-label 已验证
+   gh issue close <n> --comment '<核对说明>'
+   ```
 
-- 每个 GitHub release 的介绍开头（标题和适用版本之后）必须有一节「最简安装」，用最简单的话写「xxx 放到 xxx」，格式固定如下（只列本次 release 附带的文件，版本号按实际改）：
+   issue 已关闭的只改标签并留言。核对说明写：日志会话时间、线、加载版本、逐条判据和对应日志行（脱敏）。工单状态改「已验证」并补进度记录；本线 `BOARD.md` 移到「试玩验证通过」，写日期和加载版本。
+5. **只覆盖一部分**（例如联机验收点这次没玩到）**或发现问题：** 不关单，在进度记录写清这次确认了哪几条、还差哪几条。问题按第 3 节调试循环处理；需要时回到「进行中」或另开 bug 单。
+6. 这次没包含的工单不动，留到包含它的那次试玩。
+7. 分析完成后按 4.5 标记试玩，释放槽。
+
+## 7b. 自动核对（定时任务）
+
+本机定时任务 `nrfw-playtest-check`（Claude 桌面 scheduled task，日间每 30 分钟）按下面的顺序做。手动补跑时也照这个顺序。
+
+1. **扫描**（只读）：
+
+   ```powershell
+   ./tools/nrfw-playtest-scan.ps1 -Json
+   ```
+
+   扫两份游戏的 `MelonLoader\Logs\*.log` 和 `Latest.log`，找出「游戏已退出、尚未分析」的会话，写入 `%LOCALAPPDATA%\NRFW\playtest\queue\`。每条记录有：线、日志路径、起止时间、当时的安装状态快照、加载的插件与横幅、是否进入游戏、异常计数、`EXCAVATION MODE` 状态。游戏还在运行的那一份跳过。没有新会话就结束。
+2. **出报告骨架**，每个新会话一份：
+
+   ```powershell
+   ./tools/nrfw-playtest-report.ps1 -Id <队列记录ID>
+   ```
+
+   写到项目工作目录的 `doc/试玩报告/YYYY-MM-DD-<线>-<时间>.md`（仓库外，本机）。内容含版本、插件、横幅一致性、异常摘要、`playtest-ticket-check` 结果。
+3. **子代理读日志**：区分日志会话和实际加载版本，列关键计数和异常。主会话核对关键证据，填报告的「核对结论」小节。
+4. **按判据处理工单**（同 7a 第 3–6 步）：通过的关单；没通过的写进度记录，必要时开 bug 单。
+5. **只启动到菜单、没进游戏的会话**：只记录，不验证工单，不标记试玩。
+6. **释放槽**：进入了游戏的会话，按 4.5 执行 `-MarkPlaytested`。
+7. **确认队列**：
+
+   ```powershell
+   ./tools/nrfw-playtest-scan.ps1 -Ack <队列记录ID> -Note '<一句话结论>'
+   ```
+
+8. **通知维护者**：推送一行摘要（线、版本、几张通过、几张未通过、报告文件名）。
+
+需要维护者决定的事（判据不明确、疑似回归要不要回退）写进报告，并在通知里点明。不自行回退已合入的主干。唯一例外是启动即崩溃这类明确回归：可以回退，回退也要写进工单、报告和通知。
+
+## 8. 「现在玩的是哪个版本」
+
+| 在哪看 | 看什么 |
+|---|---|
+| 游戏内，公开线 | 屏幕角落常驻小字「NRFW 公开版 <版本> · <短提交>」，由 CrucibleUnlock 显示（T-070）。测试版带「· 测试版」，混装时变红 |
+| 游戏内，挖掘线 | 「NRFW 挖掘版 <版本> · 离线 · 独立存档 ✓/✗」，由 NRFWExcavationMode 显示（T-068）。自检失败时变红，挖掘叠加插件全部停用 |
+| 游戏外 | `./tools/nrfw-status.ps1`：两份游戏并排，列出线、来源分支和提交、包含的工单、谁什么时候装的、是否已试玩、横幅与状态文件是否一致、挖掘存档是否已隔离 |
+| 网页 | `./tools/nrfw-status.ps1 -Html`，默认写到 `%LOCALAPPDATA%\NRFW\nrfw-status.html` |
+| 权威记录 | 每份游戏的 `Mods\NRFW-INSTALLED.json`。每次安装后它是唯一权威记录 |
+| 日志 | MelonLoader 日志里的 `[nrfw-build]` 横幅（真正加载了什么） |
+
+- 角标可以在 MelonPreferences 里关掉（公开线：`CrucibleUnlock` 分类的 `show_version_label`）。
+- 启动挖掘版只用桌面快捷方式「NRFW 挖掘版」（需要 Steam 在运行）；公开版从 Steam 库启动。
+
+## 9. 不能做的事（铁律摘要）
+
+完整约束以项目本机的 AGENTS.md 为准，这里是摘要：
+
+1. **不启动、不操作游戏**（含启动器、Steam 启动、游戏界面、控制器输入）。不结束游戏进程。
+2. 游戏文件、存档、配置、日志只读。不修改、覆盖、删除、移动、注入或补丁游戏本体文件。自研 mod 只用安装脚本安装：不覆盖、不删除游戏原有文件，NRFW 插件整套替换并可回滚。
+3. 修改源存档要维护者针对那一次单独同意，并先确认游戏已退出、备份、核对备份大小。挖掘存档种子复制只读公开线存档，已随 T-068 批准。
+4. 不计算、不比对本地文件哈希。
+5. 不手抄 DLL；不在槽被占用时擅自 `-Force`。
+6. 两条主干互不合并。
+7. 不在 `<主检出>` 里切分支；不直接在主干上开发。
+8. 合测包分支永不合入主干。
+9. 公开内容（issue、PR、提交、仓库文件）不写真名、角色名、SteamID、本机路径、存档文件名。本地研究文档（仓库外的 `doc/`、`backups/`）可以保留完整信息，但不复制进仓库。
+
+## 10. 发布 release
+
+- 每个 GitHub release 的介绍开头（标题和适用版本之后）必须有一节「最简安装」，用最简单的话写「xxx 放到 xxx」，格式固定如下（只列本次附带的文件，版本号按实际改）：
 
   ```
   ## 最简安装
