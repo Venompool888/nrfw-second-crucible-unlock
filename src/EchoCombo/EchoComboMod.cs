@@ -10,9 +10,10 @@ using Il2CppMoon.Forsaken;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using MelonLoader;
+using Nrfw;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(EchoCombo.EchoComboMod), "NRFW Echo Combo", EchoCombo.EchoComboPolicy.Version, "NRFW research")]
+[assembly: MelonInfo(typeof(EchoCombo.EchoComboMod), EchoCombo.EchoComboMod.PluginName, NrfwPluginVersion.Value, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -20,6 +21,8 @@ namespace EchoCombo
 {
     public sealed class EchoComboMod : MelonMod
     {
+        internal const string PluginName = "NRFW Echo Combo";
+
         private sealed class ActiveComboState
         {
             internal EntityRef Entity;
@@ -72,7 +75,8 @@ namespace EchoCombo
 
         public override void OnInitializeMelon()
         {
-            var category = MelonPreferences.CreateCategory("NRFWEchoCombo", "NRFW Echo Combo");
+            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+            var category = MelonPreferences.CreateCategory("NRFWEchoCombo", PluginName);
             _enabledEntry = category.CreateEntry("enabled", true, "Enable custom Echo Knight AI combos");
             _allowMinionsEntry = category.CreateEntry("allow_minions", false, "Allow Necromancy Echo Knight minions to also run combos");
             _logActionsEntry = category.CreateEntry("log_all_echo_actions", true, "Log observed Echo Knight actions for playtest verification");
@@ -100,7 +104,7 @@ namespace EchoCombo
                     new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterAnimatedExecute), typeof(bool));
                 PatchPostfix(harmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
-                Write("installed " + EchoComboPolicy.Version + "; enabled=" + _enabled +
+                Write("installed " + NrfwPluginVersion.Value + "; enabled=" + _enabled +
                     " allow_minions=" + _allowMinions + " blink_vfx=" + _blinkVfxEnabled +
                     " rules=" + _table.Rules.Length);
             }

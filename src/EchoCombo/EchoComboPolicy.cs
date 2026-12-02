@@ -287,7 +287,6 @@ namespace EchoCombo
 
     internal static class EchoComboPolicy
     {
-        internal const string Version = "0.1.0-t026.5";
         internal const string ConfigFileName = "NRFWEchoCombos.json";
         internal const string LogFileName = "NRFWEchoCombo.log";
         internal const int MaxNodesPerCombo = 16;

@@ -10,19 +10,20 @@ using System.Reflection.PortableExecutable;
 using EchoCombo;
 
 // Metadata-only PE audit (never loads inspected game or plugin DLLs).
-// args: <vendor/generated dir> <built NRFWEchoCombo.dll>
+// args: <vendor/generated dir> <built NRFWEchoCombo.dll> <expected version>
 internal static class Program
 {
     public static int Main(string[] args)
     {
-        if (args.Length < 2)
+        if (args.Length != 3 || string.IsNullOrWhiteSpace(args[2]))
         {
-            Console.Error.WriteLine("Usage: EchoComboHookAudit <vendor/generated dir> <NRFWEchoCombo.dll>");
+            Console.Error.WriteLine("Usage: EchoComboHookAudit <vendor/generated dir> <NRFWEchoCombo.dll> <expected version>");
             return 2;
         }
 
         string genDir = args[0];
         string modDll = args[1];
+        string expectedVersion = args[2];
 
         var p = new Names();
         var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
@@ -189,7 +190,9 @@ internal static class Program
             var asmDef = mr.GetAssemblyDefinition();
             Check(mr.GetString(asmDef.Name) == "NRFWEchoCombo", "Built assembly name is NRFWEchoCombo");
             var modText = System.Text.Encoding.Unicode.GetString(modBytes);
-            Check(modText.Contains(EchoComboPolicy.Version), "Built DLL embeds expected version " + EchoComboPolicy.Version);
+            Check(modText.Contains(expectedVersion), "Built DLL embeds expected version " + expectedVersion);
+            var build = Nrfw.NrfwBuildInfo.ReadPluginMetadata(modDll);
+            Check(build.Version == expectedVersion, "Informational version matches " + expectedVersion);
             Check(modText.Contains("combo START"), "Built DLL embeds combo START log marker");
             Check(modText.Contains("combo BLINK_OUT"), "Built DLL embeds combo BLINK_OUT log marker");
             Check(modText.Contains("combo BLINK_IN"), "Built DLL embeds combo BLINK_IN log marker");

@@ -69,7 +69,7 @@ foreach (var (version, commit, dirty, line, mixedInstall, expected) in new[]
 })
     Check(VersionLabel.Format(version, commit, dirty, line, mixedInstall) == expected, $"version label: {expected}");
 
-// Local verification also audits the three built PEs without loading them.
+// Local verification also audits the built plugin PEs without loading them.
 foreach (string path in args)
 {
     var built = NrfwBuildInfo.ReadPluginMetadata(path);
