@@ -20,6 +20,9 @@ function Read-NrfwUnityStats([string]$Path) {
         if (-not $stats.firstUtc -or $stamp -lt $stats.firstUtc) { $stats.firstUtc = $stamp }
         if ($stamp -gt $stats.lastUtc) { $stats.lastUtc = $stamp }
         if ($message -ceq 'Unstable environment, too many exceptions, terminating build.') { $stats.watchdogUtc = $stamp }
+        if (-not $stats.contentFailure -and $message -match '\bDestroying session due to content validation errors\b') {
+            $stats.contentFailure = @{ line = $line; timeUtc = $stamp }
+        }
         if ($message -ceq 'Input System module state changed to: Shutdown.') { $stats.shutdownUtc = $stamp }
         if ($level -cnotin 'E', 'X') { continue }
         if ($message -cmatch '^Loading Quantum View for \[F782DACE9D90[0-9A-F]{4}\] did not succeed\. Status: Failed$') {
@@ -80,12 +83,40 @@ function Save-NrfwUnityLog([string]$Id, [string]$GameRoot, [datetime]$StartUtc, 
     @{ status = $status; archivePath = $null; stats = $null }
 }
 
+function Read-NrfwMelonExitMarkers([string[]]$Lines, $SessionStart) {
+    $found = @{ applicationQuit = $null; deinitialize = $null; contentFailure = $null }
+    $day = if ($SessionStart) { ([datetime]$SessionStart).ToLocalTime().Date }
+    $previous = $null
+    foreach ($line in $Lines) {
+        $utc = $null
+        if ($day -and $line -match '^\[((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,7})?)\]') {
+            $clock = [timespan]::Parse($Matches[1], [cultureinfo]::InvariantCulture)
+            if ($previous -and ($previous - $clock).TotalHours -gt 12) { $day = $day.AddDays(1) }
+            $previous = $clock
+            $utc = $day.Add($clock).ToUniversalTime().ToString('o')
+        }
+        $key = if ($line -match '^(?:\[[^\]]+\]\s*)*application quit(?:[;.]|\s*$)') { 'applicationQuit' }
+            elseif ($line -match '^(?:\[[^\]]+\]\s*)*(?:\d\d:\d\d:\d\d\.\d+\s+)?deinitialize(?:d)?(?:[;.]|\s*$)') { 'deinitialize' }
+            elseif ($line -match '\bcontent init FAILED upstream\b') { 'contentFailure' }
+            else { continue }
+        if (-not $found[$key].timeUtc) { $found[$key] = @{ line = $line; timeUtc = $utc } }
+    }
+    $found
+}
+
 function Get-NrfwExitEvidence([string]$GameRoot, [datetime]$EndUtc, $Stats, [bool]$LoaderQuit,
-    [scriptblock]$Query = { param($Filter) Get-WinEvent -FilterHashtable $Filter -ErrorAction Stop }) {
+    [scriptblock]$Query = { param($Filter) Get-WinEvent -FilterHashtable $Filter -ErrorAction Stop },
+    # The scanner passes the selected Melon log and its dated session start; without them no quit
+    # marker has a time, so an abort stays "阶段未知".
+    [string[]]$MelonLines = @(), $SessionStart = $null) {
     $until = $EndUtc.AddSeconds(30)
     # Get-WinEvent re-parses DateTime parameters as local clocks and drops milliseconds.
     $filter = @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000; StartTime = $EndUtc.ToString('o'); EndTime = $until.ToString('o') }
-    $result = @{ type = '未知'; eventQuery = 'ok'; loaderQuit = $LoaderQuit; events = @() }
+    $evidence = Read-NrfwMelonExitMarkers $MelonLines $SessionStart
+    if ($Stats.contentFailure -and (-not $evidence.contentFailure.timeUtc -or
+        ([datetimeoffset]$Stats.contentFailure.timeUtc) -lt ([datetimeoffset]$evidence.contentFailure.timeUtc))) { $evidence.contentFailure = $Stats.contentFailure }
+    $evidence.watchdog = if ($Stats.watchdogUtc) { @{ timeUtc = $Stats.watchdogUtc; line = 'Unstable environment, too many exceptions, terminating build.' } }
+    $result = @{ evidence = $evidence; type = '未知'; eventQuery = 'ok'; loaderQuit = $LoaderQuit; events = @() }
     try {
         foreach ($event in (& $Query $filter)) {
             $time = $event.TimeCreated.ToUniversalTime()
@@ -97,17 +128,28 @@ function Get-NrfwExitEvidence([string]$GameRoot, [datetime]$EndUtc, $Stats, [boo
             $type = switch ("$($data.ModuleName):${code}:$offset") {
                 'GameAssembly.dll:c0000409:97a815' { '看门狗异常风暴' }
                 'GameAssembly.dll:c00000fd:995340' { '栈溢出' }
-                'GameAssembly.dll:c0000409:9aaa29' { '退出时 abort' }
+                'GameAssembly.dll:c0000409:9aaa29' {
+                    $phase = 'abort（阶段未知）'
+                    foreach ($marker in $evidence.applicationQuit, $evidence.deinitialize) {
+                        if ($marker.timeUtc -and $time -gt ([datetimeoffset]$marker.timeUtc).UtcDateTime) { $phase = '退出时 abort'; break }
+                    }
+                    if ($evidence.contentFailure.timeUtc -and $time -gt ([datetimeoffset]$evidence.contentFailure.timeUtc).UtcDateTime) { $phase += '（初始化失败后）' }
+                    $phase
+                }
                 default { '未知' }
             }
-            $result.events += @{ timeUtc = $time.ToString('o'); module = $data.ModuleName; code = "0x$code"; offset = "0x$offset"; type = $type }
+            $details = foreach ($key in 'applicationQuit','deinitialize','contentFailure','watchdog') {
+                $entry = $evidence[$key]
+                if ($entry) { "${key}: $($entry.line) @ $($entry.timeUtc ?? '时间未知')" } else { "${key}: 未记录" }
+            }
+            $result.events += @{ classification = $type; timeUtc = $time.ToString('o'); module = $data.ModuleName; code = "0x$code"; offset = "0x$offset"; type = "$type；$($details -join '；')" }
         }
     } catch {
         if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound,*') { $result.eventQuery = 'unavailable' }
     }
     if ($result.eventQuery -eq 'ok' -and $until -gt [datetime]::UtcNow) { $result.eventQuery = 'incomplete' }
     if ($Stats.watchdogUtc) { $result.type = '看门狗异常风暴' }
-    elseif ($result.events.Count) { $result.type = ($result.events | Sort-Object { $_.timeUtc } | Select-Object -First 1).type }
+    elseif ($result.events.Count) { $result.type = ($result.events | Sort-Object { $_.timeUtc } | Select-Object -First 1).classification }
     elseif (($LoaderQuit -or $Stats.shutdownUtc) -and $result.eventQuery -eq 'ok') { $result.type = '正常退出' }
     $result
 }
