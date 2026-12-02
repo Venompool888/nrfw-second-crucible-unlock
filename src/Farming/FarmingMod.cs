@@ -272,6 +272,7 @@ namespace Farming
             _onlineSkipLogged = false;
             _session = null;
             InitializedStorages.Clear();
+            Interlocked.Exchange(ref _hubPlotReceipt, null)?.Invoke("拒绝：世界已切换");
             Interlocked.Exchange(ref _pendingPlotSpawns, 0);
             Interlocked.Exchange(ref _pendingStarterPackGrant, 0);
             _hotkeyDetector.Reset();
@@ -314,6 +315,7 @@ namespace Farming
                         Write("singleplayer_only guard: online session detected; skipping dynamic plot spawns, shelf top-up and starter grants");
                     }
                     Interlocked.Exchange(ref _pendingPlotSpawns, 0);
+                    Interlocked.Exchange(ref _hubPlotReceipt, null)?.Invoke("拒绝：离线状态未确认");
                     return;
                 }
 
@@ -481,7 +483,12 @@ namespace Farming
                 _lastHubFeedback = "联机模式下已禁用动态农田生成。";
                 return false;
             }
-            Interlocked.Increment(ref _pendingPlotSpawns);
+            var receipt = Nrfw.Ui.HubActionReceipt.Capture("farming/spawn_plot") ?? UnobservedPlot;
+            if (Interlocked.CompareExchange(ref _hubPlotReceipt, receipt, null) != null)
+            {
+                _lastHubFeedback = "拒绝重复请求：已有地块等待模拟处理";
+                return false;
+            }
             _lastHubFeedback = "已排队在角色前方生成 " + _gridWidth + "x" + _gridHeight + " 农田（非战斗/非试炼内立即落地）。";
             Write("hub requested FarmableGround spawn (" + _gridWidth + "x" + _gridHeight + ")");
             return true;

@@ -456,11 +456,10 @@ namespace BountiesWillem
                 case "summon_willem":
                     if (!_isOfflineSession) return false;
                     if (!ActionCooldown.TryAcquire(Clock.Elapsed.TotalSeconds)) return false;
-                    WillemShowcaseRuntime.RequestSummon(
+                    return WillemShowcaseRuntime.RequestSummon(
                         string.Equals(arg, "sewers", StringComparison.OrdinalIgnoreCase)
                             ? WillemVariant.Sewers
                             : _selectedWillemVariant);
-                    return true;
                 case "dismiss_willem":
                     WillemShowcaseRuntime.RequestDismiss();
                     return true;

@@ -10,6 +10,8 @@ namespace Farming
     public sealed partial class FarmingMod
     {
         private static int _pendingPlotSpawns;
+        private static Action<string> _hubPlotReceipt;
+        private static readonly Action<string> UnobservedPlot = _ => { };
         private static readonly ConcurrentQueue<PlotSpawnNotice> PendingPlotViews = new();
 
         private static int _farmableGroundIdx = -1;
@@ -83,9 +85,9 @@ namespace Farming
 
         private static unsafe void ProcessPendingPlotSpawns(Frame f, EntityRef hero, FarmingSession session, bool? isOffline)
         {
-            if (Interlocked.CompareExchange(ref _pendingPlotSpawns, 0, 0) <= 0) return;
-            int requested = Interlocked.Exchange(ref _pendingPlotSpawns, 0);
-            if (requested <= 0) return;
+            if (Volatile.Read(ref _pendingPlotSpawns) == 0 && Volatile.Read(ref _hubPlotReceipt) == null) return;
+            var receipt = Interlocked.Exchange(ref _hubPlotReceipt, null);
+            if (Interlocked.Exchange(ref _pendingPlotSpawns, 0) <= 0 && receipt == null) return;
 
             bool inCrucible = false;
             bool inCombat = false;
@@ -104,6 +106,7 @@ namespace Farming
 
             if (!FarmingPolicy.CanSpawnPlotNow(_singleplayerOnly, isOffline, inCrucible, inCombat, hero.IsValid))
             {
+                receipt?.Invoke(_lastHubFeedback = "拒绝：战斗、试炼或离线资格不满足");
                 Write("plot spawn blocked by safety gate (inCrucible=" + inCrucible + " inCombat=" + inCombat + " offline=" + isOffline + ")");
                 return;
             }
@@ -111,9 +114,11 @@ namespace Farming
             try
             {
                 SpawnFarmPlotInFrontOfHero(f, hero, session);
+                receipt?.Invoke(_lastHubFeedback = "成功：农田地块已生成");
             }
             catch (Exception e)
             {
+                receipt?.Invoke(_lastHubFeedback = "失败：" + e.Message);
                 Error("spawn-plot", e);
             }
         }

@@ -8,9 +8,11 @@
   </PropertyGroup>
   <!-- Pure managed unit tests for ExcavationHub: zero loader, game, Unity, or interop DLL references. -->
   <ItemGroup>
+    <Compile Include="../../src/ExcavationHub/HubInputPolicy.cs" />
     <Compile Include="../../src/ExcavationHub/PublicBuildGate.cs" Link="PublicBuildGate.cs" />
     <Compile Include="../../src/ExcavationHub/HubPolicy.cs" Link="HubPolicy.cs" />
     <Compile Include="../../src/ExcavationHub/ArchaeologyCodexData.cs" Link="ArchaeologyCodexData.cs" />
     <Compile Include="../../src/ExcavationHub/HubBridgeRegistry.cs" Link="HubBridgeRegistry.cs" />
+    <Compile Include="../../src/Shared/UguiReflectionGuard.cs" Link="UguiReflectionGuard.cs" />
   </ItemGroup>
 </Project>

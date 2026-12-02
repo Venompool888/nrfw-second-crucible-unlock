@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using ExcavationHub;
+using Nrfw.Ui;
 
 // Synthetic test bridges in isolated namespaces (matching the locked ExcavationHubBridge contract).
 namespace FakeSandboxPlugin
@@ -97,12 +98,14 @@ namespace ExcavationHubTests
         {
             TestBuildGate();
             TestCategoriesAndBadges();
+            TestOwnership();
             TestHotkeyPolicyAndDetector();
             TestLayoutAndTextWrap();
             TestCodexIntegrityAndHygiene();
             TestCodexFiltering();
             TestBridgeDiscoveryAndIsolation();
             TestHookPlanDeclarations();
+            TestUguiReflectionGuard();
 
             Console.WriteLine($"ExcavationHubTests: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -138,6 +141,25 @@ namespace ExcavationHubTests
             Check(HubPolicy.HotkeyReferences.Length >= 5, "HotkeyReferences lists F2/F7/F8/F11/F6");
         }
 
+        private static void TestOwnership()
+        {
+            foreach (ReleaseReason reason in Enum.GetValues<ReleaseReason>())
+            foreach (bool ready in new[] { false, true })
+            {
+                var owner = new HubInputPolicy();
+                Check(!owner.OwnsInput && !owner.CanvasReady(), "closed cannot capture");
+                Check(owner.BeginOpen() && !owner.BeginOpen() && !owner.OwnsInput, "preparing is not modal");
+                if (ready) Check(owner.CanvasReady() && owner.OwnsInput && !owner.BeginOpen(), "only ready owns input");
+                owner.Release(reason);
+                Check(!owner.OwnsInput && !owner.CanvasReady(), "release cancels late ready: " + reason);
+                owner.Release(ReleaseReason.Close);
+                bool canRetry = reason != ReleaseReason.Unload && reason != ReleaseReason.Fault;
+                Check(owner.BeginOpen() == canRetry, "retry gate: " + reason);
+                owner.Release(ReleaseReason.WorldChanged);
+                Check(owner.BeginOpen() == (reason != ReleaseReason.Unload), "world retry: " + reason);
+            }
+        }
+
         private static void TestHotkeyPolicyAndDetector()
         {
             Check(HubPolicy.TryParseVirtualKey("F2", out string name, out int vk) && name == "F2" && vk == 0x71, "F2 parses to 0x71");
@@ -159,6 +181,9 @@ namespace ExcavationHubTests
             Check(!det.Update(false, false, false, false, isFocused: true, nowTickMs: 1170), "release after Alt+F2");
             Check(!det.Update(true, false, false, shiftDown: true, isFocused: true, nowTickMs: 1200), "Shift+F2 blocked");
             Check(!det.Update(false, false, false, false, isFocused: true, nowTickMs: 1220), "release after Shift+F2");
+            Check(!det.Update(false,false,false,false,false,1230) && !det.Update(true,false,false,false,true,1240), "refocus held key cannot open");
+            Check(!det.Update(false,false,false,false,true,1250) && !det.Update(true,true,false,false,true,1260) && !det.Update(true,false,false,false,true,1270), "releasing Ctrl is not a new F2 edge");
+            det.Update(false,false,false,false,true,1280);
             // Bare F2 rising edge triggers once
             Check(det.Update(true, false, false, false, isFocused: true, nowTickMs: 1300), "bare F2 rising edge triggers");
             Check(!det.Update(true, false, false, false, isFocused: true, nowTickMs: 1350), "holding F2 does not repeat");
@@ -265,6 +290,8 @@ namespace ExcavationHubTests
             Check(reg.TryExecuteActionAcrossAny("willem_showcase", "summon_willem", "", out _) && FakeWillemPlugin.ExcavationHubBridge.SummonCalls == 1,
                 "summon_willem dispatches to Willem bridge");
 
+            Check(!reg.TryExecuteActionAcrossAny("sandbox", "return_sacrament", "", out _), "partial tab ID never dispatches");
+            Check(!reg.TryExecuteActionAcrossAny("sandbox_tools", "summon_willem", "", out _) && FakeWillemPlugin.ExcavationHubBridge.SummonCalls == 1, "rejected action not broadcast to other tab");
             // Faulty plugin isolation + one-shot logging!
             int logCountBefore = logs.Count;
             string errSummary1 = reg.SafeGetStatusSummary(faulty);
@@ -284,7 +311,8 @@ namespace ExcavationHubTests
 
         private static void TestHookPlanDeclarations()
         {
-            Check(HubPolicy.Hooks.Length == 10, "10 Harmony hooks declared in HubPolicy.Hooks");
+            Check(HubPolicy.Version == "0.1.0-t101.1", "T-101 release version");
+            Check(HubPolicy.Hooks.Length == 11, "11 Harmony hooks declared in HubPolicy.Hooks");
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var h in HubPolicy.Hooks)
             {
@@ -292,6 +320,42 @@ namespace ExcavationHubTests
                 Check(seen.Add(key), "Unique hook target declared: " + key);
                 Check(h.Kind == "prefix" || h.Kind == "postfix", "Valid patch kind on " + h.Method);
             }
+        }
+
+        private class BaseProxy
+        {
+            public IntPtr Pointer { get; }
+            public BaseProxy(IntPtr ptr) => Pointer = ptr;
+        }
+
+        private sealed class DerivedProxy : BaseProxy
+        {
+            public DerivedProxy(IntPtr ptr) : base(ptr) { }
+            public int Mode { get; set; } = -1;
+            public int FailingProp { get => 0; set => throw new InvalidOperationException("native setter failed"); }
+        }
+
+        private static void TestUguiReflectionGuard()
+        {
+            var ptr = new IntPtr(0xCAFE);
+            var raw = new BaseProxy(ptr);
+            var modeProp = typeof(DerivedProxy).GetProperty(nameof(DerivedProxy.Mode))!;
+            var failProp = typeof(DerivedProxy).GetProperty(nameof(DerivedProxy.FailingProp))!;
+
+            object wrapped = UguiReflectionGuard.WrapProxy(raw, raw.Pointer, typeof(DerivedProxy));
+            Check(wrapped is DerivedProxy dp && dp.Pointer == ptr, "Hub UguiReflectionGuard.WrapProxy wraps BaseProxy pointer");
+
+            UguiReflectionGuard.SetPropertyStrict(wrapped, modeProp, 2);
+            Check(((DerivedProxy)wrapped).Mode == 2, "Hub SetPropertyStrict sets Mode after WrapProxy");
+
+            string logged = null;
+            Check(!UguiReflectionGuard.TrySetProperty(raw, modeProp, 1, s => logged = s, "Mode") && logged != null,
+                "Hub TrySetProperty rejects mismatched BaseProxy cleanly");
+
+            logged = null;
+            Check(!UguiReflectionGuard.TrySetProperty(wrapped, failProp, 1, s => logged = s, "FailingProp") &&
+                  logged != null && logged.Contains("native setter failed"),
+                "Hub TrySetProperty unwraps TargetInvocationException cleanly");
         }
     }
 }

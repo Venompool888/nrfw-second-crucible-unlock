@@ -136,13 +136,12 @@ namespace ExcavationHub
 
     public static class HubPolicy
     {
-        public const string Version = "0.1.0-excavation.1";
+        public const string Version = "0.1.0-t101.1";
         public const string CategoryId = "NRFWExcavationHub";
         public const string DefaultHotkeyName = "F2";
         public const int DefaultHotkeyVk = 0x71;
         public const int VkEscape = 0x1B;
         public const long HotkeyCooldownMs = 220L;
-        public const long EscapeGraceMs = 280L;
         public const float WelcomeAutoHideSeconds = 18.0f;
 
         public const string CatOverview = "overview";
@@ -207,6 +206,9 @@ namespace ExcavationHub
                 isStatic: false,
                 kind: "prefix",
                 callbackName: "BeforeUpdateQuantumInput"),
+
+            new HubHookSpec("Il2Cpp__forsaken", Forsaken + "QuantumLocalInputSource", "Poll", Q + "Input",
+                new[] { FrameType }, isStatic: false, kind: "postfix", callbackName: "AfterPoll"),
 
             new HubHookSpec(
                 "Il2Cpp__forsaken",
@@ -549,7 +551,7 @@ namespace ExcavationHub
         {
             if (!isFocused)
             {
-                _wasDown = keyDown;
+                _wasDown = true; // rearm only after observing a release in the foreground
                 return false;
             }
 

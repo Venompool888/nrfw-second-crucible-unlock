@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../src/ExcavationMode/ExcavationModePolicy.cs" Link="ExcavationModePolicy.cs" />
     <Compile Include="../../src/Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Compile Include="../../src/Shared/UguiReflectionGuard.cs" Link="UguiReflectionGuard.cs" />
   </ItemGroup>
 </Project>

@@ -24,6 +24,7 @@ namespace BountiesWillem
     internal static class WillemShowcaseRuntime
     {
         private static volatile bool _summonRequested;
+        private static Action<string> _summonReceipt;
         private static volatile bool _dismissRequested;
         private static volatile WillemVariant _requestedVariant = WillemVariant.SacramentFarmer;
 
@@ -51,10 +52,18 @@ namespace BountiesWillem
 
         internal static WillemShowcaseSnapshot CurrentSnapshot => _snapshot;
 
-        internal static void RequestSummon(WillemVariant variant)
+        private static readonly Action<string> UnobservedSummon = _ => { };
+        internal static bool RequestSummon(WillemVariant variant)
         {
+            var receipt = Nrfw.Ui.HubActionReceipt.Capture("bounties_willem/summon_willem") ?? UnobservedSummon;
+            if (System.Threading.Interlocked.CompareExchange(ref _summonReceipt, receipt, null) != null)
+            {
+                receipt("拒绝：上一次召唤仍在处理中");
+                return false;
+            }
             _requestedVariant = variant;
             _summonRequested = true;
+            return true;
         }
 
         internal static void RequestDismiss() => _dismissRequested = true;
@@ -67,6 +76,7 @@ namespace BountiesWillem
 
         internal static void ResetSession()
         {
+            System.Threading.Interlocked.Exchange(ref _summonReceipt, null)?.Invoke("拒绝：世界已切换");
             _summonRequested = false;
             _dismissRequested = false;
             lock (Sync)
@@ -97,6 +107,8 @@ namespace BountiesWillem
             if (_dismissRequested)
             {
                 _dismissRequested = false;
+                _summonRequested = false;
+                FinishSummon("拒绝：召唤已取消");
                 DismissQuantumWillem(frame, log);
                 _fallbackLoadRequested = false;
             }
@@ -114,7 +126,8 @@ namespace BountiesWillem
                     SetStatus("未找到有效角色实体，请先进入游戏世界。");
                     return;
                 }
-                TrySummonShowcase(frame, hero, _requestedVariant, log);
+                try { TrySummonShowcase(frame, hero, _requestedVariant, log); }
+                catch (Exception e) { FinishSummon("失败：" + e.Message); throw; }
             }
 
             // Refresh survival of tracked Quantum showcase entity.
@@ -163,7 +176,7 @@ namespace BountiesWillem
                     _fallbackHandle = Addressables.LoadAssetAsync<GameObject>(key);
                     _hasFallbackHandle = true;
                     _fallbackSpawnPosition = pos;
-                    SetStatus("正在通过 Addressables 只读加载 Willem 预制体：" + address);
+                    SetStatus("正在通过 Addressables 只读加载 Willem 预制体：" + address, terminal: false);
                     log?.Invoke("willem fallback Addressables load started: " + address);
                 }
                 catch (Exception ex)
@@ -311,6 +324,7 @@ namespace BountiesWillem
                                              "，已屏蔽已剥离商店交互，非序列化）。";
                             PublishSnapshotLocked();
                         }
+                        FinishSummon("成功：安全展示实体已生成");
                         log?.Invoke("willem safe showcase spawned: variant=" + variant + " entity=" + spawned.Raw + " (interaction cleared)");
                         return;
                     }
@@ -353,7 +367,7 @@ namespace BountiesWillem
                 }
                 log?.Invoke("willem showcase entity dismissed: " + existing);
             }
-            SetStatus("已收回 Willem 展示实体。");
+            SetStatus("已收回 Willem 展示实体。", terminal: false);
         }
 
         private static void CleanupUnityFallback()
@@ -370,10 +384,13 @@ namespace BountiesWillem
             }
         }
 
-        private static void SetStatus(string msg)
+        private static void FinishSummon(string msg) => System.Threading.Interlocked.Exchange(ref _summonReceipt, null)?.Invoke(msg);
+
+        private static void SetStatus(string msg, bool terminal = true)
         {
             lock (Sync)
             {
+                if (terminal) FinishSummon(msg);
                 _statusMessage = msg ?? "";
                 PublishSnapshotLocked();
             }

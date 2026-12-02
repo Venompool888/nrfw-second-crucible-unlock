@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/ExcavationHub/ExcavationHubMod.cs" />
+    <Compile Include="../../src/Shared/UguiButtonInput.cs" />
+    <Compile Include="../../src/Shared/HubActionReceipt.cs" />
+    <Compile Include="../../src/ExcavationHub/HubInputPolicy.cs" />
+    <Compile Include="../../src/ExcavationHub/HubUi.Input.cs" />
+    <Compile Include="../../src/ExcavationHub/ImguiCaptureBridge.cs" />
+    <Compile Include="../../src/ExcavationHub/HubPolicy.cs" />
+    <Compile Include="../../src/ExcavationHub/HubBridgeRegistry.cs" />
+  </ItemGroup>
+</Project>

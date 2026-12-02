@@ -25,6 +25,7 @@ namespace SandboxToolsTests
 
         private static int Main()
         {
+            Check(SandboxToolsPolicy.Version == "0.1.0-t101.1", "T-101 receipt version");
             TestScenicCatalogAndBounds();
             TestTimeScaleClampingAndAutoReset();
             TestCheatRouterWhitelistAndLimits();

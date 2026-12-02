@@ -26,9 +26,11 @@ namespace SandboxTools
             public string TargetId { get; }
             public long TargetGuid { get; }
             public bool RecordOrigin { get; }
+            public Action<string> Receipt { get; }
 
             public SimRequest(SimRequestKind kind, string targetId, long targetGuid, bool recordOrigin = false)
             {
+                Receipt = Nrfw.Ui.HubActionReceipt.Capture("sandbox_tools/" + kind + "/" + targetId);
                 Kind = kind;
                 TargetId = targetId ?? "";
                 TargetGuid = targetGuid;
@@ -36,6 +38,7 @@ namespace SandboxTools
             }
         }
 
+        [ThreadStatic] private static Action<string> _consumerReceipt;
         private static readonly ConcurrentQueue<SimRequest> PendingSimRequests = new();
         private static readonly List<EntityRef> TrackedSpawns = new();
 
@@ -113,7 +116,7 @@ namespace SandboxTools
             if (!_enabled || __result == null) return;
             try
             {
-                while (PendingSimRequests.TryDequeue(out _)) { }
+                while (PendingSimRequests.TryDequeue(out var cancelled)) cancelled.Receipt?.Invoke("拒绝：世界已切换");
                 TrackedSpawns.Clear();
                 _savedOrigin = default;
                 _spawnSpreadCounter = 0;
@@ -251,6 +254,7 @@ namespace SandboxTools
 
                 while (PendingSimRequests.TryDequeue(out SimRequest request))
                 {
+                    _consumerReceipt = request.Receipt;
                     if (!isOffline)
                     {
                         Warn("blocked sandbox simulation request (" + request.Kind + "): multiplayer/online session detected.");
@@ -289,8 +293,10 @@ namespace SandboxTools
             }
             catch (Exception e)
             {
+                _consumerReceipt?.Invoke("失败：" + e.Message);
                 RecordRuntimeError("AfterEndOfFrame", e);
             }
+            finally { _consumerReceipt = null; }
         }
 
         // ---- Simulation execution helpers -----------------------------------------------
