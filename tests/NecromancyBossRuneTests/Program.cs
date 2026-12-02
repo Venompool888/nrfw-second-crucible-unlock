@@ -1,11 +1,27 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.CompilerServices;
 using Necromancy;
 
 internal static class Program
 {
     private static int _tests, _failures;
     private const string Valid = "{\"key\":\"one\",\"slot\":0,\"npc\":1}";
+
+    private static string MethodSource(string file, string declaration, [CallerFilePath] string testFile = "")
+    {
+        string source = File.ReadAllText(Path.Combine(Path.GetDirectoryName(testFile), "../../src/Necromancy", file)).Replace("\r\n", "\n");
+        int start = source.IndexOf(declaration, StringComparison.Ordinal);
+        return source[start..source.IndexOf("\n        }", start, StringComparison.Ordinal)];
+    }
+
+    private static bool Before(string source, string gate, string use)
+    {
+        int index = source.IndexOf(gate, StringComparison.Ordinal);
+        return index >= 0 && index < source.IndexOf(use, StringComparison.Ordinal);
+    }
 
     private static int Main()
     {
@@ -385,6 +401,21 @@ internal static class Program
               "T-037: a lift goes up past the feet probe and never above 1 m over the owner");
 
         // T-076: minion ground-rise transition (reversed Crucible descent curve + melt pool timing + sim guard).
+        Check(Before(MethodSource("MinionGroundRise.cs", "void TickMinionGroundRiseSim("),
+            "CoopSkips(f, CoopFeature.GroundRiseSim", "damage->IgnoreDamage ="), "T-106: gate before writing rise immunity");
+        Check(Before(MethodSource("NecromancyMod.cs", "void AfterGestureCommand("),
+            "CoopSkips(__0, CoopFeature.GestureReaction", "LastReaction.TryGetValue"), "T-106: gate before reading the local cooldown");
+        Check(MethodSource("CoopSync.cs", "string CoopConfigDigest()").Contains("CoopSyncPolicy.RiseSettings(_riseEnabled, _risePauseAi, _riseDurationSeconds)"),
+            "T-106: runtime config digest uses rise settings");
+        {
+            var rises = new Dictionary<ulong, int> { [7] = 1, [8] = 2 };
+            var pools = new List<int> { 3, 4 };
+            var visited = new List<int>();
+            void Clean(int id) { visited.Add(id); if (id == 1 || id == 3) throw new InvalidOperationException(); }
+            MinionGroundRisePolicy.ClearActiveVisuals(rises, pools, Clean, Clean);
+            Check(rises.Count == 0 && pools.Count == 0 && visited.OrderBy(x => x).SequenceEqual(new[] { 1, 2, 3, 4 }),
+                "T-106: visual cutoff attempts every offset and pool, clears both tables despite cleanup errors");
+        }
         Check(MinionGroundRisePolicy.DefaultEnabled && MinionGroundRisePolicy.DefaultPauseAi &&
               Math.Abs(MinionGroundRisePolicy.DefaultDurationSeconds - 1.2f) < 1e-6f &&
               MinionGroundRisePolicy.ParseVfxMode(MinionGroundRisePolicy.DefaultVfxModeText) == MinionRiseVfxMode.Ghost &&

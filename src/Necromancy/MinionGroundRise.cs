@@ -114,15 +114,7 @@ namespace Necromancy
         private static void ResetMinionGroundRiseVisuals()
         {
             _riseVisualResetPending = false;
-            foreach (var active in ActiveVisualRises.Values)
-            {
-                try { UndoRiseOffset(active); }
-                catch { }
-            }
-            ActiveVisualRises.Clear();
-            for (int i = ActiveMeltPools.Count - 1; i >= 0; --i)
-                DestroyMeltPool(ActiveMeltPools[i]);
-            ActiveMeltPools.Clear();
+            MinionGroundRisePolicy.ClearActiveVisuals(ActiveVisualRises, ActiveMeltPools, UndoRiseOffset, DestroyMeltPool);
             _meltTemplate = null;
             _riseTemplateLogged = false;
             _riseTemplateMissingLogged = false;
@@ -152,6 +144,7 @@ namespace Necromancy
             if (_visualsDisabled) return;
             var spawnPos = new Vector3(pos.X.RawValue / 65536f, pos.Y.RawValue / 65536f, pos.Z.RawValue / 65536f);
             PendingVisualRises.TryAdd(entity.Raw, new PendingVisualRise(actionGuid, spawnPos, Environment.TickCount64));
+            if (_visualsDisabled) PendingVisualRises.TryRemove(entity.Raw, out _); // Cutoff can race the enqueue.
         }
 
         private static bool IsMinionGroundRising(ulong entity)
@@ -166,10 +159,16 @@ namespace Necromancy
 
         private static unsafe void TickMinionGroundRiseSim(Frame f)
         {
-            if (!_enabled || !_riseEnabled || f == null || (PendingSimRises.IsEmpty && ActiveSimRises.Count == 0)) return;
+            if (!_riseEnabled || f == null || (PendingSimRises.IsEmpty && ActiveSimRises.Count == 0)) return;
             if (CoopSkips(f, CoopFeature.GroundRiseSim, "ground rise is visual only outside offline games"))
             {
                 while (PendingSimRises.TryDequeue(out _)) { }
+                return;
+            }
+            if (!_enabled)
+            {
+                while (PendingSimRises.TryDequeue(out _)) { }
+                RestoreActiveSimRises(f);
                 return;
             }
             try
@@ -267,10 +266,16 @@ namespace Necromancy
             catch (Exception e)
             {
                 Write("rise sim DISABLED " + e.GetType().Name + ": " + e.Message);
-                foreach (var active in ActiveSimRises.Values)
-                    try { RestoreSimRise(f, active); } catch { }
-                ActiveSimRises.Clear();
+                RestoreActiveSimRises(f);
             }
+        }
+
+        private static void RestoreActiveSimRises(Frame f)
+        {
+            foreach (var active in ActiveSimRises.Values)
+                try { RestoreSimRise(f, active); }
+                catch (Exception e) { Write("rise sim restore ERROR entity=" + active.Entity.Raw + " " + e.Message); }
+            ActiveSimRises.Clear();
         }
 
         private static unsafe void RestoreSimRise(Frame f, ActiveSimRise active)

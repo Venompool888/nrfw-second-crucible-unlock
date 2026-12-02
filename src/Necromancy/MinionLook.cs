@@ -819,16 +819,16 @@ namespace Necromancy
 
         private static unsafe bool BeforeRemoveTint(RaisedMinionVisualEffect __instance)
         {
-            if (__instance == null) return true;
-            LookStates.TryGetValue(__instance.Pointer, out var state);
-            // RemoveAddedEffect can already have retired the managed state before Unity invokes OnDisable.
-            if (RendererOwners.HasOwners)
-                FilterNativeRenderers(__instance, r => RendererOwners.MayRemoveNative(r.GetInstanceID(), state));
-            if (state == null) return true;
-            // Leave a reason for the postfix only if native removal actually runs.
-            state.RemoveReason = state.Disabling ? "OnDisable" : "LateUpdate";
             try
             {
+                if (__instance == null) return true;
+                LookStates.TryGetValue(__instance.Pointer, out var state);
+                // RemoveAddedEffect can already have retired the managed state before Unity invokes OnDisable.
+                if (RendererOwners.HasOwners)
+                    FilterNativeRenderers(__instance, r => RendererOwners.MayRemoveNative(r.GetInstanceID(), state));
+                if (state == null) return true;
+                // Leave a reason for the postfix only if native removal actually runs.
+                state.RemoveReason = state.Disabling ? "OnDisable" : "LateUpdate";
                 var view = __instance.m_entityView;
                 if (view == null || !view.IsBoundToEntity) return true;
                 var entity = view.EntityRef;

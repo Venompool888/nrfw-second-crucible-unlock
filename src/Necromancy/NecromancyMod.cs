@@ -37,12 +37,14 @@ namespace Necromancy
         private static readonly List<SystemBase> Added = new();
         private static readonly Dictionary<string, SystemBase> Found = new();
         private static int _heroFrames, _enableChecks, _corpseTicks, _raisedTicks, _executes, _canRaise, _heals, _errors;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static int _mainThreadId;
         private bool _minionVisualInstallPending;
         private static string _logPath;
 
         public override void OnInitializeMelon()
         {
+            _mainThreadId = Environment.CurrentManagedThreadId;
             NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             var category = MelonPreferences.CreateCategory("NRFWNecromancy", "NRFW Necromancy");
             _targetEntry = category.CreateEntry("grant_character", NecromancyPolicy.DefaultTargetCharacter,
@@ -129,6 +131,7 @@ namespace Necromancy
 
         public override void OnUpdate()
         {
+            if (_visualsDisabled && _riseVisualResetPending) ResetMinionGroundRiseVisuals();
             if (_minionVisualInstallPending)
             {
                 _minionVisualInstallPending = false;
@@ -163,10 +166,11 @@ namespace Necromancy
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
-            if (!_enabled || __result == null) return;
+            if (__result == null) return;
+            ResetMinionGroundRiseSim();
+            if (!_enabled) return;
             MarkWorldSimulationStarted();
             ResetCoopSession();
-            ResetMinionGroundRiseSim();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -235,7 +239,12 @@ namespace Necromancy
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
+            if (__0 == null || !__0.IsVerified) return;
+            if (!_enabled)
+            {
+                TickMinionGroundRiseSim(__0); // Restore outstanding offline flags; do not start new rises.
+                return;
+            }
             try
             {
                 EnsureEnabled(__0);
@@ -296,7 +305,7 @@ namespace Necromancy
             _grantedName = name;
             _grantDone = true;   // one attempt per character whatever happens below
             Write("grant target character '" + name + "' hero=" + hero.Raw);
-            try { LogRuneTable(f); } catch (Exception e) { Error("rune-table", e); }
+            try { LogRuneTable(f); } catch (Exception e) { VisualError("rune-table", e); }
             try { ForceTomeRunes(f, hero); } catch (Exception e) { Error("force-tome", e); }
         }
 
@@ -310,7 +319,7 @@ namespace Necromancy
                 if (RuntimeCharacterDataAPI.TryGetCharacterRef(f, hero, out RuntimeCharacterReference character))
                     return SavesAPIReferenceExtensions.GetName(character, f) ?? "";
             }
-            catch (Exception e) { Error("hero-name", e); }
+            catch (Exception e) { VisualError("hero-name", e); }
             return "";
         }
 
@@ -2153,7 +2162,7 @@ namespace Necromancy
                 Write("minion TELEPORTED entity=" + __0.Raw + " " + NecromancyPolicy.EntityLabel(__0.Raw) + " moved=" + d.ToString("0.#") + " m " + state +
                     " landing=" + landingMode);
             }
-            catch (Exception e) { Error("teleport-log", e); }
+            catch (Exception e) { VisualError("teleport-log", e); }
         }
 
         // T-010: raiseMinion (UseCorpseNpcType=false) summons the configured NPC instead of npcRisenWildlingSwordA.
@@ -2593,14 +2602,19 @@ namespace Necromancy
                 long previous = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
                 if (unchecked((ulong)previous) != raw && raw != 0) Write("hero bound=" + raw);
             }
-            catch (Exception e) { Error("hero", e); }
+            catch (Exception e) { VisualError("hero", e); }
         }
 
         private static void VisualError(string stage, Exception e)
         {
             int count = Interlocked.Increment(ref _visualErrors);
             if (count <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
-            if (count == 5) { _visualsDisabled = true; Write("minion visuals disabled after repeated errors; simulation continues"); }
+            if (count != 5) return;
+            _visualsDisabled = true;
+            PendingVisualRises.Clear();
+            if (Environment.CurrentManagedThreadId == _mainThreadId) ResetMinionGroundRiseVisuals();
+            else _riseVisualResetPending = true; // Unity cleanup belongs on the main thread.
+            Write("minion visuals disabled after repeated errors; simulation continues");
         }
 
         private static void Error(string stage, Exception e)
