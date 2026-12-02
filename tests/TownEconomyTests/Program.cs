@@ -23,6 +23,7 @@ internal static class Program
         TestVendorTier4AndEmptyShelfGuards();
         TestLocalAvoidanceClamping();
         TestSoloSessionGuard();
+        RuneIconTests.RunAll(Assert);
 
         Console.WriteLine("PASS: TownEconomyTests (" + _passed + " assertions passed)");
         return 0;
