@@ -298,6 +298,16 @@ internal static class Program
         PoolingSystem.Active.Done = true;
         Check(Ensure(waiting, cat), "official asset load completes without spawning");
         Check(PoolingSystem.Active.Loads == 2, "one asynchronous source-root load per distinct pool root retained");
+        var loads = (System.Collections.IDictionary)typeof(EnemyRestorationViews)
+            .GetField("RootLoads", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Check(loads.Count > 2, "source root loads retained for multiple contexts before reset");
+        typeof(EnemyRestorationViews).GetMethod("KeepContext", BindingFlags.Static | BindingFlags.NonPublic)?.Invoke(null, new object[] { waiting.Pointer });
+        Check(loads.Count == 2, "T-108: reset drops only retired managed root load references");
+        var owned = (System.Collections.IDictionary)typeof(EnemyRestorationViews)
+            .GetField("Owned", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Check(owned.Count == 1 && owned.Contains(waiting.Pointer), "T-108: reset keeps the reused resolver's ownership record only");
+        Check(ready.m_loadedWrappers.Count == 2, "T-108: reset does not touch retired resolver's native caches");
+        Check(Ensure(waiting, cat), "T-108: reused resolver and caches still validate after reset");
         var wrong = Context(); cat = Catalog();
         wrong.Sources[501].ViewPrefabRef = new PooledPrefabRef { Guid = new SerializableGuid { m_data1 = 30 } };
         Throws(() => Ensure(wrong, cat), "template GUID root mismatch refused");

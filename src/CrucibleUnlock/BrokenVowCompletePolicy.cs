@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace CrucibleUnlock
 {
     internal static class BrokenVowCompletePolicy
@@ -42,6 +45,20 @@ namespace CrucibleUnlock
         internal const int RangedRetaliationMinHits = 5;
         internal const long RangedRetaliationMaxDistRaw = 983040L; // 15.0m
         internal const int CooldownFlagRangedRetaliation = 4;
+
+        internal static void Commit(List<(Action Apply, Action Undo)> edits)
+        {
+            int applied = 0;
+            try
+            {
+                for (; applied < edits.Count; ++applied) edits[applied].Apply();
+            }
+            catch
+            {
+                for (int i = applied - 1; i >= 0; --i) edits[i].Undo();
+                throw;
+            }
+        }
 
         internal static int PackShieldState(int state) => (state & 0xFF) << 24;
 

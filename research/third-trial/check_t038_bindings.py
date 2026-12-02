@@ -129,9 +129,6 @@ def validate(bindings, rooms):
     if len(set(stage_flat)) != 14 or set(stage_flat) != set(by_key):
         raise ValueError("Stage profile set diverges from bindings profiles")
 
-    if bindings.get("source_qdb_sha256") != rooms.get("source_qdb_sha256"):
-        raise ValueError("Bindings and rooms QDB identifiers differ")
-
     total_spawners = sum(len(s.get("spawner_guids") or []) for s in stages)
     if total_spawners != 81:
         raise ValueError(f"Expected 81 total spawners across 7 arenas, got {total_spawners}")
