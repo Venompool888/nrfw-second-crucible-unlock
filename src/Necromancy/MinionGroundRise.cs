@@ -333,14 +333,17 @@ namespace Necromancy
             if (!PendingVisualRises.IsEmpty)
             {
                 long nowMs = Environment.TickCount64;
+                bool expiring = false;
                 foreach (var pair in PendingVisualRises)
                 {
-                    if (nowMs - pair.Value.CreatedMs > 3000)
-                        PendingVisualRises.TryRemove(pair);
-                    else if (TryGetTrackedMinionView(pair.Key, out var view))
+                    if (TryGetTrackedMinionView(pair.Key, out var view))
                         TryStartVisualRise(view, pair.Key);
+                    else if (nowMs - pair.Value.CreatedMs > 2500)
+                        expiring = true;
                 }
-                if (!PendingVisualRises.IsEmpty && _riseScanGate.TryTake(_riseUpdateFrame, 10))
+                // Throttled fallback scan; forced once a request nears its 3 s timeout so a view that became
+                // active between throttled scans still starts its rise instead of silently expiring.
+                if (!PendingVisualRises.IsEmpty && (expiring || _riseScanGate.TryTake(_riseUpdateFrame, 5)))
                 {
                     var views = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<EntityView>());
                     if (views != null)
@@ -355,6 +358,9 @@ namespace Necromancy
                         }
                     }
                 }
+                foreach (var pair in PendingVisualRises)
+                    if (nowMs - pair.Value.CreatedMs > 3000)
+                        PendingVisualRises.TryRemove(pair);
             }
             PumpMeltPools();
         }
