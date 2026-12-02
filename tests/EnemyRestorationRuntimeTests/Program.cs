@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 using CrucibleUnlock;
 using Il2Cpp;
@@ -109,7 +108,7 @@ static class Program
     }
     static int Main(string[] args)
     {
-        string source = args.Length == 0 ? "../../src/CrucibleUnlock/EnemyRestorationRuntime.cs" : args[0];
+        string source = args.Length == 0 ? "src/CrucibleUnlock/EnemyRestorationRuntime.cs" : args[0];
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);
         Check(BuildGuard.Checks == 1, "Actual Install invokes build guard");
         Check(EnemyRestorationActionHooks.Installs == 1, "R10: view hooks install within module owner transaction");
@@ -155,6 +154,8 @@ static class Program
         Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.PumpCalls >= 1,
             "Ready pump activates room3 fire VFX once template loads");
         Check(first.m_assetByGuid.Count == 22 && first.m_loadedWrappers.Count == 22, "All fourteen character and eight private weapon wrappers available before ready");
+        Check(EnemyRestorationRuntime.CurrentViewsReady && !first.m_assetByGuid.ContainsKey(new AssetGuid { Value = 3343704259559081122L }),
+            "Embedded keeper blink needs no entry in the published private view set");
         var publishedWeapons = EnemyRestorationWeaponViews.LastWeapons;
         Check(publishedWeapons != null && publishedWeapons.Length == 14 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>
             !p.HasPrivateWeapon ? publishedWeapons[i] == null : ReferenceEquals(publishedWeapons[i],simulation.DynamicAssetDB.Assets[p.PrivateWeaponGuid])).All(v=>v),
@@ -307,8 +308,7 @@ static class Program
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name.StartsWith("Il2Cpp", StringComparison.OrdinalIgnoreCase) ||
             a.GetName().Name.StartsWith("Unity", StringComparison.OrdinalIgnoreCase)), "No game/Unity/Il2Cpp assemblies loaded");
 
-        string hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant();
-        var report = new { source = Path.GetFullPath(source), source_sha256 = hash, actual_source_compiled = true, managed_fakes_only = true,
+        var report = new { source = Path.GetFullPath(source), actual_source_compiled = true, managed_fakes_only = true,
             checks, loader_updates = loaderUpdates, missing_pump_dispatches = missingPumps, ensure_calls = EnemyRestorationViews.Calls,
             ready_records = TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY")), passed = Failures.Count == 0, failures = Failures,
             limitation = "Exercises actual runtime Install/publication/pump with managed Core/View/Harmony fakes. Does not execute game DLLs, validate ModMain PE wiring, or establish live R5 readiness or native rendering." };

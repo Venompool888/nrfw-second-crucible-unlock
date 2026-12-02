@@ -50,6 +50,9 @@ EnemyRestorationReactionViews.Result=repaired;
 Check(ReferenceEquals(Repair(humanoid,parry),repaired),"Exact missing result takes owned reaction view");
 var blocked = new ActionData { Guid=new(){Value=EnemyRestorationReactionViews.BlockedGuid} };
 Check(ReferenceEquals(Repair(humanoid,blocked),repaired),"Canonical blocked sword recoil can request its separate owned view");
+var blink = new ActionData { Guid=new(){Value=3343704259559081122L} };
+Check(ReferenceEquals(Repair(humanoid,blink),repaired),"Missing left blink reaches the repair helper");
+Check(Repair(humanoid,new(){Guid=new(){Value=2303651043286609196L}})==null,"Right blink stays untouched");
 var existingBlocked = new ActionView();
 Check(ReferenceEquals(Repair(humanoid,blocked,existingBlocked),existingBlocked),
     "Existing blocked sword reaction remains preserved");
@@ -129,7 +132,7 @@ namespace CrucibleUnlock
  }
  static class EnemyRestorationReactionViews
  {
-  public const long ParryGuid=2122162585542657617;public const long BlockedGuid=1496781608746759672;public static int Calls,Releases; public static bool Throw,ThrowCleanup;public static ActionView Result;public static EnemyRestorationCatalog LastCatalog;
+  public const long ParryGuid=2122162585542657617;public const long BlockedGuid=1496781608746759672;public const long KeeperBlinkGuid=3343704259559081122L;public static int Calls,Releases; public static bool Throw,ThrowCleanup;public static ActionView Result;public static EnemyRestorationCatalog LastCatalog;
   public static ActionView TryRepair(EntityView owner,ActionData action,EnemyRestorationCatalog catalog) { ++Calls;LastCatalog=catalog;if(Throw)throw new InvalidOperationException("injected clone failure");return Result; }
   public static void Release(EntityView owner) { ++Releases;if(ThrowCleanup)throw new InvalidOperationException("injected cleanup failure"); }
  }
