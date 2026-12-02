@@ -27,6 +27,40 @@ namespace Allies
             AfterDoesSupportSerialization(raw,ref support);
             return !BeforePreSerialize(raw,ref data,ref serialize) && !support && !serialize && data==null;
         }
+        private static unsafe void TestBrawlChurn(Frame f)
+        {
+            _settings = _settings with { Brawl = true };
+            TeamComponent* Team(ulong raw) => (TeamComponent*)f.GetPointer(raw, 2);
+            Team(4)->Data.Id.Value = AlliesPolicy.TeamDataEnemies;
+            TickEnemyBrawl(f, 1);
+            ((TransformComponent*)f.GetPointer(4, 3))->RawPosition.X.RawValue = 100L << 16;
+            for (ulong raw = 1000; raw < 11000; raw++)
+            {
+                f.Entities.Add(raw);
+                Team(raw)->Data.Id.Value = AlliesPolicy.TeamDataEnemies;
+                TickEnemyBrawl(f, 1);
+                if (ConvertedEnemySet.Count != 2 || !ConvertedEnemySet.Contains(raw) || !ConvertedEnemySet.Contains(4))
+                    throw new Exception("brawl ledger retained history or lost a live enemy at raw=" + raw);
+                f.Entities.Remove(raw);
+            }
+            Expect(true, "10000 conversions track only current and distant live enemies");
+            for (ulong raw = 12000; raw < 12256; raw++)
+            {
+                f.Entities.Add(raw);
+                Team(raw)->Data.Id.Value = AlliesPolicy.TeamDataEnemies;
+            }
+            for (int i = 0; i < 12; i++) TickEnemyBrawl(f, 1);
+            Expect(PendingLogs.Count(s => s.Contains("brawl cap ") && s.Contains("tracked=256 cap=256 deferred=1")) == 3 &&
+                PendingLogs.Count(s => s.Contains("brawl prune ") && s.Contains("removed=1 retained=1 cap=256")) == 3, "per-world prune and capacity samples bounded");
+            ulong deferred = f.Entities.Single(e => e >= 12000 && Team(e)->Data.Id.Value == AlliesPolicy.TeamDataEnemies);
+            Expect(ConvertedEnemySet.Count == 256 && !ConvertedEnemySet.Contains(deferred), "at capacity leave overflow faction untouched");
+            f.Entities.Remove(f.Entities.First(e => e >= 12000 && e != deferred));
+            TickEnemyBrawl(f, 1);
+            Expect(ConvertedEnemySet.Count == 256 && ConvertedEnemySet.Contains(deferred), "released slot admits deferred enemy");
+            _settings = _settings with { Brawl = false };
+            TickEnemyBrawl(f, 1);
+            Expect(ConvertedEnemySet.Count == 0 && Team(4)->Data.Id.Value == AlliesPolicy.TeamDataEnemies, "disable restores live out-of-range enemy");
+        }
         public static unsafe int Main()
         {
             var mod=new AlliesMod(); _enabled=_buildGuardPassed=true;
@@ -112,6 +146,8 @@ namespace Allies
             Expect(!Blocked(104) && ConvertedEnemySet.Contains(4) && patches.Releases==1,"new world retained preference: live converted enemy still holds cleanup lease");
             AfterEndOfFrame(f);
             Expect(!Blocked(104) && patches.Releases==2,"concurrent unload commits after confirmed destruction");
+            _enabled=true; World(); AfterEndOfFrame(f);
+            TestBrawlChurn(f);
             Console.WriteLine($"AlliesRuntimeTests: {passed}/{passed} scenarios; 1800 consecutive frames + unload interleave"); return 0;
         }
     }

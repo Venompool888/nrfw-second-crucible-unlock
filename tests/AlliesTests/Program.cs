@@ -38,7 +38,7 @@ namespace AlliesTests
             TestFormationRingCoordinates();
             TestComboKeyEdgeDetector();
             TestSessionSafetyAndLanding();
-            Check(AlliesPolicy.Version == "0.1.0-t102.1", "T-102 release");
+            Check(AlliesPolicy.Version == "0.1.0-t102.2", "T-102 release");
             TestRuntimePolicy();
             TestNativeDetourCoordinator();
 
