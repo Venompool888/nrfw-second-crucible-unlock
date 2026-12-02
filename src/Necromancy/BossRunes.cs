@@ -18,12 +18,12 @@ namespace Necromancy
         private const long RaiseMinionActionGuid = NecromancyPolicy.RaiseMinionAction;
         private static BossRuneRule[] _bossRules = Array.Empty<BossRuneRule>();
         private static HashSet<long> _bossActions = new();
-        private static readonly HashSet<IntPtr> BossStorages = new();
+        private static bool _bossDistribution;
         private static volatile BossSession _bossSession;
         private static bool _bossEnabled, _bossEnglish, _bossAnyWeapon, _bossShop;
         private static MelonPreferences_Entry<string> _bossGrantedEntry;
         private static volatile string _bossGranted;
-        private static int _bossGrantDirty, _bossErrors;
+        private static int _bossGrantDirty;
         private static string _bossIconDirectory;
         private static string _bossTomeCharacter = "";
         private static HarmonyLib.Harmony _bossHarmony;
@@ -93,6 +93,7 @@ namespace Necromancy
         // The simulation's rune commands check slots only (unlocked, empty, not static, no duplicate), not class
         // or rarity, so both gates are lifted here for these two items alone. Shields are Class=None too and stay out.
         private static int _runeScreenLogs, _runeScreenErrors;
+        private static int _runeScreenGeneration;
         private static ulong _runeScreenWeaponRaw;
         private static long _runeScreenWeaponItem;
 
@@ -100,7 +101,7 @@ namespace Necromancy
         // still shows no runes, so a failure removes both.
         private static void InstallRuneScreenHooks()
         {
-            var harmony = new HarmonyLib.Harmony("NRFW.Necromancy.RuneScreen");
+            var harmony = Own("NRFW.Necromancy.RuneScreen");
             try
             {
                 PatchPrefix(harmony, typeof(RuneScreen), "IsInspectingUniqueWeapon", new[] { typeof(Frame), typeof(bool) },
@@ -142,10 +143,12 @@ namespace Necromancy
             if (slot == null) return 0;
             weapon = slot.Item.Entity;   // ItemRef: one EntityRef, read by the native filter at slot+0x100
             if (!weapon.IsValid) return 0;
-            if (weapon.Raw != _runeScreenWeaponRaw)
+            int generation = Volatile.Read(ref _generation);
+            if (generation != _runeScreenGeneration || weapon.Raw != _runeScreenWeaponRaw)
             {
                 _runeScreenWeaponItem = ItemDataGuid(f, weapon);
                 _runeScreenWeaponRaw = weapon.Raw;
+                _runeScreenGeneration = generation;
             }
             return NecromancyPolicy.IsNecromancyTome(_runeScreenWeaponItem) ? _runeScreenWeaponItem : 0;
         }
@@ -163,9 +166,9 @@ namespace Necromancy
 
         private static void AfterRuneScreenRuneFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
-            if (__result || !_enabled || !_bossEnabled || __instance == null || __0 == null) return;
             try
             {
+                if (__result || !_enabled || !_bossEnabled || Faults.Off("rune-filter") || __instance == null || __0 == null) return;
                 long tome = RuneScreenTome(__instance.__4__this, __0, out var weapon);
                 if (tome == 0) return;   // any other weapon: two field reads, nothing asked of the simulation
                 long rune = ItemDataGuid(__0, __1);
@@ -176,13 +179,15 @@ namespace Necromancy
                 if (Interlocked.Increment(ref _runeScreenLogs) <= 10)
                     Write("tome-runes rune screen ALLOW rune=" + BossId(rune) + " into " + (tome == NecromancyPolicy.CodexItemGuid ? "codex" : "tome"));
             }
-            catch (Exception e) { RuneScreenError("filter", e); }
+            catch (Exception e) { Error("rune-filter", e); }
         }
 
         private sealed class BossSession
         {
             internal IntPtr Storage, Manager;
-            internal bool StockWritten;
+            internal bool StockWritten, EntranceDirty;
+            internal BossRune[] Distribution, CodexRunes;
+            internal readonly List<ActiveEntrance> EntranceSteps = new();
             internal readonly Dictionary<long, BossRune> Runes = new();
             internal BossCodexState Codex;
             internal ChestCodex ChestCodex;
@@ -200,21 +205,18 @@ namespace Necromancy
             internal HeroRuneData Item;
             internal RaiseMinionActionData Action;
             internal volatile bool ViewReady;
-            internal bool ShelfChecked;
+            internal bool ShelfChecked, ShelfFailed;
             internal int ExecuteLogs, CountLogs, SpawnLogs;
         }
 
         private static AssetGuid BossGuid(long guid) => new AssetGuid { Value = guid };
         private static string BossId(long guid) => "0x" + guid.ToString("X16");
         private static string BossLabel(BossRuneRule rule) => "boss-rune " + rule.Key + " I=" + BossId(rule.ItemGuid);
-        private static void BossError(string stage, Exception e)
-        {
-            if (Interlocked.Increment(ref _bossErrors) <= 10) Write("boss-runes " + stage + " ERROR " + e.GetType().Name + ": " + e.Message);
-        }
+        private static void BossError(string stage, Exception e) => Error(stage, e);
 
         private static void InstallBossRunes(MelonPreferences_Category category)
         {
-            var harmony = new HarmonyLib.Harmony("NRFW.Necromancy.BossRunes");
+            var harmony = Own("NRFW.Necromancy.BossRunes");
             try
             {
                 _bossGrantedEntry = category.CreateEntry("granted_boss_runes", "",
@@ -222,7 +224,7 @@ namespace Necromancy
                 _bossGranted = _bossGrantedEntry.Value;
                 string language = category.CreateEntry("text_language", "zh", description: "Boss rune text: zh or en.").Value;
                 _bossEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
-                bool enabled = category.CreateEntry("boss_runes_enabled", true, description: "Register custom Boss runes (sold by Eleanor; never put in the bag directly).").Value;
+                bool enabled = category.CreateEntry("boss_runes_enabled", true, description: "Enable new Boss rune distribution. Off: keep saved rune and Codex definitions registered, without new stock or grants.").Value;
                 _bossEntranceEnabled = category.CreateEntry("boss_entrance_enabled", true, description: "Play configured Boss summon entrances.").Value;
                 _bossAnyWeapon = category.CreateEntry("boss_runes_any_weapon", true,
                     description: "Boss runes fit every weapon class (not shields, lanterns or torches). Off: staff/wand only, like the shipped raise-minion rune.").Value;
@@ -237,8 +239,10 @@ namespace Necromancy
                 string directory = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
                 _bossIconDirectory = Path.Combine(directory, BossRunePolicy.IconDirectory);
                 _bossRules = LoadBossRules(Path.Combine(directory, BossRunePolicy.FileName)).OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
-                if (!enabled) return;
-                _bossActions = new HashSet<long>(_bossRules.Where(r => r.Enabled).Select(r => r.ActionGuid));
+                _bossDistribution = enabled;
+                if (!enabled) { _bossShop = _codexChest = _codexAutoGrant = _bossEntranceEnabled = false; }
+                _bossActions = new HashSet<long>(_bossRules.Select(r => r.ActionGuid));
+                Write("boss-runes registration=" + (enabled ? "active" : "compatibility-only") + " definitions=" + _bossRules.Length);
                 // Simulation-only hooks at startup. Unity view classes (EntityView, HeroItemDataAsset, the
                 // resource manager) are NOT patched here: CrucibleUnlock JIT-compiles its view helpers before
                 // its own EntityView detours, and an earlier detour from this plugin made that compile crash
@@ -300,16 +304,21 @@ namespace Necromancy
                 if (!_enabled || !_bossEnabled || __0 == null) return;
                 var storage = __0.InstanceDataStorage ?? throw new InvalidOperationException("InstanceDataStorage missing");
                 var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("frame ResourceManager missing");
-                if (!BossStorages.Add(storage.Pointer)) return;
-                var session = new BossSession { Storage = storage.Pointer, Manager = manager.Pointer };
+                var previous = BossSessionFor(__0);
+                if (previous?.Runes.Count == _bossRules.Length && previous.Codex != null) return;
+                var session = new BossSession { Storage = storage.Pointer, Manager = manager.Pointer, Codex = previous?.Codex };
+                if (previous != null) foreach (var entry in previous.Runes) session.Runes.Add(entry.Key, entry.Value);
                 foreach (var rule in _bossRules)
                 {
-                    if (!rule.Enabled) continue;
+                    if (session.Runes.ContainsKey(rule.ItemGuid)) continue;
                     try { session.Runes.Add(rule.ItemGuid, RegisterBossRune(__0, storage, rule)); }
                     catch (Exception e) { Write(BossLabel(rule) + " SIM NOT READY: " + e.GetType().Name + ": " + e.Message); }
                 }
-                try { RegisterBossCodex(__0, storage, session); }
+                try { if (session.Codex == null) RegisterBossCodex(__0, storage, session); }
                 catch (Exception e) { Write("codex SIM NOT READY: " + e.GetType().Name + ": " + e.Message); }
+                session.Distribution = session.Runes.Values.Where(r => RuntimePolicy.Distribute(_bossDistribution, r.Rule.Enabled)).OrderBy(r => r.Rule.Slot).ToArray();
+                var keys = BossRunePolicy.SelectCodexRuneKeys(session.Distribution.Select(r => (r.Rule.Key, r.Rule.Slot)));
+                session.CodexRunes = keys.Select(k => session.Distribution.First(r => r.Rule.Key == k)).ToArray();
                 _bossSession = session;
                 // Restock only after confirmation for this storage.
             }
@@ -322,9 +331,9 @@ namespace Necromancy
         // take effect on her next restock (daily), not on stock she already holds.
         private static void StockEleanor(Frame f, BossSession session, bool addRows)
         {
-            var mine = new HashSet<long>(_bossRules.Select(r => r.ItemGuid));
+            if (!Nrfw.FrameWriteGate.Allows(f)) return;
             // T-032: without rows this only strips what an earlier session of this process added.
-            long[] ready = addRows ? _bossRules.Where(r => session.Runes.ContainsKey(r.ItemGuid)).Select(r => r.ItemGuid).ToArray() : Array.Empty<long>();
+            long[] ready = addRows ? session.Distribution.Select(r => r.Rule.ItemGuid).ToArray() : Array.Empty<long>();
             ConditionCollection always;
             try { always = UnconditionalStockConditions(f); }
             catch (Exception e) { BossError("eleanor template", e); return; }
@@ -334,14 +343,12 @@ namespace Necromancy
                 {
                     var table = Asset<VendorTableData>(f, guid) ?? throw new InvalidOperationException("stock table missing");
                     var kept = new List<VendorTableData.VendorTableItem>();
-                    int removed = 0;
                     var old = table.Items;
                     if (old != null)
                         for (int k = 0; k < old.Length; ++k)
                         {
                             var row = old[k];
-                            if (row?.Item != null && mine.Contains(row.Item.ItemData.Id.Value)) ++removed;
-                            else kept.Add(row);
+                            kept.Add(row);
                         }
                     var items = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count + ready.Length);
                     for (int k = 0; k < kept.Count; ++k) items[k] = kept[k];
@@ -362,7 +369,7 @@ namespace Necromancy
                         (ready.Length > 0 && back[back.Length - 1].Item.ItemData.Id.Value != ready[ready.Length - 1]))
                         throw new InvalidOperationException("Items readback failed");
                     Write("boss-runes eleanor L" + level + " table=" + guid + " shipped=" + kept.Count + " boss=" + ready.Length +
-                          (removed > 0 ? " (replaced " + removed + " from an earlier session)" : ""));
+                          " (owned additions only)");
                 }
                 catch (Exception e) { BossError("eleanor L" + level, e); }
             }
@@ -387,7 +394,7 @@ namespace Necromancy
             var i = BossGuid(rule.ItemGuid);
             var a = BossGuid(rule.ActionGuid);
             var l = BossGuid(rule.ItemDataGuid);
-            var npc = f.FindAsset<AssetObject>(BossGuid(rule.Npc))?.TryCast<NpcData>();
+            var npc = Asset<NpcData>(f, rule.Npc);
             if (npc == null || npc.Guid.Value != rule.Npc) throw new InvalidOperationException("not a loadable NpcData: " + rule.Npc);
             Write(label + " NPC resolved=" + rule.Npc);
 
@@ -446,31 +453,36 @@ namespace Necromancy
             var commodity = CloneCommodityData(i, originalCommodity);
             var attachments = new ItemAttachments { Guid = i, OldItemId = oldItem };
 
-            f.AddAsset(action, a);
+            using var tx = new Nrfw.ArmamentPublication(Write);
+            tx.Publish(f, action, a);
             if (f.DynamicAssetDB.FindAsset(a)?.Pointer != action.Pointer || action.Guid.Value != a.Value ||
                 action.UseCorpseNpcType || action.MinionNpcData.Id.Value != rule.Npc || action.MaxActiveMinions != rule.MaxActive ||
                 action.HealthMultiplierBoss.RawValue != rule.HealthRaw || action.HealthMultiplierNormal.RawValue != rule.HealthRaw)
                 throw new InvalidOperationException("Action AddAsset readback failed");
             Write(label + " AddAsset action verified A=" + BossId(a.Value) + " health x" + rule.HealthScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
-            f.AddAsset(item, i);
+            tx.Publish(f, item, i);
             if (f.DynamicAssetDB.FindAsset(i)?.Pointer != item.Pointer || item.Guid.Value != i.Value || item.Actions[0].Id.Value != a.Value)
                 throw new InvalidOperationException("HeroRuneData AddAsset readback failed");
             Write(label + " AddAsset item verified");
 
+            tx.BeforeRow(storage.m_storageRuneData, i.Value, rune);
             attachments.RuneData = storage.Add(rune);
             if (storage.Resolve(new RuneDataId { InternalId = i.Value }).Get(f)?.Pointer != rune.Pointer ||
                 attachments.RuneData.Get(f)?.Pointer != rune.Pointer) throw new InvalidOperationException("RuneData Add readback failed");
             Write(label + " Add RuneData verified index=" + attachments.RuneData.m_index);
+            tx.BeforeRow(storage.m_storageItemData, l.Value, itemData);
             attachments.ItemData = storage.Add(itemData);
             var itemRead = storage.Resolve(new ItemDataId { InternalId = l.Value }).Get(f);
             if (itemRead?.Pointer != itemData.Pointer || itemRead.Guid.Value != l.Value || itemRead.OldItemData.Id.Value != i.Value ||
                 attachments.ItemData.Get(f)?.Pointer != itemData.Pointer) throw new InvalidOperationException("ItemData Add readback failed");
             Write(label + " Add ItemData verified L=" + BossId(l.Value));
+            tx.BeforeRow(storage.m_storageCommodityData, i.Value, commodity);
             attachments.CommodityData = storage.Add(commodity);
             var commodityRead = storage.Resolve(new CommodityDataId { InternalId = i.Value }).Get(f);
             if (commodityRead?.Pointer != commodity.Pointer || commodityRead.Guid.Value != i.Value ||
                 attachments.CommodityData.Get(f)?.Pointer != commodity.Pointer) throw new InvalidOperationException("CommodityData Add readback failed");
             Write(label + " Add CommodityData verified");
+            tx.BeforeRow(storage.m_storageItemAttachments, i.Value, attachments);
             var attached = storage.Add(attachments).Get(f);
             if (attached?.Pointer != attachments.Pointer || attached.Guid.Value != i.Value || attached.OldItemId.Id.Value != i.Value ||
                 storage.Resolve(new ItemAttachmentsId { InternalId = i.Value }).Get(f)?.Pointer != attachments.Pointer)
@@ -480,6 +492,7 @@ namespace Necromancy
             if (runeRef.IsDefault || runeRef.m_index != attachments.RuneData.m_index || !MatchesBossRune(runeRef.Get(f), i.Value, a.Value))
                 throw new InvalidOperationException("GetRune readback failed: expected I/I/A");
             Write(label + " SIM READY GetRune index=" + runeRef.m_index + " Guid/OldData/Actions[0] match I/I/A");
+            tx.Commit();
             return new BossRune { Rule = rule, Item = item, Action = action };
         }
 
@@ -502,7 +515,7 @@ namespace Necromancy
         private static BossSession BossSessionFor(Frame f)
         {
             var session = _bossSession;
-            return session != null && f?.InstanceDataStorage?.Pointer == session.Storage ? session : null;
+            return session != null && f?.InstanceDataStorage?.Pointer == session.Storage && f.Context.ResourceManager?.Pointer == session.Manager ? session : null;
         }
         private static bool IsReadyBossItem(Frame f, long guid) => _bossEnabled && BossSessionFor(f)?.Runes.ContainsKey(guid) == true;
         private static BossRune BossAction(BossSession session, long action) => session != null &&
@@ -559,7 +572,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
+                if (!_enabled || !_bossEnabled || Faults.Off("CountActiveMinions") || __instance == null || __0 == null) return true;
                 long guid = __instance.Guid.Value;
                 var rune = BossAction(BossSessionFor(__0), guid);
                 // T-032: a late joiner's frame resolves the action from the snapshot's dynamic asset DB, a different object with
@@ -623,7 +636,7 @@ namespace Necromancy
                     ++rune.SpawnLogs;
                     Write(BossLabel(rune.Rule) + " RaisedMinionSpawned A=" + BossId(spawn.Key.Action) + " npc=" + MinionNpcGuid(f, spawn.Value));
                 }
-                if (CanStartEntrance(session, rune.Rule.Entrance)) StartEntrance(f, session, spawn.Value, owner, rune.Rule);
+                if (rune.Rule.Enabled && CanStartEntrance(session, rune.Rule.Entrance)) StartEntrance(f, session, spawn.Value, owner, rune.Rule);
             }
         }
 
@@ -633,8 +646,8 @@ namespace Necromancy
             {
                 var session = BossSessionFor(f);
                 if (session == null) return;
+                if (!_bossDistribution || Faults.Off("boss-tick") || !Nrfw.FrameWriteGate.Allows(f)) return;
                 LogBossSpawns(f, session);
-                if (!Nrfw.FrameWriteGate.Allows(f)) return;
                 if (_bossShop && !session.StockWritten) { StockEleanor(f, session, CoopShopRows(f)); session.StockWritten = true; }
                 TickChestCodex(f, session);
                 // T-032: the rest is decided by the local hero (bag, character name, the moment it entered the world). In a
@@ -646,8 +659,8 @@ namespace Necromancy
                     return;
                 }
                 var codexRunes = SelectCodexRunes(session);
-                bool codexRunesReady = codexRunes.Length > 0 && codexRunes.All(r => r.ViewReady);
-                bool allRunesReady = session.Runes.Count > 0 && session.Runes.Values.All(r => r.ViewReady);
+                bool codexRunesReady = _codexAutoGrant && codexRunes.Length > 0 && codexRunes.All(r => r.ViewReady);
+                bool allRunesReady = _codexAutoGrant && session.Distribution.Length > 0 && session.Distribution.All(r => r.ViewReady);
                 // T-030: the straight-to-bag grants only run with codex_auto_grant; the Codex comes from the
                 // fourth trial's final reward chest (CodexChest.cs).
                 bool codexPending = _codexAutoGrant && session.Codex != null && !session.Codex.CodexAttempted &&
@@ -657,10 +670,10 @@ namespace Necromancy
                 // T-025 round 2: Boss runes are no longer handed out loose. The old loose grant called
                 // PreviewAwardItemImmediate, which only creates the item and raises the pickup notice without putting
                 // it in the bag: every session showed 19 pickups and the bag stayed empty. Runes come from Eleanor.
-                bool shelfPending = _bossShop && session.Runes.Values.Any(r => r.ViewReady && !r.ShelfChecked);
+                bool shelfPending = _bossShop && Array.Exists(session.Distribution, r => r.ViewReady && !r.ShelfChecked && !r.ShelfFailed);
                 bool plainPending = session.Codex != null && !session.Codex.PlainChecked;
                 if (!codexPending && !tomePending && !shelfPending && !plainPending) return;
-                var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
+                var hero = new EntityRef { Raw = BoundHero(f) };
                 if (!hero.IsValid || !InventoryAPI.GetInventoryEntity(f, hero).IsValid) { session.HeroFrames = 0; return; }
                 if (session.HeroFrames < NecromancyPolicy.GrantSettleFrames && ++session.HeroFrames < NecromancyPolicy.GrantSettleFrames) return;
                 if (plainPending) MakeCodexPlain(f, hero, session);
@@ -670,7 +683,7 @@ namespace Necromancy
                 if (codexPending && NecromancyPolicy.IsTargetCharacter(_bossTomeCharacter, name)) GrantBossCodex(f, hero, name, session);
                 else if (tomePending && NecromancyPolicy.IsTargetCharacter(_bossTomeCharacter, name)) GrantBossTome(f, hero, name, session);
             }
-            catch (Exception e) { BossError("tick", e); }
+            catch (Exception e) { Error("boss-tick", e); }
         }
 
         // T-025 round 3 (maintainer: "it should not be a unique item; a plain white one is the easiest to work
@@ -701,11 +714,11 @@ namespace Necromancy
         // shelf and is left to the native restock. One attempt per rune and session.
         private static void StockEleanorShelves(Frame f, BossSession session)
         {
-            var runes = session.Runes.Values.Where(r => r.ViewReady && !r.ShelfChecked).OrderBy(r => r.Rule.Slot).ToArray();
-            foreach (var rune in runes) rune.ShelfChecked = true;
+            var runes = session.Distribution.Where(r => r.ViewReady && !r.ShelfChecked && !r.ShelfFailed).ToArray();
+            if (runes.Length == 0) return;
             var storage = f.InstanceDataStorage;
             var lookup = storage?.m_storageRuntimeActivity?.m_lookup;
-            if (lookup == null) { Write("boss-runes eleanor shelves SKIP: RuntimeActivity storage missing"); return; }
+            if (lookup == null) throw new InvalidOperationException("shelf RuntimeActivity storage missing");
             foreach (var (level, guid) in BossRunePolicy.EleanorRestockActivities)
             {
                 try
@@ -727,15 +740,16 @@ namespace Necromancy
                             // is only logged; the item is not destroyed here.
                             if (item.IsValid) InventoryAPI.TransferCount(f, shelf, item, 1, NewInventoryItemSource.Loot, true, false, false);
                             if (item.IsValid && InventoryAPI.GetItemMatchingCount(f, shelf, id, false) > 0) { ++added; continue; }
-                            ++failed;
+                            ++failed; rune.ShelfFailed = true;
                             Write(BossLabel(rune.Rule) + " eleanor L" + level + " shelf NOT ADDED item=" + item.Raw);
                         }
-                        catch (Exception e) { ++failed; Write(BossLabel(rune.Rule) + " eleanor L" + level + " shelf FAILED " + e.GetType().Name + ": " + e.Message); }
+                        catch (Exception e) { ++failed; rune.ShelfFailed = true; Write(BossLabel(rune.Rule) + " eleanor L" + level + " shelf FAILED " + e.GetType().Name + ": " + e.Message); }
                     }
                     Write("boss-runes eleanor L" + level + " shelf=" + shelf.Raw + " had=" + had + " added=" + added + " failed=" + failed);
                 }
-                catch (Exception e) { BossError("eleanor L" + level + " shelf", e); }
+                catch (Exception e) { foreach (var rune in runes) rune.ShelfFailed = true; BossError("eleanor L" + level + " shelf", e); }
             }
+            foreach (var rune in runes) rune.ShelfChecked = !rune.ShelfFailed;
         }
 
         private static CommodityData CloneCommodityData(AssetGuid guid, CommodityData source) => new()
@@ -746,10 +760,7 @@ namespace Necromancy
         };
 
         private static BossRune[] SelectCodexRunes(BossSession session)
-        {
-            var keys = BossRunePolicy.SelectCodexRuneKeys(session.Runes.Values.Select(r => (r.Rule.Key, r.Rule.Slot)));
-            return keys.Select(k => session.Runes.Values.First(r => string.Equals(r.Rule.Key, k, StringComparison.Ordinal))).ToArray();
-        }
+            => session.CodexRunes;
 
         // One-time: a new White Necromancy Codex with Warrick and Echo Knight written into its slots.
         private static void GrantBossCodex(Frame f, EntityRef hero, string name, BossSession session)
@@ -776,7 +787,7 @@ namespace Necromancy
             try
             {
                 var tomeData = Asset<HeroItemData>(f, NecromancyPolicy.TomeOfHealing) ?? throw new InvalidOperationException("Tome of Healing data missing");
-                GrantBossWeapon(f, hero, name, session.Runes.Values.OrderBy(r => r.Rule.Slot).ToArray(), tomeData, "TOME", BossRunePolicy.TomeGrantKey);
+                GrantBossWeapon(f, hero, name, session.Distribution, tomeData, "TOME", BossRunePolicy.TomeGrantKey);
             }
             catch (Exception e) { Write("boss-runes TOME FAILED " + e.GetType().Name + ": " + e.Message); }
         }
@@ -791,6 +802,7 @@ namespace Necromancy
             if (!added) return;
             int placed = WriteTomeRunes(f, hero, item, keys, indices);
             Write("boss-runes " + tag + " '" + name + "' runes placed " + placed + "/" + runes.Length);
+            if (placed != runes.Length) return;
             _bossGranted = BossRunePolicy.AddGrant(_bossGranted, name, grantKey);
             Interlocked.Exchange(ref _bossGrantDirty, 1);
         }

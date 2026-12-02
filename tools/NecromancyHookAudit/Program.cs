@@ -81,7 +81,7 @@ string[] bossTables = { "RuneData", "ItemData", "CommodityData", "ItemAttachment
 (string Type, string Field, string FieldType, int Offset)[] bossFields = bossTables
     .Select(t => (Type: Q + t + "Id", Field: "InternalId", FieldType: "System.Int64", Offset: 0))
     .Concat(new[] { (Type: Q + "RuntimeArmamentId", Field: "InternalId", FieldType: "System.Int64", Offset: 0) })
-    .Concat(new[] { "AssetRefActionData", "AssetRefHeroItemData", "AssetRefHeroRuneData", "AssetRefNpcData", "AssetRefWeaponStaticData", "AssetRefArmamentData" }
+    .Concat(new[] { "AssetRefActionData", "AssetRefHeroItemData", "AssetRefHeroRuneData", "AssetRefNpcData", "AssetRefWeaponStaticData", "AssetRefArmamentData", "AssetRefEntityData", "AssetRefProjectileData", "AssetRefWeaponColliderID", "AssetRefWeaponColliderData" }
         .Select(t => (Type: Q + t, Field: "Id", FieldType: Guid, Offset: 0)))
     .Concat(new[] {
         (Q + "RuneDataRef", "m_index", "System.Int32", 0),
@@ -305,6 +305,31 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
 void BossCall(string type, string name, string result, bool isStatic, params string[] parameters) =>
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
         m.Args.SequenceEqual(parameters)) == 1, $"boss-rune call {type}.{name}({string.Join(",", parameters)}) -> {result}");
+void Getter(string owner, string field, string type) => BossCall(Q + owner, "get_" + field, type, false);
+Getter("AssetGuid", "IsDynamic", "System.Boolean");
+Getter("ActionData", "TimelineData", Q + "TimelineActionData");
+Getter("CommonActionData", "States", Collections + "List`1<" + Q + "TimelineActionData>");
+Getter("TimelineActionData", "SpawnEntityEvents", Collections + "List`1<" + Q + "ActionSpawnEntityEvent>");
+Getter("TimelineActionData", "ProjectileEvents", Collections + "List`1<" + Q + "ActionProjectileEvent>");
+Getter("TimelineActionData", "WeaponColliders", Collections + "List`1<" + Q + "QuantumWeaponCollider>");
+Getter("PairedActionData+BakedData", "WeaponColliders", Collections + "List`1<" + Q + "QuantumWeaponCollider>");
+Getter("QuantumWeaponCollider", "IsOptional", "System.Boolean");
+Getter("QuantumWeaponCollider", "ColliderIdRef", Q + "AssetRefWeaponColliderID");
+Getter("NpcData", "EntityDataAssetRef", Q + "AssetRefEntityData");
+Getter("NpcEntityData", "ColliderData", Q + "AssetRefWeaponColliderData");
+BossCall(Q + "WeaponColliderData", "GetCollider", Q + "WeaponColliderData+WeaponCollider", false, Q + "AssetRefWeaponColliderID");
+Getter("ActionSpawnEntityEvent", "entityToSpawn", Q + "AssetRefEntityData");
+Getter("ActionProjectileEvent", "OverrideProjectile", Q + "AssetRefProjectileData");
+Getter("PairedActionData", "Baked", Q + "PairedActionData+BakedData");
+foreach (string actor in new[] { "AttackerData", "AttackerMissedData", "VictimData" }) Getter("PairedActionData+BakedData", actor, Q + "PairedActionData+ActorBakedData");
+Getter("PairedActionData+BakedData", "AttackerAlternateEndingsData", Arrays + "Il2CppReferenceArray`1<" + Q + "PairedActionData+ActorBakedData>");
+Getter("PairedActionData+ActorBakedData", "TimelineData", Q + "TimelineActionData");
+foreach (string owner in new[] { "RangedAttackData", "PhaseTransitioningProjectileAttackData", "GrenadeThrowActionData" }) Getter(owner, "ProjectileData", Q + "AssetRefProjectileData");
+foreach (string owner in new[] { "BowAttackData", "BowMultishotAttackData" }) Getter(owner, "OverrideProjectile", Q + "AssetRefProjectileData");
+Getter("InstanceDataStorageSystem", "m_storageEntityData", Storage + "+Storage`1<" + Q + "EntityData>");
+Getter("InstanceDataStorageSystem+Storage`1", "m_storage", Collections + "List`1<!0>");
+BossCall(Collections + "List`1", "RemoveAt", "Void", false, "System.Int32");
+BossCall(Q + "DynamicAssetDB", "DisposeAsset", "System.Boolean", false, Guid);
 foreach (var field in bossFields) Check(layouts.Contains(field), "boss-rune field " + field.Type + "." + field.Field);
 foreach (var t in bossTables)
 {
@@ -891,6 +916,11 @@ using (var pe = new PEReader(s))
 
     var pluginType = r.TypeDefinitions.Single(h => p.GetTypeFromDefinition(r, h, 0) == "Necromancy.NecromancyMod");
     var modMethods = r.GetTypeDefinition(pluginType).GetMethods();
+    var configured = r.TypeDefinitions.Single(h => p.GetTypeFromDefinition(r, h, 0) == "Necromancy.ConfiguredActions");
+    var resolveChoices = r.GetTypeDefinition(configured).GetMethods().Single(h => r.GetString(r.GetMethodDefinition(h).Name) == "Resolve");
+    foreach (string site in new[] { "AfterGestureCommand", "StartEntrance" })
+        Check(CallsMethod(pe, r.GetMethodDefinition(modMethods.Single(h => r.GetString(r.GetMethodDefinition(h).Name) == site)), resolveChoices),
+            site + " uses configured action preflight");
     var installVisuals = modMethods.Single(h => r.GetString(r.GetMethodDefinition(h).Name) == "InstallMinionVisuals");
     var installCallers = modMethods.Where(h => CallsMethod(pe, r.GetMethodDefinition(h), installVisuals))
         .Select(h => r.GetString(r.GetMethodDefinition(h).Name)).ToArray();
@@ -927,7 +957,7 @@ using (var pe = new PEReader(s))
         Check(matches == 1 && userStrings.Contains(name), "compiled Necromancy callback " + name);
     }
     Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
-    Check(strings.Contains("PreviewAwardItemImmediate"), "plugin calls PreviewAwardItemImmediate");
+    Check(!strings.Contains("PreviewAwardItemImmediate") && strings.Contains("TransferCount") && strings.Contains("GetItemMatchingCount"), "grants transfer real items and check counts, not preview notifications");
     // T-025 round 2: Boss runes are sold, not granted loose; shelves are topped up with the native add path.
     Check(!userStrings.Any(u => u.Contains("GRANT NOT ADDED")), "plugin no longer grants Boss runes loose");
     Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),
@@ -1004,7 +1034,7 @@ using (var pe = new PEReader(s))
         ("Il2CppQuantum.AiUtils", "ExistsAlive", "Il2CppQuantum.Frame,Il2CppQuantum.EntityRef"),
         ("Il2CppQuantum.RuntimeCharacterDataAPI", "TryGetCharacterRef", "Il2CppQuantum.Frame,Il2CppQuantum.EntityRef,Il2CppQuantum.RuntimeCharacterReference&"),
         ("Il2CppQuantum.SavesAPIReferenceExtensions", "GetName", "Il2CppQuantum.RuntimeCharacterReference,Il2CppQuantum.Frame"),
-        ("Il2CppQuantum.InventoryAPI", "PreviewAwardItemImmediate", "Il2CppQuantum.Frame,Il2CppQuantum.EntityRef,Il2CppQuantum.AssetRefHeroItemData,System.Int32,Il2CppQuantum.NewInventoryItemSource") })
+        ("Il2CppQuantum.InventoryAPI", "TransferCount", "Il2CppQuantum.Frame,Il2CppQuantum.EntityRef,Il2CppQuantum.EntityRef,System.Int32,Il2CppQuantum.NewInventoryItemSource,System.Boolean,System.Boolean,System.Boolean") })
     {
         Check(methods.Count(m => m.Type == type && m.Method == name && string.Join(",", m.Args) == sig) == 1 && strings.Contains(name),
             "runed-tome call " + type + "." + name + "(" + sig + ") exists and is referenced");
@@ -1098,7 +1128,7 @@ static bool CallsMethod(PEReader pe, MethodDefinition caller, MethodDefinitionHa
         ushort code = il[i++];
         if (code == 0xfe) code = (ushort)(0xfe00 | il[i++]);
         var opcode = AuditOpcodes.ByValue[code];
-        if (opcode == OpCodes.Call &&
+        if ((opcode == OpCodes.Call || opcode == OpCodes.Callvirt) &&
             BitConverter.ToInt32(il, i) == MetadataTokens.GetToken(callee)) return true;
         i += opcode.OperandType switch
         {

@@ -796,13 +796,14 @@ namespace Necromancy
 
         private static void AfterLookViewBound(EntityView __instance, EntityRef __1)
         {
-            if (_enabled && _visualsOn && __instance != null && __1.IsValid)
-                ObserveBoundLookView(__instance, __1.Raw);
+            try { if (_enabled && _visualsOn && !Faults.Off("look-bind") && __instance != null && __1.IsValid) ObserveBoundLookView(__instance, __1.Raw); }
+            catch (Exception e) { Error("look-bind", e); }
         }
 
         private static void BeforeLookDisable(RaisedMinionVisualEffect __instance)
         {
-            if (__instance != null && LookStates.TryGetValue(__instance.Pointer, out var state)) state.Disabling = true;
+            try { if (!Faults.Off("look-disabling") && __instance != null && LookStates.TryGetValue(__instance.Pointer, out var state)) state.Disabling = true; }
+            catch (Exception e) { Error("look-disabling", e); }
         }
 
         private static void AfterLookDisable(RaisedMinionVisualEffect __instance)
@@ -814,7 +815,9 @@ namespace Necromancy
 
         private static unsafe bool BeforeRemoveTint(RaisedMinionVisualEffect __instance)
         {
-            if (__instance == null) return true;
+            try
+            {
+            if (Faults.Off("look verify removal") || __instance == null) return true;
             LookStates.TryGetValue(__instance.Pointer, out var state);
             // RemoveAddedEffect can already have retired the managed state before Unity invokes OnDisable.
             if (RendererOwners.HasOwners)
@@ -822,8 +825,6 @@ namespace Necromancy
             if (state == null) return true;
             // Leave a reason for the postfix only if native removal actually runs.
             state.RemoveReason = state.Disabling ? "OnDisable" : "LateUpdate";
-            try
-            {
                 var view = __instance.m_entityView;
                 if (view == null || !view.IsBoundToEntity) return true;
                 var entity = view.EntityRef;
