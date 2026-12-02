@@ -32,7 +32,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.0-t087.3", "plugin version matches 0.1.0-t087.3");
+        Check(ArsenalCatalog.Version == "0.1.0-t087.4", "plugin version matches 0.1.0-t087.4");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
@@ -315,7 +315,8 @@ internal static class Program
 
     private static void TestHookContracts()
     {
-        Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hook contracts declared");
+        Check(ArsenalPolicy.Hooks.Length == 8, "8 Harmony hook contracts declared");
+        Check(ArsenalPolicy.Hooks.Count(h => h.Method == "CreateSystems") == 1, "session boundary declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
         Check(ArsenalBucklerCatalog.BucklerHooks.Length == 13, "13 buckler/boomerang Harmony hook contracts declared (12 + GetProjectileData guard)");
     }
