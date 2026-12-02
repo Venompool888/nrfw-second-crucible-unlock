@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-107](T-107.md) | [#178](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/178) | bug | P1 | CrucibleUnlock | 联机 Boss 痕迹掉落与弩特殊连招保留原生结果 |
 
 ## 测试中（0）
 

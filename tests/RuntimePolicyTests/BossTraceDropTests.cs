@@ -12,12 +12,13 @@ internal static class BossTraceDropTests
             checks++;
         }
         Check(BossTraceDropApi.DefaultAmount == 300 && BossTraceDropApi.Amount == 300, "approved default is 300 traces");
-        Check(BossTraceDropPolicy.ShouldOverride(true, TrialRepairPolicy.PlaylistGuid, 0, true), "second trial boss traces override");
-        Check(!BossTraceDropPolicy.ShouldOverride(false, TrialRepairPolicy.PlaylistGuid, 0, true), "inactive run passes through");
-        Check(!BossTraceDropPolicy.ShouldOverride(true, 123, 0, true), "other playlists pass through");
+        Check(BossTraceDropPolicy.ShouldOverride(true, TrialRepairPolicy.PlaylistGuid, 0, true, offline: true), "offline second trial boss traces override");
+        Check(!BossTraceDropPolicy.ShouldOverride(true, TrialRepairPolicy.PlaylistGuid, 0, true, offline: false), "online boss traces retain the native amount");
+        Check(!BossTraceDropPolicy.ShouldOverride(false, TrialRepairPolicy.PlaylistGuid, 0, true, offline: true), "inactive run passes through");
+        Check(!BossTraceDropPolicy.ShouldOverride(true, 123, 0, true, offline: true), "other playlists pass through");
         foreach (int resource in new[] { 1, 2, 3, -1, 4 })
-            Check(!BossTraceDropPolicy.ShouldOverride(true, TrialRepairPolicy.PlaylistGuid, resource, true), "only traces may change");
-        Check(!BossTraceDropPolicy.ShouldOverride(true, TrialRepairPolicy.PlaylistGuid, 0, false), "ordinary enemies pass through");
+            Check(!BossTraceDropPolicy.ShouldOverride(true, TrialRepairPolicy.PlaylistGuid, resource, true, offline: true), "only traces may change");
+        Check(!BossTraceDropPolicy.ShouldOverride(true, TrialRepairPolicy.PlaylistGuid, 0, false, offline: true), "ordinary enemies pass through");
         BossTraceDropApi.SetAmount(75);
         Check(BossTraceDropApi.Amount == 75, "external API affects next calculation");
         BossTraceDropApi.SetAmount(0);
