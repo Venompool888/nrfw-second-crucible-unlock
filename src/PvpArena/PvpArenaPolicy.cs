@@ -4,6 +4,24 @@ using System.Text.RegularExpressions;
 
 namespace PvpArena
 {
+    internal sealed class DuelHudLogPolicy
+    {
+        // Four open/close cycles for each of the three presets per diagnostic site.
+        internal const int Limit = 4 * 2 * 3;
+        private (bool Active, DuelModePreset Preset, int Slots) _last;
+        private int _written;
+
+        internal int Observe(bool active, DuelModePreset preset, int slots = 0)
+        {
+            var state = (active, preset, slots);
+            if (_written == Limit || (_written != 0 && _last == state)) return 0;
+            _last = state;
+            return ++_written;
+        }
+
+        internal static string Budget(int n) => n == Limit ? $"; session cap={n}/{Limit}" : "";
+    }
+
     internal sealed class SimFailurePolicy
     {
         public const int Threshold = 30;
@@ -269,7 +287,7 @@ namespace PvpArena
     /// </summary>
     public static class PvpArenaPolicy
     {
-        public const string Version = "0.1.0-t091.2";
+        public const string Version = "0.1.0-t091.3";
         public const string AssemblyName = "NRFWPvpArena";
         public const string PreferencesCategory = "NRFWPvpArena";
 

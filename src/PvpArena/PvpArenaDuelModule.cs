@@ -20,6 +20,7 @@ namespace PvpArena
         private static volatile DuelConfigValues _duelVanillaSnapshot = DuelConfigValues.VanillaDefaults;
 
         private static int _duelActiveCount;
+        private static volatile DuelHudLogPolicy _visibleLog = new(), _twoVTwoLog = new();
         private static bool _duelHudLastVisible;
         private static bool _duelHudLastTwoVTwo;
         private static string _duelLastEvent = "none";
@@ -81,6 +82,8 @@ namespace PvpArena
             _duelDirty = true;
             _duelVanillaSnapshot = DuelConfigValues.VanillaDefaults;
             _duelActiveCount = 0;
+            _visibleLog = new();
+            _twoVTwoLog = new();
             _duelHudLastVisible = false;
             _duelHudLastTwoVTwo = false;
             _duelLastEvent = "none";
@@ -225,8 +228,9 @@ namespace PvpArena
                 if (!_duelHudDiagnostics) return;
                 var config = _duelConfig;
                 int slots = __instance != null ? __instance.OpponentPortraitSlotCount : 0;
-                if (AllowEvent(nameof(AfterDuelHudSetVisible)))
-                    Write($"[duel-hud] SetVisible={__0}; opponentSlots={slots}; preset={config.ModePreset}");
+                int n = _visibleLog.Observe(__0, config.ModePreset, slots);
+                if (n != 0)
+                    Write($"[duel-hud] SetVisible={__0}; opponentSlots={slots}; preset={config.ModePreset}{DuelHudLogPolicy.Budget(n)}");
                 if (__0 && __instance != null && _duelOverrideEnabled && config.ModePreset != DuelModePreset.Vanilla)
                 {
                     bool wantTwoVTwo = config.ModePreset == DuelModePreset.TwoVTwo;
@@ -255,8 +259,12 @@ namespace PvpArena
             {
                 if (!_enabled || SiteDisabled(nameof(AfterDuelHudSetTwoVTwo))) return;
                 _duelHudLastTwoVTwo = __0;
-                if (_duelHudDiagnostics && AllowEvent(nameof(AfterDuelHudSetTwoVTwo)))
-                    Write("[duel-hud] SetTwoVTwoUiActive=" + __0 + "; preset=" + _duelConfig.ModePreset);
+                if (_duelHudDiagnostics)
+                {
+                    var preset = _duelConfig.ModePreset;
+                    int n = _twoVTwoLog.Observe(__0, preset);
+                    if (n != 0) Write($"[duel-hud] SetTwoVTwoUiActive={__0}; preset={preset}{DuelHudLogPolicy.Budget(n)}");
+                }
                 SiteSuccess(nameof(AfterDuelHudSetTwoVTwo));
             }
             catch (Exception ex) { HookFailed(nameof(AfterDuelHudSetTwoVTwo), ex); }

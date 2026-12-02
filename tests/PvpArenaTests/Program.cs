@@ -34,10 +34,35 @@ internal static class Program
         TestHookTableIntegrity();
         TestSimFailurePolicy();
         TestIntentOwnership();
-        Assert(PvpArenaPolicy.Version == "0.1.0-t091.2", "T-091 plugin version");
+        TestDuelHudLogs();
+        Assert(PvpArenaPolicy.Version == "0.1.0-t091.3", "T-091 plugin version");
 
         Console.WriteLine($"PvpArenaTests summary: passed={_passed}, failed={_failed}");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void TestDuelHudLogs()
+    {
+        var visible = new DuelHudLogPolicy();
+        var teams = new DuelHudLogPolicy();
+        int lines = 0;
+        for (int tick = 0; tick < 60 * 3600; ++tick)
+        {
+            if (visible.Observe(false, DuelModePreset.Vanilla, 0) != 0) ++lines;
+            if (teams.Observe(false, DuelModePreset.Vanilla) != 0) ++lines;
+        }
+        Assert(lines == 2, "one hour of identical False callbacks logs only the first state per site");
+        Assert(visible.Observe(true, DuelModePreset.Vanilla, 0) == 2 &&
+               visible.Observe(true, DuelModePreset.OneVOne, 0) == 3 &&
+               visible.Observe(true, DuelModePreset.OneVOne, 1) == 4, "value, preset and slots each report a transition");
+        int last = 4;
+        for (int i = 0; i < 1000; ++i)
+        {
+            int n = visible.Observe(i % 2 != 0, DuelModePreset.OneVOne, 1);
+            if (n != 0) { if (n != ++last) throw new Exception("non-sequential HUD budget"); }
+        }
+        Assert(last == DuelHudLogPolicy.Limit && teams.Observe(true, DuelModePreset.Vanilla) == 2,
+            "alternation cannot exceed cap or exhaust other site's budget");
     }
 
     private static void TestSimFailurePolicy()
