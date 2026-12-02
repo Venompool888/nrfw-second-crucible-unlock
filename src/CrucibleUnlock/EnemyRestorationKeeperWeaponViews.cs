@@ -305,13 +305,27 @@ namespace CrucibleUnlock
             if (!TryCleanup(pending)) FailedClones.Add(pending);
         }
 
+        private static bool _reportedDeadSweep;
         private static bool RetryFailedClones(EntityView owner)
         {
             bool complete = true;
             for (int i = FailedClones.Count - 1; i >= 0; --i)
             {
                 var pending = FailedClones[i];
-                if (pending.Owner?.Pointer != owner.Pointer) continue;
+                if (pending.Owner == null)
+                {
+                    if (pending.Clone != null && !pending.Clone.activeSelf && pending.Clone.transform.parent == null &&
+                        (pending.Weapon == null || pending.Weapon.m_enemyView == null))
+                        UnityEngine.Object.Destroy(pending.Clone);
+                    FailedClones.RemoveAt(i);
+                    if (!_reportedDeadSweep)
+                    {
+                        _reportedDeadSweep = true;
+                        TrialRepairLog.Write("[enemy-restoration] keeper dead owner retired; pending=" + FailedClones.Count);
+                    }
+                    continue;
+                }
+                if (pending.Owner.Pointer != owner.Pointer) continue;
                 if (TryCleanup(pending)) FailedClones.RemoveAt(i);
                 else complete = false;
             }

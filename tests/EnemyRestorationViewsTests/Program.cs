@@ -36,6 +36,8 @@ internal static class Program
     };
     private static RuntimeAssetResolutionContext Context()
     {
+        // The production reset is consumed before registering the next fixture.
+        typeof(EnemyRestorationViews).GetMethod("Retire", BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null);
         var ctx = new RuntimeAssetResolutionContext();
         AssetBase.Resolve = guid => ctx.m_assetByGuid.TryGetValue(guid, out var found) ? found : null;
         InitializeQuantumAssetDatabase.GeneratedLut = new WorldLUTAsset
@@ -485,6 +487,20 @@ internal static class Program
         ctx.m_loadedWrappers.Remove(new AssetGuid { Value = catalog.Profiles[0].ViewGuid });
         Throws(() => Ensure(ctx, catalog), "ownership lost refuses re-add");
         Check(ctx.m_loadedWrappers.Count == 1 && ctx.m_assetByGuid.Count == 2, "lost ownership failure does not mutate caches");
+        for (int generation = 0; generation < 100; generation++)
+        {
+            ctx = Context();
+            int releases = UnityEngine.AddressableAssets.Addressables.Releases;
+            var guid = ctx.CanonicalViews[0].Guid;
+            Check(Ensure(ctx, catalog) && Ensure(ctx, catalog), "generation ready and idempotent");
+            var replacement = new EntityViewDataAsset { AssetGuid = guid };
+            ctx.m_loadedWrappers[guid] = replacement;
+            destroyed = UnityEngine.Object.Destroyed;
+            EnemyRestorationViews.Retire(); EnemyRestorationViews.Retire();
+            Check(ctx.m_loadedWrappers.Count == 1 && ctx.m_loadedWrappers[guid] == replacement &&
+                ctx.m_assetByGuid.Count == 0 && ctx.m_allAssets.Count == 0 && UnityEngine.Object.Destroyed == destroyed + 2 &&
+                UnityEngine.AddressableAssets.Addressables.Releases == releases + 2, "only own wrappers and leases retire once");
+        }
         Console.WriteLine("EnemyRestorationViews pure orchestration tests: " + checks + " passed.");
     }
 }

@@ -5,6 +5,7 @@
     <EnemyViewsSource Condition="'$(EnemyViewsSource)' == ''">../../src/CrucibleUnlock/EnemyRestorationViews.cs</EnemyViewsSource>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/EnemyPrefabLease.cs;../CrucibleUnlockTests/FakeAddressables.cs" />
     <Compile Include="$(EnemyViewsSource)" Link="EnemyRestorationViews.cs" />
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
   </ItemGroup>

@@ -26,13 +26,13 @@ namespace CrucibleUnlock
             internal HumanoidEnemyView Owner;
             internal GameObject VfxRoot;
             internal ParticleSystem[] Particles;
-            internal bool Active;
+            internal bool Active, DestroyRequested;
             internal readonly VisualCloneAttempt Budget = new();
         }
 
         private static RuntimeAssetResolutionContext _context;
         private static PoolingSystem _pool;
-        private static Func<GameObject> _readTemplate;
+        private static EnemyPrefabLease _templateLease, _retiredLease;
         private static GameObject _templateRoot;
         private static readonly Dictionary<IntPtr, TrackedActor> Actors = new Dictionary<IntPtr, TrackedActor>();
         private static readonly Queue<TrackedActor> Retired = new();
@@ -40,16 +40,20 @@ namespace CrucibleUnlock
 
         internal static bool Ensure(RuntimeAssetResolutionContext ctx)
         {
-            while (Retired.Count != 0) DestroyVisualClone(Retired.Dequeue());
-            if (ctx == null) return false;
+            DrainRetired();
+            if (ctx == null || _retiredLease != null) return false;
             var pool = PoolingSystem.Active;
             if (pool == null || pool.m_prefabs == null) return false;
             if (_context != null && (_context.Pointer != ctx.Pointer || _pool?.Pointer != pool.Pointer))
+            {
                 StopWithoutUnityReads();
+                DrainRetired();
+                if (_retiredLease != null) return false;
+            }
 
             if (_templateRoot != null && _templateRoot.Pointer != IntPtr.Zero) return true;
 
-            if (_readTemplate == null)
+            if (_templateLease == null)
             {
                 var prefabRef = new PooledPrefabRef();
                 var guid = prefabRef.Guid;
@@ -60,17 +64,13 @@ namespace CrucibleUnlock
                     return false;
                 var entry = pool.m_prefabs[index];
                 if (string.IsNullOrWhiteSpace(entry.LoadKey)) return false;
-                var op = pool.LoadOpCreate(entry.LoadKey);
+                _templateLease = new EnemyPrefabLease(pool, entry.LoadKey);
                 _context = ctx;
                 _pool = pool;
-                _readTemplate = () =>
-                {
-                    if (!pool.LoadOpDone(op)) return null;
-                    return op.Result;
-                };
             }
 
-            var root = _readTemplate();
+            if (_templateLease.Failed) return false;
+            var root = _templateLease.Read();
             if (root == null) return false;
             _templateRoot = root;
             if (Interlocked.Exchange(ref _reportedReady, 1) == 0)
@@ -145,7 +145,7 @@ namespace CrucibleUnlock
                 for (int i = 0; i < stale.Count; ++i)
                     if (Actors.TryGetValue(stale[i], out var actor))
                     {
-                        DestroyVisualClone(actor);
+                        QueueVisualClone(actor);
                         Actors.Remove(stale[i]);
                     }
         }
@@ -257,20 +257,28 @@ namespace CrucibleUnlock
         internal static void Release(EntityView owner)
         {
             if (owner == null || !Actors.TryGetValue(owner.Pointer, out var actor)) return;
-            DestroyVisualClone(actor);
+            QueueVisualClone(actor);
             Actors.Remove(owner.Pointer);
         }
 
-        private static void DestroyVisualClone(TrackedActor actor)
+        private static void QueueVisualClone(TrackedActor actor)
         {
-            actor.Active = false;
-            if (actor.VfxRoot != null)
+            if (actor.VfxRoot == null) return;
+            Retired.Enqueue(actor);
+            RequestDestroy(actor);
+        }
+
+        private static void RequestDestroy(TrackedActor actor)
+        {
+            if (actor.DestroyRequested) return;
+            try { actor.VfxRoot.SetActive(false); } catch (Exception e) { ReportError(e); }
+            try
             {
-                try { actor.VfxRoot.SetActive(false); } catch { }
-                try { UObject.Destroy(actor.VfxRoot); } catch { }
-                actor.VfxRoot = null;
+                UObject.Destroy(actor.VfxRoot);
+                actor.DestroyRequested = true;
+                actor.Particles = null;
             }
-            actor.Particles = null;
+            catch (Exception e) { ReportError(e); }
         }
 
         internal static void StopWithoutUnityReads()
@@ -279,11 +287,36 @@ namespace CrucibleUnlock
             Actors.Clear();
             _context = null;
             _pool = null;
-            _readTemplate = null;
+            if (_templateLease != null) _retiredLease = _templateLease;
+            _templateLease = null;
             _templateRoot = null;
             _reportedReady = 0;
             _reportedActivated = 0;
             Interlocked.Exchange(ref _reportedError, 0);
+        }
+
+        internal static int Retire()
+        {
+            StopWithoutUnityReads();
+            var count = _retiredLease == null ? 0 : 1;
+            DrainRetired();
+            return count;
+        }
+
+        internal static void DrainRetired()
+        {
+            for (int i = Retired.Count; i > 0; --i)
+            {
+                var actor = Retired.Dequeue();
+                if (actor.VfxRoot == null) continue;
+                Retired.Enqueue(actor);
+                RequestDestroy(actor);
+            }
+            if (Retired.Count != 0 || _retiredLease == null) return;
+            var lease = _retiredLease;
+            _retiredLease = null;
+            lease.Release();
+            TrialRepairLog.Write("[enemy-vfx] template retired; key=" + lease.Key + "; pendingClones=0");
         }
 
         internal static void ReportError(Exception error)

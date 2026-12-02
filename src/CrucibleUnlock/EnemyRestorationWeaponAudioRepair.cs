@@ -18,7 +18,6 @@ namespace CrucibleUnlock
     internal static class EnemyRestorationWeaponAudioRepair
     {
         private const int MaxNodesPerWeapon = 4096;
-        private static readonly HashSet<IntPtr> RepairedWeapons = new HashSet<IntPtr>();
         private static readonly HashSet<string> LoggedProfiles = new HashSet<string>(StringComparer.Ordinal);
         private static int _reportedError;
 
@@ -46,7 +45,6 @@ namespace CrucibleUnlock
                 cloneWeapon.WeaponData.Id.Value != profile.WeaponGuid)
                 return;
 
-            if (!RepairedWeapons.Add(cloneWeapon.Pointer)) return;
             var soundHost = cloneWeapon.AudioCompanion?.WeaponSoundHost;
             if (ReferenceEquals(soundHost, null) || soundHost.Pointer == IntPtr.Zero) return;
 
@@ -86,7 +84,7 @@ namespace CrucibleUnlock
 
             if (repaired > 0 && LoggedProfiles.Add(profile.Key))
                 TrialRepairLog.Write("[enemy-audio] repaired null MoonSoundHost count=" + repaired +
-                    "/" + missing.Count + "; profile=" + profile.Key + "; host=" +
+                    "/" + missing.Count + "; weapon=" + cloneWeapon.Pointer + "; profile=" + profile.Key + "; host=" +
                     "0x" + soundHost.Pointer.ToInt64().ToString("X"));
         }
 
@@ -122,7 +120,6 @@ namespace CrucibleUnlock
 
         internal static void StopWithoutUnityReads()
         {
-            RepairedWeapons.Clear();
             LoggedProfiles.Clear();
             Interlocked.Exchange(ref _reportedError, 0);
         }

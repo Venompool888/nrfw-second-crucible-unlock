@@ -30,17 +30,22 @@ namespace CrucibleUnlock
             public int ProfileCount;
             public List<Entry> Entries;
         }
-        private sealed class Load
+        private static readonly Dictionary<int, EnemyPrefabLease> Loads = new();
+        private static Owner _owned;
+        private static RuntimeAssetResolutionContext _context;
+        private static Action<List<Exception>, bool> _detach;
+
+        internal static (int Wrappers, int Loads) Retire()
         {
-            public RuntimeAssetResolutionContext Context;
-            public PoolingSystem Pool;
-            public string LoadKey;
-            public Func<GameObject> Read;
+            var counts = (_owned?.Entries.Count ?? 0, Loads.Count);
+            var errors = new List<Exception>();
+            _detach?.Invoke(errors, true);
+            foreach (var load in Loads.Values)
+                try { load.Release(); } catch (Exception e) { errors.Add(e); }
+            Loads.Clear(); _detach = null; _owned = null; _context = null;
+            if (errors.Count != 0) throw new AggregateException("Weapon view retirement incomplete", errors);
+            return counts;
         }
-        private static readonly Dictionary<IntPtr, Owner> Owners = new Dictionary<IntPtr, Owner>();
-        // Independent Addressables references survive pool pruning. At most three
-        // distinct weapon roots per context/pool are retained until process exit.
-        private static readonly Dictionary<string, Load> Loads = new Dictionary<string, Load>();
 
         public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] canonicalWeapons)
         {
@@ -73,7 +78,10 @@ namespace CrucibleUnlock
                 expected.Add(new Entry { Index = i, Key = p.Key, Path = p.Path("weapon"), Guid = p.PrivateWeaponGuid,
                     SourceGuid = sourceGuid, Data = data });
             }
-            if (Owners.TryGetValue(ctx.Pointer, out var owner))
+            if (_context != null && _context.Pointer != ctx.Pointer) Retire();
+            _context = ctx;
+            var owner = _owned;
+            if (owner != null)
             {
                 ValidateOwned(ctx, catalog.Profiles.Length, expected, owner);
                 return true;
@@ -100,6 +108,7 @@ namespace CrucibleUnlock
                 if (asset != null && (guids.Contains(asset.Guid.Value) || paths.Contains(asset.Path)))
                     throw new InvalidOperationException("Enemy weapon asset list collision: " + asset.Path);
             }
+            var detach = CaptureCleanup(ctx, expected);
             try
             {
                 foreach (var entry in expected)
@@ -127,13 +136,14 @@ namespace CrucibleUnlock
                 foreach (var entry in expected)
                     if (entry.Wrapper.Get(resolution)?.Pointer != entry.Data.Pointer || entry.Wrapper.AssetObject?.Pointer != entry.Data.Pointer)
                         throw new InvalidOperationException("Enemy weapon wrapper canonical lookup failed: " + entry.Path);
-                Owners.Add(ctx.Pointer, owner);
+                _owned = owner;
+                _detach = detach;
                 return true;
             }
             catch (Exception error)
             {
                 var errors = new List<Exception> { error };
-                Rollback(ctx, expected, errors);
+                detach(errors, false);
                 if (errors.Count > 1) throw new AggregateException("Enemy weapon registration/rollback failed.", errors);
                 throw;
             }
@@ -159,19 +169,9 @@ namespace CrucibleUnlock
             var native = pool.m_prefabs[index];
             if (native.RootInstance != null) VerifyRoot(native.RootInstance, "pool-index=" + index);
             if (string.IsNullOrWhiteSpace(native.LoadKey)) throw new InvalidOperationException("Enemy weapon prefab load key is missing.");
-            var key = ctx.Pointer.ToString() + ":" + pool.Pointer.ToString() + ":" + index;
-            if (!Loads.TryGetValue(key, out var load))
-            {
-                var op = pool.LoadOpCreate(native.LoadKey);
-                load = new Load { Context = ctx, Pool = pool, LoadKey = native.LoadKey, Read = () => {
-                    if (!pool.LoadOpDone(op)) return null;
-                    var result = op.Result; // Asset result only, never activating LoadOpResult.
-                    if (result == null) throw new InvalidOperationException("Enemy weapon source root load failed: " + native.LoadKey);
-                    return result;
-                } };
-                Loads.Add(key, load);
-            }
-            if (load.Context.Pointer != ctx.Pointer || load.Pool.Pointer != pool.Pointer || load.LoadKey != native.LoadKey)
+            if (!Loads.TryGetValue(index, out var load))
+                Loads.Add(index, load = new EnemyPrefabLease(pool, native.LoadKey));
+            if (load.Key != native.LoadKey)
                 throw new InvalidOperationException("Enemy weapon root load ownership changed.");
             root = load.Read();
             return root != null;
@@ -210,36 +210,40 @@ namespace CrucibleUnlock
                     throw new InvalidOperationException("Enemy weapon resolver identity changed: " + e.Path);
             }
         }
-        private static void Rollback(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors)
+        private static Action<List<Exception>, bool> CaptureCleanup(RuntimeAssetResolutionContext ctx, List<Entry> entries)
         {
+            var wrappers = ctx.m_loadedWrappers;
+            var assets = ctx.m_assetByGuid;
+            var list = ctx.m_allAssets;
+            return (errors, retiring) =>
+            {
             for (int i = entries.Count - 1; i >= 0; --i)
             {
                 var e = entries[i]; var guid = new AssetGuid { Value = e.Guid }; bool released = false;
                 try
                 {
-                    if (!ctx.m_loadedWrappers.TryGetValue(guid, out var w)) released = true;
+                    if (!wrappers.TryGetValue(guid, out var w)) released = true;
                     else if (e.Wrapper != null && w?.Pointer == e.Wrapper.Pointer)
                     {
-                        if (!ctx.m_loadedWrappers.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy weapon wrapper.");
+                        if (!wrappers.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy weapon wrapper.");
                         released = true;
                     }
+                    else if (retiring) released = true;
                     else throw new InvalidOperationException("Foreign enemy weapon wrapper retained during rollback.");
                 }
                 catch (Exception error) { errors.Add(error); }
                 try
                 {
-                    if (ctx.m_assetByGuid.TryGetValue(guid, out var data))
-                    {
-                        if (data?.Pointer != e.Data.Pointer) throw new InvalidOperationException("Foreign enemy weapon data retained during rollback.");
-                        if (!ctx.m_assetByGuid.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy weapon data.");
-                    }
-                    for (int j = ctx.m_allAssets.Count - 1; j >= 0; --j)
-                        if (ctx.m_allAssets[j]?.Pointer == e.Data.Pointer) ctx.m_allAssets.RemoveAt(j);
+                    if (assets.TryGetValue(guid, out var data) && data?.Pointer == e.Data.Pointer && !assets.Remove(guid))
+                        throw new InvalidOperationException("Cannot remove owned enemy weapon data.");
+                    for (int j = list.Count - 1; j >= 0; --j)
+                        if (list[j]?.Pointer == e.Data.Pointer) list.RemoveAt(j);
                 }
                 catch (Exception error) { errors.Add(error); }
                 if (released && e.Wrapper != null)
                     try { UnityEngine.Object.Destroy(e.Wrapper); } catch (Exception error) { errors.Add(error); }
             }
+            };
         }
     }
 }

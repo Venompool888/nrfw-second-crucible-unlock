@@ -14,6 +14,11 @@ namespace UnityEngine
 {
  public class Object:FakeNative
  {
+  public bool NativeDestroyed;
+  public static bool operator ==(Object a,Object b) => ReferenceEquals(a,b) || (a is null && b.NativeDestroyed) || (b is null && a.NativeDestroyed);
+  public static bool operator !=(Object a,Object b) => !(a==b);
+  public override bool Equals(object obj) => ReferenceEquals(this,obj);
+  public override int GetHashCode() => base.GetHashCode();
   public string name;public static int Destroyed,Instantiated;public static GameObject LastClone;
   public static bool FailDestroy,FailClone,ShareTimeline,ForeignTrack,FailActivate;
   public static void Destroy(Object value){++Destroyed;if(FailDestroy)throw new InvalidOperationException("destroy");}
@@ -42,7 +47,7 @@ namespace UnityEngine
  }
  public class GameObject:Object
  {
-  public Transform transform;public Component Component;public bool Active;
+  public Transform transform;public Component Component;public bool Active; public bool activeSelf => Active;
   public GameObject(string value=null){name=value;transform=new Transform{gameObject=this};}
   public Component GetComponent(Type t)=>t.IsInstanceOfType(Component)?Component:null;
   public void SetActive(bool value){if(value && FailActivate)throw new InvalidOperationException("activate");Active=value;}

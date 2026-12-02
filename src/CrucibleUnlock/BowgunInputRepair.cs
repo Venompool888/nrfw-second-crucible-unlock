@@ -29,6 +29,7 @@ namespace CrucibleUnlock
         private static Il2CppStructArray<AssetRefActionData> _shotActions;
         private static ActionView _animationView;
         private static long _animationStarted;
+        private static readonly DiagnosticBudget Started = new("bowgun-started", TrialRepairLog.Write);
         private static int _animationStage, _animationRuns, _animationErrors;
         private static int _viewLogs, _resolveLogs, _startLogs, _bridgeLogs;
         private static string _lastViewState;
@@ -416,7 +417,7 @@ namespace CrucibleUnlock
             try
             {
                 if (!LocalShot(__instance.OwningEntityView) || __instance.QuantumAsset?.AssetGuid.Value != BowgunInputPolicy.ActionGuid) return;
-                TrialRepairLog.Write("[bowgun-animation/r2] VIEW_STARTED bridgeContext=" + (__instance.m_contextControl != null) +
+                if (Started.Take()) TrialRepairLog.Write("[bowgun-animation/r2] VIEW_STARTED bridgeContext=" + (__instance.m_contextControl != null) +
                     "; playback=" + (__instance.m_playback != null) + "; animator=" + (__instance.MainAnimator?.Pointer ?? IntPtr.Zero));
                 // Capture progress even if TryStartViewQBridge was never called.
                 if (_animationView == null && _animationRuns < 6)

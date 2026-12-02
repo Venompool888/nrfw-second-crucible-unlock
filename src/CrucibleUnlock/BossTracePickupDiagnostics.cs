@@ -8,6 +8,8 @@ namespace CrucibleUnlock
     // Observe the native pipeline only: never change arguments, results, RNG or resources.
     internal static class BossTracePickupDiagnostics
     {
+        private static readonly DiagnosticBudget Enter = new("pickup-enter", TrialRepairLog.Write),
+            Returned = new("pickup-return", TrialRepairLog.Write), Delivered = new("pickup-delivery", TrialRepairLog.Write);
         private static bool _enabled;
         private static int _errors;
         internal static void Install()
@@ -49,7 +51,7 @@ namespace CrucibleUnlock
         {
             try
             {
-                if (!InScope(frame, type)) return;
+                if (!InScope(frame, type) || !(stage == "ENTER" ? Enter : Returned).Take()) return;
                 string positions = "";
                 if (stage == "ENTER")
                 {
@@ -80,7 +82,7 @@ namespace CrucibleUnlock
             if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
-                if (!InScope(__0, __2)) return;
+                if (!InScope(__0, __2) || !Delivered.Take()) return;
                 TrialRepairLog.Write("[boss-traces/pickups] DELIVER_RETURN hero=" + __1.Raw + "; taken=" + __3);
             }
             catch (Exception e) { Error(e); }
