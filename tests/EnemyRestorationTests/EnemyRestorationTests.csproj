@@ -3,6 +3,7 @@
   <ItemGroup>
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationRegistration.cs" Link="EnemyRestorationRegistration.cs" />
+    <Compile Include="../../src/CrucibleUnlock/EnemyRestorationActionRepairPolicy.cs" Link="EnemyRestorationActionRepairPolicy.cs" />
     <EmbeddedResource Include="../../research/enemy-restoration/bindings.json" LogicalName="NRFW.EnemyRestoration.Bindings.json" />
   </ItemGroup>
 </Project>

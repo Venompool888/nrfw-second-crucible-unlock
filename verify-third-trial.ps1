@@ -43,7 +43,7 @@ try {
     RunOffline 'build-audio' @('build','src/BowgunRepair/BowgunRepair.csproj','-c','Release','-v','minimal')
     foreach ($name in @('RuntimePolicyTests','BowgunRepairTests','PlayerConfigurationTests',
         'EnemyRestorationTests','EnemyRestorationViewsTests','EnemyRestorationWeaponViewsTests',
-        'EnemyRestorationKeeperWeaponViewsTests','EnemyRestorationActionHooksTests','EnemyRestorationReactionViewsTests',
+        'EnemyRestorationActionViewsTests','EnemyRestorationKeeperWeaponViewsTests','EnemyRestorationActionHooksTests','EnemyRestorationReactionViewsTests',
         'EnemyRestorationAudioDiagnosticsTests','EnemyRestorationRuntimeTests','EnemyRestorationVoiceRepairTests',
         'ThirdTrialEntryTests','ThirdTrialStorageTests','ThirdTrialNativeStorageTests','ThirdTrialRuntimeTests',
         'ThirdTrialSpawningTests','ThirdTrialPresentationTests','RitualTemplateDiscoveryTests','ThirdTrialHudRepairTests')) {
