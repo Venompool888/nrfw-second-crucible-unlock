@@ -127,37 +127,49 @@ namespace CrucibleUnlock
         }
 
         // What to do before one native UpdateKeepers call on the mod's coordinator.
-        // Native code dereferences agents without a null check in two places (switching the
-        // pair off in phase 0, waking it in phase 1), and it never destroys the coordinator;
-        // the floor's clear condition waits until that entity is gone. So:
-        //   nobody alive                      -> destroy (fight over, or the floor was torn down)
-        //   phase 0, everyone present         -> the mod enters phase 1 itself (agents are
-        //                                        created in native order, no PureId sort needed)
-        //   phase 0, anything missing         -> destroy
-        //   phase 1, a sleeping keeper gone   -> destroy
-        //   phase 2+, the pair is incomplete  -> destroy (nothing left to coordinate)
-        public static FourthKeepersGuardAction DecideGuard(int phase,
-            bool firstExists, bool firstAlive, bool secondExists, bool secondAlive, bool thirdExists, bool thirdAlive)
+        // "Alive" here means: the entity exists, has an AI controller and has health left.
+        // Native code dereferences agents without a null check when it switches the waiting
+        // pair off (phase 0) or on (phase 1), its per-tick agent pass dereferences the controller
+        // of every agent that still has health, and it never destroys the coordinator; the
+        // floor's clear condition waits until that entity is gone. So:
+        //   an agent has health but no controller -> destroy
+        //   nobody alive                          -> destroy (fight over, or the floor was torn down)
+        //   phase 0, all three alive              -> the mod enters phase 1 itself (agents are
+        //                                            created in native order, no PureId sort needed)
+        //   phase 0, otherwise                    -> destroy
+        //   phase 1, the first keeper alive       -> native (it only waits)
+        //   phase 1, first dead, pair alive       -> native (it wakes the pair, phase 2)
+        //   phase 1, first dead, pair incomplete  -> destroy; native would "wake" a corpse
+        //   phase 2, pair alive                   -> native
+        //   phase 2, pair incomplete              -> destroy (nothing left to coordinate)
+        public static FourthKeepersGuardAction DecideGuard(int phase, bool firstAlive, bool secondAlive, bool thirdAlive,
+            bool healthWithoutController)
         {
-            firstAlive &= firstExists; secondAlive &= secondExists; thirdAlive &= thirdExists;
+            if (healthWithoutController) return FourthKeepersGuardAction.DestroyCoordinator;
             if (!firstAlive && !secondAlive && !thirdAlive) return FourthKeepersGuardAction.DestroyCoordinator;
-            if (phase == 0)
-                return firstAlive && secondAlive && thirdAlive
-                    ? FourthKeepersGuardAction.EnterPhaseOne
-                    : FourthKeepersGuardAction.DestroyCoordinator;
-            if (phase == 1)
-                return secondExists && thirdExists
-                    ? FourthKeepersGuardAction.RunNative
-                    : FourthKeepersGuardAction.DestroyCoordinator;
-            if (phase == 2)
-                return secondAlive && thirdAlive
-                    ? FourthKeepersGuardAction.RunNative
-                    : FourthKeepersGuardAction.DestroyCoordinator;
-            return FourthKeepersGuardAction.DestroyCoordinator; // unknown phase
+            bool pairAlive = secondAlive && thirdAlive;
+            switch (phase)
+            {
+                case 0:
+                    return firstAlive && pairAlive
+                        ? FourthKeepersGuardAction.EnterPhaseOne
+                        : FourthKeepersGuardAction.DestroyCoordinator;
+                case 1:
+                    return firstAlive || pairAlive
+                        ? FourthKeepersGuardAction.RunNative
+                        : FourthKeepersGuardAction.DestroyCoordinator;
+                case 2:
+                    return pairAlive
+                        ? FourthKeepersGuardAction.RunNative
+                        : FourthKeepersGuardAction.DestroyCoordinator;
+                default:
+                    return FourthKeepersGuardAction.DestroyCoordinator; // unknown phase
+            }
         }
 
-        // Keepers the coordinator switched off must be switched back on when it is destroyed
-        // early, or they would stand in the arena untouchable and the floor could not clear.
-        public static bool ShouldWakePairOnDestroy(int phase) => phase == 1;
+        // The waiting pair is switched off from the moment the mod enters phase 1 until native
+        // code wakes it for phase 2. A coordinator destroyed in that window (or while entering
+        // it) must wake the pair first, or it would stand in the arena with its AI off.
+        public static bool ShouldWakePairOnDestroy(int phase) => phase == 0 || phase == 1;
     }
 }

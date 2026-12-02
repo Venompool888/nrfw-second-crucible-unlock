@@ -188,11 +188,14 @@ static class Program
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a=>a.GetName().Name.StartsWith("Il2Cpp")||a.GetName().Name.StartsWith("Unity")),"No game or Unity assemblies loaded");
         ThirdTrialSpawning.Dispose();
         Frame.FreeAllBuffers();
-        string source=args.Length>0?args[0]:"src/CrucibleUnlock/ThirdTrialSpawning.cs";
-        var report=new{source=Path.GetFullPath(source),source_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant(),actual_source_compiled=true,
-            managed_fakes_only=true,checks,passed=Failures.Count==0,failures=Failures,
-            limitation="Real blittable buffers model native components; fake QListPtr equality throws on null operands like observed wrapper. Does not execute game pointer/equality methods or prove live R8 spawn/argument writeback; no game DLLs."};
-        if(args.Length>1)File.WriteAllText(args[1],JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
+        if(args.Length>1)
+        {
+            string source=args[0];
+            var report=new{source=Path.GetFullPath(source),source_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant(),actual_source_compiled=true,
+                managed_fakes_only=true,checks,passed=Failures.Count==0,failures=Failures,
+                limitation="Real blittable buffers model native components; fake QListPtr equality throws on null operands like observed wrapper. Does not execute game pointer/equality methods or prove live R8 spawn/argument writeback; no game DLLs."};
+            File.WriteAllText(args[1],JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
+        }
         foreach(var failure in Failures)Console.WriteLine("FAIL: "+failure);
         Console.WriteLine($"Actual ThirdTrialSpawning tests: {checks} checks; {Failures.Count} failures; no game DLLs.");
         return Failures.Count==0?0:1;

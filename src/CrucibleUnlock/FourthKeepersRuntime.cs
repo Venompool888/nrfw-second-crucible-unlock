@@ -16,8 +16,10 @@ namespace CrucibleUnlock
     // reference of three of them is replaced (same technique as the third trial); every
     // other spawn point of that arena is left empty.
     // The coordinator (BossBattleType 110) is created by native CreateAiCoordinator once the
-    // three keepers stand in the Frame, and destroyed when nobody is left, because native
-    // code never destroys it and the floor's clear condition waits for it to be gone.
+    // three keepers stand alive in the Frame (checked on the BossRush rule update, because a
+    // keeper is not necessarily complete in the tick it spawns), and destroyed when nobody is
+    // left, because native code never destroys it and the floor's clear condition waits for it
+    // to be gone.
     //
     // Every decision below is proved from the Frame passed to the callback, plus values fixed
     // by InitializeContentSystem.OnInit before the first frame of the game. The only thing kept
@@ -40,6 +42,10 @@ namespace CrucibleUnlock
         // (native GetSpawnedEntityInstanceRef returns exactly this field).
         private const int OffsetSpawnerMainNpc = 0x40;
         private const int MaxLogs = 12;
+        // A coordinator that cannot be created or guarded is not retried in the same game:
+        // native CreateAiCoordinator logs an error per failed call, and a tick loop of those
+        // would feed the game's exception watchdog.
+        private const int MaxFaultsPerGame = 2;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct NativeCoordinatorSettings { public int BossBattle; public int SpecialType; public long Data; }
@@ -59,6 +65,8 @@ namespace CrucibleUnlock
         private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
         // Hint only, see the class comment: NPC spawner entity (raw) last seen per agent index.
         private static readonly long[] SlotSpawnerHints = new long[3];
+        // Game scope fault counter (reset by PrepareGame). Stops further coordinator attempts.
+        private static int _faults;
         private static int _spawnLogs, _councilLogs, _guardLogs, _errorLogs;
 
         internal static bool Installed => _enabled;
@@ -101,8 +109,7 @@ namespace CrucibleUnlock
                 throw new InvalidOperationException("Keepers SetActive native method differs from the verified build: " + (setActiveName ?? "null"));
             _setActiveMethod = setActive;
 
-            _healthIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
-            if (_healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
+            _healthIndex = -1; // resolved per game in PrepareGame, once the simulation's component table exists
             if (!WarrickCoordinatorLookup.Ready) throw new InvalidOperationException("Coordinator lookup is not initialized.");
 
             var owner = new PatchOwner(OwnerId);
@@ -115,10 +122,12 @@ namespace CrucibleUnlock
                 TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateKeepers",
                     new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType() },
                     typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateKeepers));
+                TrialRepairLog.Patch(owner, typeof(InfiniteDungeonBossRushPlaylistRuleDirector), "UpdateActiveRun",
+                    new[] { typeof(Frame) }, typeof(FourthKeepersRuntime), prefix: nameof(BeforeRuleUpdate));
                 _harmony = owner;
                 _routeActive = false;
                 _enabled = true;
-                TrialRepairLog.Write("[fourth-keepers] installed native Spawn and UpdateKeepers hooks; arena=" +
+                TrialRepairLog.Write("[fourth-keepers] installed native Spawn, UpdateKeepers and BossRush rule hooks; arena=" +
                     FourthKeepersPolicy.ArenaChunkGuid + "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
             }
             catch
@@ -143,6 +152,7 @@ namespace CrucibleUnlock
         {
             _routeActive = false;
             for (int i = 0; i < SlotSpawnerHints.Length; ++i) Volatile.Write(ref SlotSpawnerHints[i], 0L);
+            Volatile.Write(ref _faults, 0);
             if (!_enabled || f == null) return false;
             try
             {
@@ -157,6 +167,9 @@ namespace CrucibleUnlock
                         "; the Keepers floor runs in offline games only");
                     return false;
                 }
+                int healthIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
+                if (healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
+                Volatile.Write(ref _healthIndex, healthIndex);
                 RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.ArenaFloorGuid);
                 foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) RequireStatic<NuggetData>(f, nugget);
                 foreach (long action in FourthKeepersPolicy.RequiredActionGuids) RequireStatic<AssetObject>(f, action);
@@ -276,6 +289,8 @@ namespace CrucibleUnlock
             }
         }
 
+        // Remembers which NPC spawner entity served a keeper slot. A hint only: TryFormCouncil
+        // proves it from the Frame before every use.
         private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
         {
             if (!_enabled || !_routeActive || __0 == null) return;
@@ -285,11 +300,34 @@ namespace CrucibleUnlock
             {
                 if (__result.Raw == 0 || InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid)
                     return;
-                TryFormCouncil(__0, __1, __result);
+                if (!TryReadSpawnerGuid(__0, __1, out long spawnerGuid)) return;
+                int index = FourthKeepersPolicy.AgentIndexFor(FourthKeepersPolicy.SlotFor(spawnerGuid));
+                if (index >= 0) Volatile.Write(ref SlotSpawnerHints[index], unchecked((long)__1.Raw));
             }
             catch (Exception error)
             {
-                Report(ref _errorLogs, __0, "ERROR spawn-postfix; no coordinator this call: " + error);
+                Report(ref _errorLogs, __0, "ERROR spawn-postfix; slot hint not recorded: " + error);
+            }
+        }
+
+        // BossRush rule update of an active run: form the council as soon as all three keepers
+        // are alive in this Frame. Cheap when there is nothing to do.
+        private static void BeforeRuleUpdate(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0)
+        {
+            if (!_enabled || !_routeActive || __0 == null || __instance == null) return;
+            if (Volatile.Read(ref _faults) >= MaxFaultsPerGame) return;
+            if (Volatile.Read(ref SlotSpawnerHints[0]) == 0 || Volatile.Read(ref SlotSpawnerHints[1]) == 0 ||
+                Volatile.Read(ref SlotSpawnerHints[2]) == 0) return;
+            try
+            {
+                if (!__instance.IsDirectorActive(__0) ||
+                    InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid) return;
+                TryFormCouncil(__0);
+            }
+            catch (Exception error)
+            {
+                Interlocked.Increment(ref _faults);
+                Report(ref _errorLogs, __0, "ERROR council formation; no coordinator this tick: " + error);
             }
         }
 
@@ -309,30 +347,22 @@ namespace CrucibleUnlock
         }
 
         // All three keepers present, alive and not yet coordinated: create the native coordinator.
-        private static void TryFormCouncil(Frame frame, EntityRef currentSpawner, EntityRef currentNpc)
+        private static void TryFormCouncil(Frame frame)
         {
-            if (!TryReadSpawnerGuid(frame, currentSpawner, out long currentGuid)) return;
-            int current = FourthKeepersPolicy.AgentIndexFor(FourthKeepersPolicy.SlotFor(currentGuid));
-            if (current < 0) return;
-            Volatile.Write(ref SlotSpawnerHints[current], unchecked((long)currentSpawner.Raw));
-
             EntityRef first = default, second = default, third = default;
             for (int index = 0; index < 3; ++index)
             {
-                EntityRef npc;
-                if (index == current) npc = currentNpc;
-                else
-                {
-                    var spawner = new EntityRef { Raw = unchecked((ulong)Volatile.Read(ref SlotSpawnerHints[index])) };
-                    if (!TryProveSlotSpawner(frame, spawner, index)) return;
-                    npc = ReadMainNpc(frame, spawner);
-                }
+                var spawner = new EntityRef { Raw = unchecked((ulong)Volatile.Read(ref SlotSpawnerHints[index])) };
+                if (!TryProveSlotSpawner(frame, spawner, index)) return;
+                EntityRef npc = ReadMainNpc(frame, spawner);
                 if (npc.Raw == 0 || !IsAlive(frame, npc) || !AiUtils.IsAiControlled(frame, npc)) return;
+                // One lookup is enough to leave early on every tick of a running fight.
+                if (HasCoordinator(frame, npc)) return;
                 if (index == 0) first = npc; else if (index == 1) second = npc; else third = npc;
             }
             if (first.Raw == second.Raw || first.Raw == third.Raw || second.Raw == third.Raw) return;
-            if (HasCoordinator(frame, first) || HasCoordinator(frame, second) || HasCoordinator(frame, third)) return;
             EntityRef coordinator = CreateCoordinator(frame, first, second, third);
+            if (coordinator.Raw == 0) Interlocked.Increment(ref _faults);
             Report(ref _councilLogs, frame, (coordinator.Raw != 0 ? "COUNCIL FORMED" : "COUNCIL NOT FORMED (native create returned no entity)") +
                 " ss1=" + first.Raw + " ss2=" + second.Raw + " gs=" + third.Raw + " coordinator=" + coordinator.Raw);
         }
@@ -391,51 +421,76 @@ namespace CrucibleUnlock
             if (*(long*)(component + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return true; // not ours
             EntityRef owner = *(EntityRef*)(component + OffsetOwner);
             int phase = *(int*)(component + OffsetPhase);
+            EntityRef* agents = (EntityRef*)(component + OffsetAgents);
+            EntityRef first = agents[0], second = agents[1], third = agents[2];
             try
             {
-                EntityRef* agents = (EntityRef*)(component + OffsetAgents);
-                EntityRef first = agents[0], second = agents[1], third = agents[2];
-                bool firstExists = Exists(__0, first);
-                // Native code needs an AI controller on the sleeping pair to switch it on or off.
-                bool secondExists = Exists(__0, second) && AiUtils.IsAiControlled(__0, second);
-                bool thirdExists = Exists(__0, third) && AiUtils.IsAiControlled(__0, third);
-                var action = FourthKeepersPolicy.DecideGuard(phase,
-                    firstExists, firstExists && IsAlive(__0, first),
-                    secondExists, secondExists && IsAlive(__0, second),
-                    thirdExists, thirdExists && IsAlive(__0, third));
+                bool firstAlive = Probe(__0, first, out bool firstBroken);
+                bool secondAlive = Probe(__0, second, out bool secondBroken);
+                bool thirdAlive = Probe(__0, third, out bool thirdBroken);
+                var action = FourthKeepersPolicy.DecideGuard(phase, firstAlive, secondAlive, thirdAlive,
+                    firstBroken || secondBroken || thirdBroken);
                 switch (action)
                 {
                     case FourthKeepersGuardAction.RunNative:
                         return true;
                     case FourthKeepersGuardAction.EnterPhaseOne:
-                        // Native phase 0 = sort by instance id, switch the pair off, phase 1.
-                        // The agents were created in native order, so only the last two steps remain.
+                        // Native phase 0 = sort by instance id, switch the pair off, phase 1, signal.
+                        // The agents were created in native order, so the sort is not needed.
                         SetActive(__0, second, false);
                         SetActive(__0, third, false);
                         *(int*)(component + OffsetPhase) = 1;
+                        try { __0.Signals.OnAiCoordinatorPhaseChanged(owner, 1); }
+                        catch (Exception signalError) { Report(ref _errorLogs, __0, "phase signal failed (ignored): " + signalError.Message); }
                         Report(ref _guardLogs, __0, "PHASE 1: sword-shield keeper " + first.Raw + " fights alone; pair " +
                             second.Raw + "/" + third.Raw + " waits; coordinator=" + owner.Raw);
                         return false;
                     default:
-                        if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase))
-                        {
-                            if (secondExists) SetActive(__0, second, true);
-                            if (thirdExists) SetActive(__0, third, true);
-                        }
+                        if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(__0, second, third);
                         DestroyCoordinator(__0, owner);
-                        Report(ref _guardLogs, __0, "COORDINATOR DESTROYED phase=" + phase + "; agents exist=" + firstExists + "/" +
-                            secondExists + "/" + thirdExists + "; coordinator=" + owner.Raw);
+                        Report(ref _guardLogs, __0, "COORDINATOR DESTROYED phase=" + phase + "; alive=" + firstAlive + "/" +
+                            secondAlive + "/" + thirdAlive + "; coordinator=" + owner.Raw);
                         return false;
                 }
             }
             catch (Exception error)
             {
                 // Never let native code run on a coordinator this guard could not validate:
-                // its unchecked agent reads throw every tick. Remove the coordinator instead.
+                // its unchecked agent reads throw every tick. Wake whoever may have been switched
+                // off and remove the coordinator instead.
+                Interlocked.Increment(ref _faults);
+                if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(__0, second, third);
                 try { DestroyCoordinator(__0, owner); } catch (Exception) { }
                 Report(ref _errorLogs, __0, "ERROR guard phase=" + phase + "; coordinator=" + owner.Raw + " destroyed: " + error);
                 return false;
             }
+        }
+
+        // alive: exists, AI controlled, health left. broken: health left but no AI controller.
+        private static bool Probe(Frame frame, EntityRef entity, out bool broken)
+        {
+            broken = false;
+            if (!IsAlive(frame, entity)) return false;
+            if (AiUtils.IsAiControlled(frame, entity)) return true;
+            broken = true;
+            return false;
+        }
+
+        // Best effort, one keeper at a time: native SetActive writes the AI flag first, so even a
+        // call that then throws has switched the AI back on.
+        private static void WakePair(Frame frame, EntityRef second, EntityRef third)
+        {
+            WakeOne(frame, second);
+            WakeOne(frame, third);
+        }
+
+        private static void WakeOne(Frame frame, EntityRef keeper)
+        {
+            try
+            {
+                if (Exists(frame, keeper) && AiUtils.IsAiControlled(frame, keeper)) SetActive(frame, keeper, true);
+            }
+            catch (Exception) { }
         }
 
         private static void DestroyCoordinator(Frame frame, EntityRef owner)
@@ -450,8 +505,9 @@ namespace CrucibleUnlock
         // Mirrors the native helper used by the coordinator and by the floor clear condition.
         private static unsafe bool IsAlive(Frame frame, EntityRef entity)
         {
-            if (!Exists(frame, entity) || !frame.Has(entity, _healthIndex)) return false;
-            byte* health = (byte*)frame.GetPointer(entity, _healthIndex);
+            int healthIndex = Volatile.Read(ref _healthIndex);
+            if (healthIndex <= 0 || !Exists(frame, entity) || !frame.Has(entity, healthIndex)) return false;
+            byte* health = (byte*)frame.GetPointer(entity, healthIndex);
             return health != null && (*(uint*)(health + OffsetHealthFlag) > 0 || *(long*)(health + OffsetHealthAmount) > 0);
         }
 
