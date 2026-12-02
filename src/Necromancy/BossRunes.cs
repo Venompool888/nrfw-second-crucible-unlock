@@ -85,10 +85,15 @@ namespace Necromancy
             try
             {
                 PatchPrefix(_bossHarmony, typeof(Il2CppMoon.Forsaken.EntityView), "RegisterActionView", new[] { typeof(ActionView) }, nameof(BeforeEntityRegisterActionView), typeof(void));
-                PatchPrefix(_bossHarmony, typeof(HeroItemView), "RegisterActionView", new[] { typeof(ActionView) }, nameof(BeforeHeroItemRegisterActionView), typeof(void));
-                Write("codex duplicate raiseMinion ActionView guard installed (deferred)");
+                Write("codex duplicate raiseMinion EntityView guard installed (deferred)");
             }
-            catch (Exception e) { Write("codex duplicate raiseMinion ActionView guard FAILED " + e.GetType().Name + ": " + e.Message); }
+            catch (Exception e) { Write("codex duplicate raiseMinion EntityView guard FAILED " + e.GetType().Name + ": " + e.Message); }
+            try
+            {
+                PatchPrefix(_bossHarmony, typeof(HeroItemView), "RegisterActionView", new[] { typeof(ActionView) }, nameof(BeforeHeroItemRegisterActionView), typeof(void));
+                Write("codex duplicate raiseMinion HeroItemView guard installed (deferred)");
+            }
+            catch (Exception e) { Write("codex duplicate raiseMinion HeroItemView guard FAILED " + e.GetType().Name + ": " + e.Message); }
             InstallRuneScreenHooks();
         }
 

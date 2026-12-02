@@ -393,6 +393,75 @@ internal static class Program
               !NecromancyPolicy.IsSinkCorrectionRise(-M, 2 * M),
               "T-037: a lift goes up past the feet probe and never above 1 m over the owner");
 
+        // T-076: minion ground-rise transition (reversed Crucible descent curve + melt pool timing + sim guard).
+        Check(MinionGroundRisePolicy.DefaultEnabled && MinionGroundRisePolicy.DefaultPauseAi &&
+              Math.Abs(MinionGroundRisePolicy.DefaultDurationSeconds - 1.2f) < 1e-6f &&
+              MinionGroundRisePolicy.ParseVfxMode(MinionGroundRisePolicy.DefaultVfxModeText) == MinionRiseVfxMode.Ghost &&
+              MinionGroundRisePolicy.ParseVfxMode("ORIGINAL") == MinionRiseVfxMode.Original &&
+              MinionGroundRisePolicy.ParseVfxMode("cerim") == MinionRiseVfxMode.Original &&
+              MinionGroundRisePolicy.ParseVfxMode("off") == MinionRiseVfxMode.Off &&
+              MinionGroundRisePolicy.ParseVfxMode("unknown") == MinionRiseVfxMode.Ghost &&
+              MinionGroundRisePolicy.ParseVfxMode(null) == MinionRiseVfxMode.Ghost,
+              "T-076: ground-rise defaults and VFX mode parsing");
+        Check(Math.Abs(MinionGroundRisePolicy.ClampDuration(0.1f) - MinionGroundRisePolicy.MinDurationSeconds) < 1e-6f &&
+              Math.Abs(MinionGroundRisePolicy.ClampDuration(99f) - MinionGroundRisePolicy.MaxDurationSeconds) < 1e-6f &&
+              Math.Abs(MinionGroundRisePolicy.ClampDuration(float.NaN) - MinionGroundRisePolicy.DefaultDurationSeconds) < 1e-6f &&
+              Math.Abs(MinionGroundRisePolicy.ClampDuration(1.8f) - 1.8f) < 1e-6f &&
+              MinionGroundRisePolicy.DurationRaw(1.2f) == (long)Math.Round(1.2 * 65536.0),
+              "T-076: duration clamping rejects out-of-range and NaN inputs");
+        Check(MinionGroundRisePolicy.ShouldRiseFromGround(true, false) &&
+              !MinionGroundRisePolicy.ShouldRiseFromGround(true, true) &&
+              !MinionGroundRisePolicy.ShouldRiseFromGround(false, false),
+              "T-076: ground-rise skips minions with an active custom boss entrance or when disabled");
+        Check(Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(1.8) - 2.1) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(0.4) - MinionGroundRisePolicy.MinDepth) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(8.0) - MinionGroundRisePolicy.MaxDepth) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(0.0) - MinionGroundRisePolicy.DefaultDepth) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(double.NaN) - MinionGroundRisePolicy.DefaultDepth) < 1e-9,
+              "T-076: dynamic start depth clamps measured height and falls back to 2.4 m on missing bounds");
+        Check(Math.Abs(MinionGroundRisePolicy.EvaluateOffsetY(0.0, 1.2, 2.5) + 2.5f) < 1e-5f &&
+              Math.Abs(MinionGroundRisePolicy.EvaluateOffsetY(-0.5, 1.2, 2.5) + 2.5f) < 1e-5f &&
+              MinionGroundRisePolicy.EvaluateOffsetY(1.2, 1.2, 2.5) == 0f &&
+              MinionGroundRisePolicy.EvaluateOffsetY(5.0, 1.2, 2.5) == 0f &&
+              MinionGroundRisePolicy.EvaluateOffsetY(0.5, 0.0, 2.5) == 0f,
+              "T-076: rise curve endpoints start at -startDepth and settle cleanly at 0");
+        {
+            double prev = -3.0;
+            bool monotonic = true;
+            for (int i = 1; i <= 24; ++i)
+            {
+                float y = MinionGroundRisePolicy.EvaluateOffsetY(i * 0.05, 1.2, 3.0);
+                if (y <= prev || y > 0f) { monotonic = false; break; }
+                prev = y;
+            }
+            float y0 = MinionGroundRisePolicy.EvaluateOffsetY(0.0, 1.2, 3.0);
+            float yQuarter = MinionGroundRisePolicy.EvaluateOffsetY(0.3, 1.2, 3.0);
+            float yThreeQuarter = MinionGroundRisePolicy.EvaluateOffsetY(0.9, 1.2, 3.0);
+            float yEnd = MinionGroundRisePolicy.EvaluateOffsetY(1.2, 1.2, 3.0);
+            Check(monotonic && (yQuarter - y0) > (yEnd - yThreeQuarter),
+                  "T-076: reversed Crucible curve rises monotonically without overshoot and decelerates into landing");
+        }
+        {
+            var s0 = MinionGroundRisePolicy.EvaluateMeltPool(0.0, 1.2);
+            var sPeak = MinionGroundRisePolicy.EvaluateMeltPool(0.3, 1.2);
+            var sTail = MinionGroundRisePolicy.EvaluateMeltPool(1.6, 1.2);
+            var sDone = MinionGroundRisePolicy.EvaluateMeltPool(2.05, 1.2);
+            Check(s0.PoolAlpha == 0f && s0.GlowAlpha == 0f && !s0.Finished &&
+                  sPeak.PoolAlpha == 1f && sPeak.GlowAlpha > 0f && sPeak.GlowIntensity > 0f && !sPeak.Finished &&
+                  sTail.PoolAlpha > 0f && sTail.PoolAlpha < 1f && sTail.GlowAlpha == 0f && !sTail.Finished &&
+                  sDone.PoolAlpha == 0f && sDone.GlowAlpha == 0f && sDone.Finished,
+                  "T-076: melt pool fades in, sustains glow/pool during rise, fades out cleanly after landing");
+        }
+        {
+            var run = new MinionRiseSimRun(10L << 16, MinionGroundRisePolicy.DurationRaw(1.2f));
+            Check(!run.ShouldFinish(10L << 16, true, out _) &&
+                  !run.ShouldFinish((10L << 16) + 30000, true, out _) &&
+                  run.ShouldFinish((10L << 16) + MinionGroundRisePolicy.DurationRaw(1.2f), true, out var rDone) && rDone == "done" &&
+                  run.ShouldFinish((10L << 16) + 100, false, out var rGone) && rGone == "minion gone" &&
+                  run.ShouldFinish((10L << 16) - 1, true, out var rBack) && rBack == "clock went backwards",
+                  "T-076: sim rise run finishes deterministically at duration or early exit on death/rollback");
+        }
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
     }

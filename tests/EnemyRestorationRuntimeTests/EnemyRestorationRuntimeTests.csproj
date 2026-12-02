@@ -12,6 +12,8 @@
     <Compile Include="Fakes.cs" />
     <Compile Include="$(RuntimeSource)" Link="EnemyRestorationRuntime.cs" />
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
+    <!-- T-043: the real TryGetNpc shares the readiness predicate and options. -->
+    <Compile Include="../../src/CrucibleUnlock/TrialFrameReadinessPolicy.cs" Link="TrialFrameReadinessPolicy.cs" />
     <EmbeddedResource Include="../../research/enemy-restoration/bindings.json" LogicalName="NRFW.EnemyRestoration.Bindings.json" />
   </ItemGroup>
 </Project>

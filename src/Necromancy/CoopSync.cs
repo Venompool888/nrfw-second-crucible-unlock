@@ -87,7 +87,7 @@ namespace Necromancy
             Write("coop-sync session offline=" + (offline.HasValue ? offline.Value.ToString() : "?") + " (" + source + ") mode=" +
                   CoopSyncPolicy.ModeText(_coopMode) + " safe=" + safe + " frame=" + number + " players=" + connected + "/" + players +
                   " desync=" + (_coopDesyncCounter == long.MinValue ? "?" : _coopDesyncCounter.ToString(CultureInfo.InvariantCulture)) +
-                  " version=" + NecromancyPolicy.Version);
+                  " version=" + Nrfw.NrfwPluginVersion.Value);
             if (safe)
                 try { Write("coop-sync config " + CoopConfigDigest() + " (every player in the session must show the same three values)"); }
                 catch (Exception e) { Write("coop-sync config digest FAILED " + e.GetType().Name + ": " + e.Message); }
@@ -128,7 +128,7 @@ namespace Necromancy
         {
             var inv = CultureInfo.InvariantCulture;
             var settings = new StringBuilder();
-            settings.Append(NecromancyPolicy.Version).Append('|').Append(_teamMode).Append('|')
+            settings.Append(Nrfw.NrfwPluginVersion.Value).Append('|').Append(_teamMode).Append('|')
                 .Append(_teleportMultiplier.ToString("R", inv)).Append('|').Append(_minionNpc).Append('|').Append(_minionMaxActive).Append('|')
                 .Append(_stuckTeleportInCombat).Append('|').Append(_heightTeleportInRange).Append('|')
                 .Append(_stuckHoldNearRadius.ToString("R", inv)).Append('|').Append(_heightHoldMaxDy.ToString("R", inv)).Append('|')
