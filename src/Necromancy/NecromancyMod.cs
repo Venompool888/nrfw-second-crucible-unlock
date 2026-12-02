@@ -78,7 +78,7 @@ namespace Necromancy
             catch (Exception e)
             {
                 harmony.UnpatchSelf();
-                _enabled = false;
+                DisableSimulation();
                 Write("DISABLED install failed: " + e.GetType().Name + ": " + e.Message);
             }
             if (_enabled) InstallCoopSync(category);
@@ -98,6 +98,7 @@ namespace Necromancy
 
         public override void OnDeinitializeMelon()
         {
+            DisableSimulation();
             _minionVisualInstallPending = false;
             ResetMinionGroundRiseSim();
             ResetMinionGroundRiseVisuals();
@@ -168,6 +169,7 @@ namespace Necromancy
         {
             if (__result == null) return;
             ResetMinionGroundRiseSim();
+            ResetSummonOverrides();
             if (!_enabled) return;
             MarkWorldSimulationStarted();
             ResetCoopSession();
@@ -194,8 +196,23 @@ namespace Necromancy
                 _bossIdleLogs = 0;
                 BossNavMissing.Clear();
                 _bossNavLogs = 0;
+                // Retry runtime failures in the new world, not missing hooks or the global cutoffs.
+                _bossNavFailed = false;
+                _spacingFailed = false;
+                _assistFailed = false;
+                _assistHealthOff = false;
+                _heroComponentIndex = _healthComponentIndex = -1;
+                _bossFollowTeleportFailed = false;
+                _bossIdleFollowFailed = false;
+                _stuckHoldOff = false;
+                _minionLandingFailed = false;
+                _sinkCorrectionFailed = false;
+                _sinkFailed = false;
+                _sinkLines = 0;
                 _followDiagnosticLines = 0;
                 _followDiagnosticsFailed = false;
+                _rosterOff = false;
+                _rosterErrors = 0;
                 HeldStuck.Clear();
                 HeldHeight.Clear();
                 PendingMinionProfiles.Clear();
@@ -1232,8 +1249,7 @@ namespace Necromancy
                 }
                 catch (Exception e)
                 {
-                    _bossIdleFollowFailed = true;
-                    _assistRetargetOff = true;   // assist still teleports; the minion keeps whatever target it had
+                    _targetValidHookMissing = true;   // assist still teleports; the minion keeps whatever target it had
                     Write("boss-minion idle-follow hook FAILED " + e.GetType().Name + ": " + e.Message);
                 }
             }
@@ -1373,7 +1389,7 @@ namespace Necromancy
                 if (verified) TickSpacingAndAssist(__0);
                 bool bossFollow = _bossEnabled && _bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed;
                 bool nav = (_minionNavDynamic || _bossEnabled && _bossNavDynamic) && !_bossNavFailed;
-                bool bossIdle = _bossEnabled && _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed;
+                bool bossIdle = _bossEnabled && _bossIdleFollowSeconds > 0 && !_targetValidHookMissing && !_bossIdleFollowFailed;
                 // With spacing or assist on, the loop still runs so that vanished minions leave TeleportMinions.
                 if (!holdTeleports && !bossFollow && !nav && !bossIdle && !_spacingEnabled && !_assistEnabled) return;
                 if (!holdTeleports && !nav && !bossIdle && !verified) return;
@@ -1461,7 +1477,7 @@ namespace Necromancy
                 {
                     TeleportMinions.Remove(raw);
                     MinionProfiles.TryRemove(raw, out _);
-                    BossTargetSuppressed.Remove(raw);
+                    BossTargetSuppressed.TryRemove(raw, out _);
                     BossIdleAnchors.Remove(raw);
                     if (!holdTeleports) continue;
                     HeldStuck.Remove(raw);
@@ -1617,15 +1633,16 @@ namespace Necromancy
         private static bool _bossIdleFollowFailed;
         private static int _targetValidHit;
         private static int _bossIdleLogs;
-        private static readonly Dictionary<ulong, (long Started, bool HasFollowed)> BossTargetSuppressed = new(); // sim thread
+        private static readonly ConcurrentDictionary<ulong, (long Started, bool HasFollowed)> BossTargetSuppressed = new(); // sim thread; cutoff can clear off-thread
         private static readonly Dictionary<ulong, (long Time, Il2CppPhoton.Deterministic.FPVector3 Position)> BossIdleAnchors = new();
 
         private static unsafe bool BeforeTargetStillValid(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
         {
             try
             {
+                if (!_enabled) return true;
                 FirstHit(ref _targetValidHit, nameof(BeforeTargetStillValid));
-                if (BossTargetSuppressed.Count != 0 && BossTargetSuppressed.ContainsKey(__1.Raw))
+                if (BossTargetSuppressed.ContainsKey(__1.Raw))
                 {
                     __result = false;
                     return false;
@@ -1696,7 +1713,7 @@ namespace Necromancy
                         (now - started) / 65536.0, lastHit != null && lastHit.Value > started);
                     if (end != null)
                     {
-                        BossTargetSuppressed.Remove(raw);
+                        BossTargetSuppressed.TryRemove(raw, out _);
                         BossIdleAnchors[raw] = (now, pos);
                         if (Interlocked.Increment(ref _bossIdleLogs) <= 300)
                             Write(FormattableString.Invariant($"boss-minion IDLE-FOLLOW end entity={NecromancyPolicy.EntityLabel(raw)} reason={end} after={(now - started) / 65536.0:0.#}s ownerDist={ownerDist:0.#}m"));
@@ -1719,6 +1736,7 @@ namespace Necromancy
                             still, _bossIdleFollowSeconds, busy, now, lastHit))
                         return;
                     BossTargetSuppressed[raw] = (now, false);
+                    if (!_enabled) { BossTargetSuppressed.TryRemove(raw, out _); return; } // cutoff can race the write
                     if (Interlocked.Increment(ref _bossIdleLogs) <= 300)
                         Write(FormattableString.Invariant($"boss-minion IDLE-FOLLOW start entity={NecromancyPolicy.EntityLabel(raw)} A={BossId(action)} still={still:0.#}s ownerDist={ownerDist:0.#}m actionBusy={busy}"));
                 }
@@ -1765,7 +1783,7 @@ namespace Necromancy
         //   minus owner forward * FollowStopDistance, ground-snapped; the target checks are skipped on that Update.
         private const uint HeroSelfInCombatBit = 0x4000;
         private const int HealthAmountOffset = 0x10, HealthMaxAmountOffset = 0x40;
-        private static bool _spacingEnabled, _spacingFailed, _assistEnabled, _assistFailed, _assistRetargetOff, _assistHealthOff;
+        private static bool _spacingEnabled, _spacingFailed, _assistEnabled, _assistFailed, _targetValidHookMissing, _assistHealthOff;
         private static float _assistRadius = 6f, _assistHealthRatio = 0.5f, _assistCooldown = 6f;
         private static int _heroComponentIndex = -1, _healthComponentIndex = -1, _spacingLogs, _assistLogs, _assistCombatLogs, _assistHealthLogs;
         private static ulong _assistThisUpdate;   // minion being assist-teleported in this Update; the holds leave it alone
@@ -2006,7 +2024,7 @@ namespace Necromancy
                 target->MaxDistanceBeforeTeleport.RawValue = 1;
                 _assistThisUpdate = chosen.Minion;
                 AssistLast[owner.Raw] = now;
-                if (!_assistRetargetOff)
+                if (!_targetValidHookMissing)
                     AssistRetarget[chosen.Minion] = (now + (long)(NecromancyPolicy.AssistRetargetSeconds * 65536), owner);
                 if (Interlocked.Increment(ref _assistLogs) <= 200)
                     Write(FormattableString.Invariant($"minion ASSIST-TELEPORT entity={NecromancyPolicy.EntityLabel(chosen.Minion)} owner={NecromancyPolicy.EntityLabel(owner.Raw)} reason={(reason == AssistReason.IdleMinion ? "idle" : "lowhealth")} dist={chosen.Distance:0.#}m health={healthText} minions={end - start} profile={MinionProfileName(chosen.Minion)}"));
@@ -2187,8 +2205,27 @@ namespace Necromancy
         // values are remembered per asset so a reloaded asset is swapped again and an unchanged one is not touched.
         private static long _minionNpc;
         private static int _minionMaxActive;
-        private static readonly Dictionary<IntPtr, (long Npc, int Max)> SummonWritten = new();
+        private static readonly Dictionary<IntPtr, (RaiseMinionActionData Data, AssetRefNpcData OriginalNpc, int OriginalMax, long Npc, int Max)> SummonWritten = new();
         private static readonly HashSet<IntPtr> SummonSkipLogged = new();
+        private static readonly HashSet<IntPtr> SummonLoadFailureLogged = new();
+
+        private static void ResetSummonOverrides()
+        {
+            // A resource manager can outlive the world. Do not bring an offline override into a safe session.
+            foreach (var written in SummonWritten.Values)
+            {
+                try
+                {
+                    var data = written.Data;
+                    if (data.MinionNpcData.Id.Value == written.Npc) data.MinionNpcData = written.OriginalNpc;
+                    if (data.MaxActiveMinions == written.Max) data.MaxActiveMinions = written.OriginalMax;
+                }
+                catch (Exception e) { Error("summon reset", e); }
+            }
+            SummonWritten.Clear();
+            SummonSkipLogged.Clear();
+            SummonLoadFailureLogged.Clear();
+        }
 
         // 0.15.3 playtest: EntityRefExtensions.GetData<NpcData> returned nothing for a raised Warrick (npc=0).
         // The spawned NPC's data lives in NpcAttachmentComponent.NpcData (a storage index resolved by Get(Frame)).
@@ -2217,20 +2254,24 @@ namespace Necromancy
                     Write("summon SKIP asset=" + d.Guid.Value + " " + (f == null ? "no frame" : "UseCorpseNpcType=true (revive keeps the corpse's enemy)"));
                 return;
             }
-            long current = d.MinionNpcData.Id.Value;
+            if (CoopSkips(f, CoopFeature.SummonNpcReplacement, "minion_npc depends on local asset availability")) return;
+            var currentRef = d.MinionNpcData;
+            long current = currentRef.Id.Value;
             int currentMax = d.MaxActiveMinions;
-            if (SummonWritten.TryGetValue(d.Pointer, out var w) && w.Npc == current && w.Max == currentMax) return;
+            bool previouslyWritten = SummonWritten.TryGetValue(d.Pointer, out var w);
+            if (previouslyWritten && w.Npc == current && w.Max == currentMax) return;
             var npc = f.Context?.ResourceManager?.GetAsset(new AssetGuid { Value = _minionNpc })?.TryCast<NpcData>();
             if (npc == null)
             {
-                SummonWritten[d.Pointer] = (current, currentMax);
-                Write("summon KEEP " + NecromancyPolicy.NpcName(current) + ": " + NecromancyPolicy.NpcName(_minionNpc) + " is not a loadable NpcData");
+                if (SummonLoadFailureLogged.Add(d.Pointer))
+                    Write("summon KEEP " + NecromancyPolicy.NpcName(current) + ": " + NecromancyPolicy.NpcName(_minionNpc) + " is not a loadable NpcData yet; will retry");
                 return;
             }
             int max = NecromancyPolicy.MinionMaxActive(_minionNpc, _minionMaxActive, currentMax);
             d.MinionNpcData = new AssetRefNpcData { Id = new AssetGuid { Value = _minionNpc } };
             d.MaxActiveMinions = max;
-            SummonWritten[d.Pointer] = (d.MinionNpcData.Id.Value, d.MaxActiveMinions);
+            SummonWritten[d.Pointer] = (d, previouslyWritten && w.Npc == current ? w.OriginalNpc : currentRef,
+                previouslyWritten && w.Max == currentMax ? w.OriginalMax : currentMax, _minionNpc, max);
             Write("summon SWAP " + NecromancyPolicy.NpcName(current) + " -> " + NecromancyPolicy.NpcName(d.MinionNpcData.Id.Value) +
                   " (enemyType " + npc.EnemyType + "); max active " + currentMax + " -> " + d.MaxActiveMinions +
                   "; health x boss/giant/elite/normal " + Fp(d.HealthMultiplierBoss) + "/" + Fp(d.HealthMultiplierGiant) + "/" + Fp(d.HealthMultiplierElite) + "/" + Fp(d.HealthMultiplierNormal) +
@@ -2637,9 +2678,15 @@ namespace Necromancy
             int count = Interlocked.Increment(ref _errors);
             if (count <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
             if (count != 5 || !_enabled) return;
-            _enabled = false;
+            DisableSimulation();
             StopGroundRiseVisuals();
             Write("disabled after repeated errors; restart required");
+        }
+
+        private static void DisableSimulation()
+        {
+            _enabled = false;
+            BossTargetSuppressed.Clear();
         }
 
         private static int _searchPathHit, _resolveNavDataHit, _raisedUpdateHit, _minionSpawnedHit,

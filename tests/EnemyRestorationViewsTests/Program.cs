@@ -409,6 +409,25 @@ internal static class Program
         PoolingSystem.Active.m_prefabs[1].RootInstance.Component = new GenericNpcEntityView();
         Check(Ensure(ctx, catalog), "generic profile also accepts empty ViewConfigs array");
     }
+    private static void SharedListShiftChecks()
+    {
+        var catalog = Catalog();
+        var ctx = Context();
+        var bossAsset = new EntityViewData { Guid = new AssetGuid { Value = 100 }, Path = "boss/rune" };
+        ctx.m_allAssets.Add(bossAsset);
+        Check(Ensure(ctx, catalog), "enemy views register after another plugin's asset");
+        ctx.m_allAssets.RemoveAt(0); // Retiring the earlier asset shifts both cached indices.
+        Check(Ensure(ctx, catalog), "enemy view ownership survives an earlier asset's removal");
+        ctx.m_allAssets.IndexReads = 0;
+        Check(Ensure(ctx, catalog) && ctx.m_allAssets.IndexReads == 2, "repaired indices use only the fast path next time");
+
+        var data = ctx.CanonicalViews[0];
+        var foreign = new EntityViewData { Guid = data.Guid, Path = data.Path };
+        ctx.m_allAssets[0] = foreign;
+        Throws(() => Ensure(ctx, catalog), "same GUID/path in the list does not replace the missing owned pointer");
+        Check(ctx.m_allAssets[0].Pointer == foreign.Pointer && ctx.m_assetByGuid[data.Guid].Pointer == data.Pointer,
+            "missing owned list entry leaves resolver caches unchanged");
+    }
     private static void Main()
     {
         var catalog = Catalog();
@@ -422,6 +441,7 @@ internal static class Program
         CostumeChecks();
         CanonicalChecks();
         FallbackChecks();
+        SharedListShiftChecks();
 
         ctx = Context();
         Check(Ensure(ctx, catalog), "register ready");
@@ -530,7 +550,8 @@ public sealed class FakeList<T> : FakeNative
     private readonly List<T> items = new List<T>();
     public int ThrowAfterAdd;
     public int Count => items.Count;
-    public T this[int index] { get => items[index]; set => items[index] = value; }
+    public int IndexReads;
+    public T this[int index] { get { ++IndexReads; return items[index]; } set => items[index] = value; }
     public void RemoveAt(int index) => items.RemoveAt(index);
     public void Add(T value)
     {

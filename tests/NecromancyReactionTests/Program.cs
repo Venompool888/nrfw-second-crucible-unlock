@@ -269,7 +269,7 @@ internal static class Program
         Run("T-032 features: nothing that reads the local player or state outside the frame survives safe mode", () =>
         {
             var all = (CoopFeature[])Enum.GetValues(typeof(CoopFeature));
-            Equal(17, all.Length);
+            Equal(18, all.Length);
             foreach (var feature in all)
             {
                 Assert(!CoopSyncPolicy.Allows(feature, true, offline: false), feature + " must be off online in safe mode");
@@ -308,6 +308,15 @@ internal static class Program
             foreach (bool? offline in new bool?[] { false, null, true })
                 foreach (bool safe in new[] { false, true })
                     Equal(!safe, CoopSyncPolicy.Allows(CoopFeature.GestureReaction, safe, offline));
+        });
+        Run("T-118 summon replacement follows the co-op safety decision", () =>
+        {
+            foreach (var (mode, offline, allow) in new (CoopSyncMode, bool?, bool)[]
+            {
+                (CoopSyncMode.Auto, true, true), (CoopSyncMode.Auto, false, false), (CoopSyncMode.Auto, null, false),
+                (CoopSyncMode.On, true, false), (CoopSyncMode.Off, false, true),
+            })
+                Equal(allow, CoopSyncPolicy.Allows(CoopFeature.SummonNpcReplacement, CoopSyncPolicy.Safe(mode, offline), offline));
         });
         Run("T-106 config digest distinguishes each rise setting", () =>
         {

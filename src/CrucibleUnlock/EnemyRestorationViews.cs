@@ -432,10 +432,28 @@ namespace CrucibleUnlock
                 var guid = Guid(entry.Profile);
                 if (!ctx.m_assetByGuid.TryGetValue(guid, out var data) || data == null || data.Pointer != entry.Data.Pointer ||
                     !ctx.m_loadedWrappers.TryGetValue(guid, out var wrapper) || wrapper == null || wrapper.Pointer != entry.Wrapper.Pointer ||
-                    entry.ListIndex < 0 || entry.ListIndex >= ctx.m_allAssets.Count ||
-                    ctx.m_allAssets[entry.ListIndex]?.Pointer != entry.Data.Pointer)
+                    !RefreshListIndex(ctx, entry))
                     throw new InvalidOperationException("Enemy view registration ownership was lost: " + entry.Profile.Path("view"));
             }
+        }
+
+        private static bool RefreshListIndex(RuntimeAssetResolutionContext ctx, Entry entry)
+        {
+            var assets = ctx.m_allAssets;
+            int count = assets.Count;
+            var pointer = entry.Data.Pointer;
+            if (entry.ListIndex >= 0 && entry.ListIndex < count && assets[entry.ListIndex]?.Pointer == pointer)
+                return true;
+
+            // Other plugins can retire assets from this shared list. A shifted slot is
+            // still ours only if the exact same native data object remains present.
+            for (int i = 0; i < count; ++i)
+            {
+                if (assets[i]?.Pointer != pointer) continue;
+                entry.ListIndex = i;
+                return true;
+            }
+            return false;
         }
 
         private static void Rollback(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors)

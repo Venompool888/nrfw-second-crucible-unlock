@@ -14,7 +14,7 @@ internal static class Program
     {
         string source = File.ReadAllText(Path.Combine(Path.GetDirectoryName(testFile), "../../src/Necromancy", file)).Replace("\r\n", "\n");
         int start = source.IndexOf(declaration, StringComparison.Ordinal);
-        return source[start..source.IndexOf("\n        }", start, StringComparison.Ordinal)];
+        return start < 0 ? "" : source[start..source.IndexOf("\n        }", start, StringComparison.Ordinal)];
     }
 
     private static bool Before(string source, string gate, string use)
@@ -507,6 +507,41 @@ internal static class Program
                   run.ShouldFinish((10L << 16) - 1, true, out var rBack) && rBack == "clock went backwards",
                   "T-076: sim rise run finishes deterministically at duration or early exit on death/rollback");
         }
+
+        string summon = MethodSource("NecromancyMod.cs", "void ApplySummon(");
+        Check(Before(summon, "CoopSkips(f, CoopFeature.SummonNpcReplacement", "GetAsset(") &&
+              Before(summon, "CoopSkips(f, CoopFeature.SummonNpcReplacement", "d.MinionNpcData ="),
+            "T-118: safe mode skips the peer-local asset load and summon write");
+        Check(summon.Split("SummonWritten[d.Pointer]").Length == 2 &&
+              Before(summon, "d.MaxActiveMinions = max;", "SummonWritten[d.Pointer]"),
+            "T-118: failed summon asset loads are not cached; only successful writes are");
+        string worldReset = MethodSource("NecromancyMod.cs", "void AfterCreateSystems(");
+        Check(Before(worldReset, "ResetSummonOverrides();", "ResetCoopSession();") &&
+              Before(MethodSource("NecromancyMod.cs", "void ResetSummonOverrides("), "if (data.MinionNpcData.Id.Value == written.Npc)", "data.MinionNpcData = written.OriginalNpc;"),
+            "T-118: undo old summon overrides before deciding the next co-op session");
+        Check(new[] { "_bossNavFailed", "_spacingFailed", "_assistFailed", "_bossFollowTeleportFailed", "_bossIdleFollowFailed",
+                      "_followDiagnosticsFailed", "_minionLandingFailed", "_sinkFailed", "_sinkCorrectionFailed",
+                      "_stuckHoldOff", "_assistHealthOff", "_rosterOff" }.All(flag => worldReset.Contains(flag + " = false;")),
+            "T-118: each simulation feature starts the new world without its old runtime latch");
+        string simRiseReset = MethodSource("MinionGroundRise.cs", "void ResetMinionGroundRiseSim(");
+        Check(simRiseReset.Contains("_riseImmunityFailed = false;") && simRiseReset.Contains("_riseAiPauseFailed = false;") &&
+              MethodSource("MinionGroundRise.cs", "void ResetMinionGroundRiseVisuals(").Contains("_riseSoundFailed = false;"),
+            "T-118: new worlds retry rise simulation and sound after a runtime failure");
+        string removeWrapper = MethodSource("BossRuneViews.cs", "void RemoveBossWrapper(");
+        Check(removeWrapper.Contains("ctx.m_loadedWrappers.Remove(guid)") && removeWrapper.Contains("ctx.m_assetByGuid.Remove(guid)") &&
+              Before(removeWrapper, "if (listed) ctx.m_allAssets.Remove(data);", "UnityObject.Destroy(wrapper);"),
+            "T-118: retiring a boss wrapper also removes its data from the shared list when listed");
+        string retireViews = MethodSource("BossRuneViews.cs", "void RetireBossViews(");
+        Check(new[] { "_bossOrderFailed", "_bossNameFailed", "_bossCodexViewFailed" }.All(flag => retireViews.Contains(flag + " = false;")),
+            "T-118: retiring the boss views re-arms item sort, names and codex lookup for the next world");
+        string targetValid = MethodSource("NecromancyMod.cs", "bool BeforeTargetStillValid(");
+        Check(Before(targetValid, "if (!_enabled) return true;", "BossTargetSuppressed.") &&
+              Before(targetValid, "if (!_enabled) return true;", "AssistRetarget."),
+            "T-118: disabled target-validation prefix lets the native check run");
+        Check(MethodSource("NecromancyMod.cs", "void Error(").Contains("DisableSimulation();") &&
+              MethodSource("NecromancyMod.cs", "void OnDeinitializeMelon(").Contains("DisableSimulation();") &&
+              Before(MethodSource("NecromancyMod.cs", "void DisableSimulation("), "_enabled = false;", "BossTargetSuppressed.Clear();"),
+            "T-118: runtime cutoff and deinitialization drain the target suppression table");
 
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
