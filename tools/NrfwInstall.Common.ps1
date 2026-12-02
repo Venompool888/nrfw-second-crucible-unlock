@@ -359,10 +359,12 @@ function Get-NrfwWorktree([string]$Source) {
 }
 
 function Build-NrfwPlugins([string]$Worktree) {
-    $dotnet = Join-Path $Worktree '.dotnet/dotnet.exe'
-    if (-not [IO.File]::Exists($dotnet)) { $dotnet = 'dotnet' }
+    . (Join-Path $PSScriptRoot 'NrfwVerify.ps1')
+    $dotnet = Resolve-NrfwVerifyTool '' "$Worktree/.dotnet/dotnet.exe" dotnet
+    $originalPath = $env:PATH
     Push-Location -LiteralPath $Worktree
     try {
+        Set-NrfwVerifyPath $dotnet
         foreach ($project in Get-ChildItem -LiteralPath (Join-Path $Worktree 'src') -Recurse -Filter '*.csproj' -File) {
             if ($project.DirectoryName -match '[/\\](?:bin|obj)[/\\]') { continue }
             $xml = [xml](Get-Content -LiteralPath $project.FullName -Raw)
@@ -371,7 +373,7 @@ function Build-NrfwPlugins([string]$Worktree) {
             if ($LASTEXITCODE -ne 0) { throw "Build failed: $($project.Name)" }
             Get-Item -LiteralPath (Join-Path $project.DirectoryName "bin/Release/$assembly.dll")
         }
-    } finally { Pop-Location }
+    } finally { $env:PATH = $originalPath; Pop-Location }
 }
 
 function Get-NrfwWorktreeChanges([string]$Tree) {

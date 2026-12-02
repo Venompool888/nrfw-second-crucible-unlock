@@ -229,6 +229,8 @@ function Test-CommitIncluded([string]$Sha, [string]$BuildCommit) {
     return @('unknown', "cannot check ancestry for build commit $BuildCommit")
 }
 
+# Only legacy logs without a build commit use csproj history, and only for the
+# trunk baseline range. The loaded version itself always comes from the log.
 $versionEndCache = @{}
 function Get-VersionEnd([string]$Dir, [string]$Base) {
     $key = "$Dir|$Base"

@@ -39,11 +39,17 @@
 
 ### 1.2 编号
 
-编号全局唯一，两条线共用。建单前查 issue 里的最大 T 号，新号 = 最大号 + 1，建好马上提交工单文件：
+编号全局唯一。优先在主检出运行以下脚本（标题不带 T 号）；拿到编号和链接后提交本线工单文件：
 
 ```powershell
-gh issue list -R Venompool888/nrfw-second-crucible-unlock --state all --limit 1000 --json title --jq '.[].title' |
-  Select-String -Pattern 'T-(\d{3})' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Maximum
+./tools/new-ticket.ps1 -Title '工单标题' -Line tooling -Labels 'task','P1','待审批' -BodyFile './issue-body.md'
+```
+
+脚本在本机独占锁里查询全部 open/closed issue、取最大 T 号加一、创建并复查。锁不跨机器；发现同号时按提示改号，不要重复建单。手工备选：协调其他建单人暂停，分页查所有标题，最大号加一，创建后再查一次。
+
+```powershell
+gh api --paginate 'repos/Venompool888/nrfw-second-crucible-unlock/issues?state=all&per_page=100' --jq '.[] | select(.pull_request == null) | .title' |
+  Select-String -Pattern 'T-(\d+)' -AllMatches | ForEach-Object Matches | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Maximum
 ```
 
 只看本地 `docs/tickets/` 不够：另一条线的工单不在当前分支上。
@@ -146,7 +152,8 @@ gh issue list -R Venompool888/nrfw-second-crucible-unlock --state all --limit 10
 | 单工单测试版 | `<main版本>-tNNN.r`，例 `0.11.4-t070.1` | `<本线版本>-tNNN.r`，例 `0.12.0-t068.2` |
 | 合测包 | `<main版本>-combo.YYYYMMDD-n` | `<本线版本>-combo.YYYYMMDD-n` |
 
-- 未合入的分支禁止使用纯 `X.Y.Z`。
+- 公开线工单分支不再手改 csproj 版本，主干发布时只改纯 `X.Y.Z`。构建按检出的分支生成显示版本：`t/T-NNN-*` 的 `r` 是从与 `origin/main` 的 merge-base 到 HEAD 的提交数（无远端引用才用本地 `main`）；`combo/public-YYYYMMDD-n` 直接取日期和序号。其他分支、detached HEAD、无 Git 用 `-dev`。旧分支 csproj 已带后缀则原样使用；挖掘线仍按本线规则。
+- 未合入的分支禁止用纯 `X.Y.Z` 作为构建产物的显示版本。
 - 合入主干时把版本定为纯 `X.Y.Z`（`Z`：bug 修复和小改；`Y`：新功能），写进本线的 CHANGELOG。
 - 旧格式（`<基线>-combo.t017-t018.1`、分支 `combo/t041-t062-t063`）仍可被工具识别，新包不再用。
 
@@ -208,7 +215,7 @@ gh issue list -R Venompool888/nrfw-second-crucible-unlock --state all --limit 10
   git -C ..\crucible-mod-wt\combo-public-20261203-1 merge --no-ff t/T-yyy-slug
   ```
 
-  把涉及插件的版本改为 `<主干版本>-combo.YYYYMMDD-n` 并提交，提交标题写成员工单号。跑第 1、2 层，再 `-Source combo/public-20261203-1` 安装。
+  公开线构建自动生成 `<主干版本>-combo.YYYYMMDD-n`，不为测试号提交 csproj；挖掘线按本线规则设置版本。合并提交标题写成员工单号。跑第 1、2 层，再 `-Source combo/public-20261203-1` 安装。
 - 合测包分支只用于试玩，**永不合入主干**。试玩通过后，各成员工单分别走第 5 节合入。
 - 合测包分支名必须带线：公开线 `combo/public-YYYYMMDD-n`，挖掘线 `combo/excavation-YYYYMMDD-n`；`Directory.Build.props` 与安装脚本按此判定线，挖掘线合测包的工单清单以 `excavation` 为基线计算。
 - 工单有「依赖」且被依赖的工单的代码不在这个分支里（还没合入本线主干，或已合入但本分支没同步主干）时，单工单测试版装不上（见 1.6）：先合入被依赖的工单并同步本分支，或把它一起放进合测包。只有确知不影响试玩时才加 `-AllowMissingDependencies`，并在工单进度记录写明原因。

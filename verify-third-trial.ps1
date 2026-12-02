@@ -2,12 +2,15 @@
 # reads PE metadata; never loads game DLLs, installs a plugin or launches a game.
 [CmdletBinding()]
 param(
-    [string]$Dotnet = 'dotnet',
-    [string]$Python = '../item-db/.venv/Scripts/python.exe',
+    [string]$Dotnet,
+    [string]$Python,
     [string]$ReportDirectory = 'artifacts\third-launch\r17-repair\verification'
 )
 $ErrorActionPreference = 'Stop'
 $base = $PSScriptRoot
+. (Join-Path $base 'tools/NrfwVerify.ps1')
+$Dotnet = Resolve-NrfwVerifyTool $Dotnet "$base/.dotnet/dotnet.exe" dotnet
+$Python = Resolve-NrfwVerifyTool $Python "$base/../item-db/.venv/Scripts/python.exe" @('python','py')
 $reportDir = if ([IO.Path]::IsPathRooted($ReportDirectory)) { $ReportDirectory } else { Join-Path $base $ReportDirectory }
 $env:DOTNET_CLI_HOME = Join-Path $base '.dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $base '.nuget'
@@ -37,8 +40,10 @@ function RunSourceAudit([string]$Name, [string]$Script) {
     $results.Add([pscustomobject]@{name=$Name;exit_code=$code;arguments=@($Script);log=$log})
     Write-Output "$Name exit=$code : $(($output | Select-Object -Last 1) -as [string])"
 }
+$originalPath = $env:PATH
 Push-Location -LiteralPath $base
 try {
+    Set-NrfwVerifyPath $Dotnet
     RunOffline 'build-core' @('build','src/CrucibleUnlock/CrucibleUnlock.csproj','-c','Release','-v','minimal')
     RunOffline 'build-audio' @('build','src/BowgunRepair/BowgunRepair.csproj','-c','Release','-v','minimal')
     foreach ($name in @('RuntimePolicyTests','BowgunRepairTests','PlayerConfigurationTests',
@@ -66,4 +71,4 @@ try {
     if ($failed.Count -ne 0) { throw "Offline candidate checks failed: $($failed.name -join ', ')" }
     Write-Output "PASS: $($results.Count) candidate build, managed regression and PE metadata tasks; no installation or game launch."
 }
-finally { Pop-Location }
+finally { $env:PATH = $originalPath; Pop-Location }

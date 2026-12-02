@@ -87,7 +87,7 @@ try {
     $commit = FixtureGit $repo @('rev-parse', '--short', 'main')
     $digCommit = FixtureGit $repo @('rev-parse', '--short', 'excavation')
     [IO.Directory]::CreateDirectory($tools) | Out-Null
-    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/NrfwTicketSnapshot.ps1", "$sourceTools/nrfw-*.ps1" -Destination $tools
+    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwVerify.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/NrfwTicketSnapshot.ps1", "$sourceTools/nrfw-*.ps1" -Destination $tools
     foreach ($line in 'public', 'excavation') {
         Put "$tools/ticket-snapshots/$line.json" (@{ schemaVersion=1; line=$line; updatedUtc='2026-12-02T00:00:00Z'; tickets=@() } | ConvertTo-Json)
     }

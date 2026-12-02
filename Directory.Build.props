@@ -106,6 +106,36 @@
       <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^t/'))">public</_NrfwLine>
       <_NrfwLine Condition="'$(_NrfwLine)' == ''">unknown</_NrfwLine>
     </PropertyGroup>
+    <!-- Resolve the display version only for plugins. Keep Version numeric for the SDK's assembly/file versions. -->
+    <PropertyGroup Condition="'$(NrfwGenerateVersion)' == 'true' and !$(Version.Contains('-'))">
+      <_NrfwSuffix>-dev</_NrfwSuffix>
+      <_NrfwTicketPattern>^t/T-([0-9]{3})-.+$</_NrfwTicketPattern>
+      <_NrfwComboPattern>^combo/public-([0-9]{8}-[0-9]+)$</_NrfwComboPattern>
+      <_NrfwTicket Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '$(_NrfwTicketPattern)'))">$([System.Text.RegularExpressions.Regex]::Replace('$(_NrfwCheckedOutBranch)', '$(_NrfwTicketPattern)', '$1'))</_NrfwTicket>
+      <_NrfwSuffix Condition="$([System.String]::Equals('$(_NrfwCheckedOutBranch)', 'main'))"></_NrfwSuffix>
+      <_NrfwSuffix Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '$(_NrfwComboPattern)'))">$([System.Text.RegularExpressions.Regex]::Replace('$(_NrfwCheckedOutBranch)', '$(_NrfwComboPattern)', '-combo.$1'))</_NrfwSuffix>
+    </PropertyGroup>
+    <Exec Condition="'$(_NrfwTicket)' != ''" Command="git show-ref --verify --quiet refs/remotes/origin/main" WorkingDirectory="$(MSBuildThisFileDirectory)" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_NrfwOriginExists" />
+    </Exec>
+    <PropertyGroup>
+      <_NrfwTrunk Condition="'$(_NrfwOriginExists)' == '0'">refs/remotes/origin/main</_NrfwTrunk>
+      <_NrfwTrunk Condition="'$(_NrfwOriginExists)' == '1'">refs/heads/main</_NrfwTrunk>
+    </PropertyGroup>
+    <Exec Condition="'$(_NrfwTrunk)' != ''" Command="git merge-base HEAD $(_NrfwTrunk) 2&gt;$(_NrfwNullDevice)" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="Low" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_NrfwBase" />
+      <Output TaskParameter="ExitCode" PropertyName="_NrfwBaseExit" />
+    </Exec>
+    <Exec Condition="'$(_NrfwBaseExit)' == '0'" Command="git rev-list --count $(_NrfwBase)..HEAD 2&gt;$(_NrfwNullDevice)" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="Low" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_NrfwAhead" />
+      <Output TaskParameter="ExitCode" PropertyName="_NrfwCountExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(NrfwGenerateVersion)' == 'true'">
+      <_NrfwSuffix Condition="'$(_NrfwCountExit)' == '0' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwAhead)', '^[0-9]+$'))">-t$(_NrfwTicket).$(_NrfwAhead)</_NrfwSuffix>
+      <_NrfwSuffix Condition="!$(Version.Contains('-')) and '$(_GitCommitExitCode)' != '0'">-dev</_NrfwSuffix>
+      <InformationalVersion>$(Version)$(_NrfwSuffix)</InformationalVersion>
+    </PropertyGroup>
+    <Warning Condition="'$(_NrfwSuffix)' == '-dev' and ('$(_NrfwCheckedOutBranch)' == '' or '$(_GitCommitExitCode)' != '0' or '$(_NrfwTicket)' != '')" Text="Git branch, commit or merge-base count unavailable; using $(InformationalVersion). Check Git PATH and main refs." />
     <ItemGroup>
       <AssemblyMetadata Include="GitBranch" Value="$(_GitBranch)" />
       <AssemblyMetadata Include="GitCommit" Value="$(_GitCommit)" />
@@ -115,12 +145,12 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="GenerateNrfwPluginVersion" BeforeTargets="CoreCompile" Condition="'$(NrfwGenerateVersion)' == 'true'">
+  <Target Name="GenerateNrfwPluginVersion" BeforeTargets="CoreCompile" DependsOnTargets="InjectGitBuildMetadata" Condition="'$(NrfwGenerateVersion)' == 'true'">
     <PropertyGroup>
       <_NrfwVersionFile>$(IntermediateOutputPath)NrfwPluginVersion.g.cs</_NrfwVersionFile>
     </PropertyGroup>
     <WriteLinesToFile File="$(_NrfwVersionFile)"
-                      Lines="namespace Nrfw { internal static class NrfwPluginVersion { internal const string Value = &quot;$(Version)&quot;%3B } }"
+                      Lines="namespace Nrfw { internal static class NrfwPluginVersion { internal const string Value = &quot;$(InformationalVersion)&quot;%3B } }"
                       Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
       <Compile Include="$(_NrfwVersionFile)" />

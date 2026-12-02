@@ -4,7 +4,7 @@
 
 ## 工单记录
 
-- 每件事有一张 GitHub issue 和本线 `docs/tickets/T-xxx.md`。编号在两线间全局唯一，取号前查询所有 open/closed issue 的最大 T 号。public、tooling 工单文件放 `main`；excavation 放 `excavation`。跨线移植在目标线开新单，不合并两条主干。
+- 每件事有一张 GitHub issue 和本线 `docs/tickets/T-xxx.md`。编号在两线间全局唯一，用主检出的 `tools/new-ticket.ps1` 取号并建 issue（手工备选见开发流程 1.2）。public、tooling 工单文件放 `main`；excavation 放 `excavation`。跨线移植在目标线开新单，不合并两条主干。
 - 表头写类型、优先级、线、模块、状态、负责会话、分支、合入提交、依赖、相关工单。依赖写必须先合入的同线工单号，没有则写「无」；安装器会按提交历史和工单表头核验，不能只凭阶段标签认定依赖满足（开发流程 1.6）。
 - bug 记录复现步骤、实际与期望结果、脱敏证据。每次批准、合入、验收和回退的依据写进进度记录。原始试玩日志、截图和本机路径不进仓库。
 - `BOARD.md` 是 GitHub 实时筛选入口，不逐单维护 Markdown 工单行。旧手工表在该页的固定 Git 链接可追溯。主检出的 `./tools/sync-ticket-snapshot.ps1` 默认只刷新本机缓存；仓库内置种子仅由维护者显式指定 `-SnapshotDirectory ./tools/ticket-snapshots`，经 tooling PR 审查后更新。状态页注明生成时间，显示游戏活动和世界进入证据，并提示工单验收以 GitHub 记录为准。
