@@ -14,12 +14,7 @@
 
 ## 待做（0）
 
-## 进行中（2）
-
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 分支 |
-|---|---|---|---|---|---|---|
-| [T-066](T-066.md) | [#102](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/102) | task | P1 | workflow | 统一安装流水线：两份游戏各装一条线、整套安装、状态文件、并发保护、一条命令看两边装的是什么 | `t/T-066-install-pipeline` |
-| [T-067](T-067.md) | [#103](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/103) | task | P1 | workflow | 构建标识统一：全部插件启动横幅打印线／分支／提交／脏标记；混装告警；修 playtest-ticket-check | `t/T-067-build-identity` |
+## 进行中（0）
 
 ## 测试中（0）
 
@@ -29,10 +24,12 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（28）
+## 已合入（30）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-066](T-066.md) | [#102](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/102) | task | P1 | workflow | 统一安装流水线：两份游戏各装一条线、整套安装、状态文件、并发保护、一条命令看两边装的是什么（安装工具，待试玩验证） | PR #106 · `d64df44` |
+| [T-067](T-067.md) | [#103](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/103) | task | P1 | workflow | 构建标识统一：全部插件启动横幅打印线／分支／提交／脏标记；混装告警；修 playtest-ticket-check（Crucible Unlock 0.11.4 / Necromancy 0.26.6 / Bowgun Audio Sync 0.3.4，待试玩验证） | PR #105 · `56cbcd2` |
 | [T-043](T-043.md) | [#76](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/76) | bug | P1 | crucible | 在线世界里第三、第四试炼的雕像无法献祭（就绪改为只按帧内容判定，Crucible Unlock 0.11.3，待试玩验证） | PR #101 · `5a60e21` |
 | [T-042](T-042.md) | [#75](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/75) | bug | P1 | crucible | 献祭后 Impossible shuffle 闪退（会话级洗牌表被指定楼层删空，生成前自愈）；加献祭玩家限制（Crucible Unlock 0.11.2，待试玩验证） | PR #100 · `73d046f` |
 | [T-048](T-048.md) | [#81](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/81) | bug | P1 | crucible / necromancy | 联机第二试炼第 6 层刷成瘟疫达拉克（检查点后的场地内容没改写），击杀后因随从特效残留骨骼引用刷异常闪退（Crucible Unlock 0.11.1 + Necromancy 0.26.5，待试玩验证） | PR #82 · `f5f55d4` |
