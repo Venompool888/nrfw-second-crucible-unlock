@@ -10,6 +10,8 @@ internal static class Program
 
     private static int Main()
     {
+        Run("Floor shuffler policy and raw layout", FloorShufflerPolicyTests.Run);
+        Run("Floor shuffler generation and reset", FloorShufflerModelTests.Run);
         Run("Module A: ArenaF1 FloorType activation positive and negative cases", TestArenaF1);
         Run("Module B: HiddenBoon whitelist completeness and non-overlap with blocklist", TestHiddenBoonsWhitelist);
         Run("Module B: HiddenBoon negative cases reject NYI/POC shells, unsafe boons, disabled toggles, active weights", TestHiddenBoonsNegative);
