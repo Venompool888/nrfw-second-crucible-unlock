@@ -23,8 +23,8 @@ public partial class ModMain
             _versionLabelStyle ??= new GUIStyle(GUI.skin.label)
             {
                 fontSize = 13,
-                // Keep the skin's wrapping: set_wordWrap is a throwing interop stub in 22928553.
-                padding = new RectOffset(6, 6, 3, 3)
+                padding = new RectOffset(6, 6, 3, 3),
+                wordWrap = false
             };
             _versionLabelContent ??= new GUIContent();
             if (Event.current.type != EventType.Repaint) return;
