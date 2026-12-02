@@ -194,14 +194,23 @@ namespace BountiesWillem
                 return;
             }
 
-            var heroTransform = (byte*)frame.GetPointer(hero, _transformComponentIndex);
+            var heroTransform = (TransformComponent*)frame.GetPointer(hero, _transformComponentIndex);
             if (heroTransform == null)
             {
                 SetBanner("角色坐标指针为空，暂不可发起悬赏。");
                 return;
             }
 
-            FPVector3 heroPos = *(FPVector3*)(heroTransform + BountiesWillemPolicy.TransformRawPositionOffset);
+            FPVector3 heroPos = heroTransform->RawPosition;
+            var fwd2 = heroTransform->GetForward2D();
+            double fx = fwd2.X.RawValue / 65536.0;
+            double fz = fwd2.Y.RawValue / 65536.0;
+            double flen = Math.Sqrt(fx * fx + fz * fz);
+            if (flen < 0.001) { fx = 0.0; fz = 1.0; }
+            else { fx /= flen; fz /= flen; }
+            double rx = fz;
+            double rz = -fx;
+
             var offsets = BountiesWillemPolicy.ComputeSpawnOffsets(
                 hunt.Targets.Length,
                 BountiesWillemPolicy.DefaultSpawnDistanceMeters,
@@ -214,7 +223,7 @@ namespace BountiesWillem
                 for (int i = 0; i < hunt.Targets.Length; ++i)
                 {
                     var target = hunt.Targets[i];
-                    var npcObj = frame.FindAsset<AssetObject>(new AssetGuid(target.NpcGuid))?.TryCast<NpcData>();
+                    var npcObj = BountiesWillemMod.FindAsset<NpcData>(frame, target.NpcGuid);
                     if (npcObj == null)
                     {
                         log?.Invoke("bounty asset missing: " + target.AssetName + " (" + target.NpcGuid + ")");
@@ -225,14 +234,24 @@ namespace BountiesWillem
                     if (firebombGuid > 0 && target.AiControllerGuid > 0)
                         TryApplyFirebombOffHand(frame, target.AiControllerGuid, firebombGuid, log);
 
+                    double worldDx = fx * offsets[i].Dz + rx * offsets[i].Dx;
+                    double worldDz = fz * offsets[i].Dz + rz * offsets[i].Dx;
                     FPVector3 desired = new FPVector3
                     {
-                        X = new FP { RawValue = heroPos.X.RawValue + (long)(offsets[i].Dx * 65536.0) },
+                        X = new FP { RawValue = heroPos.X.RawValue + (long)Math.Round(worldDx * 65536.0) },
                         Y = heroPos.Y,
-                        Z = new FP { RawValue = heroPos.Z.RawValue + (long)(offsets[i].Dz * 65536.0) },
+                        Z = new FP { RawValue = heroPos.Z.RawValue + (long)Math.Round(worldDz * 65536.0) },
                     };
 
-                    FPVector3 grounded = SpawningAPI.SnapPositionToGround(frame, desired);
+                    FPVector3 probe = new FPVector3
+                    {
+                        X = desired.X,
+                        Y = new FP { RawValue = desired.Y.RawValue + 2L * 65536L },
+                        Z = desired.Z,
+                    };
+                    FPVector3 grounded = Physics.TryProjectToFloor(frame, probe, new FP { RawValue = 8L * 65536L }, out var floorHit)
+                        ? floorHit
+                        : SpawningAPI.SnapPositionToGround(frame, desired);
                     var npcRef = new AssetRefNpcData(new AssetGuid(target.NpcGuid));
                     EntityRef entity = SpawningAPI.SpawnEntity(
                         frame,
@@ -363,8 +382,8 @@ namespace BountiesWillem
         {
             try
             {
-                var ai = frame.FindAsset<AssetObject>(new AssetGuid(aiControllerGuid))?.TryCast<HumanoidEnemyAiControllerData>();
-                var weapon = frame.FindAsset<AssetObject>(new AssetGuid(firebombWeaponGuid))?.TryCast<EnemyWeaponData>();
+                var ai = BountiesWillemMod.FindAsset<HumanoidEnemyAiControllerData>(frame, aiControllerGuid);
+                var weapon = BountiesWillemMod.FindAsset<EnemyWeaponData>(frame, firebombWeaponGuid);
                 if (ai == null || weapon == null) return;
 
                 if (!SavedOffHandByAiGuid.ContainsKey(aiControllerGuid))

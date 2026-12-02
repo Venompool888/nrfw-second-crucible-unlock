@@ -602,12 +602,28 @@ namespace NRFWExotics
                 return false;
             }
 
-            if (donor.Segments != null && donor.Segments.Count > 0)
+            bool copiedSegments = false;
+            int targetSegs = target.Segments?.Count ?? 0;
+            int donorSegs = donor.Segments?.Count ?? 0;
+            if (ExoticsPolicy.ShouldCopyDonorList(targetSegs, donorSegs))
+            {
                 target.Segments = donor.Segments;
-            if (donor.Actors != null && donor.Actors.Count > 0)
+                copiedSegments = true;
+            }
+
+            bool copiedActors = false;
+            int targetActors = target.Actors?.Count ?? 0;
+            int donorActors = donor.Actors?.Count ?? 0;
+            if (ExoticsPolicy.ShouldCopyDonorList(targetActors, donorActors))
+            {
                 target.Actors = donor.Actors;
+                copiedActors = true;
+            }
+
             target.Animations = donor.Animations;
-            Write("anim-repair " + label + " copied Animations(" + donor.Animations.Count + ") from donor=" + donorActionGuid);
+            Write("anim-repair " + label + " copied Animations(" + donor.Animations.Count + ") from donor=" + donorActionGuid +
+                  " segments=" + (copiedSegments ? "copied(" + donorSegs + ")" : "preserved(" + targetSegs + ")") +
+                  " actors=" + (copiedActors ? "copied(" + donorActors + ")" : "preserved(" + targetActors + ")"));
             return true;
         }
 

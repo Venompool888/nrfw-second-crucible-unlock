@@ -137,13 +137,14 @@ namespace Classes
                 _uiPreviewClassId = preview;
             }
 
-            PollHotkey();
+            if (!ExcavationHubBridge.HubControlled)
+                PollHotkey();
             FlushLogs();
         }
 
         public override void OnGUI()
         {
-            if (!_enabled) return;
+            if (!_enabled || ExcavationHubBridge.HubControlled) return;
             DrawClassesGui();
         }
 

@@ -194,5 +194,43 @@ namespace Farming
                 Write("starter farming pack granted: items=" + grantedItems);
             }
         }
+
+        // One-click Hub starter kit grant in offline/solo sessions (no grant_character cfg edit required).
+        private static void GrantStarterPackImmediate(Frame f, EntityRef hero, FarmingSession session)
+        {
+            int grantedItems = 0;
+            foreach (var tool in FarmingPolicy.CustomTools)
+            {
+                if (!session.Tools.TryGetValue(tool.ItemGuid, out var st) || st.Asset == null) continue;
+                try
+                {
+                    var id = new AssetRefHeroItemData { Id = MakeGuid(tool.ItemGuid) };
+                    if (InventoryAPI.GetItemMatchingCount(f, hero, id, true) > 0) continue;
+                    var item = ItemsAPI.Create(f, st.Asset, 1, ItemRarity.White, NewInventoryItemSource.Loot);
+                    if (item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false))
+                        ++grantedItems;
+                }
+                catch (Exception e) { Error("hub-grant-" + tool.Key, e); }
+            }
+
+            foreach (var seed in FarmingPolicy.Seeds)
+            {
+                if (!seed.InStarterPack) continue;
+                try
+                {
+                    var data = Asset<HeroItemData>(f, seed.SeedGuid);
+                    if (data == null) continue;
+                    var item = ItemsAPI.Create(f, data, seed.ShopStackCount, ItemRarity.White, NewInventoryItemSource.Loot);
+                    if (item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false))
+                        ++grantedItems;
+                }
+                catch (Exception e) { Error("hub-grant-seed-" + seed.Key, e); }
+            }
+
+            _lastHubFeedback = grantedItems > 0
+                ? "已发放农耕体验包（共 " + grantedItems + " 组物品，请检查背包或脚下掉落袋）。"
+                : "背包已有农具或发放被跳过，可在格林尼奇处补充购买。";
+            Write("hub starter farming pack granted: items=" + grantedItems);
+        }
     }
 }

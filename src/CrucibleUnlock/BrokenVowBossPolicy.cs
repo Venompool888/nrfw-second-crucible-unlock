@@ -16,6 +16,10 @@ namespace CrucibleUnlock
         internal const long WarrickDirectorStrategyGuid = 1379353382702939381L;
         internal const long BossRushExecutionerDirectorStrategyGuid = 3131818742681019273L;
         internal const int DirectorZoneGuid = 1129824205;
+        // Fifth Trial (BossHorde) wave-6 Executioner mirrors Fourth Trial's Broken Vow BossType=0 gap.
+        internal const long BossHordePlaylistGuid = 639508639263583194L;
+        internal const int BossHordeExecutionerZoneGuid = 816849203;
+        internal const long BossHordeExecutionerInstanceGuid = -1332609726L;
 
         internal const long HealthMultiplierNumerator = 7;
         internal const long HealthMultiplierDenominator = 4;
@@ -46,11 +50,24 @@ namespace CrucibleUnlock
             ["Darak Falstead"] = "Złamana Przysięga",
         };
 
+        internal static bool IsBrokenVowTrialPlaylist(long playlistGuid) =>
+            FourthTrialPolicy.IsBossRushPlaylist(playlistGuid) || playlistGuid == BossHordePlaylistGuid;
+
+        internal static bool IsBrokenVowZone(int zone) =>
+            zone == DirectorZoneGuid || zone == BossHordeExecutionerZoneGuid;
+
+        internal static long ResolveInstanceGuid(long playlistGuid) =>
+            playlistGuid == BossHordePlaylistGuid ? BossHordeExecutionerInstanceGuid : InstanceGuid;
+
         internal static bool Matches(bool runActive, long playlistGuid, long instanceGuid) =>
-            runActive && FourthTrialPolicy.IsBossRushPlaylist(playlistGuid) && instanceGuid == InstanceGuid;
+            runActive &&
+            ((FourthTrialPolicy.IsBossRushPlaylist(playlistGuid) && instanceGuid == InstanceGuid) ||
+             (playlistGuid == BossHordePlaylistGuid && instanceGuid == BossHordeExecutionerInstanceGuid));
 
         internal static bool MatchesDirector(bool runActive, long playlistGuid, long strategyGuid) =>
-            runActive && FourthTrialPolicy.IsBossRushPlaylist(playlistGuid) && strategyGuid == DirectorStrategyGuid;
+            runActive &&
+            ((FourthTrialPolicy.IsBossRushPlaylist(playlistGuid) && strategyGuid == DirectorStrategyGuid) ||
+             (playlistGuid == BossHordePlaylistGuid && strategyGuid == BossRushExecutionerDirectorStrategyGuid));
 
         internal static long ScaleHealthRaw(long raw)
         {
@@ -93,7 +110,7 @@ namespace CrucibleUnlock
         };
 
         internal static string ResolveName(int zone, bool hasBoss, string original) =>
-            zone == DirectorZoneGuid && hasBoss && original != null && LocalizedNames.TryGetValue(original, out var name)
+            IsBrokenVowZone(zone) && hasBoss && original != null && LocalizedNames.TryGetValue(original, out var name)
                 ? name : original;
     }
 }

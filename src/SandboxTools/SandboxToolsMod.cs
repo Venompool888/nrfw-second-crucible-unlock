@@ -27,6 +27,10 @@ namespace SandboxTools
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
+        private const int VkShift = 0x10;
+        private const int VkControl = 0x11;
+        private const int VkMenuAlt = 0x12;
+
         private static SandboxToolsMod _self;
         private static HarmonyLib.Harmony _harmony;
         private static SandboxSettings _settings;
@@ -181,14 +185,21 @@ namespace SandboxTools
 
                 bool focused = Application.isFocused;
                 long nowMs = Environment.TickCount64;
+                bool anyModifier =
+                    ((GetAsyncKeyState(VkControl) & 0x8000) != 0) ||
+                    ((GetAsyncKeyState(VkMenuAlt) & 0x8000) != 0) ||
+                    ((GetAsyncKeyState(VkShift) & 0x8000) != 0);
 
-                bool panelDown = (GetAsyncKeyState(_settings.PanelVirtualKey) & 0x8000) != 0;
-                if (PanelKeyEdge.Update(panelDown, focused, nowMs))
+                if (!ExcavationHubBridge.HubControlled)
                 {
-                    TogglePanel();
+                    bool panelDown = !anyModifier && (GetAsyncKeyState(_settings.PanelVirtualKey) & 0x8000) != 0;
+                    if (PanelKeyEdge.Update(panelDown, focused, nowMs))
+                    {
+                        TogglePanel();
+                    }
                 }
 
-                bool photoDown = (GetAsyncKeyState(_settings.PhotoVirtualKey) & 0x8000) != 0;
+                bool photoDown = !anyModifier && (GetAsyncKeyState(_settings.PhotoVirtualKey) & 0x8000) != 0;
                 if (PhotoKeyEdge.Update(photoDown, focused, nowMs))
                 {
                     SetCleanPhotoMode(!_cleanPhotoActive, "hotkey");
@@ -206,7 +217,7 @@ namespace SandboxTools
 
         public override void OnGUI()
         {
-            if (!_enabled || !_settings.Enabled || !_panelOpen || _cleanPhotoActive) return;
+            if (!_enabled || !_settings.Enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _cleanPhotoActive) return;
 
             try
             {
@@ -468,7 +479,7 @@ namespace SandboxTools
 
             TimeScaleEvaluation eval = SandboxToolsPolicy.EvaluateTimeScale(
                 _requestedTimeScale,
-                _panelOpen,
+                _panelOpen || ExcavationHubBridge.HubControlled,
                 menuOpen,
                 overlayBlocking,
                 inCinematic);
@@ -613,6 +624,45 @@ namespace SandboxTools
                 return true;
             }
             reason = "";
+            return false;
+        }
+
+        // ---- Hub Bridge Helpers ---------------------------------------------------------
+
+        internal static string GetHubStatusSummary()
+        {
+            if (!_enabled) return "未启用";
+            return _sessionModeSnapshot + " | 追踪生成体=" + _trackedSpawnCountSnapshot + " | 景点=" + SandboxToolsPolicy.ScenicSpots.Length;
+        }
+
+        internal static bool TryExecuteHubAction(string actionId, string arg)
+        {
+            if (!_enabled || string.IsNullOrWhiteSpace(actionId)) return false;
+            string cmd = actionId.Trim().ToLowerInvariant();
+            if (cmd == "return_sacrament")
+            {
+                EnqueueTeleportSpot(SandboxToolsPolicy.GetSafeReturnSpot());
+                return true;
+            }
+            if (cmd == "return_origin")
+            {
+                EnqueueTeleportOrigin();
+                return true;
+            }
+            if (cmd == "teleport" && !string.IsNullOrWhiteSpace(arg))
+            {
+                if (SandboxToolsPolicy.TryFindSpot(arg.Trim(), out ScenicSpotDefinition spot))
+                {
+                    EnqueueTeleportSpot(spot);
+                    return true;
+                }
+                return false;
+            }
+            if (cmd == "clean_photo")
+            {
+                SetCleanPhotoMode(!_cleanPhotoActive, "hub");
+                return true;
+            }
             return false;
         }
 

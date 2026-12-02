@@ -8,50 +8,51 @@
 
 ---
 
-## 全部 17 个模块清单（插件 DLL、版本与默认热键）
+## 全部模块清单（统一总控台 + 17 个挖掘工单）
 
-> 说明：本分支共包含 **19 个插件**（原有 3 个核心插件 `CrucibleUnlock.dll`、`NRFWBowgunAudioSync.dll`、`NRFWNecromancy.dll` + 16 个新增独立挖掘插件）。以下 17 个工单均已通过离线纯托管单测与 PE 元数据 Hook 审计。
+> 说明：本分支共包含 **20 个插件**（原有 3 个核心插件 `CrucibleUnlock.dll`、`NRFWBowgunAudioSync.dll`、`NRFWNecromancy.dll` + 16 个独立挖掘插件 + 1 个统一总控台与考古档案馆 `NRFWExcavationHub.dll`）。全部插件均已通过离线纯托管单测、PE 元数据 Hook 审计以及 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性门禁 + IL2CPP Unstripping 桩 / 禁用 IMGUI / 禁用未特化泛型全量扫描）。
 
-| 工单 | 模块简介 | 插件 DLL | 版本号 | 默认热键 | 对应单测 / PE 审计 |
+### 统一总控台与「考古残片档案馆」（`NRFWExcavationHub.dll`）
+
+- **唯一主入口**：游戏中按 **`F2`** 打开／关闭「恶意不息 · 考古挖掘总控台（Cerim Archive）」，按 `Esc` 关闭；打开期间自动接管鼠标游标并屏蔽底层角色移动／出招／快捷键输入。
+- **零耦合自动对接**：17 个模块全部实现 `ExcavationHubBridge` 静态桥接契约；当 `NRFWExcavationHub.dll` 存在时自动将各模块收纳入 8 大左侧分组（`总览与指引`、`职业与随从`、`沙盒与世界`、`战斗与试炼`、`农耕与家园`、`城镇与装备`、`生存模式`、`考古档案馆`），并抑制旧的独立悬浮面板与 `Ctrl+F6..F11` 面板热键；若单独拆出使用任一模块 DLL，仍自动退回独立模式与完整 CJK 字体。
+- **内置「考古残片档案馆 (Archaeology Codex)」**：收录公测版 `public / 22928553` 的 24 条精选考古残片（未开放地图与删减场景、拆解与未实装系统、未放出剧情与人物线索、待深挖遗珠），严格区分 `[实证 · Public 22928553]` 与 `[剧情推断 / 设计还原]`，并支持一键跳转功能页、传送勘探删减场景（含 `sacramentBuilderInterior` 与 `hillsCaveC`）与安全召唤农民 Willem 展示。
+
+| 工单 | 模块简介 | 插件 DLL | 版本号 | 快捷入口 | 对应单测 / PE 审计 |
 |---|---|---|---|---|---|
-| [T-044](tickets/T-044.md) | 官方越肩第三人称视角切换（Gameplay ↔ ThirdPerson） | `NRFWThirdPerson.dll` | `0.1.0-t044.1` | `F7`（可配置） | `ThirdPersonTests` / `ThirdPersonHookAudit` |
-| [T-045](tickets/T-045.md) | 世界系统补完（低语台多级升级 + 隐藏物品图鉴） | `NRFWWorldExtras.dll` | `0.1.0-t045.1` | 无（配置驱动） | `WorldExtrasTests` / `WorldExtrasHookAudit` |
-| [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.0-t046.1` | 无（配置驱动） | `StealthTests` / `StealthHookAudit` |
-| [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展 | `NRFWArsenal.dll` | `0.1.0-t047.1` | 无（商店/配置） | `ArsenalTests` / `ArsenalHookAudit` |
-| [T-049](tickets/T-049.md) | 三大未实装武器大类复原（双节棍 / 双手重弩 / 太刀） | `NRFWWeapons.dll` | `0.1.0-t049.1` | 无（商店/配置） | `WeaponsTests` / `WeaponsHookAudit` |
-| [T-050](tickets/T-050.md) | 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 守誓者 3-Boss 协同战 + 第五试炼 BossHorde） | `CrucibleUnlock.dll`（扩展核心插件） | `0.11.0-t050.1` | 无（试炼祭坛） | `CrucibleExpansionTests` / `CrucibleExpansionHookAudit` |
-| [T-051](tickets/T-051.md) | 官方硬核生存模式（饥饿/口渴/体温与 HUD） | `NRFWSurvival.dll` | `0.1.0-t051.2` | `F6`（可配置） | `SurvivalTests` / `SurvivalHookAudit` |
-| [T-052](tickets/T-052.md) | 家园种田系统复原（可耕种农田地块与作物生长） | `NRFWFarming.dll` | `0.1.0-t052.2` | `F9`（可配置） | `FarmingTests` / `FarmingHookAudit` |
-| [T-053](tickets/T-053.md) | 官方 PvP 决斗、圣城绞刑架 FFA 与回合制竞技场复原 | `NRFWPvpArena.dll` | `0.1.0-t053.2` | `Ctrl+F10` | `PvpArenaTests` / `PvpArenaHookAudit` |
-| [T-054](tickets/T-054.md) | 佣兵随行、VIP 护送、宠物领路与怪群互殴 | `NRFWAllies.dll` | `0.1.0-t054.1` | `Ctrl+F7` | `AlliesTests` / `AlliesHookAudit` |
-| [T-055](tickets/T-055.md) | 大世界 Boss 无限重战与删减 Boss 招式/处决恢复 | `NRFWBossRematch.dll` | `0.1.0-t055.1` | `Ctrl+F8` | `BossRematchTests` / `BossRematchHookAudit` |
-| [T-056](tickets/T-056.md) | 官方录片拍照、隐藏景点漫游、训练木桩与复活刷怪器 | `NRFWSandboxTools.dll` | `0.1.0-t056.1` | `F10`（面板）、`F11`（纯净拍照） | `SandboxToolsTests` / `SandboxToolsHookAudit` |
-| [T-057](tickets/T-057.md) | 城镇高阶商人 L4–L6、未用金色独特词条、8 高阶指环与 ORCA 避障 | `NRFWTownEconomy.dll` | `0.1.0-t057.1` | 无（配置驱动） | `TownEconomyTests` / `TownEconomyHookAudit` |
-| [T-058](tickets/T-058.md) | 职业与特质系统自研后端复原（20 职业 / 60 特质） | `NRFWClasses.dll` | `0.1.0-t058.1` | `Ctrl+F6` | `ClassesTests` / `ClassesHookAudit` |
-| [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.0-t059.1` | 无（商店/配置） | `ExoticsTests` / `ExoticsHookAudit` |
-| [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | `Ctrl+F9` | `WorldEventsTests` / `WorldEventsHookAudit` |
-| [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | `Ctrl+F11` | `BountiesWillemTests` / `BountiesWillemHookAudit` |
+| 总控台 | 统一考古挖掘总控台、零方块 CJK 主题与 24 条考古残片档案馆 | `NRFWExcavationHub.dll` | `0.1.0-excavation.1` | `F2`（主入口）／`Esc` 关闭 | `ExcavationHubTests` / `ExcavationHubHookAudit` |
+| [T-044](tickets/T-044.md) | 官方越肩第三人称视角切换（Gameplay ↔ ThirdPerson） | `NRFWThirdPerson.dll` | `0.1.0-t044.1` | `F7`（直达）／`F2` 总控台调参 | `ThirdPersonTests` / `ThirdPersonHookAudit` |
+| [T-045](tickets/T-045.md) | 世界系统补完（低语台多级升级 + 隐藏物品图鉴） | `NRFWWorldExtras.dll` | `0.1.0-t045.1` | `F2` 总控台查看状态 | `WorldExtrasTests` / `WorldExtrasHookAudit` |
+| [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.0-t046.1` | `F2` 总控台开关与一键领幽灵术 | `StealthTests` / `StealthHookAudit` |
+| [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展 | `NRFWArsenal.dll` | `0.1.0-t047.1` | `F2` 总控台商店速查 | `ArsenalTests` / `ArsenalHookAudit` |
+| [T-049](tickets/T-049.md) | 三大未实装武器大类复原（双节棍 / 双手重弩 / 太刀） | `NRFWWeapons.dll` | `0.1.0-t049.1` | `F2` 总控台商店速查 | `WeaponsTests` / `WeaponsHookAudit` |
+| [T-050](tickets/T-050.md) | 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 第五试炼 BossHorde） | `CrucibleUnlock.dll`（扩展核心插件） | `0.11.0-t050.1` | 试炼祭坛／`F2` 总控台查看 | `CrucibleExpansionTests` / `CrucibleExpansionHookAudit` |
+| [T-051](tickets/T-051.md) | 官方硬核生存模式（饥饿/口渴/体温与 HUD，默认安全待机） | `NRFWSurvival.dll` | `0.1.0-t051.2` | `F6`（HUD）／`F2` 总控台软启用 | `SurvivalTests` / `SurvivalHookAudit` |
+| [T-052](tickets/T-052.md) | 家园种田系统复原（可耕种农田地块与作物生长） | `NRFWFarming.dll` | `0.1.0-t052.2` | `F2` 总控台（独立模式 `F9`） | `FarmingTests` / `FarmingHookAudit` |
+| [T-053](tickets/T-053.md) | 官方 PvP 决斗、圣城绞刑架 FFA 与回合制竞技场复原 | `NRFWPvpArena.dll` | `0.1.0-t053.2` | `F2` 总控台（独立模式 `Ctrl+F10`） | `PvpArenaTests` / `PvpArenaHookAudit` |
+| [T-054](tickets/T-054.md) | 佣兵随行、VIP 护送、宠物领路与怪群互殴 | `NRFWAllies.dll` | `0.1.0-t054.1` | `F2` 总控台（独立模式 `Ctrl+F7`） | `AlliesTests` / `AlliesHookAudit` |
+| [T-055](tickets/T-055.md) | 大世界 Boss 无限重战与删减 Boss 招式/处决恢复 | `NRFWBossRematch.dll` | `0.1.0-t055.1` | `F2` 总控台（独立模式 `Ctrl+F8`） | `BossRematchTests` / `BossRematchHookAudit` |
+| [T-056](tickets/T-056.md) | 官方录片拍照、隐藏景点漫游（含建造师室内与丘陵洞穴 C）、木桩与刷怪器 | `NRFWSandboxTools.dll` | `0.1.0-t056.1` | `F11`（纯净拍照）／`F2` 总控台（独立模式 `F10`） | `SandboxToolsTests` / `SandboxToolsHookAudit` |
+| [T-057](tickets/T-057.md) | 城镇高阶商人 L4–L6、未用金色独特词条、8 高阶指环与 ORCA 避障 | `NRFWTownEconomy.dll` | `0.1.0-t057.1` | `F2` 总控台查看状态与避障开关 | `TownEconomyTests` / `TownEconomyHookAudit` |
+| [T-058](tickets/T-058.md) | 职业与特质系统自研后端复原（20 职业 / 60 特质） | `NRFWClasses.dll` | `0.1.0-t058.1` | `F2` 总控台（独立模式 `Ctrl+F6`） | `ClassesTests` / `ClassesHookAudit` |
+| [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.0-t059.1` | `F2` 总控台商店速查 | `ExoticsTests` / `ExoticsHookAudit` |
+| [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | `F2` 总控台（独立模式 `Ctrl+F9`） | `WorldEventsTests` / `WorldEventsHookAudit` |
+| [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | `F2` 总控台（独立模式 `Ctrl+F11`） | `BountiesWillemTests` / `BountiesWillemHookAudit` |
 
 ---
 
 ## 热键总表（零冲突校验）
 
-全分支全部默认热键均采用焦点门控与边沿触发检测，不依赖额外 Unity Input 模块，且为自由相机预留 `F8`：
+全分支全部热键均采用焦点门控、严格修饰键隔离（裸键强制 `!Ctrl && !Alt && !Shift`）与边沿触发检测，并为自由相机预留 `F8`：
 
 | 热键 | 归属插件 | 作用 |
 |---|---|---|
-| `F6` | `NRFWSurvival.dll`（T-051） | 切换生存模式 HUD 显示 |
-| `F7` | `NRFWThirdPerson.dll`（T-044） | 切换原版俯视角 ↔ 官方越肩第三人称视角 |
+| `F2` | `NRFWExcavationHub.dll` | 开关统一考古挖掘总控台与「考古残片档案馆」（`Esc` 关闭） |
+| `F6` | `NRFWSurvival.dll`（T-051） | 切换生存模式 HUD 显示（严格裸键） |
+| `F7` | `NRFWThirdPerson.dll`（T-044） | 切换原版俯视角 ↔ 官方越肩第三人称视角（严格裸键） |
 | `F8` | （预留给自由相机） | 本分支不占用 |
-| `F9` | `NRFWFarming.dll`（T-052） | 在角色前方生成可耕种农田地块 |
-| `F10` | `NRFWSandboxTools.dll`（T-056） | 开关录片/隐藏景点/木桩与刷怪面板 |
-| `F11` | `NRFWSandboxTools.dll`（T-056） | 一键切换纯净拍照画面（隐藏/恢复 UI、水印与版本号） |
-| `Ctrl+F6` | `NRFWClasses.dll`（T-058） | 开关 20 职业与 60 特质面板 |
-| `Ctrl+F7` | `NRFWAllies.dll`（T-054） | 开关佣兵/护送/宠物/怪群互殴面板 |
-| `Ctrl+F8` | `NRFWBossRematch.dll`（T-055） | 开关野外 Boss 重战与删减招式面板 |
-| `Ctrl+F9` | `NRFWWorldEvents.dll`（T-060） | 开关世界导演面板 |
-| `Ctrl+F10` | `NRFWPvpArena.dll`（T-053） | 开关 PvP 决斗与竞技场面板 |
-| `Ctrl+F11` | `NRFWBountiesWillem.dll`（T-061） | 开关删减悬赏、6 档舒适度与农民 Willem 面板 |
+| `F11` | `NRFWSandboxTools.dll`（T-056） | 一键切换纯净拍照画面（隐藏/恢复 UI、水印与版本号，严格裸键） |
+| `F9` / `F10` / `Ctrl+F6`..`Ctrl+F11` | 各独立插件 | **仅当未安装 `NRFWExcavationHub.dll` 时启用**；安装总控台后统一由 `F2` 接管，彻底消除多窗口重叠与误触 |
 
 ---
 
@@ -69,10 +70,10 @@
 > 所有命令均在仓库根目录（或本分支独立 worktree 根目录）执行；不启动游戏、不自动安装插件、不校验本地文件哈希。
 
 ```powershell
-# 1. 全量编译解决方案（19 插件 + 41 纯托管测试 + 22 工具，要求 0 Warning / 0 Error）
+# 1. 全量编译解决方案（20 插件 + 42 纯托管测试 + 24 工具，要求 0 Warning / 0 Error）
 .\.dotnet\dotnet.exe build NRFWMods.sln -c Release
 
-# 2. 一键运行 excavation 全量验证（19 插件构建 + 17 套新纯托管测试 + 17 套新 PE 元数据 Hook 审计）
+# 2. 一键运行 excavation 全量验证（20 插件构建 + 18 套纯托管测试 + 18 套 PE Hook 审计 + 全量 ExcavationIcfAudit 门禁）
 powershell -ExecutionPolicy Bypass -File .\verify-excavation.ps1
 
 # 3. 运行原有核心插件与第三/第四试炼离线验证

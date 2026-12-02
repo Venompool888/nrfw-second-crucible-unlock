@@ -22,7 +22,7 @@ namespace Arsenal
 
     internal static class ArsenalPolicy
     {
-        internal const double MenuHookDelaySeconds = 8.0;
+        internal const double MenuHookDelaySeconds = 0.0;
         internal const int ShelfSettleFrames = 90;
 
         private static readonly Dictionary<long, ShieldRuneSpec> ShieldRunesByGuid =

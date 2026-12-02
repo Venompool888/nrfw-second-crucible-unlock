@@ -224,6 +224,7 @@ static int ScanForUnstrippingStubs(string pluginPath, string genDir)
         "Il2Cpp__moonCore.dll",
         "Il2Cpp__moonCoreCommon.dll",
         "UnityEngine.CoreModule.dll",
+        "UnityEngine.IMGUIModule.dll",
     };
 
     var stubMethods = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);

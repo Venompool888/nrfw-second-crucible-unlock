@@ -28,5 +28,6 @@
     <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>../../vendor/generated/Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonType"><HintPath>../../vendor/generated/Il2Cpp__moonType.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>../../vendor/generated/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

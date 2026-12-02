@@ -204,10 +204,10 @@ namespace BountiesWillem
         private static void ProbeAssets(Frame frame, Action<string> log)
         {
             bool npcOk = false, sewersOk = false, viewOk = false, sewersViewOk = false;
-            try { npcOk = frame.FindAsset<AssetObject>(new AssetGuid(BountiesWillemPolicy.NpcWillemGuid))?.TryCast<NpcData>() != null; } catch { }
-            try { sewersOk = frame.FindAsset<AssetObject>(new AssetGuid(BountiesWillemPolicy.NpcWillemSewersGuid))?.TryCast<NpcData>() != null; } catch { }
-            try { viewOk = frame.FindAsset<AssetObject>(new AssetGuid(BountiesWillemPolicy.WillemViewDataGuid)) != null; } catch { }
-            try { sewersViewOk = frame.FindAsset<AssetObject>(new AssetGuid(BountiesWillemPolicy.WillemSewersViewDataGuid)) != null; } catch { }
+            try { npcOk = BountiesWillemMod.FindAsset<NpcData>(frame, BountiesWillemPolicy.NpcWillemGuid) != null; } catch { }
+            try { sewersOk = BountiesWillemMod.FindAsset<NpcData>(frame, BountiesWillemPolicy.NpcWillemSewersGuid) != null; } catch { }
+            try { viewOk = BountiesWillemMod.FindAsset<AssetObject>(frame, BountiesWillemPolicy.WillemViewDataGuid) != null; } catch { }
+            try { sewersViewOk = BountiesWillemMod.FindAsset<AssetObject>(frame, BountiesWillemPolicy.WillemSewersViewDataGuid) != null; } catch { }
 
             lock (Sync)
             {
@@ -242,26 +242,41 @@ namespace BountiesWillem
                 return;
             }
 
-            var heroTf = (byte*)frame.GetPointer(hero, _transformIdx);
+            var heroTf = (TransformComponent*)frame.GetPointer(hero, _transformIdx);
             if (heroTf == null)
             {
                 SetStatus("角色坐标指针为空。");
                 return;
             }
 
-            FPVector3 heroPos = *(FPVector3*)(heroTf + BountiesWillemPolicy.TransformRawPositionOffset);
+            FPVector3 heroPos = heroTf->RawPosition;
+            var fwd2 = heroTf->GetForward2D();
+            double fx = fwd2.X.RawValue / 65536.0;
+            double fz = fwd2.Y.RawValue / 65536.0;
+            double flen = Math.Sqrt(fx * fx + fz * fz);
+            if (flen < 0.001) { fx = 0.0; fz = 1.0; }
+            else { fx /= flen; fz /= flen; }
+
             FPVector3 desired = new FPVector3
             {
-                X = heroPos.X,
+                X = new FP { RawValue = heroPos.X.RawValue + (long)Math.Round(fx * 3.0 * 65536.0) },
                 Y = heroPos.Y,
-                Z = new FP { RawValue = heroPos.Z.RawValue + (long)(3.0 * 65536.0) },
+                Z = new FP { RawValue = heroPos.Z.RawValue + (long)Math.Round(fz * 3.0 * 65536.0) },
             };
-            FPVector3 grounded = SpawningAPI.SnapPositionToGround(frame, desired);
+            FPVector3 probe = new FPVector3
+            {
+                X = desired.X,
+                Y = new FP { RawValue = desired.Y.RawValue + 2L * 65536L },
+                Z = desired.Z,
+            };
+            FPVector3 grounded = Physics.TryProjectToFloor(frame, probe, new FP { RawValue = 8L * 65536L }, out var floorHit)
+                ? floorHit
+                : SpawningAPI.SnapPositionToGround(frame, desired);
 
             long npcGuid = BountiesWillemPolicy.ResolveWillemNpcGuid(variant);
             long viewGuid = BountiesWillemPolicy.ResolveWillemViewGuid(variant);
-            bool npcReady = frame.FindAsset<AssetObject>(new AssetGuid(npcGuid))?.TryCast<NpcData>() != null;
-            bool viewReady = frame.FindAsset<AssetObject>(new AssetGuid(viewGuid)) != null;
+            bool npcReady = BountiesWillemMod.FindAsset<NpcData>(frame, npcGuid) != null;
+            bool viewReady = BountiesWillemMod.FindAsset<AssetObject>(frame, viewGuid) != null;
             EntityRef scopeEntity = BountyHuntRuntime.ResolveSpawnScopeEntity(frame, hero);
 
             if (npcReady && viewReady && scopeEntity.IsValid && EntityRefExtensions.Exists(scopeEntity, frame))

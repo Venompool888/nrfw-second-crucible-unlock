@@ -184,7 +184,7 @@ namespace PvpArena
         {
             if (!_enabled || __0 == null) return true;
             long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
-            if (!_ffaEnabled || !_ffaAllowGallowsZone)
+            if (PvpArenaPolicy.ShouldBlockFfaZone(_ffaEnabled, _ffaAllowGallowsZone, strategyGuid))
             {
                 if (__0.IsVerified)
                     Write("[ffa] Gallows zone engage blocked (conservative mode off): strategy=" + strategyGuid + "; char=" + __1.Index);

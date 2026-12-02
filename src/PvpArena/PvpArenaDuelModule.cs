@@ -71,6 +71,17 @@ namespace PvpArena
             _duelResetRequested = true;
         }
 
+        private static void ResetDuelStateOnReload()
+        {
+            _duelVanillaCaptured = false;
+            _duelDirty = true;
+            _duelResetRequested = false;
+            _duelActiveCount = 0;
+            _duelHudLastVisible = false;
+            _duelHudLastTwoVTwo = false;
+            _duelLastEvent = "none";
+        }
+
         private static void TickDuelModule(Frame f)
         {
             if ((_verifiedFrames % 30) == 0)
@@ -174,12 +185,6 @@ namespace PvpArena
             if (_duelConfig.ModePreset == DuelModePreset.Vanilla) return;
             __1 = SecondsToFp(_duelConfig.PvpDamageScalar);
             __result = true;
-        }
-
-        private static void AfterGetEffectiveDuelParryCooldown(Frame __0, FP __1, ref FP __result)
-        {
-            if (!_enabled || !_duelOverrideEnabled) return;
-            __result = SecondsToFp(_duelConfig.DuelParryCooldown);
         }
 
         private static void AfterDuelHudSetVisible(DuelUIHUD __instance, bool __0)

@@ -10,6 +10,7 @@ namespace BossRematch
         private readonly Dictionary<string, MelonPreferences_Entry<bool>> _bossRematchEntries =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<BossMoveGroup, MelonPreferences_Entry<bool>> _moveGroupEntries = new();
+        private volatile string[] _enabledBossKeysCache = Array.Empty<string>();
 
         public MelonPreferences_Entry<bool> AutoRematchAll { get; }
         public MelonPreferences_Entry<int> RematchCooldownSeconds { get; }
@@ -53,7 +54,9 @@ namespace BossRematch
                 "enable_enemy_grabs",
                 true,
                 "恢复 3 条零引用怪物抓取处决",
-                "恢复自爆怪抱人自爆、审判者长戟抓取、死潮弯刀冲刺抓取（修改后重进世界生效）。");
+                "恢复自爆怪抱人自爆、审判者长戟抓取、死潮弯刀冲刺抓取（修改后重启游戏生效）。");
+
+            RebuildEnabledBossKeysCache();
         }
 
         public bool IsBossToggleOn(string bossKey)
@@ -64,6 +67,7 @@ namespace BossRematch
             if (_bossRematchEntries.TryGetValue(bossKey, out var entry) && entry.Value != value)
             {
                 entry.Value = value;
+                RebuildEnabledBossKeysCache();
                 MelonPreferences.Save();
             }
         }
@@ -98,12 +102,14 @@ namespace BossRematch
             }
         }
 
-        public List<string> SnapshotEnabledBossKeys()
+        public IReadOnlyCollection<string> SnapshotEnabledBossKeys() => _enabledBossKeysCache;
+
+        private void RebuildEnabledBossKeysCache()
         {
             var enabled = new List<string>();
             foreach (var kv in _bossRematchEntries)
                 if (kv.Value.Value) enabled.Add(kv.Key);
-            return enabled;
+            _enabledBossKeysCache = enabled.Count == 0 ? Array.Empty<string>() : enabled.ToArray();
         }
     }
 }

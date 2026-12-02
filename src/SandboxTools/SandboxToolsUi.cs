@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using System.Reflection;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.Forsaken;
 using UnityEngine;
 
@@ -10,9 +12,51 @@ namespace SandboxTools
         private static Rect _windowRect = new Rect(20f, 20f, 380f, 520f);
         private static SandboxTab _activeTab = SandboxTab.CinemaAndCamera;
         private static Vector2 _scenicScrollPos = Vector2.zero;
+        private static object _cjkFont;
+        private static bool _cjkFontAttempted;
+        private static PropertyInfo _skinFontProp;
+
+        private static void EnsureStandaloneCjkFont()
+        {
+            if (!_cjkFontAttempted)
+            {
+                _cjkFontAttempted = true;
+                try
+                {
+                    var fontType = Type.GetType("UnityEngine.Font, UnityEngine.TextRenderingModule", false);
+                    var createArr = fontType?.GetMethod(
+                        "CreateDynamicFontFromOSFont",
+                        BindingFlags.Public | BindingFlags.Static,
+                        null,
+                        new[] { typeof(Il2CppStringArray), typeof(int) },
+                        null);
+                    if (createArr != null)
+                    {
+                        var names = new Il2CppStringArray(new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "Segoe UI" });
+                        _cjkFont = createArr.Invoke(null, new object[] { names, 14 });
+                        if (_cjkFont is UnityEngine.Object uo)
+                            uo.hideFlags = HideFlags.DontSave;
+                    }
+                    _skinFontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
+                }
+                catch { }
+            }
+
+            if (_cjkFont != null && _skinFontProp != null && GUI.skin != null)
+            {
+                try
+                {
+                    if (!ReferenceEquals(_skinFontProp.GetValue(GUI.skin), _cjkFont))
+                        _skinFontProp.SetValue(GUI.skin, _cjkFont);
+                }
+                catch { }
+            }
+        }
 
         private static void DrawSandboxWindow()
         {
+            EnsureStandaloneCjkFont();
+
             // Keep panel inside current screen bounds.
             float maxX = MathF.Max(0f, Screen.width - _windowRect.width);
             float maxY = MathF.Max(0f, Screen.height - _windowRect.height);
@@ -23,7 +67,22 @@ namespace SandboxTools
 
             var inner = new Rect(_windowRect.x + 10f, _windowRect.y + 24f, _windowRect.width - 20f, _windowRect.height - 34f);
             GUILayout.BeginArea(inner);
+            DrawHubContentInternal(isEmbedded: false);
 
+            GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
+            if (GUILayout.Button("移动面板→右", Array.Empty<GUILayoutOption>()))
+                _windowRect.x = MathF.Max(20f, Screen.width - _windowRect.width - 20f);
+            if (GUILayout.Button("移动面板←左", Array.Empty<GUILayoutOption>()))
+                _windowRect.x = 20f;
+            if (GUILayout.Button("关闭面板 (F10)", Array.Empty<GUILayoutOption>()))
+                TogglePanel();
+            GUILayout.EndHorizontal();
+
+            GUILayout.EndArea();
+        }
+
+        internal static void DrawHubContentInternal(bool isEmbedded)
+        {
             // Top tab bar
             GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
             if (GUILayout.Button(_activeTab == SandboxTab.CinemaAndCamera ? "[录片/镜头]" : "录片/镜头", Array.Empty<GUILayoutOption>()))
@@ -42,7 +101,7 @@ namespace SandboxTools
                     DrawCinemaAndCameraTab();
                     break;
                 case SandboxTab.ScenicTeleport:
-                    DrawScenicTeleportTab();
+                    DrawScenicTeleportTab(isEmbedded);
                     break;
                 case SandboxTab.DummiesAndSpawner:
                     DrawDummiesAndSpawnerTab();
@@ -50,17 +109,6 @@ namespace SandboxTools
             }
 
             GUILayout.Label("状态：" + _statusBanner, Array.Empty<GUILayoutOption>());
-
-            GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
-            if (GUILayout.Button("移动面板→右", Array.Empty<GUILayoutOption>()))
-                _windowRect.x = MathF.Max(20f, Screen.width - _windowRect.width - 20f);
-            if (GUILayout.Button("移动面板←左", Array.Empty<GUILayoutOption>()))
-                _windowRect.x = 20f;
-            if (GUILayout.Button("关闭面板 (F10)", Array.Empty<GUILayoutOption>()))
-                TogglePanel();
-            GUILayout.EndHorizontal();
-
-            GUILayout.EndArea();
         }
 
         private static void DrawCinemaAndCameraTab()
@@ -118,7 +166,7 @@ namespace SandboxTools
             GUILayout.EndHorizontal();
         }
 
-        private static void DrawScenicTeleportTab()
+        private static void DrawScenicTeleportTab(bool isEmbedded)
         {
             GUILayout.Label("── 防卡死安全返回（单机实景探索）──", Array.Empty<GUILayoutOption>());
             GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
@@ -133,8 +181,9 @@ namespace SandboxTools
             GUILayout.EndHorizontal();
             GUILayout.Label("原点记录：" + _originSummarySnapshot, Array.Empty<GUILayoutOption>());
 
-            GUILayout.Label("── 未开放 / 过场独占 / 白模景点清单 ──", Array.Empty<GUILayoutOption>());
-            _scenicScrollPos = GUILayout.BeginScrollView(_scenicScrollPos, Array.Empty<GUILayoutOption>());
+            GUILayout.Label("── 未开放 / 过场独占 / 白模景点清单（含建造师室内与丘陵洞穴 C）──", Array.Empty<GUILayoutOption>());
+            if (!isEmbedded)
+                _scenicScrollPos = GUILayout.BeginScrollView(_scenicScrollPos, Array.Empty<GUILayoutOption>());
             for (int i = 0; i < SandboxToolsPolicy.ScenicSpots.Length; i++)
             {
                 ScenicSpotDefinition spot = SandboxToolsPolicy.ScenicSpots[i];
@@ -151,7 +200,8 @@ namespace SandboxTools
                     EnqueueTeleportSpot(spot);
                 }
             }
-            GUILayout.EndScrollView();
+            if (!isEmbedded)
+                GUILayout.EndScrollView();
         }
 
         private static void DrawDummiesAndSpawnerTab()

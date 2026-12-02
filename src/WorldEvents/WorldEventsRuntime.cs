@@ -751,19 +751,28 @@ namespace WorldEvents
             }
         }
 
+        private static double FpToDouble(FP value) => value.RawValue / 65536.0;
+
+        private static FP DoubleToFp(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return default;
+            double clamped = Math.Clamp(value, -32768.0 * 1024.0, 32768.0 * 1024.0);
+            return new FP { RawValue = (long)Math.Round(clamped * 65536.0) };
+        }
+
         private static void ExecuteClockJump(GameSystem gameSystem, Frame frame, GameData* game, ClockJumpTarget target, bool freezeTime)
         {
             var todCfg = frame.SimulationConfig?.TimeOfDay;
-            double range = (double)game->TimeOfDayRange;
-            if (range <= 0.0001 && todCfg != null) range = (double)todCfg.DefaultTimeOfDayRange;
+            double range = FpToDouble(game->TimeOfDayRange);
+            if (range <= 0.0001 && todCfg != null) range = FpToDouble(todCfg.DefaultTimeOfDayRange);
 
-            double dawnStart = todCfg != null ? (double)todCfg.DawnStart : (double)gameSystem.EvaluateStartTime(frame, TimeOfDay.Dawn);
-            double dayStart = todCfg != null ? (double)todCfg.DayStart : (double)gameSystem.EvaluateStartTime(frame, TimeOfDay.Day);
-            double duskStart = todCfg != null ? (double)todCfg.DuskStart : (double)gameSystem.EvaluateStartTime(frame, TimeOfDay.Dusk);
-            double nightStart = todCfg != null ? (double)todCfg.NightStart : (double)gameSystem.EvaluateStartTime(frame, TimeOfDay.Night);
+            double dawnStart = todCfg != null ? FpToDouble(todCfg.DawnStart) : FpToDouble(gameSystem.EvaluateStartTime(frame, TimeOfDay.Dawn));
+            double dayStart = todCfg != null ? FpToDouble(todCfg.DayStart) : FpToDouble(gameSystem.EvaluateStartTime(frame, TimeOfDay.Day));
+            double duskStart = todCfg != null ? FpToDouble(todCfg.DuskStart) : FpToDouble(gameSystem.EvaluateStartTime(frame, TimeOfDay.Dusk));
+            double nightStart = todCfg != null ? FpToDouble(todCfg.NightStart) : FpToDouble(gameSystem.EvaluateStartTime(frame, TimeOfDay.Night));
 
             double targetTime = WorldEventsPolicy.ComputeClockTarget(target, dawnStart, dayStart, duskStart, nightStart, range);
-            FP targetFp = (FP)targetTime;
+            FP targetFp = DoubleToFp(targetTime);
             TimeOfDay oldPhase = game->TimeOfDayType;
             game->TimeOfDay = targetFp;
             TimeOfDay newPhase = GameSystem.EvaluateTimeOfDay(frame, targetFp);
@@ -993,11 +1002,11 @@ namespace WorldEvents
 
         private static void UpdateTelemetry(Frame frame, GameData* game, bool offline)
         {
-            double currentTime = (double)game->TimeOfDay;
-            double range = (double)game->TimeOfDayRange;
+            double currentTime = FpToDouble(game->TimeOfDay);
+            double range = FpToDouble(game->TimeOfDayRange);
             if (range <= 0.0001 && frame.SimulationConfig?.TimeOfDay != null)
             {
-                range = (double)frame.SimulationConfig.TimeOfDay.DefaultTimeOfDayRange;
+                range = FpToDouble(frame.SimulationConfig.TimeOfDay.DefaultTimeOfDayRange);
             }
 
             string persistentClock = "--:--";
@@ -1031,7 +1040,7 @@ namespace WorldEvents
                 clock24: WorldEventsPolicy.FormatClock24(currentTime, range),
                 persistentClock: persistentClock,
                 timeOfDayEnum: (int)game->TimeOfDayType,
-                timeSpeed: (float)(double)game->TimeOfDaySpeed,
+                timeSpeed: (float)FpToDouble(game->TimeOfDaySpeed),
                 weatherEnum: (int)game->Weather,
                 hasWeatherManager: _weatherManager != null,
                 calendarEventCount: calendarCount,

@@ -227,7 +227,7 @@ namespace CrucibleUnlock
             for (int i = 0; i < KeepersCoordinatorPolicy.RequiredKeepersAssetGuids.Length; ++i)
             {
                 long guid = KeepersCoordinatorPolicy.RequiredKeepersAssetGuids[i];
-                if (f.FindAsset<AssetObject>(new AssetGuid { Value = guid }) == null)
+                if (FindAssetSafe(f, guid) == null)
                     throw new InvalidOperationException("Missing Keepers dependency asset: " + guid);
             }
 
@@ -369,8 +369,14 @@ namespace CrucibleUnlock
                 KeepersCoordinatorPolicy.BountyElites.Length + "; activeInjection=" + _config.EnableBountyElitesExpansion);
         }
 
+        private static AssetObject FindAssetSafe(Frame f, long guid)
+        {
+            var ag = new AssetGuid { Value = guid };
+            return f.DynamicAssetDB?.FindAsset(ag) ?? f.Context?.ResourceManager?.GetAsset(ag);
+        }
+
         private static T RequireAsset<T>(Frame f, long guid) where T : AssetObject =>
-            f.FindAsset<AssetObject>(new AssetGuid { Value = guid })?.TryCast<T>()
+            FindAssetSafe(f, guid)?.TryCast<T>()
             ?? throw new InvalidOperationException("Missing expansion dependency " + typeof(T).Name + ":" + guid);
 
         internal static bool IsFifthTrialFrameReady(Frame frame)

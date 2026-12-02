@@ -18,6 +18,8 @@ namespace WorldExtras
         private static string _logPath;
         private HarmonyLib.Harmony _whisperHarmony;
         private HarmonyLib.Harmony _compendiumHarmony;
+        internal static bool WhisperHookActive { get; private set; }
+        internal static bool CompendiumHookActive { get; private set; }
 
         public override void OnInitializeMelon()
         {
@@ -94,11 +96,14 @@ namespace WorldExtras
                 Write("[compendium] disabled by preference enable_item_compendium=false");
             }
 
+            WhisperHookActive = _whisperHarmony != null;
+            CompendiumHookActive = _compendiumHarmony != null;
+
             LoggerInstance.Msg(
                 "[NRFWWorldExtras] ready v" + WorldExtrasPolicy.Version +
                 " (" + branch + "@" + commit + ")" +
-                " whisper=" + (_whisperHarmony != null) +
-                " compendium=" + (_compendiumHarmony != null));
+                " whisper=" + WhisperHookActive +
+                " compendium=" + CompendiumHookActive);
             Flush();
         }
 

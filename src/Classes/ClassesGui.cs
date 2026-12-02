@@ -1,8 +1,10 @@
 using System;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace Classes
@@ -123,8 +125,69 @@ namespace Classes
             return tex;
         }
 
+        private static object _cjkFont;
+        private static bool _cjkFontAttempted;
+        private static PropertyInfo _skinFontProp;
+        private static PropertyInfo _styleFontProp;
+
+        private static void EnsureCjkFont()
+        {
+            if (!_cjkFontAttempted)
+            {
+                _cjkFontAttempted = true;
+                try
+                {
+                    var fontType = Type.GetType("UnityEngine.Font, UnityEngine.TextRenderingModule", false);
+                    var createArr = fontType?.GetMethod(
+                        "CreateDynamicFontFromOSFont",
+                        BindingFlags.Public | BindingFlags.Static,
+                        null,
+                        new[] { typeof(Il2CppStringArray), typeof(int) },
+                        null);
+                    if (createArr != null)
+                    {
+                        var names = new Il2CppStringArray(new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "Segoe UI" });
+                        _cjkFont = createArr.Invoke(null, new object[] { names, 14 });
+                        if (_cjkFont is UnityEngine.Object uo)
+                            uo.hideFlags = HideFlags.DontSave;
+                    }
+                    _skinFontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
+                    _styleFontProp = typeof(GUIStyle).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
+                }
+                catch { }
+            }
+
+            if (_cjkFont != null && _skinFontProp != null && GUI.skin != null)
+            {
+                try
+                {
+                    if (!ReferenceEquals(_skinFontProp.GetValue(GUI.skin), _cjkFont))
+                        _skinFontProp.SetValue(GUI.skin, _cjkFont);
+                }
+                catch { }
+            }
+        }
+
+        private static void ApplyStyleFont(GUIStyle style)
+        {
+            if (style == null || _cjkFont == null || _styleFontProp == null) return;
+            try { _styleFontProp.SetValue(style, _cjkFont); } catch { }
+        }
+
+        private static void SetPaddingInPlace(GUIStyle style, int left, int right, int top, int bottom)
+        {
+            // Mutate via native GetRectOffsetPtr (never call stripped GUIStyle.set_padding / AssignRectOffset).
+            var pad = style?.padding;
+            if (pad == null) return;
+            pad.left = left;
+            pad.right = right;
+            pad.top = top;
+            pad.bottom = bottom;
+        }
+
         private static void EnsureStyles()
         {
+            EnsureCjkFont();
             if (_stylesReady && _texBg != null) return;
 
             _texBg = MakeTex(0.08f, 0.08f, 0.10f, 0.95f);
@@ -137,51 +200,201 @@ namespace Classes
             var skin = GUI.skin;
             _styleWindow = new GUIStyle(skin.box);
             _styleWindow.normal.background = _texBg;
-            _styleWindow.padding = new RectOffset(8, 8, 8, 8);
+            SetPaddingInPlace(_styleWindow, 8, 8, 8, 8);
+            ApplyStyleFont(_styleWindow);
 
             _styleCard = new GUIStyle(skin.box);
             _styleCard.normal.background = _texCard;
-            _styleCard.padding = new RectOffset(8, 8, 6, 6);
+            SetPaddingInPlace(_styleCard, 8, 8, 6, 6);
+            ApplyStyleFont(_styleCard);
 
             _styleCardActive = new GUIStyle(skin.box);
             _styleCardActive.normal.background = _texCardActive;
-            _styleCardActive.padding = new RectOffset(8, 8, 6, 6);
+            SetPaddingInPlace(_styleCardActive, 8, 8, 6, 6);
+            ApplyStyleFont(_styleCardActive);
 
             _styleHeader = new GUIStyle(skin.label);
             _styleHeader.fontSize = 15;
             _styleHeader.richText = true;
             _styleHeader.normal.textColor = new Color(0.95f, 0.84f, 0.56f, 1f);
+            ApplyStyleFont(_styleHeader);
 
             _styleLabel = new GUIStyle(skin.label);
             _styleLabel.fontSize = 13;
             _styleLabel.richText = true;
             _styleLabel.normal.textColor = new Color(0.92f, 0.92f, 0.92f, 1f);
+            ApplyStyleFont(_styleLabel);
 
             _styleMuted = new GUIStyle(skin.label);
             _styleMuted.fontSize = 12;
             _styleMuted.richText = true;
             _styleMuted.normal.textColor = new Color(0.70f, 0.72f, 0.76f, 1f);
+            ApplyStyleFont(_styleMuted);
 
             _styleBtn = new GUIStyle(skin.button);
             _styleBtn.fontSize = 12;
             _styleBtn.richText = true;
-            _styleBtn.padding = new RectOffset(8, 8, 3, 3);
+            SetPaddingInPlace(_styleBtn, 8, 8, 3, 3);
             _styleBtn.normal.background = _texBtn;
             _styleBtn.normal.textColor = new Color(0.90f, 0.90f, 0.92f, 1f);
             _styleBtn.hover.background = _texBtnHover;
             _styleBtn.hover.textColor = new Color(1f, 0.95f, 0.78f, 1f);
             _styleBtn.active.background = _texBtnAccent;
             _styleBtn.active.textColor = Color.white;
+            ApplyStyleFont(_styleBtn);
 
             _styleBtnSelected = new GUIStyle(_styleBtn);
             _styleBtnSelected.normal.background = _texBtnAccent;
             _styleBtnSelected.normal.textColor = new Color(1f, 0.96f, 0.82f, 1f);
             _styleBtnSelected.hover.background = _texBtnAccent;
+            ApplyStyleFont(_styleBtnSelected);
 
             _styleBtnSmall = new GUIStyle(_styleBtn);
-            _styleBtnSmall.padding = new RectOffset(4, 4, 2, 2);
+            SetPaddingInPlace(_styleBtnSmall, 4, 4, 2, 2);
+            ApplyStyleFont(_styleBtnSmall);
 
             _stylesReady = true;
+        }
+
+        internal static string GetHubStatusSummary()
+        {
+            if (!_enabled) return "未启用";
+            var snap = _activeSnapshot;
+            int level = Volatile.Read(ref _heroLevel);
+            int avail = ClassesPolicy.AvailablePointsForLevel(level);
+            int spent = ClassesPolicy.SpentPoints(snap.TraitRanks);
+            string cls = snap.ClassEnumId > 0 ? snap.ClassNameZh : "未选择职业";
+            return cls + " | Lv." + level + " | 点数 " + Math.Max(0, avail - spent) + "/" + avail;
+        }
+
+        internal static void DrawHubContentInternal(float contentWidth)
+        {
+            if (!_enabled)
+            {
+                GUILayout.Label("NRFWClasses 未启用（请检查版本门控日志）。");
+                return;
+            }
+
+            EnsureStyles();
+            int level = Volatile.Read(ref _heroLevel);
+            int availablePts = ClassesPolicy.AvailablePointsForLevel(level);
+            int offlineState = Volatile.Read(ref _offlineState);
+            var profile = CurrentProfile();
+            var snapshot = _activeSnapshot;
+            int spentPts = ClassesPolicy.SpentPoints(snapshot.TraitRanks);
+            int remainingPts = Math.Max(0, availablePts - spentPts);
+
+            string modeTag = offlineState switch
+            {
+                1 => "<color=#6EE7B7>单机已生效</color>",
+                2 => "<color=#FCA5A5>联机保护·已暂停</color>",
+                _ => "<color=#FCD34D>等待进入世界</color>"
+            };
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(
+                "<b>20 官方职业与 60 特质</b>  |  " + modeTag + "  |  Lv." + level + "  剩余点数 <b>" + remainingPts + "/" + availablePts + "</b>",
+                _styleLabel);
+            if (GUILayout.Button("洗点 Respec", _styleBtnSmall, GUILayout.Width(86f)))
+                ApplyRespec();
+            if (snapshot.ClassEnumId > 0 && GUILayout.Button("取消职业加成", _styleBtnSmall, GUILayout.Width(96f)))
+                ApplyClassSelection(0);
+            GUILayout.EndHorizontal();
+
+            string activeLabel = snapshot.ClassEnumId > 0
+                ? "当前职业: <color=#FDE68A><b>" + snapshot.ClassNameZh + "</b> (" + snapshot.ClassNameEn + " #" + snapshot.ClassEnumId + ")</color>"
+                : "当前职业: <color=#9CA3AF>未选择（从左侧点击任意职业立即启用）</color>";
+            GUILayout.Label(activeLabel + "  <color=#9CA3AF>每3级+1特质点(上限10，不改写原存档)</color>", _styleMuted);
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+
+            // Left: 20 classes scrollable column
+            GUILayout.BeginVertical(GUILayout.Width(210f));
+            _classListScroll = GUILayout.BeginScrollView(_classListScroll, GUILayout.Height(390f));
+            for (int i = 0; i < ClassesCatalog.All.Length; ++i)
+            {
+                var c = ClassesCatalog.All[i];
+                bool isEquipped = profile.SelectedClassId == c.EnumId;
+                bool isPreview = _uiPreviewClassId == c.EnumId;
+                string prefix = isEquipped ? "★ " : (isPreview ? "▸ " : "  ");
+                string text = prefix + c.NameZh + " <color=#9CA3AF>" + c.NameEn + "</color>";
+                var style = (isEquipped || isPreview) ? _styleBtnSelected : _styleBtn;
+                if (GUILayout.Button(text, style, GUILayout.Height(24f)))
+                {
+                    _uiPreviewClassId = c.EnumId;
+                    if (profile.SelectedClassId != c.EnumId)
+                        ApplyClassSelection(c.EnumId);
+                }
+            }
+            GUILayout.EndScrollView();
+            GUILayout.EndVertical();
+
+            GUILayout.Space(8f);
+
+            // Right: Selected class overview + 3 trait cards + aggregated active stats
+            GUILayout.BeginVertical();
+            if (!ClassesCatalog.TryGetClass(_uiPreviewClassId, out var previewDef))
+                previewDef = ClassesCatalog.All[0];
+
+            bool viewingActive = profile.SelectedClassId == previewDef.EnumId;
+            int[] shownRanks = viewingActive
+                ? snapshot.TraitRanks
+                : ClassesPolicy.NormalizeRanks(
+                    profile.SavedBuilds.TryGetValue(previewDef.EnumId.ToString(CultureInfo.InvariantCulture), out var sb) ? sb : null,
+                    availablePts);
+
+            GUILayout.BeginVertical(viewingActive ? _styleCardActive : _styleCard);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(
+                "<b>" + previewDef.NameZh + "</b> <color=#D1D5DB>" + previewDef.NameEn + " (#" + previewDef.EnumId + ")</color>",
+                _styleHeader);
+            if (!viewingActive && GUILayout.Button("启用此职业", _styleBtnSelected, GUILayout.Width(96f)))
+                ApplyClassSelection(previewDef.EnumId);
+            GUILayout.EndHorizontal();
+            GUILayout.Label("<color=#CBD5E1>" + previewDef.RoleZh + "</color>", _styleMuted);
+            GUILayout.Label(
+                "<color=#FCD34D>固有精通：</color>" + previewDef.InnateEffect.LabelZh + " " +
+                ClassesPolicy.FormatStatDelta(previewDef.InnateEffect.StatType, previewDef.InnateEffect.ModificationType, previewDef.InnateEffect.PerRankValue),
+                _styleLabel);
+            GUILayout.EndVertical();
+
+            GUILayout.Space(4f);
+            for (int slot = 0; slot < ClassesPolicy.TraitSlotCount; ++slot)
+            {
+                var trait = previewDef.Traits[slot];
+                int rank = shownRanks[slot];
+                GUILayout.BeginVertical(rank > 0 ? _styleCardActive : _styleCard);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(
+                    "<color=#FDE68A><b>[" + (slot + 1) + "阶] " + trait.NameZh + "</b></color> <color=#9CA3AF>" +
+                    trait.NameEn + "</color>  " + BuildRankPips(rank, trait.MaxRank) + " (" + rank + "/" + trait.MaxRank + ")",
+                    _styleLabel);
+                if (viewingActive)
+                {
+                    if (GUILayout.Button("-", _styleBtnSmall, GUILayout.Width(32f)))
+                        ApplyTraitAdjustment(slot, -1);
+                    if (GUILayout.Button("+", _styleBtnSmall, GUILayout.Width(32f)))
+                        ApplyTraitAdjustment(slot, +1);
+                }
+                GUILayout.EndHorizontal();
+                GUILayout.Label("<color=#CBD5E1>" + trait.SummaryZh + "</color>", _styleMuted);
+                GUILayout.Label(FormatTraitEffectsLine(trait, rank), _styleLabel);
+                GUILayout.EndVertical();
+                GUILayout.Space(3f);
+            }
+
+            GUILayout.BeginVertical(_styleCard);
+            GUILayout.Label(
+                "<color=#93C5FD><b>当前生效总加成（实写项=" + Volatile.Read(ref _appliedStatsCount) + "）</b></color>",
+                _styleMuted);
+            GUILayout.Label(FormatActiveSummary(snapshot), _styleLabel);
+            GUILayout.EndVertical();
+
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
+
+            GUILayout.Label("<color=#9CA3AF>" + _uiToast + "</color>", _styleMuted);
         }
 
         private static void DrawClassesGui()

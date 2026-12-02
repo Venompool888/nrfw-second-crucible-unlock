@@ -68,6 +68,14 @@ namespace Allies
                     false, typeof(bool), IntPtr.Add(gameAssembly, AlliesPolicy.TryGetProxyOfTypeRva), out _proxyLookupMethod);
                 _proxyLookup = Marshal.GetDelegateForFunctionPointer<ProxyLookupNative>(lookup);
 
+                bool resolveAlreadyPatched = IsNativeProloguePatched(resolve);
+                bool impactAlreadyPatched = IsNativeProloguePatched(impact);
+                if (resolveAlreadyPatched || impactAlreadyPatched)
+                {
+                    Write("coexistence notice: prior native detour detected (resolve=" + resolveAlreadyPatched
+                        + ", impact=" + impactAlreadyPatched + "); chaining via NativeHook trampoline");
+                }
+
                 _resolveDamageHook = new NativeHook<ResolveDamageNative>(resolve, Marshal.GetFunctionPointerForDelegate(ResolveDamageDetour));
                 _projectileImpactHook = new NativeHook<ProjectileImpactNative>(impact, Marshal.GetFunctionPointerForDelegate(ProjectileImpactDetour));
                 _resolveDamageHook.Attach();
@@ -86,6 +94,21 @@ namespace Allies
             {
                 StopDamageProtection();
                 Write("companion damage protection FAILED " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static bool IsNativeProloguePatched(IntPtr address)
+        {
+            if (address == IntPtr.Zero) return false;
+            try
+            {
+                byte b0 = Marshal.ReadByte(address, 0);
+                byte b1 = Marshal.ReadByte(address, 1);
+                return b0 == 0xE9 || (b0 == 0xFF && b1 == 0x25);
+            }
+            catch
+            {
+                return false;
             }
         }
 

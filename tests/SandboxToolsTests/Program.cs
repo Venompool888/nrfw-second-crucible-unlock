@@ -40,7 +40,7 @@ namespace SandboxToolsTests
 
         private static void TestScenicCatalogAndBounds()
         {
-            Check(SandboxToolsPolicy.ScenicSpots.Length >= 9, "scenic catalog contains safe return + Caylen + Phalen + 5 blockouts");
+            Check(SandboxToolsPolicy.ScenicSpots.Length >= 12, "scenic catalog contains safe return + Caylen + BuilderInterior + HillsCaveC + Phalen + 5 blockouts");
 
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             var seenGuids = new HashSet<long>();
@@ -48,22 +48,31 @@ namespace SandboxToolsTests
             bool hasCaylen = false;
             bool hasPhalen = false;
             bool hasSafeReturn = false;
+            bool hasBuilderInterior = false;
+            bool hasHillsCaveC = false;
 
             foreach (ScenicSpotDefinition spot in SandboxToolsPolicy.ScenicSpots)
             {
                 Check(seenIds.Add(spot.Id), "scenic spot id unique: " + spot.Id);
-                Check(seenGuids.Add(spot.SpawnPointGuid), "scenic spot SpawnPointGuid unique: " + spot.Id + "=" + spot.SpawnPointGuid);
+                if (spot.SpawnPointGuid > 0)
+                    Check(seenGuids.Add(spot.SpawnPointGuid), "scenic spot SpawnPointGuid unique: " + spot.Id + "=" + spot.SpawnPointGuid);
+                else
+                    Check(spot.HasChunkBounds && spot.ChunkGuid > 0, "position-only scenic spot has verified ChunkGuid & bounds: " + spot.Id);
                 Check(SandboxToolsPolicy.ValidateScenicSpot(spot, out string err), "scenic spot valid & in chunk bounds: " + spot.Id + " (" + err + ")");
 
                 if (spot.Category == ScenicSpotCategory.Blockout) blockoutCount++;
                 if (spot.Category == ScenicSpotCategory.SafeReturn) hasSafeReturn = true;
                 if (spot.Id.StartsWith("caylen_", StringComparison.Ordinal)) hasCaylen = true;
                 if (spot.Id == "phalen_church") hasPhalen = true;
+                if (spot.Id == "sacrament_builder_interior") hasBuilderInterior = true;
+                if (spot.Id == "hills_cave_c") hasHillsCaveC = true;
             }
 
             Check(blockoutCount == 5, "exactly 5 blockout interior/cave spots registered (actual=" + blockoutCount + ")");
             Check(hasCaylen, "Caylen Mountain Gate present");
             Check(hasPhalen, "Phalen Church present");
+            Check(hasBuilderInterior, "sacrament_builder_interior present");
+            Check(hasHillsCaveC, "hills_cave_c present");
             Check(hasSafeReturn, "Sacrament safe return point present");
             Check(SandboxToolsPolicy.GetSafeReturnSpot().SpawnPointGuid == SandboxToolsPolicy.SafeSacramentWhisperGuid,
                 "default safe return spot is launcherSacramentMainWhisper");

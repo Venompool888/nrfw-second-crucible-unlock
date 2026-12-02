@@ -54,20 +54,24 @@ namespace CrucibleUnlock
         private static bool InTrial(Frame frame)
         {
             return frame != null && InfiniteDungeonAPI.IsCrucibleRunInProgress(frame) &&
-                   FourthTrialPolicy.IsBossRushPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value);
+                   BrokenVowBossPolicy.IsBrokenVowTrialPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value);
         }
 
-        private static EntityRef Target(Frame frame) => frame.GetNpcEntity(new PureId(BrokenVowBossPolicy.InstanceGuid));
+        private static long ExpectedInstanceGuid(Frame frame) =>
+            BrokenVowBossPolicy.ResolveInstanceGuid(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value);
+
+        private static EntityRef Target(Frame frame) => frame.GetNpcEntity(new PureId(ExpectedInstanceGuid(frame)));
 
         private static bool IsTargetEntity(Frame frame, EntityRef entity)
         {
             if (entity.Raw == 0) return false;
             if (Target(frame).Raw == entity.Raw) return true;
+            long expectedGuid = ExpectedInstanceGuid(frame);
             EntityRef spawner = frame.GetNpcSpawnerForEntityInstance(entity);
             if (spawner.Raw == 0 || !frame.Has<NpcSpawnerComponent>(spawner)) return false;
             // Native struct emitted as a class: TryGet's output slot is too small.
             var data = frame.Get<NpcSpawnerComponent>(spawner);
-            return data != null && data.NpcGuid == BrokenVowBossPolicy.InstanceGuid &&
+            return data != null && data.NpcGuid == expectedGuid &&
                    data.MainNpc.EntityInstanceRef.Raw == entity.Raw;
         }
 
@@ -80,8 +84,9 @@ namespace CrucibleUnlock
             try
             {
                 var strategy = __instance.m_currentViewStrategy;
-                if (strategy == null || strategy.BossBattleZoneId != BrokenVowBossPolicy.DirectorZoneGuid ||
+                if (strategy == null || !BrokenVowBossPolicy.IsBrokenVowZone(strategy.BossBattleZoneId) ||
                     !InTrial(__0)) return;
+                int zoneId = strategy.BossBattleZoneId;
                 if (strategy.TryCast<NoBossHealthBarStrategy>() != null)
                 {
                     var entity = Target(__0);
@@ -92,9 +97,9 @@ namespace CrucibleUnlock
                     var replacement = new SingleBossHealthBarStrategy();
                     __instance.ReleaseViewStrategy();
                     __instance.m_currentViewStrategy = replacement;
-                    replacement.Initialize(__instance, BrokenVowBossPolicy.DirectorZoneGuid, coordinator);
+                    replacement.Initialize(__instance, zoneId, coordinator);
                     TrialRepairLog.Write("[broken-vow] HUD_STRATEGY NoBoss->SingleBoss; zone=" +
-                        BrokenVowBossPolicy.DirectorZoneGuid + "; entity=" + entity.Raw);
+                        zoneId + "; entity=" + entity.Raw);
                 }
 
                 var groups = __instance.ViewElementGroups;
@@ -123,7 +128,7 @@ namespace CrucibleUnlock
         // director's aggregate health data. Pin it to the main NPC, never its shield.
         private static void HudEntity(Frame __0, int __1, ref EntityRef __result)
         {
-            if (!_enabled || __0 == null || __1 != BrokenVowBossPolicy.DirectorZoneGuid) return;
+            if (!_enabled || __0 == null || !BrokenVowBossPolicy.IsBrokenVowZone(__1)) return;
             try
             {
                 if (!InTrial(__0)) return;

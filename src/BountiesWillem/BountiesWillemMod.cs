@@ -21,7 +21,9 @@ namespace BountiesWillem
 {
     public sealed class BountiesWillemMod : MelonMod
     {
+        private const int VkShift = 0x10;
         private const int VkControl = 0x11;
+        private const int VkAlt = 0x12;
         private const int VkF11 = 0x7A;
 
         [DllImport("user32.dll")]
@@ -51,6 +53,8 @@ namespace BountiesWillem
         private static Rect _windowRect = new(42f, 42f, 560f, 640f);
         private static Vector2 _scrollPos;
         private static uint _currentProcessId;
+        private static bool _cjkFontChecked;
+        private static object _cjkFontObject;
 
         private static MelonPreferences_Entry<bool> _openOnStart;
         private static MelonPreferences_Entry<bool> _defaultFirebomb;
@@ -142,25 +146,13 @@ namespace BountiesWillem
 
         public override void OnGUI()
         {
-            if (!_enabled) return;
-
-            // Secondary hotkey check inside IMGUI event stream (shares the same edge detector state).
-            var ev = Event.current;
-            if (ev != null && ev.type == EventType.KeyDown && ev.control && ev.keyCode == KeyCode.F11)
-            {
-                if (HotkeyDetector.Update(true, true))
-                {
-                    _panelVisible = !_panelVisible;
-                    if (_panelVisible) _forceComfortRefresh = true;
-                }
-                ev.Use();
-            }
-
+            if (!_enabled || ExcavationHubBridge.HubControlled) return;
             if (!_panelVisible) return;
 
+            EnsureStandaloneCjkFont();
             _windowRect = ClampWindowToScreen(_windowRect);
             GUILayout.BeginArea(_windowRect, GUI.skin.window);
-            DrawPanelContents();
+            DrawPanelContents(standalone: true);
             GUILayout.EndArea();
         }
 
@@ -212,14 +204,31 @@ namespace BountiesWillem
 
         // ---- IMGUI Panel ----------------------------------------------------------------------
 
-        private static void DrawPanelContents()
+        internal static void DrawHubContentInternal(float contentWidth)
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("NRFW 悬赏狩猎 · 舒适度透视 · Willem  v" + BountiesWillemPolicy.Version);
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("关闭 [Ctrl+F11]", GUILayout.Width(118f)))
-                _panelVisible = false;
-            GUILayout.EndHorizontal();
+            if (!_enabled)
+            {
+                GUILayout.Label("【悬赏狩猎 · 舒适度透视 · Willem】已禁用（详见 UserData/NRFWBountiesWillem.log）");
+                return;
+            }
+            DrawPanelContents(standalone: false);
+        }
+
+        private static void DrawPanelContents(bool standalone)
+        {
+            if (standalone)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("NRFW 悬赏狩猎 · 舒适度透视 · Willem  v" + BountiesWillemPolicy.Version);
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("关闭 [Ctrl+F11]", GUILayout.Width(118f)))
+                    _panelVisible = false;
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                GUILayout.Label("【悬赏狩猎 · 舒适度透视 · 农民 Willem】 " + BountiesWillemPolicy.Version);
+            }
 
             GUILayout.Label("运行模式：" + (_isOfflineSession ? "单机安全模式（全功能可用）" : "在线/未入局（仅只读透视，已禁刷怪）"));
 
@@ -234,11 +243,23 @@ namespace BountiesWillem
             GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(525f));
+            if (standalone)
+            {
+                _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(525f));
+                DrawActiveSubTab();
+                GUILayout.EndScrollView();
+            }
+            else
+            {
+                DrawActiveSubTab();
+            }
+        }
+
+        private static void DrawActiveSubTab()
+        {
             if (_activeTab == 0) DrawBountiesTab();
             else if (_activeTab == 1) DrawComfortTab();
             else DrawWillemTab();
-            GUILayout.EndScrollView();
         }
 
         private static void DrawBountiesTab()
@@ -417,16 +438,105 @@ namespace BountiesWillem
 
         // ---- Helpers --------------------------------------------------------------------------
 
+        internal static bool IsEnabled => _enabled;
+        internal static bool IsOfflineSession => _isOfflineSession;
+
+        internal static bool TryExecuteHubAction(string actionId, string arg)
+        {
+            if (!_enabled || string.IsNullOrEmpty(actionId)) return false;
+            switch (actionId)
+            {
+                case "summon_willem":
+                    if (!_isOfflineSession) return false;
+                    if (!ActionCooldown.TryAcquire(Clock.Elapsed.TotalSeconds)) return false;
+                    WillemShowcaseRuntime.RequestSummon(
+                        string.Equals(arg, "sewers", StringComparison.OrdinalIgnoreCase)
+                            ? WillemVariant.Sewers
+                            : _selectedWillemVariant);
+                    return true;
+                case "dismiss_willem":
+                    WillemShowcaseRuntime.RequestDismiss();
+                    return true;
+                case "spawn_bounty":
+                    if (!_isOfflineSession || string.IsNullOrEmpty(arg)) return false;
+                    if (!ActionCooldown.TryAcquire(Clock.Elapsed.TotalSeconds)) return false;
+                    BountyHuntRuntime.RequestSpawn(arg, _firebombVariantEnabled);
+                    return true;
+                case "cancel_bounty":
+                    BountyHuntRuntime.RequestCancel();
+                    return true;
+                case "refresh_comfort":
+                    _forceComfortRefresh = true;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        // Non-generic asset lookup (avoids unspecialized IL2CPP Frame.FindAsset<T>).
+        internal static T FindAsset<T>(Frame frame, long guid) where T : AssetObject
+        {
+            if (frame == null || guid == 0) return null;
+            var ag = new AssetGuid { Value = guid };
+            var dyn = frame.DynamicAssetDB?.FindAsset(ag);
+            if (dyn != null)
+            {
+                var castDyn = dyn.TryCast<T>();
+                if (castDyn != null) return castDyn;
+            }
+            return frame.Context?.ResourceManager?.GetAsset(ag)?.TryCast<T>();
+        }
+
+        private static void EnsureStandaloneCjkFont()
+        {
+            if (!_cjkFontChecked)
+            {
+                _cjkFontChecked = true;
+                try
+                {
+                    var fontType = Type.GetType("UnityEngine.Font, UnityEngine.TextRenderingModule", false);
+                    var createMethod = fontType?.GetMethod(
+                        "CreateDynamicFontFromOSFont",
+                        BindingFlags.Public | BindingFlags.Static,
+                        null,
+                        new[] { typeof(Il2CppStringArray), typeof(int) },
+                        null);
+                    if (createMethod != null)
+                    {
+                        var names = new Il2CppStringArray(new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "Segoe UI" });
+                        _cjkFontObject = createMethod.Invoke(null, new object[] { names, 14 });
+                        if (_cjkFontObject is UnityEngine.Object uo)
+                            uo.hideFlags = HideFlags.DontSave;
+                    }
+                }
+                catch { }
+            }
+
+            if (_cjkFontObject != null && GUI.skin != null)
+            {
+                try
+                {
+                    var fontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
+                    if (fontProp != null && !ReferenceEquals(fontProp.GetValue(GUI.skin), _cjkFontObject))
+                        fontProp.SetValue(GUI.skin, _cjkFontObject);
+                }
+                catch { }
+            }
+        }
+
         private static void PollHotkey()
         {
+            if (ExcavationHubBridge.HubControlled) return;
             if (!IsGameWindowForeground())
             {
                 HotkeyDetector.Update(false, false);
                 return;
             }
             bool ctrl = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+            bool alt = (GetAsyncKeyState(VkAlt) & 0x8000) != 0;
+            bool shift = (GetAsyncKeyState(VkShift) & 0x8000) != 0;
             bool f11 = (GetAsyncKeyState(VkF11) & 0x8000) != 0;
-            if (HotkeyDetector.Update(ctrl, f11))
+            if (HotkeyDetector.Update(ctrl && !alt && !shift, f11))
             {
                 _panelVisible = !_panelVisible;
                 if (_panelVisible) _forceComfortRefresh = true;

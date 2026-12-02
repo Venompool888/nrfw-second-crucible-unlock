@@ -74,7 +74,7 @@ namespace Farming
 
             float tileHalf = (float)(FarmingPolicy.DefaultPatchSize * 0.44);
             var quad = BuildHorizontalQuadMesh(tileHalf);
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard") ?? Shader.Find("Sprites/Default");
+            var shader = FindSoilShader();
             var untilled = CreateSoilMaterial(shader, new Color(0.45f, 0.36f, 0.25f, 0.55f));
             var dryTilled = CreateSoilMaterial(shader, new Color(0.32f, 0.20f, 0.11f, 0.95f));
             var wetTilled = CreateSoilMaterial(shader, new Color(0.16f, 0.09f, 0.05f, 0.98f));
@@ -92,7 +92,7 @@ namespace Farming
                 var mf = tileGo.AddComponent<MeshFilter>();
                 mf.sharedMesh = quad;
                 var mr = tileGo.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = untilled;
+                if (untilled != null) mr.sharedMaterial = untilled;
                 renderers[i] = mr;
             }
 
@@ -132,9 +132,10 @@ namespace Farming
                     var mr = vis.TileRenderers[i];
                     if (mr != null)
                     {
-                        mr.sharedMaterial = tile.State == FarmableTileState.Untilled
+                        var targetMat = tile.State == FarmableTileState.Untilled
                             ? vis.UntilledMat
                             : (tile.IsWet ? vis.WetTilledMat : vis.DryTilledMat);
+                        if (targetMat != null) mr.sharedMaterial = targetMat;
                     }
                     vis.ObservedWet[i] = tile.IsWet;
                 }
@@ -226,10 +227,29 @@ namespace Farming
             return mesh;
         }
 
+        private static Shader FindSoilShader()
+        {
+            return Shader.Find("Universal Render Pipeline/Lit")
+                ?? Shader.Find("Standard")
+                ?? Shader.Find("Sprites/Default")
+                ?? Shader.Find("Hidden/Internal-Colored")
+                ?? Shader.Find("Unlit/Color");
+        }
+
         private static Material CreateSoilMaterial(Shader shader, Color color)
         {
-            var mat = shader != null ? new Material(shader) : new Material(Shader.Find("Sprites/Default"));
-            mat.color = color;
+            if (shader == null)
+            {
+                Write("plot visual WARN: no fallback soil shader found; skipping soil material assignment");
+                return null;
+            }
+            var mat = new Material(shader);
+            if (mat.HasProperty("_BaseColor"))
+                mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_Color"))
+                mat.SetColor("_Color", color);
+            else
+                mat.color = color;
             mat.hideFlags = HideFlags.DontSave;
             return mat;
         }

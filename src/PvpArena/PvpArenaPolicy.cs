@@ -262,23 +262,26 @@ namespace PvpArena
             218541156741075969L
         };
 
-        // Sacrament Enchantress (Eleanor) independent root RewardVendorTableData stock tables (L1, L4, L5, L6).
-        // L2 (3738671504455853270) and L3 (1832707910838892569) inherit L1 via AdditionalTables and must NOT be written directly.
+        // Sacrament Enchantress (Eleanor) root RewardVendorTableData stock table (L1 ONLY).
+        // L2 (3738671504455853270) and L3 (1832707910838892569) inherit L1 via AdditionalTables, and TownEconomy
+        // chains L4/L5/L6 (1333443564544948874, 114373307671387212, 3395828812775541147) to L3->L2->L1.
+        // Injecting ONLY into Eleanor L1 prevents duplicate Arena Master armor rows across L2..L6.
         public static readonly long[] EleanorStockTableGuids =
         {
-            2158456436930729744L,
-            1333443564544948874L,
-            114373307671387212L,
-            3395828812775541147L
+            2158456436930729744L
         };
 
-        // Inherited L2/L3 tables kept as explicit regression guard (must stay excluded from injection targets).
+        // Inherited L2/L3 and TownEconomy-chained Eleanor L4/L5/L6 tables kept as explicit regression guard
+        // (must stay excluded from injection targets).
         public static readonly long[] InheritedL2L3StockTableGuids =
         {
             2921205890940851996L,
             2001550883718706408L,
             3738671504455853270L,
-            1832707910838892569L
+            1832707910838892569L,
+            1333443564544948874L,
+            114373307671387212L,
+            3395828812775541147L
         };
 
         public static readonly long[] ArenaMasterArmorPieceGuids =
@@ -443,11 +446,25 @@ namespace PvpArena
             return detectedBuild == ExpectedSteamBuildId;
         }
 
+        public static bool ShouldBlockFfaZone(bool ffaEnabled, bool allowGallowsZone, long strategyGuid)
+        {
+            if (strategyGuid != SacramentGallowsFfaZoneStrategyGuid)
+                return false;
+            return !ffaEnabled || !allowGallowsZone;
+        }
+
         /// <summary>
         /// Every Harmony hook installed by NRFWPvpArena. Verified 1-to-1 by tools/PvpArenaHookAudit.
+        /// Note: DuelBalanceRuntimeAPI.GetEffectiveDuelParryCooldown (RVA 0x09DD2D0) is intentionally NOT hooked
+        /// because MSVC /OPT:ICF folds it with 81 unrelated methods (including UnityConverterInitializer).
+        /// Parry cooldown is written directly onto DuelArenaDirectorStrategyData.DuelParryCooldown instead.
         /// </summary>
         public static readonly HookSpec[] Hooks =
         {
+            new HookSpec(
+                "Il2CppQuantum.SystemSetup", "CreateSystems",
+                "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>",
+                new[] { "Il2CppQuantum.RuntimeConfig", "Il2CppQuantum.SimulationConfig" }, isStatic: true),
             new HookSpec(
                 "Il2CppQuantum.EndOfFrameSystem", "Update", "System.Void",
                 new[] { "Il2CppQuantum.Frame" }),
@@ -463,9 +480,6 @@ namespace PvpArena
             new HookSpec(
                 "Il2CppQuantum.DuelBalanceRuntimeAPI", "TryGetPvpDamageScalarOverride", "System.Boolean",
                 new[] { "Il2CppQuantum.Frame", "Il2CppPhoton.Deterministic.FP&" }, isStatic: true),
-            new HookSpec(
-                "Il2CppQuantum.DuelBalanceRuntimeAPI", "GetEffectiveDuelParryCooldown", "Il2CppPhoton.Deterministic.FP",
-                new[] { "Il2CppQuantum.Frame", "Il2CppPhoton.Deterministic.FP" }, isStatic: true),
             new HookSpec(
                 "Il2CppMoon.Forsaken.DuelUIHUD", "SetVisible", "System.Void",
                 new[] { "System.Boolean" }),

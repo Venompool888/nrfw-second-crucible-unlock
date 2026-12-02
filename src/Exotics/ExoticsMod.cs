@@ -31,7 +31,6 @@ namespace NRFWExotics
 
         private static HarmonyLib.Harmony _simHarmony;
         private static HarmonyLib.Harmony _textHarmony;
-        private static readonly Stopwatch MenuHookClock = new();
         private static volatile bool _worldSimSeen;
         private static bool _textHooksAttempted;
         private static bool _menuHookSkipLogged;
@@ -151,8 +150,8 @@ namespace NRFWExotics
             Flush();
         }
 
-        // Deferred main-menu UI/text hooks: installed once from main thread while still in the main menu
-        // before any simulation thread starts, avoiding startup JIT races with other mods.
+        // Deferred main-menu UI/text hooks: installed on the very first OnUpdate frame (after all plugins'
+        // OnLateInitializeMelon JIT preflights have finished, before any simulation world can start).
         private static void TryInstallDeferredTextHooks()
         {
             if (_textHooksAttempted) return;
@@ -161,14 +160,10 @@ namespace NRFWExotics
                 if (!_menuHookSkipLogged)
                 {
                     _menuHookSkipLogged = true;
-                    Write("deferred text hooks SKIPPED: world simulation started before main-menu window (" +
-                          ExoticsPolicy.MenuHookDelaySeconds + "s); ItemNameMsg patching still provides item titles");
+                    Write("deferred text hooks SKIPPED: world simulation started before first main-menu frame; ItemNameMsg patching still provides item titles");
                 }
                 return;
             }
-
-            if (!MenuHookClock.IsRunning) { MenuHookClock.Start(); return; }
-            if (MenuHookClock.Elapsed.TotalSeconds < ExoticsPolicy.MenuHookDelaySeconds) return;
 
             _textHooksAttempted = true;
             _textHarmony = new HarmonyLib.Harmony("NRFW.Exotics.Text");

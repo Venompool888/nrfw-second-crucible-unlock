@@ -155,10 +155,10 @@ var requiredApis = new (string Type, string Method, string Return, bool IsStatic
     ("Il2CppMoon.Forsaken.MatchmakingArenaResultsScreen", "get_AllowRematch", "System.Boolean", false, Array.Empty<string>()),
     ("UnityEngine.Application", "get_isFocused", "System.Boolean", true, Array.Empty<string>()),
     ("UnityEngine.GUI", "Box", "System.Void", true, new[] { "UnityEngine.Rect", "System.String" }),
-    ("UnityEngine.GUI", "Label", "System.Void", true, new[] { "UnityEngine.Rect", "System.String" }),
-    ("UnityEngine.GUI", "Button", "System.Boolean", true, new[] { "UnityEngine.Rect", "System.String" }),
-    ("UnityEngine.GUI", "Toggle", "System.Boolean", true, new[] { "UnityEngine.Rect", "System.Boolean", "System.String" }),
-    ("UnityEngine.GUI", "HorizontalSlider", "System.Single", true, new[] { "UnityEngine.Rect", "System.Single", "System.Single", "System.Single" })
+    ("UnityEngine.GUILayout", "Label", "System.Void", true, new[] { "System.String", "UnityEngine.GUILayoutOption[]" }),
+    ("UnityEngine.GUILayout", "Button", "System.Boolean", true, new[] { "System.String", "UnityEngine.GUILayoutOption[]" }),
+    ("UnityEngine.GUILayout", "Toggle", "System.Boolean", true, new[] { "System.Boolean", "System.String", "UnityEngine.GUILayoutOption[]" }),
+    ("UnityEngine.GUILayout", "HorizontalSlider", "System.Single", true, new[] { "System.Single", "System.Single", "System.Single", "UnityEngine.GUILayoutOption[]" })
 };
 
 foreach (var api in requiredApis)

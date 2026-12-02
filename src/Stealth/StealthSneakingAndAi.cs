@@ -16,8 +16,25 @@ namespace Stealth
         private static int _sidlingApplyLogs;
         private static int _wallTapLogs;
         private static int _aiAlertPatchedCount;
+        private static int _playerControllerCompIdx = -1;
         private static readonly HashSet<long> CheckedAiControllers = new();
         private static readonly Dictionary<long, long> OriginalGroupAlertRaw = new();
+
+        private static int ResolveCompIdx(ref int cached, string name)
+        {
+            if (cached > 0) return cached;
+            int idx = ComponentTypeId.GetComponentIndex(name);
+            if (idx > 0) cached = idx;
+            return idx;
+        }
+
+        private static unsafe T* TryGetCompPtr<T>(Frame f, EntityRef entity, ref int cachedIdx, string name) where T : unmanaged
+        {
+            if (f == null || !entity.IsValid) return null;
+            int idx = ResolveCompIdx(ref cachedIdx, name);
+            if (idx <= 0 || !f.Has(entity, idx)) return null;
+            return (T*)f.GetPointer(entity, idx);
+        }
 
         private static void ResetSneakingAndAiSession()
         {
@@ -35,8 +52,7 @@ namespace Stealth
             if (!_sidlingEnabled && !_autoSneakingEnabled) return;
             try
             {
-                if (!EntityRefExtensions.Has<PlayerControllerComponent>(__2, __0)) return;
-                var pcc = EntityRefExtensions.Get<PlayerControllerComponent>(__2, __0);
+                var pcc = TryGetCompPtr<PlayerControllerComponent>(__0, __2, ref _playerControllerCompIdx, "PlayerControllerComponent");
                 if (pcc == null) return;
 
                 int before = (int)pcc->PluginInstanceData.DebugFlags;

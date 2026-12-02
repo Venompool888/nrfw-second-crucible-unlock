@@ -119,8 +119,11 @@ namespace NRFWExotics
         internal static long PlagueWhipRuntimeActionSelectionGuid =>
             unchecked((long)((GuidSubspaceBase + (ulong)PlagueWhipRuntimeSlot * 0x10UL + 5UL) | 0xC000000000000000UL));
 
-        internal const double MenuHookDelaySeconds = 8.0;
+        internal const double MenuHookDelaySeconds = 0.0;
         internal const int ShelfSettleFrames = 90;
+
+        internal static bool ShouldCopyDonorList(int targetCount, int donorCount) =>
+            targetCount <= 0 && donorCount > 0;
 
         // ---- Verified IL2CPP enum values (public 22928553) ------------------------------------
         internal const int HandTypeOneHandedMelee = 1;

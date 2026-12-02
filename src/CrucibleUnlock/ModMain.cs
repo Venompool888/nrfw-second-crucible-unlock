@@ -120,9 +120,9 @@ namespace CrucibleUnlock
             _enableFifthTrial = category.CreateEntry("enable_fifth_trial", true,
                 "解锁第五试炼 BossHorde（7-Boss 车轮战）", "运行期解锁第五尊雕像并启用 BossHorde 波次诊断与可重复游玩保护；重启生效");
             _enableKeepersCoordinator = category.CreateEntry("enable_keepers_coordinator", false,
-                "启用守誓者 3-Boss 协同战（Keepers）", "动态注册 KeepersBossAiCoordinatorData（BossBattleType=110），不影响第三试炼 7 房双怪平衡；重启生效");
+                "[考古/占位] 守誓者 3-Boss 协同器注册 (Keepers)", "[考古/占位] 仅动态注册 KeepersBossAiCoordinatorData (BossBattleType=110) 并核验依赖，当前尚未接入实际遭遇战；重启生效");
             _enableBountyElitesExpansion = category.CreateEntry("enable_bounty_elites_expansion", false,
-                "启用冥使/血红悬赏精英扩展核验", "核验并允许在第五试炼扩展中引用冥使（ReaperHammer）与血红（TheRedKnife）元数据；重启生效");
+                "[考古/占位] 冥使/血红悬赏精英元数据核验", "[考古/占位] 仅核验冥使 (ReaperHammer) 与血红 (TheRedKnife) QDB 资产完整性，当前尚未注入刷怪表；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");

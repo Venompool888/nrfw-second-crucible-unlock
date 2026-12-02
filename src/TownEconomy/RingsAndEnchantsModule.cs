@@ -47,6 +47,7 @@ namespace TownEconomy
                     LogError("enchant:" + spec.Key, e);
                 }
             }
+            _enchantsAppliedCount = applied;
             Write("enchants summary: enabled=" + applied + "/" + TownEconomyPolicy.UnreferencedEnchantSpecs.Length + " skipped=" + skipped);
         }
 
@@ -113,6 +114,7 @@ namespace TownEconomy
                     LogError("ring:" + spec.Key, e);
                 }
             }
+            _ringsAppliedCount = applied;
             Write("rings definitions summary: restored=" + applied + "/" + TownEconomyPolicy.UnreleasedRingSpecs.Length + " skipped=" + skipped);
         }
 

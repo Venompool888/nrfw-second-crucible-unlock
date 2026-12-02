@@ -61,7 +61,7 @@ namespace NRFWWeapons
         internal const long ExpectedQdbBytes = 553621468L;
 
         internal const ulong GuidSubspaceBase = 0x0000543034390000UL;
-        internal const double MenuHookDelaySeconds = 8.0;
+        internal const double MenuHookDelaySeconds = 0.0;
         internal const int GrantSettleFrames = 90;
         internal const int GrantedWeaponRarity = 0; // ItemRarity.White
 

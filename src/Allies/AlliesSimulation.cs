@@ -88,6 +88,8 @@ namespace Allies
         private static int _pawnIdx = -1;
         private static int _projectileIdx = -1;
         private static int _cascadeIdx = -1;
+        private static int _healthAmountOffset = -1;
+        private static bool _healthOffsetValid;
 
         private static int _lastBrawlScanFrame;
         private static int _lastFollowTickFrame;
@@ -204,9 +206,36 @@ namespace Allies
                 _pawnIdx = ComponentTypeId.GetComponentIndex("PawnComponent");
                 _projectileIdx = ComponentTypeId.GetComponentIndex("ProjectileComponent");
                 _cascadeIdx = ComponentTypeId.GetComponentIndex("CascadeInstanceComponent");
+                _healthAmountOffset = -1;
+                _healthOffsetValid = false;
+                try
+                {
+                    IntPtr healthClass = Il2CppInterop.Runtime.Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
+                    IntPtr fAmount = healthClass != IntPtr.Zero
+                        ? Il2CppInterop.Runtime.IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_amount")
+                        : IntPtr.Zero;
+                    if (fAmount != IntPtr.Zero)
+                    {
+                        int off = checked((int)Il2CppInterop.Runtime.IL2CPP.il2cpp_field_get_offset(fAmount)) - 2 * IntPtr.Size;
+                        if (off == 0x10)
+                        {
+                            _healthAmountOffset = off;
+                            _healthOffsetValid = true;
+                        }
+                        else
+                        {
+                            Write("health m_amount offset mismatch: got 0x" + off.ToString("X") + " (expected 0x10); disabling raw HP read");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Write("health m_amount offset resolve failed: " + ex.GetType().Name + ": " + ex.Message);
+                }
+
                 _componentIndicesResolved = (_teamIdx > 0 && _transformIdx > 0) ? 1 : -1;
                 Write(FormattableString.Invariant(
-                    $"component indices hero={_heroIdx} team={_teamIdx} transform={_transformIdx} nav={_navTrackerIdx} path={_pathFollowingIdx} dmg={_damageResolverIdx} hp={_healthIdx} npc={_npcIdx} pawn={_pawnIdx}"));
+                    $"component indices hero={_heroIdx} team={_teamIdx} transform={_transformIdx} nav={_navTrackerIdx} path={_pathFollowingIdx} dmg={_damageResolverIdx} hp={_healthIdx} hpOffValid={_healthOffsetValid} npc={_npcIdx} pawn={_pawnIdx}"));
             }
             catch (Exception e)
             {
@@ -281,13 +310,12 @@ namespace Allies
         {
             if (!entity.IsValid || !EntityRefExtensions.ExistsAndNotPendingDestruction(entity, f))
                 return false;
-            if (_healthIdx > 0 && f.Has(entity, _healthIdx))
+            if (_healthOffsetValid && _healthIdx > 0 && f.Has(entity, _healthIdx))
             {
                 byte* hp = (byte*)f.GetPointer(entity, _healthIdx);
                 if (hp != null)
                 {
-                    // Public 22928553: HealthComponent.Amount (FP) lives at offset 0x10.
-                    long amountRaw = *(long*)(hp + 0x10);
+                    long amountRaw = *(long*)(hp + _healthAmountOffset);
                     if (amountRaw <= 0) return false;
                 }
             }

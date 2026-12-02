@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <!-- Pure managed unit tests for ExcavationHub: zero loader, game, Unity, or interop DLL references. -->
+  <ItemGroup>
+    <Compile Include="../../src/ExcavationHub/PublicBuildGate.cs" Link="PublicBuildGate.cs" />
+    <Compile Include="../../src/ExcavationHub/HubPolicy.cs" Link="HubPolicy.cs" />
+    <Compile Include="../../src/ExcavationHub/ArchaeologyCodexData.cs" Link="ArchaeologyCodexData.cs" />
+    <Compile Include="../../src/ExcavationHub/HubBridgeRegistry.cs" Link="HubBridgeRegistry.cs" />
+  </ItemGroup>
+</Project>

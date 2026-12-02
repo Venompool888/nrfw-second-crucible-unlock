@@ -268,6 +268,13 @@ namespace ThirdPerson
         public const float MaxMouseSensitivityLimit = 20.0f;
 
         public const float CinematicBlockThreshold = 0.05f;
+        public const int VkShift = 0x10;
+        public const int VkControl = 0x11;
+        public const int VkAlt = 0x12;
+
+        // Direct quick-key (F7) must never fire on modifier chords such as Ctrl+F7 (Allies).
+        public static bool IsBareHotkeyPressed(bool keyDown, bool ctrlDown, bool altDown, bool shiftDown) =>
+            keyDown && !ctrlDown && !altDown && !shiftDown;
 
         public static readonly string[] DefaultCollisionLayerNames =
         {

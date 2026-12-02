@@ -118,14 +118,17 @@ internal static class Program
         allCoreGuids.AddRange(PvpArenaPolicy.SacramentArmorerStockTableGuids);
         allCoreGuids.AddRange(PvpArenaPolicy.EleanorStockTableGuids);
 
-        Assert(PvpArenaPolicy.AreAllDistinctPositiveGuids(allCoreGuids), "all 19 configured GUIDs are positive and unique");
+        Assert(PvpArenaPolicy.AreAllDistinctPositiveGuids(allCoreGuids), "all 16 configured GUIDs are positive and unique");
         Assert(PvpArenaPolicy.ArenaMasterArmorPieceGuids.Length == 2, "Arena Master armor set has 2 non-zero pieces (Body + Pants)");
         Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Armorer).Length == 4, "Armorer resolves 4 independent root stock tables (L1/L4/L5/L6)");
-        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Eleanor).Length == 4, "Eleanor resolves 4 independent root stock tables (L1/L4/L5/L6)");
+        Assert(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Eleanor).Length == 1, "Eleanor resolves L1 root stock table only (avoids TownEconomy L4-L6 chain duplicates)");
         var bothTables = new HashSet<long>(PvpArenaPolicy.ResolveVendorStockTables(ArenaVendorTarget.Both));
-        Assert(bothTables.Count == 8, "Both target resolves 8 distinct root stock tables");
+        Assert(bothTables.Count == 5, "Both target resolves 5 distinct root stock tables");
         foreach (long inherited in PvpArenaPolicy.InheritedL2L3StockTableGuids)
-            Assert(!bothTables.Contains(inherited), "inherited L2/L3 table " + inherited + " excluded to prevent duplicate vendor rows");
+            Assert(!bothTables.Contains(inherited), "inherited L2/L3 and Eleanor L4-L6 table " + inherited + " excluded to prevent duplicate vendor rows");
+        Assert(PvpArenaPolicy.ShouldBlockFfaZone(false, true, PvpArenaPolicy.SacramentGallowsFfaZoneStrategyGuid), "Gallows FFA blocked when FFA disabled");
+        Assert(!PvpArenaPolicy.ShouldBlockFfaZone(true, true, PvpArenaPolicy.SacramentGallowsFfaZoneStrategyGuid), "Gallows FFA allowed when FFA+zone enabled");
+        Assert(!PvpArenaPolicy.ShouldBlockFfaZone(false, false, 999999L), "non-Gallows FFA strategy is never blocked");
         Assert(PvpArenaPolicy.ParseVendorTarget("Eleanor") == ArenaVendorTarget.Eleanor, "parse Eleanor target");
         Assert(PvpArenaPolicy.ParseVendorTarget("MiraAndMeri") == ArenaVendorTarget.Armorer, "parse MiraAndMeri alias");
         Assert(PvpArenaPolicy.ParseVendorTarget("garbage") == ArenaVendorTarget.Armorer, "unknown vendor target falls back to Armorer");
@@ -218,14 +221,22 @@ internal static class Program
         Assert(PvpArenaPolicy.Hooks.Length == 13, "expected 13 registered Harmony hooks");
         var seen = new HashSet<string>();
         bool allValid = true;
+        bool hasCreateSystems = false;
+        bool hasIcfParryHook = false;
         foreach (var h in PvpArenaPolicy.Hooks)
         {
             if (string.IsNullOrWhiteSpace(h.Type) || string.IsNullOrWhiteSpace(h.Method) || string.IsNullOrWhiteSpace(h.Return) || h.Args == null)
                 allValid = false;
+            if (h.Type == "Il2CppQuantum.SystemSetup" && h.Method == "CreateSystems")
+                hasCreateSystems = true;
+            if (h.Method == "GetEffectiveDuelParryCooldown")
+                hasIcfParryHook = true;
             string key = h.Type + "::" + h.Method + "(" + string.Join(",", h.Args) + ")";
             if (!seen.Add(key))
                 allValid = false;
         }
         Assert(allValid, "all hook descriptors are non-empty and unique");
+        Assert(hasCreateSystems, "SystemSetup.CreateSystems hook registered for clean world-reload reset");
+        Assert(!hasIcfParryHook, "ICF-folded GetEffectiveDuelParryCooldown (0x09DD2D0) must NEVER be hooked");
     }
 }
