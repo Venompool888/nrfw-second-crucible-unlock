@@ -8,7 +8,8 @@
 #   Only the conflict blocks may be replaced.
 # - After every merge, check that the ticket's added lines actually reached the result.
 
-$script:NrfwVersionPattern = '\d+\.\d+\.\d+-(?:combo\.\d{8}-\d+|t\d{3}\.\d+)'
+# Only normalise a bare release number inside the project's <Version> element, not arbitrary data.
+$script:NrfwVersionPattern = '(?<=<Version>)\d+\.\d+\.\d+(?=</Version>)|\d+\.\d+\.\d+-(?:combo\.\d{8}-\d+|t\d{3,}\.\d+)'
 # Markers only count at the start of a line, as git writes them.
 $script:NrfwConflictBlock = '(?ms)^<<<<<<< [^\r\n]*\r?\n(.*?)(?:^\|\|\|\|\|\|\| [^\r\n]*\r?\n.*?)?^=======\r?\n(.*?)^>>>>>>> [^\r\n]*(?:\r?\n|\z)'
 $script:NrfwStrictUtf8 = [Text.UTF8Encoding]::new($false, $true)
@@ -63,6 +64,28 @@ function Resolve-NrfwVersionOnlyConflicts {
         $resolved += $file
     }
     [pscustomobject]@{ Resolved = $resolved; Remaining = $remaining }
+}
+
+# Public combo builds derive their suffix from the branch, even when an old csproj merged cleanly.
+function Reset-NrfwPluginVersions([string]$Root) {
+    $changed = foreach ($file in (Invoke-NrfwGit $Root @('ls-files','--','src/*.csproj')).Lines) {
+        $path = Join-Path $Root $file
+        $project = [Xml.XmlDocument]::new()
+        $project.PreserveWhitespace = $true
+        $project.Load($path)
+        $edited = $false
+        foreach ($version in $project.SelectNodes('/Project/PropertyGroup/Version')) {
+            if ($version.InnerText -match '^(\d+\.\d+\.\d+)-\S+$') {
+                $version.InnerText = $Matches[1]
+                $edited = $true
+            }
+        }
+        if ($edited) { $project.Save($path); $file }
+    }
+    if ($changed) {
+        Invoke-NrfwGit $Root (@('commit','--only','-m','combo: normalize plugin versions','--') + @($changed)) | Out-Null
+        Write-Host 'Normalized public combo plugin versions in a separate commit.'
+    }
 }
 
 # For merge commit $Merge: every line the merged-in side (second parent) added relative to the merge base

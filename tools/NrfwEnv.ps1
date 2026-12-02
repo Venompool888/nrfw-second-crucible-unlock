@@ -6,7 +6,7 @@
 # sessions keep an old, bloated PATH even after the user PATH was trimmed.
 
 $script:NrfwEnvNames = @('PATH', 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH', 'DOTNET_CLI_TELEMETRY_OPTOUT', 'DOTNET_NOLOGO',
-    'DOTNET_SKIP_FIRST_TIME_EXPERIENCE', 'DOTNET_CLI_HOME', 'NUGET_PACKAGES', 'TEMP', 'TMP', 'NRFW_METHOD_DB')
+    'DOTNET_SKIP_FIRST_TIME_EXPERIENCE', 'DOTNET_GENERATE_ASPNET_CERTIFICATE', 'DOTNET_CLI_HOME', 'NUGET_PACKAGES', 'TEMP', 'TMP', 'NRFW_METHOD_DB')
 
 function Get-NrfwShortPath {
     [CmdletBinding()]
@@ -18,6 +18,7 @@ function Get-NrfwShortPath {
     foreach ($tool in 'git', 'pwsh', 'gh') {
         $cmd = Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($cmd) { $dirs.Add((Split-Path -Parent $cmd.Source)) }
+        elseif ($tool -eq 'git') { Write-Warning 'Git not found on PATH; public builds will use the -dev fallback.' }
     }
     foreach ($d in $Extra) { if ($d) { $dirs.Add($d) } }
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -26,12 +27,26 @@ function Get-NrfwShortPath {
 
 function Resolve-NrfwDotnet {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Root)
+    param([Parameter(Mandatory)][string]$Root, [string]$Dotnet)
+    if ($Dotnet) { return (Get-Command $Dotnet -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
     $local = Join-Path $Root '.dotnet/dotnet.exe'
     if (Test-Path -LiteralPath $local -PathType Leaf) { return (Resolve-Path -LiteralPath $local).Path }
     $cmd = Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { return $cmd.Source }
     throw "dotnet not found: expected $local (worktree junction to the main checkout's .dotnet) or dotnet on PATH."
+}
+
+function Resolve-NrfwPython {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Root, [string]$Python)
+    if ($Python) { return (Get-Command $Python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
+    $local = Join-Path $Root '../item-db/.venv/Scripts/python.exe'
+    if (Test-Path -LiteralPath $local -PathType Leaf) { return (Resolve-Path -LiteralPath $local).Path }
+    foreach ($name in 'python','py') {
+        $cmd = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { return $cmd.Source }
+    }
+    throw "Python not found: expected $local or python/py on PATH."
 }
 
 # Offline MethodAddressToToken.db for the ICF audit. Order: $env:NRFW_METHOD_DB, the per-machine
@@ -67,14 +82,15 @@ function Restore-NrfwEnvironment([Parameter(Mandatory)][hashtable]$Saved) {
 # Returns the dotnet path.
 function Set-NrfwBuildEnvironment {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Root, [switch]$IsolateDotnetHome)
-    $dotnet = Resolve-NrfwDotnet -Root $Root
+    param([Parameter(Mandatory)][string]$Root, [switch]$IsolateDotnetHome, [string]$Dotnet)
+    $dotnet = Resolve-NrfwDotnet -Root $Root -Dotnet $Dotnet
     $env:PATH = Get-NrfwShortPath -Extra @(Split-Path -Parent $dotnet)
     $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_NOLOGO = '1'
     $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
     if ($IsolateDotnetHome) {
+        $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
         $env:DOTNET_CLI_HOME = Join-Path $Root '.dotnet-home'
         $env:NUGET_PACKAGES = Join-Path $Root '.nuget'
         $env:TEMP = Join-Path $Root '.tmp'

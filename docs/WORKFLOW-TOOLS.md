@@ -1,6 +1,6 @@
 # 协调会话工作流工具与审查红旗清单（T-122）
 
-本页收录 2026-12-03 挖掘线夜间协调中反复使用、并经过验证的做法。完整流程仍以 [开发流程](DEVELOPMENT-PROCESS.md) 为准。版本串冲突的根治由 T-121 负责（`Directory.Build.props` 按分支生成后缀）；本页的合测合并脚本在根治前兜底，挖掘线也可以用。
+本页收录 2026-12-03 挖掘线夜间协调中反复使用、并经过验证的做法。完整流程仍以 [开发流程](DEVELOPMENT-PROCESS.md) 为准。公开线已由 `Directory.Build.props` 按分支生成版本后缀，不再为测试号修改 csproj。合测脚本仍兼容旧工单分支和挖掘线；旧测试号与合测侧纯 `<Version>` 冲突时取合测侧，保留同文件其余已合并的改动。
 
 所有工具只读本地游戏文件或完全不碰游戏：不安装、不启动游戏、不计算哈希。
 
@@ -8,13 +8,19 @@
 
 | 工具 | 做什么 | 谁用 |
 |---|---|---|
+| `tools/new-ticket.ps1 -Title '标题' -Line tooling -Labels 'task','P1','待审批' -BodyFile './issue.md'` | 从主检出跨线取号：锁内查全部 issue、建单、输出编号与链接并复查。复查断网时按链接人工核对，不要重新建单 | 建单人 |
 | `tools/nrfw-verify-plugin.ps1 -Root <worktree> -Plugin <插件> [-Tests …] [-Audits …]` | 单插件快速验证：Release 构建、测试项目、PE 钩子审计、ICF 审计。默认按约定找 `tests/<插件>Tests` 和 `tools/<插件>HookAudit`；名字不同的（例如公开线 CrucibleUnlock 的 `RuntimePolicyTests`、`BowgunHookAudit`）用 `-Tests`、`-Audits` 指定。成功时最后一行是 `VERIFY-ONE PASS: <插件> (…)`，括号里写明每一步跑了几个，没有的写 none | 所有 agent 改代码时自测 |
 | `tools/nrfw-verify-full.ps1 -Root <worktree>` | 用短 PATH 和离线方法库跑分支自己的全量门禁。按分支所属的线选：`x/*`、`combo/excavation-*`、`excavation` 跑 `verify-excavation.ps1`，其余跑 `verify-local.ps1`；该有的门禁脚本缺失直接报错，不会退而求其次 | 合入前、装合测包前 |
 | `tools/nrfw-combo-merge.ps1 -Root <合测 worktree> -Source <分支>` | 把工单分支合进 `combo/*`：只把两边仅差版本串的冲突块解决为合测侧（大小写敏感、逐块，块里必须有版本串），其余冲突留下；合并后做完整性核对。拒绝跨线来源（`t/*` 进挖掘合测包，或 `x/*` 进公开合测包）、拒绝在有未提交或未跟踪文件时合并；来源已合过时报告「已包含」 | 协调会话组合测包 |
 | `tools/nrfw-combo-merge.ps1 -Root <合测 worktree> -Check <合并提交> [-Against HEAD]` | 只做完整性核对：对方分支相对合并基新增的行（版本串归一化后比较，按出现次数），是否都出现在合并结果里。整合修复是合并之后另外提交的，用 `-Against HEAD` 和最新提交比较 | 手工或小弟解完冲突后 |
 | `tools/nrfw-finish-ticket.ps1 -Root <worktree> -Title "T-xxx: …" -Summary "…"` | 收尾：暂存常规源码目录、提交、隐私扫描、推送、开 PR 或在已开 PR 下留言、issue 标签 进行中→待合入。工单号取自分支名，issue 号按标题查；手工传的 `-Issue` 也会核对它确实是该工单的 issue，不是 PR。隐私扫描覆盖新提交的作者和提交者、合并基以来的全部改动（含合并解冲突）、要发出的 PR 文本；**有命中就不推送**，人工确认不是隐私后才加 `-AllowPrivacyHits`。PR 操作失败不会改标签 | 只限协调会话；小弟只交 worktree，不提交 |
 | `tools/MetaQuery`（`dotnet run --project tools/MetaQuery -c Release -- vendor/generated <类型正则> [成员正则]`） | 只读查询互操作元数据：类型、基类、字段偏移、方法签名。只读 PE 元数据，不加载、不执行程序集 | 写钩子、审查互操作写法时 |
-| `tools/NrfwEnv.ps1` | 共用助手：`Get-NrfwShortPath`、`Resolve-NrfwDotnet`、`Resolve-NrfwMethodDb`、`Set-NrfwBuildEnvironment` | 被上面的脚本和 `nrfw-install.ps1` 使用 |
+| `tools/NrfwEnv.ps1` | 共用助手：`Get-NrfwShortPath`、`Resolve-NrfwDotnet`、`Resolve-NrfwPython`、`Resolve-NrfwMethodDb`、`Set-NrfwBuildEnvironment` | 被上面的脚本和 `nrfw-install.ps1` 使用 |
+
+### 公开线版本与看板守卫（T-121）
+
+- csproj 只维护纯 `X.Y.Z`。`main` 原样发布；`t/T-NNN-*` 加 `-tNNN.r`（`r` 为相对 `origin/main` merge-base 的领先提交数，无远端引用则用本地 `main`）；`combo/public-YYYYMMDD-n` 加 `-combo.YYYYMMDD-n`。其他分支或 Git 信息不可用时加 `-dev`；旧项目已有后缀则原样保留。
+- `verify-local.ps1` 以本线 merge-base 的 `docs/tickets/BOARD.md` 为准：带 `nrfw:github-board` 标记时，工单分支不得改写或删除该文件。主干和 `combo/*` 不受此限制；无 Git 或缺少主干历史时告警并跳过守卫。
 
 ### 短 PATH 与 unknown 提交号
 
@@ -33,7 +39,7 @@ ICF 审计需要公测 22928553 的 `MethodAddressToToken.db`。查找顺序：�
 
 1. 合测分支先保持干净（没有未提交改动）。
 2. 每个工单分支依次运行 `nrfw-combo-merge.ps1 -Source origin/<分支>`。
-   - 退出码 0：已合并，完整性核对通过。
+   - 退出码 0：已合并且完整性核对通过，或来源已包含。公开合测包在合并后还会检查所有插件 csproj，即使没有冲突也会去掉旧测试后缀；只有发生改动才追加 `combo: normalize plugin versions`。挖掘包保留手写版本。若手工解决冲突或用了 `-NoCommit`，先提交合并，再用同一 `-Source` 重跑以归一版本，用 `-Check <合并提交> -Against HEAD` 核对。
    - 退出码 2：留有真正的代码冲突，merge 停在进行中。人工或小弟逐块解决（两边行为都保留；对方的新钩子或回调也要带上合测侧已有的退出守卫等约定），提交后运行 `-Check <提交>`。
    - 退出码 3：核对发现对方新增的行不在结果里。逐条看：可能是整合时合理的改写（例如守卫放进了重构后的结构、接口改了签名、一行拆成多行），也可能是被丢掉的代码。大量整合的合并（例如一次解 100 个冲突）会列出不少待查行，这是预期的。少于 8 个字符的行（如 `return;`）不检查，所以「完整」是很强的证据，但不是绝对保证。
 3. **不要用 `git checkout --ours/--theirs <文件>` 解决「只差版本串」的冲突。** 它会取整个文件的一边，同一文件里对方已干净合并的改动也一起丢掉。2026-12-03 就因此丢过 T-091 的 `DuelHudLogPolicy` 和 T-087 的伪实机测试入口。

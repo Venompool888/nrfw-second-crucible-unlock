@@ -102,15 +102,23 @@ try {
     $probe = Join-Path $root 'build probe'
     Put "$probe/src/Probe.csproj" '<Project />'
     Put "$probe/src/bin/Release/Probe.dll" 'fixture output'
-    Put "$probe/shim/dotnet.cmd" "@set PATH>child-path.txt`r`n@set DOTNET_ADD_GLOBAL_TOOLS_TO_PATH>child-tools.txt`r`n@if exist fail-build exit /b 1`r`n@exit /b 0"
+    Put "$probe/shim/dotnet.cmd" '@echo off
+if "%1"=="nested" (echo %~f0>nested-sdk.txt & exit /b 0)
+set PATH>child-path.txt
+set DOTNET_ADD_GLOBAL_TOOLS_TO_PATH>child-tools.txt
+if exist fail-build exit /b 1
+call dotnet nested
+exit /b %errorlevel%'
     $callerPath = $env:PATH
     $callerTools = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
     try {
         $env:PATH = (Join-Path $probe shim) + ';' + $callerPath
         $probePath = $env:PATH
         $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'true'
+        $expectedPath = Get-NrfwShortPath -Extra (Join-Path $probe shim)
         Build-NrfwPlugins $probe | Out-Null
-        Assert ((Get-Content "$probe/child-path.txt") -contains "PATH=$shortPath" -and (Get-Content "$probe/child-tools.txt") -eq 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false') 'build child receives only short PATH and disables global tools'
+        Assert ((Get-Content "$probe/nested-sdk.txt").Trim() -eq (Join-Path $probe 'shim/dotnet.cmd')) 'nested task finds the selected SDK by name'
+        Assert ((Get-Content "$probe/child-path.txt") -contains "PATH=$expectedPath" -and (Get-Content "$probe/child-tools.txt") -eq 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false') 'build child receives only short PATH and disables global tools'
         Assert ($env:PATH -ceq $probePath -and $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH -ceq 'true') 'successful build restores caller environment'
         Put "$probe/fail-build" ''
         Reject { Build-NrfwPlugins $probe } 'Build failed'
@@ -221,7 +229,7 @@ try {
         Assert ((Get-NrfwManifest public 't/T-021-test' '' -AllowDirty).dirty) 'post-build change is recorded with -AllowDirty'
     }
 
-    Assert (((Get-NrfwTickets 'combo/t041-t062-t063' @('T-012: sample', 'T-041: duplicate')) -join ',') -eq 'T-012,T-041,T-062,T-063') 'legacy combo and commit titles'
+    Assert (((Get-NrfwTickets 'combo/t041-t062-t1063' @('T-1012: sample', 'T-041: duplicate')) -join ',') -eq 'T-041,T-062,T-1012,T-1063') 'legacy combo and commit titles'
     Assert (((Get-NrfwTickets 'combo/20261202-1' @('T-066: sample and T-021')) -join ',') -eq 'T-021,T-066') 'dated combo uses only commit titles'
     Assert (Test-NrfwGameRunning $public @([pscustomobject]@{ Path = "$public/bin/game.exe" })) 'process under target'
     Assert (Test-NrfwGameRunning $public @([pscustomobject]@{ Path = $null })) 'unknown process path blocks'

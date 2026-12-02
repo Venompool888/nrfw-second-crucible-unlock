@@ -316,10 +316,10 @@ function Invoke-NrfwGit([string]$Repo, [string[]]$Arguments) {
 
 function Get-NrfwTickets([string]$Source, [string[]]$Titles) {
     $tickets = foreach ($title in $Titles) {
-        foreach ($m in [regex]::Matches($title, 'T-\d{3}(?!\d)')) { $m.Value }
+        foreach ($m in [regex]::Matches($title, 'T-\d{3,}(?!\d)')) { $m.Value }
     }
-    if ($Source -match '^combo/t\d{3}(?:-t\d{3})+$') {
-        $tickets += foreach ($m in [regex]::Matches($Source, 't(\d{3})')) { 'T-' + $m.Groups[1].Value }
+    if ($Source -match '^combo/t\d{3,}(?:-t\d{3,})+$') {
+        $tickets += foreach ($m in [regex]::Matches($Source, 't(\d{3,})')) { 'T-' + $m.Groups[1].Value }
     }
     $tickets | Sort-Object -Unique
 }
@@ -365,7 +365,7 @@ function Build-NrfwPlugins([string]$Worktree) {
     $oldGlobalTools = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
     Push-Location -LiteralPath $Worktree
     try {
-        $env:PATH = Get-NrfwShortPath
+        $env:PATH = Get-NrfwShortPath -Extra (Split-Path -Parent $dotnet)
         $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
         foreach ($project in Get-ChildItem -LiteralPath (Join-Path $Worktree 'src') -Recurse -Filter '*.csproj' -File) {
             if ($project.DirectoryName -match '[/\\](?:bin|obj)[/\\]') { continue }
