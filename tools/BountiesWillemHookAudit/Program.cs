@@ -42,6 +42,7 @@ var requiredFields = new[]
     (Type: Q + "HeroComponent", Field: "RestedBonusData", FieldType: Q + "AssetRefRestedBonusData", Offset: BountiesWillemPolicy.HeroRestedBonusDataOffset),
     (Type: Q + "NpcAttachmentComponent", Field: "InteractionController", FieldType: Q + "InteractionControllerDataRef", Offset: BountiesWillemPolicy.NpcAttachmentInteractionControllerOffset),
     (Type: Q + "NpcAttachmentComponent", Field: "NpcData", FieldType: Q + "NpcDataRef", Offset: BountiesWillemPolicy.NpcAttachmentNpcDataOffset),
+    (Type: Q + "HumanoidEnemyComponent", Field: "OffHandItem", FieldType: Q + "AssetRefEnemyWeaponData", Offset: 0x18),
     (Type: Q + "HouseItemComponent", Field: "HouseData", FieldType: Q + "AssetRefHouseData", Offset: 0x00),
     (Type: Q + "ComfortAPI+ComfortCalculationResult", Field: "BaseScore", FieldType: "System.Int32", Offset: 0x00),
     (Type: Q + "ComfortAPI+ComfortCalculationResult", Field: "CategoryVarietyBonus", FieldType: "System.Int32", Offset: 0x04),
@@ -209,6 +210,13 @@ var requiredApis = new[]
     (Q + "SpawningAPI", "AddDespawnOnCulledComponent", "Void", true, new[] { Frame, Entity }),
     (Q + "StreamingAPI", "FindScopeEntityForChunkContainingEntity", Entity, true, new[] { Frame, Entity }),
     (Q + "IntegrationAPI", "GetRootIntegrationGroup", Entity, true, new[] { Frame }),
+    ("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false, Array.Empty<string>()),
+    (Frame, "GetPlayerHero", Entity, false, new[] { Q + "PlayerRef" }),
+    (Q + "PlayerRef", "op_Implicit", Q + "PlayerRef", true, new[] { "System.Int32" }),
+    (Q + "InteractionControllerDataRef", "get_IsDefault", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "Core.FrameBase", "GetDataBuffer", Q + "ComponentDataBuffer*", false, new[] { "System.Int32" }),
+    (Q + "ComponentDataBuffer", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    (Q + "ComponentDataBuffer", "GetEntityRefByIndex", Entity, false, new[] { "System.Int32" }),
     (Q + "InventoryAPI", "AddGold", "System.Int32", true, new[] { Frame, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean" }),
     (Q + "ComfortAPI", "CalculateHouseComfort", Q + "ComfortAPI+ComfortCalculationResult", true, new[] { Frame, Q + "AssetRefHouseData", Q + "ComfortConfigData" }),
     (Q + "ComfortAPI", "GetComfortGrade", Q + "ComfortGradeData", true, new[] { Frame, "System.Int32", Q + "ComfortConfigData" }),
@@ -291,6 +299,7 @@ if (File.Exists(pluginDll))
     int scannedInteropCalls = 0;
     var foundStubs = new List<string>();
     var unresolvedInterop = new List<string>();
+    bool worldScan = false, sharedAiWrite = false;
     bool usesTryGetPointer = false;
     bool usesCryptoHash = false;
     bool callsFindScopeEntity = false;
@@ -304,6 +313,8 @@ if (File.Exists(pluginDll))
         string targetType = ResolveMemberParent(pr, provider, mr.Parent, out string scopeAsm, out bool isGenericParent);
         string methodName = pr.GetString(mr.Name);
 
+        if (methodName == "GetAllEntityRefs") worldScan = true;
+        if (targetType == Q + "HumanoidEnemyAiControllerData" && methodName == "set_OffHandItem") sharedAiWrite = true;
         if (methodName == "TryGetPointer") usesTryGetPointer = true;
         if (targetType == Q + "StreamingAPI" && methodName == "FindScopeEntityForChunkContainingEntity") callsFindScopeEntity = true;
         if (targetType == Q + "IntegrationAPI" && methodName == "GetRootIntegrationGroup") callsRootIntegrationGroup = true;
@@ -339,6 +350,7 @@ if (File.Exists(pluginDll))
             hasGenericQuantumHealthCall = true;
     }
 
+    Check(!worldScan && !sharedAiWrite, "no full entity scan or shared AI offhand write in compiled plugin");
     Check(!usesTryGetPointer, "compiled plugin never calls IL2CPP-unsafe Frame.TryGetPointer");
     Check(!hasGenericQuantumHealthCall, "compiled plugin has zero generic MethodSpec calls over HealthComponent");
     Check(callsFindScopeEntity && callsRootIntegrationGroup,

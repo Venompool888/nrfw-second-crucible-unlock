@@ -39,6 +39,7 @@
 | [T-097](T-097.md) | #165 | excavation | NRFWStealth | 二次进世界附件隔离、模拟帧防护与领取身份重验 |
 | [T-099](T-099.md) | #167 | excavation | WorldEvents | 世界导演线程、会话与热钩健壮性修复 |
 | [T-102](T-102.md) | [#172](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/172) | excavation | Allies / Shared | 佣兵生命周期与进程期伤害转发 |
+| [T-103](T-103.md) | #173 | excavation | BountiesWillem | 悬赏结算、临时实体、展示与生命周期修复 |
 
 ## 搁置（1）
 
