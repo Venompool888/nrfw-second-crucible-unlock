@@ -15,9 +15,13 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Icons\*.png" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
     <Compile Include="../Shared/SelectionSlotPolicy.cs" Link="SelectionSlotPolicy.cs" />
     <Compile Include="../Shared/SelectionMapWriter.cs" Link="SelectionMapWriter.cs" />
+    <Reference Include="UnityEngine.ImageConversionModule" Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')"><HintPath>../../vendor/generated/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime"><HintPath>../../vendor/generated/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
