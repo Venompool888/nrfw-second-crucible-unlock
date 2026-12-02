@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework><OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);NETSDK1138;CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Farming/*.cs" Exclude="../../src/Farming/FarmingTools.cs;../../src/Farming/FarmingBuildGuard.cs;../../src/Farming/ExcavationHubBridge.cs" />
+    <Compile Include="../../src/Shared/ArmamentPublication.cs;../../src/Shared/ViewOwnership.cs;../../src/Shared/FrameWriteGate.cs" />
+  </ItemGroup>
+</Project>

@@ -151,7 +151,9 @@ var requiredApis = new (string Type, string Method, string Return, bool Static, 
     ("Il2Cpp.FarmableCropView", "Harvest", "System.Void", false, Array.Empty<string>()),
 };
 
-foreach (var api in requiredApis)
+string FullyQualified(string t) => t.StartsWith("Il2Cpp", StringComparison.Ordinal) || (t.StartsWith("System.", StringComparison.Ordinal) || t.StartsWith('!')) ? t : Q + t;
+foreach (var api in requiredApis.Concat(FarmingPolicy.RuntimeCalls.Select(c =>
+    (Type: FullyQualified(c.Type), Method: c.Name, Return: FullyQualified(c.Result), c.Static, Args: c.Args.Select(FullyQualified).ToArray()))))
 {
     int count = methods.Count(m => m.Type == api.Type && m.Method == api.Method && m.Return == api.Return &&
                                    m.Static == api.Static && m.Args.SequenceEqual(api.Args));
