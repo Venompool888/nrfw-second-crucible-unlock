@@ -13,13 +13,13 @@
 
 ## 待做（0）
 
-## 进行中（0）
-
-## 测试中（1）
+## 进行中（1）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
 |---|---|---|---|---|---|
-| [T-089](T-089.md) | [#147](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/147) | feature | P1 | crucible / fourth-trial / keepers | 第四试炼第 1 层加守誓者三人议会协同 Boss 战，第 2 层背誓人（离线世界；PR #149；Crucible Unlock 0.11.5-t089.1，高风险，等试玩后合入） |
+| [T-089](T-089.md) | [#147](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/147) | feature | P1 | crucible / fourth-trial / keepers | 第四试炼第 1 层加守誓者三人议会协同 Boss 战，第 2 层背誓人（离线世界；PR #149；Crucible Unlock 0.11.5-t089.1，首次试玩部分通过：协同瞬移缺动作视图，全灭与第 2 层未验证） |
+
+## 测试中（0）
 
 ## 搁置（1）
 
