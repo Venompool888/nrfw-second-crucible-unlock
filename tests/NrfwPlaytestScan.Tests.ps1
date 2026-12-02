@@ -257,7 +257,28 @@ untimed trailer
     Put $prev $ranked
     $rankStats = Read-NrfwUnityStats $prev
     Assert ($rankStats.groups.Count -eq 5 -and ($rankStats.groups.method -join ',') -ceq 'Method7,Method6,Method5,Method4,Method3') 'report only the five most frequent groups in descending order'
-    $end = [datetime]::UtcNow.AddDays(-1)
+    $end = $day.AddHours(12).ToUniversalTime()
+    $eventFixture.events = @(FixtureEvent $dig $end 'c0000409' '9aaa29')
+    Assert ((Get-NrfwExitEvidence $dig $end $null $true).type -ceq 'abort（阶段未知）') 'undated quit boolean cannot establish crash phase'
+    foreach ($case in @(
+        @('[11:59:59.999] [Demo] [session] application quit', '退出时 abort'),
+        @('[12:00:00.000] [Demo] deinitialized', 'abort（阶段未知）'),
+        @('[12:00:00.001] [Demo] deinitialized', 'abort（阶段未知）'),
+        @('[11:59:59.999] [Demo] [demo] 11:59:59.999 deinitialized', '退出时 abort'),
+        @('[11:59:59.999] [Demo] SIM NOT READY', 'abort（阶段未知）')
+    )) {
+        $exit = Get-NrfwExitEvidence $dig $end $null $false -MelonLines @($case[0]) -SessionStart $day
+        Assert ($exit.type -ceq $case[1]) "phase from timestamped line: $($case[0])"
+    }
+    $ml = @('[11:59:55.000] [Weapons] content init FAILED upstream', '[11:59:58.000] [Demo] [session] application quit')
+    $exit = Get-NrfwExitEvidence $dig $end $null $true -MelonLines $ml -SessionStart $day
+    Assert ($exit.type -ceq '退出时 abort（初始化失败后）' -and $exit.evidence.contentFailure.line -ceq $ml[0]) 'keep upstream line separate from abort signature'
+    $later = @('[12:00:01.000] [Weapons] content init FAILED upstream')
+    Assert ((Get-NrfwExitEvidence $dig $end $null $false -MelonLines $later -SessionStart $day).type -ceq 'abort（阶段未知）') 'later content failure is not upstream'
+    Put $prev "$($end.AddSeconds(-1).ToString('yyyy-MM-ddTHH:mm:ss.fff'))|E|42||Destroying session due to content validation errors"
+    $exit = Get-NrfwExitEvidence $dig $end (Read-NrfwUnityStats $prev) $false
+    Assert ($exit.type -ceq 'abort（阶段未知）（初始化失败后）' -and -not $exit.evidence.applicationQuit) 'Player validation failure alone does not establish quit'
+    $eventFixture.events = @()
     Assert ((Get-NrfwExitEvidence $dig $end $rankStats $false).type -eq '未知') 'high-frequency exceptions alone cannot establish a watchdog kill'
     Assert ((Get-NrfwExitEvidence $public $end $fallback.unity.stats $false).type -eq '正常退出') 'completed event window with explicit shutdown and no matching event is normal'
     foreach ($case in @(
@@ -270,7 +291,7 @@ untimed trailer
             FixtureEvent $dig $end.AddSeconds(31) $case[0] $case[1]
             FixtureEvent $dig $end.AddSeconds(30) $case[0] $case[1]
         )
-        $exit = Get-NrfwExitEvidence $dig $end $null $true
+        $exit = Get-NrfwExitEvidence $dig $end $null $true -MelonLines @($ml[1]) -SessionStart $day
         Assert ($exit.type -eq $case[2] -and $exit.events.Count -eq 1) "filter by root/time and classify $($case[1]) ahead of quit marker"
     }
     $eventFixture.events = @(FixtureEvent $dig $end 'c0000409' '97a815' 'Other.dll')
@@ -285,11 +306,20 @@ untimed trailer
     Assert ((Get-ChildItem -LiteralPath "$state/done" -File).Count -eq 4) 'all acknowledged sessions kept in done'
     FixtureGit @('update-ref', 'refs/remotes/origin/excavation', 'excavation')
     FixtureGit @('branch', '-D', 'excavation') | Out-Null
-    $remoteHeader = $startup.Replace('2026-12-02 23:58:01.123', '2026-12-03 01:00:00.123')
+    $remoteHeader = $startup.Replace('2026-12-02 23:58:01.123', '2026-12-03 01:00:00.123').Replace('[23:58:01.', '[01:00:00.').Replace('[23:58:02.', '[01:00:01.')
     Log "$dLogs/Logs/26-12-3_1-0-0.log" "$remoteHeader`n[01:00:05.000] [NRFW_World_Events_Director] [world-events] new Quantum simulation detected; session baselines reset" $afterMidnight.AddHours(1)
+    $remoteLog = "$dLogs/Logs/26-12-3_1-0-0.log"
+    Add-Content -LiteralPath $remoteLog -Value "`n[01:00:06.000] [Weapons] content init FAILED upstream`n[01:00:07.000] [Demo] [session] application quit; closing`n[01:00:08.000] [Demo] deinitialized"
+    [IO.File]::SetLastWriteTime($remoteLog, $afterMidnight.AddHours(1).AddSeconds(8))
+    $eventFixture.events = @(FixtureEvent $dig $afterMidnight.AddHours(1).AddSeconds(9) 'c0000409' '9aaa29')
     $remoteQueue = & $scan -Json -LinesConfig $config | ConvertFrom-Json -NoEnumerate
     $remoteRun = $remoteQueue | Where-Object logPath -like '*26-12-3_1-0-0.log'
     Assert ($remoteRun.playtestTicketCheck -match 'T-067 \[UNKNOWN\]' -and $remoteRun.playtestTicketCheck -match 'history \(origin/excavation\)') "scanner runs checker with only origin/excavation available`n$($remoteRun.playtestTicketCheck)"
+    Assert ($remoteRun.exit.type -ceq '退出时 abort（初始化失败后）') "scanner uses markers from selected session: $($remoteRun.exit | ConvertTo-Json -Depth 6) end=$($remoteRun.endUtc)"
+    $text = Get-Content -LiteralPath (& $report -Id $remoteRun.id -OutDir $out) -Raw
+    foreach ($field in '0xc0000409 @ GameAssembly.dll+0x9aaa29','[session] application quit; closing','deinitialized','content init FAILED upstream','watchdog: 未记录',$afterMidnight.AddHours(1).AddSeconds(7).ToUniversalTime().ToString('o')) {
+        Assert ($text.Contains($field)) "abort report contains $field"
+    }
     "PASS: $script:passed NRFW playtest assertions, 0 failed (temporary game directories)."
 } finally {
     $env:LOCALAPPDATA = $oldLocalAppData
