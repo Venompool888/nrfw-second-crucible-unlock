@@ -30,8 +30,8 @@
       <!-- Infer from the checked-out branch, not the display name assigned to detached HEAD. -->
       <_NrfwCheckedOutBranch Condition="'$(_GitBranchExitCode)' == '0'">$(_GitBranch)</_NrfwCheckedOutBranch>
       <_NrfwLine>$(NrfwLine)</_NrfwLine>
-      <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^(main$|combo/)'))">public</_NrfwLine>
-      <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^(excavation($|/)|x/)'))">excavation</_NrfwLine>
+      <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^(main$|combo/(?!excavation-))'))">public</_NrfwLine>
+      <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^(excavation($|/)|x/|combo/excavation-)'))">excavation</_NrfwLine>
     </PropertyGroup>
     <Exec Command="git merge-base HEAD refs/heads/excavation 2&gt;$(_NrfwNullDevice)"
           Condition="'$(_NrfwLine)' == '' and '$(_NrfwHasGit)' == 'true'"

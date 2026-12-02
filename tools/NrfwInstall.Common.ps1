@@ -329,6 +329,7 @@ function Get-NrfwMainRefs {
 }
 
 function Get-NrfwSourceLine([string]$Source, [string]$Commit = $Source) {
+    if ($Source -cmatch '^combo/excavation-') { return 'excavation' }
     if ($Source -cmatch '^(main$|combo/)') { return 'public' }
     if ($Source -cmatch '^(excavation($|/)|x/)') { return 'excavation' }
     $dig = & git -C $NrfwRepo rev-parse --verify --quiet 'refs/heads/excavation^{commit}'
@@ -439,9 +440,11 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     if ($dlls.dirty -contains $true) { $dirty = $true }
     elseif ($null -eq $dirty -and $dlls.dirty -notcontains $null) { $dirty = $false }
     if ($dirty -and -not $AllowDirty) { throw 'Dirty build metadata; use -AllowDirty to record that explicitly.' }
-    $main = Get-NrfwMainRefs | Select-Object -First 1
-    if (-not $main) { throw 'Cannot calculate tickets: main ref not found.' }
-    $titles = @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$main..$evidence"))
+    $base = if ($Line -eq 'excavation') {
+        @('refs/heads/excavation', 'refs/remotes/origin/excavation') | Where-Object { & git -C $NrfwRepo rev-parse --verify --quiet $_ 2>$null; $LASTEXITCODE -eq 0 } | Select-Object -First 1
+    } else { Get-NrfwMainRefs | Select-Object -First 1 }
+    if (-not $base) { throw "Cannot calculate tickets: trunk ref for line '$Line' not found." }
+    $titles = @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$base..$evidence"))
     @{ ref = $Source; commit = $identity; dirty = $dirty; dlls = $dlls; tickets = @(Get-NrfwTickets $Source $titles) }
 }
 

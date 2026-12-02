@@ -16,6 +16,8 @@ foreach (var (branch, whenTrue, whenFalse, whenUnknown) in new[]
     ("main", "public", "public", "public"),
     ("combo/t041-t062", "public", "public", "public"),
     ("combo/20261202-1", "public", "public", "public"),
+    ("combo/public-20261202-1", "public", "public", "public"),
+    ("combo/excavation-20261202-1", "excavation", "excavation", "excavation"),
     ("excavation", "excavation", "excavation", "excavation"),
     ("excavation/experiment", "excavation", "excavation", "excavation"),
     ("x/T-123-new", "excavation", "excavation", "excavation"),

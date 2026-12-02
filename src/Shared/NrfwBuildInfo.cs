@@ -13,6 +13,8 @@ internal static class NrfwBuildInfo
     // Keep this rule in sync with Directory.Build.props.
     internal static string InferLine(string branch, bool? hasExcavationHistory)
     {
+        if (branch?.StartsWith("combo/excavation-", StringComparison.Ordinal) == true)
+            return "excavation";
         if (branch == "main" || branch?.StartsWith("combo/", StringComparison.Ordinal) == true)
             return "public";
         if (branch == "excavation" || branch?.StartsWith("excavation/", StringComparison.Ordinal) == true ||
