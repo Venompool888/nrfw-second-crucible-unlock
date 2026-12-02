@@ -31,6 +31,9 @@ try {
         throw 'An open historical ticket that loses its stage must be flagged.'
     }
     foreach($code in @('line-count','stage-count','verified-open','pr-base')){if($code -notin $result.findings.code){throw "Missing check: $code"}}
+    # The invalid fixture is expected to exit 1. GitHub's pwsh wrapper propagates
+    # LASTEXITCODE after the script returns, so clear it only after all assertions pass.
+    $global:LASTEXITCODE = 0
     Write-Output 'PASS: ticket metadata stages, lines, historical closure, auxiliary labels, PR target bases.'
 } finally {
     $resolved=[IO.Path]::GetFullPath($testRoot)
