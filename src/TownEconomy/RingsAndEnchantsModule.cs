@@ -144,11 +144,12 @@ namespace TownEconomy
 
         // Add all 8 restored rings ONLY to Eleanor's root non-inheriting stock table (L1), and strip any stale
         // ring rows from inherited tables (L2/L3/L4) so AdditionalTables inheritance never duplicates stock.
-        private static void StockRingsInEleanorTables(Frame f)
+        private static readonly HashSet<long> ConfirmedRingTables = new();
+        private static bool StockRingsInEleanorTables(Frame f)
         {
             ConditionCollection always;
             try { always = CopyUnconditionalStockConditions(f); }
-            catch (Exception e) { LogError("rings-eleanor-conditions", e); return; }
+            catch (Exception e) { LogError("rings-eleanor-conditions", e); return false; }
 
             var ringGuids = new HashSet<long>();
             var readyGuids = new List<long>(TownEconomyPolicy.UnreleasedRingSpecs.Length);
@@ -164,6 +165,7 @@ namespace TownEconomy
             {
                 try
                 {
+                    if (ConfirmedRingTables.Contains(tableGuid)) continue;
                     var table = FindAsset<VendorTableData>(f, tableGuid);
                     if (table == null) continue;
 
@@ -190,8 +192,10 @@ namespace TownEconomy
                             var stripped = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count);
                             for (int i = 0; i < kept.Count; ++i) stripped[i] = kept[i];
                             table.Items = stripped;
+                            if (table.Items?.Pointer != stripped.Pointer) throw new InvalidOperationException("strip readback failed");
                             Write("rings eleanor L" + level + " inherited table=" + tableGuid + " stripped=" + removed + " duplicate rows");
                         }
+                        ConfirmedRingTables.Add(tableGuid);
                         continue;
                     }
 
@@ -213,6 +217,8 @@ namespace TownEconomy
                         };
                     }
                     Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
+                    if (table.Items?.Pointer != next.Pointer) throw new InvalidOperationException("ring stock readback failed");
+                    ConfirmedRingTables.Add(tableGuid);
                     Write("rings eleanor L" + level + " root table=" + tableGuid + " kept=" + kept.Count + " added=" + readyGuids.Count
                         + (removed > 0 ? " replaced=" + removed : ""));
                 }
@@ -221,75 +227,31 @@ namespace TownEconomy
                     LogError("rings-eleanor-L" + level, e);
                 }
             }
+            return ConfirmedRingTables.Count == TownEconomyPolicy.EleanorStockLevels.Length;
         }
 
         // Solo-only first-frame top-up for Eleanor's already-stocked shelves so existing saves see the 8 rings immediately.
-        private static void TopUpEleanorRingShelves(Frame f)
+        private static bool TopUpEleanorRingShelves(Frame f)
         {
-            var storage = f.InstanceDataStorage;
-            var lookup = storage?.m_storageRuntimeActivity?.m_lookup;
-            if (lookup == null)
-            {
-                Write("rings shelf top-up SKIP: RuntimeActivity storage missing");
-                return;
-            }
-
-            foreach (var (level, _, restockActivityGuid) in TownEconomyPolicy.EleanorStockLevels)
-            {
-                try
+            bool complete = true;
+            foreach (var (_, _, activity) in TownEconomyPolicy.EleanorStockLevels)
+                foreach (var spec in TownEconomyPolicy.UnreleasedRingSpecs)
                 {
-                    if (!lookup.ContainsKey(restockActivityGuid)) continue;
-                    var activity = storage.Resolve(new RuntimeActivityId { InternalId = restockActivityGuid }).Get(f);
-                    var shelf = activity == null ? default : activity.GetInventoryEntity(f);
-                    if (!shelf.IsValid) continue;
-                    if (InventoryAPI.GetInventoryEntity(f, shelf).Raw != shelf.Raw) continue;
-
-                    int had = 0, added = 0, failed = 0;
-                    foreach (var spec in TownEconomyPolicy.UnreleasedRingSpecs)
+                    if (!DefinedRings.TryGet(spec.Guid, out var validated)) continue;
+                    complete &= _delivery.Fill(f, activity, spec.Guid, 1, n =>
                     {
-                        try
-                        {
-                            if (!DefinedRings.TryGet(spec.Guid, out var validated)) continue;
-                            var ringData = FindAsset<HeroItemData>(f, spec.Guid);
-                            if (ringData == null) { ++failed; continue; }
-
-                            var itemRef = new AssetRefHeroItemData { Id = new AssetGuid { Value = spec.Guid } };
-                            if (InventoryAPI.GetItemMatchingCount(f, shelf, itemRef, false) > 0)
-                            {
-                                ++had;
-                                continue;
-                            }
-
-                            var entity = ItemsAPI.Create(f, ringData, 1, ItemRarity.Gold, NewInventoryItemSource.Loot);
-                            if (entity.IsValid)
-                            {
-                                // Fallback guard: ensure unique enchantments are populated even if Create skipped them.
-                                if (EnchantmentsAPI.GetEnchantmentCount(f, entity) == 0)
-                                {
-                                    foreach (long eg in validated)
-                                        EnchantmentsAPI.AddEnchantment(f, entity, new AssetRefEnchantmentData { Id = new AssetGuid { Value = eg } });
-                                }
-                                InventoryAPI.TransferCount(f, shelf, entity, 1, NewInventoryItemSource.Loot, true, false, false);
-                            }
-
-                            if (entity.IsValid && InventoryAPI.GetItemMatchingCount(f, shelf, itemRef, false) > 0)
-                                ++added;
-                            else
-                                ++failed;
-                        }
-                        catch (Exception e)
-                        {
-                            ++failed;
-                            LogError("rings-shelf:" + spec.Key, e);
-                        }
-                    }
-                    Write("rings eleanor L" + level + " live shelf=" + shelf.Raw + " had=" + had + " added=" + added + " failed=" + failed);
+                        var data = FindAsset<HeroItemData>(f, spec.Guid);
+                        return data == null ? default : ItemsAPI.Create(f, data, n, ItemRarity.Gold, NewInventoryItemSource.Loot);
+                    }, entity =>
+                    {
+                        if (EnchantmentsAPI.GetEnchantmentCount(f, entity) == 0)
+                            foreach (long eg in validated)
+                                EnchantmentsAPI.AddEnchantment(f, entity, new AssetRefEnchantmentData { Id = new AssetGuid { Value = eg } });
+                        if (EnchantmentsAPI.GetEnchantmentCount(f, entity) != validated.Length)
+                            throw new InvalidOperationException("ring enchantment count mismatch");
+                    }, Write, LogError);
                 }
-                catch (Exception e)
-                {
-                    LogError("rings-shelf-L" + level, e);
-                }
-            }
+            return complete;
         }
 
         private static ConditionCollection CopyUnconditionalStockConditions(Frame f)

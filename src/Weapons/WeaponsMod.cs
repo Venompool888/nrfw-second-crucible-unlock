@@ -46,7 +46,7 @@ namespace NRFWWeapons
         private static volatile bool _worldSimSeen;
         private static bool _textHooksAttempted;
         private static bool _menuHookSkipLogged;
-        private static long _heroRaw;
+        private static int _tickFaults;
         private static int _errors;
 
         public override void OnInitializeMelon()
@@ -94,7 +94,7 @@ namespace NRFWWeapons
             Write("startup version=" + WeaponsPolicy.Version + " branch=" + branch + " commit=" + commit +
                   " damage_scale=" + _damageScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) +
                   " custom_prefabs=" + _useCustomPrefabs);
-            Write("UNINSTALL NOTICE: custom-GUID weapons live in your save while carried/equipped; unequip & discard them or back up your save before uninstalling NRFWWeapons.");
+            Write("UNINSTALL NOTICE: keep definitions enabled and disable grant/stock to stop supply. Back up character AND realm before disabling definitions or uninstalling; clearing the backpack does not clear shelves.");
 
             try
             {
@@ -134,7 +134,7 @@ namespace NRFWWeapons
                 PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "OnEquip",
                     Array.Empty<Type>(), nameof(AfterWeaponViewEquip), typeof(void));
                 PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "OnUpdate",
-                    new[] { typeof(float) }, nameof(AfterWeaponViewUpdate), typeof(void));
+                    new[] { typeof(float) }, nameof(AfterHandUpdate), typeof(void));
 
                 Releases.Bind("Weapons", PumpWeaponViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in WeaponViews.Values) if (v.Weapon.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
@@ -156,8 +156,10 @@ namespace NRFWWeapons
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            ResetSession();
             RetireWeaponViews();
             Releases.Finish();
+            _textHooksAttempted = _worldSimSeen = _menuHookSkipLogged = false;
             try { _textHarmony?.UnpatchSelf(); } catch { }
             try { _simHarmony?.UnpatchSelf(); } catch { }
             Flush();
@@ -165,17 +167,16 @@ namespace NRFWWeapons
 
         public override void OnUpdate()
         {
-            if (!_enabled)
+            try
             {
-                Flush();
-                return;
+                if (!_enabled) return;
+                CaptureHero();
+                TryInstallDeferredTextHooks();
+                PumpWeaponViews();
+                SaveGrantsIfDirty();
             }
-
-            CaptureHero();
-            TryInstallDeferredTextHooks();
-            PumpWeaponViews();
-            SaveGrantsIfDirty();
-            Flush();
+            catch (Exception e) { ReportError("unity-update", e); }
+            finally { Flush(); }
         }
 
         // Installs HeroItemDataAsset.GetName/GetDescription on the very first OnUpdate frame (after all plugins'
@@ -235,6 +236,7 @@ namespace NRFWWeapons
         {
             if (!_enabled || __result == null) return;
             _worldSimSeen = true;
+            _tickFaults = _errors = 0;
             ResetSession();
         }
 
@@ -242,33 +244,39 @@ namespace NRFWWeapons
         {
             try
             {
-                if (!_enabled || __0 == null || !__0.IsVerified) return;
+                if (!_enabled || _tickFaults >= 3 || __0 == null || !__0.IsVerified) return;
                 TickShopAndGrants(__0);
+                _tickFaults = 0;
             }
             catch (Exception e)
             {
+                ++_tickFaults;
                 ReportError("end-of-frame", e);
             }
         }
 
         private static void CaptureHero()
         {
+            var session = _session;
+            if (session == null || session.HeroFaults >= 3) return;
             try
             {
                 var view = ViewFrame.Active;
                 ulong raw = 0;
-                if (view != null && !view.IsDisposed)
+                if (view != null && !view.IsDisposed && Releases.LiveStorage() == session.Storage)
                 {
                     var players = view.Players.Item2;
                     if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
                         raw = hero.Raw;
                 }
-                long prev = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
+                long prev = Interlocked.Exchange(ref session.HeroRaw, unchecked((long)raw));
                 if (unchecked((ulong)prev) != raw && raw != 0)
                     Write("hero bound=" + raw);
             }
             catch (Exception e)
             {
+                Interlocked.Exchange(ref session.HeroRaw, 0);
+                ++session.HeroFaults;
                 ReportError("capture-hero", e);
             }
         }

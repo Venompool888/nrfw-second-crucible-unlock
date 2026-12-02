@@ -24,7 +24,6 @@ namespace NRFWWeapons
         private static readonly HashSet<long> WeaponViewFailures = new();
         private static readonly HashSet<long> SupportingWrapperFailures = new();
         private static readonly HashSet<long> TemplateWaitLogged = new();
-        private static readonly Dictionary<IntPtr, NunchakuViewWhipState> NunchakuWhipStates = new();
         private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> EmbeddedIcons = new();
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
@@ -40,6 +39,13 @@ namespace NRFWWeapons
 
         private static void RetireWeaponViews()
         {
+            foreach (var hands in Grips.Values)
+            {
+                try { hands.Left?.Restore(); hands.Right?.Restore(); }
+                catch (Exception e) { ReportError("nunchaku-retire", e); }
+            }
+            Grips.Clear();
+            _gripFaults = 0;
             foreach (var rec in WeaponViews.Values)
             {
                 rec.Weapon.ViewReady = false;
@@ -51,10 +57,10 @@ namespace NRFWWeapons
                 Releases.Retire(support.Rows, () => UnityObject.Destroy(support.Wrapper));
             SupportingWrappers.Clear();
             SupportingWrapperFailures.Clear();
-            NunchakuWhipStates.Clear();
             WeaponViews.Clear();
             WeaponViewFailures.Clear();
             TemplateWaitLogged.Clear();
+            _orderFailed = false;
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -66,31 +72,12 @@ namespace NRFWWeapons
             if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
         });
 
-        private sealed class NunchakuHandState
-        {
-            internal Transform Root;
-            internal Transform Rig;
-            internal Transform TrailStart;
-            internal Transform TrailEnd;
-            internal Transform HeatTrailEnd;
-            internal Vector3 PrevWorldPos;
-            internal bool HasPrevPos;
-            internal float PitchDeg;
-            internal float RollDeg;
-        }
-
-        private sealed class NunchakuViewWhipState
-        {
-            internal NunchakuHandState Right;
-            internal NunchakuHandState Left;
-        }
-
-
         private static void PumpWeaponViews()
         {
             try
             {
                 var session = _session;
+                if (session?.ViewFaults >= 3) return;
                 var live = Releases.LiveStorage();
                 Releases.Drain();
                 if (!live.HasValue) return;
@@ -145,6 +132,7 @@ namespace NRFWWeapons
             }
             catch (Exception e)
             {
+                if (_session is { } faulted) ++faulted.ViewFaults;
                 ReportError("view-pump", e);
             }
         }
@@ -383,137 +371,6 @@ namespace NRFWWeapons
                 Write("support wrapper " + label + " FAILED: " + e.GetType().Name + ": " + e.Message);
                 Releases.Retire(rows, () => { if (clonedWrapper != null) UnityObject.Destroy(clonedWrapper); });
             }
-        }
-
-        private static void AfterWeaponViewEquip(HeroWeaponView __instance)
-        {
-            try
-            {
-                if (!_enabled || __instance == null) return;
-                long weaponGuid = __instance.WeaponData.Id.Value;
-                if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
-                {
-                    NunchakuWhipStates.Remove(__instance.Pointer);
-                    return;
-                }
-
-                var right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit");
-                var left = SetupNunchakuHandRig(__instance.LeftHandWeapon?.Transform, "weaponRigLeft", null);
-                NunchakuWhipStates[__instance.Pointer] = new NunchakuViewWhipState
-                {
-                    Right = right,
-                    Left = left,
-                };
-            }
-            catch (Exception e)
-            {
-                ReportError("weapon-view-equip", e);
-            }
-        }
-
-        private static void AfterWeaponViewUpdate(HeroWeaponView __instance, float __0)
-        {
-            try
-            {
-                if (!_enabled || __instance == null) return;
-                long weaponGuid = __instance.WeaponData.Id.Value;
-                if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
-                {
-                    if (NunchakuWhipStates.Count > 0) NunchakuWhipStates.Remove(__instance.Pointer);
-                    return;
-                }
-
-                if (!NunchakuWhipStates.TryGetValue(__instance.Pointer, out var state))
-                {
-                    state = new NunchakuViewWhipState
-                    {
-                        Right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit"),
-                        Left = SetupNunchakuHandRig(__instance.LeftHandWeapon?.Transform, "weaponRigLeft", null),
-                    };
-                    NunchakuWhipStates[__instance.Pointer] = state;
-                }
-
-                UpdateNunchakuHandWhip(state.Right, __0);
-                UpdateNunchakuHandWhip(state.Left, __0);
-            }
-            catch (Exception e)
-            {
-                ReportError("weapon-view-update", e);
-            }
-        }
-
-        private static NunchakuHandState SetupNunchakuHandRig(Transform root, string rigName, string blockHitName)
-        {
-            if (root == null) return null;
-            var rig = root.Find(rigName);
-            if (rig == null) return null;
-
-            rig.localPosition = new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
-            rig.localRotation = Quaternion.identity;
-
-            if (!string.IsNullOrEmpty(blockHitName))
-            {
-                var hit = root.Find(blockHitName);
-                if (hit != null) hit.localPosition = new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
-            }
-
-            var trailStart = root.Find("trailStart");
-            if (trailStart != null) trailStart.localPosition = new Vector3(0f, 0.75f, 0f);
-
-            var trailEnd = root.Find("trailEnd");
-            if (trailEnd != null) trailEnd.localPosition = new Vector3(0f, 1.21f, 0f);
-
-            var heatTrailEnd = root.Find("heatTrailEnd");
-            if (heatTrailEnd != null) heatTrailEnd.localPosition = new Vector3(0f, 1.21f, 0f);
-
-            var surfStart = root.Find("surfaceCollisionStart");
-            if (surfStart != null) surfStart.localPosition = new Vector3(0f, 0.25f, 0f);
-
-            return new NunchakuHandState
-            {
-                Root = root,
-                Rig = rig,
-                TrailStart = trailStart,
-                TrailEnd = trailEnd,
-                HeatTrailEnd = heatTrailEnd,
-                PrevWorldPos = root.position,
-                HasPrevPos = true,
-            };
-        }
-
-        private static void UpdateNunchakuHandWhip(NunchakuHandState hand, float dt)
-        {
-            if (hand == null || hand.Root == null || hand.Rig == null) return;
-            Vector3 worldPos = hand.Root.position;
-            if (!hand.HasPrevPos || dt <= 1e-4f || dt > 0.2f)
-            {
-                hand.PrevWorldPos = worldPos;
-                hand.HasPrevPos = true;
-                return;
-            }
-
-            Vector3 worldVel = (worldPos - hand.PrevWorldPos) / dt;
-            hand.PrevWorldPos = worldPos;
-            Vector3 localVel = hand.Root.InverseTransformDirection(worldVel);
-
-            float targetPitch = (float)WeaponsPolicy.ClampWhipAngle(-localVel.z * WeaponsPolicy.NunchakuWhipVelocityGain);
-            float targetRoll = (float)WeaponsPolicy.ClampWhipAngle(localVel.x * WeaponsPolicy.NunchakuWhipVelocityGain);
-            float rate = System.Math.Abs(targetPitch) + System.Math.Abs(targetRoll) > 1.0f
-                ? WeaponsPolicy.NunchakuWhipFollowRate
-                : WeaponsPolicy.NunchakuWhipReturnRate;
-            float blend = 1f - (float)System.Math.Exp(-rate * dt);
-
-            hand.PitchDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.PitchDeg + (targetPitch - hand.PitchDeg) * blend);
-            hand.RollDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.RollDeg + (targetRoll - hand.RollDeg) * blend);
-
-            // Pivot around hand palm (0,0,0) so gripped handle stays locked in palm while outer chain/baton whips.
-            Quaternion rot = Quaternion.Euler(hand.PitchDeg, 0f, hand.RollDeg);
-            hand.Rig.localPosition = rot * new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
-            hand.Rig.localRotation = rot;
-
-            if (hand.TrailStart != null) hand.TrailStart.localPosition = rot * new Vector3(0f, 0.75f, 0f);
-            if (hand.TrailEnd != null) hand.TrailEnd.localPosition = rot * new Vector3(0f, 1.21f, 0f);
-            if (hand.HeatTrailEnd != null) hand.HeatTrailEnd.localPosition = rot * new Vector3(0f, 1.21f, 0f);
         }
 
         private static bool TryApplyEmbeddedIcon(WeaponStaticDataAsset wrapper, CustomWeaponSpec spec)

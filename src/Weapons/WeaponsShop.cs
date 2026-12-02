@@ -12,7 +12,7 @@ namespace NRFWWeapons
     {
         // Fillmore's restock tables are shared static assets: first strip any entries from an earlier session,
         // then append only weapons that succeeded simulation registration (offline only; multiplayer keeps tables clean).
-        private static void StockFillmoreTables(Frame f, WeaponSession session, bool addRows)
+        private static bool StockFillmoreTables(Frame f, WeaponSession session, bool addRows)
         {
             long[] ready = addRows
                 ? _activeSpecs.Where(s => session.Weapons.ContainsKey(s.ItemGuid)).Select(s => s.ItemGuid).ToArray()
@@ -20,12 +20,13 @@ namespace NRFWWeapons
 
             ConditionCollection always;
             try { always = UnconditionalStockConditions(f); }
-            catch (Exception e) { ReportError("fillmore-conditions", e); return; }
+            catch (Exception e) { ReportError("fillmore-conditions", e); return false; }
 
             foreach (var (label, tableGuid) in WeaponsPolicy.FillmoreStockTables)
             {
                 try
                 {
+                    if (session.Tables.Contains(tableGuid)) continue;
                     var table = Asset<VendorTableData>(f, tableGuid)
                         ?? throw new InvalidOperationException("Fillmore stock table missing: " + tableGuid);
                     var kept = new List<VendorTableData.VendorTableItem>();
@@ -66,6 +67,7 @@ namespace NRFWWeapons
                         (ready.Length > 0 && back[back.Length - 1].Item.ItemData.Id.Value != ready[ready.Length - 1]))
                         throw new InvalidOperationException("Fillmore Items readback failed");
 
+                    session.Tables.Add(tableGuid);
                     Write("fillmore " + label + " table=" + tableGuid + " shipped=" + kept.Count + " weapons=" + ready.Length +
                           (removed > 0 ? " (replaced " + removed + ")" : ""));
                 }
@@ -74,6 +76,7 @@ namespace NRFWWeapons
                     ReportError("fillmore-table-" + label, e);
                 }
             }
+            return session.Tables.Count == WeaponsPolicy.FillmoreStockTables.Length;
         }
 
         private static ConditionCollection UnconditionalStockConditions(Frame f)
@@ -94,6 +97,7 @@ namespace NRFWWeapons
             var session = SessionFor(f);
             if (session == null || session.Weapons.Count == 0) return;
 
+            if (session.ShopDone || session.Cooldown-- > 0) return;
             if (!Nrfw.FrameWriteGate.Allows(f)) return;
             if (!IsOfflineFrame(f))
             {
@@ -105,13 +109,19 @@ namespace NRFWWeapons
                 return;
             }
 
-            if (_stockFillmore && !session.StockWritten) { StockFillmoreTables(f, session, true); session.StockWritten = true; }
+            if (_stockFillmore && !session.StockWritten) session.StockWritten = StockFillmoreTables(f, session, true);
             bool shelfPending = _stockFillmore && session.Weapons.Values.Any(w => w.ViewReady && !w.ShelfChecked);
             bool grantPending = !string.IsNullOrWhiteSpace(_grantCharacter) &&
                 session.Weapons.Values.Any(w => w.ViewReady && !w.GrantChecked);
-            if (!shelfPending && !grantPending) return;
+            if (!shelfPending && !grantPending)
+            {
+                session.ShopDone = (!_stockFillmore || session.StockWritten && session.Weapons.Values.All(w => w.ShelfChecked)) &&
+                    (string.IsNullOrWhiteSpace(_grantCharacter) || session.Weapons.Values.All(w => w.GrantChecked));
+                session.Cooldown = 59;
+                return;
+            }
 
-            var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
+            var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref session.HeroRaw)) };
             if (!hero.IsValid || !InventoryAPI.GetInventoryEntity(f, hero).IsValid)
             {
                 session.HeroFrames = 0;
@@ -120,66 +130,27 @@ namespace NRFWWeapons
             if (session.HeroFrames < WeaponsPolicy.GrantSettleFrames && ++session.HeroFrames < WeaponsPolicy.GrantSettleFrames)
                 return;
 
+            session.Cooldown = 59;
             if (shelfPending) TopUpFillmoreShelves(f, session);
             if (grantPending) TryGrantStarterPack(f, hero, session);
         }
 
         private static void TopUpFillmoreShelves(Frame f, WeaponSession session)
         {
-            var weapons = session.Weapons.Values.Where(w => w.ViewReady && !w.ShelfChecked).OrderBy(w => w.Spec.Slot).ToArray();
-            foreach (var w in weapons) w.ShelfChecked = true;
-
-            var storage = f.InstanceDataStorage;
-            var lookup = storage?.m_storageRuntimeActivity?.m_lookup;
-            if (lookup == null)
+            foreach (var reg in session.Weapons.Values)
             {
-                Write("fillmore shelves SKIP: RuntimeActivity storage missing");
-                return;
-            }
-
-            foreach (var (label, activityGuid) in WeaponsPolicy.FillmoreRestockActivities)
-            {
-                try
-                {
-                    if (!lookup.ContainsKey(activityGuid)) continue;
-                    var activity = storage.Resolve(new RuntimeActivityId { InternalId = activityGuid }).Get(f);
-                    var shelf = activity == null ? default : activity.GetInventoryEntity(f);
-                    if (!shelf.IsValid) continue;
-                    if (InventoryAPI.GetInventoryEntity(f, shelf).Raw != shelf.Raw) continue;
-
-                    int had = 0, added = 0, failed = 0;
-                    foreach (var reg in weapons)
-                    {
-                        try
-                        {
-                            var id = new AssetRefHeroItemData { Id = MakeGuid(reg.Spec.ItemGuid) };
-                            if (InventoryAPI.GetItemMatchingCount(f, shelf, id, false) > 0) { ++had; continue; }
-                            var item = ItemsAPI.Create(f, reg.Item, 1, (ItemRarity)WeaponsPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot);
-                            if (item.IsValid)
-                                InventoryAPI.TransferCount(f, shelf, item, 1, NewInventoryItemSource.Loot, true, false, false);
-                            if (item.IsValid && InventoryAPI.GetItemMatchingCount(f, shelf, id, false) > 0) { ++added; continue; }
-                            ++failed;
-                            Write("fillmore " + label + " shelf NOT ADDED " + reg.Spec.Key + " item=" + item.Raw);
-                        }
-                        catch (Exception e)
-                        {
-                            ++failed;
-                            Write("fillmore " + label + " shelf FAILED " + reg.Spec.Key + ": " + e.GetType().Name + ": " + e.Message);
-                        }
-                    }
-                    Write("fillmore " + label + " shelf=" + shelf.Raw + " had=" + had + " added=" + added + " failed=" + failed);
-                }
-                catch (Exception e)
-                {
-                    ReportError("fillmore-shelf-" + label, e);
-                }
+                if (!reg.ViewReady || reg.ShelfChecked) continue;
+                bool complete = true;
+                foreach (var (_, activity) in WeaponsPolicy.FillmoreRestockActivities)
+                    complete &= session.Delivery.Fill(f, activity, reg.Spec.ItemGuid, 1,
+                        n => ItemsAPI.Create(f, reg.Item, n, (ItemRarity)WeaponsPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot), null, Write, ReportError);
+                reg.ShelfChecked = complete;
             }
         }
 
         private static void TryGrantStarterPack(Frame f, EntityRef hero, WeaponSession session)
         {
             var pending = session.Weapons.Values.Where(w => w.ViewReady && !w.GrantChecked).OrderBy(w => w.Spec.Slot).ToArray();
-            foreach (var w in pending) w.GrantChecked = true;
 
             string actualName = HeroName(f, hero);
             if (!WeaponsPolicy.IsTargetCharacter(_grantCharacter, actualName)) return;
@@ -187,14 +158,22 @@ namespace NRFWWeapons
             int granted = 0;
             foreach (var reg in pending)
             {
-                if (WeaponsPolicy.HasGrant(_grantedWeapons, actualName, reg.Spec.Key)) continue;
+                if (WeaponsPolicy.HasGrant(_grantedWeapons, actualName, reg.Spec.Key)) { reg.GrantChecked = true; continue; }
                 try
                 {
-                    var item = ItemsAPI.Create(f, reg.Item, 1, (ItemRarity)WeaponsPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot);
-                    bool added = item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
-                    Write("grant starter " + reg.Spec.Key + " entity=" + item.Raw + " added=" + added);
+                    var inventory = InventoryAPI.GetInventoryEntity(f, hero);
+                    var id = new AssetRefHeroItemData { Id = MakeGuid(reg.Spec.ItemGuid) };
+                    bool added = InventoryAPI.GetItemMatchingCount(f, inventory, id, false) > 0;
+                    if (!added)
+                    {
+                        if (!reg.PendingGrant.IsValid) reg.PendingGrant = ItemsAPI.Create(f, reg.Item, 1, (ItemRarity)WeaponsPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot);
+                        added = reg.PendingGrant.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, reg.PendingGrant, NewInventoryItemSource.Loot, false);
+                    }
+                    Write("grant starter " + reg.Spec.Key + " confirmed=" + added);
                     if (added)
                     {
+                        reg.GrantChecked = true;
+                        reg.PendingGrant = default;
                         _grantedWeapons = WeaponsPolicy.AddGrant(_grantedWeapons, actualName, reg.Spec.Key);
                         Interlocked.Exchange(ref _grantDirty, 1);
                         ++granted;

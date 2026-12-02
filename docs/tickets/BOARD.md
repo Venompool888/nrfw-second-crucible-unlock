@@ -24,6 +24,7 @@
 | 工单 | GitHub | 线 | 模块 | 标题 |
 |---|---|---|---|---|
 | [T-100](T-100.md) | [#168](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/168) | excavation | ThirdPerson | 本地相机保护、配置归还与会话隔离 |
+| [T-111](T-111.md) | #195 | bug | P1 | Weapons / Exotics / TownEconomy | 离线补货、继承表与跨会话收尾 |
 
 ## 测试中（0）
 

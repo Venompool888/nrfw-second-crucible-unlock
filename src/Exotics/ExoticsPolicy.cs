@@ -102,7 +102,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.0-combo.20261203-1";
+        internal const string Version = "0.1.0-t111.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -185,6 +185,11 @@ namespace NRFWExotics
         internal const long ReleasedHealRuneGuid = 4384702748080131279L;
 
         // ---- Module A: 3 Shipped Exotic Offhand/Weapon GUIDs (0 StrippedAssetGuidsSet hits) ---
+        internal static bool RepairAllowsSale(long guid, bool jaw, bool spear, bool whip) => guid switch
+        {
+            JawGutterItemGuid => jaw, FrigidSkullItemGuid => spear, PlagueWhipItemGuid => whip, _ => true,
+        };
+
         internal const long JawGutterItemGuid = 991199166842806880L;
         internal const long JawGutterActionsGuid = 1428593222822555516L;
         internal const long JawGutterArmamentGuid = 2040932802520699598L;

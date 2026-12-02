@@ -23,7 +23,11 @@ namespace TownEconomy
     {
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static HarmonyLib.Harmony _owner;
+        private static Nrfw.ShopDelivery _delivery = new();
+        private static int _tickFaults, _tableDelay;
+        private static IntPtr _worldStorage;
 
         // Feature toggles & settings
         private static bool _enableVendorTier4 = true;
@@ -109,7 +113,7 @@ namespace TownEconomy
                 return;
             }
 
-            var harmony = new HarmonyLib.Harmony("NRFW.TownEconomy");
+            var harmony = _owner = new HarmonyLib.Harmony("NRFW.TownEconomy");
             try
             {
                 Patch(harmony, typeof(SystemSetup), "CreateSystems",
@@ -130,6 +134,9 @@ namespace TownEconomy
                     new[] { typeof(Frame), typeof(RuntimeActivityRef) },
                     prefix: nameof(BeforeCreateVendorUpgradeDirector),
                     returns: typeof(RuntimeDirector));
+
+                Patch(harmony, typeof(VendorInventoryRestockDirector), "TryRestockVendor", new[] { typeof(Frame) },
+                    prefix: nameof(BeforeRestock), finalizer: nameof(AfterRestock));
 
                 Patch(harmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) },
@@ -164,7 +171,12 @@ namespace TownEconomy
             Flush();
         }
 
-        public override void OnDeinitializeMelon() => Flush();
+        public override void OnDeinitializeMelon()
+        {
+            _enabled = false;
+            try { _owner?.UnpatchSelf(); }
+            finally { _owner = null; ResetSessionState(); Flush(); }
+        }
 
         private static void Patch(
             HarmonyLib.Harmony harmony,
@@ -173,7 +185,7 @@ namespace TownEconomy
             Type[] parameterTypes,
             string prefix = null,
             string postfix = null,
-            Type returns = null)
+            Type returns = null, string finalizer = null)
         {
             const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
             var method = type.GetMethod(methodName, Flags, null, parameterTypes, null);
@@ -181,13 +193,22 @@ namespace TownEconomy
                 throw new MissingMethodException(type.FullName, methodName);
             HarmonyMethod pre = prefix == null ? null : new HarmonyMethod(typeof(TownEconomyMod).GetMethod(prefix, BindingFlags.NonPublic | BindingFlags.Static));
             HarmonyMethod post = postfix == null ? null : new HarmonyMethod(typeof(TownEconomyMod).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static));
-            harmony.Patch(method, prefix: pre, postfix: post);
+            if (finalizer != null) pre.priority = HarmonyLib.Priority.Last;
+            harmony.Patch(method, prefix: pre, postfix: post, finalizer: finalizer == null ? null :
+                new HarmonyMethod(typeof(TownEconomyMod).GetMethod(finalizer, BindingFlags.NonPublic | BindingFlags.Static)));
         }
 
         private static void ResetSessionState()
         {
             Nrfw.FrameWriteGate.RetireStock(Write);
             DefinedRings.Clear();
+            ConfirmedRingTables.Clear();
+            _worldStorage = IntPtr.Zero;
+            _tableDelay = 0;
+            _delivery = new();
+            _tickFaults = _runtimeErrors = 0;
+            _localSystem = null;
+            _avoidanceActive = _avoidanceFault = false;
             _sessionSoloState = 0;
             _sessionContentApplied = 0;
             _sessionSelectionApplied = 0;
@@ -201,7 +222,7 @@ namespace TownEconomy
 
         private static bool IsSessionAllowed(Frame f, string context)
         {
-            if (!Nrfw.FrameWriteGate.Allows(f)) return false;
+            if (_worldStorage == IntPtr.Zero || f?.InstanceDataStorage?.Pointer != _worldStorage || !Nrfw.FrameWriteGate.Allows(f)) return false;
             if (!_soloOnlyGuard) return true;
             int state = _sessionSoloState;
 
@@ -263,10 +284,10 @@ namespace TownEconomy
         private static void AfterCreateSystems(RuntimeConfig __0, SimulationConfig __1, ref Il2CppReferenceArray<SystemBase> __result)
         {
             if (!_enabled || __result == null) return;
-            ResetSessionState();
             try
             {
-                ApplyLocalAvoidanceOnCreateSystems(__1, ref __result);
+                ResetSessionState();
+                SnapshotAvoidance(__result);
             }
             catch (Exception e)
             {
@@ -279,6 +300,7 @@ namespace TownEconomy
             if (!_enabled || __0 == null || _sessionSelectionApplied != 0) return;
             try
             {
+                if (_worldStorage == IntPtr.Zero) _worldStorage = __0.InstanceDataStorage?.Pointer ?? IntPtr.Zero;
                 if (!IsSessionAllowed(__0, "SelectionSystem.OnInit"))
                     return; // Do NOT latch while offline state is still undecided; fallback runs on first verified frame.
                 if (Interlocked.Exchange(ref _sessionSelectionApplied, 1) != 0) return;
@@ -296,16 +318,15 @@ namespace TownEconomy
             if (!_enabled || __0 == null || _sessionContentApplied != 0) return;
             try
             {
+                if (_worldStorage == IntPtr.Zero) _worldStorage = __0.InstanceDataStorage?.Pointer ?? IntPtr.Zero;
                 if (!IsSessionAllowed(__0, "InitializeContentSystem.OnInit"))
                 {
-                    if (_sessionSoloState == 2)
-                        DisableAvoidanceForOnlineSession(__0);
                     return; // Do NOT latch if session solo state is still undecided (0).
                 }
-                if (Interlocked.Exchange(ref _sessionContentApplied, 1) != 0) return;
                 if (_enableVendorTier4) ApplyVendorTier4All(__0);
                 if (_enableUnreferencedEnchants) ApplyUnreferencedEnchantments(__0);
                 if (_enableUnreleasedRings) ApplyUnreleasedRingsDefinitions(__0);
+                _sessionContentApplied = 1;
             }
             catch (Exception e)
             {
@@ -319,9 +340,7 @@ namespace TownEconomy
             try
             {
                 if (!IsSessionAllowed(__0, "InitializeContentSystem.OnInit(post)")) return;
-                if (Interlocked.Exchange(ref _sessionTableStocked, 1) != 0) return;
-                if (_enableUnreleasedRings && _stockRingsAtEleanor)
-                    StockRingsInEleanorTables(__0);
+                if ((!_enableUnreleasedRings || !_stockRingsAtEleanor) || (_sessionContentApplied != 0 && StockRingsInEleanorTables(__0))) _sessionTableStocked = 1;
             }
             catch (Exception e)
             {
@@ -345,48 +364,44 @@ namespace TownEconomy
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null) return;
             try
             {
-                if (!__0.IsVerified) return;
+                if (!_enabled || _tickFaults >= 3 || __0 == null || !__0.IsVerified) return;
+                if (_worldStorage == IntPtr.Zero || __0.InstanceDataStorage?.Pointer != _worldStorage) return;
+                TickAvoidance(__0);
 
                 // Safe fallback if OnInit ran before f.Game was populated (undecided offline state).
                 if (_sessionContentApplied == 0 || _sessionTableStocked == 0)
                 {
                     if (!IsSessionAllowed(__0, "EndOfFrame.LateInit"))
                     {
-                        if (_sessionSoloState == 2)
-                        {
-                            DisableAvoidanceForOnlineSession(__0);
-                            _sessionContentApplied = 1;
-                            _sessionTableStocked = 1;
-                            _sessionShelfTopupDone = 1;
-                        }
                         return;
                     }
-                    if (Interlocked.Exchange(ref _sessionContentApplied, 1) == 0)
+                    if (_sessionContentApplied == 0)
                     {
                         Write("late-applying TownEconomy assets on verified frame=" + __0.Number);
                         if (_enableVendorTier4) ApplyVendorTier4All(__0);
                         if (_enableUnreferencedEnchants) ApplyUnreferencedEnchantments(__0);
                         if (_enableUnreleasedRings) ApplyUnreleasedRingsDefinitions(__0);
+                        _sessionContentApplied = 1;
                     }
-                    if (Interlocked.Exchange(ref _sessionTableStocked, 1) == 0)
+                    if (_sessionTableStocked == 0 && _tableDelay-- <= 0)
                     {
-                        if (_enableUnreleasedRings && _stockRingsAtEleanor)
-                            StockRingsInEleanorTables(__0);
+                        _tableDelay = 59;
+                        if (!_enableUnreleasedRings || !_stockRingsAtEleanor || StockRingsInEleanorTables(__0)) _sessionTableStocked = 1;
                     }
                 }
 
                 if (_sessionShelfTopupDone != 0) return;
                 if (!_enableUnreleasedRings || !_stockRingsAtEleanor) { _sessionShelfTopupDone = 1; return; }
                 if (++_sessionVerifiedFrames < 30) return;
+                _sessionVerifiedFrames = -30;
                 if (!IsSessionAllowed(__0, "EndOfFrame.ShelfTopup")) return;
-                if (Interlocked.Exchange(ref _sessionShelfTopupDone, 1) != 0) return;
-                TopUpEleanorRingShelves(__0);
+                if (TopUpEleanorRingShelves(__0)) _sessionShelfTopupDone = 1;
             }
             catch (Exception e)
             {
+                ++_tickFaults;
                 LogError("EndOfFrame", e);
             }
         }
@@ -404,15 +419,17 @@ namespace TownEconomy
         internal static int RingsAppliedCount => _ringsAppliedCount;
         internal static int RuneIconsAppliedCount => _runeIconsAppliedCount;
         internal static bool AvoidancePrefEnabled => _avoidanceEnabledEntry?.Value ?? _avoidance.Enabled;
-        internal static bool AvoidanceActiveThisSession => _avoidance.Enabled;
+        internal static bool AvoidanceActiveThisSession => _avoidanceActive;
         internal static int SessionSoloState => _sessionSoloState;
 
-        internal static void SetAvoidancePrefNextSession(bool enabled)
+        internal static bool SetAvoidancePrefNextSession(bool enabled)
         {
-            if (_avoidanceEnabledEntry == null) return;
-            _avoidanceEnabledEntry.Value = enabled;
-            MelonPreferences.Save();
+            if (!_enabled || _avoidanceEnabledEntry == null) return false;
+            bool previous = _avoidanceEnabledEntry.Value;
+            try { _avoidanceEnabledEntry.Value = enabled; MelonPreferences.Save(); }
+            catch (Exception e) { _avoidanceEnabledEntry.Value = previous; LogError("ORCA pref-save", e); return false; }
             Write("enable_local_avoidance updated to " + enabled + " (takes effect on next realm load)");
+            return true;
         }
     }
 }

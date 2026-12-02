@@ -86,7 +86,8 @@ void CheckEnumMember(PeIndex idx, string type, string member, int expectedValue)
 const string Q = "Il2CppQuantum.";
 const string Arr = "Il2CppInterop.Runtime.InteropTypes.Arrays.";
 
-// 1. Audit all 5 Harmony hook targets in Il2Cppmoon.quantum.forsaken.dll
+CheckMethod(quantum, Q + "VendorInventoryRestockDirector", "TryRestockVendor", "System.Void", new[] { Q + "Frame" }, false);
+// 1. Audit the remaining 5 Harmony hook targets in Il2Cppmoon.quantum.forsaken.dll
 CheckMethod(quantum, Q + "SystemSetup", "CreateSystems", Arr + "Il2CppReferenceArray`1<" + Q + "SystemBase>",
     new[] { Q + "RuntimeConfig", Q + "SimulationConfig" }, isStatic: true);
 CheckMethod(quantum, Q + "InitializeContentSystem", "OnInit", "System.Void",

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Shared/ShopDelivery.cs" />
+    <Compile Include="../../src/Shared/FrameWriteGate.cs" />
+    <Compile Include="../../src/TownEconomy/RestockScope.cs" />
+    <Compile Include="../../src/TownEconomy/LocalAvoidanceModule.cs" />
+    <Compile Include="../../src/TownEconomy/TownEconomyPolicy.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalCatalog.cs" />
+    <Compile Include="../../src/Weapons/NunchakuHands.cs;../../src/Weapons/WeaponsPolicy.cs" />
+    <Compile Include="../../src/Exotics/HookSpawnRepair.cs" />
+    <Compile Include="../../src/Exotics/ExoticsPolicy.cs" />
+  </ItemGroup>
+</Project>

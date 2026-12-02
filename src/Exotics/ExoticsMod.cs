@@ -34,7 +34,7 @@ namespace NRFWExotics
         private static volatile bool _worldSimSeen;
         private static bool _textHooksAttempted;
         private static bool _menuHookSkipLogged;
-        private static long _heroRaw;
+        private static int _tickFaults;
         private static int _errorCount;
 
         public override void OnInitializeMelon()
@@ -75,6 +75,7 @@ namespace NRFWExotics
                 EnableVendorStocking: masterEnabled && enableVendorStocking,
                 UseCustomPipePrefabs: useCustomPipePrefabs,
                 UseEnglishText: useEnglish);
+            _nameTargets = ExoticsPolicy.GetEnabledNameMsgTargets(_config);
 
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
@@ -85,7 +86,7 @@ namespace NRFWExotics
                   " protoSpells=" + _config.EnablePrototypeSpells +
                   " shop=" + _config.EnableVendorStocking +
                   " lang=" + (useEnglish ? "en" : "zh"));
-            Write("UNINSTALL NOTICE: Module A (Jaw Gutter/Frigid Skull/Plague Whip) & Module C (Snap Trap/3 Prototype Spells) use shipped QDB GUIDs (safe to uninstall). Module B (4 Offhand Pipes) uses custom DynamicExplicit GUIDs (0xC00054303539xxxx): unequip & discard custom pipes or back up your save before uninstalling NRFWExotics or disabling enable_offhand_pipes.");
+            Write("UNINSTALL NOTICE: Module A (Jaw Gutter/Frigid Skull/Plague Whip) & Module C (Snap Trap/3 Prototype Spells) use shipped QDB GUIDs (safe to uninstall). Module B (4 Offhand Pipes) uses custom DynamicExplicit GUIDs (0xC00054303539xxxx): stop vendor stocking but keep definitions enabled for existing saves. Back up character AND realm before disabling definitions or uninstalling; clearing the backpack does not clear shelves.");
 
             try
             {
@@ -150,8 +151,10 @@ namespace NRFWExotics
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            ResetSession();
             RetirePipeViews();
             Releases.Finish();
+            _textHooksAttempted = _worldSimSeen = _menuHookSkipLogged = false;
             try { _textHarmony?.UnpatchSelf(); } catch { }
             try { _simHarmony?.UnpatchSelf(); } catch { }
             Flush();
@@ -159,16 +162,15 @@ namespace NRFWExotics
 
         public override void OnUpdate()
         {
-            if (!_enabled)
+            try
             {
-                Flush();
-                return;
+                if (!_enabled) return;
+                CaptureHero();
+                TryInstallDeferredTextHooks();
+                PumpExoticsViews();
             }
-
-            CaptureHero();
-            TryInstallDeferredTextHooks();
-            PumpExoticsViews();
-            Flush();
+            catch (Exception e) { ReportError("unity-update", e); }
+            finally { Flush(); }
         }
 
         // Deferred main-menu UI/text hooks: installed on the very first OnUpdate frame (after all plugins'
@@ -208,6 +210,7 @@ namespace NRFWExotics
         {
             if (!_enabled || __result == null) return;
             _worldSimSeen = true;
+            _tickFaults = _errorCount = 0;
             ResetSession();
         }
 
@@ -215,31 +218,35 @@ namespace NRFWExotics
         {
             try
             {
-                if (!_enabled || __0 == null || !__0.IsVerified) return;
+                if (!_enabled || _tickFaults >= 3 || __0 == null || !__0.IsVerified) return;
                 TickVendorShelves(__0);
+                _tickFaults = 0;
             }
             catch (Exception e)
             {
+                ++_tickFaults;
                 ReportError("end-of-frame", e);
             }
         }
 
         private static void CaptureHero()
         {
+            var session = _session;
+            if (session == null || session.HeroFaults >= 3) return;
             try
             {
                 var view = ViewFrame.Active;
                 ulong raw = 0;
-                if (view != null && !view.IsDisposed)
+                if (view != null && !view.IsDisposed && Releases.LiveStorage() == session.Storage)
                 {
                     var players = view.Players.Item2;
                     if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
                         raw = hero.Raw;
                 }
-                long prev = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
+                long prev = Interlocked.Exchange(ref session.HeroRaw, unchecked((long)raw));
                 if (unchecked((ulong)prev) != raw && raw != 0) Write("hero bound=" + raw);
             }
-            catch (Exception e) { ReportError("hero", e); }
+            catch (Exception e) { Interlocked.Exchange(ref session.HeroRaw, 0); ++session.HeroFaults; ReportError("hero", e); }
         }
 
         private static bool IsOfflineFrame(Frame f)
