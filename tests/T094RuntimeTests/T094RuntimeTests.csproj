@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Shared/SessionHookPolicy.cs" />
+    <Compile Include="../../src/BossRematch/BossRematchRuntime.cs;../../src/BossRematch/MoveInjectionRuntime.cs;../../src/BossRematch/BossRematchPolicy.cs" />
+    <Compile Include="../../src/SandboxTools/SandboxToolsSimulation.cs;../../src/SandboxTools/SandboxToolsPolicy.cs;../../src/SandboxTools/PhotoFlags.cs;../../src/SandboxTools/SandboxTimeScale.cs" />
+  </ItemGroup>
+</Project>
