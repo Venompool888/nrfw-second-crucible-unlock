@@ -403,6 +403,12 @@ internal static class Program
         // T-076: minion ground-rise transition (reversed Crucible descent curve + melt pool timing + sim guard).
         Check(Before(MethodSource("MinionGroundRise.cs", "void TickMinionGroundRiseSim("),
             "CoopSkips(f, CoopFeature.GroundRiseSim", "damage->IgnoreDamage ="), "T-106: gate before writing rise immunity");
+        string restore = MethodSource("MinionGroundRise.cs", "void RestoreSimRise(");
+        Check(restore.Contains("var host = active.AiHost;") && restore.Contains("GetPointer(host, _entranceAiIndex)") && !restore.Contains("FindEntranceAi("),
+            "T-106: restore only the AI component on the recorded host");
+        Check(MethodSource("NecromancyMod.cs", "void VisualError(").Contains("StopGroundRiseVisuals();") &&
+              MethodSource("NecromancyMod.cs", "void Error(").Contains("StopGroundRiseVisuals();"),
+            "T-106: visual and global cutoffs both retire ground-rise visuals");
         Check(Before(MethodSource("NecromancyMod.cs", "void AfterGestureCommand("),
             "CoopSkips(__0, CoopFeature.GestureReaction", "LastReaction.TryGetValue"), "T-106: gate before reading the local cooldown");
         Check(MethodSource("CoopSync.cs", "string CoopConfigDigest()").Contains("CoopSyncPolicy.RiseSettings(_riseEnabled, _risePauseAi, _riseDurationSeconds)"),

@@ -131,7 +131,7 @@ namespace Necromancy
 
         public override void OnUpdate()
         {
-            if (_visualsDisabled && _riseVisualResetPending) ResetMinionGroundRiseVisuals();
+            if ((!_enabled || _visualsDisabled) && _riseVisualResetPending) ResetMinionGroundRiseVisuals();
             if (_minionVisualInstallPending)
             {
                 _minionVisualInstallPending = false;
@@ -2611,16 +2611,18 @@ namespace Necromancy
             if (count <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
             if (count != 5) return;
             _visualsDisabled = true;
-            PendingVisualRises.Clear();
-            if (Environment.CurrentManagedThreadId == _mainThreadId) ResetMinionGroundRiseVisuals();
-            else _riseVisualResetPending = true; // Unity cleanup belongs on the main thread.
+            StopGroundRiseVisuals();
             Write("minion visuals disabled after repeated errors; simulation continues");
         }
 
         private static void Error(string stage, Exception e)
         {
-            if (Interlocked.Increment(ref _errors) <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
-            if (_errors >= 5 && _enabled) { _enabled = false; Write("disabled after repeated errors; restart required"); }
+            int count = Interlocked.Increment(ref _errors);
+            if (count <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
+            if (count != 5 || !_enabled) return;
+            _enabled = false;
+            StopGroundRiseVisuals();
+            Write("disabled after repeated errors; restart required");
         }
 
         private static int _searchPathHit, _resolveNavDataHit, _raisedUpdateHit, _minionSpawnedHit,

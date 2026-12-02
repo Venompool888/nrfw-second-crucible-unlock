@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using Il2CppInterop.Runtime;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.TheLoop;
@@ -70,6 +71,7 @@ namespace Necromancy
 
         private static GameObject _meltTemplate;
         private static volatile bool _riseVisualResetPending;
+        private static int _riseVisualsStopped;
         private static bool _risePropIdsReady;
         private static int _idRiseAlpha, _idRiseAlbedoTint, _idRiseEmissionColor, _idRiseEmissiveColor, _idRiseTintColor, _idRiseColor;
 
@@ -111,6 +113,14 @@ namespace Necromancy
             _riseVisualResetPending = true;
         }
 
+        private static void StopGroundRiseVisuals()
+        {
+            if (Interlocked.Exchange(ref _riseVisualsStopped, 1) != 0) return;
+            PendingVisualRises.Clear();
+            if (Environment.CurrentManagedThreadId == _mainThreadId) ResetMinionGroundRiseVisuals();
+            else _riseVisualResetPending = true;
+        }
+
         private static void ResetMinionGroundRiseVisuals()
         {
             _riseVisualResetPending = false;
@@ -141,10 +151,10 @@ namespace Necromancy
             }
             if (!ActiveSimRises.ContainsKey(entity.Raw))
                 PendingSimRises.Enqueue((entity.Raw, actionGuid));
-            if (_visualsDisabled) return;
+            if (!_enabled || _visualsDisabled) return;
             var spawnPos = new Vector3(pos.X.RawValue / 65536f, pos.Y.RawValue / 65536f, pos.Z.RawValue / 65536f);
             PendingVisualRises.TryAdd(entity.Raw, new PendingVisualRise(actionGuid, spawnPos, Environment.TickCount64));
-            if (_visualsDisabled) PendingVisualRises.TryRemove(entity.Raw, out _); // Cutoff can race the enqueue.
+            if (!_enabled || _visualsDisabled) PendingVisualRises.TryRemove(entity.Raw, out _); // Cutoff can race the enqueue.
         }
 
         private static bool IsMinionGroundRising(ulong entity)
@@ -296,8 +306,8 @@ namespace Necromancy
                     var host = active.AiHost;
                     var ai = host.IsValid && f.Has(host, _entranceAiIndex)
                         ? (AiControllerComponent*)f.GetPointer(host, _entranceAiIndex) : null;
-                    if (ai == null) ai = FindEntranceAi(f, entity, out _, out _);
                     if (ai != null) ai->IsDisabled = active.AiDisabled.Value;
+                    else Write("rise sim restore SKIP AI entity=" + entity.Raw + " original controller missing on host=" + host.Raw);
                 }
             }
         }
@@ -342,7 +352,7 @@ namespace Necromancy
 
         private static void TryStartVisualRise(EntityView view, ulong raw)
         {
-            if (!PendingVisualRises.TryRemove(raw, out var pending)) return;
+            if (!_enabled || _visualsDisabled || !PendingVisualRises.TryRemove(raw, out var pending)) return;
             if (view == null || !view.gameObject.activeInHierarchy || ActiveVisualRises.ContainsKey(raw)) return;
             try
             {
