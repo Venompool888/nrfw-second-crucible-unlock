@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Threading;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.TheLoop;
@@ -19,7 +18,7 @@ using UnityEngine;
 
 namespace BountiesWillem
 {
-    public sealed class BountiesWillemMod : MelonMod
+    public sealed partial class BountiesWillemMod : MelonMod
     {
         private const int VkShift = 0x10;
         private const int VkControl = 0x11;
@@ -41,15 +40,14 @@ namespace BountiesWillem
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
         private static string _logPath;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static HarmonyLib.Harmony hooks;
         private static bool _panelVisible;
         private static int _activeTab;
         private static bool _firebombVariantEnabled;
         private static WillemVariant _selectedWillemVariant = WillemVariant.SacramentFarmer;
-        private static volatile bool _forceComfortRefresh;
-        private static volatile bool _isOfflineSession;
-        private static long _heroRaw;
-        private static int _errors;
+        private static bool _isOfflineSession => Binding.Hero != 0 && Binding.Hero == viewHero;
+        private static readonly PropertyInfo FontProperty = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
         private static Rect _windowRect = new(42f, 42f, 560f, 640f);
         private static Vector2 _scrollPos;
         private static uint _currentProcessId;
@@ -95,7 +93,11 @@ namespace BountiesWillem
                 return;
             }
 
-            var harmony = new HarmonyLib.Harmony("NRFW.BountiesWillem");
+            lock (Lifecycle)
+            {
+                if (stopping || hooks != null) { Write("install rejected: previous owner not retired"); FlushLogs(); return; }
+            }
+            var harmony = hooks = new HarmonyLib.Harmony("NRFW.BountiesWillem." + Guid.NewGuid().ToString("N"));
             try
             {
                 PatchPostfix(
@@ -125,7 +127,7 @@ namespace BountiesWillem
             }
             catch (Exception ex)
             {
-                harmony.UnpatchSelf();
+                RemoveHooks();
                 _enabled = false;
                 Write("DISABLED hook install failed: " + ex.GetType().Name + ": " + ex.Message);
             }
@@ -135,79 +137,54 @@ namespace BountiesWillem
 
         public override void OnDeinitializeMelon()
         {
-            BountyHuntRuntime.ResetSession(Write);
-            HousingComfortRuntime.ResetSession();
-            WillemShowcaseRuntime.ResetSession();
+            StopRuntime();
+            if (_cjkFontObject is UnityEngine.Object font) UnityEngine.Object.Destroy(font);
+            _cjkFontObject = null; _cjkFontChecked = false;
             FlushLogs();
         }
 
         public override void OnUpdate()
         {
-            if (!_enabled) return;
-
-            CaptureHero();
-            PollHotkey();
-            WillemShowcaseRuntime.TickOnMainThread(Write);
-            FlushLogs();
+            try
+            {
+                lock (Lifecycle)
+                {
+                    if (_enabled && !MainGate.Disabled)
+                    {
+                        Guard(ViewGate, "view", CaptureHero);
+                        Guard(InputGate, "hotkey", PollHotkey);
+                        Guard(PreviewGate, "preview", PumpPreview);
+                    }
+                }
+                FlushLogs();
+                if (!MainGate.Disabled) MainGate.Success();
+            }
+            catch (Exception ex) { MainGate.Fail("update", ex, Write); }
         }
 
         public override void OnGUI()
         {
-            if (!_enabled || ExcavationHubBridge.HubControlled) return;
-            if (!_panelVisible) return;
-
-            EnsureStandaloneCjkFont();
-            _windowRect = ClampWindowToScreen(_windowRect);
-            GUILayout.BeginArea(_windowRect, GUI.skin.window);
-            DrawPanelContents(standalone: true);
-            GUILayout.EndArea();
-        }
-
-        // ---- Harmony hooks --------------------------------------------------------------------
-
-        private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
-        {
-            if (!_enabled) return;
-            BountyHuntRuntime.ResetSession(Write);
-            HousingComfortRuntime.ResetSession();
-            WillemShowcaseRuntime.ResetSession();
-            ActionCooldown.Reset();
-            Write("new world simulation detected; runtime state reset");
-        }
-
-        private static void AfterEndOfFrame(Frame __0)
-        {
-            if (!_enabled || __0 == null) return;
             try
             {
-                bool offline = __0.Game != null && __0.Game.IsOffline;
-                _isOfflineSession = offline;
-
-                ulong raw = unchecked((ulong)Interlocked.Read(ref _heroRaw));
-                var hero = new EntityRef { Raw = raw };
-
-                BountyHuntRuntime.TickOnFrame(__0, hero, offline, Write);
-
-                bool forceComfort = _forceComfortRefresh;
-                if (forceComfort) _forceComfortRefresh = false;
-                HousingComfortRuntime.TickOnFrame(__0, hero, forceComfort);
-
-                WillemShowcaseRuntime.TickOnFrame(__0, hero, offline, Write);
+                if (!_enabled || GuiGate.Disabled || ExcavationHubBridge.HubControlled || !_panelVisible) return;
+                EnsureStandaloneCjkFont();
+                var skin = GUI.skin;
+                object previous = _cjkFontObject != null ? FontProperty?.GetValue(skin) : null;
+                bool change = _cjkFontObject != null && FontProperty != null && !ReferenceEquals(previous,_cjkFontObject);
+                try
+                {
+                    if (change) FontProperty.SetValue(skin,_cjkFontObject);
+                    _windowRect = ClampWindowToScreen(_windowRect);
+                    GUILayout.BeginArea(_windowRect, skin.window);
+                    try { DrawPanelContents(standalone: true); } finally { GUILayout.EndArea(); }
+                }
+                finally { if (change) FontProperty.SetValue(skin,previous); }
+                GuiGate.Success();
             }
-            catch (Exception ex)
-            {
-                RecordError("end-of-frame", ex);
-            }
+            catch (Exception ex) { GuiGate.Fail("gui",ex,Write); }
         }
 
-        // Prevent ANY ephemeral bounty target or Willem showcase entity from ever writing into Realm save data.
-        private static bool BeforeStoreEntitySaveData(Frame __0, EntityRef __1, AssetGuid __2)
-        {
-            if (!_enabled || !__1.IsValid) return true;
-            if (BountyHuntRuntime.IsEphemeralEntity(__1.Raw) || WillemShowcaseRuntime.IsTrackedWillemEntity(__1.Raw))
-                return false;
-            return true;
-        }
+        private static void RemoveHooks() { hooks?.UnpatchSelf(); hooks = null; }
 
         // ---- IMGUI Panel ----------------------------------------------------------------------
 
@@ -226,11 +203,14 @@ namespace BountiesWillem
             if (standalone)
             {
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("NRFW 悬赏狩猎 · 舒适度透视 · Willem  v" + BountiesWillemPolicy.Version);
+                try
+                {
+                    GUILayout.Label("NRFW 悬赏狩猎 · 舒适度透视 · Willem  v" + BountiesWillemPolicy.Version);
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("关闭 [Ctrl+F11]", GUILayout.Width(118f)))
-                    _panelVisible = false;
-                GUILayout.EndHorizontal();
+                        _panelVisible = false;
+                }
+                finally { GUILayout.EndHorizontal(); }
             }
             else
             {
@@ -240,21 +220,23 @@ namespace BountiesWillem
             GUILayout.Label("运行模式：" + (_isOfflineSession ? "单机安全模式（全功能可用）" : "在线/未入局（仅只读透视，已禁刷怪）"));
 
             GUILayout.BeginHorizontal();
+            try
+            {
             if (GUILayout.Button(_activeTab == 0 ? "[隐藏悬赏狩猎]" : "隐藏悬赏狩猎")) _activeTab = 0;
             if (GUILayout.Button(_activeTab == 1 ? "[家园舒适度透视]" : "家园舒适度透视"))
             {
                 _activeTab = 1;
-                _forceComfortRefresh = true;
+                TryExecuteHubAction("refresh_comfort", null);
             }
             if (GUILayout.Button(_activeTab == 2 ? "[农民 Willem 展示]" : "农民 Willem 展示")) _activeTab = 2;
-            GUILayout.EndHorizontal();
+            }
+            finally { GUILayout.EndHorizontal(); }
 
             GUILayout.Space(6f);
             if (standalone)
             {
                 _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(525f));
-                DrawActiveSubTab();
-                GUILayout.EndScrollView();
+                try { DrawActiveSubTab(); } finally { GUILayout.EndScrollView(); }
             }
             else
             {
@@ -271,10 +253,11 @@ namespace BountiesWillem
 
         private static void DrawBountiesTab()
         {
+            Subscribe(false);
             var snap = BountyHuntRuntime.CurrentSnapshot;
             _firebombVariantEnabled = GUILayout.Toggle(
                 _firebombVariantEnabled,
-                "启用火焰弹变体（为副手空置目标挂载未用火焰弹武器，额外奖励金币，结束后还原）");
+                "启用火焰弹变体（为副手空置目标挂载未用火焰弹武器，只改目标自身装备，额外奖励金币）");
 
             if (!string.IsNullOrEmpty(snap.LastBannerMessage))
             {
@@ -292,17 +275,18 @@ namespace BountiesWillem
                 {
                     var t = snap.Targets[i];
                     string hpText = t.Alive
-                        ? string.Format("{0:0}/{1:0}", t.CurrentHealth, t.MaxHealth)
+                        ? double.IsNaN(t.CurrentHealth) ? "生命值未知" : string.Format("{0:0}/{1:0}", t.CurrentHealth, t.MaxHealth)
                         : "已击杀";
                     GUILayout.Label("  • " + t.AssetName + " [" + hpText + "]");
                 }
                 if (!snap.Completed && GUILayout.Button("撤回当前悬赏目标（不污染存档）"))
-                    BountyHuntRuntime.RequestCancel();
+                    TryExecuteHubAction("cancel_bounty", null);
             }
 
             GUILayout.Space(8f);
             double now = Clock.Elapsed.TotalSeconds;
-            double remCd = ActionCooldown.RemainingSeconds(now);
+            double remCd;
+            lock (Lifecycle) remCd = ActionCooldown.RemainingSeconds(now);
             GUILayout.Label(remCd > 0.05
                 ? string.Format("发起悬赏冷却中：{0:0.0}s", remCd)
                 : "请在单机野外空地点击发起（所有目标均为非序列化临时实体）：");
@@ -323,8 +307,7 @@ namespace BountiesWillem
                 {
                     if (!_isOfflineSession)
                         Write("blocked bounty spawn in non-offline session");
-                    else if (ActionCooldown.TryAcquire(Clock.Elapsed.TotalSeconds))
-                        BountyHuntRuntime.RequestSpawn(hunt.Key, _firebombVariantEnabled);
+                    else TryExecuteHubAction("spawn_bounty",hunt.Key);
                 }
             }
 
@@ -339,12 +322,16 @@ namespace BountiesWillem
 
         private static void DrawComfortTab()
         {
+            Subscribe(true);
             var snap = HousingComfortRuntime.CurrentSnapshot;
             GUILayout.BeginHorizontal();
+            try
+            {
             GUILayout.Label("当前状态：" + snap.StatusNote);
             if (GUILayout.Button("刷新", GUILayout.Width(64f)))
-                _forceComfortRefresh = true;
-            GUILayout.EndHorizontal();
+                TryExecuteHubAction("refresh_comfort", null);
+            }
+            finally { GUILayout.EndHorizontal(); }
 
             GUILayout.Space(6f);
             GUILayout.Label("当前房屋 GUID：" + (snap.CurrentHouseGuid > 0 ? snap.CurrentHouseGuid.ToString() : "不在房屋内") +
@@ -381,6 +368,7 @@ namespace BountiesWillem
             for (int i = 0; i < BountiesWillemPolicy.ComfortCategories.Length; ++i)
             {
                 var cat = BountiesWillemPolicy.ComfortCategories[i];
+                if (snap.CountsByCategory == null) { GUILayout.Label(cat.DisplayName + "：未知"); continue; }
                 int count = cat.CategoryId < snap.CountsByCategory.Length ? snap.CountsByCategory[cat.CategoryId] : 0;
                 string mark = count > 0 ? "[已覆盖]" : "[空缺]";
                 GUILayout.Label("  " + mark + " " + cat.DisplayName + "：" + count + " 件");
@@ -425,22 +413,27 @@ namespace BountiesWillem
 
             GUILayout.Space(6f);
             GUILayout.BeginHorizontal();
+            try
+            {
             if (GUILayout.Button(_selectedWillemVariant == WillemVariant.SacramentFarmer ? "[圣礼城农夫版]" : "圣礼城农夫版"))
                 _selectedWillemVariant = WillemVariant.SacramentFarmer;
             if (GUILayout.Button(_selectedWillemVariant == WillemVariant.Sewers ? "[下水道版]" : "下水道版"))
                 _selectedWillemVariant = WillemVariant.Sewers;
-            GUILayout.EndHorizontal();
+            }
+            finally { GUILayout.EndHorizontal(); }
 
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
+            try
+            {
             if (GUILayout.Button("召唤农民 Willem 安全展示"))
             {
-                if (_isOfflineSession && ActionCooldown.TryAcquire(Clock.Elapsed.TotalSeconds))
-                    WillemShowcaseRuntime.RequestSummon(_selectedWillemVariant);
+                TryExecuteHubAction("summon_willem", null);
             }
             if (GUILayout.Button("一键收回 Willem"))
-                WillemShowcaseRuntime.RequestDismiss();
-            GUILayout.EndHorizontal();
+                TryExecuteHubAction("dismiss_willem", null);
+            }
+            finally { GUILayout.EndHorizontal(); }
         }
 
         // ---- Helpers --------------------------------------------------------------------------
@@ -448,37 +441,7 @@ namespace BountiesWillem
         internal static bool IsEnabled => _enabled;
         internal static bool IsOfflineSession => _isOfflineSession;
 
-        internal static bool TryExecuteHubAction(string actionId, string arg)
-        {
-            if (!_enabled || string.IsNullOrEmpty(actionId)) return false;
-            switch (actionId)
-            {
-                case "summon_willem":
-                    if (!_isOfflineSession) return false;
-                    if (!ActionCooldown.TryAcquire(Clock.Elapsed.TotalSeconds)) return false;
-                    WillemShowcaseRuntime.RequestSummon(
-                        string.Equals(arg, "sewers", StringComparison.OrdinalIgnoreCase)
-                            ? WillemVariant.Sewers
-                            : _selectedWillemVariant);
-                    return true;
-                case "dismiss_willem":
-                    WillemShowcaseRuntime.RequestDismiss();
-                    return true;
-                case "spawn_bounty":
-                    if (!_isOfflineSession || string.IsNullOrEmpty(arg)) return false;
-                    if (!ActionCooldown.TryAcquire(Clock.Elapsed.TotalSeconds)) return false;
-                    BountyHuntRuntime.RequestSpawn(arg, _firebombVariantEnabled);
-                    return true;
-                case "cancel_bounty":
-                    BountyHuntRuntime.RequestCancel();
-                    return true;
-                case "refresh_comfort":
-                    _forceComfortRefresh = true;
-                    return true;
-                default:
-                    return false;
-            }
-        }
+        private static void PumpPreview() => WillemShowcaseRuntime.TickOnMainThread(_isOfflineSession ? Binding : null, Write);
 
         // Non-generic asset lookup (avoids unspecialized IL2CPP Frame.FindAsset<T>).
         internal static T FindAsset<T>(Frame frame, long guid) where T : AssetObject
@@ -516,27 +479,15 @@ namespace BountiesWillem
                             uo.hideFlags = HideFlags.DontSave;
                     }
                 }
-                catch { }
-            }
-
-            if (_cjkFontObject != null && GUI.skin != null)
-            {
-                try
-                {
-                    var fontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
-                    if (fontProp != null && !ReferenceEquals(fontProp.GetValue(GUI.skin), _cjkFontObject))
-                        fontProp.SetValue(GUI.skin, _cjkFontObject);
-                }
-                catch { }
+                catch (Exception ex) { GuiGate.Fail("standalone font",ex,Write); }
             }
         }
 
         private static void PollHotkey()
         {
-            if (ExcavationHubBridge.HubControlled) return;
-            if (!IsGameWindowForeground())
+            if (ExcavationHubBridge.HubControlled || !IsGameWindowForeground())
             {
-                HotkeyDetector.Update(false, false);
+                HotkeyDetector.Suspend();
                 return;
             }
             bool ctrl = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
@@ -546,7 +497,7 @@ namespace BountiesWillem
             if (HotkeyDetector.Update(ctrl && !alt && !shift, f11))
             {
                 _panelVisible = !_panelVisible;
-                if (_panelVisible) _forceComfortRefresh = true;
+                if (_panelVisible && _activeTab == 1) TryExecuteHubAction("refresh_comfort", null);
             }
         }
 
@@ -569,7 +520,7 @@ namespace BountiesWillem
 
         private static void CaptureHero()
         {
-            try
+            viewHero = 0;
             {
                 var view = ViewFrame.Active;
                 ulong raw = 0;
@@ -579,13 +530,8 @@ namespace BountiesWillem
                     if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
                         raw = hero.Raw;
                 }
-                long prev = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-                if (unchecked((ulong)prev) != raw && raw != 0)
-                    Write("hero bound=" + raw);
-            }
-            catch (Exception ex)
-            {
-                RecordError("capture-hero", ex);
+                viewHero = raw;
+                if (viewHero == 0) WillemShowcaseRuntime.InvalidatePreview();
             }
         }
 
@@ -626,16 +572,6 @@ namespace BountiesWillem
             return "unknown";
         }
 
-        private static void RecordError(string stage, Exception ex)
-        {
-            if (Interlocked.Increment(ref _errors) <= 5)
-                Write(stage + " ERROR " + ex.GetType().Name + ": " + ex.Message);
-            if (_errors >= 5 && _enabled)
-            {
-                _enabled = false;
-                Write("disabled after repeated errors; restart required");
-            }
-        }
 
         private static void Write(string text)
         {

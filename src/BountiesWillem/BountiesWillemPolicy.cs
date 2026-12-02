@@ -84,7 +84,7 @@ namespace BountiesWillem
         Sewers = 1,
     }
 
-    internal sealed record ActiveTargetStatus(
+    internal readonly record struct ActiveTargetStatus(
         ulong EntityRaw,
         string AssetName,
         long NpcGuid,
@@ -96,7 +96,7 @@ namespace BountiesWillem
     // unit tests and the offline PE metadata hook audit can compile this file standalone.
     internal static class BountiesWillemPolicy
     {
-        internal const string Version = "0.1.0-t061.1";
+        internal const string Version = "0.1.0-t103.1";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedGlobalMetadataBytes = 31206504L;
@@ -606,9 +606,12 @@ namespace BountiesWillem
     internal sealed class HotkeyEdgeDetector
     {
         private bool _armed = true;
+        private bool _waitForRelease;
 
         internal bool Update(bool modifierHeld, bool triggerKeyHeld)
         {
+            if (_waitForRelease && triggerKeyHeld) return false;
+            _waitForRelease = false;
             bool comboDown = modifierHeld && triggerKeyHeld;
             if (!comboDown)
             {
@@ -620,7 +623,8 @@ namespace BountiesWillem
             return true;
         }
 
-        internal void Reset() => _armed = true;
+        internal void Suspend() { _armed = false; _waitForRelease = true; }
+        internal void Reset() { _armed = true; _waitForRelease = false; }
     }
 
     // Pure action cooldown gate preventing accidental double spawns.
@@ -664,6 +668,14 @@ namespace BountiesWillem
         internal bool FirebombVariantActive { get; private set; }
         internal bool RewardGranted { get; private set; }
         internal bool Completed { get; private set; }
+        internal bool Lost { get; private set; }
+        internal bool GrantUncertain { get; set; }
+        internal bool ConfirmGrant(int requested, int returned)
+        {
+            if (!Completed || GrantUncertain || RewardGranted || requested <= 0 || returned != requested) return false;
+            RewardGranted = true;
+            return true;
+        }
         internal int TotalTargets => _targets.Count;
         internal int DefeatedCount => _targets.Count(t => !t.Alive);
 
@@ -679,31 +691,41 @@ namespace BountiesWillem
             foreach (var s in spawned)
             {
                 if (s.EntityRaw == 0) continue;
-                _targets.Add(new ActiveTargetStatus(s.EntityRaw, s.AssetName, s.NpcGuid, Alive: true, CurrentHealth: 1, MaxHealth: 1));
+                if (ContainsEntity(s.EntityRaw)) continue;
+                _targets.Add(new ActiveTargetStatus(s.EntityRaw, s.AssetName, s.NpcGuid, Alive: true, CurrentHealth: double.NaN, MaxHealth: double.NaN));
             }
+            if (_targets.Count != hunt.Targets.Length) Reset();
         }
 
-        // Updates liveness/HP for all tracked targets; returns the reward copper (>0) on the exact tick the hunt finishes.
-        internal int UpdateTargets(Func<ulong, (bool Exists, double Hp, double MaxHp)> probe)
+        // Completion makes payment due; only the caller's confirmed grant consumes it.
+        internal int UpdateTargets(Func<ulong, (bool Exists, double Hp, double MaxHp)> probe) =>
+            UpdateTargets(probe, static (fn, raw) => fn(raw));
+        internal int UpdateTargets<T>(T context, Func<T,ulong, (bool Exists, double Hp, double MaxHp)> probe)
         {
-            if (ActiveHunt == null || _targets.Count == 0 || Completed) return 0;
+            if (ActiveHunt == null || Lost || RewardGranted || GrantUncertain) return 0;
             int aliveCount = 0;
             for (int i = 0; i < _targets.Count; ++i)
             {
                 var cur = _targets[i];
                 if (!cur.Alive) continue;
-                var (exists, hp, maxHp) = probe(cur.EntityRaw);
-                bool alive = exists && hp > 0.0;
+                var (exists, hp, maxHp) = probe(context,cur.EntityRaw);
+                if (!exists) { Lost = true; return 0; }
+                if (!double.IsFinite(hp) || hp < 0 || !double.IsFinite(maxHp) || maxHp <= 0)
+                {
+                    _targets[i] = cur with { CurrentHealth = double.NaN, MaxHealth = double.NaN };
+                    aliveCount++; continue;
+                }
+                bool alive = hp > 0.0;
                 double clampedMax = maxHp > 0 ? maxHp : Math.Max(1.0, cur.MaxHealth);
                 double clampedHp = alive ? Math.Clamp(hp, 0.0, clampedMax) : 0.0;
-                _targets[i] = cur with { Alive = alive, CurrentHealth = clampedHp, MaxHealth = clampedMax };
+                if (cur.Alive != alive || cur.CurrentHealth != clampedHp || cur.MaxHealth != clampedMax)
+                    _targets[i] = cur with { Alive = alive, CurrentHealth = clampedHp, MaxHealth = clampedMax };
                 if (alive) aliveCount++;
             }
 
             if (aliveCount == 0 && !RewardGranted)
             {
                 Completed = true;
-                RewardGranted = true;
                 return BountiesWillemPolicy.CalculateRewardCopper(ActiveHunt, FirebombVariantActive);
             }
             return 0;
@@ -723,6 +745,7 @@ namespace BountiesWillem
             ActiveHunt = null;
             FirebombVariantActive = false;
             RewardGranted = false;
+            Lost = GrantUncertain = false;
             Completed = false;
             _targets.Clear();
         }

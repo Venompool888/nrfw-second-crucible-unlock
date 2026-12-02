@@ -73,6 +73,7 @@ $tests = @(
     'tests/ExoticsTests/ExoticsTests.csproj',
     'tests/WorldEventsTests/WorldEventsTests.csproj',
     'tests/BountiesWillemTests/BountiesWillemTests.csproj',
+    'tests/BountiesWillemRuntimeTests/BountiesWillemRuntimeTests.csproj',
     'tests/ExcavationHubTests/ExcavationHubTests.csproj'
 )
 
