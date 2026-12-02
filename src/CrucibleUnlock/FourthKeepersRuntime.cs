@@ -41,7 +41,10 @@ namespace CrucibleUnlock
         // DynamicNpcSpawnerComponent (80 bytes): MainNpc, the spawned entity, at +0x40
         // (native GetSpawnedEntityInstanceRef returns exactly this field).
         private const int OffsetSpawnerMainNpc = 0x40;
-        private const int MaxLogs = 12;
+        // AiControllerComponent.LastCombatActivityTimestamp (FP). The native per-tick pass of a
+        // zone-less coordinator heals every agent while any agent's non-zero timestamp is old.
+        private const int OffsetControllerCombatTimestamp = 0x78;
+        private const int MaxLogs = 40; // per kind and per game
         // A coordinator that cannot be created or guarded is not retried in the same game:
         // native CreateAiCoordinator logs an error per failed call, and a tick loop of those
         // would feed the game's exception watchdog.
@@ -59,7 +62,7 @@ namespace CrucibleUnlock
         // Game scope: written only by PrepareGame (InitializeContentSystem.OnInit).
         private static volatile bool _routeActive;
         private static IntPtr _createMethod, _setActiveMethod;
-        private static int _healthIndex = -1;
+        private static int _healthIndex = -1, _pawnIndex = -1, _controllerIndex = -1;
         private static long _greatSwordNpcGuid, _swordShieldNpcGuid;
         // GC root for the coordinator assets this process created.
         private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
@@ -85,8 +88,9 @@ namespace CrucibleUnlock
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.BossBattle)).ToInt64() != OffsetBossBattle ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Phase)).ToInt64() != OffsetPhase ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.StaticData)).ToInt64() != OffsetStaticData ||
-                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner)
-                throw new InvalidOperationException("Coordinator component layout differs from the verified build.");
+                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner ||
+                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.LastCombatActivityTimestamp)).ToInt64() != OffsetControllerCombatTimestamp)
+                throw new InvalidOperationException("Coordinator/controller component layout differs from the verified build.");
             // HealthComponent is a boxed wrapper in the generated interop, so its layout comes
             // from the native field table (offsets there include the 16-byte object header).
             IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
@@ -153,6 +157,7 @@ namespace CrucibleUnlock
             _routeActive = false;
             for (int i = 0; i < SlotSpawnerHints.Length; ++i) Volatile.Write(ref SlotSpawnerHints[i], 0L);
             Volatile.Write(ref _faults, 0);
+            _spawnLogs = 0; _councilLogs = 0; _guardLogs = 0; _errorLogs = 0;
             if (!_enabled || f == null) return false;
             try
             {
@@ -170,6 +175,9 @@ namespace CrucibleUnlock
                 int healthIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
                 if (healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
                 Volatile.Write(ref _healthIndex, healthIndex);
+                // Optional (used only to reset a combat timestamp): missing indices just skip that step.
+                Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
+                Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
                 RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.ArenaFloorGuid);
                 foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) RequireStatic<NuggetData>(f, nugget);
                 foreach (long action in FourthKeepersPolicy.RequiredActionGuids) RequireStatic<AssetObject>(f, action);
@@ -302,7 +310,9 @@ namespace CrucibleUnlock
                     return;
                 if (!TryReadSpawnerGuid(__0, __1, out long spawnerGuid)) return;
                 int index = FourthKeepersPolicy.AgentIndexFor(FourthKeepersPolicy.SlotFor(spawnerGuid));
-                if (index >= 0) Volatile.Write(ref SlotSpawnerHints[index], unchecked((long)__1.Raw));
+                if (index < 0) return;
+                Volatile.Write(ref SlotSpawnerHints[index], unchecked((long)__1.Raw));
+                Report(ref _spawnLogs, __0, "SPAWNED agent=" + index + "; spawner=" + spawnerGuid + "; entity=" + __result.Raw);
             }
             catch (Exception error)
             {
@@ -425,6 +435,9 @@ namespace CrucibleUnlock
             EntityRef first = agents[0], second = agents[1], third = agents[2];
             try
             {
+                // Destruction is only queued: a coordinator this guard already removed can be
+                // visited again before the engine frees it. Nothing more to do with it.
+                if (!Exists(__0, owner)) return false;
                 bool firstAlive = Probe(__0, first, out bool firstBroken);
                 bool secondAlive = Probe(__0, second, out bool secondBroken);
                 bool thirdAlive = Probe(__0, third, out bool thirdBroken);
@@ -437,6 +450,8 @@ namespace CrucibleUnlock
                     case FourthKeepersGuardAction.EnterPhaseOne:
                         // Native phase 0 = sort by instance id, switch the pair off, phase 1, signal.
                         // The agents were created in native order, so the sort is not needed.
+                        ClearCombatTimestamp(__0, second);
+                        ClearCombatTimestamp(__0, third);
                         SetActive(__0, second, false);
                         SetActive(__0, third, false);
                         *(int*)(component + OffsetPhase) = 1;
@@ -446,7 +461,11 @@ namespace CrucibleUnlock
                             second.Raw + "/" + third.Raw + " waits; coordinator=" + owner.Raw);
                         return false;
                     default:
+                        // A keeper with health but no controller is not a state the fight can recover
+                        // from: no second coordinator in this game.
+                        if (firstBroken || secondBroken || thirdBroken) Volatile.Write(ref _faults, MaxFaultsPerGame);
                         if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(__0, second, third);
+                        ReleaseAgents(agents);
                         DestroyCoordinator(__0, owner);
                         Report(ref _guardLogs, __0, "COORDINATOR DESTROYED phase=" + phase + "; alive=" + firstAlive + "/" +
                             secondAlive + "/" + thirdAlive + "; coordinator=" + owner.Raw);
@@ -458,12 +477,42 @@ namespace CrucibleUnlock
                 // Never let native code run on a coordinator this guard could not validate:
                 // its unchecked agent reads throw every tick. Wake whoever may have been switched
                 // off and remove the coordinator instead.
-                Interlocked.Increment(ref _faults);
+                Volatile.Write(ref _faults, MaxFaultsPerGame);
                 if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(__0, second, third);
+                ReleaseAgents(agents);
                 try { DestroyCoordinator(__0, owner); } catch (Exception) { }
                 Report(ref _errorLogs, __0, "ERROR guard phase=" + phase + "; coordinator=" + owner.Raw + " destroyed: " + error);
                 return false;
             }
+        }
+
+        // The engine's per-tick agent pass still runs once on a coordinator queued for destruction.
+        // With no agents listed it has nothing to read.
+        private static unsafe void ReleaseAgents(EntityRef* agents)
+        {
+            for (int i = 0; i < 4; ++i) agents[i] = default;
+        }
+
+        // A keeper about to be switched off must not carry an old combat timestamp: its AI no
+        // longer refreshes it, and the engine would read that as "the fight went idle" and heal
+        // all three keepers every tick. Best effort; a keeper that never fought already has 0.
+        private static unsafe void ClearCombatTimestamp(Frame frame, EntityRef keeper)
+        {
+            try
+            {
+                int pawnIndex = Volatile.Read(ref _pawnIndex), controllerIndex = Volatile.Read(ref _controllerIndex);
+                if (controllerIndex <= 0) return;
+                EntityRef host = keeper;
+                if (pawnIndex > 0 && frame.Has(keeper, pawnIndex))
+                {
+                    var pawn = (PawnComponent*)frame.GetPointer(keeper, pawnIndex);
+                    if (pawn != null && Exists(frame, pawn->ControllerRef)) host = pawn->ControllerRef;
+                }
+                if (!frame.Has(host, controllerIndex)) return;
+                byte* controller = (byte*)frame.GetPointer(host, controllerIndex);
+                if (controller != null) *(long*)(controller + OffsetControllerCombatTimestamp) = 0L;
+            }
+            catch (Exception) { }
         }
 
         // alive: exists, AI controlled, health left. broken: health left but no AI controller.
