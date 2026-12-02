@@ -6,8 +6,9 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
+using Nrfw;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.1", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), CrucibleUnlock.ModMain.PluginName, NrfwPluginVersion.Value, "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -17,15 +18,16 @@ namespace CrucibleUnlock
     /// 第二试炼解锁 mod。
     ///
     /// 正式版固定 runtime-unlock：校验版本后覆盖第二试炼的两处完成状态读取，退出游戏即失效。
-    /// 已验收修复固定启用，详细位移采样关闭；玩家只配置 Boss 痕迹数量。
+    /// 已验收修复固定启用，详细位移采样关闭；玩家可配置 Boss 痕迹数量及版本角标开关。
     /// 旧 mode / 修复开关 / 弩枪类别配置不再读取，也不改写或删除。
     ///
     /// 旧持久写入代码保留供研究，但本版本入口不执行 unlock / unlock-dry。
     ///
     /// 核心逻辑在 ReflectionPlan.cs / UnlockRunner.cs，与加载器和游戏类型解耦，可用 selftest.ps1 离线验证。
     /// </summary>
-    public class ModMain : MelonMod
+    public partial class ModMain : MelonMod
     {
+        internal const string PluginName = "Crucible Unlock";
         private const string CategoryId = "CrucibleUnlock";
         private const string RuntimeMode = "runtime-unlock";
         private const int BowgunWeaponClass = 30;
@@ -99,16 +101,29 @@ namespace CrucibleUnlock
         private string _baseDirectory;
         private bool _runtimeActive;
         private bool _phase2RepairActive;
+        private string _versionLabelText;
+        private bool _versionLabelMixed;
 
         public override void OnInitializeMelon()
         {
+            var build = NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
+            if (category.CreateEntry("show_version_label", true, "显示版本角标", "重启生效").Value)
+            {
+                _versionLabelMixed = build.Mixed;
+                _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, build.Commit, build.Dirty, build.Line, build.Mixed);
+                LoggerInstance.Msg($"[version-label] enabled text={_versionLabelText}");
+            }
+            else
+            {
+                LoggerInstance.Msg("[version-label] disabled");
+            }
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.11.1 已加载");
+            LoggerInstance.Msg($"{PluginName} {NrfwPluginVersion.Value} 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -116,8 +131,10 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("trace_boss_motion = False（内置）");
             LoggerInstance.Msg("third_trial = True（内置；7房双怪搭配，14种恢复敌人；沿用正式版固定修复）");
             LoggerInstance.Msg("fourth_trial = True（直通背誓人 BossRush 测试入口，T-027）；broken_vow_complete = True");
+            LoggerInstance.Msg("third/fourth online = 按当前帧内容判定就绪（T-043）；联机时所有玩家须装同版本 Crucible Unlock 与 Necromancy");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
+            LoggerInstance.Msg("floor_shuffler_heal = True; offering_gate = True（内置，T-042；联机各端须装同一版本）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
             LoggerInstance.Msg($"bowgun_weapon_class = {BowgunWeaponClass}（Crossbow，内置）");
             LoggerInstance.Msg($"目标：quest step GUID {StepGuid} / PrimeState GUID {PrimeStateGuid}");
@@ -205,6 +222,25 @@ namespace CrucibleUnlock
             {
                 LoggerInstance.Error($"执行失败: {error}");
             }
+            // T-042: installed last, after every hook above that did install, and outside that try so a failing
+            // view/cosmetic install (ritual animator/view, ground mark, bowgun ...) cannot silently drop the crash
+            // heal or the gate. They need only the build guard and the runtime unlock, the existing boundary at
+            // which this mod counts as active. Each failure is isolated.
+            if (_runtimeActive)
+            {
+                try { FloorShufflerHeal.Install(); }
+                catch (Exception healError)
+                {
+                    FloorShufflerHeal.StopWithoutNativeReads();
+                    LoggerInstance.Error("[floor-shuffler] installation failed; heal disabled: " + healError);
+                }
+                try { OfferingGate.Install(); }
+                catch (Exception gateError)
+                {
+                    OfferingGate.StopWithoutNativeReads();
+                    LoggerInstance.Error("[offer-gate] installation failed; vanilla offering checks only: " + gateError);
+                }
+            }
         }
 
         public override void OnUpdate()
@@ -270,6 +306,8 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.StopWithoutUnityReads();
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
+            FloorShufflerHeal.StopWithoutNativeReads();
+            OfferingGate.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
             FourthTrialEntry.Flush();
             WarrickPhase2TargetRepair.StopWithoutUnityReads();
@@ -332,7 +370,7 @@ namespace CrucibleUnlock
                 string json = JsonSerializer.Serialize(new
                 {
                     written_utc = DateTime.UtcNow.ToString("o"),
-                    version = "0.4.0",
+                    version = NrfwPluginVersion.Value,
                     step_guid = plan.StepGuid,
                     prime_state_guid = plan.PrimeStateGuid,
                     completed_values = plan.CompletedValues,

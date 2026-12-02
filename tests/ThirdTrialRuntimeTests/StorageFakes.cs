@@ -6,8 +6,15 @@ namespace Il2CppInterop.Runtime.InteropTypes
     class Il2CppObjectBase
     {
         static long next;
-        public IntPtr Pointer { get; } = new IntPtr(Interlocked.Increment(ref next));
+        public IntPtr Pointer { get; private set; } = new IntPtr(Interlocked.Increment(ref next));
         public T TryCast<T>() where T:class => this as T;
+        // T-043: models DynamicAssetDB.Deserialize: equal content, NEW native identity.
+        public T CloneWithNewIdentity<T>() where T:Il2CppObjectBase
+        {
+            var copy=(T)MemberwiseClone();
+            copy.Pointer=new IntPtr(Interlocked.Increment(ref next));
+            return copy;
+        }
         public T Cast<T>() => (T)(object)this;
     }
 }
@@ -15,7 +22,7 @@ namespace Il2CppQuantum
 {
     struct AssetGuid { public long Value; }
     interface IAssetResolutionContext { }
-    class AssetObject:Il2CppObjectBase { public AssetGuid Guid; }
+    class AssetObject:Il2CppObjectBase { public AssetGuid Guid; public string Path; }
     class StaticRef<T> where T:AssetObject
     {
         public AssetGuid Id;
@@ -60,6 +67,10 @@ namespace Il2CppQuantum
     {
         public int CharacterType,CharacterVersion;
         public SerializedNpcAttachments Export=new();
+        // Native NpcData exposes these refs; the fixture keeps them in Export.
+        public StaticRef<EntityData> EntityDataAssetRef => Export.EntityData;
+        public StaticRef<ControllerData> ControllerDataAssetRef => Export.Controller;
+        public StaticRef<TeamData> TeamData => Export.TeamData;
         public void ExportNpcBlock(Frame f,SerializedNpcAttachments target)
         {
             f.Exports++;
@@ -81,6 +92,14 @@ namespace Il2CppQuantum
         public StaticRef<InteractionControllerData> InteractionController=new();
         public StaticRef<NpcSpawnerData> Spawner=new();
         public long[] NonzeroIds()=>new[]{NpcData.Id.Value,EntityData.Id.Value,EntityView.Id.Value,Controller.Id.Value,TeamData.Id.Value,InteractionController.Id.Value,Spawner.Id.Value}.Where(x=>x!=0).ToArray();
+        public SerializedNpcAttachments Copy()
+        {
+            var c=CloneWithNewIdentity<SerializedNpcAttachments>();
+            c.NpcData=new(){Id=NpcData.Id};c.EntityData=new(){Id=EntityData.Id};c.EntityView=new(){Id=EntityView.Id};
+            c.Controller=new(){Id=Controller.Id};c.TeamData=new(){Id=TeamData.Id};
+            c.InteractionController=new(){Id=InteractionController.Id};c.Spawner=new(){Id=Spawner.Id};
+            return c;
+        }
     }
     // Exposes the native 1-based index as a reference. A nonzero ref must resolve
     // in runtime storage; consulting the static Frame asset DB would mask bugs.

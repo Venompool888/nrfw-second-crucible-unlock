@@ -16,8 +16,6 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.5-t065.1";
-
         // ---- T-037 round 2 & T-065 deep-drop rescue (raw fixed point, 65536 = 1 m) ----------------------------
         internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner
         internal const long SinkFeetProbeStart = 19661;         // feet probe: from 0.3 m above the feet, 1.0 m down
@@ -25,7 +23,7 @@ namespace Necromancy
         internal const long DeepDropRescueMinDy = 8L << 16;     // T-065: standing on a real floor >= 8 m below owner
         internal const double DeepDropRescueMaxHorizMeters = 20.0;
 
-        internal static bool IsSinkCorrectionCandidate(long dyRaw) => dyRaw > SinkCorrectionMinDy;
+        internal static bool IsSinkCorrectionCandidate(long dyRaw, bool rising = false) => !rising && dyRaw > SinkCorrectionMinDy;
 
         internal static double HorizontalDistanceRaw(long ax, long az, long bx, long bz)
         {

@@ -6,6 +6,8 @@ For Windows Steam players. Have the official game, a browser, and File Explorer 
 
 For: **Steam public Build 22928553 · Mod 0.11.0 stable release** (with Necromancer 0.26.4). Offline builds and tests passed; the [0.11.0 release notes](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0) list what has not been play-tested yet.
 
+**Installing a local test build instead?** Use [`tools/nrfw-install.ps1`](BUILD.md#local-test-installation). The build guide also covers creating, launching and refreshing an excavation copy.
+
 ## 1 · Download MelonLoader
 
 Download the [official MelonLoader 0.7.3 installer](https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.Installer.exe).

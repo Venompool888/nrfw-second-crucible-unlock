@@ -4,6 +4,7 @@
  <ItemGroup>
   <Compile Remove="baseline/**/*.cs" />
   <Compile Include="$(ReactionSource)" Link="EnemyRestorationReactionViews.cs" />
+  <Compile Include="../../src/CrucibleUnlock/EnemyRestorationActionRepairPolicy.cs" Link="EnemyRestorationActionRepairPolicy.cs" />
   <Compile Include="../../src/CrucibleUnlock/EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
  </ItemGroup>
 </Project>

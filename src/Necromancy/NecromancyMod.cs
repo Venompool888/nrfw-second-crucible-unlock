@@ -11,8 +11,9 @@ using Il2CppMoon.TheLoop;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using MelonLoader;
+using Nrfw;
 
-[assembly: MelonInfo(typeof(Necromancy.NecromancyMod), "NRFW Necromancy", Necromancy.NecromancyPolicy.Version, "NRFW research")]
+[assembly: MelonInfo(typeof(Necromancy.NecromancyMod), Necromancy.NecromancyMod.PluginName, NrfwPluginVersion.Value, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -26,6 +27,7 @@ namespace Necromancy
     // Single-player only: every peer of a session would need identical systems.
     public sealed partial class NecromancyMod : MelonMod
     {
+        internal const string PluginName = "NRFW Necromancy";
         private static readonly ConcurrentQueue<string> Pending = new();
         private static MelonPreferences_Entry<string> _grantedEntry;
         private static MelonPreferences_Entry<string> _targetEntry;
@@ -41,6 +43,7 @@ namespace Necromancy
 
         public override void OnInitializeMelon()
         {
+            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             var category = MelonPreferences.CreateCategory("NRFWNecromancy", "NRFW Necromancy");
             _targetEntry = category.CreateEntry("grant_character", NecromancyPolicy.DefaultTargetCharacter,
                 description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots, plus the runes loose. Once per character.");
@@ -68,7 +71,7 @@ namespace Necromancy
                 Patch(harmony, typeof(HealMinionsActionData), "Execute", new[] { typeof(Frame), typeof(EntityRef) },
                     postfix: nameof(AfterHealExecute), returns: typeof(bool));
                 _enabled = true;
-                Write("installed " + NecromancyPolicy.Version + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
+                Write("installed " + NrfwPluginVersion.Value + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
             }
             catch (Exception e)
             {
@@ -83,6 +86,7 @@ namespace Necromancy
             if (_enabled) InstallMinionLifecycle(category);
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
+            if (_enabled) InstallMinionGroundRise(category);
             Flush();
         }
 
@@ -93,10 +97,16 @@ namespace Necromancy
         public override void OnDeinitializeMelon()
         {
             _minionVisualInstallPending = false;
+            ResetMinionGroundRiseSim();
+            ResetMinionGroundRiseVisuals();
             StopRaisedMinionDamageProtection();
         }
 
-        public override void OnLateUpdate() => UpdateRaiseCastView();
+        public override void OnLateUpdate()
+        {
+            UpdateRaiseCastView();
+            LateUpdateMinionGroundRise();
+        }
 
         // Tome of Healing accepts the three necromancy runes. Each overload is patched on its own
         // so a failure here leaves the rest of the plugin running.
@@ -129,6 +139,7 @@ namespace Necromancy
             if (_enabled && _bossEnabled) PumpBossViews();
             SaveBossGrants();
             if (_enabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
+            if (_enabled) UpdateMinionGroundRiseVisuals();
             if (_grantDone && _grantedEntry != null && _grantRequested)
             {
                 _grantRequested = false;
@@ -153,6 +164,7 @@ namespace Necromancy
             if (!_enabled || __result == null) return;
             MarkWorldSimulationStarted();
             ResetCoopSession();
+            ResetMinionGroundRiseSim();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -230,6 +242,7 @@ namespace Necromancy
                     TickEntrances(__0);
                     TickBossRunes(__0);
                 }
+                TickMinionGroundRiseSim(__0);
                 if (_lifetimeSeconds <= 0 ||
                     !CoopSkips(__0, CoopFeature.Lifetime, "minion_lifetime_seconds (spawn times are kept outside the frame); minions stay until killed"))
                     TickLifetime(__0);
@@ -1992,7 +2005,7 @@ namespace Necromancy
 
         // Register only; the profile is applied by RetryMinionProfiles in the next RaisedMinionSystem.Update, which has
         // the frame (no __instance: binding the FrameEvents interop struct instance in a Harmony patch is not proven).
-        private static void AfterMinionSpawned(EntityRef __0, AssetGuid __2)
+        private static void AfterMinionSpawned(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1, AssetGuid __2)
         {
             try
             {
@@ -2009,6 +2022,7 @@ namespace Necromancy
                 if (!CoopSafeNow && !MinionProfiles.ContainsKey(__0.Raw))
                     PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
                 TrackBossSpawn(__0, __2);
+                TrackMinionGroundRiseSpawn(__0, __1, __2);
             }
             catch (Exception e) { Write("spawn-register ERROR " + e.GetType().Name + ": " + e.Message); }
         }

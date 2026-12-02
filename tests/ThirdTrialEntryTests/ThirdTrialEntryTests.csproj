@@ -1,4 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup>
-  <ItemGroup><Compile Include="../../src/CrucibleUnlock/ThirdTrialEntry.cs" Link="ThirdTrialEntry.cs" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/ThirdTrialEntry.cs" Link="ThirdTrialEntry.cs" />
+    <!-- T-043: the fourth entry shares the same hooks, fakes and latch rule. -->
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialEntry.cs" Link="FourthTrialEntry.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/TrialFrameReadinessPolicy.cs" Link="TrialFrameReadinessPolicy.cs" />
+  </ItemGroup>
 </Project>

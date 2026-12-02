@@ -77,7 +77,9 @@
 
 ## 下载与安装
 
-下载并安装 MelonLoader 0.7.3，再把 `CrucibleUnlock.dll` 和 `NRFWBowgunAudioSync.dll` 放进 `Mods`；想用死灵法师，再放入 `NRFWNecromancy.dll`。核心会默认启用已验收的运行行为，无需设置偏好文件。只有想修改 Boss 痕迹数量时，才编辑现有 `[CrucibleUnlock]` 区块中的 `boss_trace_drop_amount`。该设置允许 0–1000，默认 300；0 表示目标 Boss 不掉落痕迹。
+**本地测试版：**只用 [`tools/nrfw-install.ps1`](BUILD.md#local-test-installation)，不要照下面的正式版步骤手抄 DLL。构建指南也说明了挖掘副本怎么建立、启动和刷新。
+
+**正式版：**下载并安装 MelonLoader 0.7.3，再把 `CrucibleUnlock.dll` 和 `NRFWBowgunAudioSync.dll` 放进 `Mods`；想用死灵法师，再放入 `NRFWNecromancy.dll`。核心会默认启用已验收的运行行为，无需设置偏好文件。只有想修改 Boss 痕迹数量时，才编辑现有 `[CrucibleUnlock]` 区块中的 `boss_trace_drop_amount`。该设置允许 0–1000，默认 300；0 表示目标 Boss 不掉落痕迹。
 
 [![简体中文快速安装](media/install-quick-zh-CN.svg)](INSTALL-QUICK.zh-CN.md)
 [![English Quick Install](media/install-quick-en.svg)](INSTALL-QUICK.md)
@@ -97,7 +99,7 @@
 
 ## 技术说明与源码构建
 
-[`src/`](src/) 下包含第二／第三／第四试炼核心 **`CrucibleUnlock` 0.11.1**（开发主线，含第三试炼 7 房双怪 14 敌人改版与 T-038/T-039/T-040/T-048 修复；最新稳定发布为 `0.11.0`）、音效／输入组件 **`NRFWBowgunAudioSync` 0.3.3**，以及独立的单机死灵法师插件 **`NRFWNecromancy` 0.26.5**。
+[`src/`](src/) 下包含第二／第三／第四试炼核心 **`CrucibleUnlock` 0.11.3**（开发主线，含第三试炼 7 房双怪 14 敌人改版与 T-038/T-039/T-040/T-048/T-042/T-043 修复；最新稳定发布为 `0.11.0`）、音效／输入组件 **`NRFWBowgunAudioSync` 0.3.3**，以及独立的单机死灵法师插件 **`NRFWNecromancy` 0.26.5**。
 
 - 第二试炼核心在安装运行时钩子之前，会检查**精确匹配的受支持游戏版本**（`22928553`）。
 - 构建需要 MelonLoader 引用，以及从受支持游戏版本生成的 IL2CPP 互操作程序集；仓库通过 `NRFWMods.sln` 与 `Directory.Build.props` 统一管理 `src/`、`tests/`、`tools/` 的编译配置。

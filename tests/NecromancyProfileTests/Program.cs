@@ -43,6 +43,13 @@ internal static class Program
             Assert(!NecromancyPolicy.IsDeepDropRescueCandidate(17 * S, -0.1), "negative horizontal distance rejected");
         });
 
+        Run("ground rise suppresses sink correction until emergence ends", () =>
+        {
+            Assert(!NecromancyPolicy.IsSinkCorrectionCandidate(2 * S, rising: true), "no ordinary lift");
+            Assert(!NecromancyPolicy.IsSinkCorrectionCandidate(17 * S, rising: true), "no deep rescue");
+            Assert(NecromancyPolicy.IsSinkCorrectionCandidate(17 * S, rising: false), "resume after rise");
+        });
+
         // ---- parser ----
         Run("all fields parse with invariant decimals and any key case", () =>
         {

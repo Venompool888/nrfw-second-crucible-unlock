@@ -33,7 +33,7 @@ namespace Necromancy
                     if (transform == null || ownerTransform == null) continue;
                     var pos = transform->RawPosition;
                     long dyRaw = ownerTransform->RawPosition.Y.RawValue - pos.Y.RawValue;
-                    if (!NecromancyPolicy.IsSinkCorrectionCandidate(dyRaw)) continue;
+                    if (!NecromancyPolicy.IsSinkCorrectionCandidate(dyRaw, IsMinionGroundRising(minion.Raw))) continue;
 
                     // Ground right under the feet: normally a real lower floor (stairs, a slope, under a bridge).
                     // If the minion dropped >= 8 m straight down into a pit below the owner, rescue it back to ownerFloor.

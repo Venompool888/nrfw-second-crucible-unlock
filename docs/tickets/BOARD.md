@@ -23,10 +23,23 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（26）
+## 已合入（39）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-092](T-092.md) | [#153](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/153) | task | P1 | workflow | 试玩扫描归档并分析 Player.log：异常风暴、看门狗退出与 Windows 崩溃事件分类（工具，待试玩验证） | PR #161 · `d52756d` |
+| [T-041](T-041.md) | [#74](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/74) | bug | P1 | third-trial | 修复第三试炼恢复敌人实战缺陷：双匕首 12 招 0 伤与动作级弹反视图缺失（Crucible Unlock 0.11.7；法杖部分由 T-077 替代，测试版 `0.11.0-t041.1` 已试玩双匕首，合入版待试玩验证） | PR #156 · `6d96d8b` |
+| [T-077](T-077.md) | [#125](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/125) | bug | P1 | third-trial | 第三试炼法杖审判者放法术卡死后闪退：完整恢复 10/10 招式与 5 个缺失原型法术（Crucible Unlock 0.11.6，测试版 `0.11.5-t077.4` 已试玩通过，合入版待试玩验证） | PR #150 · `8a0ed3d` |
+| [T-076](T-076.md) | [#122](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/122) | feature | P2 | necromancy | 死灵随从召唤地底升起过渡（反转试炼下沉曲线 + 地面融池特效，Necromancy 0.27.0，待试玩验证） | PR #124 · `a7ce4e2` |
+| [T-075](T-075.md) | [#121](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/121) | task | P1 | workflow | 安装可追溯：固定安装报告、状态页分支树、工单依赖 | PR #123 |
+| [T-068](T-068.md) | [#104](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/104) | feature | P1 | workflow / excavation | 挖掘模式：挖掘副本整体离线、使用独立存档，不满足条件时叠加插件全部停用 | PR #110 · `3aa84ca`（工具，main）；PR #113 · `ab27e2a`（插件，excavation） |
+| [T-069](T-069.md) | [#107](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/107) | task | P1 | workflow | 两条线完全独立 + 流程规则重建 + AI 协作框架（AGENTS） | PR #112 · `bf8f6df` |
+| [T-071](T-071.md) | [#109](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/109) | task | P1 | workflow | 试玩后自动核对日志：游戏关闭后发现新会话、核对待验证工单、出报告、通知维护者 | PR #114 · `8329239` |
+| [T-070](T-070.md) | [#108](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/108) | feature | P2 | crucible | 游戏内版本角标：公开线常驻显示「NRFW 公开版 版本 · 提交」（Crucible Unlock 0.11.5，待试玩验证） | PR #111 · `0b48db3` |
+| [T-066](T-066.md) | [#102](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/102) | task | P1 | workflow | 统一安装流水线：两份游戏各装一条线、整套安装、状态文件、并发保护、一条命令看两边装的是什么（安装工具，待试玩验证） | PR #106 · `d64df44` |
+| [T-067](T-067.md) | [#103](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/103) | task | P1 | workflow | 构建标识统一：全部插件启动横幅打印线／分支／提交／脏标记；混装告警；修 playtest-ticket-check（Crucible Unlock 0.11.4 / Necromancy 0.26.6 / Bowgun Audio Sync 0.3.4，待试玩验证） | PR #105 · `56cbcd2` |
+| [T-043](T-043.md) | [#76](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/76) | bug | P1 | crucible | 在线世界里第三、第四试炼的雕像无法献祭（就绪改为只按帧内容判定，Crucible Unlock 0.11.3，待试玩验证） | PR #101 · `5a60e21` |
+| [T-042](T-042.md) | [#75](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/75) | bug | P1 | crucible | 献祭后 Impossible shuffle 闪退（会话级洗牌表被指定楼层删空，生成前自愈）；加献祭玩家限制（Crucible Unlock 0.11.2，待试玩验证） | PR #100 · `73d046f` |
 | [T-048](T-048.md) | [#81](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/81) | bug | P1 | crucible / necromancy | 联机第二试炼第 6 层刷成瘟疫达拉克（检查点后的场地内容没改写），击杀后因随从特效残留骨骼引用刷异常闪退（Crucible Unlock 0.11.1 + Necromancy 0.26.5，待试玩验证） | PR #82 · `f5f55d4` |
 | [T-040](T-040.md) | [#72](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/72) | feature | P1 | third-trial | 第三试炼改版为 7 房双怪搭配并新增 4 种未放出敌人（共 14 种，Crucible Unlock 0.11.0，待试玩验证） | PR #73 · `97ca9a9` |
 | [T-037](T-037.md) | [#65](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/65) | bug | P2 | necromancy | 部分起尸随从沉到地面以下约 2 米（Necromancy 0.26.4：沉入地下时抬回地面；根因未查清，矫正未实机触发，待试玩验证） | PR #71 · `1db9115` |

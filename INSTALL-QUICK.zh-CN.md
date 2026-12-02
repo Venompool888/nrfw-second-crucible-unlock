@@ -6,6 +6,8 @@
 
 适用：**Steam public Build 22928553 · Mod 0.11.0 正式版**（含死灵法师 0.26.4）。离线构建和测试已通过；尚未实机试玩的部分见 [0.11.0 发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)。
 
+**装本地测试版？**请用 [`tools/nrfw-install.ps1`](BUILD.md#local-test-installation)，不手抄 DLL。构建指南也说明了如何建立、启动和刷新挖掘副本。
+
 ## 1 · 下载 MelonLoader
 
 下载 [MelonLoader 官方 0.7.3 安装器](https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.Installer.exe)。
