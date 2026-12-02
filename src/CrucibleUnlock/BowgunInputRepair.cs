@@ -21,7 +21,7 @@ namespace CrucibleUnlock
         private static int _bindingLogs, _callbackSeen, _buttonLogs, _lastButtonMask;
         private static int _hudLogs, _pollLogs, _armamentLogs, _actionLogs, _lastPollMask;
         private static int _flagLogs, _lastRoutedModifiers;
-        private static int _weaponClass, _classLogs;
+        private static int _weaponClass, _classLogs, _onlineSkipLogged;
         private static long _captureUntil;
         private static string _lastAction;
         [ThreadStatic] private static bool _suppressHudBlock;
@@ -330,9 +330,19 @@ namespace CrucibleUnlock
         private static bool BeforeSpecialComboList(WeaponStaticData __instance, Frame __0, HeroSpecialType __1,
             EntityRef __2, EntityRef __3, bool __4, ref PooledList<RuntimeActionInfo> __result)
         {
-            if (!_enabled || __instance == null) return true;
+            if (!_enabled || __instance == null || __0 == null) return true;
             try
             {
+                bool? offline = __0.Game?.IsOffline;
+                ulong boundHero = unchecked((ulong)Volatile.Read(ref _boundHeroRaw));
+                // GetSpecialCombo(f, type, weapon, controlledHero, offhand).
+                if (!BowgunInputPolicy.CanUseRoutedWindow(offline == true, __3.Raw, boundHero))
+                {
+                    if (offline == false && __instance.Identifier.Guid.Value == BowgunInputPolicy.WeaponGuid &&
+                        Interlocked.Exchange(ref _onlineSkipLogged, 1) == 0)
+                        TrialRepairLog.Write("[bowgun-lb] ONLINE_SKIP: keeping native bowgun special combo");
+                    return true;
+                }
                 bool routedWindow = Environment.TickCount64 <= Volatile.Read(ref _captureUntil);
                 if (!BowgunInputPolicy.ShouldProvideSpecialCombo(__instance.Identifier.Guid.Value, (int)__1, routedWindow)) return true;
                 ApplyWeaponClass(__instance);
