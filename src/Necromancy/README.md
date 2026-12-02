@@ -2,11 +2,11 @@
 
 [English](../../docs/necromancy.md) · [快速安装](../../INSTALL-QUICK.zh-CN.md)
 
-`NRFWNecromancy.dll` 是独立插件，不需要试炼核心。只支持 Steam 公测分支（`public`）Build 22928553；已验证的加载器为 MelonLoader 0.7.3。[GitHub Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases) 上可下载的版本是 **0.26.4**（`v0.11.0`）；此页也标出尚未发布的 **0.27.1** 主干行为。
+`NRFWNecromancy.dll` 是独立插件，不需要试炼核心。只支持 Steam 公测分支（`public`）Build 22928553；已验证的加载器为 MelonLoader 0.7.3。[GitHub Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases) 上可下载的版本是 **0.26.4**（`v0.11.0`）；此页也标出 **0.27.1** 和 **0.27.2** 中尚未发布的改动。
 
 ## 获取符文与法典
 
-- **普通死灵符文：**「起尸」默认召唤野人剑士，「复活」让尸体原来的敌人为你作战，「治疗随从」给随从回血。召唤需要 8 米内有尸体；三枚符文可镶在长杖、魔杖和治疗宝典上。离线把 `grant_character` 设为你要领书的角色名（不区分大小写），进世界后插件会尝试给该角色一册金色治疗宝典（如背包没有），并把三枚符文写进宝典槽位。当前代码也会尝试预览发放背包中缺少的散装普通符文，但不保证它们实际入包。每个角色只尝试一次，默认不发放。
+- **普通死灵符文：**「起尸」默认召唤野人剑士，「复活」让尸体原来的敌人为你作战，「治疗随从」给随从回血。召唤需要 8 米内有尸体；三枚符文可镶在长杖、魔杖和治疗宝典上。离线把 `grant_character` 设为你要领书的角色名（不区分大小写），进世界后插件会尝试给该角色一册金色治疗宝典（如背包没有），并把三枚符文写进宝典槽位。从 **0.27.2** 起，`grant_character` 只把符文写进宝典槽位，不再发放散装副本。当前可下载的 **0.26.4** 仍会尝试预览发放缺少的散装符文，可能只弹拾取提示而不入包。每个角色只尝试一次，默认不发放。
 - **Boss 召唤符文：**默认表有 21 枚，包括沃里克、步战和骑马回声骑士等，同样需要 8 米内有尸体。埃莉诺的附魔商店每种卖一枚，离线再次进入世界时可补货；插件不会直接发散装 Boss 符文。默认可镶在武器上（盾牌、提灯和火把除外），也可镶在治疗宝典和死灵法典上。
 - **死灵法典：**白色副手装备，预装沃里克与步战回声骑士，另外留两个空槽。装了试炼核心后，离线打完第四试炼的背誓人，开原本出独特武器的大箱；每个角色可拿一次，取走才记录。只装死灵法师时，可用 `codex_auto_grant = true` 和 `boss_tome_character` 指定领取角色；无法注册法典时回退到镶有 Boss 符文的治疗宝典。第四试炼奖励箱路线尚未实机验证。
 
@@ -23,7 +23,9 @@
 - **保留：**起尸、复活、治疗随从、Boss 召唤和镶嵌、专属 Boss 出场、外观、现存随从的防误伤、不自动回满血、传回距离倍数、召唤目标替换和换区后的导航重搜。Boss 符文按资产 ID 而非对象身份识别；专属 Boss 出场不只对本机召唤者生效。
 - **改用固定规则：**启用卡住保护时，只看当前状态：随从在主人附近，或在传回距离内且没有跟随时，拦下卡住传送。不看计时、最近命中或分档 `stuck` 设置。
 - **停用：**随从寿命、间距、助战传送、Boss 跟随兜底传送与闲置跟随、分档数值、已消失随从的伤害来源缓存、货架补货、旧金色法典转白、角色发放和第四试炼箱内法典。在线不把自制符文加入埃莉诺的进货表。
-- **联机前手动设置：**所有人设 `roar_enabled = false` 关闭表情反应；用主干开发版时也设 `minion_rise_pause_ai = false`，让地底升起只保留视觉与音效，不暂停 AI 或提供免伤。当前安全模式不会自动关闭这两项：表情反应开启时仍会响应各玩家的表情（`cycle` 改按 `random` 选招），升起保护开启时仍可能写入模拟。随从沉地修正和深坑救援代码仅在离线运行。
+- **从 0.27.2 起（尚未发布）：**安全模式停用随从表情反应。在线世界的地底升起自动只保留视觉和音效，不暂停 AI、不提供免伤，不受 `coop_sync` 设置影响。两项都不必手动设置。视觉错误达到上限时只停用随从视觉表现，不会一并停用模拟或编队逻辑。
+- **旧版：**当前可下载的 0.26.4 在安全模式下不会停用表情反应，联机试用请设 `roar_enabled = false`。地底升起从尚未发布的 0.27.1 开始提供，该版仍需设 `minion_rise_pause_ai = false` 才能只保留表现。
+- **仅离线：**随从沉地修正和深坑救援。
 
 ## 设置
 
@@ -69,15 +71,15 @@
 | `minion_profile_elite` | `"stuck=offfollow"` | 见下文 | 精英档跟随配置。 | 数值和 `stuck` 不生效 |
 | `minion_profile_normal` | `"stuck=offfollow"` | 见下文 | 普通档跟随配置。 | 数值和 `stuck` 不生效 |
 | `minion_profile_overrides` | `""` | `GUID:键=值,键=值;GUID:键=值` | 按 NPC 资产 GUID 整条替换分档配置。 | 数值和 `stuck` 不生效 |
-| `roar_enabled` | `true` | `true` / `false` | 让随从响应匹配的表情；默认是沃里克响应「凶残之力」。 | 可用，建议手动关闭 |
+| `roar_enabled` | `true` | `true` / `false` | 让随从响应匹配的表情；默认是沃里克响应「凶残之力」。 | 0.27.2 起安全模式停用；旧版需手动关闭 |
 | `roar_gesture` | `"2126111680215882670"` | 十进制表情资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
 | `roar_action` | `"4386907888524794362"` | 十进制动作资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
-| `minion_rise_enabled` | `true` | `true` / `false` | 开启地底升起；已有专属出场的 Boss 不重复播放。仅开发版。 | 是，建议只留表现 |
+| `minion_rise_enabled` | `true` | `true` / `false` | 开启地底升起；已有专属出场的 Boss 不重复播放。仅开发版。 | 是，0.27.2 起仅视觉和音效 |
 | `minion_rise_duration_seconds` | `1.2` | `0.3`–`4.0` 秒 | 地底升起时长。仅开发版。 | 是 |
-| `minion_rise_pause_ai` | `true` | `true` / `false` | 升起期间暂停 AI 并免伤。仅开发版。 | 可用，建议手动关闭 |
+| `minion_rise_pause_ai` | `true` | `true` / `false` | 升起期间暂停 AI 并免伤。仅开发版。 | 0.27.2 起仅离线；0.27.1 联机需手动关闭 |
 | `minion_rise_vfx` | `"ghost"` | `ghost` / `original` / `off` | 幽蓝紫效果／原版试炼红黑效果／关闭地面特效和声音。仅开发版。 | 是，仅表现 |
 
-**跟随配置：**用逗号分隔 `键=值`。`stuck` 可选 `offfollow`（默认保护规则）、`never`（跟随中的随从也按未跟随规则保护）、`vanilla`（原版）。`teleport`、`follow_start`、`follow_stop`、`formation_radius`、`enemy_search_radius`、`avoid_radius`、`spacing` 用米；`follow_speed`、`avoid_speed` 用倍数。数值必须非负且在游戏定点数范围内；未填的项不覆盖。NPC 覆盖示例：`"123:teleport=50,stuck=vanilla;456:follow_start=6"`（GUID 为占位值）。联机时覆盖仍可影响反应表的 `profile:` 匹配，但不改跟随数值。
+**跟随配置：**用逗号分隔 `键=值`。`stuck` 可选 `offfollow`（默认保护规则）、`never`（跟随中的随从也按未跟随规则保护）、`vanilla`（原版）。`teleport`、`follow_start`、`follow_stop`、`formation_radius`、`enemy_search_radius`、`avoid_radius`、`spacing` 用米；`follow_speed`、`avoid_speed` 用倍数。数值必须非负且在游戏定点数范围内；未填的项不覆盖。NPC 覆盖示例：`"123:teleport=50,stuck=vanilla;456:follow_start=6"`（GUID 为占位值）。安全模式下覆盖不改跟随数值；在 0.27.2 之前，仍可影响安全模式下反应表的 `profile:` 匹配。
 
 **深坑救援（仅开发版）：**`minion_sink_correction` 开启且离线时，如果随从站在主人下方至少 8 米的地面上，与主人水平距离不超过 20 米，且能找到主人脚下的地面，就把它拉回主人所在楼层。等待升起或正在升起时跳过。深坑救援尚未实机验证。
 

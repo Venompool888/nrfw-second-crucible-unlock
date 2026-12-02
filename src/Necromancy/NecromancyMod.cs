@@ -37,16 +37,18 @@ namespace Necromancy
         private static readonly List<SystemBase> Added = new();
         private static readonly Dictionary<string, SystemBase> Found = new();
         private static int _heroFrames, _enableChecks, _corpseTicks, _raisedTicks, _executes, _canRaise, _heals, _errors;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static int _mainThreadId;
         private bool _minionVisualInstallPending;
         private static string _logPath;
 
         public override void OnInitializeMelon()
         {
+            _mainThreadId = Environment.CurrentManagedThreadId;
             NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             var category = MelonPreferences.CreateCategory("NRFWNecromancy", "NRFW Necromancy");
             _targetEntry = category.CreateEntry("grant_character", NecromancyPolicy.DefaultTargetCharacter,
-                description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots, plus the runes loose. Once per character.");
+                description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots. Once per character.");
             _grantedEntry = category.CreateEntry("granted_characters", "",
                 description: "Characters already given the necromancy tome (comma-separated). Remove a name to grant it again.");
             _followDiagnosticsEnabled = category.CreateEntry("minion_follow_diagnostics", true,
@@ -105,7 +107,8 @@ namespace Necromancy
         public override void OnLateUpdate()
         {
             UpdateRaiseCastView();
-            LateUpdateMinionGroundRise();
+            if (!_visualsDisabled)
+                try { LateUpdateMinionGroundRise(); } catch (Exception e) { VisualError("rise late update", e); }
         }
 
         // Tome of Healing accepts the three necromancy runes. Each overload is patched on its own
@@ -128,6 +131,7 @@ namespace Necromancy
 
         public override void OnUpdate()
         {
+            if ((!_enabled || _visualsDisabled) && _riseVisualResetPending) ResetMinionGroundRiseVisuals();
             if (_minionVisualInstallPending)
             {
                 _minionVisualInstallPending = false;
@@ -138,8 +142,9 @@ namespace Necromancy
             if (_enabled && _bossEnabled) TryInstallMenuHooks();
             if (_enabled && _bossEnabled) PumpBossViews();
             SaveBossGrants();
-            if (_enabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
-            if (_enabled) UpdateMinionGroundRiseVisuals();
+            if (_enabled && !_visualsDisabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
+            if (_enabled && !_visualsDisabled)
+                try { UpdateMinionGroundRiseVisuals(); } catch (Exception e) { VisualError("rise update", e); }
             if (_grantDone && _grantedEntry != null && _grantRequested)
             {
                 _grantRequested = false;
@@ -161,10 +166,11 @@ namespace Necromancy
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
-            if (!_enabled || __result == null) return;
+            if (__result == null) return;
+            ResetMinionGroundRiseSim();
+            if (!_enabled) return;
             MarkWorldSimulationStarted();
             ResetCoopSession();
-            ResetMinionGroundRiseSim();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -172,6 +178,9 @@ namespace Necromancy
                 BossStorages.Clear();
                 _bossReadWithoutSession = 0;
                 RaisedDamageOwners.Clear();
+                MinionBirth.Clear();
+                Expired.Clear();
+                TeamChecked.Clear();
                 MinionProfiles.Clear();
                 MinionLastDamage.Clear();
                 TeleportMinions.Clear();
@@ -230,7 +239,12 @@ namespace Necromancy
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
+            if (__0 == null || !__0.IsVerified) return;
+            if (!_enabled)
+            {
+                TickMinionGroundRiseSim(__0); // Restore outstanding offline flags; do not start new rises.
+                return;
+            }
             try
             {
                 EnsureEnabled(__0);
@@ -291,20 +305,8 @@ namespace Necromancy
             _grantedName = name;
             _grantDone = true;   // one attempt per character whatever happens below
             Write("grant target character '" + name + "' hero=" + hero.Raw);
-            try { LogRuneTable(f); } catch (Exception e) { Error("rune-table", e); }
+            try { LogRuneTable(f); } catch (Exception e) { VisualError("rune-table", e); }
             try { ForceTomeRunes(f, hero); } catch (Exception e) { Error("force-tome", e); }
-            for (int i = 0; i < NecromancyPolicy.Items.Length; ++i)
-            {
-                try
-                {
-                    var rune = new AssetRefHeroItemData { Id = new AssetGuid { Value = NecromancyPolicy.Items[i] } };
-                    int before = InventoryAPI.GetItemMatchingCount(f, hero, rune, true);
-                    if (before > 0) { Write("loose " + NecromancyPolicy.ItemKeys[i] + " already in bag=" + before); continue; }
-                    InventoryAPI.PreviewAwardItemImmediate(f, hero, rune, 1, NewInventoryItemSource.Loot);
-                    Write("GRANTED loose " + NecromancyPolicy.ItemKeys[i] + "; count " + before + " -> " + InventoryAPI.GetItemMatchingCount(f, hero, rune, true));
-                }
-                catch (Exception e) { Error("loose-" + NecromancyPolicy.ItemKeys[i], e); }
-            }
         }
 
         private static ulong _lastRejectedHero;
@@ -317,7 +319,7 @@ namespace Necromancy
                 if (RuntimeCharacterDataAPI.TryGetCharacterRef(f, hero, out RuntimeCharacterReference character))
                     return SavesAPIReferenceExtensions.GetName(character, f) ?? "";
             }
-            catch (Exception e) { Error("hero-name", e); }
+            catch (Exception e) { VisualError("hero-name", e); }
             return "";
         }
 
@@ -451,6 +453,8 @@ namespace Necromancy
         private static int _tintGiveUps;
         private static IntPtr _tintInFlight;
         private static bool _visualsOn;
+        private static volatile bool _visualsDisabled;
+        private static int _visualErrors;
         private static int _visualTick, _visualLogs, _effectLogs;
 
         private static void InstallMinionVisuals()
@@ -535,7 +539,7 @@ namespace Necromancy
 
         private static void AfterHeroDamageResolved(EventDamageResolved __0)
         {
-            if (__0 == null || !_enabled) return;
+            if (__0 == null || !_enabled || _visualsDisabled) return;
             try
             {
                 ulong hero = unchecked((ulong)Interlocked.Read(ref _heroRaw));
@@ -547,7 +551,7 @@ namespace Necromancy
                       " group=" + damage.TargetGroup + " flags=" + damage.Flags + " school=" + damage.School +
                       (anyMinion ? " FROM-MINION" : "") + " " + sources);
             }
-            catch (Exception ex) { Error("hero-hit-log", ex); }
+            catch (Exception ex) { VisualError("hero-hit-log", ex); }
         }
 
         // 0.13.0 playtest: proxy.Main / TryGetProxyOfType returned 0..4 instead of entity refs. The interop struct
@@ -605,7 +609,7 @@ namespace Necromancy
 
         private static void AfterCharacterDamageResolved(EventDamageResolved e)
         {
-            if (e == null || !_enabled) return;
+            if (e == null || !_enabled || _visualsDisabled) return;
             try
             {
                 ulong hit = e.HitEntity.Raw, hero = unchecked((ulong)Interlocked.Read(ref _heroRaw));
@@ -618,7 +622,7 @@ namespace Necromancy
                 Write("HIT minion=" + hit + " by " + (srcHero ? "hero" : "minion") + " taken=" + (e.Response.AmountTaken.RawValue / 65536.0).ToString("0.##") +
                       " type=" + e.Response.Type + " " + sources);
             }
-            catch (Exception ex) { Error("hit-log", ex); }
+            catch (Exception ex) { VisualError("hit-log", ex); }
         }
 
         // 0.12.0 playtest: on darakMutantView, CollectRenderers threw inside ApplyTintEffect every frame (~45/s,
@@ -626,6 +630,7 @@ namespace Necromancy
         // throwing. After 3 failed attempts the component is disabled and never retried.
         private static bool BeforeApplyTint(Il2CppMoon.Forsaken.RaisedMinionVisualEffect __instance)
         {
+            if (_visualsDisabled) return false;
             if (__instance == null) return false;
             IntPtr key = __instance.Pointer;
             TintAttempts.TryGetValue(key, out int attempts);
@@ -672,7 +677,7 @@ namespace Necromancy
                 }
                 FenceNativeApply(__instance);
             }
-            catch (Exception e) { Error("tint-prefill", e); return false; }
+            catch (Exception e) { VisualError("tint-prefill", e); return false; }
             _tintInFlight = key;   // the postfix counts a success only for a call that really ran
             return true;
         }
@@ -723,12 +728,12 @@ namespace Necromancy
                     Write("tint DETACHED entity=" + minion + " reason=" + reason + " owned=" + entry.Owned +
                           " componentId=" + entry.ComponentId);
             }
-            catch (Exception e) { Error("tint-remove", e); }
+            catch (Exception e) { VisualError("tint-remove", e); }
         }
 
         private static void AfterApplyTint(Il2CppMoon.Forsaken.RaisedMinionVisualEffect __instance)
         {
-            if (__instance == null || __instance.Pointer != _tintInFlight) return;   // skipped by the prefix: not a success
+            if (_visualsDisabled || __instance == null || __instance.Pointer != _tintInFlight) return;   // skipped by the prefix: not a success
             _tintInFlight = IntPtr.Zero;
             TintSuccesses.TryGetValue(__instance.Pointer, out int ok);
             TintSuccesses[__instance.Pointer] = ok + 1;
@@ -740,7 +745,7 @@ namespace Necromancy
                 if (raw != 0 && VerifiedRaisedLookEntity(raw) == true)
                     Minions[raw] = Environment.TickCount64;
             }
-            catch (Exception e) { Error("tint-seed", e); }
+            catch (Exception e) { VisualError("tint-seed", e); }
             ApplyLook(__instance);
             if (Interlocked.Increment(ref _effectLogs) > 20) return;
             try
@@ -749,7 +754,7 @@ namespace Necromancy
                 Write("tint ApplyTintEffect applied=" + __instance.m_effectApplied + " color=" + __instance.m_tintColor +
                       " renderers=" + (r == null ? -1 : r.Length) + " action=" + __instance.m_raiseActionGuid.Value);
             }
-            catch (Exception e) { Error("tint-log", e); }
+            catch (Exception e) { VisualError("tint-log", e); }
         }
 
         // The stock LateUpdate clears m_effectApplied once the view's entity has no RaisedMinionComponent; a pooled
@@ -905,7 +910,7 @@ namespace Necromancy
                     }
                 }
             }
-            catch (Exception e) { Error("minion-visuals", e); }
+            catch (Exception e) { VisualError("minion-visuals", e); }
         }
 
         // ---- gesture reactions (T-014; T-012's Warrick roar is the default rule) --------------
@@ -1000,11 +1005,9 @@ namespace Necromancy
             if (!_enabled || !_roarEnabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (CoopSkips(__0, CoopFeature.GestureReaction, "forced gesture reactions depend on a local cooldown")) return;
                 EntityRef hero = __0.GetPlayerHero(__1);
-                if (!hero.IsValid) return;
-                // T-032: every peer must react to every player's gesture the same way. Offline keeps the local-hero gate.
-                bool coopSafe = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(__0));
-                if (!coopSafe && hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
+                if (!hero.IsValid || hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
                 var table = _reactions;
                 long gestureGuid = __2.GestureData.Id.Value;
                 string path = gestureGuid > 0 ? Asset<CollectableGestureData>(__0, gestureGuid)?.Path : null;
@@ -1024,11 +1027,8 @@ namespace Necromancy
                 int fromIterator = 0;
                 foreach (var pair in __0.GetComponentIterator<RaisedMinionComponent>())
                     if (keys.Add(pair.Entity.Raw)) { candidates.Add(pair.Entity); ++fromIterator; }
-                // Safe mode: the plugin's own record is filled at different times on each peer; the frame decides, in entity order.
-                if (coopSafe) candidates.Sort(static (a, b) => a.Raw.CompareTo(b.Raw));
-                else
-                    foreach (var raw in Minions.Keys)
-                        if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
+                foreach (var raw in Minions.Keys)
+                    if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
                 seen.Add("iterator=" + fromIterator + " recorded=" + Minions.Count);
                 var entrances = _bossSession?.Entrances.Count > 0 ? BossSessionFor(__0)?.Entrances : null;
                 foreach (var minion in candidates)
@@ -1044,7 +1044,7 @@ namespace Necromancy
                     var npcData = MinionNpcData(__0, minion);
                     long npc = npcData?.Guid.Value ?? 0;
                     string tier = npcData == null ? "" : npcData.EnemyType.ToString();
-                    string profile = coopSafe ? CoopProfileName(npcData) : MinionProfileName(__0, minion);
+                    string profile = MinionProfileName(__0, minion);
                     string who = NecromancyPolicy.NpcName(npc) + "/" + (tier.Length > 0 ? tier : "?");
                     var rule = GestureReactions.Match(table, gestureGuid, npc, profile, tier);
                     if (rule == null) { seen.Add(who + "(no rule)"); continue; }
@@ -1058,8 +1058,7 @@ namespace Necromancy
 
                     var cycleKey = (minion.Raw, rule.Index);
                     int cycle = ReactionCycle.TryGetValue(cycleKey, out int c) ? c : 0;
-                    var pick = coopSafe ? CoopSyncPolicy.StatelessPick(rule.Pick) : rule.Pick;
-                    long actionGuid = rule.Actions[GestureReactions.PickIndex(pick, rule.Actions.Length, minion.Raw, now, cycle)];
+                    long actionGuid = rule.Actions[GestureReactions.PickIndex(rule.Pick, rule.Actions.Length, minion.Raw, now, cycle)];
                     // Advance before resolving: an unresolvable GUID in a cycle list is skipped next time instead of
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
@@ -2163,7 +2162,7 @@ namespace Necromancy
                 Write("minion TELEPORTED entity=" + __0.Raw + " " + NecromancyPolicy.EntityLabel(__0.Raw) + " moved=" + d.ToString("0.#") + " m " + state +
                     " landing=" + landingMode);
             }
-            catch (Exception e) { Error("teleport-log", e); }
+            catch (Exception e) { VisualError("teleport-log", e); }
         }
 
         // T-010: raiseMinion (UseCorpseNpcType=false) summons the configured NPC instead of npcRisenWildlingSwordA.
@@ -2603,13 +2602,27 @@ namespace Necromancy
                 long previous = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
                 if (unchecked((ulong)previous) != raw && raw != 0) Write("hero bound=" + raw);
             }
-            catch (Exception e) { Error("hero", e); }
+            catch (Exception e) { VisualError("hero", e); }
+        }
+
+        private static void VisualError(string stage, Exception e)
+        {
+            int count = Interlocked.Increment(ref _visualErrors);
+            if (count <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
+            if (count != 5) return;
+            _visualsDisabled = true;
+            StopGroundRiseVisuals();
+            Write("minion visuals disabled after repeated errors; simulation continues");
         }
 
         private static void Error(string stage, Exception e)
         {
-            if (Interlocked.Increment(ref _errors) <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
-            if (_errors >= 5 && _enabled) { _enabled = false; Write("disabled after repeated errors; restart required"); }
+            int count = Interlocked.Increment(ref _errors);
+            if (count <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
+            if (count != 5 || !_enabled) return;
+            _enabled = false;
+            StopGroundRiseVisuals();
+            Write("disabled after repeated errors; restart required");
         }
 
         private static int _searchPathHit, _resolveNavDataHit, _raisedUpdateHit, _minionSpawnedHit,
