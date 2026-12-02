@@ -19,7 +19,11 @@
 |---|---|---|---|---|---|---|
 | [T-076](T-076.md) | [#122](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/122) | feature | P2 | necromancy | 死灵随从召唤地底升起过渡（反转试炼下沉曲线 + 地面融池特效） | `t/T-076-minion-ground-rise` |
 
-## 测试中（0）
+## 测试中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-077](T-077.md) | [#125](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/125) | bug | P1 | third-trial | 第三试炼法杖审判者放法术卡死后闪退：屏蔽 5 个生成原型缺失的法术动作（Crucible Unlock 0.11.5-t077.1） |
 
 ## 搁置（1）
 
