@@ -14,8 +14,6 @@ namespace PvpArena
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
-        private static readonly HotkeyChordDetector OverlayHotkey = new();
-        private static bool _overlayVisible;
         private static int _activeTab; // 0 = [单人实装] Arena Master, 1 = [联机专属] Free Duel, 2 = [联机专属] Gallows FFA, 3 = [实验诊断] Local Arena
         private static Vector2 _overlayScroll = Vector2.zero;
 
@@ -52,31 +50,6 @@ namespace PvpArena
                 catch { }
             }
 
-            if (_cjkFont != null && _skinFontProp != null && GUI.skin != null)
-            {
-                try
-                {
-                    if (!ReferenceEquals(_skinFontProp.GetValue(GUI.skin), _cjkFont))
-                        _skinFontProp.SetValue(GUI.skin, _cjkFont);
-                }
-                catch { }
-            }
-        }
-
-        private static void PollOverlayHotkey()
-        {
-            bool fired = OverlayHotkey.Update(
-                appFocused: Application.isFocused,
-                ctrlDown: IsKeyDown(PvpArenaPolicy.VkControl),
-                altDown: IsKeyDown(PvpArenaPolicy.VkMenuAlt),
-                shiftDown: IsKeyDown(PvpArenaPolicy.VkShift),
-                f10Down: IsKeyDown(PvpArenaPolicy.VkF10));
-
-            if (fired)
-            {
-                _overlayVisible = !_overlayVisible;
-                Write("[ui] overlay " + (_overlayVisible ? "OPENED" : "CLOSED") + " (Ctrl+F10)");
-            }
         }
 
         private static void DrawOverlay()
@@ -91,9 +64,12 @@ namespace PvpArena
 
             var prevBg = GUI.backgroundColor;
             var prevContent = GUI.contentColor;
-
+            var skin = GUI.skin;
+            bool setFont = _cjkFont != null && skin != null && _skinFontProp != null;
+            var prevFont = setFont ? _skinFontProp.GetValue(skin) : null;
             try
             {
+                if (setFont) _skinFontProp.SetValue(skin, _cjkFont);
                 GUI.backgroundColor = new Color(0.11f, 0.12f, 0.15f, 0.94f);
                 GUI.contentColor = Color.white;
                 GUI.Box(new Rect(x, y, w, h), "NRFW PvP & Arena Restoration  v" + PvpArenaPolicy.Version + "  [Ctrl+F10]");
@@ -106,6 +82,7 @@ namespace PvpArena
             {
                 GUI.backgroundColor = prevBg;
                 GUI.contentColor = prevContent;
+                if (setFont) _skinFontProp.SetValue(skin, prevFont);
             }
         }
 
@@ -187,7 +164,7 @@ namespace PvpArena
         private static void DrawSoloArenaMasterTab()
         {
             GUILayout.Label("[单人实装] 竞技场大师护甲上架与 NPC 召唤（单机可立即体验）");
-            GUILayout.Label("未放出护甲：竞技场大师胸甲 + 腿甲（Set 1214747862514311865，真实原生 GUID，卸载安全）");
+            GUILayout.Label("未放出护甲：竞技场大师胸甲 + 腿甲（Set 1214747862514311865，原生 GUID；关闭上架不会删除已购物品）");
             GUILayout.Label("注意：埃莉诺仅向 L1 根货架表注入，已避免与 TownEconomy L4 继承链重复上架。");
             GUILayout.Space(4f);
 
@@ -217,7 +194,7 @@ namespace PvpArena
 
         private static void DrawDuelTab()
         {
-            GUILayout.Label("[联机专属] 自由决斗参数覆写（需联机对手；单机无 AI 对手）");
+            GUILayout.Label("自由决斗参数仅在已验证的离线帧覆写；联机只读，单机无 AI 对手。");
             var cfg = DuelConfig;
             bool changed = false;
 
@@ -277,7 +254,7 @@ namespace PvpArena
         private static void DrawFfaTab()
         {
             GUILayout.Label("[联机专属] 圣城绞刑架自由混战区 (sacramentAGallowsFFAZoneStrategy: 3089636192571771173)");
-            GUILayout.Label("默认保守关闭，不影响单机推图；仅作用于绞刑架 FFA 策略，关闭后自动还原原始 MoonGameFlags。");
+            GUILayout.Label("仅在离线会话应用；关闭后还原原始标志位。手动接入需要允许区域且原生 Pvp 位未置位。");
 
             bool ffaOn = GUILayout.Toggle(FfaEnabled, " 开启 FFA 混战总开关（关闭即恢复原版标志位）");
             GUILayout.BeginHorizontal();
@@ -291,7 +268,10 @@ namespace PvpArena
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("手动接入本地角色 FFA"))
+            {
+                if (!FfaEnabled) SetFfaSettings(true, pvpFlag, ffFlag, allowZone);
                 RequestManualFfaEngage(true);
+            }
             if (GUILayout.Button("退出手动 FFA 并恢复"))
             {
                 RequestManualFfaEngage(false);
@@ -310,6 +290,8 @@ namespace PvpArena
         private static void DrawLocalArenaDiagTab()
         {
             GUILayout.Label("[实验诊断] 回合制竞技场状态机本地验证（单人测试无匹配对手与独立竞技场场景）");
+            bool enabled = GUILayout.Toggle(ArenaOverrideEnabled, " 启用竞技场参数覆写");
+            if (enabled != ArenaOverrideEnabled) ArenaOverrideEnabled = enabled;
             var cfg = ArenaConfig;
             bool changed = false;
 

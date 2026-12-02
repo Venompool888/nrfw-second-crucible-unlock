@@ -88,7 +88,7 @@ void Check(bool ok, string label)
 }
 
 // 1. Audit every Harmony hook in PvpArenaPolicy.Hooks for unique exact signature.
-Check(PvpArenaPolicy.Hooks.Length == 13, "13 Harmony hooks registered in PvpArenaPolicy.Hooks");
+Check(PvpArenaPolicy.Hooks.Length == 14, "14 Harmony hooks registered in PvpArenaPolicy.Hooks");
 foreach (var h in PvpArenaPolicy.Hooks)
 {
     int matches = methods.Count(m =>
@@ -120,6 +120,15 @@ var requiredApis = new (string Type, string Method, string Return, bool IsStatic
     (Q + "DuelArenaDirectorStrategyData", "set_CountdownDuration", "System.Void", false, new[] { FP }),
     (Q + "DuelArenaDirectorStrategyData", "set_DuelParryCooldown", "System.Void", false, new[] { FP }),
     (Q + "DuelArenaDirectorStrategyData", "set_StartingFocusValue", "System.Void", false, new[] { "System.Int32" }),
+    (Q + "QuantumGame", "get_Session", "Il2CppPhoton.Deterministic.DeterministicSession", false, Array.Empty<string>()),
+    ("Il2CppPhoton.Deterministic.DeterministicSession", "get_FrameVerified", "Il2CppPhoton.Deterministic.DeterministicFrame", false, Array.Empty<string>()),
+    (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
+    (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
+    (Frame, "GetPlayerHero", Entity, false, new[] { Q + "PlayerRef" }),
+    (Q + "PlayerRef", "op_Implicit", Q + "PlayerRef", true, new[] { "System.Int32" }),
+    (Q + "HeroItemData", "get_ThomasApproved", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "HeroItemData", "get_CanBeSold", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "HeroItemData", "get_CanBeDropped", "System.Boolean", false, Array.Empty<string>()),
     (Frame, "get_GameComponent", Q + "GameData*", false, Array.Empty<string>()),
     (Frame, "get__globals", Q + "_globals_*", false, Array.Empty<string>()),
     (Q + "GameData", "HasFlag", "System.Boolean", false, new[] { Q + "MoonGameFlags" }),
@@ -222,7 +231,8 @@ if (File.Exists(pluginDll))
     var simCallbacks = new HashSet<string> {
         "AfterCreateSystems", "AfterEndOfFrame", "AfterExecuteDuelCommand", "AfterStartDuelMatch", "AfterEndDuelWithWinner",
         "AfterTryGetPvpDamageScalarOverride", "BeforeFfaCharacterEngaged", "AfterFfaCharacterEngaged", "AfterFfaCharacterDisengaged",
-        "BeforeTryRestockVendor", "BeforeMatchmakingUpdateNoActiveMatch"
+        "BeforeTryRestockVendor", "BeforeMatchmakingUpdateNoActiveMatch", "BeforeGameDestroy", "OnUpdate", "OnGUI",
+        "AfterMatchmakingResultsEnter", "AfterDuelHudSetVisible", "BeforeDuelHudSetTwoVTwo", "AfterDuelHudSetTwoVTwo"
     };
     foreach (var mh in pr.MethodDefinitions)
     {

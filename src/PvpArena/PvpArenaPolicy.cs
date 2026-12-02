@@ -37,6 +37,21 @@ namespace PvpArena
         }
     }
 
+    internal sealed record FrameOwner(long Epoch, ulong Hero)
+    {
+        public bool Accepts(FrameOwner issuer) => Epoch > 0 && Hero != 0 && this == issuer;
+    }
+
+    // One slot per independent target. Exchanging before executing cannot acknowledge a newer intent.
+    internal sealed class IntentSlot<T> where T : class
+    {
+        internal sealed record Intent(FrameOwner Owner, string Name, T Value);
+        private Intent _pending;
+        internal void Submit(FrameOwner owner, string name, T value) =>
+            System.Threading.Interlocked.Exchange(ref _pending, new Intent(owner, name, value));
+        internal Intent Take() => System.Threading.Interlocked.Exchange(ref _pending, null);
+    }
+
     public enum DuelModePreset
     {
         Vanilla = 0,
@@ -51,7 +66,7 @@ namespace PvpArena
         Both = 2
     }
 
-    public readonly struct DuelConfigValues
+    public sealed class DuelConfigValues
     {
         public readonly bool DuelsEnabled;
         public readonly bool AutoAcceptDuels;
@@ -93,7 +108,7 @@ namespace PvpArena
             pvpDamageScalar: PvpArenaPolicy.DefaultPvpDamageScalar);
     }
 
-    public readonly struct ArenaConfigValues
+    public sealed class ArenaConfigValues
     {
         public readonly bool BypassMatchmakingCheck;
         public readonly bool OnlyRequireOneReadyRematch;
@@ -234,7 +249,7 @@ namespace PvpArena
         {
             if (!appFocused)
             {
-                _prevTriggerHeld = false;
+                _prevTriggerHeld = f10Down;
                 return false;
             }
 
@@ -254,7 +269,7 @@ namespace PvpArena
     /// </summary>
     public static class PvpArenaPolicy
     {
-        public const string Version = "0.1.0-t091.1";
+        public const string Version = "0.1.0-t091.2";
         public const string AssemblyName = "NRFWPvpArena";
         public const string PreferencesCategory = "NRFWPvpArena";
 
@@ -494,6 +509,7 @@ namespace PvpArena
         /// </summary>
         public static readonly HookSpec[] Hooks =
         {
+            new HookSpec("Il2CppQuantum.MoonQuantumGame", "OnDestroy", "System.Void", Array.Empty<string>()),
             new HookSpec(
                 "Il2CppQuantum.SystemSetup", "CreateSystems",
                 "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>",
