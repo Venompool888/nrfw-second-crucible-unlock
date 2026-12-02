@@ -16,7 +16,7 @@ internal static class BlockInputRouting
     private static Action<string> _log;
     private static HarmonyLib.Harmony _patches;
     private static bool _enabled;
-    private static int _errors, _routes;
+    private static int _errors, _routes, _onlineInputSkipLogged;
     private static bool _held;
 
     internal static bool Enabled => _enabled;
@@ -91,8 +91,15 @@ internal static class BlockInputRouting
             bool local=hero.IsValid;
             var item=local ? EquipmentAPI.GetEquippedOffhand(__1,hero) : default;
             var armament=item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__1,item) : null;
-            if (!BlockInputPolicy.ShouldRoute(armament?.Id.Value ?? 0,gameplay,local && item.IsValid,block,ControlStyle.KeyboardMouse))
-            { _held=false; return false; }
+            bool? offline=__1.Game?.IsOffline;
+            long armamentId=armament?.Id.Value ?? 0;
+            if (!BlockInputPolicy.ShouldRoute(armamentId,gameplay,local && item.IsValid,block,ControlStyle.KeyboardMouse,offline))
+            {
+                _held=false;
+                if (offline==false && armamentId==RepairPolicy.Armament && Interlocked.Exchange(ref _onlineInputSkipLogged,1)==0)
+                    _log("[bowgun-lb] ONLINE_SKIP_INPUT: keeping native keyboard block");
+                return false; // Skip only the core CLR postfix, not native input polling.
+            }
             // Match the baseline's held bool -> native Button representation.
             // No synthetic key polling or extra key down/up events.
             input.Offhand=true;

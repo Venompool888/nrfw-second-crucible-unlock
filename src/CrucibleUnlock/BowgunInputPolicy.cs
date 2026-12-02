@@ -42,8 +42,8 @@ namespace CrucibleUnlock
         // research/bowgun-input-20261008/offhand-native.txt lines 8210/8239/8258/8277 use r9d = 3/2/1/0).
         internal const int MaxSpecialSlot = 3;
 
-        internal static bool ShouldRoute(long armament, bool gameplay, bool gamepad, bool lb)
-            => armament == ArmamentGuid && gameplay && gamepad && lb;
+        internal static bool ShouldRoute(long armament, bool gameplay, bool gamepad, bool lb, bool? offline)
+            => offline == true && armament == ArmamentGuid && gameplay && gamepad && lb;
 
         // No proven IL2CPP finalizer on public. If the previous postfix was skipped,
         // drop the stale scope rather than saving/restoring it (also safe on re-entry).

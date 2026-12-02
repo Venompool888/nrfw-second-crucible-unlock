@@ -13,12 +13,14 @@ internal static class BowgunInputPolicyTests
     internal static void Run()
     {
         const long bowgun = BowgunInputPolicy.ArmamentGuid;
-        Check(BowgunInputPolicy.ShouldRoute(bowgun, true, true, true), "LB with equipped bowgun routes a shot");
-        Check(!BowgunInputPolicy.ShouldRoute(bowgun + 1, true, true, true), "other offhands retain native LB");
-        Check(!BowgunInputPolicy.ShouldRoute(0, true, true, true), "empty offhand retains native LB");
-        Check(!BowgunInputPolicy.ShouldRoute(bowgun, false, true, true), "menus cannot fire");
-        Check(!BowgunInputPolicy.ShouldRoute(bowgun, true, false, true), "keyboard input is unchanged");
-        Check(!BowgunInputPolicy.ShouldRoute(bowgun, true, true, false), "released LB does not inject attack");
+        Check(BowgunInputPolicy.ShouldRoute(bowgun, true, true, true, offline: true), "offline LB with equipped bowgun routes a shot");
+        Check(!BowgunInputPolicy.ShouldRoute(bowgun, true, true, true, offline: false), "online LB retains native input");
+        Check(!BowgunInputPolicy.ShouldRoute(bowgun, true, true, true, offline: null), "unknown game retains native input");
+        Check(!BowgunInputPolicy.ShouldRoute(bowgun + 1, true, true, true, offline: true), "other offhands retain native LB");
+        Check(!BowgunInputPolicy.ShouldRoute(0, true, true, true, offline: true), "empty offhand retains native LB");
+        Check(!BowgunInputPolicy.ShouldRoute(bowgun, false, true, true, offline: true), "menus cannot fire");
+        Check(!BowgunInputPolicy.ShouldRoute(bowgun, true, false, true, offline: true), "keyboard input is unchanged");
+        Check(!BowgunInputPolicy.ShouldRoute(bowgun, true, true, false, offline: true), "released LB does not inject attack");
         const int unrelated = 0x10000000 | 0x80 | 0x100;
         const int runeModifiers = 0x0f | 0x7800 | 0x20000 | 0x40000000 | 0x0f000000;
         Check(BowgunInputPolicy.ShotModifiers(unrelated | runeModifiers) == (unrelated | 2048),

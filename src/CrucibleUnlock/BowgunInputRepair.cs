@@ -22,7 +22,7 @@ namespace CrucibleUnlock
         private static int _bindingLogs, _callbackSeen, _buttonLogs, _lastButtonMask;
         private static int _hudLogs, _pollLogs, _armamentLogs, _actionLogs, _lastPollMask;
         private static int _flagLogs;
-        private static int _weaponClass, _classLogs, _onlineSkipLogged;
+        private static int _weaponClass, _classLogs, _onlineSkipLogged, _onlineInputSkipLogged;
         private static BowgunRoute _route;
         private static long _observationUntil; // Animation and input diagnostics only.
         private static string _lastAction;
@@ -241,7 +241,15 @@ namespace CrucibleUnlock
                         "; hero=" + hero.Raw + "; offhand=" + item.Raw +
                         "; armament=" + (armament == null ? 0 : armament.Id.Value));
                 if (!gameplay || !gamepad || !lb || !hero.IsValid || !item.IsValid) return;
-                if (!BowgunInputPolicy.ShouldRoute(armament == null ? 0 : armament.Id.Value, gameplay, gamepad, lb)) return;
+                bool? offline = __0.Game?.IsOffline;
+                long armamentId = armament?.Id.Value ?? 0;
+                if (!BowgunInputPolicy.ShouldRoute(armamentId, gameplay, gamepad, lb, offline))
+                {
+                    if (offline == false && armamentId == BowgunInputPolicy.ArmamentGuid &&
+                        Interlocked.Exchange(ref _onlineInputSkipLogged, 1) == 0)
+                        TrialRepairLog.Write("[bowgun-lb] ONLINE_SKIP_INPUT: keeping native gamepad LB");
+                    return;
+                }
 
                 // Use the same bool -> Button representation as native input polling.
                 // Quantum updates WasPressed from held input per simulation frame, so holding
@@ -266,6 +274,7 @@ namespace CrucibleUnlock
                 __1.Raw != unchecked((ulong)Volatile.Read(ref _boundHeroRaw))) return;
             try
             {
+                if (__0.Game?.IsOffline != true) return; // Keep the native HUD block read for both input styles.
                 var item = EquipmentAPI.GetEquippedOffhand(__0, __1);
                 var armament = item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__0, item) : null;
                 _suppressHudBlock = armament != null && armament.Id.Value == BowgunInputPolicy.ArmamentGuid;
