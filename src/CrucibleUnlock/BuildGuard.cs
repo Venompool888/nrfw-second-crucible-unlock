@@ -1,26 +1,30 @@
 using System;
 using System.IO;
-using System.Text.RegularExpressions;
 
 namespace CrucibleUnlock
 {
-    internal static class BuildGuard
+    internal static partial class BuildGuard
     {
-        public const string BuildId = "22928553";
-        // Read-only guard. Never update these constants automatically for a new build.
         public static void Verify(string modsDirectory, Action<string> log)
+        {
+            var result = Check(modsDirectory);
+            if (result.Status != BuildGuardStatus.Ok) throw new UnsupportedBuildException(result);
+            log("[runtime-unlock] build guard passed: Steam=" + BuildId + "; game file sizes match");
+        }
+
+        internal static BuildGuardResult Check(string modsDirectory)
         {
             string gameRoot = Directory.GetParent(Path.GetFullPath(modsDirectory))?.FullName
                 ?? throw new InvalidOperationException("Cannot resolve the game directory.");
             string steamApps = Directory.GetParent(gameRoot)?.Parent?.FullName
                 ?? throw new InvalidOperationException("Cannot resolve the Steam library.");
-            string manifest = File.ReadAllText(Path.Combine(steamApps, "appmanifest_1371980.acf"));
-            Match build = Regex.Match(manifest, "\"buildid\"\\s+\"([0-9]+)\"");
-            if (!build.Success || build.Groups[1].Value != BuildId)
-                throw new InvalidOperationException("Runtime unlock requires Steam build " + BuildId + ".");
-            VerifySize(Path.Combine(gameRoot, "GameAssembly.dll"), 217805824);
-            VerifySize(Path.Combine(gameRoot, "NoRestForTheWicked_Data", "il2cpp_data", "Metadata", "global-metadata.dat"), 31206504);
-            log("[runtime-unlock] build guard passed: Steam=" + BuildId + "; game file sizes match");
+            string manifest;
+            try { manifest = File.ReadAllText(Path.Combine(steamApps, ManifestName)); }
+            catch (FileNotFoundException) { manifest = null; }
+
+            return Evaluate(manifest,
+                () => new FileInfo(Path.Combine(gameRoot, GameAssemblyName)).Length,
+                () => new FileInfo(Path.Combine(gameRoot, "NoRestForTheWicked_Data", "il2cpp_data", "Metadata", MetadataName)).Length);
         }
 
         private static void VerifySize(string path, long expected)
