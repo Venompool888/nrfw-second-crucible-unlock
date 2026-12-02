@@ -363,9 +363,9 @@ namespace CrucibleUnlock
                 var route = Volatile.Read(ref _route);
                 bool routed = route != null && route.Matches(game.Pointer, __0.Number, __3.Raw, __2.Raw, __4);
                 if (!BowgunInputPolicy.ShouldProvideSpecialCombo(__instance.Identifier.Guid.Value, (int)__1, routed)) return true;
-                // Consume once; a later UI query must not reuse this input, even on a paused frame.
-                if (!ReferenceEquals(Interlocked.CompareExchange(ref _route, null, route), route) ||
-                    EquipmentAPI.GetEquippedOffhand(__0, __3).Raw != __2.Raw) return true;
+                // Native action progression can query the same shot more than once.
+                if (EquipmentAPI.GetEquippedOffhand(__0, __3).Raw != __2.Raw ||
+                    !ReferenceEquals(Volatile.Read(ref _route), route)) return true;
                 ApplyWeaponClass(__instance);
                 // RuntimeActionInfo.New is the game's own factory, so the returned list and its
                 // 40-byte inline elements are built by native code. The source array is session-rooted.

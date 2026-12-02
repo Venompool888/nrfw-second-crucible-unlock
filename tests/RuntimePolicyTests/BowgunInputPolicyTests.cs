@@ -50,7 +50,10 @@ internal static class BowgunInputPolicyTests
         bool Matches(int frame = 100, ulong hero = local, ulong weapon = 42, bool offhand = true, int game = 5)
             => route.Matches(new IntPtr(game), frame, hero, weapon, offhand);
         Check(Matches(), "exact routed frame, game, hero, weapon and hand");
-        Check(!Matches(99) && !Matches(101), "rollback and later UI queries stay native");
+        Check(Matches(130), "last allowed frame is inclusive");
+        Check(!Matches(99), "frame before the input stays native");
+        Check(!Matches(131), "window expires after 30 frames");
+        Check(Matches(101) && Matches(101) && Matches(102), "repeated native queries can reuse the same route");
         Check(!Matches(hero:other), "old hero cannot authorize a new binding");
         Check(!Matches(weapon:43) && !Matches(weapon:0), "different instance of same bowgun or no item");
         Check(!Matches(offhand:false), "mainhand query for same item");

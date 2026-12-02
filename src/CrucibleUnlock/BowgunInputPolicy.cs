@@ -5,8 +5,11 @@ namespace CrucibleUnlock
 {
     internal sealed record BowgunRoute(IntPtr Game, int Frame, ulong Hero, ulong Weapon, bool Offhand)
     {
+        private const int MaxFrameDelay = 30;
+
         internal bool Matches(IntPtr game, int frame, ulong hero, ulong weapon, bool offhand)
-            => Game == game && Frame == frame && Hero == hero && Weapon == weapon && Offhand == offhand;
+            => Game == game && Hero == hero && Weapon == weapon && Offhand == offhand &&
+                Frame <= frame && frame <= (long)Frame + MaxFrameDelay;
     }
 
     internal sealed class BowgunErrorBudget
