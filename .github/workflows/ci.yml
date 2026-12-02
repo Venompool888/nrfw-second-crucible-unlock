@@ -37,6 +37,7 @@ jobs:
             'tests/NecromancyLookTests/NecromancyLookTests.csproj',
             'tests/NecromancyProfileTests/NecromancyProfileTests.csproj',
             'tests/NecromancyReactionTests/NecromancyReactionTests.csproj',
+            'tests/NrfwBuildInfoTests/NrfwBuildInfoTests.csproj',
             'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj',
             'tests/RitualTemplateDiscoveryTests/RitualTemplateDiscoveryTests.csproj',
             'tests/RuntimePolicyTests/RuntimePolicyTests.csproj',
@@ -57,3 +58,7 @@ jobs:
             }
             if ($LASTEXITCODE -ne 0) { throw "Test failed: $project (exit $LASTEXITCODE)" }
           }
+
+      - name: Test playtest-ticket-check
+        shell: pwsh
+        run: ./tests/PlaytestTicketCheckTests/Run.ps1
