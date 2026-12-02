@@ -252,6 +252,7 @@ function Invoke-NrfwReplacement([string]$Game, [string]$Line, [string]$BackupRoo
             tickets = @($Manifest.tickets | Where-Object { $_ }); dlls = @($Manifest.dlls | Where-Object { $_ })
             action = if ($Rollback) { 'rollback' } else { 'install' }; rollbackOf = $Rollback
             session = $Session; overwrote = $Overwrote; backup = $backup; playtested = $null
+            dependencies = @($Manifest.dependencies | Where-Object { $_ }); allowMissingDependencies = [bool]$Manifest.allowMissingDependencies
         }
     }
     if ($Line -eq 'excavation') {

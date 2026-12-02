@@ -448,7 +448,7 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     } else { Get-NrfwMainRefs | Select-Object -First 1 }
     if (-not $base) { throw "Cannot calculate tickets: trunk ref for line '$Line' not found." }
     $titles = @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$base..$evidence"))
-    @{ ref = $Source; commit = $identity; dirty = $dirty; dlls = $dlls; tickets = @(Get-NrfwTickets $Source $titles) }
+    @{ ref = $Source; commit = $identity; dirty = $dirty; dlls = $dlls; tickets = @(Get-NrfwTickets $Source $titles); sourceCommit = $evidence }
 }
 
 function Get-NrfwRefreshRules {

@@ -1,0 +1,386 @@
+# T-075: branch tree, ticket board and dependency checks, read only from local git.
+# Pure git reads: no network, no game files, no hashing. Every function takes the repository explicitly.
+
+$NrfwTreeTicketPattern = 'T-\d{3}\b'
+
+function Invoke-NrfwGitLines([string]$Repo, [string[]]$Arguments, [switch]$Optional) {
+    $previous = $null
+    try { $previous = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { $previous = $null }
+    try {
+        $out = & git -C $Repo @Arguments 2>$null
+        $code = $LASTEXITCODE
+    } finally {
+        if ($previous) { try { [Console]::OutputEncoding = $previous } catch { } }
+    }
+    if ($code -ne 0) {
+        if ($Optional) { return }
+        throw "Git failed: $($Arguments -join ' ')"
+    }
+    # Keep one-line output as an array so callers can index lines, not characters.
+    return , @($out | ForEach-Object { "$_" })
+}
+
+function Test-NrfwGitAncestor([string]$Repo, [string]$Ancestor, [string]$Descendant) {
+    & git -C $Repo merge-base --is-ancestor $Ancestor $Descendant 2>$null
+    if ($LASTEXITCODE -eq 0) { return $true }
+    if ($LASTEXITCODE -eq 1) { return $false }
+    throw "Could not compare ancestry: $Ancestor $Descendant"
+}
+
+function Get-NrfwTrunkName([string]$Line) {
+    if ($Line -eq 'excavation') { 'excavation' } else { 'main' }
+}
+
+function Resolve-NrfwBranch([string]$Repo, [string]$Name) {
+    foreach ($ref in "refs/heads/$Name", "refs/remotes/origin/$Name") {
+        $commit = Invoke-NrfwGitLines $Repo @('rev-parse', '--verify', '--quiet', "$ref^{commit}") -Optional
+        if ($commit) { return @{ name = $Name; ref = $ref; commit = $commit[0] } }
+    }
+}
+
+function Get-NrfwTicketIds([string[]]$Texts) {
+    @(foreach ($text in $Texts) {
+        foreach ($m in [regex]::Matches("$text", $NrfwTreeTicketPattern)) { $m.Value }
+    }) | Sort-Object -Unique
+}
+
+function Get-NrfwBuildKind([string]$Line, [string]$Ref, [string]$Action) {
+    if ($Action -eq 'rollback') { return 'rollback' }
+    if (-not $Ref) { return 'other' }
+    if ($Ref -ceq (Get-NrfwTrunkName $Line)) { return 'trunk' }
+    if ($Ref -cmatch '^combo/') { return 'combo' }
+    if ($Ref -cmatch '^[tx]/T-\d{3}') { return 'ticket' }
+    'other'
+}
+
+function Get-NrfwBoardCategory([string]$Section) {
+    switch -Regex ($Section) {
+        '^试玩验证通过|^已验证' { return 'verified' }
+        '^已合入' { return 'merged' }
+        '^搁置' { return 'shelved' }
+        '^(待审批|待做|进行中|测试中|待合入)' { return 'open' }
+    }
+    'unknown'
+}
+
+function ConvertFrom-NrfwBoard([string[]]$Lines) {
+    $board = @{}
+    $section = $null
+    foreach ($line in $Lines) {
+        if ($line -match '^##\s+(?<name>[^（(]+)') { $section = $Matches.name.Trim(); continue }
+        if (-not $section) { continue }
+        if ($line -match '^\|\s*\[(?<id>T-\d{3})\]') {
+            $id = $Matches.id
+            if (-not $board.ContainsKey($id)) { $board[$id] = @{ section = $section; category = Get-NrfwBoardCategory $section } }
+        }
+    }
+    $board
+}
+
+function Get-NrfwTicketBoard([string]$Repo, [string]$TrunkCommit) {
+    if (-not $TrunkCommit) { return @{} }
+    $text = Invoke-NrfwGitLines $Repo @('show', "${TrunkCommit}:docs/tickets/BOARD.md") -Optional
+    if (-not $text) { return @{} }
+    ConvertFrom-NrfwBoard $text
+}
+
+function ConvertFrom-NrfwTicketDependencies([string]$Ticket, [string[]]$Lines) {
+    foreach ($line in $Lines) {
+        if ($line -match '^\|\s*依赖\s*\|(?<value>.*)\|\s*$') {
+            return @(Get-NrfwTicketIds @($Matches.value) | Where-Object { $_ -ne $Ticket })
+        }
+        if ($line -match '^##\s') { break }
+    }
+    @()
+}
+
+function Get-NrfwTicketDependencies([string]$Repo, [string]$Ticket, [string[]]$Commits) {
+    foreach ($commit in $Commits | Where-Object { $_ }) {
+        $text = Invoke-NrfwGitLines $Repo @('show', "${commit}:docs/tickets/$Ticket.md") -Optional
+        if ($text) { return @(ConvertFrom-NrfwTicketDependencies $Ticket $text) }
+    }
+    @()
+}
+
+function Test-NrfwDependencies([string[]]$Tickets, [hashtable]$DependencyMap, [hashtable]$Board) {
+    # A dependency is satisfied when it is merged into (or verified on) the line's trunk, or travels in the same build.
+    $included = @{}
+    foreach ($t in $Tickets) { $included[$t] = $true }
+    foreach ($ticket in $Tickets | Sort-Object -Unique) {
+        foreach ($dep in @($DependencyMap[$ticket]) | Where-Object { $_ } | Sort-Object -Unique) {
+            $category = $Board[$dep].category
+            $how = if ($category -in 'merged', 'verified') { if ($category -eq 'verified') { 'trunk-verified' } else { 'trunk-merged' } }
+            elseif ($included[$dep]) { 'included' }
+            else { $null }
+            @{ ticket = $ticket; dependency = $dep; satisfied = [bool]$how; how = $how ?? 'missing'; boardSection = $Board[$dep].section }
+        }
+    }
+}
+
+function Get-NrfwBuildDependencies([string]$Repo, [string]$Line, [string]$SourceCommit, [string[]]$Tickets) {
+    $trunk = Resolve-NrfwBranch $Repo (Get-NrfwTrunkName $Line)
+    $board = Get-NrfwTicketBoard $Repo $trunk.commit
+    $map = @{}
+    foreach ($ticket in $Tickets) { $map[$ticket] = @(Get-NrfwTicketDependencies $Repo $ticket @($SourceCommit, $trunk.commit)) }
+    @(Test-NrfwDependencies $Tickets $map $board)
+}
+
+function Format-NrfwDependencyText($Check) {
+    $how = switch ($Check.how) {
+        'trunk-verified' { '已在主干并验证' }
+        'trunk-merged' { '已合入主干' }
+        'included' { '随本次一起安装' }
+        default { '未合入主干，也不在本次安装里' }
+    }
+    "$($Check.ticket) 依赖 $($Check.dependency)：$how"
+}
+
+function Get-NrfwBranchLine([string]$Repo, [string]$Name, [string]$Tip, [string]$MainCommit, [string]$ExcavationCommit) {
+    if ($Name -cmatch '^combo/excavation-') { return 'excavation' }
+    if ($Name -ceq 'main' -or $Name -cmatch '^combo/') { return 'public' }
+    if ($Name -ceq 'excavation' -or $Name -cmatch '^(excavation/|x/)') { return 'excavation' }
+    if (-not $ExcavationCommit -or -not $MainCommit) { return 'public' }
+    $base = Invoke-NrfwGitLines $Repo @('merge-base', $Tip, $ExcavationCommit) -Optional
+    if (-not $base) { return 'public' }
+    if (Test-NrfwGitAncestor $Repo $base[0] $MainCommit) { 'public' } else { 'excavation' }
+}
+
+function Get-NrfwBranchRefs([string]$Repo) {
+    $branches = [ordered]@{}
+    $rows = Invoke-NrfwGitLines $Repo @('for-each-ref', '--format=%(refname)%09%(objectname)%09%(committerdate:iso-strict)%09%(subject)', 'refs/heads', 'refs/remotes/origin')
+    foreach ($row in $rows) {
+        $parts = $row -split "`t", 4
+        if ($parts.Count -lt 3) { continue }
+        $ref = $parts[0]
+        $name = if ($ref -like 'refs/heads/*') { $ref.Substring(11) } elseif ($ref -like 'refs/remotes/origin/*') { $ref.Substring(20) } else { continue }
+        if ($name -ceq 'HEAD') { continue }
+        if ($name -cnotmatch '^([tx]/T-\d{3}|combo/)') { continue }
+        $local = $ref -like 'refs/heads/*'
+        if ($branches.Contains($name) -and -not $local) { continue }
+        $branches[$name] = @{ name = $name; ref = $ref; commit = $parts[1]; date = $parts[2]; subject = if ($parts.Count -gt 3) { $parts[3] } else { '' }; local = $local }
+    }
+    $branches
+}
+
+function Get-NrfwInstalledMarker($State, [string]$Line) {
+    $current = $State.current
+    if (-not $State -or -not $current -or $State.line -ne $Line) { return }
+    @{
+        ref = $current.ref; commit = $current.commit; installedUtc = $current.installedUtc; session = $current.session
+        tickets = @($current.tickets); playtested = [bool]$current.playtested; action = $current.action
+        kind = Get-NrfwBuildKind $Line $current.ref $current.action
+    }
+}
+
+function Get-NrfwTreeModel([string]$Repo, [string]$Line, $State, [switch]$All) {
+    $trunkName = Get-NrfwTrunkName $Line
+    $main = Resolve-NrfwBranch $Repo 'main'
+    $dig = Resolve-NrfwBranch $Repo 'excavation'
+    $trunk = if ($Line -eq 'excavation') { $dig } else { $main }
+    $installed = Get-NrfwInstalledMarker $State $Line
+    $model = @{ line = $Line; trunk = $null; branches = @(); installed = $installed; hidden = 0; warnings = @(); expanded = [bool]$All }
+    if (-not $trunk) {
+        $model.warnings += "找不到主干 $trunkName（本地和 origin 都没有）"
+        return $model
+    }
+    $trunkInfo = Invoke-NrfwGitLines $Repo @('log', '-1', '--format=%cI%x09%s', $trunk.commit)
+    $parts = $trunkInfo[0] -split "`t", 2
+    $model.trunk = @{ name = $trunkName; commit = $trunk.commit; date = $parts[0]; subject = $parts[1]; installedHere = $installed -and $installed.ref -ceq $trunkName }
+    $board = Get-NrfwTicketBoard $Repo $trunk.commit
+    $refs = Get-NrfwBranchRefs $Repo
+    $candidates = @(foreach ($b in $refs.Values) {
+        $b.line = Get-NrfwBranchLine $Repo $b.name $b.commit $main.commit $dig.commit
+        if ($b.line -eq $Line) { $b }
+    })
+    $openTips = @{}
+    foreach ($b in $candidates) {
+        $b.merged = Test-NrfwGitAncestor $Repo $b.commit $trunk.commit
+        if (-not $b.merged -and $b.name -cmatch '^[tx]/') { $openTips[$b.name] = $b }
+    }
+    foreach ($b in $candidates) {
+        $b.kind = if ($b.name -cmatch '^combo/') { 'combo' } else { 'ticket' }
+        $own = @(Get-NrfwTicketIds @($b.name))
+        # A ticket branch is its own ticket; only combos collect tickets from their commits (like the installer does).
+        $b.tickets = if ($b.kind -eq 'ticket' -and $own.Count) { $own }
+        elseif ($b.merged) { $own }
+        else { @(Get-NrfwTicketIds (@($b.name) + @(Invoke-NrfwGitLines $Repo @('log', '--no-merges', '--format=%s', "$($trunk.commit)..$($b.commit)")))) }
+        if (-not $b.merged) {
+            $counts = (Invoke-NrfwGitLines $Repo @('rev-list', '--left-right', '--count', "$($trunk.commit)...$($b.commit)"))[0] -split '\s+'
+            $b.behind = [int]$counts[0]; $b.ahead = [int]$counts[1]
+            $fork = Invoke-NrfwGitLines $Repo @('merge-base', $trunk.commit, $b.commit) -Optional
+            $b.fork = if ($fork) { $fork[0] } else { $null }
+        } else { $b.ahead = 0; $b.behind = $null; $b.fork = $null }
+        $b.members = @()
+        if ($b.kind -eq 'combo') {
+            $b.members = @(@(foreach ($t in $openTips.Values) {
+                if ((Test-NrfwGitAncestor $Repo $t.commit $b.commit)) { $t.name }
+            }) | Sort-Object)
+            $b.tickets = @(Get-NrfwTicketIds (@($b.tickets) + @($b.members)))
+        }
+        $statusTickets = if ($b.kind -eq 'ticket' -and $own.Count) { $own } else { $b.tickets }
+        $categories = @($statusTickets | ForEach-Object { $board[$_].category } | Where-Object { $_ })
+        $b.boardKnown = [bool]$categories.Count
+        # The board wins when it says merged but the branch is not an ancestor (rewritten history or later commits).
+        $b.boardMerged = -not $b.merged -and $b.kind -eq 'ticket' -and $categories.Count -and
+            @($categories | Where-Object { $_ -notin 'merged', 'verified' }).Count -eq 0
+        $b.status = if ($b.kind -eq 'combo') { if ($b.merged) { 'combo-merged' } else { 'combo' } }
+        elseif ($b.merged -or $b.boardMerged) {
+            if ($categories.Count -and @($categories | Where-Object { $_ -ne 'verified' }).Count -eq 0) { 'verified' }
+            elseif ($categories -contains 'merged' -or $categories -contains 'verified') { 'merged' }
+            else { 'merged-untracked' }
+        } else {
+            if ($categories -contains 'shelved') { 'shelved' } else { 'open' }
+        }
+        $b.boardSection = @($statusTickets | ForEach-Object { $board[$_].section } | Where-Object { $_ } | Select-Object -Unique) -join ' / '
+        $depMap = @{}
+        foreach ($t in $b.tickets) { $depMap[$t] = @(Get-NrfwTicketDependencies $Repo $t @($b.commit, $trunk.commit)) }
+        $b.dependencies = @(Test-NrfwDependencies $b.tickets $depMap $board)
+        $b.installedHere = $installed -and $installed.ref -ceq $b.name
+        $b.installedStale = $b.installedHere -and $installed.commit -and $installed.commit -ne 'unknown' -and
+            -not $b.commit.StartsWith($installed.commit, [StringComparison]::OrdinalIgnoreCase)
+    }
+    $visible = @(foreach ($b in $candidates) {
+        $keep = $All -or $b.installedHere -or $b.status -in 'open', 'combo', 'merged'
+        if ($keep) { $b }
+    })
+    $model.hidden = $candidates.Count - $visible.Count
+    $order = @{ combo = 0; open = 1; shelved = 2; merged = 3; 'combo-merged' = 4; 'merged-untracked' = 5; verified = 6 }
+    $model.branches = @($visible | Sort-Object @{ Expression = { $order[$_.status] } }, @{ Expression = { $_.date }; Descending = $true })
+    if ($installed -and -not $model.trunk.installedHere -and -not @($model.branches | Where-Object installedHere).Count) {
+        $model.warnings += "当前安装的来源 $($installed.ref) 不在本地或 origin 的分支里（分支可能已删除）"
+    }
+    foreach ($b in $model.branches) {
+        foreach ($d in $b.dependencies | Where-Object { -not $_.satisfied }) {
+            $model.warnings += "$($b.name)：$(Format-NrfwDependencyText $d)，不要单独安装或试玩"
+        }
+    }
+    $model
+}
+
+function Get-NrfwStatusLabel([string]$Status) {
+    switch ($Status) {
+        'open' { '未合入' }
+        'shelved' { '搁置' }
+        'combo' { '合测包（只试玩，不合入）' }
+        'combo-merged' { '合测包（内容已全在主干）' }
+        'merged' { '已合入·待试玩验证' }
+        'merged-untracked' { '已合入' }
+        'verified' { '已验证' }
+        default { $Status }
+    }
+}
+
+function Format-NrfwShortCommit([string]$Commit) {
+    if (-not $Commit) { return '-' }
+    $Commit.Substring(0, [Math]::Min(7, $Commit.Length))
+}
+
+function Format-NrfwLocalTime($Utc, [TimeZoneInfo]$Zone = [TimeZoneInfo]::Local) {
+    if (-not $Utc) { return '-' }
+    $instant = ([datetime]$Utc).ToUniversalTime()
+    $local = [TimeZoneInfo]::ConvertTimeFromUtc($instant, $Zone)
+    $offset = $Zone.GetUtcOffset($instant)
+    $sign = if ($offset -lt [timespan]::Zero) { '-' } else { '+' }
+    '{0} 本机（UTC{1}{2:hh\:mm}） / {3}' -f $local.ToString('yyyy-MM-dd HH:mm:ss'), $sign, $offset.Duration(), $instant.ToString('yyyy-MM-dd HH:mm:ssZ')
+}
+
+function Format-NrfwInstalledBadge($Installed, [TimeZoneInfo]$Zone = [TimeZoneInfo]::Local) {
+    $played = if ($Installed.playtested) { '已试玩' } else { '未试玩' }
+    "◀ 当前安装 $(Format-NrfwShortCommit $Installed.commit)，$(Format-NrfwLocalTime $Installed.installedUtc $Zone)，会话 $($Installed.session)，$played"
+}
+
+function Format-NrfwBranchSummary($Branch) {
+    $bits = @(Get-NrfwStatusLabel $Branch.status)
+    if ($Branch.kind -eq 'ticket' -and -not $Branch.boardKnown) { $bits += '看板上没有这张工单' }
+    if ($Branch.boardMerged) { $bits += "看板记为已合入，但分支有 $($Branch.ahead) 个提交不在主干里（旧历史或合入后的新提交）" }
+    elseif (-not $Branch.merged) {
+        $bits += "领先 $($Branch.ahead) / 落后 $($Branch.behind)"
+        if ($Branch.fork) { $bits += "从 $(Format-NrfwShortCommit $Branch.fork) 拉出" }
+    }
+    if ($Branch.kind -eq 'combo' -and $Branch.members.Count) { $bits += "成员 $($Branch.members -join ', ')" }
+    elseif ($Branch.tickets.Count) { $bits += "工单 $($Branch.tickets -join ', ')" }
+    if ($Branch.boardSection) { $bits += "看板：$($Branch.boardSection)" }
+    $bits -join ' · '
+}
+
+function Split-NrfwTreeRows($Model) {
+    # Merged branches waiting for the next playtest collapse into one row unless -All, installed, or a dependency is unmet.
+    $rows = @(); $group = @()
+    foreach ($b in $Model.branches) {
+        $quiet = -not $Model.expanded -and $b.status -eq 'merged' -and -not $b.installedHere -and
+            -not @($b.dependencies | Where-Object { -not $_.satisfied }).Count
+        if ($quiet) { $group += $b } else { $rows += $b }
+    }
+    @{ rows = $rows; group = $group }
+}
+
+function Format-NrfwMergedGroup($Group) {
+    $ids = @($Group | ForEach-Object { if ($_.tickets.Count) { $_.tickets } else { $_.name } } | Sort-Object -Unique -Descending)
+    "已合入主干、等下次试玩一起验证（$($Group.Count) 个分支）：$($ids -join ', ')"
+}
+
+function Format-NrfwTreeText($Model, [TimeZoneInfo]$Zone = [TimeZoneInfo]::Local) {
+    $label = if ($Model.line -eq 'excavation') { '挖掘线 excavation' } else { '公开线 public' }
+    if (-not $Model.trunk) {
+        "$label：分支树不可用"
+        foreach ($w in $Model.warnings) { "  ! $w" }
+        return
+    }
+    $t = $Model.trunk
+    "$label · 主干 $($t.name) @ $(Format-NrfwShortCommit $t.commit)（$(([datetime]$t.date).ToString('yyyy-MM-dd HH:mm'))）"
+    $rows = @()
+    $rows += , @("● $($t.name)  主干最新：$($t.subject)", $(if ($t.installedHere) { Format-NrfwInstalledBadge $Model.installed $Zone }), @())
+    $split = Split-NrfwTreeRows $Model
+    foreach ($b in $split.rows) {
+        $extra = @()
+        if ($b.installedHere) {
+            $extra += Format-NrfwInstalledBadge $Model.installed $Zone
+            if ($b.installedStale) { $extra += '! 装的是旧提交：分支之后又有新提交，需要重装才算最新' }
+        }
+        foreach ($d in $b.dependencies) { $extra += "$(if ($d.satisfied) { '✓' } else { '✗' }) $(Format-NrfwDependencyText $d)" }
+        $rows += , @("○ $($b.name)  $(Format-NrfwBranchSummary $b)", $null, $extra)
+    }
+    if ($split.group.Count) { $rows += , @("◆ $(Format-NrfwMergedGroup $split.group)", $null, @()) }
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        $last = $i -eq $rows.Count - 1
+        $head = if ($last) { '└─ ' } else { '├─ ' }
+        $pad = if ($last) { '     ' } else { '│    ' }
+        $head + $rows[$i][0]
+        if ($rows[$i][1]) { $pad + $rows[$i][1] }
+        foreach ($e in $rows[$i][2]) { $pad + $e }
+    }
+    if ($Model.hidden) { "  （另有 $($Model.hidden) 个已验证、搁置或早已合入的分支未列出，加 -All 显示全部）" }
+    foreach ($w in $Model.warnings) { "  ! $w" }
+}
+
+function ConvertTo-NrfwTreeHtml($Model, [TimeZoneInfo]$Zone = [TimeZoneInfo]::Local) {
+    $e = { param($s) [Net.WebUtility]::HtmlEncode("$s") }
+    $label = if ($Model.line -eq 'excavation') { '挖掘线 excavation' } else { '公开线 public' }
+    if (-not $Model.trunk) {
+        $warn = ($Model.warnings | ForEach-Object { "<li>$(& $e $_)</li>" }) -join ''
+        return "<section class=`"tree`"><h3>$(& $e $label)</h3><p class=`"warn`">分支树不可用</p><ul>$warn</ul></section>"
+    }
+    $t = $Model.trunk
+    $split = Split-NrfwTreeRows $Model
+    $items = foreach ($b in $split.rows) {
+        $deps = foreach ($d in $b.dependencies) {
+            $cls = if ($d.satisfied) { 'dep ok' } else { 'dep bad' }
+            "<span class=`"$cls`">$(if ($d.satisfied) { '✓' } else { '✗' }) $(& $e (Format-NrfwDependencyText $d))</span>"
+        }
+        $badge = if ($b.installedHere) {
+            $stale = if ($b.installedStale) { "<span class=`"dep bad`">装的是旧提交，分支之后又有新提交</span>" }
+            "<span class=`"installed`">$(& $e (Format-NrfwInstalledBadge $Model.installed $Zone))</span>$stale"
+        }
+        "<li class=`"st-$($b.status)`"><span class=`"dot`"></span><code>$(& $e $b.name)</code> <span class=`"pill`">$(& $e (Get-NrfwStatusLabel $b.status))</span> <span class=`"meta`">$(& $e (Format-NrfwBranchSummary $b))</span> <span class=`"meta`">@ $(& $e (Format-NrfwShortCommit $b.commit)) · $(& $e $b.subject)</span>$badge$($deps -join '')</li>"
+    }
+    if ($split.group.Count) {
+        $names = ($split.group | ForEach-Object { "<code>$(& $e $_.name)</code>" }) -join ' '
+        $items = @($items) + "<li class=`"st-merged`"><span class=`"dot`"></span><details><summary>$(& $e (Format-NrfwMergedGroup $split.group))</summary><span class=`"meta`">$names</span></details></li>"
+    }
+    $trunkBadge = if ($t.installedHere) { "<span class=`"installed`">$(& $e (Format-NrfwInstalledBadge $Model.installed $Zone))</span>" }
+    $hidden = if ($Model.hidden) { "<p class=`"meta`">另有 $($Model.hidden) 个已验证、搁置或早已合入的分支未列出（nrfw-status.ps1 -Tree -All 查看全部）。</p>" }
+    $warnings = if ($Model.warnings.Count) { '<ul class="warn">' + (($Model.warnings | ForEach-Object { "<li>$(& $e $_)</li>" }) -join '') + '</ul>' }
+    "<section class=`"tree`"><h3>$(& $e $label)</h3><ul class=`"branches`"><li class=`"st-trunk`"><span class=`"dot`"></span><code>$(& $e $t.name)</code> <span class=`"pill`">主干</span> <span class=`"meta`">@ $(& $e (Format-NrfwShortCommit $t.commit)) · $(& $e $t.subject)</span>$trunkBadge<ul>$($items -join '')</ul></li></ul>$hidden$warnings</section>"
+}
+
+$NrfwTreeCss = '.tree ul{list-style:none;margin:0;padding-left:22px}.tree ul ul{border-left:2px solid #8886;margin-left:6px}.tree details{display:inline-block}.tree summary{cursor:pointer}.tree li{position:relative;margin:6px 0;padding-left:16px}.tree ul ul>li::before{content:"";position:absolute;left:-2px;top:.75em;width:14px;border-top:2px solid #8886}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#888}.st-trunk>.dot{background:#2b6cb0;width:12px;height:12px}.st-open>.dot{background:#3182ce}.st-merged>.dot{background:#d69e2e}.st-verified>.dot,.st-merged-untracked>.dot{background:#38a169}.st-combo>.dot,.st-combo-merged>.dot{background:#805ad5}.st-shelved>.dot{background:#a0aec0}.pill{font-size:12px;padding:1px 6px;border-radius:9px;border:1px solid #8886}.meta{color:#666;font-size:13px}.installed{display:block;margin-top:2px;font-weight:600;color:#c05621}.dep{display:block;font-size:13px}.dep.ok{color:#2f855a}.dep.bad{color:#c53030;font-weight:600}.warn{color:#c53030}.now{border:2px solid #c05621;border-radius:8px;padding:8px 14px;margin:12px 0}.legend span{margin-right:14px}'

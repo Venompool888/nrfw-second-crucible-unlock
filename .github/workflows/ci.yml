@@ -62,3 +62,13 @@ jobs:
       - name: Test playtest-ticket-check
         shell: pwsh
         run: ./tests/PlaytestTicketCheckTests/Run.ps1
+
+      - name: Test install tools, playtest scan and branch tree (no game needed)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config --global user.name 'NRFW CI'
+          git config --global user.email 'ci@users.noreply.github.com'
+          ./tests/NrfwInstall.Tests.ps1
+          ./tests/NrfwPlaytestScan.Tests.ps1
+          ./tests/NrfwTree.Tests.ps1

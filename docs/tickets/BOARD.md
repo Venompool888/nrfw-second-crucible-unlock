@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 分支 |
+|---|---|---|---|---|---|---|
+| [T-075](T-075.md) | [#121](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/121) | task | P1 | workflow | 安装可追溯：固定安装报告、状态页分支树、工单依赖 | `claude/project-thread-yfpi9k` |
 
 ## 测试中（0）
 

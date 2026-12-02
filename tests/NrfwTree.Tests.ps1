@@ -1,0 +1,262 @@
+#Requires -Version 7.0
+# T-075: branch tree, ticket dependencies and the fixed install report. Pure git fixtures; runs on Windows and Linux.
+$ErrorActionPreference = 'Stop'
+$sourceTools = Join-Path $PSScriptRoot '../tools'
+$root = Join-Path ([IO.Path]::GetTempPath()) ('nrfw-tree-test-' + [guid]::NewGuid())
+$repo = Join-Path $root 'repo'
+$script:passed = 0
+function Assert($condition, [string]$message) {
+    if (-not $condition) { throw "FAIL: $message" }
+    $script:passed++
+}
+function Put([string]$path, [string]$text) {
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+    [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))
+}
+function G([string[]]$GitArgs) {
+    $out = & git -C $repo @GitArgs 2>&1
+    if ($LASTEXITCODE) { throw "Fixture git failed: $($GitArgs -join ' '): $out" }
+    @($out | ForEach-Object { "$_" })
+}
+function Commit([string]$message) { G @('add', '-A') | Out-Null; G @('commit', '--allow-empty', '-q', '-m', $message) | Out-Null; @(G @('rev-parse', 'HEAD'))[0] }
+function Ticket([string]$id, [string]$deps) {
+    Put "$repo/docs/tickets/$id.md" "# $id fixture`n`n| 字段 | 值 |`n|---|---|`n| 线 | public |`n| 依赖 | $deps |`n`n## 进度记录`n`n| 依赖 | T-999 |`n"
+}
+$board = @'
+# 工单看板
+
+## 待审批（1）
+
+| 工单 | GitHub |
+|---|---|
+| [T-103](T-103.md) | x |
+| [T-104](T-104.md) | x |
+
+## 已合入（1）
+
+| 工单 | GitHub |
+|---|---|
+| [T-101](T-101.md) | x |
+| [T-109](T-109.md) | x |
+
+## 试玩验证通过（1）
+
+| 工单 | GitHub |
+|---|---|
+| [T-102](T-102.md) | x |
+
+## 搁置（1）
+
+| 工单 | GitHub |
+|---|---|
+| [T-108](T-108.md) | x |
+'@
+$zone = [TimeZoneInfo]::CreateCustomTimeZone('Fixture+10', [timespan]::FromHours(10), 'Fixture+10', 'Fixture+10')
+try {
+    [IO.Directory]::CreateDirectory($repo) | Out-Null
+    G @('init', '-q', '-b', 'main') | Out-Null
+    G @('config', 'user.name', 'NRFW Fixture') | Out-Null
+    G @('config', 'user.email', 'fixture') | Out-Null
+    G @('config', 'commit.gpgsign', 'false') | Out-Null
+    G @('config', 'core.autocrlf', 'false') | Out-Null
+    Put "$repo/docs/tickets/BOARD.md" $board
+    Put "$repo/README.md" 'fixture'
+    $null = Commit 'Baseline'
+    G @('branch', 'excavation') | Out-Null
+
+    # Merged ticket (waiting for playtest) and merged + verified ticket.
+    G @('switch', '-q', '-c', 't/T-101-merged') | Out-Null
+    Put "$repo/a.txt" 'a'; $null = Commit 'T-101: merged work'
+    G @('switch', '-q', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'Merge T-101', 't/T-101-merged') | Out-Null
+    G @('switch', '-q', '-c', 't/T-102-verified') | Out-Null
+    Put "$repo/b.txt" 'b'; $null = Commit 'T-102: verified work'
+    G @('switch', '-q', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'Merge T-102', 't/T-102-verified') | Out-Null
+    # T-109 was squash-merged: the board says merged, but its branch commit is not an ancestor of main.
+    G @('switch', '-q', '-c', 't/T-109-squashed') | Out-Null
+    Put "$repo/s.txt" 'squash'; $null = Commit 'T-109: original commit'
+    G @('switch', '-q', 'main') | Out-Null
+    Put "$repo/s.txt" 'squash'; $null = Commit 'T-109: squashed (#9)'
+    $mainTip = @(G @('rev-parse', 'HEAD'))[0]
+
+    # Open tickets: T-103 depends on T-104 (open); T-104 depends on T-101 (merged) and lists itself.
+    G @('switch', '-q', '-c', 't/T-104-open') | Out-Null
+    Ticket 'T-104' 'T-101、T-104'
+    $t104 = Commit 'T-104: <b>bold</b> work'
+    G @('switch', '-q', '-c', 't/T-103-open', 'main') | Out-Null
+    Ticket 'T-103' 'T-104（需要它的数据格式）'
+    $t103old = Commit 'T-103: first'
+    Put "$repo/c.txt" 'c'; $t103 = Commit 'T-103: second'
+    G @('update-ref', 'refs/remotes/origin/t/T-103-open', $t103old) | Out-Null
+    G @('update-ref', 'refs/remotes/origin/t/T-107-remote-only', $t104) | Out-Null
+
+    # Combo package with both open tickets.
+    G @('switch', '-q', '-c', 'combo/public-20261203-1', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'combo T-103', 't/T-103-open') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'combo T-104', 't/T-104-open') | Out-Null
+    $comboOld = @(G @('rev-parse', 'HEAD'))[0]
+    $combo = Commit 'T-103 + T-104: combo version'
+
+    # Shelved open ticket on public.
+    G @('switch', '-q', '-c', 't/T-108-shelved', 'main') | Out-Null
+    $null = Commit 'T-108: parked'
+
+    # Excavation line: an x/ branch, and an old t/ branch based on excavation history.
+    G @('switch', '-q', 'excavation') | Out-Null
+    Put "$repo/dig.txt" 'dig'; $null = Commit 'Excavation baseline'
+    G @('switch', '-q', '-c', 'x/T-105-dig') | Out-Null
+    $null = Commit 'T-105: dig work'
+    G @('switch', '-q', '-c', 't/T-106-old-dig', 'excavation') | Out-Null
+    $null = Commit 'T-106: old style dig'
+    G @('switch', '-q', 'main') | Out-Null
+
+    . (Join-Path $sourceTools 'NrfwInstall.Common.ps1')
+    . (Join-Path $sourceTools 'NrfwInstall.Tree.ps1')
+    . (Join-Path $sourceTools 'NrfwInstall.Report.ps1')
+
+    # Build kinds.
+    Assert ((Get-NrfwBuildKind public main install) -eq 'trunk') 'main is the public trunk'
+    Assert ((Get-NrfwBuildKind excavation main install) -eq 'other') 'main is not the excavation trunk'
+    Assert ((Get-NrfwBuildKind excavation excavation install) -eq 'trunk') 'excavation trunk'
+    Assert ((Get-NrfwBuildKind public 't/T-103-open' install) -eq 'ticket') 'ticket branch'
+    Assert ((Get-NrfwBuildKind excavation 'x/T-105-dig' install) -eq 'ticket') 'x ticket branch'
+    Assert ((Get-NrfwBuildKind public 'combo/public-20261203-1' install) -eq 'combo') 'combo branch'
+    Assert ((Get-NrfwBuildKind public main rollback) -eq 'rollback') 'rollback wins'
+    Assert ((Get-NrfwBuildKind public 'feature/x' install) -eq 'other') 'unknown branch'
+    Assert ((Get-NrfwBuildKind public 't/T10-bad' install) -eq 'other') 'malformed ticket branch'
+
+    # Board and dependency parsing.
+    $parsed = ConvertFrom-NrfwBoard ($board -split "`n")
+    Assert ($parsed['T-101'].category -eq 'merged' -and $parsed['T-102'].category -eq 'verified' -and $parsed['T-103'].category -eq 'open' -and $parsed['T-108'].category -eq 'shelved') 'board sections map to categories'
+    Assert ($parsed['T-102'].section -eq '试玩验证通过') 'board section name without count'
+    Assert (-not $parsed.ContainsKey('T-999')) 'unknown tickets are absent'
+    Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-104' @('| 依赖 | T-101、T-104 |')) -join ',') -eq 'T-101') 'dependencies exclude the ticket itself'
+    Assert (@(ConvertFrom-NrfwTicketDependencies 'T-104' @('| 依赖 | 无 |')).Count -eq 0) 'no dependencies'
+    Assert (@(ConvertFrom-NrfwTicketDependencies 'T-104' @('## 进度记录', '| 依赖 | T-001 |')).Count -eq 0) 'only the header table counts'
+    Assert ((@(Get-NrfwTicketDependencies $repo 'T-103' @($t103, $mainTip)) -join ',') -eq 'T-104') 'ticket file read from the branch tip'
+    Assert (@(Get-NrfwTicketDependencies $repo 'T-103' @($mainTip)).Count -eq 0) 'ticket file missing on trunk means no dependencies'
+    $checks = @(Test-NrfwDependencies @('T-103') @{ 'T-103' = @('T-104') } $parsed)
+    Assert ($checks.Count -eq 1 -and -not $checks[0].satisfied -and $checks[0].how -eq 'missing') 'open dependency outside the build is missing'
+    $checks = @(Test-NrfwDependencies @('T-103', 'T-104') @{ 'T-103' = @('T-104'); 'T-104' = @('T-101') } $parsed)
+    Assert (@($checks | Where-Object satisfied).Count -eq 2) 'dependencies satisfied by inclusion and by trunk'
+    Assert (($checks | Where-Object dependency -EQ 'T-104').how -eq 'included' -and ($checks | Where-Object dependency -EQ 'T-101').how -eq 'trunk-merged') 'satisfaction reason recorded'
+    $checks = @(Test-NrfwDependencies @('T-110') @{ 'T-110' = @('T-102') } $parsed)
+    Assert ($checks[0].how -eq 'trunk-verified') 'verified dependency'
+    $build = @(Get-NrfwBuildDependencies $repo public $t103 @('T-103'))
+    Assert ($build.Count -eq 1 -and -not $build[0].satisfied) 'single ticket build without its dependency fails the check'
+    $build = @(Get-NrfwBuildDependencies $repo public $combo @('T-103', 'T-104'))
+    Assert ($build.Count -eq 2 -and @($build | Where-Object { -not $_.satisfied }).Count -eq 0) 'combo with its dependency passes the check'
+    Assert (@(Get-NrfwBuildDependencies $repo public $mainTip @()).Count -eq 0) 'trunk install has nothing to check'
+
+    # Branch resolution and line inference.
+    Assert ((Resolve-NrfwBranch $repo 't/T-107-remote-only').ref -eq 'refs/remotes/origin/t/T-107-remote-only') 'remote-only branch resolves through origin'
+    Assert ((Resolve-NrfwBranch $repo 't/T-103-open').commit -eq $t103) 'local branch wins over origin'
+    Assert ($null -eq (Resolve-NrfwBranch $repo 'nope')) 'missing branch resolves to null'
+    $digTip = (Resolve-NrfwBranch $repo excavation).commit
+    Assert ((Get-NrfwBranchLine $repo 't/T-106-old-dig' (Resolve-NrfwBranch $repo 't/T-106-old-dig').commit $mainTip $digTip) -eq 'excavation') 'old t/ branch on excavation history belongs to excavation'
+    Assert ((Get-NrfwBranchLine $repo 't/T-103-open' $t103 $mainTip $digTip) -eq 'public') 't/ branch from main belongs to public'
+    Assert ((Get-NrfwBranchLine $repo 'combo/excavation-20261203-1' $t103 $mainTip $digTip) -eq 'excavation') 'combo line from its name'
+
+    # Public tree with an installed combo package.
+    $state = @{ line = 'public'; current = @{
+        ref = 'combo/public-20261203-1'; commit = $combo; dirty = $false; installedUtc = '2026-12-02T04:35:10.0000000Z'; session = 'agent-b'
+        tickets = @('T-103', 'T-104'); playtested = $null; action = 'install'; backup = '/backups/install-20261202T043510Z-public'
+        dlls = @(@{ name = 'Crucible Unlock'; version = '0.11.5-combo.20261203-1' }, @{ name = 'NRFW Necromancy'; version = '0.26.6-combo.20261203-1' })
+        dependencies = @(Test-NrfwDependencies @('T-103', 'T-104') @{ 'T-103' = @('T-104'); 'T-104' = @('T-101') } $parsed)
+        overwrote = @{ session = 'agent-a'; tickets = @('T-103'); installedUtc = '2026-12-02T03:00:00Z' }
+    } }
+    $model = Get-NrfwTreeModel $repo public $state
+    $names = @($model.branches.name)
+    Assert ($model.trunk.name -eq 'main' -and $model.trunk.commit -eq $mainTip) 'public trunk'
+    Assert ($names -contains 't/T-103-open' -and $names -contains 't/T-104-open' -and $names -contains 'combo/public-20261203-1' -and $names -contains 't/T-101-merged') 'open, combo and merged-waiting branches are shown'
+    Assert ($names -notcontains 't/T-102-verified' -and $model.hidden -ge 1) 'verified branches are hidden by default'
+    Assert ($names -notcontains 'x/T-105-dig' -and $names -notcontains 't/T-106-old-dig') 'excavation branches stay out of the public tree'
+    Assert ($names -contains 't/T-107-remote-only') 'remote-only branches are included'
+    Assert ($names[0] -eq 'combo/public-20261203-1') 'combo packages are listed first'
+    $comboRow = $model.branches | Where-Object name -EQ 'combo/public-20261203-1'
+    Assert ($comboRow.status -eq 'combo' -and ($comboRow.members -join ',') -eq 't/T-103-open,t/T-104-open,t/T-107-remote-only') 'combo members are open ticket branches contained in it'
+    Assert ($comboRow.installedHere -and -not $comboRow.installedStale) 'installed marker on the combo'
+    Assert (@($comboRow.dependencies | Where-Object { -not $_.satisfied }).Count -eq 0) 'combo carries its dependency'
+    $row103 = $model.branches | Where-Object name -EQ 't/T-103-open'
+    Assert ($row103.status -eq 'open' -and $row103.ahead -eq 2 -and $row103.behind -eq 0 -and $row103.fork -eq $mainTip) 'ahead/behind and fork point'
+    Assert ((@($row103.dependencies | Where-Object { -not $_.satisfied }).dependency -join ',') -eq 'T-104') 'single ticket branch with unmerged dependency'
+    Assert (@($model.warnings | Where-Object { $_ -match 't/T-103-open.*T-103 依赖 T-104.*不要单独' }).Count -eq 1) 'dependency warning'
+    Assert (($model.branches | Where-Object name -EQ 't/T-101-merged').status -eq 'merged') 'merged branch waiting for playtest'
+    Assert ($names -notcontains 't/T-108-shelved') 'shelved branches are hidden by default'
+    $all = Get-NrfwTreeModel $repo public $state -All
+    Assert (($all.branches | Where-Object name -EQ 't/T-108-shelved').status -eq 'shelved') 'shelved branch under -All'
+    Assert ((@($all.branches.name) -contains 't/T-102-verified') -and $all.hidden -eq 0 -and ($all.branches | Where-Object name -EQ 't/T-102-verified').status -eq 'verified') '-All shows verified branches'
+    $staleState = @{ line = 'public'; current = $state.current.Clone() }
+    $staleState.current.commit = $comboOld
+    $staleRow = (Get-NrfwTreeModel $repo public $staleState).branches | Where-Object name -EQ 'combo/public-20261203-1'
+    Assert ($staleRow.installedHere -and $staleRow.installedStale) 'stale install detected when the branch moved on'
+    $gone = @{ line = 'public'; current = $state.current.Clone() }
+    $gone.current.ref = 't/T-199-deleted'
+    Assert (@((Get-NrfwTreeModel $repo public $gone).warnings | Where-Object { $_ -match 'T-199-deleted.*不在' }).Count -eq 1) 'deleted install source warns'
+    Assert (-not (Get-NrfwTreeModel $repo public @{ line = 'excavation'; current = $state.current }).installed) 'state of the other line is ignored'
+
+    # Text and HTML rendering.
+    $text = (Format-NrfwTreeText $model $zone) -join "`n"
+    Assert ($text -match '公开线 public · 主干 main @ ' + $mainTip.Substring(0, 7)) 'tree header'
+    Assert ($text -match '├─ ○ combo/public-20261203-1' -and $text -match '└─ ') 'tree connectors'
+    Assert ($text -match '◀ 当前安装 ' + $combo.Substring(0, 7) + '，2026-12-02 14:35:10 本机（UTC\+10:00） / 2026-12-02 04:35:10Z，会话 agent-b，未试玩') 'installed badge with local and UTC time'
+    Assert ($text -match '✗ T-103 依赖 T-104：未合入主干' -and $text -match '✓ T-104 依赖 T-101：已合入主干') 'dependency lines'
+    $squash = $model.branches | Where-Object name -EQ 't/T-109-squashed'
+    Assert ($squash.status -eq 'merged' -and $squash.boardMerged -and (@($squash.tickets) -join ',') -eq 'T-109') 'board-merged branch outside trunk history counts as merged'
+    Assert ($text -match '◆ 已合入主干、等下次试玩一起验证（2 个分支）：T-109, T-101' -and $text -notmatch '○ t/T-101-merged') 'merged branches collapse into one line'
+    $allText = (Format-NrfwTreeText (Get-NrfwTreeModel $repo public $state -All) $zone) -join "`n"
+    Assert ($allText -match '○ t/T-109-squashed  已合入[^\n]*看板记为已合入，但分支有 1 个提交不在主干里' -and $allText -notmatch '◆ ') '-All lists merged branches one by one'
+    Assert ($allText -match '○ t/T-107-remote-only[^\n]*看板上没有这张工单') 'ticket missing from the board is called out'
+    $html = ConvertTo-NrfwTreeHtml $model $zone
+    Assert ($html -match '<details><summary>已合入主干、等下次试玩一起验证（2 个分支）' -and $html -match '<code>t/T-109-squashed</code>') 'HTML groups merged branches in a details element'
+    Assert ($html -match '&lt;b&gt;bold&lt;/b&gt;' -and $html -notmatch '<b>bold') 'HTML encodes commit subjects'
+    Assert ($html -match 'class="st-combo"' -and $html -match 'class="installed"' -and $html -match 'class="dep bad"') 'HTML marks status, install and dependencies'
+    $trunkState = @{ line = 'public'; current = @{ ref = 'main'; commit = $mainTip; installedUtc = '2026-12-01T23:00:00Z'; session = 's'; tickets = @(); action = 'install'; playtested = @{ utc = '2026-12-02T01:00:00Z' }; dlls = @(@{ name = 'X'; version = '1.0.0' }) } }
+    $trunkText = (Format-NrfwTreeText (Get-NrfwTreeModel $repo public $trunkState) $zone) -join "`n"
+    Assert ($trunkText -match '● main[^\n]*\n│    ◀ 当前安装[^\n]*已试玩') 'installed marker on the trunk'
+
+    # Excavation tree.
+    $dig = Get-NrfwTreeModel $repo excavation $null
+    Assert ($dig.trunk.name -eq 'excavation' -and (@($dig.branches.name) -join ',') -match 'x/T-105-dig' -and (@($dig.branches.name) -join ',') -match 't/T-106-old-dig') 'excavation tree'
+    Assert (@($dig.branches.name | Where-Object { $_ -match 'T-10[34]' }).Count -eq 0) 'public tickets stay out of the excavation tree'
+
+    # Missing trunk.
+    $empty = Join-Path $root 'empty'
+    [IO.Directory]::CreateDirectory($empty) | Out-Null
+    & git -C $empty init -q -b other 2>&1 | Out-Null
+    $none = Get-NrfwTreeModel $empty public $null
+    Assert (-not $none.trunk -and $none.warnings[0] -match '找不到主干 main') 'missing trunk is a warning, not a crash'
+    Assert ((Format-NrfwTreeText $none) -join "`n" -match '分支树不可用') 'missing trunk text'
+    Assert ((ConvertTo-NrfwTreeHtml $none) -match '分支树不可用') 'missing trunk HTML'
+
+    # Install report.
+    $report = (Format-NrfwInstallReport $state public $zone $state.current.dependencies) -join "`n"
+    Assert ($report -match '安装时间: 2026-12-02 14:35:10 本机（UTC\+10:00） / 2026-12-02 04:35:10Z') 'report install time in local and UTC'
+    Assert ($report -match '类型: 合测包（主干 \+ T-103, T-104' -and $report -match "来源: combo/public-20261203-1 @ $($combo.Substring(0, 12))（dirty: false）") 'report kind and source'
+    Assert ($report -match '版本: Crucible Unlock 0\.11\.5-combo\.20261203-1 · NRFW Necromancy') 'report versions'
+    Assert ($report -match '包含工单（相对 main）: T-103, T-104' -and $report -match '依赖: 已满足') 'report tickets and dependencies'
+    Assert ($report -match '覆盖: 会话 agent-a' -and $report -match '试玩槽: 已占用' -and $report -match '回滚: 备份 install-20261202T043510Z-public') 'report overwrite, slot and backup name'
+    Assert ($report -notmatch '/backups/') 'report keeps local paths out'
+    $trunkReport = (Format-NrfwInstallReport $trunkState public $zone) -join "`n"
+    Assert ($trunkReport -match '类型: 主干 main 最新' -and $trunkReport -match '无额外工单（就是 main 最新）' -and $trunkReport -match '依赖: 无' -and $trunkReport -match '试玩槽: 已试玩') 'trunk report'
+    $missingReport = (Format-NrfwInstallReport $state public $zone @(Test-NrfwDependencies @('T-103') @{ 'T-103' = @('T-104') } $parsed)) -join "`n"
+    Assert ($missingReport -match '依赖: 未满足 → T-103 依赖 T-104') 'report shows unmet dependencies'
+    Assert ((Format-NrfwInstallReport $null excavation $zone) -join "`n" -match '挖掘线[\s\S]*没有安装记录') 'report without an install record'
+    $rollbackState = @{ line = 'public'; current = @{ ref = 'main'; action = 'rollback'; rollbackOf = '/backups/install-20261201T000000Z-public'; installedUtc = '2026-12-02T00:00:00Z'; session = 'r'; dlls = @() } }
+    $rollbackReport = (Format-NrfwInstallReport $rollbackState public $zone) -join "`n"
+    Assert ($rollbackReport -match '类型: 回滚（恢复到备份 install-20261201T000000Z-public）' -and $rollbackReport -match '试玩槽: 空') 'rollback report'
+
+    # The status script draws the tree without a lines config (install markers skipped).
+    $tools = Join-Path $repo 'tools'
+    [IO.Directory]::CreateDirectory($tools) | Out-Null
+    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/nrfw-status.ps1" -Destination $tools
+    $cli = (& "$tools/nrfw-status.ps1" -Tree -LinesConfig (Join-Path $root 'missing.json') 3>$null) -join "`n"
+    Assert ($cli -match '公开线 public · 主干 main' -and $cli -match '挖掘线 excavation · 主干 excavation' -and $cli -match 'combo/public-20261203-1') 'nrfw-status -Tree without config'
+    $cli = (& "$tools/nrfw-status.ps1" -Tree -Line excavation -All -LinesConfig (Join-Path $root 'missing.json') 3>$null) -join "`n"
+    Assert ($cli -notmatch '公开线' -and $cli -match 'x/T-105-dig') 'nrfw-status -Tree -Line excavation'
+
+    "PASS: $script:passed NRFW tree/report assertions, 0 failed (temporary git repository)."
+} finally {
+    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+}

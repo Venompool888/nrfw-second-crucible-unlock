@@ -39,7 +39,7 @@
    ```powershell
    gh issue list --repo Venompool888/nrfw-second-crucible-unlock --state all --limit 1000 --json title --jq '.[].title' | Select-String 'T-\d{3}' -AllMatches | ForEach-Object { $_.Matches.Value } | Sort-Object | Select-Object -Last 1
    ```
-2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/` 和流程文档）。加标签 `line:public` / `line:excavation` / `line:tooling` 和 `待审批`，登记所属主干的 `BOARD.md`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。
+2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/` 和流程文档），和「依赖」：必须先合入的工单号，没有写「无」（开发流程 1.6）。加标签 `line:public` / `line:excavation` / `line:tooling` 和 `待审批`，登记所属主干的 `BOARD.md`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。
 3. **审批**：维护者，或维护者授权的协调会话批准，依据写进工单进度记录。批准前不动工（开发中新发现的 bug 除外）。
 4. **开 worktree**（在主检出里执行）：
    ```powershell
@@ -64,13 +64,17 @@
 ./tools/nrfw-install.ps1 -Line public -Source main -Session '<你的会话标识>'
 ./tools/nrfw-install.ps1 -Line excavation -Source excavation -Session '<你的会话标识>'
 ./tools/nrfw-status.ps1                       # 两份游戏并排：线、来源提交、工单、试玩情况
-./tools/nrfw-status.ps1 -Html                 # 同时写一页本地网页
+./tools/nrfw-status.ps1 -Report               # 当前安装的固定格式报告（转给维护者用）
+./tools/nrfw-status.ps1 -Tree                 # 两条线的分支树：装在哪、领先/落后、依赖（-All 列出全部分支）
+./tools/nrfw-status.ps1 -Html                 # 同时写一页本地网页：现在装的是什么 + 详情 + 分支树
 ./tools/nrfw-status.ps1 -MarkPlaytested -Line public -Log '<这次试玩的日志>'
 ./tools/nrfw-install.ps1 -Rollback '<安装备份目录>' -Session '<你的会话标识>'
 ```
 
 - 每份游戏一个试玩槽。安装后 `Mods\NRFW-INSTALLED.json` 是这份游戏的唯一权威记录。本机路径只写在 `%LOCALAPPDATA%\NRFW\nrfw-lines.json`（样例 `tools/nrfw-lines.example.json`），细节见 [BUILD.md](BUILD.md#local-test-installation)。
 - `-Session` 用自己会话的唯一标识，不照抄示例或别的会话。
+- **安装报告**：安装成功后脚本打印「===== NRFW 安装报告 … =====」，把这段**原样**转给维护者，不要只说「装好了」。里面有安装时间、类型、来源分支和提交、包含的工单、依赖、会话。之后再看用 `-Report`。见开发流程 4.6。
+- **依赖**：被依赖的工单既没合入本线主干、也不在这次的包里，安装脚本会拒绝。先合入被依赖的工单，或把它放进合测包；`-AllowMissingDependencies` 只在确知不影响试玩时用，并写进工单进度记录。
 - **主干优先**：工单过了第 1/2 层和审查就尽快合入本线主干；槽平时装本线主干最新版，一次试玩验证所有「已合入·待试玩验证」的工单。
 - **高风险工单**（可能崩溃、改存档、改联机协议）先实机验证再合入：装单工单测试版；同线还有别的待测工单时，建合测包分支 `combo/<线>-YYYYMMDD-n`（从本线主干拉，依次合入各工单分支），版本 `<本线版本>-combo.YYYYMMDD-n`。
 - 合测包分支名必须带线：`combo/public-YYYYMMDD-n` 或 `combo/excavation-YYYYMMDD-n`，工具据此判定线。
@@ -106,7 +110,7 @@
 ## 现在玩的是哪个版本
 
 - 游戏内常驻角标：公开线「NRFW 公开版 <版本> · <短提交>」（T-070）；挖掘线「NRFW 挖掘版 <版本> · 离线 · 独立存档 ✓/✗」，状态失败时变红（T-068）。可在 MelonPreferences 关闭。
-- 游戏外：`./tools/nrfw-status.ps1`，以各自的 `Mods\NRFW-INSTALLED.json` 为准。
+- 游戏外：`./tools/nrfw-status.ps1`，以各自的 `Mods\NRFW-INSTALLED.json` 为准；`-Report` 看固定格式报告，`-Tree` 看分支树和当前安装位置，`-Html` 写成网页。
 
 ## 隐私与公开内容
 
