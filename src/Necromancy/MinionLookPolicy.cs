@@ -242,6 +242,20 @@ boss.dust_rate = 7
         // inactive staging host) before Destroy; if that move failed it stays alive and inactive instead.
         internal static bool MayDestroyVfxClone(bool forgotten, bool detached) => forgotten && detached;
 
+        // T-095 round 4: a parked clone is retried (gib forget + detach) with growing gaps instead of piling
+        // up on a pooled skeleton for good. After MaxParkedVfxAttempts it is left parked (alive, inactive,
+        // still safe) and no longer tracked; at most MaxParkedVfx clones are tracked at once.
+        internal const int MaxParkedVfx = 256;
+        internal const int MaxParkedVfxAttempts = 8;
+        internal enum ParkedVfxAction { Destroy, Retry, GiveUp }
+
+        internal static int ParkedVfxRetryFrames(int attempts) => 30 << System.Math.Clamp(attempts, 0, 5);
+
+        internal static ParkedVfxAction ParkedVfxNext(bool forgotten, bool detached, int attempts) =>
+            MayDestroyVfxClone(forgotten, detached) ? ParkedVfxAction.Destroy
+            : attempts >= MaxParkedVfxAttempts ? ParkedVfxAction.GiveUp
+            : ParkedVfxAction.Retry;
+
         internal static List<int> GibBoneRemovals(IReadOnlyList<(IntPtr Pointer, bool Alive)> bones, ISet<IntPtr> owned)
         {
             var removals = new List<int>();

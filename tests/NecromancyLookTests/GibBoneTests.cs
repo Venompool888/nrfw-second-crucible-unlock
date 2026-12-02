@@ -26,6 +26,18 @@ internal static class GibBoneTests
             "T-095 r3: a clone still on a live bone is parked, not destroyed (a same-frame GibSystem.Init would snapshot it)");
         check(!MinionLookPolicy.MayDestroyVfxClone(false, true) && !MinionLookPolicy.MayDestroyVfxClone(false, false),
             "T-095 r3: without a successful gib forget a clone is never destroyed");
+        check(MinionLookPolicy.ParkedVfxNext(true, true, 1) == MinionLookPolicy.ParkedVfxAction.Destroy,
+            "T-095 r4: a parked clone whose retry forget and detach succeed is destroyed");
+        check(MinionLookPolicy.ParkedVfxNext(false, false, 1) == MinionLookPolicy.ParkedVfxAction.Retry &&
+              MinionLookPolicy.ParkedVfxNext(true, false, MinionLookPolicy.MaxParkedVfxAttempts - 1) == MinionLookPolicy.ParkedVfxAction.Retry,
+            "T-095 r4: a failed retry below the attempt cap is retried later, never destroyed");
+        check(MinionLookPolicy.ParkedVfxNext(false, true, MinionLookPolicy.MaxParkedVfxAttempts) == MinionLookPolicy.ParkedVfxAction.GiveUp,
+            "T-095 r4: after the attempt cap a clone stays parked and is no longer tracked (not destroyed)");
+        int gapPrev = 0; bool growing = true;
+        for (int a = 0; a <= 8; ++a) { int g = MinionLookPolicy.ParkedVfxRetryFrames(a); if (g < gapPrev || g <= 0) growing = false; gapPrev = g; }
+        check(growing && MinionLookPolicy.ParkedVfxRetryFrames(0) == 30 && MinionLookPolicy.ParkedVfxRetryFrames(99) == 960,
+            "T-095 r4: retry gaps grow from 30 frames and stop growing at 960 frames");
+        check(MinionLookPolicy.MaxParkedVfx > 0 && MinionLookPolicy.MaxParkedVfx <= 1024, "T-095 r4: parked tracking has a hard cap");
         var removals = MinionLookPolicy.GibBoneRemovals(skeleton, owned);
         check(removals.Count == 3 && removals[0] == 5 && removals[1] == 3 && removals[2] == 2,
             "clone transforms are removed, highest index first so RemoveAt keeps later indices valid");
