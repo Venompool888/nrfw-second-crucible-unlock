@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Il2CppQuantum;
 using PatchOwner = HarmonyLib.Harmony;
 
@@ -7,7 +6,6 @@ namespace CrucibleUnlock
 {
     internal static class EchoCapRepair
     {
-        private static readonly Dictionary<ulong, EntityRef> Changed = new Dictionary<ulong, EntityRef>();
         private static bool _enabled;
         private static int _errors;
 
@@ -20,11 +18,9 @@ namespace CrucibleUnlock
                     new[] { typeof(Frame), typeof(EntityRef), typeof(bool) }, typeof(EchoCapRepair), prefix: nameof(BeforeRoll));
                 TrialRepairLog.Patch(owner, typeof(InfiniteDungeonBasePlaylistRuleDirector), "OnPlayerRequestBoonScreenRollSingle",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(int) }, typeof(EchoCapRepair), prefix: nameof(BeforeRoll));
-                TrialRepairLog.Patch(owner, typeof(InfiniteDungeonAPI), "IsCrucibleRunInProgress",
-                    new[] { typeof(Frame) }, typeof(EchoCapRepair), postfix: nameof(AfterRunStatus), returnType: typeof(bool));
-                TrialRepairLog.Patch(owner, typeof(InfiniteDungeonAPI), "GetSourcePlaylist",
-                    new[] { typeof(Frame) }, typeof(EchoCapRepair), postfix: nameof(AfterPlaylist),
-                    returnType: typeof(AssetRefInfiniteDungeonPlaylist));
+                // A simulation tick, not a getter also called by HUD code on a local schedule.
+                TrialRepairLog.Patch(owner, typeof(StartOfFrameSystem), "Update", new[] { typeof(Frame) },
+                    typeof(EchoCapRepair), postfix: nameof(RestoreOutsideTrial));
                 _errors = 0;
                 _enabled = true;
                 TrialRepairLog.Write("[echo-cap] installed per-hero shop cap=" + EchoCapPolicy.SecondTrialLimit);
@@ -34,7 +30,7 @@ namespace CrucibleUnlock
 
         private static void BeforeRoll(Frame __0, EntityRef __1)
         {
-            if (!_enabled || __0 == null || !__1.IsValid) return;
+            if (!_enabled || __0 == null || !__1.IsValid || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
             try
             {
                 bool active = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);
@@ -45,42 +41,37 @@ namespace CrucibleUnlock
                 int readback = BoonsAPI.GetMaxBoons(__0, __1);
                 if (readback != EchoCapPolicy.SecondTrialLimit)
                     throw new InvalidOperationException("hero cap readback=" + readback);
-                Changed[__1.Raw] = __1;
                 if (__0.IsVerified)
                     TrialRepairLog.Write("[echo-cap] HERO_APPLIED entity=" + __1.Raw + "; " + current + " -> " + readback + "; before shop roll");
             }
             catch (Exception e) { Error("apply", e); }
         }
 
-        private static void Restore(Frame frame)
+        private static void RestoreOutsideTrial(Frame __0)
         {
-            if (Changed.Count == 0) return;
-            foreach (var hero in Changed.Values)
-                if (EchoCapPolicy.ShouldRestore(BoonsAPI.GetMaxBoons(frame, hero)))
-                    BoonsAPI.SetMaxBoons(frame, hero, EchoCapPolicy.NativeDefault);
-            Changed.Clear();
-            TrialRepairLog.Write("[echo-cap] restored per-hero cap outside second trial");
-        }
-
-        private static void AfterRunStatus(Frame __0, bool __result)
-        {
-            if (!_enabled || __0 == null || !__0.IsVerified || __result || Changed.Count == 0) return;
-            try { Restore(__0); }
-            catch (Exception e) { Error("restore/run", e); }
-        }
-
-        private static void AfterPlaylist(Frame __0, AssetRefInfiniteDungeonPlaylist __result)
-        {
-            if (!_enabled || __0 == null || !__0.IsVerified ||
-                FourthTrialPolicy.IsBossRushPlaylist(__result.Id.Value) || Changed.Count == 0) return;
-            try { Restore(__0); }
-            catch (Exception e) { Error("restore/playlist", e); }
+            if (!_enabled || __0 == null || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
+            try
+            {
+                bool active = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);
+                long playlist = active ? InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value : 0;
+                if (EchoCapPolicy.InRaisedScope(active, playlist)) return;
+                foreach (var pair in __0.GetComponentIterator<HeroComponent>())
+                {
+                    var hero = pair.Entity;
+                    if (!__0.Has<BoonsComponent>(hero)) continue;
+                    if (!EchoCapPolicy.ShouldRestore(BoonsAPI.GetMaxBoons(__0, hero))) continue;
+                    BoonsAPI.SetMaxBoons(__0, hero, EchoCapPolicy.NativeDefault);
+                    if (__0.IsVerified) TrialRepairLog.Write("[echo-cap] restored cap entity=" + hero.Raw);
+                }
+            }
+            catch (Exception e) { Error("restore", e); }
         }
 
         private static void Error(string stage, Exception e)
         {
-            if (++_errors <= 3) TrialRepairLog.Write("[echo-cap] " + stage + " ERROR " + e.GetType().Name + ": " + e.Message);
-            if (_errors >= 3) { _enabled = false; TrialRepairLog.Write("[echo-cap] disabled after errors; restart required"); }
+            if (_errors >= 3) return;
+            ++_errors;
+            TrialRepairLog.Write("[echo-cap] " + stage + " ERROR " + e.GetType().Name + ": " + e.Message);
         }
     }
 }

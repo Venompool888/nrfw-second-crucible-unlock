@@ -470,6 +470,8 @@ static class Program
             "fourth: next game's OnInit (no reinstall) reads Ready again");
         // T-043 review: a failed self-test gives every Frame the same Foreign (online-copy) answer.
         var lost=new FourthFixture();lost.Frame.Context.AssetSerializer.DropSpawnPoint=true;lost.Init();
+        var roots=(List<InfiniteDungeonPlaylist>)typeof(FourthTrialRuntime).GetField("CreatedPlaylists",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);
+        Check(roots.Count==1 && ReferenceEquals(roots[0],lost.Private),"fourth: only the current game's clone remains rooted");
         var original=FourthTrialRuntime.Evaluate(lost.Frame);var rebuilt=FourthTrialRuntime.Evaluate(SnapshotOf(lost.Frame,20,false));
         Check(!FourthTrialRuntime.Enabled&&lost.Frame.FourthPlaylistAdds==1&&original.State==TrialFrameReadiness.Foreign&&original.Field=="online-copy:SpawnPoint"&&
               rebuilt.State==original.State&&rebuilt.Field==original.Field&&FourthTrialRuntime.ResolveReadyPlaylist(lost.Frame)==null,
