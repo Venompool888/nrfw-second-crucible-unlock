@@ -34,7 +34,7 @@ namespace BountiesWillem
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(batch: 64, echo: line => MelonLogger.Msg("[bounties-willem] " + line));
         private static readonly HotkeyEdgeDetector HotkeyDetector = new();
         private static readonly CooldownGate ActionCooldown = new(BountiesWillemPolicy.DefaultSpawnCooldownSeconds);
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
@@ -586,20 +586,9 @@ namespace BountiesWillem
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && PendingLogs.TryDequeue(out var line))
-            {
-                lines.Add(line);
-                MelonLogger.Msg("[bounties-willem] " + line);
-            }
-            try { File.AppendAllLines(_logPath, lines); } catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

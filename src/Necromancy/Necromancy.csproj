@@ -38,4 +38,5 @@
     <Reference Include="Unity.ResourceManager"><HintPath>../../vendor/generated/Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>../../vendor/generated/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/PendingFileLog.cs" /></ItemGroup>
 </Project>

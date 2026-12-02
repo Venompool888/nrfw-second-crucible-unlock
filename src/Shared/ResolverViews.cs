@@ -14,6 +14,8 @@ internal sealed class ResolverViews
 {
     private sealed class Pending
     {
+        internal string Name;
+        internal long Expires;
         internal ViewOwnership Rows;
         internal Action Destroy;
         internal long Next;
@@ -21,6 +23,11 @@ internal sealed class ResolverViews
     }
     private readonly List<Pending> _pending = new();
     private readonly Action<Exception> _error;
+    private const int Limit = 64, MaxAttempts = 8;
+    private readonly Action<string> _log;
+    private readonly Func<long> _clock;
+    private long _nextDue;
+    private bool _retrying;
     private string _providerKey;
     private bool _visiting;
     internal void Bind(string name, Action pump, Func<IntPtr> storage, Func<RuntimeAssetResolutionContext> context, Action<Visit> enumerate)
@@ -48,11 +55,13 @@ internal sealed class ResolverViews
     }
     private readonly Func<bool> _storageReadBlocked;
     private readonly Action<Exception> _storageError;
-    internal ResolverViews(Action<Exception> error, Func<bool> storageReadBlocked = null, Action<Exception> storageError = null)
+    internal ResolverViews(Action<Exception> error, Action<string> log, Func<long> clock = null, Func<bool> storageReadBlocked = null, Action<Exception> storageError = null)
     {
         _error = error;
         _storageReadBlocked = storageReadBlocked;
         _storageError = storageError ?? error;
+        _log = log;
+        _clock = clock ?? (() => Environment.TickCount64);
     }
 
     // Null = unreadable; zero = positively detached. Neither permits new registration.
@@ -101,7 +110,20 @@ internal sealed class ResolverViews
         AppDomain.CurrentDomain.SetData("NRFW.SessionViews.Changed", new object());
     }
 
-    internal void Retire(ViewOwnership rows, Action destroy) => _pending.Add(new Pending {Rows=rows, Destroy=destroy});
+    internal void Retire(ViewOwnership rows, Action destroy, string name = "view")
+    {
+        if (ProcessLifetime.IsQuitting) return;
+        if (_pending.Count == Limit) Abandon(0, "capacity");
+        _pending.Add(new Pending { Rows = rows, Destroy = destroy, Name = name, Expires = _clock() + 60000 });
+        _nextDue = 0;
+    }
+
+    private void Abandon(int i, string reason)
+    {
+        var entry = _pending[i];
+        _pending.RemoveAt(i); // No proof that native owners detached: never force Destroy here.
+        _log($"resolver abandon name={entry.Name} attempts={entry.Attempts} reason={reason} pending={_pending.Count} capacity={Limit}");
+    }
 
     internal bool Drain()
     {
@@ -110,15 +132,25 @@ internal sealed class ResolverViews
             _pending.Clear();
             return true;
         }
-        long now = Environment.TickCount64;
+        if (_pending.Count == 0) return true;
+        long now = _clock();
+        if (now < _nextDue) return false;
+        _nextDue = long.MaxValue;
         for (int i = _pending.Count - 1; i >= 0; --i)
         {
             var entry = _pending[i];
-            if (now < entry.Next) continue;
-            entry.Next = now + ViewOwnership.RetryDelay(entry.Attempts++);
-            if (!entry.Rows.Release(_error)) continue;
-            try { entry.Destroy(); _pending.RemoveAt(i); }
-            catch (Exception e) { _error(e); }
+            if (now >= entry.Expires) { Abandon(i, "expired"); continue; }
+            if (now >= entry.Next)
+            {
+                entry.Next = Math.Min(entry.Expires, now + ViewOwnership.RetryDelay(entry.Attempts++));
+                if (entry.Rows.Release(_error))
+                {
+                    try { entry.Destroy(); _pending.RemoveAt(i); continue; }
+                    catch (Exception e) { _error(e); }
+                }
+                if (entry.Attempts == MaxAttempts) { Abandon(i, "attempts"); continue; }
+            }
+            _nextDue = Math.Min(_nextDue, entry.Next);
         }
         return _pending.Count == 0;
     }
@@ -127,16 +159,24 @@ internal sealed class ResolverViews
     {
         if (_providerKey != null) AppDomain.CurrentDomain.SetData(_providerKey, null);
         if (ProcessLifetime.IsQuitting) _pending.Clear();
-        else if (!Drain()) MelonCoroutines.Start(Retry());
+        else if (!Drain() && !_retrying)
+        {
+            _retrying = true;
+            MelonCoroutines.Start(Retry());
+        }
     }
 
     private IEnumerator Retry()
     {
-        while (!ProcessLifetime.IsQuitting)
+        try
         {
-            yield return null;
-            if (Drain()) yield break;
+            while (!ProcessLifetime.IsQuitting)
+            {
+                yield return null;
+                if (Drain()) yield break;
+            }
+            _pending.Clear();
         }
-        _pending.Clear();
+        finally { _retrying = false; }
     }
 }

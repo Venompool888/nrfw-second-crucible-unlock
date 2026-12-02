@@ -21,7 +21,7 @@ namespace TownEconomy
     //  C) Experimental native ORCA/RVO LocalAvoidanceSystem (default OFF).
     public sealed partial class TownEconomyMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private static volatile bool _enabled;
         private static HarmonyLib.Harmony _owner;
@@ -282,17 +282,7 @@ namespace TownEconomy
             PendingLogs.Enqueue(stamped);
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            try
-            {
-                using var writer = new StreamWriter(_logPath, append: true);
-                while (PendingLogs.TryDequeue(out string line))
-                    writer.WriteLine(line);
-            }
-            catch (Exception) { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
 
         // ---- Harmony callbacks ----
 

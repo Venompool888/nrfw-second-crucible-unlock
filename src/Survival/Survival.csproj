@@ -70,4 +70,5 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/PendingFileLog.cs" /></ItemGroup>
 </Project>

@@ -17,7 +17,7 @@ namespace Allies
 {
     public sealed partial class AlliesMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(batch: 64, echo: line => MelonLogger.Msg("[allies] " + line));
         private static string _logPath;
         private static volatile bool _enabled;
         private static volatile bool _stopping;
@@ -242,20 +242,9 @@ namespace Allies
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && PendingLogs.TryDequeue(out var line))
-            {
-                lines.Add(line);
-                MelonLogger.Msg("[allies] " + line);
-            }
-            try { File.AppendAllLines(_logPath, lines); } catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

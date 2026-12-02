@@ -216,7 +216,7 @@ namespace TownEconomy
                             Conditions = always,
                         };
                     }
-                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
+                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count, Write);
                     if (table.Items?.Pointer != next.Pointer) throw new InvalidOperationException("ring stock readback failed");
                     ConfirmedRingTables.Add(tableGuid);
                     Write("rings eleanor L" + level + " root table=" + tableGuid + " kept=" + kept.Count + " added=" + readyGuids.Count

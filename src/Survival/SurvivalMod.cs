@@ -26,7 +26,7 @@ namespace Survival
     // unless the player explicitly opts in (and optionally restricts to a dedicated test realm).
     public sealed partial class SurvivalMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static MelonPreferences_Entry<bool> _enabledEntry;
         private static MelonPreferences_Entry<string> _realmFilterEntry;
         private static HarmonyLib.Harmony _harmony;
@@ -306,12 +306,10 @@ namespace Survival
 
         private static void FlushLogs()
         {
-            if (_fileDisabled || string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty || Environment.TickCount64 < _nextFileAttempt) return;
+            if (_fileDisabled || string.IsNullOrEmpty(_logPath) || Environment.TickCount64 < _nextFileAttempt) return;
             try
             {
-                using (var sw = new StreamWriter(_logPath, append: true))
-                    while (PendingLogs.TryDequeue(out string line)) sw.WriteLine(line);
-                FileBudget.Success();
+                if (PendingLogs.FlushChecked(_logPath)) FileBudget.Success();
             }
             catch (Exception e)
             {

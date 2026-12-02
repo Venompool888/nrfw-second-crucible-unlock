@@ -26,11 +26,11 @@ namespace Arsenal
     // All distributed items use their shipped QDB AssetGuids (safe to uninstall without corrupting saves).
     public sealed partial class ArsenalMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private static volatile bool _enabled;
         private static ArsenalConfig _config = new();
-        private static int _compatLogs, _runeScreenLogs, _pendingCount;
+        private static int _compatLogs, _runeScreenLogs;
         private static int _itemCompIdx = -1;
         private static int _weaponCompIdx = -1;
 
@@ -515,21 +515,10 @@ namespace Arsenal
 
         private static void Write(string line)
         {
-            if (Interlocked.Increment(ref _pendingCount) > 512) { Interlocked.Decrement(ref _pendingCount); return; }
             PendingLogs.Enqueue("[" + DateTime.UtcNow.ToString("HH:mm:ss.fff") + "] " + line);
         }
 
         internal static void WriteLog(string line) => Write(line);
-        private static void Flush(int limit = 64)
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            try
-            {
-                var batch = new List<string>();
-                while (batch.Count < limit && PendingLogs.TryDequeue(out string line)) { Interlocked.Decrement(ref _pendingCount); batch.Add(line); }
-                if (batch.Count > 0) File.AppendAllLines(_logPath, batch);
-            }
-            catch { }
-        }
+        private static void Flush(int limit = 64) => PendingLogs.FlushBatch(_logPath, limit);
     }
 }

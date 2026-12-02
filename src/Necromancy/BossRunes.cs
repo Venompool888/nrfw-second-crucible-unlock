@@ -367,7 +367,7 @@ namespace Necromancy
                             },
                             Conditions = always,
                         };
-                    Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count);
+                    Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count, Write);
                     var back = table.Items;
                     if (back == null || back.Length != kept.Count + ready.Length ||
                         (ready.Length > 0 && back[back.Length - 1].Item.ItemData.Id.Value != ready[ready.Length - 1]))

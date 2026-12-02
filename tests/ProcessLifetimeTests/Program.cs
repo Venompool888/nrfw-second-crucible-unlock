@@ -22,6 +22,7 @@ VendorTableData Publish()
     FrameWriteGate.PublishStock(table, new(new[] {vanilla, own}), 1);
     return table;
 }
+GrowthChecks.Run(Check);
 var mod = new WeaponsMod();
 var releases = WeaponsMod.Releases;
 var ctx = new RuntimeAssetResolutionContext { Address = (IntPtr)3 };
@@ -31,7 +32,7 @@ ResolverViews.Insert(rows, ctx, id, new() { Address = (IntPtr)5 }, new() { Addre
 var foreign = new AssetBase { Address = (IntPtr)7 };
 ctx.m_loadedWrappers[id] = foreign;
 int destroy = 0, errors = 0;
-var retry = new ResolverViews(_ => errors++);
+var retry = new ResolverViews(_ => errors++, _ => {});
 var flaky = new ViewOwnership();
 bool owned = true, fail = true;
 flaky.Insert(() => {}, () => fail ? throw new Exception("unavailable") : owned, () => owned = false);

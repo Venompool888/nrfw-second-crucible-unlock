@@ -26,7 +26,7 @@ namespace ExcavationHub
         private const int VkMenu = 0x12;
         private const int VkShift = 0x10;
 
-        private static readonly ConcurrentQueue<string> PendingLogs = new ConcurrentQueue<string>();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static readonly HubBridgeRegistry Registry = new HubBridgeRegistry();
         private static readonly StrictHotkeyEdgeDetector ToggleDetector = new StrictHotkeyEdgeDetector(HubPolicy.HotkeyCooldownMs);
         private static readonly StrictHotkeyEdgeDetector EscapeDetector = new StrictHotkeyEdgeDetector(180L);
@@ -672,18 +672,6 @@ namespace ExcavationHub
             try { MelonLogger.Msg(message); } catch { }
         }
 
-        private static void FlushLogs()
-        {
-            if (string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty) return;
-            try
-            {
-                using var sw = new StreamWriter(_logPath, append: true);
-                while (PendingLogs.TryDequeue(out string line))
-                {
-                    sw.WriteLine(line);
-                }
-            }
-            catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

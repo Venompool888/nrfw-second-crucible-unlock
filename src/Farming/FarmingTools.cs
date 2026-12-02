@@ -23,7 +23,7 @@ namespace Farming
             internal readonly ViewOwnership Rows = new();
         }
 
-        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e), () => Blocked("view-storage"), e => Error("view-storage", e));
+        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e), Write, storageReadBlocked: () => Blocked("view-storage"), storageError: e => Error("view-storage", e));
         private static RuntimeAssetResolutionContext _toolViewContext;
         private static FarmingSession _toolViewSession;
         private static readonly Dictionary<long, CustomToolViewState> ToolViews = new();
@@ -245,7 +245,7 @@ namespace Farming
         {
             if (v.NameMsg != null) UnityObject.Destroy(v.NameMsg);
             if (v.Wrapper != null) UnityObject.Destroy(v.Wrapper);
-        });
+        }, v.Tool.Spec.Key);
 
         private static void PumpToolViews()
         {

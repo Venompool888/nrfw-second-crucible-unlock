@@ -14,7 +14,7 @@ namespace Necromancy
 {
     public sealed partial class NecromancyMod
     {
-        private static readonly ResolverViews Releases = new(e => BossError("resolver-release", e));
+        private static readonly ResolverViews Releases = new(e => BossError("resolver-release", e), Write);
         private static RuntimeAssetResolutionContext _bossViewContext;
         private static BossSession _bossViewSession;
         private static readonly Dictionary<long, BossView> BossViews = new();
@@ -258,7 +258,7 @@ namespace Necromancy
             if (view.Item != null) UnityObject.Destroy(view.Item);
             if (view.Action != null) UnityObject.Destroy(view.Action);
             if (view.NameMsg != null) UnityObject.Destroy(view.NameMsg);
-        });
+        }, view.Rune.Rule.Key);
 
 #if BOSS_RUNE_PNG
         private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> BossIcons = new();

@@ -17,7 +17,7 @@ namespace NRFWExotics
 {
     public sealed partial class ExoticsMod
     {
-        private static readonly ResolverViews Releases = new(e => ReportError("resolver-release", e));
+        private static readonly ResolverViews Releases = new(e => ReportError("resolver-release", e), Write);
         private static RuntimeAssetResolutionContext _viewContext;
         private static ExoticsSession _viewSession;
         private static readonly Dictionary<long, PipeViewRecord> PipeViews = new();
@@ -63,7 +63,7 @@ namespace NRFWExotics
             Write("resolver retire views=" + PipeViews.Count + " allAssets=0");
             if (_viewSession != null)
             {
-                Releases.Retire(_viewSession.WhipViewRows, () => { });
+                Releases.Retire(_viewSession.WhipViewRows, () => { }, "whip");
                 _viewSession.PlagueWhipArmamentViewMapped = false;
             }
             foreach (var edit in NameEdits) Releases.Retire(edit.Rows, () => UnityObject.Destroy(edit.Clone));
@@ -82,7 +82,7 @@ namespace NRFWExotics
         {
             if (rec.Wrapper != null) UnityObject.Destroy(rec.Wrapper);
             if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
-        });
+        }, rec.Pipe.Spec.Key);
 
         private static void PumpExoticsViews()
         {

@@ -38,7 +38,7 @@ namespace SandboxTools
 
         private static readonly KeyEdgeDetector PanelKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
         private static readonly KeyEdgeDetector PhotoKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
-        private static readonly ConcurrentQueue<string> PendingLogLines = new();
+        private static readonly Nrfw.PendingFileLog PendingLogLines = new();
 
         private static bool _enabled;
         private static string _baseDirectory = "";
@@ -702,18 +702,6 @@ namespace SandboxTools
             Nrfw.HookFaults.Fail(stage, e, Error);
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogLines.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            try
-            {
-                using var writer = new StreamWriter(_logPath, append: true);
-                while (PendingLogLines.TryDequeue(out string line))
-                {
-                    writer.WriteLine(line);
-                }
-            }
-            catch { }
-        }
+        private static void FlushLogs() => PendingLogLines.Flush(_logPath);
     }
 }

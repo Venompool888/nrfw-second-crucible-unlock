@@ -15,9 +15,8 @@ namespace WorldExtras
 {
     public sealed class WorldExtrasMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(capacity: 256);
         private static string _logPath;
-        private static int _queued, _dropped;
         private static volatile FailureBudget _update = new();
         internal static void ResetUpdateBudget() => _update = new();
         private HarmonyLib.Harmony _lifecycleHarmony;
@@ -165,30 +164,10 @@ namespace WorldExtras
 
         internal static void Write(string message)
         {
-            if (Interlocked.Increment(ref _queued) > 256)
-            {
-                Interlocked.Decrement(ref _queued);
-                Interlocked.Increment(ref _dropped);
-                return;
-            }
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + message);
         }
 
-        private static void Flush()
-        {
-            if (string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty) return;
-            var sb = new StringBuilder();
-            for (int i = 0; i < 256 && PendingLogs.TryDequeue(out string line); ++i)
-            {
-                Interlocked.Decrement(ref _queued);
-                sb.AppendLine(line);
-            }
-            int dropped = Interlocked.Exchange(ref _dropped, 0);
-            if (dropped > 0) sb.AppendLine("[log] queue full; suppressed=" + dropped);
-            if (sb.Length == 0) return;
-            File.AppendAllText(_logPath, sb.ToString());
-            _update.Success();
-        }
+        private static void Flush() { if (PendingLogs.FlushChecked(_logPath)) _update.Success(); }
 
         private static string ReadAssemblyMetadata(string key)
         {

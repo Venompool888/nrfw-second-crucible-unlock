@@ -70,7 +70,7 @@ namespace Farming
                     }
                     if (missing.Count != 0)
                     {
-                        Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
+                        Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count, Write);
                         if (table.Items?.Pointer != next.Pointer) throw new InvalidOperationException("stock readback");
                     }
                     session.CompleteTables.Add(level);

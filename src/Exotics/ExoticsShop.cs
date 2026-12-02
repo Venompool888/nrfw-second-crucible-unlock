@@ -44,7 +44,7 @@ namespace NRFWExotics
                                 Conditions = always,
                             });
                         var next = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.ToArray());
-                        Nrfw.FrameWriteGate.PublishStock(table, next, start);
+                        Nrfw.FrameWriteGate.PublishStock(table, next, start, Write);
                         if (table.Items?.Pointer != next.Pointer) throw new InvalidOperationException("stock readback failed");
                         session.Tables.Add(tableGuid);
                         Write($"vendor-table {vendor.Key} {label} table={tableGuid} kept={start} added={entries.Length}");

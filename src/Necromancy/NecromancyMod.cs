@@ -26,7 +26,7 @@ namespace Necromancy
     // Single-player only: every peer of a session would need identical systems.
     public sealed partial class NecromancyMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> Pending = new();
+        private static readonly Nrfw.PendingFileLog Pending = new(batch: 64, echo: line => MelonLogger.Msg("[necromancy] " + line));
         private static MelonPreferences_Entry<string> _grantedEntry;
         private static MelonPreferences_Entry<string> _targetEntry;
         private static string _targetCharacter = "";
@@ -2733,15 +2733,9 @@ namespace Necromancy
 
         private static void Write(string text)
         {
-            if (Pending.Count < 512) Pending.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+            Pending.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void Flush()
-        {
-            if (Pending.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && Pending.TryDequeue(out var line)) { lines.Add(line); MelonLogger.Msg("[necromancy] " + line); }
-            try { File.AppendAllLines(_logPath, lines); } catch { }
-        }
+        private static void Flush() => Pending.Flush(_logPath);
     }
 }

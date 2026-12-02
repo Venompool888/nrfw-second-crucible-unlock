@@ -19,7 +19,7 @@ namespace Stealth
 {
     public sealed partial class StealthMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private readonly HarmonyLib.Harmony _hooks = new("NRFW.Stealth");
         private static bool _enabled => _installed && !Nrfw.ProcessLifetime.IsQuitting;
@@ -107,15 +107,9 @@ namespace Stealth
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512) PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            var batch = new List<string>();
-            while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
-            if (batch.Count > 0) File.AppendAllLines(_logPath, batch);
-        }
+        private static void Flush() => PendingLogs.FlushChecked(_logPath);
     }
 }
