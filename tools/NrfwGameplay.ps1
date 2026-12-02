@@ -1,4 +1,4 @@
-# Shared by the PS7 installer/scanner and Windows PowerShell 5.1 ticket checker.
+﻿# Shared by the PS7 installer/scanner and Windows PowerShell 5.1 ticket checker.
 function Test-NrfwGameplay([string[]]$Lines) {
     # Initialization, hook installation and main-menu messages are not gameplay evidence.
     $patterns = @(
@@ -15,4 +15,26 @@ function Test-NrfwGameplay([string[]]$Lines) {
         if ($line -match $evidence) { return $true }
     }
     return $false
+}
+
+# The simulator can start before the world is playable. Report the latest concrete
+# observation in this log, including a later failed load or successful retry.
+function Get-NrfwWorldEvidence([string[]]$Lines) {
+    $result = 'unconfirmed'
+    foreach ($line in $Lines) {
+        if ($line -match 'Destroying session due to content validation errors|Session was unbound unexpectedly while loading into the game') {
+            $result = 'failed'
+        } elseif ($line -match '^\[[\d:.]+\]\s+(?:\[[^\]]+\]\s+)?(?:\[Bowgun_Audio_Sync\]\s+\[bowgun-repair\]\s+utc=\S+\s+HERO entity=[1-9]\d*\b|\[Crucible_Unlock\]\s+\S+T\S+\s+\[third-spawn\]\s+(?:REPLACED|RESULT)\b)') {
+            $result = 'observed'
+        }
+    }
+    return $result
+}
+
+function Format-NrfwWorldEvidence([string]$Evidence) {
+    switch ($Evidence) {
+        'observed' { '已观察到世界内活动' }
+        'failed'   { '世界加载失败' }
+        default    { '未确认' }
+    }
 }

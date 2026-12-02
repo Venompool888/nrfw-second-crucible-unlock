@@ -373,6 +373,28 @@ try {
         Assert ($clash.Count -eq 0) "$script does not reuse a switch parameter name as a local variable ($($clash -join ', '))"
     }
 
+    # After migration, GitHub's current labels cannot move code into an earlier build.
+    G @('switch', '-q', 'main') | Out-Null
+    $oldBoardTip = @(G @('rev-parse', 'HEAD'))[0]
+    Put "$repo/docs/tickets/BOARD.md" "<!-- nrfw:github-board public -->`n<!-- nrfw:legacy-board $oldBoardTip -->"
+    $before = Commit 'Switch to GitHub board'
+    $delivery = Commit 'T-130: squashed delivery'
+    $previousLocalData = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = Join-Path $root 'fixture-local-data'
+        $row = @{ id='T-130'; issue=130; title='T-130 fixture'; labels=@('line:public','已验证'); state='closed'; commits=@($delivery) }
+        $withdrawn = @{ id='T-108'; issue=108; title='T-108 fixture'; labels=@('line:public'); state='closed'; commits=@($oldBoardTip) }
+        $snapshot = @{ schemaVersion=1; line='public'; updatedUtc='2026-12-02T00:00:00Z'; tickets=@($row,$withdrawn) }
+        Put "$env:LOCALAPPDATA/NRFW/ticket-snapshots/public.json" ($snapshot | ConvertTo-Json -Depth 5)
+        $earlier = Get-NrfwTicketBoard $repo $before
+        $later = Get-NrfwTicketBoard $repo $delivery
+        Assert ($earlier['T-101'].category -eq 'merged') 'pre-migration historical merge records survive'
+        Assert (-not $earlier.ContainsKey('T-130')) 'current verification cannot satisfy a build before its delivery'
+        Assert ($later['T-130'].category -eq 'verified') 'offline snapshot with reachable local delivery'
+        $dependency = @(Test-NrfwDependencies @('T-131') @{ 'T-131'=@('T-108') } $later $later @{ 'T-108'='full' } @{ 'T-108'=$true })
+        Assert ($later['T-108'].category -eq 'shelved' -and -not $dependency[0].satisfied) 'withdrawn delivery stays shelved even when its original merge is reachable'
+    } finally { $env:LOCALAPPDATA = $previousLocalData }
+
     "PASS: $script:passed NRFW tree/report assertions, 0 failed (temporary git repository)."
     # Ancestry probes end on `git merge-base --is-ancestor` exit code 1 by design; don't let it read as a failure.
     $global:LASTEXITCODE = 0

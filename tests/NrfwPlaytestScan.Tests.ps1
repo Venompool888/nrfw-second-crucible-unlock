@@ -43,7 +43,7 @@ try {
     $env:NRFW_LINES_CONFIG = $null
     $state = Join-Path $env:LOCALAPPDATA 'NRFW/playtest'
     [IO.Directory]::CreateDirectory($tools) | Out-Null
-    Copy-Item -Path "$sourceTools/Nrfw*.ps1", "$sourceTools/nrfw-playtest-*.ps1", "$sourceTools/playtest-ticket-check.ps1" -Destination $tools
+    Copy-Item -Path "$sourceTools/Nrfw*.ps1", "$sourceTools/nrfw-playtest-*.ps1", "$sourceTools/playtest-ticket-check.ps1", "$sourceTools/sync-ticket-snapshot.ps1" -Destination $tools
     Put "$root/docs/tickets/BOARD.md" '# Main fixture board'
     FixtureGit @('init', '-q', '-b', 'main')
     FixtureGit @('config', 'user.name', 'Fixture')
@@ -54,6 +54,16 @@ try {
     FixtureGit @('update-ref', 'refs/remotes/origin/main', 'HEAD')
     FixtureGit @('checkout', '-qb', 'excavation')
     Put "$root/docs/tickets/BOARD.md" '| [T-067](T-067.md) | 待试玩验证 |'
+    $ticketSnapshotDir = Join-Path $env:LOCALAPPDATA 'NRFW/ticket-snapshots'
+    [IO.Directory]::CreateDirectory($ticketSnapshotDir) | Out-Null
+    . (Join-Path $tools 'NrfwTicketSnapshot.ps1')
+    foreach ($snapshot in (ConvertTo-NrfwTicketSnapshots -Issues @() -PullRequests @())) {
+        Put (Join-Path $ticketSnapshotDir ($snapshot.line + '.json')) (ConvertTo-Json -InputObject $snapshot -Depth 8)
+    }
+    $ticketIssue = @{ number=105; title='T-067 Fixture'; state='open'; pull_request=$null; labels=@(@{name='line:excavation'},@{name='待试玩验证'}) }
+    foreach ($snapshot in (ConvertTo-NrfwTicketSnapshots -Issues @($ticketIssue) -PullRequests @())) {
+        Put (Join-Path $ticketSnapshotDir ($snapshot.line + '.json')) (ConvertTo-Json -InputObject $snapshot -Depth 8)
+    }
     FixtureGit @('commit', '-qam', 'Excavation board')
     FixtureGit @('checkout', '-q', 'main')
 
@@ -131,8 +141,8 @@ untimed trailer
     Assert ([datetime]$pubRun.endUtc -eq $afterMidnight.AddSeconds(3.456).ToUniversalTime()) 'end uses timestamp on the last line'
     Assert ([datetime]$digRun.endUtc -eq $day.AddHours(23).AddMinutes(59).ToUniversalTime()) 'untimed final line falls back to mtime'
     Assert (-not $pubRun.gameplay -and $digRun.gameplay) 'only actual gameplay evidence counts'
-    Assert ($pubRun.playtestTicketCheck -match '=== Log: finished,public\.log' -and $pubRun.playtestTicketCheck -match '未进入游戏，不能验证') 'public scan and actual checker agree; comma path stays literal'
-    Assert ($digRun.playtestTicketCheck -match '已进入游戏' -and $digRun.playtestTicketCheck -match 'T-067 \[UNKNOWN\]') 'excavation scan and actual checker agree and use the excavation ref'
+    Assert ($pubRun.playtestTicketCheck -match '=== Log: finished,public\.log' -and $pubRun.playtestTicketCheck -match '游戏活动：未见' -and $pubRun.playtestTicketCheck -match '世界进入证据：未确认') "public scan and actual checker agree; comma path stays literal`n$($pubRun.playtestTicketCheck)"
+    Assert ($digRun.playtestTicketCheck -match '游戏活动：是' -and $digRun.playtestTicketCheck -match '世界进入证据：未确认' -and $digRun.playtestTicketCheck -match 'T-067 \[UNKNOWN\]' -and $digRun.playtestTicketCheck -match '不能据此验证') "excavation scan and actual checker distinguish activity from world entry and use the excavation ref`n$($digRun.playtestTicketCheck)"
     Assert ($pubRun.errors.count -eq 6 -and $pubRun.errors.summaries.Count -eq 5 -and $pubRun.errors.summaries[-1] -like '*fifth') 'count error lines once and keep the first five'
     Assert ($pubRun.banners.DemoCore.version -eq '1.2.3' -and $pubRun.banners.DemoCore.commit -eq 'abcdef1' -and $pubRun.banners.DemoCore.line -eq 'public') 'persist banner identity'
     Assert ($pubRun.install.ref -eq 'main' -and $pubRun.install.session -eq 'fixture-public' -and $pubRun.install.dlls[0].name -eq 'DemoCore' -and $pubRun.install.dlls[0].version -eq '1.2.3') 'persist install snapshot'
@@ -146,7 +156,7 @@ untimed trailer
     $queue = & $scan -Json -LinesConfig $config | ConvertFrom-Json -NoEnumerate
     $fallback = $queue | Where-Object logPath -like '*26-12-3_0-15-0.log'
     Assert ($queue.Count -eq 4 -and [datetime]$fallback.startUtc -eq $afterMidnight.AddMinutes(15).ToUniversalTime()) 'undated logs use the archive timestamp, not mtime or first log clock'
-    Assert ($fallback.playtestTicketCheck -match '未进入游戏' -and -not $fallback.gameplay) 'checker still reports gameplay verdict when no plugin loaded'
+    Assert ($fallback.playtestTicketCheck -match '游戏活动：未见' -and $fallback.playtestTicketCheck -match '世界进入证据：未确认' -and -not $fallback.gameplay) 'checker still reports activity and world evidence when no plugin loaded'
     Assert (@(Get-ChildItem -LiteralPath $state -Recurse -Filter '*.tmp').Count -eq 0) 'atomic writes leave no temporary files'
 
     $out = Join-Path $root 'reports'
@@ -170,7 +180,7 @@ untimed trailer
     $expectedName = "2026-12-02-public-235801-$($pubRun.id.Substring(0, 8)).md"
     Assert ($path -eq (Join-Path $out $expectedName) -and (Test-Path -LiteralPath $path -PathType Leaf)) 'report filename includes seconds and ID prefix'
     $text = Get-Content -LiteralPath $path -Raw
-    foreach ($field in '# 试玩报告', 'public', $pubRun.gameRoot, 'fixture-public', '123456789', 'T-071', 'DemoCore 1.2.3 (commit abcdef1): OK', '是否进入游戏：否', '错误/异常：6', 'System.InvalidOperationException', 'playtest-ticket-check', 'finished,public.log', '## 核对结论', '| 工单 | 判据 | 结论 | 证据 |') {
+    foreach ($field in '# 试玩报告', 'public', $pubRun.gameRoot, 'fixture-public', '123456789', 'T-071', 'DemoCore 1.2.3 (commit abcdef1): OK', '游戏活动：未见', '世界进入证据：未确认', '错误/异常：6', 'System.InvalidOperationException', 'playtest-ticket-check', 'finished,public.log', '## 核对结论', '| 工单 | 判据 | 结论 | 证据 |') {
         Assert ($text.Contains($field)) "report contains $field"
     }
     Put $path 'reviewed text'
@@ -180,7 +190,7 @@ untimed trailer
     $otherPath = & $report -Id $otherRun.id -OutDir $out
     Assert ($otherPath -ne $path) 'two sessions at the same second get different report names'
     $text = Get-Content -LiteralPath (& $report -Id $digRun.id -OutDir $out) -Raw
-    Assert ($text.Contains('是否进入游戏：是') -and $text.Contains('DemoCore 1.2.3 (version only): OK') -and $text.Contains("datastore=$save") -and $text.Contains('| T-067 |  |  |  |')) 'report covers legacy versions, excavation state and real checker ticket rows'
+    Assert ($text.Contains('游戏活动：是') -and $text.Contains('世界进入证据：未确认') -and $text.Contains('DemoCore 1.2.3 (version only): OK') -and $text.Contains("datastore=$save") -and $text.Contains('| T-067 |  |  |  |')) 'report covers legacy versions, excavation state and real checker ticket rows'
 
     & $scan -Ack $pubRun.id -Note 'reviewed' | Out-Null
     Assert (-not (Test-Path -LiteralPath "$state/queue/$($pubRun.id).json") -and (Get-Content -LiteralPath "$state/done/$($pubRun.id).json" -Raw | ConvertFrom-Json).note -eq 'reviewed') 'Ack moves the record and writes the note'

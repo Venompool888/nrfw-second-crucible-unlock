@@ -130,7 +130,7 @@ function Add-NrfwPlaytestSessions($Lines, $Seen, [string]$SeenPath, $Recorded, [
                     installedUtc = $installedUtc.ToString('o'); tickets = @($current.tickets | Where-Object { $_ })
                     dlls = @(foreach ($dll in $current.dlls) { @{ name = $dll.name; version = $dll.version; commit = $dll.commit } })
                 }
-                plugins = $run.plugins; banners = $banners; gameplay = $run.gameplay
+                plugins = $run.plugins; banners = $banners; gameplay = $run.gameplay; worldEvidence = $run.worldEvidence
                 errors = $details.errors; excavationMode = $details.excavationMode
                 playtestTicketCheck = Invoke-NrfwPlaytestTicketCheck $run.path $line
             }
@@ -181,7 +181,7 @@ try {
     } else {
         "New queued sessions: $($new.Count)"
         foreach ($record in $new) {
-            "$($record.id) $($record.line) $($record.startUtc) gameplay=$($record.gameplay) errors=$($record.errors.count) ($([IO.Path]::GetFileName($record.logPath)))"
+            "$($record.id) $($record.line) $($record.startUtc) activity=$($record.gameplay) world=$(Format-NrfwWorldEvidence $record.worldEvidence) errors=$($record.errors.count) ($([IO.Path]::GetFileName($record.logPath)))"
         }
     }
 } finally { $lock.Dispose() }
