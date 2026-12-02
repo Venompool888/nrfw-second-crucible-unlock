@@ -25,58 +25,8 @@ namespace Arsenal
     ///    outward hitting enemies, bounces/returns smoothly back to the player (hitting on
     ///    return too), and re-equips in hand on catch.
     /// </summary>
-    internal static unsafe class ArsenalBucklerRepair
+    internal static unsafe partial class ArsenalBucklerRepair
     {
-        private static bool _hooksInstalled;
-        private static int _projectileIdx = -1;
-        private static int _transformIdx = -1;
-        private static Action<string> _log = _ => { };
-
-        private sealed class BoomerangSimState
-        {
-            internal bool Returning;
-            internal bool Caught;
-            internal long TurnTimeRaw;
-            internal long LastStateTimeRaw;
-        }
-
-        private sealed class BoomerangVisualState
-        {
-            internal ulong OwnerRaw;
-            internal bool VisualBuilt;
-            internal bool CountedHandShield;
-            internal GameObject VisualHost;
-            internal readonly List<MeshRenderer> HiddenPhysicalRenderers = new();
-            internal Quaternion BaseAlignRotation = Quaternion.identity;
-            internal float SpinAngleDeg;
-        }
-
-        // T-087 Round 3: per InstanceDataStorage pointer, true = clone registered in the native
-        // EntityData slot and the boomerang event attached; false = degraded (event removed).
-        private static readonly Dictionary<IntPtr, bool> StorageReady = new();
-        private static int _guardLogs;
-        internal static volatile bool BoomerangEnabled = true;
-
-        private static readonly Dictionary<ulong, BoomerangSimState> SimStates = new();
-        private static readonly Dictionary<IntPtr, ulong> ShieldOwnerByView = new();
-        private static readonly Dictionary<ulong, HeroShieldView> EquippedShieldByOwner = new();
-        private static readonly Dictionary<ulong, int> ActiveFlyingCountByOwner = new();
-        private static readonly Dictionary<ulong, float> HiddenDeadlineByOwner = new();
-        private static readonly Dictionary<IntPtr, BoomerangVisualState> ActiveBoomerangViews = new();
-
-        internal static void ResetRuntimeState()
-        {
-            SimStates.Clear();
-            ShieldOwnerByView.Clear();
-            EquippedShieldByOwner.Clear();
-            ActiveFlyingCountByOwner.Clear();
-            HiddenDeadlineByOwner.Clear();
-            ActiveBoomerangViews.Clear();
-            lock (StorageReady) StorageReady.Clear();
-            _projectileIdx = -1;
-            _transformIdx = -1;
-        }
-
         internal static void InstallHooks(HarmonyLib.Harmony harmony, Action<string> log)
         {
             if (_hooksInstalled || harmony == null) return;
@@ -140,144 +90,6 @@ namespace Arsenal
             _log("buckler-boomerang hooks installed=" + ArsenalBucklerCatalog.BucklerHooks.Length);
         }
 
-        // ---- T-087 Round 3: native storage registration (InitializeContentSystem.OnInit POSTFIX) ----
-        //
-        // Native InitializeContentSystem.ExportRandomAssets only exports static QDB assets into the
-        // InstanceDataStorageSystem slots; it never enumerates DynamicAssetDB. InstantiationAPI.Create
-        // resolves the spawned EntityData through InstanceDataStorageSystem.Resolve(EntityDataId), which
-        // throws InstanceDataLookupException on a miss. ActionSystem.UpdateActionLayerAction catches it
-        // before advancing the action clock, so an unregistered clone throws every tick until the native
-        // ProblemWatchDog quits the game (excavation session 2026-12-02 22:23). Register the clone here,
-        // read it back through the same native Resolve path, and fail closed by removing the
-        // ProjectileEvent when anything does not check out.
-        internal static void EnsureSimulationReady(Frame f)
-        {
-            if (f == null) return;
-            InstanceDataStorageSystem storage;
-            try { storage = f.InstanceDataStorage; }
-            catch (Exception e) { ReportError("buckler-storage", e); return; }
-            if (storage == null) return;
-
-            // New simulation session: boomerang phases keyed by entity raw must not leak from the previous one.
-            SimStates.Clear();
-
-            string reason = BoomerangEnabled ? "clone not in DynamicAssetDB" : "disabled by enable_buckler_boomerang=false";
-            bool ok = false;
-            try { ok = BoomerangEnabled && EnsureBucklerProjectileRegistered(f) && RegisterCloneInStorage(f, storage, out reason) && EnsureBoomerangEventAttached(f, out reason); }
-            catch (Exception e) { reason = e.GetType().Name + ": " + e.Message; ReportError("buckler-storage", e); }
-
-            if (!ok)
-            {
-                try { DetachBoomerangEvent(f, reason); }
-                catch (Exception e) { ReportError("buckler-detach", e); }
-            }
-            lock (StorageReady) StorageReady[storage.Pointer] = ok;
-            _log("buckler projectile " + ArsenalBucklerPolicy.ReadinessLabel(ok) + " storage=" + storage.Pointer +
-                 (ok ? "" : " reason=" + reason));
-        }
-
-        private static bool RegisterCloneInStorage(Frame f, InstanceDataStorageSystem storage, out string reason)
-        {
-            long id = ArsenalBucklerCatalog.BucklerThrowProjectileGuid;
-            var clone = f.DynamicAssetDB?.FindAsset(MakeGuid(id))?.TryCast<ProjectileData>();
-            if (clone == null || clone.Guid.Value != id) { reason = "clone missing from DynamicAssetDB"; return false; }
-
-            var slot = storage.m_storageEntityData;
-            var lookup = slot?.m_lookup;
-            var list = slot?.m_storage;
-            if (lookup == null || list == null) { reason = "EntityData slot unavailable"; return false; }
-
-            // OnInit swallows native Initialize failures; require proof the static export ran.
-            bool templateExported = lookup.ContainsKey(ArsenalBucklerCatalog.ThrowAxeProjectileTemplateGuid);
-            bool present = lookup.TryGetValue(id, out int idx);
-            var action = ArsenalBucklerPolicy.DecideRegistration(templateExported, present);
-            if (action == BucklerRegistrationAction.Fail) { reason = "native EntityData export missing (template not in storage)"; return false; }
-            if (action == BucklerRegistrationAction.Add)
-            {
-                EntityData asEntityData = clone; // typed local selects Add(EntityData); native insert throws on duplicates
-                var added = storage.Add(asEntityData);
-                if (!lookup.TryGetValue(id, out idx) || idx != added.m_index) { reason = "Add readback mismatch"; return false; }
-            }
-
-            if (!ArsenalBucklerPolicy.IsValidStorageIndex(idx, list.Count)) { reason = "storage index out of range " + idx + "/" + list.Count; return false; }
-            var stored = list[idx - 1];
-            if (stored == null || stored.Pointer != clone.Pointer) { reason = "foreign object under clone GUID"; return false; }
-
-            // Same lookup InstantiationAPI.Create performs.
-            var viaNative = storage.Resolve(new EntityDataId { InternalId = id }).Get(f);
-            if (viaNative == null || viaNative.Pointer != clone.Pointer) { reason = "native Resolve readback mismatch"; return false; }
-
-            long viewData = clone.ViewData.Id.Value;
-            _log("buckler EntityData registered index=" + idx + " added=" + (action == BucklerRegistrationAction.Add) +
-                 " viewData=" + viewData + (viewData == ArsenalBucklerCatalog.ThrowAxeViewDataGuid ? "" : " (UNEXPECTED)"));
-            reason = "";
-            return true;
-        }
-
-        private static bool EnsureBoomerangEventAttached(Frame f, out string reason)
-        {
-            var td = ResolveAsset<ActionData>(f, ArsenalBucklerCatalog.ShieldThrowActionGuid)?.TimelineData;
-            var events = td?.ProjectileEvents;
-            if (events == null) { reason = "shield_throw TimelineData missing"; return false; }
-            if (CountBoomerangEvents(events) == 1 && events.Count == 1) { reason = ""; return true; }
-            // A previous session may have detached it, or a reused storage address skipped the prefix.
-            int n = RebuildProjectileEvents(td, ArsenalBucklerCatalog.ThrowReleaseFrame);
-            if (n != 1 || CountBoomerangEvents(events) != 1) { reason = "ProjectileEvent rebuild failed"; return false; }
-            _log("buckler shield_throw ProjectileEvent re-attached");
-            reason = "";
-            return true;
-        }
-
-        private static int CountBoomerangEvents(Il2CppSystem.Collections.Generic.List<ActionProjectileEvent> events)
-        {
-            int n = 0;
-            for (int i = 0; i < events.Count; ++i)
-            {
-                var e = events[i];
-                if (e != null && e.OverrideProjectile.Id.Value == ArsenalBucklerCatalog.BucklerThrowProjectileGuid) ++n;
-            }
-            return n;
-        }
-
-        private static void DetachBoomerangEvent(Frame f, string reason)
-        {
-            var td = ResolveAsset<ActionData>(f, ArsenalBucklerCatalog.ShieldThrowActionGuid)?.TimelineData;
-            td?.ProjectileEvents?.Clear();
-            _log("WARN buckler projectile NOT ready (" + reason + "); shield_throw ProjectileEvents removed, throw plays as animation only");
-        }
-
-        // Hook 13 (last resort). Read-only: never adds to storage, never creates assets, never skips the
-        // native method. Only acts on our clone GUID; substitutes the natively registered throwAxe data when
-        // the clone is not registered for this storage, so Spawn and Release complete instead of throwing
-        // every tick.
-        private static void AfterGetProjectileData(Frame __0, ActionProjectileEvent __2, ref ProjectileData __result)
-        {
-            try
-            {
-                if (__0 == null || __2 == null ||
-                    __2.OverrideProjectile.Id.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
-                    return;
-
-                var storage = __0.InstanceDataStorage;
-                bool known = false, ready = false;
-                if (storage != null)
-                {
-                    // Only the OnInit postfix publishes readiness; this hook may also run on the main thread
-                    // (BowAttackView.UpdateAimLine), so it never writes the cache.
-                    lock (StorageReady) known = StorageReady.TryGetValue(storage.Pointer, out ready);
-                    if (!known)
-                        ready = storage.m_storageEntityData?.m_lookup?.ContainsKey(ArsenalBucklerCatalog.BucklerThrowProjectileGuid) == true;
-                }
-                if (!ArsenalBucklerPolicy.NeedsFallback(ready, __result != null)) return;
-
-                var fallback = ResolveAsset<ProjectileData>(__0, ArsenalBucklerCatalog.ThrowAxeProjectileTemplateGuid);
-                if (fallback != null) __result = fallback;
-                if (System.Threading.Interlocked.Increment(ref _guardLogs) <= 5)
-                    _log("WARN buckler guard fallback applied=" + (fallback != null) + " known=" + known);
-            }
-            catch (Exception e) { ReportError("buckler-guard", e); }
-        }
-
         internal static void RepairBucklerAndThrowRunes(Frame f)
         {
             if (f == null) return;
@@ -293,82 +105,6 @@ namespace Arsenal
             // final SIM READY / DEGRADED verdict come from EnsureSimulationReady in the OnInit postfix.
             _log("buckler-throw repair cloneInDynamicDb=" + projReady +
                  " actions=" + fixedCount + "/" + ArsenalBucklerCatalog.ShieldActionFixes.Length);
-        }
-
-        private static bool EnsureBucklerProjectileRegistered(Frame f)
-        {
-            var dyn = f.DynamicAssetDB;
-            if (dyn == null)
-            {
-                _log("WARN buckler projectile skipped: DynamicAssetDB null");
-                return false;
-            }
-
-            var projGuid = MakeGuid(ArsenalBucklerCatalog.BucklerThrowProjectileGuid);
-            if (dyn.FindAsset(projGuid)?.TryCast<ProjectileData>() != null)
-                return true;
-
-            var template = ResolveAsset<ProjectileData>(f, ArsenalBucklerCatalog.ThrowAxeProjectileTemplateGuid);
-            if (template == null)
-            {
-                _log("WARN missing ProjectileData template throwAxeThrowableData=" +
-                     ArsenalBucklerCatalog.ThrowAxeProjectileTemplateGuid);
-                return false;
-            }
-
-            var serializer = f.Context?.AssetSerializer;
-            if (serializer == null)
-            {
-                _log("WARN AssetSerializer null; cannot clone ProjectileData");
-                return false;
-            }
-
-            var rawBytes = IAssetSerializerExtensions.AssetToByteArray(serializer, template);
-            var copies = IAssetSerializerExtensions.AssetsFromByteArray(serializer, rawBytes);
-            var clone = copies != null && copies.Length == 1 ? copies[0]?.TryCast<ProjectileData>() : null;
-            if (clone == null || clone.Pointer == template.Pointer)
-            {
-                _log("WARN ProjectileData deep clone failed");
-                return false;
-            }
-
-            clone.Path = "NRFW/Arsenal/BucklerThrowProjectile";
-            clone.Guid = default;
-            clone.Mode = ProjectileMode.Linear;
-            clone.Speed = SecOrValFP(ArsenalBucklerCatalog.BoomerangOutboundSpeed);
-            clone.Lifetime = SecOrValFP(ArsenalBucklerCatalog.BoomerangLifetimeSeconds);
-            clone.Gravity = FP._0;
-            clone.Allow3DRotation = false;
-            clone.AlignToVelocity = false;
-            clone.ExplodeOnExpiration = false;
-            clone.BreaksBlock = true;
-            clone.HitResponse = new ProjectileCollisionResponse
-            {
-                ResponseType = ProjectileCollisionResponseType.Pierce,
-            };
-            clone.BlockResponse = new ProjectileCollisionResponse
-            {
-                ResponseType = ProjectileCollisionResponseType.Stop,
-            };
-
-            var strikes = clone.StrikeDamageData;
-            if (strikes != null && strikes.Length > 0)
-            {
-                var d0 = strikes[0];
-                d0.BasePoiseOffset = FP._2;
-                d0.KickbackMulti = FP._1;
-                d0.DamageCompoundingPercentageModifier = FP.FromRaw(-19661L); // 0.7x of throw action's 4.0x
-                strikes[0] = d0;
-            }
-
-            f.AddAsset(clone, projGuid);
-            var readback = dyn.FindAsset(projGuid)?.TryCast<ProjectileData>();
-            if (readback == null || readback.Pointer != clone.Pointer)
-            {
-                _log("WARN BucklerThrowProjectile AddAsset readback mismatch");
-                return false;
-            }
-            return true;
         }
 
         private static bool RepairShieldAction(Frame f, ShieldActionFixSpec spec, bool projReady)
@@ -538,259 +274,6 @@ namespace Arsenal
             return list.Count;
         }
 
-        private static int RebuildProjectileEvents(TimelineActionData td, int releaseFrame)
-        {
-            var list = td.ProjectileEvents;
-            if (list == null) return 0;
-
-            list.Clear();
-            FP t = FrameFP(releaseFrame);
-            list.Add(new ActionProjectileEvent
-            {
-                SpawnTime = t,
-                ReleaseTime = t,
-                WindowsStartTime = t,
-                WindowEndTime = t,
-                OverrideProjectile = new AssetRefProjectileData
-                {
-                    Id = MakeGuid(ArsenalBucklerCatalog.BucklerThrowProjectileGuid),
-                },
-                SpawnParams = new SpawnTransformParams
-                {
-                    BoneId = CharacterBoneId.LeftHandWeaponSocket,
-                    PosType = SpawnPositioningType.PlayerPosition,
-                    OrientationType = SpawnOrientationType.PlayerOrientation,
-                    LocalPos = new FPVector3
-                    {
-                        X = FP._0,
-                        Y = FP._1,
-                        Z = FP.FromRaw(16384L), // 0.25m ahead at chest height so point-blank hits connect
-                    },
-                    LocalRot = new FPQuaternion { W = FP._1 },
-                    UseSpawnDirection = true,
-                    UseSpawnDirectionAsFallback = true,
-                    SpawnDirection = new FPVector3 { Z = FP._1 },
-                },
-                FollowSpawnTransform = false,
-                TargetGroup = DamageTargetGroup.Enemies,
-                TargetMode = ActionProjectileTargetMode.ActionTarget,
-                DirectionSettings = new ActionProjectileDirectionSettings
-                {
-                    Enabled = true,
-                    IncludeMovement = true,
-                    TargetSnapConeAngle = FP.FromRaw(45L * ArsenalBucklerCatalog.RawFpOne),
-                    HorizontalAngleMax = FP.FromRaw(30L * ArsenalBucklerCatalog.RawFpOne),
-                },
-                BehaviorOverride = new BehaviorOverrideSettings
-                {
-                    PierceThroughEnemies = true,
-                    SpeedMultiplier = FP._1,
-                },
-                Charge = FP.FromRaw(-ArsenalBucklerCatalog.RawFpOne),
-            });
-            return list.Count;
-        }
-
-        // ---- Boomerang Simulation Hooks -------------------------------------------------------
-
-        private static bool BeforeUpdateReleasedProjectile(ProjectileData __instance, Frame __0, EntityRef __1, FP __2)
-        {
-            // Native UpdateReleasedProjectile itself ends with StopProjectile (05B4FF46) and returns, so
-            // "stop, then skip the original" mirrors the native terminal branch. Once a stop was attempted the
-            // original must not run for this call, even if the stop threw.
-            bool stopAttempted = false;
-            try
-            {
-                if (__instance == null || __0 == null || !__1.IsValid ||
-                    __instance.Guid.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
-                    return true;
-
-                EnsureComponentIndices();
-                if (_projectileIdx <= 0 || _transformIdx <= 0 ||
-                    !__0.Has(__1, _projectileIdx) || !__0.Has(__1, _transformIdx))
-                    return true;
-
-                var proj = (ProjectileComponent*)__0.GetPointer(__1, _projectileIdx);
-                var projTf = (TransformComponent*)__0.GetPointer(__1, _transformIdx);
-                if (proj == null || projTf == null || proj->State != ProjectileState.Released)
-                    return true;
-
-                var state = GetOrCreateSimState(__1.Raw);
-                long curTimeRaw = proj->StateTime.RawValue;
-                if (curTimeRaw < state.LastStateTimeRaw)
-                {
-                    // Quantum predicted-frame rollback: re-derive phase cleanly from StateTime & TurnTime.
-                    state.Caught = false;
-                    state.Returning = curTimeRaw >= state.TurnTimeRaw;
-                }
-                state.LastStateTimeRaw = curTimeRaw;
-
-                if (state.Caught)
-                {
-                    stopAttempted = true;
-                    __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
-                    return false;
-                }
-
-                long maxRaw = ArsenalBucklerCatalog.SecondsToRawFP(ArsenalBucklerCatalog.BoomerangMaxSeconds);
-                if (curTimeRaw >= maxRaw)
-                {
-                    state.Caught = true;
-                    stopAttempted = true;
-                    __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
-                    return false;
-                }
-
-                if (!state.Returning && curTimeRaw >= state.TurnTimeRaw)
-                {
-                    state.Returning = true;
-                    proj->DamageId += 1;
-                }
-
-                if (!state.Returning)
-                {
-                    proj->Velocity.Y = FP._0;
-                    return true;
-                }
-
-                if (!TryGetOwnerChestPosition(__0, proj->InstigatorRef, out var targetPos))
-                {
-                    state.Caught = true;
-                    stopAttempted = true;
-                    __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
-                    return false;
-                }
-
-                if (ComputeReturnVelocity(projTf->RawPosition, targetPos, ArsenalBucklerCatalog.BoomerangReturnSpeed,
-                        ArsenalBucklerCatalog.BoomerangCatchRadius, out var retVel))
-                {
-                    state.Caught = true;
-                    stopAttempted = true;
-                    __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
-                    return false;
-                }
-
-                proj->Velocity = retVel;
-            }
-            catch (Exception e) { ReportError("boomerang-sim", e); }
-
-            return !stopAttempted;
-        }
-
-        private static void AfterShouldMissileStop(ProjectileData __instance, Frame __0, EntityRef __1, ref bool __result)
-        {
-            try
-            {
-                if (__instance == null || __0 == null || !__1.IsValid ||
-                    __instance.Guid.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
-                    return;
-
-                EnsureComponentIndices();
-                if (_projectileIdx <= 0 || _transformIdx <= 0 ||
-                    !__0.Has(__1, _projectileIdx) || !__0.Has(__1, _transformIdx))
-                    return;
-
-                var proj = (ProjectileComponent*)__0.GetPointer(__1, _projectileIdx);
-                var projTf = (TransformComponent*)__0.GetPointer(__1, _transformIdx);
-                if (proj == null || projTf == null) return;
-
-                var state = GetOrCreateSimState(__1.Raw);
-                if (state.Returning)
-                {
-                    // Never allow walls/ground slopes to trap the returning shield.
-                    __result = false;
-                    return;
-                }
-
-                if (!__result) return;
-
-                // Outbound shield hit static geometry: bounce back immediately as a boomerang return!
-                state.Returning = true;
-                if (proj->StateTime.RawValue < state.TurnTimeRaw)
-                    state.TurnTimeRaw = proj->StateTime.RawValue;
-                proj->DamageId += 1;
-
-                if (TryGetOwnerChestPosition(__0, proj->InstigatorRef, out var targetPos))
-                {
-                    if (ComputeReturnVelocity(projTf->RawPosition, targetPos, ArsenalBucklerCatalog.BoomerangReturnSpeed,
-                            ArsenalBucklerCatalog.BoomerangCatchRadius, out var retVel))
-                    {
-                        state.Caught = true;
-                        __result = true;
-                        return;
-                    }
-                    proj->Velocity = retVel;
-                }
-                else
-                {
-                    proj->Velocity.X = FP.FromRaw(-proj->Velocity.X.RawValue);
-                    proj->Velocity.Y = FP._0;
-                    proj->Velocity.Z = FP.FromRaw(-proj->Velocity.Z.RawValue);
-                }
-
-                __result = false;
-            }
-            catch (Exception e) { ReportError("boomerang-wall-bounce", e); }
-        }
-
-        private static BoomerangSimState GetOrCreateSimState(ulong entityRaw)
-        {
-            if (!SimStates.TryGetValue(entityRaw, out var state))
-            {
-                if (SimStates.Count > 64) SimStates.Clear();
-                state = new BoomerangSimState
-                {
-                    TurnTimeRaw = ArsenalBucklerCatalog.SecondsToRawFP(ArsenalBucklerCatalog.BoomerangOutboundSeconds),
-                };
-                SimStates[entityRaw] = state;
-            }
-            return state;
-        }
-
-        private static bool TryGetOwnerChestPosition(Frame f, EntityRef owner, out FPVector3 chestPos)
-        {
-            chestPos = default;
-            if (!owner.IsValid || _transformIdx <= 0 || !f.Has(owner, _transformIdx) ||
-                !EntityRefExtensions.ExistsAndNotPendingDestruction(owner, f))
-                return false;
-
-            var tf = (TransformComponent*)f.GetPointer(owner, _transformIdx);
-            if (tf == null) return false;
-            chestPos = new FPVector3
-            {
-                X = tf->RawPosition.X,
-                Y = FP.FromRaw(tf->RawPosition.Y.RawValue + ArsenalBucklerCatalog.RawFpOne),
-                Z = tf->RawPosition.Z,
-            };
-            return true;
-        }
-
-        private static bool ComputeReturnVelocity(
-            FPVector3 currentPos,
-            FPVector3 targetPos,
-            double speed,
-            double catchRadius,
-            out FPVector3 velocity)
-        {
-            double dx = (targetPos.X.RawValue - currentPos.X.RawValue) / (double)ArsenalBucklerCatalog.RawFpOne;
-            double dy = (targetPos.Y.RawValue - currentPos.Y.RawValue) / (double)ArsenalBucklerCatalog.RawFpOne;
-            double dz = (targetPos.Z.RawValue - currentPos.Z.RawValue) / (double)ArsenalBucklerCatalog.RawFpOne;
-            double distSq = dx * dx + dy * dy + dz * dz;
-            if (distSq <= catchRadius * catchRadius || distSq <= 1e-6)
-            {
-                velocity = default;
-                return true;
-            }
-            double invDist = speed / System.Math.Sqrt(distSq);
-            velocity = new FPVector3
-            {
-                X = FP.FromRaw((long)System.Math.Round(dx * invDist * ArsenalBucklerCatalog.RawFpOne)),
-                Y = FP.FromRaw((long)System.Math.Round(dy * invDist * ArsenalBucklerCatalog.RawFpOne)),
-                Z = FP.FromRaw((long)System.Math.Round(dz * invDist * ArsenalBucklerCatalog.RawFpOne)),
-            };
-            return false;
-        }
-
         // ---- Equipped Shield & Projectile View Hooks ------------------------------------------
 
         private static void AfterHeroShieldOnEquip(HeroShieldView __instance)
@@ -801,9 +284,9 @@ namespace Arsenal
 
         private static void BeforeHeroShieldRemoved(HeroShieldView __instance)
         {
-            if (__instance == null) return;
             try
             {
+                if (__instance == null) return;
                 IntPtr ptr = __instance.Pointer;
                 if (ShieldOwnerByView.TryGetValue(ptr, out ulong ownerRaw))
                 {
@@ -819,9 +302,9 @@ namespace Arsenal
 
         private static void AfterHeroShieldOnUpdate(HeroShieldView __instance, float __0)
         {
-            if (__instance == null) return;
             try
             {
+                if (__instance == null) return;
                 ulong ownerRaw = RegisterHeroShieldView(__instance);
                 if (ownerRaw == 0 || __instance.Shield == null) return;
 
@@ -863,7 +346,7 @@ namespace Arsenal
                 if (__instance == null) return;
                 // A pooled view can be re-bound (e.g. to a regular throwing axe) without our cleanup having run:
                 // restore it first so no shield mesh or hidden axe renderer carries over.
-                if (ActiveBoomerangViews.ContainsKey(__instance.Pointer)) CleanupBoomerangVisual(__instance);
+                CleanupBoomerangVisual(__instance.Pointer);
                 if (__0 == null || !__1.IsValid) return;
 
                 EnsureComponentIndices();
@@ -883,9 +366,9 @@ namespace Arsenal
 
         private static void AfterProjectileViewReleased(ProjectileView __instance)
         {
-            if (__instance == null) return;
             try
             {
+                if (__instance == null) return;
                 if (ActiveBoomerangViews.TryGetValue(__instance.Pointer, out var state) && !state.VisualBuilt)
                     AttachShieldSpinVisual(__instance, state);
             }
@@ -899,9 +382,9 @@ namespace Arsenal
             EntityRef __2,
             float __3)
         {
-            if (__instance == null) return;
             try
             {
+                if (__instance == null) return;
                 if (!ActiveBoomerangViews.TryGetValue(__instance.Pointer, out var state)) return;
                 if (!state.VisualBuilt && __instance.IsReleased)
                     AttachShieldSpinVisual(__instance, state);
@@ -918,8 +401,7 @@ namespace Arsenal
 
         private static void BeforeProjectileViewCleanup(ProjectileView __instance)
         {
-            if (__instance == null) return;
-            try { CleanupBoomerangVisual(__instance); }
+            try { if (__instance != null) CleanupBoomerangVisual(__instance.Pointer); }
             catch (Exception e) { ReportError("proj-view-cleanup", e); }
         }
 
@@ -1014,61 +496,7 @@ namespace Arsenal
             if (shieldGo.activeSelf) shieldGo.SetActive(false);
         }
 
-        private static void CleanupBoomerangVisual(ProjectileView view)
-        {
-            if (!ActiveBoomerangViews.TryGetValue(view.Pointer, out var state)) return;
-            ActiveBoomerangViews.Remove(view.Pointer);
-
-            // Each step isolated so one failure never leaves the pooled view or the hand shield half-restored.
-            try
-            {
-                if (state.VisualHost != null) UnityObject.Destroy(state.VisualHost);
-            }
-            catch (Exception e) { ReportError("proj-view-cleanup-host", e); }
-            state.VisualHost = null;
-
-            for (int i = 0; i < state.HiddenPhysicalRenderers.Count; ++i)
-            {
-                try
-                {
-                    var mr = state.HiddenPhysicalRenderers[i];
-                    if (mr != null) mr.enabled = true;
-                }
-                catch (Exception e) { ReportError("proj-view-cleanup-renderer", e); }
-            }
-            state.HiddenPhysicalRenderers.Clear();
-
-            // Only undo what AttachShieldSpinVisual actually counted (it can return early before hiding).
-            if (state.OwnerRaw != 0 && state.CountedHandShield)
-            {
-                state.CountedHandShield = false;
-                if (ActiveFlyingCountByOwner.TryGetValue(state.OwnerRaw, out int count) && count > 1)
-                {
-                    ActiveFlyingCountByOwner[state.OwnerRaw] = count - 1;
-                }
-                else
-                {
-                    ActiveFlyingCountByOwner.Remove(state.OwnerRaw);
-                    HiddenDeadlineByOwner.Remove(state.OwnerRaw);
-                    if (EquippedShieldByOwner.TryGetValue(state.OwnerRaw, out var shieldView) && shieldView != null)
-                    {
-                        var shieldGo = shieldView.Shield;
-                        if (shieldGo != null && !shieldGo.activeSelf)
-                            shieldGo.SetActive(true);
-                    }
-                }
-            }
-        }
-
         // ---- Infrastructure Helpers -----------------------------------------------------------
-
-        private static void EnsureComponentIndices()
-        {
-            if (_projectileIdx <= 0)
-                _projectileIdx = ComponentTypeId.GetComponentIndex("ProjectileComponent");
-            if (_transformIdx <= 0)
-                _transformIdx = ComponentTypeId.GetComponentIndex("TransformComponent");
-        }
 
         private static void VerifyComponentLayouts()
         {
@@ -1106,14 +534,6 @@ namespace Arsenal
             harmony.Patch(method, prefix: pre, postfix: post);
         }
 
-        private static void ReportError(string stage, Exception e) =>
-            _log("ERROR[" + stage + "] " + e.GetType().Name + ": " + e.Message);
 
-        private static AssetGuid MakeGuid(long value) => new() { Value = value };
-        private static FP FrameFP(int frame) => FP.FromRaw(ArsenalBucklerCatalog.FrameToRawFP(frame));
-        private static FP SecOrValFP(double val) => FP.FromRaw(ArsenalBucklerCatalog.SecondsToRawFP(val));
-
-        private static T ResolveAsset<T>(Frame f, long guid) where T : AssetObject =>
-            f.Context?.ResourceManager?.GetAsset(MakeGuid(guid))?.TryCast<T>();
     }
 }

@@ -40,6 +40,7 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Entity, "Raw", "System.UInt64", 0x00),
     (FP, "RawValue", "System.Int64", 0x00),
     (Q + "RuneDataRef", "m_index", "System.Int32", 0x00),
+    (Q + "AssetRefRewardVendorTableData", "Id", Guid, 0x00),
     (Q + "RuntimeActivityId", "InternalId", "System.Int64", 0x00),
     (ItemRef, "Id", Guid, 0x00),
     (Q + "AssetRefWeaponStaticData", "Id", Guid, 0x00),
@@ -156,8 +157,8 @@ foreach (string asm in assemblies)
     }
 }
 
-// 1. Audit all 7 Harmony hooks + 13 buckler/boomerang Harmony hooks
-Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hooks in ArsenalPolicy.Hooks");
+// 1. Audit all 8 Harmony hooks + 13 buckler/boomerang Harmony hooks
+Check(ArsenalPolicy.Hooks.Length == 8, "8 Harmony hooks in ArsenalPolicy.Hooks");
 foreach (var h in ArsenalPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -209,6 +210,7 @@ RequireCall("Il2Cpp.HeroActionCostHelper", "get_Entries", Collections + "List`1<
 RequireCall(Q + "EnchantmentData", "set_ItemType", "Void", false, Q + "EnchantableItemType");
 RequireCall(Q + "EnchantmentData", "set_DropLevel", "Void", false, "System.Int32");
 RequireCall(Q + "EnchantmentData", "set_DropFrequency", "Void", false, FP);
+RequireCall(Q + "RewardVendorTableData", "get_AdditionalTables", Arrays + "Il2CppStructArray`1<" + Q + "AssetRefRewardVendorTableData>", false);
 RequireCall(Q + "VendorTableData", "get_Items", vendorItemArr, false);
 RequireCall(Q + "VendorTableData", "set_Items", "Void", false, vendorItemArr);
 RequireCall(Q + "RuntimeActivity", "GetInventoryEntity", Entity, false, Frame);
@@ -235,6 +237,10 @@ RequireCall("Il2CppMoon.Forsaken.RuneScreen", "get_InspectingUtility", "System.B
 RequireCall("Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", "get___4__this", "Il2CppMoon.Forsaken.RuneScreen", false);
 RequireCall("Il2CppMoon.Forsaken.InventoryHelper", "get_s_hierarchicalItemTypeMap", Collections + "Dictionary`2<" + ItemRef + ",System.Int32>", true);
 RequireCall("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true);
+
+RequireCall(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false);
+RequireCall("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false);
+RequireCall("Il2CppMoon.Forsaken.LocalizedMessage", "get_Id", "System.String", false);
 
 // Buckler & boomerang repair calls
 RequireCall(Q + "ProjectileData", "StopProjectile", "Void", false, Frame, Entity, Q + "ProjectileStopReason", "Il2CppPhoton.Deterministic.FPVector3", "Il2CppPhoton.Deterministic.FPVector3");

@@ -164,6 +164,7 @@ namespace Arsenal
         private const string Q = "Il2CppQuantum.";
         internal static readonly HookContract[] Hooks =
         {
+            new(Q + "SystemSetup", "CreateSystems", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>", new[] { Q + "RuntimeConfig", Q + "SimulationConfig" }),
             new(Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }),
             new(Q + "EndOfFrameSystem", "Update", "Void", new[] { Q + "Frame" }),
             new(Q + "RunesAPI+Weapon", "IsRuneCompatible", "System.Boolean", new[] { Q + "Frame", Q + "EntityRef", Q + "RuneData" }),
