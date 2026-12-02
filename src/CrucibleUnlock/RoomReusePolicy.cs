@@ -7,6 +7,10 @@ namespace CrucibleUnlock
         // Locked does not mean an engaged run has stopped (see live-first-run.md).
         public static bool IsNativeActiveState(int dungeonState) => dungeonState == 0 || dungeonState == 2;
 
+        // CompletedFloors can lag the teleport (T-048); neither the shared chunk nor
+        // StateEntity/RunStart identifies which duplicate entry was last selected.
+        public static bool CanUseCallbackFloor(bool? offline) => offline == true;
+
         public static bool ShouldMaintainEntry(int cachedIndex, int nativeCurrentIndex, bool playerInActiveRun) =>
             playerInActiveRun && cachedIndex >= 0 && cachedIndex == nativeCurrentIndex;
 

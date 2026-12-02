@@ -13,7 +13,7 @@ namespace CrucibleUnlock
     internal static class BrokenVowBossRepair
     {
         private static bool _enabled;
-        private static int _errors;
+        private static BrokenVowBossPolicy.ErrorBudget _simulationErrors, _viewErrors;
         private static string _lastNameApplied;
         private static ulong _lastLoggedHpEntity;
 
@@ -42,7 +42,7 @@ namespace CrucibleUnlock
                 TrialRepairLog.Patch(owner, typeof(BossBattleAPI), "GetFirstValidBossInZone",
                     new[] { typeof(Frame), typeof(int) },
                     typeof(BrokenVowBossRepair), postfix: nameof(HudEntity), returnType: typeof(EntityRef));
-                _errors = 0;
+                _simulationErrors = _viewErrors = default;
                 _lastNameApplied = null;
                 _lastLoggedHpEntity = 0;
                 _enabled = true;
@@ -76,7 +76,7 @@ namespace CrucibleUnlock
         // patching GetHealthBarStrategy alone does not intercept the selection.
         private static void ViewHud(BossStatsView __instance, Frame __0)
         {
-            if (!_enabled || __instance == null || __0 == null) return;
+            if (!_enabled || _viewErrors.Exhausted || __instance == null || __0 == null) return;
             try
             {
                 var strategy = __instance.m_currentViewStrategy;
@@ -116,14 +116,15 @@ namespace CrucibleUnlock
                     }
                 }
             }
-            catch (Exception e) { Error("view-hud", e); }
+            catch (Exception e) { Error(ref _viewErrors, "view-hud", e); }
         }
 
         // SingleBossHealthBarStrategy queries this API, independently of the
         // director's aggregate health data. Pin it to the main NPC, never its shield.
         private static void HudEntity(Frame __0, int __1, ref EntityRef __result)
         {
-            if (!_enabled || __0 == null || __1 != BrokenVowBossPolicy.DirectorZoneGuid) return;
+            if (!_enabled || __0 == null || __1 != BrokenVowBossPolicy.DirectorZoneGuid ||
+                (_viewErrors.Exhausted && __0.Game?.IsOffline == true)) return;
             try
             {
                 if (!InTrial(__0)) return;
@@ -133,34 +134,35 @@ namespace CrucibleUnlock
                 var health = __0.Get<HealthComponent>(entity);
                 if (health != null && health.Amount.RawValue > 0) __result = entity;
             }
-            catch (Exception e) { Error("hud-entity", e); }
+            catch (Exception e) { Error(ref _viewErrors, "hud-entity", e); }
         }
 
         private static void IsBoss(Frame __0, EntityRef __1, ref bool __result)
         {
-            if (!_enabled || __result || __0 == null) return;
+            if (!_enabled || __result || __0 == null || (_simulationErrors.Exhausted && __0.Game?.IsOffline == true)) return;
             try
             {
                 if (InTrial(__0) && IsTargetEntity(__0, __1))
                     __result = true;
             }
-            catch (Exception e) { Error("boss-identity", e); }
+            catch (Exception e) { Error(ref _simulationErrors, "boss-identity", e); }
         }
 
         private static void OverheadHealth(Frame __0, EntityRef __1, ref bool __result)
         {
-            if (!_enabled || !__result || __0 == null) return;
+            if (!_enabled || _viewErrors.Exhausted || !__result || __0 == null) return;
             try
             {
                 if (InTrial(__0) && IsTargetEntity(__0, __1)) __result = false;
             }
-            catch (Exception e) { Error("overhead-health", e); }
+            catch (Exception e) { Error(ref _viewErrors, "overhead-health", e); }
         }
 
         private static void BattleHealth(BossBattleDirector __instance, Frame __0,
             ref BossBattleHealthData __1, ref bool __result)
         {
-            if (!_enabled || __result || __instance == null || __0 == null) return;
+            if (!_enabled || __result || __instance == null || __0 == null ||
+                (_viewErrors.Exhausted && __0.Game?.IsOffline == true)) return;
             try
             {
                 if (!InTrial(__0)) return;
@@ -176,13 +178,13 @@ namespace CrucibleUnlock
                 __1.Stage = 0;
                 __result = true;
             }
-            catch (Exception e) { Error("hud", e); }
+            catch (Exception e) { Error(ref _viewErrors, "hud", e); }
         }
 
         // Adjusts computed stat outputs without mutating underlying components so repeated evaluations never compound.
         private static void AdjustStats(Frame __0, EntityRef __1, StatType __2, ref FP __result)
         {
-            if (!_enabled || __0 == null) return;
+            if (!_enabled || __0 == null || (_simulationErrors.Exhausted && __0.Game?.IsOffline == true)) return;
             try
             {
                 int stat = (int)__2;
@@ -203,18 +205,14 @@ namespace CrucibleUnlock
                         "; hpOriginalRaw=" + original + "; hpScaledRaw=" + scaled);
                 }
             }
-            catch (Exception e) { Error("stats", e); }
+            catch (Exception e) { Error(ref _simulationErrors, "stats", e); }
         }
 
-        private static void Error(string stage, Exception error)
+        private static void Error(ref BrokenVowBossPolicy.ErrorBudget budget, string stage, Exception error)
         {
-            if (++_errors <= 3)
-                TrialRepairLog.Write("[broken-vow] ERROR " + stage + ": " + error.GetType().Name + ": " + error.Message);
-            if (_errors >= 3)
-            {
-                _enabled = false;
-                TrialRepairLog.Write("[broken-vow] disabled after errors; restart required");
-            }
+            if (budget.Exhausted) return;
+            budget.Record();
+            TrialRepairLog.Write("[broken-vow] ERROR " + stage + ": " + error.GetType().Name + ": " + error.Message);
         }
     }
 }

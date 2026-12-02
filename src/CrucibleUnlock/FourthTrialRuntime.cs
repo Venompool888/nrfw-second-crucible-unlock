@@ -22,7 +22,7 @@ namespace CrucibleUnlock
         private static int _generation;
         private static TrialContentOptions _options = TrialContentOptions.Strict;
         private static string _onlineCopyFailure;
-        // GC root for the playlists this process created. Never read by readiness.
+        // GC root for the playlists this game created. Never read by readiness.
         private static readonly List<InfiniteDungeonPlaylist> CreatedPlaylists = new List<InfiniteDungeonPlaylist>();
         private static readonly TrialPlaylistSpec Spec = TrialReadinessSpecs.FourthPlaylist();
         private static readonly TrialDependency[] Dependencies = TrialReadinessSpecs.FourthStaticDependencies();
@@ -61,6 +61,7 @@ namespace CrucibleUnlock
         {
             if (!_enabled || __0 == null) return;
             _initialized = false;
+            CreatedPlaylists.Clear(); // Drop the previous game's managed roots; the native DB owns its assets.
             Interlocked.Increment(ref _generation);
             Cache.Clear();
             LogGate.Reset();

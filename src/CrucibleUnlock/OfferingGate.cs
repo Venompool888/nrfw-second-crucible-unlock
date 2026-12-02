@@ -70,6 +70,8 @@ namespace CrucibleUnlock
             {
                 TrialRepairLog.Patch(view, typeof(AltarAsset), "ShowInteractionHint", new[] { typeof(Frame), typeof(EntityRef), typeof(EntityRef) },
                     typeof(OfferingGate), postfix: nameof(AfterShowInteractionHint), returnType: typeof(bool));
+                TrialRepairLog.Patch(view, typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) },
+                    typeof(OfferingGate), postfix: nameof(ResetViewArea));
                 _viewHarmony = view; _viewErrorLogged = 0; _hintErrorLogged = 0; _hintEnabled = true; _viewAreaAvailable = true; _viewInstalled = true;
             }
             catch (Exception error)
@@ -81,6 +83,8 @@ namespace CrucibleUnlock
             TrialRepairLog.Write("[offer-gate] installed: every statue refuses while dungeon is Generating/Resetting or another player is " +
                 "in an active run (or inside the crucible area while the offerer is not); viewPrompt=" + _viewInstalled);
         }
+
+        private static void ResetViewArea() => _viewAreaAvailable = true;
 
         private static void PrepareHelpers()
         {
