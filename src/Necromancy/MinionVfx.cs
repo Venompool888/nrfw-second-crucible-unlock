@@ -397,14 +397,28 @@ namespace Necromancy
         private static void CleanupMinionVfx(LookState state)
         {
             int clones = 0, mats = 0;
-            try { ForgetVfxInGibSystems(state); }
+            bool forgotten = false;
+            try { ForgetVfxInGibSystems(state); forgotten = true; }
             catch (Exception e) { Error("look vfx gib forget", e); }
+            int parked = 0;
             foreach (var clone in state.VfxClones)
             {
                 if (clone == null) continue;
+                if (!MinionLookPolicy.MayDestroyVfxAfterGibForget(forgotten))
+                {
+                    // T-095 round 2: GibSystem.m_allBones may still hold these Transforms. Destroying them
+                    // would make every later melee hit throw in GibSystem.MarkWound until the native
+                    // watchdog quits (T-048). Keep them alive but inactive under the bone; they go away
+                    // with the minion's skeleton.
+                    try { clone.SetActive(false); ++parked; }
+                    catch (Exception e) { Error("look vfx park clone", e); }
+                    continue;
+                }
                 try { UnityEngine.Object.Destroy(clone); ++clones; }
                 catch (Exception e) { Error("look vfx destroy clone", e); }
             }
+            if (parked > 0 && ++_vfxGibLogs <= 150)
+                Write($"look vfx PARKED clones={parked} (gib forget failed; kept alive and inactive instead of destroyed)");
             state.VfxClones.Clear();
 
             foreach (var mat in state.VfxMaterials)
