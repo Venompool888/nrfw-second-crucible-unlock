@@ -20,11 +20,15 @@ const string Q = "Il2CppQuantum.";
 var hooks = new[]
 {
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }, "CrucibleExpansionRuntime", "AfterInit", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }, "TrialSession", "Begin", true),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "EndOfFrameSystem", "Update", "Void", new[] { Q + "Frame" }, "CrucibleExpansionRuntime", "DeferredInit", false),
+    new Spec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.PlayerEquipmentHUD", "UpdateState", "Void", new[] { Q + "Frame", Q + "EntityRef" }, "BowgunInputRepair", "AfterHudState", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "QuestAPI", "IsQuestStepComplete", "System.Boolean", new[] { Q + "Frame", Q + "AssetRefGameQuestStepData" }, "FifthTrialEntry", "QuestPrefix", true),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "QuantumConditionQuestStepState", "ConditionPassedInternal", "System.Boolean", new[] { Q + "Frame", Q + "EntityRef" }, "FifthTrialEntry", "ConditionPrefix", true),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonDirector", "SelectNextPlaylist", Q + "InfiniteDungeonPlaylist", new[] { Q + "Frame" }, "FifthTrialEntry", "AfterSelectNextPlaylist", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonHordePlaylistRuleDirector", "OnCerimCryptFloorStarted", "Void", new[] { Q + "Frame", "System.Int32" }, "FifthTrialEntry", "AfterHordeFloorStarted", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonHordePlaylistRuleDirector", "OnWaveSpawnCleared", "Void", new[] { Q + "Frame", Q + "EntityRef", "System.Int32", Q + "QBoolean" }, "FifthTrialEntry", "AfterHordeWaveCleared", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonHordePlaylistRuleDirector", "OnWaveSpawnCleared", "Void", new[] { Q + "Frame", Q + "EntityRef", "System.Int32", Q + "QBoolean" }, "FifthTrialEntry", "BeforeHordeWaveCleared", true),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirectorStrategyData", "IsBossAlreadyDefeated", "System.Boolean", new[] { Q + "Frame" }, "FifthTrialEntry", "AfterIsBossAlreadyDefeated", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirector", "ActivateWaveBasedBoss", "Void", new[] { Q + "Frame", Q + "BossBattleDirectorStrategyData" }, "FifthTrialEntry", "AfterActivateWaveBasedBoss", false),
 };
@@ -102,7 +106,9 @@ foreach (var hook in hooks)
         string name = plugin.GetString(parameter.Name);
         string actual = sig.ParameterTypes[parameter.SequenceNumber - 1];
         string expected;
-        if (name == "__instance") expected = hook.Type;
+        if (name == "__state" && hook.Callback == "BeforeHordeWaveCleared") expected = "System.Boolean&";
+        else if (name == "__state" && hook.Callback is "AfterHudState" or "AfterHordeWaveCleared") expected = "System.Boolean";
+        else if (name == "__instance") expected = hook.Type;
         else if (name == "__result") expected = hook.Return + "&";
         else if (name.StartsWith("__") && int.TryParse(name.Substring(2), out int idx) && idx < hook.Args.Length)
             expected = hook.Args[idx];
@@ -119,6 +125,13 @@ using (var qFile = File.OpenRead(Path.Combine(generatedDir, "Il2Cppmoon.quantum.
 using (var qPe = new PEReader(qFile))
 {
     var qr = qPe.GetMetadataReader();
+    RequireMethod(qr, Q + "WeaponStaticData", "get_Class");
+    RequireMethod(qr, Q + "WeaponStaticData", "set_Class");
+    RequireMethod(qr, Q + "Frame", "get_Game");
+    RequireMethod(qr, Q + "AiControllerData", "set_ActionList");
+    RequireMethod(qr, Q + "AiControllerData", "set_RangedRetaliationConfig");
+    var identity = qr.TypeDefinitions.Single(t => provider.GetTypeFromDefinition(qr, t, 0) == Q + "IdentityComponent");
+    if (!qr.GetTypeDefinition(identity).GetFields().Any(f => qr.GetString(qr.GetFieldDefinition(f).Name) == "Guid")) throw new Exception("Missing IdentityComponent.Guid");
     RequireMethod(qr, Q + "InfiniteDungeonFloorData", "set_FloorType");
     RequireMethod(qr, Q + "BoonData", "set_Weight");
     RequireMethod(qr, Q + "BoonData", "GetSelectionWeight");
@@ -137,7 +150,15 @@ using (var qPe = new PEReader(qFile))
     Console.WriteLine("PASS: ArenaF1.FloorType, BoonData.Weight, AiCoordinatorSystem.UpdateKeepers, and all 13 KeepersBossAiCoordinatorData getters/setters verified.");
 }
 
-Console.WriteLine($"PASS: {hooks.Length} T-050 expansion callbacks verified on native targets; PE metadata only.");
+using (var vf = File.OpenRead(Path.Combine(generatedDir, "Il2Cpp__forsaken.dll")))
+using (var vp = new PEReader(vf))
+{
+    var vr = vp.GetMetadataReader();
+    var t = vr.TypeDefinitions.Single(h => provider.GetTypeFromDefinition(vr,h,0) == "Il2CppMoon.Forsaken.ProjectileView");
+    if (!vr.GetTypeDefinition(t).GetMethods().Any(h => { var m=vr.GetMethodDefinition(h); var sig=m.DecodeSignature(provider,(object)null);
+        return vr.GetString(m.Name)=="OnBoundToEntity" && sig.ReturnType=="Void" && sig.ParameterTypes.SequenceEqual(new[]{Q+"Frame",Q+"EntityRef"}); })) throw new Exception("Bowgun projectile binding ABI mismatch");
+}
+Console.WriteLine($"PASS: {hooks.Length} T-050/T-105 callbacks verified on native targets; PE metadata only.");
 return 0;
 
 void RequireMethod(MetadataReader reader, string fullType, string methodName)

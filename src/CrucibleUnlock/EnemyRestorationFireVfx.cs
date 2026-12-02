@@ -27,6 +27,7 @@ namespace CrucibleUnlock
             internal GameObject VfxRoot;
             internal ParticleSystem[] Particles;
             internal bool Active;
+            internal readonly VisualCloneAttempt Budget = new();
         }
 
         private static RuntimeAssetResolutionContext _context;
@@ -34,10 +35,12 @@ namespace CrucibleUnlock
         private static Func<GameObject> _readTemplate;
         private static GameObject _templateRoot;
         private static readonly Dictionary<IntPtr, TrackedActor> Actors = new Dictionary<IntPtr, TrackedActor>();
+        private static readonly Queue<TrackedActor> Retired = new();
         private static int _reportedReady, _reportedActivated, _reportedError;
 
         internal static bool Ensure(RuntimeAssetResolutionContext ctx)
         {
+            while (Retired.Count != 0) DestroyVisualClone(Retired.Dequeue());
             if (ctx == null) return false;
             var pool = PoolingSystem.Active;
             if (pool == null || pool.m_prefabs == null) return false;
@@ -104,6 +107,8 @@ namespace CrucibleUnlock
             {
                 var actor = pair.Value;
                 var owner = actor.Owner;
+                try
+                {
                 if (ReferenceEquals(owner, null) || owner.Pointer == IntPtr.Zero || !owner.IsBoundToEntity)
                 {
                     if (actor.VfxRoot != null)
@@ -114,14 +119,12 @@ namespace CrucibleUnlock
                     continue;
                 }
 
-                try
-                {
                     var actionView = owner.CurrentActionLayerActionView;
                     long actionGuid = actionView?.QuantumAsset?.AssetGuid.Value ?? 0;
                     float actionTime = actionView != null ? actionView.ActionViewTime : 0f;
                     bool shouldRun = EnemyRestorationFireVfxPolicy.ShouldBeActive(actionGuid, actionTime);
 
-                    if (shouldRun && actor.VfxRoot == null)
+                    if (shouldRun && actor.VfxRoot == null && actor.Budget.TryBegin(Environment.TickCount64))
                         CreateVisualClone(actor);
 
                     if (shouldRun != actor.Active && actor.VfxRoot != null)
@@ -151,17 +154,18 @@ namespace CrucibleUnlock
         {
             var copy = UObject.Instantiate(_templateRoot, actor.Owner.transform, false);
             if (copy == null) return;
-            copy.SetActive(false);
-            copy.name = "NRFW_Room3FlameThrowerVfx";
-            copy.transform.localPosition = new Vector3(0f, 1.3f, 2.3f);
-            copy.transform.localRotation = Quaternion.identity;
-            copy.transform.localScale = new Vector3(1.15f, 1.15f, 1.15f);
-
-            // Strip simulation/timeline/audio components so this clone is strictly visual.
-            StripNonVisualComponents(copy);
-            actor.Particles = CollectParticles(copy);
-            actor.VfxRoot = copy;
-            actor.Active = false;
+            VisualCloneAttempt.Prepare(copy, root =>
+            {
+                root.SetActive(false);
+                root.name = "NRFW_Room3FlameThrowerVfx";
+                root.transform.localPosition = new Vector3(0f, 1.3f, 2.3f);
+                root.transform.localRotation = Quaternion.identity;
+                root.transform.localScale = new Vector3(1.15f, 1.15f, 1.15f);
+                StripNonVisualComponents(root);
+                actor.Particles = CollectParticles(root);
+                actor.VfxRoot = root;
+                actor.Active = false;
+            }, root => UObject.Destroy(root));
         }
 
         private static void StripNonVisualComponents(GameObject root)
@@ -271,6 +275,7 @@ namespace CrucibleUnlock
 
         internal static void StopWithoutUnityReads()
         {
+            foreach (var actor in Actors.Values) if (!ReferenceEquals(actor.VfxRoot, null)) Retired.Enqueue(actor);
             Actors.Clear();
             _context = null;
             _pool = null;

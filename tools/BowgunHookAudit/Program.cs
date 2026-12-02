@@ -55,7 +55,7 @@ Console.WriteLine("PASS: compiled plugin does not use the unpopulated input-sour
 var hookType = plugin.TypeDefinitions.Single(t => provider.GetTypeFromDefinition(plugin, t, 0) == "CrucibleUnlock.BowgunInputRepair");
 foreach (var spec in BowgunHookPlan.Hooks)
 {
-    foreach (var callback in new[] { spec.Prefix, spec.Postfix }.Where(n => n != null))
+    foreach (var callback in new[] { spec.Prefix, spec.Postfix, spec.Finalizer }.Where(n => n != null))
     {
         var handle = plugin.GetTypeDefinition(hookType).GetMethods().Single(m => plugin.GetString(plugin.GetMethodDefinition(m).Name) == callback);
         var method = plugin.GetMethodDefinition(handle);

@@ -18,11 +18,15 @@ namespace CrucibleUnlock
         private static PatchOwner _harmony;
         private static CrucibleExpansionConfig _config = new CrucibleExpansionConfig();
         private static volatile bool _enabled;
-        private static readonly HashSet<IntPtr> FifthTrialReadyStorages = new HashSet<IntPtr>();
+        private static TrialSession _verified, _deferred;
+        private static Func<bool> _authorized;
+        // Revoke only our in-memory edits, never inventory, world flags or a persisted reward.
+        private static readonly List<Action<Frame>> RestoreValues = new();
+        private static int _restoreErrors;
         private static readonly Dictionary<IntPtr, KeepersBossAiCoordinatorData> OwnedKeepersCoordinators =
             new Dictionary<IntPtr, KeepersBossAiCoordinatorData>();
 
-        internal static bool Enabled => _enabled;
+        internal static bool Enabled => _enabled && _authorized?.Invoke() == true;
         internal static CrucibleExpansionConfig Config => _config;
 
         internal static void Configure(CrucibleExpansionConfig config)
@@ -30,7 +34,7 @@ namespace CrucibleUnlock
             _config = (config ?? new CrucibleExpansionConfig()).Clone();
         }
 
-        internal static void Install()
+        internal static void Install(Func<bool> authorized)
         {
             if (_harmony != null) throw new InvalidOperationException("Crucible expansion runtime is already installed.");
             var owner = new PatchOwner(OwnerId);
@@ -38,6 +42,8 @@ namespace CrucibleUnlock
             {
                 TrialRepairLog.Patch(owner, typeof(InitializeContentSystem), "OnInit",
                     new[] { typeof(Frame) }, typeof(CrucibleExpansionRuntime), postfix: nameof(AfterInit));
+                TrialRepairLog.Patch(owner, typeof(EndOfFrameSystem), "Update", new[] { typeof(Frame) }, typeof(CrucibleExpansionRuntime), postfix: nameof(DeferredInit));
+                _authorized = authorized;
                 _harmony = owner;
                 _enabled = true;
                 TrialRepairLog.Write("[crucible-expansion] installed runtime init bridge; arenaF1=" + _config.EnableArenaF1 +
@@ -55,7 +61,53 @@ namespace CrucibleUnlock
 
         private static void AfterInit(Frame __0)
         {
-            if (!_enabled || __0 == null) return;
+            _verified = _deferred = null;
+            OwnedKeepersCoordinators.Clear();
+            FifthTrialEntry.ResetProgress();
+            if (!_enabled) return;
+            try
+            {
+                RestoreOwnedValues(__0);
+                var session = TrialSession.For(__0);
+                if (session == null) return;
+                if (!Enabled) { _deferred = session; return; }
+                Initialize(__0, session);
+            }
+            catch (Exception e) { TrialRepairLog.Write("[crucible-expansion] init failed: " + e.Message); }
+        }
+
+        private static void DeferredInit(Frame __0)
+        {
+            if (_deferred == null && RestoreValues.Count == 0) return;
+            try
+            {
+                if (!Enabled)
+                {
+                    if (RestoreValues.Count != 0 && __0.IsVerified) { _verified = null; RestoreOwnedValues(__0); }
+                    return;
+                }
+                if (_deferred == null || !__0.IsVerified || TrialSession.For(__0) != _deferred) return;
+                var session = _deferred;
+                _deferred = null;
+                Initialize(__0, session);
+            }
+            catch (Exception e) { _deferred = null; TrialRepairLog.Write("[crucible-expansion] deferred init failed: " + e.Message); }
+        }
+
+        private static void RestoreOwnedValues(Frame frame)
+        {
+            for (int i = RestoreValues.Count - 1; i >= 0; --i)
+            {
+                try { RestoreValues[i](frame); }
+                catch (Exception e) { if (++_restoreErrors <= 3) TrialRepairLog.Write("[crucible-expansion] revoke failed: " + e.Message); }
+            }
+            if (RestoreValues.Count != 0) TrialRepairLog.Write("[crucible-expansion] revoked owned overrides; checked=" + RestoreValues.Count);
+            RestoreValues.Clear();
+        }
+
+        private static void Initialize(Frame __0, TrialSession session)
+        {
+            if (__0.InstanceDataStorage == null) { TrialRepairLog.Write("[crucible-expansion] WAIT no frame storage"); return; }
 
             // Isolate each module so a failure in one expansion feature never compromises
             // existing trials or sibling T-050 modules.
@@ -75,9 +127,8 @@ namespace CrucibleUnlock
             {
                 try
                 {
-                    VerifyFifthTrialDependencies(__0);
-                    if (__0.InstanceDataStorage != null)
-                        FifthTrialReadyStorages.Add(__0.InstanceDataStorage.Pointer);
+                    VerifyFifthTrialDependencies(__0, true);
+                    _verified = session;
                 }
                 catch (Exception e)
                 {
@@ -117,6 +168,11 @@ namespace CrucibleUnlock
                 return;
             }
 
+            RestoreValues.Add(frame =>
+            {
+                if (frame.Context.ResourceManager.GetAsset(new AssetGuid {Value=ArenaF1Policy.ArenaF1FloorGuid})?.Pointer == floor.Pointer && (int)floor.FloorType == ArenaF1Policy.FloorTypeArena)
+                    floor.FloorType = (InfiniteDungeonFloorType)current;
+            });
             floor.FloorType = (InfiniteDungeonFloorType)ArenaF1Policy.FloorTypeArena;
             int readback = (int)floor.FloorType;
             if (!ArenaF1Policy.IsActivated(ArenaF1Policy.ArenaF1FloorGuid, readback))
@@ -153,6 +209,11 @@ namespace CrucibleUnlock
                 if (!HiddenBoonPolicy.TryGetRestoredWeightRaw(spec.Guid, _config.EnableHiddenBoons, _config.EnableSkipFloorBoons, currentRaw, out long targetRaw))
                     continue;
 
+                RestoreValues.Add(frame =>
+                {
+                    if (frame.Context.ResourceManager.GetAsset(new AssetGuid {Value=spec.Guid})?.Pointer == boon.Pointer && boon.Weight.RawValue == targetRaw)
+                        boon.Weight = FP.FromRaw(currentRaw);
+                });
                 boon.Weight = FP.FromRaw(targetRaw);
                 if (boon.Weight.RawValue != targetRaw)
                     throw new InvalidOperationException("Boon weight readback mismatch for " + spec.Name);
@@ -167,8 +228,9 @@ namespace CrucibleUnlock
                 "; excludedShells=" + HiddenBoonPolicy.ExcludedBoonGuids.Length);
         }
 
-        private static void VerifyFifthTrialDependencies(Frame f)
+        private static InfiniteDungeonPlaylist VerifyFifthTrialDependencies(Frame f, bool log)
         {
+            if (f.InstanceDataStorage == null) throw new InvalidOperationException("No current frame storage");
             var playlist = f.Context.ResourceManager.GetAsset(new AssetGuid { Value = FifthTrialPolicy.FifthPlaylistGuid })
                 ?.TryCast<InfiniteDungeonPlaylist>()
                 ?? throw new InvalidOperationException("Missing infiniteDungeonFifthStatuePlaylist: " + FifthTrialPolicy.FifthPlaylistGuid);
@@ -209,9 +271,10 @@ namespace CrucibleUnlock
                 ++verifiedDirectors;
             }
 
-            TrialRepairLog.Write("[fifth-trial] SIMULATION READY: BossHorde 7-boss gauntlet verified; playlist=" +
+            if (log) TrialRepairLog.Write("[fifth-trial] SIMULATION READY: BossHorde 7-boss gauntlet verified; playlist=" +
                 FifthTrialPolicy.FifthPlaylistGuid + "; ruleDirector=" + FifthTrialPolicy.RuleDirectorStrategyGuid +
                 "; bossDirectors=" + verifiedDirectors + "/" + FifthTrialPolicy.ExpectedBossCount);
+            return playlist;
         }
 
         private static void EnsureKeepersCoordinator(Frame f)
@@ -236,7 +299,6 @@ namespace CrucibleUnlock
                 throw new InvalidOperationException("Keepers coordinator parameter error: " + validationError);
 
             var data = BuildKeepersCoordinatorData(parameters);
-            OwnedKeepersCoordinators.Add(data.Pointer, data);
             f.AddAsset(data, new AssetGuid { Value = KeepersCoordinatorPolicy.PrivateCoordinatorGuid });
 
             var readback = f.DynamicAssetDB.FindAsset(new AssetGuid { Value = KeepersCoordinatorPolicy.PrivateCoordinatorGuid })
@@ -250,6 +312,7 @@ namespace CrucibleUnlock
                 throw new InvalidOperationException("Keepers coordinator readback verification failed.");
             }
 
+            OwnedKeepersCoordinators.Add(data.Pointer, data);
             TrialRepairLog.Write("[expansion-keepers] COORDINATOR READY guid=" + KeepersCoordinatorPolicy.PrivateCoordinatorGuid +
                 "; bossBattleType=" + KeepersCoordinatorPolicy.BossBattleTypeKeepers +
                 "; blink=" + parameters.KeepersBlinkGuid +
@@ -267,7 +330,7 @@ namespace CrucibleUnlock
             long greatSwordPureId,
             FPVector3 arenaCenter)
         {
-            if (!_enabled || frame == null || strategy == null) return false;
+            if (!Enabled || frame == null || strategy == null) return false;
             long sourcePlaylist = InfiniteDungeonAPI.IsCrucibleRunInProgress(frame)
                 ? InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value
                 : 0L;
@@ -381,16 +444,14 @@ namespace CrucibleUnlock
 
         internal static bool IsFifthTrialFrameReady(Frame frame)
         {
-            if (!_enabled || !_config.EnableFifthTrial || frame?.InstanceDataStorage == null)
-                return false;
-            return FifthTrialReadyStorages.Contains(frame.InstanceDataStorage.Pointer);
+            return ResolveReadyFifthPlaylist(frame) != null;
         }
 
         internal static InfiniteDungeonPlaylist ResolveReadyFifthPlaylist(Frame frame)
         {
-            if (!IsFifthTrialFrameReady(frame)) return null;
-            return frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = FifthTrialPolicy.FifthPlaylistGuid })
-                ?.TryCast<InfiniteDungeonPlaylist>();
+            if (!Enabled || !_config.EnableFifthTrial || _verified == null || TrialSession.For(frame) != _verified) return null;
+            try { return VerifyFifthTrialDependencies(frame, false); }
+            catch (Exception e) { _verified = null; TrialRepairLog.Write("[fifth-trial] validation revoked: " + e.Message); return null; }
         }
 
         internal static void Fail(string reason)

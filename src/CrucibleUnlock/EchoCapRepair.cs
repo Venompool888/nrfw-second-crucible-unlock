@@ -7,7 +7,8 @@ namespace CrucibleUnlock
 {
     internal static class EchoCapRepair
     {
-        private static readonly Dictionary<ulong, EntityRef> Changed = new Dictionary<ulong, EntityRef>();
+        private static readonly Dictionary<ulong, (TrialSession Session, EntityRef Hero, int Original)> Changed = new();
+        internal static void ResetSession() => Changed.Clear();
         private static bool _enabled;
         private static int _errors;
 
@@ -34,9 +35,11 @@ namespace CrucibleUnlock
 
         private static void BeforeRoll(Frame __0, EntityRef __1)
         {
-            if (!_enabled || __0 == null || !__1.IsValid) return;
+            if (!_enabled) return;
             try
             {
+                var session = TrialSession.For(__0);
+                if (session == null || !__0.IsVerified || !__1.IsValid) return;
                 bool active = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);
                 long playlist = active ? InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value : 0;
                 int current = BoonsAPI.GetMaxBoons(__0, __1);
@@ -45,7 +48,7 @@ namespace CrucibleUnlock
                 int readback = BoonsAPI.GetMaxBoons(__0, __1);
                 if (readback != EchoCapPolicy.SecondTrialLimit)
                     throw new InvalidOperationException("hero cap readback=" + readback);
-                Changed[__1.Raw] = __1;
+                Changed[__1.Raw] = (session, __1, current);
                 if (__0.IsVerified)
                     TrialRepairLog.Write("[echo-cap] HERO_APPLIED entity=" + __1.Raw + "; " + current + " -> " + readback + "; before shop roll");
             }
@@ -55,32 +58,39 @@ namespace CrucibleUnlock
         private static void Restore(Frame frame)
         {
             if (Changed.Count == 0) return;
-            foreach (var hero in Changed.Values)
-                if (EchoCapPolicy.ShouldRestore(BoonsAPI.GetMaxBoons(frame, hero)))
-                    BoonsAPI.SetMaxBoons(frame, hero, EchoCapPolicy.NativeDefault);
+            var session = TrialSession.For(frame);
+            if (session == null) return;
+            foreach (var entry in Changed.Values)
+            {
+                try
+                {
+                    if (entry.Session == session && frame.Exists(entry.Hero) && EchoCapPolicy.ShouldRestore(BoonsAPI.GetMaxBoons(frame, entry.Hero)))
+                        BoonsAPI.SetMaxBoons(frame, entry.Hero, entry.Original);
+                }
+                catch (Exception e) { Error("restore/hero=" + entry.Hero.Raw, e); }
+            }
             Changed.Clear();
             TrialRepairLog.Write("[echo-cap] restored per-hero cap outside second trial");
         }
 
         private static void AfterRunStatus(Frame __0, bool __result)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified || __result || Changed.Count == 0) return;
-            try { Restore(__0); }
+            if (!_enabled || __result || Changed.Count == 0) return;
+            try { if (__0 != null && __0.IsVerified) Restore(__0); }
             catch (Exception e) { Error("restore/run", e); }
         }
 
         private static void AfterPlaylist(Frame __0, AssetRefInfiniteDungeonPlaylist __result)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified ||
-                FourthTrialPolicy.IsBossRushPlaylist(__result.Id.Value) || Changed.Count == 0) return;
-            try { Restore(__0); }
+            if (!_enabled || Changed.Count == 0) return;
+            try { if (__0 != null && __0.IsVerified && !FourthTrialPolicy.IsBossRushPlaylist(__result.Id.Value)) Restore(__0); }
             catch (Exception e) { Error("restore/playlist", e); }
         }
 
         private static void Error(string stage, Exception e)
         {
             if (++_errors <= 3) TrialRepairLog.Write("[echo-cap] " + stage + " ERROR " + e.GetType().Name + ": " + e.Message);
-            if (_errors >= 3) { _enabled = false; TrialRepairLog.Write("[echo-cap] disabled after errors; restart required"); }
+
         }
     }
 }

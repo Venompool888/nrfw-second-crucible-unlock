@@ -33,7 +33,7 @@ namespace Il2CppQuantum
     }
     class InfiniteDungeonPlaylist:AssetObject
     {
-        public string Path;public Il2CppSystem.Collections.Generic.List<InfiniteDungeonPlaylistEntry> Entries=new();
+        public Il2CppSystem.Collections.Generic.List<InfiniteDungeonPlaylistEntry> Entries=new();
         public InfiniteDungeonPlaylistType PlaylistType;public AssetRefWorldSpawnPointData SpawnPoint;
         public bool DisableLootDrops,DisableHealingItemsUsage,DisableExperienceGain;
         public IntVector2 RespiteRoomRange;public long LootDropModifierRaw;public int BoonsPerShop;
@@ -61,12 +61,29 @@ namespace Il2CppQuantum
     class FakeResourceManager : Il2CppObjectBase
     {
         public readonly Dictionary<long,AssetObject> Assets=new();
-        public AssetObject GetAsset(AssetGuid id)=>Assets.TryGetValue(id.Value,out var a)?a:null;
+        public Dictionary<long,AssetObject> StaticDependencies;
+        public AssetObject GetAsset(AssetGuid id)=>Assets.TryGetValue(id.Value,out var a)?a:StaticDependencies?.GetValueOrDefault(id.Value);
     }
     class FakeSerializer
     {
+        // Original = the second-trial template that was cloned. Template faults apply
+        // only to that clone; self-test faults apply only to other (private) assets.
         public InfiniteDungeonPlaylist Original;public bool Fail,ReturnOriginal,WrongCount,WrongReward;
+        public bool DropPath,DropSpawnPoint,FailSelfTest;
         public int Writes,Reads;
+        public readonly List<AssetObject> Written=new();
+        public static bool IsTemplate(AssetObject a)=>a is InfiniteDungeonPlaylist p&&p.Guid.Value==CrucibleUnlock.ThirdTrialPolicy.TemplatePlaylistGuid;
+        // Models the asset serializer / DynamicAssetDB.Deserialize: equal content, new identity.
+        public static AssetObject CopyOf(AssetObject source)
+        {
+            switch(source)
+            {
+                case InfiniteDungeonPlaylist p:return p.Copy();
+                case NpcData n:{var c=n.CloneWithNewIdentity<NpcData>();c.Export=n.Export.Copy();return c;}
+                case HumanoidEnemyAiControllerData h:{var c=h.CloneWithNewIdentity<HumanoidEnemyAiControllerData>();c.Weapon=new(){Id=h.Weapon.Id};c.OffHandItem=new(){Id=h.OffHandItem.Id};return c;}
+                default:return source.CloneWithNewIdentity<AssetObject>();
+            }
+        }
     }
     class FakeContext {public FakeResourceManager ResourceManager=new();public FakeSerializer AssetSerializer=new();}
     static class IAssetSerializerExtensions
@@ -74,15 +91,26 @@ namespace Il2CppQuantum
         public static byte[] AssetToByteArray(FakeSerializer serializer,AssetObject original)
         {
             serializer.Writes++;if(serializer.Fail)throw new InvalidOperationException("serializer write failure");
-            serializer.Original=(InfiniteDungeonPlaylist)original;return new byte[]{1};
+            serializer.Written.Add(original);
+            if(FakeSerializer.IsTemplate(original))serializer.Original=(InfiniteDungeonPlaylist)original;
+            return BitConverter.GetBytes(serializer.Written.Count-1);
         }
         public static AssetObject[] AssetsFromByteArray(FakeSerializer serializer,byte[] data)
         {
             serializer.Reads++;if(serializer.Fail)throw new InvalidOperationException("serializer read failure");
-            var copy=serializer.ReturnOriginal?serializer.Original:serializer.Original.Copy();
-            if(serializer.WrongCount)copy.Entries.RemoveAt(0);
-            if(serializer.WrongReward)copy.Entries[^1].FloorType=InfiniteDungeonFloorType.Boss;
-            return new AssetObject[]{copy};
+            var source=serializer.Written[BitConverter.ToInt32(data,0)];
+            if(FakeSerializer.IsTemplate(source))
+            {
+                var copy=serializer.ReturnOriginal?(InfiniteDungeonPlaylist)source:((InfiniteDungeonPlaylist)source).Copy();
+                if(serializer.WrongCount)copy.Entries.RemoveAt(0);
+                if(serializer.WrongReward)copy.Entries[^1].FloorType=InfiniteDungeonFloorType.Boss;
+                return new AssetObject[]{copy};
+            }
+            if(serializer.FailSelfTest)throw new InvalidOperationException("self-test serializer failure");
+            var other=FakeSerializer.CopyOf(source);
+            if(serializer.DropPath)other.Path=null;
+            if(serializer.DropSpawnPoint&&other is InfiniteDungeonPlaylist lost)lost.SpawnPoint=default;
+            return new AssetObject[]{other};
         }
     }
     struct NpcDataId {public long InternalId;}
@@ -95,18 +123,23 @@ namespace Il2CppQuantum
     }
     partial class Frame
     {
+        public Frame(){Context.ResourceManager.StaticDependencies=Assets;}
         public readonly FakeDynamicDB DynamicAssetDB=new();public readonly FakeContext Context=new();
         public long SourcePlaylist;public bool FailPlaylistAdd,FailPlaylistAfterAdd,WrongPlaylistReadback,DifferentPointerReadback;
-        public int PlaylistAdds,PrivateAssetsPrepared;
+        public int PlaylistAdds,FourthPlaylistAdds,PrivateAssetsPrepared;
         public int OfficialContentExports,OfficialPooledExports;
+        // Deterministic frame identity values (T-043 memo key); never object identity.
+        public int Number;public bool IsVerified;
         public void AddAsset(AssetObject value,AssetGuid guid)
         {
-            if(InstanceDataStorage.m_storageRuntimeNpcAttachments.m_storage.Count!=14||InstanceDataStorage.m_storageTree.m_storage.Count!=14)
+            bool third=guid.Value==CrucibleUnlock.ThirdTrialPolicy.PlaylistGuid;
+            if(third&&(InstanceDataStorage.m_storageRuntimeNpcAttachments.m_storage.Count!=14||InstanceDataStorage.m_storageTree.m_storage.Count!=14))
                 throw new InvalidOperationException("playlist before complete storage");
-            InstanceDataStorage.Events.Add("playlist");
+            InstanceDataStorage.Events.Add(third?"playlist":"fourth-playlist");
             if(FailPlaylistAdd)throw new InvalidOperationException("playlist Add failure");
             if(DynamicAssetDB.Assets.ContainsKey(guid.Value))throw new InvalidOperationException("dynamic DB duplicate");
-            value.Guid=guid;DynamicAssetDB.Assets.Add(guid.Value,value);Assets[guid.Value]=value;PlaylistAdds++;
+            value.Guid=guid;DynamicAssetDB.Assets.Add(guid.Value,value);Assets[guid.Value]=value;
+            if(third)PlaylistAdds++;else FourthPlaylistAdds++;
             if(WrongPlaylistReadback)((InfiniteDungeonPlaylist)value).Path="wrong-readback";
             if(DifferentPointerReadback)DynamicAssetDB.Assets[guid.Value]=((InfiniteDungeonPlaylist)value).Copy();
             if(FailPlaylistAfterAdd)throw new InvalidOperationException("playlist Add after insertion failure");
@@ -181,9 +214,17 @@ namespace CrucibleUnlock
         public static bool IsSimulationViewsReady(Frame frame) => CurrentViewsReady && frame!=null &&
             frame.Context.ResourceManager.Pointer==CurrentManager?.Pointer && Published.ContainsKey(frame.Context.ResourceManager.Pointer);
         public static void EnsureSimulationAssets(Frame frame){Prepare(frame);}
-        public static bool TryGetNpc(Frame f,string key,out AssetRefNpcData npc)
+        // The real lookup is compiled and tested in EnemyRestorationRuntimeTests. This fake
+        // records the options ThirdTrialRuntime forwards and applies the same Path rule, so
+        // a Path-less online copy resolves exactly when readiness dropped Path.
+        public static readonly List<TrialContentOptions> LookupOptions=new();
+        public static bool TryGetNpc(Frame f,string key,TrialContentOptions options,out AssetRefNpcData npc)
         {
-            var p=Catalog.Profiles.FirstOrDefault(x=>x.Key==key);npc=p==null?null:new AssetRefNpcData{Id=new(){Value=p.NpcGuid}};return p!=null;
+            LookupOptions.Add(options);npc=null;
+            var p=Catalog.Profiles.FirstOrDefault(x=>x.Key==key);if(p==null)return false;
+            if(f.DynamicAssetDB.FindAsset(new(){Value=p.NpcGuid}) is not NpcData n||n.Guid.Value!=p.NpcGuid)return false;
+            if(options.ComparePath&&n.Path!=p.Path("npc"))return false;
+            npc=new AssetRefNpcData{Id=new(){Value=p.NpcGuid}};return true;
         }
     }
 }

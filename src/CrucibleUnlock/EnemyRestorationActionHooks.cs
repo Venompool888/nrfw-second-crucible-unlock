@@ -59,15 +59,14 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool BeforeItemAssetResolved(HumanoidEnemyView __instance, EnemyItemDataBaseAsset __0, bool __1)
         {
-            if (!EnemyRestorationRuntime.CurrentViewsReady || !__1 || __instance == null || __0 == null ||
-                __0.AssetGuid.Value != EnemyRestorationKeeperWeaponViews.WeaponGuid) return true;
+            if (!EnemyRestorationRuntime.CurrentViewsReady || !__1 || __instance == null || __0 == null) return true;
             return Equip(__instance, __0, __1);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool Equip(HumanoidEnemyView view, EnemyItemDataBaseAsset item, bool mainHand)
         {
-            try { return !EnemyRestorationKeeperWeaponViews.TryEquip(view, item, mainHand, EnemyRestorationRuntime.Catalog); }
+            try { return item.AssetGuid.Value != EnemyRestorationKeeperWeaponViews.WeaponGuid || !EnemyRestorationKeeperWeaponViews.TryEquip(view, item, mainHand, EnemyRestorationRuntime.Catalog); }
             catch (Exception error)
             {
                 if (Interlocked.Exchange(ref _equipFailure, 1) == 0)
@@ -80,8 +79,7 @@ namespace CrucibleUnlock
         private static void AfterGetActionView(EntityView __instance, ActionData __0, ref ActionView __result)
         {
             if (!EnemyRestorationRuntime.CurrentViewsReady || __instance == null || __result != null ||
-                __0 == null || (__0.Guid.Value != EnemyRestorationReactionViews.ParryGuid &&
-                __0.Guid.Value != EnemyRestorationReactionViews.BlockedGuid)) return;
+                __0 == null) return;
             Repair(__instance, __0, ref __result);
         }
 
@@ -115,7 +113,8 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Repair(EntityView view, ActionData action, ref ActionView result)
         {
-            try { result = EnemyRestorationReactionViews.TryRepair(view, action, EnemyRestorationRuntime.Catalog); }
+            try { if (action.Guid.Value != EnemyRestorationReactionViews.ParryGuid && action.Guid.Value != EnemyRestorationReactionViews.BlockedGuid) return;
+                result = EnemyRestorationReactionViews.TryRepair(view, action, EnemyRestorationRuntime.Catalog); }
             catch (Exception error)
             {
                 if (Interlocked.Exchange(ref _reactionFailure, 1) == 0)
