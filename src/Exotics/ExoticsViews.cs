@@ -33,6 +33,7 @@ namespace NRFWExotics
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
         private static bool _jawGutterSpinSuppressedLogged;
+        private static int _jawGutterReflectLogged;
         private static long _jawGutterLbDownSinceMs;
         private static bool _jawGutterOtherPressed;
         private static int _jawGutterTapLogs;
@@ -493,6 +494,21 @@ namespace NRFWExotics
                 }
             }
             catch (Exception e) { ReportError("GetDescription", e); }
+        }
+
+        private static bool BeforeJawGutterReflect(ActionView __instance)
+        {
+            try
+            {
+                if (!_enabled || !_config.EnableExoticWeapons || __instance is null || __instance.QuantumAsset is not null) return true;
+                if (__instance.name != "reflect") return true;
+                var parent = __instance.transform.parent;
+                if (parent?.name != "actions" || parent.parent?.name != "jawGutterView(Clone)") return true;
+                if (Interlocked.Exchange(ref _jawGutterReflectLogged, 1) == 0)
+                    Write("jawGutterView/actions/reflect skipped: null QuantumAsset");
+                return false;
+            }
+            catch (Exception e) { ReportError("jawGutter-reflect", e); return true; }
         }
 
         // Prevent HeroPlagueWhipView.OnUpdate from applying lassoBlockLoop spin postprocess to jawGutterView.

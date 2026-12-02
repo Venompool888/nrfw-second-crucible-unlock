@@ -126,7 +126,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 8, "8 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 10, "10 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -195,12 +195,15 @@ var expectedLayouts = new[]
     (Q + "AssetRefArmamentData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefActionData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefArmamentActionSelectionData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefEntityData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefProjectileData", "Id", AssetGuidType, 0x0),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
         $"layout {t}.{f} ({ft}) @ 0x{off:X}");
 
 // 4. Audit critical runtime IL2CPP API calls used by NRFWExotics
+const string ProjectileEvents = Collections + "List`1<" + Q + "ActionProjectileEvent>";
 var expectedCalls = new[]
 {
     (Q + "Core.FrameBase", "AddAsset", "Void", false, new[] { Asset, AssetGuidType }),
@@ -209,6 +212,22 @@ var expectedCalls = new[]
     (Q + "DynamicAssetDB", "FindAsset", Asset, false, new[] { AssetGuidType }),
     (Q + "IAssetSerializerExtensions", "AssetToByteArray", Arrays + "Il2CppStructArray`1<System.Byte>", true, new[] { Q + "IAssetSerializer", Asset }),
     (Q + "IAssetSerializerExtensions", "AssetsFromByteArray", Arrays + "Il2CppReferenceArray`1<" + Asset + ">", true, new[] { Q + "IAssetSerializer", Arrays + "Il2CppStructArray`1<System.Byte>" }),
+    (Q + "IResourceManager", "GetAsset", Asset, false, new[] { AssetGuidType }),
+    (Q + "ActionData", "get_TimelineData", Q + "TimelineActionData", false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "get_SpawnEntityEvents", Collections + "List`1<" + Q + "ActionSpawnEntityEvent>", false, Array.Empty<string>()),
+    (Q + "ActionSpawnEntityEvent", "get_entityToSpawn", Q + "AssetRefEntityData", false, Array.Empty<string>()),
+    (Collections + "List`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    (Collections + "List`1", "get_Item", "!0", false, new[] { "System.Int32" }),
+    (Collections + "List`1", "RemoveAt", "Void", false, new[] { "System.Int32" }),
+    (Q + "TimelineActionData", "get_ProjectileEvents", ProjectileEvents, false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "set_ProjectileEvents", "Void", false, new[] { ProjectileEvents }),
+    (Q + "ActionProjectileEvent", "get_OverrideProjectile", Q + "AssetRefProjectileData", false, Array.Empty<string>()),
+    (Q + "RangedAttackData", "get_ProjectileData", Q + "AssetRefProjectileData", false, Array.Empty<string>()),
+    (Q + "RangedAttackData", "set_ProjectileData", "Void", false, new[] { Q + "AssetRefProjectileData" }),
+    ("Il2CppMoon.Forsaken.ActionView", "get_QuantumAsset", "Il2Cpp.ActionDataAsset", false, Array.Empty<string>()),
+    ("UnityEngine.Component", "get_transform", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("UnityEngine.Transform", "get_parent", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("UnityEngine.Object", "get_name", "System.String", false, Array.Empty<string>()),
     (Q + "ActionData", "set_ActionType", "Void", false, new[] { Q + "ActionType" }),
     (Q + "ActionData", "set_ActionArchetype", "Void", false, new[] { Q + "ActionArchetype" }),
     (Q + "ActionData", "get_Animations", Collections + "List`1<" + Q + "Timeline.ActionAnimation>", false, Array.Empty<string>()),
@@ -309,7 +328,7 @@ using (var ppe = new PEReader(ps))
     Check(hasInfoVersion, $"AssemblyInformationalVersion starts with {ExoticsPolicy.Version}");
     Check(harmonyAttrCount == 0, "no un-audited [HarmonyPatch] attributes (all hooks use PatchPrefix/PatchPostfix)");
 
-    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (7 sim/view/input patches on 6 targets + 2 deferred text patches = 9)
+    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (9 sim/view/input patches on 8 targets + 2 deferred text patches = 11)
     int patchHelperCalls = 0;
     foreach (var th in pr.TypeDefinitions)
     {
@@ -339,7 +358,7 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 9, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 9 (7 sim/view/input + 2 text across 8 hook targets)");
+    Check(patchHelperCalls == 11, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 11 (9 sim/view/input + 2 text across 10 hook targets)");
 
     var resources = pr.ManifestResources.Select(h => pr.GetString(pr.GetManifestResource(h).Name)).ToHashSet(StringComparer.Ordinal);
     foreach (var pipe in ExoticsPolicy.CustomPipes)
