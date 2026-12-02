@@ -47,6 +47,7 @@ namespace Arsenal
 
         // Shipped throwAxe ProjectileDataAsset (uses throwAxeThrowableViewData 972739289946953892).
         internal const long ThrowAxeProjectileTemplateGuid = 986322588293530617L;
+        internal const long ThrowAxeViewDataGuid = 972739289946953892L;
 
         // Dedicated runtime-cloned ProjectileData GUID (0xC000... dynamic namespace, zero QDB collision).
         internal const long BucklerThrowProjectileGuid = -4611593452416000087L;
@@ -163,6 +164,8 @@ namespace Arsenal
             new(F + "ProjectileView", "OnProjectileStopped", "Void", new[] { Q + "ProjectileStopData" }),
             new(F + "ProjectileView", "OnUnboundFromEntity", "Void", Array.Empty<string>()),
             new(F + "ProjectileView", "OnReturnedToPool", "Void", Array.Empty<string>()),
+            // T-087 Round 3: last-resort guard for an unregistered clone (ActionData::GetProjectileData, RVA 05B8EE80).
+            new(Q + "ActionData", "GetProjectileData", Q + "ProjectileData", new[] { Q + "Frame", Q + "EntityRef", Q + "ActionProjectileEvent" }),
         };
     }
 }

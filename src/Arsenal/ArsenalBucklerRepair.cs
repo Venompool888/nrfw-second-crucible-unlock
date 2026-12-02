@@ -44,11 +44,18 @@ namespace Arsenal
         {
             internal ulong OwnerRaw;
             internal bool VisualBuilt;
+            internal bool CountedHandShield;
             internal GameObject VisualHost;
             internal readonly List<MeshRenderer> HiddenPhysicalRenderers = new();
             internal Quaternion BaseAlignRotation = Quaternion.identity;
             internal float SpinAngleDeg;
         }
+
+        // T-087 Round 3: per InstanceDataStorage pointer, true = clone registered in the native
+        // EntityData slot and the boomerang event attached; false = degraded (event removed).
+        private static readonly Dictionary<IntPtr, bool> StorageReady = new();
+        private static int _guardLogs;
+        internal static volatile bool BoomerangEnabled = true;
 
         private static readonly Dictionary<ulong, BoomerangSimState> SimStates = new();
         private static readonly Dictionary<IntPtr, ulong> ShieldOwnerByView = new();
@@ -65,6 +72,7 @@ namespace Arsenal
             ActiveFlyingCountByOwner.Clear();
             HiddenDeadlineByOwner.Clear();
             ActiveBoomerangViews.Clear();
+            lock (StorageReady) StorageReady.Clear();
             _projectileIdx = -1;
             _transformIdx = -1;
         }
@@ -124,22 +132,166 @@ namespace Arsenal
                 Type.EmptyTypes, typeof(void),
                 nameof(BeforeProjectileViewCleanup), null);
 
+            PatchMethod(harmony, typeof(ActionData), "GetProjectileData",
+                new[] { typeof(Frame), typeof(EntityRef), typeof(ActionProjectileEvent) }, typeof(ProjectileData),
+                null, nameof(AfterGetProjectileData));
+
             _hooksInstalled = true;
-            _log("buckler-boomerang hooks installed=12");
+            _log("buckler-boomerang hooks installed=" + ArsenalBucklerCatalog.BucklerHooks.Length);
+        }
+
+        // ---- T-087 Round 3: native storage registration (InitializeContentSystem.OnInit POSTFIX) ----
+        //
+        // Native InitializeContentSystem.ExportRandomAssets only exports static QDB assets into the
+        // InstanceDataStorageSystem slots; it never enumerates DynamicAssetDB. InstantiationAPI.Create
+        // resolves the spawned EntityData through InstanceDataStorageSystem.Resolve(EntityDataId), which
+        // throws InstanceDataLookupException on a miss. ActionSystem.UpdateActionLayerAction catches it
+        // before advancing the action clock, so an unregistered clone throws every tick until the native
+        // ProblemWatchDog quits the game (excavation session 2026-12-02 22:23). Register the clone here,
+        // read it back through the same native Resolve path, and fail closed by removing the
+        // ProjectileEvent when anything does not check out.
+        internal static void EnsureSimulationReady(Frame f)
+        {
+            if (f == null) return;
+            InstanceDataStorageSystem storage;
+            try { storage = f.InstanceDataStorage; }
+            catch (Exception e) { ReportError("buckler-storage", e); return; }
+            if (storage == null) return;
+
+            // New simulation session: boomerang phases keyed by entity raw must not leak from the previous one.
+            SimStates.Clear();
+
+            string reason = BoomerangEnabled ? "clone not in DynamicAssetDB" : "disabled by enable_buckler_boomerang=false";
+            bool ok = false;
+            try { ok = BoomerangEnabled && EnsureBucklerProjectileRegistered(f) && RegisterCloneInStorage(f, storage, out reason) && EnsureBoomerangEventAttached(f, out reason); }
+            catch (Exception e) { reason = e.GetType().Name + ": " + e.Message; ReportError("buckler-storage", e); }
+
+            if (!ok)
+            {
+                try { DetachBoomerangEvent(f, reason); }
+                catch (Exception e) { ReportError("buckler-detach", e); }
+            }
+            lock (StorageReady) StorageReady[storage.Pointer] = ok;
+            _log("buckler projectile " + ArsenalBucklerPolicy.ReadinessLabel(ok) + " storage=" + storage.Pointer +
+                 (ok ? "" : " reason=" + reason));
+        }
+
+        private static bool RegisterCloneInStorage(Frame f, InstanceDataStorageSystem storage, out string reason)
+        {
+            long id = ArsenalBucklerCatalog.BucklerThrowProjectileGuid;
+            var clone = f.DynamicAssetDB?.FindAsset(MakeGuid(id))?.TryCast<ProjectileData>();
+            if (clone == null || clone.Guid.Value != id) { reason = "clone missing from DynamicAssetDB"; return false; }
+
+            var slot = storage.m_storageEntityData;
+            var lookup = slot?.m_lookup;
+            var list = slot?.m_storage;
+            if (lookup == null || list == null) { reason = "EntityData slot unavailable"; return false; }
+
+            // OnInit swallows native Initialize failures; require proof the static export ran.
+            bool templateExported = lookup.ContainsKey(ArsenalBucklerCatalog.ThrowAxeProjectileTemplateGuid);
+            bool present = lookup.TryGetValue(id, out int idx);
+            var action = ArsenalBucklerPolicy.DecideRegistration(templateExported, present);
+            if (action == BucklerRegistrationAction.Fail) { reason = "native EntityData export missing (template not in storage)"; return false; }
+            if (action == BucklerRegistrationAction.Add)
+            {
+                EntityData asEntityData = clone; // typed local selects Add(EntityData); native insert throws on duplicates
+                var added = storage.Add(asEntityData);
+                if (!lookup.TryGetValue(id, out idx) || idx != added.m_index) { reason = "Add readback mismatch"; return false; }
+            }
+
+            if (!ArsenalBucklerPolicy.IsValidStorageIndex(idx, list.Count)) { reason = "storage index out of range " + idx + "/" + list.Count; return false; }
+            var stored = list[idx - 1];
+            if (stored == null || stored.Pointer != clone.Pointer) { reason = "foreign object under clone GUID"; return false; }
+
+            // Same lookup InstantiationAPI.Create performs.
+            var viaNative = storage.Resolve(new EntityDataId { InternalId = id }).Get(f);
+            if (viaNative == null || viaNative.Pointer != clone.Pointer) { reason = "native Resolve readback mismatch"; return false; }
+
+            long viewData = clone.ViewData.Id.Value;
+            _log("buckler EntityData registered index=" + idx + " added=" + (action == BucklerRegistrationAction.Add) +
+                 " viewData=" + viewData + (viewData == ArsenalBucklerCatalog.ThrowAxeViewDataGuid ? "" : " (UNEXPECTED)"));
+            reason = "";
+            return true;
+        }
+
+        private static bool EnsureBoomerangEventAttached(Frame f, out string reason)
+        {
+            var td = ResolveAsset<ActionData>(f, ArsenalBucklerCatalog.ShieldThrowActionGuid)?.TimelineData;
+            var events = td?.ProjectileEvents;
+            if (events == null) { reason = "shield_throw TimelineData missing"; return false; }
+            if (CountBoomerangEvents(events) == 1 && events.Count == 1) { reason = ""; return true; }
+            // A previous session may have detached it, or a reused storage address skipped the prefix.
+            int n = RebuildProjectileEvents(td, ArsenalBucklerCatalog.ThrowReleaseFrame);
+            if (n != 1 || CountBoomerangEvents(events) != 1) { reason = "ProjectileEvent rebuild failed"; return false; }
+            _log("buckler shield_throw ProjectileEvent re-attached");
+            reason = "";
+            return true;
+        }
+
+        private static int CountBoomerangEvents(Il2CppSystem.Collections.Generic.List<ActionProjectileEvent> events)
+        {
+            int n = 0;
+            for (int i = 0; i < events.Count; ++i)
+            {
+                var e = events[i];
+                if (e != null && e.OverrideProjectile.Id.Value == ArsenalBucklerCatalog.BucklerThrowProjectileGuid) ++n;
+            }
+            return n;
+        }
+
+        private static void DetachBoomerangEvent(Frame f, string reason)
+        {
+            var td = ResolveAsset<ActionData>(f, ArsenalBucklerCatalog.ShieldThrowActionGuid)?.TimelineData;
+            td?.ProjectileEvents?.Clear();
+            _log("WARN buckler projectile NOT ready (" + reason + "); shield_throw ProjectileEvents removed, throw plays as animation only");
+        }
+
+        // Hook 13 (last resort). Read-only: never adds to storage, never creates assets, never skips the
+        // native method. Only acts on our clone GUID; substitutes the natively registered throwAxe data when
+        // the clone is not registered for this storage, so Spawn and Release complete instead of throwing
+        // every tick.
+        private static void AfterGetProjectileData(Frame __0, ActionProjectileEvent __2, ref ProjectileData __result)
+        {
+            try
+            {
+                if (__0 == null || __2 == null ||
+                    __2.OverrideProjectile.Id.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
+                    return;
+
+                var storage = __0.InstanceDataStorage;
+                bool known = false, ready = false;
+                if (storage != null)
+                {
+                    // Only the OnInit postfix publishes readiness; this hook may also run on the main thread
+                    // (BowAttackView.UpdateAimLine), so it never writes the cache.
+                    lock (StorageReady) known = StorageReady.TryGetValue(storage.Pointer, out ready);
+                    if (!known)
+                        ready = storage.m_storageEntityData?.m_lookup?.ContainsKey(ArsenalBucklerCatalog.BucklerThrowProjectileGuid) == true;
+                }
+                if (!ArsenalBucklerPolicy.NeedsFallback(ready, __result != null)) return;
+
+                var fallback = ResolveAsset<ProjectileData>(__0, ArsenalBucklerCatalog.ThrowAxeProjectileTemplateGuid);
+                if (fallback != null) __result = fallback;
+                if (System.Threading.Interlocked.Increment(ref _guardLogs) <= 5)
+                    _log("WARN buckler guard fallback applied=" + (fallback != null) + " known=" + known);
+            }
+            catch (Exception e) { ReportError("buckler-guard", e); }
         }
 
         internal static void RepairBucklerAndThrowRunes(Frame f)
         {
             if (f == null) return;
 
-            bool projReady = EnsureBucklerProjectileRegistered(f);
+            bool projReady = BoomerangEnabled && EnsureBucklerProjectileRegistered(f);
             int fixedCount = 0;
             foreach (var spec in ArsenalBucklerCatalog.ShieldActionFixes)
             {
                 if (RepairShieldAction(f, spec, projReady))
                     ++fixedCount;
             }
-            _log("buckler-throw repair projReady=" + projReady +
+            // projReady here only means "clone is in DynamicAssetDB"; native storage registration and the
+            // final SIM READY / DEGRADED verdict come from EnsureSimulationReady in the OnInit postfix.
+            _log("buckler-throw repair cloneInDynamicDb=" + projReady +
                  " actions=" + fixedCount + "/" + ArsenalBucklerCatalog.ShieldActionFixes.Length);
         }
 
@@ -276,8 +428,11 @@ namespace Arsenal
 
             int colliderCount = RebuildWeaponColliders(td, anim, spec, totalDuration);
             int projCount = 0;
-            if (spec.AddBoomerangProjectile && projReady)
-                projCount = RebuildProjectileEvents(td, spec.ProjectileReleaseFrame);
+            // Round 3: never attach the boomerang event here. EnsureSimulationReady (OnInit postfix) attaches it
+            // only after the clone is verified in the native EntityData storage, so "event present" always
+            // implies "spawnable"; until then the throw is animation-only (the live-safe pre-T-087 state).
+            if (spec.AddBoomerangProjectile)
+                td.ProjectileEvents?.Clear();
 
             _log("repaired " + spec.Key +
                  " frames=" + spec.TotalFrames +
@@ -440,12 +595,16 @@ namespace Arsenal
 
         private static bool BeforeUpdateReleasedProjectile(ProjectileData __instance, Frame __0, EntityRef __1, FP __2)
         {
-            if (__instance == null || __0 == null || !__1.IsValid ||
-                __instance.Guid.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
-                return true;
-
+            // Native UpdateReleasedProjectile itself ends with StopProjectile (05B4FF46) and returns, so
+            // "stop, then skip the original" mirrors the native terminal branch. Once a stop was attempted the
+            // original must not run for this call, even if the stop threw.
+            bool stopAttempted = false;
             try
             {
+                if (__instance == null || __0 == null || !__1.IsValid ||
+                    __instance.Guid.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
+                    return true;
+
                 EnsureComponentIndices();
                 if (_projectileIdx <= 0 || _transformIdx <= 0 ||
                     !__0.Has(__1, _projectileIdx) || !__0.Has(__1, _transformIdx))
@@ -468,6 +627,7 @@ namespace Arsenal
 
                 if (state.Caught)
                 {
+                    stopAttempted = true;
                     __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
                     return false;
                 }
@@ -476,6 +636,7 @@ namespace Arsenal
                 if (curTimeRaw >= maxRaw)
                 {
                     state.Caught = true;
+                    stopAttempted = true;
                     __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
                     return false;
                 }
@@ -495,6 +656,7 @@ namespace Arsenal
                 if (!TryGetOwnerChestPosition(__0, proj->InstigatorRef, out var targetPos))
                 {
                     state.Caught = true;
+                    stopAttempted = true;
                     __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
                     return false;
                 }
@@ -503,6 +665,7 @@ namespace Arsenal
                         ArsenalBucklerCatalog.BoomerangCatchRadius, out var retVel))
                 {
                     state.Caught = true;
+                    stopAttempted = true;
                     __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
                     return false;
                 }
@@ -511,17 +674,17 @@ namespace Arsenal
             }
             catch (Exception e) { ReportError("boomerang-sim", e); }
 
-            return true;
+            return !stopAttempted;
         }
 
         private static void AfterShouldMissileStop(ProjectileData __instance, Frame __0, EntityRef __1, ref bool __result)
         {
-            if (__instance == null || __0 == null || !__1.IsValid ||
-                __instance.Guid.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
-                return;
-
             try
             {
+                if (__instance == null || __0 == null || !__1.IsValid ||
+                    __instance.Guid.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
+                    return;
+
                 EnsureComponentIndices();
                 if (_projectileIdx <= 0 || _transformIdx <= 0 ||
                     !__0.Has(__1, _projectileIdx) || !__0.Has(__1, _transformIdx))
@@ -695,9 +858,14 @@ namespace Arsenal
 
         private static void AfterProjectileViewOnBound(ProjectileView __instance, Frame __0, EntityRef __1)
         {
-            if (__instance == null || __0 == null || !__1.IsValid) return;
             try
             {
+                if (__instance == null) return;
+                // A pooled view can be re-bound (e.g. to a regular throwing axe) without our cleanup having run:
+                // restore it first so no shield mesh or hidden axe renderer carries over.
+                if (ActiveBoomerangViews.ContainsKey(__instance.Pointer)) CleanupBoomerangVisual(__instance);
+                if (__0 == null || !__1.IsValid) return;
+
                 EnsureComponentIndices();
                 if (_projectileIdx <= 0 || !__0.Has(__1, _projectileIdx)) return;
 
@@ -816,6 +984,7 @@ namespace Arsenal
                 : (sz.z <= sz.y && sz.z <= sz.x ? Quaternion.Euler(90.0f, 0.0f, 0.0f) : Quaternion.identity);
 
             var spinHost = new GameObject("NRFW_BoomerangShieldSpin");
+            state.VisualHost = spinHost; // owned from creation so cleanup always destroys it
             spinHost.transform.parent = view.transform;
             spinHost.transform.localPosition = Vector3.zero;
             spinHost.transform.localRotation = flatAlign;
@@ -836,11 +1005,11 @@ namespace Arsenal
                     dstMr.sharedMaterials = primaryMats;
             }
 
-            state.VisualHost = spinHost;
             state.BaseAlignRotation = flatAlign;
 
             ActiveFlyingCountByOwner.TryGetValue(state.OwnerRaw, out int count);
             ActiveFlyingCountByOwner[state.OwnerRaw] = count + 1;
+            state.CountedHandShield = true;
             HiddenDeadlineByOwner[state.OwnerRaw] = UnityEngine.Time.unscaledTime + (float)ArsenalBucklerCatalog.BoomerangLifetimeSeconds + 0.35f;
             if (shieldGo.activeSelf) shieldGo.SetActive(false);
         }
@@ -850,21 +1019,29 @@ namespace Arsenal
             if (!ActiveBoomerangViews.TryGetValue(view.Pointer, out var state)) return;
             ActiveBoomerangViews.Remove(view.Pointer);
 
-            if (state.VisualHost != null)
+            // Each step isolated so one failure never leaves the pooled view or the hand shield half-restored.
+            try
             {
-                UnityObject.Destroy(state.VisualHost);
-                state.VisualHost = null;
+                if (state.VisualHost != null) UnityObject.Destroy(state.VisualHost);
             }
+            catch (Exception e) { ReportError("proj-view-cleanup-host", e); }
+            state.VisualHost = null;
 
             for (int i = 0; i < state.HiddenPhysicalRenderers.Count; ++i)
             {
-                var mr = state.HiddenPhysicalRenderers[i];
-                if (mr != null) mr.enabled = true;
+                try
+                {
+                    var mr = state.HiddenPhysicalRenderers[i];
+                    if (mr != null) mr.enabled = true;
+                }
+                catch (Exception e) { ReportError("proj-view-cleanup-renderer", e); }
             }
             state.HiddenPhysicalRenderers.Clear();
 
-            if (state.OwnerRaw != 0 && state.VisualBuilt)
+            // Only undo what AttachShieldSpinVisual actually counted (it can return early before hiding).
+            if (state.OwnerRaw != 0 && state.CountedHandShield)
             {
+                state.CountedHandShield = false;
                 if (ActiveFlyingCountByOwner.TryGetValue(state.OwnerRaw, out int count) && count > 1)
                 {
                     ActiveFlyingCountByOwner[state.OwnerRaw] = count - 1;

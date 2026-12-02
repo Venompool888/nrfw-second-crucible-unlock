@@ -76,6 +76,8 @@ namespace Arsenal
             var category = MelonPreferences.CreateCategory("NRFWArsenal", "NRFW Arsenal");
             bool enableShieldRunes = category.CreateEntry("enable_shield_runes", true,
                 description: "Enable 11 shield-exclusive runes on matching shields (blocks bows) and stock them at Eleanor.").Value;
+            ArsenalBucklerRepair.BoomerangEnabled = category.CreateEntry("enable_buckler_boomerang", true,
+                description: "Light-shield throw launches the spinning boomerang projectile (T-087). False: the throw plays as animation only.").Value;
             bool shieldRunesAnyShield = category.CreateEntry("shield_runes_any_shield", false,
                 description: "False: match Light/Medium/Great shield tier strictly. True: allow any shield rune on any shield.").Value;
             bool enablePlugRunes = category.CreateEntry("enable_plug_and_play_runes", true,
@@ -228,6 +230,10 @@ namespace Arsenal
         private static void AfterContentInit(Frame __0)
         {
             if (!_enabled || __0 == null) return;
+            // T-087 Round 3: register the buckler projectile clone in the native EntityData slot (or remove
+            // the throw's ProjectileEvent) on EVERY OnInit, before the per-storage gate and with its own
+            // error isolation, so nothing below can skip it.
+            if (_config.EnableShieldRunes) ArsenalBucklerRepair.EnsureSimulationReady(__0);
             try
             {
                 var storage = __0.InstanceDataStorage;
