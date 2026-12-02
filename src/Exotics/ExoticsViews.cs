@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
@@ -31,6 +32,10 @@ namespace NRFWExotics
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
+        private static bool _jawGutterSpinSuppressedLogged;
+        private static long _jawGutterLbDownSinceMs;
+        private static bool _jawGutterOtherPressed;
+        private static int _jawGutterTapLogs;
 
         private sealed class PipeViewRecord
         {
@@ -126,8 +131,12 @@ namespace NRFWExotics
 
                     if (session.PlagueWhipArmamentReady && !session.PlagueWhipArmamentViewMapped)
                     {
-                        TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
-                            "plagueWhip", () => session.PlagueWhipArmamentViewMapped = true);
+                        if (!TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.CoiledDawnArmamentGuid,
+                                "plagueWhip(coiledDawn)", () => session.PlagueWhipArmamentViewMapped = true))
+                        {
+                            TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
+                                "plagueWhip(fallback)", () => session.PlagueWhipArmamentViewMapped = true);
+                        }
                     }
                 }
                 else if (session != null && session.Pipes.Count > 0 && !session.ViewContextWaitLogged)
@@ -222,15 +231,15 @@ namespace NRFWExotics
             }
         }
 
-        private static void TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, Action onMapped)
+        private static bool TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, Action onMapped)
         {
             var viewFrame = ViewFrame.Active;
-            if (viewFrame == null || viewFrame.IsDisposed) return;
+            if (viewFrame == null || viewFrame.IsDisposed) return false;
             var viewsLookup = viewFrame.ArmamentViews.Item1?.ViewsLookup;
-            if (viewsLookup == null) return;
+            if (viewsLookup == null) return false;
 
             var templateRef = new AssetRefArmamentData { Id = MakeGuid(templateArmGuid) };
-            if (!viewsLookup.TryGetValue(templateRef, out var templateView) || templateView == null) return;
+            if (!viewsLookup.TryGetValue(templateRef, out var templateView) || templateView == null) return false;
 
             var targetRef = new AssetRefArmamentData { Id = MakeGuid(targetArmGuid) };
             if (!viewsLookup.ContainsKey(targetRef))
@@ -238,6 +247,7 @@ namespace NRFWExotics
 
             onMapped();
             Write(label + " ARMAMENT-VIEW mapped");
+            return true;
         }
 
         private static void EnsurePlagueWhipView(RuntimeAssetResolutionContext ctx)
@@ -483,6 +493,98 @@ namespace NRFWExotics
                 }
             }
             catch (Exception e) { ReportError("GetDescription", e); }
+        }
+
+        // Prevent HeroPlagueWhipView.OnUpdate from applying lassoBlockLoop spin postprocess to jawGutterView.
+        private static bool BeforeHeroPlagueWhipOnUpdate(HeroPlagueWhipView __instance)
+        {
+            if (!_enabled || !_config.EnableExoticWeapons || __instance == null) return true;
+            try
+            {
+                if (!ExoticsPolicy.IsJawGutterViewObjectName(__instance.name)) return true;
+                if (!_jawGutterSpinSuppressedLogged)
+                {
+                    _jawGutterSpinSuppressedLogged = true;
+                    Write("module-A jawGutter lassoBlockLoop suppressed on HeroPlagueWhipView");
+                }
+                return false;
+            }
+            catch (Exception e)
+            {
+                ReportError("jawGutter-view", e);
+                return true;
+            }
+        }
+
+        // Quick LB tap (released within JawGutterTapMaxHoldMs without modifier face-button combos)
+        // triggers OffhandAttack1 (katarAttackA1) while preserving hold-LB blocking & LB+X/Y specials.
+        private static void AfterLocalInput(QuantumLocalInputSource __instance, Frame __0)
+        {
+            if (!_enabled || !_config.EnableExoticWeapons || __instance == null || __0 == null) return;
+            try
+            {
+                var revised = __instance.m_revisedInput;
+                if (revised == null) return;
+                var input = __instance.m_input;
+                bool gameplay = input.GameplayInputSent && !revised.CinematicLock &&
+                    !__instance.m_cancellingMenu && __instance.m_menuBuffer <= 0;
+                bool lb = revised.GetButton(RevisedInputActions.Default_Block, true);
+                if (!gameplay)
+                {
+                    _jawGutterLbDownSinceMs = 0;
+                    _jawGutterOtherPressed = false;
+                    return;
+                }
+
+                var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
+                var item = hero.IsValid ? EquipmentAPI.GetEquippedOffhand(__0, hero) : default;
+                var armament = item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__0, item) : null;
+                long armGuid = armament?.Id.Value ?? 0;
+                if (armGuid != ExoticsPolicy.JawGutterArmamentGuid)
+                {
+                    _jawGutterLbDownSinceMs = 0;
+                    _jawGutterOtherPressed = false;
+                    return;
+                }
+
+                long now = Environment.TickCount64;
+                if (lb)
+                {
+                    if (_jawGutterLbDownSinceMs == 0)
+                    {
+                        _jawGutterLbDownSinceMs = now;
+                        _jawGutterOtherPressed = false;
+                    }
+                    if ((int)input.Modifiers != 0 ||
+                        input.Attack._frameDown > input.Attack._frameUp ||
+                        revised.GetButton(RevisedInputActions.Default_SpecialAttack, true))
+                    {
+                        _jawGutterOtherPressed = true;
+                    }
+                    return;
+                }
+
+                long downSince = _jawGutterLbDownSinceMs;
+                bool otherPressed = _jawGutterOtherPressed;
+                _jawGutterLbDownSinceMs = 0;
+                _jawGutterOtherPressed = false;
+                if (downSince <= 0) return;
+
+                long elapsed = now - downSince;
+                if (!ExoticsPolicy.ShouldTriggerJawGutterTap(armGuid, gameplay, lb, elapsed, otherPressed))
+                    return;
+
+                input.Offhand = true;
+                input.Attack = true;
+                input.Modifiers = (InputModifier)ExoticsPolicy.JawGutterTapModifiers((int)input.Modifiers);
+                __instance.m_input = input;
+                if (_jawGutterTapLogs < 5)
+                {
+                    ++_jawGutterTapLogs;
+                    Write("module-A jawGutter tap-LB routed offhandAttack1 holdMs=" + elapsed);
+                }
+            }
+            catch (Exception e) { ReportError("jawGutter-input", e); }
         }
     }
 }

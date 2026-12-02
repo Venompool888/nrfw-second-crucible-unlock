@@ -126,7 +126,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 6, "6 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 8, "8 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -148,6 +148,10 @@ var expectedEnums = new[]
     (Q + "WeaponType", "Pipe", ExoticsPolicy.WeaponTypePipe),
     (Q + "DamageSchool", "Cold", ExoticsPolicy.DamageSchoolCold),
     (Q + "DamageSchool", "Plague", ExoticsPolicy.DamageSchoolPlague),
+    (Q + "DamageSchool", "Physical", ExoticsPolicy.DamageSchoolPhysical),
+    (Q + "DamageVisualType", "SlashLight", ExoticsPolicy.DamageVisualSlashLight),
+    (Q + "DamageVisualType", "Unarmed", ExoticsPolicy.DamageVisualUnarmed),
+    (Q + "InputModifier", "OffHandAttack1", ExoticsPolicy.InputModifierOffhandAttack1),
     (Q + "AttributeMask", "Strength", ExoticsPolicy.AttrStrength),
     (Q + "AttributeMask", "Dexterity", ExoticsPolicy.AttrDexterity),
     (Q + "AttributeMask", "Faith", ExoticsPolicy.AttrFaith),
@@ -231,6 +235,8 @@ var expectedCalls = new[]
     (Q + "ArmamentSystem", "TryGetArmamentRef", "System.Boolean", false, new[] { Q + "AssetRefWeaponStaticData", Q + "RuntimeArmamentRef&" }),
     (Q + "WeaponStaticData", "set_Block", "Void", false, new[] { Q + "AssetRefWeaponBlockData" }),
     (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
+    (Q + "WeaponStaticData", "set_DefaultDamageVisualType", "Void", false, new[] { Q + "DamageVisualType" }),
+    (Q + "WeaponStaticData", "set_DamageSchool", "Void", false, new[] { Q + "DamageSchool" }),
     (Q + "RuntimeArmament", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
     (Q + "HeroRuneData", "set_Actions", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
     (Q + "RuneData", "set_Actions", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
@@ -303,7 +309,7 @@ using (var ppe = new PEReader(ps))
     Check(hasInfoVersion, $"AssemblyInformationalVersion starts with {ExoticsPolicy.Version}");
     Check(harmonyAttrCount == 0, "no un-audited [HarmonyPatch] attributes (all hooks use PatchPrefix/PatchPostfix)");
 
-    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (5 sim patches on 4 targets + 2 deferred text patches = 7)
+    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (7 sim/view/input patches on 6 targets + 2 deferred text patches = 9)
     int patchHelperCalls = 0;
     foreach (var th in pr.TypeDefinitions)
     {
@@ -333,7 +339,7 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 7, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 7 (5 sim + 2 text across 6 hook targets)");
+    Check(patchHelperCalls == 9, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 9 (7 sim/view/input + 2 text across 8 hook targets)");
 
     var resources = pr.ManifestResources.Select(h => pr.GetString(pr.GetManifestResource(h).Name)).ToHashSet(StringComparer.Ordinal);
     foreach (var pipe in ExoticsPolicy.CustomPipes)

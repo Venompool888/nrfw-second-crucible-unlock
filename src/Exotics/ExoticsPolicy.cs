@@ -102,7 +102,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.0-t082.1";
+        internal const string Version = "0.1.0-t082.2";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -142,6 +142,13 @@ namespace NRFWExotics
 
         internal const int DamageSchoolCold = 5;
         internal const int DamageSchoolPlague = 7;
+        internal const int DamageSchoolPhysical = 9;
+
+        internal const int DamageVisualSlashLight = 2;
+        internal const int DamageVisualUnarmed = 6;
+
+        internal const int InputModifierOffhandAttack1 = 2048;
+        internal const int JawGutterTapMaxHoldMs = 180;
 
         internal const int AttrStrength = 4;
         internal const int AttrDexterity = 8;
@@ -198,6 +205,9 @@ namespace NRFWExotics
         internal const long WakizashisActionsGuid = 1915619474133158127L;
         internal const long BloodRustedSwordItemGuid = 231897934933291761L;
         internal const long BloodRustedSwordArmamentGuid = 2186038249459830461L;
+        internal const long CoiledDawnArmamentGuid = 1839859190086992184L;
+        internal const long KatarAttackA1ActionGuid = 2784590112023155752L;
+        internal const long KatarAttackD1ActionGuid = 3394767443495230959L;
         internal const long PlagueSweepActionGuid = 4213524548969913111L;
         internal const long PlagueWhirlActionGuid = 2622455281510889382L;
         internal const long PlagueStrikeActionGuid = 573465965040642173L;
@@ -392,10 +402,10 @@ namespace NRFWExotics
         // ---- Localized text overrides for unnamed prototype spells & fallback exotic items ----
         internal static readonly TextOverrideSpec[] TextOverrides =
         {
-            new(JawGutterItemGuid, "jawGutter", ExoticsModule.ExoticWeapons, false,
+            new(JawGutterItemGuid, "jawGutter", ExoticsModule.ExoticWeapons, true,
                 "下颌钩", "Jaw Gutter",
-                "挂于副手的畸变钩爪，支持格挡与招架反击，并可施放疾步突刺与瘟疫冲击波。",
-                "A grotesque hooked offhand capable of blocking, parrying, lunge strikes, and plague wave bursts."),
+                "挂于副手的畸变钩爪：轻按 LB 快速钩爪突刺，LB+X/Y 施放零专注勾爪连击，长按 LB 格挡，LT 招架反击。",
+                "A hooked offhand claw: tap LB for a quick hook lunge, press LB+X/Y for zero-focus claw combos, hold LB to block, or LT to parry."),
             new(FrigidSkullItemGuid, "frigidSkull", ExoticsModule.ExoticWeapons, false,
                 "寒冰头骨", "Frigid Skull",
                 "凝结霜寒魔力的副手法球，可施放寒冰气矛与冰镖。",
@@ -495,6 +505,12 @@ namespace NRFWExotics
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
             new ExoticHookSpec(
                 "Il2CppQuantum.EndOfFrameSystem", "Update", "Void",
+                new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnUpdate", "Void",
+                new[] { "System.Single" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.QuantumLocalInputSource", "UpdateRInputQuantumInput", "Void",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
             new ExoticHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
@@ -687,5 +703,25 @@ namespace NRFWExotics
             }
             return false;
         }
+
+        internal static bool IsJawGutterViewObjectName(string objectName) =>
+            !string.IsNullOrEmpty(objectName) &&
+            objectName.IndexOf("jawGutter", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        internal static bool ShouldTriggerJawGutterTap(
+            long offhandArmamentGuid,
+            bool gameplay,
+            bool lbDown,
+            long elapsedHoldMs,
+            bool otherActionPressed) =>
+            offhandArmamentGuid == JawGutterArmamentGuid &&
+            gameplay &&
+            !lbDown &&
+            elapsedHoldMs >= 0 &&
+            elapsedHoldMs <= JawGutterTapMaxHoldMs &&
+            !otherActionPressed;
+
+        internal static int JawGutterTapModifiers(int original) =>
+            (original & ~(0x0f | 0x7800 | 0x20000 | 0x40000000 | 0x0f000000)) | InputModifierOffhandAttack1;
     }
 }

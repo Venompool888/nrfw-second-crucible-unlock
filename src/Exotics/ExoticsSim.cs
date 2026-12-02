@@ -211,17 +211,18 @@ namespace NRFWExotics
             weapon.AllowOffhandSpecials = true;
             weapon.Block = new AssetRefWeaponBlockData { Id = MakeGuid(ExoticsPolicy.LightShieldBlockDataGuid) };
             weapon.WeaponCollider = new AssetRefWeaponColliderData { Id = MakeGuid(ExoticsPolicy.ClawColliderDataGuid) };
+            weapon.DefaultDamageVisualType = (DamageVisualType)ExoticsPolicy.DamageVisualSlashLight;
 
             var actions = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.JawGutterActionsGuid);
             if (actions?.SelectionData != null)
             {
-                // Replace empty/stripped tentacle-spawn stubs with real working claw lunge + plague wave specials & self-contained parry.
+                // Replace empty/stripped tentacle-spawn stubs with 0-Focus left+right claw/hook combos & self-contained parry.
                 SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Specials,
-                    new[] { ExoticsPolicy.RecoilStrikeActionGuid, ExoticsPolicy.PlagueRetchActionGuid }, "jawGutter.Specials");
+                    new[] { ExoticsPolicy.KatarAttackA1ActionGuid, ExoticsPolicy.KatarAttackD1ActionGuid }, "jawGutter.Specials");
                 SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Parries,
                     new[] { ExoticsPolicy.OneHandSharedParryActionGuid }, "jawGutter.Parries");
             }
-            Write("module-A jawGutter patched block=lightShield parry=oneHandShared specials=recoilStrike+plagueRetch actions=" + (actions != null));
+            Write("module-A jawGutter patched block=lightShield parry=oneHandShared specials=katarAttackA1+katarAttackD1 actions=" + (actions != null));
         }
 
         // ---- Module A2: Frigid Skull (1861471745139984486) ------------------------------------
@@ -336,14 +337,15 @@ namespace NRFWExotics
             itemType.WeaponType = (WeaponType)ExoticsPolicy.WeaponTypeWhip;
             weapon.ItemType = itemType;
             weapon.HandType = (HandType)ExoticsPolicy.HandTypeOneHandedMelee;
-            weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolPlague;
+            weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolPhysical;
+            weapon.DefaultDamageVisualType = (DamageVisualType)ExoticsPolicy.DamageVisualSlashLight;
             weapon.BaseAttributes = (AttributeMask)ExoticsPolicy.AttrDexterity;
             weapon.AllowOffhandSpecials = true;
 
             var sweep = Asset<ActionData>(f, ExoticsPolicy.PlagueSweepActionGuid);
             PatchActionFocusCost(sweep, 25, "plagueSweep");
 
-            Write("module-A plagueWhip prefix patched class=33 wtype=36 hand=1 school=Plague");
+            Write("module-A plagueWhip prefix patched class=33 wtype=36 hand=1 school=Physical visual=SlashLight");
         }
 
         private static bool TryRegisterPlagueWhipArmament(Frame f, InstanceDataStorageSystem storage)

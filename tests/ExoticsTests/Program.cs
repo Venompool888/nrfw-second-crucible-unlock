@@ -46,6 +46,7 @@ internal static class Program
         TestOrbCompatibilityAndTextOverrides();
         TestFixedPointBounds();
         TestHealAuraRuneCollisionGuard();
+        TestJawGutterAndPlagueWhipRound2();
 
         Console.WriteLine(_failed == 0
             ? $"ALL PASS (ExoticsTests: {_passed}/{_passed})"
@@ -55,14 +56,14 @@ internal static class Program
 
     private static void TestVersionAndCounts()
     {
-        Check(ExoticsPolicy.Version == "0.1.0-t082.1", "version == 0.1.0-t082.1");
+        Check(ExoticsPolicy.Version == "0.1.0-t082.2", "version == 0.1.0-t082.2");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 6, "6 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 8, "8 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
@@ -355,8 +356,9 @@ internal static class Program
               pEn == "Stolen Wisdom Pipe", "pipe En name resolves");
         Check(ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.PrototypeSpells[0].RuneItemGuid, zhCfg, out string sZh, out _, out bool sAlways) &&
               sZh == "烈焰延迟爆裂" && sAlways, "prototype spell Zh name resolves with AlwaysOverride=true");
-        Check(ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.JawGutterItemGuid, zhCfg, out string jZh, out _, out bool jAlways) &&
-              jZh == "下颌钩" && !jAlways, "shipped jawGutter fallback text has AlwaysOverride=false");
+        Check(ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.JawGutterItemGuid, zhCfg, out string jZh, out string jDescZh, out bool jAlways) &&
+              jZh == "下颌钩" && jAlways && jDescZh.Contains("LB", StringComparison.Ordinal),
+            "jawGutter Zh text explains LB tap/hold controls with AlwaysOverride=true");
         Check(!ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.PrototypeSpells[0].RuneItemGuid, zhCfg with { EnablePrototypeSpells = false }, out _, out _, out _),
             "disabled prototype spells module suppresses text override");
         Check(!ExoticsPolicy.TryGetTextOverride(123456789L, zhCfg, out _, out _, out _), "unknown GUID returns false");
@@ -399,5 +401,39 @@ internal static class Program
 
         Check(!ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(ExoticsPolicy.HealAuraRuneGuid,
             new[] { ExoticsPolicy.HealAuraActionGuid }), "preserves HealAura action on released healAura rune");
+    }
+
+    private static void TestJawGutterAndPlagueWhipRound2()
+    {
+        Check(ExoticsPolicy.DamageSchoolPhysical == 9, "DamageSchoolPhysical == 9");
+        Check(ExoticsPolicy.DamageVisualSlashLight == 2, "DamageVisualSlashLight == 2");
+        Check(ExoticsPolicy.CoiledDawnArmamentGuid == 1839859190086992184L, "CoiledDawnArmamentGuid matches wakizashis QDB");
+        Check(ExoticsPolicy.KatarAttackA1ActionGuid == 2784590112023155752L, "KatarAttackA1ActionGuid matches QDB");
+        Check(ExoticsPolicy.KatarAttackD1ActionGuid == 3394767443495230959L, "KatarAttackD1ActionGuid matches QDB");
+        Check(ExoticsPolicy.InputModifierOffhandAttack1 == 2048, "InputModifierOffhandAttack1 == 2048");
+
+        Check(ExoticsPolicy.IsJawGutterViewObjectName("jawGutterView(Clone)"), "detects jawGutterView(Clone)");
+        Check(ExoticsPolicy.IsJawGutterViewObjectName("jawGutterView"), "detects jawGutterView");
+        Check(!ExoticsPolicy.IsJawGutterViewObjectName("whipAView(Clone)"), "ignores whipAView");
+        Check(!ExoticsPolicy.IsJawGutterViewObjectName(null), "ignores null view name");
+
+        Check(ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: 90, otherActionPressed: false),
+            "triggers tap-LB on quick release with jawGutter equipped");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: true, elapsedHoldMs: 90, otherActionPressed: false),
+            "does not trigger while LB is still held");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: ExoticsPolicy.JawGutterTapMaxHoldMs + 1, otherActionPressed: false),
+            "does not trigger after long hold-LB block");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: 90, otherActionPressed: true),
+            "does not trigger if face/modifier action was pressed during LB hold");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: false, lbDown: false, elapsedHoldMs: 90, otherActionPressed: false),
+            "does not trigger outside gameplay");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.BloodRustedSwordArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: 90, otherActionPressed: false),
+            "does not trigger for unrelated armaments");
+
+        int routed = ExoticsPolicy.JawGutterTapModifiers(0x20000 | 0x04);
+        Check((routed & ExoticsPolicy.InputModifierOffhandAttack1) == ExoticsPolicy.InputModifierOffhandAttack1,
+            "JawGutterTapModifiers sets OffhandAttack1 bit");
+        Check((routed & (0x20000 | 0x04)) == 0,
+            "JawGutterTapModifiers clears conflicting modifier flags");
     }
 }
