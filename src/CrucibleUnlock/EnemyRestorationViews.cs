@@ -242,6 +242,23 @@ namespace CrucibleUnlock
             }
         }
 
+        internal static void KeepContext(IntPtr context)
+        {
+            var retired = new List<string>();
+            foreach (var load in RootLoads)
+                if (load.Value.Context.Pointer != context) retired.Add(load.Key);
+            foreach (var key in retired) RootLoads.Remove(key);
+            Owned.TryGetValue(context, out var current);
+            Owned.Clear();
+            if (current != null) Owned.Add(context, current);
+        }
+
+        internal static void StopWithoutUnityReads()
+        {
+            RootLoads.Clear();
+            Owned.Clear();
+        }
+
         private static AssetGuid Guid(EnemyRestorationProfile p) => new AssetGuid { Value = p.ViewGuid };
 
         private static bool TryReadRoot(RuntimeAssetResolutionContext ctx, PoolingSystem pool, PooledPrefabRef prefab, bool isGeneric, out GameObject root)

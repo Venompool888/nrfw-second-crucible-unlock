@@ -21,6 +21,8 @@ namespace CrucibleUnlock
         private static volatile bool _currentViewsReady;
         // View side only (T-043): set by a Unity view failure, read only by the view pump.
         private static volatile bool _viewsFailed;
+        private const int MaxViewFailures = 3;
+        private static int _viewFailures;
         private static IntPtr _readyViewManager;
         private static readonly object ViewSnapshotGate = new object();
         private static readonly Dictionary<IntPtr, SimulationViewSnapshot> ViewSnapshots = new Dictionary<IntPtr, SimulationViewSnapshot>();
@@ -54,7 +56,8 @@ namespace CrucibleUnlock
                     TrialRepairLog.Patch(owner, typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) },
                         typeof(EnemyRestorationRuntime), postfix: nameof(AfterSimulationInit));
                 TrialRepairLog.Patch(owner, typeof(Il2CppMoon.Playmode.InitializeQuantumAssetDatabase), "InitializeResourceManager",
-                    new[] { typeof(Il2CppMoon.TheLoop.ViewFrame) }, typeof(EnemyRestorationRuntime), prefix: nameof(BeforeResourceManagerReset));
+                    new[] { typeof(Il2CppMoon.TheLoop.ViewFrame) }, typeof(EnemyRestorationRuntime),
+                    prefix: nameof(BeforeResourceManagerReset), postfix: nameof(AfterResourceManagerReset));
                 EnemyRestorationActionHooks.Install(owner);
                 EnemyRestorationVoiceRepair.Install(owner);
                 _catalog = catalog;
@@ -201,14 +204,35 @@ namespace CrucibleUnlock
             _currentViewsReady=false;
             _readyViewManager=IntPtr.Zero;
             _lastReadyViewContext=IntPtr.Zero;
+            _viewsFailed = false;
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationActionViews.StopWithoutUnityReads();
             EnemyRestorationActionViewBridge.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
-            EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationFireVfx.Reset();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
+        }
+
+        private static void AfterResourceManagerReset(Il2CppMoon.TheLoop.ViewFrame __0)
+        {
+            if (!_enabled) return;
+            try
+            {
+                var ctx = __0?.AssetCtx?.TryCast<RuntimeAssetResolutionContext>();
+                var manager = ctx?.ResourceManager?.Pointer ?? IntPtr.Zero;
+                if (manager == IntPtr.Zero) return;
+                lock (ViewSnapshotGate)
+                {
+                    // The incoming simulation may already have published before the view reset.
+                    ViewSnapshots.TryGetValue(manager, out var incoming);
+                    ViewSnapshots.Clear();
+                    if (incoming != null) ViewSnapshots.Add(manager, incoming);
+                }
+                EnemyRestorationViews.KeepContext(ctx.Pointer);
+            }
+            catch (Exception error) { ReportViewWait(512, "resource manager reset cleanup: " + error.Message); }
         }
 
         private static void AfterSimulationInit(Frame __0)
@@ -230,7 +254,7 @@ namespace CrucibleUnlock
             // Official UpdateAsyncQuantumViewAssetLoading.Tick inlines the
             // resolver Update body, so a detour on that body has no live caller.
             // Melon OnUpdate supplies retries without relying on native inlining.
-            if (!_enabled || _viewsFailed) return;
+            if (!_enabled || _viewsFailed || Volatile.Read(ref _viewFailures) >= MaxViewFailures) return;
             try
             {
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
@@ -374,9 +398,11 @@ namespace CrucibleUnlock
             _viewsFailed = true;
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
-            if (Interlocked.Exchange(ref _reportedFailure, 1) == 0)
+            int failures = Interlocked.Increment(ref _viewFailures);
+            if (failures <= MaxViewFailures)
                 TrialRepairLog.Write("[enemy-restoration] VIEWS DISABLED during " + stage +
-                    " (presentation only; restored-enemy simulation registration stays enabled): " + error);
+                    " (presentation only; restored-enemy simulation registration stays enabled; failures=" + failures +
+                    "/" + MaxViewFailures + "): " + error);
         }
 
         private static void ReportViewWait(int state, string reason)
@@ -434,6 +460,7 @@ namespace CrucibleUnlock
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
             lock (ViewSnapshotGate) ViewSnapshots.Clear();
+            EnemyRestorationViews.StopWithoutUnityReads();
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationActionViews.StopWithoutUnityReads();
