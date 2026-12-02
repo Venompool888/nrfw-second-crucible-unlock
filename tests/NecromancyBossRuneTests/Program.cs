@@ -511,12 +511,8 @@ internal static class Program
             "T-118: new worlds retry rise simulation and sound after a runtime failure");
         string removeWrapper = MethodSource("BossRuneViews.cs", "void RemoveBossWrapper(");
         Check(removeWrapper.Contains("ctx.m_loadedWrappers.Remove(guid)") && removeWrapper.Contains("ctx.m_assetByGuid.Remove(guid)") &&
-              !removeWrapper.Contains("m_allAssets"),
-            "T-118: retire GUID lookups without shifting CrucibleUnlock's shared asset indices");
-        string registerListAsset = MethodSource("BossRuneViews.cs", "void RegisterBossListAsset(");
-        Check(Before(registerListAsset, "?.Pointer == slot.DataPointer", "assets[slot.Index] = data;") &&
-              Before(registerListAsset, "assets[slot.Index] = data;", "assets.Add(data);"),
-            "T-118: subsequent registrations reuse only their own still-present list slots");
+              Before(removeWrapper, "if (listed) ctx.m_allAssets.Remove(data);", "UnityObject.Destroy(wrapper);"),
+            "T-118: retiring a boss wrapper also removes its data from the shared list when listed");
         string retireViews = MethodSource("BossRuneViews.cs", "void RetireBossViews(");
         Check(new[] { "_bossOrderFailed", "_bossNameFailed", "_bossCodexViewFailed" }.All(flag => retireViews.Contains(flag + " = false;")),
             "T-118: retiring the boss views re-arms item sort, names and codex lookup for the next world");
