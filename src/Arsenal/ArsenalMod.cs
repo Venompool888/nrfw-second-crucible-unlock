@@ -130,6 +130,8 @@ namespace Arsenal
                     new[] { typeof(Frame), typeof(EntityRef), typeof(RuneData) }, nameof(AfterCompatibleByEntity), typeof(bool));
                 PatchPostfix(_simHarmony, typeof(RunesAPI.Weapon), "IsRuneCompatible",
                     new[] { typeof(Frame), typeof(WeaponComponent).MakePointerType(), typeof(HeroRuneData) }, nameof(AfterCompatibleByComponent), typeof(bool));
+                if (_config.EnableShieldRunes)
+                    ArsenalBucklerRepair.InstallHooks(_simHarmony, Write);
                 _enabled = true;
                 Write("installed " + ArsenalCatalog.Version + "; modules: shieldRunes=" + _config.EnableShieldRunes +
                       "(anyShield=" + _config.ShieldRunesAnyShield + ") plugRunes=" + _config.EnablePlugAndPlayRunes +
@@ -149,6 +151,7 @@ namespace Arsenal
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            ArsenalBucklerRepair.ResetRuntimeState();
             Flush();
         }
 
@@ -257,6 +260,7 @@ namespace Arsenal
             }
             Write("shield-runes prefix patched=" + ok + "/" + ArsenalCatalog.ShieldRunes.Length);
             ArsenalActionRepair.PatchGreatshieldActionTimelines(f);
+            ArsenalBucklerRepair.RepairBucklerAndThrowRunes(f);
         }
 
         private static void SyncShieldRuneData(Frame f)
