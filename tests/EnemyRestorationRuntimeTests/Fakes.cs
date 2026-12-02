@@ -89,6 +89,7 @@ namespace Il2CppQuantum
     class NpcData : AssetObject { public AssetRefEntityData EntityDataAssetRef { get; set; } public AssetRefControllerData ControllerDataAssetRef { get; set; } }
     class EntityViewData : AssetObject { }
     class EnemyWeaponData : AssetObject { }
+    class ActionData : AssetObject { }
     class DynamicAssetDatabase
     {
         public readonly Dictionary<long,AssetObject> Assets = new();
@@ -119,6 +120,13 @@ namespace CrucibleUnlock
                     backend.Frame.DynamicAssetDB.Assets.Add(p.ViewGuid, new EntityViewData { Guid = new() { Value = p.ViewGuid }, Path = p.Path("view") });
                 if (p.HasPrivateWeapon && !backend.Frame.DynamicAssetDB.Assets.ContainsKey(p.PrivateWeaponGuid))
                     backend.Frame.DynamicAssetDB.Assets.Add(p.PrivateWeaponGuid, new EnemyWeaponData { Guid = new() { Value = p.PrivateWeaponGuid }, Path = p.Path("weapon") });
+                if (p.ActionRepairs != null)
+                    for (int r = 0; r < p.ActionRepairs.Length; r++)
+                    {
+                        var repair = p.ActionRepairs[r];
+                        if (!backend.Frame.DynamicAssetDB.Assets.ContainsKey(repair.ClonedActionGuid))
+                            backend.Frame.DynamicAssetDB.Assets.Add(repair.ClonedActionGuid, new ActionData { Guid = new() { Value = repair.ClonedActionGuid }, Path = p.Path("action/" + repair.RepairIndex) });
+                    }
             }
             return backend.Frame.DynamicAssetDB.Assets.Values.ToList();
         }
@@ -151,6 +159,11 @@ namespace CrucibleUnlock
         { FakeRuntime.Reads.Read(); ++Calls; return Ready; }
         public static void StopWithoutUnityReads() { ++Stops; }
     }
+    static class EnemyRestorationActionViewBridge
+    {
+        public static int Stops;
+        public static void StopWithoutUnityReads() { ++Stops; }
+    }
     static class EnemyRestorationAudioDiagnostics
     {
         public static int Stops;
@@ -174,6 +187,32 @@ namespace CrucibleUnlock
         }
         public static void Pump() { ++PumpCalls; }
         public static void ReportError(Exception error) { ++ErrorReports; }
+        public static void StopWithoutUnityReads() { ++Stops; }
+    }
+    static class EnemyRestorationActionViews
+    {
+        public static bool Ready = true;
+        public static int Calls, Stops;
+        public static ActionData[] LastActions;
+        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] actions)
+        {
+            FakeRuntime.Reads.Read(); ++Calls; LastActions = actions;
+            if (!Ready) return false;
+            int cursor = 0;
+            for (int i = 0; i < catalog.Profiles.Length; ++i)
+            {
+                var p = catalog.Profiles[i];
+                if (p.ActionRepairs == null) continue;
+                for (int r = 0; r < p.ActionRepairs.Length; ++r)
+                {
+                    var guid = new AssetGuid { Value = p.ActionRepairs[r].ClonedActionGuid };
+                    if (!ctx.m_assetByGuid.ContainsKey(guid)) ctx.m_assetByGuid.Add(guid, actions[cursor]);
+                    if (!ctx.m_loadedWrappers.ContainsKey(guid)) ctx.m_loadedWrappers.Add(guid, new Il2Cpp.FakeWrapper { Guid = guid });
+                    ++cursor;
+                }
+            }
+            return true;
+        }
         public static void StopWithoutUnityReads() { ++Stops; }
     }
     static class EnemyRestorationWeaponViews

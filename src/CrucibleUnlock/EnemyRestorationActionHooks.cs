@@ -15,17 +15,20 @@ namespace CrucibleUnlock
     // Owner proof and item/timeline lifecycle work live in isolated helpers.
     internal static class EnemyRestorationActionHooks
     {
-        private static int _equipFailure, _reactionFailure, _cleanupFailure, _keeperCleanupFailure, _audioFailure, _vfxFailure;
+        private static int _equipFailure, _reactionFailure, _bridgeFailure, _cleanupFailure, _keeperCleanupFailure, _audioFailure, _vfxFailure;
 
         internal static void Install(PatchOwner owner)
         {
-            _equipFailure = _reactionFailure = _cleanupFailure = _keeperCleanupFailure = _audioFailure = _vfxFailure = 0;
+            _equipFailure = _reactionFailure = _bridgeFailure = _cleanupFailure = _keeperCleanupFailure = _audioFailure = _vfxFailure = 0;
             Prepare(typeof(EnemyRestorationKeeperWeaponViews), nameof(EnemyRestorationKeeperWeaponViews.TryEquip));
             Prepare(typeof(EnemyRestorationKeeperWeaponViews), nameof(EnemyRestorationKeeperWeaponViews.Release));
             Prepare(typeof(EnemyRestorationReactionViews), nameof(EnemyRestorationReactionViews.TryRepair));
             Prepare(typeof(EnemyRestorationReactionViews), nameof(EnemyRestorationReactionViews.Release));
+            Prepare(typeof(EnemyRestorationActionViewBridge), nameof(EnemyRestorationActionViewBridge.TryResolve));
+            Prepare(typeof(EnemyRestorationActionRepairPolicy), nameof(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Equip));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Repair));
+            Prepare(typeof(EnemyRestorationActionHooks), nameof(Bridge));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Release));
             Prepare(typeof(EnemyRestorationAudioDiagnostics), nameof(EnemyRestorationAudioDiagnostics.ObserveEquipment));
             Prepare(typeof(EnemyRestorationWeaponAudioRepair), nameof(EnemyRestorationWeaponAudioRepair.TryRepair));
@@ -79,9 +82,11 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGetActionView(EntityView __instance, ActionData __0, ref ActionView __result)
         {
-            if (!EnemyRestorationRuntime.CurrentViewsReady || __instance == null || __result != null ||
-                __0 == null || !EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(__0.Guid.Value, out _)) return;
-            Repair(__instance, __0, ref __result);
+            if (!EnemyRestorationRuntime.CurrentViewsReady || __instance == null || __result != null || __0 == null) return;
+            long guid = __0.Guid.Value;
+            if (guid < 0) { Bridge(__instance, __0, ref __result); return; }
+            if (EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(guid, out _))
+                Repair(__instance, __0, ref __result);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -119,6 +124,17 @@ namespace CrucibleUnlock
             {
                 if (Interlocked.Exchange(ref _reactionFailure, 1) == 0)
                     TrialRepairLog.Write("[enemy-animation] sword parry error: " + error);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Bridge(EntityView view, ActionData action, ref ActionView result)
+        {
+            try { result = EnemyRestorationActionViewBridge.TryResolve(view, action, EnemyRestorationRuntime.Catalog); }
+            catch (Exception error)
+            {
+                if (Interlocked.Exchange(ref _bridgeFailure, 1) == 0)
+                    TrialRepairLog.Write("[enemy-animation] action view bridge error: " + error);
             }
         }
 

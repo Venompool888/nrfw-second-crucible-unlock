@@ -174,6 +174,18 @@ internal static class Program
    Check(f.Owner.m_actionViewMap.ContainsKey(new AssetGuid{Value=2122162585542657617L}) && f.Owner.m_actionViewMap.ContainsKey(Blocked),"T-041 cloned views register canonical template keys");
    EnemyRestorationReactionViews.Release(f.Owner);
   }
+  {
+   // T-041 + T-077: inquisitor_staff with private weapon still resolves action-level halberd parry/blocked aliases cleanly.
+   var f=new Fixture("inquisitor_staff");
+   EnemyRestorationOwnerScope.Profile.Index=10;
+   EnemyRestorationOwnerScope.Profile.ParriedHitReactionGuid=2122162585542657617L;
+   f.Owner.MainWeaponView.WeaponData=new AssetRef{Id=new AssetGuid{Value=EnemyRestorationOwnerScope.Profile.PrivateWeaponGuid}};
+   Check(f.Ensure(),"inquisitor_staff private-weapon alias fixture ready");
+   var staffParry=(TimelineActionView)EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=new AssetGuid{Value=2167118018878239289L}},f.Catalog);
+   var staffBlocked=(TimelineActionView)EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=new AssetGuid{Value=2092594356886952694L}},f.Catalog);
+   Check(staffParry!=null && staffBlocked!=null && staffParry.Pointer!=staffBlocked.Pointer,"T-041/T-077 inquisitor_staff private-weapon halberd parry/blocked aliases resolve to owned canonical views");
+   EnemyRestorationReactionViews.Release(f.Owner);
+  }
   Console.WriteLine("EnemyRestorationReactionViews pure orchestration tests: "+checks+" passed.");
  }
  private static readonly AssetGuid Blocked=new AssetGuid{Value=1496781608746759672L};

@@ -4,13 +4,14 @@ using System.Linq;
 
 namespace CrucibleUnlock
 {
-    public enum EnemyAssetRole { View, Weapon, Host, Controller, Npc }
+    public enum EnemyAssetRole { View, Action, Weapon, Host, Controller, Npc }
     public sealed class EnemyAssetDefinition
     {
         public EnemyRestorationProfile Profile;
         public EnemyAssetRole Role;
         public long Guid, SourceGuid;
         public string Path;
+        public EnemyActionRepair ActionRepair;
     }
     // Native operations are isolated here so the real orchestration is testable
     // without loading IL2CPP game assemblies. The shipped backend implements ALL operations.
@@ -32,20 +33,45 @@ namespace CrucibleUnlock
             return !excluded.Contains(primary) && !combos.Any(excluded.Contains);
         }
 
+        public static long RemapActionGuid(long actionGuid, EnemyActionRepair[] repairs)
+        {
+            if (repairs == null || actionGuid == 0) return actionGuid;
+            for (int i = 0; i < repairs.Length; i++)
+                if (repairs[i] != null && repairs[i].SourceActionGuid == actionGuid)
+                    return repairs[i].ClonedActionGuid;
+            return actionGuid;
+        }
+
+        public static bool ShouldUnmuteAction(long actionGuid, long[] unmuted)
+        {
+            if (unmuted == null || actionGuid == 0) return false;
+            for (int i = 0; i < unmuted.Length; i++)
+                if (unmuted[i] == actionGuid) return true;
+            return false;
+        }
+
+        public static long ToFpRaw(double value) => (long)Math.Round(value * 65536.0, MidpointRounding.AwayFromZero);
+
         public static List<EnemyAssetDefinition> Definitions(EnemyRestorationCatalog catalog)
         {
             var result = new List<EnemyAssetDefinition>();
             foreach (var p in catalog.Profiles)
             {
-                void Add(EnemyAssetRole role, long guid, long source, string suffix) => result.Add(new EnemyAssetDefinition
-                    { Profile = p, Role = role, Guid = guid, SourceGuid = source, Path = p.Path(suffix) });
+                void Add(EnemyAssetRole role, long guid, long source, string suffix, EnemyActionRepair repair = null) => result.Add(new EnemyAssetDefinition
+                    { Profile = p, Role = role, Guid = guid, SourceGuid = source, Path = p.Path(suffix), ActionRepair = repair });
                 Add(EnemyAssetRole.View, p.ViewGuid, 0, "view");
+                if (p.ActionRepairs != null)
+                    for (int r = 0; r < p.ActionRepairs.Length; r++)
+                    {
+                        var repair = p.ActionRepairs[r];
+                        Add(EnemyAssetRole.Action, repair.ClonedActionGuid, repair.SourceActionGuid, "action/" + repair.RepairIndex, repair);
+                    }
                 if (p.HasPrivateWeapon) Add(EnemyAssetRole.Weapon, p.PrivateWeaponGuid, p.PrivateWeaponSourceGuid, "weapon");
                 Add(EnemyAssetRole.Host, p.HostGuid, p.HostTemplateGuid, "host");
                 Add(EnemyAssetRole.Controller, p.ControllerGuid, p.ControllerTemplateGuid, "controller");
                 Add(EnemyAssetRole.Npc, p.NpcGuid, p.NpcTemplateGuid, "npc");
             }
-            return result.OrderBy(d => d.Role).ThenBy(d => d.Profile.Index).ToList();
+            return result.OrderBy(d => d.Role).ThenBy(d => d.Profile.Index).ThenBy(d => d.ActionRepair?.RepairIndex ?? -1).ToList();
         }
 
         public static List<EnemyAssetDefinition> Register(EnemyRestorationCatalog catalog, IEnemyRestorationBackend backend)
