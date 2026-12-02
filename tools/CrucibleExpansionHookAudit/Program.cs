@@ -134,7 +134,7 @@ if (fieldCount != checkedFields.Length) throw new Exception("Missing shuffler fi
 Console.WriteLine($"PASS: {required.Count} shuffler native calls and {fieldCount} layout fields verified.");
 
 // 2. Verify expansion and shuffler Harmony targets and callback ABIs.
-if (hooks.Length != 9) throw new Exception("Expected 8 expansion callbacks and the shuffler postfix.");
+if (hooks.Length != 13) throw new Exception("Expected 12 expansion/runtime callbacks and the shuffler postfix.");
 foreach (var hook in hooks)
 {
     using var file = File.OpenRead(Path.Combine(generatedDir, hook.Assembly + ".dll"));
