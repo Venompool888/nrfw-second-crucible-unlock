@@ -43,13 +43,13 @@ namespace WorldEvents
 
         public void PollHotkey()
         {
-            if (ExcavationHubBridge.HubControlled) return;
+            if (ExcavationHubBridge.HubControlled) { _hotkey.StandaloneEdge(false, false, false); return; }
             bool focused = IsGameWindowFocused();
             bool ctrlDown = (GetAsyncKeyState(WorldEventsPolicy.VkControl) & 0x8000) != 0;
             bool altDown = (GetAsyncKeyState(VkAlt) & 0x8000) != 0;
             bool shiftDown = (GetAsyncKeyState(VkShift) & 0x8000) != 0;
             bool f9Down = (GetAsyncKeyState(WorldEventsPolicy.VkF9) & 0x8000) != 0;
-            if (_hotkey.Update(focused, ctrlDown && !altDown && !shiftDown, f9Down))
+            if (_hotkey.StandaloneEdge(focused, ctrlDown && !altDown && !shiftDown, f9Down))
             {
                 _visible = !_visible;
             }
@@ -59,13 +59,26 @@ namespace WorldEvents
         {
             if (ExcavationHubBridge.HubControlled || !_visible) return;
             EnsureStandaloneCjkFont();
+            var skin = GUI.skin;
+            var font = _cjkFontObject == null ? null : typeof(GUISkin).GetProperty("font");
+            object previous = skin == null ? null : font?.GetValue(skin);
+            try
+            {
+                if (skin != null) font?.SetValue(skin, _cjkFontObject);
+                DrawStandalone();
+            }
+            finally { if (skin != null) font?.SetValue(skin, previous); }
+        }
+
+        private void DrawStandalone()
+        {
 
             Rect panelRect = new Rect(20f, 20f, 450f, 560f);
             GUI.Box(panelRect, string.Empty);
 
             GUILayout.BeginArea(new Rect(panelRect.x + 10f, panelRect.y + 8f, panelRect.width - 20f, panelRect.height - 16f));
-            DrawContentInternal(standalone: true);
-            GUILayout.EndArea();
+            try { DrawContentInternal(standalone: true); }
+            finally { GUILayout.EndArea(); }
         }
 
         public void DrawHubContent(float contentWidth)
@@ -75,7 +88,7 @@ namespace WorldEvents
 
         private void DrawContentInternal(bool standalone)
         {
-            WorldEventsConfig cfg = WorldEventsRuntime.SnapshotConfig();
+            DirectorSettings cfg = WorldEventsRuntime.Settings;
             if (!_tagInputInitialized)
             {
                 _tagInput = cfg.EventSpawnTags ?? string.Empty;
@@ -139,14 +152,13 @@ namespace WorldEvents
             {
                 WorldEventsRuntime.RequestResetAllToVanilla();
                 _tagInput = string.Empty;
-                _savePreferences?.Invoke();
             }
             GUILayout.EndHorizontal();
 
             GUILayout.EndVertical();
         }
 
-        private void DrawSelectedTab(WorldEventsConfig cfg, RuntimeTelemetrySnapshot t)
+        private void DrawSelectedTab(DirectorSettings cfg, RuntimeTelemetrySnapshot t)
         {
             if (_activeTab == 0) DrawModuleA(cfg, t);
             else if (_activeTab == 1) DrawModuleB(cfg, t);
@@ -178,19 +190,9 @@ namespace WorldEvents
                 catch { }
             }
 
-            if (_cjkFontObject != null && GUI.skin != null)
-            {
-                try
-                {
-                    var fontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
-                    if (fontProp != null && !ReferenceEquals(fontProp.GetValue(GUI.skin), _cjkFontObject))
-                        fontProp.SetValue(GUI.skin, _cjkFontObject);
-                }
-                catch { }
-            }
         }
 
-        private void DrawModuleA(WorldEventsConfig cfg, RuntimeTelemetrySnapshot t)
+        private void DrawModuleA(DirectorSettings cfg, RuntimeTelemetrySnapshot t)
         {
             GUILayout.Label("--- 世界难度 (RealmDifficulty) ---");
             bool diffOn = GUILayout.Toggle(cfg.DifficultyOverrideEnabled, "启用运行期世界难度覆写（不改档、不重开）");
@@ -260,7 +262,7 @@ namespace WorldEvents
             {
                 string captured = _tagInput;
                 WorldEventsRuntime.UpdateConfig(c => c.EventSpawnTags = captured);
-                _tagInput = WorldEventsRuntime.SnapshotConfig().EventSpawnTags;
+                _tagInput = WorldEventsRuntime.Settings.EventSpawnTags;
             }
             if (GUILayout.Button("清空标签", GUILayout.Width(90f)))
             {
@@ -270,7 +272,7 @@ namespace WorldEvents
             GUILayout.EndHorizontal();
         }
 
-        private void DrawModuleB(WorldEventsConfig cfg, RuntimeTelemetrySnapshot t)
+        private void DrawModuleB(DirectorSettings cfg, RuntimeTelemetrySnapshot t)
         {
             GUILayout.Label($"--- 昼夜时钟 (世界时钟 {t.Clock24} | 持久化时钟 {t.PersistentClock}) ---");
             GUILayout.Label($"当前时段: {WorldEventsPolicy.GetTimeOfDayLabel(t.TimeOfDayEnum)} | 当前流速: {t.TimeSpeed:0.00} | 节点: {t.RegionName}");
@@ -317,7 +319,7 @@ namespace WorldEvents
             DrawPresetGrid(cfg, WeatherPresetKind.QdbTimeOfDayPreset);
         }
 
-        private void DrawModuleC(WorldEventsConfig cfg)
+        private void DrawModuleC(DirectorSettings cfg)
         {
             GUILayout.Label("--- 模块化硬核规则微调（全部默认 false，运行期可逆）---");
             GUILayout.Label("无需开启整套硬核生存模式，自由混搭单机挑战规则：");
@@ -388,7 +390,7 @@ namespace WorldEvents
             }
         }
 
-        private static void DrawPresetGrid(WorldEventsConfig cfg, WeatherPresetKind kind)
+        private static void DrawPresetGrid(DirectorSettings cfg, WeatherPresetKind kind)
         {
             int col = 0;
             for (int i = 0; i < WorldEventsPolicy.WeatherPresets.Length; i++)
