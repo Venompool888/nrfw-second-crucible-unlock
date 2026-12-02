@@ -167,6 +167,14 @@ if (args.Length > 0)
             tagged = true;
     }
     Check(tagged, "NRFWExcavationMode.dll PE metadata: NrfwLine=excavation");
+
+    var asmRefs = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var arh in reader.AssemblyReferences)
+    {
+        asmRefs.Add(reader.GetString(reader.GetAssemblyReference(arh).Name));
+    }
+    Check(asmRefs.Contains("UnityEngine.UI"), "NRFWExcavationMode.dll references UnityEngine.UI for uGUI ScreenSpaceOverlay badge");
+    Check(!asmRefs.Contains("UnityEngine.IMGUIModule"), "NRFWExcavationMode.dll no longer depends on invisible IMGUIModule");
 }
 
 Console.WriteLine($"ExcavationModeTests: {passed} passed, {failed} failed.");

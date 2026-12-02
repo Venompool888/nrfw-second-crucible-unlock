@@ -10,7 +10,9 @@ using Il2CppMoon;
 using Il2CppMoon.TheLoop;
 using MelonLoader;
 using Nrfw;
+using Nrfw.Ui;
 using UnityEngine;
+using UnityEngine.UI;
 
 [assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
@@ -43,7 +45,14 @@ public sealed class ExcavationModeMod : MelonMod
     private string _versionLabel;
     private string _warningLabel;
     private MelonPreferences_Entry<bool> _showVersionLabel;
-    private GUIStyle _versionLabelStyle;
+    private UguiCanvasRoot _overlayCanvas;
+    private GameObject _badgePanelGo;
+    private Text _badgeText;
+    private readonly Image[] _badgeBorders = new Image[4];
+    private GameObject _warningPanelGo;
+    private Text _warningText;
+    private bool _overlayDirty = true;
+    private bool _overlayInitLogged;
 
     public override void OnInitializeMelon()
     {
@@ -134,6 +143,9 @@ public sealed class ExcavationModeMod : MelonMod
 
     public override void OnUpdate()
     {
+        try { SyncOverlayUi(); }
+        catch { }
+
         long now = Environment.TickCount64;
         if (_state is not ("pending" or "ready") || now < _nextCheck) return;
         _nextCheck = now + 2000;
@@ -182,6 +194,18 @@ public sealed class ExcavationModeMod : MelonMod
         if (result.State == _state) return;
         Publish(result.State, result.Reason);
         if (result.State == "failed") DisableOverlays();
+        try { SyncOverlayUi(); }
+        catch { }
+    }
+
+    public override void OnDeinitializeMelon()
+    {
+        try { _overlayCanvas?.Destroy(); } catch { }
+        _overlayCanvas = null;
+        _badgePanelGo = null;
+        _badgeText = null;
+        _warningPanelGo = null;
+        _warningText = null;
     }
 
     private void Publish(string state, string reason)
@@ -189,6 +213,7 @@ public sealed class ExcavationModeMod : MelonMod
         _state = state;
         _reason = reason;
         if (state == "failed") _warningLabel = "EXCAVATION MODE FAILED — overlays disabled\n" + reason;
+        _overlayDirty = true;
         AppDomain.CurrentDomain.SetData(ExcavationModeGate.StateKey, state);
         string store = string.IsNullOrWhiteSpace(_actualStore) ? "unknown" : _actualStore;
         LoggerInstance.Msg($"EXCAVATION MODE state={state} offline={_offline?.ToString() ?? "unknown"} datastore={store} gameRoot={_gameRoot} reason={reason}");
@@ -242,51 +267,132 @@ public sealed class ExcavationModeMod : MelonMod
         catch (Exception e) { LoggerInstance.Error("Failed to scan overlay patches: " + e.Message); }
     }
 
-    private void RefreshVersionLabel() =>
+    private void RefreshVersionLabel()
+    {
         _versionLabel = _versionLabelPrefix + StatusMark(_offline) + " · 独立存档 " + StatusMark(_storeMatches);
+        _overlayDirty = true;
+    }
 
     private static string StatusMark(bool? status) => status switch { true => "✓", false => "✗", null => "?" };
 
-    private static GUIStyle CreateVersionLabelStyle()
+    private void EnsureOverlayUi()
     {
-        var style = new GUIStyle(GUI.skin.label) { fontSize = 12 };
-        try
+        if (_overlayCanvas != null && _overlayCanvas.IsAlive) return;
+
+        _overlayCanvas = UguiCanvasHelper.CreateOverlayCanvas(
+            "NRFW_ExcavationMode_Canvas",
+            sortingOrder: 29000,
+            interactive: false);
+
+        // Bottom-left version/isolation corner badge (1920x1080 reference -> scales cleanly to 4K)
+        var badgeImg = UguiCanvasHelper.CreatePanel(
+            _overlayCanvas.RootRect,
+            "VersionBadge",
+            new Color(0.05f, 0.06f, 0.09f, 0.80f),
+            raycastTarget: false);
+        _badgePanelGo = badgeImg.gameObject;
+        UguiCanvasHelper.AnchorBottomLeft(badgeImg.rectTransform, 14f, 14f, 520f, 30f);
+
+        // 4 border edges stored so we can tint border color with state
+        Color initCol = StateColor(_state);
+        Color borderCol = new Color(initCol.r, initCol.g, initCol.b, 0.72f);
+        var bTop = UguiCanvasHelper.CreatePanel(badgeImg.rectTransform, "BTop", borderCol);
+        bTop.rectTransform.anchorMin = new Vector2(0f, 1f); bTop.rectTransform.anchorMax = new Vector2(1f, 1f);
+        bTop.rectTransform.pivot = new Vector2(0.5f, 1f); bTop.rectTransform.sizeDelta = new Vector2(0f, 1.5f);
+        var bBot = UguiCanvasHelper.CreatePanel(badgeImg.rectTransform, "BBot", borderCol);
+        bBot.rectTransform.anchorMin = new Vector2(0f, 0f); bBot.rectTransform.anchorMax = new Vector2(1f, 0f);
+        bBot.rectTransform.pivot = new Vector2(0.5f, 0f); bBot.rectTransform.sizeDelta = new Vector2(0f, 1.5f);
+        var bLeft = UguiCanvasHelper.CreatePanel(badgeImg.rectTransform, "BLeft", borderCol);
+        bLeft.rectTransform.anchorMin = new Vector2(0f, 0f); bLeft.rectTransform.anchorMax = new Vector2(0f, 1f);
+        bLeft.rectTransform.pivot = new Vector2(0f, 0.5f); bLeft.rectTransform.sizeDelta = new Vector2(2.5f, 0f);
+        var bRight = UguiCanvasHelper.CreatePanel(badgeImg.rectTransform, "BRight", borderCol);
+        bRight.rectTransform.anchorMin = new Vector2(1f, 0f); bRight.rectTransform.anchorMax = new Vector2(1f, 1f);
+        bRight.rectTransform.pivot = new Vector2(1f, 0.5f); bRight.rectTransform.sizeDelta = new Vector2(1.5f, 0f);
+        _badgeBorders[0] = bTop; _badgeBorders[1] = bBot; _badgeBorders[2] = bLeft; _badgeBorders[3] = bRight;
+
+        _badgeText = UguiCanvasHelper.CreateText(
+            badgeImg.rectTransform,
+            "BadgeText",
+            _versionLabel ?? "",
+            fontSize: 15,
+            color: initCol,
+            alignCode: UguiCanvasHelper.AlignMiddleLeft,
+            wrap: false,
+            bold: true);
+        UguiCanvasHelper.StretchFull(_badgeText.rectTransform, 10f, 2f, 10f, 2f);
+
+        // Top-left red failure warning banner (shown only when _state == "failed")
+        var warnImg = UguiCanvasHelper.CreatePanel(
+            _overlayCanvas.RootRect,
+            "FailureBanner",
+            new Color(0.28f, 0.04f, 0.04f, 0.92f),
+            raycastTarget: false);
+        _warningPanelGo = warnImg.gameObject;
+        UguiCanvasHelper.AnchorTopLeft(warnImg.rectTransform, 16f, 16f, 680f, 66f);
+        UguiCanvasHelper.AddBorder(warnImg.rectTransform, new Color(0.95f, 0.25f, 0.25f, 1f), 2f);
+
+        _warningText = UguiCanvasHelper.CreateText(
+            warnImg.rectTransform,
+            "WarningText",
+            _warningLabel ?? "",
+            fontSize: 16,
+            color: new Color(1f, 0.85f, 0.85f, 1f),
+            alignCode: UguiCanvasHelper.AlignMiddleLeft,
+            wrap: true,
+            bold: true);
+        UguiCanvasHelper.StretchFull(_warningText.rectTransform, 12f, 6f, 12f, 6f);
+        _warningPanelGo.SetActive(false);
+
+        _overlayDirty = true;
+        if (!_overlayInitLogged)
         {
-            var setter = typeof(GUIStyle).GetMethod("set_font");
-            var creator = setter?.GetParameters()[0].ParameterType.GetMethod("CreateDynamicFontFromOSFont",
-                new[] { typeof(string), typeof(int) });
-            var font = creator?.Invoke(null, new object[] { "Microsoft YaHei", 12 });
-            if (font != null) setter.Invoke(style, new[] { font });
+            _overlayInitLogged = true;
+            LoggerInstance.Msg($"version badge uGUI initialized state={_state} screen={Screen.width}x{Screen.height} cjk={UguiCanvasHelper.HasCjkFont}");
         }
-        catch { }
-        return style;
     }
 
-    public override void OnGUI()
+    private void SyncOverlayUi()
     {
-        try
+        EnsureOverlayUi();
+        if (_overlayCanvas == null || !_overlayCanvas.IsAlive) return;
+
+        bool showFailed = _state == "failed";
+        bool showBadge = _showVersionLabel?.Value != false && !string.IsNullOrEmpty(_versionLabel);
+
+        if (_warningPanelGo != null && _warningPanelGo.activeSelf != showFailed)
+            _warningPanelGo.SetActive(showFailed);
+        if (_badgePanelGo != null && _badgePanelGo.activeSelf != showBadge)
+            _badgePanelGo.SetActive(showBadge);
+
+        if (!_overlayDirty) return;
+        _overlayDirty = false;
+
+        if (_warningText != null && showFailed)
+            _warningText.text = _warningLabel ?? "EXCAVATION MODE FAILED";
+
+        if (_badgeText != null && showBadge)
         {
-            if (Event.current?.type != EventType.Repaint) return;
-            var previousColor = GUI.color;
-            try
+            _badgeText.text = _versionLabel;
+            Color stateCol = StateColor(_state);
+            _badgeText.color = stateCol;
+            Color borderCol = new Color(stateCol.r, stateCol.g, stateCol.b, 0.72f);
+            for (int i = 0; i < _badgeBorders.Length; i++)
             {
-                if (_state == "failed")
-                {
-                    GUI.color = Color.red;
-                    GUI.Box(new Rect(16, 16, 580, 54), _warningLabel);
-                }
-                if (_showVersionLabel?.Value == false || _versionLabel == null) return;
-
-                _versionLabelStyle ??= CreateVersionLabelStyle();
-                float y = Screen.height - 28;
-                float width = Math.Min(380, Screen.width - 20);
-                GUI.color = new Color(0f, 0f, 0f, 0.55f);
-                GUI.DrawTexture(new Rect(8, y, width, 20), Texture2D.whiteTexture);
-                GUI.color = _state switch { "ready" => Color.green, "failed" => Color.red, _ => Color.yellow };
-                GUI.Label(new Rect(12, y, width - 8, 20), _versionLabel, _versionLabelStyle);
+                if (_badgeBorders[i] != null) _badgeBorders[i].color = borderCol;
             }
-            finally { GUI.color = previousColor; }
+            if (_badgePanelGo != null)
+            {
+                float estWidth = Mathf.Clamp(_versionLabel.Length * 11f + 28f, 360f, 760f);
+                var rt = _badgePanelGo.GetComponent(Il2CppInterop.Runtime.Il2CppType.Of<RectTransform>())?.TryCast<RectTransform>();
+                if (rt != null) rt.sizeDelta = new Vector2(estWidth, 30f);
+            }
         }
-        catch { }
     }
+
+    private static Color StateColor(string state) => state switch
+    {
+        "ready" => new Color(0.20f, 0.85f, 0.55f, 1f),
+        "failed" => new Color(0.98f, 0.35f, 0.35f, 1f),
+        _ => new Color(0.98f, 0.76f, 0.20f, 1f),
+    };
 }

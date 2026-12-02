@@ -123,6 +123,7 @@ namespace ExcavationHub
             try
             {
                 InstallHooks(_harmony);
+                ImguiCaptureBridge.Install(Write);
                 _enabled = true;
                 Write("installed " + HubPolicy.Version + "; hooks=" + HubPolicy.Hooks.Length + "/" + HubPolicy.Hooks.Length +
                       "; codex=" + ArchaeologyCodexCatalog.All.Length + " fragments; hotkey=" + _settings.HotkeyName);
@@ -156,6 +157,8 @@ namespace ExcavationHub
         public override void OnDeinitializeMelon()
         {
             _hubOpen = false;
+            DestroyHubCanvasUi();
+            ImguiCaptureBridge.Uninstall();
             RestoreCursorIfSaved();
             try { Registry.ReleaseAll(); } catch { }
 
@@ -181,24 +184,32 @@ namespace ExcavationHub
                 AssertCursorUnlocked();
             }
 
+            try
+            {
+                SyncHubCanvasUi();
+            }
+            catch (Exception e)
+            {
+                RecordError("SyncHubCanvasUi", e);
+            }
+
             FlushLogs();
         }
 
         public override void OnGUI()
         {
-            if (!_enabled) return;
+            if (!_enabled || !_hubOpen) return;
             try
             {
-                HubTheme.EnsureReady(Write);
+                Event ev = Event.current;
+                if (ev == null || ev.type != EventType.Repaint) return;
 
-                if (_hubOpen)
-                {
-                    DrawHubWindow();
-                }
-                else
-                {
-                    DrawWelcomeToastIfEligible();
-                }
+                DockedModuleEntry active = ResolveCurrentlySelectedDockedModule();
+                if (active == null || !active.HasDrawContent) return;
+
+                HubTheme.EnsureReady(Write);
+                HubTheme.ApplySkinForDockedContent();
+                ImguiCaptureBridge.CaptureDraw(Registry, active, 860f);
             }
             catch (Exception e)
             {
@@ -484,6 +495,7 @@ namespace ExcavationHub
                 {
                     Interlocked.Exchange(ref _suppressEscapeUntilTick, Environment.TickCount64 + HubPolicy.EscapeGraceMs);
                 }
+                RestoreEventSystemMouse();
                 RestoreCursorIfSaved();
             }
         }
