@@ -1,0 +1,460 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Il2CppInterop.Runtime;
+using Il2CppPhoton.Deterministic;
+using Il2CppQuantum;
+using PatchOwner = HarmonyLib.Harmony;
+
+namespace CrucibleUnlock
+{
+    // T-089: floor 1 of the fourth trial, the cut Keepers encounter.
+    //
+    // Spawning stays native: the arena's own spawn points fire as usual and only the NPC
+    // reference of three of them is replaced (same technique as the third trial); every
+    // other spawn point of that arena is left empty.
+    // The coordinator (BossBattleType 110) is created by native CreateAiCoordinator once the
+    // three keepers stand in the Frame, and destroyed when nobody is left, because native
+    // code never destroys it and the floor's clear condition waits for it to be gone.
+    //
+    // Every decision below is a function of the Frame passed to the callback, plus values
+    // fixed by InitializeContentSystem.OnInit before the first frame of the game. No entity
+    // is remembered between callbacks.
+    internal static class FourthKeepersRuntime
+    {
+        private const string OwnerId = "NRFW.CrucibleUnlock.FourthKeepersRuntime";
+        // AiCoordinatorSystem.<UpdateKeepers>g__SetActive|23_10(Frame, EntityRef, bool), build 22928553.
+        private const int SetActiveToken = 0x06002735;
+        private const string CreateMethodField =
+            "NativeMethodInfoPtr_CreateAiCoordinator_Public_Static_EntityRef_Frame_AiCoordinatorSettings_Span_1_EntityRef_Int32_EntityRef_0";
+        // AiCoordinatorComponent (88 bytes): BossBattle +4, Phase +0xC, StaticData +0x18,
+        // Agents[4] +0x20, Owner (the coordinator entity) +0x40.
+        private const int OffsetBossBattle = 0x04, OffsetPhase = 0x0C, OffsetStaticData = 0x18, OffsetAgents = 0x20, OffsetOwner = 0x40;
+        // HealthComponent: native "is alive" is (uint at +4) > 0 || (amount at +0x10) > 0.
+        private const int OffsetHealthFlag = 0x04, OffsetHealthAmount = 0x10;
+        private const int MaxLogs = 12;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeCoordinatorSettings { public int BossBattle; public int SpecialType; public long Data; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private unsafe struct NativeEntitySpan { public EntityRef* Pointer; public int Length; }
+
+        private static PatchOwner _harmony;
+        // Process scope: hooks installed.
+        private static volatile bool _enabled;
+        // Game scope: written only by PrepareGame (InitializeContentSystem.OnInit).
+        private static volatile bool _routeActive;
+        private static IntPtr _createMethod, _setActiveMethod;
+        private static int _healthIndex = -1;
+        private static long _greatSwordNpcGuid, _swordShieldNpcGuid;
+        // GC root for the coordinator assets this process created.
+        private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
+        private static int _spawnLogs, _councilLogs, _guardLogs, _errorLogs;
+
+        internal static bool Installed => _enabled;
+        internal static bool RouteActive => _enabled && _routeActive;
+
+        internal static unsafe void Install()
+        {
+            if (_harmony != null) throw new InvalidOperationException("Fourth-trial Keepers hooks are already installed.");
+            var profiles = EnemyRestorationRuntime.Catalog?.Profiles
+                ?? throw new InvalidOperationException("Restored enemy catalog is not loaded.");
+            _greatSwordNpcGuid = NpcGuidOf(profiles, FourthKeepersPolicy.GreatSwordProfileKey);
+            _swordShieldNpcGuid = NpcGuidOf(profiles, FourthKeepersPolicy.SwordShieldProfileKey);
+
+            if (sizeof(EntityRef) != 8 || sizeof(AiCoordinatorComponent) != 0x58 || AiCoordinatorComponent.SIZE != 0x58 ||
+                sizeof(NativeCoordinatorSettings) != 16 || sizeof(NativeEntitySpan) != 16 ||
+                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.BossBattle)).ToInt64() != OffsetBossBattle ||
+                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Phase)).ToInt64() != OffsetPhase ||
+                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.StaticData)).ToInt64() != OffsetStaticData ||
+                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner ||
+                Marshal.OffsetOf<HealthComponent>(nameof(HealthComponent.m_amount)).ToInt64() != OffsetHealthAmount)
+                throw new InvalidOperationException("Coordinator/health component layout differs from the verified build.");
+
+            var field = typeof(AiCoordinatorSystem).GetField(CreateMethodField, BindingFlags.NonPublic | BindingFlags.Static);
+            if (field == null || field.FieldType != typeof(IntPtr))
+                throw new InvalidOperationException("CreateAiCoordinator native method field is missing.");
+            _createMethod = (IntPtr)field.GetValue(null);
+            if (_createMethod == IntPtr.Zero) throw new InvalidOperationException("CreateAiCoordinator native method unavailable.");
+
+            IntPtr klass = Il2CppClassPointerStore<AiCoordinatorSystem>.NativeClassPtr;
+            if (klass == IntPtr.Zero) throw new InvalidOperationException("AiCoordinatorSystem native class unavailable.");
+            IntPtr setActive = IL2CPP.GetIl2CppMethodByToken(klass, SetActiveToken);
+            string setActiveName = setActive == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(IL2CPP.il2cpp_method_get_name(setActive));
+            if (setActiveName == null || setActiveName.IndexOf("g__SetActive", StringComparison.Ordinal) < 0 ||
+                IL2CPP.il2cpp_method_get_param_count(setActive) != 3)
+                throw new InvalidOperationException("Keepers SetActive native method differs from the verified build: " + (setActiveName ?? "null"));
+            _setActiveMethod = setActive;
+
+            _healthIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
+            if (_healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
+            if (!WarrickCoordinatorLookup.Ready) throw new InvalidOperationException("Coordinator lookup is not initialized.");
+
+            var owner = new PatchOwner(OwnerId);
+            try
+            {
+                TrialRepairLog.Patch(owner, typeof(DynamicNpcSpawnerData), "Spawn",
+                    new[] { typeof(Frame), typeof(EntityRef), typeof(AssetRefNpcData), typeof(FPVector3),
+                        typeof(FP), typeof(EnemyDifficulty), typeof(long), typeof(string) },
+                    typeof(FourthKeepersRuntime), prefix: nameof(BeforeSpawn), postfix: nameof(AfterSpawn), returnType: typeof(EntityRef));
+                TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateKeepers",
+                    new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType() },
+                    typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateKeepers));
+                _harmony = owner;
+                _routeActive = false;
+                _enabled = true;
+                TrialRepairLog.Write("[fourth-keepers] installed native Spawn and UpdateKeepers hooks; arena=" +
+                    FourthKeepersPolicy.ArenaChunkGuid + "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
+            }
+            catch
+            {
+                _enabled = false;
+                owner.UnpatchSelf();
+                throw;
+            }
+        }
+
+        private static long NpcGuidOf(EnemyRestorationProfile[] profiles, string key)
+        {
+            foreach (var profile in profiles)
+                if (profile != null && string.Equals(profile.Key, key, StringComparison.Ordinal)) return profile.NpcGuid;
+            throw new InvalidOperationException("Restored enemy profile is missing: " + key);
+        }
+
+        // InitializeContentSystem.OnInit (fresh Frame, before the first frame of the game).
+        // Returns whether THIS game runs the two-combat-floor route. Any failure keeps the
+        // classic one-floor route; the fourth trial itself stays available.
+        internal static bool PrepareGame(Frame f)
+        {
+            _routeActive = false;
+            if (!_enabled || f == null) return false;
+            try
+            {
+                bool? offline = null;
+                try { var game = f.Game; if (game != null) offline = game.IsOffline; }
+                catch (Exception) { }
+                bool restored = ThirdTrialRuntime.Enabled;
+                if (!FourthKeepersPolicy.UseKeepersRoute(true, offline, restored))
+                {
+                    TrialRepairLog.Write("[fourth-keepers] route=classic (Broken Vow only) for this game: offline=" +
+                        (offline.HasValue ? offline.Value.ToString() : "?") + "; restoredEnemies=" + restored +
+                        "; the Keepers floor runs in offline games only");
+                    return false;
+                }
+                RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.ArenaFloorGuid);
+                foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) RequireStatic<NuggetData>(f, nugget);
+                foreach (long action in FourthKeepersPolicy.RequiredActionGuids) RequireStatic<AssetObject>(f, action);
+                if (!ThirdTrialRuntime.TryGetNpc(f, FourthKeepersPolicy.GreatSwordProfileKey, out var greatSword) ||
+                    !ThirdTrialRuntime.TryGetNpc(f, FourthKeepersPolicy.SwordShieldProfileKey, out var swordShield) ||
+                    greatSword.Id.Value != _greatSwordNpcGuid || swordShield.Id.Value != _swordShieldNpcGuid)
+                    throw new InvalidOperationException("Restored keeper NPC assets are not ready in this Frame.");
+                EnsureCoordinatorAsset(f);
+                _routeActive = true;
+                TrialRepairLog.Write("[fourth-keepers] route=keepers for this game: floor 1 Keepers council (arena " +
+                    FourthKeepersPolicy.ArenaChunkGuid + "), floor 2 Broken Vow; coordinator=" + FourthKeepersPolicy.CoordinatorGuid);
+                return true;
+            }
+            catch (Exception error)
+            {
+                _routeActive = false;
+                TrialRepairLog.Write("[fourth-keepers] route=classic (Broken Vow only) for this game; Keepers floor unavailable: " + error);
+                return false;
+            }
+        }
+
+        private static void RequireStatic<T>(Frame f, long guid) where T : AssetObject
+        {
+            if (f.FindAsset<AssetObject>(new AssetGuid { Value = guid })?.TryCast<T>() == null)
+                throw new InvalidOperationException("Missing Keepers dependency " + typeof(T).Name + ":" + guid);
+        }
+
+        private static void EnsureCoordinatorAsset(Frame f)
+        {
+            var guid = new AssetGuid { Value = FourthKeepersPolicy.CoordinatorGuid };
+            var existing = f.DynamicAssetDB.FindAsset(guid);
+            if (existing != null)
+            {
+                // Equal content is ours, whatever object holds it.
+                if (!MatchesCoordinator(existing.TryCast<KeepersBossAiCoordinatorData>()))
+                    throw new InvalidOperationException("Keepers coordinator GUID collision.");
+                return;
+            }
+            // The native constructor supplies the tuning defaults (arena radius 15, dash
+            // cooldown 5..8, dash distance 8, grab offset 5, release window 3..4).
+            var data = new KeepersBossAiCoordinatorData { Path = FourthKeepersPolicy.CoordinatorPath };
+            data.KeeperSwordShield1 = new PureRefNpcInstanceData { Id = new PureId(FourthKeepersPolicy.SwordShield1PureId) };
+            data.KeeperSwordShield2 = new PureRefNpcInstanceData { Id = new PureId(FourthKeepersPolicy.SwordShield2PureId) };
+            data.KeeperGreatSword = new PureRefNpcInstanceData { Id = new PureId(FourthKeepersPolicy.GreatSwordPureId) };
+            data.ArenaCenter = new FPVector3
+            {
+                X = FP.FromRaw(FourthKeepersPolicy.ArenaCenterXRaw),
+                Y = FP.FromRaw(FourthKeepersPolicy.ArenaCenterYRaw),
+                Z = FP.FromRaw(FourthKeepersPolicy.ArenaCenterZRaw)
+            };
+            data.KeepersBlink = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.KeepersBlinkGuid } };
+            data.GreatSwordDash = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.GreatSwordDashGuid } };
+            data.SwordShieldDash = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldDashGuid } };
+            data.SwordShieldGrab = new AssetRefPairedActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldGrabGuid } };
+            if (!MatchesCoordinator(data)) throw new InvalidOperationException("Prepared Keepers coordinator mismatch.");
+            // This asset type has never been a dynamic asset in the shipped game. Prove that it
+            // survives the game's asset serializer BEFORE it enters the Frame.
+            if (!MatchesCoordinator(TrialFrameContent.RoundTrip(f, data)?.TryCast<KeepersBossAiCoordinatorData>()))
+                throw new InvalidOperationException("Keepers coordinator does not survive the asset serializer.");
+            CreatedAssets.Add(data);
+            f.AddAsset(data, guid);
+            if (!MatchesCoordinator(f.DynamicAssetDB.FindAsset(guid)?.TryCast<KeepersBossAiCoordinatorData>()))
+                throw new InvalidOperationException("Keepers coordinator readback failed.");
+        }
+
+        private static bool MatchesCoordinator(KeepersBossAiCoordinatorData data)
+        {
+            if (data == null) return false;
+            var center = data.ArenaCenter;
+            return (long)data.KeeperSwordShield1.Id == FourthKeepersPolicy.SwordShield1PureId &&
+                (long)data.KeeperSwordShield2.Id == FourthKeepersPolicy.SwordShield2PureId &&
+                (long)data.KeeperGreatSword.Id == FourthKeepersPolicy.GreatSwordPureId &&
+                center.X.RawValue == FourthKeepersPolicy.ArenaCenterXRaw &&
+                center.Y.RawValue == FourthKeepersPolicy.ArenaCenterYRaw &&
+                center.Z.RawValue == FourthKeepersPolicy.ArenaCenterZRaw &&
+                data.ArenaRadius.RawValue > 0 &&
+                data.KeepersBlink.Id.Value == FourthKeepersPolicy.KeepersBlinkGuid &&
+                data.GreatSwordDash.Id.Value == FourthKeepersPolicy.GreatSwordDashGuid &&
+                data.SwordShieldDash.Id.Value == FourthKeepersPolicy.SwordShieldDashGuid &&
+                data.SwordShieldGrab.Id.Value == FourthKeepersPolicy.SwordShieldGrabGuid;
+        }
+
+        // ---- native spawn point: replace three, leave the rest of the arena empty ----
+
+        private static bool BeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result)
+        {
+            if (!_enabled || !_routeActive || __0 == null) return true;
+            try
+            {
+                long source = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
+                if (source != FourthTrialPolicy.PrivatePlaylistGuid) return true;
+                if (!TryReadSpawnerGuid(__0, __1, out long spawnerGuid)) return true;
+                var slot = FourthKeepersPolicy.SlotFor(spawnerGuid);
+                AssetRefNpcData replacement = default;
+                bool ready = slot != FourthKeeperSlot.None &&
+                    ThirdTrialRuntime.TryGetNpc(__0, FourthKeepersPolicy.ProfileKeyFor(slot), out replacement);
+                switch (FourthKeepersPolicy.DecideSpawn(true, source, spawnerGuid, ready))
+                {
+                    case FourthKeeperSpawnDecision.Replace:
+                        __2 = replacement;
+                        Report(ref _spawnLogs, __0, "SPAWN slot=" + slot + "; spawner=" + spawnerGuid + "; NPC=" + replacement.Id.Value);
+                        return true;
+                    case FourthKeeperSpawnDecision.Block:
+                        __result = default;
+                        return false;
+                    default:
+                        if (slot != FourthKeeperSlot.None)
+                            Report(ref _errorLogs, __0, "SPAWN slot=" + slot + " keeper not ready; native enemy kept at spawner=" + spawnerGuid);
+                        return true;
+                }
+            }
+            catch (Exception error)
+            {
+                // Fail open: an arena with native enemies still clears; an empty one would not.
+                Report(ref _errorLogs, __0, "ERROR spawn-prefix; native spawn kept: " + error);
+                return true;
+            }
+        }
+
+        private static void AfterSpawn(DynamicNpcSpawnerData __instance, Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
+        {
+            if (!_enabled || !_routeActive || __0 == null || __instance == null) return;
+            long npc = __2.Id.Value;
+            if (npc != _greatSwordNpcGuid && npc != _swordShieldNpcGuid) return;
+            try
+            {
+                if (__result.Raw == 0 || InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid)
+                    return;
+                TryFormCouncil(__instance, __0, __1, __result);
+            }
+            catch (Exception error)
+            {
+                Report(ref _errorLogs, __0, "ERROR spawn-postfix; no coordinator this call: " + error);
+            }
+        }
+
+        // The source spawn point of a freshly created NPC spawner entity (see ThirdTrialSpawning).
+        private static bool TryReadSpawnerGuid(Frame frame, EntityRef npcSpawner, out long spawnerGuid)
+        {
+            spawnerGuid = 0;
+            if (npcSpawner.Raw == 0 || !frame.Has<DynamicNpcSpawnerComponent>(npcSpawner) || !frame.Has<IdentityComponent>(npcSpawner))
+                return false;
+            ThirdTrialSpawning.VerifyComponentLayout();
+            EntityRef origin = ThirdTrialSpawning.ReadIdentityScope(frame, npcSpawner);
+            if (origin.Raw == 0 || origin.Raw == npcSpawner.Raw || !frame.Has<DynamicSpawnerComponent>(origin)) return false;
+            var data = ThirdTrialSpawning.ReadSourceSpawnerRef(frame, origin).Get(frame);
+            if (data == null) return false;
+            spawnerGuid = data.Guid;
+            return spawnerGuid != 0;
+        }
+
+        // All three keepers present, alive and not yet coordinated: create the native coordinator.
+        // The three entities are found in the Frame (NPC spawner components), never remembered.
+        private static void TryFormCouncil(DynamicNpcSpawnerData spawnerData, Frame frame, EntityRef currentSpawner, EntityRef currentNpc)
+        {
+            EntityRef first = default, second = default, third = default;
+            foreach (var pair in frame.GetComponentIterator<DynamicNpcSpawnerComponent>())
+            {
+                EntityRef spawner = pair.Entity;
+                if (spawner.Raw == 0) continue;
+                long stored = ThirdTrialSpawning.ReadStoredNpcRef(frame, spawner).Id.Value;
+                if (stored != _greatSwordNpcGuid && stored != _swordShieldNpcGuid) continue;
+                if (!TryReadSpawnerGuid(frame, spawner, out long spawnerGuid)) continue;
+                var slot = FourthKeepersPolicy.SlotFor(spawnerGuid);
+                if (slot == FourthKeeperSlot.None) continue;
+                if (stored != (slot == FourthKeeperSlot.GreatSword ? _greatSwordNpcGuid : _swordShieldNpcGuid)) continue;
+                EntityRef npc = spawner.Raw == currentSpawner.Raw ? currentNpc : spawnerData.GetSpawnedEntityInstanceRef(frame, spawner);
+                if (npc.Raw == 0 || !IsAlive(frame, npc) || !AiUtils.IsAiControlled(frame, npc)) continue;
+                switch (FourthKeepersPolicy.AgentIndexFor(slot))
+                {
+                    case 0: first = npc; break;
+                    case 1: second = npc; break;
+                    case 2: third = npc; break;
+                }
+            }
+            if (first.Raw == 0 || second.Raw == 0 || third.Raw == 0) return;
+            if (HasCoordinator(frame, first) || HasCoordinator(frame, second) || HasCoordinator(frame, third)) return;
+            EntityRef coordinator = CreateCoordinator(frame, first, second, third);
+            Report(ref _councilLogs, frame, (coordinator.Raw != 0 ? "COUNCIL FORMED" : "COUNCIL NOT FORMED (native create returned no entity)") +
+                " ss1=" + first.Raw + " ss2=" + second.Raw + " gs=" + third.Raw + " coordinator=" + coordinator.Raw);
+        }
+
+        private static unsafe bool HasCoordinator(Frame frame, EntityRef agent) =>
+            WarrickCoordinatorLookup.TryGetComponent(frame, agent, out AiCoordinatorComponent* _);
+
+        private static unsafe EntityRef CreateCoordinator(Frame frame, EntityRef first, EntityRef second, EntityRef third)
+        {
+            EntityRef* agents = stackalloc EntityRef[3];
+            agents[0] = first; agents[1] = second; agents[2] = third;
+            var settings = new NativeCoordinatorSettings
+            {
+                BossBattle = FourthKeepersPolicy.BossBattleTypeKeepers, SpecialType = 0, Data = FourthKeepersPolicy.CoordinatorGuid
+            };
+            var span = new NativeEntitySpan { Pointer = agents, Length = 3 };
+            int zoneGuid = 0;
+            EntityRef owner = default;
+            void** args = stackalloc void*[5];
+            args[0] = (void*)IL2CPP.Il2CppObjectBaseToPtrNotNull(frame);
+            args[1] = &settings;
+            args[2] = &span;
+            args[3] = &zoneGuid;
+            args[4] = &owner;
+            IntPtr exception = IntPtr.Zero;
+            IntPtr boxed = IL2CPP.il2cpp_runtime_invoke(_createMethod, IntPtr.Zero, args, ref exception);
+            Il2CppException.RaiseExceptionIfNecessary(exception);
+            if (boxed == IntPtr.Zero) return default;
+            IntPtr value = IL2CPP.il2cpp_object_unbox(boxed);
+            return value == IntPtr.Zero ? default : *(EntityRef*)value;
+        }
+
+        // ---- coordinator guard: one call of native UpdateKeepers ----
+
+        private static unsafe bool BeforeUpdateKeepers(Frame __0, AiCoordinatorComponent* __1)
+        {
+            if (!_enabled || __0 == null || __1 == null) return true;
+            byte* component = (byte*)__1;
+            if (*(long*)(component + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return true; // not ours
+            EntityRef owner = *(EntityRef*)(component + OffsetOwner);
+            int phase = *(int*)(component + OffsetPhase);
+            try
+            {
+                EntityRef* agents = (EntityRef*)(component + OffsetAgents);
+                EntityRef first = agents[0], second = agents[1], third = agents[2];
+                bool firstExists = Exists(__0, first);
+                // Native code needs an AI controller on the sleeping pair to switch it on or off.
+                bool secondExists = Exists(__0, second) && AiUtils.IsAiControlled(__0, second);
+                bool thirdExists = Exists(__0, third) && AiUtils.IsAiControlled(__0, third);
+                var action = FourthKeepersPolicy.DecideGuard(phase,
+                    firstExists, firstExists && IsAlive(__0, first),
+                    secondExists, secondExists && IsAlive(__0, second),
+                    thirdExists, thirdExists && IsAlive(__0, third));
+                switch (action)
+                {
+                    case FourthKeepersGuardAction.RunNative:
+                        return true;
+                    case FourthKeepersGuardAction.EnterPhaseOne:
+                        // Native phase 0 = sort by instance id, switch the pair off, phase 1.
+                        // The agents were created in native order, so only the last two steps remain.
+                        SetActive(__0, second, false);
+                        SetActive(__0, third, false);
+                        *(int*)(component + OffsetPhase) = 1;
+                        Report(ref _guardLogs, __0, "PHASE 1: sword-shield keeper " + first.Raw + " fights alone; pair " +
+                            second.Raw + "/" + third.Raw + " waits; coordinator=" + owner.Raw);
+                        return false;
+                    default:
+                        if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase))
+                        {
+                            if (secondExists) SetActive(__0, second, true);
+                            if (thirdExists) SetActive(__0, third, true);
+                        }
+                        DestroyCoordinator(__0, owner);
+                        Report(ref _guardLogs, __0, "COORDINATOR DESTROYED phase=" + phase + "; agents exist=" + firstExists + "/" +
+                            secondExists + "/" + thirdExists + "; coordinator=" + owner.Raw);
+                        return false;
+                }
+            }
+            catch (Exception error)
+            {
+                // Never let native code run on a coordinator this guard could not validate:
+                // its unchecked agent reads throw every tick. Remove the coordinator instead.
+                try { DestroyCoordinator(__0, owner); } catch (Exception) { }
+                Report(ref _errorLogs, __0, "ERROR guard phase=" + phase + "; coordinator=" + owner.Raw + " destroyed: " + error);
+                return false;
+            }
+        }
+
+        private static void DestroyCoordinator(Frame frame, EntityRef owner)
+        {
+            if (owner.Raw != 0 && EntityRefExtensions.ExistsAndNotPendingDestruction(owner, frame))
+                EntityRefExtensions.Destroy(owner, frame);
+        }
+
+        private static bool Exists(Frame frame, EntityRef entity) =>
+            entity.Raw != 0 && EntityRefExtensions.ExistsAndNotPendingDestruction(entity, frame);
+
+        // Mirrors the native helper used by the coordinator and by the floor clear condition.
+        private static unsafe bool IsAlive(Frame frame, EntityRef entity)
+        {
+            if (!Exists(frame, entity) || !frame.Has(entity, _healthIndex)) return false;
+            byte* health = (byte*)frame.GetPointer(entity, _healthIndex);
+            return health != null && (*(uint*)(health + OffsetHealthFlag) > 0 || *(long*)(health + OffsetHealthAmount) > 0);
+        }
+
+        private static unsafe void SetActive(Frame frame, EntityRef keeper, bool active)
+        {
+            byte flag = active ? (byte)1 : (byte)0;
+            void** args = stackalloc void*[3];
+            args[0] = (void*)IL2CPP.Il2CppObjectBaseToPtrNotNull(frame);
+            args[1] = &keeper;
+            args[2] = &flag;
+            IntPtr exception = IntPtr.Zero;
+            IL2CPP.il2cpp_runtime_invoke(_setActiveMethod, IntPtr.Zero, args, ref exception);
+            Il2CppException.RaiseExceptionIfNecessary(exception);
+        }
+
+        // Diagnostics only: verified frames, bounded per kind, never read by a decision.
+        private static void Report(ref int counter, Frame frame, string text)
+        {
+            try
+            {
+                if (frame == null || !frame.IsVerified || Volatile.Read(ref counter) >= MaxLogs) return;
+                if (Interlocked.Increment(ref counter) > MaxLogs) return;
+                TrialRepairLog.Write("[fourth-keepers] " + text + "; frame=" + frame.Number);
+            }
+            catch (Exception) { }
+        }
+
+        internal static void StopWithoutNativeReads()
+        {
+            _enabled = false;
+            _routeActive = false;
+        }
+    }
+}
