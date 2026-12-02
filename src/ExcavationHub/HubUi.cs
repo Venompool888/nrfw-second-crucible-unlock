@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Threading;
 using Il2CppInterop.Runtime;
+using Il2CppMoon.Forsaken.RewiredInput;
 using MelonLoader;
 using Nrfw.Ui;
 using UnityEngine;
@@ -79,8 +79,7 @@ namespace ExcavationHub
 
         // EventSystem backup state
         private static GameObject _fallbackEventSystemGo;
-        private static object _savedInputModule;
-        private static PropertyInfo _allowMouseProp;
+        private static ForsakenStandaloneInputModule _savedForsakenModule;
         private static bool _savedAllowMouse;
         private static bool _mouseOverrideApplied;
 
@@ -1818,19 +1817,27 @@ namespace ExcavationHub
                     _fallbackEventSystemGo.SetActive(false);
                 }
 
-                if (_mouseOverrideApplied) return;
-                BaseInputModule mod = es.currentInputModule;
-                if (mod == null) return;
-
-                Type modType = mod.GetType();
-                PropertyInfo allowMouse = modType.GetProperty("allowMouseInput", BindingFlags.Public | BindingFlags.Instance);
-                if (allowMouse != null && allowMouse.CanRead && allowMouse.CanWrite)
+                if (_mouseOverrideApplied)
                 {
-                    _savedInputModule = mod;
-                    _allowMouseProp = allowMouse;
-                    _savedAllowMouse = (bool)allowMouse.GetValue(mod);
+                    if (_savedForsakenModule != null)
+                    {
+                        if (!_savedForsakenModule.allowMouseInput)
+                            _savedForsakenModule.allowMouseInput = true;
+                        return;
+                    }
+                    _mouseOverrideApplied = false;
+                }
+
+                BaseInputModule mod = es.currentInputModule;
+                ForsakenStandaloneInputModule forsakenMod = mod != null ? mod.TryCast<ForsakenStandaloneInputModule>() : null;
+                if (forsakenMod == null)
+                    forsakenMod = es.GetComponent(Il2CppType.Of<ForsakenStandaloneInputModule>())?.TryCast<ForsakenStandaloneInputModule>();
+                if (forsakenMod != null)
+                {
+                    _savedForsakenModule = forsakenMod;
+                    _savedAllowMouse = forsakenMod.allowMouseInput;
                     if (!_savedAllowMouse)
-                        allowMouse.SetValue(mod, true);
+                        forsakenMod.allowMouseInput = true;
                     _mouseOverrideApplied = true;
                 }
             }
@@ -1841,15 +1848,14 @@ namespace ExcavationHub
         {
             try
             {
-                if (_mouseOverrideApplied && _savedInputModule != null && _allowMouseProp != null)
+                if (_mouseOverrideApplied && _savedForsakenModule != null)
                 {
-                    _allowMouseProp.SetValue(_savedInputModule, _savedAllowMouse);
+                    _savedForsakenModule.allowMouseInput = _savedAllowMouse;
                 }
             }
             catch { }
             _mouseOverrideApplied = false;
-            _savedInputModule = null;
-            _allowMouseProp = null;
+            _savedForsakenModule = null;
         }
     }
 }
