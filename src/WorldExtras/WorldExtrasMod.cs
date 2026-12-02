@@ -28,7 +28,7 @@ namespace WorldExtras
         public override void OnApplicationQuit()
         {
             Nrfw.ProcessLifetime.BeginQuit();
-            Flush();
+            PendingLogs.Flush(_logPath);
         }
 
         public override void OnInitializeMelon()
@@ -142,10 +142,15 @@ namespace WorldExtras
         public override void OnUpdate()
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
+            UpdateLog(Environment.TickCount64);
+        }
+
+        internal void UpdateLog(long now)
+        {
             try
             {
                 if (_update.Disabled) return;
-                Flush();
+                if (PendingLogs.FlushChecked(_logPath, now)) _update.Success();
             }
             catch (Exception e) { _update.Fail(message => LoggerInstance.Warning(message), "[WorldExtras] flush", e); }
         }
@@ -166,8 +171,6 @@ namespace WorldExtras
         {
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + message);
         }
-
-        private static void Flush() { if (PendingLogs.FlushChecked(_logPath)) _update.Success(); }
 
         private static string ReadAssemblyMetadata(string key)
         {

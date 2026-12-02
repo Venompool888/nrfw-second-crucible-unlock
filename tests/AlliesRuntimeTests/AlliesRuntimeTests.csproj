@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
-  <ItemGroup><Compile Include="../../src/Allies/AlliesMod.cs;../../src/Allies/AlliesPolicy.cs;../../src/Allies/AlliesRuntimePolicy.cs;../../src/Allies/AlliesSimulation.cs;../../src/Allies/AlliesPanel.cs;../../src/Allies/ExcavationHubBridge.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/Shared/PendingFileLog.cs" /><Compile Include="../../src/Allies/AlliesMod.cs;../../src/Allies/AlliesPolicy.cs;../../src/Allies/AlliesRuntimePolicy.cs;../../src/Allies/AlliesSimulation.cs;../../src/Allies/AlliesPanel.cs;../../src/Allies/ExcavationHubBridge.cs" /></ItemGroup>
 </Project>

@@ -12,7 +12,7 @@ namespace Stealth
     public sealed partial class StealthMod : MelonLoader.MelonMod
     {
         static MelonLoader.Entry _grantedCharactersEntry = new();
-        static void Flush() { }
+        static bool FlushChecked() => true;
         static bool _enabled = true, _invisibilityEnabled = true, _spectreInShop, _riposteAllMeleeEnabled = true;
         static float _groupAlertRadiusMeters = 8; static StealthCoopMode _coopMode = StealthCoopMode.Auto;
         static string _grantReceipt, _targetCharacter = "测试角色 A"; static bool _grantRequested; static int _desiredFlags;

@@ -110,6 +110,7 @@ namespace Stealth
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
         }
 
-        private static void Flush() => PendingLogs.FlushChecked(_logPath);
+        private static void Flush() => PendingLogs.Flush(_logPath);
+        private static bool FlushChecked() => PendingLogs.FlushChecked(_logPath);
     }
 }

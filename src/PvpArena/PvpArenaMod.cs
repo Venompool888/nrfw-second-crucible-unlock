@@ -22,7 +22,7 @@ namespace PvpArena
 {
     public sealed partial class PvpArenaMod : MelonMod
     {
-        private static readonly Nrfw.PendingFileLog PendingLogs = new(open: path =>
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(capacity: 256, open: path =>
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             return new StreamWriter(path, append: true);
@@ -319,7 +319,6 @@ namespace PvpArena
             lock (RecentLogLock)
             {
                 PendingLogs.Enqueue(line);
-                if (PendingLogs.Count > 256) PendingLogs.TryDequeue(out _);
                 RecentLogs.Enqueue(line);
                 while (RecentLogs.Count > MaxRecentLogs) RecentLogs.Dequeue();
             }

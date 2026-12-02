@@ -24,6 +24,8 @@ namespace Il2CppQuantum
     internal class Condition { public IntPtr Pointer = (IntPtr)1; }
     internal class Item { public Ref ItemData; }
     internal class VendorTableData {
+        private static int next;
+        public IntPtr Pointer = new(++next);
         internal class VendorTableItem { public Item Item; public Condition Conditions; public IntPtr Pointer; }
         public Il2CppReferenceArray<VendorTableItem> Items;
     }

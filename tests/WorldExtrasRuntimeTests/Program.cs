@@ -164,11 +164,12 @@ internal static unsafe class Program
     }
     static void FlushFailures()
     {
-        Begin(); File.Delete(LogPath); Directory.CreateDirectory(LogPath);
-        for (int i = 0; i < 1800; ++i) { WorldExtrasMod.Write("sink unavailable"); Mod.OnUpdate(); }
+        Begin(); Mod.OnUpdate(); File.Delete(LogPath); Directory.CreateDirectory(LogPath);
+        long now = Environment.TickCount64;
+        for (int i = 0; i < 1800; ++i) { WorldExtrasMod.Write("sink unavailable " + i); Mod.UpdateLog(now += 30000); }
         Require(Mod.LoggerInstance.Warnings.Count == 2 && Mod.LoggerInstance.Warnings.Last().Contains("DISABLED"), "flush exception storm");
-        Directory.Delete(LogPath); Begin(); Mod.OnUpdate(); string text = File.ReadAllText(LogPath);
-        Require(text.Contains("queue full; suppressed=1536") && File.ReadAllLines(LogPath).Length == 257, "log backlog not bounded or not drained");
+        Directory.Delete(LogPath); Begin(); Mod.UpdateLog(now + 30000); var lines = File.ReadAllLines(LogPath);
+        Require(lines.Length == 257 && lines[0] == "log queue: 丢弃了 1544 行 capacity=256" && Enumerable.Range(1544, 256).All(i => lines[i - 1543].EndsWith("sink unavailable " + i)), $"log backlog not bounded or not drained: count={lines.Length} first={lines.FirstOrDefault()} last={lines.LastOrDefault()}");
     }
     static void Lifecycle()
     {

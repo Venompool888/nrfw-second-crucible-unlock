@@ -682,13 +682,13 @@ namespace SandboxTools
         private static void Log(string message)
         {
             string stamped = "[" + DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "] [INFO] " + message;
-            if (PendingLogLines.Count < 512) PendingLogLines.Enqueue(stamped);
+            PendingLogLines.Enqueue(stamped);
         }
 
         private static void Warn(string message)
         {
             string stamped = "[" + DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "] [WARN] " + message;
-            if (PendingLogLines.Count < 512) PendingLogLines.Enqueue(stamped);
+            PendingLogLines.Enqueue(stamped);
         }
 
         private static void Error(string message)

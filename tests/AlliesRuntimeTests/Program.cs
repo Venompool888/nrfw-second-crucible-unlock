@@ -50,8 +50,9 @@ namespace Allies
                 Team(raw)->Data.Id.Value = AlliesPolicy.TeamDataEnemies;
             }
             for (int i = 0; i < 12; i++) TickEnemyBrawl(f, 1);
-            Expect(PendingLogs.Count(s => s.Contains("brawl cap ") && s.Contains("tracked=256 cap=256 deferred=1")) == 3 &&
-                PendingLogs.Count(s => s.Contains("brawl prune ") && s.Contains("removed=1 retained=1 cap=256")) == 3, "per-world prune and capacity samples bounded");
+            PendingLogs.FlushBatch(_logPath, 512);
+            Expect(MelonLoader.MelonLogger.Lines.Count(s => s.Contains("brawl cap ") && s.Contains("tracked=256 cap=256 deferred=1")) == 3 &&
+                MelonLoader.MelonLogger.Lines.Count(s => s.Contains("brawl prune ") && s.Contains("removed=1 retained=1 cap=256")) == 3, "per-world prune and capacity samples bounded");
             ulong deferred = f.Entities.Single(e => e >= 12000 && Team(e)->Data.Id.Value == AlliesPolicy.TeamDataEnemies);
             Expect(ConvertedEnemySet.Count == 256 && !ConvertedEnemySet.Contains(deferred), "at capacity leave overflow faction untouched");
             f.Entities.Remove(f.Entities.First(e => e >= 12000 && e != deferred));
@@ -120,7 +121,8 @@ namespace Allies
                         GUI.ThrowBox=false; ExcavationHubBridge.HubControlled=true; break;
                     case 250: World(); f.ThrowVerified=true; break;
                     case 1600:
-                        Expect(Faults.Disabled("end-of-frame") && PendingLogs.Count(s=>s.Contains("end-of-frame DISABLED suppressed="))==1 && PendingLogs.Count(s=>s.Contains("fake verified getter"))==1,"getter storm bounded; one stack, one breaker");
+                        PendingLogs.FlushBatch(_logPath, 512);
+                        Expect(Faults.Disabled("end-of-frame") && MelonLoader.MelonLogger.Lines.Count(s=>s.Contains("end-of-frame DISABLED suppressed="))==1 && MelonLoader.MelonLogger.Lines.Count(s=>s.Contains("fake verified getter"))==1,"getter storm bounded; one stack, one breaker");
                         f.ThrowVerified=false; World(); break;
                     case 1601: Expect(_uiSnapshot.HeroBound && !Faults.Disabled("end-of-frame"),"next world recovers after breaker"); Action("spawn_ally","hammer"); Action("toggle_brawl"); ((TeamComponent*)f.GetPointer(4,2))->Data.Id.Value=AlliesPolicy.TeamDataEnemies; break;
                     case 1602: Expect(Blocked(103) && ConvertedEnemySet.Contains(4),"tracked mercenary and converted enemy"); break;

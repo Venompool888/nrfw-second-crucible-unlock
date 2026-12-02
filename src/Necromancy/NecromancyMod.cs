@@ -150,7 +150,7 @@ namespace Necromancy
             _bossSession = null;
             SaveBossGrants();
             Write("deinitialized; private items require compatibility registration before loading/saving");
-            while (!Pending.IsEmpty) Flush();
+            Pending.FlushBatch(_logPath, 512);
         }
 
         public override void OnLateUpdate() {

@@ -201,7 +201,7 @@ namespace Stealth
                 }
                 if (Active("flush"))
                 {
-                    try { Flush(); Success("flush"); }
+                    try { if (FlushChecked()) Success("flush"); }
                     catch (Exception e) { Error("flush", e); }
                 }
                 Success("update");

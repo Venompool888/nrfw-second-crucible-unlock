@@ -38,21 +38,27 @@ internal sealed class PendingFileLog
 
     internal void Flush(string path) => Flush(path, Environment.TickCount64);
 
-    internal void Flush(string path, long now)
+    internal void Flush(string path, long now) => Drain(path, now, _batch, false);
+    internal void FlushBatch(string path, int limit) => Drain(path, Environment.TickCount64, limit, false);
+    internal bool FlushChecked(string path, long? now = null) => Drain(path, now ?? Environment.TickCount64, _batch, true);
+
+    internal void Clear() { lock (_file) { _file.Clear(); _console?.Clear(); _dropped = 0; } }
+
+    private bool Drain(string path, long now, int limit, bool propagate)
     {
-        if (Interlocked.Exchange(ref _flushing, 1) != 0) return;
+        if (Interlocked.Exchange(ref _flushing, 1) != 0) return false;
         try
         {
             // Console diagnostics remain available even if the private file stays locked.
             if (_echo != null)
-                for (int i = 0; i < _batch; ++i)
+                for (int i = 0; i < limit; ++i)
                 {
                     string line;
                     lock (_file) if (!_console.TryDequeue(out line)) break;
                     _echo(line);
                 }
-            if (string.IsNullOrEmpty(path) || now < _retryAt) return;
-            lock (_file) if (_file.Count == 0 && _dropped == 0) return;
+            if (string.IsNullOrEmpty(path) || now < _retryAt) return false;
+            lock (_file) if (_file.Count == 0 && _dropped == 0) return false;
             int taken = 0;
             long dropped = 0;
             try
@@ -61,7 +67,7 @@ internal sealed class PendingFileLog
                 {
                     lock (_file) { dropped = _dropped; _dropped = 0; }
                     if (_delay != 0 || dropped != 0) writer.WriteLine($"log queue: 丢弃了 {dropped} 行 capacity={_capacity}");
-                    while (taken < _batch)
+                    while (taken < limit)
                     {
                         string line;
                         lock (_file) if (!_file.TryDequeue(out line)) break;
@@ -70,6 +76,7 @@ internal sealed class PendingFileLog
                     }
                 }
                 _delay = 0;
+                return true;
             }
             catch (Exception)
             {
@@ -78,6 +85,8 @@ internal sealed class PendingFileLog
                 lock (_file) _dropped += dropped + taken;
                 _delay = _delay == 0 ? 250 : Math.Min(30000, 2 * _delay);
                 _retryAt = now + _delay;
+                if (propagate) throw;
+                return false;
             }
         }
         finally { Volatile.Write(ref _flushing, 0); }
