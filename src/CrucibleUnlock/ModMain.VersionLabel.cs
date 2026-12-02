@@ -20,11 +20,16 @@ public partial class ModMain
             var text = _versionLabelText;
             if (text == null) return;
 
+            // Only set GUIStyle members whose Il2CppInterop wrappers are real:
+            // set_wordWrap, set_clipping, set_fontStyle, set_fixedWidth/Height
+            // and GUIStyleState.get_textColor are unstripping stubs that throw
+            // NotSupportedException (verify-third-trial `third-trial-hooks`).
+            // Wrapping needs no override: CalcSize measures the unwrapped
+            // single line and the label rect is exactly that wide.
             _versionLabelStyle ??= new GUIStyle(GUI.skin.label)
             {
                 fontSize = 13,
-                padding = new RectOffset(6, 6, 3, 3),
-                wordWrap = false
+                padding = new RectOffset(6, 6, 3, 3)
             };
             _versionLabelContent ??= new GUIContent();
             if (Event.current.type != EventType.Repaint) return;

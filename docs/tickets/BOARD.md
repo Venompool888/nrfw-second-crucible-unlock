@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-086](T-086.md) | [#138](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/138) | bug | P1 | crucible | 修复版本角标首帧 OnGUI 抛 NotSupportedException（GUIStyle.wordWrap 为互操作桩；测试版 0.11.5-t086.1） |
 
 ## 测试中（0）
 
