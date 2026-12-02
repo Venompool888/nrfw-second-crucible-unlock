@@ -87,15 +87,23 @@ namespace PvpArena
             if ((_verifiedFrames % 30) == 0)
             {
                 try { _duelActiveCount = DuelAPI.GetActiveDuelCount(f); }
-                catch { }
+                catch (Exception ex) { HookFailed(nameof(DuelAPI.GetActiveDuelCount), ex); }
             }
 
             if (!_duelDirty && !_duelResetRequested)
                 return;
 
-            var strategy = FindAsset<DuelArenaDirectorStrategyData>(f, PvpArenaPolicy.DuelArenaDirectorStrategyGuid);
-            if (strategy == null)
-                return;
+            bool reset = _duelResetRequested, waiting = false;
+            DuelArenaDirectorStrategyData strategy;
+            try
+            {
+                strategy = FindAsset<DuelArenaDirectorStrategyData>(f, PvpArenaPolicy.DuelArenaDirectorStrategyGuid);
+                if (strategy == null) { waiting = true; return; }
+            }
+            finally
+            {
+                if (!waiting) { _duelDirty = false; _duelResetRequested = false; }
+            }
 
             if (!_duelVanillaCaptured)
             {
@@ -117,17 +125,14 @@ namespace PvpArena
                       "; focus=" + _duelVanillaSnapshot.StartingFocusValue);
             }
 
-            if (_duelResetRequested)
+            if (reset)
             {
-                _duelResetRequested = false;
-                _duelDirty = false;
                 UpdateDuelConfig(_duelVanillaSnapshot);
                 _duelDirty = false;
                 ApplyDuelStrategy(strategy, _duelVanillaSnapshot, "reset-vanilla");
                 return;
             }
 
-            _duelDirty = false;
             var target = _duelOverrideEnabled ? _duelConfig : _duelVanillaSnapshot;
             ApplyDuelStrategy(strategy, target, _duelOverrideEnabled ? "override" : "vanilla");
         }
@@ -156,35 +161,50 @@ namespace PvpArena
 
         private static void AfterExecuteDuelCommand(Frame __0, int __1, DuelPlayerCommand __2)
         {
-            if (!_enabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
-            _duelLastEvent = "Cmd:" + __2.CommandType + " p=" + __1 + " target=" + __2.TargetPlayer.Raw;
-            Write("[duel-cmd] playerIndex=" + __1 + "; type=" + __2.CommandType + "; target=" + __2.TargetPlayer.Raw +
-                  "; duelsEnabled=" + DuelAPI.AreDuelsEnabled(__0) + "; active=" + DuelAPI.GetActiveDuelCount(__0));
+            try
+            {
+                if (!_enabled || DuelTick.Disabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
+                _duelLastEvent = "Cmd:" + __2.CommandType + " p=" + __1 + " target=" + __2.TargetPlayer.Raw;
+                Write("[duel-cmd] playerIndex=" + __1 + "; type=" + __2.CommandType + "; target=" + __2.TargetPlayer.Raw +
+                      "; duelsEnabled=" + DuelAPI.AreDuelsEnabled(__0) + "; active=" + DuelAPI.GetActiveDuelCount(__0));
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterExecuteDuelCommand), ex); }
         }
 
         private static void AfterStartDuelMatch(DuelArenaDirector __instance, Frame __0, int __1)
         {
-            if (!_enabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
-            int active = __instance != null ? __instance.GetActiveDuelCount(__0) : 0;
-            _duelActiveCount = active;
-            _duelLastEvent = "Start idx=" + __1 + " active=" + active;
-            Write("[duel] StartDuelMatch duelIndex=" + __1 + "; activeDuels=" + active + "; preset=" + _duelConfig.ModePreset);
+            try
+            {
+                if (!_enabled || DuelTick.Disabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
+                int active = __instance != null ? __instance.GetActiveDuelCount(__0) : 0;
+                _duelActiveCount = active;
+                _duelLastEvent = "Start idx=" + __1 + " active=" + active;
+                Write("[duel] StartDuelMatch duelIndex=" + __1 + "; activeDuels=" + active + "; preset=" + _duelConfig.ModePreset);
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterStartDuelMatch), ex); }
         }
 
         private static void AfterEndDuelWithWinner(DuelArenaDirector __instance, Frame __0, int __1, EntityRef __2, EntityRef __3, DuelEndReason __4, bool __5)
         {
-            if (!_enabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
-            _duelLastEvent = "End idx=" + __1 + " reason=" + __4;
-            Write("[duel] EndDuelWithWinner duelIndex=" + __1 + "; winner=" + __2.Raw + "; loser=" + __3.Raw +
-                  "; reason=" + __4 + "; restoreLoserHp=" + __5);
+            try
+            {
+                if (!_enabled || DuelTick.Disabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
+                _duelLastEvent = "End idx=" + __1 + " reason=" + __4;
+                Write("[duel] EndDuelWithWinner duelIndex=" + __1 + "; winner=" + __2.Raw + "; loser=" + __3.Raw +
+                      "; reason=" + __4 + "; restoreLoserHp=" + __5);
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterEndDuelWithWinner), ex); }
         }
 
         private static void AfterTryGetPvpDamageScalarOverride(Frame __0, ref FP __1, ref bool __result)
         {
-            if (!_enabled || !_duelOverrideEnabled) return;
-            if (_duelConfig.ModePreset == DuelModePreset.Vanilla) return;
-            __1 = SecondsToFp(_duelConfig.PvpDamageScalar);
-            __result = true;
+            try
+            {
+                if (!_enabled || DuelTick.Disabled || !_duelOverrideEnabled || _duelConfig.ModePreset == DuelModePreset.Vanilla) return;
+                __1 = SecondsToFp(_duelConfig.PvpDamageScalar);
+                __result = true;
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterTryGetPvpDamageScalarOverride), ex); }
         }
 
         private static void AfterDuelHudSetVisible(DuelUIHUD __instance, bool __0)

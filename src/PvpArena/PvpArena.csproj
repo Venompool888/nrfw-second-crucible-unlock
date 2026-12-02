@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWPvpArena</AssemblyName>
     <RootNamespace>PvpArena</RootNamespace>
-    <Version>0.1.0-t053.2</Version>
-    <InformationalVersion>0.1.0-t053.2</InformationalVersion>
+    <Version>0.1.0-t091.1</Version>
+    <InformationalVersion>0.1.0-t091.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

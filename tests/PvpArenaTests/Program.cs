@@ -32,9 +32,35 @@ internal static class Program
         TestHotkeyChordDetector();
         TestManifestBuildGuard();
         TestHookTableIntegrity();
+        TestSimFailurePolicy();
+        Assert(PvpArenaPolicy.Version == "0.1.0-t091.1", "T-091 plugin version");
 
         Console.WriteLine($"PvpArenaTests summary: passed={_passed}, failed={_failed}");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void TestSimFailurePolicy()
+    {
+        var policy = new SimFailurePolicy();
+        var first = policy.Failure(0);
+        Assert(first.Log && first.Full && first.Suppressed == 0, "first failure includes stack, even at time zero");
+        Assert(!policy.Failure(1).Log, "second failure suppressed");
+        policy.Success();
+        Assert(!policy.Failure(9999).Log, "success does not reopen rate window");
+        var next = policy.Failure(10000);
+        Assert(next.Log && !next.Full && next.Suppressed == 2, "window boundary reports suppressed count, not stack");
+        for (int i = 3; i <= 29; ++i) policy.Failure(10001);
+        Assert(!policy.Disabled, "29 consecutive failures do not trip breaker despite earlier failures");
+        var trip = policy.Failure(10002);
+        Assert(trip.Log && policy.Disabled && trip.Suppressed == 27, "30th consecutive failure always reports disable and remaining suppressions");
+        policy.Success();
+        Assert(policy.Disabled && !policy.Failure(30000).Log, "disable latched; no repeat disable line");
+        var hook = new SimFailurePolicy();
+        for (int i = 0; i < 40; ++i) hook.Failure(0, allowDisable: false);
+        var summary = hook.Failure(10000, allowDisable: false);
+        Assert(!hook.Disabled && summary.Log && !summary.Full && summary.Suppressed == 39, "hook remains visible beyond old cap, independent of disabled module");
+        policy.Reset();
+        Assert(!policy.Disabled && policy.Failure(30001).Full, "new session starts with fresh stack and breaker");
     }
 
     private static void TestDuelClamping()

@@ -31,7 +31,8 @@ namespace PvpArena
         private static bool _enabled;
         private static string _logPath;
         private static long _heroRaw;
-        private static int _simErrors;
+        private static readonly SimFailurePolicy DuelTick = new(), FfaTick = new(), ArenaTick = new();
+        private static readonly ConcurrentDictionary<string, SimFailurePolicy> HookErrors = new();
         private static int _verifiedFrames;
 
         // Shared MelonPreferences category & entries.
@@ -300,30 +301,57 @@ namespace PvpArena
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
-            if (!_enabled || __result == null) return;
-            Interlocked.Exchange(ref _heroRaw, 0L);
-            _verifiedFrames = 0;
-            ResetDuelStateOnReload();
-            ResetFfaStateOnShutdown();
-            ResetArenaStateOnReload();
-            Write("new Quantum simulation session detected; PvP/FFA/Arena session state reset");
+            try
+            {
+                if (!_enabled || __result == null) return;
+                Interlocked.Exchange(ref _heroRaw, 0L);
+                _verifiedFrames = 0;
+                HookErrors.Clear();
+                DuelTick.Reset(); FfaTick.Reset(); ArenaTick.Reset();
+                ResetDuelStateOnReload();
+                ResetFfaStateOnShutdown();
+                ResetArenaStateOnReload();
+                Write("new Quantum simulation session detected; PvP/FFA/Arena session state reset");
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterCreateSystems), ex); }
         }
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || __0 == null || !__0.IsVerified) return;
                 ++_verifiedFrames;
-                TickDuelModule(__0);
-                TickFfaModule(__0);
-                TickArenaModule(__0);
+                RunTick("duel", DuelTick, TickDuelModule, __0);
+                RunTick("ffa", FfaTick, TickFfaModule, __0);
+                RunTick("arena", ArenaTick, TickArenaModule, __0);
             }
-            catch (Exception ex)
+            catch (Exception ex) { HookFailed(nameof(AfterEndOfFrame), ex); }
+        }
+
+        private static void RunTick(string module, SimFailurePolicy policy, Action<Frame> tick, Frame f)
+        {
+            if (policy.Disabled) return;
+            try { tick(f); policy.Success(); }
+            catch (Exception ex) { ReportFailure(module, ex, policy); }
+        }
+
+        private static void HookFailed(string hook, Exception ex) => ReportFailure(hook, ex, null);
+
+        private static void ReportFailure(string site, Exception ex, SimFailurePolicy tick)
+        {
+            try
             {
-                if (Interlocked.Increment(ref _simErrors) <= 8)
-                    Write("sim-tick ERROR " + ex.GetType().Name + ": " + ex.Message);
+                var policy = tick ?? HookErrors.GetOrAdd(site, static _ => new SimFailurePolicy());
+                var decision = policy.Failure(Environment.TickCount64, allowDisable: tick != null);
+                if (!decision.Log) return;
+                string suppressed = $"; suppressed {decision.Suppressed}";
+                if (policy.Disabled)
+                    Write($"DISABLED {site} after {SimFailurePolicy.Threshold} failures: {ex.GetType().Name}{suppressed}");
+                else
+                    Write($"{site} ERROR frame={_verifiedFrames}{suppressed}: " + (decision.Full ? ex.ToString() : ex.GetType().Name + ": " + ex.Message));
             }
+            catch { /* Diagnostics must not throw back into Quantum. */ }
         }
 
         private static void CaptureLocalHero()
@@ -344,8 +372,7 @@ namespace PvpArena
             }
             catch (Exception ex)
             {
-                if (Interlocked.Increment(ref _simErrors) <= 8)
-                    Write("capture-hero ERROR " + ex.GetType().Name + ": " + ex.Message);
+                HookFailed(nameof(CaptureLocalHero), ex);
             }
         }
 

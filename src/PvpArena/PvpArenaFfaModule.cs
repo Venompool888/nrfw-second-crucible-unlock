@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Il2CppQuantum;
 
 namespace PvpArena
@@ -12,13 +13,14 @@ namespace PvpArena
         private static volatile bool _ffaEnablePvpFlag = true;
         private static volatile bool _ffaEnableFriendlyFireFlag = true;
         private static volatile bool _ffaAllowGallowsZone = true;
-        private static volatile bool _ffaDirty;
+        private static int _ffaSettingsRevision, _ffaAppliedRevision;
         private static volatile bool _ffaManualEngageRequested;
         private static volatile bool _ffaManualDisengageRequested;
 
         private static FreeForAllPVPDirector _manualFfaDirector;
         private static bool _manualFfaEngaged;
         private static int _observedGameFlags;
+        private static bool _ffaFlagsObserved;
         private static string _ffaLastStatus = "inactive (vanilla preserved)";
 
         internal static bool FfaEnabled => _ffaEnabled;
@@ -35,7 +37,7 @@ namespace PvpArena
             _ffaEnablePvpFlag = PrefFfaEnablePvpFlag?.Value ?? true;
             _ffaEnableFriendlyFireFlag = PrefFfaEnableFriendlyFireFlag?.Value ?? true;
             _ffaAllowGallowsZone = PrefFfaAllowGallowsZone?.Value ?? true;
-            _ffaDirty = _ffaEnabled;
+            Interlocked.Increment(ref _ffaSettingsRevision);
         }
 
         internal static void SetFfaSettings(bool enabled, bool pvpFlag, bool friendlyFireFlag, bool allowGallowsZone)
@@ -51,7 +53,7 @@ namespace PvpArena
             if (PrefFfaEnableFriendlyFireFlag != null) PrefFfaEnableFriendlyFireFlag.Value = friendlyFireFlag;
             if (PrefFfaAllowGallowsZone != null) PrefFfaAllowGallowsZone.Value = allowGallowsZone;
 
-            _ffaDirty = true;
+            Interlocked.Increment(ref _ffaSettingsRevision);
             if (wasEnabled && !enabled && _manualFfaEngaged)
                 _ffaManualDisengageRequested = true;
         }
@@ -71,42 +73,30 @@ namespace PvpArena
             _manualFfaEngaged = false;
             _ffaManualEngageRequested = false;
             _ffaManualDisengageRequested = false;
-            _ffaDirty = false;
+            Interlocked.Increment(ref _ffaSettingsRevision);
+            _ffaFlagsObserved = false;
         }
 
         private static unsafe void TickFfaModule(Frame f)
         {
-            var globals = f._globals;
-            if (globals == null) return;
-
-            int currentFlags = (int)globals->Game.Flags;
+            // GameComponent requires initialized native globals. Never dereference the wrapper pointer.
+            if (f._globals == null) return;
+            GameData* game = f.GameComponent;
+            if (game == null) return;
+            int currentFlags = (int)game->Flags;
             _observedGameFlags = currentFlags;
-
-            if (_ffaDirty || (_ffaEnabled && !FfaFlagGuard.IsActive))
+            if (!_ffaFlagsObserved)
             {
-                _ffaDirty = false;
-                int desiredFlags = FfaFlagGuard.Apply(currentFlags, _ffaEnabled, _ffaEnablePvpFlag, _ffaEnableFriendlyFireFlag);
-                if (desiredFlags != currentFlags)
-                {
-                    bool wantPvp = (desiredFlags & GameFlagToggleGuard.PvpBit) != 0;
-                    bool wantFf = (desiredFlags & GameFlagToggleGuard.FriendlyFireBit) != 0;
-                    globals->Game.SetFlag(MoonGameFlags.Pvp, wantPvp);
-                    globals->Game.SetFlag(MoonGameFlags.FriendlyFire, wantFf);
-                    int afterFlags = (int)globals->Game.Flags;
-                    _observedGameFlags = afterFlags;
-                    _ffaLastStatus = _ffaEnabled
-                        ? "ACTIVE (flags=0x" + afterFlags.ToString("X") + ", baseline=0x" + FfaFlagGuard.BaselineManagedBits.ToString("X") + ")"
-                        : "RESTORED (flags=0x" + afterFlags.ToString("X") + ")";
-                    Write("[ffa] MoonGameFlags updated: 0x" + currentFlags.ToString("X") + " -> 0x" + afterFlags.ToString("X") +
-                          "; ffaEnabled=" + _ffaEnabled + "; pvp=" + wantPvp + "; friendlyFire=" + wantFf +
-                          "; hasBaseline=" + FfaFlagGuard.HasBaseline);
-                }
-                else
-                {
-                    _ffaLastStatus = _ffaEnabled
-                        ? "ACTIVE (flags already 0x" + currentFlags.ToString("X") + ")"
-                        : "inactive (vanilla flags=0x" + currentFlags.ToString("X") + ")";
-                }
+                Write($"[ffa] GameComponent ready flags=0x{currentFlags:X}; enabled={_ffaEnabled}");
+                _ffaFlagsObserved = true;
+            }
+
+            int revision = Volatile.Read(ref _ffaSettingsRevision);
+            // Re-assert while enabled and the guard lost its baseline (pre-T-091 behaviour), plus every settings change.
+            if (_ffaAppliedRevision != revision || (_ffaEnabled && !FfaFlagGuard.IsActive))
+            {
+                try { ApplyFfaFlags(game, currentFlags); }
+                finally { _ffaAppliedRevision = revision; }
             }
 
             if (_ffaManualDisengageRequested)
@@ -118,6 +108,31 @@ namespace PvpArena
             {
                 _ffaManualEngageRequested = false;
                 EngageManualFfa(f);
+            }
+        }
+
+        private static unsafe void ApplyFfaFlags(GameData* game, int currentFlags)
+        {
+            int desiredFlags = FfaFlagGuard.Apply(currentFlags, _ffaEnabled, _ffaEnablePvpFlag, _ffaEnableFriendlyFireFlag);
+            if (desiredFlags != currentFlags)
+            {
+                bool wantPvp = (desiredFlags & GameFlagToggleGuard.PvpBit) != 0;
+                bool wantFf = (desiredFlags & GameFlagToggleGuard.FriendlyFireBit) != 0;
+                game->Flags = (MoonGameFlags)desiredFlags;
+                int afterFlags = (int)game->Flags;
+                _observedGameFlags = afterFlags;
+                _ffaLastStatus = _ffaEnabled
+                    ? "ACTIVE (flags=0x" + afterFlags.ToString("X") + ", baseline=0x" + FfaFlagGuard.BaselineManagedBits.ToString("X") + ")"
+                    : "RESTORED (flags=0x" + afterFlags.ToString("X") + ")";
+                Write("[ffa] MoonGameFlags updated: 0x" + currentFlags.ToString("X") + " -> 0x" + afterFlags.ToString("X") +
+                      "; ffaEnabled=" + _ffaEnabled + "; pvp=" + wantPvp + "; friendlyFire=" + wantFf +
+                      "; hasBaseline=" + FfaFlagGuard.HasBaseline);
+            }
+            else
+            {
+                _ffaLastStatus = _ffaEnabled
+                    ? "ACTIVE (flags already 0x" + currentFlags.ToString("X") + ")"
+                    : "inactive (vanilla flags=0x" + currentFlags.ToString("X") + ")";
             }
         }
 
@@ -182,32 +197,44 @@ namespace PvpArena
 
         private static bool BeforeFfaCharacterEngaged(FreeForAllPVPDirector __instance, Frame __0, RuntimeCharacterReference __1)
         {
-            if (!_enabled || __0 == null) return true;
-            long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
-            if (PvpArenaPolicy.ShouldBlockFfaZone(_ffaEnabled, _ffaAllowGallowsZone, strategyGuid))
+            try
             {
-                if (__0.IsVerified)
-                    Write("[ffa] Gallows zone engage blocked (conservative mode off): strategy=" + strategyGuid + "; char=" + __1.Index);
-                return false;
+                if (!_enabled || FfaTick.Disabled || __0 == null) return true;
+                long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
+                if (PvpArenaPolicy.ShouldBlockFfaZone(_ffaEnabled, _ffaAllowGallowsZone, strategyGuid))
+                {
+                    if (__0.IsVerified)
+                        Write("[ffa] Gallows zone engage blocked (conservative mode off): strategy=" + strategyGuid + "; char=" + __1.Index);
+                    return false;
+                }
             }
+            catch (Exception ex) { HookFailed(nameof(BeforeFfaCharacterEngaged), ex); }
             return true;
         }
 
         private static void AfterFfaCharacterEngaged(FreeForAllPVPDirector __instance, Frame __0, RuntimeCharacterReference __1)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-            long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
-            _ffaLastStatus = "Zone engaged char=" + __1.Index;
-            Write("[ffa] FreeForAllPVPDirector.OnCharacterEngaged strategy=" + strategyGuid +
-                  "; char=" + __1.Index + "; flags=0x" + _observedGameFlags.ToString("X"));
+            try
+            {
+                if (!_enabled || FfaTick.Disabled || __0 == null || !__0.IsVerified) return;
+                long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
+                _ffaLastStatus = "Zone engaged char=" + __1.Index;
+                Write("[ffa] FreeForAllPVPDirector.OnCharacterEngaged strategy=" + strategyGuid +
+                      "; char=" + __1.Index + "; flags=0x" + _observedGameFlags.ToString("X"));
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterFfaCharacterEngaged), ex); }
         }
 
         private static void AfterFfaCharacterDisengaged(FreeForAllPVPDirector __instance, Frame __0, RuntimeCharacterReference __1)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-            long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
-            _ffaLastStatus = "Zone disengaged char=" + __1.Index;
-            Write("[ffa] FreeForAllPVPDirector.OnCharacterDisengaged strategy=" + strategyGuid + "; char=" + __1.Index);
+            try
+            {
+                if (!_enabled || FfaTick.Disabled || __0 == null || !__0.IsVerified) return;
+                long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
+                _ffaLastStatus = "Zone disengaged char=" + __1.Index;
+                Write("[ffa] FreeForAllPVPDirector.OnCharacterDisengaged strategy=" + strategyGuid + "; char=" + __1.Index);
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterFfaCharacterDisengaged), ex); }
         }
     }
 }
