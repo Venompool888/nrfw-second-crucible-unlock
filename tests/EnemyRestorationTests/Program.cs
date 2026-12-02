@@ -51,6 +51,21 @@ Check(catalog.Profiles[5].ParriedHitReactionGuid == 2122162585542657617L && cata
 Check(catalog.Profiles[8].WeaponGuid == 4385191011019394010L && catalog.Profiles[8].OffhandGuid == 2933674342037871266L && catalog.Profiles[8].UsesOffhandPrivateWeapon && catalog.Profiles[8].CombatStyle == 2, "crossbow uses knife mainhand and pruned crossbow offhand");
 Check(catalog.Profiles[3].EnemyFaction == 32768 && catalog.Profiles[4].EnemyFaction == 32768, "keepers use enemy faction");
 Check(catalog.Profiles[0].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[1].CostumeSourceViewGuid == 3921529471912811674L && catalog.Profiles[5].CostumeSourceViewGuid == 1179561040136451724L && catalog.Profiles[7].CostumeSourceViewGuid == 2296993486721618178L, "expected costume source views configured");
+Check(EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids.Length == 12 && new HashSet<long>(EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids).Count == 12 && EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids.All(g => g > 0), "T-041 all 12 double-dagger action GUIDs distinct and non-zero");
+foreach (long g in EnemyRestorationActionRepairPolicy.DoubleDaggerActionGuids) {
+    Check(EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(g, -65536L, 0), "double dagger action requires -100% damage/school=0 repair: " + g);
+    Check(EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(g, -65536L, 9), "double dagger action with -100% damage still requires repair: " + g);
+    Check(!EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(g, 0L, 9), "repaired double dagger action does not re-repair: " + g);
+}
+Check(!EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(1355227966272691741L, -65536L, 0), "shared enemyKnifeBackAttackData must never be globally mutated");
+Check(!EnemyRestorationActionRepairPolicy.NeedsZeroDamageRepair(4425359972549590176L, -65536L, 0), "shared enemyRapierAttackAData must never be globally mutated");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(1270755729702382302L, out long pKnife) && pKnife == 2122162585542657617L, "knife parry maps to SwordParryReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(4012230656336904338L, out long pRapier) && pRapier == 2122162585542657617L, "rapier parry maps to SwordParryReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(2167118018878239289L, out long pHalberd) && pHalberd == 2122162585542657617L, "halberd parry maps to SwordParryReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(3097876857612476600L, out long bKnife) && bKnife == 1496781608746759672L, "knife blocked maps to SwordBlockedReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(3179814013655028468L, out long bRapier) && bRapier == 1496781608746759672L, "rapier blocked maps to SwordBlockedReactionGuid");
+Check(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(2092594356886952694L, out long bHalberd) && bHalberd == 1496781608746759672L, "halberd blocked maps to SwordBlockedReactionGuid");
+Check(!EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(42L, out _), "unrelated action does not resolve reaction template");
 var staff = catalog.Profiles[10];
 Check(staff.Key == "inquisitor_staff" && staff.CostumeSourceViewGuid == 1179561040136451724L && staff.CombatStyle == 2 && !staff.IsGeneric, "T-040 inquisitor_staff configured");
 Check(staff.BlockedActions.Length == 0 && staff.HasPrivateWeapon, "T-077 inquisitor_staff leaves zero blocked actions while retaining private weapon");
