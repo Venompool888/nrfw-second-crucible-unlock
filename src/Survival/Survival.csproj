@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWSurvival</AssemblyName>
     <RootNamespace>Survival</RootNamespace>
-    <Version>0.1.0-t051.2</Version>
-    <InformationalVersion>0.1.0-t051.2</InformationalVersion>
+    <Version>0.1.0-t098.1</Version>
+    <InformationalVersion>0.1.0-t098.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -15,7 +15,11 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="NrfwLine" Value="excavation" />
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Compile Include="../Shared/UguiCanvasHelper.cs" Link="UguiCanvasHelper.cs" />
+    <Compile Include="../Shared/UguiReflectionGuard.cs" Link="UguiReflectionGuard.cs" />
+    <Reference Include="UnityEngine.UI"><HintPath>$(VendorGeneratedDir)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony">
       <HintPath>../../vendor/refs/0Harmony.dll</HintPath>
       <Private>false</Private>
