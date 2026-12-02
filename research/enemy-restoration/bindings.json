@@ -453,9 +453,21 @@
         "m_data2": 17268177040639563928
       },
       "prefab_name": "humanoidEnemyViewBase",
-      "presentation_note": "未放出法杖审判者（inquisitorStaffData 10/10 动作 + 74/74 音效宿主）；官方 inquisitorViewData 审判者长袍；补接 13 轨弹反/格挡反应",
-      "blocked_actions": [],
-      "blocked_action_names": [],
+      "presentation_note": "未放出法杖审判者（inquisitorStaffData 保留 5 个近战/位移动作，5 个法术动作的生成原型在公测版缺失已屏蔽 T-077；74/74 音效宿主）；官方 inquisitorViewData 审判者长袍；补接 13 轨弹反/格挡反应",
+      "blocked_actions": [
+        3356984145834573191,
+        1551878732143769872,
+        276077059702575896,
+        1980494871944493826,
+        231513580776679527
+      ],
+      "blocked_action_names": [
+        "enemyStaffMagicProjectileData",
+        "enemyStaffMagicBoomData",
+        "enemyStaffBackstabProtectionData",
+        "enemyStaffMagicMultipleProjectilesData",
+        "enemyStaffMagicAOEData"
+      ],
       "host_template_guid": 1508770382251668049,
       "controller_template_guid": 3735771363204133609
     },
