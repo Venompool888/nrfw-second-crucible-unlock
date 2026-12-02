@@ -77,7 +77,9 @@
 
 ## 下载与安装
 
-下载并安装 MelonLoader 0.7.3，再把 `CrucibleUnlock.dll` 和 `NRFWBowgunAudioSync.dll` 放进 `Mods`；想用死灵法师，再放入 `NRFWNecromancy.dll`。核心会默认启用已验收的运行行为，无需设置偏好文件。只有想修改 Boss 痕迹数量时，才编辑现有 `[CrucibleUnlock]` 区块中的 `boss_trace_drop_amount`。该设置允许 0–1000，默认 300；0 表示目标 Boss 不掉落痕迹。
+**本地测试版：**只用 [`tools/nrfw-install.ps1`](BUILD.md#local-test-installation)，不要照下面的正式版步骤手抄 DLL。构建指南也说明了挖掘副本怎么建立、启动和刷新。
+
+**正式版：**下载并安装 MelonLoader 0.7.3，再把 `CrucibleUnlock.dll` 和 `NRFWBowgunAudioSync.dll` 放进 `Mods`；想用死灵法师，再放入 `NRFWNecromancy.dll`。核心会默认启用已验收的运行行为，无需设置偏好文件。只有想修改 Boss 痕迹数量时，才编辑现有 `[CrucibleUnlock]` 区块中的 `boss_trace_drop_amount`。该设置允许 0–1000，默认 300；0 表示目标 Boss 不掉落痕迹。
 
 [![简体中文快速安装](media/install-quick-zh-CN.svg)](INSTALL-QUICK.zh-CN.md)
 [![English Quick Install](media/install-quick-en.svg)](INSTALL-QUICK.md)

@@ -20,6 +20,9 @@ dist/
 !download/0.9.5/CrucibleUnlock.dll
 
 # Personal data and diagnostics
+backups/
+/tools/nrfw-lines.local.json
+nrfw-status*.html
 *.log
 *.dmp
 *.jsonl

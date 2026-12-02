@@ -1,0 +1,170 @@
+function Test-NrfwGameplay([string[]]$Lines) {
+    $patterns = @(
+        '\[Crucible_Unlock\]\s+\S+T\S+\s+\[(?:enemy-restoration|third-trial|fourth-trial)\]\s+(?:SIMULATION|VIEWS) READY\b',
+        '\[Crucible_Unlock\]\s+\S+T\S+\s+\[third-spawn\]\s+(?:REPLACED|RESULT)\b',
+        '\[necromancy\]\s+[\d:.]+\s+coop-sync\s+(?:session offline=|FP frame=|stuck-teleport held\b|DESYNC counter\b)',
+        '\[Bowgun_Audio_Sync\]\s+\[bowgun-repair\]\s+utc=\S+\s+HERO entity=',
+        '\[NRFW_World_Events_Director\]\s+\[world-events\]\s+new Quantum simulation detected\b'
+    )
+    foreach ($line in $Lines) {
+        if ($line -match ('^\[\d\d:\d\d:\d\d(?:\.\d+)?\]\s+(?:\[[^\]]+\]\s+)?(?:' + ($patterns -join '|') + ')')) { return $true }
+    }
+    return $false
+}
+
+function Read-NrfwRun([IO.FileInfo]$File) {
+    $lines = @(Get-Content -LiteralPath $File.FullName -Encoding UTF8)
+    $plugins = @{}
+    $banners = @{}
+    $clock = $null
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if (-not $clock -and $line -match '^\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]') { $clock = [timespan]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
+        if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -match '^\[[\d:.]+\]\s+by NRFW research\s*$' -and
+            $line -match '^\[[\d:.]+\]\s+(?<name>.+?)\s+v(?<version>\S+)\s*$') {
+            $plugins[$Matches.name] = @{ version = $Matches.version }
+        }
+        if ($line -match '\[nrfw-build\]\s+plugin=(?<name>.+?)\s+version=(?<version>\S+)\s+line=(?<line>\S+)\s+branch=(?<branch>\S+)\s+commit=(?<commit>\S+)\s+dirty=(?<dirty>true|false)\s+built=(?<built>\S+)') {
+            $banners[$Matches.name] = @{ version = $Matches.version; commit = $Matches.commit; line = $Matches.line; branch = $Matches.branch; dirty = $Matches.dirty; built = $Matches.built }
+        }
+    }
+    foreach ($key in $banners.Keys) { $plugins[$key] = $banners[$key] }
+    $start = $File.LastWriteTime
+    if ($null -ne $clock) {
+        $start = $File.LastWriteTime.Date.Add($clock)
+        if ($start -gt $File.LastWriteTime.AddSeconds(1)) { $start = $start.AddDays(-1) }
+    }
+    @{ path = $File.FullName; startUtc = $start.ToUniversalTime(); bytes = $File.Length; plugins = $plugins; gameplay = Test-NrfwGameplay $lines }
+}
+
+function Compare-NrfwRun($Run, $State) {
+    $expected = @{}
+    foreach ($dll in $State.current.dlls) { $expected[$dll.name] = $dll }
+    foreach ($name in (@($expected.Keys) + @($Run.plugins.Keys) | Sort-Object -Unique)) {
+        $want = $expected[$name]
+        $got = $Run.plugins[$name]
+        $expectedCommit = if ($want.commit -and $want.commit -ne 'unknown') { $want.commit } else { $State.current.commit }
+        $compareCommit = $got.commit -and $got.commit -ne 'unknown' -and $expectedCommit -and $expectedCommit -ne 'unknown'
+        $mode = if ($compareCommit) { "commit $($got.commit)" } elseif ($got.commit) { "commit $($got.commit), version only" } else { 'version only' }
+        $commitMismatch = $compareCommit -and ($got.commit -notmatch '^[a-f0-9]{7,64}$' -or
+            -not ($expectedCommit.StartsWith($got.commit, [StringComparison]::OrdinalIgnoreCase) -or $got.commit.StartsWith($expectedCommit, [StringComparison]::OrdinalIgnoreCase)))
+        $verdict = if (-not $want) { 'UNEXPECTED' } elseif (-not $got) { 'NOT LOADED' } elseif ($want.version -ne $got.version -or $commitMismatch -or ($got.line -and $got.line -ne $State.line)) { 'MISMATCH' } else { 'OK' }
+        $version = if ($got) { $got.version } else { $want.version }
+        @{ ok = $verdict -eq 'OK'; text = "$name $version ($mode): $verdict" }
+    }
+}
+
+function Get-NrfwRecentRuns([string]$Game, $Current) {
+    if (-not $Current) { return }
+    $installed = ([datetime]$Current.installedUtc).ToUniversalTime()
+    $seen = @{}
+    foreach ($file in Get-NrfwLoaderLogs $Game) {
+        if ($file.LastWriteTimeUtc -lt $installed) { continue }
+        $run = Read-NrfwRun $file
+        $key = "$($run.startUtc.Ticks):$($run.bytes)"
+        if ($run.startUtc -ge $installed -and -not $seen[$key]) {
+            $seen[$key] = $true
+            $run
+        }
+    }
+}
+
+function Set-NrfwPlaytested([string]$Game, [string]$Line, [string]$Log) {
+    Assert-NrfwGameRoot $Game
+    $lock = Enter-NrfwGameLock $Game
+    try {
+        $state = Read-NrfwState $Game
+        Assert-NrfwLine $Line $state @()
+        if (-not $state.current.dlls.Count) { throw 'No installed set to mark playtested.' }
+        $run = Read-NrfwRun (Get-Item -LiteralPath $Log)
+        if ($run.startUtc -lt ([datetime]$state.current.installedUtc).ToUniversalTime()) { throw 'Log started before this installation.' }
+        if (-not $run.gameplay) { throw 'Log has no NRFW gameplay evidence.' }
+        if (@(Compare-NrfwRun $run $state | Where-Object { -not $_.ok }).Count) { throw 'Log does not match the installed plugin set.' }
+        $state.current.playtested = @{ utc = [datetime]::UtcNow.ToString('o'); log = $run.path; launchUtc = $run.startUtc.ToString('o') }
+        Write-NrfwState $Game $state
+    } finally { $lock.Dispose() }
+}
+
+function Get-NrfwStatusColumn([string]$Line, $Lines) {
+    $game = $Lines[$Line].gameRoot
+    $state = Read-NrfwState $game
+    $current = $state.current
+    $Line
+    if ($state -and $state.line -ne $Line) { "WARNING: state belongs to $($state.line)" }
+    if ($current) {
+        $commit = if ($current.commit) { $current.commit.Substring(0, [Math]::Min(12, $current.commit.Length)) } else { '-' }
+        $dirty = if ($null -eq $current.dirty) { 'unknown' } else { "$($current.dirty)".ToLowerInvariant() }
+        "$($current.action): $($current.ref ?? '(untracked baseline)') @ $commit; dirty: $dirty"
+        $time = ([datetime]$current.installedUtc).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ssZ')
+        "Session: $($current.session) at $time"
+        "Tickets: $(if ($current.tickets.Count) { $current.tickets -join ', ' } else { '-' })"
+        $runs = @(Get-NrfwRecentRuns $game $current | Sort-Object { $_.startUtc } -Descending)
+        $gameplay = if ($runs.gameplay -contains $true) { 'yes' } else { 'not seen' }
+        "$($runs.Count) launch(es); gameplay: $gameplay; marked: $(if ($current.playtested) { 'yes' } else { 'no' })"
+    } else {
+        'No recorded installation'
+        'Session: -'
+        'Tickets: -'
+        'Launches since install: -'
+    }
+    $installed = @(Get-NrfwInstalledDlls $game $state | Sort-Object Name)
+    $strays = @($installed | Where-Object Name -NotIn @($current.dlls.file))
+    "NRFW DLLs ($($installed.Count)): $(if ($installed.Count) { $installed.Name -join ', ' } else { '-' })"
+    "Extra NRFW DLLs: $(if ($strays.Count) { $strays.Name -join ', ' } else { '-' })"
+    if ($Line -eq 'excavation') {
+        $gameBuild = if (-not [IO.File]::Exists((Join-Path $game $NrfwExe))) { 'copy not created' }
+        elseif (-not [IO.File]::Exists((Join-Path $Lines.public.gameRoot $NrfwExe))) { 'original unavailable' }
+        else {
+            $source = Get-NrfwGameBuild $Lines.public.gameRoot public
+            $copy = Get-NrfwGameBuild $game excavation
+            if ($source -ne $copy) { "$copy vs public $source; out of sync; run -Refresh" }
+            else { "$copy (up to date)" }
+        }
+        "存档: 未隔离; Game build: $gameBuild"
+    } else { '存档: Steam 默认' }
+    if (-not $runs.Count) {
+        foreach ($dll in $current.dlls) { "$($dll.name) $($dll.version): no post-install log" }
+    } else {
+        foreach ($run in $runs) {
+            "Log: $([IO.Path]::GetFileName($run.path)) $($run.startUtc.ToString('MM-dd HH:mm:ssZ'))"
+            (Compare-NrfwRun $run $state).text
+        }
+    }
+}
+
+function Get-NrfwDisplayWidth([string]$Text) {
+    $width = 0
+    foreach ($rune in $Text.EnumerateRunes()) {
+        $c = $rune.Value
+        if ([Text.Rune]::GetUnicodeCategory($rune) -in 'NonSpacingMark', 'EnclosingMark', 'Format', 'Control') { continue }
+        $width++
+        if (($c -ge 0x1100 -and $c -le 0x115f) -or ($c -ge 0x2e80 -and $c -le 0xa4cf -and $c -ne 0x303f) -or
+            ($c -ge 0xac00 -and $c -le 0xd7a3) -or ($c -ge 0xf900 -and $c -le 0xfaff) -or
+            ($c -ge 0xfe10 -and $c -le 0xfe19) -or ($c -ge 0xfe30 -and $c -le 0xfe6f) -or
+            ($c -ge 0xff01 -and $c -le 0xff60) -or ($c -ge 0xffe0 -and $c -le 0xffe6) -or
+            ($c -ge 0x20000 -and $c -le 0x3fffd)) { $width++ }
+    }
+    $width
+}
+
+function Split-NrfwDisplayLine([string]$Text, [int]$Max = 60) {
+    if ((Get-NrfwDisplayWidth $Text) -le $Max) { return $Text }
+    $out = [Collections.Generic.List[string]]::new()
+    $current = ''
+    foreach ($token in [regex]::Split($Text, '(?<=, )|(?<=: )')) {
+        if ($current -and (Get-NrfwDisplayWidth ($current + $token)) -gt $Max) { $out.Add($current.TrimEnd()); $current = '    ' }
+        $current += $token
+    }
+    if ($current.Trim()) { $out.Add($current.TrimEnd()) }
+    $out
+}
+
+function Format-NrfwStatus($Lines) {
+    $left = @(Get-NrfwStatusColumn public $Lines | ForEach-Object { Split-NrfwDisplayLine $_ })
+    $right = @(Get-NrfwStatusColumn excavation $Lines | ForEach-Object { Split-NrfwDisplayLine $_ })
+    $widths = @($left | ForEach-Object { Get-NrfwDisplayWidth $_ })
+    $width = ($widths | Measure-Object -Maximum).Maximum
+    for ($i = 0; $i -lt [Math]::Max($left.Count, $right.Count); $i++) {
+        "$($left[$i])$(' ' * ($width - $widths[$i])) | $($right[$i])"
+    }
+}
