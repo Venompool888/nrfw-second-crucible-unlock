@@ -45,6 +45,7 @@ namespace BossRematch
 
         private static void BeforeContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || _config == null) return;
             try
             {

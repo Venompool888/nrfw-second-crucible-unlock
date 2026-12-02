@@ -249,6 +249,7 @@ namespace BossRematch
 
         private static void AfterIsBossAlreadyDefeated(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !__result || __instance == null || __0 == null || _config == null) return;
             try
             {
@@ -272,6 +273,7 @@ namespace BossRematch
 
         private static void AfterIsBossBlockedByConditions(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !__result || __instance == null || __0 == null || _config == null) return;
             try
             {
@@ -295,6 +297,7 @@ namespace BossRematch
 
         private static void AfterDoesMeetSpawnConditions(Frame __0, NpcInstanceData __1, NpcSpawnerData.SpawnFlags __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result || __0 == null || __1 == null || _config == null) return;
             try
             {
@@ -319,6 +322,7 @@ namespace BossRematch
 
         private static void AfterBossBattleDirectorUpdate(BossBattleDirector __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null || _config == null) return;
             try
             {
@@ -409,6 +413,7 @@ namespace BossRematch
 
         private static void AfterBossSpawnerUpdate(BossEnemySpawnerOverride __instance, Frame __0, FP __1, EntityRef __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null || _config == null) return;
             try
             {

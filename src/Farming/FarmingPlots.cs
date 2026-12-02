@@ -69,6 +69,7 @@ namespace Farming
         // on every FarmableGroundComponent before native growth simulation advances tiles.
         private static unsafe void BeforeFarmableGroundUpdate(Frame __0, FP __1, EntityRef __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__2.IsValid) return;
             try
             {

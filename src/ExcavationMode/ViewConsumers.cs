@@ -41,6 +41,7 @@ public sealed partial class ExcavationModeMod
 
     private static void BeforeDestroy()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         RevokePermission();
         _compendium = null;
         _research = null;
@@ -69,6 +70,7 @@ public sealed partial class ExcavationModeMod
 
     private static void AfterCompendium(CompendiumItemCollectionController __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try { _compendiumStorage = UiStorage(); _compendium = __instance; FillCompendium(__instance); }
         catch (Exception e) { if (++_consumerErrors <= 10) MelonLogger.Warning("compendium: " + e.Message); }
     }
@@ -89,6 +91,7 @@ public sealed partial class ExcavationModeMod
 
     private static void AfterResearch(ResearchRecipesScreen __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try { _researchStorage = UiStorage(); _research = __instance; FillResearch(__instance); }
         catch (Exception e) { if (++_consumerErrors <= 10) MelonLogger.Warning("research recipes: " + e.Message); }
     }
@@ -102,6 +105,7 @@ public sealed partial class ExcavationModeMod
 
     private static void BeforeEquipment(HeroView __instance, Frame __0)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         VisitReady(null); // before even reading the cached equipment, including the first update
         try
         {

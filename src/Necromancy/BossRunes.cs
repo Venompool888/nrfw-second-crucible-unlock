@@ -32,7 +32,7 @@ namespace Necromancy
         // Late hooks (Boss names, Codex parry, rune screen) are installed once, from the main thread, while the game
         // sits in the main menu: after other mods' startup JIT work (view classes patched at launch crashed 0.18.0/0.18.1)
         // and before any world simulation exists. Installing a native detour briefly freezes the other threads and
-        // moves any that stand in a hook trampoline. 0.22.0-t025.2 installed these when the Codex view became ready,
+        // moves any that stand in a hook trampoline. 0.22.0-t116.1 installed these when the Codex view became ready,
         // about 1 s into world loading, while the simulation thread was inside CrucibleUnlock's StatsComponent.GetStat
         // trampoline for every spawned NPC; it was moved back to GetStat+5 under the 5-byte patch and died with an
         // illegal instruction (0xC000001D, twice, same address). So: never during a world, at most one attempt.
@@ -152,6 +152,7 @@ namespace Necromancy
 
         private static bool BeforeRuneScreenUniqueCheck(RuneScreen __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || !_bossEnabled || __0 == null || RuneScreenTome(__instance, __0, out _) == 0) return true;
@@ -163,6 +164,7 @@ namespace Necromancy
 
         private static void AfterRuneScreenRuneFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__result || !_enabled || !_bossEnabled || __instance == null || __0 == null) return;
             try
             {
@@ -295,6 +297,7 @@ namespace Necromancy
 
         private static void AfterBossContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_bossEnabled || __0 == null) return;
@@ -522,6 +525,7 @@ namespace Necromancy
 
         private static void BeforeBossHeroLoad(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_bossEnabled) return;
@@ -557,6 +561,7 @@ namespace Necromancy
 
         private static unsafe bool BeforeBossCount(Frame __0, EntityRef __1, RaiseMinionActionData __instance, ref int __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;

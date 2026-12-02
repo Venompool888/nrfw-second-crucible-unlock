@@ -80,6 +80,7 @@ namespace CrucibleUnlock
         // patching GetHealthBarStrategy alone does not intercept the selection.
         private static void ViewHud(BossStatsView __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null) return;
             try
             {
@@ -128,6 +129,7 @@ namespace CrucibleUnlock
         // director's aggregate health data. Pin it to the main NPC, never its shield.
         private static void HudEntity(Frame __0, int __1, ref EntityRef __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !BrokenVowBossPolicy.IsBrokenVowZone(__1)) return;
             try
             {
@@ -143,6 +145,7 @@ namespace CrucibleUnlock
 
         private static void IsBoss(Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result || __0 == null) return;
             try
             {
@@ -154,6 +157,7 @@ namespace CrucibleUnlock
 
         private static void OverheadHealth(Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !__result || __0 == null) return;
             try
             {
@@ -165,6 +169,7 @@ namespace CrucibleUnlock
         private static void BattleHealth(BossBattleDirector __instance, Frame __0,
             ref BossBattleHealthData __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result || __instance == null || __0 == null) return;
             try
             {
@@ -187,6 +192,7 @@ namespace CrucibleUnlock
         // Adjusts computed stat outputs without mutating underlying components so repeated evaluations never compound.
         private static void AdjustStats(Frame __0, EntityRef __1, StatType __2, ref FP __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {

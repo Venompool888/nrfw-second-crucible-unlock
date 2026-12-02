@@ -28,7 +28,7 @@ internal sealed class ResolverViews
         _providerKey = "NRFW.SessionViews." + name;
         AppDomain.CurrentDomain.SetData(_providerKey, (Action<Visit>)(visit =>
         {
-            if (_visiting) return;
+            if (ProcessLifetime.IsQuitting || _visiting) return;
             _visiting = true;
             try
             {
@@ -97,6 +97,11 @@ internal sealed class ResolverViews
 
     internal bool Drain()
     {
+        if (ProcessLifetime.IsQuitting)
+        {
+            _pending.Clear();
+            return true;
+        }
         long now = Environment.TickCount64;
         for (int i = _pending.Count - 1; i >= 0; --i)
         {
@@ -113,11 +118,17 @@ internal sealed class ResolverViews
     internal void Finish()
     {
         if (_providerKey != null) AppDomain.CurrentDomain.SetData(_providerKey, null);
-        if (!Drain()) MelonCoroutines.Start(Retry());
+        if (ProcessLifetime.IsQuitting) _pending.Clear();
+        else if (!Drain()) MelonCoroutines.Start(Retry());
     }
 
     private IEnumerator Retry()
     {
-        do { yield return null; } while (!Drain());
+        while (!ProcessLifetime.IsQuitting)
+        {
+            yield return null;
+            if (Drain()) yield break;
+        }
+        _pending.Clear();
     }
 }

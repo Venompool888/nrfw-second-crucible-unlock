@@ -496,6 +496,7 @@ namespace Farming
 
         private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             var spec = FarmingPolicy.FindCustomTool(__instance.AssetGuid.Value);
             if (spec != null) __result = _useEnglish ? spec.NameEn : spec.NameZh;
@@ -503,6 +504,7 @@ namespace Farming
 
         private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             var spec = FarmingPolicy.FindCustomTool(__instance.AssetGuid.Value);
             if (spec != null) __result = _useEnglish ? spec.DescEn : spec.DescZh;

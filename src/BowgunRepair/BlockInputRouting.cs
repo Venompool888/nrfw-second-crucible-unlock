@@ -45,7 +45,7 @@ internal static class BlockInputRouting
             _enabled=true;
         }
         catch { _enabled=false; _patches.UnpatchSelf(); throw; }
-        _log("INPUT_EXTENSION_INSTALLED version=0.3.3; two CLR callbacks; keyboard native Default_Block; core main-thread hero snapshot; existing gamepad route preserved");
+        _log("INPUT_EXTENSION_INSTALLED version=0.3.3-t116.1; two CLR callbacks; keyboard native Default_Block; core main-thread hero snapshot; existing gamepad route preserved");
     }
 
     private static FieldInfo Field(Type type,string name,Type expected)
@@ -66,6 +66,7 @@ internal static class BlockInputRouting
 
     private static bool BeforeInput(QuantumLocalInputSource __0,Frame __1)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return true;
         if (!_enabled || __0==null || __1==null) return true;
         try
         {
@@ -110,6 +111,7 @@ internal static class BlockInputRouting
 
     private static bool BeforeHudButton(RevisedInput __0,int __1,ref bool __2)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return true;
         if (!_enabled || __0==null) return true;
         try
         {

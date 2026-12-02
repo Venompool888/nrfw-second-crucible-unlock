@@ -2,7 +2,8 @@ using System;
 using System.Collections.Generic;
 namespace UnityEngine {
  public class Object {
-  private static int next=1; public IntPtr Pointer {get;}=new IntPtr(next++); public bool Destroyed;
+  private static int next=1; private readonly IntPtr pointer=new IntPtr(next++);
+  public static int PointerReads; public IntPtr Pointer {get {PointerReads++;return pointer;}} public bool Destroyed;
   public int GetInstanceID()=>Pointer.ToInt32(); public string name;
   public T Cast<T>() where T:class => this as T;
   public static Object Instantiate(Object source) { var m=(Il2CppMoon.Forsaken.LocalizedMessage)source; return m.Clone(); }

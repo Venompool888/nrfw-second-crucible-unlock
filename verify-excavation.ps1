@@ -1,4 +1,4 @@
-# Build all 21 plugins (3 core + mode + 16 overlays + Hub), run 19 pure-managed suites and the mode DLL PE check,
+# Build all 21 plugins (3 core + mode + 16 overlays + Hub), run 20 pure-managed suites and the mode DLL PE check,
 # 18 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
 # No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
@@ -56,6 +56,7 @@ $plugins = @(
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
     $modeTests,
+    'tests/ProcessLifetimeTests/ProcessLifetimeTests.csproj',
     'tests/ThirdPersonTests/ThirdPersonTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
     'tests/StealthTests/StealthTests.csproj',

@@ -104,6 +104,7 @@ namespace WorldExtras
 
         private static void BeforeCreateSystems(RuntimeConfig __0, SimulationConfig __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 _loadSyncLogs = 0;
@@ -123,6 +124,7 @@ namespace WorldExtras
             EntityRef __2,
             BaseEcsPersistentData __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__0 == null) return;
             try
             {
@@ -167,6 +169,7 @@ namespace WorldExtras
             CerimWhisperInstanceData* __2,
             WhisperUpgradeContributedItem __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (__0 == null || __2 == null) return true;
             try
             {
@@ -221,6 +224,7 @@ namespace WorldExtras
 
         private static void BeforeWhisperUpgradeScreenOnEnable(WhisperUpgradeScreen __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance == null) return;
             try
             {

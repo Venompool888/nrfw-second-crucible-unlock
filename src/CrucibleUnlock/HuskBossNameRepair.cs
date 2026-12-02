@@ -32,6 +32,7 @@ namespace CrucibleUnlock
 
         private static void AfterOverheadHealth(Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !__result || __0 == null) return;
             try
             {
@@ -55,6 +56,7 @@ namespace CrucibleUnlock
 
         private static void AfterUpdateHud(BossStatsView __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null) return;
             try
             {

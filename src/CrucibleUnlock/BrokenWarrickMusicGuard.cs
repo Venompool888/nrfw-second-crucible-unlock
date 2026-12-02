@@ -49,6 +49,7 @@ namespace CrucibleUnlock
 
         private static bool Prefix(BossBattleZone __instance, int __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || __instance == null || __0 < 1) return true;
             string key = null;
             try

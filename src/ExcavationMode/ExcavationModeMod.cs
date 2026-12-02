@@ -12,7 +12,7 @@ using MelonLoader;
 using Nrfw;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0-t074.3", "NRFW research")]
+[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0-t116.1", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 [assembly: MelonPriority(-1000)]
@@ -52,8 +52,15 @@ public sealed partial class ExcavationModeMod : MelonMod
     private string _lastGuiError;
     private int _guiErrorCount;
 
+    public override void OnApplicationQuit()
+    {
+        Nrfw.ProcessLifetime.BeginQuit();
+        RevokePermission();
+    }
+
     public override void OnInitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         RevokePermission();
         string reason;
         try { reason = InitializeMode(); }
@@ -131,6 +138,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     private static bool OverrideString(string __0, ref string __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return true;
         string store = Volatile.Read(ref _expectedStore);
         if (store == null) return true;
         switch (__0)
@@ -143,6 +151,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     public override void OnUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             if (_disablePending)
@@ -330,6 +339,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     public override void OnGUI()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             var current = Event.current;

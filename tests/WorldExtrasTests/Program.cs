@@ -314,7 +314,7 @@ namespace WorldExtrasTests
 
         private static void TestHookContractsAndVersion()
         {
-            Check(WorldExtrasPolicy.Version == "0.1.0-t045.1", "Ticket branch version format is 0.1.0-t045.1");
+            Check(WorldExtrasPolicy.Version == "0.1.0-t116.1", "Ticket branch version format is 0.1.0-t116.1");
             Check(WorldExtrasPolicy.ExpectedSteamBuildId == "22928553", "Targets public build 22928553");
             Check(WorldExtrasPolicy.Hooks.Length == 6, "Exactly 6 declared Harmony hook contracts");
             var unique = new HashSet<string>(

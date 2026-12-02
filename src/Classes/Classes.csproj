@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWClasses</AssemblyName>
     <RootNamespace>Classes</RootNamespace>
-    <Version>0.1.0-t058.1</Version>
-    <InformationalVersion>0.1.0-t058.1</InformationalVersion>
+    <Version>0.1.0-t116.1</Version>
+    <InformationalVersion>0.1.0-t116.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

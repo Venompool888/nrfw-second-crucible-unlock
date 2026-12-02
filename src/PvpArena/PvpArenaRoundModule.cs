@@ -665,12 +665,14 @@ namespace PvpArena
 
         private static void BeforeTryRestockVendor(VendorInventoryRestockDirector __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_unlockArenaMasterArmor || __0 == null || !__0.IsVerified) return;
             EnsureArenaMasterArmorStocked(__0, "vendor-restock-hook");
         }
 
         private static void BeforeMatchmakingUpdateNoActiveMatch(MatchmakingPVPDirector __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_arenaOverrideEnabled || __instance == null || __0 == null) return;
             var strategy = FindAsset<MatchmakingPVPDirectorStrategyData>(__0, __instance.MatchmakingStrategy.Id.Value);
             if (strategy == null) return;
@@ -690,6 +692,7 @@ namespace PvpArena
 
         private static void AfterMatchmakingResultsEnter(MatchmakingArenaResultsScreen __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             bool allowRematch = __instance != null && __instance.AllowRematch;
             _arenaLastStatus = "ResultsScreen entered (allowRematch=" + allowRematch + ")";

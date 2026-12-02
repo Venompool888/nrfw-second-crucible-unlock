@@ -55,8 +55,16 @@ namespace Survival
         private static int _errors;
         private static SurvivalHudSnapshot _hudSnapshot;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _installed = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -128,6 +136,7 @@ namespace Survival
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _sessionActive = false;
             _installed = false;
             Interlocked.Exchange(ref _boundHeroRaw, 0);
@@ -137,6 +146,7 @@ namespace Survival
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             FlushLogs();
             if (!_installed || !_sessionActive) return;
 
@@ -149,6 +159,7 @@ namespace Survival
 
         public override void OnLateUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive)
             {
                 if (Interlocked.Read(ref _boundHeroRaw) != 0)
@@ -185,6 +196,7 @@ namespace Survival
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive || !_hudVisible) return;
             SurvivalHudSnapshot snap;
             lock (HudLock) snap = _hudSnapshot;
@@ -357,6 +369,7 @@ namespace Survival
 
         private static void AfterCreateRuntimeConfig(Session __instance, RealmContents __0, ref RuntimeConfig __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed) return;
             try
             {
@@ -402,6 +415,7 @@ namespace Survival
 
         private static void AfterCreateSystems(RuntimeConfig __0, SimulationConfig __1, ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive || __result == null) return;
             try
             {
@@ -446,12 +460,14 @@ namespace Survival
 
         private static void AfterIsSurvivalModeActiveNoArg(ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_installed && _sessionActive)
                 __result = true;
         }
 
         private static void AfterIsSurvivalModeActiveFrame(Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive) return;
             try
             {
@@ -467,6 +483,7 @@ namespace Survival
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive || __0 == null || !__0.IsVerified) return;
             try
             {
@@ -518,6 +535,7 @@ namespace Survival
 
         private static void AfterSurvivalPlayerDied(Frame __0, EntityRef __1, Damage __2, DamageResponse __3, int __4)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive || __0 == null || !__0.IsVerified) return;
             try
             {

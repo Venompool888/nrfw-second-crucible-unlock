@@ -73,8 +73,16 @@ namespace PvpArena
 
         internal static bool IsModEnabled => _enabled;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -121,6 +129,7 @@ namespace PvpArena
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _overlayVisible = false;
             ResetFfaStateOnShutdown();
             if (_harmony != null)
@@ -135,6 +144,7 @@ namespace PvpArena
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             CaptureLocalHero();
             if (!ExcavationHubBridge.HubControlled)
@@ -144,6 +154,7 @@ namespace PvpArena
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || ExcavationHubBridge.HubControlled) return;
             DrawOverlay();
         }
@@ -300,6 +311,7 @@ namespace PvpArena
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             Interlocked.Exchange(ref _heroRaw, 0L);
             _verifiedFrames = 0;
@@ -311,6 +323,7 @@ namespace PvpArena
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {

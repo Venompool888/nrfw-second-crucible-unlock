@@ -73,8 +73,16 @@ namespace ExcavationHub
         // Lazy re-scan flag
         private static bool _lazyRescanDone;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -140,6 +148,7 @@ namespace ExcavationHub
 
         public override void OnLateInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try
             {
@@ -155,6 +164,7 @@ namespace ExcavationHub
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _hubOpen = false;
             RestoreCursorIfSaved();
             try { Registry.ReleaseAll(); } catch { }
@@ -172,6 +182,7 @@ namespace ExcavationHub
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
 
             PollHotkeys();
@@ -186,6 +197,7 @@ namespace ExcavationHub
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try
             {
@@ -314,6 +326,7 @@ namespace ExcavationHub
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             Interlocked.Exchange(ref _offlineState, 0);
             Interlocked.Exchange(ref _worldEntered, 0);
@@ -325,6 +338,7 @@ namespace ExcavationHub
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
@@ -380,6 +394,7 @@ namespace ExcavationHub
 
         private static bool BeforeUpdateQuantumInput(QuantumLocalInputSource __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || !_hubOpen) return true;
             try
             {
@@ -396,6 +411,7 @@ namespace ExcavationHub
 
         private static bool BeforeProcessEscapeMenu()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled) return true;
             if (_hubOpen) return false;
             return Environment.TickCount64 >= Interlocked.Read(ref _suppressEscapeUntilTick);
@@ -403,6 +419,7 @@ namespace ExcavationHub
 
         private static bool BeforeBlockMenuShortcut()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled) return true;
             return !_hubOpen;
         }

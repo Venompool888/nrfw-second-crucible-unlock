@@ -271,6 +271,7 @@ namespace NRFWWeapons
 
         private static void AfterWeaponName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 var spec = FindTextSpec(__instance);
@@ -281,6 +282,7 @@ namespace NRFWWeapons
 
         private static void AfterWeaponDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 var spec = FindTextSpec(__instance);

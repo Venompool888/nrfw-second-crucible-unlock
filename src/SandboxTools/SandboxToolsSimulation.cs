@@ -110,6 +110,7 @@ namespace SandboxTools
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             try
             {
@@ -141,6 +142,7 @@ namespace SandboxTools
             BitStream __2,
             FrameSerializer __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || __0 == null || __2 == null || __3 == null) return true;
             if (__2.Done) return true;
 
@@ -226,6 +228,7 @@ namespace SandboxTools
 
         private static unsafe void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__0.IsVerified) return;
 
             try

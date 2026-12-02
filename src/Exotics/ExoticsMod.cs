@@ -37,8 +37,17 @@ namespace NRFWExotics
         private static long _heroRaw;
         private static int _errorCount;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Releases.Finish();
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -140,6 +149,12 @@ namespace NRFWExotics
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            Nrfw.FrameWriteGate.RetireStock(Write);
+            if (Nrfw.ProcessLifetime.IsQuitting)
+            {
+                Releases.Finish();
+                return;
+            }
             RetirePipeViews();
             Releases.Finish();
             try { _textHarmony?.UnpatchSelf(); } catch { }
@@ -149,6 +164,7 @@ namespace NRFWExotics
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled)
             {
                 Flush();
@@ -196,6 +212,7 @@ namespace NRFWExotics
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             _worldSimSeen = true;
             ResetSession();
@@ -203,6 +220,7 @@ namespace NRFWExotics
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __0 == null || !__0.IsVerified) return;

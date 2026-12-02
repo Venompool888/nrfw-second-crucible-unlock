@@ -56,7 +56,8 @@ namespace Il2CppMoon.Forsaken
         public Il2CppQuantum.Frame PredictedFrame { get; set; }
         public SoundHost PrimarySoundHost { get; set; }
         public void OnDestroy() { }
-        public T TryCast<T>() where T : class => this as T;
+        public static int Casts;
+        public T TryCast<T>() where T : class { Casts++; return this as T; }
     }
     internal sealed class SoundHost { public IntPtr Pointer { get; set; } = new IntPtr(9); }
     internal class CharacterView : EntityView
