@@ -30,10 +30,6 @@ namespace PvpArena
         private static HarmonyLib.Harmony _harmony;
         private static bool _enabled;
         private static string _logPath;
-        private static long _heroRaw;
-        private static readonly SimFailurePolicy DuelTick = new(), FfaTick = new(), ArenaTick = new();
-        private static readonly ConcurrentDictionary<string, SimFailurePolicy> HookErrors = new();
-        private static int _verifiedFrames;
 
         // Shared MelonPreferences category & entries.
         internal static MelonPreferences_Category PrefCategory;
@@ -123,7 +119,6 @@ namespace PvpArena
         public override void OnDeinitializeMelon()
         {
             _overlayVisible = false;
-            ResetFfaStateOnShutdown();
             if (_harmony != null)
             {
                 try { _harmony.UnpatchSelf(); } catch { }
@@ -132,21 +127,6 @@ namespace PvpArena
             _enabled = false;
             Write("deinitialized");
             FlushLogs();
-        }
-
-        public override void OnUpdate()
-        {
-            if (!_enabled) return;
-            CaptureLocalHero();
-            if (!ExcavationHubBridge.HubControlled)
-                PollOverlayHotkey();
-            FlushLogs();
-        }
-
-        public override void OnGUI()
-        {
-            if (!_enabled || ExcavationHubBridge.HubControlled) return;
-            DrawOverlay();
         }
 
         private static void InitPreferences()
@@ -222,6 +202,7 @@ namespace PvpArena
 
         private static void InstallHooks(HarmonyLib.Harmony harmony)
         {
+            Patch(harmony, typeof(MoonQuantumGame), "OnDestroy", Type.EmptyTypes, prefix: nameof(BeforeGameDestroy));
             Patch(harmony, typeof(SystemSetup), "CreateSystems",
                 new[] { typeof(RuntimeConfig), typeof(SimulationConfig) },
                 postfix: nameof(AfterCreateSystems),
@@ -299,84 +280,6 @@ namespace PvpArena
             harmony.Patch(method, prefix: pre, postfix: post);
         }
 
-        private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
-        {
-            try
-            {
-                if (!_enabled || __result == null) return;
-                Interlocked.Exchange(ref _heroRaw, 0L);
-                _verifiedFrames = 0;
-                HookErrors.Clear();
-                DuelTick.Reset(); FfaTick.Reset(); ArenaTick.Reset();
-                ResetDuelStateOnReload();
-                ResetFfaStateOnShutdown();
-                ResetArenaStateOnReload();
-                Write("new Quantum simulation session detected; PvP/FFA/Arena session state reset");
-            }
-            catch (Exception ex) { HookFailed(nameof(AfterCreateSystems), ex); }
-        }
-
-        private static void AfterEndOfFrame(Frame __0)
-        {
-            try
-            {
-                if (!_enabled || __0 == null || !__0.IsVerified) return;
-                ++_verifiedFrames;
-                RunTick("duel", DuelTick, TickDuelModule, __0);
-                RunTick("ffa", FfaTick, TickFfaModule, __0);
-                RunTick("arena", ArenaTick, TickArenaModule, __0);
-            }
-            catch (Exception ex) { HookFailed(nameof(AfterEndOfFrame), ex); }
-        }
-
-        private static void RunTick(string module, SimFailurePolicy policy, Action<Frame> tick, Frame f)
-        {
-            if (policy.Disabled) return;
-            try { tick(f); policy.Success(); }
-            catch (Exception ex) { ReportFailure(module, ex, policy); }
-        }
-
-        private static void HookFailed(string hook, Exception ex) => ReportFailure(hook, ex, null);
-
-        private static void ReportFailure(string site, Exception ex, SimFailurePolicy tick)
-        {
-            try
-            {
-                var policy = tick ?? HookErrors.GetOrAdd(site, static _ => new SimFailurePolicy());
-                var decision = policy.Failure(Environment.TickCount64, allowDisable: tick != null);
-                if (!decision.Log) return;
-                string suppressed = $"; suppressed {decision.Suppressed}";
-                if (policy.Disabled)
-                    Write($"DISABLED {site} after {SimFailurePolicy.Threshold} failures: {ex.GetType().Name}{suppressed}");
-                else
-                    Write($"{site} ERROR frame={_verifiedFrames}{suppressed}: " + (decision.Full ? ex.ToString() : ex.GetType().Name + ": " + ex.Message));
-            }
-            catch { /* Diagnostics must not throw back into Quantum. */ }
-        }
-
-        private static void CaptureLocalHero()
-        {
-            try
-            {
-                var view = ViewFrame.Active;
-                ulong raw = 0;
-                if (view != null && !view.IsDisposed)
-                {
-                    var players = view.Players.Item2;
-                    if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
-                        raw = hero.Raw;
-                }
-                long previous = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-                if (unchecked((ulong)previous) != raw && raw != 0)
-                    Write("local hero bound=" + raw);
-            }
-            catch (Exception ex)
-            {
-                HookFailed(nameof(CaptureLocalHero), ex);
-            }
-        }
-
-        internal static EntityRef GetLocalHeroRef() => new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
 
         internal static FP SecondsToFp(float seconds) => new FP { RawValue = (long)System.Math.Round(seconds * 65536.0) };
 
@@ -399,9 +302,10 @@ namespace PvpArena
         internal static void Write(string message)
         {
             string line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [NRFWPvpArena] " + message;
-            PendingLogs.Enqueue(line);
             lock (RecentLogLock)
             {
+                PendingLogs.Enqueue(line);
+                if (PendingLogs.Count > 256) PendingLogs.TryDequeue(out _);
                 RecentLogs.Enqueue(line);
                 while (RecentLogs.Count > MaxRecentLogs) RecentLogs.Dequeue();
             }
