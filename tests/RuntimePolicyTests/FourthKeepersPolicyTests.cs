@@ -21,6 +21,31 @@ internal static class FourthKeepersPolicyTests
         Check(CoordinatorZoneGuid != 0, "nonzero zone skips native inactivity healing");
 
         const long secondRaw = 1L << 16;
+        Check(BlinkDuration == 53885 && TeleportStart == 26214 && TeleportEnd == 29491 && SectionStart == 27525 &&
+            SectionId == 5 && SectionMask == -1, "blink timeline constants");
+        Check(SearchSource == 0 && SearchMode == 1 && SearchOrient && SearchMin == 294912 && SearchMax == 393216 &&
+            SearchY == 65536 && SearchAngle == 360 * secondRaw, "blink fallback constants");
+        Check(BlinkShape(53885, new[] { 7, 2 }, 0, false, false) == BlinkTimelineShape.Original, "original blink");
+        Check(BlinkShape(53885, new[] { 7, 5, 2 }, 1, true, true) == BlinkTimelineShape.Patched, "patched blink");
+        Check(BlinkShape(53884, new[] { 2, 7 }, 0, false, false) == BlinkTimelineShape.Unknown &&
+            BlinkShape(53885, new[] { 2, 2 }, 0, false, false) == BlinkTimelineShape.Unknown &&
+            BlinkShape(53885, new[] { 2, 7 }, 1, true, false) == BlinkTimelineShape.Unknown &&
+            BlinkShape(53885, new[] { 2, 7, 5 }, 1, false, true) == BlinkTimelineShape.Unknown &&
+            BlinkShape(53885, new[] { 2, 7, 5 }, 1, true, false) == BlinkTimelineShape.Unknown, "reject divergent or partial patches");
+        Check(RequiredActionGuids.Contains(1484833376915808628L), "greatsword paired action dependency");
+        const long radius = 196608, distanceSq = radius * radius, minSq = 32768L * 32768L;
+        Check(GrabMinCosRaw == 42126, "50-degree half angle (grab resolve span 100 degrees)");
+        bool Grab(long d = distanceSq, long y = secondRaw, long cos = 42126, long now = 12 * secondRaw,
+            long entry = 9 * secondRaw, long last = 3 * secondRaw) => CanStartGrab(d, y, cos, now, entry, last);
+        Check(Grab() && Grab(y: -secondRaw) && Grab(d: minSq), "inclusive 0.5..3 m, both heights, 50-degree half angle and clocks");
+        Check(!Grab(d: distanceSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 42125), "outside horizontal range or cone");
+        Check(GrabClocksReady(3 * secondRaw, 0, -1) && !GrabClocksReady(3 * secondRaw - 1, 0, -1) &&
+            !GrabClocksReady(20 * secondRaw, 0, 11 * secondRaw + 1), "clock gate checked before any interop");
+        Check(ReleaseWindowMinRaw == 157286 && ReleaseWindowMaxRaw == 183501 &&
+            ReleaseWindowMaxRaw + SectionStart < 211833, "relay blink reaches section 5 before the ~3.23 s victim lock ends");
+        Check(!Grab(y: secondRaw + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");
+        Check(!Grab(entry: 9 * secondRaw + 1) && !Grab(last: 3 * secondRaw + 1), "early phase or cooldown");
+        Check(Grab(now: 3 * secondRaw, entry: 0, last: -1), "first grab needs only the entry delay");
         Check(!IsDiagnosticDue(secondRaw - 1, 0), "no sample before one second since reset");
         Check(IsDiagnosticDue(secondRaw, 0), "sample at one second since reset");
         Check(!IsDiagnosticDue(2 * secondRaw, secondRaw + 1), "no sample before one full second since the last sample");

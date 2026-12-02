@@ -23,12 +23,12 @@ namespace CrucibleUnlock
     // left, because native code never destroys it and the floor's clear condition waits for it
     // to be gone.
     //
-    // Every decision below is proved from the Frame passed to the callback, plus values fixed
-    // by InitializeContentSystem.OnInit before the first frame of the game. The spawner hint
+    // Spawn and council guards prove entity state from the current Frame. Only the offline
+    // phase-two grab keeps its entry/cooldown clocks and failure count between ticks. The spawner hint
     // kept between callbacks (which NPC spawner entity last served each slot) says
     // where to look and is re-proved from the Frame on every use. A missing hint can only mean
     // "no coordinator", never a wrong one. The Keepers route runs in offline games only.
-    internal static class FourthKeepersRuntime
+    internal static partial class FourthKeepersRuntime
     {
         private const string OwnerId = "NRFW.CrucibleUnlock.FourthKeepersRuntime";
         // AiCoordinatorSystem.<UpdateKeepers>g__SetActive|23_10(Frame, EntityRef, bool), build 22928553.
@@ -122,7 +122,9 @@ namespace CrucibleUnlock
             if (!WarrickCoordinatorLookup.Ready) throw new InvalidOperationException("Coordinator lookup is not initialized.");
 
             foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(ReportDiagnostics),
-                nameof(DescribeKeeper), nameof(FindKeeperController) })
+                nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
+                nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HandleBeforeSpawn),
+                nameof(HandleAfterSpawn), nameof(HandleBeforeRuleUpdate) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
                     .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).MethodHandle);
 
@@ -170,6 +172,9 @@ namespace CrucibleUnlock
             _spawnLogs = 0; _councilLogs = 0; _guardLogs = 0; _errorLogs = 0; _diagLogs = 0;
             _lastObservedPhase = 0;
             _lastDiagTimeRaw = 0;
+            _phaseTwoStart = _lastGrab = -1;
+            _ss2Action = _gsAction = 0;
+            _grabFaults = _grabLogs = _moveLogs = 0;
             if (!_enabled || f == null) return false;
             try
             {
@@ -198,6 +203,12 @@ namespace CrucibleUnlock
                     greatSword.Id.Value != _greatSwordNpcGuid || swordShield.Id.Value != _swordShieldNpcGuid)
                     throw new InvalidOperationException("Restored keeper NPC assets are not ready in this Frame.");
                 EnsureCoordinatorAsset(f);
+                try { EnsureBlinkPatched(f); }
+                catch (Exception error)
+                {
+                    _grabFaults = 3;
+                    TrialRepairLog.Write("[fourth-keepers] BLINK PATCH unavailable: " + error.Message);
+                }
                 _routeActive = true;
                 TrialRepairLog.Write("[fourth-keepers] route=keepers for this game: floor 1 Keepers council (arena " +
                     FourthKeepersPolicy.ArenaChunkGuid + "), floor 2 Broken Vow; coordinator=" + FourthKeepersPolicy.CoordinatorGuid);
@@ -244,6 +255,8 @@ namespace CrucibleUnlock
             data.GreatSwordDash = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.GreatSwordDashGuid } };
             data.SwordShieldDash = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldDashGuid } };
             data.SwordShieldGrab = new AssetRefPairedActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldGrabGuid } };
+            data.GreatSwordGrabReleaseWindow = new FPVector2(FP.FromRaw(FourthKeepersPolicy.ReleaseWindowMinRaw),
+                FP.FromRaw(FourthKeepersPolicy.ReleaseWindowMaxRaw));
             if (!MatchesCoordinator(data)) throw new InvalidOperationException("Prepared Keepers coordinator mismatch.");
             // This asset type has never been a dynamic asset in the shipped game. Prove that it
             // survives the game's asset serializer BEFORE it enters the Frame.
@@ -269,12 +282,18 @@ namespace CrucibleUnlock
                 data.KeepersBlink.Id.Value == FourthKeepersPolicy.KeepersBlinkGuid &&
                 data.GreatSwordDash.Id.Value == FourthKeepersPolicy.GreatSwordDashGuid &&
                 data.SwordShieldDash.Id.Value == FourthKeepersPolicy.SwordShieldDashGuid &&
-                data.SwordShieldGrab.Id.Value == FourthKeepersPolicy.SwordShieldGrabGuid;
+                data.SwordShieldGrab.Id.Value == FourthKeepersPolicy.SwordShieldGrabGuid &&
+                data.GreatSwordGrabReleaseWindow.X.RawValue == FourthKeepersPolicy.ReleaseWindowMinRaw &&
+                data.GreatSwordGrabReleaseWindow.Y.RawValue == FourthKeepersPolicy.ReleaseWindowMaxRaw;
         }
 
         // ---- native spawn point: replace three, leave the rest of the arena empty ----
 
-        private static bool BeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool BeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result) =>
+            HandleBeforeSpawn(__0, __1, ref __2, ref __result);
+
+        private static bool HandleBeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result)
         {
             if (!_enabled || !_routeActive || __0 == null) return true;
             try
@@ -311,7 +330,11 @@ namespace CrucibleUnlock
 
         // Remembers which NPC spawner entity served a keeper slot. A hint only: TryFormCouncil
         // proves it from the Frame before every use.
-        private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result) =>
+            HandleAfterSpawn(__0, __1, __2, __result);
+
+        private static void HandleAfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, EntityRef __result)
         {
             if (!_enabled || !_routeActive || __0 == null) return;
             long npc = __2.Id.Value;
@@ -334,7 +357,11 @@ namespace CrucibleUnlock
 
         // BossRush rule update of an active run: form the council as soon as all three keepers
         // are alive in this Frame. Cheap when there is nothing to do.
-        private static void BeforeRuleUpdate(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void BeforeRuleUpdate(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0) =>
+            HandleBeforeRuleUpdate(__instance, __0);
+
+        private static void HandleBeforeRuleUpdate(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0)
         {
             if (!_enabled || !_routeActive || __0 == null || __instance == null) return;
             if (Volatile.Read(ref _faults) >= MaxFaultsPerGame) return;
@@ -464,6 +491,8 @@ namespace CrucibleUnlock
                 switch (action)
                 {
                     case FourthKeepersGuardAction.RunNative:
+                        if (phase == 2) TryGreatSwordGrab(frame, third);
+                        else _phaseTwoStart = -1;
                         ReportDiagnostics(frame, coordinator, owner, phase, agents);
                         return true;
                     case FourthKeepersGuardAction.EnterPhaseOne:
@@ -609,13 +638,18 @@ namespace CrucibleUnlock
                 if (enteredPhaseTwo)
                     Report(ref _guardLogs, frame, $"PHASE 2: pair {agents[1].Raw}/{agents[2].Raw} active; coordinator={owner.Raw}");
 
+                if (phase == 2)
+                {
+                    ReportMove(frame, agents[1], "ss2", ref _ss2Action);
+                    ReportMove(frame, agents[2], "gs", ref _gsAction);
+                }
                 if (_diagLogs >= MaxDiagLogs) return;
                 long nowRaw = frame.TimeSinceStart.RawValue;
                 if (!FourthKeepersPolicy.IsDiagnosticDue(nowRaw, _lastDiagTimeRaw)) return;
                 _lastDiagTimeRaw = nowRaw;
                 _diagLogs++;
                 TrialRepairLog.Write(FormattableString.Invariant(
-                    $"[fourth-keepers] DIAG t={nowRaw / (double)FourthKeepersPolicy.SimulationSecondRaw:0.0} phase={phase} InactiveTime={coordinator->InactiveTime} ZoneGuid={coordinator->ZoneGuid}; ss1={DescribeKeeper(frame, agents[0])}; ss2={DescribeKeeper(frame, agents[1])}; gs={DescribeKeeper(frame, agents[2])}; frame={frame.Number}"));
+                    $"[fourth-keepers] DIAG t={nowRaw / (double)FourthKeepersPolicy.SimulationSecondRaw:0.0} phase={phase} InactiveTime={coordinator->InactiveTime} ZoneGuid={coordinator->ZoneGuid}; ss1={DescribeKeeper(frame, agents[0])}; ss2={DescribeKeeper(frame, agents[1])} action={ActionGuid(frame, agents[1])}; gs={DescribeKeeper(frame, agents[2])} action={ActionGuid(frame, agents[2])}; frame={frame.Number}"));
             }
             catch (Exception) { }
         }

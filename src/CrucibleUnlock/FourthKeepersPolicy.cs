@@ -51,6 +51,45 @@ namespace CrucibleUnlock
         public const long SwordShieldDashGuid = 2239564534238500356L;   // enemySwordKeeperDualDashData
         public const long SwordShieldGrabGuid = 2830999542154224409L;   // keeperSwordShieldGrabPairedActionData
 
+        public const long GreatSwordGrabGuid = 1484833376915808628L;
+        internal const int BlinkDuration = 53885, TeleportStart = 26214, TeleportEnd = 29491, SectionStart = 27525;
+        internal const int SectionId = 5, SectionMask = -1, SearchSource = 0, SearchMode = 1;
+        internal const bool SearchOrient = true;
+        internal const long SearchMin = 294912, SearchMax = 6 * SimulationSecondRaw, SearchY = SimulationSecondRaw,
+            SearchAngle = 360 * SimulationSecondRaw;
+
+        internal enum BlinkTimelineShape { Unknown, Original, Patched }
+
+        internal static BlinkTimelineShape BlinkShape(long duration, int[] ids, int regions, bool regionMatches, bool sectionMatches)
+        {
+            if (duration == BlinkDuration && Array.IndexOf(ids, 2) >= 0 && Array.IndexOf(ids, 7) >= 0)
+            {
+                if (ids.Length == 2 && regions == 0) return BlinkTimelineShape.Original;
+                if (ids.Length == 3 && Array.IndexOf(ids, SectionId) >= 0 && regions == 1 && regionMatches && sectionMatches)
+                    return BlinkTimelineShape.Patched;
+            }
+            return BlinkTimelineShape.Unknown;
+        }
+
+        // Greatsword grab gate: the grab asset's own AiAttackResolveParams (0.5..3 m, 100 degree span)
+        // rather than the looser 4.5 m / 120 degree selection entry, so the plugin does not start whiffs.
+        internal const long GrabMinDistRaw = 32768, GrabMaxDistRaw = 196608, GrabMinCosRaw = 42126; // 0.5 m, 3 m, cos 50 deg
+        internal const long GrabEntryDelayRaw = 3 * SimulationSecondRaw, GrabCooldownRaw = 9 * SimulationSecondRaw,
+            GrabRejectRetryRaw = 2 * SimulationSecondRaw;
+        // Release window handed to the native relay (ctor default 3..4 s). The greatsword grab keeps the
+        // victim locked until about 3.23 s and the patched blink reaches section 5 0.42 s after it starts,
+        // so the sword-shield must start its blink by about 2.8 s to arrive while the victim is still held.
+        internal const long ReleaseWindowMinRaw = 157286, ReleaseWindowMaxRaw = 183501; // 2.4 s, 2.8 s
+
+        internal static bool GrabClocksReady(long now, long entry, long last) =>
+            now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
+
+        // Distance squared uses raw X/Z differences (32 fractional bits); cosine, height and clocks are 16.16.
+        internal static bool CanStartGrab(long distanceSquared, long dy, long cosine, long now, long entry, long last) =>
+            distanceSquared >= GrabMinDistRaw * GrabMinDistRaw && distanceSquared <= GrabMaxDistRaw * GrabMaxDistRaw &&
+            dy >= -SimulationSecondRaw && dy <= SimulationSecondRaw &&
+            cosine >= GrabMinCosRaw && GrabClocksReady(now, entry, last);
+
         // Arena centre in raw FP (16.16). X/Z: centre of the arena's spawn points; Y: the floor
         // height most of them share. Native blink destinations take their height from Y.
         public const long ArenaCenterXRaw = -118980608L; // -1815.5
@@ -77,7 +116,7 @@ namespace CrucibleUnlock
         public static long[] EntryNuggetGuids => new[] { ArenaNuggetGuid, ArenaLightsNuggetGuid, ArenaEnvironmentNuggetGuid };
 
         public static long[] RequiredActionGuids =>
-            new[] { KeepersBlinkGuid, GreatSwordDashGuid, SwordShieldDashGuid, SwordShieldGrabGuid };
+            new[] { KeepersBlinkGuid, GreatSwordDashGuid, SwordShieldDashGuid, SwordShieldGrabGuid, GreatSwordGrabGuid };
 
         public static bool IsPrivateGuid(long guid) => ((ulong)guid >> 62) == 3UL;
 
