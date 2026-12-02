@@ -218,7 +218,9 @@ try {
     & $copy -Adopt -LinesConfig $config | Out-Null
     Assert ((Get-Content "$excavation/NoRestForTheWicked.exe" -Raw) -eq 'fake game v1') 'created full copy'
     Assert ((Get-Content "$excavation/steam_appid.txt" -Raw).Trim() -eq '1371980') 'copy AppID'
-    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$excavation\NRFW 挖掘版.lnk")
+    # WScript.Shell cannot open a non-ANSI file name on every code page; read a copy under an ASCII name.
+    Copy-Item -LiteralPath "$excavation\NRFW 挖掘版.lnk" -Destination "$root\shortcut-check.lnk" -Force
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$root\shortcut-check.lnk")
     Assert ($lnk.TargetPath -eq "$excavation\NoRestForTheWicked.exe" -and $lnk.WorkingDirectory -eq $excavation) 'shortcut targets the copy'
     Reject { & $copy -Create -LinesConfig $config } 'not empty'
     Fixture "$public/Mods/NRFWEchoCombo.dll" EchoCombo '' '' '0.9.0' 'false' 'unknown' 'NRFW research'

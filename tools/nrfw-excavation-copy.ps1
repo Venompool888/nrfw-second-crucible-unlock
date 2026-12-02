@@ -79,11 +79,15 @@ try {
             if ($cloned) {
                 Write-NrfwState $target @{ line = 'excavation'; gameRoot = $target; current = $null; history = @(); knownDlls = @(Get-NrfwKnownDlls $cloned | Sort-Object -Unique) }
             }
+            # WScript.Shell cannot save a .lnk whose name is outside the ANSI code page (the name is Chinese),
+            # so save under an ASCII name and rename it.
             $shell = New-Object -ComObject WScript.Shell
-            $link = $shell.CreateShortcut((Join-Path $target $NrfwShortcut))
+            $temporary = Join-Path $target 'nrfw-shortcut.tmp.lnk'
+            $link = $shell.CreateShortcut($temporary)
             $link.TargetPath = Join-Path $target $NrfwExe
             $link.WorkingDirectory = $target
             $link.Save()
+            Move-Item -LiteralPath $temporary -Destination (Join-Path $target $NrfwShortcut) -Force
             Write-NrfwJson (Join-Path $target $NrfwCopyMarker) @{ source = $source; createdUtc = [datetime]::UtcNow.ToString('o'); appid = $NrfwAppId }
         }
         if ($DesktopShortcut) { Copy-Item -LiteralPath (Join-Path $target $NrfwShortcut) -Destination ([Environment]::GetFolderPath('DesktopDirectory')) -Force }

@@ -23,10 +23,11 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（34）
+## 已合入（35）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-075](T-075.md) | [#121](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/121) | task | P1 | workflow | 安装可追溯：固定安装报告、状态页分支树、工单依赖 | PR #123 |
 | [T-068](T-068.md) | [#104](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/104) | feature | P1 | workflow / excavation | 挖掘模式：挖掘副本整体离线、使用独立存档，不满足条件时叠加插件全部停用 | PR #110 · `3aa84ca`（工具，main）；PR #113 · `ab27e2a`（插件，excavation） |
 | [T-069](T-069.md) | [#107](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/107) | task | P1 | workflow | 两条线完全独立 + 流程规则重建 + AI 协作框架（AGENTS） | PR #112 · `bf8f6df` |
 | [T-071](T-071.md) | [#109](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/109) | task | P1 | workflow | 试玩后自动核对日志：游戏关闭后发现新会话、核对待验证工单、出报告、通知维护者 | PR #114 · `8329239` |

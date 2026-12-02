@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'NrfwGameplay.ps1')
+. (Join-Path $PSScriptRoot 'NrfwInstall.Tree.ps1')
 
 function Read-NrfwRun([IO.FileInfo]$File, [string[]]$Lines = @(Get-Content -LiteralPath $File.FullName -Encoding UTF8), [Nullable[datetime]]$StartUtc) {
     $plugins = @{}
@@ -131,8 +132,8 @@ function Get-NrfwStatusColumn([string]$Line, $Lines) {
         $commit = if ($current.commit) { $current.commit.Substring(0, [Math]::Min(12, $current.commit.Length)) } else { '-' }
         $dirty = if ($null -eq $current.dirty) { 'unknown' } else { "$($current.dirty)".ToLowerInvariant() }
         "$($current.action): $($current.ref ?? '(untracked baseline)') @ $commit; dirty: $dirty"
-        $time = ([datetime]$current.installedUtc).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ssZ')
-        "Session: $($current.session) at $time"
+        "Kind: $(Get-NrfwBuildKind $Line $current.ref $current.action)"
+        "Session: $($current.session) at $(Format-NrfwLocalTime $current.installedUtc)"
         "Tickets: $(if ($current.tickets.Count) { $current.tickets -join ', ' } else { '-' })"
         $runs = @(Get-NrfwRecentRuns $game $current | Sort-Object { $_.startUtc } -Descending)
         $gameplay = if ($runs.gameplay -contains $true) { 'yes' } else { 'not seen' }
