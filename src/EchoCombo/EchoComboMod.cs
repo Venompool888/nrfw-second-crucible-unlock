@@ -362,6 +362,14 @@ namespace EchoCombo
 
         private static void DrainRestores(Frame f)
         {
+            if (_session == null) return;
+            if (Restores.Count > 1)
+            {
+                // Frames of an ended session are gone; their pending restores can never apply.
+                var stale = new List<MoonQuantumGame>();
+                foreach (var key in Restores.Keys) if (!ReferenceEquals(key, _session)) stale.Add(key);
+                foreach (var key in stale) Restores.Remove(key);
+            }
             if (!Restores.TryGetValue(_session, out var pending)) return;
             pending.Drain(state =>
             {
@@ -370,7 +378,8 @@ namespace EchoCombo
                 return !state.NeedsRestore;
             }, state => Write("restore ERROR entity=" + state.Entity.Raw + " giving up after " + PendingRestores<ActiveComboState>.MaxAttempts + " verified frames"));
             if (pending.Count == 0) Restores.Remove(_session);
-            if (!_enabled) FlushLogs(); // OnUpdate may no longer run after unload.
+            // OnUpdate may no longer run after unload; write off the simulation thread.
+            if (!_enabled && !PendingLogs.IsEmpty) System.Threading.ThreadPool.QueueUserWorkItem(_ => FlushLogs());
         }
 
         private static unsafe int LayerRequest(ActionComponent* ac) =>
