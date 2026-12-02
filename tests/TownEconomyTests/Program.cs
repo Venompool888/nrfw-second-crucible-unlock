@@ -19,6 +19,7 @@ internal static class Program
     {
         TestStrippedGuidsAndCatalogIntegrity();
         TestRingCatalogAndNegativeCases();
+        TestAlchemyTableBlueprints();
         TestUnreferencedEnchantmentsAndScaling();
         TestVendorTier4AndEmptyShelfGuards();
         TestLocalAvoidanceClamping();
@@ -26,6 +27,25 @@ internal static class Program
 
         Console.WriteLine("PASS: TownEconomyTests (" + _passed + " assertions passed)");
         return 0;
+    }
+
+    private static void TestAlchemyTableBlueprints()
+    {
+        Assert(TownEconomyPolicy.Version == "0.1.0-t073.1", "unexpected TownEconomyPolicy.Version: " + TownEconomyPolicy.Version);
+        var bps = TownEconomyPolicy.AlchemyTableBlueprints;
+        Assert(bps.Length == 3, "expected 3 Home Alchemy Table blueprints");
+        Assert(bps.Select(b => b.BlueprintGuid).Distinct().Count() == 3, "alchemy blueprint GUIDs must be unique");
+        Assert(bps.Select(b => b.HouseItemGuid).Distinct().Count() == 3, "alchemy HouseItem GUIDs must be unique");
+        Assert(bps.Select(b => b.Tier).SequenceEqual(new[] { 1, 2, 3 }), "alchemy tiers must be 1, 2, 3");
+        Assert(bps[0].DropLevel < bps[1].DropLevel && bps[1].DropLevel < bps[2].DropLevel, "alchemy DropLevel must strictly ascend");
+
+        Assert(TownEconomyPolicy.MarkosStockLevels.Length == 6, "Markos must carry L1-L6 stock levels");
+        Assert(TownEconomyPolicy.MarkosStockLevels.Select(x => x.TableGuid).Distinct().Count() == 6, "Markos L1-L6 table GUIDs must be unique");
+        Assert(TownEconomyPolicy.MarkosStockLevels.Select(x => x.RestockActivityGuid).Distinct().Count() == 6, "Markos L1-L6 activity GUIDs must be unique");
+        Assert(TownEconomyPolicy.ResolveMarkosBlueprintInjectionTables(true).SequenceEqual(new[] { TownEconomyPolicy.MarkosRootStockTableGuid }),
+            "chained VendorTier4 mode must inject alchemy blueprints only into Markos root L1 table");
+        Assert(TownEconomyPolicy.ResolveMarkosBlueprintInjectionTables(false).Length == 4,
+            "unchained mode must also cover Markos L4-L6 tables directly");
     }
 
     private static void TestStrippedGuidsAndCatalogIntegrity()

@@ -19,7 +19,7 @@ void Check(bool condition, string name)
 }
 
 // ---- 1. Version & Build Guard Constants -----------------------------------------------------
-Check(BountiesWillemPolicy.Version == "0.1.0-t061.1", "version follows t061.1 convention");
+Check(BountiesWillemPolicy.Version == "0.1.0-t073.1", "version follows t073.1 convention");
 Check(BountiesWillemPolicy.TargetBuildId == "22928553", "target Steam build is public 22928553");
 Check(BountiesWillemPolicy.ExpectedGameAssemblyBytes == 217805824L, "GameAssembly size constant matches build 22928553");
 Check(BountiesWillemPolicy.ExpectedGlobalMetadataBytes == 31206504L, "global-metadata size constant matches build 22928553");
@@ -30,7 +30,9 @@ Check(!BountiesWillemPolicy.ValidateHealthComponentOffsets(0x10, 0x38), "HealthC
 Check(!BountiesWillemPolicy.ValidateHealthComponentOffsets(-1, -1), "HealthComponent offset guard rejects negative offsets (counter-example)");
 
 // ---- 2. Module A: Bounty & Firebomb Catalog Integrity + Counter-Examples --------------------
-Check(BountiesWillemPolicy.BountyHunts.Length == 4, "4 bounty hunts configured (3 core + duo bruisers)");
+Check(BountiesWillemPolicy.BountyHunts.Length == 6, "6 bounty hunts configured (4 prior + 2 T-073 remaining native enemies)");
+Check(BountiesWillemPolicy.FindHunt("brute_female_legacy")?.Targets[0].NpcGuid == 3849849111957931604L, "brute_female_legacy GUID exact");
+Check(BountiesWillemPolicy.FindHunt("cave_temp_hammer")?.Targets[0].NpcGuid == 2560689218566558532L, "cave_temp_hammer GUID exact");
 Check(BountiesWillemPolicy.FindHunt("reaper_hammer")?.Targets[0].NpcGuid == 3417361860364166744L, "reaper_hammer GUID exact");
 Check(BountiesWillemPolicy.FindHunt("red_knife")?.Targets[0].NpcGuid == 3289768531971344072L, "red_knife GUID exact");
 Check(BountiesWillemPolicy.FindHunt("riven_twins_bounty")?.Targets[0].NpcGuid == 2590673275163081814L, "riven_twins_bounty GUID exact");
@@ -59,10 +61,16 @@ Check(!BountiesWillemPolicy.IsKnownStrippedGuid(BountiesWillemPolicy.NpcWillemGu
 var reaper = BountiesWillemPolicy.FindHunt("reaper_hammer");
 var redKnife = BountiesWillemPolicy.FindHunt("red_knife");
 var rivenTwins = BountiesWillemPolicy.FindHunt("riven_twins_bounty");
+var bruteFemale = BountiesWillemPolicy.FindHunt("brute_female_legacy");
+var caveTemp = BountiesWillemPolicy.FindHunt("cave_temp_hammer");
 Check(BountiesWillemPolicy.SupportsFirebombVariant(reaper), "reaper supports firebomb variant");
 Check(BountiesWillemPolicy.SupportsFirebombVariant(duo), "duo bruisers support firebomb variant");
+Check(BountiesWillemPolicy.SupportsFirebombVariant(caveTemp), "cave_temp_hammer supports firebomb variant");
 Check(!BountiesWillemPolicy.SupportsFirebombVariant(redKnife), "red_knife preserves native crossbow offhand (counter-example)");
 Check(!BountiesWillemPolicy.SupportsFirebombVariant(rivenTwins), "riven_twins_bounty generic boss does not swap offhand (counter-example)");
+Check(!BountiesWillemPolicy.SupportsFirebombVariant(bruteFemale), "brute_female_legacy generic boss does not swap offhand (counter-example)");
+Check(BountiesWillemPolicy.CalculateRewardCopper(caveTemp, true) == 1600, "cave_temp_hammer firebomb variant reward 1600 copper");
+Check(BountiesWillemPolicy.CalculateRewardCopper(bruteFemale, true) == 2500, "brute_female_legacy keeps 2500 copper base reward");
 
 Check(BountiesWillemPolicy.ResolveFirebombOffHandGuid(reaper.Targets[0], true) == 2153780147211191147L,
     "reaper firebomb offhand resolves to enemyNithFirebombData");

@@ -46,6 +46,16 @@ namespace TownEconomy
         long[] EnchantmentGuids
     );
 
+    internal sealed record AlchemyTableBlueprintSpec(
+        string Key,
+        long BlueprintGuid,
+        long HouseItemGuid,
+        int Tier,
+        int DropLevel,
+        int BaseItemValue,
+        string DisplayZh
+    );
+
     internal sealed record AvoidanceSettings(
         bool Enabled,
         int MaxAgents,
@@ -58,7 +68,7 @@ namespace TownEconomy
     // Pure managed catalog, validation, and policy rules. Zero IL2CPP/Unity dependencies so unit tests compile it standalone.
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.0-t057.1";
+        internal const string Version = "0.1.0-t073.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedMetadataSize = 31206504L;
@@ -99,6 +109,33 @@ namespace TownEconomy
             vendorTier4Chained
                 ? new[] { EleanorRootStockTableGuid }
                 : new[] { EleanorRootStockTableGuid };
+
+        // Markos root stock table (L1): L2/L3 natively inherit L1 and L4/L5/L6 chain from L3 when vendor_tier4 is active.
+        internal const long MarkosRootStockTableGuid = 4201541279165130965L;
+        internal const long AlchemyCraftingActionGuid = 2754191261426142888L;
+
+        internal static readonly (int Level, long TableGuid, long RestockActivityGuid)[] MarkosStockLevels =
+        {
+            (1, 4201541279165130965L, 853427148102060143L),
+            (2, 1263321533924483835L, 229660141851018141L),
+            (3, 876581261621784117L,  47151323018238516L),
+            (4, 9573545475503747L,    4280089290189561015L),
+            (5, 866736008363476349L,  3501835194268685684L),
+            (6, 2085483207321723590L, 3715540555136097543L),
+        };
+
+        // 3 unreferenced QDB RecipeItemDataAsset alchemy-table blueprints (stripped=False; all build to real Housing objects).
+        internal static readonly AlchemyTableBlueprintSpec[] AlchemyTableBlueprints =
+        {
+            new("apprenticeAlchemyTable",  678691592239331440L,  828217537596775731L,  1, 1,  105, "学徒炼金台图纸"),
+            new("adeptAlchemyTable",       2106024616151593444L, 657506484686478758L,  2, 21, 105, "熟练炼金台图纸"),
+            new("grandmasterAlchemyTable", 4273621910780849788L, 1172974065464237442L, 3, 41, 105, "宗师炼金台图纸"),
+        };
+
+        internal static long[] ResolveMarkosBlueprintInjectionTables(bool vendorTier4Chained) =>
+            vendorTier4Chained
+                ? new[] { MarkosRootStockTableGuid }
+                : new[] { MarkosRootStockTableGuid, 9573545475503747L, 866736008363476349L, 2085483207321723590L };
 
         // ---- Module A: 10 Sacrament upgradable vendors (excludes unplaced Willem whose loot Groups=[] and has no VendorLevel4) ----
         internal static readonly VendorTier4Spec[] VendorTier4Specs =
@@ -436,6 +473,17 @@ namespace TownEconomy
             {
                 guids.Add(r.Guid);
                 foreach (long eg in r.EnchantmentGuids) guids.Add(eg);
+            }
+            guids.Add(AlchemyCraftingActionGuid);
+            foreach (var (_, tableGuid, actGuid) in MarkosStockLevels)
+            {
+                guids.Add(tableGuid);
+                guids.Add(actGuid);
+            }
+            foreach (var b in AlchemyTableBlueprints)
+            {
+                guids.Add(b.BlueprintGuid);
+                guids.Add(b.HouseItemGuid);
             }
             return guids.OrderBy(x => x).ToArray();
         }

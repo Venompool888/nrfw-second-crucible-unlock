@@ -198,6 +198,15 @@ namespace ExcavationHubTests
             Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.DismantledSystems) == 6, "6 DismantledSystems fragments");
             Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.CutLoreAndNpcs) == 6, "6 CutLoreAndNpcs fragments");
             Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.ExcavationLeads) == 6, "6 ExcavationLeads fragments");
+            var liveLeadIds = new[] { "ARC-EXC-01", "ARC-EXC-02", "ARC-EXC-03", "ARC-EXC-04", "ARC-EXC-05" };
+            foreach (string id in liveLeadIds)
+            {
+                var frag = Array.Find(ArchaeologyCodexCatalog.All, x => x.Id == id);
+                Check(frag != null && frag.Status == RestorationStatus.Live, id + " marked Live in Codex");
+            }
+            var exc06 = Array.Find(ArchaeologyCodexCatalog.All, x => x.Id == "ARC-EXC-06");
+            Check(exc06 != null && exc06.Status == RestorationStatus.CutUnrestorable,
+                "ARC-EXC-06 remains CutUnrestorable (96 meshless furniture records)");
 
             string[] bannedBetaTokens = { "private_beta", "26053765", "34460", "inactive-scenes", "author-models" };
             var ids = new HashSet<string>(StringComparer.Ordinal);

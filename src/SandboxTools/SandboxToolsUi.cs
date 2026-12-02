@@ -181,7 +181,7 @@ namespace SandboxTools
             GUILayout.EndHorizontal();
             GUILayout.Label("原点记录：" + _originSummarySnapshot, Array.Empty<GUILayoutOption>());
 
-            GUILayout.Label("── 未开放 / 过场独占 / 白模景点清单（含建造师室内与丘陵洞穴 C）──", Array.Empty<GUILayoutOption>());
+            GUILayout.Label("── 未开放 / 过场 / 预告片 / 白模景点清单（24 个官方定位点）──", Array.Empty<GUILayoutOption>());
             if (!isEmbedded)
                 _scenicScrollPos = GUILayout.BeginScrollView(_scenicScrollPos, Array.Empty<GUILayoutOption>());
             for (int i = 0; i < SandboxToolsPolicy.ScenicSpots.Length; i++)
@@ -193,6 +193,7 @@ namespace SandboxTools
                     ScenicSpotCategory.Unreleased => "[未开放] ",
                     ScenicSpotCategory.Cutscene => "[过场] ",
                     ScenicSpotCategory.Blockout => "[白模] ",
+                    ScenicSpotCategory.Trailer => "[预告片] ",
                     _ => "",
                 };
                 if (GUILayout.Button(tag + spot.DisplayName, Array.Empty<GUILayoutOption>()))

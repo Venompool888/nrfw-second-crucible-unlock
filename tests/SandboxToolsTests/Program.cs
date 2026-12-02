@@ -40,11 +40,13 @@ namespace SandboxToolsTests
 
         private static void TestScenicCatalogAndBounds()
         {
-            Check(SandboxToolsPolicy.ScenicSpots.Length >= 12, "scenic catalog contains safe return + Caylen + BuilderInterior + HillsCaveC + Phalen + 5 blockouts");
+            Check(SandboxToolsPolicy.Version == "0.1.0-t073.1", "SandboxToolsPolicy.Version == 0.1.0-t073.1");
+            Check(SandboxToolsPolicy.ScenicSpots.Length >= 24, "scenic catalog contains core spots + 5 blockouts + 12 curated trailer spots");
 
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             var seenGuids = new HashSet<long>();
             int blockoutCount = 0;
+            int trailerCount = 0;
             bool hasCaylen = false;
             bool hasPhalen = false;
             bool hasSafeReturn = false;
@@ -61,6 +63,7 @@ namespace SandboxToolsTests
                 Check(SandboxToolsPolicy.ValidateScenicSpot(spot, out string err), "scenic spot valid & in chunk bounds: " + spot.Id + " (" + err + ")");
 
                 if (spot.Category == ScenicSpotCategory.Blockout) blockoutCount++;
+                if (spot.Category == ScenicSpotCategory.Trailer) trailerCount++;
                 if (spot.Category == ScenicSpotCategory.SafeReturn) hasSafeReturn = true;
                 if (spot.Id.StartsWith("caylen_", StringComparison.Ordinal)) hasCaylen = true;
                 if (spot.Id == "phalen_church") hasPhalen = true;
@@ -69,6 +72,7 @@ namespace SandboxToolsTests
             }
 
             Check(blockoutCount == 5, "exactly 5 blockout interior/cave spots registered (actual=" + blockoutCount + ")");
+            Check(trailerCount == 12, "exactly 12 curated official trailer viewpoints registered (actual=" + trailerCount + ")");
             Check(hasCaylen, "Caylen Mountain Gate present");
             Check(hasPhalen, "Phalen Church present");
             Check(hasBuilderInterior, "sacrament_builder_interior present");
@@ -78,6 +82,8 @@ namespace SandboxToolsTests
                 "default safe return spot is launcherSacramentMainWhisper");
             Check(SandboxToolsPolicy.TryFindSpot("phalen_church", out var phalen) && phalen.SpawnPointGuid == 3178293497964778988L,
                 "TryFindSpot resolves phalen_church exact GUID");
+            Check(SandboxToolsPolicy.TryFindSpot("trailer_ign_demo", out var ignDemo) && ignDemo.SpawnPointGuid == 1589395639991175053L,
+                "TryFindSpot resolves trailer_ign_demo exact GUID");
             Check(!SandboxToolsPolicy.TryFindSpot("nonexistent_spot", out _), "negative: TryFindSpot rejects unknown id");
 
             // Negative counter-examples for ValidateScenicSpot
