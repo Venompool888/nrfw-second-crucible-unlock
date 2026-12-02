@@ -95,8 +95,8 @@ function Get-NrfwTicketMergeHistory([string]$RepositoryDirectory, [string]$Ref) 
         if ($subject -cmatch '^Merge pull request #\d+ from [^/\s]+/[tx]/(T-\d{3,})-\S+(?:\s|$)' -or
             $subject -cmatch "^Merge branch '[tx]/(T-\d{3,})-[^']+' into (?:main|excavation)$") {
             $ids = @($Matches[1])
-        } elseif ($subject -cmatch '^(T-\d{3,}(?:\s*,\s*T-\d{3,})*)\s*:') {
-            $ids = $Matches[1] -split '\s*,\s*' | Select-Object -Unique
+        } elseif ($subject -cmatch '^(T-\d{3,}(?:\s*[,/+&、]\s*T-\d{3,})*)\s*(?::|：)') {
+            $ids = $Matches[1] -split '\s*[,/+&、]\s*' | Select-Object -Unique
         } else { continue }
         foreach ($id in $ids) {
             if (-not $history.ContainsKey($id)) { $history[$id] = [Collections.Generic.List[string]]::new() }
@@ -200,7 +200,7 @@ function ConvertTo-NrfwTicketSnapshots {
             # Never publish arbitrary labels or suspicious title content into local artifacts.
             $safeLabels = @($labels | Where-Object { $_ -match '^[\p{L}\p{N} :_./-]{1,80}$' -and $_ -notmatch '(?i)([A-Z]:[\\/]|\b7656119\d{10}\b)' })
             if ($ForSeed) {
-                $safeLabels = @($safeLabels | Where-Object { $_ -cmatch '^(?:(?:line|area):.+|P[0-3]|bug|feature|task|enhancement|待审批|待做|进行中|待合入|待试玩验证|已验证|搁置|待核对|待决定)$' })
+                $safeLabels = @($safeLabels | Where-Object { $_ -cmatch '^(?:line:(?:public|excavation|tooling)|area:[a-z0-9-]{1,32}|P[0-3]|bug|feature|task|enhancement|待审批|待做|进行中|待合入|待试玩验证|已验证|搁置|待核对|待决定)$' })
             }
             $record = [ordered]@{id=$id;issue=[long]$issue.number;state=([string]$issue.state).ToLowerInvariant();labels=$safeLabels;commits=$commits}
             if (-not $ForSeed) {
