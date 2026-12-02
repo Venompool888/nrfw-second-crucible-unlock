@@ -38,6 +38,8 @@ namespace NRFWExotics
         private static bool _orderFailed;
         private static bool _jawGutterSpinSuppressedLogged;
         private static int _jawGutterReflectLogged;
+        private static ExoticsSession _tapSession;
+        private static ulong _tapHero;
         private static long _jawGutterLbDownSinceMs;
         private static bool _jawGutterOtherPressed;
         private static int _jawGutterTapLogs;
@@ -526,7 +528,16 @@ namespace NRFWExotics
                     return;
                 }
 
-                var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
+                var session = SessionFor(__0);
+                ulong raw = session == null ? 0 : unchecked((ulong)Interlocked.Read(ref session.HeroRaw));
+                if (session != _tapSession || raw != _tapHero)
+                {
+                    _tapSession = session;
+                    _tapHero = raw;
+                    _jawGutterLbDownSinceMs = 0;
+                    _jawGutterOtherPressed = false;
+                }
+                var hero = new EntityRef { Raw = raw };
                 var item = hero.IsValid ? EquipmentAPI.GetEquippedOffhand(__0, hero) : default;
                 var armament = item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__0, item) : null;
                 long armGuid = armament?.Id.Value ?? 0;
