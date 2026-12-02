@@ -1,0 +1,168 @@
+using System;
+
+namespace Arsenal
+{
+    internal sealed record BucklerColliderWindowSpec(
+        int StartFrame,
+        int EndFrame,
+        int SubDamageId,
+        long ColliderGuid);
+
+    internal sealed record ShieldActionFixSpec(
+        string Key,
+        long ActionGuid,
+        long AnimationGuid,
+        int TotalFrames,
+        int StartupFrames,
+        int ActiveFrames,
+        int RecoveryFrames,
+        int ActiveStartFrame,
+        int RecoveryStartFrame,
+        int InterruptActionFrame,
+        int InterruptAllFrame,
+        int QueueingStartFrame,
+        int BoneId,
+        bool AddBoomerangProjectile,
+        int ProjectileReleaseFrame,
+        BucklerColliderWindowSpec[] ColliderWindows);
+
+    /// <summary>
+    /// Pure-managed QDB constants, timeline/collider repair specifications, boomerang projectile
+    /// tuning parameters, and Harmony hook contracts for T-087 (Buckler & shield-throw repair).
+    /// Kept separate from ArsenalCatalog/ArsenalActionRepair so T-084 and T-087 merge cleanly.
+    /// </summary>
+    internal static class ArsenalBucklerCatalog
+    {
+        internal const int TargetFramerate = 60;
+        internal const long RawFpOne = 65536L;
+
+        // CharacterBoneId values (verified against Il2Cppmoon.quantum.forsaken.dll).
+        internal const int CharacterBoneRightHandWeaponSocket = 1000;
+        internal const int CharacterBoneLeftHandWeaponSocket = 1003;
+        internal const int CharacterBoneLeftHandShieldSocket = 1006;
+
+        // WeaponColliderIDAsset GUIDs present in shipped baseColliderData (3133862219021594104).
+        internal const long WeaponColliderImpactGuid = 382900681479956968L;
+        internal const long WeaponColliderImpact2mGuid = 2839166351341991137L;
+
+        // Shipped throwAxe ProjectileDataAsset (uses throwAxeThrowableViewData 972739289946953892).
+        internal const long ThrowAxeProjectileTemplateGuid = 986322588293530617L;
+
+        // Dedicated runtime-cloned ProjectileData GUID (0xC000... dynamic namespace, zero QDB collision).
+        internal const long BucklerThrowProjectileGuid = -4611593452416000087L;
+
+        // Shipped shield rune ActionData & QuantumAnimationData GUIDs.
+        internal const long ShieldThrowActionGuid = 1509863855119400446L;
+        internal const long ShieldThrowAnimGuid = 3125558718138188711L;
+
+        internal const long ShieldSmashActionGuid = 2391823368467527496L;
+        internal const long ShieldSmashAnimGuid = 3170606150051423253L;
+
+        internal const long MediumShieldThrowActionGuid = 1926435650713038136L;
+        internal const long MediumShieldThrowAnimGuid = 770339442684570008L;
+
+        // Boomerang flight tuning (shield_throw / 轻盾投掷).
+        internal const int ThrowReleaseFrame = 38;
+        internal const double BoomerangOutboundSpeed = 18.0;
+        internal const double BoomerangReturnSpeed = 21.0;
+        internal const double BoomerangOutboundSeconds = 0.42;
+        internal const double BoomerangMaxSeconds = 1.65;
+        internal const double BoomerangLifetimeSeconds = 2.0;
+        internal const double BoomerangCatchRadius = 1.35;
+        internal const float BoomerangSpinDegPerSec = 900.0f;
+
+        internal static long FrameToRawFP(int frame) =>
+            (frame * RawFpOne + TargetFramerate / 2) / TargetFramerate;
+
+        internal static long SecondsToRawFP(double seconds) =>
+            (long)Math.Round(seconds * RawFpOne);
+
+        internal static readonly ShieldActionFixSpec[] ShieldActionFixes =
+        {
+            // Light shield (Buckler): 轻盾投掷 — 86f throw animation + boomerang ProjectileEvent.
+            new(
+                Key: "shield_throw",
+                ActionGuid: ShieldThrowActionGuid,
+                AnimationGuid: ShieldThrowAnimGuid,
+                TotalFrames: 86,
+                StartupFrames: 38,
+                ActiveFrames: 22,
+                RecoveryFrames: 26,
+                ActiveStartFrame: 38,
+                RecoveryStartFrame: 60,
+                InterruptActionFrame: 64,
+                InterruptAllFrame: 70,
+                QueueingStartFrame: 58,
+                BoneId: CharacterBoneLeftHandShieldSocket,
+                AddBoomerangProjectile: true,
+                ProjectileReleaseFrame: ThrowReleaseFrame,
+                ColliderWindows: Array.Empty<BucklerColliderWindowSpec>()),
+
+            // Light shield (Buckler): 轻盾猛击 — 148f smash animation, BoneId=1006 + weaponColliderImpact.
+            new(
+                Key: "shield_shieldSmash",
+                ActionGuid: ShieldSmashActionGuid,
+                AnimationGuid: ShieldSmashAnimGuid,
+                TotalFrames: 148,
+                StartupFrames: 52,
+                ActiveFrames: 18,
+                RecoveryFrames: 78,
+                ActiveStartFrame: 52,
+                RecoveryStartFrame: 70,
+                InterruptActionFrame: 78,
+                InterruptAllFrame: 92,
+                QueueingStartFrame: 72,
+                BoneId: CharacterBoneLeftHandShieldSocket,
+                AddBoomerangProjectile: false,
+                ProjectileReleaseFrame: 0,
+                ColliderWindows: new[]
+                {
+                    new BucklerColliderWindowSpec(52, 70, 0, WeaponColliderImpactGuid),
+                }),
+
+            // Medium shield: 盾击挥抛 — full 344f throw+boomerang animation, BoneId=1006 + weaponColliderImpact2m.
+            new(
+                Key: "shield_shieldThrow",
+                ActionGuid: MediumShieldThrowActionGuid,
+                AnimationGuid: MediumShieldThrowAnimGuid,
+                TotalFrames: 344,
+                StartupFrames: 110,
+                ActiveFrames: 165,
+                RecoveryFrames: 69,
+                ActiveStartFrame: 110,
+                RecoveryStartFrame: 275,
+                InterruptActionFrame: 285,
+                InterruptAllFrame: 300,
+                QueueingStartFrame: 275,
+                BoneId: CharacterBoneLeftHandShieldSocket,
+                AddBoomerangProjectile: false,
+                ProjectileReleaseFrame: 0,
+                ColliderWindows: new[]
+                {
+                    new BucklerColliderWindowSpec(112, 172, 0, WeaponColliderImpact2mGuid),
+                    new BucklerColliderWindowSpec(173, 274, 1, WeaponColliderImpact2mGuid),
+                }),
+        };
+
+        private const string Q = "Il2CppQuantum.";
+        private const string F = "Il2CppMoon.Forsaken.";
+        private const string D = "Il2CppPhoton.Deterministic.";
+
+        // Exact Harmony hook contracts installed by ArsenalBucklerRepair and audited by tools/ArsenalHookAudit.
+        internal static readonly HookContract[] BucklerHooks =
+        {
+            new(Q + "ProjectileData", "UpdateReleasedProjectile", "Void", new[] { Q + "Frame", Q + "EntityRef", D + "FP" }),
+            new(Q + "ProjectileData", "ShouldMissileStop", "System.Boolean", new[] { Q + "Frame", Q + "EntityRef" }),
+            new(F + "HeroShieldView", "OnEquip", "Void", Array.Empty<string>()),
+            new(F + "HeroShieldView", "OnUnequip", "Void", Array.Empty<string>()),
+            new(F + "HeroShieldView", "OnReturnedToPool", "Void", Array.Empty<string>()),
+            new(F + "HeroShieldView", "OnUpdate", "Void", new[] { "System.Single" }),
+            new(F + "ProjectileView", "OnBoundToEntity", "Void", new[] { Q + "Frame", Q + "EntityRef" }),
+            new(F + "ProjectileView", "OnProjectileReleased", "Void", Array.Empty<string>()),
+            new(F + "ProjectileView", "OnUpdate", "Void", new[] { "Il2CppMoon.TheLoop.ViewFrame", Q + "Frame", Q + "EntityRef", "System.Single" }),
+            new(F + "ProjectileView", "OnProjectileStopped", "Void", new[] { Q + "ProjectileStopData" }),
+            new(F + "ProjectileView", "OnUnboundFromEntity", "Void", Array.Empty<string>()),
+            new(F + "ProjectileView", "OnReturnedToPool", "Void", Array.Empty<string>()),
+        };
+    }
+}

@@ -43,6 +43,15 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "RuntimeActivityId", "InternalId", "System.Int64", 0x00),
     (ItemRef, "Id", Guid, 0x00),
     (Q + "AssetRefWeaponStaticData", "Id", Guid, 0x00),
+    (Q + "ProjectileComponent", "DamageId", "System.Int32", 0x0C),
+    (Q + "ProjectileComponent", "State", Q + "ProjectileState", 0x14),
+    (Q + "ProjectileComponent", "Data", Q + "AssetRefProjectileData", 0x20),
+    (Q + "ProjectileComponent", "InstigatorRef", Entity, 0x30),
+    (Q + "ProjectileComponent", "StateTime", FP, 0x60),
+    (Q + "ProjectileComponent", "Velocity", "Il2CppPhoton.Deterministic.FPVector3", 0xB0),
+    (Q + "TransformComponent", "RawPosition", "Il2CppPhoton.Deterministic.FPVector3", 0x08),
+    (Q + "AssetRefProjectileData", "Id", Guid, 0x00),
+    (Q + "AssetRefWeaponColliderID", "Id", Guid, 0x00),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -61,6 +70,25 @@ var checkedEnums = new (string Type, string Member, int Value)[]
     (Q + "EnchantableItemType", "Shield", 256),
     ("Il2Cpp.ResourceType", "Focus", 3),
     ("Il2Cpp.CostMode", "Flat", 0),
+    (Q + "ProjectileMode", "Linear", 1),
+    (Q + "ProjectileState", "Released", 1),
+    (Q + "ProjectileCollisionResponseType", "Stop", 0),
+    (Q + "ProjectileCollisionResponseType", "Pierce", 1),
+    (Q + "ProjectileStopReason", "StaticGeometry", 0),
+    (Q + "ProjectileStopReason", "Entity", 1),
+    (Q + "ProjectileStopReason", "Expired", 2),
+    (Q + "DamageTargetGroup", "Enemies", 0),
+    (Q + "ActionProjectileTargetMode", "ActionTarget", 0),
+    (Q + "SpawnPositioningType", "PlayerPosition", 2),
+    (Q + "SpawnOrientationType", "PlayerOrientation", 0),
+    (Q + "CharacterBoneId", "RightHandWeaponSocket", 1000),
+    (Q + "CharacterBoneId", "LeftHandWeaponSocket", 1003),
+    (Q + "CharacterBoneId", "LeftHandShieldSocket", 1006),
+    (Q + "QuantumActionSectionId", "InterruptibleByAll", 2),
+    (Q + "QuantumActionSectionId", "InterruptibleByAction", 4),
+    (Q + "QuantumActionSectionId", "InterruptibleByNextAttack", 6),
+    (Q + "QuantumActionSectionId", "AllowActionQueueing", 10),
+    (Q + "ActionType", "Everything", -1),
 };
 
 var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
@@ -124,12 +152,19 @@ foreach (string asm in assemblies)
     }
 }
 
-// 1. Audit all 7 Harmony hooks
+// 1. Audit all 7 Harmony hooks + 12 buckler/boomerang Harmony hooks
 Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hooks in ArsenalPolicy.Hooks");
 foreach (var h in ArsenalPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
+}
+
+Check(ArsenalBucklerCatalog.BucklerHooks.Length == 12, "12 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
+foreach (var h in ArsenalBucklerCatalog.BucklerHooks)
+{
+    int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
+    Check(n == 1, $"buckler hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
 }
 
 // 2. Audit all field offsets
@@ -196,6 +231,20 @@ RequireCall("Il2CppMoon.Forsaken.RuneScreen", "get_InspectingUtility", "System.B
 RequireCall("Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", "get___4__this", "Il2CppMoon.Forsaken.RuneScreen", false);
 RequireCall("Il2CppMoon.Forsaken.InventoryHelper", "get_s_hierarchicalItemTypeMap", Collections + "Dictionary`2<" + ItemRef + ",System.Int32>", true);
 RequireCall("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true);
+
+// Buckler & boomerang repair calls
+RequireCall(Q + "ProjectileData", "StopProjectile", "Void", false, Frame, Entity, Q + "ProjectileStopReason", "Il2CppPhoton.Deterministic.FPVector3", "Il2CppPhoton.Deterministic.FPVector3");
+RequireCall(Q + "Core.FrameBase", "AddAsset", "Void", false, Q + "AssetObject", Guid);
+RequireCall(Q + "DynamicAssetDB", "FindAsset", Q + "AssetObject", false, Guid);
+RequireCall(Q + "QuantumAnimationData", "GetBoneInfo", "System.Boolean", false, Q + "CharacterBoneId", Q + "QuantumAnimationData+BoneInfo&");
+RequireCall(Q + "ActionData", "get_TimelineData", Q + "TimelineActionData", false);
+RequireCall(Q + "TimelineActionData", "set_Duration", "Void", false, FP);
+RequireCall(Q + "TimelineActionData", "get_Sections", Collections + "List`1<" + Q + "ActionSection2>", false);
+RequireCall(Q + "TimelineActionData", "get_WeaponColliders", Collections + "List`1<" + Q + "QuantumWeaponCollider>", false);
+RequireCall(Q + "TimelineActionData", "get_ProjectileEvents", Collections + "List`1<" + Q + "ActionProjectileEvent>", false);
+RequireCall("Il2CppMoon.Forsaken.HeroShieldView", "get_Shield", "UnityEngine.GameObject", false);
+RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_IsReleased", "System.Boolean", false);
+RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_PhysicalModel", "UnityEngine.GameObject", false);
 
 // 5. Audit compiled plugin PE metadata (read-only)
 Check(File.Exists(pluginDll), "built plugin DLL exists: " + Path.GetFileName(pluginDll));

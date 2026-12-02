@@ -23,6 +23,7 @@ internal static class Program
         TestVendorBucketingAndModuleToggles();
         TestTextOverrides();
         TestHookContracts();
+        TestBucklerCatalogSpecs();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -245,5 +246,59 @@ internal static class Program
     {
         Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hook contracts declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
+        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 12, "12 buckler/boomerang Harmony hook contracts declared");
+    }
+
+    private static void TestBucklerCatalogSpecs()
+    {
+        Check(ArsenalBucklerCatalog.ShieldActionFixes.Length == 3, "3 shield action timeline/collider fixes defined");
+        Check(ArsenalBucklerCatalog.BucklerThrowProjectileGuid < 0, "custom buckler throw ProjectileData GUID uses negative dynamic namespace");
+        Check(ArsenalBucklerCatalog.FrameToRawFP(60) == ArsenalBucklerCatalog.RawFpOne, "60 frames == 1.0s FP");
+        Check(ArsenalBucklerCatalog.SecondsToRawFP(1.5) == 98304L, "1.5s == 98304 raw FP");
+
+        Check(ArsenalBucklerCatalog.BoomerangOutboundSpeed > 0.0 &&
+              ArsenalBucklerCatalog.BoomerangReturnSpeed >= ArsenalBucklerCatalog.BoomerangOutboundSpeed,
+            "boomerang return speed >= outbound speed > 0");
+        Check(ArsenalBucklerCatalog.BoomerangOutboundSeconds > 0.0 &&
+              ArsenalBucklerCatalog.BoomerangOutboundSeconds < ArsenalBucklerCatalog.BoomerangMaxSeconds &&
+              ArsenalBucklerCatalog.BoomerangMaxSeconds < ArsenalBucklerCatalog.BoomerangLifetimeSeconds,
+            "boomerang timing bounds outbound < max < lifetime");
+
+        var expected = new Dictionary<string, (long ActionGuid, long AnimGuid, int TotalFrames, bool HasProj, int ColliderCount, long ColliderGuid)>
+        {
+            ["shield_throw"] = (1509863855119400446L, 3125558718138188711L, 86, true, 0, 0L),
+            ["shield_shieldSmash"] = (2391823368467527496L, 3170606150051423253L, 148, false, 1, 382900681479956968L),
+            ["shield_shieldThrow"] = (1926435650713038136L, 770339442684570008L, 344, false, 2, 2839166351341991137L),
+        };
+
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in ArsenalBucklerCatalog.ShieldActionFixes)
+        {
+            Check(seenKeys.Add(s.Key), $"unique ShieldActionFixSpec key {s.Key}");
+            Check(expected.TryGetValue(s.Key, out var exp), $"expected shield action fix {s.Key}");
+            Check(s.ActionGuid == exp.ActionGuid && s.AnimationGuid == exp.AnimGuid, $"action/anim GUIDs match QDB for {s.Key}");
+            Check(s.TotalFrames == exp.TotalFrames, $"total frames == {exp.TotalFrames} for {s.Key}");
+            Check(s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames, $"segment frame sum == TotalFrames for {s.Key}");
+            Check(s.ActiveStartFrame == s.StartupFrames &&
+                  s.RecoveryStartFrame == s.StartupFrames + s.ActiveFrames &&
+                  s.InterruptActionFrame >= s.RecoveryStartFrame &&
+                  s.InterruptAllFrame >= s.InterruptActionFrame &&
+                  s.InterruptAllFrame < s.TotalFrames &&
+                  s.QueueingStartFrame >= s.ActiveStartFrame &&
+                  s.QueueingStartFrame < s.TotalFrames,
+                $"action timing/interrupt frames ordered inside timeline for {s.Key}");
+            Check(s.BoneId == ArsenalBucklerCatalog.CharacterBoneLeftHandShieldSocket, $"shield collider bound to LeftHandShieldSocket (1006) for {s.Key}");
+            Check(s.AddBoomerangProjectile == exp.HasProj, $"boomerang projectile flag for {s.Key}");
+            if (exp.HasProj)
+                Check(s.ProjectileReleaseFrame > 0 && s.ProjectileReleaseFrame < s.TotalFrames, $"projectile release frame inside action for {s.Key}");
+            Check(s.ColliderWindows.Length == exp.ColliderCount, $"collider window count == {exp.ColliderCount} for {s.Key}");
+            foreach (var w in s.ColliderWindows)
+            {
+                Check(w.ColliderGuid == exp.ColliderGuid, $"shipped shield collider GUID for {s.Key}");
+                Check(w.StartFrame >= s.ActiveStartFrame && w.EndFrame > w.StartFrame && w.EndFrame <= s.RecoveryStartFrame + 1,
+                    $"collider window [{w.StartFrame}..{w.EndFrame}] valid for {s.Key}");
+            }
+        }
+        Check(seenKeys.Count == expected.Count, "all 3 expected shield action fixes checked");
     }
 }
