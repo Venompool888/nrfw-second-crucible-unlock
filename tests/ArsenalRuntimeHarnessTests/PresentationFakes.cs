@@ -20,7 +20,7 @@ namespace UnityEngine
 namespace Il2CppMoon.Forsaken
 {
     internal class HeroShieldView { internal GameObject Shield = new(); }
-    internal class LocalizedMessage
+    internal class LocalizedMessage : UnityEngine.Object
     {
         public HideFlags hideFlags;
         public string Id, English, SimplifiedChinese, TraditionalChinese, French, Italian, German, Spanish, BrazilianPortuguese, Korean, Russian, Japanese, Polish;
@@ -67,11 +67,18 @@ namespace Arsenal
             Core.Fail = false; var ctx = Core.Context = new();
             ctx.m_loadedWrappers[ArsenalCatalog.LocalizedMsgTemplateItemGuid] = new() { ItemNameMsg = new() };
             foreach (var item in _nameTargets) ctx.m_loadedWrappers[item.ItemGuid] = new();
+            var borrowed = new LocalizedMessage { Id = "nrfw.arsenal." + _nameTargets[0].Key + ".Name" };
+            var first = ctx.m_loadedWrappers[_nameTargets[0].ItemGuid]; first.ItemNameMsg = borrowed;
             Start(); mod.OnUpdate();
             Program.Check(PatchedNameMsgs.Count == _nameTargets.Count, "generation reset recovered after failing context");
             int queries = ctx.Queries;
             for (int i = 0; i < 120; ++i) mod.OnUpdate();
             Program.Check(ctx.Queries == queries, "ready wrappers not resolved again");
+            var second = ctx.m_loadedWrappers[_nameTargets[1].ItemGuid]; var owned = second.ItemNameMsg;
+            var third = ctx.m_loadedWrappers[_nameTargets[2].ItemGuid]; var displaced = third.ItemNameMsg;
+            third.ItemNameMsg = borrowed;
+            Core.Context = new(); Start(); mod.OnUpdate();
+            Program.Check(owned.Destroyed && displaced.Destroyed && second.ItemNameMsg == null && first.ItemNameMsg == borrowed && third.ItemNameMsg == borrowed && !borrowed.Destroyed, "retire only owned clones; preserve takeover and borrowed text");
             var wrapper = new HeroItemDataAsset { Fail = true }; string text = "original";
             for (int i = 0; i < 120; ++i) { AfterItemGetName(wrapper, ref text); AfterItemGetDescription(wrapper, ref text); }
             Program.Check(text == "original" && Logs.Count(l => l.StartsWith("ERROR[GetName]")) == 1, "broken wrapper preserves original text and log budget");

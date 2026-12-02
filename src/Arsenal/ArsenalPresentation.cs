@@ -15,6 +15,27 @@ namespace Arsenal
         private static bool _orderMapFailed;
         private static IntPtr _nameMsgCtxPtr;
         private static readonly Dictionary<long, LocalizedMessage> PatchedNameMsgs = new();
+        private sealed record NameBinding(HeroItemDataAsset Wrapper, LocalizedMessage Original, LocalizedMessage Owned);
+        private static readonly Dictionary<long, NameBinding> OwnedNames = new();
+
+        private static void ReleaseName(long id)
+        {
+            if (!OwnedNames.TryGetValue(id, out var b)) return;
+            if (b.Wrapper != null && b.Owned != null && b.Wrapper.ItemNameMsg == b.Owned)
+                b.Wrapper.ItemNameMsg = b.Original;
+            if (b.Owned != null) UnityObject.Destroy(b.Owned);
+            OwnedNames.Remove(id);
+        }
+
+        private static void ResetNames()
+        {
+            PatchedNameMsgs.Clear();
+            int before = OwnedNames.Count;
+            foreach (var id in new List<long>(OwnedNames.Keys))
+                try { ReleaseName(id); } catch (Exception e) { Error("name-retire", e); }
+            if (before != 0) Write("name-msg retired=" + (before - OwnedNames.Count) + " pending=" + OwnedNames.Count);
+        }
+
         private static bool _nameMsgWaitLogged;
         private static long _nameRetryAt;
         private static int _uiGeneration = -1;
@@ -31,7 +52,7 @@ namespace Arsenal
             _menuHooksInstalled = _menuHookSkipLogged = _worldSimSeen = false;
             _session = null;
             _uiGeneration = -1;
-            PatchedNameMsgs.Clear();
+            ResetNames();
             Flush(512);
         }
 
@@ -49,7 +70,7 @@ namespace Arsenal
                     _orderMapFailed = _nameMsgWaitLogged = false;
                     _orderMapPtr = _nameMsgCtxPtr = IntPtr.Zero;
                     _nameRetryAt = 0;
-                    PatchedNameMsgs.Clear();
+                    ResetNames();
                 }
                 CaptureHero();
                 TryInstallMenuHooks();
@@ -99,7 +120,7 @@ namespace Arsenal
                 if (ctx.Pointer != _nameMsgCtxPtr)
                 {
                     _nameMsgCtxPtr = ctx.Pointer;
-                    PatchedNameMsgs.Clear();
+                    ResetNames();
                     _nameMsgWaitLogged = false;
                 }
                 if (PatchedNameMsgs.Count >= targets.Count || ctx.m_loadedWrappers == null) return;
@@ -124,9 +145,11 @@ namespace Arsenal
                     if (wrapper == null) continue;
 
                     string msgId = "nrfw.arsenal." + key + ".Name";
+                    ReleaseName(itemGuid); // also retries a failed retirement before allocating again
                     var existing = wrapper.ItemNameMsg;
                     var msg = existing != null && existing.Id == msgId ? existing : UnityObject.Instantiate(template);
                     if (msg == null) throw new InvalidOperationException("LocalizedMessage clone failed");
+                    if (msg != existing) OwnedNames[itemGuid] = new(wrapper, existing, msg);
                     msg.hideFlags = HideFlags.DontSave;
                     msg.Id = msgId;
                     string zh = _config.UseEnglishText ? nameEn : nameZh;

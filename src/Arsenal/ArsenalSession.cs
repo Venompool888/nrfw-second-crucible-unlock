@@ -11,6 +11,7 @@ namespace Arsenal
         {
             internal IntPtr Storage;
             internal readonly HashSet<string> Completed = new();
+            internal readonly Dictionary<long, (ulong Shelf, int Had, int Added, int Failed)> ShelfResults = new();
             internal readonly HashSet<long> StockedActivities = new();
             internal readonly HashSet<(long Activity, long Item)> StockedItems = new();
             internal readonly Dictionary<(long Activity, long Item), EntityRef> PendingTransfers = new();
@@ -85,8 +86,11 @@ namespace Arsenal
         private static void AfterEndOfFrame(Frame __0)
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
+            if (!_enabled) return;
+            try { ArsenalBucklerRepair.TickQuarantine(__0); }
+            catch (Exception e) { Error("buckler-quarantine", e); }
             var s = _session;
-            if (!_enabled || !_config.EnableVendorStocking || s == null || s.ShelvesDone) return;
+            if (!_config.EnableVendorStocking || s == null || s.ShelvesDone) return;
             if (s.RetryTicks > 0) { --s.RetryTicks; return; }
             try
             {
