@@ -25,10 +25,18 @@ internal static class Program
             mod.OnLateInitializeMelon();
             AssertRuntime(mod, 300);
         });
-        Run("only boss trace quantity is exposed to player preferences", () =>
+        Run("only the version label and boss trace quantity are exposed to player preferences", () =>
         {
-            Initialize();
-            Equal("boss_trace_drop_amount", string.Join(",", MelonPreferences.Registered));
+            var mod = Initialize();
+            Equal("show_version_label,boss_trace_drop_amount", string.Join(",", MelonPreferences.Registered));
+            Assert(mod.LoggerInstance.Messages.Any(message => message.StartsWith("[version-label] shown text=NRFW ")),
+                "version label should be shown by default");
+        });
+        Run("version label can be disabled", () =>
+        {
+            MelonPreferences.Existing["show_version_label"] = false;
+            var mod = Initialize();
+            Equal("[version-label] disabled", mod.LoggerInstance.Messages.Single(message => message.StartsWith("[version-label]")));
         });
         foreach (string mode in new[] { "probe", "runtime-unlock", "unknown", "unlock", "unlock-dry", "" })
             Run("legacy mode '" + mode + "' and disabled repairs cannot block release", () =>

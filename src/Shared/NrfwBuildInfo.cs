@@ -44,18 +44,20 @@ internal static class NrfwBuildInfo
         return (true, "[nrfw-build] WARN: mixed public and excavation plugins: " + string.Join(", ", lines));
     }
 
-    internal static void LogStartup(string plugin, Action<string> log, Action<string> warn)
+    internal static (string Commit, bool Dirty, string Line, bool Mixed) LogStartup(string plugin, Action<string> log, Action<string> warn)
     {
         var assembly = typeof(NrfwBuildInfo).Assembly;
         var metadata = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToDictionary(a => a.Key, a => a.Value);
         string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         log(FormatBanner(plugin, version, metadata));
 
-        var plugins = new List<(string, string)> { (plugin, Value(metadata, "NrfwLine")) };
+        var build = (Commit: Value(metadata, "GitCommit"), Dirty: Value(metadata, "GitDirty") == "true",
+            Line: Value(metadata, "NrfwLine"), Mixed: false);
+        var plugins = new List<(string, string)> { (plugin, build.Line) };
         string[] files;
         try { files = Directory.GetFiles(Path.GetDirectoryName(assembly.Location), "*.dll"); }
-        catch (IOException) { return; }
-        catch (UnauthorizedAccessException) { return; }
+        catch (IOException) { return build; }
+        catch (UnauthorizedAccessException) { return build; }
         foreach (string path in files)
         {
             if (string.Equals(path, assembly.Location, StringComparison.OrdinalIgnoreCase)) continue;
@@ -71,6 +73,8 @@ internal static class NrfwBuildInfo
         }
         var mixed = CheckMixedLines(plugins);
         if (mixed.Mixed) warn(mixed.Warning);
+        build.Mixed = mixed.Mixed;
+        return build;
     }
 
     internal static (string Name, string Version, Dictionary<string, string> Metadata) ReadPluginMetadata(string path)
