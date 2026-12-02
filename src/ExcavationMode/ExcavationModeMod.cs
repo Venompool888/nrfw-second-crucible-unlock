@@ -12,7 +12,7 @@ using MelonLoader;
 using Nrfw;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0", "NRFW research")]
+[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0-t074.1", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 [assembly: MelonPriority(-1000)]
@@ -44,6 +44,10 @@ public sealed class ExcavationModeMod : MelonMod
     private string _warningLabel;
     private MelonPreferences_Entry<bool> _showVersionLabel;
     private GUIStyle _versionLabelStyle;
+    private int _versionLabelFontSize;
+    private bool _labelDrawnLogged;
+    private string _lastGuiError;
+    private int _guiErrorCount;
 
     public override void OnInitializeMelon()
     {
@@ -136,7 +140,7 @@ public sealed class ExcavationModeMod : MelonMod
     {
         long now = Environment.TickCount64;
         if (_state is not ("pending" or "ready") || now < _nextCheck) return;
-        _nextCheck = now + 2000;
+        _nextCheck = now + Math.Max(ExcavationModePolicy.PendingPollMs, ExcavationModePolicy.PollIntervalMs(_state));
 
         (string State, string Reason) result;
         try
@@ -153,8 +157,12 @@ public sealed class ExcavationModeMod : MelonMod
             bool? offline = null;
             if (storeMatches != false)
             {
-                var session = view?.GetQtnSession();
-                offline = session?.GameStarted == true ? session.Game?.IsOffline : null;
+                // T-074: the session getter throws while a session is being built or torn down; that is "unknown".
+                offline = _runtimeChecks.ReadOffline(() =>
+                {
+                    var session = view?.GetQtnSession();
+                    return session?.GameStarted == true ? session.Game?.IsOffline : null;
+                }, out _);
             }
             result = _runtimeChecks.Check(now, initialized, _expectedStore, actualStore, offline, hasReparsePoint);
             _actualStore = actualStore;
@@ -172,7 +180,7 @@ public sealed class ExcavationModeMod : MelonMod
                 _offline = null;
                 RefreshVersionLabel();
             }
-            if (!_runtimeChecks.RecordException()) return;
+            if (!_runtimeChecks.RecordException(now)) return;
             _actualStore = null;
             _storeMatches = null;
             RefreshVersionLabel();
@@ -247,18 +255,18 @@ public sealed class ExcavationModeMod : MelonMod
 
     private static string StatusMark(bool? status) => status switch { true => "✓", false => "✗", null => "?" };
 
-    private static GUIStyle CreateVersionLabelStyle()
+    private GUIStyle CreateVersionLabelStyle(int fontSize)
     {
-        var style = new GUIStyle(GUI.skin.label) { fontSize = 12 };
+        var style = new GUIStyle(GUI.skin.label) { fontSize = fontSize };
         try
         {
             var setter = typeof(GUIStyle).GetMethod("set_font");
             var creator = setter?.GetParameters()[0].ParameterType.GetMethod("CreateDynamicFontFromOSFont",
                 new[] { typeof(string), typeof(int) });
-            var font = creator?.Invoke(null, new object[] { "Microsoft YaHei", 12 });
+            var font = creator?.Invoke(null, new object[] { "Microsoft YaHei", fontSize });
             if (font != null) setter.Invoke(style, new[] { font });
         }
-        catch { }
+        catch (Exception e) { LoggerInstance.Warning("version label: OS font unavailable, using skin font: " + e.GetType().Name); }
         return style;
     }
 
@@ -266,7 +274,8 @@ public sealed class ExcavationModeMod : MelonMod
     {
         try
         {
-            if (Event.current?.type != EventType.Repaint) return;
+            var current = Event.current;
+            if (current == null || current.type != EventType.Repaint) return;
             var previousColor = GUI.color;
             try
             {
@@ -277,16 +286,36 @@ public sealed class ExcavationModeMod : MelonMod
                 }
                 if (_showVersionLabel?.Value == false || _versionLabel == null) return;
 
-                _versionLabelStyle ??= CreateVersionLabelStyle();
-                float y = Screen.height - 28;
-                float width = Math.Min(380, Screen.width - 20);
-                GUI.color = new Color(0f, 0f, 0f, 0.55f);
-                GUI.DrawTexture(new Rect(8, y, width, 20), Texture2D.whiteTexture);
+                var layout = ExcavationModePolicy.ComputeLabelLayout(Screen.width, Screen.height, _versionLabel);
+                if (_versionLabelStyle == null || _versionLabelFontSize != layout.FontSize)
+                {
+                    _versionLabelStyle = CreateVersionLabelStyle(layout.FontSize);
+                    _versionLabelFontSize = layout.FontSize;
+                }
+                GUI.color = new Color(0f, 0f, 0f, 0.6f);
+                GUI.DrawTexture(new Rect(layout.X, layout.Y, layout.Width, layout.Height), Texture2D.whiteTexture);
                 GUI.color = _state switch { "ready" => Color.green, "failed" => Color.red, _ => Color.yellow };
-                GUI.Label(new Rect(12, y, width - 8, 20), _versionLabel, _versionLabelStyle);
+                GUI.Label(new Rect(layout.X + layout.Padding, layout.Y, layout.Width - layout.Padding, layout.Height),
+                    _versionLabel, _versionLabelStyle);
+                if (!_labelDrawnLogged)
+                {
+                    _labelDrawnLogged = true;
+                    LoggerInstance.Msg($"version label drawn state={_state} screen={Screen.width}x{Screen.height} " +
+                        $"font={layout.FontSize} rect={layout.X},{layout.Y},{layout.Width}x{layout.Height}");
+                }
             }
             finally { GUI.color = previousColor; }
         }
-        catch { }
+        catch (Exception e)
+        {
+            // T-074: never swallow silently; log the first occurrence of each distinct error, then a count every 600.
+            string key = e.GetType().Name + ": " + e.Message;
+            ++_guiErrorCount;
+            if (key != _lastGuiError || _guiErrorCount % 600 == 0)
+            {
+                _lastGuiError = key;
+                LoggerInstance.Error($"version label OnGUI error #{_guiErrorCount}: {key}");
+            }
+        }
     }
 }
