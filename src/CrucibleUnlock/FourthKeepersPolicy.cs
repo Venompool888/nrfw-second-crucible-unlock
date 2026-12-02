@@ -30,6 +30,13 @@ namespace CrucibleUnlock
         public const long CoordinatorGuid = -611686018427287900L;
         public const string CoordinatorPath = "fourth-trial/keepers/coordinator";
         public const int BossBattleTypeKeepers = 110;
+        // Native UpdateBossBattle runs GetLiveAgentsInfo / UpdateCulling / UpdateTargeting /
+        // UpdateInactivity only for coordinators with ZoneGuid 0. UpdateInactivity heals every live
+        // agent (~10 % of current health per second) while any agent's combat timestamp is stale,
+        // which made the woken pair unkillable in the 2026-12-02 playtest. Coordinators made by
+        // BossBattleDirector always carry their zone, so a non-zero value matches the native boss
+        // path. CreateAiCoordinator only stores it; no native code looks coordinators up by zone.
+        public const int CoordinatorZoneGuid = -611689;
         public const int HumanoidEnemyCharacterType = 21;
 
         // Instance ids written into the coordinator asset. The mod enters phase 1 itself, so

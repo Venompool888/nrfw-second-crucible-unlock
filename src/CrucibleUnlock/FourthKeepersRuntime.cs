@@ -406,7 +406,7 @@ namespace CrucibleUnlock
                 BossBattle = FourthKeepersPolicy.BossBattleTypeKeepers, SpecialType = 0, Data = FourthKeepersPolicy.CoordinatorGuid
             };
             var span = new NativeEntitySpan { Pointer = agents, Length = 3 };
-            int zoneGuid = 0;
+            int zoneGuid = FourthKeepersPolicy.CoordinatorZoneGuid;
             EntityRef owner = default;
             void** args = stackalloc void*[5];
             args[0] = (void*)IL2CPP.Il2CppObjectBaseToPtrNotNull(frame);
