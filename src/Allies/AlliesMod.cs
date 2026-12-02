@@ -42,6 +42,13 @@ namespace Allies
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             var category = MelonPreferences.CreateCategory("NRFWAllies", "NRFW Allies");
             _maxAlliesEntry = category.CreateEntry("max_allies", AlliesPolicy.DefaultMaxAllies,
                 description: "Maximum simultaneous combat allies (clamped 1..8, default 3).");

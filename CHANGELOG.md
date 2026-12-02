@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Excavation Mode 0.1.0 — 2026-12-02 (excavation line)
+
+- T-068: New `NRFWExcavationMode.dll`. The excavation copy runs offline on its own save: the installer writes `config_overrides.csv` (`ForceOfflineMode`, `DataStorePath`) into the copy's own `StreamingAssets`; the plugin validates that file at startup, patches `ConfigurationOverrides.GetStringOverride` as a fallback, and keeps checking `OfflineSaveDataAPI.DataStoreDirectory` (inside the excavation save root, no junctions) and `MoonQuantumGame.IsOffline`. Any failure unregisters and unpatches all 17 excavation overlays (including ExcavationHub) and shows a red warning; the three core plugins are untouched. Overlays check the shared gate at the top of `OnInitializeMelon`. A corner label shows `NRFW 挖掘版 <version> · <commit> · 离线 ✓/?/✗ · 独立存档 ✓/?/✗` (`show_version_label`). Log `EXCAVATION MODE state=… offline=… datastore=… gameRoot=… reason=…`. Known limits in docs/EXCAVATION-BRANCH.md. Not play-tested yet.
+
 ## Crucible Unlock 0.11.0 — 2026-12-01
 
 - T-040: Reworked the Third Crucible from 10 single-enemy rooms into **7 dual-enemy combat rooms + 1 native reward room** (8 playlist entries, 81 spawners) without stacking extra floors. Each room deterministically pairs two complementary enemies across `SpawnerGuids` (even/odd index split).

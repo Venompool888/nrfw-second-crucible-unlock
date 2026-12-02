@@ -48,6 +48,13 @@ namespace ThirdPerson
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             _self = this;
             _baseDirectory = Path.GetDirectoryName(typeof(ThirdPersonMod).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
             _logPath = Path.Combine(MelonEnvironment.UserDataDirectory, "NRFWThirdPerson.log");
@@ -103,6 +110,8 @@ namespace ThirdPerson
 
         public override void OnLateInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(null)) return;
+
             if (!_settings.Enabled)
             {
                 Log("Plugin disabled via MelonPreferences [NRFWThirdPerson].enabled = false; skipping hooks.");

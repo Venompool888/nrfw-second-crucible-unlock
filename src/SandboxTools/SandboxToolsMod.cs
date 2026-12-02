@@ -67,6 +67,13 @@ namespace SandboxTools
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             _self = this;
             _baseDirectory = Path.GetDirectoryName(typeof(SandboxToolsMod).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
             _logPath = Path.Combine(MelonEnvironment.UserDataDirectory, "NRFWSandboxTools.log");
@@ -116,6 +123,8 @@ namespace SandboxTools
 
         public override void OnLateInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(null)) return;
+
             if (!_settings.Enabled)
             {
                 Log("Plugin disabled via MelonPreferences [NRFWSandboxTools].enabled = false; skipping hooks.");

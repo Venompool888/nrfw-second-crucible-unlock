@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -74,6 +75,13 @@ namespace ExcavationHub
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             string userData = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
             _logPath = Path.Combine(userData, "NRFWExcavationHub.log");
 
@@ -135,7 +143,7 @@ namespace ExcavationHub
             if (!_enabled) return;
             try
             {
-                int found = Registry.ScanAssemblies(AppDomain.CurrentDomain.GetAssemblies(), Write);
+                int found = Registry.ScanAssemblies(RegisteredBridgeAssemblies(), Write);
                 Write("late-init bridge scan complete: docked=" + Registry.Count + " (new=" + found + ")");
             }
             catch (Exception e)
@@ -457,7 +465,7 @@ namespace ExcavationHub
                     _lazyRescanDone = true;
                     try
                     {
-                        int added = Registry.ScanAssemblies(AppDomain.CurrentDomain.GetAssemblies(), Write);
+                        int added = Registry.ScanAssemblies(RegisteredBridgeAssemblies(), Write);
                         if (added > 0)
                             Write("first-open lazy bridge rescan found " + added + " additional module(s); total=" + Registry.Count);
                     }
@@ -479,6 +487,9 @@ namespace ExcavationHub
                 RestoreCursorIfSaved();
             }
         }
+
+        private static Assembly[] RegisteredBridgeAssemblies() =>
+            MelonBase.RegisteredMelons.Select(melon => melon.MelonAssembly.Assembly).Distinct().ToArray();
 
         private static void SaveAndUnlockCursor()
         {

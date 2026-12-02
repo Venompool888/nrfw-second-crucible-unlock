@@ -1,5 +1,5 @@
-# Build all 20 plugins (3 core + 16 excavation + ExcavationHub) and run all 18 excavation pure-managed test suites,
-# all 18 excavation PE metadata Hook Audits, plus the universal ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
+# Build all 21 plugins (3 core + mode + 16 overlays + Hub), run 19 pure-managed suites and the mode DLL PE check,
+# 18 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
 # No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
 param([string]$Dotnet = '')
@@ -31,7 +31,8 @@ $plugins = @(
     'src/CrucibleUnlock/CrucibleUnlock.csproj',
     'src/BowgunRepair/BowgunRepair.csproj',
     'src/Necromancy/Necromancy.csproj',
-    # 16 independent excavation plugins
+    'src/ExcavationMode/ExcavationMode.csproj',
+    # 16 independent excavation overlays
     'src/ThirdPerson/ThirdPerson.csproj',
     'src/WorldExtras/WorldExtras.csproj',
     'src/Stealth/Stealth.csproj',
@@ -52,7 +53,9 @@ $plugins = @(
     'src/ExcavationHub/ExcavationHub.csproj'
 )
 
+$modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
+    $modeTests,
     'tests/ThirdPersonTests/ThirdPersonTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
     'tests/StealthTests/StealthTests.csproj',
@@ -98,6 +101,7 @@ $allPluginDlls = @(
     'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll',
     'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll',
     'src/Necromancy/bin/Release/NRFWNecromancy.dll',
+    'src/ExcavationMode/bin/Release/NRFWExcavationMode.dll',
     'src/ThirdPerson/bin/Release/NRFWThirdPerson.dll',
     'src/WorldExtras/bin/Release/NRFWWorldExtras.dll',
     'src/Stealth/bin/Release/NRFWStealth.dll',
@@ -125,7 +129,11 @@ foreach ($proj in $plugins) {
 Write-Host "=== [2/4] Running all $($tests.Count) excavation pure-managed test suites ==="
 foreach ($testProj in $tests) {
     Write-Host "--- $testProj ---"
-    RunSdk @('run', '--project', (Join-Path $base $testProj), '-c', 'Release')
+    $testArgs = @('run', '--project', (Join-Path $base $testProj), '-c', 'Release')
+    if ($testProj -eq $modeTests) {
+        $testArgs += @('--', (Join-Path $base 'src/ExcavationMode/bin/Release/NRFWExcavationMode.dll'))
+    }
+    RunSdk $testArgs
 }
 
 $generatedDir = Join-Path $base 'vendor/generated'
@@ -136,10 +144,12 @@ foreach ($entry in $audits) {
 }
 
 Write-Host "=== [4/4] Running ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate) across all $($allPluginDlls.Count) plugins ==="
-$icfArgs = @('run', '--project', (Join-Path $base 'tools/ExcavationIcfAudit/ExcavationIcfAudit.csproj'), '-c', 'Release', '--', $generatedDir)
+# Pass an explicit offline DB path so the standalone tool never probes a Steam install.
+$methodDb = if ([string]::IsNullOrWhiteSpace($env:NRFW_METHOD_DB)) { Join-Path $generatedDir 'MethodAddressToToken.db' } else { $env:NRFW_METHOD_DB }
+$icfArgs = @('run', '--project', (Join-Path $base 'tools/ExcavationIcfAudit/ExcavationIcfAudit.csproj'), '-c', 'Release', '--', $generatedDir, '--db', $methodDb)
 foreach ($relDll in $allPluginDlls) {
     $icfArgs += (Join-Path $base $relDll)
 }
 RunSdk $icfArgs
 
-"PASS: $($plugins.Count) plugin builds (3 core + 16 excavation + ExcavationHub), $($tests.Count) excavation pure-managed test suites, $($audits.Count) PE metadata hook audits, and universal ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."
+"PASS: $($plugins.Count) plugin builds (3 core + mode + 16 overlays + Hub), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."

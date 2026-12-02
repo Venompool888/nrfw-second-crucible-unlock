@@ -16,6 +16,7 @@
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
     <Reference Include="0Harmony">
       <HintPath>../../vendor/refs/0Harmony.dll</HintPath>
       <Private>false</Private>

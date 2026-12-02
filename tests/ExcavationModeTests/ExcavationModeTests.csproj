@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/ExcavationMode/ExcavationModePolicy.cs" Link="ExcavationModePolicy.cs" />
+    <Compile Include="../../src/Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+  </ItemGroup>
+</Project>

@@ -10,7 +10,7 @@
 
 ## 全部模块清单（统一总控台 + 17 个挖掘工单）
 
-> 说明：本分支共包含 **20 个插件**（原有 3 个核心插件 `CrucibleUnlock.dll`、`NRFWBowgunAudioSync.dll`、`NRFWNecromancy.dll` + 16 个独立挖掘插件 + 1 个统一总控台与考古档案馆 `NRFWExcavationHub.dll`）。全部插件均已通过离线纯托管单测、PE 元数据 Hook 审计以及 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性门禁 + IL2CPP Unstripping 桩 / 禁用 IMGUI / 禁用未特化泛型全量扫描）。
+> 说明：本分支共包含 **21 个插件**（3 个核心插件、16 个独立挖掘叠加插件、统一总控台 `NRFWExcavationHub.dll` 和隔离检查 `NRFWExcavationMode.dll`）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
 
 ### 统一总控台与「考古残片档案馆」（`NRFWExcavationHub.dll`）
 
@@ -61,7 +61,23 @@
 1. **版本门控**：各插件均校验目标构建版本（公测 `public / 22928553`），遇到版本不匹配时安全退化为只读/不生效状态，避免盲打偏移或破坏帧状态。
 2. **单机离线优先**：凡涉及刷怪、数值改写、状态机干预、职业/特质、生存/世界导演与 PvP 试验的模块，均带有联机/非单机门控或默认保守（Vanilla-Safe）开关；请勿在公开联机或共享多人世界中盲目启用实验项。
 3. **源存档保护**：自研持久化状态（如职业点数、配置偏好、面板记忆等）均写入独立插件配置或匿名槽位 JSON，**不直接改写游戏源存档文件**；实机试玩前仍建议先手动备份角色与世界存档。
-4. **按需启用**：16 个新模块均为独立 DLL，可按个人需要单独放入或移出 `Mods/`，卸载即完全恢复原版行为。
+4. **按需启用**：16 个叠加插件均为独立 DLL，可按需在挖掘副本中启用，但依赖下面的挖掘模式检查。
+
+## 挖掘模式（T-068）
+
+`NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。插件校验 CSV 的 `Path,Configuration,Override` 表头、独立存档路径和 `ForceOfflineMode=true`，并拒绝存档根及其所有祖先、直属子目录、构建号目录下一级的 junction／symlink；通过后才加装 Harmony 兜底。
+
+查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 16 个叠加插件及总控台、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件及总控台；三个核心插件不受此门控。
+
+左下角默认显示 `NRFW 挖掘版`、插件版本、短提交号，以及离线／独立存档的 `✓`、`?` 或 `✗`。绿＝就绪，黄＝等待确认，红＝失败。在副本的 `UserData/MelonPreferences.cfg` 将 `[NRFWExcavationMode]` 下的 `show_version_label` 设为 `false` 可关闭角标；失败红框仍会显示。
+
+挖掘存档默认放在副本 Steam 库根下的 `DataStore`，必须位于 LocalLow 之外。公开线存档只读复制一次；以后两个存档根不再同步，挖掘档永不回流公开线。挖掘档无云备份，由安装器在安装前按大小和时间做本地备份，不算哈希。
+
+### 已知限制
+
+- CSV 核对通过后，叠加插件在 `pending` 阶段即放行，此时游戏实际存档目录尚未确认。
+- 失败停用会撤掉叠加补丁，但不会回滚插件已经修改的游戏状态。
+- 主菜单阶段无法确认离线状态，角标显示 `?`。
 
 ---
 
@@ -70,10 +86,10 @@
 > 所有命令均在仓库根目录（或本分支独立 worktree 根目录）执行；不启动游戏、不自动安装插件、不校验本地文件哈希。
 
 ```powershell
-# 1. 全量编译解决方案（20 插件 + 42 纯托管测试 + 24 工具，要求 0 Warning / 0 Error）
+# 1. 全量编译解决方案（21 插件 + 43 纯托管测试 + 24 工具，要求 0 Warning / 0 Error）
 .\.dotnet\dotnet.exe build NRFWMods.sln -c Release
 
-# 2. 一键运行 excavation 全量验证（20 插件构建 + 18 套纯托管测试 + 18 套 PE Hook 审计 + 全量 ExcavationIcfAudit 门禁）
+# 2. 一键运行 excavation 全量验证（21 插件构建 + 19 套纯托管测试 + 模式 DLL PE 元数据检查 + 18 套 PE Hook 审计 + ExcavationIcfAudit）
 powershell -ExecutionPolicy Bypass -File .\verify-excavation.ps1
 
 # 3. 运行原有核心插件与第三/第四试炼离线验证
@@ -81,4 +97,6 @@ powershell -ExecutionPolicy Bypass -File .\verify-local.ps1
 powershell -ExecutionPolicy Bypass -File .\verify-third-trial.ps1
 ```
 
-无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 41 套纯托管测试（详见 `.github/workflows/ci.yml`）。
+全量 ICF 审计需要离线 `MethodAddressToToken.db`：放入 `vendor/generated/`，或将 `NRFW_METHOD_DB` 指向独立离线副本。验证脚本不会从 Steam 安装目录查找它。
+
+无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 43 套纯托管测试（入口见 `.github/workflows/ci.yml`）。

@@ -51,6 +51,13 @@ namespace Classes
 
         public override void OnInitializeMelon()
         {
+            if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
+            {
+                HarmonyInstance.UnpatchSelf();
+                Unregister("excavation mode not ready", silent: true);
+                return;
+            }
+
             string userData = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
             _logPath = Path.Combine(userData, "NRFWClasses.log");
             _profilePath = Path.Combine(userData, ClassesPolicy.ProfileFileName);
