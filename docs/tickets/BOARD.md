@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-089](T-089.md) | [#147](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/147) | feature | P1 | crucible / fourth-trial / keepers | 第四试炼第 1 层加守誓者三人议会协同 Boss 战，第 2 层背誓人（移植 T-072 到公开线） |
 
 ## 测试中（0）
 
