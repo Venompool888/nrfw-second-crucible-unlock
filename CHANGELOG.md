@@ -1,5 +1,9 @@
 # Version history
 
+## Crucible Unlock 0.11.5 — 2026-12-02
+
+- T-070: A small corner label shows which build is running: `NRFW 公开版 <version> · <commit>` (plus `· dirty` / `· 测试版`; red with `[混装]` when excavation-line plugins are mixed in). Turn it off with `show_version_label` in MelonPreferences. Logs `[version-label] enabled|shown`. No gameplay change. Not play-tested yet.
+
 ## Crucible Unlock 0.11.4 · Necromancy 0.26.6 · Bowgun Audio Sync 0.3.4 — 2026-12-02
 
 - T-067: Every core plugin prints one `[nrfw-build] plugin=… version=… line=… branch=… commit=… dirty=… built=…` line at the very start of `OnInitializeMelon`, so a log always shows which build was loaded. The build injects `GitDirty`, `BuildTimeUtc` and `NrfwLine` (public or excavation, from an explicit override, the branch name or Git ancestry) next to `GitBranch`/`GitCommit`, and the version now comes from the csproj `Version` only (one generated constant feeds `MelonInfo` and all log lines). A read-only metadata scan of `Mods\` warns when public-line and excavation-line plugins are mixed; it never changes behaviour. No gameplay change.

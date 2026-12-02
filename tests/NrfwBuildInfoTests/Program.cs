@@ -16,6 +16,8 @@ foreach (var (branch, whenTrue, whenFalse, whenUnknown) in new[]
     ("main", "public", "public", "public"),
     ("combo/t041-t062", "public", "public", "public"),
     ("combo/20261202-1", "public", "public", "public"),
+    ("combo/public-20261202-1", "public", "public", "public"),
+    ("combo/excavation-20261202-1", "excavation", "excavation", "excavation"),
     ("excavation", "excavation", "excavation", "excavation"),
     ("excavation/experiment", "excavation", "excavation", "excavation"),
     ("x/T-123-new", "excavation", "excavation", "excavation"),
@@ -54,6 +56,18 @@ foreach (var (name, plugins) in new (string, (string, string)[])[]
     Check(NrfwBuildInfo.CheckMixedLines(plugins) == (false, ""), name);
 var mixed = NrfwBuildInfo.CheckMixedLines(new[] { ("A", "public"), ("B", "excavation"), ("C", (string)null) });
 Check(mixed == (true, "[nrfw-build] WARN: mixed public and excavation plugins: A=public, B=excavation, C=unknown"), "mixed lines and warning text");
+
+foreach (var (version, commit, dirty, line, mixedInstall, expected) in new[]
+{
+    ("0.11.4", "abcdef0", false, "public", false, "NRFW 公开版 0.11.4 · abcdef0"),
+    ("0.11.4-t070.1", "abcdef0123456789abcdef0123456789abcdef01", true, "public", true,
+        "[混装] NRFW 公开版 0.11.4-t070.1 · abcdef0 · dirty · 测试版"),
+    ("0.11.4-combo.t070.1", "unknown", false, "public", false, "NRFW 公开版 0.11.4-combo.t070.1 · unknown · 测试版"),
+    ("0.11.4", "abcdef0", true, "excavation", false, "NRFW excavation 0.11.4 · abcdef0 · dirty"),
+    ("0.11.4", "", false, "unknown", false, "NRFW unknown 0.11.4 · unknown"),
+    ("0.11.4", (string)null, false, "public", true, "[混装] NRFW 公开版 0.11.4 · unknown")
+})
+    Check(VersionLabel.Format(version, commit, dirty, line, mixedInstall) == expected, $"version label: {expected}");
 
 // Local verification also audits the three built PEs without loading them.
 foreach (string path in args)
