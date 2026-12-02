@@ -78,6 +78,22 @@ try {
     Put "$repo/s.txt" 'squash'; $null = Commit 'T-109: original commit'
     G @('switch', '-q', 'main') | Out-Null
     Put "$repo/s.txt" 'squash'; $null = Commit 'T-109: squashed (#9)'
+    # Dependency timing: T-113 forks before T-112 merges; T-114 forks after the merge but before the board records it.
+    G @('switch', '-q', '-c', 't/T-113-stale') | Out-Null
+    Ticket 'T-113' 'T-112'; $t113 = Commit 'T-113: stale work'
+    G @('switch', '-q', '-c', 't/T-112-dep', 'main') | Out-Null
+    Put "$repo/d.txt" 'dep'; $null = Commit 'T-112: dependency work'
+    G @('switch', '-q', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'Merge T-112', 't/T-112-dep') | Out-Null
+    G @('switch', '-q', '-c', 't/T-114-synced') | Out-Null
+    Ticket 'T-114' 'T-112（要它的接口）'; $t114 = Commit 'T-114: synced work'
+    G @('switch', '-q', 'main') | Out-Null
+    Put "$repo/docs/tickets/BOARD.md" ($board -replace '\| \[T-109\]\(T-109\.md\) \| x \|', "| [T-109](T-109.md) | x |`n| [T-112](T-112.md) | x |")
+    $null = Commit 'Record T-112 merge'
+    # T-115 depends on open T-104 and only mentions it in a commit title.
+    G @('switch', '-q', '-c', 't/T-115-mention') | Out-Null
+    Ticket 'T-115' 'T-104'; $t115 = Commit 'T-115: needs T-104 (see T-104 notes)'
+    G @('switch', '-q', 'main') | Out-Null
     $mainTip = @(G @('rev-parse', 'HEAD'))[0]
 
     # Open tickets: T-103 depends on T-104 (open); T-104 depends on T-101 (merged) and lists itself.
@@ -138,16 +154,30 @@ try {
     Assert (@(Get-NrfwTicketDependencies $repo 'T-103' @($mainTip)).Count -eq 0) 'ticket file missing on trunk means no dependencies'
     $checks = @(Test-NrfwDependencies @('T-103') @{ 'T-103' = @('T-104') } $parsed)
     Assert ($checks.Count -eq 1 -and -not $checks[0].satisfied -and $checks[0].how -eq 'missing') 'open dependency outside the build is missing'
-    $checks = @(Test-NrfwDependencies @('T-103', 'T-104') @{ 'T-103' = @('T-104'); 'T-104' = @('T-101') } $parsed)
+    $checks = @(Test-NrfwDependencies @('T-103', 'T-104') @{ 'T-103' = @('T-104'); 'T-104' = @('T-101') } $parsed -InBuild @{ 'T-104' = $true })
     Assert (@($checks | Where-Object satisfied).Count -eq 2) 'dependencies satisfied by inclusion and by trunk'
     Assert (($checks | Where-Object dependency -EQ 'T-104').how -eq 'included' -and ($checks | Where-Object dependency -EQ 'T-101').how -eq 'trunk-merged') 'satisfaction reason recorded'
     $checks = @(Test-NrfwDependencies @('T-110') @{ 'T-110' = @('T-102') } $parsed)
     Assert ($checks[0].how -eq 'trunk-verified') 'verified dependency'
-    $build = @(Get-NrfwBuildDependencies $repo public $t103 @('T-103'))
-    Assert ($build.Count -eq 1 -and -not $build[0].satisfied) 'single ticket build without its dependency fails the check'
-    $build = @(Get-NrfwBuildDependencies $repo public $combo @('T-103', 'T-104'))
-    Assert ($build.Count -eq 2 -and @($build | Where-Object { -not $_.satisfied }).Count -eq 0) 'combo with its dependency passes the check'
-    Assert (@(Get-NrfwBuildDependencies $repo public $mainTip @()).Count -eq 0) 'trunk install has nothing to check'
+    $checks = @(Test-NrfwDependencies @('T-110') @{ 'T-110' = @('T-104') } $parsed -TipBoard @{ 'T-104' = @{ category = 'merged'; section = '已合入' } })
+    Assert ($checks[0].how -eq 'not-synced' -and -not $checks[0].satisfied) 'merged after the fork point is not in the build'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-103-open' $t103)
+    Assert ($build.Count -eq 1 -and -not $build[0].satisfied -and $build[0].how -eq 'missing') 'single ticket build without its dependency fails the check'
+    $build = @(Get-NrfwBuildDependencies $repo public 'combo/public-20261203-1' $combo)
+    Assert (@($build | Where-Object { -not $_.satisfied }).Count -eq 0 -and ($build | Where-Object dependency -EQ 'T-104').how -eq 'included') 'combo with its dependency passes the check'
+    Assert (@(Get-NrfwBuildDependencies $repo public main $mainTip).Count -eq 0) 'trunk install has nothing to check'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-113-stale' $t113)
+    Assert ($build.Count -eq 1 -and $build[0].how -eq 'not-synced' -and -not $build[0].satisfied) 'branch forked before its dependency merged must sync first'
+    Assert ((Format-NrfwDependencyText $build[0]) -match '还没同步主干') 'not-synced wording'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-114-synced' $t114)
+    Assert ($build.Count -eq 1 -and $build[0].satisfied -and $build[0].how -eq 'trunk-merged') 'merged dependency counts from git before the board records it'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-115-mention' $t115)
+    Assert ($build.Count -eq 1 -and $build[0].ticket -eq 'T-115' -and $build[0].how -eq 'missing') 'a ticket named in a commit title is not included'
+    Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041要用它的格式 |')) -join ',') -eq 'T-041') 'ticket id followed by Chinese text'
+    Assert (@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | 无（相关 T-066） |')).Count -eq 0) 'ids in brackets are remarks'
+    Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041 (see T-050), T-0521 |')) -join ',') -eq 'T-041') 'ascii brackets and longer numbers'
+    $dup = ConvertFrom-NrfwBoard @('## 测试中（1）', '| [T-120](T-120.md) | x |', '## 已合入（1）', '| [T-120](T-120.md) | x |')
+    Assert ($dup['T-120'].category -eq 'merged') 'a leftover row does not hide a merged ticket'
 
     # Branch resolution and line inference.
     Assert ((Resolve-NrfwBranch $repo 't/T-107-remote-only').ref -eq 'refs/remotes/origin/t/T-107-remote-only') 'remote-only branch resolves through origin'
@@ -163,7 +193,7 @@ try {
         ref = 'combo/public-20261203-1'; commit = $combo; dirty = $false; installedUtc = '2026-12-02T04:35:10.0000000Z'; session = 'agent-b'
         tickets = @('T-103', 'T-104'); playtested = $null; action = 'install'; backup = '/backups/install-20261202T043510Z-public'
         dlls = @(@{ name = 'Crucible Unlock'; version = '0.11.5-combo.20261203-1' }, @{ name = 'NRFW Necromancy'; version = '0.26.6-combo.20261203-1' })
-        dependencies = @(Test-NrfwDependencies @('T-103', 'T-104') @{ 'T-103' = @('T-104'); 'T-104' = @('T-101') } $parsed)
+        dependencies = @(Test-NrfwDependencies @('T-103', 'T-104') @{ 'T-103' = @('T-104'); 'T-104' = @('T-101') } $parsed -InBuild @{ 'T-104' = $true })
         overwrote = @{ session = 'agent-a'; tickets = @('T-103'); installedUtc = '2026-12-02T03:00:00Z' }
     } }
     $model = Get-NrfwTreeModel $repo public $state
@@ -204,12 +234,12 @@ try {
     Assert ($text -match '✗ T-103 依赖 T-104：未合入主干' -and $text -match '✓ T-104 依赖 T-101：已合入主干') 'dependency lines'
     $squash = $model.branches | Where-Object name -EQ 't/T-109-squashed'
     Assert ($squash.status -eq 'merged' -and $squash.boardMerged -and (@($squash.tickets) -join ',') -eq 'T-109') 'board-merged branch outside trunk history counts as merged'
-    Assert ($text -match '◆ 已合入主干、等下次试玩一起验证（2 个分支）：T-109, T-101' -and $text -notmatch '○ t/T-101-merged') 'merged branches collapse into one line'
+    Assert ($text -match '◆ 已合入主干、等下次试玩一起验证（3 个分支）：T-112, T-109, T-101' -and $text -notmatch '○ t/T-101-merged') 'merged branches collapse into one line'
     $allText = (Format-NrfwTreeText (Get-NrfwTreeModel $repo public $state -All) $zone) -join "`n"
     Assert ($allText -match '○ t/T-109-squashed  已合入[^\n]*看板记为已合入，但分支有 1 个提交不在主干里' -and $allText -notmatch '◆ ') '-All lists merged branches one by one'
     Assert ($allText -match '○ t/T-107-remote-only[^\n]*看板上没有这张工单') 'ticket missing from the board is called out'
     $html = ConvertTo-NrfwTreeHtml $model $zone
-    Assert ($html -match '<details><summary>已合入主干、等下次试玩一起验证（2 个分支）' -and $html -match '<code>t/T-109-squashed</code>') 'HTML groups merged branches in a details element'
+    Assert ($html -match '<details><summary>已合入主干、等下次试玩一起验证（3 个分支）' -and $html -match '<code>t/T-109-squashed</code>') 'HTML groups merged branches in a details element'
     Assert ($html -match '&lt;b&gt;bold&lt;/b&gt;' -and $html -notmatch '<b>bold') 'HTML encodes commit subjects'
     Assert ($html -match 'class="st-combo"' -and $html -match 'class="installed"' -and $html -match 'class="dep bad"') 'HTML marks status, install and dependencies'
     $trunkState = @{ line = 'public'; current = @{ ref = 'main'; commit = $mainTip; installedUtc = '2026-12-01T23:00:00Z'; session = 's'; tickets = @(); action = 'install'; playtested = @{ utc = '2026-12-02T01:00:00Z' }; dlls = @(@{ name = 'X'; version = '1.0.0' }) } }
@@ -243,6 +273,10 @@ try {
     $missingReport = (Format-NrfwInstallReport $state public $zone @(Test-NrfwDependencies @('T-103') @{ 'T-103' = @('T-104') } $parsed)) -join "`n"
     Assert ($missingReport -match '依赖: 未满足 → T-103 依赖 T-104') 'report shows unmet dependencies'
     Assert ((Format-NrfwInstallReport $null excavation $zone) -join "`n" -match '挖掘线[\s\S]*没有安装记录') 'report without an install record'
+    $oldState = @{ line = 'public'; current = @{ ref = 't/T-103-open'; commit = $t103; installedUtc = '2026-12-01T00:00:00Z'; session = 'old'; tickets = @('T-103'); dlls = @() } }
+    Assert ((Format-NrfwInstallReport $oldState public $zone) -join "`n" -match '依赖: 未记录（这次安装早于依赖检查）') 'old record without dependencies is not reported as none'
+    $noRef = @{ line = 'public'; current = @{ installedUtc = '2026-12-01T00:00:00Z'; session = 'old'; dlls = @() } }
+    Assert ((Format-NrfwInstallReport $noRef public $zone) -join "`n" -match '类型: 来源未记录') 'record without a ref'
     $rollbackState = @{ line = 'public'; current = @{ ref = 'main'; action = 'rollback'; rollbackOf = '/backups/install-20261201T000000Z-public'; installedUtc = '2026-12-02T00:00:00Z'; session = 'r'; dlls = @() } }
     $rollbackReport = (Format-NrfwInstallReport $rollbackState public $zone) -join "`n"
     Assert ($rollbackReport -match '类型: 回滚（恢复到备份 install-20261201T000000Z-public）' -and $rollbackReport -match '试玩槽: 空') 'rollback report'

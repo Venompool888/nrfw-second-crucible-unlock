@@ -1,11 +1,20 @@
 # T-075: branch tree, ticket board and dependency checks, read only from local git.
 # Pure git reads: no network, no game files, no hashing. Every function takes the repository explicitly.
 
-$NrfwTreeTicketPattern = 'T-\d{3}\b'
+$NrfwTreeTicketPattern = 'T-\d{3}(?!\d)'
+$script:NrfwEncodingWarned = $false
+$script:NrfwBranchLineCache = @{}
 
 function Invoke-NrfwGitLines([string]$Repo, [string[]]$Arguments, [switch]$Optional) {
     $previous = $null
-    try { $previous = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { $previous = $null }
+    try { $previous = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
+    catch {
+        $previous = $null
+        if (-not $script:NrfwEncodingWarned) {
+            $script:NrfwEncodingWarned = $true
+            Write-Warning "Could not switch git output to UTF-8 ($($_.Exception.Message)); Chinese board and ticket text may be misread."
+        }
+    }
     try {
         $out = & git -C $Repo @Arguments 2>$null
         $code = $LASTEXITCODE
@@ -63,6 +72,8 @@ function Get-NrfwBoardCategory([string]$Section) {
     'unknown'
 }
 
+$NrfwBoardRank = @{ unknown = 0; open = 1; shelved = 2; merged = 3; verified = 4 }
+
 function ConvertFrom-NrfwBoard([string[]]$Lines) {
     $board = @{}
     $section = $null
@@ -71,7 +82,11 @@ function ConvertFrom-NrfwBoard([string[]]$Lines) {
         if (-not $section) { continue }
         if ($line -match '^\|\s*\[(?<id>T-\d{3})\]') {
             $id = $Matches.id
-            if (-not $board.ContainsKey($id)) { $board[$id] = @{ section = $section; category = Get-NrfwBoardCategory $section } }
+            $category = Get-NrfwBoardCategory $section
+            # A ticket listed twice (a leftover row) takes its most advanced section.
+            if (-not $board.ContainsKey($id) -or $NrfwBoardRank[$category] -gt $NrfwBoardRank[$board[$id].category]) {
+                $board[$id] = @{ section = $section; category = $category }
+            }
         }
     }
     $board
@@ -87,7 +102,9 @@ function Get-NrfwTicketBoard([string]$Repo, [string]$TrunkCommit) {
 function ConvertFrom-NrfwTicketDependencies([string]$Ticket, [string[]]$Lines) {
     foreach ($line in $Lines) {
         if ($line -match '^\|\s*依赖\s*\|(?<value>.*)\|\s*$') {
-            return @(Get-NrfwTicketIds @($Matches.value) | Where-Object { $_ -ne $Ticket })
+            # Text in brackets is a reason or a remark, e.g. 「无（相关 T-066）」 or 「T-041（要用它的格式）」.
+            $value = $Matches.value -replace '（[^）]*）', ' ' -replace '\([^)]*\)', ' '
+            return @(Get-NrfwTicketIds @($value) | Where-Object { $_ -ne $Ticket })
         }
         if ($line -match '^##\s') { break }
     }
@@ -102,27 +119,76 @@ function Get-NrfwTicketDependencies([string]$Repo, [string]$Ticket, [string[]]$C
     @()
 }
 
-function Test-NrfwDependencies([string[]]$Tickets, [hashtable]$DependencyMap, [hashtable]$Board) {
-    # A dependency is satisfied when it is merged into (or verified on) the line's trunk, or travels in the same build.
-    $included = @{}
-    foreach ($t in $Tickets) { $included[$t] = $true }
+function Test-NrfwDependencies([string[]]$Tickets, [hashtable]$DependencyMap, [hashtable]$BaseBoard, [hashtable]$TipBoard = @{}, [hashtable]$InBuild = @{}, [hashtable]$InTrunk = @{}) {
+    # A dependency is satisfied only when its code is in this build's own history:
+    # - BaseBoard (the trunk board at the build's fork point) lists it as merged or verified; or
+    # - one of its ticket branch tips is an ancestor of the build (InBuild), already in the trunk (InTrunk) or not.
+    # TipBoard/InTrunk without InBuild means merged into the trunk after this branch forked: not synced, not satisfied.
     foreach ($ticket in $Tickets | Sort-Object -Unique) {
         foreach ($dep in @($DependencyMap[$ticket]) | Where-Object { $_ } | Sort-Object -Unique) {
-            $category = $Board[$dep].category
-            $how = if ($category -in 'merged', 'verified') { if ($category -eq 'verified') { 'trunk-verified' } else { 'trunk-merged' } }
-            elseif ($included[$dep]) { 'included' }
-            else { $null }
-            @{ ticket = $ticket; dependency = $dep; satisfied = [bool]$how; how = $how ?? 'missing'; boardSection = $Board[$dep].section }
+            $base = $BaseBoard[$dep].category
+            $tip = $TipBoard[$dep].category
+            $how = if ($base -eq 'verified') { 'trunk-verified' }
+            elseif ($base -eq 'merged') { 'trunk-merged' }
+            elseif ($InBuild[$dep]) { if ($InTrunk[$dep]) { 'trunk-merged' } else { 'included' } }
+            elseif ($tip -in 'merged', 'verified' -or $InTrunk[$dep]) { 'not-synced' }
+            else { 'missing' }
+            $section = $BaseBoard[$dep].section ?? $TipBoard[$dep].section
+            @{ ticket = $ticket; dependency = $dep; satisfied = $how -in 'trunk-verified', 'trunk-merged', 'included'; how = $how; boardSection = $section }
         }
     }
 }
 
-function Get-NrfwBuildDependencies([string]$Repo, [string]$Line, [string]$SourceCommit, [string[]]$Tickets) {
-    $trunk = Resolve-NrfwBranch $Repo (Get-NrfwTrunkName $Line)
-    $board = Get-NrfwTicketBoard $Repo $trunk.commit
+function Get-NrfwBoardAt([string]$Repo, [string]$Commit, [hashtable]$Cache) {
+    if (-not $Commit) { return @{} }
+    if ($Cache -and $Cache.ContainsKey("board:$Commit")) { return $Cache["board:$Commit"] }
+    $board = Get-NrfwTicketBoard $Repo $Commit
+    if ($Cache) { $Cache["board:$Commit"] = $board }
+    $board
+}
+
+function Get-NrfwDependencyChecks([string]$Repo, [string]$TrunkCommit, $Refs, [string[]]$Tickets, [string]$SourceCommit, [hashtable]$Cache = @{}) {
+    if (-not $Tickets.Count -or -not $SourceCommit) { return @() }
     $map = @{}
-    foreach ($ticket in $Tickets) { $map[$ticket] = @(Get-NrfwTicketDependencies $Repo $ticket @($SourceCommit, $trunk.commit)) }
-    @(Test-NrfwDependencies $Tickets $map $board)
+    foreach ($ticket in $Tickets) { $map[$ticket] = @(Get-NrfwTicketDependencies $Repo $ticket @($SourceCommit, $TrunkCommit)) }
+    $deps = @($map.Values | ForEach-Object { $_ } | Where-Object { $_ } | Sort-Object -Unique)
+    if (-not $deps.Count) { return @() }
+    $fork = if ($TrunkCommit) { Invoke-NrfwGitLines $Repo @('merge-base', $TrunkCommit, $SourceCommit) -Optional }
+    $baseBoard = if ($fork) { Get-NrfwBoardAt $Repo $fork[0] $Cache } else { @{} }
+    $tipBoard = Get-NrfwBoardAt $Repo $TrunkCommit $Cache
+    $inBuild = @{}; $inTrunk = @{}
+    foreach ($dep in $deps) {
+        foreach ($r in @($Refs.Values | Where-Object { $_.name -cmatch "^[tx]/$([regex]::Escape($dep))(-|$)" })) {
+            if (Test-NrfwGitAncestor $Repo $r.commit $SourceCommit) { $inBuild[$dep] = $true }
+            if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { $inTrunk[$dep] = $true }
+        }
+    }
+    @(Test-NrfwDependencies $Tickets $map $baseBoard $tipBoard $inBuild $inTrunk)
+}
+
+function Get-NrfwBuildTickets([string]$Repo, [string]$Line, [string]$SourceRef, [string]$SourceCommit, [string]$TrunkCommit, $Refs) {
+    # Same ticket set as the branch tree: a ticket branch is its own ticket; a combo is the open ticket branches it
+    # contains. Ticket numbers merely mentioned in commit titles do not count.
+    switch (Get-NrfwBuildKind $Line $SourceRef install) {
+        'ticket' { return @(Get-NrfwTicketIds @($SourceRef)) }
+        'combo' {
+            if (-not $SourceCommit) { return @() }
+            return @(@(foreach ($r in $Refs.Values) {
+                if ($r.name -cnotmatch '^[tx]/') { continue }
+                if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { continue }
+                if (Test-NrfwGitAncestor $Repo $r.commit $SourceCommit) { Get-NrfwTicketIds @($r.name) }
+            }) | Sort-Object -Unique)
+        }
+    }
+    @()
+}
+
+function Get-NrfwBuildDependencies([string]$Repo, [string]$Line, [string]$SourceRef, [string]$SourceCommit) {
+    if (-not $SourceRef -or -not $SourceCommit) { return @() }
+    $trunk = Resolve-NrfwBranch $Repo (Get-NrfwTrunkName $Line)
+    $refs = Get-NrfwBranchRefs $Repo
+    $tickets = @(Get-NrfwBuildTickets $Repo $Line $SourceRef $SourceCommit $trunk.commit $refs)
+    @(Get-NrfwDependencyChecks $Repo $trunk.commit $refs $tickets $SourceCommit)
 }
 
 function Format-NrfwDependencyText($Check) {
@@ -130,6 +196,7 @@ function Format-NrfwDependencyText($Check) {
         'trunk-verified' { '已在主干并验证' }
         'trunk-merged' { '已合入主干' }
         'included' { '随本次一起安装' }
+        'not-synced' { '已合入主干，但这个分支还没同步主干（先同步主干再装）' }
         default { '未合入主干，也不在本次安装里' }
     }
     "$($Check.ticket) 依赖 $($Check.dependency)：$how"
@@ -140,9 +207,12 @@ function Get-NrfwBranchLine([string]$Repo, [string]$Name, [string]$Tip, [string]
     if ($Name -ceq 'main' -or $Name -cmatch '^combo/') { return 'public' }
     if ($Name -ceq 'excavation' -or $Name -cmatch '^(excavation/|x/)') { return 'excavation' }
     if (-not $ExcavationCommit -or -not $MainCommit) { return 'public' }
+    $key = "$Repo|$Tip|$MainCommit|$ExcavationCommit"
+    if ($script:NrfwBranchLineCache.ContainsKey($key)) { return $script:NrfwBranchLineCache[$key] }
     $base = Invoke-NrfwGitLines $Repo @('merge-base', $Tip, $ExcavationCommit) -Optional
-    if (-not $base) { return 'public' }
-    if (Test-NrfwGitAncestor $Repo $base[0] $MainCommit) { 'public' } else { 'excavation' }
+    $result = if (-not $base) { 'public' } elseif (Test-NrfwGitAncestor $Repo $base[0] $MainCommit) { 'public' } else { 'excavation' }
+    $script:NrfwBranchLineCache[$key] = $result
+    $result
 }
 
 function Get-NrfwBranchRefs([string]$Repo) {
@@ -232,9 +302,7 @@ function Get-NrfwTreeModel([string]$Repo, [string]$Line, $State, [switch]$All) {
             if ($categories -contains 'shelved') { 'shelved' } else { 'open' }
         }
         $b.boardSection = @($statusTickets | ForEach-Object { $board[$_].section } | Where-Object { $_ } | Select-Object -Unique) -join ' / '
-        $depMap = @{}
-        foreach ($t in $b.tickets) { $depMap[$t] = @(Get-NrfwTicketDependencies $Repo $t @($b.commit, $trunk.commit)) }
-        $b.dependencies = @(Test-NrfwDependencies $b.tickets $depMap $board)
+        $b.dependencies = @()
         $b.installedHere = $installed -and $installed.ref -ceq $b.name
         $b.installedStale = $b.installedHere -and $installed.commit -and $installed.commit -ne 'unknown' -and
             -not $b.commit.StartsWith($installed.commit, [StringComparison]::OrdinalIgnoreCase)
@@ -244,8 +312,15 @@ function Get-NrfwTreeModel([string]$Repo, [string]$Line, $State, [switch]$All) {
         if ($keep) { $b }
     })
     $model.hidden = $candidates.Count - $visible.Count
+    # Dependencies matter only for what is not in the trunk yet (and for whatever is installed).
+    $cache = @{ "board:$($trunk.commit)" = $board }
+    foreach ($b in $visible) {
+        if ($b.status -notin 'open', 'combo' -and -not $b.installedHere) { continue }
+        $depTickets = if ($b.kind -eq 'combo') { @(Get-NrfwTicketIds @($b.members)) } else { $b.tickets }
+        $b.dependencies = @(Get-NrfwDependencyChecks $Repo $trunk.commit $refs $depTickets $b.commit $cache)
+    }
     $order = @{ combo = 0; open = 1; shelved = 2; merged = 3; 'combo-merged' = 4; 'merged-untracked' = 5; verified = 6 }
-    $model.branches = @($visible | Sort-Object @{ Expression = { $order[$_.status] } }, @{ Expression = { $_.date }; Descending = $true })
+    $model.branches = @($visible | Sort-Object @{ Expression = { $order[$_.status] } }, @{ Expression = { try { [datetimeoffset]::Parse($_.date, [Globalization.CultureInfo]::InvariantCulture) } catch { [datetimeoffset]::MinValue } }; Descending = $true })
     if ($installed -and -not $model.trunk.installedHere -and -not @($model.branches | Where-Object installedHere).Count) {
         $model.warnings += "当前安装的来源 $($installed.ref) 不在本地或 origin 的分支里（分支可能已删除）"
     }

@@ -47,17 +47,30 @@ try {
     Assert-NrfwLine $Line $state @()
     $overwrote = Assert-NrfwSlot $state $Session -Force:$Force
     if (-not $Rollback) {
-        $manifest = Get-NrfwManifest $Line $Source $ArtifactsDir -AllowDirty:$AllowDirty
-        $manifest.dependencies = @(Get-NrfwBuildDependencies $NrfwRepo $Line $manifest.sourceCommit $manifest.tickets)
-        $missing = @($manifest.dependencies | Where-Object { -not $_.satisfied })
-        if ($missing.Count -and -not $AllowMissingDependencies) {
-            $list = ($missing | ForEach-Object { "$($_.ticket) needs $($_.dependency)" }) -join '; '
-            throw "Unmet ticket dependencies ($list): merge the dependency into the trunk first, or build a combo package that includes it (only -AllowMissingDependencies overrides; record why in the ticket)."
+        # T-075: dependencies need only git, so check them before spending a build on a refusal.
+        $assertDependencies = {
+            param([string]$Ref, [string]$Commit)
+            $checks = @(Get-NrfwBuildDependencies $NrfwRepo $Line $Ref $Commit)
+            $missing = @($checks | Where-Object { -not $_.satisfied })
+            if ($missing.Count -and -not $AllowMissingDependencies) {
+                $list = ($missing | ForEach-Object { "$($_.ticket) needs $($_.dependency) ($($_.how))" }) -join '; '
+                throw "Unmet ticket dependencies ($list): merge the dependency into the trunk and sync this branch, or build a combo package that includes it (only -AllowMissingDependencies overrides; record why in the ticket)."
+            }
+            @{ checks = $checks; overridden = [bool]$missing.Count }
         }
-        $manifest.allowMissingDependencies = [bool]($missing.Count -and $AllowMissingDependencies)
+        $preSource = $Source -creplace '^refs/heads/', ''
+        $preCommit = if ($preSource) { & git -C $NrfwRepo rev-parse --verify --quiet --end-of-options "$preSource^{commit}" }
+        if ($preCommit) { $null = & $assertDependencies $preSource $preCommit }
+        $manifest = Get-NrfwManifest $Line $Source $ArtifactsDir -AllowDirty:$AllowDirty
+        $dependencyResult = & $assertDependencies $manifest.ref $manifest.sourceCommit
+        $manifest.dependencies = @($dependencyResult.checks)
+        $manifest.allowMissingDependencies = $dependencyResult.overridden
     }
     Assert-NrfwGameStopped $game
     Invoke-NrfwReplacement $game $Line $lines[$Line].backupRoot $LinesConfig $Session $state $manifest $overwrote $Rollback $restoreFiles $lines -AllowNoModePlugin:$AllowNoModePlugin -ReseedNewRoot:$ReseedNewRoot
+    # T-075: build the report from one state read while the install lock is still held.
+    $installed = Read-NrfwState $game
+    $installReport = @(Format-NrfwInstallReport $installed $Line -Dependencies @($installed.current.dependencies))
 } finally { $lock.Dispose() }
 # T-075: fixed install report on the host (the pipeline still returns only the backup directory).
-Format-NrfwInstallReport (Read-NrfwState $game) $Line -Dependencies @((Read-NrfwState $game).current.dependencies) | ForEach-Object { Write-Host $_ }
+$installReport | ForEach-Object { Write-Host $_ }

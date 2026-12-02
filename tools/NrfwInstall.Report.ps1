@@ -7,7 +7,7 @@ function Get-NrfwBuildKindText([string]$Kind, [string]$Line, $Current) {
         'ticket' { "单工单测试版（主干 + $(@($Current.tickets) -join ', ')，未合入主干）" }
         'combo' { "合测包（主干 + $(@($Current.tickets) -join ', ')，只用于试玩，永不合入）" }
         'rollback' { "回滚（恢复到备份 $([IO.Path]::GetFileName("$($Current.rollbackOf)".TrimEnd('\', '/')))）" }
-        default { '其他分支（不是主干、工单分支或合测包，按流程不应安装）' }
+        default { if ($Current.ref) { '其他分支（不是主干、工单分支或合测包，按流程不应安装）' } else { '来源未记录（旧版记录或手动安装）' } }
     }
 }
 
@@ -34,7 +34,9 @@ function Format-NrfwInstallReport($State, [string]$Line, [TimeZoneInfo]$Zone = [
     "包含工单（相对 $trunk）: $(if ($tickets.Count) { $tickets -join ', ' } elseif ($kind -eq 'trunk') { "无额外工单（就是 $trunk 最新）" } else { '-' })"
     $deps = @($Dependencies | Where-Object { $_ })
     $missing = @($deps | Where-Object { -not $_.satisfied })
-    $depText = if (-not $deps.Count) { '无' }
+    $recorded = if ($current -is [Collections.IDictionary]) { $current.Contains('dependencies') } else { $null -ne $current.PSObject.Properties['dependencies'] }
+    $depText = if (-not $deps.Count -and -not $recorded -and $kind -ne 'trunk') { '未记录（这次安装早于依赖检查）' }
+    elseif (-not $deps.Count) { '无' }
     elseif ($missing.Count) { "未满足 → " + (($missing | ForEach-Object { Format-NrfwDependencyText $_ }) -join '；') }
     else { "已满足 → " + (($deps | ForEach-Object { Format-NrfwDependencyText $_ }) -join '；') }
     "依赖: $depText"
