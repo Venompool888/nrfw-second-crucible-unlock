@@ -1,3 +1,7 @@
+extern alias peer;
+using Peer = peer::Nrfw.NativeDetourCoordinator;
+using System.Threading;
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,10 +38,34 @@ namespace AlliesTests
             TestFormationRingCoordinates();
             TestComboKeyEdgeDetector();
             TestSessionSafetyAndLanding();
+            Check(AlliesPolicy.Version == "0.1.0-t102.1", "T-102 release");
+            TestRuntimePolicy();
             TestNativeDetourCoordinator();
 
             Console.WriteLine($"AlliesTests: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static void TestRuntimePolicy()
+        {
+            var index = new BrawlIndex(16);
+            index.Add(0,0); index.Add(0,16);
+            Check(index.Nearest(0)==-1,"ignore self and exact aggro boundary");
+            index.Add(-1,-1); index.Add(1,1);
+            Check(index.Nearest(0)==2,"neighbor cell tie retains scan order");
+            index.Clear(); index.Add(0,0); Check(index.Nearest(0)==-1,"cleared grid retains no stale target");
+            var a = new CommandOwner(1, 11);
+            Check(a.Allows(a,true,true), "verified offline owner");
+            Check(!a.Allows(new(2,11),true,true) && !a.Allows(new(1,12),true,true), "session and role both match");
+            Check(!a.Allows(a,false,true) && !a.Allows(a,true,false) && !default(CommandOwner).Allows(default,true,true), "unknown never writes");
+            var faults = new CallbackFaults(); var ex = new InvalidOperationException("fault");
+            Check(faults.Failure("follow",ex).Contains(ex.ToString()), "first failure includes exception");
+            for(int i=0;i<1000;i++) { faults.Success("follow"); faults.Failure("follow",ex); }
+            Check(!faults.Disabled("follow"), "isolated failures never disable");
+            for(int i=0;i<6;i++) faults.Failure("follow",ex);
+            Check(faults.Failure("follow",ex).Contains("DISABLED suppressed=") && faults.Disabled("follow") && !faults.Disabled("brawl"), "eight successive failures disable only one site");
+            faults.Success("follow"); Check(faults.Disabled("follow"), "disabled until session reset");
+            faults.Reset(); Check(!faults.Disabled("follow"), "new session clears breaker");
         }
 
         private static void TestGuidsUniqueAndNonZero()
@@ -253,9 +281,12 @@ namespace AlliesTests
                 trace.Add("filterA");
                 return (byte)(blockMode == 1 ? 1 : 0);
             };
+            using var entered = new ManualResetEventSlim();
+            using var resume = new ManualResetEventSlim();
             FakeResolveFilter filterB = (f, d, r, m) =>
             {
                 trace.Add("filterB");
+                if (blockMode == 3) { entered.Set(); resume.Wait(TimeSpan.FromSeconds(10)); }
                 return (byte)(blockMode == 2 ? 1 : 0);
             };
 
@@ -286,7 +317,7 @@ namespace AlliesTests
 
             // 2. Second plugin acquires on SAME target RVA -> joins shared slot, zero second native attach!
             int secondInstalls = 0;
-            var acqB = NativeDetourCoordinator.Acquire(
+            var acqB = Peer.Acquire(
                 resolveTarget,
                 filterBPtr,
                 _ => true, // simulates prologue already patched by first plugin's Dobby hook
@@ -297,7 +328,7 @@ namespace AlliesTests
                 },
                 regKey);
 
-            Check(acqB.Kind == NativeDetourCoordinator.AcquireKind.JoinedExisting, "second acquire joins existing slot instead of double-hooking");
+            Check(acqB.Kind == Peer.AcquireKind.JoinedExisting, "second acquire joins existing slot instead of double-hooking");
             Check(acqB.Trampoline == origResolvePtr, "second acquire receives primary trampoline");
             Check(secondInstalls == 0 && primaryInstalls == 1, "second acquire never calls installPrimary");
 
@@ -344,12 +375,17 @@ namespace AlliesTests
                 "re-release of already removed handler returns NotRegistered");
             Check(primaryDetaches == 0, "idempotent release does not detach active secondary");
 
-            // 7. Last plugin unloads -> invokes detach callback and clears registry slot.
+            // Hold the last reader between snapshot acquisition and forwarding.
+            blockMode = 3;
+            trace.Clear();
+            var reader = Task.Run(() => NativeDetourCoordinator.DispatchResolveDamage(primaryBox, acqA.Trampoline, default, default, default, default));
+            Check(entered.Wait(TimeSpan.FromSeconds(5)), "reader entered last filter");
             var relB = NativeDetourCoordinator.Release(resolveTarget, filterBPtr, regKey);
-            Check(relB == NativeDetourCoordinator.ReleaseKind.RemovedAndDetached, "last release detaches primary native hook");
-            Check(primaryDetaches == 1, "detach callback invoked exactly once on last release");
-            Check(NativeDetourCoordinator.Release(resolveTarget, filterBPtr, regKey) == NativeDetourCoordinator.ReleaseKind.NotFound,
-                "release after final detach returns NotFound");
+            Check(relB == NativeDetourCoordinator.ReleaseKind.RemovedKeptShared && primaryDetaches == 0, "no release under active reader");
+            resume.Set(); reader.GetAwaiter().GetResult();
+            NativeDetourCoordinator.DispatchResolveDamage(primaryBox, acqA.Trampoline, default, default, default, default);
+            Check(string.Join("|",trace) == "filterB|origResolve(0,0,0,0)|origResolve(0,0,0,0)" && primaryDetaches == 0, "old reader and empty dispatcher forward once each");
+            Check(NativeDetourCoordinator.Release(resolveTarget, filterBPtr, regKey) == NativeDetourCoordinator.ReleaseKind.NotRegistered, "empty slot survives duplicate release");
 
             // 8. Reverse load order (B first, then A) works symmetrically and rejects external pre-patched prologues.
             var extBlocked = NativeDetourCoordinator.Acquire(
@@ -381,7 +417,7 @@ namespace AlliesTests
 
             IntPtr[][] impactBox = null;
             int impactDetaches = 0;
-            var impB = NativeDetourCoordinator.Acquire(
+            var impB = Peer.Acquire(
                 impactTarget, pFilterBPtr, _ => false,
                 box => { impactBox = box; return (origImpactPtr, () => impactDetaches++); },
                 regKey);
@@ -389,7 +425,7 @@ namespace AlliesTests
                 impactTarget, pFilterAPtr, _ => true,
                 _ => (IntPtr.Zero, null),
                 regKey);
-            Check(impB.Kind == NativeDetourCoordinator.AcquireKind.InstalledPrimary &&
+            Check(impB.Kind == Peer.AcquireKind.InstalledPrimary &&
                   impA.Kind == NativeDetourCoordinator.AcquireKind.JoinedExisting,
                 "projectile reverse order (B then A) shares single native hook");
 
@@ -405,9 +441,11 @@ namespace AlliesTests
                 "projectile block short-circuits before original trampoline");
 
             Check(NativeDetourCoordinator.Release(impactTarget, pFilterAPtr, regKey) == NativeDetourCoordinator.ReleaseKind.RemovedKeptShared &&
-                  NativeDetourCoordinator.Release(impactTarget, pFilterBPtr, regKey) == NativeDetourCoordinator.ReleaseKind.RemovedAndDetached &&
-                  impactDetaches == 1,
-                "projectile release cleans up shared slot after both unload");
+                  NativeDetourCoordinator.Release(impactTarget, pFilterBPtr, regKey) == NativeDetourCoordinator.ReleaseKind.RemovedKeptShared &&
+                  impactDetaches == 0,
+                "projectile release retains empty forwarder after both unload");
+            var reload = Peer.Acquire(resolveTarget, filterAPtr, _ => true, _ => throw new Exception("unexpected reinstall"), regKey);
+            Check(reload.Kind == Peer.AcquireKind.JoinedExisting && reload.Trampoline == origResolvePtr && Peer.Release(resolveTarget,filterAPtr,regKey)==Peer.ReleaseKind.RemovedKeptShared,"reload reuses empty slot across assemblies");
 
             GC.KeepAlive(origResolve);
             GC.KeepAlive(filterA);

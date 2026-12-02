@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net6.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Shared/NativeDetourCoordinator.cs" Link="NativeDetourCoordinator.cs" />
+    <InternalsVisibleTo Include="AlliesTests" />
+  </ItemGroup>
+</Project>

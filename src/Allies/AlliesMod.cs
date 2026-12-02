@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Threading;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
-using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
 using MelonLoader;
 
@@ -20,10 +19,15 @@ namespace Allies
     {
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static volatile bool _stopping;
+        private static readonly object SessionGate = new();
+        private static readonly CallbackFaults Faults = new();
         private static bool _buildGuardPassed;
-        private static long _heroRaw;
-        private static int _errorCount;
+        private static long _lastUiSession;
+        private static bool _worldReady;
+        private static long _session;
+        private static ulong _heroRaw;
         private static int _prefsDirty;
 
         private static MelonPreferences_Entry<int> _maxAlliesEntry;
@@ -32,11 +36,13 @@ namespace Allies
         private static MelonPreferences_Entry<float> _teleportDistanceEntry;
         private static MelonPreferences_Entry<bool> _enemyFriendlyFireEntry;
 
-        private static int _maxAllies = AlliesPolicy.DefaultMaxAllies;
-        private static int _maxPets = AlliesPolicy.DefaultMaxPets;
-        private static float _formationRadius = AlliesPolicy.DefaultFormationRadius;
-        private static float _teleportDistance = AlliesPolicy.DefaultTeleportDistance;
-        private static volatile bool _enemyFriendlyFireEnabled;
+        private static volatile AlliesSettings _settings = new(AlliesPolicy.DefaultMaxAllies, AlliesPolicy.DefaultMaxPets,
+            AlliesPolicy.DefaultFormationRadius, AlliesPolicy.DefaultTeleportDistance, false);
+        private static int _maxAllies => _settings.MaxAllies;
+        private static int _maxPets => _settings.MaxPets;
+        private static float _formationRadius => _settings.FormationRadius;
+        private static float _teleportDistance => _settings.TeleportDistance;
+        private static bool _enemyFriendlyFireEnabled => _settings.Brawl;
 
         private static HarmonyLib.Harmony _harmony;
 
@@ -61,11 +67,12 @@ namespace Allies
             _enemyFriendlyFireEntry = category.CreateEntry("enable_enemy_friendly_fire", false,
                 description: "Experimental singleplayer toggle: switch nearby regular enemies to teamDataEnemiesFriendlyFire (default false).");
 
-            _maxAllies = AlliesPolicy.ClampMaxAllies(_maxAlliesEntry.Value);
-            _maxPets = AlliesPolicy.ClampMaxPets(_maxPetsEntry.Value);
-            _formationRadius = AlliesPolicy.ClampFormationRadius(_formationRadiusEntry.Value);
-            _teleportDistance = AlliesPolicy.ClampTeleportDistance(_teleportDistanceEntry.Value);
-            _enemyFriendlyFireEnabled = _enemyFriendlyFireEntry.Value;
+            lock (SessionGate)
+            {
+                if (_stopping) { Write("reload refused: previous cleanup pending"); FlushLogs(); return; }
+                _settings = new(AlliesPolicy.ClampMaxAllies(_maxAlliesEntry.Value), AlliesPolicy.ClampMaxPets(_maxPetsEntry.Value),
+                    AlliesPolicy.ClampFormationRadius(_formationRadiusEntry.Value), AlliesPolicy.ClampTeleportDistance(_teleportDistanceEntry.Value), _enemyFriendlyFireEntry.Value);
+            }
 
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWAllies.log");
             string gitMeta = ReadBuildMetadata();
@@ -118,50 +125,72 @@ namespace Allies
 
         public override void OnDeinitializeMelon()
         {
-            _enabled = false;
-            _panelVisible = false;
-            StopDamageProtection();
-            try { _harmony?.UnpatchSelf(); } catch (Exception) { }
-            ResetSimulationSession();
+            lock (SessionGate)
+            {
+                _enabled = false;
+                _stopping = true;
+                _panelVisible = false;
+                StopDamageProtection();
+                DropRequests("unload");
+                FinishStopIfClean();
+                if (_stopping) Write("cleanup pending session=" + _session + " owned=" + TrackedSet.Count + " converted=" + ConvertedEnemySet.Count);
+            }
+            FlushLogs();
+        }
+
+        private static void FinishStopIfClean(bool retiredWorld = false)
+        {
+            if (!_stopping || !TrackedSet.IsEmpty || ConvertedEnemySet.Count != 0) return;
+            _harmony?.UnpatchSelf();
+            _harmony = null;
+            _stopping = false;
+            _worldReady = false;
+            _heroRaw = 0;
+            _sessionState = 0;
+            PublishUiSnapshot(false, false);
+            Write(retiredWorld ? "unpatched after world retirement" : "cleanup complete session=" + _session + " owned=0 converted=0");
             FlushLogs();
         }
 
         public override void OnUpdate()
         {
-            if (_enabled)
+            try
             {
-                CaptureLocalHero();
-                PollPanelHotkey();
-                if (Interlocked.Exchange(ref _prefsDirty, 0) != 0)
+                if (_enabled && !Faults.Disabled("update"))
                 {
-                    try { MelonPreferences.Save(); } catch (Exception e) { Error("prefs-save", e); }
+                    long session = _uiSnapshot.Owner.Session;
+                    if (_lastUiSession != session)
+                    {
+                        _lastUiSession = session;
+                        _panelToggleDetector.Reset();
+                        _panelVisible = _showPrologueCrew = false;
+                        _selectedPetIndex = 0;
+                    }
+                    PollPanelHotkey();
+                    if (Interlocked.Exchange(ref _prefsDirty, 0) != 0)
+                    {
+                        try
+                        {
+                            _enemyFriendlyFireEntry.Value = _enemyFriendlyFireEnabled;
+                            MelonPreferences.Save();
+                        }
+                        catch { Interlocked.Exchange(ref _prefsDirty, 1); throw; }
+                    }
+                    Faults.Success("update");
                 }
+                FlushLogs();
             }
-            FlushLogs();
+            catch (Exception e) { Error("update", e); }
         }
 
         public override void OnGUI()
         {
-            if (_enabled) DrawAlliesPanel();
-        }
-
-        private static void CaptureLocalHero()
-        {
             try
             {
-                var view = ViewFrame.Active;
-                ulong raw = 0;
-                if (view != null && !view.IsDisposed)
-                {
-                    var players = view.Players.Item2;
-                    if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
-                        raw = hero.Raw;
-                }
-                long previous = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-                if (unchecked((ulong)previous) != raw && raw != 0)
-                    Write("hero bound=" + raw);
+                if (_enabled && !Faults.Disabled("gui")) DrawAlliesPanel();
+                Faults.Success("gui");
             }
-            catch (Exception e) { Error("capture-hero", e); }
+            catch (Exception e) { Error("gui", e); }
         }
 
         private static void PatchPostfix(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string postfixName, Type returnType)
@@ -196,13 +225,8 @@ namespace Allies
 
         private static void Error(string stage, Exception e)
         {
-            if (Interlocked.Increment(ref _errorCount) <= 10)
-                Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
-            if (_errorCount >= 10 && _enabled)
-            {
-                _enabled = false;
-                Write("disabled after repeated errors; restart required");
-            }
+            var line = Faults.Failure(stage, e);
+            if (line != null) Write(line);
         }
 
         private static void Write(string text)
