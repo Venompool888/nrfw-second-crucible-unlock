@@ -83,15 +83,19 @@ namespace BossRematch
 
         public override void OnUpdate()
         {
-            if (!_active) return;
-            _ui?.PollHotkey();
+            try
+            {
+                if (!_active) return;
+                if (!Nrfw.HookFaults.Disabled(nameof(OnUpdate))) { _ui?.PollHotkey(); Nrfw.HookFaults.Success(nameof(OnUpdate)); }
+            }
+            catch (Exception e) { Nrfw.HookFaults.Fail(nameof(OnUpdate), e, BossRematchLog.Write); }
             BossRematchLog.Flush();
         }
 
         public override void OnGUI()
         {
-            if (!_active) return;
-            _ui?.Draw();
+            try { if (_active && !Nrfw.HookFaults.Disabled(nameof(OnGUI))) { _ui?.Draw(); Nrfw.HookFaults.Success(nameof(OnGUI)); } }
+            catch (Exception e) { Nrfw.HookFaults.Fail(nameof(OnGUI), e, BossRematchLog.Write); }
         }
 
         public override void OnDeinitializeMelon()

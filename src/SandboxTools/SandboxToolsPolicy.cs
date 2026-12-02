@@ -129,7 +129,7 @@ namespace SandboxTools
         public float Z => RawZ / 65536f;
     }
 
-    public readonly struct SandboxSettings
+    public sealed class SandboxSettings
     {
         public bool Enabled { get; }
         public bool EnableSandboxSpawner { get; }
@@ -208,7 +208,7 @@ namespace SandboxTools
 
     public static class SandboxToolsPolicy
     {
-        public const string Version = "0.1.0-t094.1";
+        public const string Version = "0.1.0-t094.2";
         public const string CategoryId = "NRFWSandboxTools";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
@@ -619,6 +619,9 @@ namespace SandboxTools
             if (!float.IsFinite(value)) return DefaultTimeScale;
             return Math.Clamp(value, MinTimeScale, MaxTimeScale);
         }
+
+        public static bool ToolVisible(bool hub, bool standalone, int frame, int lastDraw) =>
+            hub ? (uint)(frame - lastDraw) <= 1 : standalone;
 
         public static TimeScaleEvaluation EvaluateTimeScale(
             float requestedScale,

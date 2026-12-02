@@ -38,26 +38,17 @@ namespace BossRematch
 
         public void PollHotkey()
         {
-            if (ExcavationHubBridge.HubControlled)
-            {
-                _visible = false;
-                _hotkeyHeld = false;
-                return;
-            }
-            if (!Application.isFocused)
-            {
-                _hotkeyHeld = false;
-                return;
-            }
+            if (ExcavationHubBridge.HubControlled) _visible = false;
             bool ctrl = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
             bool f8 = (GetAsyncKeyState(VkF8) & 0x8000) != 0;
-            bool chord = ctrl && f8;
-            if (chord && !_hotkeyHeld)
+            if (BossRematchPolicy.PanelChord(Application.isFocused && GUIUtility.keyboardControl == 0,
+                ExcavationHubBridge.HubControlled, _hotkeyHeld, f8, ctrl,
+                (GetAsyncKeyState(0x10) & 0x8000) != 0, (GetAsyncKeyState(0x12) & 0x8000) != 0))
             {
                 _visible = !_visible;
                 BossRematchLog.Write("[ui] panel toggled visible=" + _visible);
             }
-            _hotkeyHeld = chord;
+            _hotkeyHeld = f8;
         }
 
         public void Draw()

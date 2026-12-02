@@ -25,7 +25,7 @@ namespace SandboxToolsTests
 
         private static int Main()
         {
-            Check(SandboxToolsPolicy.Version == "0.1.0-t094.1", "preflight ticket version");
+            Check(SandboxToolsPolicy.Version == "0.1.0-t094.2", "preflight ticket version");
             Check(!Preflight.Policy.RuntimeTarget(true, false), "resolvable asset without storage cannot spawn");
             Check(!Preflight.Policy.RuntimeTarget(false, true), "orphaned storage entry cannot spawn");
             Check(Preflight.Policy.RuntimeTarget(true, true), "resolved and registered target can spawn");
@@ -38,6 +38,13 @@ namespace SandboxToolsTests
                 "ProjectileData target=7 preflight read failed: InvalidOperationException", "read failure refuses and preserves target");
             TestScenicCatalogAndBounds();
             TestTimeScaleClampingAndAutoReset();
+            Check(SandboxToolsPolicy.ToolVisible(false, true, 30, 0), "standalone visibility");
+            Check(SandboxToolsPolicy.ToolVisible(true, false, 30, 29), "embedded draw heartbeat");
+            Check(!SandboxToolsPolicy.ToolVisible(true, true, 30, 28), "registration and stale standalone window do not imply visible page");
+            var actor = new Nrfw.ActorStamp(3, 11);
+            Check(actor.Allows(actor, true, true), "live actor accepts verified offline request");
+            Check(!actor.Allows(new(4, 11), true, true) && !actor.Allows(new(3, 12), true, true), "reject reused hero or changed role");
+            Check(!actor.Allows(actor, false, true) && !actor.Allows(actor, true, false), "reject predicted or online");
             TestCheatRouterWhitelistAndLimits();
             TestPresetSpawningAndForwardMath();
             TestHotkeyParsingAndFocusEdgeStateMachine();

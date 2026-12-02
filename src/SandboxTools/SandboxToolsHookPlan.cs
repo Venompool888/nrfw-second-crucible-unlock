@@ -129,6 +129,9 @@ namespace SandboxTools
                 postfix: "AfterCreateSystems",
                 nativeRvaNote: "0x05991000 (resets per-session sandbox tracking state)"),
 
+            new SandboxHookSpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.MoonQuantumGame", "OnDestroy", "Void",
+                Array.Empty<string>(), false, "BeforeGameDestroy", null, "0x0602DC40 (invalidate sandbox requests before teardown)"),
+
             new SandboxHookSpec(
                 assembly: "Il2Cpp__forsaken",
                 type: "Il2CppMoon.Forsaken.PlayerCamera",

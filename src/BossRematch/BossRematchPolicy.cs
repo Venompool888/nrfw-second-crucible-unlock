@@ -161,7 +161,7 @@ namespace BossRematch
     /// </summary>
     public static class BossRematchPolicy
     {
-        public const string Version = "0.1.0-t094.1";
+        public const string Version = "0.1.0-t094.2";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
         public const long ExpectedGlobalMetadataSize = 31206504L;
@@ -577,10 +577,15 @@ namespace BossRematch
         /// </summary>
         public static bool IsSinglePlayerAllowed(bool? isOffline, int connectedPlayers)
         {
-            if (connectedPlayers > 1) return false;
+            if (connectedPlayers < 0 || connectedPlayers > 1) return false;
             if (isOffline.HasValue) return isOffline.Value;
             return false;
         }
+
+        public static bool RequestFresh(long now, long until) => now <= until;
+
+        public static bool PanelChord(bool focused, bool hub, bool held, bool f8, bool ctrl, bool shift, bool alt) =>
+            focused && !hub && !held && f8 && ctrl && !shift && !alt;
 
         public static bool IsBossRematchEnabled(string bossKey, bool autoRematchAll, IReadOnlyCollection<string> enabledKeys)
         {

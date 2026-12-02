@@ -12,7 +12,13 @@ void Check(bool condition, string message)
 }
 
 // 1. Version and public build 22928553 metadata constants.
-Check(BossRematchPolicy.Version == "0.1.0-t094.1", "Expected preflight ticket version");
+Check(BossRematchPolicy.RequestFresh(10000, 10000) && !BossRematchPolicy.RequestFresh(10001, 10000), "expiry boundary");
+for (int mask = 0; mask < 128; ++mask)
+{
+    bool Bit(int i) => (mask & (1 << i)) != 0;
+    Check(BossRematchPolicy.PanelChord(Bit(0), Bit(1), Bit(2), Bit(3), Bit(4), Bit(5), Bit(6)) == (mask == 25), "physical Ctrl+F8 truth table");
+}
+Check(BossRematchPolicy.Version == "0.1.0-t094.2", "Expected preflight ticket version");
 Check(Preflight.Policy.PrefixTarget(true, false, false), "static typed target before export needs no storage");
 Check(!Preflight.Policy.PrefixTarget(true, true, false), "stripped target must not pass even if resolvable");
 Check(!Preflight.Policy.PrefixTarget(false, false, false), "missing or wrong-type target");
@@ -164,6 +170,7 @@ Check(BossRematchPolicy.EnemyGrabs.Single(g => g.PairedActionGuid == 26451884702
     "DeadTide Curved Sword dash grab targets EnemyWeapon");
 
 // 5. Single-player guard (including fail-closed negative cases).
+Check(!BossRematchPolicy.IsSinglePlayerAllowed(true, -1), "Invalid player count fails closed");
 Check(BossRematchPolicy.IsSinglePlayerAllowed(true, 1), "Offline 1 player allowed");
 Check(BossRematchPolicy.IsSinglePlayerAllowed(true, 0), "Offline 0 connected allowed (before hero attach)");
 Check(!BossRematchPolicy.IsSinglePlayerAllowed(false, 1), "Online session blocked even with 1 player");
