@@ -150,6 +150,9 @@ namespace Arsenal
                         }
                         if (failed == 0) session.StockedActivities.Add(activityGuid);
                         else complete = false;
+                        var result = (shelf.Raw, had, added, failed);
+                        if (session.ShelfResults.TryGetValue(activityGuid, out var previous) && previous == result) continue;
+                        session.ShelfResults[activityGuid] = result;
                         Write("live-shelf " + vendor.Key + " L" + level + " shelf=" + shelf.Raw +
                               " had=" + had + " added=" + added + " failed=" + failed);
                     }

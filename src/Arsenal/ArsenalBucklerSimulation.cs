@@ -19,8 +19,59 @@ namespace Arsenal
         }
 
         private static readonly Dictionary<ulong, BoomerangSimState> SimStates = new();
+        // Eight independent triple-stop faults are enough to disable this optional flight for the world.
+        private const int QuarantineLimit = 8, QuarantineFrames = 600; // ~10s, versus a normal 1.65s flight
+        private static readonly Dictionary<ulong, long> Quarantine = new();
+        private static long _quarantineFrames;
+        private const int QuarantineLogLimit = 8;
+        private static int _quarantineLogs;
+        private static bool _flightDisabled;
+
+        internal static void TickQuarantine(Frame f)
+        {
+            if (Quarantine.Count == 0 || f == null || !f.IsVerified || f.Game?.IsOffline != true) return;
+            if (++_quarantineFrames % 60 != 0) return;
+            SweepQuarantine(f);
+        }
+
+        private static void SweepQuarantine(Frame f)
+        {
+            int removed = 0;
+            foreach (var (raw, deadline) in Quarantine)
+            {
+                if (EntityRefExtensions.ExistsAndNotPendingDestruction(new EntityRef { Raw = raw }, f))
+                {
+                    if (_quarantineFrames < deadline) continue;
+                    DisableFlight("expired");
+                    return;
+                }
+                Quarantine.Remove(raw); // .NET 6 permits Remove during Dictionary enumeration
+                SimStates.Remove(raw);
+                ++removed;
+            }
+            if (removed > 0 && _quarantineLogs < QuarantineLogLimit)
+            {
+                ++_quarantineLogs;
+                _log("buckler quarantine evicted=" + removed + " reason=gone remaining=" + Quarantine.Count);
+            }
+        }
+
+        private static void DisableFlight(string reason)
+        {
+            _flightDisabled = true;
+            int count = Quarantine.Count;
+            Quarantine.Clear();
+            SimStates.Clear();
+            _log("buckler quarantine evicted=" + count + " limit=" + QuarantineLimit + " reason=" + reason + " flight=disabled until next world");
+            ResetRegistration();
+        }
+
         internal static void BeginSimulation()
         {
+            _flightDisabled = false;
+            _quarantineLogs = 0;
+            _quarantineFrames = 0;
+            Quarantine.Clear();
             SimStates.Clear();
             ResetRegistration();
         }
@@ -41,7 +92,7 @@ namespace Arsenal
                 if (__instance == null || __0 == null || !__1.IsValid ||
                     __instance.Guid.Value != ArsenalBucklerCatalog.BucklerThrowProjectileGuid)
                     return true;
-                if (SimStates.TryGetValue(__1.Raw, out state) && state.StopFailures >= 3) return false;
+                if (_flightDisabled || Quarantine.ContainsKey(__1.Raw)) return false;
 
                 EnsureComponentIndices();
                 if (_projectileIdx <= 0 || _transformIdx <= 0 ||
@@ -115,7 +166,17 @@ namespace Arsenal
             catch (Exception e)
             {
                 if (stopAttempted && ++state.StopFailures == 3)
-                    _log("buckler stop quarantined entity=" + __1.Raw + " attempts=3; native update suppressed");
+                {
+                    if (Quarantine.Count == 0) _quarantineFrames = 0;
+                    // Indexer, not Add: this runs inside a catch block, so a duplicate key must not throw out of the hook.
+                    Quarantine[__1.Raw] = _quarantineFrames + QuarantineFrames;
+                    if (_quarantineLogs < QuarantineLogLimit)
+                    {
+                        ++_quarantineLogs;
+                        _log("buckler stop quarantined entity=" + __1.Raw + " attempts=3; native update suppressed");
+                    }
+                    if (Quarantine.Count >= QuarantineLimit) DisableFlight("capacity");
+                }
                 ReportError("boomerang-sim", e);
             }
 
@@ -140,6 +201,7 @@ namespace Arsenal
                 if (proj == null || projTf == null) return;
 
                 if (!__0.IsVerified || __0.Game?.IsOffline != true) return;
+                if (_flightDisabled || Quarantine.ContainsKey(__1.Raw)) return;
                 var state = GetOrCreateSimState(__0, __1.Raw);
                 if (state.Returning)
                 {

@@ -242,6 +242,9 @@ RequireCall(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false);
 RequireCall("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false);
 RequireCall("Il2CppMoon.Forsaken.LocalizedMessage", "get_Id", "System.String", false);
 
+RequireCall("UnityEngine.Object", "Destroy", "Void", true, "UnityEngine.Object");
+RequireCall("UnityEngine.Object", "op_Equality", "System.Boolean", true, "UnityEngine.Object", "UnityEngine.Object");
+
 // Buckler & boomerang repair calls
 RequireCall(Q + "ProjectileData", "StopProjectile", "Void", false, Frame, Entity, Q + "ProjectileStopReason", "Il2CppPhoton.Deterministic.FPVector3", "Il2CppPhoton.Deterministic.FPVector3");
 RequireCall(Q + "Core.FrameBase", "AddAsset", "Void", false, Q + "AssetObject", Guid);

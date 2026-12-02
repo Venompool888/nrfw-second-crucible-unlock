@@ -80,7 +80,7 @@ internal sealed class World
     }
 }
 
-internal static class Program
+public static class Program
 {
     internal static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
     private static int passed, failed;
@@ -90,7 +90,7 @@ internal static class Program
         try { test(); ++passed; Console.WriteLine("PASS scenario: " + label); }
         catch (Exception e) { ++failed; Console.WriteLine("FAIL scenario: " + label + " " + e); }
     }
-    private static int Main()
+    public static int Main()
     {
         B.Connect();
         Run("native registration before event", () => { var w = new World(); M.Prefix(w.F); Check(w.Events.Count == 0 && w.Clone != null && w.S.Adds == 0, "prefix cannot publish"); M.Postfix(w.F); w.Ready(); Check(w.S.Adds == 1 && w.S.Resolves >= 2, "real native readback"); });
@@ -115,6 +115,7 @@ internal static class Program
         Run("late activities and partial transfers", SlowShelves);
         Run("tier inheritance and independent branches", Inheritance);
         Run("stop quarantine survives pressure and ends at next session", FailedStop);
+        Run("dead quarantine retires without disabling younger flights", RetiredStop);
         Run("wall bounce before and after clock rewind", WallRewind);
         Run("text hook exceptions and context recovery", M.TestPresentation);
         Run("owner teardown and active flight cleanup twice", M.TestUnload);
@@ -142,7 +143,12 @@ internal static class Program
         var items = ArsenalPolicy.GetVendorItems(ArsenalCatalog.Vendors[0].Bucket, new());
         long a = items[0].ItemGuid, b = items[1].ItemGuid;
         w.F.FailTransfer = b; M.Tick(w.F, 301); Check(w.F.Inventory.ContainsKey((10,a)) && !w.F.Inventory.ContainsKey((10,b)), "partial transfer");
+        M.Tick(w.F, 602);
+        int failedLines = M.Logs.Count(l => l.StartsWith("live-shelf "));
+        M.Tick(w.F, 301 * 100);
+        Check(failedLines > 0 && M.Logs.Count(l => l.StartsWith("live-shelf ")) == failedLines, "unchanged failure silent");
         w.F.Inventory.Remove((10,a)); w.F.FailTransfer = 0; AddShelf(w, 2, 11); M.Tick(w.F, 602);
+        Check(M.Logs.Any(l => l.StartsWith("live-shelf ") && l.Contains("shelf=10 ") && l.EndsWith("failed=0")), "recovery logged");
         Check(w.F.Created.Values.Count(id => id == b) == 2, "one entity per shelf despite transfer failure");
         Check(!w.F.Inventory.ContainsKey((10,a)) && w.F.Inventory[(10,b)] == items[1].Count && w.F.Inventory.ContainsKey((11,a)), "no regrant of purchased item; late shelf filled");
     }
@@ -168,6 +174,20 @@ internal static class Program
         Check(B.Update(w.Clone,w.F,1) && p.DamageId == 0, "without replayed collision old turn not reused");
         w.F.Game.Offline = false; Check(B.Wall(w.Clone,w.F,1) && p.DamageId == 0, "online ignores custom bounce");
     }
+    private static unsafe void RetiredStop()
+    {
+        var w = new World(); w.Init();
+        ProjectileComponent p = new() { State = ProjectileState.Released, StateTime = Il2CppPhoton.Deterministic.FP._2 };
+        TransformComponent tf = default; w.F.Projectile = &p; w.F.Transform = &tf;
+        w.F.Live.Add(1);
+        for (int i = 0; i < 3; ++i) B.Update(w.Clone,w.F,1);
+        M.Tick(w.F, 540); w.F.Live.Add(2);
+        for (int i = 0; i < 3; ++i) B.Update(w.Clone,w.F,2);
+        w.F.Live.Remove(1); M.Tick(w.F, 60);
+        Check(M.Logs.Any(l => l.Contains("reason=gone remaining=1")) && w.Events.Count == 1, "expired dead key cannot disable younger live key");
+        M.Tick(w.F, 540);
+        Check(w.Events.Count == 0 && M.Logs.Count(l => l.Contains("reason=expired")) == 1, "younger key expires at its own deadline");
+    }
     private static unsafe void FailedStop()
     {
         var w = new World(); w.Init(); ProjectileComponent p = new() { State = ProjectileState.Released, StateTime = Il2CppPhoton.Deterministic.FP._2 }; TransformComponent tf = default;
@@ -178,6 +198,11 @@ internal static class Program
         p.StateTime = default;
         for (ulong raw = 2; raw < 72; ++raw) { w.F.Live.Add(raw); Check(B.Update(w.Clone,w.F,raw), "other flights unaffected"); }
         Check(!B.Update(w.Clone,w.F,1) && w.Clone.Stops == 3, "active quarantine not evicted");
+        M.Tick(w.F, 600); w.Init(); w.Degraded(1);
+        Check(!B.Update(w.Clone,w.F,1) && w.Clone.Stops == 3, "expired live key cannot replay stop");
         var b = new World(); b.Init(); b.F.Projectile = &p; b.F.Transform = &tf; b.F.Live.Add(1); Check(B.Update(b.Clone,b.F,1), "same raw fresh flight");
+        p.StateTime = Il2CppPhoton.Deterministic.FP._2;
+        for (ulong raw = 1; raw <= 40; ++raw) { b.F.Live.Add(raw); for (int i=0; i<3; ++i) Check(!B.Update(b.Clone,b.F,raw), "no failed stop replay"); }
+        Check(b.Clone.Stops == 24 && b.Events.Count == 0 && M.Logs.Count(l => l.Contains("reason=capacity")) == 1, "eight live faults trip once");
     }
 }

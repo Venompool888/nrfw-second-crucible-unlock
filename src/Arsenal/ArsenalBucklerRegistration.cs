@@ -41,6 +41,7 @@ namespace Arsenal
         // ProjectileEvent when anything does not check out.
         internal static void EnsureSimulationReady(Frame f)
         {
+            if (_flightDisabled) return;
             _ready = null;
             IntPtr pointer = IntPtr.Zero;
             string reason = BoomerangEnabled ? "owned clone unavailable in DynamicAssetDB" : "disabled by enable_buckler_boomerang=false";

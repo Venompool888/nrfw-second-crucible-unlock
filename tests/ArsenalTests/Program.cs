@@ -1,3 +1,4 @@
+extern alias harness;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,6 +18,7 @@ internal static class Program
 
     private static int Main()
     {
+        Check(harness::Program.Main() == 0, "production callback scenarios passed");
         TestCatalogCountsAndGuidUniqueness();
         TestStrippedAssetGuidsZeroIntersection();
         TestShieldRuneCompatibility();
@@ -31,7 +33,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.0-t087.4", "plugin version matches 0.1.0-t087.4");
+        Check(ArsenalCatalog.Version == "0.1.0-t087.5", "plugin version matches 0.1.0-t087.5");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");

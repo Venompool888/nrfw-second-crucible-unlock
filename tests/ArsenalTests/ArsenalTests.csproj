@@ -11,6 +11,7 @@
     <Compile Include="../../src/Arsenal/ArsenalBucklerCatalog.cs" Link="ArsenalBucklerCatalog.cs" />
     <Compile Include="../../src/Arsenal/ArsenalBucklerPolicy.cs" Link="ArsenalBucklerPolicy.cs" />
     <Compile Include="../../src/Arsenal/ArsenalPolicy.cs" Link="ArsenalPolicy.cs" />
+    <ProjectReference Include="../ArsenalRuntimeHarnessTests/ArsenalRuntimeHarnessTests.csproj" Aliases="harness" />
     <None Include="stripped_guids_22928553.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
