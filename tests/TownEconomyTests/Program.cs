@@ -24,6 +24,7 @@ internal static class Program
         TestLocalAvoidanceClamping();
         TestSoloSessionGuard();
         LocalizationTests.RunAll(Assert);
+        RuneIconTests.RunAll(Assert);
 
         Console.WriteLine("PASS: TownEconomyTests (" + _passed + " assertions passed)");
         return 0;

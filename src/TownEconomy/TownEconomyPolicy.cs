@@ -58,7 +58,7 @@ namespace TownEconomy
     // Pure managed catalog, validation, and policy rules. Zero IL2CPP/Unity dependencies so unit tests compile it standalone.
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.0-t085.1";
+        internal const string Version = "0.1.0-t088.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedMetadataSize = 31206504L;
