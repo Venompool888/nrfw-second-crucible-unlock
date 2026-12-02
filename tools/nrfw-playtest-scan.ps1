@@ -95,7 +95,11 @@ function Get-NrfwPlaytestDetails([string[]]$LogLines, [IO.FileInfo]$File) {
 
 function Invoke-NrfwPlaytestTicketCheck([string]$Log, [string]$Line) {
     $parameters = @{ Log = $Log; Offline = $true }
-    if ($Line -eq 'excavation') { $parameters.Ref = 'excavation' }
+    if ($Line -eq 'excavation') {
+        $repo = Split-Path -Parent $PSScriptRoot
+        $local = Invoke-NrfwGitLines $repo @('rev-parse', '--verify', '--quiet', 'refs/heads/excavation^{commit}') -Optional
+        $parameters.Ref = if ($local) { 'excavation' } else { 'origin/excavation' }
+    }
     try { (& (Join-Path $PSScriptRoot 'playtest-ticket-check.ps1') @parameters) -join [Environment]::NewLine }
     catch { $_ | Out-String }
 }

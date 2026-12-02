@@ -154,6 +154,19 @@ try {
     $env:LOCALAPPDATA = Join-Path $fixture 'appdata'
     if ($seedReport -notmatch 'line=excavation source=seed updatedUtc=') { throw "FAIL: missing local cache uses bundled seed`n$seedReport" }
     Write-Output 'PASS: missing local cache uses seed snapshot'
+    RunFixtureGit @('update-ref', 'refs/remotes/origin/excavation', 'excavation')
+    RunFixtureGit @('checkout', '-qb', 'x/T-123-second', 'excavation')
+    Add-Content 'src/TestMod/TestMod.cs' '// Fixture second delivery'
+    RunFixtureGit @('commit', '-qam', 'T-123: second delivery')
+    RunFixtureGit @('checkout', '-q', 'excavation')
+    RunFixtureGit @('merge', '--no-ff', '-qm', 'Merge T-123: second delivery', 'x/T-123-second')
+    $second = RunFixtureGit @('rev-parse', '--short', 'HEAD')
+    Check 'stale-snapshot-first-delivery-is-partial' ($load + ($banner -f $merged) + ($legacyBanner -f $merged) + $play) @('T-123 \[PARTIAL\]', '构建早于工单最终合入的那一轮')
+    Check 'stale-snapshot-second-delivery-is-included' ($load + ($banner -f $second) + ($legacyBanner -f $merged) + $play) 'T-123 \[INCLUDED\]'
+    $defaultRef = & ./tools/playtest-ticket-check.ps1 -Offline -Line excavation -SnapshotDirectory $snapDir -Log $snapshotLog | Out-String
+    if ($defaultRef -notmatch 'T-123 \[PARTIAL\]') { throw "FAIL: default checker ref sees local trunk ahead of origin`n$defaultRef" }
+    Write-Output 'PASS: default ref sees local trunk ahead of origin'
+
     $cached = Get-Content -LiteralPath (Join-Path $snapDir 'excavation.json') -Raw | ConvertFrom-Json
     $ticket123 = $cached.tickets | Where-Object id -eq 'T-123'
     $ticket123.commits = @($ticket123.commits) + $publicOnlyMerge

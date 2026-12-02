@@ -98,22 +98,29 @@ function ConvertFrom-NrfwBoard([string[]]$Lines) {
 function Get-NrfwTicketBoard([string]$Repo, [string]$TrunkCommit) {
     if (-not $TrunkCommit) { return @{} }
     $text = Invoke-NrfwGitLines $Repo @('show', "${TrunkCommit}:docs/tickets/BOARD.md") -Optional
-    if (-not $text) { return @{} }
     $marker = $text -cmatch '^<!-- nrfw:github-board (public|excavation) -->$'
-    if (-not $marker) { return (ConvertFrom-NrfwBoard $text) }
-
-    $line = ($marker[0] -split ' ')[2]
-    $board = @{}
-    $reachable = Get-NrfwFirstParentSet $Repo $TrunkCommit @{}
-    $legacy = $text -cmatch '^<!-- nrfw:legacy-board ([0-9a-f]{40}) -->$'
-    if ($legacy) {
-        $baseline = ($legacy[0] -split ' ')[2]
-        if ($reachable.Contains($baseline)) {
-            $old = Invoke-NrfwGitLines $Repo @('show', "${baseline}:docs/tickets/BOARD.md") -Optional
-            $board = ConvertFrom-NrfwBoard $old
+    $board = ConvertFrom-NrfwBoard $text
+    if ($marker) {
+        $line = ($marker[0] -split ' ')[2]
+        $reachable = Get-NrfwFirstParentSet $Repo $TrunkCommit @{}
+        $legacy = $text -cmatch '^<!-- nrfw:legacy-board ([0-9a-f]{40}) -->$'
+        if ($legacy) {
+            $baseline = ($legacy[0] -split ' ')[2]
+            if ($reachable.Contains($baseline)) {
+                $old = Invoke-NrfwGitLines $Repo @('show', "${baseline}:docs/tickets/BOARD.md") -Optional
+                $board = ConvertFrom-NrfwBoard $old
+            }
         }
     }
     . (Join-Path $PSScriptRoot 'NrfwTicketSnapshot.ps1')
+    # A stale snapshot or legacy table can omit a merge whose ticket branch is already gone.
+    $history = Get-NrfwTicketMergeHistory $Repo $TrunkCommit
+    foreach ($id in $history.Keys) {
+        if ($board[$id].category -notin 'merged', 'verified', 'shelved') {
+            $board[$id] = @{ category = 'merged'; section = '已合入' }
+        }
+    }
+    if (-not $marker) { return $board }
     $snapshot = Get-NrfwTicketSnapshot -Line $line
     foreach ($ticket in $snapshot.tickets) {
         # A later withdrawal leaves the original merge in first-parent history.
@@ -125,7 +132,7 @@ function Get-NrfwTicketBoard([string]$Repo, [string]$TrunkCommit) {
         if ($ticket.commits.Count) {
             $missing = @($ticket.commits | Where-Object { -not $reachable.Contains($_) })
             if ($missing.Count) { $board.Remove($ticket.id); continue }
-            $verified = $ticket.state -eq 'closed' -and '已验证' -in $ticket.labels
+            $verified = (Get-NrfwTicketStage $ticket) -eq '已验证'
             $board[$ticket.id] = if ($verified) { @{ category = 'verified'; section = '已验证' } }
                                  else { @{ category = 'merged'; section = '已合入' } }
         } elseif ($board[$ticket.id].category -notin 'merged', 'verified') {

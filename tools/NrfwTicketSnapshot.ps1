@@ -86,19 +86,46 @@ function Get-NrfwLegacyBoardDeliveries {
     }
 }
 
+function Get-NrfwTicketMergeHistory([string]$RepositoryDirectory, [string]$Ref) {
+    $history = @{}
+    $result = Invoke-NrfwSnapshotGit $RepositoryDirectory @('log', '--first-parent', '--merges', '--format=%H%x09%s', $Ref)
+    foreach ($row in $result.Output) {
+        $commit, $subject = $row -split "`t", 2
+        foreach ($id in ([regex]::Matches($subject, '\bT-\d{3,}\b').Value | Select-Object -Unique)) {
+            if (-not $history.ContainsKey($id)) { $history[$id] = [Collections.Generic.List[string]]::new() }
+            $history[$id].Add($commit)
+        }
+    }
+    return $history
+}
+
+function Get-NrfwTicketStage($Ticket) {
+    $stages = @($Ticket.labels | Where-Object { $_ -in '待审批','待做','进行中','待合入','待试玩验证','已验证','搁置','待核对' })
+    if ($stages.Count -ne 1 -or ($stages[0] -eq '已验证' -and $Ticket.state -ne 'closed')) { return '待核对' }
+    return $stages[0]
+}
+
 function Get-NrfwTicketSnapshot {
     param([Parameter(Mandatory)][ValidateSet('public','excavation')][string]$Line,
           [string]$SnapshotDirectory)
-    $explicit = -not [string]::IsNullOrWhiteSpace($SnapshotDirectory)
-    if (-not $explicit) { $SnapshotDirectory = Get-NrfwTicketSnapshotDirectory }
-    $path = Join-Path $SnapshotDirectory "$Line.json"
-    $source = if ($explicit) { 'directory' } else { 'cache' }
-    if (-not (Test-Path -LiteralPath $path) -and -not $explicit) {
-        $path = Join-Path $PSScriptRoot "ticket-snapshots/$Line.json"
-        $source = 'seed'
+    if (-not [string]::IsNullOrWhiteSpace($SnapshotDirectory)) {
+        return (Read-NrfwTicketSnapshot (Join-Path $SnapshotDirectory "$Line.json") $Line 'directory')
     }
-    if (-not (Test-Path -LiteralPath $path)) { throw "Ticket snapshot not found for line=$Line." }
-    $snapshot = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $paths = [ordered]@{
+        cache = Join-Path (Get-NrfwTicketSnapshotDirectory) "$Line.json"
+        seed = Join-Path $PSScriptRoot "ticket-snapshots/$Line.json"
+    }
+    foreach ($source in $paths.Keys) {
+        $path = $paths[$source]
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        try { return (Read-NrfwTicketSnapshot $path $Line $source) }
+        catch { Write-Warning "Could not read $source ticket snapshot for line=$Line; skipping it." }
+    }
+}
+
+function Read-NrfwTicketSnapshot([string]$Path, [string]$Line, [string]$Source) {
+    if (-not (Test-Path -LiteralPath $Path)) { throw "Ticket snapshot not found for line=$Line." }
+    $snapshot = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     if ($snapshot.schemaVersion -ne 1 -or $snapshot.line -cne $Line -or
         $null -eq $snapshot.tickets -or -not $snapshot.updatedUtc) {
         throw "Invalid ticket snapshot for line=$Line."
@@ -118,7 +145,7 @@ function Get-NrfwTicketSnapshot {
 function ConvertTo-NrfwTicketSnapshots {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Issues,
           [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$PullRequests,
-          [object[]]$DirectMerges=@(), [object[]]$KnownSnapshots=@())
+          [object[]]$DirectMerges=@(), [object[]]$KnownSnapshots=@(), [switch]$OmitTitle)
     $now = [DateTime]::UtcNow.ToString('o')
     foreach ($line in @('public','excavation')) {
         $base = if ($line -eq 'public') { 'main' } else { 'excavation' }
@@ -165,9 +192,13 @@ function ConvertTo-NrfwTicketSnapshots {
             if (-not $belongs -and $commits.Count -eq 0) { continue }
             # Never publish arbitrary labels or suspicious title content into local artifacts.
             $safeLabels = @($labels | Where-Object { $_ -match '^[\p{L}\p{N} :_./-]{1,80}$' -and $_ -notmatch '(?i)([A-Z]:[\\/]|\b7656119\d{10}\b)' })
-            $title = [string]$issue.title
-            if ($title -match '(?i)([A-Z]:[\\/]|\\\\|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b7656119\d{10}\b)' -or $title -match '[\r\n\x00-\x1f]') { $title = $id }
-            [pscustomobject][ordered]@{id=$id;issue=[long]$issue.number;title=$title;state=([string]$issue.state).ToLowerInvariant();labels=$safeLabels;commits=$commits}
+            $record = [ordered]@{id=$id;issue=[long]$issue.number;state=([string]$issue.state).ToLowerInvariant();labels=$safeLabels;commits=$commits}
+            if (-not $OmitTitle) {
+                $title = [string]$issue.title
+                if ($title -match '(?i)([A-Z]:[\\/]|\\\\|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b7656119\d{10}\b)' -or $title -match '[\r\n\x00-\x1f]') { $title = $id }
+                $record.title = $title
+            }
+            [pscustomobject]$record
         })
         [pscustomobject][ordered]@{schemaVersion=1;line=$line;updatedUtc=$now;tickets=@($tickets | Sort-Object id)}
     }

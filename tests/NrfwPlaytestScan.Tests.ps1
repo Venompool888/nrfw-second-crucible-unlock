@@ -270,6 +270,13 @@ untimed trailer
     foreach ($run in $queue | Where-Object id -ne $pubRun.id) { & $scan -Ack $run.id | Out-Null }
     Assert ((& $scan -Json).Trim() -eq '[]') 'acknowledged sessions are not requeued and empty queue is an array'
     Assert ((Get-ChildItem -LiteralPath "$state/done" -File).Count -eq 4) 'all acknowledged sessions kept in done'
+    FixtureGit @('update-ref', 'refs/remotes/origin/excavation', 'excavation')
+    FixtureGit @('branch', '-D', 'excavation') | Out-Null
+    $remoteHeader = $startup.Replace('2026-12-02 23:58:01.123', '2026-12-03 01:00:00.123')
+    Log "$dLogs/Logs/26-12-3_1-0-0.log" "$remoteHeader`n[01:00:05.000] [NRFW_World_Events_Director] [world-events] new Quantum simulation detected; session baselines reset" $afterMidnight.AddHours(1)
+    $remoteQueue = & $scan -Json -LinesConfig $config | ConvertFrom-Json -NoEnumerate
+    $remoteRun = $remoteQueue | Where-Object logPath -like '*26-12-3_1-0-0.log'
+    Assert ($remoteRun.playtestTicketCheck -match 'T-067 \[UNKNOWN\]' -and $remoteRun.playtestTicketCheck -match 'history \(origin/excavation\)') "scanner runs checker with only origin/excavation available`n$($remoteRun.playtestTicketCheck)"
     "PASS: $script:passed NRFW playtest assertions, 0 failed (temporary game directories)."
 } finally {
     $env:LOCALAPPDATA = $oldLocalAppData

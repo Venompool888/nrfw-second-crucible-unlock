@@ -41,6 +41,8 @@ if (-not $SnapshotDirectory) {
 # .NET paths do not follow Set-Location. Resolve using PowerShell's provider first.
 $SnapshotDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SnapshotDirectory)
 $SeedSnapshotDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SeedSnapshotDirectory)
+$bundledSeedDirectory = Join-Path $PSScriptRoot 'ticket-snapshots'
+$writingSeed = $SnapshotDirectory.TrimEnd([char[]]'\/') -eq $bundledSeedDirectory
 New-Item -ItemType Directory -Path $SnapshotDirectory -Force | Out-Null
 # Keep the lock file: deleting it after close races another process opening its inode.
 $lockPath = Join-Path $SnapshotDirectory '.sync.lock'
@@ -68,11 +70,12 @@ try {
     $knownSnapshots = @(
         foreach ($seedLine in @('public', 'excavation')) {
             if (Test-Path -LiteralPath (Join-Path $SeedSnapshotDirectory "$seedLine.json")) {
-                Get-NrfwTicketSnapshot -Line $seedLine -SnapshotDirectory $SeedSnapshotDirectory
+                try { Get-NrfwTicketSnapshot -Line $seedLine -SnapshotDirectory $SeedSnapshotDirectory }
+                catch { Write-Warning "Could not read seed ticket snapshot for line=$seedLine; skipping it." }
             }
         }
     )
-    $snapshots = @(ConvertTo-NrfwTicketSnapshots -Issues $issues -PullRequests $prs -DirectMerges $directMerges -KnownSnapshots $knownSnapshots)
+    $snapshots = @(ConvertTo-NrfwTicketSnapshots -Issues $issues -PullRequests $prs -DirectMerges $directMerges -KnownSnapshots $knownSnapshots -OmitTitle:$writingSeed)
     $selected = @($snapshots | Where-Object { $Line -eq 'all' -or $_.line -eq $Line })
     foreach ($snapshot in $selected) {
         $target = Join-Path $SnapshotDirectory ($snapshot.line + '.json')

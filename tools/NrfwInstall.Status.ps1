@@ -144,13 +144,14 @@ function Get-NrfwStatusColumn([string]$Line, $Lines) {
         try {
             . (Join-Path $PSScriptRoot 'NrfwTicketSnapshot.ps1')
             $ticketSnapshot = Get-NrfwTicketSnapshot -Line $Line
+            if (-not $ticketSnapshot) { throw '无可用工单快照' }
             $source = if ($ticketSnapshot.source -eq 'seed') { '仓库种子' } else { '本机缓存' }
             "工单快照：$source · $(([datetimeoffset]$ticketSnapshot.updatedUtc).UtcDateTime.ToString('u'))"
             if ($current.tickets.Count) {
                 foreach ($id in $current.tickets) {
                     $ticket = $ticketSnapshot.tickets | Where-Object id -eq $id | Select-Object -First 1
-                    $verified = $ticket.state -eq 'closed' -and '已验证' -in $ticket.labels
-                    "工单验收 $id：$(if ($verified) { '已验证' } else { '未确认' })"
+                    $stage = Get-NrfwTicketStage $ticket
+                    "工单验收 $id：$(if ($stage -in '已验证','待核对') { $stage } else { '未确认' })"
                 }
             } else { '工单验收：安装清单未列单号，按本线工单核对' }
         } catch { "工单验收：离线清单不可用（$($_.Exception.Message)）" }

@@ -31,10 +31,18 @@ try {
         throw 'An open historical ticket that loses its stage must be flagged.'
     }
     foreach($code in @('line-count','stage-count','verified-open','pr-base')){if($code -notin $result.findings.code){throw "Missing check: $code"}}
+    $board = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../docs/tickets/BOARD.md') -Encoding UTF8
+    $verifiedLink = [uri]::UnescapeDataString(($board | Where-Object { $_ -match '^\| 已验证 \|' }))
+    foreach ($stage in '待审批','待做','进行中','待合入','待试玩验证','搁置','待核对') {
+        if (-not $verifiedLink.Contains(('-label:"{0}"' -f $stage))) { throw "Verified board filter does not exclude conflicting stage: $stage" }
+    }
+    $ci = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../.github/workflows/ci.yml') -Raw
+    if ($ci -notmatch '(?m)^permissions:\r?\n  contents: read\r?$') { throw 'CI should grant only read access to contents by default.' }
+    if ($ci -notmatch '(?m)^      - uses: actions/checkout@v\d+\r?\n        with:\r?\n          persist-credentials: false\r?$') { throw 'CI checkout should not persist credentials.' }
     # The invalid fixture is expected to exit 1. GitHub's pwsh wrapper propagates
     # LASTEXITCODE after the script returns, so clear it only after all assertions pass.
     $global:LASTEXITCODE = 0
-    Write-Output 'PASS: ticket metadata stages, lines, historical closure, auxiliary labels, PR target bases.'
+    Write-Output 'PASS: 17 ticket metadata, board and CI assertions.'
 } finally {
     $resolved=[IO.Path]::GetFullPath($testRoot)
     $allowed=[IO.Path]::GetFullPath($PSScriptRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar

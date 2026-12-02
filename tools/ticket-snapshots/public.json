@@ -6,7 +6,6 @@
     {
       "id": "T-001",
       "issue": 2,
-      "title": "T-001 恢复未放出的死灵起尸玩法（raiseMinion / revive / healMinions + 治疗宝典）",
       "state": "closed",
       "labels": [
         "feature",
@@ -23,7 +22,6 @@
     {
       "id": "T-002",
       "issue": 3,
-      "title": "T-002 采用 OriCoop 工作流（工单、分支、分层测试、PR）",
       "state": "closed",
       "labels": [
         "task",
@@ -39,7 +37,6 @@
     {
       "id": "T-003",
       "issue": 4,
-      "title": "T-003 起尸系统在原版里没有注册，起尸无法运行",
       "state": "closed",
       "labels": [
         "bug",
@@ -55,7 +52,6 @@
     {
       "id": "T-004",
       "issue": 5,
-      "title": "T-004 治疗宝典镶不上死灵符文",
       "state": "closed",
       "labels": [
         "bug",
@@ -71,7 +67,6 @@
     {
       "id": "T-005",
       "issue": 6,
-      "title": "T-005 召唤出的随从没有颜色区别",
       "state": "closed",
       "labels": [
         "bug",
@@ -87,7 +82,6 @@
     {
       "id": "T-006",
       "issue": 7,
-      "title": "T-006 随从与玩家互相误伤（联机玩家之间的友伤保持不变）",
       "state": "closed",
       "labels": [
         "bug",
@@ -103,7 +97,6 @@
     {
       "id": "T-007",
       "issue": 8,
-      "title": "T-007 随从跟着传送后血量回满",
       "state": "closed",
       "labels": [
         "bug",
@@ -119,7 +112,6 @@
     {
       "id": "T-008",
       "issue": 9,
-      "title": "T-008 随从在场时限",
       "state": "closed",
       "labels": [
         "feature",
@@ -135,7 +127,6 @@
     {
       "id": "T-009",
       "issue": 12,
-      "title": "T-009 随从传回距离拉远到 3 倍",
       "state": "closed",
       "labels": [
         "feature",
@@ -151,7 +142,6 @@
     {
       "id": "T-010",
       "issue": 13,
-      "title": "T-010 起尸召出的随从改成沃里克",
       "state": "closed",
       "labels": [
         "feature",
@@ -167,7 +157,6 @@
     {
       "id": "T-011",
       "issue": 15,
-      "title": "T-011 0.13.1 战斗中崩溃：寻路实体缺导航组件",
       "state": "closed",
       "labels": [
         "bug",
@@ -183,7 +172,6 @@
     {
       "id": "T-012",
       "issue": 16,
-      "title": "T-012 发表情「怒吼」时让召出的沃里克放插剑震波",
       "state": "closed",
       "labels": [
         "feature",
@@ -199,7 +187,6 @@
     {
       "id": "T-013",
       "issue": 17,
-      "title": "T-013 召唤物分档行为配置（别的 Boss 也能用，表情反应可按召唤物区分）",
       "state": "closed",
       "labels": [
         "feature",
@@ -215,7 +202,6 @@
     {
       "id": "T-014",
       "issue": 20,
-      "title": "T-014 通用表情 → 招式反应（任何召唤物、多种表情各有反应）",
       "state": "closed",
       "labels": [
         "feature",
@@ -232,7 +218,6 @@
     {
       "id": "T-015",
       "issue": 23,
-      "title": "T-015 自制 Boss 召唤符文（每枚召一种 Boss、带自己的图标）——首批沃里克、回声骑士",
       "state": "closed",
       "labels": [
         "feature",
@@ -248,7 +233,6 @@
     {
       "id": "T-016",
       "issue": 24,
-      "title": "T-016 Boss 召唤符文召出的随从在试炼场景不跟随玩家（只靠 20 米传回追上）",
       "state": "closed",
       "labels": [
         "bug",
@@ -264,7 +248,6 @@
     {
       "id": "T-017",
       "issue": 26,
-      "title": "T-017 随从幽魂外观重做（不积血、分层冷色、可配置）——第一阶段只改材质",
       "state": "closed",
       "labels": [
         "feature",
@@ -280,7 +263,6 @@
     {
       "id": "T-018",
       "issue": 27,
-      "title": "T-018 回声骑士召唤出场演出（玩家凶残之力起手 → 从天而降带 AOE → Taunt Short → 正常随从逻辑）",
       "state": "closed",
       "labels": [
         "feature",
@@ -296,7 +278,6 @@
     {
       "id": "T-019",
       "issue": 28,
-      "title": "T-019 统一工程基建与修复离线验证门禁（Solution、Directory.Build.props、verify-local.ps1、纯逻辑 CI、文档同步）",
       "state": "closed",
       "labels": [
         "task",
@@ -312,7 +293,6 @@
     {
       "id": "T-020",
       "issue": 29,
-      "title": "T-020 死灵核心架构拆分、会话状态收口与运行时加固（Necromancy 0.19.0）",
       "state": "open",
       "labels": [
         "task",
@@ -326,7 +306,6 @@
     {
       "id": "T-021",
       "issue": 33,
-      "title": "T-021 性能优化与实时管线诊断插件（NRFWPerformance：去卡顿、线程解锁、无损级渲染调优与 F9/F10 实时对比）",
       "state": "closed",
       "labels": [
         "feature",
@@ -341,7 +320,6 @@
     {
       "id": "T-022",
       "issue": 37,
-      "title": "T-022 Boss 随从跟随的收尾：IDLE-FOLLOW 距离按编队算，减少兜底传送",
       "state": "open",
       "labels": [
         "bug",
@@ -355,7 +333,6 @@
     {
       "id": "T-023",
       "issue": 38,
-      "title": "T-023 死灵法典副手装备（套用治疗宝典模组与动作、自带沃里克/回声骑士符文、自定义图标与召唤抬手动作）",
       "state": "closed",
       "labels": [
         "feature",
@@ -371,7 +348,6 @@
     {
       "id": "T-024",
       "issue": 40,
-      "title": "T-024: 全部 Boss 召唤符文 + 每个 Boss 的默认表情反应",
       "state": "closed",
       "labels": [
         "feature",
@@ -387,7 +363,6 @@
     {
       "id": "T-025",
       "issue": 42,
-      "title": "T-025 Boss runes sold at the enchanter, socketable into any non-shield weapon",
       "state": "closed",
       "labels": [
         "feature",
@@ -401,7 +376,6 @@
     {
       "id": "T-026",
       "issue": 44,
-      "title": "T-026 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON）",
       "state": "open",
       "labels": [
         "feature",
@@ -414,7 +388,6 @@
     {
       "id": "T-027",
       "issue": 47,
-      "title": "T-027 背誓人完整化补完与第四试炼直通入口",
       "state": "closed",
       "labels": [
         "feature",
@@ -429,7 +402,6 @@
     {
       "id": "T-028",
       "issue": 46,
-      "title": "T-028 Boss 随从出场演出从没暂停过 AI：AiControllerComponent 在控制器实体上，不在随从本体上",
       "state": "closed",
       "labels": [
         "bug",
@@ -445,7 +417,6 @@
     {
       "id": "T-029",
       "issue": 50,
-      "title": "T-029 恢复死灵起尸与普通召唤的左手抬手动作",
       "state": "closed",
       "labels": [
         "bug",
@@ -461,7 +432,6 @@
     {
       "id": "T-030",
       "issue": 51,
-      "title": "T-030 第四试炼背誓人奖励房宝箱掉落死灵法典（预镶沃里克、回声骑士符文）",
       "state": "closed",
       "labels": [
         "feature",
@@ -477,7 +447,6 @@
     {
       "id": "T-031",
       "issue": 54,
-      "title": "T-031 修复在场随从短暂失去幽魂外观",
       "state": "closed",
       "labels": [
         "bug",
@@ -493,7 +462,6 @@
     {
       "id": "T-032",
       "issue": 56,
-      "title": "T-032 联机同步：在线世界安全模式（双方都装同版本时不失步），第一轮",
       "state": "closed",
       "labels": [
         "feature",
@@ -510,7 +478,6 @@
     {
       "id": "T-033",
       "issue": 57,
-      "title": "T-033 背誓人盾砸地的地面图案淡出后仍会周期扣血",
       "state": "closed",
       "labels": [
         "bug",
@@ -526,7 +493,6 @@
     {
       "id": "T-034",
       "issue": 61,
-      "title": "T-034 PR #55 合测版在启动视图预编译期间退出",
       "state": "closed",
       "labels": [
         "bug",
@@ -541,7 +507,6 @@
     {
       "id": "T-035",
       "issue": 62,
-      "title": "T-035 修复随从召出后先出现在地面下",
       "state": "closed",
       "labels": [
         "bug",
@@ -557,7 +522,6 @@
     {
       "id": "T-036",
       "issue": 63,
-      "title": "T-036 原版起尸随从换区域后不走路（导航网格不重绑，只靠传送追上）",
       "state": "closed",
       "labels": [
         "bug",
@@ -573,7 +537,6 @@
     {
       "id": "T-037",
       "issue": 65,
-      "title": "T-037 部分起尸随从会沉到地面以下约 2 米（伪者先驱·大剑）",
       "state": "closed",
       "labels": [
         "bug",
@@ -589,7 +552,6 @@
     {
       "id": "T-038",
       "issue": 66,
-      "title": "T-038 第三试炼恢复敌人全面修复：去重换双匕首审判者、补正衣装/词条/反应/空SoundHost与巨锤喷火特效",
       "state": "closed",
       "labels": [
         "待试玩验证",
@@ -602,7 +564,6 @@
     {
       "id": "T-039",
       "issue": 68,
-      "title": "T-039: 修复第三试炼视图注册 set_ViewConfigsRef(null) 空引用导致无法割血进入",
       "state": "closed",
       "labels": [
         "bug",
@@ -617,7 +578,6 @@
     {
       "id": "T-040",
       "issue": 72,
-      "title": "T-040: 第三试炼改版为 7 房双怪搭配并新增 4 种未放出敌人（共 14 种）",
       "state": "closed",
       "labels": [
         "feature",
@@ -632,7 +592,6 @@
     {
       "id": "T-041",
       "issue": 74,
-      "title": "T-041: 修复第三试炼恢复敌人实战缺陷（双匕首0伤、法杖弹幕崩游与AI错位、动作级弹反视图缺失）",
       "state": "open",
       "labels": [
         "bug",
@@ -645,7 +604,6 @@
     {
       "id": "T-042",
       "issue": 75,
-      "title": "T-042: 有玩家在试炼中时献祭另一座雕像，游戏闪退（Impossible shuffle）；加玩家限制",
       "state": "open",
       "labels": [
         "bug",
@@ -660,7 +618,6 @@
     {
       "id": "T-043",
       "issue": 76,
-      "title": "T-043: 在线世界里第三、第四试炼的雕像无法献祭",
       "state": "open",
       "labels": [
         "bug",
@@ -675,7 +632,6 @@
     {
       "id": "T-048",
       "issue": 81,
-      "title": "T-048: 联机第二试炼第 6 层刷成瘟疫达拉克，击杀后因异常过多闪退",
       "state": "closed",
       "labels": [
         "bug",
@@ -691,7 +647,6 @@
     {
       "id": "T-062",
       "issue": 96,
-      "title": "T-062: 第三试炼第 2 房法杖审判者（inquisitor_staff）火球生成后原地不动",
       "state": "open",
       "labels": [
         "bug",
@@ -704,7 +659,6 @@
     {
       "id": "T-063",
       "issue": 97,
-      "title": "T-063: 第三试炼第 4 房大剑守卫（keeper_greatsword）预制体重复注册动作视图 scissorAttack / thrust",
       "state": "open",
       "labels": [
         "bug",
@@ -717,7 +671,6 @@
     {
       "id": "T-064",
       "issue": 98,
-      "title": "T-064: 死灵法典（tomeOfHealingView）重复注册 raiseMinionView 动作视图导致 ArgumentException 刷屏",
       "state": "open",
       "labels": [
         "bug",
@@ -731,7 +684,6 @@
     {
       "id": "T-065",
       "issue": 99,
-      "title": "T-065: 随从助战传送（ASSIST-TELEPORT）偶发落入下层深坑（dy=17m）且二次传送未生效",
       "state": "open",
       "labels": [
         "bug",
@@ -745,7 +697,6 @@
     {
       "id": "T-066",
       "issue": 102,
-      "title": "T-066 统一安装流水线：两份游戏各装一条线、整套安装、状态文件、并发保护、一条命令看两边装的是什么",
       "state": "open",
       "labels": [
         "task",
@@ -761,7 +712,6 @@
     {
       "id": "T-067",
       "issue": 103,
-      "title": "T-067: 构建标识统一：全部插件启动横幅打印线/分支/提交/脏标记；混装告警；修 playtest-ticket-check",
       "state": "open",
       "labels": [
         "task",
@@ -777,7 +727,6 @@
     {
       "id": "T-068",
       "issue": 104,
-      "title": "T-068 挖掘模式：挖掘副本整体离线、使用独立存档，不满足条件时叠加插件全部停用",
       "state": "open",
       "labels": [
         "feature",
@@ -793,7 +742,6 @@
     {
       "id": "T-069",
       "issue": 107,
-      "title": "T-069 两条线完全独立 + 流程规则重建 + AI 协作框架（AGENTS）",
       "state": "closed",
       "labels": [
         "task",
@@ -809,7 +757,6 @@
     {
       "id": "T-070",
       "issue": 108,
-      "title": "T-070 游戏内版本角标：公开线常驻显示「NRFW 公开版 版本 · 提交」",
       "state": "open",
       "labels": [
         "feature",
@@ -824,7 +771,6 @@
     {
       "id": "T-071",
       "issue": 109,
-      "title": "T-071 试玩后自动核对日志：游戏关闭后发现新会话、核对待验证工单、出报告、通知维护者",
       "state": "open",
       "labels": [
         "task",
@@ -840,7 +786,6 @@
     {
       "id": "T-075",
       "issue": 121,
-      "title": "T-075: 安装可追溯：固定安装报告、状态页分支树、工单依赖",
       "state": "closed",
       "labels": [
         "task",
@@ -856,7 +801,6 @@
     {
       "id": "T-076",
       "issue": 122,
-      "title": "T-076 死灵随从召唤地底升起过渡（反转试炼下沉曲线 + 地面融池特效）",
       "state": "open",
       "labels": [
         "feature",
@@ -872,7 +816,6 @@
     {
       "id": "T-077",
       "issue": 125,
-      "title": "T-077 第三试炼法杖审判者放法术卡死后闪退（法术投射物原型缺失）",
       "state": "open",
       "labels": [
         "bug",
@@ -885,7 +828,6 @@
     {
       "id": "T-078",
       "issue": 126,
-      "title": "T-078: GitHub 驱动的双线工单看板与离线试玩清单",
       "state": "open",
       "labels": [
         "task",

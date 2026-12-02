@@ -357,7 +357,7 @@ try {
     # The status script draws the tree without a lines config (install markers skipped).
     $tools = Join-Path $repo 'tools'
     [IO.Directory]::CreateDirectory($tools) | Out-Null
-    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/nrfw-status.ps1" -Destination $tools
+    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/NrfwTicketSnapshot.ps1", "$sourceTools/nrfw-status.ps1" -Destination $tools
     $cli = (& "$tools/nrfw-status.ps1" -Tree -LinesConfig (Join-Path $root 'missing.json') 3>$null) -join "`n"
     Assert ($cli -match '公开线 public · 主干 main' -and $cli -match '挖掘线 excavation · 主干 excavation' -and $cli -match 'combo/public-20261203-1') 'nrfw-status -Tree without config'
     $cli = (& "$tools/nrfw-status.ps1" -Tree -Line excavation -All -LinesConfig (Join-Path $root 'missing.json') 3>$null) -join "`n"
@@ -379,6 +379,17 @@ try {
     Put "$repo/docs/tickets/BOARD.md" "<!-- nrfw:github-board public -->`n<!-- nrfw:legacy-board $oldBoardTip -->"
     $before = Commit 'Switch to GitHub board'
     $delivery = Commit 'T-130: squashed delivery'
+    Ticket 'T-131' 'T-132'
+    $preMerge = Commit 'T-131: needs T-132'
+    G @('switch', '-qc', 't/T-132-deleted') | Out-Null
+    Put "$repo/dependency.txt" 'fixture'
+    $null = Commit 'T-132: dependency work'
+    G @('switch', '-q', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'Merge T-132', 't/T-132-deleted') | Out-Null
+    G @('branch', '-d', 't/T-132-deleted') | Out-Null
+    $postMerge = @(G @('rev-parse', 'HEAD'))[0]
+    Put "$repo/docs/tickets/BOARD.md" $board
+    $legacyBoardCommit = Commit 'Legacy board with no T-132 row'
     $previousLocalData = $env:LOCALAPPDATA
     try {
         $env:LOCALAPPDATA = Join-Path $root 'fixture-local-data'
@@ -393,6 +404,16 @@ try {
         Assert ($later['T-130'].category -eq 'verified') 'offline snapshot with reachable local delivery'
         $dependency = @(Test-NrfwDependencies @('T-131') @{ 'T-131'=@('T-108') } $later $later @{ 'T-108'='full' } @{ 'T-108'=$true })
         Assert ($later['T-108'].category -eq 'shelved' -and -not $dependency[0].satisfied) 'withdrawn delivery stays shelved even when its original merge is reachable'
+        $post = @(Get-NrfwDependencyChecks $repo $postMerge @{} @('T-131') $postMerge)
+        Assert ($post[0].satisfied -and $post[0].how -eq 'trunk-merged') 'same-line merge satisfies a dependency absent from the snapshot after its branch is deleted'
+        $pre = @(Get-NrfwDependencyChecks $repo $postMerge @{} @('T-131') $preMerge)
+        Assert (-not $pre[0].satisfied -and $pre[0].how -eq 'not-synced') 'deleted dependency branch still requires synchronizing past its merge'
+        $cachePath = "$env:LOCALAPPDATA/NRFW/ticket-snapshots/public.json"
+        Put $cachePath '{broken'
+        $post = @(Get-NrfwDependencyChecks $repo $postMerge @{} @('T-131') $postMerge 3>$null)
+        Assert ($post[0].satisfied) 'unreadable cache does not prevent checking dependencies from history'
+        $legacy = @(Get-NrfwDependencyChecks $repo $legacyBoardCommit @{} @('T-131') $legacyBoardCommit)
+        Assert ($legacy[0].satisfied -and $legacy[0].how -eq 'trunk-merged') 'history also covers a missing dependency on a line still using the old board'
     } finally { $env:LOCALAPPDATA = $previousLocalData }
 
     "PASS: $script:passed NRFW tree/report assertions, 0 failed (temporary git repository)."

@@ -72,7 +72,11 @@ if ($Line -notin 'public', 'excavation') { throw "Line must be public or excavat
 if ($refLine -and $refLine -ne $Line) { throw "Ref $Ref does not belong to line $Line." }
 if (-not $refWasSpecified) {
     $trunk = if ($Line -eq 'public') { 'main' } else { 'excavation' }
-    $Ref = if ((Invoke-Git @('show-ref', '--verify', '--quiet', "refs/remotes/origin/$trunk") -ExitCode) -eq 0) { "origin/$trunk" } else { $trunk }
+    $Ref = $trunk
+    if ((Invoke-Git @('show-ref', '--verify', '--quiet', "refs/remotes/origin/$trunk") -ExitCode) -eq 0 -and
+        (Invoke-Git @('merge-base', '--is-ancestor', "refs/remotes/origin/$trunk", "refs/heads/$trunk") -ExitCode) -ne 0) {
+        $Ref = "origin/$trunk"
+    }
 } else {
     $resolvedRef = Invoke-Git @('rev-parse', '--verify', '--quiet', "$Ref^{commit}")
     if (-not $resolvedRef) { throw "Ref '$Ref' does not exist as a commit." }
@@ -162,18 +166,12 @@ try {
     $snapshotArgs = @{ Line = $Line }
     if ($SnapshotDirectory) { $snapshotArgs.SnapshotDirectory = $SnapshotDirectory }
     $snapshot = Get-NrfwTicketSnapshot @snapshotArgs
-    if (-not $snapshot -or $snapshot.schemaVersion -lt 1 -or $snapshot.line -ne $Line -or $null -eq $snapshot.tickets) {
-        throw "Invalid $Line ticket snapshot."
-    }
+    if (-not $snapshot) { throw "Ticket snapshot not found for line=$Line." }
 } catch {
     if ($refreshError) { throw "Ticket snapshot unavailable after refresh failure: $refreshError; $($_.Exception.Message)" }
     throw
 }
-$snapshotOrigin = 'directory: ' + $SnapshotDirectory
-if (-not $SnapshotDirectory) {
-    $snapshotCache = Join-Path (Get-NrfwTicketSnapshotDirectory) "$Line.json"
-    $snapshotOrigin = if (Test-Path -LiteralPath $snapshotCache) { 'cache' } else { 'seed' }
-}
+$snapshotOrigin = if ($snapshot.source -eq 'directory') { 'directory: ' + $SnapshotDirectory } else { $snapshot.source }
 $snapshotUpdated = if ($snapshot.updatedUtc -is [datetime]) { $snapshot.updatedUtc.ToUniversalTime().ToString('o') } else { [string]$snapshot.updatedUtc }
 $tickets = @()
 $ticketById = @{}
@@ -190,7 +188,7 @@ foreach ($it in $snapshot.tickets) {
     }
 }
 # A ticket can reach the ref in several merges, including a later version bump or a shared merge.
-$refMerges = @(Invoke-Git @('log', $Ref, '--first-parent', '--merges', '--format=%H%x09%s'))
+$refMerges = Get-NrfwTicketMergeHistory $repo $Ref
 $snapshotMergeMissing = @{}
 function Find-MergeCommits([string]$Id) {
     $found = New-Object System.Collections.Generic.List[string]
@@ -200,11 +198,8 @@ function Find-MergeCommits([string]$Id) {
         if (-not $found.Contains($resolved)) { $found.Add($resolved) }
     }
     if ($snapshotMergeMissing[$Id]) { return @() }
-    if (-not $found.Count) {
-        foreach ($l in $refMerges) {
-            $parts = $l -split "`t", 2
-            if ($parts.Count -eq 2 -and $parts[1] -match ('^Merge\b[^:]*\b' + [regex]::Escape($Id) + '\b') -and -not $found.Contains($parts[0])) { $found.Add($parts[0]) }
-        }
+    foreach ($merge in $refMerges[$Id]) {
+        if (-not $found.Contains($merge)) { $found.Add($merge) }
     }
     return $found
 }

@@ -6,7 +6,6 @@
     {
       "id": "T-044",
       "issue": 78,
-      "title": "T-044: 官方越肩第三人称视角插件（NRFWThirdPerson）",
       "state": "open",
       "labels": [
         "feature",
@@ -21,7 +20,6 @@
     {
       "id": "T-045",
       "issue": 80,
-      "title": "T-045: 世界系统补完插件（低语台多级升级 + 隐藏物品图鉴，NRFWWorldExtras）",
       "state": "open",
       "labels": [
         "feature",
@@ -36,7 +34,6 @@
     {
       "id": "T-046",
       "issue": 79,
-      "title": "T-046: 潜行刺客流派插件（隐身系统 + 幽灵术 + 贴墙潜行/听觉联防 + 全武器弹反处决，NRFWStealth）",
       "state": "open",
       "labels": [
         "feature",
@@ -51,7 +48,6 @@
     {
       "id": "T-047",
       "issue": 77,
-      "title": "T-047: 未放出装备、战盾符文与流血体系扩展插件（NRFWArsenal）",
       "state": "open",
       "labels": [
         "feature",
@@ -66,7 +62,6 @@
     {
       "id": "T-049",
       "issue": 85,
-      "title": "T-049: 三大未实装武器大类复原插件（双节棍 / 双手重弩 / 太刀，NRFWWeapons）",
       "state": "open",
       "labels": [
         "feature",
@@ -81,7 +76,6 @@
     {
       "id": "T-050",
       "issue": 83,
-      "title": "T-050: 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 守誓者 3-Boss 协同战 + 第五试炼 BossHorde）",
       "state": "open",
       "labels": [
         "feature",
@@ -96,7 +90,6 @@
     {
       "id": "T-051",
       "issue": 86,
-      "title": "T-051: 官方硬核生存模式插件（NRFWSurvival）",
       "state": "open",
       "labels": [
         "feature",
@@ -111,7 +104,6 @@
     {
       "id": "T-052",
       "issue": 84,
-      "title": "T-052: 家园种田系统复原插件（NRFWFarming）",
       "state": "open",
       "labels": [
         "feature",
@@ -126,7 +118,6 @@
     {
       "id": "T-053",
       "issue": 87,
-      "title": "T-053: 官方 PvP 决斗、圣城绞刑架 FFA 与回合制竞技场复原插件（NRFWPvpArena）",
       "state": "open",
       "labels": [
         "feature",
@@ -141,7 +132,6 @@
     {
       "id": "T-054",
       "issue": 88,
-      "title": "T-054: 佣兵随行、VIP 护送、宠物领路与怪群互殴插件（NRFWAllies）",
       "state": "open",
       "labels": [
         "feature",
@@ -156,7 +146,6 @@
     {
       "id": "T-055",
       "issue": 90,
-      "title": "T-055: 大世界 Boss 无限重战与删减 Boss 招式/处决恢复插件（NRFWBossRematch）",
       "state": "open",
       "labels": [
         "feature",
@@ -171,7 +160,6 @@
     {
       "id": "T-056",
       "issue": 89,
-      "title": "T-056: 官方录片拍照、隐藏景点漫游、训练木桩与复活刷怪器插件（NRFWSandboxTools）",
       "state": "open",
       "labels": [
         "feature",
@@ -186,7 +174,6 @@
     {
       "id": "T-057",
       "issue": 91,
-      "title": "T-057: 城镇高阶商人 L4–L6、未用金色独特词条、8 高阶指环与 ORCA 避障插件（NRFWTownEconomy）",
       "state": "open",
       "labels": [
         "feature",
@@ -201,7 +188,6 @@
     {
       "id": "T-058",
       "issue": 92,
-      "title": "T-058: 职业与特质系统自研后端复原插件（NRFWClasses）",
       "state": "open",
       "labels": [
         "feature",
@@ -216,7 +202,6 @@
     {
       "id": "T-059",
       "issue": 95,
-      "title": "T-059: 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完插件（NRFWExotics）",
       "state": "open",
       "labels": [
         "feature",
@@ -231,7 +216,6 @@
     {
       "id": "T-060",
       "issue": 94,
-      "title": "T-060: 世界导演插件（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关，NRFWWorldEvents）",
       "state": "open",
       "labels": [
         "feature",
@@ -246,7 +230,6 @@
     {
       "id": "T-061",
       "issue": 93,
-      "title": "T-061: 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem 插件（NRFWBountiesWillem）",
       "state": "open",
       "labels": [
         "feature",
@@ -261,7 +244,6 @@
     {
       "id": "T-068",
       "issue": 104,
-      "title": "T-068 挖掘模式：挖掘副本整体离线、使用独立存档，不满足条件时叠加插件全部停用",
       "state": "open",
       "labels": [
         "feature",
@@ -277,7 +259,6 @@
     {
       "id": "T-069",
       "issue": 107,
-      "title": "T-069 两条线完全独立 + 流程规则重建 + AI 协作框架（AGENTS）",
       "state": "closed",
       "labels": [
         "task",
@@ -293,7 +274,6 @@
     {
       "id": "T-072",
       "issue": 116,
-      "title": "T-072: 守誓者三人议会协同 Boss 战实机遭遇（Keepers, BossBattleType=110）",
       "state": "open",
       "labels": [
         "feature",
@@ -306,7 +286,6 @@
     {
       "id": "T-073",
       "issue": 117,
-      "title": "T-073: 公测 22928553 待深挖遗珠收尾补全（三档家园炼金台、最后 2 悬赏、官方预告片机位、卡斯珀互动、全 8 烟斗与圣诞老人彩蛋）",
       "state": "open",
       "labels": [
         "feature",
@@ -319,7 +298,6 @@
     {
       "id": "T-074",
       "issue": 118,
-      "title": "T-074: 挖掘副本进世界后被踢回主菜单（BuildArmaments 溢出导致内容校验失败）+ 主菜单没有角标",
       "state": "open",
       "labels": [
         "bug",
@@ -332,7 +310,6 @@
     {
       "id": "T-079",
       "issue": 127,
-      "title": "T-079: 挖掘线看板接入 GitHub 工单实时状态",
       "state": "open",
       "labels": [
         "task",

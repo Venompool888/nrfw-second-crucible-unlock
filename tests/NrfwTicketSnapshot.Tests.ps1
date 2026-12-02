@@ -1,7 +1,11 @@
 ﻿# Standalone regression suite; no network, game files, or real logs.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../tools/NrfwTicketSnapshot.ps1')
-function Assert-Snapshot($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+$script:passed = 0
+function Assert-Snapshot($Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+    $script:passed++
+}
 function New-TestIssue($Number, $Id, $Line='excavation') {
     [pscustomobject]@{number=$Number;title="$Id test";state='closed';labels=@([pscustomobject]@{name="line:$Line"},[pscustomobject]@{name='待试玩验证'},[pscustomobject]@{name='custom-label'})}
 }
@@ -145,7 +149,44 @@ try {
     $global:nrfwSnapshotTestMode='empty'
     & (Join-Path $PSScriptRoot '../tools/sync-ticket-snapshot.ps1') -SnapshotDirectory $root -SeedSnapshotDirectory $emptySeeds | Out-Null
     Assert-Snapshot (@((Get-NrfwTicketSnapshot -Line public -SnapshotDirectory $root).tickets).Count -eq 0) 'Successful empty download did not replace cache.'
-    Write-Output 'PASS: ticket snapshot association, pagination, offline read, empty response, failure retention.'
+    # Use fixture tools/cache so neither the real seed nor the user's cache is written.
+    $fixtureTools = Join-Path $root 'tools'
+    $fixtureSeeds = Join-Path $fixtureTools 'ticket-snapshots'
+    New-Item -ItemType Directory -Path $fixtureSeeds -Force | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot '../tools/NrfwTicketSnapshot.ps1'), (Join-Path $PSScriptRoot '../tools/sync-ticket-snapshot.ps1') -Destination $fixtureTools
+    Copy-Item (Join-Path $root 'public.json') -Destination $fixtureSeeds
+    . (Join-Path $fixtureTools 'NrfwTicketSnapshot.ps1')
+    $oldLocalData = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = Join-Path $root 'appdata'
+        $cacheDirectory = Get-NrfwTicketSnapshotDirectory
+        New-Item -ItemType Directory -Path $cacheDirectory -Force | Out-Null
+        $cachePath = Join-Path $cacheDirectory 'public.json'
+        foreach ($badCache in @('', '{broken')) {
+            [IO.File]::WriteAllText($cachePath, $badCache)
+            $fallback = @(Get-NrfwTicketSnapshot -Line public 3>&1)
+            Assert-Snapshot ($fallback[0] -is [Management.Automation.WarningRecord] -and $fallback[-1].source -eq 'seed') 'Empty or broken cache must warn and use the bundled seed.'
+        }
+        $seedPath = Join-Path $fixtureSeeds 'public.json'
+        Set-Content -LiteralPath $seedPath -Value '{broken'
+        $fallback = @(Get-NrfwTicketSnapshot -Line public 3>&1)
+        Assert-Snapshot ($fallback.Count -eq 2 -and @($fallback | Where-Object { $_ -is [Management.Automation.WarningRecord] }).Count -eq 2) 'Broken cache and seed must warn and continue without a snapshot.'
+
+        $global:nrfwSnapshotTestMode = 'pages'
+        $sync = Join-Path $fixtureTools 'sync-ticket-snapshot.ps1'
+        & $sync -Line public 3>$null | Out-Null
+        & $sync -Line public -SnapshotDirectory $fixtureSeeds 3>$null | Out-Null
+        $local = Get-NrfwTicketSnapshot -Line public
+        Assert-Snapshot ($local.source -eq 'cache' -and $local.tickets[0].title -eq 'T-001 test') 'Local refresh keeps the title.'
+        $seed = Get-NrfwTicketSnapshot -Line public -SnapshotDirectory $fixtureSeeds
+        Assert-Snapshot ($seed.tickets.Count -eq 100 -and -not ($seed.tickets | Where-Object { $_.PSObject.Properties['title'] })) 'Seed refresh must write no title fields.'
+    } finally { $env:LOCALAPPDATA = $oldLocalData }
+    foreach ($line in 'public', 'excavation') {
+        $seedFile = Join-Path $PSScriptRoot "../tools/ticket-snapshots/$line.json"
+        $bundled = Get-Content -LiteralPath $seedFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        Assert-Snapshot (-not ($bundled.tickets | Where-Object { $_.PSObject.Properties['title'] })) "Checked-in $line seed still stores titles."
+    }
+    Write-Output "PASS: $script:passed ticket snapshot assertions."
 } finally {
     $resolvedRoot = [IO.Path]::GetFullPath($root)
     $allowedRoot = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar

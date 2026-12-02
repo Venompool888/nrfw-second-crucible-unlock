@@ -231,6 +231,23 @@ try {
     Fixture "$public/Mods/DemoCore.dll" DemoCore '' '' '0.9.0' 'false' 'unknown' 'NRFW research'
     Fixture "$public/Mods/RenamedBowgun.dll" RenamedBowgun '' '' '0.3.3' 'false' 'unknown' 'NRFW research'
     Fixture "$public/Mods/NRFWTrainer.dll" NRFWTrainer '' '' '1.0.0' 'false' 'unknown' 'nrfwmods'
+    # Check actual status output against three ticket stages, including contradictory closure.
+    $stageGame = Join-Path $root 'stage-fixture'
+    $stageLines = @{ public = @{ gameRoot = $stageGame } }
+    Put "$stageGame/Mods/NRFW-INSTALLED.json" (@{ line='public'; current=@{ installedUtc='2026-12-02T00:00:00Z'; tickets=@('T-901','T-902','T-903') } } | ConvertTo-Json -Depth 5)
+    $stagePath = "$env:LOCALAPPDATA/NRFW/ticket-snapshots/public.json"
+    $stageTickets = @(
+        @{ id='T-901'; issue=901; state='closed'; labels=@('已验证','待试玩验证'); commits=@() },
+        @{ id='T-902'; issue=902; state='closed'; labels=@('已验证','待决定'); commits=@() },
+        @{ id='T-903'; issue=903; state='closed'; labels=@('待决定'); commits=@() }
+    )
+    Put $stagePath (@{ schemaVersion=1; line='public'; updatedUtc='2026-12-02T00:00:00Z'; tickets=$stageTickets } | ConvertTo-Json -Depth 5)
+    $stages = (Get-NrfwStatusColumn public $stageLines) -join "`n"
+    Assert ($stages -match '工单验收 T-901：待核对') 'closed ticket with conflicting stages requires reconciliation'
+    Assert ($stages -match '工单验收 T-902：已验证') 'auxiliary labels do not conflict with a unique stage'
+    Assert ($stages -match '工单验收 T-903：待核对') 'closed ticket without a stage requires reconciliation'
+    Remove-Item -LiteralPath $stagePath
+
     $baselineStatus = & $status | Out-String
     $baselineText = (@($baselineStatus) -join "`n")
 Assert ($baselineText -match 'Extra NRFW DLLs:(?:[^\n]|\n    )*?NRFWEchoCombo\.dll' -and $baselineText -notmatch 'NRFWTrainer\.dll') 'status sees legacy NRFW but not third-party NRFWTrainer'
