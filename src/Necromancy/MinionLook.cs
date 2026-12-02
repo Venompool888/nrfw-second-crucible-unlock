@@ -291,7 +291,7 @@ namespace Necromancy
                     if (written != null) written[property.ToString()] = FormattableString.Invariant($"{property}={value}");
                 }
             }
-            catch (Exception e) { Error("look apply", e); return false; }
+            catch (Exception e) { VisualError("look apply", e); return false; }
         }
 
         // Only active hierarchy children define the current model. Native m_renderers can retain
@@ -374,7 +374,7 @@ namespace Necromancy
                 state.ModelTracker.ApplyIfNeeded(model, refreshDue,
                     () => ApplyLook(component, refresh: true, renderers, stockSet, model));
             }
-            catch (Exception e) { Error("look model repair", e); }
+            catch (Exception e) { VisualError("look model repair", e); }
         }
 
         private static bool HasBloodDecalShader(Renderer renderer)
@@ -589,7 +589,7 @@ namespace Necromancy
             saved.Originals.Rebase(current.Select(MaterialIdentity).ToArray(), original =>
             {
                 try { RestoreMaterialOriginal(original); }
-                catch (Exception e) { Error("look restore old material", e); }
+                catch (Exception e) { VisualError("look restore old material", e); }
             });
             for (int i = 0; i < System.Math.Max(saved.Materials.Length, current.Length); ++i)
             {
@@ -604,13 +604,13 @@ namespace Necromancy
                     foreach (var original in retired)
                     {
                         try { RestoreExtraOriginal(renderer, original, current[i].Material); }
-                        catch (Exception e) { Error("look restore old extra", e); }
+                        catch (Exception e) { VisualError("look restore old extra", e); }
                     }
                     foreach (var synthetic in saved.SyntheticExtra.Where(p => p.Key.Slot == i &&
                         !retired.Any(o => o.PropertyId == p.Key.Property)).ToArray())
                     {
                         try { ResetSyntheticExtra(renderer, i, synthetic.Key.Property, synthetic.Value, current[i].Material); }
-                        catch (Exception e) { Error("look reset synthetic extra", e); }
+                        catch (Exception e) { VisualError("look reset synthetic extra", e); }
                     }
                 }
                 foreach (var original in retired)
@@ -698,7 +698,7 @@ namespace Necromancy
                     RestoreMaterialOriginal(original);
                     ++restored;
                 }
-                catch (Exception e) { Error("look restore", e); }
+                catch (Exception e) { VisualError("look restore", e); }
             });
             if (renderer == null) return restored;
             if (saved.ExtraOriginals.Count > 0)
@@ -713,18 +713,18 @@ namespace Necromancy
                         RestoreExtraOriginal(renderer, original, saved.Materials[original.MaterialIndex].Material);
                         ++restored;
                     }
-                    catch (Exception e) { Error("look restore extra", e); }
+                    catch (Exception e) { VisualError("look restore extra", e); }
                 }
             }
             if (saved.DisabledBloodDecal)
             {
                 try { renderer.enabled = true; ++restored; }
-                catch (Exception e) { Error("look restore decal", e); }
+                catch (Exception e) { VisualError("look restore decal", e); }
             }
             if (saved.ClearedBlock)
             {
                 try { renderer.SetPropertyBlock(null); }
-                catch (Exception e) { Error("look clear mpb", e); }
+                catch (Exception e) { VisualError("look clear mpb", e); }
             }
             return restored;
         }
@@ -796,9 +796,13 @@ namespace Necromancy
 
         private static void AfterLookViewBound(EntityView __instance, EntityRef __1)
         {
-            if (!_enabled || __instance == null || !__1.IsValid) return;
-            NotifyBoundRiseView(__instance, __1.Raw);
-            if (_visualsOn) ObserveBoundLookView(__instance, __1.Raw);
+            if (!_enabled || _visualsDisabled || __instance == null || !__1.IsValid) return;
+            try
+            {
+                NotifyBoundRiseView(__instance, __1.Raw);
+                if (_visualsOn) ObserveBoundLookView(__instance, __1.Raw);
+            }
+            catch (Exception e) { VisualError("look view bound", e); }
         }
 
         private static void BeforeLookDisable(RaisedMinionVisualEffect __instance)
@@ -810,26 +814,26 @@ namespace Necromancy
         {
             // OnDisable skips native removal if its applied flag was already cleared.
             try { if (__instance != null) RestoreMinionLook(__instance.Pointer, "OnDisable"); }
-            catch (Exception e) { Error("look disable", e); }
+            catch (Exception e) { VisualError("look disable", e); }
         }
 
         private static unsafe bool BeforeRemoveTint(RaisedMinionVisualEffect __instance)
         {
-            if (__instance == null) return true;
-            LookStates.TryGetValue(__instance.Pointer, out var state);
-            // RemoveAddedEffect can already have retired the managed state before Unity invokes OnDisable.
-            if (RendererOwners.HasOwners)
-                FilterNativeRenderers(__instance, r => RendererOwners.MayRemoveNative(r.GetInstanceID(), state));
-            if (state == null) return true;
-            // Leave a reason for the postfix only if native removal actually runs.
-            state.RemoveReason = state.Disabling ? "OnDisable" : "LateUpdate";
             try
             {
+                if (__instance == null) return true;
+                LookStates.TryGetValue(__instance.Pointer, out var state);
+                // RemoveAddedEffect can already have retired the managed state before Unity invokes OnDisable.
+                if (RendererOwners.HasOwners)
+                    FilterNativeRenderers(__instance, r => RendererOwners.MayRemoveNative(r.GetInstanceID(), state));
+                if (state == null) return true;
+                // Leave a reason for the postfix only if native removal actually runs.
+                state.RemoveReason = state.Disabling ? "OnDisable" : "LateUpdate";
                 var view = __instance.m_entityView;
                 if (view == null || !view.IsBoundToEntity) return true;
                 var entity = view.EntityRef;
                 bool live = __instance.isActiveAndEnabled && view.TryCast<CharacterView>() is not { IsDead: true };
-                if (!MinionLookPolicy.KeepTintOnRemove(_enabled && _lookConfig.Ghost, state.Disabling, live,
+                if (!MinionLookPolicy.KeepTintOnRemove(_enabled && !_visualsDisabled && _lookConfig.Ghost, state.Disabling, live,
                     state.Entity, entity.Raw, !state.Disabling && live && VerifiedTint(entity) != null)) return true;
                 state.RemoveReason = null;
                 if (!state.ReportedKeep)
@@ -839,7 +843,7 @@ namespace Necromancy
                 }
                 return false;
             }
-            catch (Exception e) { Error("look verify removal", e); return true; }
+            catch (Exception e) { VisualError("look verify removal", e); return true; }
         }
 
         private static void AfterRemoveTint(RaisedMinionVisualEffect __instance)
@@ -849,7 +853,7 @@ namespace Necromancy
                 if (__instance != null && LookStates.TryGetValue(__instance.Pointer, out var state) && state.RemoveReason != null)
                     RestoreMinionLook(__instance.Pointer, state.RemoveReason, state.Entity);
             }
-            catch (Exception e) { Error("look remove tint", e); }
+            catch (Exception e) { VisualError("look remove tint", e); }
         }
 
         private static void PumpMinionLook(long now)
@@ -890,7 +894,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || _lookConfig.Blood || __instance == null) return true;
+                if (!_enabled || _visualsDisabled || _lookConfig.Blood || __instance == null) return true;
                 var view = __instance.CharacterView;
                 if (view == null) return true;
                 ulong entity = view.EntityRef.Raw;
@@ -902,7 +906,7 @@ namespace Necromancy
                 }
                 return false;
             }
-            catch (Exception e) { Error("look blood", e); return true; }
+            catch (Exception e) { VisualError("look blood", e); return true; }
         }
     }
 }

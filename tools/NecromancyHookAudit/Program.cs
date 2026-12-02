@@ -389,7 +389,6 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     (Q + "RunesAPI+Weapon", "TryFindRune", "System.Boolean", true, Frame + "," + Entity + "," + Q + "RuneDataRef,System.Int32&"),
     (Q + "InventoryAPI", "GetInventoryEntity", Entity, true, Frame + "," + Entity),
     (Q + "InventoryAPI", "GetItemMatchingCount", "System.Int32", true, Frame + "," + Entity + "," + Q + "AssetRefHeroItemData,System.Boolean"),
-    (Q + "InventoryAPI", "PreviewAwardItemImmediate", "Void", true, Frame + "," + Entity + "," + Q + "AssetRefHeroItemData,System.Int32," + Q + "NewInventoryItemSource"),
     (Q + "InventoryAPI", "GetInventoryItems", Q + "InventoryEnumerable", true, Frame + "," + Entity + ",System.Boolean,System.Boolean"),
     (Q + "InventoryEnumerable", "GetEnumerator", Q + "InventoryEnumerator", false, ""),
     (Q + "InventoryEnumerator", "MoveNext", "System.Boolean", false, ""),
@@ -651,9 +650,6 @@ Check(bases.TryGetValue("Il2CppQuantum.EnemyType", out var enemyTypeBase) && ene
 }
 foreach (string t in new[] { "Il2CppQuantum.CorpseMarkerSystem", "Il2CppQuantum.RaisedMinionSystem" })
     Check(methods.Any(m => m.Type == t && m.Method == ".ctor" && m.Args.Length == 0), t + " has parameterless constructor");
-Check(methods.Any(m => m.Type == "Il2CppQuantum.InventoryAPI" && m.Method == "PreviewAwardItemImmediate" && m.Args.SequenceEqual(new[] {
-    "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.AssetRefHeroItemData", "System.Int32", "Il2CppQuantum.NewInventoryItemSource" })),
-    "InventoryAPI.PreviewAwardItemImmediate signature");
 Check(methods.Any(m => m.Type == "Il2CppQuantum.SystemBase" && m.Method == "get__children"), "SystemBase._children accessor");
 Check(!NecromancyPolicy.LifetimeExpired(0, 119L << 16, 120) && NecromancyPolicy.LifetimeExpired(0, 120L << 16, 120) &&
       NecromancyPolicy.LifetimeExpired(10L << 16, 130L << 16, 120) && !NecromancyPolicy.LifetimeExpired(0, 1000L << 16, 0) &&
@@ -851,7 +847,7 @@ Check(NecromancyPolicy.SlotLayoutOk(16, 16, 72, 12, 8, 4, 0, 8, 12) && Necromanc
 Check(bases.TryGetValue("Il2CppQuantum.WeaponStaticData", out var wb) && wb == "Il2CppQuantum.EquippableItemData" &&
       bases.TryGetValue("Il2CppQuantum.EquippableItemData", out var eb) && eb == "Il2CppQuantum.HeroItemData",
       "WeaponStaticData -> EquippableItemData -> HeroItemData (tome can be awarded as AssetRefHeroItemData)");
-Check(NecromancyPolicy.Items.Length == NecromancyPolicy.ItemKeys.Length && NecromancyPolicy.Items.Distinct().Count() == NecromancyPolicy.Items.Length, "award list well-formed");
+Check(NecromancyPolicy.RunedTome.Length == NecromancyPolicy.RuneKeys.Length && NecromancyPolicy.RunedTome.Distinct().Count() == NecromancyPolicy.RunedTome.Length, "tome rune list well-formed");
 
 // The compiled plugin must reference every hooked method name and must not use the Cheat item source.
 using (var s = File.OpenRead(args[1]))
@@ -937,7 +933,7 @@ using (var pe = new PEReader(s))
         Check(matches == 1 && userStrings.Contains(name), "compiled Necromancy callback " + name);
     }
     Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
-    Check(strings.Contains("PreviewAwardItemImmediate"), "plugin calls PreviewAwardItemImmediate");
+    Check(!strings.Contains("PreviewAwardItemImmediate"), "no pickup-only loose rune grant");
     // T-025 round 2: Boss runes are sold, not granted loose; shelves are topped up with the native add path.
     Check(!userStrings.Any(u => u.Contains("GRANT NOT ADDED")), "plugin no longer grants Boss runes loose");
     Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),
@@ -1013,8 +1009,7 @@ using (var pe = new PEReader(s))
         ("Il2CppQuantum.RunesAPI", "GetRune", "Il2CppQuantum.Frame,Il2CppQuantum.AssetRefHeroItemData"),
         ("Il2CppQuantum.AiUtils", "ExistsAlive", "Il2CppQuantum.Frame,Il2CppQuantum.EntityRef"),
         ("Il2CppQuantum.RuntimeCharacterDataAPI", "TryGetCharacterRef", "Il2CppQuantum.Frame,Il2CppQuantum.EntityRef,Il2CppQuantum.RuntimeCharacterReference&"),
-        ("Il2CppQuantum.SavesAPIReferenceExtensions", "GetName", "Il2CppQuantum.RuntimeCharacterReference,Il2CppQuantum.Frame"),
-        ("Il2CppQuantum.InventoryAPI", "PreviewAwardItemImmediate", "Il2CppQuantum.Frame,Il2CppQuantum.EntityRef,Il2CppQuantum.AssetRefHeroItemData,System.Int32,Il2CppQuantum.NewInventoryItemSource") })
+        ("Il2CppQuantum.SavesAPIReferenceExtensions", "GetName", "Il2CppQuantum.RuntimeCharacterReference,Il2CppQuantum.Frame") })
     {
         Check(methods.Count(m => m.Type == type && m.Method == name && string.Join(",", m.Args) == sig) == 1 && strings.Contains(name),
             "runed-tome call " + type + "." + name + "(" + sig + ") exists and is referenced");
