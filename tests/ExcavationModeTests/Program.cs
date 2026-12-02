@@ -203,16 +203,16 @@ try
 }
 finally { domain.SetData(ExcavationModeGate.StateKey, savedState); }
 
-if (args.Length > 0)
 {
-    using var pe = new PEReader(File.OpenRead(args[0]));
+    string plugin = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "../../../../src/ExcavationMode/bin/Release/NRFWExcavationMode.dll");
+    using var pe = new PEReader(File.OpenRead(plugin));
     var reader = pe.GetMetadataReader();
     var calls = new System.Collections.Generic.HashSet<string>();
     foreach (var h in reader.MemberReferences) calls.Add(reader.GetString(reader.GetMemberReference(h).Name));
     foreach (string call in new[] { "SessionHasManualDestructionInProgress", "GetItemCategory", "GetOrAddCollection", "FromItem", "AddEntry", "get_m_heroItemDataAssets", "get_m_toolItemViews", "set_m_leftHandItem", "set_m_rightHandItem" })
         Check(calls.Contains(call), "mode consumer PE contract: " + call);
     Check(!calls.Contains("get_m_allAssets"), "mode UI does not borrow or mutate the static QDB list");
-    bool tagged = false, versioned = false;
+    bool tagged = false, versioned = false, infoVersioned = false;
     foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
     {
         var attribute = reader.GetCustomAttribute(handle);
@@ -226,6 +226,11 @@ if (args.Length > 0)
             info.ReadUInt16(); info.ReadSerializedString(); info.ReadSerializedString();
             versioned = info.ReadSerializedString() == "0.1.0-t074.3";
         }
+        if (reader.StringComparer.Equals(type.Name, "AssemblyInformationalVersionAttribute"))
+        {
+            var version = reader.GetBlobReader(attribute.Value);
+            infoVersioned = version.ReadUInt16() == 1 && version.ReadSerializedString() == "0.1.0-t101.1";
+        }
         if (!reader.StringComparer.Equals(type.Namespace, "System.Reflection") ||
             !reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;
         var blob = reader.GetBlobReader(attribute.Value);
@@ -233,6 +238,7 @@ if (args.Length > 0)
             tagged = true;
     }
     Check(versioned, "mode MelonInfo ticket version");
+    Check(infoVersioned, "NRFWExcavationMode T-101 shared UI version");
     Check(tagged, "NRFWExcavationMode.dll PE metadata: NrfwLine=excavation");
 
     var asmRefs = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);

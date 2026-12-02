@@ -27,10 +27,12 @@ namespace SandboxTools
             public string TargetId { get; }
             public long TargetGuid { get; }
             public bool RecordOrigin { get; }
+            public Action<string> Receipt { get; }
 
             public SimRequest(SimRequestKind kind, string targetId, long targetGuid, bool recordOrigin = false)
             {
                 Actor = _actor;
+                Receipt = Nrfw.Ui.HubActionReceipt.Capture("sandbox_tools/" + kind + "/" + targetId);
                 Kind = kind;
                 TargetId = targetId ?? "";
                 TargetGuid = targetGuid;
@@ -38,6 +40,7 @@ namespace SandboxTools
             }
         }
 
+        [ThreadStatic] private static Action<string> _consumerReceipt;
         private static readonly ConcurrentQueue<SimRequest> PendingSimRequests = new();
         private static readonly List<EntityRef> TrackedSpawns = new();
 
@@ -265,6 +268,7 @@ namespace SandboxTools
 
                 while (PendingSimRequests.TryDequeue(out SimRequest request))
                 {
+                    _consumerReceipt = request.Receipt;
                     if (!request.Actor.Allows(_actor, true, isOffline))
                     {
                         Warn("blocked sandbox simulation request (" + request.Kind + "): stale or offline guard; generation=" + request.Actor.Generation + "; hero=" + request.Actor.Hero + ". ");
@@ -280,7 +284,7 @@ namespace SandboxTools
                     }
 
                     string site = request.Kind.ToString();
-                    if (Nrfw.HookFaults.Disabled(site)) { Warn("dropped disabled request: " + site); continue; }
+                    if (Nrfw.HookFaults.Disabled(site)) { Warn("dropped disabled request: " + site); request.Receipt?.Invoke("拒绝：功能已熔断"); continue; }
                     try
                     {
                         switch (request.Kind)
@@ -305,16 +309,19 @@ namespace SandboxTools
                         }
                         Nrfw.HookFaults.Success(site);
                     }
-                    catch (Exception e) { RecordRuntimeError(site, e); }
+                    catch (Exception e) { request.Receipt?.Invoke("失败：" + e.Message); RecordRuntimeError(site, e); }
+                    finally { _consumerReceipt = null; }
                 }
                 Nrfw.HookFaults.Success(nameof(AfterEndOfFrame));
             }
             catch (Exception e)
             {
+                _consumerReceipt?.Invoke("失败：" + e.Message);
                 if (_actor.Hero != 0) _actor = new(_actor.Generation, 0);
                 DropRequests("frame unavailable");
                 RecordRuntimeError(nameof(AfterEndOfFrame), e);
             }
+            finally { _consumerReceipt = null; }
         }
 
         // ---- Simulation execution helpers -----------------------------------------------
@@ -642,7 +649,7 @@ namespace SandboxTools
 
         private static void DropRequests(string reason)
         {
-            int n = 0; while (PendingSimRequests.TryDequeue(out _)) ++n;
+            int n = 0; while (PendingSimRequests.TryDequeue(out var request)) { request.Receipt?.Invoke("拒绝：" + reason); ++n; }
             if (n > 0) Warn($"dropped {n} sandbox requests: {reason}; generation={_actor.Generation}");
         }
 

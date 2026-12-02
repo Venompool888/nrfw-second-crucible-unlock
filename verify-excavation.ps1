@@ -56,6 +56,10 @@ $plugins = @(
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
     $modeTests,
+    'tests/NecromancyBossRuneTests/NecromancyBossRuneTests.csproj',
+    'tests/EnemyRestorationRuntimeTests/EnemyRestorationRuntimeTests.csproj',
+    'tests/ThirdTrialEntryTests/ThirdTrialEntryTests.csproj',
+    'tests/ThirdTrialSpawningTests/ThirdTrialSpawningTests.csproj',
     'tests/ThirdTrialRuntimeTests/ThirdTrialRuntimeTests.csproj',
     'tests/CrucibleRuntimeRegressionTests/CrucibleRuntimeRegressionTests.csproj',
     'tests/ThirdPersonTests/ThirdPersonTests.csproj',
@@ -86,6 +90,7 @@ $tests = @(
     'tests/WorldEventsRuntimeTests/WorldEventsRuntimeTests.csproj',
     'tests/BountiesWillemTests/BountiesWillemTests.csproj',
     'tests/BountiesWillemRuntimeTests/BountiesWillemRuntimeTests.csproj',
+    'tests/ExcavationHubRuntimeTests/ExcavationHubRuntimeTests.csproj',
     'tests/ExcavationHubTests/ExcavationHubTests.csproj'
 )
 

@@ -14,7 +14,7 @@ using Nrfw.Ui;
 using UnityEngine;
 using UnityEngine.UI;
 
-[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0-t074.3", "NRFW research")]
+[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0-t101.1", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 [assembly: MelonPriority(-1000)]
@@ -256,8 +256,10 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+        RevokePermission();
         _overlayInitFailed = false;
         DestroyOverlayUi();
+        UguiCanvasHelper.ReleaseResources();
     }
 
     private void DestroyOverlayUi()
@@ -288,7 +290,6 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     private static void RevokePermission() => ExcavationModeGate.PublishPermission(null, null, null, IntPtr.Zero, IntPtr.Zero);
 
-    public override void OnDeinitializeMelon() => RevokePermission();
 
     private void Publish(string state, string reason)
     {

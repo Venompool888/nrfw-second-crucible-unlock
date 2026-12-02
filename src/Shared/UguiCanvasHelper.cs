@@ -378,9 +378,7 @@ internal static class UguiCanvasHelper
             cb.colorMultiplier = 1f;
             cb.fadeDuration = 0.06f;
             btn.colors = cb;
-            btn.navigation = new Navigation { mode = Navigation.Mode.None };
-            if (onClick != null)
-                btn.onClick.AddListener(onClick);
+            UguiButtonInput.Bind(btn, onClick);
         }
 
         labelComp = CreateText(bg.transform, "Label", label, fontSize, textColor, alignCode, wrap: false);
@@ -440,7 +438,7 @@ internal static class UguiCanvasHelper
             toggle.targetGraphic = boxBg;
             toggle.graphic = checkImg;
             toggle.isOn = isOn;
-            toggle.navigation = new Navigation { mode = Navigation.Mode.None };
+            toggle.navigation = new Navigation { mode = Navigation.Mode.Automatic };
         }
 
         return toggle;
@@ -485,7 +483,7 @@ internal static class UguiCanvasHelper
             slider.minValue = min;
             slider.maxValue = max;
             slider.SetValueWithoutNotify(Mathf.Clamp(value, min, max));
-            slider.navigation = new Navigation { mode = Navigation.Mode.None };
+            slider.navigation = new Navigation { mode = Navigation.Mode.Automatic };
         }
 
         return slider;
@@ -620,6 +618,17 @@ internal static class UguiCanvasHelper
                 LogWarnOnce,
                 "LayoutGroup.childAlignment");
         }
+    }
+
+    internal static void ReleaseResources()
+    {
+        if (_whiteSprite != null) UnityEngine.Object.Destroy(_whiteSprite);
+        if (_whiteTex != null) UnityEngine.Object.Destroy(_whiteTex);
+        if (_cjkFont != null) UnityEngine.Object.Destroy(_cjkFont);
+        _whiteSprite = null;
+        _whiteTex = null;
+        _cjkFont = null;
+        _fontAttempted = false;
     }
 
     internal static Sprite GetWhiteSprite()

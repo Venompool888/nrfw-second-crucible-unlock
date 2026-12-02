@@ -27,6 +27,8 @@ namespace ExcavationHub
     {
         internal CapturedNodeKind Kind;
         internal int ControlId = -1;
+        internal string ActionId;
+        internal int Epoch;
         internal string Text = "";
         internal bool BoolValue;
         internal float FloatValue;
@@ -73,7 +75,11 @@ namespace ExcavationHub
 
         // Pending user interactions from uGUI Canvas controls
         private static string _activeModuleTabId = "";
-        private static int _pendingButtonClickId = -1;
+        private static int _epoch;
+        private static readonly Queue<string> Clicks = new();
+        private static readonly Dictionary<string,int> ButtonCounts = new(StringComparer.Ordinal);
+        private static string _replay;
+        internal static Action<string> Report;
         private static readonly Dictionary<int, bool> PendingToggleValues = new Dictionary<int, bool>();
         private static readonly Dictionary<int, float> PendingSliderValues = new Dictionary<int, float>();
         private static readonly Dictionary<int, string> PendingTextValues = new Dictionary<int, string>();
@@ -134,7 +140,8 @@ namespace ExcavationHub
             {
                 try { harmony.UnpatchSelf(); } catch { }
                 _harmony = null;
-                log?.Invoke("WARN IMGUI capture hook install failed: " + ex.GetType().Name + ": " + ex.Message);
+                _installed = false;
+                throw new InvalidOperationException("IMGUI capture hooks unavailable", ex);
             }
         }
 
@@ -154,14 +161,26 @@ namespace ExcavationHub
         internal static void ClearPendingInteractions(string newModuleTabId)
         {
             _activeModuleTabId = newModuleTabId ?? "";
-            _pendingButtonClickId = -1;
+            _epoch++;
+            _replay = null;
+            LatestTree = null;
+            Clicks.Clear();
+            ButtonCounts.Clear();
             PendingToggleValues.Clear();
             PendingSliderValues.Clear();
             PendingTextValues.Clear();
             PendingScrollValues.Clear();
         }
 
-        internal static void QueueButtonClick(int controlId) => _pendingButtonClickId = controlId;
+        internal static void QueueButtonClick(CapturedNode button)
+        {
+            if (button.Epoch != _epoch || !ButtonCounts.TryGetValue(button.ActionId, out int count) || count != 1)
+            {
+                Report?.Invoke("请求拒绝：按钮已过期或身份不唯一");
+                return;
+            }
+            Clicks.Enqueue(button.ActionId);
+        }
         internal static void QueueToggleValue(int controlId, bool val) => PendingToggleValues[controlId] = val;
         internal static void QueueSliderValue(int controlId, float val) => PendingSliderValues[controlId] = val;
         internal static void QueueTextValue(int controlId, string val) => PendingTextValues[controlId] = val ?? "";
@@ -180,6 +199,22 @@ namespace ExcavationHub
                 ClearPendingInteractions(entry.TabId);
             }
 
+            string click = Clicks.Count > 0 ? Clicks.Dequeue() : null;
+            bool ok = DrawPass(registry, entry, contentWidth, null);
+            if (ok && click != null)
+            {
+                if (!ButtonCounts.TryGetValue(click, out int count) || count != 1)
+                    Report?.Invoke("请求拒绝：动作消失或身份不唯一");
+                else ok = DrawPass(registry, entry, contentWidth, click);
+            }
+            return ok;
+        }
+
+        private static bool DrawPass(HubBridgeRegistry registry, DockedModuleEntry entry, float contentWidth, string click)
+        {
+            _replay = click;
+            bool requested = click != null;
+            ButtonCounts.Clear();
             _root = new CapturedNode { Kind = CapturedNodeKind.Root };
             GroupStack.Clear();
             GroupStack.Push(_root);
@@ -202,8 +237,8 @@ namespace ExcavationHub
                 GroupStack.Clear();
             }
 
-            // Button clicks are one-shot edge triggers.
-            _pendingButtonClickId = -1;
+            if (requested) Report?.Invoke(!ok ? "动作失败：" + entry.LastError : _replay != null ? "请求拒绝：动作已不在当前布局" : "请求已交给模块，结果见模块状态");
+            _replay = null;
 
             var sb = new StringBuilder(256);
             sb.Append(entry.TabId).Append(':');
@@ -224,6 +259,7 @@ namespace ExcavationHub
         private static void AppendSignature(CapturedNode node, StringBuilder sb)
         {
             sb.Append((int)node.Kind);
+            if (node.ActionId != null) sb.Append('a').Append(node.ActionId.Length).Append(':').Append(node.ActionId);
             if (node.IsCard) sb.Append('c');
             if (node.WidthHint > 0f) sb.Append('w').Append((int)node.WidthHint);
             if (node.HeightHint > 0f) sb.Append('h').Append((int)node.HeightHint);
@@ -312,7 +348,19 @@ namespace ExcavationHub
             };
             ApplyOptions(node, __2);
             CurrentParent?.Children.Add(node);
-            __result = _pendingButtonClickId == id;
+            // Legacy panels expose labels, not command objects. Include the horizontal
+            // row's subject (e.g. boss toggle or trait label) for repeated +/- actions.
+            string subject = "";
+            if (CurrentParent.Kind == CapturedNodeKind.Horizontal)
+                foreach (var sibling in CurrentParent.Children)
+                    if (sibling.Kind == CapturedNodeKind.Label || sibling.Kind == CapturedNodeKind.Toggle)
+                    { subject = sibling.Text; break; }
+            node.ActionId = _activeModuleTabId + "\u001f" + subject + "\u001f" + node.Text;
+            node.Epoch = _epoch;
+            ButtonCounts.TryGetValue(node.ActionId, out int previous);
+            ButtonCounts[node.ActionId] = previous + 1;
+            __result = node.ActionId == _replay;
+            if (__result) _replay = null;
             return false;
         }
 

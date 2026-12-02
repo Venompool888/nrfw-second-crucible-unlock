@@ -78,10 +78,7 @@ namespace ExcavationHub
         private static readonly List<BoundCapturedWidget> BoundWidgets = new List<BoundCapturedWidget>();
 
         // EventSystem backup state
-        private static GameObject _fallbackEventSystemGo;
-        private static ForsakenStandaloneInputModule _savedForsakenModule;
-        private static bool _savedAllowMouse;
-        private static bool _mouseOverrideApplied;
+
 
         private sealed class BoundCapturedWidget
         {
@@ -108,6 +105,7 @@ namespace ExcavationHub
         internal static void DestroyHubCanvasUi()
         {
             RestoreEventSystemMouse();
+            OverviewSummaries.Clear();
             BoundWidgets.Clear();
             _lastCapturedSignature = "";
             _builtCategory = "";
@@ -123,67 +121,6 @@ namespace ExcavationHub
             }
         }
 
-        private static void SyncHubCanvasUi()
-        {
-            if (_hubUiFailed)
-            {
-                ForceHubClosedAndRestoreInput();
-                return;
-            }
-
-            bool welcomeEligible = !_hubOpen && IsWelcomeToastEligible();
-            if (!_hubOpen && !welcomeEligible && (_hubCanvas == null || !_hubCanvas.IsAlive))
-                return;
-
-            EnsureHubCanvasCreated();
-            if (_hubCanvas == null || !_hubCanvas.IsAlive)
-            {
-                TripHubUiCircuitBreaker("EnsureHubCanvasCreated",
-                    new InvalidOperationException("Hub uGUI Canvas is unavailable or not alive."));
-                return;
-            }
-
-            if (_hubModalRoot != null && _hubModalRoot.activeSelf != _hubOpen)
-                _hubModalRoot.SetActive(_hubOpen);
-            if (_toastModalRoot != null && _toastModalRoot.activeSelf != welcomeEligible)
-                _toastModalRoot.SetActive(welcomeEligible);
-
-            if (!_hubOpen)
-            {
-                if (_mouseOverrideApplied) RestoreEventSystemMouse();
-                return;
-            }
-
-            EnsureEventSystemMouseEnabled();
-            RefreshTopAndBottomChrome();
-            RefreshLeftRail();
-
-            // Determine active pane
-            if (_activeCategory == HubPolicy.CatOverview)
-            {
-                ShowPane(_overviewRoot);
-                bool needOverview = _builtCategory != HubPolicy.CatOverview || _lastRegistryCount != Registry.Count ||
-                    Environment.TickCount64 >= _nextSlowRefreshTick;
-                if (needOverview)
-                {
-                    _nextSlowRefreshTick = Environment.TickCount64 + 1200;
-                    _builtCategory = HubPolicy.CatOverview;
-                    _lastRegistryCount = Registry.Count;
-                    RebuildOverviewContent();
-                }
-            }
-            else if (_activeCategory == HubPolicy.CatArchaeology)
-            {
-                ShowPane(_archRoot);
-                SyncArchaeologyPane();
-            }
-            else
-            {
-                ShowPane(_dockedRoot);
-                SyncDockedCategoryPane();
-            }
-        }
-
         private static bool IsWelcomeToastEligible()
         {
             if (_welcomeDismissedSession) return false;
@@ -196,36 +133,6 @@ namespace ExcavationHub
                 return false;
             }
             return true;
-        }
-
-        private static void EnsureHubCanvasCreated()
-        {
-            if (_hubCanvas != null && _hubCanvas.IsAlive) return;
-
-            try
-            {
-                _hubCanvas = UguiCanvasHelper.CreateOverlayCanvas(
-                    "NRFW_ExcavationHub_Canvas",
-                    sortingOrder: 30000,
-                    interactive: true);
-
-                BuildHubModal();
-                BuildWelcomeToastModal();
-
-                _hubModalRoot.SetActive(false);
-                _toastModalRoot.SetActive(false);
-
-                if (!_canvasInitLogged)
-                {
-                    _canvasInitLogged = true;
-                    Write("uGUI ScreenSpaceOverlay Canvas ready (1920x1080 ref, cjk=" + UguiCanvasHelper.HasCjkFont + ")");
-                }
-            }
-            catch
-            {
-                DestroyHubCanvasUi();
-                throw;
-            }
         }
 
         private static void BuildHubModal()
@@ -298,6 +205,7 @@ namespace ExcavationHub
                 HubTheme.ColParchment,
                 () => SetHubOpen(false, closedByEscape: false),
                 out _);
+            _firstHubButton = closeBtn.gameObject;
             closeBtn.GetComponent<RectTransform>().anchorMin = new Vector2(1f, 0.5f);
             closeBtn.GetComponent<RectTransform>().anchorMax = new Vector2(1f, 0.5f);
             closeBtn.GetComponent<RectTransform>().pivot = new Vector2(1f, 0.5f);
@@ -373,7 +281,7 @@ namespace ExcavationHub
                 () =>
                 {
                     if (Registry.TryExecuteActionAcrossAny("sandbox_tools", "return_sacrament", "", out string tabTitle))
-                        SetToast("已通过 " + tabTitle + " 触发安全回城（圣礼城主低语台）");
+                        SetToast("已向 " + tabTitle + " 提交回城请求，等待模块执行");
                     else
                         SetToast("未能触发回城：请确认已进入单机世界且 NRFWSandboxTools 已加载");
                 },
@@ -422,6 +330,7 @@ namespace ExcavationHub
                     HubTheme.ColParchment,
                     () =>
                     {
+                        ImguiCaptureBridge.ClearPendingInteractions("");
                         _activeCategory = HubPolicy.Categories[idx].Id;
                         _lastCapturedSignature = "";
                     },
@@ -754,8 +663,19 @@ namespace ExcavationHub
 
         // ---- Category 1: Overview ---------------------------------------------------------------
 
+        private static readonly Dictionary<DockedModuleEntry, Text> OverviewSummaries = new();
+        private static void RefreshOverviewSummaries()
+        {
+            foreach (var pair in OverviewSummaries)
+            {
+                string summary = Registry.SafeGetStatusSummary(pair.Key);
+                if (pair.Value.text != summary) pair.Value.text = summary;
+            }
+        }
+
         private static void RebuildOverviewContent()
         {
+            OverviewSummaries.Clear();
             ClearChildren(_overviewContentRt);
 
             AddSectionHeading(_overviewContentRt, "<b>一、已对接挖掘模块状态矩阵（" + Registry.Count + " 个模块）</b>");
@@ -820,6 +740,7 @@ namespace ExcavationHub
                     if (!string.IsNullOrWhiteSpace(summary))
                     {
                         var sumLbl = UguiCanvasHelper.CreateText(card, "Summary", summary, 13, HubTheme.ColMuted, UguiCanvasHelper.AlignUpperLeft, wrap: true);
+                        OverviewSummaries[m] = sumLbl;
                         AddLayoutMinHeight(sumLbl.gameObject, 20f);
                     }
                 }
@@ -1032,7 +953,7 @@ namespace ExcavationHub
                 ClearChildren(_codexDetailContentRt);
                 var detEmpty = UguiCanvasHelper.CreateText(_codexDetailContentRt, "EmptyDetail", "请尝试清除关键词或切换分类。", 13, HubTheme.ColMuted, UguiCanvasHelper.AlignUpperLeft, wrap: true);
                 AddLayoutMinHeight(detEmpty.gameObject, 24f);
-                _lastSelectedFragmentId = "";
+                _lastSelectedFragmentId = _selectedFragmentId = "";
                 return;
             }
 
@@ -1231,6 +1152,8 @@ namespace ExcavationHub
                 _builtSubTab = activeTabId;
                 _lastRegistryCount = Registry.Count;
                 _lastCapturedSignature = "";
+                ClearChildren(_dockedContentRt);
+                BoundWidgets.Clear();
                 RebuildDockedSubTabs(modules, activeTabId);
                 if (_dockedScrollRect != null) _dockedScrollRect.verticalNormalizedPosition = 1f;
             }
@@ -1458,7 +1381,7 @@ namespace ExcavationHub
                             new Color(0.25f, 0.24f, 0.19f, 0.99f),
                             new Color(0.35f, 0.28f, 0.15f, 1f),
                             HubTheme.ColParchment,
-                            () => ImguiCaptureBridge.QueueButtonClick(cid),
+                            BindCapturedAction(c),
                             out Text lbl);
                         var le = UguiCanvasHelper.AddComp<LayoutElement>(btn.gameObject);
                         le.minHeight = c.HeightHint > 0f ? c.HeightHint : 30f;
@@ -1678,7 +1601,7 @@ namespace ExcavationHub
                 case FragmentActionKind.SummonWillem:
                 {
                     if (Registry.TryExecuteActionAcrossAny("bounties_willem", "summon_willem", "", out string tabTitle))
-                        SetToast("已通过 " + tabTitle + " 召唤农民威廉（安全非交互展示）");
+                        SetToast("已通过 " + tabTitle + " 提交召唤请求（尚未确认执行）");
                     else
                         SetToast("召唤未执行：请确认已进入单机世界且 NRFWBountiesWillem 已加载");
                     break;
@@ -1694,7 +1617,7 @@ namespace ExcavationHub
                 case FragmentActionKind.SpawnFarmPlot:
                 {
                     if (Registry.TryExecuteActionAcrossAny("farming", "spawn_plot", "", out string tabTitle))
-                        SetToast("已通过 " + tabTitle + " 在脚前生成临时农田地块");
+                        SetToast("已通过 " + tabTitle + " 提交开地请求（尚未确认执行）");
                     else
                         SetToast("农田未生成：请确认在单机安全区且 NRFWFarming 已加载");
                     break;
@@ -1809,72 +1732,5 @@ namespace ExcavationHub
 
         // ---- EventSystem Mouse Input Guarantee --------------------------------------------------
 
-        private static void EnsureEventSystemMouseEnabled()
-        {
-            try
-            {
-                EventSystem es = EventSystem.current;
-                if (es == null)
-                {
-                    if (_fallbackEventSystemGo == null)
-                    {
-                        _fallbackEventSystemGo = new GameObject("NRFW_Hub_EventSystem");
-                        _fallbackEventSystemGo.hideFlags = HideFlags.DontSave;
-                        UnityEngine.Object.DontDestroyOnLoad(_fallbackEventSystemGo);
-                        UguiCanvasHelper.AddComp<EventSystem>(_fallbackEventSystemGo);
-                        UguiCanvasHelper.AddComp<StandaloneInputModule>(_fallbackEventSystemGo);
-                    }
-                    else if (!_fallbackEventSystemGo.activeSelf)
-                    {
-                        _fallbackEventSystemGo.SetActive(true);
-                    }
-                    return;
-                }
-
-                if (_fallbackEventSystemGo != null && _fallbackEventSystemGo.activeSelf && !ReferenceEquals(es.gameObject, _fallbackEventSystemGo))
-                {
-                    _fallbackEventSystemGo.SetActive(false);
-                }
-
-                if (_mouseOverrideApplied)
-                {
-                    if (_savedForsakenModule != null)
-                    {
-                        if (!_savedForsakenModule.allowMouseInput)
-                            _savedForsakenModule.allowMouseInput = true;
-                        return;
-                    }
-                    _mouseOverrideApplied = false;
-                }
-
-                BaseInputModule mod = es.currentInputModule;
-                ForsakenStandaloneInputModule forsakenMod = mod != null ? mod.TryCast<ForsakenStandaloneInputModule>() : null;
-                if (forsakenMod == null)
-                    forsakenMod = es.GetComponent(Il2CppType.Of<ForsakenStandaloneInputModule>())?.TryCast<ForsakenStandaloneInputModule>();
-                if (forsakenMod != null)
-                {
-                    _savedForsakenModule = forsakenMod;
-                    _savedAllowMouse = forsakenMod.allowMouseInput;
-                    if (!_savedAllowMouse)
-                        forsakenMod.allowMouseInput = true;
-                    _mouseOverrideApplied = true;
-                }
-            }
-            catch { }
-        }
-
-        private static void RestoreEventSystemMouse()
-        {
-            try
-            {
-                if (_mouseOverrideApplied && _savedForsakenModule != null)
-                {
-                    _savedForsakenModule.allowMouseInput = _savedAllowMouse;
-                }
-            }
-            catch { }
-            _mouseOverrideApplied = false;
-            _savedForsakenModule = null;
-        }
     }
 }

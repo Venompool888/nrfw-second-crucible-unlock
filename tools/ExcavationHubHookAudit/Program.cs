@@ -31,6 +31,7 @@ string[] inspectedAssemblies =
     "Il2CppInterop.Runtime",
     "Il2Cppmscorlib",
     "UnityEngine.CoreModule",
+    "UnityEngine.UI",
     "UnityEngine.IMGUIModule",
 };
 
@@ -69,7 +70,7 @@ if (!string.IsNullOrWhiteSpace(methodDbPath) && File.Exists(methodDbPath))
 }
 
 // 1. Verify all 10 Harmony hooks exist uniquely in vendor/generated AND are ICF-unique!
-Check(HubPolicy.Hooks.Length == 10, "10 Harmony hooks declared in HubPolicy.Hooks");
+Check(HubPolicy.Hooks.Length == 11, "11 Harmony hooks declared in HubPolicy.Hooks");
 foreach (var h in HubPolicy.Hooks)
 {
     var matched = methods.Where(m => m.Asm == h.Assembly && m.Type == h.Type && m.Method == h.Method &&
@@ -91,6 +92,14 @@ const string Entity = Q + "EntityRef";
 foreach (var (type, name, ret, isStatic, argsSig) in new[]
 {
     ("Il2CppMoon.Forsaken.QuantumLocalInputSource", "Clear", "Void", false, Array.Empty<string>()),
+    ("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true, Array.Empty<string>()),
+    ("Il2CppMoon.TheLoop.ViewFrame", "GetQtnSession", "Il2Cppframeworks.session.Session", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.session.Session", "get_GameStarted", "System.Boolean", false, Array.Empty<string>()),
+    ("UnityEngine.EventSystems.EventSystem", "SetSelectedGameObject", "Void", false, new[] { "UnityEngine.GameObject" }),
+    ("UnityEngine.EventSystems.EventSystem", "get_currentSelectedGameObject", "UnityEngine.GameObject", false, Array.Empty<string>()),
+    ("UnityEngine.EventSystems.EventSystem", "get_sendNavigationEvents", "System.Boolean", false, Array.Empty<string>()),
+    ("UnityEngine.EventSystems.EventSystem", "set_sendNavigationEvents", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.EventSystems.EventSystem", "get_m_EventSystems", "Il2CppSystem.Collections.Generic.List`1<UnityEngine.EventSystems.EventSystem>", true, Array.Empty<string>()),
     (Q + "LevelSystem", "GetLevel", "System.Int32", true, new[] { Frame, Entity }),
     (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
     (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
@@ -158,6 +167,7 @@ using (var ppe = new PEReader(ps))
         ("AfterCreateSystems", "Void", new[] { "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>&" }),
         ("AfterEndOfFrame", "Void", new[] { Frame }),
         ("BeforeUpdateQuantumInput", "System.Boolean", new[] { "Il2CppMoon.Forsaken.QuantumLocalInputSource", Frame }),
+        ("AfterPoll", "Void", new[] { "Il2CppQuantum.Input&" }),
         ("BeforeProcessEscapeMenu", "System.Boolean", Array.Empty<string>()),
         ("BeforeBlockMenuShortcut", "System.Boolean", Array.Empty<string>()),
     })
@@ -292,7 +302,7 @@ using (var ppe = new PEReader(ps))
         return pr.GetString(td.Namespace) == "Nrfw.Ui" && pr.GetString(td.Name) == "UguiReflectionGuard";
     });
     var modDef = pr.GetTypeDefinition(modType);
-    bool hasHubUiFailed = modDef.GetFields().Any(fh => pr.GetString(pr.GetFieldDefinition(fh).Name) == "_hubUiFailed");
+    bool hasHubUiFailed = modDef.GetMethods().Any(mh => pr.GetString(pr.GetMethodDefinition(mh).Name) == "get__hubUiFailed");
     bool hasBreaker = modDef.GetMethods().Any(mh => pr.GetString(pr.GetMethodDefinition(mh).Name) == "TripHubUiCircuitBreaker");
     bool hasForceClose = modDef.GetMethods().Any(mh => pr.GetString(pr.GetMethodDefinition(mh).Name) == "ForceHubClosedAndRestoreInput");
     Check(hasGuardType, "NRFWExcavationHub.dll embeds Nrfw.Ui.UguiReflectionGuard");

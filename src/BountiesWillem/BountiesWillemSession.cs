@@ -7,7 +7,7 @@ namespace BountiesWillem;
 
 public sealed partial class BountiesWillemMod
 {
-    private sealed record Request(SessionBinding Issued, string Action, string Key, bool Firebomb, WillemVariant Variant);
+    private sealed record Request(SessionBinding Issued, string Action, string Key, bool Firebomb, WillemVariant Variant, Action<string> Receipt);
     private static readonly object Lifecycle = new();
     private static readonly ConcurrentQueue<Request> Requests = new();
     private static readonly FaultGate FrameGate = new(), ViewGate = new(), InputGate = new(), MainGate = new(), GuiGate = new(),
@@ -51,13 +51,14 @@ public sealed partial class BountiesWillemMod
             }
             if (actionId is "summon_willem" or "dismiss_willem") WillemShowcaseRuntime.InvalidatePreview();
             Requests.Enqueue(new(issued,actionId,arg,_firebombVariantEnabled,
-                string.Equals(arg,"sewers",StringComparison.OrdinalIgnoreCase) ? WillemVariant.Sewers : _selectedWillemVariant));
+                string.Equals(arg,"sewers",StringComparison.OrdinalIgnoreCase) ? WillemVariant.Sewers : _selectedWillemVariant,
+                actionId == "summon_willem" ? Nrfw.Ui.HubActionReceipt.Capture("bounties_willem/summon_willem") : null));
             return true;
         }
     }
     private static void DropRequests(string why)
     {
-        while (Requests.TryDequeue(out var r)) Write("drop " + r.Action + " issued=" + r.Issued.Epoch + " current=" + Binding.Epoch + " reason=" + why);
+        while (Requests.TryDequeue(out var r)) { r.Receipt?.Invoke("拒绝：" + why); Write("drop " + r.Action + " issued=" + r.Issued.Epoch + " current=" + Binding.Epoch + " reason=" + why); }
     }
     private static void ResetWorld()
     {
@@ -121,7 +122,7 @@ public sealed partial class BountiesWillemMod
         while (Requests.TryDequeue(out var r))
         {
             if (!r.Issued.Accepts(Binding) || viewHero != hero.Raw)
-            { Write("drop " + r.Action + " issued=" + r.Issued.Epoch + " current=" + Binding.Epoch + " reason=binding"); continue; }
+            { r.Receipt?.Invoke("拒绝：角色或世界已切换"); Write("drop " + r.Action + " issued=" + r.Issued.Epoch + " current=" + Binding.Epoch + " reason=binding"); continue; }
             if (r.Action == "refresh_comfort") refresh = true;
             else Dispatch(f,hero,r);
         }
@@ -133,7 +134,12 @@ public sealed partial class BountiesWillemMod
         {
             case "spawn_bounty": Guard(SpawnGate,"bounty spawn",() => BountyHuntRuntime.Start(f,hero,r.Key,r.Firebomb,Write)); break;
             case "cancel_bounty": Guard(CancelGate,"bounty cancel",() => BountyHuntRuntime.Cancel(f,Write)); break;
-            case "summon_willem": Guard(SummonGate,"willem summon",() => WillemShowcaseRuntime.Summon(f,hero,r.Variant,r.Issued,Write)); break;
+            case "summon_willem":
+                if (SummonGate.Disabled || ShowcaseGate.Disabled) { r.Receipt?.Invoke("拒绝：功能已熔断"); break; }
+                Guard(SummonGate,"willem summon",() => {
+                    try { WillemShowcaseRuntime.Summon(f,hero,r.Variant,r.Issued,Write,r.Receipt); }
+                    catch (Exception ex) { if (!WillemShowcaseRuntime.AwaitingPreview) r.Receipt?.Invoke("失败：" + ex.Message); throw; }
+                }); break;
             case "dismiss_willem": Guard(DismissGate,"willem dismiss",() => WillemShowcaseRuntime.Dismiss(f,Write)); break;
         }
     }

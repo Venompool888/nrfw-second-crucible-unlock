@@ -69,7 +69,7 @@ namespace ExcavationHub
         public IReadOnlyList<DockedModuleEntry> AllModules => _modules;
         public int Count => _modules.Count;
 
-        public int ScanAssemblies(IEnumerable<Assembly> assemblies, Action<string> log = null)
+        public int ScanAssemblies(IEnumerable<Assembly> assemblies, Action<string> log = null, bool controlled = true)
         {
             if (log != null) _log = log;
             if (assemblies == null) return 0;
@@ -89,7 +89,7 @@ namespace ExcavationHub
                         continue;
                     if (_discoveredTypes.Contains(t)) continue;
 
-                    DockedModuleEntry entry = TryBindBridge(t, asmName);
+                    DockedModuleEntry entry = TryBindBridge(t, asmName, controlled);
                     if (entry == null) continue;
 
                     _discoveredTypes.Add(t);
@@ -222,7 +222,13 @@ namespace ExcavationHub
         public bool TryExecuteActionOnTab(string tabIdHint, string actionId, string arg, out string matchedTabTitle)
         {
             matchedTabTitle = "";
-            DockedModuleEntry target = FindByTabId(tabIdHint);
+            DockedModuleEntry target = null;
+            foreach (var module in _modules)
+            {
+                if (!string.Equals(module.TabId, tabIdHint, StringComparison.Ordinal)) continue;
+                if (target != null) return false;
+                target = module;
+            }
             if (target != null && TryExecuteAction(target, actionId, arg))
             {
                 matchedTabTitle = target.TabTitle;
@@ -233,22 +239,8 @@ namespace ExcavationHub
 
         public bool TryExecuteActionAcrossAny(string preferredTabHint, string actionId, string arg, out string matchedTabTitle)
         {
-            if (!string.IsNullOrWhiteSpace(preferredTabHint) &&
-                TryExecuteActionOnTab(preferredTabHint, actionId, arg, out matchedTabTitle))
-            {
-                return true;
-            }
-
-            for (int i = 0; i < _modules.Count; i++)
-            {
-                DockedModuleEntry m = _modules[i];
-                if (!m.HasTryExecuteAction) continue;
-                if (TryExecuteAction(m, actionId, arg))
-                {
-                    matchedTabTitle = m.TabTitle;
-                    return true;
-                }
-            }
+            if (!string.IsNullOrWhiteSpace(preferredTabHint))
+                return TryExecuteActionOnTab(preferredTabHint, actionId, arg, out matchedTabTitle);
 
             matchedTabTitle = "";
             return false;
@@ -265,13 +257,18 @@ namespace ExcavationHub
             {
                 string spot = candidates[i].Trim();
                 if (spot.Length == 0) continue;
-                if (TryExecuteActionAcrossAny("sandbox", "teleport", spot, out matchedTabTitle))
+                if (TryExecuteActionAcrossAny("sandbox_tools", "teleport", spot, out matchedTabTitle))
                 {
                     matchedSpotId = spot;
                     return true;
                 }
             }
             return false;
+        }
+
+        internal void AcquireAll()
+        {
+            foreach (var module in _modules) SetHubControlled(module, true);
         }
 
         public void ReleaseAll()
@@ -282,7 +279,7 @@ namespace ExcavationHub
             }
         }
 
-        private DockedModuleEntry TryBindBridge(Type t, string asmName)
+        private DockedModuleEntry TryBindBridge(Type t, string asmName, bool controlled)
         {
             try
             {
@@ -334,7 +331,7 @@ namespace ExcavationHub
                     drawContent,
                     tryExec);
 
-                SetHubControlled(entry, true);
+                SetHubControlled(entry, controlled);
                 _log?.Invoke(
                     "bridge docked: tab=" + entry.TabId +
                     " title='" + entry.TabTitle + "'" +
@@ -371,6 +368,7 @@ namespace ExcavationHub
             {
                 Exception inner = Unwrap(ex);
                 LogOnce(entry.TabId, "HubControlled=" + controlled, "failed to set HubControlled: " + inner.Message);
+                if (controlled) throw new InvalidOperationException("cannot acquire module " + entry.TabId, inner);
             }
         }
 

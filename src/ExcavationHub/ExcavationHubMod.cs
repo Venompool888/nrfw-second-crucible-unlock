@@ -26,15 +26,6 @@ namespace ExcavationHub
         private const int VkMenu = 0x12;
         private const int VkShift = 0x10;
 
-        [DllImport("user32.dll")]
-        private static extern short GetAsyncKeyState(int vKey);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-
         private static readonly ConcurrentQueue<string> PendingLogs = new ConcurrentQueue<string>();
         private static readonly HubBridgeRegistry Registry = new HubBridgeRegistry();
         private static readonly StrictHotkeyEdgeDetector ToggleDetector = new StrictHotkeyEdgeDetector(HubPolicy.HotkeyCooldownMs);
@@ -50,9 +41,12 @@ namespace ExcavationHub
         private static MelonPreferences_Entry<bool> _prefWelcomeShown;
 
         // Shared simulation / main-thread state
-        private static volatile bool _hubOpen;
-        private static volatile bool _hubUiFailed;
-        private static long _suppressEscapeUntilTick;
+        private static ConcurrentQueue<string> _results;
+        private static HubInputPolicy Ownership = new();
+        private static bool _hubOpen => Ownership.State is HubState.Opening or HubState.Open;
+        private static bool _hubUiFailed => Ownership.State == HubState.Faulted;
+        private static int _worldReset;
+        private static IntPtr _lastSession;
         private static int _offlineState; // 0 = menu/unknown, 1 = offline safe, 2 = online read-only
         private static int _worldEntered; // 0 = not yet in world, 1 = entered world
         private static int _heroLevel;
@@ -124,7 +118,9 @@ namespace ExcavationHub
             try
             {
                 InstallHooks(_harmony);
-                ImguiCaptureBridge.Install(Write);
+                Ownership = new();
+                ImguiCaptureBridge.Report = SetToast;
+                Nrfw.Ui.UguiButtonInput.OnError = e => TripHubUiCircuitBreaker("button", e);
                 _enabled = true;
                 Write("installed " + HubPolicy.Version + "; hooks=" + HubPolicy.Hooks.Length + "/" + HubPolicy.Hooks.Length +
                       "; codex=" + ArchaeologyCodexCatalog.All.Length + " fragments; hotkey=" + _settings.HotkeyName);
@@ -145,7 +141,7 @@ namespace ExcavationHub
             if (!_enabled) return;
             try
             {
-                int found = Registry.ScanAssemblies(RegisteredBridgeAssemblies(), Write);
+                int found = Registry.ScanAssemblies(RegisteredBridgeAssemblies(), Write, controlled: false);
                 Write("late-init bridge scan complete: docked=" + Registry.Count + " (new=" + found + ")");
             }
             catch (Exception e)
@@ -157,9 +153,10 @@ namespace ExcavationHub
 
         public override void OnDeinitializeMelon()
         {
-            _hubUiFailed = false;
-            ForceHubClosedAndRestoreInput();
+            ReleaseHub(ReleaseReason.Unload);
             DestroyHubCanvasUi();
+            Nrfw.Ui.UguiButtonInput.OnError = null;
+            Nrfw.Ui.UguiCanvasHelper.ReleaseResources();
             ImguiCaptureBridge.Uninstall();
             try { Registry.ReleaseAll(); } catch { }
 
@@ -178,23 +175,19 @@ namespace ExcavationHub
         {
             if (!_enabled) return;
 
-            if (_hubUiFailed)
-            {
-                if (_hubOpen) ForceHubClosedAndRestoreInput();
-                FlushLogs();
-                return;
-            }
-
-            PollHotkeys();
-
-            if (_hubOpen)
-            {
-                AssertCursorUnlocked();
-            }
-
             try
             {
+                if (Interlocked.Exchange(ref _worldReset, 0) != 0) ReleaseHub(ReleaseReason.WorldChanged);
+                var fault = Interlocked.Exchange(ref _inputFault, null);
+                if (fault != null) TripHubUiCircuitBreaker("input", fault);
+                if (_hubUiFailed) { FlushLogs(); return; }
+                bool focused = IsGameWindowFocused();
+                if (_hubOpen && !focused) ReleaseHub(ReleaseReason.FocusLost);
+                if (_hubOpen && CurrentSession() != _lastSession) ReleaseHub(ReleaseReason.WorldChanged);
+                PollHotkeys(focused);
+                if (_hubOpen) AssertCursorUnlocked();
                 SyncHubCanvasUi();
+                while (_results != null && _results.TryDequeue(out string result)) { Write("action-result " + result); SetToast(result); }
             }
             catch (Exception e)
             {
@@ -215,13 +208,11 @@ namespace ExcavationHub
                 DockedModuleEntry active = ResolveCurrentlySelectedDockedModule();
                 if (active == null || !active.HasDrawContent) return;
 
-                HubTheme.EnsureReady(Write);
-                HubTheme.ApplySkinForDockedContent();
-                ImguiCaptureBridge.CaptureDraw(Registry, active, 860f);
+                if (!ImguiCaptureBridge.CaptureDraw(Registry, active, 860f)) throw new InvalidOperationException(active.LastError);
             }
             catch (Exception e)
             {
-                RecordError("OnGUI", e);
+                TripHubUiCircuitBreaker("OnGUI", e);
             }
         }
 
@@ -250,6 +241,8 @@ namespace ExcavationHub
                 "UpdateQuantumInput",
                 new[] { typeof(Frame) },
                 nameof(BeforeUpdateQuantumInput));
+
+            PatchPostfix(harmony, typeof(QuantumLocalInputSource), "Poll", new[] { typeof(Frame) }, nameof(AfterPoll), typeof(Il2CppQuantum.Input));
 
             PatchPrefix(
                 harmony,
@@ -334,6 +327,8 @@ namespace ExcavationHub
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
             if (!_enabled || __result == null) return;
+            Ownership.Release(ReleaseReason.WorldChanged);
+            Interlocked.Exchange(ref _worldReset, 1);
             Interlocked.Exchange(ref _offlineState, 0);
             Interlocked.Exchange(ref _worldEntered, 0);
             Interlocked.Exchange(ref _heroLevel, 0);
@@ -344,9 +339,10 @@ namespace ExcavationHub
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
+            if (!_enabled) return;
             try
             {
+                if (__0 == null || !__0.IsVerified) return;
                 if (Interlocked.Exchange(ref _eofFirstHit, 1) == 0)
                     Write("hook FIRST HIT EndOfFrameSystem.Update");
 
@@ -399,7 +395,7 @@ namespace ExcavationHub
 
         private static bool BeforeUpdateQuantumInput(QuantumLocalInputSource __instance, Frame __0)
         {
-            if (!_enabled || _hubUiFailed || !_hubOpen) return true;
+            if (!Ownership.OwnsInput) return true;
             try
             {
                 if (__instance != null) __instance.Clear();
@@ -408,59 +404,53 @@ namespace ExcavationHub
             }
             catch (Exception e)
             {
-                RecordError("BeforeUpdateQuantumInput", e);
+                Ownership.Release(ReleaseReason.Fault);
+                Interlocked.Exchange(ref _inputFault, e);
+                return true;
             }
             return false;
         }
 
-        private static bool BeforeProcessEscapeMenu()
+        private static int _pollFirstHit;
+        private static Exception _inputFault;
+        private static void AfterPoll(ref Il2CppQuantum.Input __result)
         {
-            if (!_enabled || _hubUiFailed) return true;
-            if (_hubOpen) return false;
-            return Environment.TickCount64 >= Interlocked.Read(ref _suppressEscapeUntilTick);
+            if (!Ownership.OwnsInput) return;
+            __result = default;
+            if (Interlocked.Exchange(ref _pollFirstHit, 1) == 0)
+            {
+                try { Write("hook FIRST HIT QuantumLocalInputSource.Poll owner=Hub output=neutral"); }
+                catch (Exception e) { Ownership.Release(ReleaseReason.Fault); Interlocked.Exchange(ref _inputFault, e); }
+            }
         }
 
-        private static bool BeforeBlockMenuShortcut()
-        {
-            if (!_enabled || _hubUiFailed) return true;
-            return !_hubOpen;
-        }
+        private static bool BeforeProcessEscapeMenu() => !Ownership.OwnsInput;
+        private static bool BeforeBlockMenuShortcut() => !Ownership.OwnsInput;
 
         // ---- Hotkeys & Cursor Stack -------------------------------------------------------------
 
-        private static bool IsGameWindowFocused()
+        private static IntPtr CurrentSession()
         {
-            try
-            {
-                IntPtr hwnd = GetForegroundWindow();
-                if (hwnd == IntPtr.Zero) return false;
-                GetWindowThreadProcessId(hwnd, out uint pid);
-                return pid == (uint)Environment.ProcessId;
-            }
-            catch
-            {
-                return false;
-            }
+            var session = ViewFrame.Active?.GetQtnSession();
+            return session?.GameStarted == true ? session.Pointer : IntPtr.Zero;
         }
 
-        private static bool IsKeyDown(int vKey) => (GetAsyncKeyState(vKey) & 0x8000) != 0;
-
-        private static void PollHotkeys()
+        private static void PollHotkeys(bool focused)
         {
-            bool focused = IsGameWindowFocused();
             bool ctrl = focused && IsKeyDown(VkControl);
             bool alt = focused && IsKeyDown(VkMenu);
             bool shift = focused && IsKeyDown(VkShift);
             long nowMs = Clock.ElapsedMilliseconds;
 
-            bool toggleDown = focused && IsKeyDown(_settings.HotkeyVk);
+            if (_hubOpen && focused && PadCancelPressed()) { ReleaseHub(ReleaseReason.PadCancel); return; }
+            bool toggleDown = IsKeyDown(_settings.HotkeyVk);
             if (ToggleDetector.Update(toggleDown, ctrl, alt, shift, focused, nowMs))
             {
                 SetHubOpen(!_hubOpen, closedByEscape: false);
                 return;
             }
 
-            bool escDown = focused && IsKeyDown(HubPolicy.VkEscape);
+            bool escDown = IsKeyDown(HubPolicy.VkEscape);
             if (_hubOpen && EscapeDetector.Update(escDown, ctrl, alt, shift, focused, nowMs))
             {
                 SetHubOpen(false, closedByEscape: true);
@@ -474,22 +464,19 @@ namespace ExcavationHub
 
         internal static void SetHubOpen(bool open, bool closedByEscape = false)
         {
-            if (open && _hubUiFailed)
+            if (!open) { ReleaseHub(closedByEscape ? ReleaseReason.Escape : ReleaseReason.Close); return; }
+            if (!_enabled || !IsGameWindowFocused() || !Ownership.BeginOpen()) return;
+            try
             {
-                ForceHubClosedAndRestoreInput();
-                return;
-            }
-            if (_hubOpen == open) return;
-            _hubOpen = open;
-
-            if (open)
-            {
+                _lastSession = CurrentSession();
+                PadCancelPressed();
+                ImguiCaptureBridge.Install(Write);
                 if (!_lazyRescanDone)
                 {
                     _lazyRescanDone = true;
                     try
                     {
-                        int added = Registry.ScanAssemblies(RegisteredBridgeAssemblies(), Write);
+                        int added = Registry.ScanAssemblies(RegisteredBridgeAssemblies(), Write, controlled: false);
                         if (added > 0)
                             Write("first-open lazy bridge rescan found " + added + " additional module(s); total=" + Registry.Count);
                     }
@@ -499,18 +486,18 @@ namespace ExcavationHub
                     }
                 }
 
-                MarkWelcomeAcknowledged(persist: true);
+                SyncHubCanvasUi();
+                if (Ownership.State != HubState.Opening) return;
+                SelectFirstHubButton();
                 SaveAndUnlockCursor();
+                Registry.AcquireAll();
+                if (!Ownership.CanvasReady()) { ForceHubClosedAndRestoreInput(); return; }
+                _results = new();
+                AppDomain.CurrentDomain.SetData(Nrfw.Ui.HubActionReceipt.Key, _results);
+                MarkWelcomeAcknowledged(persist: true);
+                Write("ownership=Hub menu=blocked gameplay=neutral navigation=active modules=" + Registry.Count);
             }
-            else
-            {
-                if (closedByEscape)
-                {
-                    Interlocked.Exchange(ref _suppressEscapeUntilTick, Environment.TickCount64 + HubPolicy.EscapeGraceMs);
-                }
-                RestoreEventSystemMouse();
-                RestoreCursorIfSaved();
-            }
+            catch (Exception e) { TripHubUiCircuitBreaker("open", e); }
         }
 
         private static Assembly[] RegisteredBridgeAssemblies() =>
@@ -529,7 +516,7 @@ namespace ExcavationHub
                 Cursor.visible = true;
                 Cursor.lockState = CursorLockMode.None;
             }
-            catch { }
+            catch (Exception e) { throw new InvalidOperationException("cursor acquire", e); }
         }
 
         private static void AssertCursorUnlocked()
@@ -539,7 +526,7 @@ namespace ExcavationHub
                 if (!Cursor.visible) Cursor.visible = true;
                 if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
             }
-            catch { }
+            catch (Exception e) { throw new InvalidOperationException("cursor maintain", e); }
         }
 
         private static void RestoreCursorIfSaved()
@@ -551,7 +538,7 @@ namespace ExcavationHub
                 Cursor.visible = _prevCursorVisible;
                 Cursor.lockState = _prevCursorLock;
             }
-            catch { }
+            catch (Exception e) { RecordError("cursor restore", e); }
         }
 
         internal static void MarkWelcomeAcknowledged(bool persist)
@@ -618,19 +605,32 @@ namespace ExcavationHub
 
         private static void TripHubUiCircuitBreaker(string stage, Exception e)
         {
-            bool firstTrip = !_hubUiFailed;
-            _hubUiFailed = true;
-            ForceHubClosedAndRestoreInput();
+            bool firstTrip = !_hubUiFailed || stage == "input";
+            ReleaseHub(ReleaseReason.Fault);
             DestroyHubCanvasUi();
             if (firstTrip)
             {
-                Write("CRITICAL [" + stage + "] uGUI circuit-breaker tripped; Hub UI disabled and input restored:\n" + e);
+                Write("CRITICAL stage=" + stage + " owner=game panels=released retry=next-session error=" + e.GetType().Name + ": " + e.Message);
             }
+        }
+
+        private static void ReleaseHub(ReleaseReason reason)
+        {
+            Ownership.Release(reason);
+            ForceHubClosedAndRestoreInput();
+            Write("ownership=game reason=" + reason + " menu=pass gameplay=pass panels=released");
         }
 
         private static void ForceHubClosedAndRestoreInput()
         {
-            _hubOpen = false;
+            AppDomain.CurrentDomain.SetData(Nrfw.Ui.HubActionReceipt.Key, null);
+            _results = null;
+            Registry.ReleaseAll();
+            ImguiCaptureBridge.ClearPendingInteractions("");
+            _lastCapturedSignature = "";
+            _builtCategory = "";
+            try { if (_hubModalRoot != null) _hubModalRoot.SetActive(false); }
+            catch (Exception ex) { RecordError("hide-modal", ex); DestroyHubCanvasUi(); }
             _welcomeDismissedSession = true;
             RestoreEventSystemMouse();
             RestoreCursorIfSaved();

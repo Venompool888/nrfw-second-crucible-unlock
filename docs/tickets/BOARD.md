@@ -41,6 +41,7 @@
 | [T-102](T-102.md) | [#172](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/172) | excavation | Allies / Shared | 佣兵生命周期与进程期伤害转发 |
 | [T-103](T-103.md) | #173 | excavation | BountiesWillem | 悬赏结算、临时实体、展示与生命周期修复 |
 | [T-104](T-104.md) | #174 | excavation | Classes | 角色存档槽绑定、事务写入与高频回调保护 |
+| [T-101](T-101.md) | #170 | excavation | ExcavationHub | 输入所有权、按钮分发与伪实机回归 |
 
 ## 搁置（1）
 

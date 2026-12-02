@@ -4,6 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Shared/HubActionReceipt.cs" />
     <Compile Include="../../src/BountiesWillem/*.cs" Exclude="../../src/BountiesWillem/BuildGuard.cs" Link="Production/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

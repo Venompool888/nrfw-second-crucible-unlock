@@ -36,6 +36,7 @@ namespace SandboxToolsTests
                 "missing public staff prototype preserves field and GUID");
             Check(Preflight.Policy.TargetFailure(7, true, "ProjectileData", (_, _) => throw new InvalidOperationException()) ==
                 "ProjectileData target=7 preflight read failed: InvalidOperationException", "read failure refuses and preserves target");
+            Check(SandboxToolsPolicy.Version == "0.1.0-t101.1", "T-101 receipt version");
             TestScenicCatalogAndBounds();
             TestTimeScaleClampingAndAutoReset();
             Check(SandboxToolsPolicy.ToolVisible(false, true, 30, 0), "standalone visibility");

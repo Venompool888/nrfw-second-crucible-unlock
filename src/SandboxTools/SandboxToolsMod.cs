@@ -645,6 +645,7 @@ namespace SandboxTools
         private static void SetStatus(string text)
         {
             _statusBanner = text ?? "";
+            _consumerReceipt?.Invoke(text);
         }
 
         private static string ReadAssemblyMetadata(string key)

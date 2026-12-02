@@ -28,7 +28,10 @@ internal static class WillemShowcaseRuntime
     private static bool hasHandle;
     private static AsyncOperationHandle<GameObject> handle;
     private static GameObject instance;
-    internal static void InvalidatePreview() { desired = null; }
+    private static Action<string> previewReceipt;
+    internal static bool AwaitingPreview => desired != null;
+    internal static void InvalidatePreview() { desired = null; FinishPreview("拒绝：展示已取消"); }
+    private static void FinishPreview(string message) { var receipt = previewReceipt; previewReceipt = null; receipt?.Invoke(message); }
     internal static void ResetSession()
     {
         InvalidatePreview(); owned = shown = 0; retiring = false; transform = attachment = 0; snapshot = new();
@@ -57,10 +60,10 @@ internal static class WillemShowcaseRuntime
         log("willem dismissed entity=" + owned); retiring = false; owned = 0;
         snapshot = snapshot with { StatusMessage = "已确认展示实体消失" };
     }
-    internal static unsafe void Summon(Frame f, EntityRef hero, WillemVariant variant, SessionBinding binding, Action<string> log)
+    internal static unsafe void Summon(Frame f, EntityRef hero, WillemVariant variant, SessionBinding binding, Action<string> log, Action<string> receipt)
     {
         Dismiss(f,log);
-        if (HasOwned) return;
+        if (HasOwned) { receipt?.Invoke("拒绝：旧实体仍在回收"); return; }
         if (transform <= 0) transform = ComponentTypeId.GetComponentIndex("TransformComponent");
         if (attachment <= 0) attachment = ComponentTypeId.GetComponentIndex("NpcAttachmentComponent");
         var pos = BountyHuntRuntime.Position(f,hero,transform,0,3);
@@ -83,20 +86,23 @@ internal static class WillemShowcaseRuntime
                 ptr = f.Has(e,attachment) ? (NpcAttachmentComponent*)f.GetPointer(e,attachment) : null;
                 if (ptr == null || !ptr->InteractionController.IsDefault) throw new InvalidOperationException("interaction readback failed");
                 shown = owned; snapshot = snapshot with { ActiveShowcaseKind = "Quantum 安全展示 NPC", StatusMessage = "已确认清除商店交互" };
+                receipt?.Invoke(snapshot.StatusMessage);
                 log("willem shown entity=" + shown + " interaction=verified-zero"); return;
             }
             catch
             {
                 Dismiss(f,log);
-                if (!HasOwned) desired = preview;
+                if (!HasOwned) { desired = preview; previewReceipt = receipt; }
                 throw;
             }
         }
-        desired = preview; snapshot = snapshot with { StatusMessage = "Quantum 条件不满足；请求只读模型" };
+        desired = preview; previewReceipt = receipt; snapshot = snapshot with { StatusMessage = "Quantum 条件不满足；请求只读模型" };
     }
     internal static void TickOnMainThread(SessionBinding current, Action<string> log)
     {
-        if (desired != null && !desired.Binding.Accepts(current)) desired = null;
+        if (desired != null && !desired.Binding.Accepts(current)) InvalidatePreview();
+        try
+        {
         if (!ReferenceEquals(loading,desired))
         {
             CleanupUnityFallback();
@@ -104,16 +110,15 @@ internal static class WillemShowcaseRuntime
             Il2CppSystem.Object key = BountiesWillemPolicy.ResolveWillemPrefabAddress(desired.Variant);
             handle = Addressables.LoadAssetAsync<GameObject>(key); hasHandle = true; loading = desired;
         }
-        try
-        {
             if (!hasHandle || instance != null || !handle.IsDone) return;
             if (handle.Status != AsyncOperationStatus.Succeeded || handle.Result == null) throw new InvalidOperationException("Willem preview load failed");
             instance = UnityEngine.Object.Instantiate(handle.Result,new Vector3(loading.X,loading.Y,loading.Z),Quaternion.identity);
             if (instance == null) throw new InvalidOperationException("Willem preview instance missing");
             snapshot = snapshot with { ActiveShowcaseKind = "Addressables 只读预制体", StatusMessage = "已展示只读模型" };
+            FinishPreview(snapshot.StatusMessage);
             log("willem preview shown epoch=" + loading.Binding.Epoch);
         }
-        catch { InvalidatePreview(); CleanupUnityFallback(); throw; }
+        catch (Exception ex) { FinishPreview("失败：" + ex.Message); InvalidatePreview(); CleanupUnityFallback(); throw; }
     }
     internal static void CleanupUnityFallback()
     {
