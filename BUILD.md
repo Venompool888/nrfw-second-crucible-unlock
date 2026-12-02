@@ -11,7 +11,7 @@ Current main retains the `0.9.17` player defaults and includes the user-approved
 ## Solution and shared build settings
 
 - `Directory.Build.props` centralizes common MSBuild settings across `src/`, `tests/`, and `tools/` (`TargetFramework=net6.0`, `PlatformTarget=x64`, `LangVersion=latest`, `AppendTargetFrameworkToOutputPath=false`, `DebugType=none`, and `VendorDir`/`VendorGeneratedDir`/`VendorRefsDir`), while preserving per-project settings such as `BOSS_RUNE_PNG` in `Necromancy.csproj` and `ImplicitUsings` / `Nullable` options.
-- `NRFWMods.sln` includes all 32 projects in the repository (3 plugins under `src/`, 24 pure-managed test suites under `tests/`, and 5 offline audit tools under `tools/`).
+- `NRFWMods.sln` includes all 33 projects in the repository (3 plugins under `src/`, 25 pure-managed test suites under `tests/`, and 5 offline audit tools under `tools/`).
 
 With the game closed, copy the required references from your own installation and build:
 
@@ -22,9 +22,9 @@ With the game closed, copy the required references from your own installation an
 
 Adjust `-GameRoot` to your actual installation. `setup-local-refs.ps1` only reads the game installation and copies selected references into this repository's ignored `vendor/` directory. Do not substitute arbitrary game versions: the runtime build guard is intentionally exact.
 
-`verify-local.ps1` auto-detects `./.dotnet/dotnet.exe` when `-Dotnet` is omitted (falling back to `dotnet` on `PATH`). It builds all three plugins (`CrucibleUnlock`, `BowgunRepair`, `Necromancy`), runs five fast managed policy/unit test suites (`RuntimePolicyTests`, `BowgunRepairTests`, `PlayerConfigurationTests`, `NecromancyReactionTests`, `NecromancyBossRuneTests`), and runs all three PE metadata audits (`BowgunHookAudit`, `BowgunInputMetadataGate`, `NecromancyHookAudit`). Pure tests use managed fixtures; metadata tools inspect PE/IL without loading game assemblies. Pass `-Dotnet 'C:/path/to/dotnet.exe'` to select a specific .NET 6 executable.
+`verify-local.ps1` auto-detects `./.dotnet/dotnet.exe` when `-Dotnet` is omitted (falling back to `dotnet` on `PATH`). It builds all three plugins (`CrucibleUnlock`, `BowgunRepair`, `Necromancy`), runs eight managed suites including a build-identity PE audit, runs the PowerShell playtest checker regression, and runs three hook/IL metadata audits (`BowgunHookAudit`, `BowgunInputMetadataGate`, `NecromancyHookAudit`). Pure tests use managed fixtures; metadata tools inspect PE/IL without loading game assemblies. Pass `-Dotnet 'C:/path/to/dotnet.exe'` to select a specific .NET 6 executable.
 
-For CI without game files, `.github/workflows/ci.yml` runs all 24 pure-managed test projects under `tests/` (none of which reference `vendor/`) on push to `main` and pull requests.
+For CI without game files, `.github/workflows/ci.yml` runs all 25 pure-managed test projects and the PowerShell playtest checker regression under `tests/` (none of which reference `vendor/`) on push to `main` and pull requests.
 
 For the complete R17 offline gate, use:
 

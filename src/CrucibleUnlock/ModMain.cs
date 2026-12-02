@@ -6,8 +6,9 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
+using Nrfw;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.3", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), CrucibleUnlock.ModMain.PluginName, NrfwPluginVersion.Value, "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -26,6 +27,7 @@ namespace CrucibleUnlock
     /// </summary>
     public class ModMain : MelonMod
     {
+        internal const string PluginName = "Crucible Unlock";
         private const string CategoryId = "CrucibleUnlock";
         private const string RuntimeMode = "runtime-unlock";
         private const int BowgunWeaponClass = 30;
@@ -102,13 +104,14 @@ namespace CrucibleUnlock
 
         public override void OnInitializeMelon()
         {
+            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.11.3 已加载");
+            LoggerInstance.Msg($"{PluginName} {NrfwPluginVersion.Value} 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -355,7 +358,7 @@ namespace CrucibleUnlock
                 string json = JsonSerializer.Serialize(new
                 {
                     written_utc = DateTime.UtcNow.ToString("o"),
-                    version = "0.4.0",
+                    version = NrfwPluginVersion.Value,
                     step_guid = plan.StepGuid,
                     prime_state_guid = plan.PrimeStateGuid,
                     completed_values = plan.CompletedValues,

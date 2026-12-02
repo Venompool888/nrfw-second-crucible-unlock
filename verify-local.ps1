@@ -35,7 +35,9 @@ RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyProfileTests/Necrom
 $core = Join-Path $base 'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll'
 $audio = Join-Path $base 'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll'
 $necromancy = Join-Path $base 'src/Necromancy/bin/Release/NRFWNecromancy.dll'
+RunSdk @('run','--project',(Join-Path $base 'tests/NrfwBuildInfoTests/NrfwBuildInfoTests.csproj'),'-c','Release','--',$core,$necromancy,$audio)
+& (Join-Path $base 'tests/PlaytestTicketCheckTests/Run.ps1')
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
 RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
 RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
-'PASS: 3 plugin builds, managed policy/unit test suites, and 3 PE metadata audits (no hash enforcement).'
+'PASS: 3 plugin builds, 8 managed test suites (including build metadata), 1 PowerShell regression suite, and 3 hook/IL metadata audits (no hash enforcement).'

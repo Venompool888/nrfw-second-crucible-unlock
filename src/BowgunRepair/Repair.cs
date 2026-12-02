@@ -7,12 +7,13 @@ using Il2CppMoon.TheLoop;
 using Il2CppMoon.Timeline;
 using Il2CppQuantum;
 using MelonLoader;
+using Nrfw;
 using EventReference = Il2CppMoon.Wwise.MoonWwiseTypes.EventReference;
 using EntityView = Il2CppMoon.Forsaken.EntityView;
 using Il2CppMoon;
 using Il2CppMoon.Wwise;
 
-[assembly: MelonInfo(typeof(BowgunRepair.Repair), "Bowgun Audio Sync", "0.3.3", "NRFW research")]
+[assembly: MelonInfo(typeof(BowgunRepair.Repair), BowgunRepair.Repair.PluginName, NrfwPluginVersion.Value, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -22,6 +23,7 @@ namespace BowgunRepair;
 // previously unpatched weapon pooling callback and actual projectile release.
 public sealed class Repair : MelonMod
 {
+    internal const string PluginName = "Bowgun Audio Sync";
     private static Repair _self;
     private static HarmonyLib.Harmony _patches;
     private static readonly Dictionary<IntPtr, Shot> Saved = new();
@@ -51,6 +53,7 @@ public sealed class Repair : MelonMod
 
     public override void OnInitializeMelon()
     {
+        NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
         _self = this;
         try
         {
@@ -71,7 +74,7 @@ public sealed class Repair : MelonMod
             try { BlockInputRouting.Install(type,Log); }
             catch (Exception input) { Log("INPUT_EXTENSION_INSTALL_FAILED "+input); }
             _enabled = true;
-            Log("INSTALLED version=0.3.3; two managed audio callbacks; two narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
+            Log($"INSTALLED version={NrfwPluginVersion.Value}; two managed audio callbacks; two narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
         }
         catch (Exception e) { BlockInputRouting.Shutdown(); _patches?.UnpatchSelf(); LoggerInstance.Error("[bowgun-repair] INSTALL_FAILED " + e); }
     }
