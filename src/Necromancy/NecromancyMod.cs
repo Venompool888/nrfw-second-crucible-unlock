@@ -8,10 +8,12 @@ using System.Threading;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.TheLoop;
+using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using MelonLoader;
+using Nrfw;
 
-[assembly: MelonInfo(typeof(Necromancy.NecromancyMod), "NRFW Necromancy", Necromancy.NecromancyPolicy.Version, "NRFW research")]
+[assembly: MelonInfo(typeof(Necromancy.NecromancyMod), Necromancy.NecromancyMod.PluginName, NrfwPluginVersion.Value, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -25,6 +27,7 @@ namespace Necromancy
     // Single-player only: every peer of a session would need identical systems.
     public sealed partial class NecromancyMod : MelonMod
     {
+        internal const string PluginName = "NRFW Necromancy";
         private static readonly ConcurrentQueue<string> Pending = new();
         private static MelonPreferences_Entry<string> _grantedEntry;
         private static MelonPreferences_Entry<string> _targetEntry;
@@ -35,10 +38,12 @@ namespace Necromancy
         private static readonly Dictionary<string, SystemBase> Found = new();
         private static int _heroFrames, _enableChecks, _corpseTicks, _raisedTicks, _executes, _canRaise, _heals, _errors;
         private static bool _enabled;
+        private bool _minionVisualInstallPending;
         private static string _logPath;
 
         public override void OnInitializeMelon()
         {
+            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             var category = MelonPreferences.CreateCategory("NRFWNecromancy", "NRFW Necromancy");
             _targetEntry = category.CreateEntry("grant_character", NecromancyPolicy.DefaultTargetCharacter,
                 description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots, plus the runes loose. Once per character.");
@@ -46,6 +51,8 @@ namespace Necromancy
                 description: "Characters already given the necromancy tome (comma-separated). Remove a name to grant it again.");
             _followDiagnosticsEnabled = category.CreateEntry("minion_follow_diagnostics", true,
                 description: "Log minion follow state and movement when away from the owner.").Value;
+            _sinkCorrectionEnabled = category.CreateEntry("minion_sink_correction", true,
+                description: "T-037: lift a raised minion back onto the floor when it has sunk into the ground (no floor under its feet, floor just above it). false = vanilla.").Value;
             _targetCharacter = (_targetEntry.Value ?? "").Trim();
             _grantRequested = NecromancyPolicy.ShouldGrantCharacter(_targetCharacter, _grantedEntry.Value);
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWNecromancy.log");
@@ -64,7 +71,7 @@ namespace Necromancy
                 Patch(harmony, typeof(HealMinionsActionData), "Execute", new[] { typeof(Frame), typeof(EntityRef) },
                     postfix: nameof(AfterHealExecute), returns: typeof(bool));
                 _enabled = true;
-                Write("installed " + NecromancyPolicy.Version + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
+                Write("installed " + NrfwPluginVersion.Value + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
             }
             catch (Exception e)
             {
@@ -72,17 +79,34 @@ namespace Necromancy
                 _enabled = false;
                 Write("DISABLED install failed: " + e.GetType().Name + ": " + e.Message);
             }
+            if (_enabled) InstallCoopSync(category);
             if (_enabled) InstallTomeRunes();
-            if (_enabled) InstallMinionVisuals();
             if (_enabled) InstallMinionFriendlyFire();
             if (_enabled) InstallRaisedMinionDamageProtection();
             if (_enabled) InstallMinionLifecycle(category);
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
+            if (_enabled) InstallMinionGroundRise(category);
             Flush();
         }
 
-        public override void OnDeinitializeMelon() => StopRaisedMinionDamageProtection();
+        // MelonLoader dispatches late initialization before regular frame updates.
+        // Crucible prepares its offering-view helpers during that late initialization.
+        public override void OnLateInitializeMelon() => _minionVisualInstallPending = _enabled;
+
+        public override void OnDeinitializeMelon()
+        {
+            _minionVisualInstallPending = false;
+            ResetMinionGroundRiseSim();
+            ResetMinionGroundRiseVisuals();
+            StopRaisedMinionDamageProtection();
+        }
+
+        public override void OnLateUpdate()
+        {
+            UpdateRaiseCastView();
+            LateUpdateMinionGroundRise();
+        }
 
         // Tome of Healing accepts the three necromancy runes. Each overload is patched on its own
         // so a failure here leaves the rest of the plugin running.
@@ -104,10 +128,18 @@ namespace Necromancy
 
         public override void OnUpdate()
         {
+            if (_minionVisualInstallPending)
+            {
+                _minionVisualInstallPending = false;
+                LoggerInstance.Msg("[minion-visuals] first update after startup; installing view hooks");
+                InstallMinionVisuals();
+            }
             if (_enabled) CaptureHero();
+            if (_enabled && _bossEnabled) TryInstallMenuHooks();
             if (_enabled && _bossEnabled) PumpBossViews();
             SaveBossGrants();
             if (_enabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
+            if (_enabled) UpdateMinionGroundRiseVisuals();
             if (_grantDone && _grantedEntry != null && _grantRequested)
             {
                 _grantRequested = false;
@@ -130,6 +162,9 @@ namespace Necromancy
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
             if (!_enabled || __result == null) return;
+            MarkWorldSimulationStarted();
+            ResetCoopSession();
+            ResetMinionGroundRiseSim();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -137,6 +172,7 @@ namespace Necromancy
                 BossStorages.Clear();
                 _bossReadWithoutSession = 0;
                 RaisedDamageOwners.Clear();
+                MinionProfiles.Clear();
                 MinionLastDamage.Clear();
                 TeleportMinions.Clear();
                 MinionFollowSamples.Clear();
@@ -144,6 +180,8 @@ namespace Necromancy
                 BossNavIndex.Clear();
                 BossTargetSuppressed.Clear();
                 BossIdleAnchors.Clear();
+                SpacingBase.Clear(); SpacingRings.Clear(); SpacingRoster.Clear();
+                AssistLast.Clear(); AssistRetarget.Clear(); AssistCombat.Clear();
                 _bossIdleLogs = 0;
                 BossNavMissing.Clear();
                 _bossNavLogs = 0;
@@ -151,6 +189,8 @@ namespace Necromancy
                 _followDiagnosticsFailed = false;
                 HeldStuck.Clear();
                 HeldHeight.Clear();
+                PendingMinionProfiles.Clear();
+                _profileRetryTick = 0;
                 _damageProtectionLogs = 0;
                 LastReaction.Clear();
                 ReactionCycle.Clear();
@@ -194,13 +234,19 @@ namespace Necromancy
             try
             {
                 EnsureEnabled(__0);
-                if (_grantRequested && !_grantDone) TryGrant(__0);
+                bool coopSafe = CoopSafe(__0);
+                if (_grantRequested && !_grantDone &&
+                    !CoopSkips(__0, CoopFeature.Grants, "one-time tome and rune grant (decided by the local character)")) TryGrant(__0);
                 if (_bossEnabled)
                 {
                     TickEntrances(__0);
                     TickBossRunes(__0);
                 }
-                TickLifetime(__0);
+                TickMinionGroundRiseSim(__0);
+                if (_lifetimeSeconds <= 0 ||
+                    !CoopSkips(__0, CoopFeature.Lifetime, "minion_lifetime_seconds (spawn times are kept outside the frame); minions stay until killed"))
+                    TickLifetime(__0);
+                if (coopSafe) TickCoopDiagnostics(__0);
                 if (_roarEnabled) try { TickRoarTraces(__0); } catch (Exception e) { RoarTraces.Clear(); Write("roar trace FAILED " + e.GetType().Name + ": " + e.Message); }
             }
             catch (Exception e) { Error("end-of-frame", e); return; }
@@ -393,8 +439,14 @@ namespace Necromancy
         // attach the effect to their EntityView on the main thread.
 
         private static readonly ConcurrentDictionary<ulong, long> Minions = new();
-        private static readonly Dictionary<ulong, int> Attached = new();
-        private static readonly Dictionary<ulong, (UnityEngine.Component Component, bool Owned)> AddedEffects = new();   // tracked visual components by minion (Owned = added by plugin)
+        private sealed record VisualEffectBinding(Il2CppMoon.Forsaken.EntityView View, UnityEngine.Component Component, int ComponentId, bool Owned)
+        {
+            internal readonly int ViewId = View.GetInstanceID();
+        }
+        private static readonly Dictionary<ulong, VisualEffectBinding> AddedEffects = new();
+        private static readonly Dictionary<int, UnityEngine.Component> OwnedEffects = new();
+        private static readonly Dictionary<int, UnityEngine.Component> PendingEffectDestroy = new();
+        private static readonly Dictionary<ulong, Il2CppMoon.Forsaken.EntityView> RecentlyBoundLookViews = new();
         private static readonly Dictionary<IntPtr, int> TintAttempts = new(), TintSuccesses = new();
         private static int _tintGiveUps;
         private static IntPtr _tintInFlight;
@@ -427,9 +479,11 @@ namespace Necromancy
             catch (Exception e) { visualHarmony.UnpatchSelf(); Write("minion-visuals hook FAILED " + e.GetType().Name + ": " + e.Message); }
         }
 
-        private static void AfterFormationSlot(Frame __0, EntityRef __1, EntityRef __2)
+        private static void AfterFormationSlot(Frame __0, EntityRef __1, EntityRef __2, ref int __result)
         {
             if (__0 == null || !__2.IsValid) return;
+            // T-013 spacing: a ringed minion always uses slot 0 (its own bearing, 1x radius); see NecromancyPolicy.AssignRings.
+            if (SpacingRings.Count != 0 && SpacingRings.ContainsKey(__2.Raw)) __result = 0;
             Minions[__2.Raw] = Environment.TickCount64;
             if (__0.IsVerified) RememberRaisedDamageSource(__0, __2);
             if (__0.IsVerified && !MinionBirth.ContainsKey(__2.Raw) && !Expired.Contains(__2.Raw))
@@ -593,6 +647,9 @@ namespace Necromancy
             // skip CollectRenderers safely.
             try
             {
+                // A handoff can leave the old view with an empty filtered native cache. Recollect
+                // on its next application, including the ModelGroup-null fallback below.
+                if (__instance.m_renderers is { Length: 0 }) __instance.m_renderers = null;
                 if (__instance.m_renderers == null)
                 {
                     var avatar = __instance.m_entityView?.TryCast<Il2CppMoon.Forsaken.CharacterView>()?.CharacterAvatarView;
@@ -613,29 +670,58 @@ namespace Necromancy
                         }
                     }
                 }
+                FenceNativeApply(__instance);
             }
-            catch (Exception e) { Error("tint-prefill", e); }
+            catch (Exception e) { Error("tint-prefill", e); return false; }
             _tintInFlight = key;   // the postfix counts a success only for a call that really ran
             return true;
         }
 
-        private static void RemoveAddedEffect(ulong minion)
+        private static void RemoveAddedEffect(ulong minion, string reason, bool obsoleteView = false)
         {
             if (!AddedEffects.TryGetValue(minion, out var entry)) return;
-            AddedEffects.Remove(minion);
             try
             {
                 if (entry.Component != null)
                 {
-                    RestoreMinionLook(entry.Component.Pointer);
-                    TintAttempts.Remove(entry.Component.Pointer);
-                    TintSuccesses.Remove(entry.Component.Pointer);
-                    if (entry.Owned) UnityEngine.Object.Destroy(entry.Component);
+                    var effectView = entry.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>()?.m_entityView;
+                    var currentView = effectView != null ? effectView : entry.View;
+                    ulong current = currentView != null ? currentView.EntityRef.Raw : 0;
+                    bool stillSameView = currentView != null && entry.View != null &&
+                                         currentView.GetInstanceID() == entry.View.GetInstanceID();
+                    bool? currentRaised = current != 0 ? VerifiedRaisedLookEntity(current) : null;
+                    RestoreMinionLook(entry.Component.Pointer, reason, minion, entry.ViewId);
+                    if (current != minion && currentRaised == true)
+                        Minions[current] = Environment.TickCount64;
+                    // Keep watching an owned effect whose rebound owner is still unknown. Otherwise it could
+                    // become an ordinary enemy with a plugin component that no longer has any cleanup handle.
+                    if (entry.Owned && current != 0 && current != minion && currentRaised == null && currentView != null)
+                        return;
+                    AddedEffects.Remove(minion);
+                    if (current == minion || currentRaised != true)
+                    {
+                        TintAttempts.Remove(entry.Component.Pointer);
+                        TintSuccesses.Remove(entry.Component.Pointer);
+                    }
+                    if (entry.Owned && !PendingEffectDestroy.ContainsKey(entry.ComponentId))
+                    {
+                        bool destroy = currentView == null || current == 0 || obsoleteView && stillSameView && current == minion ||
+                            MinionVisualLifetimePolicy.MayDestroyOwned(current == minion, currentRaised);
+                        if (destroy)
+                        {
+                            PendingEffectDestroy[entry.ComponentId] = entry.Component;
+                            OwnedEffects.Remove(entry.ComponentId);
+                            // Destroy is deferred. Never choose this exact instance for a later pool rebind.
+                            var behaviour = entry.Component.TryCast<UnityEngine.Behaviour>();
+                            if (behaviour != null) behaviour.enabled = false;
+                            UnityEngine.Object.Destroy(entry.Component);
+                        }
+                    }
                 }
+                else AddedEffects.Remove(minion);
                 if (++_visualLogs <= 150)
-                    Write(entry.Owned
-                        ? "tint REMOVED added effect from pooled view of gone minion " + minion
-                        : "tint DETACHED native effect tracking of gone minion " + minion);
+                    Write("tint DETACHED entity=" + minion + " reason=" + reason + " owned=" + entry.Owned +
+                          " componentId=" + entry.ComponentId);
             }
             catch (Exception e) { Error("tint-remove", e); }
         }
@@ -646,6 +732,15 @@ namespace Necromancy
             _tintInFlight = IntPtr.Zero;
             TintSuccesses.TryGetValue(__instance.Pointer, out int ok);
             TintSuccesses[__instance.Pointer] = ok + 1;
+            // Stock effects can become visible without a formation-slot call (e.g. a stationary Boss).
+            // Seed only this component's verified current entity; the periodic scan remains bounded.
+            try
+            {
+                ulong raw = __instance.m_entityView?.EntityRef.Raw ?? 0;
+                if (raw != 0 && VerifiedRaisedLookEntity(raw) == true)
+                    Minions[raw] = Environment.TickCount64;
+            }
+            catch (Exception e) { Error("tint-seed", e); }
             ApplyLook(__instance);
             if (Interlocked.Increment(ref _effectLogs) > 20) return;
             try
@@ -659,14 +754,26 @@ namespace Necromancy
 
         // The stock LateUpdate clears m_effectApplied once the view's entity has no RaisedMinionComponent; a pooled
         // (inactive) view stops updating, so it must also be active to count.
-        private static bool MinionEffectLive(ulong minion)
+        private static bool MinionEffectLive(ulong minion, Il2CppMoon.Forsaken.EntityView currentView = null)
         {
             try
             {
-                return AddedEffects.TryGetValue(minion, out var entry) && entry.Component != null &&
-                       entry.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>() is { isActiveAndEnabled: true, m_effectApplied: true };
+                if (!AddedEffects.TryGetValue(minion, out var entry) || entry.View == null || entry.Component == null) return false;
+                var effect = entry.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>();
+                return effect != null && effect.m_entityView != null &&
+                       effect.m_entityView.GetInstanceID() == entry.View.GetInstanceID() &&
+                       entry.View.EntityRef.Raw == minion && entry.View.gameObject.activeInHierarchy &&
+                       (currentView == null || entry.View.GetInstanceID() == currentView.GetInstanceID()) &&
+                       effect.isActiveAndEnabled && effect.m_effectApplied;
             }
             catch { return false; }
+        }
+
+        private static void ObserveBoundLookView(Il2CppMoon.Forsaken.EntityView view, ulong raw)
+        {
+            if (view == null || raw == 0 || (!Minions.ContainsKey(raw) && !AddedEffects.ContainsKey(raw))) return;
+            RecentlyBoundLookViews[raw] = view;
+            _visualTick = 19; // next OnUpdate scans the new binding instead of waiting for the normal interval
         }
 
         private static void EnsureMinionVisuals()
@@ -674,39 +781,127 @@ namespace Necromancy
             try
             {
                 long now = Environment.TickCount64;
-                foreach (var pair in Minions)
-                    if (now - pair.Value > 5000)
-                    {
-                        // 0.19.17 playtest: Boss-rune minions that are not following stop calling GetMinionFormationSlot, so
-                        // they were dropped after 5 s and lost their look for ~25 s. The stock component still knows.
-                        if (MinionEffectLive(pair.Key)) { Minions[pair.Key] = now; continue; }
-                        Minions.TryRemove(pair.Key, out _); Attached.Remove(pair.Key); RemoveAddedEffect(pair.Key);
-                    }
+                foreach (var pair in new List<KeyValuePair<int, UnityEngine.Component>>(OwnedEffects))
+                    if (pair.Value == null) OwnedEffects.Remove(pair.Key);
+                foreach (var pair in new List<KeyValuePair<int, UnityEngine.Component>>(PendingEffectDestroy))
+                    if (pair.Value == null) PendingEffectDestroy.Remove(pair.Key);
+                // A pooled view can change EntityRef without changing its component pointer. Detach its old
+                // owner before any new owner's look is applied, so late cleanup cannot undo the new tint.
+                foreach (var pair in new List<KeyValuePair<ulong, VisualEffectBinding>>(AddedEffects))
+                {
+                    var binding = pair.Value;
+                    var effectView = binding.Component != null
+                        ? binding.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>()?.m_entityView : null;
+                    if (binding.View == null || binding.Component == null || binding.View.EntityRef.Raw != pair.Key ||
+                        effectView != null && (effectView.EntityRef.Raw != pair.Key || effectView.GetInstanceID() != binding.View.GetInstanceID()))
+                        RemoveAddedEffect(pair.Key, "view-rebound");
+                }
                 PumpMinionLook(now);
-                if (Minions.IsEmpty) return;
+                if (Minions.IsEmpty && AddedEffects.Count == 0) return;
+                var verification = new Dictionary<ulong, bool?>();
+                bool? Verified(ulong raw)
+                {
+                    if (!verification.TryGetValue(raw, out var result))
+                        verification[raw] = result = VerifiedRaisedLookEntity(raw);
+                    return result;
+                }
                 var effectType = Il2CppInterop.Runtime.Il2CppType.Of<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>();
                 var views = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<Il2CppMoon.Forsaken.EntityView>());
-                if (views == null) return;
+                var currentViews = new Dictionary<ulong, Il2CppMoon.Forsaken.EntityView>();
+                if (views != null)
                 foreach (var obj in views)
                 {
                     var view = obj?.TryCast<Il2CppMoon.Forsaken.EntityView>();
                     if (view == null) continue;
                     ulong raw = view.EntityRef.Raw;
-                    if (!Minions.ContainsKey(raw) || Attached.ContainsKey(raw)) continue;
+                    if (raw == 0 || (!Minions.ContainsKey(raw) && !AddedEffects.ContainsKey(raw))) continue;
+                    // During a view swap the old and new instances may overlap for one scan. Use one
+                    // candidate per entity; keep the tracked instance unless BindToEntity named a successor.
+                    if (!currentViews.TryGetValue(raw, out var selected) ||
+                        !AddedEffects.TryGetValue(raw, out var trackedView) || trackedView.View == null ||
+                        selected.GetInstanceID() != trackedView.View.GetInstanceID())
+                        currentViews[raw] = view;
+                }
+                foreach (var pair in RecentlyBoundLookViews)
+                {
+                    var view = pair.Value;
+                    if (view != null && view.gameObject.activeInHierarchy && view.EntityRef.Raw == pair.Key &&
+                        (Minions.ContainsKey(pair.Key) || AddedEffects.ContainsKey(pair.Key)))
+                        currentViews[pair.Key] = view;
+                }
+                RecentlyBoundLookViews.Clear();
+                foreach (var pair in currentViews)
+                {
+                    ulong raw = pair.Key;
+                    var view = pair.Value;
+                    bool? verified = Verified(raw);
+                    if (!Minions.TryGetValue(raw, out long seen)) continue;
+                    var retention = MinionVisualLifetimePolicy.Retention(verified, MinionEffectLive(raw, view), now - seen);
+                    if (retention == MinionVisualRetention.OrdinaryEntity)
+                    {
+                        // A predicted spawn can appear before the confirmed frame. Preserve its recent hook
+                        // timestamp, but never attach a ghost effect on evidence saying ordinary.
+                        // Native removal and pool cleanup already cover an existing effect. Restoring
+                        // here would strip a newly predicted summon before its first confirmation.
+                        continue;
+                    }
+                    if (retention == MinionVisualRetention.Expired) continue;
+                    if (AddedEffects.TryGetValue(raw, out var tracked))
+                    {
+                        if (tracked.View != null && tracked.Component != null &&
+                            MinionVisualLifetimePolicy.SameBinding(raw, view.EntityRef.Raw,
+                                tracked.View.GetInstanceID(), view.GetInstanceID(),
+                                tracked.ComponentId, tracked.Component.GetInstanceID()))
+                        {
+                            if (verified == true)
+                                RepairVerifiedLook(tracked.Component.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>());
+                            continue;
+                        }
+                        RemoveAddedEffect(raw, "view-switched", obsoleteView: true);
+                        if (AddedEffects.ContainsKey(raw)) continue; // previous owner still awaits a confirmed frame
+                    }
                     var go = view.gameObject;
-                    var existing = go.GetComponent(effectType);
+                    UnityEngine.Component existing = null;
+                    foreach (var candidate in go.GetComponents(effectType))
+                        if (candidate != null && !PendingEffectDestroy.ContainsKey(candidate.GetInstanceID()))
+                        {
+                            existing = candidate;
+                            break;
+                        }
                     if (existing == null)
                     {
-                        AddedEffects[raw] = (go.AddComponent(effectType), true);
-                        Attached[raw] = 1;
+                        existing = go.AddComponent(effectType);
+                        int id = existing.GetInstanceID();
+                        OwnedEffects[id] = existing;
+                        AddedEffects[raw] = new VisualEffectBinding(view, existing, id, true);
                         if (++_visualLogs <= 150) Write("tint ATTACHED RaisedMinionVisualEffect to minion entity=" + raw + " go=" + go.name);
                     }
                     else
                     {
-                        AddedEffects[raw] = (existing, false);
-                        Attached[raw] = 2;
+                        int id = existing.GetInstanceID();
+                        bool owned = OwnedEffects.TryGetValue(id, out var ownedComponent) &&
+                                     ownedComponent != null && ownedComponent.Pointer == existing.Pointer;
+                        AddedEffects[raw] = new VisualEffectBinding(view, existing, id, owned);
                         if (++_visualLogs <= 150) Write("tint minion entity=" + raw + " already has RaisedMinionVisualEffect (enabled=" +
                                                        existing.TryCast<UnityEngine.Behaviour>()?.enabled + ")");
+                    }
+                    if (verified == true) RepairVerifiedLook(existing.TryCast<Il2CppMoon.Forsaken.RaisedMinionVisualEffect>());
+                }
+                foreach (var pair in Minions)
+                {
+                    bool? verified = Verified(pair.Key);
+                    var retention = MinionVisualLifetimePolicy.Retention(verified, MinionEffectLive(pair.Key), now - pair.Value);
+                    if (retention == MinionVisualRetention.Confirmed || retention == MinionVisualRetention.NativeEffect)
+                    {
+                        Minions[pair.Key] = now;
+                        continue;
+                    }
+                    if (retention == MinionVisualRetention.Recent ||
+                        retention == MinionVisualRetention.OrdinaryEntity && now - pair.Value <= 5000) continue;
+                    // A hook on the simulation thread may have refreshed the entry since this snapshot.
+                    if (Minions.TryRemove(new KeyValuePair<ulong, long>(pair.Key, pair.Value)))
+                    {
+                        RemoveAddedEffect(pair.Key, retention == MinionVisualRetention.OrdinaryEntity ? "confirmed-ordinary" : "stale-expired");
                     }
                 }
             }
@@ -721,7 +916,7 @@ namespace Necromancy
         private static readonly Dictionary<ulong, long> LastReaction = new();                 // sim thread only; FP raw
         private static readonly Dictionary<(ulong Minion, int Rule), int> ReactionCycle = new(); // sim thread only
         private static readonly HashSet<long> ReactionActionMissing = new();
-        private static bool _roarEnabled, _profilesNoticeLogged;
+        private static bool _roarEnabled;
         private static volatile ReactionTable _reactions;
         private static string _reactionsPath, _seedGesture, _seedAction;
         private static DateTime _reactionsStamp;
@@ -782,7 +977,6 @@ namespace Necromancy
                 }
                 foreach (string err in table.Errors) Write("reactions rule REJECTED " + err);
                 _reactions = table;
-                _profilesNoticeLogged = false;
                 var parts = new List<string>();
                 foreach (var r in table.Rules)
                     parts.Add(r.Label + " who=" + r.Who + " gesture=" + r.Gesture + " actions=" + string.Join("/", r.Actions) +
@@ -797,8 +991,8 @@ namespace Necromancy
             }
         }
 
-        // T-013 (not merged) gives each minion a profile name; until then profile: rules match nothing.
-        private static string MinionProfileName(Frame f, EntityRef minion) => null;
+        // T-013: the profile chosen at spawn (boss / giant / elite / normal / default / npc:<guid>); "" until it is applied.
+        private static string MinionProfileName(Frame f, EntityRef minion) => MinionProfileName(minion.Raw);
 
         private static unsafe void AfterGestureCommand(Frame __0, int __1, PerformGesturePlayerCommand __2)
         {
@@ -807,7 +1001,10 @@ namespace Necromancy
             try
             {
                 EntityRef hero = __0.GetPlayerHero(__1);
-                if (!hero.IsValid || hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
+                if (!hero.IsValid) return;
+                // T-032: every peer must react to every player's gesture the same way. Offline keeps the local-hero gate.
+                bool coopSafe = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(__0));
+                if (!coopSafe && hero.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
                 var table = _reactions;
                 long gestureGuid = __2.GestureData.Id.Value;
                 string path = gestureGuid > 0 ? Asset<CollectableGestureData>(__0, gestureGuid)?.Path : null;
@@ -815,11 +1012,6 @@ namespace Necromancy
                 if (++_gestureLogs <= 60)
                     Write("gesture GUID=" + gestureGuid + " Path=" + (path ?? "<unresolved>") + " matched=" + (match ? "yes" : "no"));
                 if (!match) return;
-                if (table.UsesProfiles && !_profilesNoticeLogged)
-                {
-                    _profilesNoticeLogged = true;
-                    Write("reactions: profile: rules match nothing until T-013 minion profiles are merged");
-                }
 
                 long now = __0.TimeSinceStart.RawValue;
                 int owned = 0, commanded = 0;
@@ -832,8 +1024,11 @@ namespace Necromancy
                 int fromIterator = 0;
                 foreach (var pair in __0.GetComponentIterator<RaisedMinionComponent>())
                     if (keys.Add(pair.Entity.Raw)) { candidates.Add(pair.Entity); ++fromIterator; }
-                foreach (var raw in Minions.Keys)
-                    if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
+                // Safe mode: the plugin's own record is filled at different times on each peer; the frame decides, in entity order.
+                if (coopSafe) candidates.Sort(static (a, b) => a.Raw.CompareTo(b.Raw));
+                else
+                    foreach (var raw in Minions.Keys)
+                        if (keys.Add(raw)) candidates.Add(new EntityRef { Raw = raw });
                 seen.Add("iterator=" + fromIterator + " recorded=" + Minions.Count);
                 var entrances = _bossSession?.Entrances.Count > 0 ? BossSessionFor(__0)?.Entrances : null;
                 foreach (var minion in candidates)
@@ -849,7 +1044,7 @@ namespace Necromancy
                     var npcData = MinionNpcData(__0, minion);
                     long npc = npcData?.Guid.Value ?? 0;
                     string tier = npcData == null ? "" : npcData.EnemyType.ToString();
-                    string profile = MinionProfileName(__0, minion);
+                    string profile = coopSafe ? CoopProfileName(npcData) : MinionProfileName(__0, minion);
                     string who = NecromancyPolicy.NpcName(npc) + "/" + (tier.Length > 0 ? tier : "?");
                     var rule = GestureReactions.Match(table, gestureGuid, npc, profile, tier);
                     if (rule == null) { seen.Add(who + "(no rule)"); continue; }
@@ -863,7 +1058,8 @@ namespace Necromancy
 
                     var cycleKey = (minion.Raw, rule.Index);
                     int cycle = ReactionCycle.TryGetValue(cycleKey, out int c) ? c : 0;
-                    long actionGuid = rule.Actions[GestureReactions.PickIndex(rule.Pick, rule.Actions.Length, minion.Raw, now, cycle)];
+                    var pick = coopSafe ? CoopSyncPolicy.StatelessPick(rule.Pick) : rule.Pick;
+                    long actionGuid = rule.Actions[GestureReactions.PickIndex(pick, rule.Actions.Length, minion.Raw, now, cycle)];
                     // Advance before resolving: an unresolvable GUID in a cycle list is skipped next time instead of
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
@@ -992,7 +1188,7 @@ namespace Necromancy
             }
             catch (Exception e) { Write("nav-attachment probe FAILED " + e.GetType().Name + ": " + e.Message); }
             var stuckEntry = category.CreateEntry("minion_stuck_teleport_in_combat", false,
-                description: "true = vanilla stuck teleports; false = hold near the owner and while off-follow within teleport range, subject to the hold cap outside the near radius.");
+                description: "true = vanilla stuck teleports; false = hold near the owner and while off-follow within teleport range, subject to the hold cap outside the near radius; each minion's profile stuck= mode refines this.");
             _stuckTeleportInCombat = stuckEntry.Value;
             _stuckHoldMaxSeconds = category.CreateEntry("minion_stuck_hold_max_seconds", 10,
                 description: "Outside the near radius, seconds to hold stuck teleports without a hit in the last 5 seconds; 0 = unlimited.").Value;
@@ -1002,17 +1198,32 @@ namespace Necromancy
                 description: "Height difference in meters up to which far/height/stuck pull-backs are held (with horizontal distance <= the teleport distance); beyond it vanilla applies; 0 = no height limit.").Value;
             _heightTeleportInRange = category.CreateEntry("minion_height_teleport_in_range", false,
                 description: "true = vanilla height teleports; false = suppress them within the minion's teleport range.").Value;
+            LoadMinionProfiles(category);
+            _spacingEnabled = category.CreateEntry("minion_spacing", true,
+                description: "T-013: give each minion of one owner its own formation ring, sized by the profile's spacing= personal radius (default boss 1.5, giant 1.2, elite 0.8, others 0.5 m), so they do not stand in one spot. false = shipped formation.").Value;
+            _assistEnabled = category.CreateEntry("minion_assist_teleport", true,
+                description: "T-013: while the owner is in combat with no minion nearby, teleport one minion to the owner: at once if a minion is not fighting, or when every minion is fighting and the owner's health is under minion_assist_health_ratio. false = off.").Value;
+            _assistRadius = NecromancyPolicy.ClampAssistRadius(category.CreateEntry("minion_assist_radius", 6f,
+                description: "Horizontal distance in meters within which a minion counts as fighting next to its owner (2 to 30).").Value);
+            _assistHealthRatio = NecromancyPolicy.ClampAssistHealthRatio(category.CreateEntry("minion_assist_health_ratio", 0.5f,
+                description: "Owner health fraction under which a fighting minion is pulled over when no idle minion is left (0 = never).").Value);
+            _assistCooldown = NecromancyPolicy.ClampAssistCooldown(category.CreateEntry("minion_assist_cooldown_seconds", 6f,
+                description: "Seconds between two assist teleports for one owner (1 to 120).").Value);
+            Write(FormattableString.Invariant($"minion_spacing={_spacingEnabled}; minion_assist_teleport={_assistEnabled} radius={_assistRadius:0.##} health<{_assistHealthRatio:0.##} cooldown={_assistCooldown:0.##}s"));
             _bossFollowTeleportSeconds = NecromancyPolicy.ClampBossFollowTeleportSeconds(
                 category.CreateEntry("boss_minion_follow_teleport_seconds", 1.5f,
                     description: "Seconds a Boss rune minion can stand still while following before a vanilla stuck teleport; <= 0 disables, capped at 10.").Value);
             _bossNavDynamic = category.CreateEntry("boss_minion_nav_dynamic_search", true,
                 description: "T-016: let Boss rune minions re-pick the navmesh after changing area (turns on their NavMeshTracker dynamic search). false = vanilla Boss AI setting.").Value;
             Write("boss_minion_nav_dynamic_search=" + _bossNavDynamic);
+            _minionNavDynamic = category.CreateEntry("minion_nav_dynamic_search", true,
+                description: "T-036: let raised minions (not Boss rune ones, see boss_minion_nav_dynamic_search) re-pick the navmesh after changing area. false = the raised enemy's vanilla AI setting.").Value;
+            Write("minion_nav_dynamic_search=" + _minionNavDynamic);
             _bossIdleFollowSeconds = NecromancyPolicy.ClampBossIdleFollowSeconds(
                 category.CreateEntry("boss_minion_idle_follow_seconds", 3f,
                     description: "T-016: seconds a Boss rune minion may stand still (not following, no hits) while its owner is beyond the follow distance before its attack target is dropped so it walks back; doubled while it is executing an action; <= 0 disables, capped at 30.").Value);
             Write("boss_minion_idle_follow_seconds=" + _bossIdleFollowSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
-            if (_bossIdleFollowSeconds > 0)
+            if (_bossIdleFollowSeconds > 0 || _assistEnabled)
             {
                 try
                 {
@@ -1020,7 +1231,12 @@ namespace Necromancy
                         nameof(BeforeTargetStillValid), typeof(bool));
                     Write("boss-minion idle-follow hook installed");
                 }
-                catch (Exception e) { _bossIdleFollowFailed = true; Write("boss-minion idle-follow hook FAILED " + e.GetType().Name + ": " + e.Message); }
+                catch (Exception e)
+                {
+                    _bossIdleFollowFailed = true;
+                    _assistRetargetOff = true;   // assist still teleports; the minion keeps whatever target it had
+                    Write("boss-minion idle-follow hook FAILED " + e.GetType().Name + ": " + e.Message);
+                }
             }
             try
             {
@@ -1085,6 +1301,12 @@ namespace Necromancy
         private static bool _bossFollowTeleportFailed;
         private static readonly Dictionary<ulong, (long Time, Il2CppPhoton.Deterministic.FPVector3 Position, int Logs)> BossFollowAnchors = new();
         private static readonly HashSet<ulong> TeleportMinions = new(); // sim thread; no visual-cache timeout
+        private static readonly Dictionary<string, MinionProfile> TierProfiles = new();
+        private static Dictionary<long, MinionProfile> _npcProfiles;
+        private static readonly ConcurrentDictionary<ulong, (string Name, StuckHoldMode Mode, double Spacing)> MinionProfiles = new();
+        private static readonly Dictionary<ulong, int> PendingMinionProfiles = new(); // sim thread; deadline in verified updates
+        private const int ProfileRetryFrames = 30;   // verified updates to wait for NpcData before using the default profile
+        private static int _profileRetryTick;
         private static readonly Dictionary<ulong, (long Duration, bool Released)> HeldStuck = new();
         private static readonly HashSet<ulong> HeldHeight = new();
         private static Frame _simFrame; // teleport events fire inside RaisedMinionSystem.Update
@@ -1097,8 +1319,32 @@ namespace Necromancy
         private static readonly List<(EntityRef Minion, int Field, long Original)> FollowStartRestore = new();
         private static float _heightHoldMaxDy;
 
+        internal static string MinionProfileName(ulong minionRaw) =>
+            MinionProfiles.TryGetValue(minionRaw, out var profile) ? profile.Name : "";
+
+        private static void LoadMinionProfiles(MelonPreferences_Category category)
+        {
+            var errors = new List<string>();
+            foreach (var (tier, defaults) in new[]
+            {
+                ("boss", "stuck=offfollow"),
+                ("giant", "stuck=offfollow"),
+                ("elite", "stuck=offfollow"),
+                ("normal", "stuck=offfollow")
+            })
+            {
+                string key = "minion_profile_" + tier;
+                TierProfiles[tier] = NecromancyPolicy.ParseMinionProfile(category.CreateEntry(key, defaults).Value, errors, key + " ");
+            }
+            _npcProfiles = NecromancyPolicy.ParseMinionProfileOverrides(category.CreateEntry("minion_profile_overrides", "",
+                description: "Per-NPC profile instead of the tier profile: guid:key=value,key=value;guid:key=value").Value, errors);
+            foreach (string error in errors) Write("minion profile config: " + error);
+        }
+
         private static unsafe void BeforeRaisedUpdate(Frame __0)
         {
+            _simFrame = null;
+            MinionLandingCorrections.Clear();
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
             bool holdTeleports = !_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange);
             try
@@ -1106,31 +1352,54 @@ namespace Necromancy
                 FirstHit(ref _raisedUpdateHit, nameof(BeforeRaisedUpdate));
                 if (!_enabled || __0 == null) return;
                 _simFrame = __0;
-                bool bossFollow = _bossEnabled && _bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed;
-                bool bossNav = _bossEnabled && _bossNavDynamic && !_bossNavFailed;
-                bool bossIdle = _bossEnabled && _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed;
-                if (!holdTeleports && !bossFollow && !bossNav && !bossIdle) return;
                 bool verified = __0.IsVerified;
-                if (!holdTeleports && !bossNav && !bossIdle && !verified) return;
+                if (CoopSafe(__0))
+                {
+                    // T-032: spacing rings, assist teleport, Boss follow fallbacks, profile values and the hold timers all read
+                    // state kept outside the frame. Safe mode runs the stateless holds only.
+                    if (verified)
+                    {
+                        CoopSkips(__0, CoopFeature.StuckHoldTimers, "stuck-hold cap and stuck= modes; fixed rule: hold near the owner, or in range while not following");
+                        if (_spacingEnabled) CoopSkips(__0, CoopFeature.SpacingRings, "minion_spacing");
+                        if (_assistEnabled) CoopSkips(__0, CoopFeature.AssistTeleport, "minion_assist_teleport");
+                        if (_bossEnabled && _bossFollowTeleportSeconds > 0) CoopSkips(__0, CoopFeature.BossFollowTeleport, "boss_minion_follow_teleport_seconds");
+                        if (_bossEnabled && _bossIdleFollowSeconds > 0) CoopSkips(__0, CoopFeature.BossIdleFollow, "boss_minion_idle_follow_seconds");
+                        CoopSkips(__0, CoopFeature.ProfileValues, "minion_profile_* numeric overrides");
+                    }
+                    CoopRaisedUpdate(__0, verified);
+                    return;
+                }
+                if (verified) RetryMinionProfiles(__0);
+                _assistThisUpdate = 0;
+                if (verified) TickSpacingAndAssist(__0);
+                bool bossFollow = _bossEnabled && _bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed;
+                bool nav = (_minionNavDynamic || _bossEnabled && _bossNavDynamic) && !_bossNavFailed;
+                bool bossIdle = _bossEnabled && _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed;
+                // With spacing or assist on, the loop still runs so that vanished minions leave TeleportMinions.
+                if (!holdTeleports && !bossFollow && !nav && !bossIdle && !_spacingEnabled && !_assistEnabled) return;
+                if (!holdTeleports && !nav && !bossIdle && !verified) return;
                 List<ulong> gone = null;
                 foreach (ulong raw in TeleportMinions)
                 {
                     var minion = new EntityRef { Raw = raw };
                     if (!EntityRefExtensions.Has<RaisedMinionComponent>(minion, __0))
                     {
-                        if (verified) (gone ??= new()).Add(raw);
+                        if (verified) (gone ??= new List<ulong>()).Add(raw);
                         continue;
                     }
+                    if (verified) Minions[raw] = Environment.TickCount64;
+                    // Profile not applied yet (NpcData pending) = default hold behavior, same as an unprofiled 0.16.1 minion.
+                    var mode = MinionProfiles.TryGetValue(raw, out var profile) ? profile.Mode : StuckHoldMode.OffFollow;
                     var comp = EntityRefExtensions.Get<RaisedMinionComponent>(minion, __0);
                     if (comp == null) continue;
                     // Written on predicted and verified frames alike (sim state); only logging is verified-only.
-                    if (bossNav && !_bossNavFailed) EnsureBossNavDynamic(__0, minion, comp, verified);
+                    if (nav && !_bossNavFailed) EnsureNavDynamic(__0, minion, comp, verified);
                     if (bossIdle && !_bossIdleFollowFailed) ApplyBossIdleFollow(__0, minion, comp, verified);
                     long before = comp->StuckDuration.RawValue;
                     bool forceStuck = verified && bossFollow && !_bossFollowTeleportFailed && TryBossFollowTeleport(__0, minion, comp);
-                    if (!holdTeleports) continue;
+                    if (!holdTeleports || raw == _assistThisUpdate) continue;
                     if (before == 0) HeldStuck.Remove(raw);
-                    bool checkStuck = !_stuckTeleportInCombat && before > 0;
+                    bool checkStuck = !_stuckTeleportInCombat && mode != StuckHoldMode.Vanilla && before > 0;
                     if (_heightTeleportInRange && !checkStuck) continue;
                     var ownerTransform = GetSimTransform(__0, comp->Owner);
                     var minionTransform = GetSimTransform(__0, minion);
@@ -1169,13 +1438,15 @@ namespace Necromancy
                     HeldStuck.TryGetValue(raw, out var held);
                     if (!near) held.Duration += __0.DeltaTime.RawValue;
                     long? lastHit = MinionLastDamage.TryGetValue(raw, out long hit) ? hit : null;
-                    if (!NecromancyPolicy.ShouldHoldStuckTeleport(following, withinRange, near,
+                    if (!NecromancyPolicy.ShouldHoldStuck(mode, following, withinRange, near,
                         held.Duration, _stuckHoldMaxSeconds, __0.TimeSinceStart.RawValue, lastHit))
                     {
                         if (!held.Released)
+                        {
                             Write("stuck-teleport released (no progress " + (held.Duration / 65536.0).ToString("0.##") +
                                   "s, no hits) entity=" + NecromancyPolicy.EntityLabel(raw));
-                        HeldStuck[raw] = (held.Duration, true);
+                            HeldStuck[raw] = (held.Duration, true);
+                        }
                         continue;
                     }
                     if (near) HeldStuck.Remove(raw);
@@ -1183,12 +1454,14 @@ namespace Necromancy
                     comp->StuckDuration = default;
                     int n = Interlocked.Increment(ref _stuckResets);
                     if (verified && before >= (2L << 16) && Interlocked.Increment(ref _stuckLogs) <= 100)
-                        Write("stuck-teleport held (" + (near ? "near owner" : following ? "following in range" : "off-follow in range") + ") entity=" +
+                        Write("stuck-teleport held (" + (near ? "near owner" : following ? "following in range" : "off-follow in range") +
+                              ", stuck=" + mode.ToString().ToLowerInvariant() + ") entity=" +
                               NecromancyPolicy.EntityLabel(raw) + " stuck=" + (before / 65536.0).ToString("0.##") + "s resets=" + n);
                 }
                 if (gone != null) foreach (ulong raw in gone)
                 {
                     TeleportMinions.Remove(raw);
+                    MinionProfiles.TryRemove(raw, out _);
                     BossTargetSuppressed.Remove(raw);
                     BossIdleAnchors.Remove(raw);
                     if (!holdTeleports) continue;
@@ -1255,22 +1528,24 @@ namespace Necromancy
         // SearchPath fails and it stands still. Turning the tracker flag on lets the native tracker rebind by itself.
         // Component access is non-generic (ComponentTypeId index + FrameBase.Has/GetPointer): managed generics for
         // component types this plugin has not used in play threw NullReferenceException before (T-015 0.18.3).
-        private static bool _bossNavDynamic, _bossNavFailed;
+        // T-036: raised corpses keep their own world-enemy AI, which has the same false flag, so this now covers every
+        // raised minion (Boss-rune ones under boss_minion_nav_dynamic_search, the rest under minion_nav_dynamic_search).
+        private static bool _bossNavDynamic, _minionNavDynamic, _bossNavFailed;
         private static int _trackerComponentIndex = -1, _useNavComponentIndex = -1, _bossNavLogs;
         private static readonly Dictionary<ulong, int> BossNavIndex = new(); // verified frames only
         private static readonly HashSet<ulong> BossNavMissing = new();
 
-        private static unsafe void EnsureBossNavDynamic(Frame f, EntityRef minion, RaisedMinionComponent* comp, bool verified)
+        private static unsafe void EnsureNavDynamic(Frame f, EntityRef minion, RaisedMinionComponent* comp, bool verified)
         {
             try
             {
                 long action = comp->RaiseActionGuid.Value;
-                if (!IsPrivateBossAction(action)) return;
+                if (!NecromancyPolicy.WantsNavDynamicSearch(IsPrivateBossAction(action), _bossNavDynamic, _minionNavDynamic)) return;
                 if (_trackerComponentIndex < 0 && !ResolveNavComponentIndices(f, minion)) return;
                 if (!f.Has(minion, _trackerComponentIndex))
                 {
                     if (verified && BossNavMissing.Add(minion.Raw) && Interlocked.Increment(ref _bossNavLogs) <= 200)
-                        Write("boss-minion NAV no NavMeshTrackerComponent entity=" + NecromancyPolicy.EntityLabel(minion.Raw) + " A=" + BossId(action));
+                        Write("minion NAV no NavMeshTrackerComponent entity=" + NecromancyPolicy.EntityLabel(minion.Raw) + " A=" + BossId(action));
                     return;
                 }
                 var tracker = (NavMeshTrackerComponent*)f.GetPointer(minion, _trackerComponentIndex);
@@ -1283,13 +1558,21 @@ namespace Necromancy
                 BossNavIndex[minion.Raw] = nav;
                 if ((!was || known && old != nav) && Interlocked.Increment(ref _bossNavLogs) <= 200)
                     Write(FormattableString.Invariant(
-                        $"boss-minion NAV {(was ? "rebind" : "dynamic-search ON")} entity={NecromancyPolicy.EntityLabel(minion.Raw)} A={BossId(action)} navIndex={(known ? old.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}->{nav} trackerState={(int)tracker->State}"));
+                        $"minion NAV {(was ? "rebind" : "dynamic-search ON")} entity={NecromancyPolicy.EntityLabel(minion.Raw)} A={BossId(action)} navIndex={(known ? old.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}->{nav} trackerState={(int)tracker->State}"));
             }
             catch (Exception e)
             {
                 _bossNavFailed = true;
-                Write("boss-minion NAV disabled: " + e.GetType().Name + ": " + e.Message);
+                Write("minion NAV disabled: " + e.GetType().Name + ": " + e.Message);
             }
+        }
+
+        // T-036 diagnostic: which navmesh an entity is bound to ("?" before the index self-check ran, "-" = none).
+        private static unsafe string NavIndexLabel(Frame f, EntityRef e)
+        {
+            if (_useNavComponentIndex < 0 || _bossNavFailed) return "?";
+            if (!e.IsValid || !f.Has(e, _useNavComponentIndex)) return "-";
+            return (*(int*)f.GetPointer(e, _useNavComponentIndex)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         private static bool ResolveNavComponentIndices(Frame f, EntityRef minion)
@@ -1301,7 +1584,7 @@ namespace Necromancy
             // minion we are iterating, and the UseNavDataComponent index must agree with Has<UseNavDataComponent>.
             bool ok = tracker > 0 && useNav > 0 && raised > 0 && tracker != useNav && f.Has(minion, raised) &&
                       f.Has(minion, useNav) == EntityRefExtensions.Has<UseNavDataComponent>(minion, f);
-            Write("boss-minion NAV component index tracker=" + tracker + " useNav=" + useNav + " raised=" + raised + (ok ? " OK" : " MISMATCH; fix disabled"));
+            Write("minion NAV component index tracker=" + tracker + " useNav=" + useNav + " raised=" + raised + (ok ? " OK" : " MISMATCH; fix disabled"));
             if (!ok) { _bossNavFailed = true; return false; }
             _trackerComponentIndex = tracker;
             _useNavComponentIndex = useNav;
@@ -1322,12 +1605,31 @@ namespace Necromancy
         private static readonly Dictionary<ulong, long> BossTargetSuppressed = new(); // minion -> sim time started; sim thread
         private static readonly Dictionary<ulong, (long Time, Il2CppPhoton.Deterministic.FPVector3 Position)> BossIdleAnchors = new();
 
-        private static bool BeforeTargetStillValid(EntityRef __1, ref bool __result)
+        private static unsafe bool BeforeTargetStillValid(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
         {
             try
             {
                 FirstHit(ref _targetValidHit, nameof(BeforeTargetStillValid));
-                if (BossTargetSuppressed.Count == 0 || !BossTargetSuppressed.ContainsKey(__1.Raw)) return true;
+                if (BossTargetSuppressed.Count != 0 && BossTargetSuppressed.ContainsKey(__1.Raw))
+                {
+                    __result = false;
+                    return false;
+                }
+                // T-013 assist teleport: for a short time after it, a target that is not around the owner is dropped.
+                if (AssistRetarget.Count == 0 || __0 == null || !AssistRetarget.TryGetValue(__1.Raw, out var retarget)) return true;
+                if (__0.TimeSinceStart.RawValue > retarget.Until)
+                {
+                    if (__0.IsVerified) AssistRetarget.Remove(__1.Raw);
+                    return true;
+                }
+                var ownerTransform = GetSimTransform(__0, retarget.Owner);
+                var targetTransform = GetSimTransform(__0, __2);
+                if (ownerTransform == null || targetTransform == null) return true;
+                var owner = ownerTransform->RawPosition;
+                var target = targetTransform->RawPosition;
+                double distance = NecromancyPolicy.DistanceRaw(owner.X.RawValue, owner.Y.RawValue, owner.Z.RawValue,
+                    target.X.RawValue, target.Y.RawValue, target.Z.RawValue);
+                if (!NecromancyPolicy.AssistDropsTarget(distance, NecromancyPolicy.AssistTargetKeepRadius(_assistRadius))) return true;
                 __result = false;
                 return false;
             }
@@ -1369,7 +1671,11 @@ namespace Necromancy
                 long? lastHit = MinionLastDamage.TryGetValue(raw, out long hit) ? hit : null;
                 if (active && verified)
                 {
-                    string end = NecromancyPolicy.BossIdleFollowEnd(ownerDist, comp->FollowStopDistance.RawValue / 65536.0,
+                    // A ringed minion (T-013 spacing) is back when it stands on its ring, not at FollowStopDistance.
+                    double stopDistance = comp->FollowStopDistance.RawValue / 65536.0;
+                    if (SpacingRings.TryGetValue(raw, out double ring))
+                        stopDistance = NecromancyPolicy.RestDistance(ring, stopDistance);
+                    string end = NecromancyPolicy.BossIdleFollowEnd(ownerDist, stopDistance,
                         (now - started) / 65536.0, lastHit != null && lastHit.Value > started);
                     if (end != null)
                     {
@@ -1432,27 +1738,378 @@ namespace Necromancy
         private static unsafe bool OffFollowWithinRange(RaisedMinionComponent* comp, double ownerDist) =>
             comp->IsFollowing.Value == 0 && ownerDist <= comp->MaxDistanceBeforeTeleport.RawValue / 65536.0;
 
-        private static void AfterMinionSpawned(EntityRef __0, AssetGuid __2)
+        // ---- T-013 round 2: spacing rings and assist teleport ------------------------------------------------
+        // Both run in the RaisedMinionSystem.Update prefix on verified frames only and use writes already proven in
+        // play: RaisedMinionComponent FP fields, the FollowStartRestore one-Update override, and non-generic
+        // component pointers (ComponentTypeId index + FrameBase.Has/GetPointer, as in T-016 round 3).
+        // Static analysis only (public 22928553), not checked in play:
+        //   HeroComponent.get_IsSelfInCombat 0x05B2FF20 = dword [this] & 0x4000;
+        //   HealthComponent.get_Amount 0x009E1FC0 = [this+0x10], get_MaxAmount 0x00A71630 = [this+0x40] (FP raw);
+        //   far pull-back 0x05B49E43: 3D owner distance > comp.MaxDistanceBeforeTeleport, target = owner position
+        //   minus owner forward * FollowStopDistance, ground-snapped; the target checks are skipped on that Update.
+        private const uint HeroSelfInCombatBit = 0x4000;
+        private const int HealthAmountOffset = 0x10, HealthMaxAmountOffset = 0x40;
+        private static bool _spacingEnabled, _spacingFailed, _assistEnabled, _assistFailed, _assistRetargetOff, _assistHealthOff;
+        private static float _assistRadius = 6f, _assistHealthRatio = 0.5f, _assistCooldown = 6f;
+        private static int _heroComponentIndex = -1, _healthComponentIndex = -1, _spacingLogs, _assistLogs, _assistCombatLogs, _assistHealthLogs;
+        private static ulong _assistThisUpdate;   // minion being assist-teleported in this Update; the holds leave it alone
+        // All sim thread. SpacingBase = formation radius / follow start before any ring was written.
+        private static readonly Dictionary<ulong, (long Formation, long Start)> SpacingBase = new();
+        private static readonly Dictionary<ulong, double> SpacingRings = new();
+        private static readonly Dictionary<ulong, long> SpacingRoster = new();   // owner -> hash of its spaced minions
+        private static readonly Dictionary<ulong, long> AssistLast = new();      // owner -> sim time of its last assist
+        private static readonly Dictionary<ulong, bool> AssistCombat = new();    // owner -> last logged combat state
+        private static readonly Dictionary<ulong, (long Until, EntityRef Owner)> AssistRetarget = new();
+        private static readonly List<(ulong Minion, ulong Owner, double Horizontal, double Dy, double Distance)> SpacingScratch = new();
+        private static readonly List<(ulong Id, double BaseRadius, double Spacing)> RingScratch = new();
+        private static readonly List<(double Distance, bool Near, bool Fighting, bool Eligible)> AssistScratch = new();
+
+        private static unsafe void TickSpacingAndAssist(Frame f)
+        {
+            if (_spacingEnabled && !_spacingFailed && !_visualsOn)
+            {
+                // Rings need the slot-0 override, which lives in the GetMinionFormationSlot postfix of the visuals group.
+                _spacingFailed = true;
+                Write("minion SPACING off: formation-slot hook is not installed");
+            }
+            bool spacing = _spacingEnabled && !_spacingFailed, assist = _assistEnabled && !_assistFailed;
+            if (!spacing && !assist) return;
+            var rows = SpacingScratch;
+            rows.Clear();
+            try
+            {
+                foreach (ulong raw in TeleportMinions)
+                {
+                    var minion = new EntityRef { Raw = raw };
+                    if (!EntityRefExtensions.Has<RaisedMinionComponent>(minion, f))
+                    {
+                        SpacingBase.Remove(raw);
+                        SpacingRings.Remove(raw);
+                        AssistRetarget.Remove(raw);
+                        continue;
+                    }
+                    if (!MinionProfiles.ContainsKey(raw)) continue;   // profile pending: formation values not final yet
+                    var comp = EntityRefExtensions.Get<RaisedMinionComponent>(minion, f);
+                    if (comp == null || !comp->Owner.IsValid) continue;
+                    var ownerTransform = GetSimTransform(f, comp->Owner);
+                    var minionTransform = GetSimTransform(f, minion);
+                    if (ownerTransform == null || minionTransform == null) continue;
+                    var owner = ownerTransform->RawPosition;
+                    var pos = minionTransform->RawPosition;
+                    double dx = (owner.X.RawValue - pos.X.RawValue) / 65536.0,
+                           dy = (owner.Y.RawValue - pos.Y.RawValue) / 65536.0,
+                           dz = (owner.Z.RawValue - pos.Z.RawValue) / 65536.0;
+                    double horizSq = dx * dx + dz * dz;
+                    rows.Add((raw, comp->Owner.Raw, Math.Sqrt(horizSq), dy, Math.Sqrt(horizSq + dy * dy)));
+                }
+            }
+            catch (Exception e)
+            {
+                _spacingFailed = _assistFailed = true;
+                Write("minion SPACING/ASSIST disabled (roster): " + e.GetType().Name + ": " + e.Message);
+                RestoreSpacingBases(f);
+                return;
+            }
+            if (rows.Count == 0) return;
+            rows.Sort(static (a, b) => a.Owner != b.Owner ? a.Owner.CompareTo(b.Owner) : a.Minion.CompareTo(b.Minion));
+            for (int start = 0; start < rows.Count;)
+            {
+                int end = start + 1;
+                while (end < rows.Count && rows[end].Owner == rows[start].Owner) ++end;
+                if (spacing && !_spacingFailed) ApplySpacingRings(f, start, end);
+                if (assist && !_assistFailed) TryAssistTeleport(f, start, end);
+                start = end;
+            }
+        }
+
+        private static unsafe void ApplySpacingRings(Frame f, int start, int end)
+        {
+            try
+            {
+                ulong owner = SpacingScratch[start].Owner;
+                long roster = end - start;
+                for (int i = start; i < end; ++i)
+                {
+                    ulong raw = SpacingScratch[i].Minion;
+                    double spacing = MinionProfiles.TryGetValue(raw, out var profile) ? profile.Spacing : 0;
+                    roster = unchecked(roster * 1000003 + (long)raw * 31 + BitConverter.DoubleToInt64Bits(spacing));
+                }
+                if (SpacingRoster.TryGetValue(owner, out long known) && known == roster)
+                {
+                    // Every verified Update: the ring only pulls inward (NecromancyPolicy.EffectiveRing).
+                    for (int i = start; i < end; ++i)
+                    {
+                        var row = SpacingScratch[i];
+                        if (!SpacingRings.TryGetValue(row.Minion, out double assigned) || !SpacingBase.TryGetValue(row.Minion, out var basis)) continue;
+                        var ringed = EntityRefExtensions.Get<RaisedMinionComponent>(new EntityRef { Raw = row.Minion }, f);
+                        if (ringed == null) continue;
+                        ringed->FormationRadius.RawValue = (long)Math.Round(
+                            NecromancyPolicy.EffectiveRing(row.Horizontal, basis.Formation / 65536.0, assigned) * 65536.0);
+                    }
+                    return;
+                }
+
+                var input = RingScratch;
+                input.Clear();
+                for (int i = start; i < end; ++i)
+                {
+                    ulong raw = SpacingScratch[i].Minion;
+                    var comp = EntityRefExtensions.Get<RaisedMinionComponent>(new EntityRef { Raw = raw }, f);
+                    if (comp == null) return;   // roster not stored: retried on the next verified Update
+                    if (!SpacingBase.TryGetValue(raw, out var original))
+                        SpacingBase[raw] = original = (comp->FormationRadius.RawValue, comp->FollowStartDistance.RawValue);
+                    input.Add((raw, original.Formation / 65536.0, MinionProfiles.TryGetValue(raw, out var profile) ? profile.Spacing : 0));
+                }
+                var rings = NecromancyPolicy.AssignRings(input);
+                foreach (var (raw, _, spacing) in input)
+                {
+                    var comp = EntityRefExtensions.Get<RaisedMinionComponent>(new EntityRef { Raw = raw }, f);
+                    if (comp == null) return;
+                    var original = SpacingBase[raw];
+                    if (!rings.TryGetValue(raw, out double ring))
+                    {
+                        if (SpacingRings.Remove(raw))
+                        {
+                            comp->FormationRadius.RawValue = original.Formation;
+                            comp->FollowStartDistance.RawValue = original.Start;
+                        }
+                        continue;
+                    }
+                    double stop = comp->FollowStopDistance.RawValue / 65536.0;
+                    double followStart = NecromancyPolicy.RingFollowStart(original.Start / 65536.0, ring, stop);
+                    // FormationRadius itself is written by the per-Update branch above, starting with the next Update.
+                    comp->FollowStartDistance.RawValue = (long)Math.Round(followStart * 65536.0);
+                    bool had = SpacingRings.TryGetValue(raw, out double old);
+                    SpacingRings[raw] = ring;
+                    if ((!had || Math.Abs(old - ring) > 0.01) && Interlocked.Increment(ref _spacingLogs) <= 200)
+                        Write(FormattableString.Invariant($"minion SPACING entity={NecromancyPolicy.EntityLabel(raw)} owner={NecromancyPolicy.EntityLabel(owner)} spacing={spacing:0.##} ring={ring:0.##}m (was {original.Formation / 65536.0:0.##}m) rest<={NecromancyPolicy.RestDistance(ring, stop):0.##}m follow_start={followStart:0.##}m minions={end - start}"));
+                }
+                SpacingRoster[owner] = roster;
+            }
+            catch (Exception e)
+            {
+                _spacingFailed = true;
+                Write("minion SPACING disabled: " + e.GetType().Name + ": " + e.Message);
+                RestoreSpacingBases(f);
+            }
+        }
+
+        // Rings without the slot-0 override could leave a rotated slot circling its owner, so when spacing is turned
+        // off at runtime the radii go back first and the override (SpacingRings) is dropped after.
+        private static unsafe void RestoreSpacingBases(Frame f)
+        {
+            try
+            {
+                foreach (var pair in SpacingBase)
+                {
+                    var minion = new EntityRef { Raw = pair.Key };
+                    if (!SpacingRings.ContainsKey(pair.Key) || !EntityRefExtensions.Has<RaisedMinionComponent>(minion, f)) continue;
+                    var comp = EntityRefExtensions.Get<RaisedMinionComponent>(minion, f);
+                    if (comp == null) continue;
+                    comp->FormationRadius.RawValue = pair.Value.Formation;
+                    comp->FollowStartDistance.RawValue = pair.Value.Start;
+                }
+            }
+            catch (Exception) { }
+            SpacingRings.Clear();
+            SpacingRoster.Clear();
+        }
+
+        private static bool ResolveAssistComponentIndices(Frame f, EntityRef owner)
+        {
+            int hero = ComponentTypeId.GetComponentIndex("HeroComponent");
+            int health = ComponentTypeId.GetComponentIndex("HealthComponent");
+            // The caller already saw Has<HeroComponent>(owner) through the generic proven in play, so the index must agree.
+            bool ok = hero > 0 && f.Has(owner, hero);
+            bool healthOk = ok && health > 0 && health != hero && f.Has(owner, health);
+            Write("minion ASSIST component index hero=" + hero + " health=" + health +
+                  (!ok ? " MISMATCH; assist teleport disabled" : healthOk ? " OK" : " OK, health unreadable; low-health rule off"));
+            if (!ok) { _assistFailed = true; return false; }
+            _heroComponentIndex = hero;
+            _healthComponentIndex = health;
+            if (health <= 0 || health == hero) _assistHealthOff = true;   // no usable index at all; a single bad read is per frame
+            return true;
+        }
+
+        private static unsafe void TryAssistTeleport(Frame f, int start, int end)
+        {
+            try
+            {
+                var owner = new EntityRef { Raw = SpacingScratch[start].Owner };
+                if (!EntityRefExtensions.Has<HeroComponent>(owner, f)) return;
+                if (_heroComponentIndex < 0 && !ResolveAssistComponentIndices(f, owner)) return;
+                if (!f.Has(owner, _heroComponentIndex)) return;
+                var hero = (uint*)f.GetPointer(owner, _heroComponentIndex);
+                if (hero == null) return;
+                bool inCombat = (*hero & HeroSelfInCombatBit) != 0;
+                double? health = null;
+                if (!_assistHealthOff && f.Has(owner, _healthComponentIndex))
+                {
+                    var hp = (byte*)f.GetPointer(owner, _healthComponentIndex);
+                    if (hp != null)
+                    {
+                        long amount = *(long*)(hp + HealthAmountOffset), max = *(long*)(hp + HealthMaxAmountOffset);
+                        health = NecromancyPolicy.HealthRatio(amount, max);
+                        // Unknown for this Update only (e.g. while the hero is being set up); the low-health rule waits.
+                        if (health == null && Interlocked.Increment(ref _assistHealthLogs) <= 5)
+                            Write("minion ASSIST owner health unreadable this update (amount raw " + amount + ", max raw " + max + ")");
+                    }
+                }
+                string healthText = health is double ratio ? (ratio * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%" : "?";
+                if ((!AssistCombat.TryGetValue(owner.Raw, out bool was) || was != inCombat))
+                {
+                    AssistCombat[owner.Raw] = inCombat;
+                    if (Interlocked.Increment(ref _assistCombatLogs) <= 80)
+                        Write("minion ASSIST owner=" + NecromancyPolicy.EntityLabel(owner.Raw) + " combat=" + (inCombat ? "on" : "off") +
+                              " health=" + healthText + " minions=" + (end - start));
+                }
+                if (!inCombat) return;
+                long now = f.TimeSinceStart.RawValue;
+                double since = AssistLast.TryGetValue(owner.Raw, out long last) && last <= now ? (now - last) / 65536.0 : double.MaxValue;
+                if (since < _assistCooldown) return;
+
+                var candidates = AssistScratch;
+                candidates.Clear();
+                for (int i = start; i < end; ++i)
+                {
+                    var row = SpacingScratch[i];
+                    if (NecromancyPolicy.AssistNear(row.Horizontal, row.Dy, _assistRadius)) return;   // someone is already next to the owner
+                    long? hit = MinionLastDamage.TryGetValue(row.Minion, out long lastHit) ? lastHit : null;
+                    candidates.Add((row.Distance, false, NecromancyPolicy.MinionFighting(now, hit), !EntranceActive(row.Minion)));
+                }
+                var (index, reason) = NecromancyPolicy.ChooseAssist(true, health, _assistHealthRatio, candidates, since, _assistCooldown);
+                if (index < 0) return;
+
+                var chosen = SpacingScratch[start + index];
+                var minion = new EntityRef { Raw = chosen.Minion };
+                var target = EntityRefExtensions.Get<RaisedMinionComponent>(minion, f);
+                if (target == null) return;
+                // One Update with a teleport distance of nothing: the native far pull-back moves it behind the owner.
+                // Restored by AfterRaisedUpdate (or the next prefix), like the hold overrides.
+                FollowStartRestore.Add((minion, 1, target->MaxDistanceBeforeTeleport.RawValue));
+                target->MaxDistanceBeforeTeleport.RawValue = 1;
+                _assistThisUpdate = chosen.Minion;
+                AssistLast[owner.Raw] = now;
+                if (!_assistRetargetOff)
+                    AssistRetarget[chosen.Minion] = (now + (long)(NecromancyPolicy.AssistRetargetSeconds * 65536), owner);
+                if (Interlocked.Increment(ref _assistLogs) <= 200)
+                    Write(FormattableString.Invariant($"minion ASSIST-TELEPORT entity={NecromancyPolicy.EntityLabel(chosen.Minion)} owner={NecromancyPolicy.EntityLabel(owner.Raw)} reason={(reason == AssistReason.IdleMinion ? "idle" : "lowhealth")} dist={chosen.Distance:0.#}m health={healthText} minions={end - start} profile={MinionProfileName(chosen.Minion)}"));
+            }
+            catch (Exception e)
+            {
+                _assistFailed = true;
+                AssistRetarget.Clear();
+                Write("minion ASSIST-TELEPORT disabled: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        // Register only; the profile is applied by RetryMinionProfiles in the next RaisedMinionSystem.Update, which has
+        // the frame (no __instance: binding the FrameEvents interop struct instance in a Harmony patch is not proven).
+        private static void AfterMinionSpawned(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1, AssetGuid __2)
         {
             try
             {
                 FirstHit(ref _minionSpawnedHit, nameof(AfterMinionSpawned));
                 if (!_enabled || !__0.IsValid) return;
                 Minions[__0.Raw] = Environment.TickCount64;
-                if ((!_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange)) ||
+                if (_spacingEnabled || _assistEnabled ||
+                    (!_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange)) ||
+                    (_minionNavDynamic && !_bossNavFailed) ||
                     ((_bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed || _bossNavDynamic && !_bossNavFailed ||
                       _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
                      IsPrivateBossAction(__2.Value)))
                     TeleportMinions.Add(__0.Raw);
+                if (!CoopSafeNow && !MinionProfiles.ContainsKey(__0.Raw))
+                    PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
                 TrackBossSpawn(__0, __2);
+                TrackMinionGroundRiseSpawn(__0, __1, __2);
             }
             catch (Exception e) { Write("spawn-register ERROR " + e.GetType().Name + ": " + e.Message); }
+        }
+
+        private static void RetryMinionProfiles(Frame frame)
+        {
+            ++_profileRetryTick;
+            foreach (var pending in PendingMinionProfiles)
+            {
+                bool last = _profileRetryTick >= pending.Value;
+                try
+                {
+                    if (TryApplyMinionProfile(frame, new EntityRef { Raw = pending.Key }, useDefault: last) || last)
+                        PendingMinionProfiles.Remove(pending.Key);
+                }
+                catch (Exception e)
+                {
+                    if (last) PendingMinionProfiles.Remove(pending.Key);
+                    Write("minion profile retry ERROR " + e.GetType().Name + ": " + e.Message);
+                }
+            }
+        }
+
+        private static unsafe bool TryApplyMinionProfile(Frame frame, EntityRef minion, bool useDefault)
+        {
+            if (MinionProfiles.ContainsKey(minion.Raw)) return true;
+            if (!EntityRefExtensions.Has<RaisedMinionComponent>(minion, frame)) return false;
+            var comp = EntityRefExtensions.Get<RaisedMinionComponent>(minion, frame);
+            if (comp == null) return false;
+            long? guid = null;
+            EnemyType? type = null;
+            try
+            {
+                NpcData npc = null;
+                if (EntityRefExtensions.Has<NpcAttachmentComponent>(minion, frame))
+                {
+                    var attachment = EntityRefExtensions.Get<NpcAttachmentComponent>(minion, frame);
+                    if (attachment != null && !attachment->NpcData.IsDefault) npc = attachment->NpcData.Get(frame);
+                }
+                if (npc == null && !useDefault) return false;
+                guid = npc?.Guid.Value;
+                type = npc?.EnemyType;
+            }
+            catch (Exception)
+            {
+                if (!useDefault) return false;
+                guid = null;
+                type = null;
+            }
+            var (name, profile) = NecromancyPolicy.SelectMinionProfile(guid, (int?)type, TierProfiles, _npcProfiles);
+            var mode = NecromancyPolicy.StuckModeOf(profile);
+            double spacing = NecromancyPolicy.SpacingOf(profile, (int?)type);
+            var applied = frame.IsVerified ? new List<string>() : null;
+            ApplyProfileValue(ref comp->MaxDistanceBeforeTeleport, profile.TeleportDistance, "teleport", applied);
+            ApplyProfileValue(ref comp->FollowStartDistance, profile.FollowStart, "follow_start", applied);
+            ApplyProfileValue(ref comp->FollowStopDistance, profile.FollowStop, "follow_stop", applied);
+            ApplyProfileValue(ref comp->FormationRadius, profile.FormationRadius, "formation_radius", applied);
+            ApplyProfileValue(ref comp->EnemySearchRadius, profile.EnemySearchRadius, "enemy_search_radius", applied);
+            ApplyProfileValue(ref comp->FollowSpeed, profile.FollowSpeed, "follow_speed", applied, multiplier: true);
+            ApplyProfileValue(ref comp->PlayerAvoidanceRadius, profile.AvoidRadius, "avoid_radius", applied);
+            ApplyProfileValue(ref comp->PlayerAvoidanceSpeed, profile.AvoidSpeed, "avoid_speed", applied, multiplier: true);
+            MinionProfiles[minion.Raw] = (name, mode, spacing);
+            if (applied != null)
+            {
+                var effectiveMode = _stuckTeleportInCombat ? StuckHoldMode.Vanilla : mode;
+                applied.Add("stuck=" + effectiveMode.ToString().ToLowerInvariant());
+                if (_spacingEnabled) applied.Add(FormattableString.Invariant($"spacing={spacing:0.##}"));
+                string typeText = type == null ? "?" : Enum.IsDefined(typeof(EnemyType), type.Value) ? type.ToString() : $"unknown({(int)type.Value})";
+                Write(FormattableString.Invariant($"minion PROFILE entity={NecromancyPolicy.EntityLabel(minion.Raw)} npc={guid?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"} type={typeText} profile={name} applied={string.Join(",", applied)}"));
+            }
+            return true;
+        }
+
+        private static void ApplyProfileValue(ref FP field, double? value, string key, List<string> applied, bool multiplier = false)
+        {
+            if (!value.HasValue) return;
+            double raw = Math.Round(value.Value * (multiplier ? field.RawValue : 65536d));
+            if (raw < long.MinValue || raw >= long.MaxValue) return;
+            field.RawValue = (long)raw;
+            applied?.Add(FormattableString.Invariant($"{key}={value.Value}"));
         }
 
         // Which native branch fired (static analysis T-011): far = 3D owner distance > comp.MaxDistanceBeforeTeleport;
         // height = |dy| > 3 m and horizontal > comp.FollowStartDistance; stuck = StuckDuration >= 3 s (not yet reset
         // when the event is raised). Read-only.
-        private static unsafe string ClassifyTeleport(EntityRef minion, Il2CppPhoton.Deterministic.FPVector3 from)
+        private static unsafe string ClassifyTeleport(EntityRef minion, Il2CppPhoton.Deterministic.FPVector3 from,
+            Il2CppPhoton.Deterministic.FPVector3 nativeTarget, Il2CppPhoton.Deterministic.FPVector3 landing)
         {
             var f = _simFrame;
             if (f == null || !EntityRefExtensions.Has<RaisedMinionComponent>(minion, f)) return "state=?";
@@ -1472,7 +2129,8 @@ namespace Necromancy
                 else if (branch != "stuck" && Math.Abs(dy) > 3.0 && dh > start) branch = "height";
                 where = " offFollowWithinRange=" + OffFollowWithinRange(comp, d3) +
                         " ownerDist=" + d3.ToString("0.#") + " horiz=" + dh.ToString("0.#") + " dy=" + dy.ToString("0.#") +
-                        " max=" + maxD.ToString("0.#") + " followStart=" + start.ToString("0.#");
+                        " max=" + maxD.ToString("0.#") + " followStart=" + start.ToString("0.#") +
+                        FormattableString.Invariant($" nativeTargetDy={(nativeTarget.Y.RawValue - owner.Y.RawValue) / 65536.0:0.##}m landedDy={(landing.Y.RawValue - owner.Y.RawValue) / 65536.0:0.##}m");
             }
             return "branch=" + branch + " stuck=" + (comp->StuckDuration.RawValue / 65536.0).ToString("0.##") +
                    "s following=" + (comp->IsFollowing.Value != 0) + where;
@@ -1483,12 +2141,14 @@ namespace Necromancy
         private static readonly Dictionary<ulong, long> LastTeleportLog = new();
         private static int _teleportLogs;
 
-        private static void AfterMinionTeleported(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1, Il2CppPhoton.Deterministic.FPVector3 __2)
+        private static void AfterMinionTeleported(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1,
+            Il2CppPhoton.Deterministic.FPVector3 __2, EventRaisedMinionTeleported __result)
         {
             try
             {
                 FirstHit(ref _minionTeleportedHit, nameof(AfterMinionTeleported));
                 if (!_enabled) return;
+                string landingMode = ApplyMinionLanding(_simFrame, __0, __1, __2, __result, out var landing);
                 long now = Environment.TickCount64;
                 lock (LastTeleportLog)
                 {
@@ -1496,11 +2156,12 @@ namespace Necromancy
                     LastTeleportLog[__0.Raw] = now;
                 }
                 if (Interlocked.Increment(ref _teleportLogs) > 400) return;
-                double d = NecromancyPolicy.DistanceRaw(__1.X.RawValue, __1.Y.RawValue, __1.Z.RawValue, __2.X.RawValue, __2.Y.RawValue, __2.Z.RawValue);
+                double d = NecromancyPolicy.DistanceRaw(__1.X.RawValue, __1.Y.RawValue, __1.Z.RawValue, landing.X.RawValue, landing.Y.RawValue, landing.Z.RawValue);
                 Minions[__0.Raw] = Environment.TickCount64;
                 string state;
-                try { state = ClassifyTeleport(__0, __1); } catch (Exception ce) { state = "state=ERR " + ce.GetType().Name; }
-                Write("minion TELEPORTED entity=" + __0.Raw + " " + NecromancyPolicy.EntityLabel(__0.Raw) + " moved=" + d.ToString("0.#") + " m " + state);
+                try { state = ClassifyTeleport(__0, __1, __2, landing); } catch (Exception ce) { state = "state=ERR " + ce.GetType().Name; }
+                Write("minion TELEPORTED entity=" + __0.Raw + " " + NecromancyPolicy.EntityLabel(__0.Raw) + " moved=" + d.ToString("0.#") + " m " + state +
+                    " landing=" + landingMode);
             }
             catch (Exception e) { Error("teleport-log", e); }
         }
@@ -1818,6 +2479,8 @@ namespace Necromancy
 
         private static void AfterRaisedUpdate(Frame __0)
         {
+            _simFrame = null;
+            FinishMinionLandings(__0);
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
             try
             {
@@ -1825,6 +2488,8 @@ namespace Necromancy
             }
             catch (Exception e) { BreakTeleportHolds(e); }
             LogMinionFollow(__0);
+            LogMinionSink(__0);
+            CorrectSunkMinions(__0);
         }
 
         private static unsafe void LogMinionFollow(Frame f)
@@ -1855,11 +2520,13 @@ namespace Necromancy
                     double horizSq = dx * dx + dz * dz;
                     double ownerDist = Math.Sqrt(horizSq + dy * dy);
                     double stop = comp->FollowStopDistance.RawValue / 65536.0;
-                    if (!(ownerDist > stop + 1.0)) continue;
+                    // A ringed minion (T-013 spacing) rests on its ring, so only log it beyond that.
+                    double rest = SpacingRings.TryGetValue(minion.Raw, out double ring) ? NecromancyPolicy.RestDistance(ring, stop) : stop;
+                    if (!(ownerDist > rest + 1.0)) continue;
 
                     string moved = sampled ? NecromancyPolicy.DistanceRaw(last.Position.X.RawValue, last.Position.Y.RawValue,
                         last.Position.Z.RawValue, pos.X.RawValue, pos.Y.RawValue, pos.Z.RawValue).ToString("0.##") + "m" : "?";
-                    Write(FormattableString.Invariant($"minion FOLLOW entity={NecromancyPolicy.EntityLabel(minion.Raw)} RaiseActionGuid=0x{comp->RaiseActionGuid.Value:X16} IsFollowing={(comp->IsFollowing.Value != 0)} moved={moved} ownerDist={ownerDist:0.##}m horiz={Math.Sqrt(horizSq):0.##}m dy={dy:0.##}m StuckDuration={comp->StuckDuration.RawValue / 65536.0:0.##}s FollowStartDistance={comp->FollowStartDistance.RawValue / 65536.0:0.##}m FollowStopDistance={stop:0.##}m MaxDistanceBeforeTeleport={comp->MaxDistanceBeforeTeleport.RawValue / 65536.0:0.##}m actionBusy={MinionActionBusy(f, minion)} idleFollow={BossTargetSuppressed.ContainsKey(minion.Raw)}"));
+                    Write(FormattableString.Invariant($"minion FOLLOW entity={NecromancyPolicy.EntityLabel(minion.Raw)} RaiseActionGuid=0x{comp->RaiseActionGuid.Value:X16} IsFollowing={(comp->IsFollowing.Value != 0)} moved={moved} ownerDist={ownerDist:0.##}m horiz={Math.Sqrt(horizSq):0.##}m dy={dy:0.##}m StuckDuration={comp->StuckDuration.RawValue / 65536.0:0.##}s FollowStartDistance={comp->FollowStartDistance.RawValue / 65536.0:0.##}m FollowStopDistance={stop:0.##}m MaxDistanceBeforeTeleport={comp->MaxDistanceBeforeTeleport.RawValue / 65536.0:0.##}m actionBusy={MinionActionBusy(f, minion)} idleFollow={BossTargetSuppressed.ContainsKey(minion.Raw)} nav={NavIndexLabel(f, minion)} ownerNav={NavIndexLabel(f, comp->Owner)}"));
                     if (++_followDiagnosticLines == FollowDiagnosticLimit)
                     {
                         Write($"minion follow diagnostics reached {FollowDiagnosticLimit} lines; stopped for this session");
@@ -1903,7 +2570,7 @@ namespace Necromancy
             {
                 if (__instance != null && IsPrivateBossAction(__instance.Guid.Value)) LogBossExecute(__0, __1, __instance, __result);
                 else if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _executes) <= 200)
-                    Write("raise Execute caster=" + __1.Raw + " -> " + __result);
+                    Write("raise Execute caster=" + __1.Raw + " -> " + __result + " A=" + BossId(__instance?.Guid.Value ?? 0));
             }
             catch (Exception e) { BossError("Execute log", e); }
         }

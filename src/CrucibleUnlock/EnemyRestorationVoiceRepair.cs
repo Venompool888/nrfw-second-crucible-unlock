@@ -29,9 +29,10 @@ namespace CrucibleUnlock
             internal bool Suppressed;
         }
 
+        private const int MaxProfiles = 32;
         private static readonly object Gate = new object();
         private static readonly Dictionary<IntPtr, Lease> Leases = new Dictionary<IntPtr, Lease>();
-        private static int[] _reported = new int[10];
+        private static int[] _reported = new int[MaxProfiles];
         private static int _reportedError;
         private static volatile bool _active;
 
@@ -74,7 +75,7 @@ namespace CrucibleUnlock
         internal static void StopWithoutUnityReads()
         {
             _active = false;
-            Volatile.Write(ref _reported, new int[10]);
+            Volatile.Write(ref _reported, new int[MaxProfiles]);
             Interlocked.Exchange(ref _reportedError, 0);
         }
 
@@ -130,7 +131,8 @@ namespace CrucibleUnlock
         internal static unsafe void Apply(CharacterView view, EnemyRestorationCatalog catalog)
         {
             if (!_active || !EnemyRestorationRuntime.CurrentViewsReady || view == null ||
-                catalog?.Profiles == null || catalog.Profiles.Length != 10 || view.Pointer == IntPtr.Zero) return;
+                catalog?.Profiles == null || catalog.Profiles.Length == 0 ||
+                catalog.Profiles.Length > MaxProfiles || view.Pointer == IntPtr.Zero) return;
             lock (Gate)
             {
                 var entity = view.EntityRef;
@@ -149,7 +151,7 @@ namespace CrucibleUnlock
                 }
                 if (entity.Raw == 0 || frame == null || manager == IntPtr.Zero ||
                     !EnemyRestorationOwnerScope.TryGetProfile(view, catalog, out var profile) ||
-                    profile == null || profile.Index < 0 || profile.Index >= 10 ||
+                    profile == null || profile.Index < 0 || profile.Index >= catalog.Profiles.Length ||
                     !ReferenceEquals(catalog.Profiles[profile.Index], profile)) return;
                 // The owner proof checks both current instance-data slots and
                 // dynamic assets. Check the exact bound component type as well.
@@ -200,6 +202,9 @@ namespace CrucibleUnlock
                 case "inquisitor_bruiser":
                     if (profile.Index == 2 && profile.CharacterType == 119 && profile.NpcTemplateGuid == 1476551916947896192) return 47;
                     break;
+                case "inquisitor_double_daggers":
+                    if (profile.Index == 5 && profile.CharacterType == 31 && profile.NpcTemplateGuid == 1566415545170177120) return 5;
+                    break;
                 case "dead_tide_curved_sword":
                     if (profile.Index == 6 && profile.CharacterType == 120 && profile.NpcTemplateGuid == 2685015411955791552) return 5;
                     break;
@@ -211,6 +216,9 @@ namespace CrucibleUnlock
                     break;
                 case "dead_tide_bruiser":
                     if (profile.Index == 9 && profile.CharacterType == 121 && profile.NpcTemplateGuid == 231941218437941599) return 43;
+                    break;
+                case "inquisitor_staff":
+                    if (profile.Index == 10 && profile.CharacterType == 31 && profile.NpcTemplateGuid == 1084336240379028843) return 5;
                     break;
             }
             return profile.CharacterType;
@@ -255,7 +263,8 @@ namespace CrucibleUnlock
             Lease lease;
             lock (Gate) { if (!Leases.TryGetValue(view.Pointer, out lease)) return; }
             if (lease.Suppressed) return;
-            if (lease.ProfileIndex < 0 || lease.ProfileIndex >= 10 ||
+            if (lease.ProfileIndex < 0 || lease.ProfileIndex >= MaxProfiles ||
+                lease.ProfileIndex >= (EnemyRestorationRuntime.Catalog?.Profiles?.Length ?? 0) ||
                 Interlocked.CompareExchange(ref _reported[lease.ProfileIndex], 1, 0) != 0) return;
             var after = view.CustomVoiceSwitch;
             var host = view.PrimarySoundHost;

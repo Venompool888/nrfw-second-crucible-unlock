@@ -23,17 +23,34 @@ internal static class RoomReusePolicyTests
         long[] bossNuggets = { 0, 111, 222, 333, 444, 555, 666, 777, 0, 0 };
         for (int index = 2; index <= 7; ++index)
         {
-            int selected = RoomReusePolicy.SelectEntry(true, true, source, index, rooms.Length, rooms[index - 1], rooms[index]);
+            int selected = RoomReusePolicy.SelectEntry(true, true, source, index, rooms);
             Check(selected == index && bossNuggets[selected] != bossNuggets[index - 1], "reused BossC selects its own generated entry " + index);
         }
-        Check(RoomReusePolicy.SelectEntry(true, true, source, 1, 10, 10, 20) == -1, "first boss uses normal different-chunk path");
-        Check(RoomReusePolicy.SelectEntry(true, true, source, 8, 10, 20, 30) == -1, "reward room uses native path");
-        Check(RoomReusePolicy.SelectEntry(true, true, source, 10, 10, 20, 20) == -1, "completed run cannot index beyond list");
-        Check(RoomReusePolicy.SelectEntry(true, true, source, -1, 10, 20, 20) == -1, "entrance/exit index rejected");
-        Check(RoomReusePolicy.SelectEntry(false, true, source, 2, 10, 20, 20) == -1, "prediction frame unchanged");
-        Check(RoomReusePolicy.SelectEntry(true, false, source, 2, 10, 20, 20) == -1, "inactive run unchanged");
-        Check(RoomReusePolicy.SelectEntry(true, true, source + 1, 2, 10, 20, 20) == -1, "other playlists unchanged");
-        Check(RoomReusePolicy.SelectEntry(true, true, source, 2, 10, 0, 0) == -1, "missing chunks rejected");
+        // Shipped generated order (T-048): entrance, Warrick, bloated Warrick, Darak, plagued Darak,
+        // checkpoint, Riven Twins, Spider Horse, Executioner, reward. Every Boss shares BossC.
+        const long entrance = 10, bossC = 2924819513664309194L, checkpoint = 1876837536870301407L, reward = 4357950812996533142L;
+        long[] shipped = { entrance, bossC, bossC, bossC, bossC, checkpoint, bossC, bossC, bossC, reward };
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 6, shipped) == 6,
+            "Riven Twins after the checkpoint keep their own entry although floor 4 used BossC (native window may start there)");
+        for (int index = 2; index <= 8; ++index)
+            if (index != 5)
+                Check(RoomReusePolicy.SelectEntry(true, true, source, index, shipped) == index, "shipped BossC floor " + index + " maintained");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 1, shipped) == -1, "first Boss is the first BossC entry; native path");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 5, shipped) == -1, "checkpoint chunk is unique; native path");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 9, shipped) == -1, "reward chunk is unique; native path");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 1, rooms) == -1, "first boss uses normal different-chunk path");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 8, rooms) == -1, "reward room uses native path");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 10, rooms) == -1, "completed run cannot index beyond list");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, -1, rooms) == -1, "entrance/exit index rejected");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 0, rooms) == -1, "entrance itself is never maintained");
+        Check(RoomReusePolicy.SelectEntry(false, true, source, 2, rooms) == -1, "prediction frame unchanged");
+        Check(RoomReusePolicy.SelectEntry(true, false, source, 2, rooms) == -1, "inactive run unchanged");
+        Check(RoomReusePolicy.SelectEntry(true, true, source + 1, 2, rooms) == -1, "other playlists unchanged");
+        Check(RoomReusePolicy.SelectEntry(true, true, FourthTrialPolicy.PrivatePlaylistGuid, 1, new long[] { entrance, bossC, reward }) == -1,
+            "fourth-trial private playlist keeps native streaming");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 2, new long[] { 10, 0, 0 }) == -1, "missing chunks rejected");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 2, null) == -1, "missing playlist rejected");
+        Check(RoomReusePolicy.SelectEntry(true, true, source, 3, new long[] { 10, 20, 30, 40 }) == -1, "all-unique playlist untouched");
         Check(RoomReusePolicy.SelectNugget(50, new long[] { 60, 50, 70 }) == 1, "nugget chosen by resolved bucket, not list position");
         Check(RoomReusePolicy.SelectNugget(50, new long[] { 60, 70 }) == -1, "missing bucket content untouched");
         Check(RoomReusePolicy.SelectNugget(50, new long[] { 50, 50 }) == -1, "ambiguous bucket content untouched");

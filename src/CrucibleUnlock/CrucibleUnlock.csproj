@@ -9,7 +9,9 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>0.9.17-third-trial-candidate-r17</Version>
+    <Version>0.11.8</Version>
+    <NrfwGenerateVersion>true</NrfwGenerateVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyName>CrucibleUnlock</AssemblyName>
     <RootNamespace>CrucibleUnlock</RootNamespace>
     <LangVersion>latest</LangVersion>
@@ -23,6 +25,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
     <Reference Include="Il2Cpp__wwise"><HintPath>..\..\vendor\generated\Il2Cpp__wwise.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.ResourceManager"><HintPath>..\..\vendor\generated\Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.TextMeshPro"><HintPath>..\..\vendor\generated\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
@@ -71,6 +74,10 @@
       <HintPath>..\..\vendor\generated\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.AnimationModule">
       <HintPath>..\..\vendor\generated\UnityEngine.AnimationModule.dll</HintPath>
       <Private>false</Private>
@@ -89,6 +96,10 @@
     </Reference>
     <Reference Include="Il2CppSystem">
       <HintPath>..\..\vendor\generated\Il2CppSystem.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ParticleSystemModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.ParticleSystemModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.AudioModule">

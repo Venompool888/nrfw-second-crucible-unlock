@@ -28,18 +28,22 @@ pools[118] = pools[119];
 var donorBruiserVoice = Voice(471, "source-bruiser-voice");
 var donorAxeVoice = Voice(431, "source-axe-bruiser-voice");
 var donorBanditVoice = Voice(51, "source-raider-voice");
+var femaleBruteVoice = Voice(171, "female-brute-voice");
 pools[47] = Pool(donorBruiserVoice);
 pools[43] = Pool(donorAxeVoice);
 pools[5] = Pool(donorBanditVoice);
-var catalog = new EnemyRestorationCatalog { Profiles = new EnemyRestorationProfile[10] };
+pools[17] = Pool(femaleBruteVoice);
+var catalog = new EnemyRestorationCatalog { Profiles = new EnemyRestorationProfile[14] };
 var keys = new[] { "inquisitor_halberd", "inquisitor_greatsword", "inquisitor_bruiser", "keeper_greatsword",
-    "keeper_sword_shield_left", "keeper_sword_shield_right", "dead_tide_curved_sword",
-    "dead_tide_great_curved_sword", "dead_tide_crossbow", "dead_tide_bruiser" };
-var types = new[] { 31, 118, 119, 21, 21, 21, 120, 120, 120, 121 };
+    "keeper_sword_shield_left", "inquisitor_double_daggers", "dead_tide_curved_sword",
+    "dead_tide_great_curved_sword", "dead_tide_crossbow", "dead_tide_bruiser",
+    "inquisitor_staff", "duelist_rapier", "cave_greathammer", "brute_female" };
+var types = new[] { 31, 118, 119, 21, 21, 31, 120, 120, 120, 121, 31, 21, 21, 17 };
 var sources = new long[] { 1084336240379028843, 3492132779696034020, 1476551916947896192,
-    3492132779696034020, 864870403553114849, 864870403553114849, 2685015411955791552,
-    3492132779696034020, 2387481653164533623, 231941218437941599 };
-for (int i = 0; i < 10; ++i) catalog.Profiles[i] = new() { Index = i, Key = keys[i], CharacterType = types[i], NpcTemplateGuid = sources[i] };
+    3492132779696034020, 864870403553114849, 1566415545170177120, 2685015411955791552,
+    3492132779696034020, 2387481653164533623, 231941218437941599,
+    1084336240379028843, 3530714546651076487, 2560689218566558532, 3849849111957931604 };
+for (int i = 0; i < 14; ++i) catalog.Profiles[i] = new() { Index = i, Key = keys[i], CharacterType = types[i], NpcTemplateGuid = sources[i] };
 EnemyRestorationRuntime.Catalog = catalog;
 long nextView = 100;
 CharacterView View(int index, ulong entity, SwitchReference before)
@@ -144,16 +148,16 @@ Check(ReferenceEquals(after.CustomVoiceSwitch, donorBruiser), "Resumed binding r
 // Resource-backed regression: all seven silent families have dangling shipped
 // dialogue leaf targets, while these exact source NPC families have complete
 // target/media closure. Keep simulation CharacterType intact while selecting.
-var voiceTypes = new[] { 5, 5, 47, 21, 21, 21, 5, 5, 5, 43 };
-for (int i = 0; i < 10; ++i)
+var voiceTypes = new[] { 5, 5, 47, 21, 21, 5, 5, 5, 5, 43, 5, 21, 21, 17 };
+for (int i = 0; i < 14; ++i)
 {
     var actor = View(i, (ulong)(7000+i), null);
     var expected = pools[voiceTypes[i]].VoiceSwitchSelects[0];
     EnemyRestorationVoiceRepair.Apply(actor, catalog);
-    Check(ReferenceEquals(actor.CustomVoiceSwitch, expected), "Exact room " + (i+1) + " available voice pool");
-    Check(actor.PredictedFrame.AttachedType == types[i] && actor.Profile.CharacterType == types[i], "Room " + (i+1) + " retains gameplay identity");
+    Check(ReferenceEquals(actor.CustomVoiceSwitch, expected), "Exact profile " + keys[i] + " available voice pool");
+    Check(actor.PredictedFrame.AttachedType == types[i] && actor.Profile.CharacterType == types[i], "Profile " + keys[i] + " retains gameplay identity");
     EnemyRestorationVoiceRepair.Release(actor);
-    Check(actor.CustomVoiceSwitch == null, "Room " + (i+1) + " pooled release restores empty voice");
+    Check(actor.CustomVoiceSwitch == null, "Profile " + keys[i] + " pooled release restores empty voice");
 }
 Check(pools[31].Calls == 0 && pools[118].Calls == 0 && pools[120].Calls == 0 && pools[121].Calls == 0,
     "Known unavailable special-family pools never selected for exact restored sources");

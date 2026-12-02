@@ -4,13 +4,18 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\CrucibleUnlock\BowgunInputPolicy.cs" Link="BowgunInputPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\BossTraceDropApi.cs" Link="BossTraceDropApi.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\BossTraceDropPolicy.cs" Link="BossTraceDropPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\BrokenVowGroundMarkPolicy.cs" Link="BrokenVowGroundMarkPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\BrokenVowBossPolicy.cs" Link="BrokenVowBossPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\BrokenVowCompletePolicy.cs" Link="BrokenVowCompletePolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\EchoCapPolicy.cs" Link="EchoCapPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationPolicies.cs" Link="EnemyRestorationPolicies.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\RitualBloodRouteData.cs" Link="RitualBloodRouteData.cs" />
     <EmbeddedResource Include="..\..\src\CrucibleUnlock\Assets\SecondBowlBlood\*" LogicalName="NRFW.SecondBowlBlood.%(Filename)%(Extension)" />
     <Compile Include="..\..\src\CrucibleUnlock\RoomReusePolicy.cs" Link="RoomReusePolicy.cs" />
@@ -22,5 +27,15 @@
     <Compile Include="..\..\src\CrucibleUnlock\MotionPresentationSnapshot.cs" Link="MotionPresentationSnapshot.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\MotionActionSnapshot.cs" Link="MotionActionSnapshot.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\WarrickPhase2TargetPolicy.cs" Link="WarrickPhase2TargetPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\FloorShufflerPolicy.cs" Link="FloorShufflerPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\OfferingGatePolicy.cs" Link="OfferingGatePolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\TrialFrameReadinessPolicy.cs" Link="TrialFrameReadinessPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\TrialReadinessSpecs.cs" Link="TrialReadinessSpecs.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationOwnerPolicy.cs" Link="EnemyRestorationOwnerPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\ThirdTrialFailurePolicy.cs" Link="ThirdTrialFailurePolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\ThirdTrialCatalog.cs" Link="ThirdTrialCatalog.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
+    <EmbeddedResource Include="..\..\research\enemy-restoration\bindings.json" LogicalName="NRFW.EnemyRestoration.Bindings.json" />
+    <EmbeddedResource Include="..\..\research\third-trial\rooms.json" LogicalName="NRFW.ThirdTrial.Rooms.json" />
   </ItemGroup>
 </Project>

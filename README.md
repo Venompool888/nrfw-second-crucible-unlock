@@ -1,80 +1,56 @@
 # Second Crucible for No Rest for the Wicked
 
-[![阅读简体中文说明](media/language-zh-CN.svg)](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Quick install](INSTALL-QUICK.md) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108)
 
-[![简体中文快速安装](media/install-quick-zh-CN.svg)](INSTALL-QUICK.zh-CN.md)
-[![English Quick Install](media/install-quick-en.svg)](INSTALL-QUICK.md)
-
-Unlock the **Second Crucible**, with encounter fixes and multiplayer support.
+Unlock the Second Crucible and repair its encounters, take on the Third Crucible and the Fourth Crucible's Broken Vow fight, or try the standalone Necromancer plugin.
 
 ![Second Crucible: unlock and encounter fixes, Build 22928553](media/header.png)
 
-**[Download 0.9.17 core](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.9.17/CrucibleUnlock.dll)** · **[Download bowgun audio/input 0.3.3](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.9.17/NRFWBowgunAudioSync.dll)** · [0.9.17 quick install](INSTALL-QUICK.md) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108)
+## Download and install
 
-Latest stable release: **`0.9.17`** · Supported game: **Steam public Build 22928553** · Unofficial community mod
+**[GitHub Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases)** · **[Step-by-step install guide](INSTALL-QUICK.md)**
 
-The current source also includes the approved **R17 Third Crucible**: ten combat rooms using first-Crucible arenas and the second-Crucible progression/reward flow. Rooms 5 and 6 share the same sword/shield configuration, giving nine distinct combinations. R17 corrects room 7's curved-sword binding and provides existing NPC voice fallbacks for seven enemies. Weapon audio in rooms 5, 6, 8 and 10 and the room 3 charge flame remain unresolved; voice-assignment logs do not establish audible playback. See the [R17 integration record](research/third-trial/r17-main-integration.md). The download links above still point to the published 0.9.17 release, which does not include the Third Crucible.
+| Version | Crucible Unlock | Necromancy | Bowgun Audio Sync |
+|---|---|---|---|
+| Latest download (`v0.11.0`) | 0.11.0 | 0.26.4 | 0.3.3 |
+| Mainline development (not yet released) | 0.11.8 | 0.27.1 | 0.3.4 |
 
-## Contents
+Only **Steam public Build 22928553** is supported. Check your Build ID before downloading. **MelonLoader 0.7.3** is the verified loader version. The quick install guide shows how to check the build, choose the DLLs and install them. You don't need to edit any settings to get started.
 
-- [Features](#features)
-- [Multiplayer and revival](#multiplayer-and-revival)
-- [Gameplay demonstration](#gameplay-demonstration)
-- [Download and installation](#download-and-installation)
-- [Compatibility and safety](#compatibility-and-safety)
-- [Technical details and building](#technical-details-and-building)
-- [License](#license)
+## What you can play
 
-## Features
+- **Second Crucible:** the unlock works while the mod is loaded and does not mark the quest complete. The mod fixes the offering bowl, blood route, room progression and Boss encounters, including Warrick's second phase. The active hero's echo limit is raised to 2000.
+- **Third Crucible:** seven rooms with two enemies each, followed by a reward room. Face restored enemies such as the Staff Inquisitor, Rapier Duelist, Cave Greathammer and Female Brute.
+- **Fourth Crucible:** offer at the fourth statue to fight the Broken Vow in a one-floor trial followed by a reward room. This route hasn't been play-tested.
+- **Reinforced Bowgun:** equip the weapon and use the block binding (Xbox LB or your keyboard/mouse binding). Add Bowgun Audio Sync for full input and projectile-timed audio. The mod does not grant the weapon. In the unreleased core **0.11.8**, the LB special-combo override is offline-only and applies only to your local hero; online uses the original combo.
 
-- **Access the second Crucible.** The unlock is active only while the mod is loaded. It does not permanently complete a quest or directly edit a save.
-- **Play the existing encounter sequence.** The mod reuses the game's encounters and repairs the second offering bowl, floor blood route, room progression, Boss content selection, and Warrick's second phase.
-- **Play in multiplayer.** When the surviving team members defeat a floor's Boss, teammates who died during that Boss fight can revive and rejoin.
-- **Collect Boss traces and choose more echoes.** Eligible Second Crucible Bosses award 300 traces by default, and the mod raises the active hero's echo limit to 2000.
-- **See corrected Boss presentation.** The Broken Vow and Wallowing Husk encounters receive scoped HUD fixes, including the Husk name in the game's 12 supported languages.
+## Multiplayer
 
-- **Use an equipped Reinforced Bowgun.** Fire with the game's current block action: Xbox LB or your keyboard/mouse block binding. The extra audio/input DLL supplies keyboard routing and synchronizes crossbow audio with projectile release. This release does not grant the weapon.
+Everyone must install the **same mod versions**. The Third and Fourth Crucibles have **not been play-tested in multiplayer**. The fixes for online trial entry and for preserving the native Boss trace drops and bowgun special combo online are in the unreleased core, not the `v0.11.0` download. No teammate revival or revival health amount is guaranteed.
 
-## Multiplayer and revival
+## Necromancer
 
-Supports multiplayer. When the surviving team members defeat a floor's Boss, teammates who died during that Boss fight revive with **50% of their own maximum HP**.
+`NRFWNecromancy.dll` works without the Crucible core. Raise minions from nearby corpses, revive the original enemy as an ally, heal minions or summon a Boss with one of 21 custom runes. The Necromancy Codex comes with Warrick and the Echo Knight socketed. See the [Necromancy guide](docs/necromancy.md) for how to get the runes and Codex, and the full list of settings.
 
-## Gameplay demonstration
+**Solo play is recommended.** The `coop_sync` safe mode is available but has **not been play-tested**. Everyone must use the same version and configuration. The [safe-mode guide](docs/necromancy.md#multiplayer) lists what stays on and what is disabled, including shelf top-ups and Codex grants. For a co-op trial, set `roar_enabled = false` and, on the development build, set `minion_rise_pause_ai = false` for a visual-only rise; safe mode does not do that automatically.
 
-See the mod in action:
+In the unreleased Necromancy build, minions without a dedicated Boss entrance can rise from the ground. The four `minion_rise_*` settings control the effect. `minion_sink_correction` is offline-only; in **0.27.1** it also rescues minions on a floor at least 8 m below their owner and within 20 m horizontally, unless they are about to rise or already rising.
 
-**[▶ Watch on YouTube](https://www.youtube.com/watch?v=Rw-hCcjvWss)** · **[▶ Watch on Bilibili](https://www.bilibili.com/video/BV1zbHH6EEGx)**
+## Core settings
 
-## Download and installation
+Launch once, quit and edit the existing `[CrucibleUnlock]` section in `UserData/MelonPreferences.cfg`. Changes take effect on restart.
 
-For 0.9.17, download MelonLoader 0.7.3 and both DLLs, then place them in `Mods`. The core enables the accepted runtime behavior by default; no preference-file setup is needed. To change Boss trace quantity, edit only `boss_trace_drop_amount` in the existing `[CrucibleUnlock]` section. The setting accepts 0–1000, defaults to 300, and 0 means no target Boss traces drop.
+| Key | Default | Allowed values | What it does |
+|---|---|---|---|
+| `boss_trace_drop_amount` | `300` | Integer `0`–`1000` | Base drop amount for eligible Second Crucible Bosses; `0` turns those drops off. On mainline **0.11.8**, the override is offline-only; online uses the original drop amount. |
+| `show_version_label` | `true` | `true` / `false` | Shows the version in a corner of the screen. Mainline only; not in the `v0.11.0` download. |
 
-[![简体中文快速安装](media/install-quick-zh-CN.svg)](INSTALL-QUICK.zh-CN.md)
-[![English Quick Install](media/install-quick-en.svg)](INSTALL-QUICK.md)
+## Remove or roll back
 
-**[Screenshot guide (0.9.17)](https://venompool888.github.io/nrfw-second-crucible-unlock/en.html)** · [中文截图教程（0.9.17）](https://venompool888.github.io/nrfw-second-crucible-unlock/)
+**Exit the game and back up your saves first.** If Eleanor has stocked the custom Boss runes, loading without a compatible Necromancy plugin may fail; whether the entire save becomes unreadable is unverified. See the [backup, removal and rollback steps](INSTALL-QUICK.md#remove-or-roll-back).
 
-## Compatibility and safety
+## More
 
-- **Earlier baseline test:** one full nine-floor run on 2026-10-05 on Steam public **Build 22928553** showed the seven expected Boss encounters, checkpoint, reward room, and return to the second bowl. This is one tested run on one build, not a compatibility guarantee for later builds. Other game builds and repeated reload scenarios remain unverified. See the [version history](CHANGELOG.md).
-- **0.9.17 release:** offline build and managed entry-point checks passed. On 2026-10-10, the user tried 0.9.17 in-game and reported no issues. This feedback does not establish coverage of every encounter, controller, or multiplayer path.
-- **0.9.16 validation:** 24 bowgun shots were recorded in a local test (18 during keyboard/mouse input and 6 during Gamepad input), with no input-thread errors. Sixteen shots had independent audio/playback IDs matching the projectile-release frame. PS controller models and audible onset remain unverified. Two return/reuse cleanup paths have incomplete per-shot logging; no restoration errors were recorded. The earlier Husk overhead health-bar change has not received a new focused play test.
-- **Save behavior:** the unlock exists only while the mod runs. Normal play can still save progress; the mod does not write permanent quest completion.
-- **Updates and removal:** never replace the DLL while the game is running. To uninstall, close the game and remove `Mods/CrucibleUnlock.dll` and `Mods/NRFWBowgunAudioSync.dll`; remove MelonLoader separately if desired.
-- **Old builds:** do not use the old `0.4.0` archive or its persistent-unlock instructions from the research workspace.
+[Gameplay on YouTube](https://www.youtube.com/watch?v=Rw-hCcjvWss) · [Gameplay on Bilibili](https://www.bilibili.com/video/BV1zbHH6EEGx) · [Version history](CHANGELOG.md) · [Build guide](BUILD.md)
 
-## Technical details and building
-
-The source under [`src/`](src/) retains the **0.9.17 player defaults**, adds the approved **R17 Third Crucible**, and contains the unchanged **0.3.3** audio/input component. The core retains its tested internal label `0.9.17-third-trial-candidate-r17`. Version 0.9.17 remains the latest published stable release.
-
-- The mod checks the **exact supported game build** before installing its runtime hooks.
-- Building requires MelonLoader references and game-specific generated IL2CPP interop assemblies from the supported game.
-- The game, MelonLoader binaries, and generated interop assemblies are **not included**.
-
-See **[BUILD.md](BUILD.md)** for local requirements, build commands, tests, and packaging.
-
-## License
-
-The code is available under **[MIT](LICENSE-CODE.md)**. Image data files under `src/CrucibleUnlock/Assets/SecondBowlBlood/` and `src/CrucibleUnlock/Assets/ThirdBowlBlood/` are outside that code license; see the license file for its full scope.
-
-This is an **unofficial community project**.
+This is an **unofficial community project**. The code is [MIT licensed](LICENSE-CODE.md); the image data under `src/CrucibleUnlock/Assets/SecondBowlBlood/` and `src/CrucibleUnlock/Assets/ThirdBowlBlood/` is outside that code license.

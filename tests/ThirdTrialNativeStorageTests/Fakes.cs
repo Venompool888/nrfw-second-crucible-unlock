@@ -41,9 +41,8 @@ namespace Il2CppQuantum
     {
         public RuntimeRef<Tree> GetTreeRef(Frame f)=>RuntimeRef<Tree>.From(f,Guid.Value);
     }
-    class HumanoidEnemyAiControllerData:ControllerData
+    class AiControllerData:ControllerData
     {
-        public StaticRef<EnemyWeaponData> Weapon=new(),OffHandItem=new();
         public Tree CreateBehaviorTree(IAssetResolutionContext context)
         {
             var frame=(Frame)context;
@@ -53,6 +52,11 @@ namespace Il2CppQuantum
             if(frame.NoRootTree==Guid.Value) return new Tree { InstanceMemorySize=64,RootNode=null };
             return new Tree { InstanceMemorySize=64 };
         }
+    }
+    class GenericBossAiControllerData:AiControllerData { }
+    class HumanoidEnemyAiControllerData:AiControllerData
+    {
+        public StaticRef<EnemyWeaponData> Weapon=new(),OffHandItem=new();
     }
     class NpcData:AssetObject
     {

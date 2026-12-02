@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Compile Include="../../src/CrucibleUnlock/VersionLabel.cs" Link="VersionLabel.cs" />
+  </ItemGroup>
+</Project>

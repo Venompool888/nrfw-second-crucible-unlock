@@ -8,24 +8,26 @@ Check(ThirdTrialFailurePolicy.AllowRuleUpdate(ThirdTrialPolicy.TemplatePlaylistG
 Check(ThirdTrialFailurePolicy.AllowRuleUpdate(1485587607739743779L,false),"third failure leaves first trial progression active");
 Check(ThirdTrialFailurePolicy.AllowRuleUpdate(ThirdTrialPolicy.PlaylistGuid,true),"available third trial uses official clear");
 Check(!ThirdTrialFailurePolicy.AllowRuleUpdate(ThirdTrialPolicy.PlaylistGuid,false),"partial spawn failure cannot earn a clear or reward");
-Check(rooms.Stages.Length == 10 && rooms.Stages.Sum(x=>x.SpawnerGuids.Length)==121,"ten safe arena content sets");
-Check(rooms.Stages.Select(x=>x.ProfileKey).SequenceEqual(catalog.Profiles.Select(x=>x.Key)),"one restored profile per ordered room");
+Check(rooms.Stages.Length == 7 && rooms.Stages.Sum(x=>x.SpawnerGuids.Length)==81,"seven dual-enemy arena content sets");
+var orderedCatalogKeys = new HashSet<string>(catalog.Profiles.Select(x=>x.Key), StringComparer.Ordinal);
+var stageKeys = rooms.Stages.SelectMany(x=>x.AllProfileKeys).ToArray();
+Check(stageKeys.Length == 14 && orderedCatalogKeys.SetEquals(stageKeys),"all fourteen restored profiles paired across seven ordered rooms");
 var backend = new Storage(catalog.Profiles.Length);
 try { ThirdTrialStoragePolicy.Ensure(catalog,backend); } catch (NotImplementedException) { }
-Check(backend.Ready.Count==10,"all ten default runtime attachment blocks are wired");
+Check(backend.Ready.Count==14,"all fourteen default runtime attachment blocks are wired");
 int writes = backend.Writes;
 ThirdTrialStoragePolicy.Ensure(catalog,backend);
 Check(backend.Writes==writes,"repeated ensure does not append duplicates");
-var collision=new Storage(10) { Collision = catalog.Profiles[9].Key };
+var collision=new Storage(14) { Collision = catalog.Profiles[13].Key };
 Throws(()=>ThirdTrialStoragePolicy.Ensure(catalog,collision),"late collision refuses whole batch");
 Check(collision.Writes==0,"preflight collision does not mutate any cache");
-var fail=new Storage(10) { FailBuild = catalog.Profiles[9].Key };
+var fail=new Storage(14) { FailBuild = catalog.Profiles[13].Key };
 Throws(()=>ThirdTrialStoragePolicy.Ensure(catalog,fail),"attachment export failure is visible");
 Check(fail.Ready.Count==0,"all attachment blocks prepared before any is exposed");
-var mismatch=new Storage(10) { BadReadback = true };
+var mismatch=new Storage(14) { BadReadback = true };
 Throws(()=>ThirdTrialStoragePolicy.Ensure(catalog,mismatch),"cache readback failure never claims ready");
-var duplicate=EnemyRestorationCatalog.Load(); duplicate.Profiles[9]=duplicate.Profiles[0];
-Throws(()=>ThirdTrialStoragePolicy.Ensure(duplicate,new Storage(10)),"duplicate NPC refused before mutation");
+var duplicate=EnemyRestorationCatalog.Load(); duplicate.Profiles[13]=duplicate.Profiles[0];
+Throws(()=>ThirdTrialStoragePolicy.Ensure(duplicate,new Storage(14)),"duplicate NPC refused before mutation");
 Console.WriteLine($"Third trial storage tests: {count} passed");
 sealed class Storage : IThirdTrialStorageBackend
 {

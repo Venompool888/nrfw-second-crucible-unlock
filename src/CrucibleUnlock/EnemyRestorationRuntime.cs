@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using System.Threading;
 using Il2Cpp;
 using Il2CppQuantum;
@@ -17,6 +19,8 @@ namespace CrucibleUnlock
         private static int _reportedFailure;
         private static int _reportedViewWaitStates;
         private static volatile bool _currentViewsReady;
+        // View side only (T-043): set by a Unity view failure, read only by the view pump.
+        private static volatile bool _viewsFailed;
         private static IntPtr _readyViewManager;
         private static readonly object ViewSnapshotGate = new object();
         private static readonly Dictionary<IntPtr, SimulationViewSnapshot> ViewSnapshots = new Dictionary<IntPtr, SimulationViewSnapshot>();
@@ -29,8 +33,11 @@ namespace CrucibleUnlock
             internal readonly IntPtr[] ViewPointers;
             internal readonly EnemyWeaponData[] Weapons;
             internal readonly IntPtr[] WeaponPointers;
-            internal SimulationViewSnapshot(object manager, EntityViewData[] views, IntPtr[] pointers, EnemyWeaponData[] weapons, IntPtr[] weaponPointers)
-            { Manager = manager; Views = views; ViewPointers = pointers; Weapons = weapons; WeaponPointers = weaponPointers; }
+            internal readonly ActionData[] Actions;
+            internal readonly IntPtr[] ActionPointers;
+            internal SimulationViewSnapshot(object manager, EntityViewData[] views, IntPtr[] pointers,
+                EnemyWeaponData[] weapons, IntPtr[] weaponPointers, ActionData[] actions, IntPtr[] actionPointers)
+            { Manager = manager; Views = views; ViewPointers = pointers; Weapons = weapons; WeaponPointers = weaponPointers; Actions = actions; ActionPointers = actionPointers; }
         }
         internal static bool CurrentViewsReady => _enabled && _currentViewsReady;
         internal static EnemyRestorationCatalog Catalog => _catalog;
@@ -55,11 +62,12 @@ namespace CrucibleUnlock
                 _reportedFailure = 0;
                 _reportedViewWaitStates = 0;
                 _currentViewsReady = false;
+                _viewsFailed = false;
                 _readyViewManager = IntPtr.Zero;
                 lock (ViewSnapshotGate) ViewSnapshots.Clear();
                 _enabled = true;
                 TrialRepairLog.Write("[enemy-restoration] installed; profiles=" + catalog.Profiles.Length +
-                    "; build=" + catalog.SteamBuildId + "; qdb SHA256 match; spawn wiring deferred");
+                    "; build=" + catalog.SteamBuildId + "; QDB size matches; spawn wiring deferred");
             }
             catch
             {
@@ -75,6 +83,35 @@ namespace CrucibleUnlock
         {
             if(!_enabled || _catalog==null) throw new InvalidOperationException("Enemy module is unavailable.");
             EnemyRestorationRegistration.Register(_catalog,new EnemyRestorationNativeBackend(frame));
+            EnemyRestorationActionRepair.Apply(frame);
+            LogActionRepairSummary(_catalog);
+        }
+
+        private static void LogActionRepairSummary(EnemyRestorationCatalog catalog)
+        {
+            int repairedActions = 0, unmutedActions = 0;
+            var spacingNotes = new StringBuilder();
+            for (int i = 0; i < catalog.Profiles.Length; ++i)
+            {
+                var p = catalog.Profiles[i];
+                if (p.ActionRepairs != null) repairedActions += p.ActionRepairs.Length;
+                if (p.UnmutedActions != null) unmutedActions += p.UnmutedActions.Length;
+                if (p.CombatSpacing != null)
+                {
+                    var s = p.CombatSpacing;
+                    if (spacingNotes.Length > 0) spacingNotes.Append(',');
+                    spacingNotes.Append(p.Key).Append("(slot=").Append(s.UnlockActionsFromSlot)
+                        .Append(",strafe=").Append(s.StrafeDistanceMin.ToString(CultureInfo.InvariantCulture))
+                        .Append('/').Append(s.StrafeDistanceOpt.ToString(CultureInfo.InvariantCulture))
+                        .Append('/').Append(s.StrafeDistanceMax.ToString(CultureInfo.InvariantCulture))
+                        .Append(",backAway=").Append(s.BackAwaySpeed.ToString(CultureInfo.InvariantCulture))
+                        .Append(",chase=").Append(s.EnableChase ? "true" : "false").Append(')');
+                }
+            }
+            if (repairedActions > 0 || unmutedActions > 0 || spacingNotes.Length > 0)
+                TrialRepairLog.Write("[enemy-restoration] ACTION REPAIRS READY clonedActions=" + repairedActions +
+                    "; unmutedActions=" + unmutedActions + "; spacing=" + (spacingNotes.Length > 0 ? spacingNotes.ToString() : "none") +
+                    "; serializerRoundTrip=ok");
         }
 
         internal static void PublishSimulationViews(Frame frame, bool requireStorage = false)
@@ -89,6 +126,8 @@ namespace CrucibleUnlock
             // moveset; the seven untouched static weapons keep official wrappers.
             var weapons = new EnemyWeaponData[views.Length];
             var weaponPointers = new IntPtr[views.Length];
+            var actionList = new List<ActionData>();
+            var actionPointerList = new List<IntPtr>();
             int privateWeapons = 0;
             for (int i = 0; i < views.Length; i++)
             {
@@ -105,7 +144,7 @@ namespace CrucibleUnlock
                 }
                 views[i] = view;
                 viewPointers[i] = view.Pointer;
-                if (profile.BlockedActions.Length > 0)
+                if (profile.HasPrivateWeapon)
                 {
                     var weapon = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = profile.PrivateWeaponGuid })?.TryCast<EnemyWeaponData>();
                     if (weapon == null || weapon.Pointer == IntPtr.Zero || weapon.Guid.Value != profile.PrivateWeaponGuid || weapon.Path != profile.Path("weapon"))
@@ -114,7 +153,22 @@ namespace CrucibleUnlock
                     weaponPointers[i] = weapon.Pointer;
                     ++privateWeapons;
                 }
+                if (profile.ActionRepairs != null)
+                {
+                    for (int r = 0; r < profile.ActionRepairs.Length; r++)
+                    {
+                        var repair = profile.ActionRepairs[r];
+                        string expectedPath = profile.Path("action/" + repair.RepairIndex);
+                        var action = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = repair.ClonedActionGuid })?.TryCast<ActionData>();
+                        if (action == null || action.Pointer == IntPtr.Zero || action.Guid.Value != repair.ClonedActionGuid || action.Path != expectedPath)
+                            throw new InvalidOperationException("Simulation repaired action mismatch: " + expectedPath);
+                        actionList.Add(action);
+                        actionPointerList.Add(action.Pointer);
+                    }
+                }
             }
+            var actions = actionList.ToArray();
+            var actionPointers = actionPointerList.ToArray();
             var managerPointer = manager.Pointer;
             lock (ViewSnapshotGate)
             {
@@ -126,12 +180,17 @@ namespace CrucibleUnlock
                             throw new InvalidOperationException("Simulation view identity changed for the same resource manager.");
                         else if (existing.WeaponPointers[i] != weaponPointers[i])
                             throw new InvalidOperationException("Simulation private weapon identity changed for the same resource manager.");
+                    if (existing.ActionPointers.Length != actionPointers.Length)
+                        throw new InvalidOperationException("Simulation repaired action count changed for the same resource manager.");
+                    for (int i = 0; i < actionPointers.Length; i++)
+                        if (existing.ActionPointers[i] != actionPointers[i])
+                            throw new InvalidOperationException("Simulation repaired action identity changed for the same resource manager.");
                     return;
                 }
-                ViewSnapshots.Add(managerPointer, new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers));
+                ViewSnapshots.Add(managerPointer, new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers, actions, actionPointers));
             }
             TrialRepairLog.Write("[enemy-restoration] SIMULATION VIEWS PUBLISHED profiles=" + views.Length +
-                "; privateWeapons=" + privateWeapons + "; manager=" + managerPointer + "; storageChecked=" + requireStorage.ToString().ToLowerInvariant());
+                "; privateWeapons=" + privateWeapons + "; repairedActions=" + actions.Length + "; manager=" + managerPointer + "; storageChecked=" + requireStorage.ToString().ToLowerInvariant());
         }
 
         internal static bool IsSimulationViewsReady(Frame frame) => CurrentViewsReady && frame != null &&
@@ -144,7 +203,11 @@ namespace CrucibleUnlock
             _lastReadyViewContext=IntPtr.Zero;
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
+            EnemyRestorationActionViews.StopWithoutUnityReads();
+            EnemyRestorationActionViewBridge.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+            EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
+            EnemyRestorationFireVfx.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
         }
 
@@ -154,6 +217,7 @@ namespace CrucibleUnlock
             try
             {
                 var assets = EnemyRestorationRegistration.Register(_catalog, new EnemyRestorationNativeBackend(__0));
+                EnemyRestorationActionRepair.Apply(__0);
                 PublishSimulationViews(__0);
                 TrialRepairLog.Write("[enemy-restoration] SIMULATION READY profiles=" + _catalog.Profiles.Length +
                     "; assets=" + assets.Count + "; independent hosts/controllers/views/NPCs; no spawn changes");
@@ -166,7 +230,7 @@ namespace CrucibleUnlock
             // Official UpdateAsyncQuantumViewAssetLoading.Tick inlines the
             // resolver Update body, so a detour on that body has no live caller.
             // Melon OnUpdate supplies retries without relying on native inlining.
-            if (!_enabled) return;
+            if (!_enabled || _viewsFailed) return;
             try
             {
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
@@ -216,6 +280,12 @@ namespace CrucibleUnlock
                 }
                 if (EnemyRestorationWeaponViews.Ensure(ctx, _catalog, snapshot.Weapons))
                 {
+                    if (!EnemyRestorationActionViews.Ensure(ctx, _catalog, snapshot.Actions))
+                    {
+                        _currentViewsReady = false;
+                        ReportViewWait(256, "repaired enemy action views");
+                        return;
+                    }
                     if (!EnemyRestorationKeeperWeaponViews.Ensure(ctx, _catalog))
                     {
                         _currentViewsReady = false;
@@ -231,6 +301,7 @@ namespace CrucibleUnlock
                     bool current=true;
                     try
                     {
+                        int actionIndex = 0;
                         for (int i = 0; i < _catalog.Profiles.Length; i++)
                         {
                             var p = _catalog.Profiles[i];
@@ -238,12 +309,29 @@ namespace CrucibleUnlock
                             if(!ctx.m_assetByGuid.TryGetValue(guid,out var data) || data==null ||
                                 !ctx.m_loadedWrappers.TryGetValue(guid,out var wrapper) || wrapper==null ||
                                 data.Pointer != snapshot.ViewPointers[i] || wrapper.AssetObject?.Pointer!=data.Pointer) { current=false; break; }
-                            if (p.BlockedActions.Length == 0) continue;
-                            var weaponGuid = new AssetGuid { Value = p.PrivateWeaponGuid };
-                            if (!ctx.m_assetByGuid.TryGetValue(weaponGuid,out var weapon) || weapon == null ||
-                                !ctx.m_loadedWrappers.TryGetValue(weaponGuid,out var weaponWrapper) || weaponWrapper == null ||
-                                weapon.Pointer != snapshot.WeaponPointers[i] || weaponWrapper.AssetObject?.Pointer != weapon.Pointer) { current=false; break; }
+                            if (p.HasPrivateWeapon)
+                            {
+                                var weaponGuid = new AssetGuid { Value = p.PrivateWeaponGuid };
+                                if (!ctx.m_assetByGuid.TryGetValue(weaponGuid,out var weapon) || weapon == null ||
+                                    !ctx.m_loadedWrappers.TryGetValue(weaponGuid,out var weaponWrapper) || weaponWrapper == null ||
+                                    weapon.Pointer != snapshot.WeaponPointers[i] || weaponWrapper.AssetObject?.Pointer != weapon.Pointer) { current=false; break; }
+                            }
+                            if (p.ActionRepairs != null)
+                            {
+                                for (int r = 0; r < p.ActionRepairs.Length; r++)
+                                {
+                                    var actionGuid = new AssetGuid { Value = p.ActionRepairs[r].ClonedActionGuid };
+                                    if (!ctx.m_assetByGuid.TryGetValue(actionGuid, out var action) || action == null ||
+                                        !ctx.m_loadedWrappers.TryGetValue(actionGuid, out var actionWrapper) || actionWrapper == null ||
+                                        actionIndex >= snapshot.ActionPointers.Length ||
+                                        action.Pointer != snapshot.ActionPointers[actionIndex] ||
+                                        actionWrapper.AssetObject?.Pointer != action.Pointer) { current = false; break; }
+                                    ++actionIndex;
+                                }
+                                if (!current) break;
+                            }
                         }
+                        if (current && actionIndex != snapshot.ActionPointers.Length) current = false;
                     }
                     catch { current=false; }
                     current = current && Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer == ctx.Pointer &&
@@ -253,11 +341,18 @@ namespace CrucibleUnlock
                     _currentViewsReady=current;
                     if(!current) { ReportViewWait(4, "global wrapper resolution"); return; }
                     EnemyRestorationVoiceRepair.ResumeAfterViewPublication();
+                    try
+                    {
+                        if (EnemyRestorationFireVfx.Ensure(ctx))
+                            EnemyRestorationFireVfx.Pump();
+                    }
+                    catch (Exception vfxError) { EnemyRestorationFireVfx.ReportError(vfxError); }
                     if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager)
                     {
                         _lastReadyViewContext = ctx.Pointer;
                         TrialRepairLog.Write("[enemy-restoration] VIEWS READY profiles=" + _catalog.Profiles.Length +
-                            "; manager=" + managerPointer + "; character/private weapon wrappers, keeper weapon and sword parry templates verified; official costume settings retained");
+                            "; repairedActions=" + snapshot.Actions.Length + "; manager=" + managerPointer +
+                            "; character/private weapon/repaired action wrappers, keeper weapon and sword parry templates verified; official costume settings retained");
                     }
                 }
                 else
@@ -266,7 +361,22 @@ namespace CrucibleUnlock
                     ReportViewWait(32, "official private weapon views");
                 }
             }
-            catch (Exception error) { Fail("Unity view resolution", error); }
+            catch (Exception error) { FailViews("Unity view resolution", error); }
+        }
+
+        // T-043: a Unity view failure stops only the view pump and view repairs on this peer.
+        // It never clears _enabled, which simulation-side registration (EnsureSimulationAssets
+        // in the next game's OnInit) requires; otherwise this peer's later games would skip
+        // registration or close the third trial while the other peers stay open.
+        private static void FailViews(string stage, Exception error)
+        {
+            EnemyRestorationVoiceRepair.StopWithoutUnityReads();
+            _viewsFailed = true;
+            _currentViewsReady = false;
+            _readyViewManager = IntPtr.Zero;
+            if (Interlocked.Exchange(ref _reportedFailure, 1) == 0)
+                TrialRepairLog.Write("[enemy-restoration] VIEWS DISABLED during " + stage +
+                    " (presentation only; restored-enemy simulation registration stays enabled): " + error);
         }
 
         private static void ReportViewWait(int state, string reason)
@@ -288,18 +398,30 @@ namespace CrucibleUnlock
 
         // Future spawn code must request the NPC from its current simulation
         // callback frame. This never constructs entities or retains a Frame.
-        public static bool TryGetNpc(Frame frame, string key, out AssetRefNpcData npc)
+        // T-043: Frame content only, through the same predicate as third-trial readiness
+        // (TrialFrameReadinessPolicy.NpcAssetMismatch) under the options that this game's
+        // OnInit self-test chose, so a Path dropped from readiness is dropped here too.
+        // Unity view readiness and this module's view/enabled flags never decide a spawn.
+        public static bool TryGetNpc(Frame frame, string key, TrialContentOptions options, out AssetRefNpcData npc)
         {
             npc = default;
-            if (!IsSimulationViewsReady(frame) || key == null) return false;
-            foreach (var profile in _catalog.Profiles)
+            var catalog = _catalog;
+            if (frame == null || key == null || catalog?.Profiles == null) return false;
+            foreach (var profile in catalog.Profiles)
             {
                 if (!string.Equals(profile.Key, key, StringComparison.Ordinal)) continue;
-                var asset = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = profile.NpcGuid });
-                var data = asset?.TryCast<NpcData>();
-                if (data == null || data.Guid.Value != profile.NpcGuid || data.Path != profile.Path("npc") ||
-                    data.EntityDataAssetRef.Id.Value != profile.HostGuid || data.ControllerDataAssetRef.Id.Value != profile.ControllerGuid)
-                    return false;
+                var data = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = profile.NpcGuid })?.TryCast<NpcData>();
+                var content = data == null ? null : new TrialNpcContent
+                {
+                    NpcPresent = true, NpcGuid = data.Guid.Value, NpcPath = data.Path,
+                    Host = data.EntityDataAssetRef.Id.Value, Controller = data.ControllerDataAssetRef.Id.Value
+                };
+                var spec = new TrialNpcSpec
+                {
+                    Key = profile.Key, NpcGuid = profile.NpcGuid, NpcPath = profile.Path("npc"),
+                    Host = profile.HostGuid, Controller = profile.ControllerGuid
+                };
+                if (TrialFrameReadinessPolicy.NpcAssetMismatch(content, spec, options) != null) return false;
                 npc = new AssetRefNpcData { Id = new AssetGuid { Value = profile.NpcGuid } };
                 return true;
             }
@@ -314,7 +436,11 @@ namespace CrucibleUnlock
             lock (ViewSnapshotGate) ViewSnapshots.Clear();
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
+            EnemyRestorationActionViews.StopWithoutUnityReads();
+            EnemyRestorationActionViewBridge.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+            EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
+            EnemyRestorationFireVfx.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
             // Do not touch native objects or unpatch hooks during process teardown.
         }

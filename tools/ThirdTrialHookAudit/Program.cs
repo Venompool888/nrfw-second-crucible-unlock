@@ -6,6 +6,8 @@ using System.Reflection.Metadata.Ecma335;
 var provider=new Names();
 const string Q="Il2CppQuantum.";
 var hooks=new[] {
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","BindToEntity","Void",new[]{Q+"Frame",Q+"EntityRef","Il2CppMoon.ViewSynchronization.EntityViewState"},"BrokenVowGroundMark","AfterBind",false),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","UnbindFromEntity","Void",Array.Empty<string>(),"BrokenVowGroundMark","BeforeUnbind",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"InitializeContentSystem","OnInit","Void",new[]{Q+"Frame"},"ThirdTrialRuntime","AfterInit",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Playmode.InitializeQuantumAssetDatabase","InitializeResourceManager","Void",new[]{"Il2CppMoon.TheLoop.ViewFrame"},"EnemyRestorationRuntime","BeforeResourceManagerReset",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"QuestAPI","IsQuestStepComplete","System.Boolean",new[]{Q+"Frame",Q+"AssetRefGameQuestStepData"},"ThirdTrialEntry","QuestPrefix",true),
@@ -24,15 +26,47 @@ var hooks=new[] {
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.PlayerCrucibleHUD","ResetHUD","Void",Array.Empty<string>(),"ThirdTrialHudRepair","BeforeReleaseHud",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","FulfillVoiceAssignment","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeFulfill",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","FulfillVoiceAssignment","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","AfterFulfill",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"InitializeContentSystem","OnInit","Void",new[]{Q+"Frame"},"FourthTrialRuntime","AfterInit",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"QuestAPI","IsQuestStepComplete","System.Boolean",new[]{Q+"Frame",Q+"AssetRefGameQuestStepData"},"FourthTrialEntry","QuestPrefix",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"QuantumConditionQuestStepState","ConditionPassedInternal","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"FourthTrialEntry","ConditionPrefix",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonDirector","SelectNextPlaylist",Q+"InfiniteDungeonPlaylist",new[]{Q+"Frame"},"FourthTrialEntry","AfterSelectNextPlaylist",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","OnUnboundFromEntity","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeUnbound",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","OnReturnedToPool","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeReturned",true),
- new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","OnDestroy","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeDestroyed",true)
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","OnDestroy","Void",Array.Empty<string>(),"EnemyRestorationVoiceRepair","BeforeDestroyed",true),
+ // T-042: floor shuffler heal (runs after the third/fourth remap postfixes) and the offering gate.
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonDirector","SelectNextPlaylist",Q+"InfiniteDungeonPlaylist",new[]{Q+"Frame"},"FloorShufflerHeal","AfterSelectNextPlaylist",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"MakeCrucibleOfferingActionData","Execute","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"OfferingGate","BeforeExecute",true),
+ new Spec("Il2Cpp__forsaken","Il2Cpp.CrucibleAltarInteractableDataAsset","ShowInteractionHint","System.Boolean",new[]{Q+"Frame",Q+"EntityRef",Q+"EntityRef"},"OfferingGate","AfterShowInteractionHint",false)
+};
+// T-042: every native API the heal and the gate call must exist exactly once with this signature,
+// be referenced by the compiled plugin with the same signature, and not be an unstripping stub.
+var callees=new[] {
+ new Callee(Q+"InfiniteDungeonAPI","GetFloorShuffler",Q+"FloorTypeShuffler*",new[]{Q+"Frame"}),
+ new Callee(Q+"InfiniteDungeonAPI","GetState",Q+"InfiniteDungeonStateComponent*",new[]{Q+"Frame"}),
+ new Callee(Q+"Core.FrameBase","ResolveList",Q+"Collections.QListInternal*",new[]{Q+"Ptr"}),
+ new Callee(Q+"InfiniteDungeonAPI","GetDungeonState",Q+"InfiniteDungeonState",new[]{Q+"Frame"}),
+ new Callee(Q+"InfiniteDungeonAPI","GetSelectedPlaylistKey",Q+"AssetRefGameQuestStepData",new[]{Q+"Frame"}),
+ new Callee(Q+"InfiniteDungeonAPI","IsPlayerInActiveRun","System.Boolean",new[]{Q+"Frame",Q+"RuntimeCharacterReference"}),
+ new Callee(Q+"InfiniteDungeonAPI","IsPlayerInsideCrucibleArea","System.Boolean",new[]{Q+"Frame",Q+"RuntimeCharacterReference"}),
+ new Callee(Q+"RuntimeCharacterDataAPI","TryGetCharacterRef","System.Boolean",new[]{Q+"Frame",Q+"PlayerRef",Q+"RuntimeCharacterReference&"}),
+ new Callee(Q+"RuntimeCharacterDataAPI","TryGetCharacterRef","System.Boolean",new[]{Q+"Frame",Q+"EntityRef",Q+"RuntimeCharacterReference&"}),
+ new Callee(Q+"RuntimeCharacterDataAPI","GetCharacterHero",Q+"EntityRef",new[]{Q+"Frame",Q+"RuntimeCharacterReference"}),
+ new Callee(Q+"EntityRefExtensions","ExistsAndNotPendingDestruction","System.Boolean",new[]{Q+"EntityRef",Q+"Frame"}),
+ new Callee(Q+"Frame","get_PlayerCount","System.Int32",Array.Empty<string>()),
+ new Callee(Q+"InfiniteDungeonFloorData","get_FloorType",Q+"InfiniteDungeonFloorType",Array.Empty<string>()),
+ new Callee("Il2Cpp.CrucibleAltarInteractableDataAsset","get_CrucibleRunAlreadyInProgressHint","Il2CppMoon.Forsaken.LocalizedMessage",Array.Empty<string>()),
+ new Callee("Il2CppMoon.ViewSynchronization.Player.PlayerViewsAPI","TryGetBoundHud","System.Boolean",new[]{"Il2CppMoon.Forsaken.PlayerHUD&"}),
+ new Callee("Il2CppMoon.Forsaken.PlayerHUD","get_Hint","Il2CppMoon.Forsaken.PlayerHint",Array.Empty<string>()),
+ new Callee("Il2CppMoon.Forsaken.LocalizedMessageExtensions","GetText","System.String",new[]{"Il2CppMoon.Forsaken.LocalizedMessage","System.String"}),
+ new Callee("Il2CppMoon.Forsaken.PlayerHint","Show","Void",new[]{"System.String","System.Single","System.Int32","UnityEngine.AudioClip",
+  "Il2CppMoon.Wwise.MoonWwiseTypes.EventReference","Il2CppMoon.Wwise.MoonWwiseTypes.SwitchReference","System.Single"})
 };
 using var pluginFile=File.OpenRead(args[1]);using var pluginPe=new PEReader(pluginFile);var plugin=pluginPe.GetMetadataReader();
 // A signature can exist while its generated implementation only throws.
 // Audit every supplied generated assembly referenced by this plugin before
 // treating hook/clone method signatures as usable native bridges.
 var stubs=new HashSet<string>();
+var definitions=new Dictionary<string,int>();
 int inspectedDependencies=0;
 foreach(var reference in plugin.AssemblyReferences) {
  var dependencyPath=Path.Combine(args[0],plugin.GetString(plugin.GetAssemblyReference(reference).Name)+".dll");
@@ -40,7 +74,11 @@ foreach(var reference in plugin.AssemblyReferences) {
  using var dependencyFile=File.OpenRead(dependencyPath);using var dependencyPe=new PEReader(dependencyFile);
  var dependency=dependencyPe.GetMetadataReader();++inspectedDependencies;
  foreach(var th in dependency.TypeDefinitions)foreach(var mh in dependency.GetTypeDefinition(th).GetMethods()) {
-  var method=dependency.GetMethodDefinition(mh);if(method.RelativeVirtualAddress==0)continue;
+  var method=dependency.GetMethodDefinition(mh);
+  var defSig=method.DecodeSignature(provider,(object)null);
+  var defKey=provider.GetTypeFromDefinition(dependency,th,0)+"::"+dependency.GetString(method.Name)+"("+string.Join(",",defSig.ParameterTypes)+")->"+defSig.ReturnType;
+  definitions[defKey]=definitions.TryGetValue(defKey,out int seen)?seen+1:1;
+  if(method.RelativeVirtualAddress==0)continue;
   var il=dependencyPe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
   if(il.Length<5||il[0]!=0x72||(BitConverter.ToInt32(il,1)&unchecked((int)0xff000000))!=0x70000000)continue;
   var message=dependency.GetUserString(MetadataTokens.UserStringHandle(BitConverter.ToInt32(il,1)&0xffffff));
@@ -59,6 +97,19 @@ foreach(var mh in plugin.MemberReferences) {
 }
 if(stubFailures!=0){Environment.ExitCode=1;return;}
 Console.WriteLine("PASS: throwing interop stub references=0; generated dependencies inspected="+inspectedDependencies+"; PE metadata only.");
+var pluginCallees=new HashSet<string>();
+foreach(var mh in plugin.MemberReferences) {
+ var member=plugin.GetMemberReference(mh);
+ if(member.GetKind()!=MemberReferenceKind.Method||member.Parent.Kind!=HandleKind.TypeReference)continue;
+ var sig=member.DecodeMethodSignature(provider,(object)null);
+ pluginCallees.Add(provider.GetTypeFromReference(plugin,(TypeReferenceHandle)member.Parent,0)+"::"+plugin.GetString(member.Name)+"("+string.Join(",",sig.ParameterTypes)+")->"+sig.ReturnType);
+}
+foreach(var callee in callees) {
+ string key=callee.Type+"::"+callee.Method+"("+string.Join(",",callee.Args)+")->"+callee.Return;
+ if(!definitions.TryGetValue(key,out int defined)||defined!=1)throw new Exception("T-042 native API missing or ambiguous in generated assemblies: "+key);
+ if(!pluginCallees.Contains(key))throw new Exception("T-042 plugin does not reference the audited native API: "+key);
+}
+Console.WriteLine("PASS: T-042 "+callees.Length+" native APIs (shuffler pointers, ResolveList(Ptr), dungeon state, player run/area, character refs, HUD hint) exist once, are referenced with exact signatures and are not stubs.");
 foreach(var hook in hooks) {
  using var file=File.OpenRead(Path.Combine(args[0],hook.Assembly+".dll"));using var pe=new PEReader(file);var reader=pe.GetMetadataReader();
  var type=reader.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(reader,t,0)==hook.Type);
@@ -119,6 +170,36 @@ if(!weaponRootChecks.Contains("UnityEngine.GameObject.GetComponent") ||
  !weaponRootChecks.Any(c=>c.EndsWith(".TryCast<Il2Cpp.EnemyWeaponView>")))
  throw new Exception("Private weapon root is not validated through native EnemyWeaponView.");
 Console.WriteLine("PASS: private weapon wrappers require canonical simulation data and native item roots; no duplicate data or activating load result.");
+// T-077: repaired action wrappers must instantiate concrete ActionDataAsset subclasses
+// (ActionDataAsset/CommonActionDataAsset/MeleeAttackDataBaseAsset/AnimatedActionDataBaseAsset
+// are abstract in IL2CPP global-metadata.dat even though Il2CppInterop strips abstract on proxies).
+var actionEnsure = PluginMethod("CrucibleUnlock.EnemyRestorationActionViews", "Ensure");
+var actionSignature = plugin.GetMethodDefinition(actionEnsure).DecodeSignature(provider,(object)null);
+if (!actionSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"ActionData[]"}) ||
+    !Calls(pump).Contains("CrucibleUnlock.EnemyRestorationActionViews.Ensure"))
+ throw new Exception("Main-thread pump does not require canonical repaired action wrappers before readiness.");
+var actionViewType=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock.EnemyRestorationActionViews");
+var actionViewCalls=plugin.GetTypeDefinition(actionViewType).GetMethods().Where(h=>plugin.GetMethodDefinition(h).RelativeVirtualAddress!=0).SelectMany(Calls).ToArray();
+if(!actionViewCalls.Contains("UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.MeleeAttackDataAsset>"))
+ throw new Exception("Repaired action wrappers do not instantiate concrete MeleeAttackDataAsset.");
+var forbiddenAbstractAssets=new HashSet<string>(StringComparer.Ordinal){
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.AssetBase>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.CommonActionDataAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.ActionDataAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.MeleeAttackDataBaseAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.AnimatedActionDataCommonAsset>",
+ "UnityEngine.ScriptableObject.CreateInstance<Il2Cpp.AnimatedActionDataBaseAsset>"};
+foreach(var th in plugin.TypeDefinitions) {
+ string ownerName=provider.GetTypeFromDefinition(plugin,th,0);
+ foreach(var mh in plugin.GetTypeDefinition(th).GetMethods()) {
+  var md=plugin.GetMethodDefinition(mh);
+  if(md.RelativeVirtualAddress==0)continue;
+  foreach(string call in Calls(mh))
+   if(forbiddenAbstractAssets.Contains(call))
+    throw new Exception("Plugin instantiates abstract IL2CPP ScriptableObject wrapper in "+ownerName+"."+plugin.GetString(md.Name)+": "+call);
+ }
+}
+Console.WriteLine("PASS: T-077 repaired action wrappers use concrete ActionDataAsset subclasses; zero CreateInstance calls on abstract IL2CPP ActionDataAsset/AssetBase types.");
 foreach(string helper in new[]{"EnemyRestorationKeeperWeaponViews","EnemyRestorationReactionViews"})
  if(!Calls(pump).Contains("CrucibleUnlock."+helper+".Ensure"))
   throw new Exception("Pump does not gate animation source readiness: "+helper);
@@ -141,7 +222,7 @@ var animationHooks=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefiniti
 var helperCalls=plugin.GetTypeDefinition(animationHooks).GetMethods().Where(h=>plugin.GetMethodDefinition(h).RelativeVirtualAddress!=0).SelectMany(Calls).ToArray();
 if(!helperCalls.Contains("System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod"))
  throw new Exception("Animation hooks lack startup helper compilation.");
-foreach(string type in new[]{"EnemyRestorationActionHooks","EnemyRestorationKeeperWeaponViews","EnemyRestorationReactionViews","EnemyRestorationOwnerScope","EnemyRestorationAudioDiagnostics"}) {
+foreach(string type in new[]{"EnemyRestorationActionHooks","EnemyRestorationActionViews","EnemyRestorationActionViewBridge","EnemyRestorationKeeperWeaponViews","EnemyRestorationReactionViews","EnemyRestorationOwnerScope","EnemyRestorationAudioDiagnostics"}) {
  var h=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock."+type);
  var calls=plugin.GetTypeDefinition(h).GetMethods().Where(m=>plugin.GetMethodDefinition(m).RelativeVirtualAddress!=0).SelectMany(Calls);
  if(calls.Any(c=>c.Contains("Il2Cpp")&&c.EndsWith(".GetEnumerator")))
@@ -223,16 +304,222 @@ if(!animationInstall.Contains("CrucibleUnlock.EnemyRestorationVoiceRepair.Instal
  !Calls(PluginMethod("CrucibleUnlock.EnemyRestorationVoiceRepair","Apply")).Contains("CrucibleUnlock.EnemyRestorationOwnerScope.TryGetProfile"))
  throw new Exception("Voice helper installation lacks module transaction or exact private owner proof.");
 Console.WriteLine("PASS: new HUD/voice hooks have full early and repeated local helper preflight, short NoInlining callbacks, scoped owner proof; no native enumerators or forced sound playback.");
+// T-042 install order and shape: after every existing hook/preflight, local preflight before Patch,
+// short NoInlining callbacks, no wrapper around the throwing shuffler code, no generic QListPtr resolve.
+int groundInstall=startupCalls.IndexOf("CrucibleUnlock.BrokenVowGroundMark.Install");
+int healInstall=startupCalls.IndexOf("CrucibleUnlock.FloorShufflerHeal.Install");
+int gateInstall=startupCalls.IndexOf("CrucibleUnlock.OfferingGate.Install");
+if(groundInstall<0 || healInstall<=groundInstall || gateInstall<=healInstall)
+ throw new Exception("T-042 heal/gate must install after every existing hook (BrokenVowGroundMark) in loader order.");
+foreach(var helper in new[]{"FloorShufflerHeal","OfferingGate"}) {
+ var local=Calls(PluginMethod("CrucibleUnlock."+helper,"Install"));
+ int prepare=local.IndexOf("CrucibleUnlock."+helper+".PrepareHelpers"), patch=local.IndexOf("CrucibleUnlock.TrialRepairLog.Patch");
+ if(prepare<0 || patch<0 || prepare>patch || !Calls(PluginMethod("CrucibleUnlock."+helper,"PrepareHelpers")).Contains("System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod"))
+  throw new Exception("T-042 helper preflight must precede Patch: "+helper);
+ foreach(var callback in hooks.Where(h=>h.CallbackType==helper).Select(h=>h.Callback).Distinct()) {
+  var d=plugin.GetMethodDefinition(PluginMethod("CrucibleUnlock."+helper,callback));
+  if((d.ImplAttributes & System.Reflection.MethodImplAttributes.NoInlining)==0 || pluginPe.GetMethodBody(d.RelativeVirtualAddress).GetILBytes().Length>128)
+   throw new Exception("T-042 callback must be short NoInlining: "+helper+"."+callback);
+ }
+ var th=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock."+helper);
+ var calls=plugin.GetTypeDefinition(th).GetMethods().Where(m=>plugin.GetMethodDefinition(m).RelativeVirtualAddress!=0).SelectMany(Calls).ToArray();
+ if(calls.Any(c=>c.Contains("ResolveList<")))
+  throw new Exception("T-042 helper uses the generic QListPtr ResolveList path: "+helper);
+}
+// T-042 review: an upstream install failure must not skip the heal or the gate, so their call sites in
+// OnLateInitializeMelon lie outside every try block that holds BrokenVowGroundMark.Install (the last view install).
+var startupHandle=PluginMethod("CrucibleUnlock.ModMain","OnLateInitializeMelon");
+var startupSites=CallSites(startupHandle);
+var startupRegions=pluginPe.GetMethodBody(plugin.GetMethodDefinition(startupHandle).RelativeVirtualAddress).ExceptionRegions;
+int groundSite=startupSites.Single(s=>s.Name=="CrucibleUnlock.BrokenVowGroundMark.Install").Offset;
+foreach(string install in new[]{"CrucibleUnlock.FloorShufflerHeal.Install","CrucibleUnlock.OfferingGate.Install"}) {
+ int site=startupSites.Single(s=>s.Name==install).Offset;
+ if(startupRegions.Any(r=>r.TryOffset<=groundSite && groundSite<r.TryOffset+r.TryLength && r.TryOffset<=site && site<r.TryOffset+r.TryLength))
+  throw new Exception("T-042: "+install+" shares a try block with the upstream installs; an earlier failure would skip it.");
+}
+// No per-call latch: every static field the simulation-thread entry reads to decide whether to act (the guard
+// that gates frame writes or refusals) is written only by Install and the quit-time stop, never during play.
+foreach(var (helper,entry) in new[]{("FloorShufflerHeal","AfterSelectNextPlaylist"),("OfferingGate","Gate")}) {
+ var guards=StaticLoads(PluginMethod("CrucibleUnlock."+helper,entry)).Where(f=>f.StartsWith("CrucibleUnlock."+helper+".")).Distinct().ToArray();
+ if(guards.Length==0)throw new Exception("T-042: "+helper+"."+entry+" has no install guard.");
+ var th=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock."+helper);
+ foreach(var mh in plugin.GetTypeDefinition(th).GetMethods()) {
+  var md=plugin.GetMethodDefinition(mh);string name=plugin.GetString(md.Name);
+  if(md.RelativeVirtualAddress==0 || name=="Install" || name=="StopWithoutNativeReads")continue;
+  foreach(string guard in guards)
+   if(StaticStores(mh).Contains(guard))
+    throw new Exception("T-042: "+helper+"."+name+" writes "+guard+" during play (simulation behaviour would depend on process history).");
+ }
+}
+if(!Calls(PluginMethod("CrucibleUnlock.FloorShufflerHeal","Heal")).Contains("CrucibleUnlock.FloorShufflerPolicy.TryHeal"))
+ throw new Exception("T-042: the heal does not go through the per-generation FloorShufflerPolicy.TryHeal.");
+Console.WriteLine("PASS: T-042 heal/gate installs sit outside the upstream install try block; simulation entry guards are written only by Install/Stop (no per-call latch); heal uses TryHeal.");
+var userStrings=new List<string>();
+for(var us=MetadataTokens.UserStringHandle(1);!us.IsNil;us=plugin.GetNextHandle(us))userStrings.Add(plugin.GetUserString(us));
+foreach(string forbidden in new[]{"FinishGenerating","UpdateShufflesAfterRun","ReadNextToAppendToPlaylist","TryRemoveChunk","UpdateGenerating"})
+ if(userStrings.Contains(forbidden))throw new Exception("T-042: plugin names throwing native shuffler code as a hook target: "+forbidden);
+if(!userStrings.Contains("SelectNextPlaylist") || !userStrings.Contains("Execute") || !userStrings.Contains("ShowInteractionHint"))
+ throw new Exception("T-042 hook target names missing.");
+Console.WriteLine("PASS: T-042 heal/gate install after existing hooks with local preflight, short NoInlining callbacks, raw ResolveList(Ptr) only, and no hook names on FinishGenerating/shuffler/UpdateGenerating.");
+// T-043: every simulation-side decision (quest/condition/remap/rule/spawn/readiness) must be a
+// function of the Frame passed in. Walk the plugin's own call graph (call/callvirt/newobj/ldftn)
+// from each root and fail on Unity view readiness, native object identity (get_Pointer),
+// pointer-keyed process sets, or Unity/view-side statics. Delegates are not followed, so the
+// runtime readiness entry points are roots themselves.
+var simulationRoots=new (string Type,string Method)[]{
+ ("ThirdTrialEntry","QuestPrefix"),("ThirdTrialEntry","ConditionPrefix"),("ThirdTrialEntry","AfterSelectNextPlaylist"),
+ ("FourthTrialEntry","QuestPrefix"),("FourthTrialEntry","ConditionPrefix"),("FourthTrialEntry","AfterSelectNextPlaylist"),
+ ("ThirdTrialRuntime","BeforeRuleUpdate"),("ThirdTrialSpawning","BeforeSpawn"),
+ ("ThirdTrialRuntime","IsFrameReady"),("FourthTrialRuntime","IsFrameReady"),
+ ("ThirdTrialRuntime","ResolveReadyPlaylist"),("FourthTrialRuntime","ResolveReadyPlaylist"),
+ ("ThirdTrialRuntime","TryGetNpc"),("EnemyRestorationRuntime","TryGetNpc")};
+var forbiddenCalls=new Func<string,bool>[]{
+ c=>c.EndsWith(".get_CurrentViewsReady",StringComparison.Ordinal),
+ c=>c=="CrucibleUnlock.EnemyRestorationRuntime.IsSimulationViewsReady",
+ c=>c.EndsWith(".get_Pointer",StringComparison.Ordinal),
+ c=>c.StartsWith("Il2CppMoon.Forsaken.Core.",StringComparison.Ordinal),
+ c=>c.StartsWith("UnityEngine.",StringComparison.Ordinal),
+ c=>c.StartsWith("System.Diagnostics.Stopwatch",StringComparison.Ordinal)};
+var forbiddenFields=new HashSet<string>(StringComparer.Ordinal){"ReadyStorages","OwnedPlaylists","CreatedPlaylists","ViewSnapshots","_currentViewsReady","_readyViewManager"};
+var simulationVisited=new HashSet<MethodDefinitionHandle>();
+var simulationQueue=new Queue<(MethodDefinitionHandle Handle,string Root)>();
+foreach(var root in simulationRoots)simulationQueue.Enqueue((PluginMethod("CrucibleUnlock."+root.Type,root.Method),root.Type+"."+root.Method));
+var simulationViolations=new List<string>();
+var simulationReferences=new HashSet<string>(StringComparer.Ordinal);
+while(simulationQueue.Count>0) {
+ var (handle,root)=simulationQueue.Dequeue();
+ if(!simulationVisited.Add(handle))continue;
+ var definition=plugin.GetMethodDefinition(handle);
+ if(definition.RelativeVirtualAddress==0)continue;
+ string self=provider.GetTypeFromDefinition(plugin,definition.GetDeclaringType(),0)+"."+plugin.GetString(definition.Name);
+ foreach(var (name,isField,callee) in References(handle)) {
+  simulationReferences.Add(name);
+  if(isField? forbiddenFields.Contains(name.Substring(name.LastIndexOf('.')+1)) : forbiddenCalls.Any(f=>f(name)))
+   simulationViolations.Add(root+" -> "+self+" references "+(isField?"field ":"")+name);
+  if(callee is MethodDefinitionHandle next)simulationQueue.Enqueue((next,root));
+ }
+}
+foreach(var violation in simulationViolations)Console.WriteLine("FAIL: T-043 simulation decision depends on process-local/view state: "+violation);
+if(simulationViolations.Count!=0)throw new Exception("T-043 simulation determinism audit failed: "+simulationViolations.Count+" references.");
+// Positive checks: readiness really reads the Frame (frame number/verified memo key and
+// content adapters), OnInit runs the serializer self-test, owner proof uses the GUID policy.
+foreach(string required in new[]{"Il2CppPhoton.Deterministic.DeterministicFrame.get_Number","Il2CppPhoton.Deterministic.DeterministicFrame.get_IsVerified",
+ "CrucibleUnlock.TrialFrameContent.ReadPlaylist","CrucibleUnlock.TrialFrameContent.ReadNpc","CrucibleUnlock.TrialFrameContent.FirstMissingDependency",
+ "CrucibleUnlock.TrialFrameReadinessPolicy.Evaluate","CrucibleUnlock.TrialReadinessCache.TryGet"})
+ if(!simulationReferences.Contains(required))throw new Exception("T-043 readiness closure lacks required Frame-content read: "+required);
+foreach(string trialRuntime in new[]{"ThirdTrialRuntime","FourthTrialRuntime"}) {
+ var init=Calls(PluginMethod("CrucibleUnlock."+trialRuntime,"AfterInit"));
+ var check=Calls(PluginMethod("CrucibleUnlock."+trialRuntime,"OnlineCopyCheck"));
+ if(!init.Contains("CrucibleUnlock."+trialRuntime+".OnlineCopyCheck")||!check.Contains("CrucibleUnlock.TrialFrameContent.RoundTrip")||
+    !check.Contains("CrucibleUnlock.TrialFrameReadinessPolicy.CheckOnlineCopy"))
+  throw new Exception("OnInit lacks the asset-serializer online-copy self-test: "+trialRuntime);
+ var ensure=Calls(PluginMethod("CrucibleUnlock."+trialRuntime,"EnsurePlaylist"));
+ if(!ensure.Contains("CrucibleUnlock.TrialFrameReadinessPolicy.DecideExisting"))
+  throw new Exception("EnsurePlaylist does not accept a content-equal existing playlist: "+trialRuntime);
+}
+var serializerRoundTrip=Calls(PluginMethod("CrucibleUnlock.TrialFrameContent","RoundTrip"));
+if(!serializerRoundTrip.Contains(Q+"IAssetSerializerExtensions.AssetToByteArray")||!serializerRoundTrip.Contains(Q+"IAssetSerializerExtensions.AssetsFromByteArray"))
+ throw new Exception("Online-copy self-test does not use the game's asset serializer.");
+if(!ownerCalls.Contains("CrucibleUnlock.EnemyRestorationOwnerPolicy.Matches"))
+ throw new Exception("Restored-enemy owner proof does not match the Frame copy by GUID/content.");
+Console.WriteLine("PASS: T-043 simulation closure of "+simulationRoots.Length+" roots ("+simulationVisited.Count+" plugin methods) has no view readiness, get_Pointer, pointer-keyed sets or Unity statics; Frame number/verified memo, content adapters, OnInit serializer self-test, content-equal adoption and GUID owner proof present.");
+// T-043 review (latches): a simulation decision must not write process state that a later
+// decision reads. Such a static is not in the Frame or its snapshots, so a late joiner (who
+// starts from a snapshot) or a peer that resets from one would answer differently. Only the
+// diagnostic counters below are exempt; they gate log lines, never an answer.
+var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
+ "CrucibleUnlock.ThirdTrialEntry._reportedEntryStates","CrucibleUnlock.ThirdTrialEntry._reportedErrors",
+ "CrucibleUnlock.FourthTrialEntry._reportedStates","CrucibleUnlock.FourthTrialEntry._reportedErrors",
+ "CrucibleUnlock.ThirdTrialSpawning._reportedProfiles","CrucibleUnlock.ThirdTrialSpawning._reportedResults",
+ "CrucibleUnlock.ThirdTrialSpawning._reportedLogError","CrucibleUnlock.ThirdTrialSpawning._reportedBlocks",
+ "CrucibleUnlock.ThirdTrialSpawning._componentLayoutVerified"};
+bool IsLogSink(string field)=>field.StartsWith("CrucibleUnlock.TrialRepairLog.",StringComparison.Ordinal);
+var decisionAccess=StaticAccess(simulationVisited);
+var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
+var sealCalls=simulationReferences.Where(c=>c.StartsWith("CrucibleUnlock.",StringComparison.Ordinal)&&
+ (c.EndsWith(".Fail",StringComparison.Ordinal)||c.EndsWith(".FailInit",StringComparison.Ordinal)||c.EndsWith(".FailViews",StringComparison.Ordinal)||c.Contains(".StopWithout",StringComparison.Ordinal)))
+ .OrderBy(c=>c,StringComparer.Ordinal).ToList();
+foreach(var field in latches)Console.WriteLine("FAIL: T-043 simulation decision writes state a later decision reads (process-local latch): "+field);
+foreach(var call in sealCalls)Console.WriteLine("FAIL: T-043 simulation decision calls a module seal/stop: "+call);
+if(latches.Count+sealCalls.Count!=0)throw new Exception("T-043 latch audit failed: "+latches.Count+" latch fields, "+sealCalls.Count+" seal calls.");
+// T-043 review (views): Unity view failures and resets stay on the view side. No static written
+// by the view pump/reset closure may be read by a simulation decision or by OnInit registration
+// (otherwise a view failure on one peer would close a later game's trial or skip its storage).
+var viewRoots=new (string Type,string Method)[]{("EnemyRestorationRuntime","PumpCurrentViews"),("EnemyRestorationRuntime","BeforeResourceManagerReset")};
+var viewVisited=Closure(viewRoots);
+var viewAccess=StaticAccess(viewVisited);
+var initRoots=simulationRoots.Concat(new[]{("ThirdTrialRuntime","AfterInit"),("FourthTrialRuntime","AfterInit"),("EnemyRestorationRuntime","EnsureSimulationAssets")}).ToArray();
+var initVisited=Closure(initRoots);
+var initAccess=StaticAccess(initVisited);
+var viewLeaks=viewAccess.Writes.Where(f=>initAccess.Reads.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
+foreach(var field in viewLeaks)Console.WriteLine("FAIL: T-043 simulation/OnInit reads state written by the Unity view pump/reset: "+field);
+if(viewLeaks.Count!=0)throw new Exception("T-043 view isolation audit failed: "+viewLeaks.Count+" fields.");
+var pumpCalls=Calls(pump);
+if(!pumpCalls.Contains("CrucibleUnlock.EnemyRestorationRuntime.FailViews")||pumpCalls.Contains("CrucibleUnlock.EnemyRestorationRuntime.Fail"))
+ throw new Exception("T-043: the view pump must fail through FailViews (view side only), never the module-wide Fail.");
+if(!viewAccess.Writes.Contains("CrucibleUnlock.EnemyRestorationRuntime._viewsFailed")||initAccess.Reads.Contains("CrucibleUnlock.EnemyRestorationRuntime._viewsFailed"))
+ throw new Exception("T-043: view failure flag missing from the view side or read by simulation/OnInit.");
+// View publication is presentation only: inside ThirdTrialRuntime.AfterInit it must sit in its own
+// catch that neither rethrows nor fails this game's initialization.
+var thirdInit=PluginMethod("CrucibleUnlock.ThirdTrialRuntime","AfterInit");
+if(!PresentationOnlyCall(thirdInit,"CrucibleUnlock.EnemyRestorationRuntime.PublishSimulationViews"))
+ throw new Exception("T-043: PublishSimulationViews failure can still fail third-trial OnInit.");
+Console.WriteLine("PASS: T-043 no latches: "+simulationVisited.Count+" decision methods write no state a later decision reads (exempt diagnostic counters: "+diagnosticOnly.Count+
+ ") and call no seal/stop; view pump/reset closure ("+viewVisited.Count+" methods, "+viewAccess.Writes.Count+" static writes) shares no state with simulation/OnInit ("+initVisited.Count+
+ " methods); pump fails through FailViews; view publication failure is non-fatal in OnInit.");
 Console.WriteLine("PASS: "+hooks.Length+" third-trial callbacks on "+hooks.Select(h=>h.Type+"."+h.Method+"("+string.Join(",",h.Args)+")").Distinct().Count()+" native targets and required embedded manifests/blood resources; PE metadata only.");
 
 MethodDefinitionHandle PluginMethod(string type, string method) {
  var t=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)==type);
  return plugin.GetTypeDefinition(t).GetMethods().Single(m=>plugin.GetString(plugin.GetMethodDefinition(m).Name)==method);
 }
-List<string> Calls(MethodDefinitionHandle method) {
+List<string> Calls(MethodDefinitionHandle method) => CallSites(method).Select(s=>s.Name).ToList();
+List<(int Offset,string Name)> CallSites(MethodDefinitionHandle method) {
+ var calls=new List<(int,string)>();
+ foreach(var (offset,op,operand) in Instructions(method))
+  if(op.OperandType==OperandType.InlineMethod && (op==OpCodes.Call || op==OpCodes.Callvirt || op==OpCodes.Newobj))
+   calls.Add((offset,MethodName(MetadataTokens.EntityHandle(operand))));
+ return calls;
+}
+List<string> StaticStores(MethodDefinitionHandle method) => StaticFields(method,OpCodes.Stsfld);
+List<string> StaticLoads(MethodDefinitionHandle method) => StaticFields(method,OpCodes.Ldsfld);
+List<string> StaticFields(MethodDefinitionHandle method, OpCode access) {
+ var stores=new List<string>();
+ foreach(var (offset,op,operand) in Instructions(method)) {
+  if(op!=access)continue;
+  var h=MetadataTokens.EntityHandle(operand);
+  if(h.Kind!=HandleKind.FieldDefinition)continue;
+  var f=plugin.GetFieldDefinition((FieldDefinitionHandle)h);
+  stores.Add(provider.GetTypeFromDefinition(plugin,f.GetDeclaringType(),0)+"."+plugin.GetString(f.Name));
+ }
+ return stores;
+}
+List<(int Offset,OpCode Op,int Operand)> Instructions(MethodDefinitionHandle method) {
  var opcodes=typeof(OpCodes).GetFields().Where(f=>f.FieldType==typeof(OpCode)).Select(f=>(OpCode)f.GetValue(null)).ToDictionary(o=>unchecked((ushort)o.Value));
  var il=pluginPe.GetMethodBody(plugin.GetMethodDefinition(method).RelativeVirtualAddress).GetILBytes();
- var calls=new List<string>();
+ var result=new List<(int,OpCode,int)>();
+ for(int i=0;i<il.Length;) {
+  int start=i;
+  ushort code=il[i++]; if(code==0xfe)code=(ushort)(0xfe00|il[i++]);
+  var op=opcodes[code]; int size=op.OperandType switch {
+   OperandType.InlineNone=>0,
+   OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar=>1,
+   OperandType.InlineVar=>2,
+   OperandType.InlineI8 or OperandType.InlineR=>8,
+   OperandType.InlineSwitch=>4+4*BitConverter.ToInt32(il,i),
+   _=>4
+  };
+  result.Add((start,op,size==4 && op.OperandType!=OperandType.InlineSwitch ? BitConverter.ToInt32(il,i) : 0));
+  i+=size;
+ }
+ return result;
+}
+// Calls (call/callvirt/newobj/ldftn/ldvirtftn) and field accesses of one plugin method; plugin
+// MethodDefinition targets are returned so the caller can walk the call graph.
+List<(string Name,bool IsField,MethodDefinitionHandle? Callee)> References(MethodDefinitionHandle method) {
+ var opcodes=typeof(OpCodes).GetFields().Where(f=>f.FieldType==typeof(OpCode)).Select(f=>(OpCode)f.GetValue(null)).ToDictionary(o=>unchecked((ushort)o.Value));
+ var il=pluginPe.GetMethodBody(plugin.GetMethodDefinition(method).RelativeVirtualAddress).GetILBytes();
+ var result=new List<(string,bool,MethodDefinitionHandle?)>();
  for(int i=0;i<il.Length;) {
   ushort code=il[i++]; if(code==0xfe)code=(ushort)(0xfe00|il[i++]);
   var op=opcodes[code]; int size=op.OperandType switch {
@@ -243,11 +530,106 @@ List<string> Calls(MethodDefinitionHandle method) {
    OperandType.InlineSwitch=>4+4*BitConverter.ToInt32(il,i),
    _=>4
   };
-  if(op.OperandType==OperandType.InlineMethod && (op==OpCodes.Call || op==OpCodes.Callvirt || op==OpCodes.Newobj))
-   calls.Add(MethodName(MetadataTokens.EntityHandle(BitConverter.ToInt32(il,i))));
+  if(op.OperandType==OperandType.InlineMethod) {
+   var h=MetadataTokens.EntityHandle(BitConverter.ToInt32(il,i));
+   var target=h.Kind==HandleKind.MethodSpecification?plugin.GetMethodSpecification((MethodSpecificationHandle)h).Method:h;
+   result.Add((MethodName(h),false,target.Kind==HandleKind.MethodDefinition?(MethodDefinitionHandle)target:null));
+  }
+  else if(op.OperandType==OperandType.InlineField) {
+   var h=MetadataTokens.EntityHandle(BitConverter.ToInt32(il,i));
+   string field=h.Kind==HandleKind.FieldDefinition
+    ? provider.GetTypeFromDefinition(plugin,plugin.GetFieldDefinition((FieldDefinitionHandle)h).GetDeclaringType(),0)+"."+plugin.GetString(plugin.GetFieldDefinition((FieldDefinitionHandle)h).Name)
+    : MethodName(h);
+   result.Add((field,true,null));
+  }
   i+=size;
  }
- return calls;
+ return result;
+}
+// IL instructions of one plugin method with their offsets and raw operand tokens.
+List<(int Offset,OpCode Op,int Token)> Decode(MethodDefinitionHandle method) {
+ var opcodes=typeof(OpCodes).GetFields().Where(f=>f.FieldType==typeof(OpCode)).Select(f=>(OpCode)f.GetValue(null)).ToDictionary(o=>unchecked((ushort)o.Value));
+ var il=pluginPe.GetMethodBody(plugin.GetMethodDefinition(method).RelativeVirtualAddress).GetILBytes();
+ var result=new List<(int,OpCode,int)>();
+ for(int i=0;i<il.Length;) {
+  int offset=i;
+  ushort code=il[i++]; if(code==0xfe)code=(ushort)(0xfe00|il[i++]);
+  var op=opcodes[code]; int size=op.OperandType switch {
+   OperandType.InlineNone=>0,
+   OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar=>1,
+   OperandType.InlineVar=>2,
+   OperandType.InlineI8 or OperandType.InlineR=>8,
+   OperandType.InlineSwitch=>4+4*BitConverter.ToInt32(il,i),
+   _=>4
+  };
+  int token=size==4&&op.OperandType!=OperandType.InlineBrTarget&&op.OperandType!=OperandType.InlineI&&op.OperandType!=OperandType.ShortInlineR?BitConverter.ToInt32(il,i):0;
+  result.Add((offset,op,token));
+  i+=size;
+ }
+ return result;
+}
+string FieldName(int token) {
+ var h=MetadataTokens.EntityHandle(token);
+ return h.Kind==HandleKind.FieldDefinition
+  ? provider.GetTypeFromDefinition(plugin,plugin.GetFieldDefinition((FieldDefinitionHandle)h).GetDeclaringType(),0)+"."+plugin.GetString(plugin.GetFieldDefinition((FieldDefinitionHandle)h).Name)
+  : MethodName(h);
+}
+// Static field reads and writes across a set of plugin methods. ldsfld reads, stsfld writes;
+// ldsflda is classified by the call that consumes the address (Volatile.Read reads,
+// Volatile.Write writes, Interlocked.* and anything else conservatively read and write).
+(HashSet<string> Reads,HashSet<string> Writes) StaticAccess(IEnumerable<MethodDefinitionHandle> methods) {
+ var reads=new HashSet<string>(StringComparer.Ordinal);var writes=new HashSet<string>(StringComparer.Ordinal);
+ foreach(var handle in methods) {
+  if(plugin.GetMethodDefinition(handle).RelativeVirtualAddress==0)continue;
+  var code=Decode(handle);
+  for(int k=0;k<code.Count;k++) {
+   var (_,op,token)=code[k];
+   if(op==OpCodes.Ldsfld)reads.Add(FieldName(token));
+   else if(op==OpCodes.Stsfld)writes.Add(FieldName(token));
+   else if(op==OpCodes.Ldsflda) {
+    string field=FieldName(token);
+    var next=code.Skip(k+1).FirstOrDefault(x=>x.Op.OperandType==OperandType.InlineMethod||x.Op==OpCodes.Stobj||x.Op==OpCodes.Initobj);
+    string consumer=next.Op.OperandType==OperandType.InlineMethod?MethodName(MetadataTokens.EntityHandle(next.Token)):"";
+    if(consumer.StartsWith("System.Threading.Volatile.Read",StringComparison.Ordinal))reads.Add(field);
+    else if(consumer.StartsWith("System.Threading.Volatile.Write",StringComparison.Ordinal)||next.Op==OpCodes.Stobj||next.Op==OpCodes.Initobj)writes.Add(field);
+    else {reads.Add(field);writes.Add(field);}
+   }
+  }
+ }
+ return (reads,writes);
+}
+// Plugin call graph (call/callvirt/newobj/ldftn) from the given roots; delegates' bodies are
+// reached through ldftn. Returns every visited plugin method.
+HashSet<MethodDefinitionHandle> Closure((string Type,string Method)[] roots) {
+ var visited=new HashSet<MethodDefinitionHandle>();var queue=new Queue<MethodDefinitionHandle>();
+ foreach(var root in roots)queue.Enqueue(PluginMethod("CrucibleUnlock."+root.Type,root.Method));
+ while(queue.Count>0) {
+  var handle=queue.Dequeue();
+  if(!visited.Add(handle))continue;
+  if(plugin.GetMethodDefinition(handle).RelativeVirtualAddress==0)continue;
+  foreach(var (_,_,callee) in References(handle))if(callee is MethodDefinitionHandle next)queue.Enqueue(next);
+ }
+ return visited;
+}
+// True when every call to `callee` in `method` is inside its own innermost catch region whose
+// handler neither throws/rethrows nor calls a Fail*/FailInit method.
+bool PresentationOnlyCall(MethodDefinitionHandle method,string callee) {
+ var body=pluginPe.GetMethodBody(plugin.GetMethodDefinition(method).RelativeVirtualAddress);
+ var code=Decode(method);
+ var offsets=code.Where(x=>x.Op.OperandType==OperandType.InlineMethod&&MethodName(MetadataTokens.EntityHandle(x.Token))==callee).Select(x=>x.Offset).ToList();
+ if(offsets.Count==0)return false;
+ foreach(int offset in offsets) {
+  var region=body.ExceptionRegions.Where(r=>r.Kind==ExceptionRegionKind.Catch&&r.TryOffset<=offset&&offset<r.TryOffset+r.TryLength)
+   .OrderBy(r=>r.TryLength).FirstOrDefault();
+  if(region.TryLength==0)return false;
+  // The innermost catch must be nested (not the method-wide one that fails initialization).
+  if(body.ExceptionRegions.Count(r=>r.Kind==ExceptionRegionKind.Catch&&r.TryOffset<=offset&&offset<r.TryOffset+r.TryLength)<2)return false;
+  var handler=code.Where(x=>x.Offset>=region.HandlerOffset&&x.Offset<region.HandlerOffset+region.HandlerLength).ToList();
+  if(handler.Any(x=>x.Op==OpCodes.Throw||x.Op==OpCodes.Rethrow))return false;
+  if(handler.Any(x=>x.Op.OperandType==OperandType.InlineMethod&&MethodName(MetadataTokens.EntityHandle(x.Token)) is string n&&
+   n.StartsWith("CrucibleUnlock.",StringComparison.Ordinal)&&(n.EndsWith(".Fail",StringComparison.Ordinal)||n.EndsWith(".FailInit",StringComparison.Ordinal))))return false;
+ }
+ return true;
 }
 string MethodName(EntityHandle h) {
  if(h.Kind==HandleKind.MethodSpecification) {
@@ -268,6 +650,7 @@ string MethodName(EntityHandle h) {
  return owner+"."+plugin.GetString(r.Name);
 }
 record Spec(string Assembly,string Type,string Method,string Return,string[] Args,string CallbackType,string Callback,bool Prefix);
+record Callee(string Type,string Method,string Return,string[] Args);
 
 sealed class Names : ISignatureTypeProvider<string, object>
 {

@@ -12,12 +12,12 @@ internal static class Program
         var defaults = BossRunePolicy.Parse(BossRunePolicy.DefaultJson, out var errors, out var fallback);
         Check(!fallback && errors.Length == 0 && defaults.Length == 21 &&
               defaults.Select(r => r.Slot).SequenceEqual(Enumerable.Range(0, 21)) &&
-              defaults.All(r => r.Enabled && r.MaxActive == 1 && r.Icon == r.Key + ".png" && r.NameZh.EndsWith("召唤符文") &&
+              defaults.All(r => r.Enabled && r.MaxActive == 1 && r.Icon == r.Key + ".png" && r.NameZh.Length > 0 && r.NameZh.Length <= 8 && r.DescZh.EndsWith("为你作战（同时最多 1 个）。") &&
                   r.NameEn.StartsWith("Rune of ") && r.DescZh.Length > 0 && r.DescEn.Length > 0) &&
               defaults.Select(r => r.Npc).Distinct().Count() == 21 && defaults.Skip(2).All(r => r.Entrance == null), "T-024: 21 Boss runes, slots 0..20, one per NpcData");
-        Check(defaults[13] == new BossRuneRule("riven_twins", 13, 28886172581790096, true, 1, "riven_twins.png", "分裂双子召唤符文", "Rune of the Riven Twins",
-                  "在 8 米内的尸体上召出分裂双子为你作战（同时最多 1 个）。", "Summon the Riven Twins from a corpse within 8 meters to fight for you (maximum 1 active)."),
-              "T-024 rune text from the game's own Boss names");
+        Check(defaults[13] == new BossRuneRule("riven_twins", 13, 28886172581790096, true, 1, "riven_twins.png", "血脉折磨", "Rune of the Riven Twins",
+                  "采石场的囚犯说，这对逃犯是「我们当中最坏的」。他们躲在无名山口的塞利姆密室里。\n在 8 米内的尸体上召出分裂双子为你作战（同时最多 1 个）。", "Summon the Riven Twins from a corpse within 8 meters to fight for you (maximum 1 active)."),
+              "T-025 round 4: maintainer's rune name; description is flavor line + effect line");
         {
             // T-015's two-rune file: the 19 new defaults are appended; an old custom row keeps its key/slot and blocks the default it collides with.
             var old = BossRunePolicy.Parse("[{\"key\":\"warrick\",\"slot\":0,\"npc\":\"2680182020363611965\",\"health_scale\":0.2}," +
@@ -30,18 +30,49 @@ internal static class Program
             Check(merged.Length == 21 && !added.Contains("darak") && !added.Contains("riven_twins") && merged.Count(r => r.Key == "darak") == 1 &&
                   merged.Single(r => r.Key == "darak").Slot == 200, "T-024: a default whose key or slot is taken is not added");
             Check(BossRunePolicy.WithMissingDefaults(defaults, out added).Length == 21 && added.Length == 0, "T-024: full default file adds nothing");
+
+            var any = BossRunePolicy.AnyWeaponClasses;
+            Check(any.Length == 34 && any.Distinct().Count() == 34 && any.Min() == 1 && any.Max() == 37, "T-025: any-weapon list has 34 distinct classes 1..37");
+            Check(!any.Contains(0) && !any.Contains(19) && !any.Contains(26) && !any.Contains(28), "T-025: None (shields/lantern/tome), Unarmed, Torch and 28 are left out");
+            Check(new[] { 1, 13, 20, 24, 25, 30, 35, 37 }.All(any.Contains), "T-025: sword, great axe, bow, staff, wand, crossbow, tome class, bowgun fit");
+            var tables = BossRunePolicy.EleanorStockTables;
+            Check(tables.Select(t => t.Level).SequenceEqual(new[] { 1, 4, 5, 6 }) && tables.Select(t => t.Table).Distinct().Count() == 4 &&
+                  !tables.Any(t => t.Table == BossRunePolicy.IlariaLevel1StockTable), "T-025: Eleanor L1/L4/L5/L6 tables, distinct, not the template table");
+            var shelves = BossRunePolicy.EleanorRestockActivities;
+            Check(shelves.Select(s => s.Level).SequenceEqual(new[] { 1, 2, 3, 4, 5, 6 }) && shelves.Select(s => s.Activity).Distinct().Count() == 6 &&
+                  shelves.All(s => s.Activity > 0) && !shelves.Any(s => tables.Any(t => t.Table == s.Activity)),
+                "T-025: Eleanor restock activities L1..L6, distinct, not stock tables");
+            Check(BossRunePolicy.MenuHookDelaySeconds >= 5 && BossRunePolicy.MenuHookDelaySeconds <= 12,
+                "T-025: late hooks wait 5-12 s after the first update (after other mods' startup, before the main menu)");
+            Check(BossRunePolicy.GrantedBookRarity == 0 && !BossRunePolicy.ShouldMakeCodexPlain(0) &&
+                  new[] { 1, 2, 3 }.All(BossRunePolicy.ShouldMakeCodexPlain),
+                "T-025: granted Codex/tome is White; a Blue, Purple or Gold Codex from an older build is made White");
+            Check(NecromancyPolicy.Hooks.Count(h => h.Type.StartsWith("Il2CppMoon.Forsaken.RuneScreen", StringComparison.Ordinal) && h.Return == "System.Boolean") == 2,
+                "T-025: rune screen unique check and rune list filter are both hooked");
         }
         Check(!fallback && errors.Length == 0 &&
               defaults[0] == new BossRuneRule("warrick", 0, 2680182020363611965, true, 1, "warrick.png",
-                  "沃里克召唤符文", "Rune of Warrick", "在 8 米内的尸体上召出沃里克为你作战（同时最多 1 个）。",
+                  "未归人", "Rune of Warrick", "他曾经也是个人，家里有个叫西格莉德的妻子。灾疠把他留在了水手寨的门前，再没回去。\n在 8 米内的尸体上召出沃里克为你作战（同时最多 1 个）。",
                   "Summon Warrick from a corpse within 8 meters to fight for you (maximum 1 active).") &&
               (defaults[1] with { Entrance = null }) == new BossRuneRule("echo_knight", 1, 790324362694538264, true, 1, "echo_knight.png",
-                  "回声骑士召唤符文", "Rune of the Echo Knight", "在 8 米内的尸体上召出回声骑士为你作战（同时最多 1 个）。",
+                  "天选冠军", "Rune of the Echo Knight", "他们接受了试炼，经历了狂暴和沉默。他们没有成为英雄，成了非生非死的怨灵，在密室里猎杀后来的塞利姆。\n在 8 米内的尸体上召出回声骑士为你作战（同时最多 1 个）。",
                   "Summon the Echo Knight from a corpse within 8 meters to fight for you (maximum 1 active)."), "two default Boss runes");
         Check((defaults[0].ItemGuid, defaults[0].ActionGuid, defaults[0].ItemDataGuid) ==
               (unchecked((long)0xC000543031350001UL), unchecked((long)0xC000543031350002UL), unchecked((long)0x8000543031350003UL)), "Warrick I/A/L");
         Check((defaults[1].ItemGuid, defaults[1].ActionGuid, defaults[1].ItemDataGuid) ==
               (unchecked((long)0xC000543031350011UL), unchecked((long)0xC000543031350012UL), unchecked((long)0x8000543031350013UL)), "Echo Knight I/A/L");
+        Check(BossRunePolicy.ShouldRestoreRaiseCast(22455697660660456, null) &&
+              BossRunePolicy.ShouldRestoreRaiseCast(943531419627853566, null),
+              "T-029: both shipped corpse-raising actions use the left-hand cast");
+        Check(defaults.Where(r => BossRunePolicy.ShouldRestoreRaiseCast(r.ActionGuid, r)).Select(r => r.Slot)
+                  .SequenceEqual(new[] { 0 }.Concat(Enumerable.Range(2, 19))),
+              "T-029: the T-018 Echo Knight rune is the sole default Boss cast excluded");
+        Check(!BossRunePolicy.ShouldRestoreRaiseCast(2754443711296488034, null) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(203502697017737707, null) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(defaults[0].ItemGuid, defaults[0]) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(defaults[0].ActionGuid, null) &&
+              !BossRunePolicy.ShouldRestoreRaiseCast(defaults[0].ActionGuid, defaults[0] with { Enabled = false }),
+              "T-029: healing, the special entrance action and absent or inactive rune actions are excluded");
         foreach (var (field, value) in new[] { ("key", "\"one\""), ("slot", "0"), ("key", "\"UPPER\""), ("key", "\"a-b\""), ("key", "\"\""),
                      ("key", "\"\\uD800\""), ("slot", "-1"), ("slot", "256"), ("slot", "1.5"), ("slot", "null"), ("npc", "0"), ("npc", "-1"), ("npc", "1.5"),
                      ("max_active", "0"), ("max_active", "6"), ("max_active", "false"), ("enabled", "7"),
@@ -106,6 +137,13 @@ internal static class Program
               "idle-follow ends on a hit, on arrival or after the time limit");
         Check(NecromancyPolicy.ClampBossIdleFollowSeconds(-1f) == 0f && NecromancyPolicy.ClampBossIdleFollowSeconds(3f) == 3f &&
               NecromancyPolicy.ClampBossIdleFollowSeconds(99f) == 30f, "idle-follow config clamps to 0..30 seconds");
+        // T-036 regression: before the fix only Boss-rune minions got the navmesh re-pick, so a plain raised minion
+        // stood still after an area change.
+        Check(NecromancyPolicy.WantsNavDynamicSearch(false, true, true), "a plain raised minion gets the navmesh re-pick");
+        Check(NecromancyPolicy.WantsNavDynamicSearch(false, false, true), "the plain-minion re-pick does not depend on the Boss setting");
+        Check(!NecromancyPolicy.WantsNavDynamicSearch(false, true, false), "minion_nav_dynamic_search=false leaves plain minions vanilla");
+        Check(NecromancyPolicy.WantsNavDynamicSearch(true, true, false), "a Boss-rune minion follows the Boss setting");
+        Check(!NecromancyPolicy.WantsNavDynamicSearch(true, false, true), "boss_minion_nav_dynamic_search=false leaves Boss-rune minions vanilla");
         const long echo = 790324362694538264, warrick = 2680182020363611965, second = 1L << 16, quarter = second / 4;
         var entrance = BossEntrancePolicy.DefaultFor(echo);
         var expected = new BossEntrance(true, 203502697017737707, 131072, new[] { 2918908058815642059, 2653262915339319819 }, true, true, 0, 144179);
@@ -197,6 +235,28 @@ internal static class Program
             "player cut is independent of finish and due exactly once");
         Check(!new EntranceRun(entrance with { PlayerAction = 0 }, start).PlayerCutDue(start + 10 * second), "no cut with no player action");
 
+        // T-028: the Boss pawn has no AiControllerComponent; it is on PawnComponent.ControllerRef's entity.
+        // The pre-fix lookup (pawn only) answered None for exactly this case.
+        const ulong controllerRaw = 9223372049739682999;
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, true, false, out var aiPath) == EntranceAiHost.Controller &&
+              aiPath == "pawn.controller=" + controllerRaw, "T-028: Boss pawn without own AI resolves to its controller entity");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, true, true, out aiPath) == EntranceAiHost.Controller &&
+              aiPath == "pawn.controller=" + controllerRaw, "T-028: controller wins over AI on the pawn itself");
+        Check(EntranceAiLookup.Choose(true, false, 0, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: invalid ControllerRef falls back to the pawn's own AI");
+        Check(EntranceAiLookup.Choose(false, false, 0, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: no PawnComponent falls back to the entity's own AI");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, false, true, out aiPath) == EntranceAiHost.Self && aiPath == "self",
+            "T-028: controller without AI falls back to the pawn's own AI");
+        Check(EntranceAiLookup.Choose(false, false, 0, false, false, out aiPath) == EntranceAiHost.None && aiPath == "noPawn,selfNoAi",
+            "T-028: miss without PawnComponent names both reasons");
+        Check(EntranceAiLookup.Choose(true, false, 0, false, false, out aiPath) == EntranceAiHost.None &&
+              aiPath == "pawn.controller=invalid,selfNoAi", "T-028: miss with invalid ControllerRef names both reasons");
+        Check(EntranceAiLookup.Choose(true, true, controllerRaw, false, false, out aiPath) == EntranceAiHost.None &&
+              aiPath == "controller=" + controllerRaw + " noAi,selfNoAi", "T-028: miss with AI-less controller names the controller");
+        Check(EntranceAiLookup.Choose(false, true, controllerRaw, true, false, out _) == EntranceAiHost.None,
+            "T-028: a controller is only trusted when read from a PawnComponent");
+
         // T-023 Necromancy Codex pure-logic checks.
         Check(NecromancyPolicy.CodexItemGuid == unchecked((long)0xC000543032330001UL) &&
               NecromancyPolicy.CodexItemDataGuid == unchecked((long)0x8000543032330003UL) &&
@@ -265,6 +325,133 @@ internal static class Program
         Check(BossRunePolicy.Parse("[{\"key\":\"@codex\",\"slot\":9,\"npc\":\"1\"}]", out var codexKeyErrors, out _).Length == 0 &&
               codexKeyErrors.Length == 1,
               "@codex is rejected as a rule JSON key");
+
+        // T-030: the Codex in the fourth trial's final reward chest.
+        Check(BossRunePolicy.FourthTrialPlaylistGuid == CrucibleUnlock.FourthTrialPolicy.PrivatePlaylistGuid &&
+              BossRunePolicy.IsFourthTrial(CrucibleUnlock.FourthTrialPolicy.PrivatePlaylistGuid) &&
+              !BossRunePolicy.IsFourthTrial(CrucibleUnlock.TrialRepairPolicy.PlaylistGuid) &&
+              !BossRunePolicy.IsFourthTrial(CrucibleUnlock.FourthTrialPolicy.OriginalPlaylistGuid) &&
+              !BossRunePolicy.IsFourthTrial(0),
+              "T-030: the fourth trial is CrucibleUnlock's private Broken Vow playlist, not the second trial or the shipped fourth playlist");
+        Check(BossRunePolicy.IsFinalRewardChest(new[] { 230378855340384223L }) &&
+              BossRunePolicy.IsFinalRewardChest(new[] { 1L, BossRunePolicy.FinalRewardLootSource }) &&
+              !BossRunePolicy.IsFinalRewardChest(new[] { 1L, 2L }) &&
+              !BossRunePolicy.IsFinalRewardChest(new long[0]) &&
+              !BossRunePolicy.IsFinalRewardChest(null),
+              "T-030: only a chest whose loot sources include crucibleFinalRewardLootSourceData is the final reward chest");
+        Check(BossRunePolicy.CodexChestGrantKey == "@codex-chest" &&
+              BossRunePolicy.CodexChestGrantKey != BossRunePolicy.CodexGrantKey &&
+              BossRunePolicy.CodexChestGrantKey != BossRunePolicy.TomeGrantKey &&
+              BossRunePolicy.CodexChestDefault && !BossRunePolicy.CodexAutoGrantDefault,
+              "T-030: chest grant has its own key; the chest is on and the straight-to-bag grant is off by default");
+        Check(BossRunePolicy.ChestCodexDecision(true, "Hero A", "", true, true) == BossRunePolicy.ChestCodexPlacement.Place &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero A", withCodex, true, true) == BossRunePolicy.ChestCodexPlacement.Place,
+              "T-030: a character with the older @codex / @tome grants still finds the Codex in the chest");
+        string withChest = BossRunePolicy.AddGrant(withCodex, "Hero A", BossRunePolicy.CodexChestGrantKey);
+        Check(BossRunePolicy.ChestCodexDecision(true, "hero a", withChest, true, true) == BossRunePolicy.ChestCodexPlacement.AlreadyTaken &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero B", withChest, true, true) == BossRunePolicy.ChestCodexPlacement.Place &&
+              BossRunePolicy.HasGrant(withChest, "Hero A", BossRunePolicy.CodexGrantKey) &&
+              BossRunePolicy.RemoveGrant(withChest, "HERO A", BossRunePolicy.CodexChestGrantKey) == withCodex,
+              "T-030: once per character (case-insensitive); other characters and other grant keys are unaffected");
+        Check(BossRunePolicy.ChestCodexDecision(false, "Hero A", "", true, true) == BossRunePolicy.ChestCodexPlacement.LootNotGenerated &&
+              BossRunePolicy.ChestCodexDecision(true, "", "", true, true) == BossRunePolicy.ChestCodexPlacement.NoCharacter &&
+              BossRunePolicy.ChestCodexDecision(true, "  ", "", true, true) == BossRunePolicy.ChestCodexPlacement.NoCharacter &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero A", "", false, true) == BossRunePolicy.ChestCodexPlacement.CodexNotReady &&
+              BossRunePolicy.ChestCodexDecision(true, "Hero A", "", true, false) == BossRunePolicy.ChestCodexPlacement.RunesNotReady,
+              "T-030: no Codex before the chest loot exists, without a character name, or before the Codex and its runes are ready");
+        Check(BossRunePolicy.ChestCodexState(true, 1) == BossRunePolicy.ChestCodexOutcome.Waiting &&
+              BossRunePolicy.ChestCodexState(true, 0) == BossRunePolicy.ChestCodexOutcome.Taken &&
+              BossRunePolicy.ChestCodexState(false, 0) == BossRunePolicy.ChestCodexOutcome.LeftBehind &&
+              BossRunePolicy.ChestCodexState(false, 1) == BossRunePolicy.ChestCodexOutcome.LeftBehind,
+              "T-030: recorded only when the Codex has left a chest that still exists; a chest that is gone is not recorded");
+        Check(BossRunePolicy.Parse("[{\"key\":\"@codex-chest\",\"slot\":9,\"npc\":\"1\"}]", out var chestKeyErrors, out _).Length == 0 &&
+              chestKeyErrors.Length == 1,
+              "T-030: @codex-chest is rejected as a rule JSON key");
+        Check(NecromancyPolicy.Hooks.Count(h => h.Type == "Il2CppQuantum.LinkedContainerData" && h.Method == "Interact" &&
+                  h.Return == "Il2CppQuantum.ActionData" &&
+                  h.Args.SequenceEqual(new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" })) == 1,
+              "T-030: the chest hook is declared once in the hook table");
+
+        const long M = 65536;
+        Check(!NecromancyPolicy.IsSinkCorrectionCandidate(M) && !NecromancyPolicy.IsSinkCorrectionCandidate(-3 * M) &&
+              NecromancyPolicy.IsSinkCorrectionCandidate(M + 1) && NecromancyPolicy.IsSinkCorrectionCandidate(2 * M),
+              "T-037: only minions more than 1 m below their owner are checked for sinking");
+        Check(NecromancyPolicy.SinkCorrectionProbeStart(2 * M) == 3 * M && NecromancyPolicy.SinkCorrectionProbeStart(3 * M / 2) == 5 * M / 2 &&
+              NecromancyPolicy.SinkCorrectionProbeStart(10 * M) == 3 * M,
+              "T-037: the sink probe starts 1 m above the owner's height, at most 3 m above the minion");
+        Check(NecromancyPolicy.IsSinkCorrectionRise(2 * M, 2 * M) && NecromancyPolicy.IsSinkCorrectionRise(3 * M, 2 * M) &&
+              !NecromancyPolicy.IsSinkCorrectionRise(3 * M + 1, 2 * M) && !NecromancyPolicy.IsSinkCorrectionRise(NecromancyPolicy.SinkFeetProbeStart, 2 * M) &&
+              !NecromancyPolicy.IsSinkCorrectionRise(-M, 2 * M),
+              "T-037: a lift goes up past the feet probe and never above 1 m over the owner");
+
+        // T-076: minion ground-rise transition (reversed Crucible descent curve + melt pool timing + sim guard).
+        Check(MinionGroundRisePolicy.DefaultEnabled && MinionGroundRisePolicy.DefaultPauseAi &&
+              Math.Abs(MinionGroundRisePolicy.DefaultDurationSeconds - 1.2f) < 1e-6f &&
+              MinionGroundRisePolicy.ParseVfxMode(MinionGroundRisePolicy.DefaultVfxModeText) == MinionRiseVfxMode.Ghost &&
+              MinionGroundRisePolicy.ParseVfxMode("ORIGINAL") == MinionRiseVfxMode.Original &&
+              MinionGroundRisePolicy.ParseVfxMode("cerim") == MinionRiseVfxMode.Original &&
+              MinionGroundRisePolicy.ParseVfxMode("off") == MinionRiseVfxMode.Off &&
+              MinionGroundRisePolicy.ParseVfxMode("unknown") == MinionRiseVfxMode.Ghost &&
+              MinionGroundRisePolicy.ParseVfxMode(null) == MinionRiseVfxMode.Ghost,
+              "T-076: ground-rise defaults and VFX mode parsing");
+        Check(Math.Abs(MinionGroundRisePolicy.ClampDuration(0.1f) - MinionGroundRisePolicy.MinDurationSeconds) < 1e-6f &&
+              Math.Abs(MinionGroundRisePolicy.ClampDuration(99f) - MinionGroundRisePolicy.MaxDurationSeconds) < 1e-6f &&
+              Math.Abs(MinionGroundRisePolicy.ClampDuration(float.NaN) - MinionGroundRisePolicy.DefaultDurationSeconds) < 1e-6f &&
+              Math.Abs(MinionGroundRisePolicy.ClampDuration(1.8f) - 1.8f) < 1e-6f &&
+              MinionGroundRisePolicy.DurationRaw(1.2f) == (long)Math.Round(1.2 * 65536.0),
+              "T-076: duration clamping rejects out-of-range and NaN inputs");
+        Check(MinionGroundRisePolicy.ShouldRiseFromGround(true, false) &&
+              !MinionGroundRisePolicy.ShouldRiseFromGround(true, true) &&
+              !MinionGroundRisePolicy.ShouldRiseFromGround(false, false),
+              "T-076: ground-rise skips minions with an active custom boss entrance or when disabled");
+        Check(Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(1.8) - 2.1) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(0.4) - MinionGroundRisePolicy.MinDepth) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(8.0) - MinionGroundRisePolicy.MaxDepth) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(0.0) - MinionGroundRisePolicy.DefaultDepth) < 1e-9 &&
+              Math.Abs(MinionGroundRisePolicy.ComputeStartDepth(double.NaN) - MinionGroundRisePolicy.DefaultDepth) < 1e-9,
+              "T-076: dynamic start depth clamps measured height and falls back to 2.4 m on missing bounds");
+        Check(Math.Abs(MinionGroundRisePolicy.EvaluateOffsetY(0.0, 1.2, 2.5) + 2.5f) < 1e-5f &&
+              Math.Abs(MinionGroundRisePolicy.EvaluateOffsetY(-0.5, 1.2, 2.5) + 2.5f) < 1e-5f &&
+              MinionGroundRisePolicy.EvaluateOffsetY(1.2, 1.2, 2.5) == 0f &&
+              MinionGroundRisePolicy.EvaluateOffsetY(5.0, 1.2, 2.5) == 0f &&
+              MinionGroundRisePolicy.EvaluateOffsetY(0.5, 0.0, 2.5) == 0f,
+              "T-076: rise curve endpoints start at -startDepth and settle cleanly at 0");
+        {
+            double prev = -3.0;
+            bool monotonic = true;
+            for (int i = 1; i <= 24; ++i)
+            {
+                float y = MinionGroundRisePolicy.EvaluateOffsetY(i * 0.05, 1.2, 3.0);
+                if (y <= prev || y > 0f) { monotonic = false; break; }
+                prev = y;
+            }
+            float y0 = MinionGroundRisePolicy.EvaluateOffsetY(0.0, 1.2, 3.0);
+            float yQuarter = MinionGroundRisePolicy.EvaluateOffsetY(0.3, 1.2, 3.0);
+            float yThreeQuarter = MinionGroundRisePolicy.EvaluateOffsetY(0.9, 1.2, 3.0);
+            float yEnd = MinionGroundRisePolicy.EvaluateOffsetY(1.2, 1.2, 3.0);
+            Check(monotonic && (yQuarter - y0) > (yEnd - yThreeQuarter),
+                  "T-076: reversed Crucible curve rises monotonically without overshoot and decelerates into landing");
+        }
+        {
+            var s0 = MinionGroundRisePolicy.EvaluateMeltPool(0.0, 1.2);
+            var sPeak = MinionGroundRisePolicy.EvaluateMeltPool(0.3, 1.2);
+            var sTail = MinionGroundRisePolicy.EvaluateMeltPool(1.6, 1.2);
+            var sDone = MinionGroundRisePolicy.EvaluateMeltPool(2.05, 1.2);
+            Check(s0.PoolAlpha == 0f && s0.GlowAlpha == 0f && !s0.Finished &&
+                  sPeak.PoolAlpha == 1f && sPeak.GlowAlpha > 0f && sPeak.GlowIntensity > 0f && !sPeak.Finished &&
+                  sTail.PoolAlpha > 0f && sTail.PoolAlpha < 1f && sTail.GlowAlpha == 0f && !sTail.Finished &&
+                  sDone.PoolAlpha == 0f && sDone.GlowAlpha == 0f && sDone.Finished,
+                  "T-076: melt pool fades in, sustains glow/pool during rise, fades out cleanly after landing");
+        }
+        {
+            var run = new MinionRiseSimRun(10L << 16, MinionGroundRisePolicy.DurationRaw(1.2f));
+            Check(!run.ShouldFinish(10L << 16, true, out _) &&
+                  !run.ShouldFinish((10L << 16) + 30000, true, out _) &&
+                  run.ShouldFinish((10L << 16) + MinionGroundRisePolicy.DurationRaw(1.2f), true, out var rDone) && rDone == "done" &&
+                  run.ShouldFinish((10L << 16) + 100, false, out var rGone) && rGone == "minion gone" &&
+                  run.ShouldFinish((10L << 16) - 1, true, out var rBack) && rBack == "clock went backwards",
+                  "T-076: sim rise run finishes deterministically at duration or early exit on death/rollback");
+        }
 
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;

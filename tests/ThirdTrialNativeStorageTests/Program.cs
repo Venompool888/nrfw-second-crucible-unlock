@@ -19,11 +19,19 @@ static class Program
             foreach(var p in Catalog.Profiles)
             {
                 Add(new EntityData(),p.HostGuid);Add(new EntityViewData(),p.ViewGuid);
-                var ai=Add(new HumanoidEnemyAiControllerData(),p.ControllerGuid);
-                long weapon=p.BlockedActions.Length==0?p.WeaponGuid:p.PrivateWeaponGuid;
-                ai.Weapon.Id=new AssetGuid{Value=weapon};ai.OffHandItem.Id=new AssetGuid{Value=p.OffhandGuid};
-                if(!Frame.Assets.ContainsKey(weapon))Add(new EnemyWeaponData(),weapon);
-                if(p.OffhandGuid!=0&&!Frame.Assets.ContainsKey(p.OffhandGuid))Add(new EnemyWeaponData(),p.OffhandGuid);
+                if(p.IsGeneric)
+                {
+                    Add(new GenericBossAiControllerData(),p.ControllerGuid);
+                }
+                else
+                {
+                    var ai=Add(new HumanoidEnemyAiControllerData(),p.ControllerGuid);
+                    long weapon=p.EffectiveMainWeaponGuid;
+                    long offhand=p.EffectiveOffhandWeaponGuid;
+                    ai.Weapon.Id=new AssetGuid{Value=weapon};ai.OffHandItem.Id=new AssetGuid{Value=offhand};
+                    if(!Frame.Assets.ContainsKey(weapon))Add(new EnemyWeaponData(),weapon);
+                    if(offhand!=0&&!Frame.Assets.ContainsKey(offhand))Add(new EnemyWeaponData(),offhand);
+                }
                 var npc=Add(new NpcData(),p.NpcGuid);
                 npc.CharacterType=p.CharacterType;npc.CharacterVersion=100+p.Index;
                 npc.Export.Id=123; // Production must replace the template/block Id.
@@ -73,7 +81,7 @@ static class Program
         var canonical=(EntityViewData)shared.Frame.Assets[first.ViewGuid];
         shared.Frame.InstanceDataStorage.Add(canonical);shared.Ensure();
         Check(shared.EntranceReady && shared.Failure==null,"canonical pre-exported simulation view accepted by exact pointer");
-        Check(shared.Frame.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==10 &&
+        Check(shared.Frame.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==14 &&
             shared.Frame.InstanceDataStorage.m_storageEntityViewData.m_storage[0].Pointer==canonical.Pointer,
             "canonical view is preserved without a duplicate append");
         var f=new Fixture();f.Ensure();Check(f.Failure==null&&f.EntranceReady,"complete real backend graph ready: "+f.Failure);
@@ -89,12 +97,12 @@ static class Program
             Check(storage.m_storageControllerData.m_storage[storage.m_storageControllerData.m_lookup[profile.ControllerGuid]-1].Pointer==instantiatedController.Pointer,
                 "controller and EntityData typed slots share the canonical pointer: "+profile.Key);
         }
-        Check(storage.m_storageNpcData.m_storage.Count==10&&storage.m_storageEntityData.m_storage.Count==20&&
-            storage.m_storageControllerData.m_storage.Count==10&&storage.m_storageEntityViewData.m_storage.Count==10,"fifty private typed dependencies: ten hosts and ten controllers in EntityData");
+        Check(storage.m_storageNpcData.m_storage.Count==14&&storage.m_storageEntityData.m_storage.Count==28&&
+            storage.m_storageControllerData.m_storage.Count==14&&storage.m_storageEntityViewData.m_storage.Count==14,"seventy private typed dependencies: fourteen hosts and fourteen controllers in EntityData");
         Check(storage.m_storageTeamData.m_storage.Count==1,"shared team deduplicated");
-        Check(storage.m_storageTree.m_storage.Count==10&&storage.m_storageRuntimeNpcAttachments.m_storage.Count==10,"ten trees and ten blocks");
-        Check(storage.m_storageTree.m_storage.Select(x=>x.Pointer).Distinct().Count()==10,"ten independent behavior trees");
-        Check(storage.m_storageRuntimeNpcAttachments.m_storage.Select(x=>x.Pointer).Distinct().Count()==10,"ten independent attachment blocks");
+        Check(storage.m_storageTree.m_storage.Count==14&&storage.m_storageRuntimeNpcAttachments.m_storage.Count==14,"fourteen trees and fourteen blocks");
+        Check(storage.m_storageTree.m_storage.Select(x=>x.Pointer).Distinct().Count()==14,"fourteen independent behavior trees");
+        Check(storage.m_storageRuntimeNpcAttachments.m_storage.Select(x=>x.Pointer).Distinct().Count()==14,"fourteen independent attachment blocks");
         foreach(var p in f.Catalog.Profiles)
         {
             var b=Block(f,p);
@@ -112,7 +120,7 @@ static class Program
         // last entries must both resolve correctly. Replacing [i-1] with [i] in
         // production fails this real Ensure/readback path (last is out of range).
         Check(storage.m_storageNpcData.m_lookup[f.Catalog.Profiles[0].NpcGuid]==1&&
-            storage.m_storageNpcData.m_lookup[f.Catalog.Profiles[9].NpcGuid]==10,"lookup exposes 1-based boundary");
+            storage.m_storageNpcData.m_lookup[f.Catalog.Profiles[13].NpcGuid]==14,"lookup exposes 1-based boundary");
         int writes=storage.Writes,trees=f.Frame.TreeBuilds,blocks=f.Frame.BlockBuilds;
         f.Ensure();Check(f.EntranceReady&&f.Failure==null&&storage.Writes==writes,"repeat real backend no append");
         Check(f.Frame.TreeBuilds==trees&&f.Frame.BlockBuilds==blocks,"repeat no tree/block recreation");
@@ -123,7 +131,7 @@ static class Program
             baseShared.Frame.InstanceDataStorage.Add((EntityData)baseShared.Frame.Assets[profile.ControllerGuid]);
         baseShared.Ensure();
         Check(baseShared.EntranceReady&&baseShared.Failure==null,"canonical pre-exported controller base slots accepted");
-        Check(baseShared.Frame.InstanceDataStorage.m_storageEntityData.m_storage.Count==20,
+        Check(baseShared.Frame.InstanceDataStorage.m_storageEntityData.m_storage.Count==28,
             "canonical controller base slots adopted without duplicate append");
         foreach(var profile in baseShared.Catalog.Profiles)
         {
@@ -148,8 +156,8 @@ static class Program
         }
 
         var optional=new Fixture(true);optional.Ensure();Check(optional.EntranceReady,"all optional raw dependencies ready");
-        Check(optional.Frame.InstanceDataStorage.m_storageInteractionControllerData.m_storage.Count==10&&
-            optional.Frame.InstanceDataStorage.m_storageNpcSpawnerData.m_storage.Count==10,"twenty optional deps cached");
+        Check(optional.Frame.InstanceDataStorage.m_storageInteractionControllerData.m_storage.Count==14&&
+            optional.Frame.InstanceDataStorage.m_storageNpcSpawnerData.m_storage.Count==14,"twenty-eight optional deps cached");
         foreach(var p in optional.Catalog.Profiles)
         {
             var b=Block(optional,p);
@@ -170,7 +178,7 @@ static class Program
         }
         foreach(string kind in new[]{"npc","host","controller","view","team","interaction","spawner","tree","block"})
         {
-            var collision=new Fixture(true);var p=collision.Catalog.Profiles[9];var s=collision.Frame.InstanceDataStorage;
+            var collision=new Fixture(true);var p=collision.Catalog.Profiles[13];var s=collision.Frame.InstanceDataStorage;
             AssetObject Foreign(AssetObject a,long id){a.Guid=new AssetGuid{Value=id};return a;}
             switch(kind)
             {
@@ -187,7 +195,7 @@ static class Program
             int before=s.Writes;collision.CheckFailed("foreign "+kind);
             Check(s.Writes==before,"foreign "+kind+" zero plugin writes");
         }
-        var malformed=new Fixture();var last=malformed.Catalog.Profiles[9];
+        var malformed=new Fixture();var last=malformed.Catalog.Profiles[13];
         ((NpcData)malformed.Frame.Assets[last.NpcGuid]).Export.EntityView.Id=new AssetGuid{Value=last.HostGuid};
         malformed.CheckFailed("raw graph mismatch");Check(malformed.Frame.InstanceDataStorage.Writes==0,"raw graph preflight zero writes");
         var badWeapon=new Fixture();var weaponProfile=badWeapon.Catalog.Profiles[9];
@@ -195,7 +203,7 @@ static class Program
         badWeapon.CheckFailed("weapon context Get differs from FindAsset");Check(badWeapon.Frame.InstanceDataStorage.Writes==0,"weapon dual lookup preflight zero writes");
         foreach(string fail in new[]{"npcExport","treeBuild","emptyTree","nullTreeRoot","treeAdd","blockExport","blockMismatch","characterType","characterVersion","zeroInteraction","zeroSpawner","blockAdd","blockAddAfterInsertion"})
         {
-            var broken=new Fixture();var p=broken.Catalog.Profiles[9];var s=broken.Frame.InstanceDataStorage;
+            var broken=new Fixture();var p=broken.Catalog.Profiles[13];var s=broken.Frame.InstanceDataStorage;
             switch(fail)
             {
                 case "npcExport":broken.Frame.FailExport=p.NpcGuid;break;
@@ -215,7 +223,7 @@ static class Program
             broken.CheckFailed(fail);
             if(fail is "blockExport" or "blockMismatch")Check(s.m_storageRuntimeNpcAttachments.m_storage.Count==0,"all blocks prepared before expose "+fail);
             if(fail=="npcExport")Check(s.Writes==0,"export failure before any writes");
-            if(fail=="blockAddAfterInsertion")Check(s.m_storageRuntimeNpcAttachments.m_storage.Count==10&&!broken.EntranceReady,
+            if(fail=="blockAddAfterInsertion")Check(s.m_storageRuntimeNpcAttachments.m_storage.Count==14&&!broken.EntranceReady,
                 "Add may throw after insertion: populated caches do not grant entry readiness");
         }
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a=>a.GetName().Name.StartsWith("Il2Cpp",StringComparison.OrdinalIgnoreCase)||

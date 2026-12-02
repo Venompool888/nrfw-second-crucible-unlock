@@ -1,50 +1,46 @@
-# 工单看板
+# 工单看板：GitHub 实时视图
 
-工单在 GitHub 上：https://github.com/Venompool888/nrfw-second-crucible-unlock/issues （标签：类型、优先级、area:模块、待审批、待决定、待试玩验证、已验证）。本地文件和 GitHub issue 一一对应。流程见 `README.md` 和 `../DEVELOPMENT-PROCESS.md`。
+<!-- nrfw:github-board public -->
+<!-- nrfw:legacy-board 6d96d958290eae890a6c18b382dccd4240d80b18 -->
 
-状态：待审批 → 待做 → 进行中 → 测试中 → 已合入 → 试玩验证通过。审批通过前不动工。
+本页是 public 与 tooling 的实时工单入口。GitHub 的归属线、唯一阶段标签与 open/closed 状态是当前阶段来源。 阶段标签冲突不在各阶段视图显示，请到[待核对](#待核对与历史补标)查看。工单文件保留决定与证据；[切换前的手工看板](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/6d96d958290eae890a6c18b382dccd4240d80b18/docs/tickets/BOARD.md)只供追溯。
 
-## 待审批（1）
+## 本线总览
 
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
-|---|---|---|---|---|---|
-| [T-022](T-022.md) | [#37](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/37) | bug | P3 | necromancy | Boss 随从跟随的收尾：`IDLE-FOLLOW` 距离按编队算，减少兜底传送 |
+[全部开放](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen) · [全部已关闭](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aclosed)
 
-## 待做（0）
+## 按阶段查看
 
-## 进行中（0）
+| 阶段 | 实时筛选 |
+|---|---|
+| 待审批 | [当前](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) |
+| 待做 | [当前](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) |
+| 进行中 | [当前](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) |
+| 待合入 | [当前](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) |
+| 待试玩验证 | [当前](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) · [历史已关闭](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aclosed%20label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) |
+| 已验证 | [当前](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aclosed%20label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) |
+| 搁置 | [当前](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) |
 
-## 测试中（1）
+`待决定` 是可叠加的辅助标签，[查看本线待决定](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E5%BE%85%E5%86%B3%E5%AE%9A%22)；它不能代替阶段标签。阶段标签每单只保留一个。`待试玩验证` 表示已合入本线、仍需按判据核对；`已验证` 对应已关闭。工具线无实机试玩时按工单验收结论处理。
 
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 版本 |
-|---|---|---|---|---|---|---|
-| [T-026](T-026.md) | [#44](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/44) | feature | P2 | echo-combo | 回声骑士自定义 AI 闪现组合技（兼容演播室招式表 JSON） | `0.1.0-t026.5` |
+## 待核对与历史补标
 
-## 已合入（8）
+阶段标签缺失或冲突的工单均待核对。各阶段视图排除其他阶段标签；冲突单到下方「阶段标签冲突」查看。核对后只留一个阶段，尚不能确定时保留 `待核对`。
 
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
-|---|---|---|---|---|---|---|
-| [T-017](T-017.md) | [#26](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/26) | feature | P3 | necromancy | 随从幽魂外观重做（不积血、分层冷色、可配置）——含骨骼死气烟雾/鬼火粒子 | PR #32 · `816d773` |
-| [T-024](T-024.md) | [#40](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/40) | feature | P2 | necromancy | 全部 Boss 召唤符文 + 每个 Boss 的默认表情反应 | PR #41 · `67f8bf7` |
-| [T-016](T-016.md) | [#24](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/24) | bug | P2 | necromancy | Boss 召唤符文召出的随从在试炼场景不跟随玩家（只靠 20 米传回追上） | PR #36 · `5960699` |
-| [T-014](T-014.md) | [#20](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/20) | feature | P2 | necromancy | 通用表情 → 招式反应（任何召唤物、多种表情各有反应）——第一阶段 + 多招 `pick` + 第二阶段离线对照表；第二阶段运行时部分、第四阶段未做 | PR #21 · `a05a963`；PR #39 · `539f55d` |
-| [T-002](T-002.md) | [#3](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/3) | task | P2 | workflow | 采用 OriCoop 工作流（工单、分支、分层测试、PR） | PR #11 · `9fdcb86` |
-| [T-001](T-001.md) | [#2](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/2) | feature | P2 | necromancy | 恢复未放出的死灵起尸玩法（raiseMinion / revive / healMinions + 治疗宝典） | PR #14 · `6a3e998` |
-| [T-004](T-004.md) | [#5](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/5) | bug | P2 | necromancy | 治疗宝典镶不上死灵符文 | PR #14 · `6a3e998` |
-| [T-005](T-005.md) | [#6](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/6) | bug | P3 | necromancy | 召唤出的随从没有颜色区别 | PR #14 · `6a3e998` |
+- [显式待核对](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22) · [已关闭待核对](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aclosed%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22)：包括已关闭但尚无验收证据的历史工单。
+- 阶段标签冲突（含开放与已关闭；每个链接查该标签与任一后续阶段并存）：
+  - [待审批与其他阶段冲突](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20AND%20%28label%3A%22%E5%BE%85%E5%81%9A%22%20OR%20label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20OR%20label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20OR%20label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E6%90%81%E7%BD%AE%22%20OR%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22%29)
+  - [待做与其他阶段冲突](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20label%3A%22%E5%BE%85%E5%81%9A%22%20AND%20%28label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20OR%20label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20OR%20label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E6%90%81%E7%BD%AE%22%20OR%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22%29)
+  - [进行中与其他阶段冲突](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20AND%20%28label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20OR%20label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E6%90%81%E7%BD%AE%22%20OR%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22%29)
+  - [待合入与其他阶段冲突](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20AND%20%28label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E6%90%81%E7%BD%AE%22%20OR%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22%29)
+  - [待试玩验证与其他阶段冲突](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20AND%20%28label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20OR%20label%3A%22%E6%90%81%E7%BD%AE%22%20OR%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22%29)
+  - [已验证与其他阶段冲突](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20AND%20%28label%3A%22%E6%90%81%E7%BD%AE%22%20OR%20label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22%29)
+  - [搁置与其他阶段冲突](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20label%3A%22%E6%90%81%E7%BD%AE%22%20AND%20%28label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22%29)
+- [缺少全部阶段标签](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aopen%20-label%3A%22%E5%BE%85%E5%AE%A1%E6%89%B9%22%20-label%3A%22%E5%BE%85%E5%81%9A%22%20-label%3A%22%E8%BF%9B%E8%A1%8C%E4%B8%AD%22%20-label%3A%22%E5%BE%85%E5%90%88%E5%85%A5%22%20-label%3A%22%E5%BE%85%E8%AF%95%E7%8E%A9%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22%20-label%3A%22%E6%90%81%E7%BD%AE%22%20-label%3A%22%E5%BE%85%E6%A0%B8%E5%AF%B9%22)：尚未补阶段的开放工单；先核对 issue、工单文件与合入记录，再补唯一阶段标签。
+- [已关闭但未标已验证](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues?q=repo%3AVenompool888%2Fnrfw-second-crucible-unlock%20is%3Aissue%20label%3A%22line%3Apublic%22%2C%22line%3Atooling%22%20is%3Aclosed%20-label%3A%22%E5%B7%B2%E9%AA%8C%E8%AF%81%22)：历史状态不一致，逐单核对，不能只因 closed 就推定试玩通过。
 
-## 试玩验证通过（11）
+缺归属线标签的历史单不会进入本线筛选，应先按工单事实补 `line:*`，不凭旧看板猜测。两个视图按归属线分开，工具线只归公开视图。
 
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 | 验证 |
-|---|---|---|---|---|---|---|---|
-| [T-023](T-023.md) | [#38](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/38) | feature | P2 | necromancy | 死灵法典副手装备（自定义图标/标题/4 槽位/预装沃里克与回声骑士符文/修复弹反挥书动作） | PR #45 · `5d5c62e` | 2026-11-29 · 0.21.0-t023.5 日志 |
-| [T-018](T-018.md) | [#27](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/27) | feature | P3 | necromancy | 回声骑士召唤出场演出（玩家凶残之力起手 → 从天而降带 AOE → Taunt Short → 正常随从逻辑） | PR #35 · `dfc1316` | 2026-11-28 · 0.18.4-t018.3 日志 |
-| [T-015](T-015.md) | [#23](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/23) | feature | P2 | necromancy | 自制 Boss 召唤符文（每枚召一种 Boss、带自己的图标）——首批沃里克、回声骑士 | PR #25 · `43a3b2b` | 2026-11-28 · 0.18.4 日志 |
-| [T-003](T-003.md) | [#4](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/4) | bug | P1 | necromancy | 起尸系统在原版里没有注册，起尸无法运行 | PR #14 · `6a3e998` | 2026-11-28 · 0.17.0 日志 |
-| [T-006](T-006.md) | [#7](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/7) | bug | P2 | necromancy | 随从与玩家互相误伤（联机玩家之间的友伤保持不变） | PR #14 · `6a3e998` | 2026-11-28 · 0.17.0 日志（仅「随从不伤召唤者」） |
-| [T-007](T-007.md) | [#8](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/8) | bug | P2 | necromancy | 随从跟着传送后血量回满 | PR #14 · `6a3e998` | 2026-11-28 · 0.15.16 日志 |
-| [T-008](T-008.md) | [#9](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/9) | feature | P3 | necromancy | 随从在场时限 | PR #14 · `6a3e998` | 2026-11-28 · 0.15.16 日志 |
-| [T-009](T-009.md) | [#12](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/12) | feature | P3 | necromancy | 随从传回距离拉远到 3 倍 | PR #14 · `6a3e998` | 2026-11-28 · 0.17.0 日志 |
-| [T-010](T-010.md) | [#13](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/13) | feature | P2 | necromancy | 起尸召出的随从改成沃里克 | PR #18 · `ab6f0a6` | 2026-11-28 · 0.17.0 日志 |
-| [T-011](T-011.md) | [#15](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/15) | bug | P1 | necromancy | 0.13.1 战斗中崩溃：寻路实体缺导航组件；随从按水平距离与高度差决定是否传回 | PR #19 · `0936148` | 2026-11-28 · 0.17.0 日志 |
-| [T-012](T-012.md) | [#16](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/16) | feature | P2 | necromancy | 发表情「怒吼」时让召出的沃里克放插剑震波 | PR #18 · `ab6f0a6` | 2026-11-28 · 0.15.16 画面 + 0.17.0 日志 |
+从主检出运行 `./tools/sync-ticket-snapshot.ps1` 默认只刷新本机缓存。仓库内置种子须由维护者显式指定 `-SnapshotDirectory ./tools/ticket-snapshots`，经 tooling PR 审查后更新。状态页注明生成时间，显示游戏活动、世界进入证据，并提示工单验收以 GitHub 记录为准；本页不手工维护工单行。安装仍按本线提交历史和工单依赖核验，阶段标签不能证明代码已包含。
+
+完整规则见[开发流程](../DEVELOPMENT-PROCESS.md)与[工单写法](README.md)。

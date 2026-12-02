@@ -1,101 +1,88 @@
-# NRFW Necromancy（死灵起尸恢复）
+# NRFW Necromancy｜死灵法师
 
-独立 MelonLoader 插件 `NRFWNecromancy.dll`，不依赖 CrucibleUnlock。目标公测 Steam Build 22928553。工单：T-001。
+[English](../../docs/necromancy.md) · [快速安装](../../INSTALL-QUICK.zh-CN.md)
 
-## 做什么
+`NRFWNecromancy.dll` 是独立插件，不需要试炼核心。只支持 Steam 公测分支（`public`）Build 22928553；已验证的加载器为 MelonLoader 0.7.3。[GitHub Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases) 上可下载的版本是 **0.26.4**（`v0.11.0`）；此页也标出尚未发布的 **0.27.1** 主干行为。
 
-1. **补系统**：后缀挂 `SystemSetup.CreateSystems`。实机确认原版生成的 105 个系统里没有 `CorpseMarkerSystem` 和 `RaisedMinionSystem`，插件把它们追加到根数组；会话前几帧再检查 `IsEnabledInHierarchy`，关着就 `Enable`。
-2. **宝典可镶死灵符文**：后缀挂 `RunesAPI.Weapon.IsRuneCompatible` 的两个重载，只放行「治疗宝典（或无类别武器）+ 三枚原版死灵符文或已注册的 Boss 符文」，其他组合保持原判定。
-3. **按角色发放（每个角色一次）**：`grant_character` 填的角色读档约 5 秒后，背包里没有治疗宝典就新建一本金色宝典，再把三枚符文直接写进它的符文槽 1–3（运行时先核对原生布局，不符就不写），然后请求 `ArmamentReload`；背包里没有散装符文时各补发 1 枚。发过的角色名记进 `granted_characters`。
-4. **随从着色**：从 `RaisedMinionSystem.GetMinionFormationSlot` 记下随从实体，在主线程给它的 `EntityView` 补挂原版的 `RaisedMinionVisualEffect`（敌人模型上原本没有这个组件）。
-5. **随从不误伤**：原生伤害入口按 `RaisedMinionComponent.Owner` 识别玩家召出的随从，拦截玩家↔随从和随从↔随从的伤害。范围技逐目标判断，投射物通过 `InstigatorRef` 追溯发射者并跳过受保护目标。玩家↔玩家以及与敌人的伤害交给原版结算。日志 `minion damage BLOCKED` 区分伤害拦截和投射物碰撞拦截。
-6. **随从不自动回满、可选时限**：前缀挂 `HealthSystem.UpdateEnemyHealthRegen`，对随从跳过敌人脱战回血。原版数据没有随从时限；`minion_lifetime_seconds` 到时用 `DamageAPI.Kill` 结束随从，`CorpseMarkerSystem.OnNpcDied` 对到期随从不留尸体。
-7. **传回距离**：`RaiseMinionActionData.MaxDistanceBeforeTeleport`（原版 20 米）乘 `minion_teleport_distance_multiplier`；后缀挂 `Frame.FrameEvents.RaisedMinionTeleported` 记每次随从传送（`minion TELEPORTED … moved=… m`）。
-8. **诊断日志**：受击来源从原生 `EventDamageResolved` 内存读 `PayloadProxyGroup` 代理槽（互操作的托管副本截断了定长缓冲，`Main` 等读出来无效）；写入 `UserData/NRFWNecromancy.log` 和 MelonLoader 日志的 `[necromancy]` 行。
+## 获取符文与法典
 
-| 物品 | AssetGuid | 动作 | 要点 |
-|---|---|---|---|
-| raiseMinion | 2160606268309502004 | 22455697660660456 | 固定召出 npcRisenWildlingSwordA（2598229157892424643） |
-| revive | 565977864064423183 | 943531419627853566 | `UseCorpseNpcType=true`，起来的是尸体原本的敌人 |
-| healMinions | 4408421902141782894 | 2754443711296488034 | 随从各回复 50 点 |
-| 治疗宝典 tomeOfHealing（副手） | 3937520191132810478 | 2452854199486692768（正式「治疗」符文动作） | 无正常获取途径 |
+- **普通死灵符文：**「起尸」默认召唤野人剑士，「复活」让尸体原来的敌人为你作战，「治疗随从」给随从回血。召唤需要 8 米内有尸体；三枚符文可镶在长杖、魔杖和治疗宝典上。离线把 `grant_character` 设为你要领书的角色名（不区分大小写），进世界后插件会尝试给该角色一册金色治疗宝典（如背包没有），并把三枚符文写进宝典槽位。当前代码也会尝试预览发放背包中缺少的散装普通符文，但不保证它们实际入包。每个角色只尝试一次，默认不发放。
+- **Boss 召唤符文：**默认表有 21 枚，包括沃里克、步战和骑马回声骑士等，同样需要 8 米内有尸体。埃莉诺的附魔商店每种卖一枚，离线再次进入世界时可补货；插件不会直接发散装 Boss 符文。默认可镶在武器上（盾牌、提灯和火把除外），也可镶在治疗宝典和死灵法典上。
+- **死灵法典：**白色副手装备，预装沃里克与步战回声骑士，另外留两个空槽。装了试炼核心后，离线打完第四试炼的背誓人，开原本出独特武器的大箱；每个角色可拿一次，取走才记录。只装死灵法师时，可用 `codex_auto_grant = true` 和 `boss_tome_character` 指定领取角色；无法注册法典时回退到镶有 Boss 符文的治疗宝典。第四试炼奖励箱路线尚未实机验证。
 
-三枚符文都是长杖／魔杖符文（CompatibleClasses `[25, 24]`），`ThomasApproved=true`，都不在 `StrippedAssetGuidsSet` 中，运行时符文表序号 117／22／243。起尸：100 专注，搜尸半径 8，尸体 300 秒内有效，最多 5 名随从，随从生命/伤害按普通 0.5、精英/巨型 0.25、Boss 0.1 缩放，随从命中给玩家回 2 专注。治疗随从另耗 50 专注。
+## 游玩前须知
 
-## 配置
+启动游戏后先在主菜单等至少 8 秒再进世界。进得太早，这次启动的 Boss 自定义名称、法典弹反和宝典／法典镶嵌可能不生效；退出游戏再启动。
 
-`UserData/MelonPreferences.cfg`：
+**推荐单机。** 首次游玩和卸载前请[备份存档](../../INSTALL-QUICK.zh-CN.md#卸载或回退)。埃莉诺未售出的自制 Boss 符文会写进世界档；卸载、回退到不兼容版本或停用对应符文后可能读档报错，是否会导致整档无法读取尚未验证。未加载插件时，自制法典可能丢失，已镶的自制符文可能变成空槽；不要用这样的状态覆盖唯一存档。
 
-```
-[NRFWNecromancy]
-grant_character = "你的角色名"
-granted_characters = ""
-minion_lifetime_seconds = 600
-minion_teleport_distance_multiplier = 3
-```
+## 联机
 
-- `grant_character` 默认为空，即不发放；填上角色名（不区分大小写）才会给这个角色发。
-- 想给已发过的角色再发一次，从 `granted_characters` 里删掉它的名字。
-- `minion_lifetime_seconds` 填 0 表示随从一直存在，直到被打死。
-- `minion_teleport_distance_multiplier`：随从离玩家多远才传送回来，乘在原版 20 米上（默认 3 = 60 米，1 = 原版）。
-- `minion_npc`（T-010）：raiseMinion 召出谁。默认 `native`（原版野人剑士）。也可填 `warrick_boss`（变异者沃里克）、`warrick_enemy`（巨型档）、`wildling`（原版野人剑士）或 NpcData GUID；已有配置不会自动重置。目标解析不到 NpcData 时保持原版。revive 和 Boss 符文不受此项影响。
-- `minion_max_active`（T-010）：换了召唤目标时 raiseMinion 同时在场上限，默认 1，0 = 原版 5，不会超过原版。沃里克按 Boss 档缩放（生命、伤害 ×0.1）。
+联机安全模式 `coop_sync` 可用，但**尚未实机验证**。所有玩家必须使用**同一版本、同一配置**，包括 Boss 符文与表情反应 JSON。`auto` 默认在线启用（无法确认会话类型时也采用安全模式）；也可用 `on` 在单机体验限制。不要用 `off` 联机。
 
-### 随从幽魂外观（T-017）
+- **保留：**起尸、复活、治疗随从、Boss 召唤和镶嵌、专属 Boss 出场、外观、现存随从的防误伤、不自动回满血、传回距离倍数、召唤目标替换和换区后的导航重搜。Boss 符文按资产 ID 而非对象身份识别；专属 Boss 出场不只对本机召唤者生效。
+- **改用固定规则：**启用卡住保护时，只看当前状态：随从在主人附近，或在传回距离内且没有跟随时，拦下卡住传送。不看计时、最近命中或分档 `stuck` 设置。
+- **停用：**随从寿命、间距、助战传送、Boss 跟随兜底传送与闲置跟随、分档数值、已消失随从的伤害来源缓存、货架补货、旧金色法典转白、角色发放和第四试炼箱内法典。在线不把自制符文加入埃莉诺的进货表。
+- **联机前手动设置：**所有人设 `roar_enabled = false` 关闭表情反应；用主干开发版时也设 `minion_rise_pause_ai = false`，让地底升起只保留视觉与音效，不暂停 AI 或提供免伤。当前安全模式不会自动关闭这两项：表情反应开启时仍会响应各玩家的表情（`cycle` 改按 `random` 选招），升起保护开启时仍可能写入模拟。随从沉地修正和深坑救援代码仅在离线运行。
 
-- `UserData/NRFWNecromancyLook.cfg` 首次运行时生成，存盘后约 1 秒生效。每行 `key = value`，`#` 后是注释，键不区分大小写。
-- `look`：默认 `ghost`（克制的暗灰苍白尸身，保留盔甲贴图细节），`stock` 退回原版着色。`blood`：默认 `off`（随从不再新增积血），`on` 保留原版积血。`vfx`：默认 `on`（挂骨骼死灵黑绿烟雾、零星幽绿鬼火与微尘，复活尸体改用暗青灰区分），`off` 仅保留材质。`refresh_seconds`：隔多久重写外观，默认 5 秒，0 关闭定时重写。
-- 用 `raise.`、`revive.`、`boss.` 分别配置起尸、复活、Boss 随从。材质键包括 `tint`、`overlay`、`effect_color`、`emissive`、`effect_amount`、`effect_local_y`、`effect_rim_power`、`effect_opacity`、`effect_mask_local_y`、`effect_mask_uv`、`effect_mask_uv2`、`dithered_alpha`；粒子键包括 `smoke_color`、`smoke_rate`、`smoke_scale`、`wisp_color`、`wisp_rate`、`wisp_scale`、`dust_color`、`dust_rate`。全部可填 `none` 关闭。
+## 设置
 
-### 表情反应（T-014，取代 T-012 的写死规则）
+启动一次游戏后退出，编辑 `UserData/MelonPreferences.cfg` 中已有的 `[NRFWNecromancy]` 区块，保存后重新启动。不要覆盖其他插件的区块。表中的「联机」指安全模式；「是」只说明代码没关掉该项，不代表已实机验证。
 
-- 反应表在 `UserData/NRFWNecromancyReactions.json`。文件不存在时插件按 `roar_gesture`／`roar_action` 写出默认表，里面只有一条 T-012 的规则：你的沃里克（Boss 版、巨型版）在你做「凶残之力」时放延迟范围攻击，每只随从冷却 3 秒。改完存盘，下次进游戏或读档时生效（会话开始时检查文件修改时间）。
-- 每条规则：`who`（NPC 资产 GUID／`profile:名字`／`tier:boss|giant|elite|normal`／`*`，可写一组）、`gesture`（表情 GUID）、`action`（动作 GUID，一个或一组，最多 16 个）、`pick`（`first`／`random`／`cycle`）、`cooldown`（秒，0–600，默认 3）、`mode`（目前只有 `force`）、`name`（日志用）。GUID 建议写成带引号的字符串。
-- 匹配：发表情时，你召出的每只随从各自取最具体的一条规则（NPC GUID ＞ profile ＞ 档位 ＞ `*`，同级取文件里靠前的），各放各的招；没有规则的随从不受影响。冷却按随从计。`random` 用（随从, 模拟时间）的哈希选，不动游戏的随机数。
-- `profile:` 要等 T-013（召唤物分档配置）合入才会匹配，现在写了只会在日志提示一次。
-- 写错的规则被跳过，日志 `reactions rule REJECTED rule #n: 原因`；整个文件读不了（JSON 坏、没有 `rules`、`version` 不是 1）时日志 `reactions file INVALID`，并退回内置的沃里克规则。`mode: prefer`（让 AI 自己选招时加权）还没做，写了会被拒。
-- `roar_enabled`：总开关，默认 `true`。`roar_gesture`／`roar_action` 现在只在生成默认表时用；已有反应表时改它们没有效果，删掉 JSON 文件即可按新值重新生成。
-- 日志：每次做表情 `gesture GUID=… matched=yes|no`（前 60 次）；放招 `reaction minion entity=… npc=名字/档位 rule=#n(name) action GUID=… layer=1 -> 结果 executingNow=…`；+0.5 s／+1.5 s `reaction trace … executing=…`；没人放招时 `reaction gesture matched but no minion commanded: … [每只随从的原因]`；动作 GUID 不是 ActionData 时 `reaction action not resolved: GUID (asset type …)`。
-- 已知 GUID：表情凶残之力 bestialPower `2126111680215882670`、fisticuffs `1770795828947168763`；沃里克的动作：延迟范围攻击 `4386907888524794362`、下劈短震波 `1578638975510328898`、跳劈（快）`2630019745959013014`。插剑震波内／中／外圈（`3660829114871757151` 等）是招式生成的震波实体，不是动作。其他敌人的动作 GUID 要靠离线读包（T-014 第二阶段的本地对照表）。
+| 键名 | 默认值 | 范围或可选值 | 说明 | 联机 |
+|---|---|---|---|---|
+| `coop_sync` | `"auto"` | `auto` / `on` / `off` | 自动／总是／从不启用安全模式。 | 是 |
+| `grant_character` | `""` | 角色名或留空 | 指定领取预镶三枚普通符文的治疗宝典的角色。 | 否 |
+| `granted_characters` | `""` | 逗号分隔的角色名 | 普通宝典发放记录；删掉一项可重试。 | 否 |
+| `boss_runes_enabled` | `true` | `true` / `false` | 注册自制 Boss 符文。 | 是 |
+| `boss_runes_any_weapon` | `true` | `true` / `false` | 关闭时只允许长杖、魔杖和两种书镶 Boss 符文。 | 是 |
+| `boss_runes_in_shop` | `true` | `true` / `false` | 给埃莉诺的进货表加 Boss 符文并补货。 | 否 |
+| `text_language` | `"zh"` | `zh` / `en` | Boss 符文的显示语言。 | 是，仅显示 |
+| `boss_entrance_enabled` | `true` | `true` / `false` | 播放已配置的 Boss 专属出场。 | 是 |
+| `codex_in_fourth_trial_chest` | `true` | `true` / `false` | 在第四试炼奖励大箱加一本法典，每角色一次。 | 否 |
+| `codex_auto_grant` | `false` | `true` / `false` | 允许进世界时直接发放法典。 | 否 |
+| `boss_tome_character` | `""` | 角色名或留空 | 自动发放的目标；需要打开 `codex_auto_grant`。 | 否 |
+| `granted_boss_runes` | `""` | 逗号分隔的 `角色名:@codex-chest`、`角色名:@codex` 或 `角色名:@tome` | 法典与 Boss 宝典领取记录；删掉一项可重试，旧的散装记录会忽略。 | 否 |
+| `minion_lifetime_seconds` | `600` | 整数，≥0 秒 | 到期后随从消失；`0` 不限时。 | 否 |
+| `minion_team` | `"players_noff"` | `players_noff` / `native` | 将玩家阵营随从放入无友伤阵营，或保留原阵营。 | 是 |
+| `minion_teleport_distance_multiplier` | `3` | 正数，上限 50；≤0 保持原版 | 传回距离倍数；原版 20 米，默认 60 米。 | 是 |
+| `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / 正整数 NPC 资产 GUID | 替换「起尸」召出的敌人，不影响「复活」或 Boss 符文。 | 是 |
+| `minion_max_active` | `1` | 整数 `0`–`5` | 只在替换起尸目标时生效；`0` 用原版上限 5。 | 是 |
+| `minion_follow_diagnostics` | `true` | `true` / `false` | 记录离主人较远时的随从移动和跟随状态。 | 是，仅日志 |
+| `minion_sink_correction` | `true` | `true` / `false` | 抬回沉地随从；0.27.1 还提供深坑救援，见下文。 | 否，仅离线 |
+| `minion_stuck_teleport_in_combat` | `false` | `true` / `false` | `true` 用原版卡住传送；`false` 开启卡住保护。 | 是，固定规则 |
+| `minion_stuck_hold_max_seconds` | `10` | 整数，≥0 秒 | 近处半径外卡住保护的限时；`0` 表示未跟随时不限时，跟随时仍用 10 秒。 | 否 |
+| `minion_stuck_hold_near_radius` | `10` | ≥0 米 | 主人周围的立体保护半径；`0` 关闭近距离保护。 | 是 |
+| `minion_height_hold_max_dy` | `8` | ≥0 米 | 在水平传回距离内，允许拦截传送的最大高差；`0` 不限高差。 | 是 |
+| `minion_height_teleport_in_range` | `false` | `true` / `false` | `true` 保留原版高差传送；`false` 在范围内拦截。 | 是 |
+| `minion_spacing` | `true` | `true` / `false` | 让随从按体型分开站位；关闭时用原版阵型。 | 否 |
+| `minion_assist_teleport` | `true` | `true` / `false` | 主人开战、身边没有随从时，拉一个随从来助战。 | 否 |
+| `minion_assist_radius` | `6` | `2`–`30` 米 | 判定随从是否在主人身边的水平距离。 | 否 |
+| `minion_assist_health_ratio` | `0.5` | `0`–`1` | 随从都在作战时，主人血量低于此比例才拉随从；`0` 不拉。 | 否 |
+| `minion_assist_cooldown_seconds` | `6` | `1`–`120` 秒 | 同一主人两次助战传送的最短间隔。 | 否 |
+| `boss_minion_follow_teleport_seconds` | `1.5` | `0`–`10` 秒 | Boss 随从跟随时原地卡多久才触发兜底传送；`0` 关闭。 | 否 |
+| `boss_minion_idle_follow_seconds` | `3` | `0`–`30` 秒 | Boss 随从闲置多久才丢掉目标并走回主人身边；出招时等待加倍，`0` 关闭。 | 否 |
+| `boss_minion_nav_dynamic_search` | `true` | `true` / `false` | Boss 符文随从换区后重新搜寻导航网格。 | 是 |
+| `minion_nav_dynamic_search` | `true` | `true` / `false` | 其他随从换区后重新搜寻导航网格。 | 是 |
+| `minion_profile_boss` | `"stuck=offfollow"` | 见下文 | Boss 档跟随配置。 | 数值和 `stuck` 不生效 |
+| `minion_profile_giant` | `"stuck=offfollow"` | 见下文 | 巨型档跟随配置。 | 数值和 `stuck` 不生效 |
+| `minion_profile_elite` | `"stuck=offfollow"` | 见下文 | 精英档跟随配置。 | 数值和 `stuck` 不生效 |
+| `minion_profile_normal` | `"stuck=offfollow"` | 见下文 | 普通档跟随配置。 | 数值和 `stuck` 不生效 |
+| `minion_profile_overrides` | `""` | `GUID:键=值,键=值;GUID:键=值` | 按 NPC 资产 GUID 整条替换分档配置。 | 数值和 `stuck` 不生效 |
+| `roar_enabled` | `true` | `true` / `false` | 让随从响应匹配的表情；默认是沃里克响应「凶残之力」。 | 可用，建议手动关闭 |
+| `roar_gesture` | `"2126111680215882670"` | 十进制表情资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
+| `roar_action` | `"4386907888524794362"` | 十进制动作资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
+| `minion_rise_enabled` | `true` | `true` / `false` | 开启地底升起；已有专属出场的 Boss 不重复播放。仅开发版。 | 是，建议只留表现 |
+| `minion_rise_duration_seconds` | `1.2` | `0.3`–`4.0` 秒 | 地底升起时长。仅开发版。 | 是 |
+| `minion_rise_pause_ai` | `true` | `true` / `false` | 升起期间暂停 AI 并免伤。仅开发版。 | 可用，建议手动关闭 |
+| `minion_rise_vfx` | `"ghost"` | `ghost` / `original` / `off` | 幽蓝紫效果／原版试炼红黑效果／关闭地面特效和声音。仅开发版。 | 是，仅表现 |
 
-### Boss 召唤符文（T-015）
+**跟随配置：**用逗号分隔 `键=值`。`stuck` 可选 `offfollow`（默认保护规则）、`never`（跟随中的随从也按未跟随规则保护）、`vanilla`（原版）。`teleport`、`follow_start`、`follow_stop`、`formation_radius`、`enemy_search_radius`、`avoid_radius`、`spacing` 用米；`follow_speed`、`avoid_speed` 用倍数。数值必须非负且在游戏定点数范围内；未填的项不覆盖。NPC 覆盖示例：`"123:teleport=50,stuck=vanilla;456:follow_start=6"`（GUID 为占位值）。联机时覆盖仍可影响反应表的 `profile:` 匹配，但不改跟随数值。
 
-- `UserData/NRFWNecromancyBossRunes.json` 首次运行时生成，默认沃里克和步战回声骑士各一枚。仍需 8 米内有尸体；各自独立计数，默认每种最多 1 只，可同时在场。沿用原版起尸专注消耗和 Boss 倍率，可镶长杖、魔杖、治疗宝典。
-- JSON 是数组，支持注释和尾逗号。每条设唯一 `key`（小写字母、数字、下划线）、唯一 `slot`（整数 0–255）、`npc`（正数 NpcData GUID，建议用字符串）；可配 `enabled`（默认 `true`）、`max_active`（1–5，默认 1）、`icon` 和 `name_zh`／`name_en`／`desc_zh`／`desc_en`。非法条目跳过并记日志；整文件读不出则用默认表。改完重启游戏。
-- `slot` 决定存档 GUID，发放后不要改或复用。基数 `0x0000543031350000 + slot × 0x10`；物品 `I` 和动作 `A` 分别加 1、2，再置 `0xC000000000000000`，内部 ItemData 键加 3，再置 `0x8000000000000000`。`key` 用于发放记录。
-- `boss_runes_enabled` 默认 `true`；`text_language` 为 `zh`（默认）或 `en`。沿用 `grant_character`，但和宝典分开记录：模拟注册和 Unity 包装均就绪后，角色缺哪枚就发哪枚散装。`granted_boss_runes` 用逗号分隔 `角色名:key`，不区分大小写；移除某对可重新检查发放。
-- 图标放 `UserData/NRFWNecromancyBossRunes/`，`icon` 只填文件名，例如 `warrick.png`。建议 **512×512 透明底 PNG**，主体居中，左右各留约 45 px、上下各留约 25 px。留空、缺图或解码失败时用原版图标。
-- **卸载前备份角色档**：卸载、关闭或删掉对应配置后，读档会跳过散装的未知 GUID，武器槽里的该符文会变成空槽；此时另存就会丢失。先用备份测试发放、镶嵌、施放和退出重读；本阶段只记录缺失的英雄 ActionView，不做重绑。
+**深坑救援（仅开发版）：**`minion_sink_correction` 开启且离线时，如果随从站在主人下方至少 8 米的地面上，与主人水平距离不超过 20 米，且能找到主人脚下的地面，就把它拉回主人所在楼层。等待升起或正在升起时跳过。深坑救援尚未实机验证。
 
-### 死灵法典副手（T-023）
+## 进阶文件
 
-- **独立副手装备**：从治疗宝典克隆独立的 `WeaponStaticData`、5 张 `InstanceDataStorage` 查表记录及不带 0 号「治疗」格的 `RuntimeArmament`；发件时默认金色（`Gold`）、等级 1、0/1 宝石槽、1/4 附魔，2/3 号槽预装沃里克与回声骑士召唤符文，1/4 号槽留空。
-- **自定义图标与标题**：读取 `UserData/NRFWNecromancyBossRunes/necromancy_codex.png`（`512×512` 透明底 PNG），并深度克隆 `HeroItemDataAsset.ItemNameMsg` 覆盖标题为「死灵法典 / Necromancy Codex」，避免与治疗宝典共用 `LocalizedMessage` 资产。
-- **视图与弹反动作修复**：通过 `ViewsLookup` 映射音频与 `tomeOfHealingView.prefab`，并在 `ParryActionView.OnStartView` 补全原本丢失 `FieldID=0` DataLink 的 `MoonReference<MoonAnimator>` 解析，恢复右手持书挥击弹反动画。
-- **发放记录**：通过 `boss_tome_character` 自动向指定角色发 1 本（默认兼容旧记录 `@tome`，新发放写 `角色:@codex`）。卸载插件后存档中该自制物品无法解析，请保留备份。
-
-### Boss 召唤出场（T-018）
-
-- `boss_entrance_enabled` 默认 `true`；关闭只跳过出场，不影响召唤。单条符文可用 `entrance.enabled: false` 关闭。没写 `entrance` 时仅回声骑士有默认出场：玩家动作在 2 秒截断；随从召出当帧直接从下砸动作时间轴 2.2 秒处开始（已在高空，不经过地下那段），落地后接 Taunt Short。
-- 在 Boss 符文表的 `entrance` 里填 `minion_actions`（按顺序执行的 1–4 个动作 GUID）。`player_action` 省略或填 0 时不播放玩家动作；`player_action_seconds` 为 0.1–10 秒（默认 2）。GUID 建议用十进制字符串。
-- `minion_delay_seconds` 是首招前奏到重放的等待时间，`minion_start_seconds` 是首招正式播放的时间轴起点；两者均为 0–10 秒，默认 0。延迟为 0 时跳过前奏，直接从指定起点播放。
-- `invincible`、`pause_ai` 默认 `true`，只在出场期间生效；该随从也不会响应表情。配置无效或动作资产找不到时仍正常召出。修改后重启游戏。
-
-## 构建与离线核验
-
-```powershell
-./.dotnet/dotnet.exe build src/Necromancy/Necromancy.csproj -c Release
-./.dotnet/dotnet.exe run --project tools/NecromancyHookAudit -c Release -- vendor/generated src/Necromancy/bin/Release/NRFWNecromancy.dll
-./.dotnet/dotnet.exe run --project tests/NecromancyReactionTests -c Release
-./.dotnet/dotnet.exe run --project tests/NecromancyBossRuneTests -c Release
-```
-
-审计只读 PE 元数据：核对全部 hook 签名唯一存在、调用的接口签名、类型继承，并测试纯逻辑（符文放行、布局校验、按角色发放、敌我规则、时限换算、传回距离倍数）。`NecromancyReactionTests` 不需要游戏文件，测反应表的读取、匹配优先级、冷却、选招和必须被拒的写法。
-
-## 限制
-
-- 三枚符文没有本地化名字，界面可能显示为空名或内部名；宝典图标可能是占位图。
-- 仅单机：联机时各端系统树必须一致，否则可能失步。
-- 跨区域传送时如果游戏重建了随从实体，时限会重新计时（待实机日志确认）。
-- 原版 GUID 的已发物品属于存档内容，卸载插件不会删除；自制 Boss 符文例外（见上面的卸载风险）。
-- `boss_tome_character`（0.18.1）：给该角色一次性发一本新的金色治疗宝典，所有就绪的 Boss 符文直接写进宝典符文槽；记录为 `granted_boss_runes` 里的 `角色:@tome`。同一角色的散装 Boss 符文若已镶在宝典上则不再另发。
+- `UserData/NRFWNecromancyBossRunes.json` 是完整的 Boss 符文表，首次运行会生成。未改过的表含 21 枚；每种默认最多一只，可配置 `max_active`（`1`–`5`）。改完重启。**不要更改或复用已经进入存档的符文 `slot`**。可选图标包解压到 `UserData`，图片应位于 `UserData/NRFWNecromancyBossRunes/`；缺图时用原版图标。
+- `UserData/NRFWNecromancyReactions.json` 是表情反应表。已有文件时 `roar_gesture` 和 `roar_action` 不会覆盖它；先备份再移开文件，可按当前设置重新生成。
+- `UserData/NRFWNecromancyLook.cfg` 调整随从外观：`look = ghost`（默认）或 `stock`，`blood = off`（默认）或 `on`，`vfx = on`（默认）或 `off`，`refresh_seconds = 5`（默认，`0` 关闭定时重写）。

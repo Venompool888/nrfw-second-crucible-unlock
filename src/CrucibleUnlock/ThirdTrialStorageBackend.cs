@@ -94,12 +94,19 @@ namespace CrucibleUnlock
             if(raw.TeamData.Id.Value!=0) Check(raw.TeamData.Id.Value,Asset<TeamData>(raw.TeamData.Id.Value),Team(raw.TeamData.Id.Value));
             if(raw.InteractionController.Id.Value!=0) Check(raw.InteractionController.Id.Value,Asset<InteractionControllerData>(raw.InteractionController.Id.Value),Interaction(raw.InteractionController.Id.Value));
             if(raw.Spawner.Id.Value!=0) Check(raw.Spawner.Id.Value,Asset<NpcSpawnerData>(raw.Spawner.Id.Value),Spawner(raw.Spawner.Id.Value));
-            var ai=Asset<HumanoidEnemyAiControllerData>(p.ControllerGuid);
-            if(ai.Weapon.Id.Value!=(p.BlockedActions.Length>0?p.PrivateWeaponGuid:p.WeaponGuid) || ai.OffHandItem.Id.Value!=p.OffhandGuid ||
-                ai.Weapon.Get(_frame.Cast<IAssetResolutionContext>())?.Pointer!=Asset<EnemyWeaponData>(ai.Weapon.Id.Value).Pointer)
-                throw new InvalidOperationException("Controller weapon dependency mismatch: "+p.Key);
-            if(ai.OffHandItem.Id.Value!=0 && ai.OffHandItem.Get(_frame.Cast<IAssetResolutionContext>())?.Pointer!=Asset<EnemyWeaponData>(ai.OffHandItem.Id.Value).Pointer)
-                throw new InvalidOperationException("Controller offhand dependency mismatch: "+p.Key);
+            if(p.IsGeneric)
+            {
+                Asset<AiControllerData>(p.ControllerGuid);
+            }
+            else
+            {
+                var ai=Asset<HumanoidEnemyAiControllerData>(p.ControllerGuid);
+                if(ai.Weapon.Id.Value!=p.EffectiveMainWeaponGuid || ai.OffHandItem.Id.Value!=p.EffectiveOffhandWeaponGuid ||
+                    ai.Weapon.Get(_frame.Cast<IAssetResolutionContext>())?.Pointer!=Asset<EnemyWeaponData>(ai.Weapon.Id.Value).Pointer)
+                    throw new InvalidOperationException("Controller weapon dependency mismatch: "+p.Key);
+                if(ai.OffHandItem.Id.Value!=0 && ai.OffHandItem.Get(_frame.Cast<IAssetResolutionContext>())?.Pointer!=Asset<EnemyWeaponData>(ai.OffHandItem.Id.Value).Pointer)
+                    throw new InvalidOperationException("Controller offhand dependency mismatch: "+p.Key);
+            }
             var tree=Tree(p.ControllerGuid);
             if(tree!=null && (!_owned.Trees.TryGetValue(p.ControllerGuid,out var ownedTree) || tree.Pointer!=ownedTree.Pointer || tree.OwnerGuid.Value!=p.ControllerGuid))
                 throw new InvalidOperationException("Foreign behavior tree collision: " + p.Key);
@@ -122,7 +129,7 @@ namespace CrucibleUnlock
             if(r.Spawner.Id.Value!=0) Ensure(r.Spawner.Id.Value,Asset<NpcSpawnerData>(r.Spawner.Id.Value),Spawner,x=>_storage.Add(x));
             if(Tree(p.ControllerGuid)==null)
             {
-                var ai=Asset<HumanoidEnemyAiControllerData>(p.ControllerGuid);
+                var ai=Asset<AiControllerData>(p.ControllerGuid);
                 var tree=ai.CreateBehaviorTree(_frame.Cast<IAssetResolutionContext>());
                 if(tree==null || tree.RootNode==null || tree.InstanceMemorySize<=0) throw new InvalidOperationException("Behavior tree build failed: " + p.Key);
                 tree.OwnerGuid=new AssetGuid { Value=p.ControllerGuid };

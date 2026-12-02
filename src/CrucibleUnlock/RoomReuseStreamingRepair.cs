@@ -14,6 +14,7 @@ namespace CrucibleUnlock
         private static ulong _runEntity;
         private static long _runStart;
         private static string _lastPayloadLog, _lastScopeLog, _lastSkipLog;
+        private static long[] _chunkScratch = Array.Empty<long>();
 
         public static void Install(PatchOwner harmony)
         {
@@ -29,7 +30,7 @@ namespace CrucibleUnlock
         private static bool InRun(Frame frame, string stage)
         {
             if (!_enabled || frame == null || !frame.IsVerified ||
-                InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value != TrialRepairPolicy.PlaylistGuid) return false;
+                !FourthTrialPolicy.IsBossRushPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value)) return false;
             var state = InfiniteDungeonAPI.GetDungeonState(frame);
             bool allowed = RoomReusePolicy.IsNativeActiveState((int)state);
             string value = "floor=" + _floor + "; dungeonState=" + state + "; stateValue=" + (int)state + "; allowed=" + allowed;
@@ -96,9 +97,13 @@ namespace CrucibleUnlock
         internal static bool IsRepeatedRoom(Frame frame, int index)
         {
             var playlist = InfiniteDungeonAPI.GetRuntimePlaylist(frame);
-            if (index <= 0 || index >= playlist.Count) return false;
+            int count = playlist.Count;
+            if (index <= 0 || index >= count) return false;
+            // Only entries 0..index are read; the playlist is fixed for the run, so reuse one buffer.
+            if (_chunkScratch.Length != index + 1) _chunkScratch = new long[index + 1];
+            for (int i = 0; i <= index; ++i) _chunkScratch[i] = playlist[i].Chunk.Id.Value;
             return RoomReusePolicy.SelectEntry(frame.IsVerified, true, InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value,
-                index, playlist.Count, playlist[index - 1].Chunk.Id.Value, playlist[index].Chunk.Id.Value) >= 0;
+                index, _chunkScratch) >= 0;
         }
 
         private static void ApplyDesiredEntry(Frame frame, int index, string stage, ref string operation)

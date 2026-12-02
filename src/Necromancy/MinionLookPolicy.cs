@@ -36,6 +36,9 @@ namespace Necromancy
 
     internal static class MinionLookPolicy
     {
+        internal static bool KeepTintOnRemove(bool ghost, bool disabling, bool live, ulong owner, ulong binding, bool confirmed) =>
+            ghost && !disabling && live && owner != 0 && owner == binding && confirmed;
+
         private static readonly MinionLookProfile Raise = new(
             new(0.40f, 0.70f, 0.58f, 1f),
             new(0.02f, 0.12f, 0.07f, 0.48f),
@@ -223,6 +226,23 @@ boss.dust_rate = 7
 ";
 
         internal static string ProfileName(bool isBossAction, bool isReviveAction) => isBossAction ? "boss" : isReviveAction ? "revive" : "raise";
+
+        // T-048: native GibSystem.Init snapshots SkeletonRoot.GetComponentsInChildren<Transform>() into
+        // m_allBones the first time the character is hit, which includes VFX clones parented to bones.
+        // GibSystem.MarkWound throws NullReferenceException at the first destroyed Transform, on every
+        // later melee hit. Returns the m_allBones indices to drop, highest first so RemoveAt is safe:
+        // entries owned by the clones about to be destroyed, and entries Unity has already destroyed.
+        internal static List<int> GibBoneRemovals(IReadOnlyList<(IntPtr Pointer, bool Alive)> bones, ISet<IntPtr> owned)
+        {
+            var removals = new List<int>();
+            if (bones == null) return removals;
+            for (int i = bones.Count - 1; i >= 0; --i)
+            {
+                var (pointer, alive) = bones[i];
+                if (!alive || pointer == IntPtr.Zero || (owned != null && owned.Contains(pointer))) removals.Add(i);
+            }
+            return removals;
+        }
 
         // Reciprocal normalization of a bone's lossyScale axis so emitter shapes stay consistent across
         // 0.01 cm rigs, 2x Boss rigs, and mirrored negative bones.

@@ -1,0 +1,130 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <VendorDir Condition="'$(VendorDir)' == ''">$(MSBuildThisFileDirectory)vendor</VendorDir>
+    <VendorGeneratedDir Condition="'$(VendorGeneratedDir)' == ''">$(VendorDir)/generated</VendorGeneratedDir>
+    <VendorRefsDir Condition="'$(VendorRefsDir)' == ''">$(VendorDir)/refs</VendorRefsDir>
+  </PropertyGroup>
+
+  <Target Name="InjectGitBuildMetadata" BeforeTargets="GetAssemblyAttributes">
+    <PropertyGroup>
+      <_NrfwHasGit Condition="Exists('$(MSBuildThisFileDirectory).git')">true</_NrfwHasGit>
+      <_NrfwNullDevice Condition="'$(OS)' == 'Windows_NT'">NUL</_NrfwNullDevice>
+      <_NrfwNullDevice Condition="'$(OS)' != 'Windows_NT'">/dev/null</_NrfwNullDevice>
+    </PropertyGroup>
+    <Exec Command="git rev-parse --abbrev-ref HEAD 2&gt;$(_NrfwNullDevice)" Condition="'$(_NrfwHasGit)' == 'true'"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitBranch" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitBranchExitCode" />
+    </Exec>
+    <PropertyGroup>
+      <!-- Infer from the checked-out branch, not the display name assigned to detached HEAD. -->
+      <_NrfwCheckedOutBranch Condition="'$(_GitBranchExitCode)' == '0'">$(_GitBranch)</_NrfwCheckedOutBranch>
+      <_NrfwLine>$(NrfwLine)</_NrfwLine>
+      <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^(main$|combo/(?!excavation-))'))">public</_NrfwLine>
+      <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^(excavation($|/)|x/|combo/excavation-)'))">excavation</_NrfwLine>
+    </PropertyGroup>
+    <Exec Command="git merge-base HEAD refs/heads/excavation 2&gt;$(_NrfwNullDevice)"
+          Condition="'$(_NrfwLine)' == '' and '$(_NrfwHasGit)' == 'true'"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_NrfwExcavationMergeBase" />
+      <Output TaskParameter="ExitCode" PropertyName="_NrfwMergeBaseExitCode" />
+    </Exec>
+    <Exec Command="git merge-base --is-ancestor $(_NrfwExcavationMergeBase) refs/heads/main 2&gt;$(_NrfwNullDevice)"
+          Condition="'$(_NrfwMergeBaseExitCode)' == '0'"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low">
+      <Output TaskParameter="ExitCode" PropertyName="_NrfwMainAncestor" />
+    </Exec>
+    <Exec Command="git merge-base --is-ancestor $(_NrfwExcavationMergeBase) refs/remotes/origin/main 2&gt;$(_NrfwNullDevice)"
+          Condition="'$(_NrfwMergeBaseExitCode)' == '0' and '$(_NrfwMainAncestor)' != '0'"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low">
+      <Output TaskParameter="ExitCode" PropertyName="_NrfwOriginMainAncestor" />
+    </Exec>
+    <Exec Command="git name-rev --name-only --no-undefined --refs=refs/heads/* --refs=refs/remotes/origin/* HEAD 2&gt;$(_NrfwNullDevice)"
+          Condition="'$(_GitBranch)' == 'HEAD'"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitDetachedBranch" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitBranchExitCode" />
+    </Exec>
+    <Exec Command="git rev-parse --short HEAD 2&gt;$(_NrfwNullDevice)" Condition="'$(_NrfwHasGit)' == 'true'"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitCommit" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitCommitExitCode" />
+    </Exec>
+    <Exec Command="git --no-optional-locks status --porcelain 2&gt;$(_NrfwNullDevice)" Condition="'$(_NrfwHasGit)' == 'true'"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitStatus" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitStatusExitCode" />
+    </Exec>
+    <PropertyGroup>
+      <_GitBranch Condition="'$(_GitBranch)' == 'HEAD'">$([System.Text.RegularExpressions.Regex]::Replace('$(_GitDetachedBranch)', '^(remotes/)?origin/|[~^].*$', ''))</_GitBranch>
+      <_GitBranch Condition="'$(_GitBranchExitCode)' != '0' or '$(_GitBranch)' == '' or '$(_GitBranch)' == 'HEAD'">unknown</_GitBranch>
+      <_GitCommit Condition="'$(_GitCommitExitCode)' != '0' or '$(_GitCommit)' == ''">unknown</_GitCommit>
+      <_GitDirty>unknown</_GitDirty>
+      <_GitDirty Condition="'$(_GitStatusExitCode)' == '0' and '$(_GitStatus)' == ''">false</_GitDirty>
+      <_GitDirty Condition="'$(_GitStatusExitCode)' == '0' and '$(_GitStatus)' != ''">true</_GitDirty>
+      <_BuildTimeUtc Condition="'$(NrfwGenerateVersion)' == 'true' and '$(OutputType)' == 'Library'">$([System.DateTime]::UtcNow.ToString('o'))</_BuildTimeUtc>
+      <_NrfwLine Condition="'$(_NrfwLine)' == '' and ('$(_NrfwMainAncestor)' == '0' or '$(_NrfwOriginMainAncestor)' == '0')">public</_NrfwLine>
+      <_NrfwLine Condition="'$(_NrfwLine)' == '' and ('$(_NrfwMainAncestor)' == '1' or '$(_NrfwOriginMainAncestor)' == '1')">excavation</_NrfwLine>
+      <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^t/'))">public</_NrfwLine>
+      <_NrfwLine Condition="'$(_NrfwLine)' == ''">unknown</_NrfwLine>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyMetadata Include="GitBranch" Value="$(_GitBranch)" />
+      <AssemblyMetadata Include="GitCommit" Value="$(_GitCommit)" />
+      <AssemblyMetadata Include="GitDirty" Value="$(_GitDirty)" />
+      <AssemblyMetadata Include="BuildTimeUtc" Value="$(_BuildTimeUtc)" Condition="'$(_BuildTimeUtc)' != ''" />
+      <AssemblyMetadata Include="NrfwLine" Value="$(_NrfwLine)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="GenerateNrfwPluginVersion" BeforeTargets="CoreCompile" Condition="'$(NrfwGenerateVersion)' == 'true'">
+    <PropertyGroup>
+      <_NrfwVersionFile>$(IntermediateOutputPath)NrfwPluginVersion.g.cs</_NrfwVersionFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_NrfwVersionFile)"
+                      Lines="namespace Nrfw { internal static class NrfwPluginVersion { internal const string Value = &quot;$(Version)&quot;%3B } }"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_NrfwVersionFile)" />
+      <FileWrites Include="$(_NrfwVersionFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

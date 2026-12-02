@@ -26,8 +26,8 @@ internal static class Program
    MoonReference<MoonAnimator>.BadCopy=MoonReference<MoonAnimator>.BadResolve=false;
    MoonReference<Il2CppMoon.Wwise.SoundHost>.BadCopy=MoonReference<Il2CppMoon.Wwise.SoundHost>.BadResolve=false;
    WwiseWeaponAnimator.BadCompanion=WwiseWeaponAnimator.BadHost=false;
-   long weaponGuid=key=="dead_tide_great_curved_sword"?1969620323811017082L:717510086814971040L;
-   EnemyRestorationOwnerScope.Profile=new EnemyRestorationProfile{Key=key,WeaponGuid=weaponGuid};EnemyRestorationOwnerScope.Allowed=true;
+   long weaponGuid=key switch{"inquisitor_halberd"=>4005849407915979722L,"dead_tide_crossbow"=>4385191011019394010L,"dead_tide_great_curved_sword"=>1969620323811017082L,"dead_tide_curved_sword"=>4091733801493987324L,"inquisitor_double_daggers"=>1552071003108639402L,"inquisitor_staff"=>1394824603177888154L,"duelist_rapier"=>2394601029858631339L,"cave_greathammer"=>2556205555541014452L,"brute_female"=>0L,_=>717510086814971040L};
+   EnemyRestorationOwnerScope.Profile=new EnemyRestorationProfile{Key=key,IsGeneric=key=="brute_female",WeaponGuid=weaponGuid};EnemyRestorationOwnerScope.Allowed=true;
    Core.AssetCtx=Ctx;
    var definition=new MoonAnimatorDefinition{name="playerMoonAnimatorDefinition"};
    var sourceAnimator=new MoonAnimator{Definition=definition};
@@ -64,7 +64,7 @@ internal static class Program
  }
  public static void Main()
  {
-  foreach(string key in new[]{"keeper_sword_shield_left","keeper_sword_shield_right","dead_tide_great_curved_sword"})
+  foreach(string key in new[]{"inquisitor_halberd","keeper_sword_shield_left","inquisitor_double_daggers","dead_tide_curved_sword","dead_tide_great_curved_sword","dead_tide_crossbow","inquisitor_staff","duelist_rapier","cave_greathammer"})
   {
    var f=new Fixture(key);Check(f.Ensure(),key+" template ready");
    var sourceAnim=(ForsakenAnimationPlayer)f.Template.Timeline.EntityRecords[0].TimelineItem;var sourceSound=(WwiseSoundAnimator)f.Template.Timeline.EntityRecords[12].TimelineItem;
@@ -125,7 +125,7 @@ internal static class Program
   }
   int profilesLogged=0;
   foreach(var line in TrialRepairLog.Lines)if(line.Contains("SWORD PARRY READY profile="))++profilesLogged;
-  Check(profilesLogged==3,"successful clone logs bounded to three scoped profiles");
+  Check(profilesLogged==9,"successful clone logs bounded to nine scoped profiles");
   {
    var f=new Fixture();Check(f.Ensure(),"foreign-map fixture ready");var foreign=new ActionView();f.Owner.Registered=foreign;int clones=UO.Instantiated;
    Throws(()=>f.Repair(),"foreign map collision");Check(f.Owner.Registered==foreign && UO.Instantiated==clones,"foreign action preserved without cloning");
@@ -160,13 +160,39 @@ internal static class Program
    f.Owner.m_actionViewMap=map;EnemyRestorationReactionViews.Release(f.Owner);Check(f.Owner.Registered==null && UO.Destroyed==destroyed+1,"map restoration cleanup succeeds");
   }
   BlockedTests();
+  {
+   // T-041: Action-level rapier/knife/halberd parry & blocked GUIDs resolve to canonical templates,
+   // and equipped PrivateWeaponGuid is recognized for BlockedGuid reactions.
+   var f=new Fixture("duelist_rapier");
+   EnemyRestorationOwnerScope.Profile.Index=11;
+   EnemyRestorationOwnerScope.Profile.ParriedHitReactionGuid=2122162585542657617L;
+   f.Owner.MainWeaponView.WeaponData=new AssetRef{Id=new AssetGuid{Value=EnemyRestorationOwnerScope.Profile.PrivateWeaponGuid}};
+   Check(f.Ensure(),"duelist_rapier private-weapon alias fixture ready");
+   var rapierParry=(TimelineActionView)EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=new AssetGuid{Value=4012230656336904338L}},f.Catalog);
+   var rapierBlocked=(TimelineActionView)EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=new AssetGuid{Value=3179814013655028468L}},f.Catalog);
+   Check(rapierParry!=null && rapierBlocked!=null && rapierParry.Pointer!=rapierBlocked.Pointer,"T-041 action-level rapier parry/blocked resolve to owned canonical reaction views");
+   Check(f.Owner.m_actionViewMap.ContainsKey(new AssetGuid{Value=2122162585542657617L}) && f.Owner.m_actionViewMap.ContainsKey(Blocked),"T-041 cloned views register canonical template keys");
+   EnemyRestorationReactionViews.Release(f.Owner);
+  }
+  {
+   // T-041 + T-077: inquisitor_staff with private weapon still resolves action-level halberd parry/blocked aliases cleanly.
+   var f=new Fixture("inquisitor_staff");
+   EnemyRestorationOwnerScope.Profile.Index=10;
+   EnemyRestorationOwnerScope.Profile.ParriedHitReactionGuid=2122162585542657617L;
+   f.Owner.MainWeaponView.WeaponData=new AssetRef{Id=new AssetGuid{Value=EnemyRestorationOwnerScope.Profile.PrivateWeaponGuid}};
+   Check(f.Ensure(),"inquisitor_staff private-weapon alias fixture ready");
+   var staffParry=(TimelineActionView)EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=new AssetGuid{Value=2167118018878239289L}},f.Catalog);
+   var staffBlocked=(TimelineActionView)EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=new AssetGuid{Value=2092594356886952694L}},f.Catalog);
+   Check(staffParry!=null && staffBlocked!=null && staffParry.Pointer!=staffBlocked.Pointer,"T-041/T-077 inquisitor_staff private-weapon halberd parry/blocked aliases resolve to owned canonical views");
+   EnemyRestorationReactionViews.Release(f.Owner);
+  }
   Console.WriteLine("EnemyRestorationReactionViews pure orchestration tests: "+checks+" passed.");
  }
  private static readonly AssetGuid Blocked=new AssetGuid{Value=1496781608746759672L};
  private static ActionView RepairBlocked(Fixture f)=>EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=Blocked},f.Catalog);
  private static void BlockedTests()
  {
-  foreach(var key in new[]{"keeper_sword_shield_left","keeper_sword_shield_right","dead_tide_great_curved_sword"})
+  foreach(var key in new[]{"inquisitor_halberd","keeper_sword_shield_left","inquisitor_double_daggers","dead_tide_curved_sword","dead_tide_great_curved_sword","dead_tide_crossbow","inquisitor_staff","duelist_rapier","cave_greathammer"})
   {
    var f=new Fixture(key);Check(f.Ensure(),"both canonical sources ready "+key);
    var parry=f.Repair();var blocked=(TimelineActionView)RepairBlocked(f);
@@ -184,7 +210,7 @@ internal static class Program
    int destroyed=UO.Destroyed;EnemyRestorationReactionViews.StopWithoutUnityReads();EnemyRestorationReactionViews.Release(f.Owner);
    Check(parry.Returned&&blocked.Returned&&f.Owner.m_actionViewMap.Count==0&&UO.Destroyed==destroyed+2,"both reaction copies release after context stop");
   }
-  foreach(var key in new[]{"inquisitor_halberd","inquisitor_greatsword","inquisitor_bruiser","keeper_greatsword","dead_tide_curved_sword","dead_tide_crossbow","dead_tide_bruiser"})
+  foreach(var key in new[]{"inquisitor_greatsword","inquisitor_bruiser","keeper_greatsword","dead_tide_bruiser","brute_female"})
   {
    var f=new Fixture(key);Check(f.Ensure(),"blocked excluded fixture ready");int clones=UO.Instantiated;
    Check(RepairBlocked(f)==null&&UO.Instantiated==clones,"excluded weapon recoil cannot clone "+key);

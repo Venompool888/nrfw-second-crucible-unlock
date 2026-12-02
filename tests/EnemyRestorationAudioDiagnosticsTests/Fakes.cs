@@ -71,8 +71,13 @@ namespace CrucibleUnlock
     {
         public int Index;
         public string Key;
+        public bool IsGeneric;
         public long WeaponGuid, PrivateWeaponGuid;
         public long[] BlockedActions;
+        public string PrivateWeaponSlot;
+        public long ParriedHitReactionGuid, RecoilReactionGuid;
+        public bool UsesOffhandPrivateWeapon => string.Equals(PrivateWeaponSlot, "offhand", StringComparison.Ordinal);
+        public bool HasPrivateWeapon => (BlockedActions != null && BlockedActions.Length > 0) || ParriedHitReactionGuid > 0 || RecoilReactionGuid > 0;
     }
     public sealed class EnemyRestorationCatalog { public EnemyRestorationProfile[] Profiles; }
     public static class EnemyRestorationRuntime { public static bool CurrentViewsReady = true; }

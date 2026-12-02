@@ -9,16 +9,16 @@ var errors = new List<string>();
 int checks = 0;
 void Check(bool ok, string name) { ++checks; if (!ok) errors.Add(name); }
 
-var catalog = new EnemyRestorationCatalog { Profiles = new EnemyRestorationProfile[10] };
-var owners = new HumanoidEnemyView[10];
-var clones = new GameObject[10];
-var items = new EnemyItemDataBaseAsset[10];
-var companions = new WwiseWeaponCompanion[10];
-for (int i = 0; i < 10; ++i)
+var catalog = new EnemyRestorationCatalog { Profiles = new EnemyRestorationProfile[14] };
+var owners = new HumanoidEnemyView[14];
+var clones = new GameObject[14];
+var items = new EnemyItemDataBaseAsset[14];
+var companions = new WwiseWeaponCompanion[14];
+for (int i = 0; i < 14; ++i)
 {
     var profile = new EnemyRestorationProfile
     {
-        Index = i, Key = "profile-" + i, WeaponGuid = 1000 + i,
+        Index = i, IsGeneric = i == 13, Key = "profile-" + i, WeaponGuid = i == 13 ? 0 : 1000 + i,
         PrivateWeaponGuid = -2000 - i, BlockedActions = i < 3 ? new long[] { 11 } : Array.Empty<long>()
     };
     catalog.Profiles[i] = profile;
@@ -63,11 +63,13 @@ EnemyRestorationAudioDiagnostics.ObserveEquipment(foreign, clones[0], items[0], 
 Check(TrialRepairLog.Messages.Count == 0 && clones[0].ComponentReads == 0,
     "foreign owner never reaches equipment read or log");
 
-for (int i = 0; i < 10; ++i) { Observe(i); Observe(i); }
-Check(TrialRepairLog.Messages.Count == 10, "one readiness report for each of ten exact private NPC owners");
-for (int i = 0; i < 10; ++i)
+for (int i = 0; i < 14; ++i) { Observe(i); Observe(i); }
+Check(TrialRepairLog.Messages.Count == 13, "one readiness report for each of thirteen humanoid private NPC owners; generic skipped");
+for (int i = 0; i < 13; ++i)
     Check(TrialRepairLog.Messages.Count(x => x.Contains("equipment profile=profile-" + i + ";")) == 1,
         "profile " + i + " has one report");
+Check(!TrialRepairLog.Messages.Any(x => x.Contains("equipment profile=profile-13;")),
+    "generic non-humanoid profile is ignored by weapon audio diagnostics");
 Check(TrialRepairLog.Messages[0].Contains("ownerMatch=True") &&
     TrialRepairLog.Messages[0].Contains("presence-only=true") &&
     TrialRepairLog.Messages[0].Contains("attackEvent=0x"), "report labels ownership and presence-only limit");
@@ -111,6 +113,18 @@ Observe(8);
 Check(TrialRepairLog.Messages.Count == 1 && TrialRepairLog.Messages[0].Contains("observation failed"),
     "owner read error is bounded and cannot escape postfix");
 EnemyRestorationOwnerScope.Throw = false;
+
+EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+TrialRepairLog.Messages.Clear();
+var offhandPrivate = catalog.Profiles[7];
+offhandPrivate.PrivateWeaponSlot = "offhand";
+offhandPrivate.BlockedActions = new long[] { 11 };
+var wrongMainItem = new EnemyItemDataBaseAsset { AssetGuid = new AssetGuid { Value = offhandPrivate.PrivateWeaponGuid } };
+EnemyRestorationAudioDiagnostics.ObserveEquipment(owners[7], clones[7], wrongMainItem, true, catalog);
+Check(TrialRepairLog.Messages.Count == 0, "offhand private weapon rejects private weapon GUID on main hand");
+Observe(7);
+Check(TrialRepairLog.Messages.Count == 1 && TrialRepairLog.Messages[0].Contains("equipment profile=profile-7;"),
+    "offhand private weapon profile still observes static main-hand WeaponGuid");
 
 Console.WriteLine($"Audio diagnostics actual-source fake: {checks} checks, {errors.Count} failures");
 foreach (var error in errors) Console.WriteLine("FAIL " + error);
