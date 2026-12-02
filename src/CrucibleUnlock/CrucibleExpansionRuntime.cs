@@ -38,6 +38,7 @@ namespace CrucibleUnlock
             {
                 TrialRepairLog.Patch(owner, typeof(InitializeContentSystem), "OnInit",
                     new[] { typeof(Frame) }, typeof(CrucibleExpansionRuntime), postfix: nameof(AfterInit));
+                KeepersCouncilRuntime.Install();
                 _harmony = owner;
                 _enabled = true;
                 TrialRepairLog.Write("[crucible-expansion] installed runtime init bridge; arenaF1=" + _config.EnableArenaF1 +
@@ -48,6 +49,7 @@ namespace CrucibleUnlock
             catch
             {
                 _enabled = false;
+                KeepersCouncilRuntime.StopWithoutNativeReads();
                 owner.UnpatchSelf();
                 throw;
             }
@@ -56,6 +58,8 @@ namespace CrucibleUnlock
         private static void AfterInit(Frame __0)
         {
             if (!_enabled || __0 == null) return;
+
+            KeepersCouncilRuntime.ResetSessionState(__0);
 
             // Isolate each module so a failure in one expansion feature never compromises
             // existing trials or sibling T-050 modules.
@@ -258,6 +262,46 @@ namespace CrucibleUnlock
                 "; grab=" + parameters.SwordShieldGrabGuid);
         }
 
+        internal static bool IsCoordinatorAssetReady(Frame frame)
+        {
+            if (!_enabled || frame?.DynamicAssetDB == null) return false;
+            var data = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = KeepersCoordinatorPolicy.PrivateCoordinatorGuid })
+                ?.TryCast<KeepersBossAiCoordinatorData>();
+            return data != null && OwnedKeepersCoordinators.ContainsKey(data.Pointer);
+        }
+
+        internal static bool UpdateKeepersCoordinatorForLiveCouncil(
+            Frame frame,
+            FPVector3 arenaCenter,
+            long swordShield1PureId,
+            long swordShield2PureId,
+            long greatSwordPureId)
+        {
+            if (!_enabled || frame == null || !_config.EnableKeepersCoordinator) return false;
+            EnsureKeepersCoordinator(frame);
+
+            var parameters = KeepersCoordinatorPolicy.CreateDefaultParameters(
+                swordShield1PureId,
+                swordShield2PureId,
+                greatSwordPureId,
+                arenaCenter.X.RawValue,
+                arenaCenter.Y.RawValue,
+                arenaCenter.Z.RawValue);
+            if (!KeepersCoordinatorPolicy.ValidateParameters(parameters, out string error))
+            {
+                TrialRepairLog.Write("[expansion-keepers] LIVE UPDATE REJECTED: " + error);
+                return false;
+            }
+
+            var data = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = KeepersCoordinatorPolicy.PrivateCoordinatorGuid })
+                ?.TryCast<KeepersBossAiCoordinatorData>();
+            if (data == null || !OwnedKeepersCoordinators.ContainsKey(data.Pointer))
+                return false;
+
+            ApplyParametersToCoordinator(data, parameters);
+            return true;
+        }
+
         // Reusable runtime binder for attaching KeepersBossAiCoordinatorData to a live 3-Keeper encounter.
         internal static bool TryBindKeepersCoordinator(
             Frame frame,
@@ -400,6 +444,10 @@ namespace CrucibleUnlock
             TrialRepairLog.Write("[crucible-expansion] UNAVAILABLE: " + reason);
         }
 
-        internal static void StopWithoutNativeReads() => _enabled = false;
+        internal static void StopWithoutNativeReads()
+        {
+            _enabled = false;
+            KeepersCouncilRuntime.StopWithoutNativeReads();
+        }
     }
 }

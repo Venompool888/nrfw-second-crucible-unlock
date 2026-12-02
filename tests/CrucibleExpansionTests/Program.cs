@@ -17,6 +17,7 @@ internal static class Program
         Run("Module C1: FifthTrial defeat-flag bypass, fallback clear, and fifth ritual bowl isolation", TestFifthTrialRuntimePolicies);
         Run("Module C2: Keepers 3-boss coordinator parameter validation positive and negative cases", TestKeepersCoordinator);
         Run("Module C2: Keepers Third-Trial protection and Bounty Elites metadata verification", TestKeepersScopeAndBountyElites);
+        Run("T-072: Keepers live council formation, gating, PureId mapping, and tracker lifecycle", TestKeepersCouncilPolicyAndTracker);
 
         Console.WriteLine($"Crucible expansion tests: {_tests - _failures}/{_tests} passed (pure managed policy checks; no game DLL execution).");
         return _failures == 0 ? 0 : 1;
@@ -313,6 +314,77 @@ internal static class Program
             "Bounty elite injection allowed on Fifth Trial when enabled");
         Assert(!KeepersCoordinatorPolicy.ShouldAllowBountyEliteInjection(true, KeepersCoordinatorPolicy.ThirdTrialPrivatePlaylistGuid),
             "Bounty elite injection must never touch Third Trial");
+    }
+
+    private static void TestKeepersCouncilPolicyAndTracker()
+    {
+        // Gating checks: positive and every negative gate
+        Assert(KeepersCouncilPolicy.CanSummon(true, true, true, true, true, 3.0, out string okErr) && okErr == null,
+            "Valid summon conditions rejected: " + okErr);
+        Assert(!KeepersCouncilPolicy.CanSummon(false, true, true, true, true, 3.0, out _), "Disabled feature accepted");
+        Assert(!KeepersCouncilPolicy.CanSummon(true, false, true, true, true, 3.0, out _), "Unready excavation mode accepted");
+        Assert(!KeepersCouncilPolicy.CanSummon(true, true, false, true, true, 3.0, out _), "Online session accepted");
+        Assert(!KeepersCouncilPolicy.CanSummon(true, true, true, false, true, 3.0, out _), "Unready enemies accepted");
+        Assert(!KeepersCouncilPolicy.CanSummon(true, true, true, true, false, 3.0, out _), "Missing coordinator asset accepted");
+        Assert(!KeepersCouncilPolicy.CanSummon(true, true, true, true, true, 0.5, out _), "Cooldown violation accepted");
+
+        // Triangle formation geometry
+        var form = KeepersCouncilPolicy.ComputeTriangleFormation(10f, 5f, 20f, 0f, 1f);
+        Assert(form.GreatSwordZ > form.SwordShield1Z && form.GreatSwordZ > form.SwordShield2Z,
+            "GreatSword should lead the triangle ahead of the flanking sword-shield Keepers");
+        Assert(form.SwordShield1X < form.SwordShield2X,
+            "Left and right flanks should separate along lateral axis");
+        Assert(Math.Abs(form.ArenaCenterX - (form.GreatSwordX + form.SwordShield1X + form.SwordShield2X) / 3f) < 0.001f,
+            "ArenaCenterX should match triangle centroid");
+
+        // Degenerate zero forward fallback must not produce NaN
+        var zeroFwd = KeepersCouncilPolicy.ComputeTriangleFormation(0f, 0f, 0f, 0f, 0f);
+        Assert(!float.IsNaN(zeroFwd.GreatSwordX) && !float.IsNaN(zeroFwd.GreatSwordZ), "Zero forward produced NaN");
+
+        // PureId resolution
+        Assert(KeepersCouncilPolicy.TryResolvePureId(101UL, 101UL, 102UL, 103UL, out long pGs) && pGs == KeepersCouncilPolicy.GreatSwordPureId,
+            "GreatSword PureId mismatch");
+        Assert(KeepersCouncilPolicy.TryResolvePureId(102UL, 101UL, 102UL, 103UL, out long pSs1) && pSs1 == KeepersCouncilPolicy.SwordShield1PureId,
+            "SwordShield1 PureId mismatch");
+        Assert(KeepersCouncilPolicy.TryResolvePureId(103UL, 101UL, 102UL, 103UL, out long pSs2) && pSs2 == KeepersCouncilPolicy.SwordShield2PureId,
+            "SwordShield2 PureId mismatch");
+        Assert(!KeepersCouncilPolicy.TryResolvePureId(999UL, 101UL, 102UL, 103UL, out _), "Foreign entity resolved PureId");
+        Assert(!KeepersCouncilPolicy.TryResolvePureId(0UL, 101UL, 102UL, 103UL, out _), "Zero entity resolved PureId");
+
+        // Health offset validation
+        Assert(KeepersCouncilPolicy.ValidateHealthOffsets(0x10, 0x40), "Verified health offsets rejected");
+        Assert(!KeepersCouncilPolicy.ValidateHealthOffsets(0x14, 0x40), "Bad health amount offset accepted");
+
+        // Tracker lifecycle, ephemeral save protection, and victory transition
+        var tracker = new KeepersCouncilTracker();
+        Assert(!tracker.HasActiveEntities, "Fresh tracker must have no active entities");
+        tracker.Start(101UL, 102UL, 103UL, 104UL);
+        Assert(tracker.State == KeepersCouncilState.Active, "Tracker did not enter Active");
+        Assert(tracker.IsEphemeralEntity(101UL) && tracker.IsEphemeralEntity(102UL) &&
+               tracker.IsEphemeralEntity(103UL) && tracker.IsEphemeralEntity(104UL),
+            "All 4 runtime entities must be marked ephemeral");
+        Assert(!tracker.IsEphemeralEntity(200UL) && !tracker.IsEphemeralEntity(0UL),
+            "Non-council entity marked ephemeral");
+
+        // Partial defeat keeps Active
+        bool finished = tracker.Update(id => id == 101UL ? (false, 0, 500) : (true, 250, 500), 2);
+        Assert(!finished && tracker.State == KeepersCouncilState.Active && tracker.CoordinatorPhase == 2,
+            "Partial defeat should stay Active at phase 2");
+
+        // Full defeat triggers Victory and clears coordinator ID
+        finished = tracker.Update(_ => (false, 0, 500), 2);
+        Assert(finished && tracker.State == KeepersCouncilState.Victory && tracker.CoordinatorRaw == 0UL,
+            "All dead should trigger Victory and clear CoordinatorRaw");
+
+        tracker.Reset();
+        Assert(tracker.State == KeepersCouncilState.Idle && !tracker.HasActiveEntities,
+            "Reset must clear state and ephemeral entities");
+
+        // Duplicate Keeper entity IDs must be rejected
+        bool threw = false;
+        try { tracker.Start(101UL, 101UL, 103UL, 104UL); }
+        catch (ArgumentException) { threw = true; }
+        Assert(threw, "Duplicate Keeper entity IDs must throw");
     }
 
     private static void Run(string name, Action test)

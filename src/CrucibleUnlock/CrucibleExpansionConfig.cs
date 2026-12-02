@@ -6,7 +6,7 @@ namespace CrucibleUnlock
         public bool EnableHiddenBoons { get; set; } = true;
         public bool EnableSkipFloorBoons { get; set; } = true;
         public bool EnableFifthTrial { get; set; } = true;
-        public bool EnableKeepersCoordinator { get; set; } = false;
+        public bool EnableKeepersCoordinator { get; set; } = true;
         public bool EnableBountyElitesExpansion { get; set; } = false;
 
         public CrucibleExpansionConfig Clone() => new CrucibleExpansionConfig

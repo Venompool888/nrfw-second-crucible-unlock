@@ -27,6 +27,9 @@ var hooks = new[]
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonHordePlaylistRuleDirector", "OnWaveSpawnCleared", "Void", new[] { Q + "Frame", Q + "EntityRef", "System.Int32", Q + "QBoolean" }, "FifthTrialEntry", "AfterHordeWaveCleared", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirectorStrategyData", "IsBossAlreadyDefeated", "System.Boolean", new[] { Q + "Frame" }, "FifthTrialEntry", "AfterIsBossAlreadyDefeated", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirector", "ActivateWaveBasedBoss", "Void", new[] { Q + "Frame", Q + "BossBattleDirectorStrategyData" }, "FifthTrialEntry", "AfterActivateWaveBasedBoss", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "EndOfFrameSystem", "Update", "Void", new[] { Q + "Frame" }, "KeepersCouncilRuntime", "AfterEndOfFrame", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "AttachmentAPI+NpcData", "GetNpcInstanceData", Q + "NpcInstanceData", new[] { Q + "Frame", Q + "EntityRef" }, "KeepersCouncilRuntime", "AfterGetNpcInstanceData", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "GameSaveData", "StoreEntitySaveData", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "AssetGuid" }, "KeepersCouncilRuntime", "BeforeStoreEntitySaveData", true),
 };
 
 using var pluginFile = File.OpenRead(pluginPath);
@@ -123,6 +126,8 @@ using (var qPe = new PEReader(qFile))
     RequireMethod(qr, Q + "BoonData", "set_Weight");
     RequireMethod(qr, Q + "BoonData", "GetSelectionWeight");
     RequireMethod(qr, Q + "AiCoordinatorSystem", "UpdateKeepers");
+    RequireMethod(qr, Q + "AiCoordinatorSystem", "CreateAiCoordinator");
+    RequireMethod(qr, Q + "NpcInstanceData", "SetPureIdInternal");
     foreach (string prop in new[]
     {
         "KeeperSwordShield1", "KeeperSwordShield2", "KeeperGreatSword",

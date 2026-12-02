@@ -11,6 +11,7 @@
     <Compile Include="..\..\src\CrucibleUnlock\HiddenBoonPolicy.cs" Link="HiddenBoonPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\FifthTrialPolicy.cs" Link="FifthTrialPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\KeepersCoordinatorPolicy.cs" Link="KeepersCoordinatorPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\KeepersCouncilPolicy.cs" Link="KeepersCouncilPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\RitualViewPolicy.cs" Link="RitualViewPolicy.cs" />

@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0-t050.1", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0-t072.1", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -119,14 +119,14 @@ namespace CrucibleUnlock
                 "启用安全跳层/直达试炼回声", "恢复 5 条经边界核查的 SkipRooms 回声权重（不含无边界 SetNextRoom 回声）；重启生效");
             _enableFifthTrial = category.CreateEntry("enable_fifth_trial", true,
                 "解锁第五试炼 BossHorde（7-Boss 车轮战）", "运行期解锁第五尊雕像并启用 BossHorde 波次诊断与可重复游玩保护；重启生效");
-            _enableKeepersCoordinator = category.CreateEntry("enable_keepers_coordinator", false,
-                "[考古/占位] 守誓者 3-Boss 协同器注册 (Keepers)", "[考古/占位] 仅动态注册 KeepersBossAiCoordinatorData (BossBattleType=110) 并核验依赖，当前尚未接入实际遭遇战；重启生效");
+            _enableKeepersCoordinator = category.CreateEntry("enable_keepers_coordinator", true,
+                "守誓者三人议会协同 Boss 战 (Keepers, BossBattleType=110)", "动态注册 KeepersBossAiCoordinatorData 并支持从 F2 总控台召唤 3-Boss 协同遭遇战（仅单机离线挖掘模式生效）；重启生效");
             _enableBountyElitesExpansion = category.CreateEntry("enable_bounty_elites_expansion", false,
                 "[考古/占位] 冥使/血红悬赏精英元数据核验", "[考古/占位] 仅核验冥使 (ReaperHammer) 与血红 (TheRedKnife) QDB 资产完整性，当前尚未注入刷怪表；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.11.0-t050.1 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.11.0-t072.1 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
