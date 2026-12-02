@@ -25,13 +25,14 @@ internal static class Program
         TestGreatshieldActionTimelines();
         TestHookContracts();
         TestBucklerCatalogSpecs();
+        TestBucklerStorageRegistrationPolicy();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.0-t047.1", "plugin version matches 0.1.0-t047.1");
+        Check(ArsenalCatalog.Version == "0.1.0-t087.3", "plugin version matches 0.1.0-t087.3");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
@@ -316,7 +317,7 @@ internal static class Program
     {
         Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hook contracts declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
-        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 12, "12 buckler/boomerang Harmony hook contracts declared");
+        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 13, "13 buckler/boomerang Harmony hook contracts declared (12 + GetProjectileData guard)");
     }
 
     private static void TestBucklerCatalogSpecs()
@@ -370,5 +371,36 @@ internal static class Program
             }
         }
         Check(seenKeys.Count == expected.Count, "all 3 expected shield action fixes checked");
+    }
+
+    // T-087 Round 3 (excavation crash 2026-12-02 22:23): the clone was only in DynamicAssetDB, native
+    // InstantiationAPI.Create resolved it through InstanceDataStorageSystem and threw every tick.
+    private static void TestBucklerStorageRegistrationPolicy()
+    {
+        Check(ArsenalBucklerCatalog.ThrowAxeViewDataGuid == 972739289946953892L, "throwAxe view data GUID (clone keeps the shipped view)");
+
+        // Registration decision: never register before the native static export ran; never Add twice (native insert throws).
+        Check(ArsenalBucklerPolicy.DecideRegistration(false, false) == BucklerRegistrationAction.Fail, "no static export -> Fail (fail closed)");
+        Check(ArsenalBucklerPolicy.DecideRegistration(false, true) == BucklerRegistrationAction.Fail, "no static export even if clone present -> Fail");
+        Check(ArsenalBucklerPolicy.DecideRegistration(true, false) == BucklerRegistrationAction.Add, "exported, clone missing -> Add");
+        Check(ArsenalBucklerPolicy.DecideRegistration(true, true) == BucklerRegistrationAction.Reuse, "exported, clone present -> Reuse (no duplicate Add)");
+
+        // 1-based EntityDataRef indices.
+        Check(!ArsenalBucklerPolicy.IsValidStorageIndex(0, 5), "index 0 is the default ref, invalid");
+        Check(ArsenalBucklerPolicy.IsValidStorageIndex(1, 5) && ArsenalBucklerPolicy.IsValidStorageIndex(5, 5), "indices 1..Count valid");
+        Check(!ArsenalBucklerPolicy.IsValidStorageIndex(6, 5) && !ArsenalBucklerPolicy.IsValidStorageIndex(1, 0), "index past Count or empty list invalid");
+
+        // GetProjectileData guard: only substitute when the clone is not usable.
+        Check(!ArsenalBucklerPolicy.NeedsFallback(true, true), "registered clone -> keep native result");
+        Check(ArsenalBucklerPolicy.NeedsFallback(false, true), "unregistered storage -> fallback to shipped template");
+        Check(ArsenalBucklerPolicy.NeedsFallback(true, false), "null native result -> fallback");
+        Check(ArsenalBucklerPolicy.ReadinessLabel(true) == "SIM READY" && ArsenalBucklerPolicy.ReadinessLabel(false) == "DEGRADED",
+            "log labels the maintainer checks after a playtest");
+
+        // The guard hook must be declared with the exact native signature.
+        Check(ArsenalBucklerCatalog.BucklerHooks.Any(h => h.Type == "Il2CppQuantum.ActionData" && h.Method == "GetProjectileData" &&
+                                                          h.Return == "Il2CppQuantum.ProjectileData" && h.Args.Length == 3 &&
+                                                          h.Args[2] == "Il2CppQuantum.ActionProjectileEvent"),
+            "GetProjectileData guard hook contract declared");
     }
 }

@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../../src/Arsenal/ArsenalCatalog.cs" Link="ArsenalCatalog.cs" />
     <Compile Include="../../src/Arsenal/ArsenalBucklerCatalog.cs" Link="ArsenalBucklerCatalog.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalBucklerPolicy.cs" Link="ArsenalBucklerPolicy.cs" />
     <Compile Include="../../src/Arsenal/ArsenalPolicy.cs" Link="ArsenalPolicy.cs" />
     <None Include="stripped_guids_22928553.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

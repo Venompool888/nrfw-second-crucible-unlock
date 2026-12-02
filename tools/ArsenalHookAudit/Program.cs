@@ -55,6 +55,11 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "ProjectileComponent", "Velocity", "Il2CppPhoton.Deterministic.FPVector3", 0xB0),
     (Q + "TransformComponent", "RawPosition", "Il2CppPhoton.Deterministic.FPVector3", 0x08),
     (Q + "AssetRefProjectileData", "Id", Guid, 0x00),
+
+    // T-087 Round 3: native EntityData storage registration
+    (Q + "EntityDataRef", "m_index", "System.Int32", 0x00),
+    (Q + "EntityDataId", "InternalId", "System.Int64", 0x00),
+    (Q + "AssetRefEntityViewData", "Id", Guid, 0x00),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -161,7 +166,7 @@ foreach (string asm in assemblies)
     }
 }
 
-// 1. Audit all 7 Harmony hooks + 12 buckler/boomerang Harmony hooks
+// 1. Audit all 7 Harmony hooks + 13 buckler/boomerang Harmony hooks
 Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hooks in ArsenalPolicy.Hooks");
 foreach (var h in ArsenalPolicy.Hooks)
 {
@@ -169,7 +174,7 @@ foreach (var h in ArsenalPolicy.Hooks)
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
 }
 
-Check(ArsenalBucklerCatalog.BucklerHooks.Length == 12, "12 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
+Check(ArsenalBucklerCatalog.BucklerHooks.Length == 13, "13 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
 foreach (var h in ArsenalBucklerCatalog.BucklerHooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -298,6 +303,18 @@ RequireCall("Il2CppMoon.Forsaken.HeroShieldView", "get_Shield", "UnityEngine.Gam
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_IsReleased", "System.Boolean", false);
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_PhysicalModel", "UnityEngine.GameObject", false);
 
+// T-087 Round 3: register the clone in InstanceDataStorageSystem (OnInit postfix) + GetProjectileData guard
+string storageOfEntityData = Q + "InstanceDataStorageSystem+Storage`1<" + Q + "EntityData>";
+RequireCall(Q + "InstanceDataStorageSystem", "Add", Q + "EntityDataRef", false, Q + "EntityData");
+RequireCall(Q + "InstanceDataStorageSystem", "Resolve", Q + "EntityDataRef", false, Q + "EntityDataId");
+RequireCall(Q + "InstanceDataStorageSystem", "get_m_storageEntityData", storageOfEntityData, false);
+RequireCall(Q + "InstanceDataStorageSystem+Storage`1", "get_m_lookup", Collections + "Dictionary`2<System.Int64,System.Int32>", false);
+RequireCall(Q + "InstanceDataStorageSystem+Storage`1", "get_m_storage", Collections + "List`1<!0>", false);
+RequireCall(Q + "EntityDataRef", "Get", Q + "EntityData", false, Frame);
+RequireCall(Q + "EntityDataWithViewData", "get_ViewData", Q + "AssetRefEntityViewData", false);
+RequireCall(Q + "ActionProjectileEvent", "get_OverrideProjectile", Q + "AssetRefProjectileData", false);
+RequireCall(Q + "ActionData", "GetProjectileData", Q + "ProjectileData", false, Frame, Entity, Q + "ActionProjectileEvent");
+
 // 5. Audit compiled plugin PE metadata (read-only)
 Check(File.Exists(pluginDll), "built plugin DLL exists: " + Path.GetFileName(pluginDll));
 if (File.Exists(pluginDll))
@@ -378,12 +395,17 @@ if (File.Exists(pluginDll))
     int scannedInterop = 0;
     var foundStubs = new List<string>();
     var unresolvedInterop = new List<string>();
+    var referencedCalls = new HashSet<string>(StringComparer.Ordinal);
     foreach (var mrh in pr.MemberReferences)
     {
         var mr = pr.GetMemberReference(mrh);
         if (mr.GetKind() != MemberReferenceKind.Method) continue;
         string targetType = ResolveMemberParent(pr, p, mr.Parent, out string scopeAsm, out bool isGenericParent);
         if (targetType == null || scopeAsm == null) continue;
+        {
+            var rs = mr.DecodeMethodSignature(p, null);
+            referencedCalls.Add($"{targetType}.{pr.GetString(mr.Name)}({string.Join(",", rs.ParameterTypes)})");
+        }
         if (!scopeAsm.StartsWith("UnityEngine", StringComparison.Ordinal) &&
             !scopeAsm.StartsWith("Unity.", StringComparison.Ordinal) &&
             !scopeAsm.StartsWith("Il2Cpp", StringComparison.Ordinal))
@@ -416,6 +438,17 @@ if (File.Exists(pluginDll))
             bannedGenerics.Add($"{parent}.{callee}<{string.Join(",", typeArgs)}>");
         }
     }
+
+    // T-087 Round 3 regression gate: the 2026-12-02 crash was a DynamicAssetDB-only clone that never
+    // reached InstanceDataStorage. The built plugin must contain the native registration and the
+    // Resolve readback, not only f.AddAsset.
+    foreach (string needed in new[]
+    {
+        Q + "InstanceDataStorageSystem.Add(" + Q + "EntityData)",
+        Q + "InstanceDataStorageSystem.Resolve(" + Q + "EntityDataId)",
+        Q + "EntityDataRef.Get(" + Frame + ")",
+    })
+        Check(referencedCalls.Contains(needed), "plugin IL calls " + needed);
 
     Check(scannedInterop >= 40, $"IL unstripping-stub scan checked {scannedInterop} Unity/IL2CPP methods");
     Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved" +
