@@ -142,6 +142,9 @@ untimed trailer
     $storm = @(
         Header $dig 0
         foreach ($ms in 100,200,300,400,500,600,1100) { "$(Stamp $ms)|E|42||catching exception at UpdateActionLayerAction Quantum.LookupException: ID -$ms"; '   at stack only' }
+        foreach ($suffix in '000D','0049','007B','002B','005D','0053','0017','0021') {
+            "$(Stamp 2000)|E|42||Loading Quantum View for [F782DACE9D90$suffix] did not succeed. Status: Failed"
+        }
         "$(Stamp 1200)|X|42||other error"
         "$(Stamp 4000)|E|42||Unstable environment, too many exceptions, terminating build."
     ) -join "`n"
@@ -180,6 +183,7 @@ untimed trailer
     Assert ($u.archivePath -eq (Join-Path $state "unity-logs/$($digRun.id).log") -and [IO.File]::ReadAllText($u.archivePath) -ceq $storm) 'archive matching previous log byte-for-byte before rotation'
     Assert ($pubRun.unity.status -eq 'unity log unavailable (overwritten)' -and -not $pubRun.unity.archivePath) 'neither overlapping foreign root nor non-overlapping same root is archived'
     Assert ($u.stats.errorCount -eq 9 -and $u.stats.peakPerSecond -eq 6 -and $u.stats.longestRunSeconds -eq 2) 'count only E/X headers; gaps break consecutive seconds'
+    Assert ($u.stats.knownSyntheticViewLoadFailures -eq 8) 'T-114: count the synthetic failures separately without extending the storm'
     $g = $u.stats.groups[0]
     Assert ($u.stats.groups.Count -eq 1 -and $g.method -ceq 'UpdateActionLayerAction' -and $g.exception -ceq 'Quantum.LookupException' -and $g.message -ceq 'ID -#' -and $g.count -eq 7) 'group by method, exception and number-normalized message'
     Assert (([datetime]$g.firstUtc).ToUniversalTime() -eq $clock.AddMilliseconds(100) -and ([datetime]$g.lastUtc).ToUniversalTime() -eq $clock.AddMilliseconds(1100)) 'retain first and last group timestamps'
@@ -234,10 +238,19 @@ untimed trailer
     $text = Get-Content -LiteralPath (& $report -Id $digRun.id -OutDir $out) -Raw
     Assert ($text.Contains('游戏活动：是') -and $text.Contains('世界进入证据：未确认') -and $text.Contains('DemoCore 1.2.3 (version only): OK') -and $text.Contains("datastore=$save") -and $text.Contains('| T-067 |  |  |  |')) 'report covers legacy versions, excavation state and real checker ticket rows'
 
-    foreach ($field in '## Unity 日志与退出原因', '退出类型：看门狗异常风暴', '错误/异常：9 行', 'MelonLoader：0', 'Unity E/X：9', 'UpdateActionLayerAction', 'Quantum.LookupException', 'ID -#', $u.archivePath) {
+    foreach ($field in '## Unity 日志与退出原因', '退出类型：看门狗异常风暴', '错误/异常：9 行', 'MelonLoader：0', 'Unity E/X：9', '已知无害的合成资产视图加载失败：8', 'UpdateActionLayerAction', 'Quantum.LookupException', 'ID -#', $u.archivePath) {
         Assert ($text.Contains($field)) "rotated crash report contains $field"
     }
     . (Join-Path $tools 'NrfwPlaytest.Unity.ps1')
+    $nearMisses = @(
+        'Loading Quantum View for [F782DACE9D910021] did not succeed. Status: Failed'
+        'Loading Quantum View for [F782DACE9D900021] did not succeed. Status: None'
+        'Loading Quantum View for [F782DACE9D90021] did not succeed. Status: Failed'
+        'Loading Quantum View for [F782DACE9D900021] did not succeed. Status: Failed (other error)'
+    )
+    Put $prev (($nearMisses | ForEach-Object { "$(Stamp 0)|E|42||$_" }) -join "`n")
+    $nearStats = Read-NrfwUnityStats $prev
+    Assert ($nearStats.errorCount -eq 4 -and $nearStats.knownSyntheticViewLoadFailures -eq 0) 'other GUIDs, statuses and message shapes remain errors'
     $ranked = @(foreach ($i in 1..7) {
         foreach ($j in 1..($i + 1)) { "$(Stamp $j)|X|19||catching exception at Method$i Demo.Exception: code $j" }
     }) -join "`n"
