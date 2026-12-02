@@ -13,13 +13,7 @@
 
 ## 待做（0）
 
-## 进行中（3）
-
-| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 分支 |
-|---|---|---|---|---|---|---|
-| [T-069](T-069.md) | [#107](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/107) | task | P1 | workflow | 两条线完全独立 + 流程规则重建 + AI 协作框架（AGENTS） | `t/T-069-two-line-process` |
-| [T-071](T-071.md) | [#109](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/109) | task | P1 | workflow | 试玩后自动核对日志：游戏关闭后发现新会话、核对待验证工单、出报告、通知维护者 | `t/T-071-playtest-scan` |
-| [T-068](T-068.md) | [#104](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/104) | feature | P1 | workflow / excavation | 挖掘模式：挖掘副本整体离线、使用独立存档，不满足条件时叠加插件全部停用 | `x/T-068-excavation-mode` |
+## 进行中（0）
 
 ## 测试中（0）
 
@@ -29,10 +23,13 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（31）
+## 已合入（34）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-068](T-068.md) | [#104](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/104) | feature | P1 | workflow / excavation | 挖掘模式：挖掘副本整体离线、使用独立存档，不满足条件时叠加插件全部停用 | PR #110 · `3aa84ca`（工具，main）；PR #113 · `ab27e2a`（插件，excavation） |
+| [T-069](T-069.md) | [#107](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/107) | task | P1 | workflow | 两条线完全独立 + 流程规则重建 + AI 协作框架（AGENTS） | PR #112 · `bf8f6df` |
+| [T-071](T-071.md) | [#109](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/109) | task | P1 | workflow | 试玩后自动核对日志：游戏关闭后发现新会话、核对待验证工单、出报告、通知维护者 | PR #114 · `8329239` |
 | [T-070](T-070.md) | [#108](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/108) | feature | P2 | crucible | 游戏内版本角标：公开线常驻显示「NRFW 公开版 版本 · 提交」（Crucible Unlock 0.11.5，待试玩验证） | PR #111 · `0b48db3` |
 | [T-066](T-066.md) | [#102](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/102) | task | P1 | workflow | 统一安装流水线：两份游戏各装一条线、整套安装、状态文件、并发保护、一条命令看两边装的是什么（安装工具，待试玩验证） | PR #106 · `d64df44` |
 | [T-067](T-067.md) | [#103](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/103) | task | P1 | workflow | 构建标识统一：全部插件启动横幅打印线／分支／提交／脏标记；混装告警；修 playtest-ticket-check（Crucible Unlock 0.11.4 / Necromancy 0.26.6 / Bowgun Audio Sync 0.3.4，待试玩验证） | PR #105 · `56cbcd2` |
