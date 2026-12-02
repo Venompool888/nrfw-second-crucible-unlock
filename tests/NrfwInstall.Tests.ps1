@@ -87,13 +87,38 @@ try {
     $commit = FixtureGit $repo @('rev-parse', '--short', 'main')
     $digCommit = FixtureGit $repo @('rev-parse', '--short', 'excavation')
     [IO.Directory]::CreateDirectory($tools) | Out-Null
-    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/NrfwTicketSnapshot.ps1", "$sourceTools/nrfw-*.ps1" -Destination $tools
+    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/NrfwTicketSnapshot.ps1", "$sourceTools/NrfwEnv.ps1", "$sourceTools/nrfw-install.ps1", "$sourceTools/nrfw-status.ps1", "$sourceTools/nrfw-excavation-copy.ps1" -Destination $tools
+    . "$tools/NrfwEnv.ps1"
+    $shortPath = Get-NrfwShortPath
+    $gitDir = Split-Path -Parent (Get-Command git -CommandType Application | Select-Object -First 1).Source
+    Assert ($shortPath.Length -lt 2000 -and ($shortPath -split [IO.Path]::PathSeparator) -contains $gitDir) 'short build PATH has ample cmd.exe headroom and contains git'
     foreach ($line in 'public', 'excavation') {
         Put "$tools/ticket-snapshots/$line.json" (@{ schemaVersion=1; line=$line; updatedUtc='2026-12-02T00:00:00Z'; tickets=@() } | ConvertTo-Json)
     }
     . "$tools/NrfwInstall.Common.ps1"
     . "$tools/NrfwInstall.Transaction.ps1"
     . "$tools/NrfwInstall.Status.ps1"
+    # Resolve this dotnet shim before shortening PATH. Inspect the actual child environment.
+    $probe = Join-Path $root 'build probe'
+    Put "$probe/src/Probe.csproj" '<Project />'
+    Put "$probe/src/bin/Release/Probe.dll" 'fixture output'
+    Put "$probe/shim/dotnet.cmd" "@set PATH>child-path.txt`r`n@set DOTNET_ADD_GLOBAL_TOOLS_TO_PATH>child-tools.txt`r`n@if exist fail-build exit /b 1`r`n@exit /b 0"
+    $callerPath = $env:PATH
+    $callerTools = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
+    try {
+        $env:PATH = (Join-Path $probe shim) + ';' + $callerPath
+        $probePath = $env:PATH
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'true'
+        Build-NrfwPlugins $probe | Out-Null
+        Assert ((Get-Content "$probe/child-path.txt") -contains "PATH=$shortPath" -and (Get-Content "$probe/child-tools.txt") -eq 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false') 'build child receives only short PATH and disables global tools'
+        Assert ($env:PATH -ceq $probePath -and $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH -ceq 'true') 'successful build restores caller environment'
+        Put "$probe/fail-build" ''
+        Reject { Build-NrfwPlugins $probe } 'Build failed'
+        Assert ($env:PATH -ceq $probePath -and $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH -ceq 'true') 'failed build restores caller environment'
+    } finally {
+        $env:PATH = $callerPath
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = $callerTools
+    }
     $cfg = @{
         public = @{ gameRoot = $public; backupRoot = "$root/backups/public" }
         excavation = @{ gameRoot = $excavation; backupRoot = "$root/backups/excavation" }
@@ -154,8 +179,11 @@ try {
     Fixture "$root/unknown/Unknown.dll" Unknown '' 't/T-021-test' '1.0.0' 'false' 'unknown'
     Assert ((Get-NrfwWorktree 't/T-021-test') -eq ($tree -replace '\\', '/')) 'resolve fixture linked worktree'
     Assert ((Get-NrfwSourceLine 't/T-021-test') -eq 'public' -and (Get-NrfwSourceLine 't/T-047-dig') -eq 'excavation' -and (Get-NrfwSourceLine 'x/example') -eq 'excavation' -and (Get-NrfwSourceLine 'combo/20261202-1') -eq 'public') 'infer explicit and ancestry-based lines'
-    $unknown = Get-NrfwManifest public 't/T-021-test' "$root/unknown"
-    Assert ($unknown.commit -eq 'unknown' -and ($unknown.tickets -join ',') -eq 'T-021,T-099') 'unknown identity stays unknown; sync merge tickets excluded'
+    Fixture "$root/empty/Empty.dll" Empty public main '1.0.0' 'false' ''
+    Reject { Get-NrfwManifest public main "$root/empty" } "Empty.dll.*GitCommit.*''.*PATH"
+    $ticketTip = FixtureGit $tree @('rev-parse', '--short', 'HEAD')
+    Fixture "$root/ticket/Ticket.dll" Ticket public 't/T-021-test' '1.0.0' 'false' $ticketTip
+    Assert (((Get-NrfwManifest public 't/T-021-test' "$root/ticket").tickets -join ',') -eq 'T-021,T-099') 'matching ticket build excludes sync merge tickets'
     Fixture "$root/older/Older.dll" Older '' 't/T-021-test' '1.0.0' 'false' $older
     Assert (((Get-NrfwManifest public 't/T-021-test' "$root/older").tickets -join ',') -eq 'T-021') 'artifacts omit later tickets'
     Fixture "$root/stale/Stale.dll" Stale '' 't/T-049-stale' '1.0.0' 'false' $older
@@ -164,10 +192,19 @@ try {
     Fixture "$root/gone/Gone.dll" Gone '' 't/T-021-gone' '1.0.0' 'false' $older
     $evidence = @(Get-NrfwManifest public 't/T-021-gone' "$root/gone" 3>&1)
     Assert ($evidence.Count -eq 2 -and $evidence[0].Message -match 'ref.*not found' -and ($evidence[1].tickets -join ',') -eq 'T-021') 'known artifact commit works even after source branch disappears'
+    # T-122: a build made from the source worktree just now must carry exactly the source tip.
+    & {
+        function Build-NrfwPlugins($Worktree) { Get-Item "$root/older/Older.dll" }
+        Reject { Get-NrfwManifest public 't/T-021-test' '' } "GitCommit.*$older.*PATH"
+    }
+    & {
+        function Build-NrfwPlugins($Worktree) { Get-Item "$root/ticket/Ticket.dll" }
+        Assert ((Get-NrfwManifest public 't/T-021-test' '').commit -like "$ticketTip*") 'fresh source build at the tip is accepted'
+    }
     & {
         function Build-NrfwPlugins($Worktree) {
             Put "$Worktree/src/changed-by-build.txt" 'dirty after build'
-            Get-Item "$root/unknown/Unknown.dll"
+            Get-Item "$root/ticket/Ticket.dll"
         }
         Put "$tree/backups/note.txt" 'local backup'
         Assert (-not @(Get-NrfwWorktreeChanges $tree).Count) 'untracked backups and tooling are not dirty'
@@ -297,6 +334,19 @@ Assert ($baselineText -match 'Extra NRFW DLLs:(?:[^\n]|\n    )*?NRFWEchoCombo\.d
     Assert ((Test-Path "$first/UserData/DemoCoreSettings.json") -and (Test-Path "$first/MelonLoader/Latest.log")) 'settings and logs backed up'
     Reject { & $install -Line public -ArtifactsDir "$root/second" -Session b -LinesConfig $config } 'session a.*public'
     Assert ((Read-NrfwState $public).current.session -eq 'a') 'rejected install changes nothing'
+    # Include the occupied slot's actual state bytes, not just its owner or timestamp.
+    function GameSnapshot {
+        $(foreach ($item in Get-ChildItem -LiteralPath $public -Force -Recurse | Sort-Object FullName) {
+            $item.FullName
+            if (-not $item.PSIsContainer) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($item.FullName)) }
+        }) -join "`n"
+    }
+    $beforeGame = GameSnapshot
+    $beforeBackups = @(Get-ChildItem -LiteralPath $cfg.public.backupRoot -Force).Name -join ';'
+    Copy-Item "$root/ticket/Ticket.dll" "$root/unknown" # One good DLL must not mask the unknown one.
+    Reject { & $install -Line public -ArtifactsDir "$root/unknown" -Session b -Force } 'GitCommit.*unknown.*PATH.*git'
+    Assert ((GameSnapshot) -ceq $beforeGame) 'unknown commit refusal preserves every game file, including state and slot'
+    Assert ((@(Get-ChildItem -LiteralPath $cfg.public.backupRoot -Force).Name -join ';') -ceq $beforeBackups) 'unknown commit refusal creates no backup'
     Put "$publicSave/29466/game.dat" 'public baseline'
     Put "$publicSave/preferences.dat" 'public settings'
     $sourceBefore = Get-ChildItem -LiteralPath $publicSave -Recurse -File -Force | Sort-Object FullName | Select-Object FullName, Length, LastWriteTimeUtc | ConvertTo-Json -Compress
