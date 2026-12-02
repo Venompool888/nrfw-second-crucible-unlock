@@ -305,6 +305,9 @@ namespace NRFWWeapons
             mods[stat] = entry;
         }
 
+        private static ActionData ResolveActionData(Frame f, long actionId) =>
+            f?.DynamicAssetDB?.FindAsset(MakeGuid(actionId))?.TryCast<ActionData>() ?? Asset<ActionData>(f, actionId);
+
         private static void ApplyActionOverrides(Frame f, ArmamentActionSelectionData selection, CustomWeaponSpec spec)
         {
             var map = selection.SelectionData ?? throw new InvalidOperationException("SelectionData missing on cloned ActionSelection");
@@ -314,8 +317,8 @@ namespace NRFWWeapons
                 for (int i = 0; i < ov.ActionGuids.Length; ++i)
                 {
                     long actionId = ov.ActionGuids[i];
-                    if (Asset<ActionData>(f, actionId) == null)
-                        throw new InvalidOperationException("missing native ActionData " + actionId + " for " + spec.Key);
+                    if (ResolveActionData(f, actionId) == null)
+                        throw new InvalidOperationException("missing ActionData " + actionId + " for " + spec.Key);
                     refs[i] = new AssetRefActionData { Id = MakeGuid(actionId) };
                 }
 
@@ -582,27 +585,30 @@ namespace NRFWWeapons
             }
         }
 
-        // Appends WeaponClass.Crossbow (30) to shipped Bow/Greatbow runes (excluding known mis-tagged shield runes) via Storage<RuneData>.
+        // Appends WeaponClass.Crossbow (30) to shipped Bow/Greatbow runes (excluding known mis-tagged shield runes) via Storage<RuneData>.m_lookup.
         private static void EnsureCrossbowRuneCompatibility(Frame f, InstanceDataStorageSystem storage)
         {
             try
             {
-                var runeStorage = storage?.m_storageRuneData;
-                if (runeStorage == null)
+                var lookup = storage?.m_storageRuneData?.m_lookup;
+                if (lookup == null)
                 {
-                    Write("crossbow rune compatibility SKIP: m_storageRuneData unavailable");
+                    Write("crossbow rune compatibility SKIP: m_storageRuneData.m_lookup unavailable");
                     return;
                 }
 
+                var runeIds = new List<long>(lookup.Count);
+                foreach (var kv in lookup)
+                    runeIds.Add(kv.Key);
+
                 int updated = 0;
                 int skippedShield = 0;
-                int total = runeStorage.Count;
-                for (int i = 0; i < total; ++i)
+                for (int i = 0; i < runeIds.Count; ++i)
                 {
-                    var runtimeRune = runeStorage.Get(i);
+                    long runeGuid = runeIds[i];
+                    var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
                     if (runtimeRune == null || runtimeRune.IsUtility) continue;
 
-                    long runeGuid = runtimeRune.Guid.Value;
                     long oldGuid = runtimeRune.OldData.Id.Value;
                     if (WeaponsPolicy.IsShieldMisTaggedRune(runeGuid) || WeaponsPolicy.IsShieldMisTaggedRune(oldGuid))
                     {
@@ -631,7 +637,7 @@ namespace NRFWWeapons
                     ++updated;
                 }
                 Write("crossbow rune compatibility: appended Crossbow(30) to " + updated +
-                      " Bow/Greatbow rune(s) (scanned=" + total + ", excludedShield=" + skippedShield + ")");
+                      " Bow/Greatbow rune(s) (scanned=" + runeIds.Count + ", excludedShield=" + skippedShield + ")");
             }
             catch (Exception e)
             {

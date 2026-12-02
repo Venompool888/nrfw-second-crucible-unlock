@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Il2Cpp;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Pooling;
@@ -21,6 +23,7 @@ namespace NRFWWeapons
         private static readonly HashSet<long> SupportingWrapperFailures = new();
         private static readonly HashSet<long> TemplateWaitLogged = new();
         private static readonly Dictionary<IntPtr, NunchakuViewWhipState> NunchakuWhipStates = new();
+        private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> EmbeddedIcons = new();
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
@@ -213,6 +216,7 @@ namespace NRFWWeapons
 
                 nameMsg = CloneWeaponNameMsg(templateWrapper, spec);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
+                TryApplyEmbeddedIcon(cloned, spec);
 
                 ctx.m_assetByGuid.Add(itemGuid, reg.Item);
                 ctx.m_loadedWrappers.Add(itemGuid, cloned);
@@ -562,6 +566,53 @@ namespace NRFWWeapons
             if (hand.TrailStart != null) hand.TrailStart.localPosition = rot * new Vector3(0f, 0.75f, 0f);
             if (hand.TrailEnd != null) hand.TrailEnd.localPosition = rot * new Vector3(0f, 1.21f, 0f);
             if (hand.HeatTrailEnd != null) hand.HeatTrailEnd.localPosition = rot * new Vector3(0f, 1.21f, 0f);
+        }
+
+        private static bool TryApplyEmbeddedIcon(WeaponStaticDataAsset wrapper, CustomWeaponSpec spec)
+        {
+            string resourceName = WeaponsPolicy.GetEmbeddedIconResourceName(spec);
+            if (wrapper == null || string.IsNullOrEmpty(resourceName)) return false;
+            var sprite = LoadEmbeddedIcon(spec.ItemGuid, resourceName, "weapon " + spec.Key);
+            if (sprite == null) return false;
+            wrapper.ItemIcon = sprite;
+            wrapper.ItemTexture = sprite;
+            return true;
+        }
+
+        private static Sprite LoadEmbeddedIcon(long cacheKey, string resourceName, string label)
+        {
+            if (string.IsNullOrEmpty(resourceName)) return null;
+            if (EmbeddedIcons.TryGetValue(cacheKey, out var cached))
+                return cached.Sprite;
+
+            Texture2D texture = null;
+            Sprite sprite = null;
+            try
+            {
+                using var stream = typeof(WeaponsMod).Assembly.GetManifestResourceStream(resourceName)
+                    ?? throw new FileNotFoundException("Embedded PNG not found: " + resourceName);
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                var bytes = ms.ToArray();
+
+                texture = new Texture2D(2, 2) { hideFlags = HideFlags.DontSave };
+                if (!ImageConversion.LoadImage(texture, new Il2CppStructArray<byte>(bytes), false))
+                    throw new InvalidOperationException("PNG decode failed");
+                sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100);
+                if (sprite == null) throw new InvalidOperationException("Sprite.Create returned null");
+                sprite.hideFlags = HideFlags.DontSave;
+                Write(label + " ICON loaded " + resourceName + " " + texture.width + "x" + texture.height);
+            }
+            catch (Exception e)
+            {
+                Write(label + " ICON fallback: " + e.GetType().Name + ": " + e.Message);
+                if (sprite != null) UnityObject.Destroy(sprite);
+                if (texture != null) UnityObject.Destroy(texture);
+                texture = null;
+                sprite = null;
+            }
+            EmbeddedIcons[cacheKey] = (texture, sprite);
+            return sprite;
         }
     }
 }

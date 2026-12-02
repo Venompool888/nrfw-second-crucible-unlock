@@ -242,6 +242,19 @@ internal static class Program
         Check(!WeaponsPolicy.IsNunchakuItemGuid(WeaponsPolicy.Weapons.Single(w => w.Key == "katana_odachi").ItemGuid),
             "IsNunchakuItemGuid excludes non-nunchaku weapon");
 
+        // 11. Embedded icon resource mapping (distinct icons for Nunchaku & Crossbow)
+        var iconNames = new HashSet<string>();
+        foreach (var w in WeaponsPolicy.Weapons)
+        {
+            string res = WeaponsPolicy.GetEmbeddedIconResourceName(w);
+            if (w.Family == WeaponFamily.Nunchaku || w.Family == WeaponFamily.Crossbow)
+                Check(!string.IsNullOrEmpty(res) && iconNames.Add(res),
+                    "distinct embedded icon mapped for " + w.Key + ": " + res);
+            else
+                Check(res == null, "Katana preserves template curved-sword icon: " + w.Key);
+        }
+        Check(iconNames.Count == 4, "4 distinct embedded PNG icons declared for Nunchaku + Crossbow");
+
         // 10. BuildGuard negative tests (using temp fake Steam tree)
         CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify("", null), "BuildGuard rejects empty mods path");
         string tempRoot = Path.Combine(Path.GetTempPath(), "nrfw-weapons-guard-" + Guid.NewGuid().ToString("N"));

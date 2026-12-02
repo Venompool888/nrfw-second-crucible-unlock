@@ -644,5 +644,10 @@ namespace NRFWWeapons
             double.IsNaN(degrees) || double.IsInfinity(degrees)
                 ? 0.0
                 : Math.Clamp(degrees, -NunchakuWhipMaxAngleDeg, NunchakuWhipMaxAngleDeg);
+
+        internal static string GetEmbeddedIconResourceName(CustomWeaponSpec spec) =>
+            spec != null && (spec.Family == WeaponFamily.Nunchaku || spec.Family == WeaponFamily.Crossbow)
+                ? "NRFWWeapons.Icons." + spec.Key + ".png"
+                : null;
     }
 }

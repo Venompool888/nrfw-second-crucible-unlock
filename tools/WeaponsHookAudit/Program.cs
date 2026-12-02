@@ -33,6 +33,7 @@ string[] assemblies =
     "Il2CppInterop.Runtime",
     "Il2Cppmscorlib",
     "UnityEngine.CoreModule",
+    "UnityEngine.ImageConversionModule",
 };
 
 foreach (string asm in assemblies)
@@ -201,8 +202,8 @@ var expectedCalls = new[]
     (Q + "ActionAndOverride", "New", Arrays + "Il2CppReferenceArray`1<" + Q + "ActionAndOverride>", true, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
     (Q + "BalanceConfigData", "get_Weapon", Q + "BalanceConfigData+WeaponConfig", false, Array.Empty<string>()),
     (Q + "BalanceConfigData+WeaponConfig", "get_CoreStatModifiers", Q + "WeaponTypeCoreStatsModifiers", false, Array.Empty<string>()),
-    (Q + "InstanceDataStorageSystem+Storage`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
-    (Q + "InstanceDataStorageSystem+Storage`1", "Get", "!0", false, new[] { "System.Int32" }),
+    (Q + "InstanceDataStorageSystem+Storage`1", "get_m_lookup", Collections + "Dictionary`2<System.Int64,System.Int32>", false, Array.Empty<string>()),
+    (Storage, "Resolve", Q + "RuneDataRef", false, new[] { Q + "RuneDataId" }),
     (Q + "WeaponStaticData", "set_BackstabClass", "Void", false, new[] { Q + "WeaponClass" }),
     (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
     (Q + "WeaponColliderData", "get_Colliders", Arrays + "Il2CppReferenceArray`1<" + Q + "WeaponColliderData+WeaponCollider>", false, Array.Empty<string>()),
@@ -228,7 +229,11 @@ var expectedCalls = new[]
     (Q + "SavesAPIReferenceExtensions", "GetName", "System.String", true, new[] { Q + "RuntimeCharacterReference", Frame }),
     ("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true, Array.Empty<string>()),
     ("Il2CppMoon.SerializableGuid", ".ctor", "Void", false, new[] { "System.UInt64", "System.UInt64" }),
+    ("UnityEngine.ImageConversion", "LoadImage", "System.Boolean", true, new[] { "UnityEngine.Texture2D", Arrays + "Il2CppStructArray`1<System.Byte>", "System.Boolean" }),
     ("Il2Cpp.HeroItemDataAsset", "set_PrefabRef", "Void", false, new[] { "Il2CppMoon.Pooling.PooledPrefabRef" }),
+    ("Il2Cpp.HeroItemDataAsset", "set_ItemNameMsg", "Void", false, new[] { "Il2CppMoon.Forsaken.LocalizedMessage" }),
+    ("Il2Cpp.HeroItemDataAsset", "set_ItemIcon", "Void", false, new[] { "UnityEngine.Sprite" }),
+    ("Il2Cpp.HeroItemDataAsset", "set_ItemTexture", "Void", false, new[] { "UnityEngine.Sprite" }),
     ("Il2Cpp.WeaponStaticDataAsset", "set_Moveset", "Void", false, new[] { "Il2Cpp.WeaponStaticDataAsset+MovesetLabel" }),
 };
 foreach (var (t, m, ret, st, par) in expectedCalls)
@@ -248,6 +253,16 @@ using (var ppe = new PEReader(ps))
     Check(!asmRefs.Contains("CrucibleUnlock"), "NRFWWeapons does not reference CrucibleUnlock");
     Check(!asmRefs.Contains("NRFWNecromancy"), "NRFWWeapons does not reference NRFWNecromancy");
     Check(asmRefs.Contains("0Harmony") && asmRefs.Contains("MelonLoader"), "NRFWWeapons references 0Harmony & MelonLoader");
+
+    var manifestResources = new HashSet<string>();
+    foreach (var mrh in pr.ManifestResources)
+        manifestResources.Add(pr.GetString(pr.GetManifestResource(mrh).Name));
+    foreach (var w in WeaponsPolicy.Weapons)
+    {
+        string iconRes = WeaponsPolicy.GetEmbeddedIconResourceName(w);
+        if (!string.IsNullOrEmpty(iconRes))
+            Check(manifestResources.Contains(iconRes), $"embedded icon resource present: {iconRes}");
+    }
 
     // Verify no un-audited [HarmonyPatch] custom attributes exist in the plugin
     int harmonyAttrCount = 0;
