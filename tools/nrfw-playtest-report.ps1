@@ -43,6 +43,17 @@ $mode = $record.excavationMode
 $checkTickets = [regex]::Matches($record.playtestTicketCheck, '(?m)^[ \t]+(T-\d{3}) \[(?:INCLUDED|PARTIAL|UNKNOWN)\] docs/tickets/') | ForEach-Object { $_.Groups[1].Value }
 $tickets = @($record.install.tickets + $checkTickets | Where-Object { $_ } | Sort-Object -Unique)
 $rows = if ($tickets.Count) { $tickets | ForEach-Object { "| $_ |  |  |  |" } } else { '|  |  |  |  |' }
+$unity = $record.unity
+$stats = $unity.stats
+$exit = $record.exit
+function Format-UtcStamp($Value) { ([datetimeoffset]$Value).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
+$groupRows = foreach ($g in $stats.groups) {
+    $cells = @($g.method, $g.exception, $g.message) -replace '\|', '\|'
+    "| $($cells -join ' | ') | $($g.count) | $(Format-UtcStamp $g.firstUtc) | $(Format-UtcStamp $g.lastUtc) |"
+}
+$eventRows = foreach ($event in $exit.events) {
+    "- $(Format-UtcStamp $event.timeUtc) 事件 1000：$($event.code) @ $($event.module)+$($event.offset)（$($event.type)）"
+}
 $fence = '```'
 $markdown = @"
 # 试玩报告：$date $($record.line)
@@ -67,11 +78,27 @@ $(if ($compared.Count) { $compared -join "`n" } else { '无插件记录' })
 
 ## 错误摘要
 
-错误/异常：$($record.errors.count) 行（最多摘录前 5 条）。
+错误/异常：$($record.errors.count + [int]$stats.errorCount) 行已记录（MelonLoader：$($record.errors.count)；Unity E/X：$($stats.errorCount ?? '未知')）。以下最多摘录 5 条 MelonLoader 日志。
 
 $fence
 $($record.errors.summaries -join "`n")
 $fence
+
+## Unity 日志与退出原因
+
+- 退出类型：$($exit.type ?? '未知')
+- 归档日志：$($unity.archivePath ?? $unity.status ?? '旧队列未记录')
+- E/X 峰值：$($stats.peakPerSecond ?? '未知') 行/秒；最长连续出现 E/X：$($stats.longestRunSeconds ?? '未知') 秒
+- 看门狗终止行（UTC）：$(if ($stats.watchdogUtc) { Format-UtcStamp $stats.watchdogUtc } else { '未记录' })
+- 正常退出标记：$(if ($stats.shutdownUtc) { "Unity Shutdown @ $(Format-UtcStamp $stats.shutdownUtc)" } elseif ($exit.loaderQuit) { 'MelonLoader application quit' } else { '未记录' })
+- Windows 应用事件：$(if ($eventRows) { '见下' } elseif ($exit.eventQuery -eq 'ok') { '窗口内无匹配事件' } else { '未能核实' })
+$($eventRows -join "`n")
+
+风暴分组（按次数，最多 5 组）：
+
+| 方法 | 异常类型 | 消息（数字已归一化） | 次数 | 首次 UTC | 末次 UTC |
+| --- | --- | --- | ---: | --- | --- |
+$(if ($groupRows) { $groupRows -join "`n" } elseif ($stats) { '| 无重复分组 | | | | | |' } else { '| 未知 | | | | | |' })
 
 ## 挖掘模式
 
