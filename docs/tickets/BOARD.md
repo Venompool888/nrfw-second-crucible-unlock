@@ -23,10 +23,11 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（39）
+## 已合入（40）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-065](T-065.md) | [#99](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/99) | bug | P2 | necromancy | 随从助战传送落点实体地面核验与深坑救援（Necromancy 0.27.1，待试玩验证） | PR #176 · `ab549f4` |
 | [T-092](T-092.md) | [#153](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/153) | task | P1 | workflow | 试玩扫描归档并分析 Player.log：异常风暴、看门狗退出与 Windows 崩溃事件分类（工具，待试玩验证） | PR #161 · `d52756d` |
 | [T-041](T-041.md) | [#74](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/74) | bug | P1 | third-trial | 修复第三试炼恢复敌人实战缺陷：双匕首 12 招 0 伤与动作级弹反视图缺失（Crucible Unlock 0.11.7；法杖部分由 T-077 替代，测试版 `0.11.0-t041.1` 已试玩双匕首，合入版待试玩验证） | PR #156 · `6d96d8b` |
 | [T-077](T-077.md) | [#125](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/125) | bug | P1 | third-trial | 第三试炼法杖审判者放法术卡死后闪退：完整恢复 10/10 招式与 5 个缺失原型法术（Crucible Unlock 0.11.6，测试版 `0.11.5-t077.4` 已试玩通过，合入版待试玩验证） | PR #150 · `8a0ed3d` |
