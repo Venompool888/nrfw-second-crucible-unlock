@@ -2,7 +2,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{32}$')][string]$Id,
-    [string]$OutDir
+    [string]$OutDir,
+    [string]$LinesConfig,
+    [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'NrfwInstall.Common.ps1')
@@ -19,12 +21,23 @@ if (-not $OutDir) {
     $OutDir = Join-Path $project.FullName 'doc/试玩报告'
 }
 $OutDir = Get-NrfwFullPath $OutDir
-if ($OutDir -eq $record.gameRoot -or (Test-NrfwUnderPath $OutDir $record.gameRoot)) { throw 'Report output must be outside the game directory.' }
+# Device prefixes and trailing spaces/dots can bypass ordinary Win32 path comparisons.
+if ($IsWindows -and ($OutDir -match '^[/\\]{2}[.?][/\\]' -or $OutDir -match '[ .](?=[/\\]|$)')) {
+    throw "Report output uses an ambiguous Windows path: $OutDir"
+}
+$lines = Read-NrfwLines (Get-NrfwConfigPath $LinesConfig) -Create
+Assert-NrfwStorageRoot $OutDir 'Report output' $lines -GameRootsOnly
+$save = $lines.excavation.dataStoreRoot
+if ($OutDir -eq $save -or (Test-NrfwUnderPath $OutDir $save)) { throw 'Report output must be outside excavation.dataStoreRoot.' }
+if ($OutDir -eq $record.gameRoot -or (Test-NrfwUnderPath $OutDir $record.gameRoot)) { throw 'Report output must be outside the recorded game directory.' }
+if ($record.line -cnotin 'public', 'excavation') { throw "Invalid queued session line: $($record.line)" }
 $start = ([datetime]$record.startUtc).ToUniversalTime()
 $end = ([datetime]$record.endUtc).ToUniversalTime()
 $date = $start.ToLocalTime().ToString('yyyy-MM-dd')
-$time = $start.ToLocalTime().ToString('HHmm')
-$path = Join-Path $OutDir "$date-$($record.line)-$time.md"
+$time = $start.ToLocalTime().ToString('HHmmss')
+$path = Join-Path $OutDir "$date-$($record.line)-$time-$($Id.Substring(0, 8).ToLowerInvariant()).md"
+Assert-NrfwNoPathLinks $path 'Report path'
+if (-not $Force -and (Test-Path -LiteralPath $path)) { throw "Report already exists: $path (use -Force to replace it)." }
 $compared = @(Compare-NrfwRun $record @{ current = $record.install; line = $record.line } | ForEach-Object { "- $($_.text)" })
 $mode = $record.excavationMode
 $checkTickets = [regex]::Matches($record.playtestTicketCheck, '(?m)^[ \t]+(T-\d{3}) \[(?:INCLUDED|PARTIAL|UNKNOWN)\] docs/tickets/') | ForEach-Object { $_.Groups[1].Value }
@@ -77,5 +90,5 @@ $fence
 $($rows -join "`n")
 "@
 [IO.Directory]::CreateDirectory($OutDir) | Out-Null
-Set-Content -LiteralPath $path -Value $markdown -Encoding UTF8
+Write-NrfwAtomicFile $path ([Text.Encoding]::UTF8.GetBytes($markdown + [Environment]::NewLine)) -NoClobber:(-not $Force)
 $path

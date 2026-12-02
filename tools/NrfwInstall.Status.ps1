@@ -1,25 +1,13 @@
-function Test-NrfwGameplay([string[]]$Lines) {
-    $patterns = @(
-        '\[Crucible_Unlock\]\s+\S+T\S+\s+\[(?:enemy-restoration|third-trial|fourth-trial)\]\s+(?:SIMULATION|VIEWS) READY\b',
-        '\[Crucible_Unlock\]\s+\S+T\S+\s+\[third-spawn\]\s+(?:REPLACED|RESULT)\b',
-        '\[necromancy\]\s+[\d:.]+\s+coop-sync\s+(?:session offline=|FP frame=|stuck-teleport held\b|DESYNC counter\b)',
-        '\[Bowgun_Audio_Sync\]\s+\[bowgun-repair\]\s+utc=\S+\s+HERO entity=',
-        '\[NRFW_World_Events_Director\]\s+\[world-events\]\s+new Quantum simulation detected\b'
-    )
-    foreach ($line in $Lines) {
-        if ($line -match ('^\[\d\d:\d\d:\d\d(?:\.\d+)?\]\s+(?:\[[^\]]+\]\s+)?(?:' + ($patterns -join '|') + ')')) { return $true }
-    }
-    return $false
-}
+. (Join-Path $PSScriptRoot 'NrfwGameplay.ps1')
 
-function Read-NrfwRun([IO.FileInfo]$File) {
-    $lines = @(Get-Content -LiteralPath $File.FullName -Encoding UTF8)
+function Read-NrfwRun([IO.FileInfo]$File, [string[]]$Lines = @(Get-Content -LiteralPath $File.FullName -Encoding UTF8), [Nullable[datetime]]$StartUtc) {
     $plugins = @{}
     $banners = @{}
+    $excavation = $null
     $clock = $null
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
-        if (-not $clock -and $line -match '^\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]') { $clock = [timespan]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
+        if ($null -eq $StartUtc -and -not $clock -and $line -match '^\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]') { $clock = [timespan]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
         if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -match '^\[[\d:.]+\]\s+by NRFW research\s*$' -and
             $line -match '^\[[\d:.]+\]\s+(?<name>.+?)\s+v(?<version>\S+)\s*$') {
             $plugins[$Matches.name] = @{ version = $Matches.version }
@@ -27,14 +15,22 @@ function Read-NrfwRun([IO.FileInfo]$File) {
         if ($line -match '\[nrfw-build\]\s+plugin=(?<name>.+?)\s+version=(?<version>\S+)\s+line=(?<line>\S+)\s+branch=(?<branch>\S+)\s+commit=(?<commit>\S+)\s+dirty=(?<dirty>true|false)\s+built=(?<built>\S+)') {
             $banners[$Matches.name] = @{ version = $Matches.version; commit = $Matches.commit; line = $Matches.line; branch = $Matches.branch; dirty = $Matches.dirty; built = $Matches.built }
         }
+        if ($line -match '\bEXCAVATION MODE state=') {
+            $excavation = if ($line -match '\bEXCAVATION MODE state=(?<state>\S+) offline=(?<offline>\S+) datastore=(?<datastore>.+?) gameRoot=(?<gameRoot>.+?) reason=.*$') {
+                @{ state = $Matches.state; offline = $Matches.offline; datastore = $Matches.datastore; gameRoot = $Matches.gameRoot }
+            }
+        }
     }
     foreach ($key in $banners.Keys) { $plugins[$key] = $banners[$key] }
-    $start = $File.LastWriteTime
-    if ($null -ne $clock) {
-        $start = $File.LastWriteTime.Date.Add($clock)
-        if ($start -gt $File.LastWriteTime.AddSeconds(1)) { $start = $start.AddDays(-1) }
+    if ($null -eq $StartUtc) {
+        $start = $File.LastWriteTime
+        if ($null -ne $clock) {
+            $start = $File.LastWriteTime.Date.Add($clock)
+            if ($start -gt $File.LastWriteTime.AddSeconds(1)) { $start = $start.AddDays(-1) }
+        }
+        $StartUtc = $start.ToUniversalTime()
     }
-    @{ path = $File.FullName; startUtc = $start.ToUniversalTime(); bytes = $File.Length; plugins = $plugins; gameplay = Test-NrfwGameplay $lines }
+    @{ path = $File.FullName; startUtc = $StartUtc; bytes = $File.Length; plugins = $plugins; gameplay = Test-NrfwGameplay $lines; excavation = $excavation }
 }
 
 function Compare-NrfwRun($Run, $State) {
@@ -85,10 +81,50 @@ function Set-NrfwPlaytested([string]$Game, [string]$Line, [string]$Log) {
     } finally { $lock.Dispose() }
 }
 
+function Test-NrfwReportedPath($Actual, [string]$Expected, [switch]$AllowChild) {
+    if ($Actual -isnot [string] -or -not [IO.Path]::IsPathFullyQualified($Actual)) { return $false }
+    try {
+        $path = Get-NrfwFullPath $Actual
+        $path -eq $Expected -or ($AllowChild -and (Test-NrfwUnderPath $path $Expected))
+    } catch { $false }
+}
+
+function Test-NrfwIsolationCsv([string]$Path, [string]$SaveRoot) {
+    if (-not [IO.File]::Exists($Path)) { return $false }
+    try {
+        $csv = [Microsoft.VisualBasic.FileIO.TextFieldParser]::new($Path, [Text.Encoding]::UTF8)
+        $csv.SetDelimiters(',')
+        $csv.TrimWhiteSpace = $false
+        if ($csv.ReadLine() -cne 'Path,Configuration,Override') { return $false }
+        $overrides = @{}
+        while (-not $csv.EndOfData) {
+            $fields = $csv.ReadFields()
+            if ($fields.Count -ne 3) { return $false }
+            if ($fields[1] -cin 'DataStorePath', 'ForceOfflineMode') {
+                if ($fields[0] -ne '' -or $overrides.ContainsKey($fields[1])) { return $false }
+                $overrides[$fields[1]] = $fields[2]
+            }
+        }
+        $overrides.ForceOfflineMode -eq 'true' -and (Test-NrfwReportedPath $overrides.DataStorePath $SaveRoot)
+    } catch { $false }
+    finally { if ($csv) { $csv.Dispose() } }
+}
+
+function Test-NrfwIsolationConfig([string]$Path, $Lines) {
+    if (-not [IO.File]::Exists($Path)) { return $false }
+    try {
+        $plugin = Read-NrfwJson $Path
+        $plugin.configVersion -eq 1 -and (Test-NrfwReportedPath $plugin.dataStoreRoot $Lines.excavation.dataStoreRoot) -and
+            (Test-NrfwReportedPath $plugin.expectedGameRoot $Lines.excavation.gameRoot) -and
+            (Test-NrfwReportedPath $plugin.originalGameRoot $Lines.public.gameRoot)
+    } catch { $false }
+}
+
 function Get-NrfwStatusColumn([string]$Line, $Lines) {
     $game = $Lines[$Line].gameRoot
     $state = Read-NrfwState $game
     $current = $state.current
+    $runs = @()
     $Line
     if ($state -and $state.line -ne $Line) { "WARNING: state belongs to $($state.line)" }
     if ($current) {
@@ -120,7 +156,26 @@ function Get-NrfwStatusColumn([string]$Line, $Lines) {
             if ($source -ne $copy) { "$copy vs public $source; out of sync; run -Refresh" }
             else { "$copy (up to date)" }
         }
-        "存档: 未隔离; Game build: $gameBuild"
+        $saveRoot = $Lines.excavation.dataStoreRoot
+        $markerPath = Join-Path $saveRoot $NrfwSeedMarker
+        $seedDate = if ([IO.File]::Exists($markerPath)) {
+            try {
+                $seed = Read-NrfwJson $markerPath
+                if ($seed.seededUtc) { ([datetime]$seed.seededUtc).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ssZ') }
+            } catch { }
+        }
+        $mode = $runs[0].excavation
+        $isolation = if (-not $seedDate -or -not (Test-NrfwIsolationCsv (Join-Path $game $NrfwOverride) $saveRoot)) { '未隔离' }
+        elseif ((Test-NrfwIsolationConfig (Join-Path $game $NrfwExcavationConfig) $Lines) -and
+            $mode.state -eq 'ready' -and $mode.offline -eq 'True' -and (Test-NrfwReportedPath $mode.gameRoot $game) -and
+            (Test-NrfwReportedPath $mode.datastore $saveRoot -AllowChild)) { '已隔离（csv+插件就绪）' }
+        else { '仅 csv（插件未就绪或缺失）' }
+        "存档: $isolation"
+        "DataStore: $saveRoot"
+        "种子日期: $($seedDate ?? '-')"
+        "Game build: $gameBuild"
+    } elseif ([IO.File]::Exists((Join-Path $game $NrfwOverride))) {
+        '存档: WARNING: 公开线目录有 config_overrides.csv'
     } else { '存档: Steam 默认' }
     if (-not $runs.Count) {
         foreach ($dll in $current.dlls) { "$($dll.name) $($dll.version): no post-install log" }

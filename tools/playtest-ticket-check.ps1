@@ -12,7 +12,8 @@
     - finds which plugins they changed, judging each plugin by its newest such merge;
     - checks whether that merge or its second parent is an ancestor of the plugin's [nrfw-build] commit;
     - for each plugin without a banner, checks the t<ticket> suffix or the X.Y.Z baseline instead.
-  A session with only startup lines cannot verify a ticket.
+  A session with only startup lines cannot verify a ticket. -Log accepts literal paths, including
+  commas. To check several paths, pass a PowerShell array (e.g. -Log @('first.log', 'second.log')).
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File tools/playtest-ticket-check.ps1 -Log <MelonLoader>\Logs\<session>.log
@@ -26,15 +27,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-# powershell -File passes "-Log a,b" as one string; accept comma-separated paths.
-$Log = @($Log | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().Trim('"').Trim("'") } | Where-Object { $_ } | ForEach-Object { Convert-Path -LiteralPath $_ })
+$Log = @($Log | ForEach-Object { Convert-Path -LiteralPath $_ })
 $repo = Split-Path -Parent $PSScriptRoot
-Set-Location $repo
+. (Join-Path $PSScriptRoot 'NrfwGameplay.ps1')
 
 function Invoke-Git([string[]]$GitArgs, [switch]$ExitCode) {
     $ErrorActionPreference = 'Continue'
     $PSNativeCommandUseErrorActionPreference = $false
-    $out = & git @GitArgs 2>&1
+    $out = & git -C $repo @GitArgs 2>&1
     $code = $LASTEXITCODE
     if ($ExitCode) { return $code }
     if ($code -eq 0) { $out | Where-Object { $_ -is [string] } }
@@ -46,7 +46,6 @@ function Read-LoadedPlugins([string]$Path) {
     $loaded = @{}
     $commits = @{}
     $start = ''
-    $enteredGame = $false
     for ($i = 0; $i -lt $lines.Count - 1; $i++) {
         if ($lines[$i + 1] -match '^\[[\d:.]+\]\s+by NRFW research\s*$' -and
             $lines[$i] -match '^\[[\d:.]+\]\s+(?<name>.+?)\s+v(?<ver>\S+)\s*$') {
@@ -60,12 +59,8 @@ function Read-LoadedPlugins([string]$Path) {
             $loaded[$name] = $Matches['version']
             $commits[$name] = $Matches['commit']
         }
-        # Initialization, hook-install and main-menu messages are not gameplay evidence.
-        if ($line -match '\[bowgun-repair\]\s+utc=\S+\s+HERO entity=|\[runtime-unlock\]\s+matched reads:|\[necromancy\]\s+[\d:.]+\s+(systems:|hook FIRST HIT |grant waiting:)|\[Unity\].*\b(?:loaded gameplay scene|gameplay scene loaded)\b') {
-            $enteredGame = $true
-        }
     }
-    return @{ Plugins = $loaded; Commits = $commits; Start = $start; EnteredGame = $enteredGame }
+    return @{ Plugins = $loaded; Commits = $commits; Start = $start; EnteredGame = Test-NrfwGameplay $lines }
 }
 
 # ---- 2. src directory -> plugin name (from MelonInfo on the selected ref) --------------------
@@ -206,9 +201,10 @@ foreach ($path in $Log) {
     $run = Read-LoadedPlugins $path
     Write-Output ''
     Write-Output ("=== Log: {0} (first line {1})" -f (Split-Path -Leaf $path), $run.Start)
-    if ($run.Plugins.Count -eq 0) { Write-Output '  No "<name> v<version> / by NRFW research" lines found.'; continue }
     foreach ($k in ($run.Plugins.Keys | Sort-Object)) { Write-Output ("  loaded: {0} v{1}" -f $k, $run.Plugins[$k]) }
-    if (-not $run.EnteredGame) { Write-Output '  未进入游戏，不能验证'; continue }
+    Write-Output $(if ($run.EnteredGame) { '  已进入游戏' } else { '  未进入游戏，不能验证' })
+    if ($run.Plugins.Count -eq 0) { Write-Output '  No "<name> v<version> / by NRFW research" lines found.'; continue }
+    if (-not $run.EnteredGame) { continue }
     Write-Output ''
 
     $rows = @()

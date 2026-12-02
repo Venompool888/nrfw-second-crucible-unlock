@@ -49,7 +49,7 @@ These build and verification commands do not install into a real game or launch 
 
 ## Local test installation
 
-Copy [`tools/nrfw-lines.example.json`](tools/nrfw-lines.example.json) to `%LOCALAPPDATA%\NRFW\nrfw-lines.json` (create the `NRFW` directory if needed) and set each `gameRoot` and `backupRoot` to an absolute path. This config is shared by all worktrees; `-LinesConfig` takes precedence over `NRFW_LINES_CONFIG`, which takes precedence over the default. Each `gameRoot` must be `<library>/steamapps/common/NoRestForTheWicked`; the loader's build guard looks two levels up for `steamapps/appmanifest_1371980.acf`. Use the original Steam library for `public` and a separate library outside the repository for `excavation` (~45 GB). Keep backup roots and the copy library root outside both games and the public `steamapps/common` tree.
+Copy [`tools/nrfw-lines.example.json`](tools/nrfw-lines.example.json) to `%LOCALAPPDATA%\NRFW\nrfw-lines.json` (create the `NRFW` directory if needed) and set each `gameRoot` and `backupRoot` to an absolute path. This config is shared by all worktrees; `-LinesConfig` takes precedence over `NRFW_LINES_CONFIG`, which takes precedence over the default. Each `gameRoot` must be `<library>/steamapps/common/NoRestForTheWicked`; the loader's build guard looks two levels up for `steamapps/appmanifest_1371980.acf`. Use the original Steam library for `public` and a separate library outside the repository for `excavation` (~45 GB). Keep backup roots outside LocalLow and both `steamapps/common` trees. Backup and excavation save paths must not pass through a junction or symlink.
 
 Close both games before running these commands. `-Create` requires an empty target and copies the game (including an existing MelonLoader installation) and Steam manifest. If the copy already exists in the required layout with its own manifest, verify that the configured excavation path is the copy and use `-Adopt` instead; it registers the copy in `NRFW-COPY.json` and the shared config without copying files. After a Steam update, `-Refresh` requires that marker, mirrors the game and manifest, and preserves the copy's Mods, UserData, MelonLoader, loader proxy, AppID, override CSV and shortcut. Status compares the two manifest build IDs.
 
@@ -59,7 +59,7 @@ Close both games before running these commands. `-Create` requires an empty targ
 ./tools/nrfw-excavation-copy.ps1 -Refresh  # after a Steam update
 ```
 
-Start public builds through Steam. For the excavation copy, keep Steam running and manually open `NRFW 挖掘版.lnk`; `-DesktopShortcut` on `-Create` also places it on the desktop. `-Adopt` leaves existing shortcuts and `steam_appid.txt` alone. **Both games share saves until T-068 lands.**
+Start public builds through Steam. For the excavation copy, keep Steam running and manually open `NRFW 挖掘版.lnk`; `-DesktopShortcut` on `-Create` also places it on the desktop. `-Adopt` leaves existing shortcuts and `steam_appid.txt` alone. Install excavation mode before playing the copy; an unconfigured copy can still use the public save.
 
 Install test builds only through the pipeline:
 
@@ -70,6 +70,10 @@ Install test builds only through the pipeline:
 ./tools/nrfw-status.ps1 -MarkPlaytested -Line public -Log 'X:/path/to/MelonLoader/Latest.log'
 ./tools/nrfw-install.ps1 -Rollback 'X:/path/to/backups/install-record' -Session '<你的会话标识>'
 ```
+
+The excavation save root defaults to `<copy library>/DataStore`, next to `steamapps`. To override it, set `excavation.dataStoreRoot` to an absolute path outside LocalLow, both game directories and both `steamapps/common` trees. Excavation installation requires `NRFW-COPY.json` pointing to the configured original, and `NRFWExcavationMode.dll` in the manifest unless you explicitly pass `-AllowNoModePlugin`. The first install copies the public DataStore read-only into staging, verifies every relative path and file size, and rechecks that both games are stopped before replacing any DLLs. A non-empty save root without `NRFW-SEEDED.json` is refused. The copy marker records the seeded root; changing the root requires `-ReseedNewRoot`. The two saves evolve independently and **never sync in either direction**. Later installs stage and verify `backupRoot/excavation-save-<time>` before publishing the backup. No hashes are used, and plugin rollback does not restore saves.
+
+The installer atomically writes `config_overrides.csv` and `UserData/NRFWExcavationMode.json` only in the excavation copy. Rollback restores or removes each file according to the backup record; older records without this information preserve existing files and warn. Public installs refuse either file in the target or a shared `config_overrides.csv` in LocalLow. Status reports isolation as ready only with a valid CSV, matching plugin JSON and a seed marker, plus a post-install log that confirms ready/offline for the copy and reports a datastore at or under the configured root. CSV-only status is not runtime confirmation.
 
 `-Source` selects the matching checked-out Git worktree. The installer builds its plugin projects under `src/` in Release and takes only their own DLLs from `bin/Release/`. The public set is `CrucibleUnlock.dll`, `NRFWBowgunAudioSync.dll` and `NRFWNecromancy.dll`; excavation also includes its branch-specific plugin projects. Set up the build references in the source worktree first. Alternatively, `-ArtifactsDir` supplies **the whole set** in a flat directory; `-Source` can be inferred if the DLLs agree on `GitBranch`. A resolvable artifact `GitCommit` takes precedence over a moved branch for ticket and ancestry checks. Tracked changes and untracked build inputs (including `src/` and project/MSBuild files) require `-AllowDirty`; untracked backups do not. Without `GitDirty`, a prebuilt DLL's dirty status may be unknown.
 
@@ -86,6 +90,6 @@ pwsh -NoProfile -File tools/nrfw-playtest-report.ps1 -Id '<队列 ID>'
 pwsh -NoProfile -File tools/nrfw-playtest-scan.ps1 -Ack '<队列 ID>' -Note '已核对'
 ```
 
-扫描复用双线安装配置（可用 `-LinesConfig` 覆盖），仅将当前安装之后的日志会话入队；某份游戏仍运行时，跳过它的最新会话。默认打印新入队会话，`-Json` 扫描后列出全部未处理记录。扫描不改游戏或存档，队列保存在 `%LOCALAPPDATA%\NRFW\playtest\`。
+扫描复用双线安装配置（可用 `-LinesConfig` 覆盖），仅将当前安装之后的日志会话入队。枚举日志前后任一次发现对应游戏在运行，就跳过它的 `Latest.log` 和最新归档。会话时间优先读日志开头的完整启动日期时间，否则读归档文件名；`Latest.log` 与归档前 40 行相同则保留归档，无法确定日期的单独 `Latest.log` 不入队。默认打印新入队会话，`-Json` 扫描后列出全部未处理记录。扫描不改游戏或存档，队列保存在 `%LOCALAPPDATA%\NRFW\playtest\`。
 
-报告默认写到仓库外的项目根 `doc/试玩报告/`，也可传 `-OutDir` 指定游戏目录之外的位置。报告中的离线工单检查不是验收结论；按[开发流程 §7a](docs/DEVELOPMENT-PROCESS.md#7a-试玩后核对待验证工单每次试玩都做2026-12-02-维护者要求) 核对证据、填写结论后再 `-Ack`。`-Ack` 只归档队列记录，不会关单或释放试玩槽。
+报告默认写到仓库外的项目根 `doc/试玩报告/`，也可传 `-OutDir`。输出必须在两条线的游戏根、`excavation.dataStoreRoot` 和 `%USERPROFILE%\AppData\LocalLow` 以外，且路径不可经过 junction/symlink；可用 `-LinesConfig` 覆盖默认双线配置。文件名为 `YYYY-MM-DD-<line>-HHmmss-<id8>.md`，只有 `-Force` 才会替换已有报告。报告中的离线工单检查不是验收结论；按[开发流程 §7a](docs/DEVELOPMENT-PROCESS.md#7a-试玩后核对待验证工单每次试玩都做2026-12-02-维护者要求) 核对证据、填写结论后再 `-Ack`。`-Ack` 只归档队列记录，不会关单或释放试玩槽。

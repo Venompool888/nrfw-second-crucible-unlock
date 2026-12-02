@@ -11,6 +11,65 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'NrfwInstall.Transaction.ps1')
 . (Join-Path $PSScriptRoot 'NrfwInstall.Status.ps1')
 
+function Get-NrfwPlaytestStart([IO.FileInfo]$File, [string[]]$Header) {
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $datePattern = '(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}/\d{1,2}/\d{4})'
+    $timePattern = '\d{1,2}:\d{2}:\d{2}(?:\.\d{1,7})?'
+    $startupPattern = '^\s*(?:\[(?<clock>' + $timePattern + ')\]\s*)?(?:\[MelonLoader(?:\.[^\]]+)?\]\s*)?' +
+        '(?:(?:MelonLoader\s+)?(?:Start(?:up)?(?: Time)?|Launch(?: Time)?|(?:Log )?started(?: at)?|Date(?:/Time)?)\s*:?\s*)?' +
+        '\[?(?<date>' + $datePattern + ')(?:[ T](?<time>' + $timePattern + '(?:\s?(?:Z|[+-]\d{2}:?\d{2}))?))?\]?(?=\s|$)'
+    foreach ($line in ($Header | Select-Object -First 12)) {
+        if ($line -notmatch $startupPattern) { continue }
+        $time = $Matches.time ?? $Matches.clock
+        $parsed = [datetimeoffset]::MinValue
+        if ($time -and [datetimeoffset]::TryParse("$($Matches.date) $time", $culture, 'AssumeLocal', [ref]$parsed)) {
+            return $parsed.UtcDateTime
+        }
+    }
+    # MelonLoader 0.7.3 does not print the date in its startup banner. Its archive name does.
+    $fallback = [datetime]::MinValue
+    if ($File.BaseName -match '^\d{2}-\d{1,2}-\d{1,2}_\d{1,2}-\d{1,2}-\d{1,2}$' -and
+        [datetime]::TryParseExact("20$($File.BaseName)", 'yyyy-M-d_H-m-s', $culture, 'AssumeLocal', [ref]$fallback)) {
+        return $fallback.ToUniversalTime()
+    }
+}
+
+function Get-NrfwCompletedPlaytest([string]$GameRoot) {
+    $before = Test-NrfwGameRunning $GameRoot
+    $files = @(Get-NrfwLoaderLogs $GameRoot)
+    $after = Test-NrfwGameRunning $GameRoot
+    $latestPath = Join-Path $GameRoot 'MelonLoader/Latest.log'
+    $latest = $files | Where-Object FullName -eq $latestPath
+    $archives = @($files | Where-Object FullName -ne $latestPath)
+    if ($before -or $after) {
+        # Get-NrfwLoaderLogs lists archives newest first. Do not read either active log.
+        $latest = $null
+        $archives = @($archives | Select-Object -Skip 1)
+    }
+    $archivedHeaders = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($file in ($archives + $latest)) {
+        if (-not $file) { continue }
+        $headLines = @(Get-Content -LiteralPath $file.FullName -Encoding UTF8 -TotalCount 40)
+        if (-not $headLines.Count) { continue }
+        $head = $headLines -join "`n"
+        if ($file.FullName -eq $latestPath) {
+            if ($archivedHeaders.Contains($head)) { continue }
+        } else { $null = $archivedHeaders.Add($head) }
+        $start = Get-NrfwPlaytestStart $file $headLines
+        # An unmatched Latest without a date cannot be reliably placed after the install.
+        if ($start) { @{ file = $file; startUtc = $start; header = $head } }
+    }
+}
+
+function Get-NrfwFirstPluginLine([string[]]$Lines) {
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        if ($Lines[$i] -match '\[nrfw-build\]\s+plugin=' -or
+            ($i + 1 -lt $Lines.Count -and $Lines[$i] -match '^\[[\d:.]+\]\s+.+?\s+v\S+\s*$' -and
+                $Lines[$i + 1] -match '^\[[\d:.]+\]\s+by\s+\S')) { return $Lines[$i] }
+    }
+    return ''
+}
+
 function Get-NrfwPlaytestDetails([string[]]$LogLines, [IO.FileInfo]$File) {
     $endUtc = $File.LastWriteTimeUtc
     if ($LogLines.Count -and $LogLines[-1] -match '^\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]') {
@@ -36,76 +95,93 @@ function Get-NrfwPlaytestDetails([string[]]$LogLines, [IO.FileInfo]$File) {
 function Invoke-NrfwPlaytestTicketCheck([string]$Log, [string]$Line) {
     $parameters = @{ Log = $Log; Offline = $true }
     if ($Line -eq 'excavation') { $parameters.Ref = 'excavation' }
-    Push-Location
     try { (& (Join-Path $PSScriptRoot 'playtest-ticket-check.ps1') @parameters) -join [Environment]::NewLine }
     catch { $_ | Out-String }
-    finally { Pop-Location }
 }
 
-$queueDir = Get-NrfwLocalPath 'playtest/queue'
-if ($Ack) {
-    $path = Join-Path $queueDir "$Ack.json"
-    if (-not [IO.File]::Exists($path)) { throw "Queued session not found: $Ack" }
-    $record = Read-NrfwJson $path
-    $record.note = $Note
-    $doneDir = Get-NrfwLocalPath 'playtest/done'
-    [IO.Directory]::CreateDirectory($doneDir) | Out-Null
-    Write-NrfwJson $path $record
-    [IO.File]::Move($path, (Join-Path $doneDir "$Ack.json"))
-    "Acknowledged session: $Ack"
-    return
-}
-
-$lines = Read-NrfwLines (Get-NrfwConfigPath $LinesConfig)
-$seenPath = Get-NrfwLocalPath 'playtest/seen.json'
-$seen = if ([IO.File]::Exists($seenPath)) { Read-NrfwJson $seenPath } else { @{} }
-[IO.Directory]::CreateDirectory($queueDir) | Out-Null
-$new = @(foreach ($line in 'public', 'excavation') {
-    $gameRoot = $lines[$line].gameRoot
-    $current = (Read-NrfwState $gameRoot).current
-    if (-not $current.installedUtc) { continue }
-    $installedUtc = ([datetime]$current.installedUtc).ToUniversalTime()
-    $running = Test-NrfwGameRunning $gameRoot
-    $runs = @(Get-NrfwLoaderLogs $gameRoot | ForEach-Object { Read-NrfwRun $_ } | Sort-Object `
-        @{ Expression = { $_.startUtc }; Descending = $true }, { [IO.Path]::GetFileName($_.path) -eq 'Latest.log' })
-    # Prefer the stable archive over Latest.log; skip all copies of an active session.
-    foreach ($run in $runs) {
-        if ($run.startUtc -le $installedUtc -or ($running -and $run.startUtc -eq $runs[0].startUtc)) { continue }
-        $startUtc = $run.startUtc.ToString('o')
-        $key = "$($gameRoot.ToUpperInvariant())|$startUtc"
-        if ($seen.Contains($key)) { continue }
-        $file = Get-Item -LiteralPath $run.path
-        $details = Get-NrfwPlaytestDetails @(Get-Content -LiteralPath $run.path -Encoding UTF8) $file
-        $banners = @{}
-        foreach ($name in $run.plugins.Keys) {
-            $plugin = $run.plugins[$name]
-            if ($plugin.commit) { $banners[$name] = @{ version = $plugin.version; commit = $plugin.commit; line = $plugin.line } }
-        }
-        $id = [guid]::NewGuid().ToString('N')
-        $record = @{
-            id = $id; line = $line; gameRoot = $gameRoot; logPath = $run.path
-            startUtc = $startUtc; endUtc = $details.endUtc
-            install = @{
-                ref = $current.ref; commit = $current.commit; session = $current.session
-                installedUtc = $installedUtc.ToString('o'); tickets = @($current.tickets | Where-Object { $_ })
-                dlls = @(foreach ($dll in $current.dlls) { @{ name = $dll.name; version = $dll.version; commit = $dll.commit } })
+function Add-NrfwPlaytestSessions($Lines, $Seen, [string]$SeenPath, $Recorded, [string]$QueueDir) {
+    foreach ($line in 'public', 'excavation') {
+        $gameRoot = $Lines[$line].gameRoot
+        $current = (Read-NrfwState $gameRoot).current
+        if (-not $current.installedUtc) { continue }
+        $installedUtc = ([datetime]$current.installedUtc).ToUniversalTime()
+        foreach ($candidate in Get-NrfwCompletedPlaytest $gameRoot) {
+            if ($candidate.startUtc -le $installedUtc) { continue }
+            $file = $candidate.file
+            $logLines = @(Get-Content -LiteralPath $file.FullName -Encoding UTF8)
+            $startUtc = $candidate.startUtc.ToString('o')
+            $head = $candidate.header
+            # Keep the exact prefix as a tie-breaker if start, length and first plugin all match.
+            $key = "$($gameRoot.ToUpperInvariant())|$startUtc|$($head.Length)|$(Get-NrfwFirstPluginLine $logLines)|$head"
+            if ($Seen.ContainsKey($key) -or $Recorded.Contains($key)) { continue }
+            $run = Read-NrfwRun $file -Lines $logLines -StartUtc $candidate.startUtc
+            $details = Get-NrfwPlaytestDetails $logLines $file
+            $banners = @{}
+            foreach ($name in $run.plugins.Keys) {
+                $plugin = $run.plugins[$name]
+                if ($plugin.commit) { $banners[$name] = @{ version = $plugin.version; commit = $plugin.commit; line = $plugin.line } }
             }
-            plugins = $run.plugins; banners = $banners; gameplay = $run.gameplay
-            errors = $details.errors; excavationMode = $details.excavationMode
-            playtestTicketCheck = Invoke-NrfwPlaytestTicketCheck $run.path $line
+            $id = [guid]::NewGuid().ToString('N')
+            $record = @{
+                id = $id; key = $key; line = $line; gameRoot = $gameRoot; logPath = $run.path
+                startUtc = $startUtc; endUtc = $details.endUtc
+                install = @{
+                    ref = $current.ref; commit = $current.commit; session = $current.session
+                    installedUtc = $installedUtc.ToString('o'); tickets = @($current.tickets | Where-Object { $_ })
+                    dlls = @(foreach ($dll in $current.dlls) { @{ name = $dll.name; version = $dll.version; commit = $dll.commit } })
+                }
+                plugins = $run.plugins; banners = $banners; gameplay = $run.gameplay
+                errors = $details.errors; excavationMode = $details.excavationMode
+                playtestTicketCheck = Invoke-NrfwPlaytestTicketCheck $run.path $line
+            }
+            # The record is authoritative even if the process exits before seen.json is updated.
+            Write-NrfwJson (Join-Path $QueueDir "$id.json") $record
+            $null = $Recorded.Add($key)
+            $Seen[$key] = $id
+            Write-NrfwJson $SeenPath $Seen
+            $record
         }
-        Write-NrfwJson (Join-Path $queueDir "$id.json") $record
-        $seen[$key] = $id
-        Write-NrfwJson $seenPath $seen
-        $record
-    }
-})
-if ($Json) {
-    $pending = @(Get-ChildItem -LiteralPath $queueDir -File -Filter '*.json' | ForEach-Object { Read-NrfwJson $_.FullName })
-    ConvertTo-Json -InputObject $pending -Depth 16
-} else {
-    "New queued sessions: $($new.Count)"
-    foreach ($record in $new) {
-        "$($record.id) $($record.line) $($record.startUtc) gameplay=$($record.gameplay) errors=$($record.errors.count) ($([IO.Path]::GetFileName($record.logPath)))"
     }
 }
+
+$stateDir = Get-NrfwLocalPath 'playtest'
+$queueDir = Join-Path $stateDir 'queue'
+$doneDir = Join-Path $stateDir 'done'
+[IO.Directory]::CreateDirectory($stateDir) | Out-Null
+try { $lock = [IO.File]::Open((Join-Path $stateDir 'scan.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+catch { throw "NRFW playtest scan lock is busy or unavailable: $($_.Exception.Message)" }
+try {
+    if ($Ack) {
+        $path = Join-Path $queueDir "$Ack.json"
+        if (-not [IO.File]::Exists($path)) { throw "Queued session not found: $Ack" }
+        $record = Read-NrfwJson $path
+        $record.note = $Note
+        [IO.Directory]::CreateDirectory($doneDir) | Out-Null
+        Write-NrfwJson $path $record
+        [IO.File]::Move($path, (Join-Path $doneDir "$Ack.json"))
+        "Acknowledged session: $Ack"
+        return
+    }
+    $lines = Read-NrfwLines (Get-NrfwConfigPath $LinesConfig) -Create
+    $seenPath = Join-Path $stateDir 'seen.json'
+    $seen = if ([IO.File]::Exists($seenPath)) { Read-NrfwJson $seenPath } else { [hashtable]::new([StringComparer]::Ordinal) }
+    [IO.Directory]::CreateDirectory($queueDir) | Out-Null
+    $recorded = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($dir in $queueDir, $doneDir) {
+        if (-not [IO.Directory]::Exists($dir)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $dir -File -Filter '*.json') {
+            $record = Read-NrfwJson $file.FullName
+            if ($record.key) { $null = $recorded.Add($record.key) }
+        }
+    }
+    $new = @(Add-NrfwPlaytestSessions $lines $seen $seenPath $recorded $queueDir)
+    if ($Json) {
+        $pending = @(Get-ChildItem -LiteralPath $queueDir -File -Filter '*.json' | ForEach-Object { Read-NrfwJson $_.FullName })
+        ConvertTo-Json -InputObject $pending -Depth 16
+    } else {
+        "New queued sessions: $($new.Count)"
+        foreach ($record in $new) {
+            "$($record.id) $($record.line) $($record.startUtc) gameplay=$($record.gameplay) errors=$($record.errors.count) ($([IO.Path]::GetFileName($record.logPath)))"
+        }
+    }
+} finally { $lock.Dispose() }
