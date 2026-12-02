@@ -301,6 +301,8 @@ try {
     }
 
     "PASS: $script:passed NRFW tree/report assertions, 0 failed (temporary git repository)."
+    # Ancestry probes end on `git merge-base --is-ancestor` exit code 1 by design; don't let it read as a failure.
+    $global:LASTEXITCODE = 0
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }
