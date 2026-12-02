@@ -31,8 +31,11 @@ function Invoke-NrfwGitLines([string]$Repo, [string[]]$Arguments, [switch]$Optio
 
 function Test-NrfwGitAncestor([string]$Repo, [string]$Ancestor, [string]$Descendant) {
     & git -C $Repo merge-base --is-ancestor $Ancestor $Descendant 2>$null
-    if ($LASTEXITCODE -eq 0) { return $true }
-    if ($LASTEXITCODE -eq 1) { return $false }
+    $code = $LASTEXITCODE
+    # Exit code 1 means "not an ancestor"; don't leave it behind for callers that check LASTEXITCODE.
+    $global:LASTEXITCODE = 0
+    if ($code -eq 0) { return $true }
+    if ($code -eq 1) { return $false }
     throw "Could not compare ancestry: $Ancestor $Descendant"
 }
 
@@ -112,11 +115,35 @@ function ConvertFrom-NrfwTicketDependencies([string]$Ticket, [string[]]$Lines) {
 }
 
 function Get-NrfwTicketDependencies([string]$Repo, [string]$Ticket, [string[]]$Commits) {
-    foreach ($commit in $Commits | Where-Object { $_ }) {
+    # Union of every copy (the branch's and the trunk's): a 依赖 added on the trunk after the fork still counts.
+    @(foreach ($commit in $Commits | Where-Object { $_ } | Select-Object -Unique) {
         $text = Invoke-NrfwGitLines $Repo @('show', "${commit}:docs/tickets/$Ticket.md") -Optional
-        if ($text) { return @(ConvertFrom-NrfwTicketDependencies $Ticket $text) }
+        if ($text) { ConvertFrom-NrfwTicketDependencies $Ticket $text }
+    }) | Sort-Object -Unique
+}
+
+function Get-NrfwFirstParentSet([string]$Repo, [string]$TrunkCommit, [hashtable]$Cache) {
+    if (-not $TrunkCommit) { return @{} }
+    $key = "first-parent:$TrunkCommit"
+    if ($Cache -and $Cache.ContainsKey($key)) { return $Cache[$key] }
+    $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($c in Invoke-NrfwGitLines $Repo @('rev-list', '--first-parent', $TrunkCommit)) { $null = $set.Add($c) }
+    if ($Cache) { $Cache[$key] = $set }
+    $set
+}
+
+function Test-NrfwOwnCommitsIn([string]$Repo, [string]$Tip, [string]$Build, [string]$TrunkCommit, $FirstParent) {
+    # Does $Build contain at least one commit of the ticket branch at $Tip that is not trunk history?
+    # A branch with no commits of its own (tip on the trunk's first-parent chain) is no evidence at all.
+    if ($FirstParent -and $FirstParent.Contains($Tip)) { return $false }
+    $base = Invoke-NrfwGitLines $Repo @('merge-base', $Tip, $Build) -Optional
+    if (-not $base) { return $false }
+    if ($FirstParent -and $FirstParent.Contains($base[0])) { return $false }
+    if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $base[0] $TrunkCommit) -and -not (Test-NrfwGitAncestor $Repo $Tip $TrunkCommit)) {
+        # The shared part is already trunk history: the build has none of this branch's own commits.
+        return $false
     }
-    @()
+    $true
 }
 
 function Test-NrfwDependencies([string[]]$Tickets, [hashtable]$DependencyMap, [hashtable]$BaseBoard, [hashtable]$TipBoard = @{}, [hashtable]$InBuild = @{}, [hashtable]$InTrunk = @{}) {
@@ -130,11 +157,11 @@ function Test-NrfwDependencies([string[]]$Tickets, [hashtable]$DependencyMap, [h
             $tip = $TipBoard[$dep].category
             $how = if ($base -eq 'verified') { 'trunk-verified' }
             elseif ($base -eq 'merged') { 'trunk-merged' }
-            elseif ($InBuild[$dep]) { if ($InTrunk[$dep]) { 'trunk-merged' } else { 'included' } }
+            elseif ($InBuild[$dep]) { if ($InTrunk[$dep]) { 'trunk-merged' } elseif ('partial' -eq $InBuild[$dep]) { 'included-older' } else { 'included' } }
             elseif ($tip -in 'merged', 'verified' -or $InTrunk[$dep]) { 'not-synced' }
             else { 'missing' }
             $section = $BaseBoard[$dep].section ?? $TipBoard[$dep].section
-            @{ ticket = $ticket; dependency = $dep; satisfied = $how -in 'trunk-verified', 'trunk-merged', 'included'; how = $how; boardSection = $section }
+            @{ ticket = $ticket; dependency = $dep; satisfied = $how -in 'trunk-verified', 'trunk-merged', 'included', 'included-older'; how = $how; boardSection = $section }
         }
     }
 }
@@ -156,14 +183,27 @@ function Get-NrfwDependencyChecks([string]$Repo, [string]$TrunkCommit, $Refs, [s
     $fork = if ($TrunkCommit) { Invoke-NrfwGitLines $Repo @('merge-base', $TrunkCommit, $SourceCommit) -Optional }
     $baseBoard = if ($fork) { Get-NrfwBoardAt $Repo $fork[0] $Cache } else { @{} }
     $tipBoard = Get-NrfwBoardAt $Repo $TrunkCommit $Cache
+    $firstParent = Get-NrfwFirstParentSet $Repo $TrunkCommit $Cache
     $inBuild = @{}; $inTrunk = @{}
     foreach ($dep in $deps) {
         foreach ($r in @($Refs.Values | Where-Object { $_.name -cmatch "^[tx]/$([regex]::Escape($dep))(-|$)" })) {
-            if (Test-NrfwGitAncestor $Repo $r.commit $SourceCommit) { $inBuild[$dep] = $true }
+            if ($firstParent.Contains($r.commit)) { continue }   # no commits of its own yet
+            if (Test-NrfwGitAncestor $Repo $r.commit $SourceCommit) { $inBuild[$dep] = 'full' }
+            elseif (-not $inBuild[$dep] -and (Test-NrfwOwnCommitsIn $Repo $r.commit $SourceCommit $TrunkCommit $firstParent)) { $inBuild[$dep] = 'partial' }
             if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { $inTrunk[$dep] = $true }
         }
     }
     @(Test-NrfwDependencies $Tickets $map $baseBoard $tipBoard $inBuild $inTrunk)
+}
+
+function Get-NrfwComboMembers([string]$Repo, [string]$ComboCommit, [string]$TrunkCommit, $Refs, [hashtable]$Cache = @{}) {
+    # Open ticket branches the combo contains commits of, even if the branch moved on after the combo was built.
+    $firstParent = Get-NrfwFirstParentSet $Repo $TrunkCommit $Cache
+    @(foreach ($r in $Refs.Values) {
+        if ($r.name -cnotmatch '^[tx]/') { continue }
+        if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { continue }
+        if (Test-NrfwOwnCommitsIn $Repo $r.commit $ComboCommit $TrunkCommit $firstParent) { $r.name }
+    }) | Sort-Object
 }
 
 function Get-NrfwBuildTickets([string]$Repo, [string]$Line, [string]$SourceRef, [string]$SourceCommit, [string]$TrunkCommit, $Refs) {
@@ -173,11 +213,7 @@ function Get-NrfwBuildTickets([string]$Repo, [string]$Line, [string]$SourceRef, 
         'ticket' { return @(Get-NrfwTicketIds @($SourceRef)) }
         'combo' {
             if (-not $SourceCommit) { return @() }
-            return @(@(foreach ($r in $Refs.Values) {
-                if ($r.name -cnotmatch '^[tx]/') { continue }
-                if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { continue }
-                if (Test-NrfwGitAncestor $Repo $r.commit $SourceCommit) { Get-NrfwTicketIds @($r.name) }
-            }) | Sort-Object -Unique)
+            return @(Get-NrfwTicketIds (@(Get-NrfwComboMembers $Repo $SourceCommit $TrunkCommit $Refs) + @($SourceRef)))
         }
     }
     @()
@@ -196,6 +232,7 @@ function Format-NrfwDependencyText($Check) {
         'trunk-verified' { '已在主干并验证' }
         'trunk-merged' { '已合入主干' }
         'included' { '随本次一起安装' }
+        'included-older' { '随本次一起安装（包含它较早的提交，不是该分支最新）' }
         'not-synced' { '已合入主干，但这个分支还没同步主干（先同步主干再装）' }
         default { '未合入主干，也不在本次安装里' }
     }
@@ -262,10 +299,11 @@ function Get-NrfwTreeModel([string]$Repo, [string]$Line, $State, [switch]$All) {
         $b.line = Get-NrfwBranchLine $Repo $b.name $b.commit $main.commit $dig.commit
         if ($b.line -eq $Line) { $b }
     })
-    $openTips = @{}
+    $treeCache = @{}
+    $firstParent = Get-NrfwFirstParentSet $Repo $trunk.commit $treeCache
     foreach ($b in $candidates) {
-        $b.merged = Test-NrfwGitAncestor $Repo $b.commit $trunk.commit
-        if (-not $b.merged -and $b.name -cmatch '^[tx]/') { $openTips[$b.name] = $b }
+        # A branch with no commits of its own sits on the trunk's first-parent chain: it is not "merged".
+        $b.merged = -not $firstParent.Contains($b.commit) -and (Test-NrfwGitAncestor $Repo $b.commit $trunk.commit)
     }
     foreach ($b in $candidates) {
         $b.kind = if ($b.name -cmatch '^combo/') { 'combo' } else { 'ticket' }
@@ -282,9 +320,7 @@ function Get-NrfwTreeModel([string]$Repo, [string]$Line, $State, [switch]$All) {
         } else { $b.ahead = 0; $b.behind = $null; $b.fork = $null }
         $b.members = @()
         if ($b.kind -eq 'combo') {
-            $b.members = @(@(foreach ($t in $openTips.Values) {
-                if ((Test-NrfwGitAncestor $Repo $t.commit $b.commit)) { $t.name }
-            }) | Sort-Object)
+            $b.members = @(Get-NrfwComboMembers $Repo $b.commit $trunk.commit $refs $treeCache)
             $b.tickets = @(Get-NrfwTicketIds (@($b.tickets) + @($b.members)))
         }
         $statusTickets = if ($b.kind -eq 'ticket' -and $own.Count) { $own } else { $b.tickets }
@@ -313,7 +349,7 @@ function Get-NrfwTreeModel([string]$Repo, [string]$Line, $State, [switch]$All) {
     })
     $model.hidden = $candidates.Count - $visible.Count
     # Dependencies matter only for what is not in the trunk yet (and for whatever is installed).
-    $cache = @{ "board:$($trunk.commit)" = $board }
+    $cache = $treeCache; $cache["board:$($trunk.commit)"] = $board
     foreach ($b in $visible) {
         if ($b.status -notin 'open', 'combo' -and -not $b.installedHere) { continue }
         $depTickets = if ($b.kind -eq 'combo') { @(Get-NrfwTicketIds @($b.members)) } else { $b.tickets }

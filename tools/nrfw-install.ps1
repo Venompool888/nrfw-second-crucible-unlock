@@ -70,7 +70,8 @@ try {
     Invoke-NrfwReplacement $game $Line $lines[$Line].backupRoot $LinesConfig $Session $state $manifest $overwrote $Rollback $restoreFiles $lines -AllowNoModePlugin:$AllowNoModePlugin -ReseedNewRoot:$ReseedNewRoot
     # T-075: build the report from one state read while the install lock is still held.
     $installed = Read-NrfwState $game
-    $installReport = @(Format-NrfwInstallReport $installed $Line -Dependencies @($installed.current.dependencies))
+    $installReport = try { @(Format-NrfwInstallReport $installed $Line -Dependencies @($installed.current.dependencies)) }
+    catch { @("The install finished, but the install report could not be built: $($_.Exception.Message). Run ./tools/nrfw-status.ps1 -Report.") }
 } finally { $lock.Dispose() }
 # T-075: fixed install report on the host (the pipeline still returns only the backup directory).
 $installReport | ForEach-Object { Write-Host $_ }

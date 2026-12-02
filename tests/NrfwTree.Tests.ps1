@@ -94,6 +94,35 @@ try {
     G @('switch', '-q', '-c', 't/T-115-mention') | Out-Null
     Ticket 'T-115' 'T-104'; $t115 = Commit 'T-115: needs T-104 (see T-104 notes)'
     G @('switch', '-q', 'main') | Out-Null
+    # T-116 was just created with no commits; T-117 depends on it.
+    G @('branch', 't/T-116-empty') | Out-Null
+    G @('switch', '-q', '-c', 't/T-117-needs-empty') | Out-Null
+    Ticket 'T-117' 'T-116'; $t117 = Commit 'T-117: work'
+    # T-118 forks with 依赖 无; the trunk adds T-104 to its header afterwards.
+    G @('switch', '-q', '-c', 't/T-118-late', 'main') | Out-Null
+    Ticket 'T-118' '无'; $t118 = Commit 'T-118: work'
+    G @('switch', '-q', 'main') | Out-Null
+    Ticket 'T-118' 'T-104'; $null = Commit 'T-118: record dependency on T-104'
+    # Combo built from T-119 (needs T-104, absent); T-119 moves on after the combo.
+    G @('switch', '-q', '-c', 't/T-119-moves', 'main') | Out-Null
+    Ticket 'T-119' 'T-104'; $null = Commit 'T-119: first'
+    G @('switch', '-q', '-c', 'combo/public-20261204-1', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'combo T-119', 't/T-119-moves') | Out-Null
+    $combo2 = @(G @('rev-parse', 'HEAD'))[0]
+    G @('switch', '-q', 't/T-119-moves') | Out-Null
+    Put "$repo/m.txt" 'moved'; $null = Commit 'T-119: second'
+    # Combo with T-122 and its dependency T-121; T-121 moves on after the combo.
+    G @('switch', '-q', '-c', 't/T-121-base', 'main') | Out-Null
+    Put "$repo/n.txt" 'base'; $null = Commit 'T-121: base'
+    G @('switch', '-q', '-c', 't/T-122-top', 'main') | Out-Null
+    Ticket 'T-122' 'T-121'; $null = Commit 'T-122: top'
+    G @('switch', '-q', '-c', 'combo/public-20261204-2', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'combo T-121', 't/T-121-base') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'combo T-122', 't/T-122-top') | Out-Null
+    $combo3 = @(G @('rev-parse', 'HEAD'))[0]
+    G @('switch', '-q', 't/T-121-base') | Out-Null
+    Put "$repo/n.txt" 'base 2'; $null = Commit 'T-121: later'
+    G @('switch', '-q', 'main') | Out-Null
     $mainTip = @(G @('rev-parse', 'HEAD'))[0]
 
     # Open tickets: T-103 depends on T-104 (open); T-104 depends on T-101 (merged) and lists itself.
@@ -173,6 +202,16 @@ try {
     Assert ($build.Count -eq 1 -and $build[0].satisfied -and $build[0].how -eq 'trunk-merged') 'merged dependency counts from git before the board records it'
     $build = @(Get-NrfwBuildDependencies $repo public 't/T-115-mention' $t115)
     Assert ($build.Count -eq 1 -and $build[0].ticket -eq 'T-115' -and $build[0].how -eq 'missing') 'a ticket named in a commit title is not included'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-117-needs-empty' $t117)
+    Assert ($build.Count -eq 1 -and $build[0].how -eq 'missing') 'a dependency branch with no commits of its own is not merged'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-118-late' $t118)
+    Assert ($build.Count -eq 1 -and $build[0].dependency -eq 'T-104' -and -not $build[0].satisfied) 'a dependency added on the trunk after the fork counts'
+    $build = @(Get-NrfwBuildDependencies $repo public 'combo/public-20261204-1' $combo2)
+    Assert ($build.Count -eq 1 -and $build[0].ticket -eq 'T-119' -and $build[0].how -eq 'missing') 'combo member that moved on is still checked'
+    $build = @(Get-NrfwBuildDependencies $repo public 'combo/public-20261204-2' $combo3)
+    Assert ($build.Count -eq 1 -and $build[0].satisfied -and $build[0].how -eq 'included-older') 'dependency included at an older commit'
+    $null = Test-NrfwGitAncestor $repo $t113 $mainTip
+    Assert ($LASTEXITCODE -eq 0) 'ancestry probe leaves LASTEXITCODE clean'
     Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041要用它的格式 |')) -join ',') -eq 'T-041') 'ticket id followed by Chinese text'
     Assert (@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | 无（相关 T-066） |')).Count -eq 0) 'ids in brackets are remarks'
     Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041 (see T-050), T-0521 |')) -join ',') -eq 'T-041') 'ascii brackets and longer numbers'

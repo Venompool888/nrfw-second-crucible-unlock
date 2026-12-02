@@ -316,7 +316,7 @@ function Invoke-NrfwGit([string]$Repo, [string[]]$Arguments) {
 
 function Get-NrfwTickets([string]$Source, [string[]]$Titles) {
     $tickets = foreach ($title in $Titles) {
-        foreach ($m in [regex]::Matches($title, 'T-\d{3}\b')) { $m.Value }
+        foreach ($m in [regex]::Matches($title, 'T-\d{3}(?!\d)')) { $m.Value }
     }
     if ($Source -match '^combo/t\d{3}(?:-t\d{3})+$') {
         $tickets += foreach ($m in [regex]::Matches($Source, 't(\d{3})')) { 'T-' + $m.Groups[1].Value }
