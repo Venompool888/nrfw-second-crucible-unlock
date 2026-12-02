@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -31,7 +30,7 @@ namespace Classes
         private static bool _prevCursorVisible;
         private static CursorLockMode _prevCursorLock;
         private static int _uiPreviewClassId;
-        private static string _uiToast = "按 Ctrl+F6 开关面板；修改即时生效且不改写原存档";
+        private static volatile string _uiToast = "按 Ctrl+F6 开关面板；修改即时生效且不改写原存档";
         private static Vector2 _classListScroll;
 
         // Cached IMGUI styles & 1x1 solid textures (zero unstripping-stub calls: never sets wordWrap or fontStyle).
@@ -54,17 +53,10 @@ namespace Classes
 
         private static bool IsGameWindowFocused()
         {
-            try
-            {
-                IntPtr hwnd = GetForegroundWindow();
-                if (hwnd == IntPtr.Zero) return false;
-                GetWindowThreadProcessId(hwnd, out uint pid);
-                return pid == (uint)Environment.ProcessId;
-            }
-            catch
-            {
-                return false;
-            }
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            return pid == (uint)Environment.ProcessId;
         }
 
         private static bool IsKeyDown(int vKey) => (GetAsyncKeyState(vKey) & 0x8000) != 0;
@@ -85,8 +77,7 @@ namespace Classes
 
         private static void SetPanelOpen(bool open)
         {
-            if (_panelOpen == open) return;
-            _panelOpen = open;
+            if (_panelOpen == open || (open && (_cursorSaved || _cursorFault.Disabled))) return;
             if (open)
             {
                 try
@@ -96,38 +87,45 @@ namespace Classes
                     _cursorSaved = true;
                     Cursor.visible = true;
                     Cursor.lockState = CursorLockMode.None;
+                    _panelOpen = true;
+                    _cursorFault.Success();
                 }
-                catch { }
+                catch (Exception e) { _cursorFault.Fail(e); ClosePanel(); }
             }
             else
             {
-                RestoreCursorIfOpen();
+                ClosePanel();
             }
         }
 
-        private static void RestoreCursorIfOpen()
+        internal static void ClosePanel(bool force = false)
         {
-            if (!_cursorSaved) return;
-            _cursorSaved = false;
+            _panelOpen = false;
+            if (!_cursorSaved || (_cursorFault.Disabled && !force)) return;
             try
             {
-                Cursor.visible = _prevCursorVisible;
                 Cursor.lockState = _prevCursorLock;
+                Cursor.visible = _prevCursorVisible;
+                _cursorSaved = false;
+                Write("cursor restored epoch=" + _uiEpoch);
             }
-            catch { }
+            catch (Exception e) { _cursorFault.Fail(e); }
         }
 
         private static Texture2D MakeTex(float r, float g, float b, float a)
         {
             var tex = new Texture2D(1, 1);
-            tex.SetPixel(0, 0, new Color(r, g, b, a));
-            tex.Apply();
-            return tex;
+            try
+            {
+                tex.SetPixel(0, 0, new Color(r, g, b, a));
+                tex.Apply();
+                return tex;
+            }
+            catch { UnityEngine.Object.Destroy(tex); throw; }
         }
 
         private static object _cjkFont;
         private static bool _cjkFontAttempted;
-        private static PropertyInfo _skinFontProp;
         private static PropertyInfo _styleFontProp;
 
         private static void EnsureCjkFont()
@@ -151,18 +149,7 @@ namespace Classes
                         if (_cjkFont is UnityEngine.Object uo)
                             uo.hideFlags = HideFlags.DontSave;
                     }
-                    _skinFontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
                     _styleFontProp = typeof(GUIStyle).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
-                }
-                catch { }
-            }
-
-            if (_cjkFont != null && _skinFontProp != null && GUI.skin != null)
-            {
-                try
-                {
-                    if (!ReferenceEquals(_skinFontProp.GetValue(GUI.skin), _cjkFont))
-                        _skinFontProp.SetValue(GUI.skin, _cjkFont);
                 }
                 catch { }
             }
@@ -185,10 +172,21 @@ namespace Classes
             pad.bottom = bottom;
         }
 
+        private static void ReleaseStyles()
+        {
+            foreach (var obj in new UnityEngine.Object[] { _texBg, _texCard, _texCardActive, _texBtn, _texBtnHover, _texBtnAccent, _cjkFont as UnityEngine.Object })
+                if (obj != null) UnityEngine.Object.Destroy(obj);
+            _stylesReady = _cjkFontAttempted = false;
+            _texBg = _texCard = _texCardActive = _texBtn = _texBtnHover = _texBtnAccent = null;
+            _cjkFont = null;
+            _styleWindow = _styleCard = _styleCardActive = _styleHeader = _styleLabel = _styleMuted = _styleBtn = _styleBtnSelected = _styleBtnSmall = null;
+        }
+
         private static void EnsureStyles()
         {
-            EnsureCjkFont();
             if (_stylesReady && _texBg != null) return;
+            if (_texBg != null) ReleaseStyles();
+            EnsureCjkFont();
 
             _texBg = MakeTex(0.08f, 0.08f, 0.10f, 0.95f);
             _texCard = MakeTex(0.13f, 0.13f, 0.16f, 0.96f);
@@ -259,8 +257,10 @@ namespace Classes
         internal static string GetHubStatusSummary()
         {
             if (!_enabled) return "未启用";
-            var snap = _activeSnapshot;
-            int level = Volatile.Read(ref _heroLevel);
+            if (_hubFault.Disabled || _updateFault.Disabled) return "界面已暂停，等待新会话";
+            var b = _binding;
+            var snap = b.Build;
+            int level = b.Level;
             int avail = ClassesPolicy.AvailablePointsForLevel(level);
             int spent = ClassesPolicy.SpentPoints(snap.TraitRanks);
             string cls = snap.ClassEnumId > 0 ? snap.ClassNameZh : "未选择职业";
@@ -269,6 +269,17 @@ namespace Classes
 
         internal static void DrawHubContentInternal(float contentWidth)
         {
+            try
+            {
+                if (_hubFault.Disabled) return;
+                DrawHubBody();
+                _hubFault.Success();
+            }
+            catch (Exception e) { _hubFault.Fail(e); }
+        }
+
+        private static void DrawHubBody()
+        {
             if (!_enabled)
             {
                 GUILayout.Label("NRFWClasses 未启用（请检查版本门控日志）。");
@@ -276,34 +287,28 @@ namespace Classes
             }
 
             EnsureStyles();
-            int level = Volatile.Read(ref _heroLevel);
-            int availablePts = ClassesPolicy.AvailablePointsForLevel(level);
-            int offlineState = Volatile.Read(ref _offlineState);
-            var profile = CurrentProfile();
-            var snapshot = _activeSnapshot;
+            var b = _binding;
+            int level = b.Level, availablePts = b.Build.AvailablePoints;
+            bool editable = Editable(b);
+            var snapshot = b.Build;
             int spentPts = ClassesPolicy.SpentPoints(snapshot.TraitRanks);
             int remainingPts = Math.Max(0, availablePts - spentPts);
 
-            string modeTag = offlineState switch
-            {
-                1 => "<color=#6EE7B7>单机已生效</color>",
-                2 => "<color=#FCA5A5>联机保护·已暂停</color>",
-                _ => "<color=#FCD34D>等待进入世界</color>"
-            };
+            string modeTag = editable ? "单机槽位：" + b.Slot.Key : "只读预览";
 
             GUILayout.BeginHorizontal();
             GUILayout.Label(
                 "<b>20 官方职业与 60 特质</b>  |  " + modeTag + "  |  Lv." + level + "  剩余点数 <b>" + remainingPts + "/" + availablePts + "</b>",
                 _styleLabel);
-            if (GUILayout.Button("洗点 Respec", _styleBtnSmall, GUILayout.Width(86f)))
-                ApplyRespec();
-            if (snapshot.ClassEnumId > 0 && GUILayout.Button("取消职业加成", _styleBtnSmall, GUILayout.Width(96f)))
-                ApplyClassSelection(0);
+            if (editable && GUILayout.Button("洗点 Respec", _styleBtnSmall, GUILayout.Width(86f)))
+                Submit(b, EditKind.Respec);
+            if (editable && snapshot.ClassEnumId > 0 && GUILayout.Button("取消职业加成", _styleBtnSmall, GUILayout.Width(96f)))
+                Submit(b, EditKind.Select, 0);
             GUILayout.EndHorizontal();
 
             string activeLabel = snapshot.ClassEnumId > 0
                 ? "当前职业: <color=#FDE68A><b>" + snapshot.ClassNameZh + "</b> (" + snapshot.ClassNameEn + " #" + snapshot.ClassEnumId + ")</color>"
-                : "当前职业: <color=#9CA3AF>未选择（从左侧点击任意职业立即启用）</color>";
+                : "当前职业: <color=#9CA3AF>未选择（左侧预览，确认后启用）</color>";
             GUILayout.Label(activeLabel + "  <color=#9CA3AF>每3级+1特质点(上限10，不改写原存档)</color>", _styleMuted);
 
             GUILayout.Space(4f);
@@ -315,7 +320,7 @@ namespace Classes
             for (int i = 0; i < ClassesCatalog.All.Length; ++i)
             {
                 var c = ClassesCatalog.All[i];
-                bool isEquipped = profile.SelectedClassId == c.EnumId;
+                bool isEquipped = snapshot.ClassEnumId == c.EnumId;
                 bool isPreview = _uiPreviewClassId == c.EnumId;
                 string prefix = isEquipped ? "★ " : (isPreview ? "▸ " : "  ");
                 string text = prefix + c.NameZh + " <color=#9CA3AF>" + c.NameEn + "</color>";
@@ -323,8 +328,6 @@ namespace Classes
                 if (GUILayout.Button(text, style, GUILayout.Height(24f)))
                 {
                     _uiPreviewClassId = c.EnumId;
-                    if (profile.SelectedClassId != c.EnumId)
-                        ApplyClassSelection(c.EnumId);
                 }
             }
             GUILayout.EndScrollView();
@@ -337,20 +340,16 @@ namespace Classes
             if (!ClassesCatalog.TryGetClass(_uiPreviewClassId, out var previewDef))
                 previewDef = ClassesCatalog.All[0];
 
-            bool viewingActive = profile.SelectedClassId == previewDef.EnumId;
-            int[] shownRanks = viewingActive
-                ? snapshot.TraitRanks
-                : ClassesPolicy.NormalizeRanks(
-                    profile.SavedBuilds.TryGetValue(previewDef.EnumId.ToString(CultureInfo.InvariantCulture), out var sb) ? sb : null,
-                    availablePts);
+            bool viewingActive = snapshot.ClassEnumId == previewDef.EnumId;
+            var shownRanks = b.RanksFor(previewDef.EnumId);
 
             GUILayout.BeginVertical(viewingActive ? _styleCardActive : _styleCard);
             GUILayout.BeginHorizontal();
             GUILayout.Label(
                 "<b>" + previewDef.NameZh + "</b> <color=#D1D5DB>" + previewDef.NameEn + " (#" + previewDef.EnumId + ")</color>",
                 _styleHeader);
-            if (!viewingActive && GUILayout.Button("启用此职业", _styleBtnSelected, GUILayout.Width(96f)))
-                ApplyClassSelection(previewDef.EnumId);
+            if (editable && !viewingActive && GUILayout.Button("启用此职业", _styleBtnSelected, GUILayout.Width(96f)))
+                Submit(b, EditKind.Select, previewDef.EnumId);
             GUILayout.EndHorizontal();
             GUILayout.Label("<color=#CBD5E1>" + previewDef.RoleZh + "</color>", _styleMuted);
             GUILayout.Label(
@@ -370,12 +369,12 @@ namespace Classes
                     "<color=#FDE68A><b>[" + (slot + 1) + "阶] " + trait.NameZh + "</b></color> <color=#9CA3AF>" +
                     trait.NameEn + "</color>  " + BuildRankPips(rank, trait.MaxRank) + " (" + rank + "/" + trait.MaxRank + ")",
                     _styleLabel);
-                if (viewingActive)
+                if (editable && viewingActive)
                 {
                     if (GUILayout.Button("-", _styleBtnSmall, GUILayout.Width(32f)))
-                        ApplyTraitAdjustment(slot, -1);
+                        Submit(b, EditKind.Adjust, slot, -1);
                     if (GUILayout.Button("+", _styleBtnSmall, GUILayout.Width(32f)))
-                        ApplyTraitAdjustment(slot, +1);
+                        Submit(b, EditKind.Adjust, slot, +1);
                 }
                 GUILayout.EndHorizontal();
                 GUILayout.Label("<color=#CBD5E1>" + trait.SummaryZh + "</color>", _styleMuted);
@@ -397,6 +396,8 @@ namespace Classes
             GUILayout.Label("<color=#9CA3AF>" + _uiToast + "</color>", _styleMuted);
         }
 
+        private static bool Editable(Binding b) => ClassesPolicy.CanEdit(b.Ready, b, _uiBinding, _saveFault.Disabled, _statsFault.Disabled);
+
         private static void DrawClassesGui()
         {
             if (!_panelOpen) return;
@@ -409,11 +410,10 @@ namespace Classes
 
             GUI.Box(new Rect(x, y, w, h), "", _styleWindow);
 
-            int level = Volatile.Read(ref _heroLevel);
-            int availablePts = ClassesPolicy.AvailablePointsForLevel(level);
-            int offlineState = Volatile.Read(ref _offlineState);
-            var profile = CurrentProfile();
-            var snapshot = _activeSnapshot;
+            var b = _binding;
+            int level = b.Level, availablePts = b.Build.AvailablePoints;
+            bool editable = Editable(b);
+            var snapshot = b.Build;
             int spentPts = ClassesPolicy.SpentPoints(snapshot.TraitRanks);
             int remainingPts = Math.Max(0, availablePts - spentPts);
 
@@ -422,18 +422,13 @@ namespace Classes
                 "<b>职业与特质系统</b>  <color=#9CA3AF>NRFWClasses " + ClassesPolicy.Version + "</color>",
                 _styleHeader);
 
-            string modeTag = offlineState switch
-            {
-                1 => "<color=#6EE7B7>单机已生效</color>",
-                2 => "<color=#FCA5A5>联机保护·已暂停</color>",
-                _ => "<color=#FCD34D>等待进入世界</color>"
-            };
+            string modeTag = editable ? "单机已绑定" : "只读预览";
             GUI.Label(new Rect(x + 380f, y + 10f, 220f, 26f),
                 modeTag + "  |  Lv." + level + "  点数 <b>" + remainingPts + "/" + availablePts + "</b>",
                 _styleLabel);
 
-            if (GUI.Button(new Rect(x + w - 166f, y + 10f, 76f, 24f), "洗点 Respec", _styleBtnSmall))
-                ApplyRespec();
+            if (editable && GUI.Button(new Rect(x + w - 166f, y + 10f, 76f, 24f), "洗点 Respec", _styleBtnSmall))
+                Submit(b, EditKind.Respec);
             if (GUI.Button(new Rect(x + w - 84f, y + 10f, 70f, 24f), "关闭 ×", _styleBtnSmall))
                 SetPanelOpen(false);
 
@@ -442,13 +437,13 @@ namespace Classes
                 ? "当前职业: <color=#FDE68A><b>" + snapshot.ClassNameZh + "</b> (" + snapshot.ClassNameEn + " #" + snapshot.ClassEnumId + ")</color>"
                 : "当前职业: <color=#9CA3AF>未选择</color>";
             GUI.Label(new Rect(x + 14f, y + 38f, 480f, 20f),
-                activeLabel + "   <color=#9CA3AF>槽位:" + _loadedProfileKey + " | 每3级+1点(上限10)</color>",
+                activeLabel + "   <color=#9CA3AF>槽位:" + (editable ? b.Slot.Key : "未确认") + " | 每3级+1点(上限10)</color>",
                 _styleMuted);
 
-            if (snapshot.ClassEnumId > 0)
+            if (editable && snapshot.ClassEnumId > 0)
             {
                 if (GUI.Button(new Rect(x + w - 166f, y + 36f, 152f, 22f), "取消职业加成", _styleBtnSmall))
-                    ApplyClassSelection(0);
+                    Submit(b, EditKind.Select, 0);
             }
 
             // Left column: 20 curated official classes list
@@ -468,7 +463,7 @@ namespace Classes
             for (int i = 0; i < ClassesCatalog.All.Length; ++i)
             {
                 var c = ClassesCatalog.All[i];
-                bool isEquipped = profile.SelectedClassId == c.EnumId;
+                bool isEquipped = snapshot.ClassEnumId == c.EnumId;
                 bool isPreview = _uiPreviewClassId == c.EnumId;
                 string prefix = isEquipped ? "★ " : (isPreview ? "▸ " : "  ");
                 string text = prefix + c.NameZh + " <color=#9CA3AF>" + c.NameEn + "</color>";
@@ -477,8 +472,6 @@ namespace Classes
                 if (GUI.Button(new Rect(2f, 3f + i * (rowH + 3f), listW - 30f, rowH), text, style))
                 {
                     _uiPreviewClassId = c.EnumId;
-                    if (profile.SelectedClassId != c.EnumId)
-                        ApplyClassSelection(c.EnumId);
                 }
             }
             GUI.EndScrollView();
@@ -489,12 +482,8 @@ namespace Classes
             if (!ClassesCatalog.TryGetClass(_uiPreviewClassId, out var previewDef))
                 previewDef = ClassesCatalog.All[0];
 
-            bool viewingActive = profile.SelectedClassId == previewDef.EnumId;
-            int[] shownRanks = viewingActive
-                ? snapshot.TraitRanks
-                : ClassesPolicy.NormalizeRanks(
-                    profile.SavedBuilds.TryGetValue(previewDef.EnumId.ToString(CultureInfo.InvariantCulture), out var sb) ? sb : null,
-                    availablePts);
+            bool viewingActive = snapshot.ClassEnumId == previewDef.EnumId;
+            var shownRanks = b.RanksFor(previewDef.EnumId);
 
             // Class overview card
             float topY = listY;
@@ -509,10 +498,10 @@ namespace Classes
                 ClassesPolicy.FormatStatDelta(previewDef.InnateEffect.StatType, previewDef.InnateEffect.ModificationType, previewDef.InnateEffect.PerRankValue),
                 _styleLabel);
 
-            if (!viewingActive)
+            if (editable && !viewingActive)
             {
                 if (GUI.Button(new Rect(rightX + rightW - 118f, topY + 8f, 108f, 24f), "启用此职业", _styleBtnSelected))
-                    ApplyClassSelection(previewDef.EnumId);
+                    Submit(b, EditKind.Select, previewDef.EnumId);
             }
 
             // 3 Trait cards
@@ -530,12 +519,12 @@ namespace Classes
                     trait.NameEn + "</color>  " + pips + " (" + rank + "/" + trait.MaxRank + ")",
                     _styleLabel);
 
-                if (viewingActive)
+                if (editable && viewingActive)
                 {
                     if (GUI.Button(new Rect(rightX + rightW - 94f, cardY + 6f, 38f, 24f), "－", _styleBtnSmall))
-                        ApplyTraitAdjustment(slot, -1);
+                        Submit(b, EditKind.Adjust, slot, -1);
                     if (GUI.Button(new Rect(rightX + rightW - 50f, cardY + 6f, 38f, 24f), "＋", _styleBtnSmall))
-                        ApplyTraitAdjustment(slot, +1);
+                        Submit(b, EditKind.Adjust, slot, +1);
                 }
 
                 GUI.Label(new Rect(rightX + 10f, cardY + 30f, rightW - 20f, 20f),
