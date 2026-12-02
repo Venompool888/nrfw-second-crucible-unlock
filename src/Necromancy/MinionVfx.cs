@@ -23,6 +23,10 @@ namespace Necromancy
         private static bool _vfxLoading, _vfxExhausted;
         private static int _vfxKeyIndex, _idTintColor, _vfxAttachLogs, _vfxCleanupLogs, _vfxWarnLogs, _vfxGibLogs;
 
+        // T-095 round 4: clones parked after a failed gib forget or detach, retried by RetryParkedVfx.
+        private sealed class ParkedVfx { public GameObject Clone; public int Attempts; public int NextFrame; }
+        private static readonly List<ParkedVfx> _parkedVfx = new();
+
         private static Transform GetVfxStagingHost()
         {
             if (_vfxStagingHost == null)
@@ -85,6 +89,53 @@ namespace Necromancy
                     else AttachMinionVfx(state, ProfileFor(state.Profile));
                 }
             }
+            RetryParkedVfx();
+        }
+
+        private static void ParkVfxClone(GameObject clone)
+        {
+            try { clone.SetActive(false); }
+            catch (Exception e) { Error("look vfx park clone", e); }
+            if (_parkedVfx.Count >= MinionLookPolicy.MaxParkedVfx)
+            {
+                if (++_vfxGibLogs <= 150) Write($"look vfx PARK-FULL tracked={_parkedVfx.Count} (clone stays parked, not retried)");
+                return;
+            }
+            _parkedVfx.Add(new ParkedVfx { Clone = clone, NextFrame = Time.frameCount + MinionLookPolicy.ParkedVfxRetryFrames(0) });
+        }
+
+        private static void RetryParkedVfx()
+        {
+            if (_parkedVfx.Count == 0) return;
+            int frame = Time.frameCount, destroyed = 0, gaveUp = 0;
+            for (int i = _parkedVfx.Count - 1; i >= 0; --i)
+            {
+                var parked = _parkedVfx[i];
+                // A clone that went away with its skeleton needs nothing more.
+                if (parked.Clone == null) { _parkedVfx.RemoveAt(i); continue; }
+                if (frame < parked.NextFrame) continue;
+                bool forgotten = false;
+                try { ForgetVfxInGibSystems(new List<GameObject> { parked.Clone }, null, null); forgotten = true; }
+                catch (Exception e) { Error("look vfx parked forget", e); }
+                bool detached = forgotten && DetachVfxClone(parked.Clone);
+                switch (MinionLookPolicy.ParkedVfxNext(forgotten, detached, ++parked.Attempts))
+                {
+                    case MinionLookPolicy.ParkedVfxAction.Destroy:
+                        try { UnityEngine.Object.Destroy(parked.Clone); ++destroyed; }
+                        catch (Exception e) { Error("look vfx destroy parked clone", e); }
+                        _parkedVfx.RemoveAt(i);
+                        break;
+                    case MinionLookPolicy.ParkedVfxAction.GiveUp:
+                        _parkedVfx.RemoveAt(i);
+                        ++gaveUp;
+                        break;
+                    default:
+                        parked.NextFrame = frame + MinionLookPolicy.ParkedVfxRetryFrames(parked.Attempts);
+                        break;
+                }
+            }
+            if ((destroyed > 0 || gaveUp > 0) && ++_vfxGibLogs <= 150)
+                Write($"look vfx PARKED-RETRY destroyed={destroyed} gaveUp={gaveUp} stillTracked={_parkedVfx.Count}");
         }
 
         private static bool HasAnyVfx(MinionLookProfile p) =>
@@ -265,10 +316,7 @@ namespace Necromancy
                     {
                         try { UnityEngine.Object.Destroy(pendingClone); } catch { }
                     }
-                    else
-                    {
-                        try { pendingClone.SetActive(false); } catch { }
-                    }
+                    else ParkVfxClone(pendingClone);
                 }
                 foreach (var m in pendingMats)
                 {
@@ -355,7 +403,12 @@ namespace Necromancy
         // skeleton, these clones included. Destroying the clones left dead entries there, so every later
         // melee hit on the minion threw in GibSystem.MarkWound (122 exceptions in 26 s online) until the
         // native ProblemWatchDog quit the game. Drop the clones (and anything already dead) first.
-        private static void ForgetVfxInGibSystems(LookState state)
+        private static void ForgetVfxInGibSystems(LookState state) =>
+            ForgetVfxInGibSystems(state.VfxClones, state.Component, state.Component != null ? state.Component.gameObject.name : null);
+
+        // `component` (optional) adds the GibSystems under the minion's entity view; the bones the clones
+        // hang on are always searched. Throws if a GibSystem cannot be read (callers park the clones then).
+        private static void ForgetVfxInGibSystems(List<GameObject> clones, RaisedMinionVisualEffect component, string goName)
         {
             var owned = new HashSet<IntPtr>();
             var gibs = new Dictionary<IntPtr, GibSystem>();
@@ -366,7 +419,7 @@ namespace Necromancy
                     if (gib != null) gibs[gib.Pointer] = gib;
             }
 
-            foreach (var clone in state.VfxClones)
+            foreach (var clone in clones)
             {
                 if (clone == null) continue;
                 var transforms = clone.GetComponentsInChildren<Transform>(true);
@@ -377,7 +430,7 @@ namespace Necromancy
                 if (bone != null) AddGibs(bone.GetComponentsInParent<GibSystem>(true));
             }
             if (owned.Count == 0) return;
-            var view = state.Component != null ? state.Component.m_entityView : null;
+            var view = component != null ? component.m_entityView : null;
             if (view != null) AddGibs(view.GetComponentsInChildren<GibSystem>(true));
 
             int removed = 0, dead = 0;
@@ -399,8 +452,8 @@ namespace Necromancy
                     ++removed;
                 }
             }
-            if (removed > 0 && ++_vfxGibLogs <= 150 && state.Component != null)
-                Write($"look vfx GIB-FORGET go={state.Component.gameObject.name} gibSystems={gibs.Count} removed={removed} alreadyDead={dead}");
+            if (removed > 0 && ++_vfxGibLogs <= 150)
+                Write($"look vfx GIB-FORGET go={goName ?? "parked"} gibSystems={gibs.Count} removed={removed} alreadyDead={dead}");
         }
 
         // T-095 round 3: move a clone onto the inactive staging host so no GibSystem.Init that runs before
@@ -442,9 +495,9 @@ namespace Necromancy
                     // T-095 round 2: GibSystem.m_allBones may still hold these Transforms. Destroying them
                     // would make every later melee hit throw in GibSystem.MarkWound until the native
                     // watchdog quits (T-048). Keep them alive but inactive under the bone; they go away
-                    // with the minion's skeleton.
-                    try { clone.SetActive(false); ++parked; }
-                    catch (Exception e) { Error("look vfx park clone", e); }
+                    // with the minion's skeleton, or RetryParkedVfx destroys them later (round 4).
+                    ParkVfxClone(clone);
+                    ++parked;
                     continue;
                 }
                 try { UnityEngine.Object.Destroy(clone); ++clones; }
