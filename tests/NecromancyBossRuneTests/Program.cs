@@ -371,6 +371,15 @@ internal static class Program
                   h.Return == "Il2CppQuantum.ActionData" &&
                   h.Args.SequenceEqual(new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" })) == 1,
               "T-030: the chest hook is declared once in the hook table");
+        Check(NecromancyPolicy.IsDuplicateRaiseMinionAction(NecromancyPolicy.RaiseMinionAction) &&
+              !NecromancyPolicy.IsDuplicateRaiseMinionAction(NecromancyPolicy.ReviveAction) &&
+              !NecromancyPolicy.IsDuplicateRaiseMinionAction(0),
+              "T-064: only RaiseMinionAction triggers duplicate ActionView deduplication");
+        Check(NecromancyPolicy.Hooks.Count(h => h.Type == "Il2CppMoon.Forsaken.EntityView" && h.Method == "RegisterActionView" &&
+                  h.Return == "Void" && h.Args.SequenceEqual(new[] { "Il2CppMoon.Forsaken.ActionView" })) == 1 &&
+              NecromancyPolicy.Hooks.Count(h => h.Type == "Il2CppMoon.Forsaken.HeroItemView" && h.Method == "RegisterActionView" &&
+                  h.Return == "Void" && h.Args.SequenceEqual(new[] { "Il2CppMoon.Forsaken.ActionView" })) == 1,
+              "T-064: EntityView and HeroItemView RegisterActionView hooks declared in the hook table");
 
         const long M = 65536;
         Check(!NecromancyPolicy.IsSinkCorrectionCandidate(M) && !NecromancyPolicy.IsSinkCorrectionCandidate(-3 * M) &&
