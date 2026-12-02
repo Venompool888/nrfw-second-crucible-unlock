@@ -409,7 +409,9 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
  "CrucibleUnlock.ThirdTrialSpawning._reportedLogError","CrucibleUnlock.ThirdTrialSpawning._reportedBlocks",
  "CrucibleUnlock.ThirdTrialSpawning._componentLayoutVerified",
  "CrucibleUnlock.FourthKeepersRuntime._spawnLogs","CrucibleUnlock.FourthKeepersRuntime._councilLogs",
- "CrucibleUnlock.FourthKeepersRuntime._guardLogs","CrucibleUnlock.FourthKeepersRuntime._errorLogs"};
+ "CrucibleUnlock.FourthKeepersRuntime._guardLogs","CrucibleUnlock.FourthKeepersRuntime._errorLogs",
+ "CrucibleUnlock.FourthKeepersRuntime._diagLogs","CrucibleUnlock.FourthKeepersRuntime._lastDiagTimeRaw",
+ "CrucibleUnlock.FourthKeepersRuntime._lastObservedPhase"};
 // T-089: the Keepers floor exists in offline games only (FourthKeepersPolicy.UseKeepersRoute), where
 // no peer or late joiner can disagree. This counter is not an answer about the Frame: after a failed
 // native coordinator create or a guard fault it stops further attempts in that game, so a failing

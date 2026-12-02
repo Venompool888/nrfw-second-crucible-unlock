@@ -174,6 +174,12 @@ namespace CrucibleUnlock
             }
         }
 
+        internal const long SimulationSecondRaw = 1L << 16;
+
+        public static bool IsDiagnosticDue(long nowRaw, long lastRaw) => nowRaw - lastRaw >= SimulationSecondRaw;
+
+        public static bool EnteredPhaseTwo(int previousPhase, int phase) => previousPhase == 1 && phase == 2;
+
         // The waiting pair is switched off from the moment the mod enters phase 1 until native
         // code wakes it for phase 2. A coordinator destroyed in that window (or while entering
         // it) must wake the pair first, or it would stand in the arena with its AI off.

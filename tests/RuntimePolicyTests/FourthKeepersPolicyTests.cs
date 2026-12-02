@@ -18,6 +18,19 @@ internal static class FourthKeepersPolicyTests
         Check(IsPrivateGuid(CoordinatorGuid) && (unchecked((ulong)CoordinatorGuid) >> 62) == 3UL, "coordinator GUID has private high bits");
         Check(CoordinatorGuid != FourthTrialPolicy.PrivatePlaylistGuid && CoordinatorGuid != ThirdTrialPolicy.PlaylistGuid,
             "coordinator GUID does not collide with either private playlist");
+        Check(CoordinatorZoneGuid != 0, "nonzero zone skips native inactivity healing");
+
+        const long secondRaw = 1L << 16;
+        Check(!IsDiagnosticDue(secondRaw - 1, 0), "no sample before one second since reset");
+        Check(IsDiagnosticDue(secondRaw, 0), "sample at one second since reset");
+        Check(!IsDiagnosticDue(2 * secondRaw, secondRaw + 1), "no sample before one full second since the last sample");
+        Check(IsDiagnosticDue(3 * secondRaw, secondRaw), "sample after a longer gap");
+        Check(!IsDiagnosticDue(secondRaw, 2 * secondRaw), "no sample if simulation time goes backwards");
+
+        Check(EnteredPhaseTwo(1, 2), "native transition from phase one to two is marked");
+        Check(!EnteredPhaseTwo(2, 2), "steady phase two is not marked again");
+        Check(!EnteredPhaseTwo(0, 2), "no phase two mark without observing phase one");
+        Check(!EnteredPhaseTwo(1, 1), "steady phase one is not marked");
 
         const long otherArenaSpawner = -1572110364L;
         const long outsideSpawner = 123L;
