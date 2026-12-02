@@ -13,32 +13,16 @@ namespace Stealth
         {
             if (!_enabled) return "未启用或版本校验未通过";
             string invis = _invisibilityEnabled ? "隐身开" : "隐身关";
-            string sidle = _sidlingEnabled ? "贴墙潜行开" : "贴墙潜行关";
+            string sidle = (Volatile.Read(ref _desiredFlags) & StealthPolicy.DebugFlagSidling) != 0 ? "贴墙潜行开" : "贴墙潜行关";
             string riposte = _riposteAllMeleeEnabled ? "29类处决开" : "处决关";
             return $"{invis} | {sidle} | 警觉半径 {_groupAlertRadiusMeters.ToString("0.#", CultureInfo.InvariantCulture)}m | {riposte}";
         }
 
         internal static bool RequestHubSpectreGrant()
         {
-            if (!_enabled || !_invisibilityEnabled)
-            {
-                _hubBanner = "隐身模块未启用";
-                return false;
-            }
-            if (_coopState == 2)
-            {
-                _hubBanner = "联机安全模式下跳过本地发符文";
-                return false;
-            }
-            if (Interlocked.Read(ref _heroRaw) == 0)
-            {
-                _hubBanner = "请先进入离线世界等待角色加载";
-                return false;
-            }
-            _hubSpectreGrantQueued = true;
-            _hubBanner = "已排入发放「幽影隐身」功能符文（若背包未持有将立即发入背包）";
-            Write("hub requested direct spectre rune grant");
-            return true;
+            bool queued = QueueGrant();
+            _hubBanner = queued ? "已为当前角色排入领取请求" : "请先启用隐身模块并进入已确认的离线世界";
+            return queued;
         }
 
         internal static void DrawHubPanel(float contentWidth)
@@ -52,18 +36,10 @@ namespace Stealth
 
             GUILayout.Label("<b>■ 运行期快捷控制（贴墙与自动潜行即时生效）</b>", opts);
             GUILayout.BeginHorizontal(opts);
-            bool nextSidling = GUILayout.Toggle(_sidlingEnabled, " 启用贴墙潜行与敲墙引怪 (Sidling 0x40)", opts);
-            if (nextSidling != _sidlingEnabled)
-            {
-                _sidlingEnabled = nextSidling;
-                _hubBanner = "贴墙潜行 (Sidling) 已切换为：" + (_sidlingEnabled ? "开" : "关");
-            }
-            bool nextAuto = GUILayout.Toggle(_autoSneakingEnabled, " 自动潜行 (AutoSneaking 0x01)", opts);
-            if (nextAuto != _autoSneakingEnabled)
-            {
-                _autoSneakingEnabled = nextAuto;
-                _hubBanner = "自动潜行已切换为：" + (_autoSneakingEnabled ? "开" : "关");
-            }
+            int flags = Volatile.Read(ref _desiredFlags);
+            bool sidling = GUILayout.Toggle((flags & StealthPolicy.DebugFlagSidling) != 0, " 启用贴墙潜行与敲墙引怪 (Sidling 0x40)", opts);
+            bool auto = GUILayout.Toggle((flags & StealthPolicy.DebugFlagAutoSneaking) != 0, " 自动潜行 (AutoSneaking 0x01)", opts);
+            Volatile.Write(ref _desiredFlags, StealthPolicy.ApplySneakingDebugFlags(0, sidling, auto));
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal(opts);

@@ -17,8 +17,7 @@ namespace Stealth
         private static int _wallTapLogs;
         private static int _aiAlertPatchedCount;
         private static int _playerControllerCompIdx = -1;
-        private static readonly HashSet<long> CheckedAiControllers = new();
-        private static readonly Dictionary<long, long> OriginalGroupAlertRaw = new();
+        private static readonly Dictionary<ulong, int> OwnedFlags = new();
 
         private static int ResolveCompIdx(ref int cached, string name)
         {
@@ -41,26 +40,34 @@ namespace Stealth
             _sidlingApplyLogs = 0;
             _wallTapLogs = 0;
             _aiAlertPatchedCount = 0;
-            CheckedAiControllers.Clear();
+            OwnedFlags.Clear();
+            _playerControllerCompIdx = -1;
         }
 
         // ---- 1. Sidling & optional AutoSneaking flag injection ----------------------------------
 
         private static unsafe void BeforePlayerControllerUpdate(Frame __0, FP __1, EntityRef __2)
         {
-            if (!_enabled || __0 == null || !__2.IsValid) return;
-            if (!_sidlingEnabled && !_autoSneakingEnabled) return;
             try
             {
+                if (!Active("sidling-flags") || !_enabled || __0 == null || !__2.IsValid || !__0.IsVerified) return;
+                var binding = Volatile.Read(ref _binding);
+                int desired = Volatile.Read(ref _desiredFlags);
+                OwnedFlags.TryGetValue(__2.Raw, out int owned);
+                if ((desired | owned) == 0) return;
+                var game = __0.Game;
+                if (binding.Hero == 0 || game?.Pointer != binding.Game || !game.IsOffline ||
+                    __0.GetPlayerController(new PlayerRef { _index = binding.Player }).Raw != __2.Raw) desired = 0;
+                if ((desired | owned) == 0) { Success("sidling-flags"); return; }
                 var pcc = TryGetCompPtr<PlayerControllerComponent>(__0, __2, ref _playerControllerCompIdx, "PlayerControllerComponent");
                 if (pcc == null) return;
 
                 int before = (int)pcc->PluginInstanceData.DebugFlags;
-                int after = StealthPolicy.ApplySneakingDebugFlags(before, _sidlingEnabled, _autoSneakingEnabled);
-                if (after == before) return;
-
-                pcc->PluginInstanceData.DebugFlags = (PluginInstanceDebugFlags)after;
-                if (__0.IsVerified && Interlocked.Increment(ref _sidlingApplyLogs) <= 10)
+                int after = StealthPolicy.ApplyOwnedFlags(before, desired, ref owned);
+                if (after != before) pcc->PluginInstanceData.DebugFlags = (PluginInstanceDebugFlags)after;
+                if (owned == 0) OwnedFlags.Remove(__2.Raw); else OwnedFlags[__2.Raw] = owned;
+                Success("sidling-flags");
+                if (after != before && Interlocked.Increment(ref _sidlingApplyLogs) <= 10)
                     Write("sneaking DebugFlags controller=" + __2.Raw + " 0x" + before.ToString("X", CultureInfo.InvariantCulture) +
                           " -> 0x" + after.ToString("X", CultureInfo.InvariantCulture));
             }
@@ -69,17 +76,24 @@ namespace Stealth
 
         private static void AfterWallTapPerformed(Frame __0, EntityRef __1)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-            if (Interlocked.Increment(ref _wallTapLogs) <= 25)
-                Write("AINoiseSystem.OnSneakingWallTapPerformed entity=" + __1.Raw);
+            try
+            {
+                if (!Active("wall-tap") || !_enabled || __0 == null || _wallTapLogs >= 25) return;
+                if (__0.IsVerified) { Write("AINoiseSystem.OnSneakingWallTapPerformed entity=" + __1.Raw); ++_wallTapLogs; }
+                Success("wall-tap");
+            }
+            catch (Exception e) { Error("wall-tap", e); }
         }
 
         // ---- 2. Combat AI PerceptionData.GroupAlertRadius ---------------------------------------
 
         private static void BeforeAiCreateBehaviorTree(AiControllerData __instance, IAssetResolutionContext __0)
         {
-            if (!_enabled || _groupAlertRadiusMeters <= 0f || __instance == null) return;
-            try { PatchAiGroupAlertRadius(__instance, "CreateBehaviorTree"); }
+            try
+            {
+                if (!Active("ai-group-alert") || !_enabled || _groupAlertRadiusMeters <= 0f || __instance == null) return;
+                PatchAiGroupAlertRadius(__instance, "CreateBehaviorTree"); Success("ai-group-alert");
+            }
             catch (Exception e) { Error("ai-group-alert", e); }
         }
 
@@ -112,16 +126,13 @@ namespace Stealth
         private static bool PatchAiGroupAlertRadius(AiControllerData ai, string source)
         {
             long guid = ai.Guid.Value;
-            if (guid == 0 || !CheckedAiControllers.Add(guid)) return false;
+            if (guid == 0) return false;
 
             var perception = ai.PerceptionData;
             if (perception == null) return false;
 
-            if (!OriginalGroupAlertRaw.TryGetValue(guid, out long originalRaw))
-            {
-                originalRaw = perception.GroupAlertRadius.RawValue;
-                OriginalGroupAlertRaw[guid] = originalRaw;
-            }
+            long originalRaw = perception.GroupAlertRadius.RawValue;
+            if (originalRaw != 0) return false;
 
             bool isCritter = ai.TryCast<CritterAiControllerData>() != null;
             bool hasPerception = perception.HearingRadius.RawValue > 0 ||
@@ -130,6 +141,7 @@ namespace Stealth
             long targetRaw = StealthPolicy.ComputeGroupAlertRadiusRaw(originalRaw, hasPerception, isCritter, _groupAlertRadiusMeters);
             if (targetRaw == perception.GroupAlertRadius.RawValue) return false;
 
+            RestoreAssets.Add(() => { if (perception.GroupAlertRadius.RawValue == targetRaw) perception.GroupAlertRadius = new FP { RawValue = originalRaw }; });
             perception.GroupAlertRadius = new FP { RawValue = targetRaw };
             int total = Interlocked.Increment(ref _aiAlertPatchedCount);
             if (total <= 12)

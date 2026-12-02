@@ -47,6 +47,8 @@ var checkedFields = new[]
     (Type: Q + "AssetRefHeroItemData", Field: "Id", FieldType: Guid, Offset: 0x00),
     (Type: Q + "AssetRefActionData", Field: "Id", FieldType: Guid, Offset: 0x00),
     (Type: Q + "AssetRefFinisherPairedActionData", Field: "Id", FieldType: Guid, Offset: 0x00),
+    (Type: Q + "PlayerRef", Field: "_index", FieldType: "System.Int32", Offset: 0),
+    (Type: Q + "RuntimeCharacterReference", Field: "Raw", FieldType: "System.Int32", Offset: 0),
     (Type: Q + "RuneDataRef", Field: "m_index", FieldType: "System.Int32", Offset: 0x00),
     (Type: Q + "RuntimeActivityId", Field: "InternalId", FieldType: "System.Int64", Offset: 0x00),
 }.ToLookup(f => f.Type);
@@ -138,7 +140,7 @@ void CheckCall(string type, string name, string result, bool isStatic, params st
 }
 
 // 1. Audit all Harmony hook target signatures declared in StealthPolicy.Hooks
-Check(StealthPolicy.Hooks.Length == 15, "15 Harmony hooks registered in StealthPolicy.Hooks");
+Check(StealthPolicy.Hooks.Length == 16, "16 Harmony hooks registered in StealthPolicy.Hooks");
 foreach (var h in StealthPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -218,6 +220,19 @@ CheckCall(Q + "FinisherWeaponConfig+WeaponFinisherPair", "set_Class", "Void", fa
 CheckCall(Q + "FinisherWeaponConfig+WeaponFinisherPair", "set_PairedAction", "Void", false, Q + "AssetRefFinisherPairedActionData");
 CheckCall(Q + "FinisherPairedActionData", "get_Type", Q + "FinisherType", false);
 
+const string Storage = Q + "InstanceDataStorageSystem";
+CheckCall(Frame, "get_InstanceDataStorage", Storage, false);
+CheckCall(Storage, "get_m_storageItemAttachments", Storage + "+Storage`1<" + Q + "ItemAttachments>", false);
+CheckCall(Storage + "+Storage`1", "get_m_lookup", Collections + "Dictionary`2<System.Int64,System.Int32>", false);
+CheckCall(Collections + "Dictionary`2", "ContainsKey", "System.Boolean", false, "!0");
+CheckCall("Il2CppMoon.ViewSynchronization.Player.PlayerViewsAPI", "TryGetBoundHeroEntity", "System.Boolean", false, Frame + "&", Entity + "&");
+CheckCall(Q + "RuntimeCharacterDataAPI", "TryGetCharacterRef", "System.Boolean", true, Frame, Entity, Q + "RuntimeCharacterReference&");
+CheckCall("Il2CppMoon.ViewSynchronization.Player.PlayerViewsAPI", "TryGetLocalPlayerRef", "System.Boolean", false, Q + "PlayerRef&");
+CheckCall(Frame, "GetPlayerHero", Entity, false, Q + "PlayerRef");
+CheckCall(Frame, "GetPlayerController", Entity, false, Q + "PlayerRef");
+CheckCall(Q + "RuneDataRef", "get_IsDefault", "System.Boolean", false);
+CheckCall(Q + "RuntimeCharacterReference", "get_IsValid", "System.Boolean", false);
+CheckCall("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "get_Pointer", "System.IntPtr", false);
 CheckCall(Frame, "get_Game", Q + "MoonQuantumGame", false);
 CheckCall(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false);
 CheckCall(Frame, "get_IsAuthoritativeVerified", "System.Boolean", false);
@@ -254,7 +269,7 @@ if (File.Exists(pluginPath))
     Check(hasStealthMod, "Stealth.StealthMod type present in NRFWStealth.dll");
     string[] expectedCallbacks =
     {
-        "AfterCreateSystems", "AfterInitializeContent", "AfterEndOfFrame",
+        "AfterCreateSystems", "BeforeGameDestroy", "AfterInitializeContent", "AfterEndOfFrame",
         "AfterInvisibilityActionExecute", "AfterInvisibilityDamageResolved", "AfterInvisibilityPlayerDied",
         "AfterHeroViewOnEnable", "AfterHeroViewBoundToEntity", "BeforeInvisibilityActivated",
         "BeforeTimelineStartView", "BeforeTimelineUpdateView",
