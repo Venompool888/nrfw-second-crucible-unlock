@@ -97,7 +97,8 @@ namespace Necromancy
         public override void OnDeinitializeMelon()
         {
             _minionVisualInstallPending = false;
-            ResetMinionGroundRise();
+            ResetMinionGroundRiseSim();
+            ResetMinionGroundRiseVisuals();
             StopRaisedMinionDamageProtection();
         }
 
@@ -163,7 +164,7 @@ namespace Necromancy
             if (!_enabled || __result == null) return;
             MarkWorldSimulationStarted();
             ResetCoopSession();
-            ResetMinionGroundRise();
+            ResetMinionGroundRiseSim();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;

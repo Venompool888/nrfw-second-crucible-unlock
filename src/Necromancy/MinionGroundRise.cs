@@ -69,6 +69,7 @@ namespace Necromancy
         private static readonly List<ActiveMeltPool> ActiveMeltPools = new();
 
         private static GameObject _meltTemplate;
+        private static volatile bool _riseVisualResetPending;
         private static bool _risePropIdsReady;
         private static int _idRiseAlpha, _idRiseAlbedoTint, _idRiseEmissionColor, _idRiseEmissiveColor, _idRiseTintColor, _idRiseColor;
 
@@ -102,11 +103,17 @@ namespace Necromancy
                 $"minion_rise enabled={_riseEnabled} duration={_riseDurationSeconds:0.##}s pause_ai={_risePauseAi} vfx={MinionGroundRisePolicy.VfxModeText(_riseVfxMode)}"));
         }
 
-        private static void ResetMinionGroundRise()
+        private static void ResetMinionGroundRiseSim()
         {
             while (PendingSimRises.TryDequeue(out _)) { }
             ActiveSimRises.Clear();
             PendingVisualRises.Clear();
+            _riseVisualResetPending = true;
+        }
+
+        private static void ResetMinionGroundRiseVisuals()
+        {
+            _riseVisualResetPending = false;
             foreach (var active in ActiveVisualRises.Values)
             {
                 try { UndoRiseOffset(active); }
@@ -244,6 +251,8 @@ namespace Necromancy
             catch (Exception e)
             {
                 Write("rise sim DISABLED " + e.GetType().Name + ": " + e.Message);
+                foreach (var active in ActiveSimRises.Values)
+                    try { RestoreSimRise(f, active); } catch { }
                 ActiveSimRises.Clear();
             }
         }
@@ -282,6 +291,7 @@ namespace Necromancy
         private static void UpdateMinionGroundRiseVisuals()
         {
             if (!_enabled || !_riseEnabled) return;
+            if (_riseVisualResetPending) ResetMinionGroundRiseVisuals();
             if (!PendingVisualRises.IsEmpty)
             {
                 long nowMs = Environment.TickCount64;
@@ -317,9 +327,7 @@ namespace Necromancy
             {
                 double height = MeasureMinionHeight(view);
                 double depth = MinionGroundRisePolicy.ComputeStartDepth(height);
-                Vector3 groundPos = view.transform.position;
-                if (groundPos == Vector3.zero && pending.SpawnPos != Vector3.zero)
-                    groundPos = pending.SpawnPos;
+                Vector3 groundPos = pending.SpawnPos != Vector3.zero ? pending.SpawnPos : view.transform.position;
 
                 var active = new ActiveVisualRise
                 {
