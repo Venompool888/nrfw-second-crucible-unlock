@@ -77,7 +77,9 @@ See the mod in action:
 
 ## Download and installation
 
-Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudioSync.dll` in `Mods`; add `NRFWNecromancy.dll` for the Necromancer. The core enables the accepted runtime behavior by default; no preference-file setup is needed. To change Boss trace quantity, edit only `boss_trace_drop_amount` in the existing `[CrucibleUnlock]` section. The setting accepts 0–1000, defaults to 300, and 0 means no target Boss traces drop.
+**Local test builds:** use [`tools/nrfw-install.ps1`](BUILD.md#local-test-installation), not the manual release steps below. The build guide covers creating, launching and refreshing the separate excavation copy.
+
+**Published release:** Download MelonLoader 0.7.3, then place `CrucibleUnlock.dll` and `NRFWBowgunAudioSync.dll` in `Mods`; add `NRFWNecromancy.dll` for the Necromancer. The core enables the accepted runtime behavior by default; no preference-file setup is needed. To change Boss trace quantity, edit only `boss_trace_drop_amount` in the existing `[CrucibleUnlock]` section. The setting accepts 0–1000, defaults to 300, and 0 means no target Boss traces drop.
 
 [![简体中文快速安装](media/install-quick-zh-CN.svg)](INSTALL-QUICK.zh-CN.md)
 [![English Quick Install](media/install-quick-en.svg)](INSTALL-QUICK.md)

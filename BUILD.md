@@ -4,7 +4,7 @@ Current main retains the `0.9.17` player defaults and includes the user-approved
 
 ## Local requirements
 
-- Windows x64, .NET 6 SDK, a locally owned Steam copy of No Rest for the Wicked Build 22928553, and MelonLoader 0.7.3.
+- Windows x64, PowerShell 7, .NET 6 SDK, a locally owned Steam copy of No Rest for the Wicked Build 22928553, and MelonLoader 0.7.3.
 - Generated IL2CPP assemblies under `vendor/generated/` and MelonLoader/0Harmony references under `vendor/refs/`. `setup-local-refs.ps1` copies references for all three plugin projects (`CrucibleUnlock`, `BowgunRepair`, and `Necromancy`), including the generated Wwise API reference and the optional `UnityEngine.ImageConversionModule.dll` used by `NRFWNecromancy` for Boss rune PNG icons (`BOSS_RUNE_PNG`).
 - Matching `*.rgba.gz` assets for both bowls are included under `src/CrucibleUnlock/Assets/SecondBowlBlood/` and `src/CrucibleUnlock/Assets/ThirdBowlBlood/`.
 
@@ -22,7 +22,7 @@ With the game closed, copy the required references from your own installation an
 
 Adjust `-GameRoot` to your actual installation. `setup-local-refs.ps1` only reads the game installation and copies selected references into this repository's ignored `vendor/` directory. Do not substitute arbitrary game versions: the runtime build guard is intentionally exact.
 
-`verify-local.ps1` auto-detects `./.dotnet/dotnet.exe` when `-Dotnet` is omitted (falling back to `dotnet` on `PATH`). It builds all three plugins (`CrucibleUnlock`, `BowgunRepair`, `Necromancy`), runs eight managed suites including a build-identity PE audit, runs the PowerShell playtest checker regression, and runs three hook/IL metadata audits (`BowgunHookAudit`, `BowgunInputMetadataGate`, `NecromancyHookAudit`). Pure tests use managed fixtures; metadata tools inspect PE/IL without loading game assemblies. Pass `-Dotnet 'C:/path/to/dotnet.exe'` to select a specific .NET 6 executable.
+`verify-local.ps1` auto-detects `./.dotnet/dotnet.exe` when `-Dotnet` is omitted (falling back to `dotnet` on `PATH`). It builds all three plugins (`CrucibleUnlock`, `BowgunRepair`, `Necromancy`), runs the PowerShell install-pipeline tests in temporary fake game directories, runs eight managed suites including a build-identity PE audit, runs the PowerShell playtest checker regression, and runs three hook/IL metadata audits (`BowgunHookAudit`, `BowgunInputMetadataGate`, `NecromancyHookAudit`). Pure tests use managed fixtures; metadata tools inspect PE/IL without loading game assemblies. Pass `-Dotnet 'C:/path/to/dotnet.exe'` to select a specific .NET 6 executable.
 
 For CI without game files, `.github/workflows/ci.yml` runs all 25 pure-managed test projects and the PowerShell playtest checker regression under `tests/` (none of which reference `vendor/`) on push to `main` and pull requests.
 
@@ -34,7 +34,7 @@ For the complete R17 offline gate, use:
 
 This runs 28 build, managed regression, PE/JIT metadata and source-resource tasks. The two source audits require the local NRFW research workspace: `research/crucible-deep/combat/bundle_select.py`, `research/quantum-runtime/quantum-full.sqlite`, `research/item-db/output/items.sqlite`, Python/UnityPy dependencies and the owned Build 22928553 bundles. These are read-only inputs, not shipped dependencies. The curved-sword auditor is included in this checkout and does not depend on another unmerged feature checkout. Missing local source inputs are a validation limitation, not a reason to launch the game.
 
-`package-local.ps1` remains pinned to the published 0.9.17 core hash and unchanged 0.3.3 audio/input hash and is no longer invoked by `verify-local.ps1`; it rejects the current R17 core. `package_r17.py` records the historical frozen R17 candidate and its installation baseline. This main-source integration does not regenerate those historical packages or publish a new release.
+The old `package-local.ps1` hash gate was removed. `package_r17.py` records the historical frozen R17 candidate and its installation baseline; this workflow does not regenerate those historical packages or publish a release.
 
 For solution-wide or separate builds:
 
@@ -45,4 +45,32 @@ dotnet build src/BowgunRepair/BowgunRepair.csproj -c Release
 dotnet build src/Necromancy/Necromancy.csproj -c Release
 ```
 
-These scripts do not install plugins or launch the game. Runtime coverage and limits are recorded in `CHANGELOG.md` and the version-specific `release-manifest.json`; static checks do not establish PS hardware support or audible onset.
+These build and verification commands do not install into a real game or launch it. Runtime coverage and limits are recorded in `CHANGELOG.md` and the version-specific `release-manifest.json`; static checks do not establish PS hardware support or audible onset.
+
+## Local test installation
+
+Copy [`tools/nrfw-lines.example.json`](tools/nrfw-lines.example.json) to `%LOCALAPPDATA%\NRFW\nrfw-lines.json` (create the `NRFW` directory if needed) and set each `gameRoot` and `backupRoot` to an absolute path. This config is shared by all worktrees; `-LinesConfig` takes precedence over `NRFW_LINES_CONFIG`, which takes precedence over the default. Each `gameRoot` must be `<library>/steamapps/common/NoRestForTheWicked`; the loader's build guard looks two levels up for `steamapps/appmanifest_1371980.acf`. Use the original Steam library for `public` and a separate library outside the repository for `excavation` (~45 GB). Keep backup roots and the copy library root outside both games and the public `steamapps/common` tree.
+
+Close both games before running these commands. `-Create` requires an empty target and copies the game (including an existing MelonLoader installation) and Steam manifest. If the copy already exists in the required layout with its own manifest, verify that the configured excavation path is the copy and use `-Adopt` instead; it registers the copy in `NRFW-COPY.json` and the shared config without copying files. After a Steam update, `-Refresh` requires that marker, mirrors the game and manifest, and preserves the copy's Mods, UserData, MelonLoader, loader proxy, AppID, override CSV and shortcut. Status compares the two manifest build IDs.
+
+```powershell
+./tools/nrfw-excavation-copy.ps1 -Create   # new copy only
+./tools/nrfw-excavation-copy.ps1 -Adopt    # existing copy instead
+./tools/nrfw-excavation-copy.ps1 -Refresh  # after a Steam update
+```
+
+Start public builds through Steam. For the excavation copy, keep Steam running and manually open `NRFW 挖掘版.lnk`; `-DesktopShortcut` on `-Create` also places it on the desktop. `-Adopt` leaves existing shortcuts and `steam_appid.txt` alone. **Both games share saves until T-068 lands.**
+
+Install test builds only through the pipeline:
+
+```powershell
+./tools/nrfw-install.ps1 -Line public -Source main -Session '<你的会话标识>'
+./tools/nrfw-install.ps1 -Line excavation -Source excavation -Session '<你的会话标识>'
+./tools/nrfw-status.ps1 -Html
+./tools/nrfw-status.ps1 -MarkPlaytested -Line public -Log 'X:/path/to/MelonLoader/Latest.log'
+./tools/nrfw-install.ps1 -Rollback 'X:/path/to/backups/install-record' -Session '<你的会话标识>'
+```
+
+`-Source` selects the matching checked-out Git worktree. The installer builds its plugin projects under `src/` in Release and takes only their own DLLs from `bin/Release/`. The public set is `CrucibleUnlock.dll`, `NRFWBowgunAudioSync.dll` and `NRFWNecromancy.dll`; excavation also includes its branch-specific plugin projects. Set up the build references in the source worktree first. Alternatively, `-ArtifactsDir` supplies **the whole set** in a flat directory; `-Source` can be inferred if the DLLs agree on `GitBranch`. A resolvable artifact `GitCommit` takes precedence over a moved branch for ticket and ancestry checks. Tracked changes and untracked build inputs (including `src/` and project/MSBuild files) require `-AllowDirty`; untracked backups do not. Without `GitDirty`, a prebuilt DLL's dirty status may be unknown.
+
+Use your own unique `-Session` for every work session (for example, your Claude session ID); replace the placeholder above, do not reuse it or another session's ID. The same requirement applies to `rollback.ps1`. `-Html` writes to `%LOCALAPPDATA%\NRFW\nrfw-status.html` unless you specify a different report path. Do not overwrite another session's unplayed slot without coordination (see [development process §4](docs/DEVELOPMENT-PROCESS.md#4-安装测试版)). Mark only a post-install log with matching plugin identities and gameplay evidence. The script prints the backup path and generates `rollback.ps1` there; both rollback forms restore the backed-up DLLs and captured settings and record a new state. Logs are kept as evidence, not restored over live logs. No script launches the game.

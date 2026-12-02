@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # Build local plugins and run managed policy/PE-metadata checks. No installation, hash enforcement, or game launch.
 [CmdletBinding()]
 param([string]$Dotnet = '')
@@ -18,6 +19,7 @@ $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 foreach ($directory in @($env:DOTNET_CLI_HOME,$env:NUGET_PACKAGES,$env:TEMP)) {
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
+& (Join-Path $base 'tests/NrfwInstall.Tests.ps1')
 function RunSdk([string[]]$Arguments) {
     & $Dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Offline verification failed: $($Arguments -join ' ')" }
