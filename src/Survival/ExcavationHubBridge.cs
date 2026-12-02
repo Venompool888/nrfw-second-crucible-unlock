@@ -37,19 +37,25 @@ namespace Survival
             switch (actionId)
             {
                 case "toggle_hud":
-                    SurvivalMod.ToggleHudVisible();
-                    return true;
+                    return SurvivalMod.ToggleHudVisible();
                 case "enable_next_launch":
-                    SurvivalMod.SetSurvivalPrefsForNextLaunch(true, arg ?? SurvivalMod.PrefRealmFilter);
+                    if (!Save(true, arg ?? SurvivalMod.PrefRealmFilter)) return false;
                     _lastNotice = "已将 [NRFWSurvival].enabled 设为 true，下次启动游戏生效。";
                     return true;
                 case "disable_next_launch":
-                    SurvivalMod.SetSurvivalPrefsForNextLaunch(false, SurvivalMod.PrefRealmFilter);
+                    if (!Save(false, SurvivalMod.PrefRealmFilter)) return false;
                     _lastNotice = "已将 [NRFWSurvival].enabled 设为 false，下次启动游戏恢复普通模式。";
                     return true;
                 default:
                     return false;
             }
+        }
+
+        private static bool Save(bool enabled, string filter)
+        {
+            bool ok = SurvivalMod.SetSurvivalPrefsForNextLaunch(enabled, filter);
+            if (!ok) _lastNotice = "配置未保存；请检查插件日志。";
+            return ok;
         }
 
         public static void DrawHubContent(float contentWidth)
@@ -77,7 +83,8 @@ namespace Survival
                 GUILayout.Label("  • " + SurvivalPolicy.FormatHungerLine(snap));
                 GUILayout.Label("  • " + SurvivalPolicy.FormatRespawnLine(snap));
                 GUILayout.Label("  • " + SurvivalPolicy.FormatDangerLine(snap));
-                if (GUILayout.Button(SurvivalMod.IsHudVisible ? "隐藏左上角生存 HUD [F6]" : "显示左上角生存 HUD [F6]"))
+                if (SurvivalMod.HudFaulted) GUILayout.Label("HUD 已停用（连续绘制失败，下个会话重试）；生存模拟继续。");
+                else if (GUILayout.Button(SurvivalMod.IsHudVisible ? "隐藏左上角生存 HUD [F6]" : "显示左上角生存 HUD [F6]"))
                     SurvivalMod.ToggleHudVisible();
                 GUILayout.Space(8f);
             }
@@ -99,15 +106,13 @@ namespace Survival
             if (GUILayout.Button(prefEnabled ? "关闭硬核生存（重启生效）" : "启用硬核生存（重启生效）"))
             {
                 bool next = !prefEnabled;
-                SurvivalMod.SetSurvivalPrefsForNextLaunch(next, _realmFilterDraft);
-                _lastNotice = next
+                if (Save(next, _realmFilterDraft)) _lastNotice = next
                     ? "已启用硬核生存（enabled=true，限定世界='" + (_realmFilterDraft ?? "").Trim() + "'），请重启游戏后进入测试世界。"
                     : "已关闭硬核生存（enabled=false），下次启动恢复安全待机。";
             }
             if (GUILayout.Button("仅保存世界名过滤", GUILayout.Width(140f)))
             {
-                SurvivalMod.SetSurvivalPrefsForNextLaunch(prefEnabled, _realmFilterDraft);
-                _lastNotice = "已保存世界名过滤：'" + (_realmFilterDraft ?? "").Trim() + "'（重启生效）。";
+                if (Save(prefEnabled, _realmFilterDraft)) _lastNotice = "已保存世界名过滤：'" + (_realmFilterDraft ?? "").Trim() + "'（重启生效）。";
             }
             GUILayout.EndHorizontal();
 
