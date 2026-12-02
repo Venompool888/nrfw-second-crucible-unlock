@@ -46,6 +46,7 @@ namespace BossRematch
             new(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, ManualResetRequest> PendingSpawnerRespawns =
             new(StringComparer.OrdinalIgnoreCase);
+        private static volatile string[] _pendingKeysCache = Array.Empty<string>();
 
         internal static bool IsSinglePlayerAllowedNow => _sessionState == 1;
         internal static bool IsMultiplayerBlockedNow => _sessionState == 2;
@@ -131,6 +132,7 @@ namespace BossRematch
             LiveStatus.Clear();
             PendingDirectorResets.Clear();
             PendingSpawnerRespawns.Clear();
+            _pendingKeysCache = Array.Empty<string>();
         }
 
         internal static bool RequestManualReset(string bossKey, bool force)
@@ -146,6 +148,7 @@ namespace BossRematch
             var req = new ManualResetRequest { Force = force, RequestedUtc = DateTime.UtcNow };
             PendingDirectorResets[spec.Key] = req;
             PendingSpawnerRespawns[spec.Key] = req;
+            RebuildPendingKeysCache();
             BossRematchLog.Write("[rematch] queued in-place reset: boss=" + spec.Key + "; force=" + force);
             return true;
         }
@@ -228,13 +231,20 @@ namespace BossRematch
             return allowed;
         }
 
-        private static List<string> SnapshotPendingKeys()
+        private static IReadOnlyCollection<string> SnapshotPendingKeys() => _pendingKeysCache;
+
+        private static void RebuildPendingKeysCache()
         {
+            if (PendingDirectorResets.IsEmpty && PendingSpawnerRespawns.IsEmpty)
+            {
+                _pendingKeysCache = Array.Empty<string>();
+                return;
+            }
             var keys = new List<string>();
             foreach (var k in PendingDirectorResets.Keys) keys.Add(k);
             foreach (var k in PendingSpawnerRespawns.Keys)
                 if (!keys.Contains(k)) keys.Add(k);
-            return keys;
+            _pendingKeysCache = keys.Count == 0 ? Array.Empty<string>() : keys.ToArray();
         }
 
         private static void AfterIsBossAlreadyDefeated(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
@@ -350,6 +360,7 @@ namespace BossRematch
                     if (BossRematchPolicy.ShouldAllowManualReset(state, sp, req.Force))
                     {
                         PendingDirectorResets.TryRemove(spec.Key, out _);
+                        RebuildPendingKeysCache();
                         doReset = true;
                         forceReset = req.Force;
                         reason = req.Force ? "manual-force" : "manual";
@@ -357,6 +368,7 @@ namespace BossRematch
                     else if ((now - req.RequestedUtc).TotalSeconds > 10.0)
                     {
                         PendingDirectorResets.TryRemove(spec.Key, out _);
+                        RebuildPendingKeysCache();
                     }
                 }
                 else
@@ -381,6 +393,7 @@ namespace BossRematch
                 __instance.SetState(__0, BossBattleState.Inactive, default);
                 __instance.ResetDestructiblesInArena(__0);
                 PendingSpawnerRespawns[spec.Key] = new ManualResetRequest { Force = forceReset, RequestedUtc = now };
+                RebuildPendingKeysCache();
                 status.DefeatedSinceUtc = null;
                 status.BattleState = BossRematchPolicy.BossStateInactive;
                 status.ResetCount++;
@@ -415,6 +428,7 @@ namespace BossRematch
                 if (!sp || !__0.IsVerified) return;
 
                 if (!PendingSpawnerRespawns.TryRemove(spec.Key, out var req)) return;
+                RebuildPendingKeysCache();
 
                 if (req.Force)
                     NpcSpawnerData.DespawnAllEntitiesForSpawner(__0, __2);

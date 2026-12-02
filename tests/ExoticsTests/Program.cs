@@ -358,5 +358,10 @@ internal static class Program
         CheckThrows<ArgumentOutOfRangeException>(() => ExoticsPolicy.FocusAmountToFpRaw(1000), "Focus=1000 throws");
         CheckThrows<ArgumentOutOfRangeException>(() => ExoticsPolicy.SecondsToFpRaw(-1), "Seconds=-1 throws");
         CheckThrows<ArgumentOutOfRangeException>(() => ExoticsPolicy.SecondsToFpRaw(60), "Seconds=60 throws");
+
+        // Animation donor list copy guard: never overwrite non-empty target Segments/Actors.
+        Check(ExoticsPolicy.ShouldCopyDonorList(0, 2), "copies donor list when target is empty and donor is non-empty");
+        Check(!ExoticsPolicy.ShouldCopyDonorList(1, 2), "preserves non-empty target Segments/Actors");
+        Check(!ExoticsPolicy.ShouldCopyDonorList(0, 0), "skips empty donor list");
     }
 }

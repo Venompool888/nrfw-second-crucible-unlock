@@ -42,8 +42,11 @@ namespace BountiesWillem
     {
         private static volatile HousingComfortSnapshot _snapshot = new();
         private static int _heroComponentIndex = -1;
+        private static int _houseItemComponentIndex = -1;
+        private static int _entityComponentIndex = -1;
         private static bool _indicesResolved;
         private static int _sampleTick;
+        private static Il2CppSystem.Collections.Generic.List<EntityRef> _entityScanBuffer;
 
         internal static HousingComfortSnapshot CurrentSnapshot => _snapshot;
 
@@ -51,7 +54,10 @@ namespace BountiesWillem
         {
             _indicesResolved = false;
             _heroComponentIndex = -1;
+            _houseItemComponentIndex = -1;
+            _entityComponentIndex = -1;
             _sampleTick = 0;
+            _entityScanBuffer = null;
             _snapshot = new HousingComfortSnapshot();
         }
 
@@ -73,6 +79,8 @@ namespace BountiesWillem
             if (!_indicesResolved)
             {
                 _heroComponentIndex = ComponentTypeId.GetComponentIndex("HeroComponent");
+                _houseItemComponentIndex = ComponentTypeId.GetComponentIndex("HouseItemComponent");
+                _entityComponentIndex = ComponentTypeId.GetComponentIndex("EntityComponent");
                 _indicesResolved = true;
             }
 
@@ -105,7 +113,7 @@ namespace BountiesWillem
                 var simCfg = frame.SimulationConfig;
                 long cfgGuid = simCfg?.Housing?.ComfortConfig.Id.Value ?? 0L;
                 if (cfgGuid <= 0) cfgGuid = BountiesWillemPolicy.ComfortConfigGuid;
-                config = frame.FindAsset<AssetObject>(new AssetGuid(cfgGuid))?.TryCast<ComfortConfigData>();
+                config = BountiesWillemMod.FindAsset<ComfortConfigData>(frame, cfgGuid);
             }
             catch { }
 
@@ -181,19 +189,32 @@ namespace BountiesWillem
                     snap.IsMaxGrade = true;
                 }
 
-                // Count placed furniture items per ComfortCategory (1..8) for this house.
+                // Count placed furniture items per ComfortCategory (1..8) for this house using IL2CPP-safe non-generic iteration.
                 var counts = new int[BountiesWillemPolicy.ComfortCategories.Length + 1];
                 try
                 {
-                    foreach (var pair in frame.GetComponentIterator<HouseItemComponent>())
+                    if (_houseItemComponentIndex > 0 && _entityComponentIndex > 0)
                     {
-                        if (pair.Component.HouseData.Id.Value != houseRef.Id.Value) continue;
-                        if (!EntityRefExtensions.ExistsAndNotPendingDestruction(pair.Entity, frame)) continue;
-                        var itemData = EntityRefExtensions.GetData<HouseItemData>(pair.Entity, frame);
-                        if (itemData == null || itemData.ComfortValue == 0) continue;
-                        int cat = (int)itemData.ComfortCategory;
-                        if (cat >= 1 && cat < counts.Length)
-                            counts[cat]++;
+                        _entityScanBuffer ??= new Il2CppSystem.Collections.Generic.List<EntityRef>(256);
+                        _entityScanBuffer.Clear();
+                        frame.GetAllEntityRefs(_entityScanBuffer);
+                        int n = _entityScanBuffer.Count;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            var entity = _entityScanBuffer[i];
+                            if (!entity.IsValid || !frame.Has(entity, _houseItemComponentIndex)) continue;
+                            var hic = (HouseItemComponent*)frame.GetPointer(entity, _houseItemComponentIndex);
+                            if (hic == null || hic->HouseData.Id.Value != houseRef.Id.Value) continue;
+                            if (!EntityRefExtensions.ExistsAndNotPendingDestruction(entity, frame)) continue;
+                            if (!frame.Has(entity, _entityComponentIndex)) continue;
+                            var ec = (EntityComponent*)frame.GetPointer(entity, _entityComponentIndex);
+                            if (ec == null || ec->Data.IsDefault) continue;
+                            var itemData = ec->Data.Get(frame)?.TryCast<HouseItemData>();
+                            if (itemData == null || itemData.ComfortValue == 0) continue;
+                            int cat = (int)itemData.ComfortCategory;
+                            if (cat >= 1 && cat < counts.Length)
+                                counts[cat]++;
+                        }
                     }
                 }
                 catch { }

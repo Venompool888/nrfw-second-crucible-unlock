@@ -1,12 +1,17 @@
 using System;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace WorldEvents
 {
     internal sealed class WorldEventsPanel
     {
+        private const int VkShift = 0x10;
+        private const int VkAlt = 0x12;
+
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
 
@@ -25,6 +30,8 @@ namespace WorldEvents
         private Vector2 _scrollPos;
         private string _tagInput = string.Empty;
         private bool _tagInputInitialized;
+        private static bool _cjkFontChecked;
+        private static object _cjkFontObject;
 
         public WorldEventsPanel(bool openOnStart, Action savePreferences)
         {
@@ -36,10 +43,13 @@ namespace WorldEvents
 
         public void PollHotkey()
         {
+            if (ExcavationHubBridge.HubControlled) return;
             bool focused = IsGameWindowFocused();
             bool ctrlDown = (GetAsyncKeyState(WorldEventsPolicy.VkControl) & 0x8000) != 0;
+            bool altDown = (GetAsyncKeyState(VkAlt) & 0x8000) != 0;
+            bool shiftDown = (GetAsyncKeyState(VkShift) & 0x8000) != 0;
             bool f9Down = (GetAsyncKeyState(WorldEventsPolicy.VkF9) & 0x8000) != 0;
-            if (_hotkey.Update(focused, ctrlDown, f9Down))
+            if (_hotkey.Update(focused, ctrlDown && !altDown && !shiftDown, f9Down))
             {
                 _visible = !_visible;
             }
@@ -47,8 +57,24 @@ namespace WorldEvents
 
         public void OnGUI()
         {
-            if (!_visible) return;
+            if (ExcavationHubBridge.HubControlled || !_visible) return;
+            EnsureStandaloneCjkFont();
 
+            Rect panelRect = new Rect(20f, 20f, 450f, 560f);
+            GUI.Box(panelRect, string.Empty);
+
+            GUILayout.BeginArea(new Rect(panelRect.x + 10f, panelRect.y + 8f, panelRect.width - 20f, panelRect.height - 16f));
+            DrawContentInternal(standalone: true);
+            GUILayout.EndArea();
+        }
+
+        public void DrawHubContent(float contentWidth)
+        {
+            DrawContentInternal(standalone: false);
+        }
+
+        private void DrawContentInternal(bool standalone)
+        {
             WorldEventsConfig cfg = WorldEventsRuntime.SnapshotConfig();
             if (!_tagInputInitialized)
             {
@@ -58,20 +84,23 @@ namespace WorldEvents
 
             RuntimeTelemetrySnapshot t = WorldEventsRuntime.Telemetry;
 
-            Rect panelRect = new Rect(20f, 20f, 450f, 560f);
-            GUI.Box(panelRect, string.Empty);
-
-            GUILayout.BeginArea(new Rect(panelRect.x + 10f, panelRect.y + 8f, panelRect.width - 20f, panelRect.height - 16f));
             GUILayout.BeginVertical();
 
             // Header
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("世界导演 World Director (" + WorldEventsPolicy.Version + ")  [Ctrl+F9]");
-            if (GUILayout.Button("关闭", GUILayout.Width(52f)))
+            if (standalone)
             {
-                _visible = false;
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("世界导演 World Director (" + WorldEventsPolicy.Version + ")  [Ctrl+F9]");
+                if (GUILayout.Button("关闭", GUILayout.Width(52f)))
+                {
+                    _visible = false;
+                }
+                GUILayout.EndHorizontal();
             }
-            GUILayout.EndHorizontal();
+            else
+            {
+                GUILayout.Label("【世界导演 · 昼夜与天气 · 硬核微调】 " + WorldEventsPolicy.Version);
+            }
 
             string modeBadge = !t.HasSimulation
                 ? "状态: 等待进入世界"
@@ -82,19 +111,25 @@ namespace WorldEvents
             // Tabs
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(_activeTab == 0 ? "[A: 难度与活动]" : "A: 难度与活动")) _activeTab = 0;
+            if (GUILayout.Button(_activeTab == 0 ? "[A: 难度与倍率]" : "A: 难度与倍率")) _activeTab = 0;
             if (GUILayout.Button(_activeTab == 1 ? "[B: 昼夜与天气]" : "B: 昼夜与天气")) _activeTab = 1;
             if (GUILayout.Button(_activeTab == 2 ? "[C: 硬核规则]" : "C: 硬核规则")) _activeTab = 2;
             GUILayout.EndHorizontal();
             GUILayout.Space(6f);
 
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(400f));
-            if (_activeTab == 0) DrawModuleA(cfg, t);
-            else if (_activeTab == 1) DrawModuleB(cfg, t);
-            else DrawModuleC(cfg);
-            GUILayout.EndScrollView();
+            if (standalone)
+            {
+                _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(400f));
+                DrawSelectedTab(cfg, t);
+                GUILayout.EndScrollView();
+                GUILayout.FlexibleSpace();
+            }
+            else
+            {
+                DrawSelectedTab(cfg, t);
+                GUILayout.Space(8f);
+            }
 
-            GUILayout.FlexibleSpace();
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("保存配置到 MelonPreferences"))
             {
@@ -109,7 +144,50 @@ namespace WorldEvents
             GUILayout.EndHorizontal();
 
             GUILayout.EndVertical();
-            GUILayout.EndArea();
+        }
+
+        private void DrawSelectedTab(WorldEventsConfig cfg, RuntimeTelemetrySnapshot t)
+        {
+            if (_activeTab == 0) DrawModuleA(cfg, t);
+            else if (_activeTab == 1) DrawModuleB(cfg, t);
+            else DrawModuleC(cfg);
+        }
+
+        private static void EnsureStandaloneCjkFont()
+        {
+            if (!_cjkFontChecked)
+            {
+                _cjkFontChecked = true;
+                try
+                {
+                    var fontType = Type.GetType("UnityEngine.Font, UnityEngine.TextRenderingModule", false);
+                    var createMethod = fontType?.GetMethod(
+                        "CreateDynamicFontFromOSFont",
+                        BindingFlags.Public | BindingFlags.Static,
+                        null,
+                        new[] { typeof(Il2CppStringArray), typeof(int) },
+                        null);
+                    if (createMethod != null)
+                    {
+                        var names = new Il2CppStringArray(new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "Segoe UI" });
+                        _cjkFontObject = createMethod.Invoke(null, new object[] { names, 14 });
+                        if (_cjkFontObject is UnityEngine.Object uo)
+                            uo.hideFlags = HideFlags.DontSave;
+                    }
+                }
+                catch { }
+            }
+
+            if (_cjkFontObject != null && GUI.skin != null)
+            {
+                try
+                {
+                    var fontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
+                    if (fontProp != null && !ReferenceEquals(fontProp.GetValue(GUI.skin), _cjkFontObject))
+                        fontProp.SetValue(GUI.skin, _cjkFontObject);
+                }
+                catch { }
+            }
         }
 
         private void DrawModuleA(WorldEventsConfig cfg, RuntimeTelemetrySnapshot t)
@@ -174,7 +252,8 @@ namespace WorldEvents
             GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);
-            GUILayout.Label("活动刷怪标签 / 活动 Key（逗号分隔，空=原版）:");
+            GUILayout.Label("[实验/高级] 活动刷怪标签 / 活动 Key（逗号分隔，空=原版）:");
+            GUILayout.Label("说明: 公测 22928553 的 EventCalendarDatabase 为空表（0 条预定活动），上方经验/掉落倍率会通过 Hook 立即生效；下方标签仅为高级透传测试用。");
             _tagInput = GUILayout.TextField(_tagInput ?? string.Empty);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("应用活动标签"))

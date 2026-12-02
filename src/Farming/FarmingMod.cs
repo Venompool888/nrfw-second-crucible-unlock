@@ -44,11 +44,18 @@ namespace Farming
         private static int _hotkeyVk = FarmingPolicy.DefaultHotkeyVk;
         private static string _hotkeyName = FarmingPolicy.DefaultHotkeyName;
 
+        private static MelonPreferences_Entry<float> _growthMultiplierEntry;
         private static MelonPreferences_Entry<string> _grantCharacterEntry;
         private static MelonPreferences_Entry<string> _grantedCharactersEntry;
         private static string _grantTarget = "";
         private static volatile string _grantedList = "";
         private static int _grantedDirty;
+        private static int _pendingStarterPackGrant;
+        private static volatile string _lastHubFeedback = "";
+
+        private const int VK_SHIFT = 0x10;
+        private const int VK_CONTROL = 0x11;
+        private const int VK_MENU = 0x12;
 
         private static long _heroRaw;
         private static int _errorBudget;
@@ -93,9 +100,10 @@ namespace Farming
                 description: "Master switch for NRFW Farming.").Value;
             _singleplayerOnly = category.CreateEntry("singleplayer_only", true,
                 description: "Safety guard: skip plot spawning, shop shelf top-up, and starter grants in online sessions.").Value;
-            _growthMultiplier = FarmingPolicy.ClampGrowthMultiplier(category.CreateEntry("growth_rate_multiplier",
+            _growthMultiplierEntry = category.CreateEntry("growth_rate_multiplier",
                 FarmingPolicy.DefaultGrowthMultiplier,
-                description: "Crop growth speed multiplier (0.1..100.0; default 12.0 turns vanilla 4h growth into 20m).").Value);
+                description: "Crop growth speed multiplier (0.1..100.0; default 12.0 turns vanilla 4h growth into 20m).");
+            _growthMultiplier = FarmingPolicy.ClampGrowthMultiplier(_growthMultiplierEntry.Value);
             _gridWidth = FarmingPolicy.ClampGridDimension(category.CreateEntry("plot_grid_width",
                 FarmingPolicy.DefaultGridWidth,
                 description: "Number of farm tiles horizontally per spawned plot (1..6, default 3).").Value);
@@ -204,10 +212,15 @@ namespace Farming
 
         private static void PollSpawnHotkey()
         {
+            if (ExcavationHubBridge.HubControlled) return;
             try
             {
                 bool focused = IsGameWindowFocused();
-                bool down = focused && (GetAsyncKeyState(_hotkeyVk) & 0x8000) != 0;
+                bool noModifiers =
+                    (GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0 &&
+                    (GetAsyncKeyState(VK_MENU) & 0x8000) == 0 &&
+                    (GetAsyncKeyState(VK_SHIFT) & 0x8000) == 0;
+                bool down = focused && noModifiers && (GetAsyncKeyState(_hotkeyVk) & 0x8000) != 0;
                 if (_hotkeyDetector.Update(focused, down, _uptimeClock.Elapsed.TotalSeconds))
                 {
                     if (_session == null || Interlocked.Read(ref _heroRaw) == 0)
@@ -260,6 +273,7 @@ namespace Farming
             _session = null;
             InitializedStorages.Clear();
             Interlocked.Exchange(ref _pendingPlotSpawns, 0);
+            Interlocked.Exchange(ref _pendingStarterPackGrant, 0);
             _hotkeyDetector.Reset();
             Write("new world simulation detected; session state reset");
         }
@@ -320,6 +334,9 @@ namespace Farming
 
                 if (!session.StarterGrantAttempted && session.ToolsViewReady && !string.IsNullOrWhiteSpace(_grantTarget))
                     TryGrantStarterPack(__0, hero, session);
+
+                if (session.ToolsViewReady && Interlocked.Exchange(ref _pendingStarterPackGrant, 0) > 0)
+                    GrantStarterPackImmediate(__0, hero, session);
 
                 EnsureInitialWaterFill(__0, hero, session);
                 ProcessPendingPlotSpawns(__0, hero, session, offline);
@@ -426,6 +443,66 @@ namespace Farming
         {
             if (Interlocked.Increment(ref _errorBudget) <= 20)
                 Write("ERROR(" + stage + ") " + e.GetType().Name + ": " + e.Message);
+        }
+
+        internal static bool IsEnabled => _enabled;
+        internal static float GrowthMultiplier => _growthMultiplier;
+        internal static int GridWidth => _gridWidth;
+        internal static int GridHeight => _gridHeight;
+        internal static bool ShopEnabled => _shopEnabled;
+        internal static int OfflineState => _offlineState;
+        internal static bool HasActiveHero => _session != null && Interlocked.Read(ref _heroRaw) != 0;
+        internal static int SpawnedPlotCount => _session?.Plots.Count ?? 0;
+        internal static string LastHubFeedback => _lastHubFeedback;
+
+        internal static void SetGrowthMultiplier(float value)
+        {
+            float clamped = FarmingPolicy.ClampGrowthMultiplier(value);
+            if (Math.Abs(clamped - _growthMultiplier) < 0.01f) return;
+            _growthMultiplier = clamped;
+            if (_growthMultiplierEntry != null)
+            {
+                _growthMultiplierEntry.Value = clamped;
+                try { MelonPreferences.Save(); } catch { }
+            }
+            _lastHubFeedback = "作物生长倍率已调整为 x" + clamped.ToString("0.#", CultureInfo.InvariantCulture);
+            Write("growth_rate_multiplier updated to " + clamped.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+
+        internal static bool RequestSpawnPlotFromHub()
+        {
+            if (!_enabled || _session == null || Interlocked.Read(ref _heroRaw) == 0)
+            {
+                _lastHubFeedback = "请先进入单机存档并控制角色，再生成农田地块。";
+                return false;
+            }
+            if (_singleplayerOnly && _offlineState == 2)
+            {
+                _lastHubFeedback = "联机模式下已禁用动态农田生成。";
+                return false;
+            }
+            Interlocked.Increment(ref _pendingPlotSpawns);
+            _lastHubFeedback = "已排队在角色前方生成 " + _gridWidth + "x" + _gridHeight + " 农田（非战斗/非试炼内立即落地）。";
+            Write("hub requested FarmableGround spawn (" + _gridWidth + "x" + _gridHeight + ")");
+            return true;
+        }
+
+        internal static bool RequestStarterPackFromHub()
+        {
+            if (!_enabled || _session == null || Interlocked.Read(ref _heroRaw) == 0)
+            {
+                _lastHubFeedback = "请先进入单机存档并控制角色，再领取农具体验包。";
+                return false;
+            }
+            if (_singleplayerOnly && _offlineState == 2)
+            {
+                _lastHubFeedback = "联机模式下已禁用体验包发放。";
+                return false;
+            }
+            Interlocked.Exchange(ref _pendingStarterPackGrant, 1);
+            _lastHubFeedback = "已请求发放农用锄头 + 农用水壶 + 土豆/南瓜/西红柿种子各 5 份...";
+            Write("hub requested immediate farming starter pack grant");
+            return true;
         }
 
         private static void Flush()

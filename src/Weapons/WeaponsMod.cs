@@ -43,7 +43,6 @@ namespace NRFWWeapons
 
         private static HarmonyLib.Harmony _simHarmony;
         private static HarmonyLib.Harmony _textHarmony;
-        private static readonly Stopwatch MenuHookClock = new();
         private static volatile bool _worldSimSeen;
         private static bool _textHooksAttempted;
         private static bool _menuHookSkipLogged;
@@ -171,8 +170,8 @@ namespace NRFWWeapons
             Flush();
         }
 
-        // Installs HeroItemDataAsset.GetName/GetDescription once from the main thread while in the main menu,
-        // avoiding startup JIT races with other mods and never patching native code while a simulation world runs.
+        // Installs HeroItemDataAsset.GetName/GetDescription on the very first OnUpdate frame (after all plugins'
+        // OnLateInitializeMelon JIT preflights finish, and before any simulation world can start).
         private static void TryInstallDeferredTextHooks()
         {
             if (_textHooksAttempted) return;
@@ -181,14 +180,10 @@ namespace NRFWWeapons
                 if (!_menuHookSkipLogged)
                 {
                     _menuHookSkipLogged = true;
-                    Write("deferred text hooks SKIPPED: world simulation started before main-menu window (" +
-                          WeaponsPolicy.MenuHookDelaySeconds + "s); cloned ItemNameMsg still provides weapon titles");
+                    Write("deferred text hooks SKIPPED: world simulation started before first main-menu frame; cloned ItemNameMsg still provides weapon titles");
                 }
                 return;
             }
-
-            if (!MenuHookClock.IsRunning) { MenuHookClock.Start(); return; }
-            if (MenuHookClock.Elapsed.TotalSeconds < WeaponsPolicy.MenuHookDelaySeconds) return;
 
             _textHooksAttempted = true;
             _textHarmony = new HarmonyLib.Harmony("NRFW.Weapons.Text");

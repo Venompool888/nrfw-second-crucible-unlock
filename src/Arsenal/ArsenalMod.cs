@@ -25,7 +25,7 @@ namespace Arsenal
     // T-047: Unlocks shipped-but-unreleased runes, shield runes, equipment, armor sets, bombs,
     // Lv41 clear gems, and the bleed build system for public build 22928553.
     // All distributed items use their shipped QDB AssetGuids (safe to uninstall without corrupting saves).
-    public sealed class ArsenalMod : MelonMod
+    public sealed partial class ArsenalMod : MelonMod
     {
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
@@ -33,14 +33,15 @@ namespace Arsenal
         private static ArsenalConfig _config = new();
         private static long _heroRaw;
         private static int _errorCount, _compatLogs, _runeScreenLogs, _runeScreenErrors;
+        private static int _itemCompIdx = -1;
+        private static int _weaponCompIdx = -1;
 
         private static readonly HashSet<IntPtr> PatchedPrefixStorages = new();
         private static readonly HashSet<IntPtr> PatchedPostfixStorages = new();
         private static volatile ArsenalSession _session;
 
-        // Main-menu deferred hooks (same thread-safety discipline as NRFWNecromancy):
-        // View/UI hooks are installed once in the main menu before any world simulation exists.
-        private static readonly Stopwatch MenuHookClock = new();
+        // Main-menu deferred hooks: installed on the first OnUpdate frame (after all plugins'
+        // OnLateInitializeMelon JIT preflights finish, before any world simulation exists).
         private static volatile bool _worldSimSeen;
         private static bool _menuHooksInstalled, _menuHookSkipLogged;
         private static HarmonyLib.Harmony _simHarmony, _menuHarmony;
@@ -171,13 +172,10 @@ namespace Arsenal
                 if (!_menuHookSkipLogged)
                 {
                     _menuHookSkipLogged = true;
-                    Write("late menu hooks SKIPPED: world simulation started before main-menu window (" +
-                          ArsenalPolicy.MenuHookDelaySeconds + " s); ItemNameMsg patching still runs on main thread");
+                    Write("late menu hooks SKIPPED: world simulation started before first main-menu frame; ItemNameMsg patching still runs on main thread");
                 }
                 return;
             }
-            if (!MenuHookClock.IsRunning) { MenuHookClock.Start(); return; }
-            if (MenuHookClock.Elapsed.TotalSeconds < ArsenalPolicy.MenuHookDelaySeconds) return;
 
             _menuHooksInstalled = true;
             _menuHarmony = new HarmonyLib.Harmony("NRFW.Arsenal.Menu");
@@ -533,13 +531,29 @@ namespace Arsenal
             }
         }
 
+        // ---- Non-generic IL2CPP-safe component pointer lookup -------------------------------
+
+        private static int ResolveCompIdx(ref int cached, string name)
+        {
+            if (cached > 0) return cached;
+            int idx = ComponentTypeId.GetComponentIndex(name);
+            if (idx > 0) cached = idx;
+            return idx;
+        }
+
+        private static unsafe T* TryGetCompPtr<T>(Frame f, EntityRef entity, ref int cachedIdx, string name) where T : unmanaged
+        {
+            if (f == null || !entity.IsValid) return null;
+            int idx = ResolveCompIdx(ref cachedIdx, name);
+            if (idx <= 0 || !f.Has(entity, idx)) return null;
+            return (T*)f.GetPointer(entity, idx);
+        }
+
         // ---- Shield Rune Compatibility (RunesAPI.Weapon.IsRuneCompatible + RuneScreen filter) ----
 
         private static unsafe int ResolveShieldTypeFromEntity(Frame f, EntityRef weaponEntity)
         {
-            if (f == null || !weaponEntity.IsValid || !EntityRefExtensions.Has<ItemComponent>(weaponEntity, f))
-                return ArsenalCatalog.ShieldTypeNone;
-            var itemComp = EntityRefExtensions.Get<ItemComponent>(weaponEntity, f);
+            var itemComp = TryGetCompPtr<ItemComponent>(f, weaponEntity, ref _itemCompIdx, "ItemComponent");
             if (itemComp == null) return ArsenalCatalog.ShieldTypeNone;
             var data = Asset<HeroItemData>(f, itemComp->Data.Id.Value);
             return data == null ? ArsenalCatalog.ShieldTypeNone : (int)data.ItemType.ShieldType;
@@ -562,8 +576,9 @@ namespace Arsenal
             {
                 long runeGuid = __2.Guid.Value;
                 if (!ArsenalPolicy.IsShieldRune(runeGuid)) return;
-                int weaponClass = EntityRefExtensions.Has<WeaponComponent>(__1, __0)
-                    ? (int)EntityRefExtensions.Get<WeaponComponent>(__1, __0)->Class
+                var wc = TryGetCompPtr<WeaponComponent>(__0, __1, ref _weaponCompIdx, "WeaponComponent");
+                int weaponClass = wc != null
+                    ? (int)wc->Class
                     : ArsenalCatalog.WeaponClassNone;
                 int shieldType = ResolveShieldTypeFromEntity(__0, __1);
                 if (ArsenalPolicy.TryEvaluateRuneCompatibility(runeGuid, weaponClass, shieldType,

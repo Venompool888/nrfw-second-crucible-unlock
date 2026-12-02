@@ -1,5 +1,6 @@
-# Build all 20 plugins (3 core + mode + 16 overlays), run 18 excavation pure-managed test suites,
-# and check the mode DLL's PE metadata plus all 17 excavation Hook Audits. No installation, no hash enforcement, no game launch.
+# Build all 21 plugins (3 core + mode + 16 overlays + Hub), run 19 pure-managed suites and the mode DLL PE check,
+# 18 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
+# No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
 param([string]$Dotnet = '')
 $ErrorActionPreference = 'Stop'
@@ -47,7 +48,9 @@ $plugins = @(
     'src/Classes/Classes.csproj',
     'src/Exotics/Exotics.csproj',
     'src/WorldEvents/WorldEvents.csproj',
-    'src/BountiesWillem/BountiesWillem.csproj'
+    'src/BountiesWillem/BountiesWillem.csproj',
+    # Unified Hub & Archaeology Codex
+    'src/ExcavationHub/ExcavationHub.csproj'
 )
 
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
@@ -69,7 +72,8 @@ $tests = @(
     'tests/ClassesTests/ClassesTests.csproj',
     'tests/ExoticsTests/ExoticsTests.csproj',
     'tests/WorldEventsTests/WorldEventsTests.csproj',
-    'tests/BountiesWillemTests/BountiesWillemTests.csproj'
+    'tests/BountiesWillemTests/BountiesWillemTests.csproj',
+    'tests/ExcavationHubTests/ExcavationHubTests.csproj'
 )
 
 $audits = @(
@@ -89,15 +93,40 @@ $audits = @(
     @{ Tool = 'tools/ClassesHookAudit/ClassesHookAudit.csproj';                     Dll = 'src/Classes/bin/Release/NRFWClasses.dll' },
     @{ Tool = 'tools/ExoticsHookAudit/ExoticsHookAudit.csproj';                     Dll = 'src/Exotics/bin/Release/NRFWExotics.dll' },
     @{ Tool = 'tools/WorldEventsHookAudit/WorldEventsHookAudit.csproj';             Dll = 'src/WorldEvents/bin/Release/NRFWWorldEvents.dll' },
-    @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' }
+    @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' },
+    @{ Tool = 'tools/ExcavationHubHookAudit/ExcavationHubHookAudit.csproj';         Dll = 'src/ExcavationHub/bin/Release/NRFWExcavationHub.dll' }
 )
 
-Write-Host "=== [1/3] Building all $($plugins.Count) plugins (Release) ==="
+$allPluginDlls = @(
+    'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll',
+    'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll',
+    'src/Necromancy/bin/Release/NRFWNecromancy.dll',
+    'src/ExcavationMode/bin/Release/NRFWExcavationMode.dll',
+    'src/ThirdPerson/bin/Release/NRFWThirdPerson.dll',
+    'src/WorldExtras/bin/Release/NRFWWorldExtras.dll',
+    'src/Stealth/bin/Release/NRFWStealth.dll',
+    'src/Arsenal/bin/Release/NRFWArsenal.dll',
+    'src/Weapons/bin/Release/NRFWWeapons.dll',
+    'src/Survival/bin/Release/NRFWSurvival.dll',
+    'src/Farming/bin/Release/NRFWFarming.dll',
+    'src/PvpArena/bin/Release/NRFWPvpArena.dll',
+    'src/Allies/bin/Release/NRFWAllies.dll',
+    'src/BossRematch/bin/Release/NRFWBossRematch.dll',
+    'src/SandboxTools/bin/Release/NRFWSandboxTools.dll',
+    'src/TownEconomy/bin/Release/NRFWTownEconomy.dll',
+    'src/Classes/bin/Release/NRFWClasses.dll',
+    'src/Exotics/bin/Release/NRFWExotics.dll',
+    'src/WorldEvents/bin/Release/NRFWWorldEvents.dll',
+    'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll',
+    'src/ExcavationHub/bin/Release/NRFWExcavationHub.dll'
+)
+
+Write-Host "=== [1/4] Building all $($plugins.Count) plugins (Release) ==="
 foreach ($proj in $plugins) {
     RunSdk @('build', (Join-Path $base $proj), '-c', 'Release', '-v', 'minimal')
 }
 
-Write-Host "=== [2/3] Running all $($tests.Count) excavation pure-managed test suites ==="
+Write-Host "=== [2/4] Running all $($tests.Count) excavation pure-managed test suites ==="
 foreach ($testProj in $tests) {
     Write-Host "--- $testProj ---"
     $testArgs = @('run', '--project', (Join-Path $base $testProj), '-c', 'Release')
@@ -108,10 +137,17 @@ foreach ($testProj in $tests) {
 }
 
 $generatedDir = Join-Path $base 'vendor/generated'
-Write-Host "=== [3/3] Running all $($audits.Count) excavation PE metadata Hook Audits ==="
+Write-Host "=== [3/4] Running all $($audits.Count) excavation PE metadata Hook Audits ==="
 foreach ($entry in $audits) {
     Write-Host "--- $($entry.Tool) ---"
     RunSdk @('run', '--project', (Join-Path $base $entry.Tool), '-c', 'Release', '--', $generatedDir, (Join-Path $base $entry.Dll))
 }
 
-"PASS: $($plugins.Count) plugin builds (3 core + mode + 16 overlays), $($tests.Count) excavation pure-managed test suites, and $($audits.Count) excavation PE metadata hook audits (no hash enforcement, no game launch)."
+Write-Host "=== [4/4] Running ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate) across all $($allPluginDlls.Count) plugins ==="
+$icfArgs = @('run', '--project', (Join-Path $base 'tools/ExcavationIcfAudit/ExcavationIcfAudit.csproj'), '-c', 'Release', '--', $generatedDir)
+foreach ($relDll in $allPluginDlls) {
+    $icfArgs += (Join-Path $base $relDll)
+}
+RunSdk $icfArgs
+
+"PASS: $($plugins.Count) plugin builds (3 core + mode + 16 overlays + Hub), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."

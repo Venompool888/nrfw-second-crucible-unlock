@@ -107,6 +107,25 @@ namespace PvpArena
         internal static void RequestStartLocalArenaMatch() => _startLocalArenaRequested = true;
         internal static void RequestAbortLocalArenaMatch() => _abortLocalArenaRequested = true;
 
+        private static void ResetArenaStateOnReload()
+        {
+            _arenaVanillaCaptured = false;
+            _arenaDirty = true;
+            _arenaResetRequested = false;
+            _armorStockDirty = _unlockArenaMasterArmor;
+            _vendorRestockRequested = false;
+            _summonArenaMasterRequested = false;
+            _despawnArenaMasterRequested = false;
+            _startLocalArenaRequested = false;
+            _abortLocalArenaRequested = false;
+            _spawnedArenaMasterEntityRaw = 0;
+            _localTestArenaDirector = null;
+            _localTestMatchIndex = -1;
+            _injectedStockTableCount = 0;
+            LoggedBypassStrategies.Clear();
+            _arenaLastStatus = "idle";
+        }
+
         private static void TickArenaModule(Frame f)
         {
             if (_arenaDirty || _arenaResetRequested)

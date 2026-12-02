@@ -9,6 +9,11 @@ namespace WorldExtras
     {
         private static Action<string> _log;
         private static bool _loggedShowCheck;
+        private static int _activatedItemsCount;
+        private static bool _verifiedHasItemsTab;
+
+        internal static int ActivatedItemsCount => _activatedItemsCount;
+        internal static bool VerifiedHasItemsTab => _verifiedHasItemsTab;
 
         internal static void Install(HarmonyLib.Harmony harmony, Action<string> log)
         {
@@ -85,6 +90,7 @@ namespace WorldExtras
                     {
                         btn.gameObject.SetActive(true);
                         activated++;
+                        _activatedItemsCount++;
                         _log?.Invoke(
                             "[compendium] activated CategoryButton Items (category=" + category +
                             "; controller=" + btn.CollectionController.GetIl2CppType().Name + ")");
@@ -121,6 +127,7 @@ namespace WorldExtras
                 var map = container?.m_categoryButtons;
                 bool hasItems = map != null && map.ContainsKey(CompendiumCategory.Items);
                 int count = map != null ? map.Count : -1;
+                _verifiedHasItemsTab = hasItems;
                 _loggedShowCheck = true;
                 _log?.Invoke(
                     "[compendium] CompendiumScreen.Show verified: registeredCategories=" + count +

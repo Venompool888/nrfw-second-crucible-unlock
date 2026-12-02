@@ -136,6 +136,17 @@ namespace Stealth
                 if (effect == null) return;
 
                 if (effect.m_entityView == null) effect.m_entityView = heroView;
+                if (added)
+                {
+                    // AddComponent runs Awake/OnEnable while m_entityView is still null; cycle enabled
+                    // once m_entityView is bound so OnEnable sees the HeroView and subscribes cleanly.
+                    try
+                    {
+                        effect.enabled = false;
+                        effect.enabled = true;
+                    }
+                    catch (Exception) { }
+                }
                 if (added || effect.m_renderers == null || effect.m_renderers.Count == 0)
                 {
                     try { effect.RefreshRenderers(); }
@@ -358,6 +369,27 @@ namespace Stealth
                 Write("GRANTED spectre entity=" + item.Raw + " added=" + added + " count " + before + " -> " + after);
             }
             catch (Exception e) { Error("grant-spectre", e); }
+        }
+
+        private static void TryGrantSpectreDirect(Frame f, EntityRef hero)
+        {
+            try
+            {
+                var spectre = Asset<HeroRuneData>(f, StealthPolicy.SpectreRuneGuid);
+                if (spectre == null) { Write("hub spectre grant SKIP: HeroRuneData missing"); return; }
+                var id = new AssetRefHeroItemData { Id = new AssetGuid { Value = StealthPolicy.SpectreRuneGuid } };
+                int before = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
+                if (before > 0)
+                {
+                    Write("hub spectre grant SKIP: hero already holds count=" + before);
+                    return;
+                }
+                var item = ItemsAPI.Create(f, spectre, 1, ItemRarity.White, NewInventoryItemSource.Loot);
+                bool added = item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
+                int after = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
+                Write("HUB GRANTED spectre entity=" + item.Raw + " added=" + added + " count " + before + " -> " + after);
+            }
+            catch (Exception e) { Error("hub-grant-spectre", e); }
         }
     }
 }

@@ -35,6 +35,8 @@ namespace Survival
         private static readonly SurvivalHud Hud = new();
 
         private static SurvivalSettings _settings = SurvivalPolicy.CreateSafeDefaultSettings();
+        private static MelonPreferences_Entry<bool> _enabledEntry;
+        private static MelonPreferences_Entry<string> _realmFilterEntry;
         private static HarmonyLib.Harmony _harmony;
         private static string _logPath;
         private static volatile bool _installed;
@@ -189,16 +191,48 @@ namespace Survival
             Hud.Draw(snap, _hudVisible, Write);
         }
 
+        // ---- Hub Bridge Helpers ---------------------------------------------------------
+
+        internal static bool IsInstalled => _installed;
+        internal static bool IsSessionActive => _sessionActive;
+        internal static bool IsHudVisible => _hudVisible;
+        internal static SurvivalSettings SettingsSnapshot => _settings;
+        internal static bool PrefEnabled => _enabledEntry?.Value ?? _settings.Enabled;
+        internal static string PrefRealmFilter => _realmFilterEntry?.Value ?? _settings.SurvivalRealmName;
+
+        internal static SurvivalHudSnapshot GetHudSnapshotCopy()
+        {
+            lock (HudLock) return _hudSnapshot;
+        }
+
+        internal static void ToggleHudVisible()
+        {
+            _hudVisible = !_hudVisible;
+            Write("HUD visibility toggled via Hub -> " + _hudVisible);
+        }
+
+        internal static void SetSurvivalPrefsForNextLaunch(bool enabled, string realmFilter)
+        {
+            string trimmed = (realmFilter ?? string.Empty).Trim();
+            if (_enabledEntry != null) _enabledEntry.Value = enabled;
+            if (_realmFilterEntry != null) _realmFilterEntry.Value = trimmed;
+            try { MelonPreferences.Save(); } catch (Exception e) { LogError("hub-save-prefs", e); }
+            Write("Hub updated [NRFWSurvival] enabled=" + enabled + " survival_realm_name='" + trimmed + "' (takes effect on next game launch)");
+        }
+
         // ---- Preferences ---------------------------------------------------------------
 
         private static SurvivalSettings LoadPreferences(MelonPreferences_Category cat)
         {
+            _enabledEntry = cat.CreateEntry("enabled", false,
+                description: "SAFETY DEFAULT false: set true to opt in to official Hardcore Survival Mode (recommended on a dedicated test realm and test character).");
+            _realmFilterEntry = cat.CreateEntry("survival_realm_name", string.Empty,
+                description: "Optional case-insensitive realm name filter. When non-empty, survival mode activates ONLY when entering this offline realm.");
+
             var raw = new SurvivalSettings
             {
-                Enabled = cat.CreateEntry("enabled", false,
-                    description: "SAFETY DEFAULT false: set true to opt in to official Hardcore Survival Mode (recommended on a dedicated test realm and test character).").Value,
-                SurvivalRealmName = cat.CreateEntry("survival_realm_name", string.Empty,
-                    description: "Optional case-insensitive realm name filter. When non-empty, survival mode activates ONLY when entering this offline realm.").Value,
+                Enabled = _enabledEntry.Value,
+                SurvivalRealmName = _realmFilterEntry.Value,
                 EnableHunger = cat.CreateEntry("enable_hunger", SurvivalBaseline.ActivateHungerSystem,
                     description: "Enable survival hunger drain (official default: true).").Value,
                 EnableStarvationDamage = cat.CreateEntry("enable_starvation_damage", true,

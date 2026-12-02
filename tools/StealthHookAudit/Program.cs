@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Stealth;
 
@@ -262,10 +263,162 @@ if (File.Exists(pluginPath))
     };
     foreach (string cb in expectedCallbacks)
         Check(stealthMethods.Contains(cb), "Harmony callback exists on StealthMod: " + cb);
+
+    // 6. Full IL-body unstripping-stub scan + banned-generic EntityRefExtensions/Frame check.
+    var interopStubs = new Dictionary<(string Type, string Method, string Return, string Args), bool>();
+    var interopBases = new Dictionary<string, string>();
+    foreach (string dllPath in Directory.EnumerateFiles(generatedDir, "*.dll"))
+    {
+        using var ds = File.OpenRead(dllPath);
+        using var dpe = new PEReader(ds);
+        if (!dpe.HasMetadata) continue;
+        var dr = dpe.GetMetadataReader();
+        foreach (var th in dr.TypeDefinitions)
+        {
+            string tn = p.GetTypeFromDefinition(dr, th, 0);
+            var td = dr.GetTypeDefinition(th);
+            var bt = td.BaseType;
+            if (!bt.IsNil)
+            {
+                string bn = bt.Kind == HandleKind.TypeDefinition
+                    ? p.GetTypeFromDefinition(dr, (TypeDefinitionHandle)bt, 0)
+                    : bt.Kind == HandleKind.TypeReference
+                        ? p.GetTypeFromReference(dr, (TypeReferenceHandle)bt, 0)
+                        : null;
+                if (bn != null) interopBases[tn] = StripGenericArgs(bn);
+            }
+            foreach (var mh in td.GetMethods())
+            {
+                var md = dr.GetMethodDefinition(mh);
+                var sg = md.DecodeSignature(p, null);
+                interopStubs[(tn, dr.GetString(md.Name), sg.ReturnType, string.Join(",", sg.ParameterTypes))] =
+                    HasUnstrippingFailedStub(dpe, dr, md);
+            }
+        }
+    }
+
+    int scannedInterop = 0;
+    var foundStubs = new List<string>();
+    var unresolvedInterop = new List<string>();
+    foreach (var mrh in pr.MemberReferences)
+    {
+        var mr = pr.GetMemberReference(mrh);
+        if (mr.GetKind() != MemberReferenceKind.Method) continue;
+        string targetType = ResolveMemberParent(pr, p, mr.Parent, out string scopeAsm, out bool isGenericParent);
+        if (targetType == null || scopeAsm == null) continue;
+        if (!scopeAsm.StartsWith("UnityEngine", StringComparison.Ordinal) &&
+            !scopeAsm.StartsWith("Unity.", StringComparison.Ordinal) &&
+            !scopeAsm.StartsWith("Il2Cpp", StringComparison.Ordinal))
+            continue;
+        string mName = pr.GetString(mr.Name);
+        var sg = mr.DecodeMethodSignature(p, null);
+        string argSig = string.Join(",", sg.ParameterTypes);
+        bool? stubState = LookupStub(interopStubs, interopBases, targetType, mName, sg.ReturnType, argSig, isGenericParent);
+        if (stubState is null) unresolvedInterop.Add($"{scopeAsm}!{targetType}.{mName}({argSig})->{sg.ReturnType}");
+        else
+        {
+            scannedInterop++;
+            if (stubState.Value) foundStubs.Add($"{scopeAsm}!{targetType}.{mName}({argSig})");
+        }
+    }
+
+    var bannedGenerics = new List<string>();
+    for (int i = 1; i <= pr.GetTableRowCount(TableIndex.MethodSpec); ++i)
+    {
+        var ms = pr.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i));
+        if (ms.Method.Kind != HandleKind.MemberReference) continue;
+        var mr = pr.GetMemberReference((MemberReferenceHandle)ms.Method);
+        string callee = pr.GetString(mr.Name);
+        string parent = ResolveMemberParent(pr, p, mr.Parent, out _, out _) ?? "";
+        if ((parent == Q + "EntityRefExtensions" && callee is "Has" or "Get" or "GetData") ||
+            ((parent == Q + "Frame" || parent == "Il2CppQuantum.Core.FrameBase") &&
+             callee is "Has" or "Get" or "TryGet" or "TryGetPointer" or "GetComponentIterator" or "FindAsset"))
+        {
+            var typeArgs = ms.DecodeSignature(p, null);
+            bannedGenerics.Add($"{parent}.{callee}<{string.Join(",", typeArgs)}>");
+        }
+    }
+
+    Check(scannedInterop >= 40, $"IL unstripping-stub scan checked {scannedInterop} Unity/IL2CPP methods");
+    Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved" +
+        (unresolvedInterop.Count > 0 ? ": " + string.Join("; ", unresolvedInterop.Take(5)) : ""));
+    Check(foundStubs.Count == 0, "zero 'Method unstripping failed' stubs called" +
+        (foundStubs.Count > 0 ? ": " + string.Join("; ", foundStubs) : ""));
+    Check(bannedGenerics.Count == 0, "zero banned generic EntityRefExtensions/Frame calls" +
+        (bannedGenerics.Count > 0 ? ": " + string.Join("; ", bannedGenerics) : ""));
 }
 
 Console.WriteLine($"StealthHookAudit: {checks - failures}/{checks} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
+
+static string StripGenericArgs(string t) { int lt = t.IndexOf('<'); return lt < 0 ? t : t[..lt]; }
+static bool HasUnstrippingFailedStub(PEReader pe, MetadataReader r, MethodDefinition md)
+{
+    if (md.RelativeVirtualAddress == 0) return false;
+    var il = pe.GetMethodBody(md.RelativeVirtualAddress).GetILBytes();
+    for (int i = 0; i + 4 < il.Length; i++)
+        if (il[i] == 0x72 && il[i + 4] == 0x70)
+        {
+            int token = BitConverter.ToInt32(il, i + 1);
+            try { if (r.GetUserString(MetadataTokens.UserStringHandle(token & 0x00FFFFFF)).Contains("Method unstripping failed", StringComparison.Ordinal)) return true; }
+            catch { }
+        }
+    return false;
+}
+static string ResolveAssemblyScope(MetadataReader r, EntityHandle scope)
+{
+    while (!scope.IsNil && scope.Kind == HandleKind.TypeReference)
+        scope = r.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
+    return scope.Kind == HandleKind.AssemblyReference ? r.GetString(r.GetAssemblyReference((AssemblyReferenceHandle)scope).Name) : null;
+}
+static string ResolveMemberParent(MetadataReader r, Names p, EntityHandle parent, out string scopeAsm, out bool isGenericParent)
+{
+    scopeAsm = null; isGenericParent = false;
+    if (parent.Kind == HandleKind.TypeReference)
+    {
+        var tr = r.GetTypeReference((TypeReferenceHandle)parent);
+        scopeAsm = ResolveAssemblyScope(r, tr.ResolutionScope);
+        return p.GetTypeFromReference(r, (TypeReferenceHandle)parent, 0);
+    }
+    if (parent.Kind == HandleKind.TypeSpecification)
+    {
+        isGenericParent = true;
+        string full = p.GetTypeFromSpecification(r, null, (TypeSpecificationHandle)parent, 0);
+        string baseName = StripGenericArgs(full);
+        foreach (var trh in r.TypeReferences)
+            if (p.GetTypeFromReference(r, trh, 0) == baseName)
+            { scopeAsm = ResolveAssemblyScope(r, r.GetTypeReference(trh).ResolutionScope); break; }
+        return baseName;
+    }
+    return null;
+}
+static bool? LookupStub(Dictionary<(string, string, string, string), bool> stubs, Dictionary<string, string> bases,
+    string startType, string method, string ret, string args, bool isGenericParent)
+{
+    string cur = startType;
+    for (int d = 0; cur != null && d < 16; d++)
+    {
+        if (stubs.TryGetValue((cur, method, ret, args), out bool exact)) return exact;
+        if (isGenericParent)
+        {
+            int ac = args.Length == 0 ? 0 : CountTopLevelCommas(args) + 1;
+            foreach (var kv in stubs)
+                if (kv.Key.Item1 == cur && kv.Key.Item2 == method)
+                {
+                    int dac = kv.Key.Item4.Length == 0 ? 0 : CountTopLevelCommas(kv.Key.Item4) + 1;
+                    if (dac == ac) return kv.Value;
+                }
+        }
+        bases.TryGetValue(cur, out cur);
+    }
+    return null;
+}
+static int CountTopLevelCommas(string s)
+{
+    int depth = 0, commas = 0;
+    foreach (char c in s) { if (c == '<') ++depth; else if (c == '>') --depth; else if (c == ',' && depth == 0) ++commas; }
+    return commas;
+}
 
 sealed class Names : ISignatureTypeProvider<string, object>
 {

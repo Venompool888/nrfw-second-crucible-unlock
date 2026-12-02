@@ -32,6 +32,7 @@ namespace TownEconomy
         private static bool _enableUnreleasedRings = true;
         private static bool _stockRingsAtEleanor = true;
         private static bool _soloOnlyGuard = true;
+        private static MelonPreferences_Entry<bool> _avoidanceEnabledEntry;
         private static AvoidanceSettings _avoidance = new(
             TownEconomyPolicy.DefaultAvoidanceEnabled,
             TownEconomyPolicy.DefaultMaxAgents,
@@ -44,7 +45,11 @@ namespace TownEconomy
         private static volatile int _sessionSoloState; // 0 = undecided, 1 = allowed, 2 = blocked (online)
         private static volatile int _sessionContentApplied;
         private static volatile int _sessionSelectionApplied;
+        private static volatile int _sessionTableStocked;
         private static volatile int _sessionShelfTopupDone;
+        private static volatile int _tier4AppliedCount;
+        private static volatile int _enchantsAppliedCount;
+        private static volatile int _ringsAppliedCount;
         private static int _sessionVerifiedFrames;
         private static int _runtimeErrors;
 
@@ -74,8 +79,9 @@ namespace TownEconomy
             _soloOnlyGuard = category.CreateEntry("solo_only_guard", true,
                 description: "Only run live shelf mutations and experimental avoidance in offline/solo sessions (prevents co-op desync).").Value;
 
-            bool avoidOn = category.CreateEntry("enable_local_avoidance", TownEconomyPolicy.DefaultAvoidanceEnabled,
-                description: "Experimental: register native ORCA/RVO Avoidance.LocalAvoidanceSystem and set SimulationConfig.Ai.AvoidanceEnabled=true.").Value;
+            _avoidanceEnabledEntry = category.CreateEntry("enable_local_avoidance", TownEconomyPolicy.DefaultAvoidanceEnabled,
+                description: "Experimental: register native ORCA/RVO Avoidance.LocalAvoidanceSystem and set SimulationConfig.Ai.AvoidanceEnabled=true.");
+            bool avoidOn = _avoidanceEnabledEntry.Value;
             int maxAgents = category.CreateEntry("avoidance_max_agents", TownEconomyPolicy.DefaultMaxAgents,
                 description: "ORCA MaxAgents (clamped 4..128).").Value;
             int maxObstacles = category.CreateEntry("avoidance_max_obstacles", TownEconomyPolicy.DefaultMaxObstacles,
@@ -166,7 +172,11 @@ namespace TownEconomy
             _sessionSoloState = 0;
             _sessionContentApplied = 0;
             _sessionSelectionApplied = 0;
+            _sessionTableStocked = 0;
             _sessionShelfTopupDone = 0;
+            _tier4AppliedCount = 0;
+            _enchantsAppliedCount = 0;
+            _ringsAppliedCount = 0;
             _sessionVerifiedFrames = 0;
         }
 
@@ -196,10 +206,18 @@ namespace TownEconomy
             return allowed;
         }
 
+        // Non-generic asset lookup (avoids unspecialized IL2CPP Frame.FindAsset<T>).
         private static T FindAsset<T>(Frame f, long guid) where T : AssetObject
         {
             if (f == null || guid == 0) return null;
-            return f.FindAsset<AssetObject>(new AssetGuid { Value = guid })?.TryCast<T>();
+            var ag = new AssetGuid { Value = guid };
+            var dyn = f.DynamicAssetDB?.FindAsset(ag);
+            if (dyn != null)
+            {
+                var castDyn = dyn.TryCast<T>();
+                if (castDyn != null) return castDyn;
+            }
+            return f.Context?.ResourceManager?.GetAsset(ag)?.TryCast<T>();
         }
 
         private static void LogError(string stage, Exception e)
@@ -244,11 +262,12 @@ namespace TownEconomy
 
         private static void BeforeSelectionInit(Frame __0)
         {
-            if (!_enabled || __0 == null) return;
-            if (Interlocked.Exchange(ref _sessionSelectionApplied, 1) != 0) return;
+            if (!_enabled || __0 == null || _sessionSelectionApplied != 0) return;
             try
             {
-                if (!IsSessionAllowed(__0, "SelectionSystem.OnInit")) return;
+                if (!IsSessionAllowed(__0, "SelectionSystem.OnInit"))
+                    return; // Do NOT latch while offline state is still undecided; fallback runs on first verified frame.
+                if (Interlocked.Exchange(ref _sessionSelectionApplied, 1) != 0) return;
                 if (_enableUnreferencedEnchants) ApplyUnreferencedEnchantments(__0);
                 if (_enableUnreleasedRings) ApplyUnreleasedRingsDefinitions(__0);
             }
@@ -260,15 +279,16 @@ namespace TownEconomy
 
         private static void BeforeContentInit(Frame __0)
         {
-            if (!_enabled || __0 == null) return;
-            if (Interlocked.Exchange(ref _sessionContentApplied, 1) != 0) return;
+            if (!_enabled || __0 == null || _sessionContentApplied != 0) return;
             try
             {
                 if (!IsSessionAllowed(__0, "InitializeContentSystem.OnInit"))
                 {
-                    DisableAvoidanceForOnlineSession(__0);
-                    return;
+                    if (_sessionSoloState == 2)
+                        DisableAvoidanceForOnlineSession(__0);
+                    return; // Do NOT latch if session solo state is still undecided (0).
                 }
+                if (Interlocked.Exchange(ref _sessionContentApplied, 1) != 0) return;
                 if (_enableVendorTier4) ApplyVendorTier4All(__0);
                 if (_enableUnreferencedEnchants) ApplyUnreferencedEnchantments(__0);
                 if (_enableUnreleasedRings) ApplyUnreleasedRingsDefinitions(__0);
@@ -281,10 +301,11 @@ namespace TownEconomy
 
         private static void AfterContentInit(Frame __0)
         {
-            if (!_enabled || __0 == null) return;
+            if (!_enabled || __0 == null || _sessionTableStocked != 0) return;
             try
             {
                 if (!IsSessionAllowed(__0, "InitializeContentSystem.OnInit(post)")) return;
+                if (Interlocked.Exchange(ref _sessionTableStocked, 1) != 0) return;
                 if (_enableUnreleasedRings && _stockRingsAtEleanor)
                     StockRingsInEleanorTables(__0);
             }
@@ -311,11 +332,40 @@ namespace TownEconomy
         private static void AfterEndOfFrame(Frame __0)
         {
             if (!_enabled || __0 == null) return;
-            if (_sessionShelfTopupDone != 0) return;
-            if (!_enableUnreleasedRings || !_stockRingsAtEleanor) { _sessionShelfTopupDone = 1; return; }
             try
             {
                 if (!__0.IsVerified) return;
+
+                // Safe fallback if OnInit ran before f.Game was populated (undecided offline state).
+                if (_sessionContentApplied == 0 || _sessionTableStocked == 0)
+                {
+                    if (!IsSessionAllowed(__0, "EndOfFrame.LateInit"))
+                    {
+                        if (_sessionSoloState == 2)
+                        {
+                            DisableAvoidanceForOnlineSession(__0);
+                            _sessionContentApplied = 1;
+                            _sessionTableStocked = 1;
+                            _sessionShelfTopupDone = 1;
+                        }
+                        return;
+                    }
+                    if (Interlocked.Exchange(ref _sessionContentApplied, 1) == 0)
+                    {
+                        Write("late-applying TownEconomy assets on verified frame=" + __0.Number);
+                        if (_enableVendorTier4) ApplyVendorTier4All(__0);
+                        if (_enableUnreferencedEnchants) ApplyUnreferencedEnchantments(__0);
+                        if (_enableUnreleasedRings) ApplyUnreleasedRingsDefinitions(__0);
+                    }
+                    if (Interlocked.Exchange(ref _sessionTableStocked, 1) == 0)
+                    {
+                        if (_enableUnreleasedRings && _stockRingsAtEleanor)
+                            StockRingsInEleanorTables(__0);
+                    }
+                }
+
+                if (_sessionShelfTopupDone != 0) return;
+                if (!_enableUnreleasedRings || !_stockRingsAtEleanor) { _sessionShelfTopupDone = 1; return; }
                 if (++_sessionVerifiedFrames < 30) return;
                 if (Interlocked.Exchange(ref _sessionShelfTopupDone, 1) != 0) return;
                 if (!IsSessionAllowed(__0, "EndOfFrame.ShelfTopup")) return;
@@ -325,6 +375,29 @@ namespace TownEconomy
             {
                 LogError("EndOfFrame", e);
             }
+        }
+
+        // ---- Hub Bridge Helpers ----
+
+        internal static bool IsEnabled => _enabled;
+        internal static bool EnableVendorTier4 => _enableVendorTier4;
+        internal static bool EnableUnreferencedEnchants => _enableUnreferencedEnchants;
+        internal static float EnchantWeightScale => _enchantWeightScale;
+        internal static bool EnableUnreleasedRings => _enableUnreleasedRings;
+        internal static bool StockRingsAtEleanor => _stockRingsAtEleanor;
+        internal static int Tier4AppliedCount => _tier4AppliedCount;
+        internal static int EnchantsAppliedCount => _enchantsAppliedCount;
+        internal static int RingsAppliedCount => _ringsAppliedCount;
+        internal static bool AvoidancePrefEnabled => _avoidanceEnabledEntry?.Value ?? _avoidance.Enabled;
+        internal static bool AvoidanceActiveThisSession => _avoidance.Enabled;
+        internal static int SessionSoloState => _sessionSoloState;
+
+        internal static void SetAvoidancePrefNextSession(bool enabled)
+        {
+            if (_avoidanceEnabledEntry == null) return;
+            _avoidanceEnabledEntry.Value = enabled;
+            MelonPreferences.Save();
+            Write("enable_local_avoidance updated to " + enabled + " (takes effect on next realm load)");
         }
     }
 }

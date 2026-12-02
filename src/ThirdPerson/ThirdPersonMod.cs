@@ -15,7 +15,7 @@ using UnityEngine;
 
 namespace ThirdPerson
 {
-    public sealed class ThirdPersonMod : MelonMod
+    public sealed partial class ThirdPersonMod : MelonMod
     {
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
@@ -183,36 +183,53 @@ namespace ThirdPerson
                     Log("auto-exit third-person: reason=" + exitReason + "; hasCamera=" + ctx.HasCamera + "; hasTarget=" + ctx.HasTarget);
                 }
 
-                bool keyDown = (GetAsyncKeyState(_settings.ToggleVirtualKey) & 0x8000) != 0;
+                bool rawKeyDown = (GetAsyncKeyState(_settings.ToggleVirtualKey) & 0x8000) != 0;
+                bool ctrlDown = (GetAsyncKeyState(ThirdPersonPolicy.VkControl) & 0x8000) != 0;
+                bool altDown = (GetAsyncKeyState(ThirdPersonPolicy.VkAlt) & 0x8000) != 0;
+                bool shiftDown = (GetAsyncKeyState(ThirdPersonPolicy.VkShift) & 0x8000) != 0;
+                bool keyDown = ThirdPersonPolicy.IsBareHotkeyPressed(rawKeyDown, ctrlDown, altDown, shiftDown);
                 bool triggered = ToggleKeyEdge.Update(keyDown, Application.isFocused, Environment.TickCount64);
                 if (!triggered) return;
 
-                ToggleDecision decision = CameraModeStateMachine.EvaluateToggle(ctx);
-                if (!decision.Allowed)
-                {
-                    Log("toggle skipped: key=" + _settings.ToggleKeyName + "; reason=" + decision.Reason + "; mode=" + ctx.CurrentMode);
-                    return;
-                }
-
-                if (decision.TargetMode == CameraModeKind.ThirdPerson)
-                {
-                    EnsureThirdPersonConfig(camera, "hotkey-enter");
-                    camera.SetCameraMode(PlayerCameraMode.ThirdPerson);
-                    _trackedThirdPerson = camera.Mode == PlayerCameraMode.ThirdPerson;
-                    Log("toggle applied: " + ctx.CurrentMode + " -> " + camera.Mode + " (reason=" + decision.Reason + ")");
-                }
-                else
-                {
-                    camera.SetCameraMode(PlayerCameraMode.Gameplay);
-                    _trackedThirdPerson = false;
-                    Log("toggle applied: " + ctx.CurrentMode + " -> " + camera.Mode + " (reason=" + decision.Reason + ")");
-                }
+                ExecuteCameraToggle(camera, ctx, "hotkey");
             }
             catch (Exception e)
             {
                 RecordRuntimeError("OnUpdate", e);
             }
         }
+
+        private static bool ExecuteCameraToggle(PlayerCamera camera, ToggleSafetyContext ctx, string source, out string statusMessage)
+        {
+            ToggleDecision decision = CameraModeStateMachine.EvaluateToggle(ctx);
+            if (!decision.Allowed)
+            {
+                statusMessage = "切换已跳过：" + decision.Reason + " (mode=" + ctx.CurrentMode + ")";
+                Log("toggle skipped (" + source + "): key=" + _settings.ToggleKeyName + "; reason=" + decision.Reason + "; mode=" + ctx.CurrentMode);
+                return false;
+            }
+
+            if (decision.TargetMode == CameraModeKind.ThirdPerson)
+            {
+                EnsureThirdPersonConfig(camera, source + "-enter");
+                camera.SetCameraMode(PlayerCameraMode.ThirdPerson);
+                _trackedThirdPerson = camera.Mode == PlayerCameraMode.ThirdPerson;
+                statusMessage = "已切换为越肩第三人称视角";
+                Log("toggle applied (" + source + "): " + ctx.CurrentMode + " -> " + camera.Mode + " (reason=" + decision.Reason + ")");
+                return true;
+            }
+            else
+            {
+                camera.SetCameraMode(PlayerCameraMode.Gameplay);
+                _trackedThirdPerson = false;
+                statusMessage = "已恢复默认俯视角 (Gameplay)";
+                Log("toggle applied (" + source + "): " + ctx.CurrentMode + " -> " + camera.Mode + " (reason=" + decision.Reason + ")");
+                return true;
+            }
+        }
+
+        private static bool ExecuteCameraToggle(PlayerCamera camera, ToggleSafetyContext ctx, string source) =>
+            ExecuteCameraToggle(camera, ctx, source, out _);
 
         private ThirdPersonSettings ReadNormalizedSettings()
         {

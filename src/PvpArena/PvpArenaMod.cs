@@ -6,6 +6,7 @@ using System.IO;
 using System.Reflection;
 using System.Threading;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.TheLoop;
 using Il2CppPhoton.Deterministic;
@@ -136,13 +137,14 @@ namespace PvpArena
         {
             if (!_enabled) return;
             CaptureLocalHero();
-            PollOverlayHotkey();
+            if (!ExcavationHubBridge.HubControlled)
+                PollOverlayHotkey();
             FlushLogs();
         }
 
         public override void OnGUI()
         {
-            if (!_enabled) return;
+            if (!_enabled || ExcavationHubBridge.HubControlled) return;
             DrawOverlay();
         }
 
@@ -219,6 +221,11 @@ namespace PvpArena
 
         private static void InstallHooks(HarmonyLib.Harmony harmony)
         {
+            Patch(harmony, typeof(SystemSetup), "CreateSystems",
+                new[] { typeof(RuntimeConfig), typeof(SimulationConfig) },
+                postfix: nameof(AfterCreateSystems),
+                returns: typeof(Il2CppReferenceArray<SystemBase>));
+
             Patch(harmony, typeof(EndOfFrameSystem), "Update",
                 new[] { typeof(Frame) }, postfix: nameof(AfterEndOfFrame));
 
@@ -236,9 +243,9 @@ namespace PvpArena
                 new[] { typeof(Frame), typeof(FP).MakeByRefType() },
                 postfix: nameof(AfterTryGetPvpDamageScalarOverride), returns: typeof(bool));
 
-            Patch(harmony, typeof(DuelBalanceRuntimeAPI), "GetEffectiveDuelParryCooldown",
-                new[] { typeof(Frame), typeof(FP) },
-                postfix: nameof(AfterGetEffectiveDuelParryCooldown), returns: typeof(FP));
+            // NOTE: Do NOT patch DuelBalanceRuntimeAPI.GetEffectiveDuelParryCooldown (RVA 0x09DD2D0):
+            // MSVC /OPT:ICF folds it with 81 unrelated methods (including UnityConverterInitializer).
+            // Parry cooldown is applied directly to DuelArenaDirectorStrategyData.DuelParryCooldown.
 
             Patch(harmony, typeof(DuelUIHUD), "SetVisible",
                 new[] { typeof(bool) }, postfix: nameof(AfterDuelHudSetVisible));
@@ -289,6 +296,17 @@ namespace PvpArena
                 ? new HarmonyMethod(typeof(PvpArenaMod).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static))
                 : null;
             harmony.Patch(method, prefix: pre, postfix: post);
+        }
+
+        private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
+        {
+            if (!_enabled || __result == null) return;
+            Interlocked.Exchange(ref _heroRaw, 0L);
+            _verifiedFrames = 0;
+            ResetDuelStateOnReload();
+            ResetFfaStateOnShutdown();
+            ResetArenaStateOnReload();
+            Write("new Quantum simulation session detected; PvP/FFA/Arena session state reset");
         }
 
         private static void AfterEndOfFrame(Frame __0)

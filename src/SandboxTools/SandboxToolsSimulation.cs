@@ -42,6 +42,7 @@ namespace SandboxTools
         private static long _heroRaw;
         private static int _sessionOfflineState; // 0 = unknown, 1 = offline solo, 2 = online/multiplayer
         private static int _spawnSpreadCounter;
+        private static int _transformCompIndex = -1;
         private static OriginAnchor _savedOrigin;
 
         // Snapshot fields read by IMGUI on the main thread
@@ -323,19 +324,48 @@ namespace SandboxTools
                 }
             }
 
-            var spawnRef = new AssetRefWorldSpawnPointData { Id = new AssetGuid { Value = spawnPointGuid } };
-            TeleportAPI.TeleportToSpawnPoint(
-                frame,
-                playerRef,
-                spawnRef,
-                "NRFWSandboxTools:" + spotId,
-                TeleportAPI.BaseHeroTpResetFlags,
-                false,
-                600,
-                false);
+            if (spawnPointGuid > 0)
+            {
+                var spawnRef = new AssetRefWorldSpawnPointData { Id = new AssetGuid { Value = spawnPointGuid } };
+                TeleportAPI.TeleportToSpawnPoint(
+                    frame,
+                    playerRef,
+                    spawnRef,
+                    "NRFWSandboxTools:" + spotId,
+                    TeleportAPI.BaseHeroTpResetFlags,
+                    false,
+                    600,
+                    false);
 
-            Log("teleport issued: spot=" + spotId + "; spawnPointGuid=" + spawnPointGuid + "; player=" + (int)playerRef);
-            SetStatus("正在传送：" + spotId + "（可随时点「回到原点」或「圣礼城回城」）");
+                Log("teleport issued: spot=" + spotId + "; spawnPointGuid=" + spawnPointGuid + "; player=" + (int)playerRef);
+                SetStatus("正在传送：" + spotId + "（可随时点「回到原点」或「圣礼城回城」）");
+            }
+            else if (SandboxToolsPolicy.TryFindSpot(spotId, out ScenicSpotDefinition spot))
+            {
+                FPVector3 targetPos = MakeFPVector3(spot.X, spot.Y, spot.Z);
+                FP targetRot = new FP { RawValue = (long)Math.Round(spot.Rotation * 65536.0) };
+                TeleportAPI.TeleportToPosition(
+                    frame,
+                    playerRef,
+                    targetPos,
+                    targetRot,
+                    "NRFWSandboxTools:" + spotId,
+                    false,
+                    false,
+                    TeleportAPI.BaseHeroTpResetFlags,
+                    default,
+                    600);
+
+                Log("teleport issued (position): spot=" + spotId + "; chunkGuid=" + spot.ChunkGuid +
+                    "; pos=(" + spot.X.ToString("0.##", CultureInfo.InvariantCulture) + "," +
+                    spot.Y.ToString("0.##", CultureInfo.InvariantCulture) + "," +
+                    spot.Z.ToString("0.##", CultureInfo.InvariantCulture) + "); player=" + (int)playerRef);
+                SetStatus("正在坐标传送：" + spot.DisplayName + "（可随时点「回到原点」或「圣礼城回城」）");
+            }
+            else
+            {
+                SetStatus("未知景点 ID：" + spotId);
+            }
         }
 
         private static void ExecuteTeleportOrigin(Frame frame, PlayerRef playerRef)
@@ -615,10 +645,15 @@ namespace SandboxTools
             return default;
         }
 
-        private static unsafe TransformComponent* GetSimTransform(Frame frame, EntityRef entity) =>
-            entity.IsValid && EntityRefExtensions.Has<TransformComponent>(entity, frame)
-                ? EntityRefExtensions.Get<TransformComponent>(entity, frame)
-                : null;
+        private static unsafe TransformComponent* GetSimTransform(Frame frame, EntityRef entity)
+        {
+            if (frame == null || !entity.IsValid) return null;
+            if (_transformCompIndex <= 0)
+                _transformCompIndex = ComponentTypeId.GetComponentIndex("TransformComponent");
+            if (_transformCompIndex <= 0 || !frame.Has(entity, _transformCompIndex))
+                return null;
+            return (TransformComponent*)frame.GetPointer(entity, _transformCompIndex);
+        }
 
         private static FPVector3 MakeFPVector3(float x, float y, float z) =>
             new FPVector3

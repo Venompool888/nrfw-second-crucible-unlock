@@ -90,10 +90,10 @@ namespace Arsenal
 
         // Shipped unconditional row template (Ilaria L1 stock table).
         internal const long IlariaLevel1StockTable = 924711130397017698L;
-        // Shipped Tome of Healing wrapper used as LocalizedMessage template for ItemNameMsg cloning.
-        internal const long LocalizedMsgTemplateItemGuid = 3349093565279938498L;
+        // Shipped Tome of Healing wrapper used as LocalizedMessage template for ItemNameMsg cloning (verified in QDB/Necromancy/Exotics).
+        internal const long LocalizedMsgTemplateItemGuid = 3937520191132810478L;
         // Shipped Heal rune fallback order anchor for InventoryHelper.s_hierarchicalItemTypeMap.
-        internal const long ReleasedHealRuneGuid = 1383155966171739305L;
+        internal const long ReleasedHealRuneGuid = 4384702748080131279L;
 
         // Reference GUID for shipped bleed infusion modifier (DamageSchool.Bleed = 1, 10s).
         internal const long BleedInfusionModifierGuid = 2148402103238327403L;

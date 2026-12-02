@@ -332,6 +332,30 @@ namespace SandboxTools
                 maxX: 621.0f, maxY: 185.0f, maxZ: 601.0f),
 
             new ScenicSpotDefinition(
+                id: "sacrament_builder_interior",
+                displayName: "圣礼城·建造师室内（成品未开放）",
+                assetName: "sacramentBuilderInteriorEntranceATeleport",
+                category: ScenicSpotCategory.Unreleased,
+                spawnPointGuid: 1787915878912904302L,
+                chunkGuid: 342449299659623489L,
+                x: 1584.000f, y: 52.860f, z: 1074.000f, rotation: 0.4894f,
+                hasChunkBounds: true,
+                minX: 1562.0f, minY: 43.59f, minZ: 1058.0f,
+                maxX: 1605.0f, maxY: 85.09f, maxZ: 1097.0f),
+
+            new ScenicSpotDefinition(
+                id: "hills_cave_c",
+                displayName: "丘陵旧洞穴 C（成品未开放·坐标传送）",
+                assetName: "hillsCaveC",
+                category: ScenicSpotCategory.Unreleased,
+                spawnPointGuid: 0L,
+                chunkGuid: 2491240079019513527L,
+                x: 2045.660f, y: 11.130f, z: -1299.060f, rotation: 0.0000f,
+                hasChunkBounds: true,
+                minX: 1974.0f, minY: 3.70f, minZ: -1368.0f,
+                maxX: 2164.0f, maxY: 80.86f, maxZ: -1234.0f),
+
+            new ScenicSpotDefinition(
                 id: "phalen_church",
                 displayName: "法伦教堂（序章过场实景）",
                 assetName: "phalenChurch",
@@ -442,9 +466,14 @@ namespace SandboxTools
                 error = "Scenic spot display name is empty for " + spot.Id;
                 return false;
             }
-            if (spot.SpawnPointGuid <= 0)
+            if (spot.SpawnPointGuid < 0)
             {
-                error = "Scenic spot SpawnPointGuid must be positive for " + spot.Id;
+                error = "Scenic spot SpawnPointGuid cannot be negative for " + spot.Id;
+                return false;
+            }
+            if (spot.SpawnPointGuid == 0 && (!spot.HasChunkBounds || spot.ChunkGuid <= 0))
+            {
+                error = "Scenic spot without SpawnPointGuid must declare verified positive ChunkGuid + chunk bounds for " + spot.Id;
                 return false;
             }
             if (!float.IsFinite(spot.X) || !float.IsFinite(spot.Y) || !float.IsFinite(spot.Z) || !float.IsFinite(spot.Rotation))

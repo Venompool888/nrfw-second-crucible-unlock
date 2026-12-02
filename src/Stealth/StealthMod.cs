@@ -45,6 +45,7 @@ namespace Stealth
         private static string _targetCharacter = "";
         private static volatile bool _grantRequested;
         private static volatile bool _grantDone;
+        private static volatile bool _hubSpectreGrantQueued;
         private static volatile string _grantedName = "";
         private static ulong _lastRejectedHero;
 
@@ -229,7 +230,8 @@ namespace Stealth
 
                 bool needShelf = _invisibilityEnabled && _spectreInShop && !_shelfTopUpDone;
                 bool needGrant = _invisibilityEnabled && _grantRequested && !_grantDone;
-                if (!needShelf && !needGrant) return;
+                bool needHubGrant = _invisibilityEnabled && _hubSpectreGrantQueued;
+                if (!needShelf && !needGrant && !needHubGrant) return;
 
                 var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
                 if (!hero.IsValid || !InventoryAPI.GetInventoryEntity(__0, hero).IsValid)
@@ -237,11 +239,16 @@ namespace Stealth
                     _heroSettleFrames = 0;
                     return;
                 }
-                if (_heroSettleFrames < StealthPolicy.GrantSettleFrames && ++_heroSettleFrames < StealthPolicy.GrantSettleFrames)
+                if (!needHubGrant && _heroSettleFrames < StealthPolicy.GrantSettleFrames && ++_heroSettleFrames < StealthPolicy.GrantSettleFrames)
                     return;
 
                 if (needShelf) TopUpEleanorSpectreShelves(__0);
                 if (needGrant) TryGrantSpectre(__0, hero);
+                if (needHubGrant)
+                {
+                    _hubSpectreGrantQueued = false;
+                    TryGrantSpectreDirect(__0, hero);
+                }
             }
             catch (Exception e) { Error("end-of-frame", e); }
         }

@@ -165,7 +165,7 @@ namespace Allies
             new AllyDefinition("shield", "剑盾兵", "npcAlliedSoldierSwordShield", NpcAlliedSoldierSwordShield, TeamDataPlayers, true),
             new AllyDefinition("hunter", "猎手", "npcHunterSwordCrossbow", NpcHunterSwordCrossbow, TeamDataPlayersNoFF, true),
             new AllyDefinition("reed", "里德", "npcReedEnemyData", NpcReedEnemyData, TeamDataPlayersNoFF, true),
-            new AllyDefinition("vip", "护送 VIP", "npcAlliedVip", NpcAlliedVip, TeamDataPlayersNoFF, true, isVip: true),
+            new AllyDefinition("vip", "护送 VIP [非战斗]", "npcAlliedVip", NpcAlliedVip, TeamDataPlayersNoFF, true, isVip: true),
             new AllyDefinition("crew_helmsman", "序章舵手", "npcTutorialHelmsmanFightData", NpcTutorialHelmsmanFight, TeamDataPlayers, false),
             new AllyDefinition("crew_rigger", "序章帆索手", "npcTutorialRiggerFightData", NpcTutorialRiggerFight, TeamDataPlayers, false),
             new AllyDefinition("crew_watchman", "序章瞭望手", "npcTutorialWatchmanFightData", NpcTutorialWatchmanFight, TeamDataPlayers, false),

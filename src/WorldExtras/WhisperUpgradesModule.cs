@@ -18,6 +18,11 @@ namespace WorldExtras
         private static int _loadSyncLogs;
         private static int _contributeLogs;
         private static bool _loggedLocalizations;
+        private static volatile bool _configPatched;
+
+        internal static bool ConfigPatched => _configPatched;
+        internal static int LoadSyncedCount => Volatile.Read(ref _loadSyncLogs);
+        internal static int ContributedCount => Volatile.Read(ref _contributeLogs);
 
         internal static void Install(HarmonyLib.Harmony harmony, Action<string> log)
         {
@@ -174,7 +179,7 @@ namespace WorldExtras
                 var expTable = upgrades?.ItemValueExpPerLevel;
                 if (expTable == null || expTable.Length == 0) return true;
 
-                var itemData = __0.FindAsset<HeroItemData>(__3.Item.Id);
+                var itemData = __0.Context?.ResourceManager?.GetAsset(__3.Item.Id)?.TryCast<HeroItemData>();
                 if (itemData == null) return false;
 
                 FP unitXp = CerimWhisperAPI.GetExpValueForItem(__0, itemData);
@@ -266,7 +271,10 @@ namespace WorldExtras
             }
 
             if (TiersMatch(existingTiers, targetTiers) && ExpMatches(existingExp, targetExp))
+            {
+                _configPatched = true;
                 return;
+            }
 
             _log?.Invoke(
                 "[whisper] (" + source + ") BEFORE FeatureTiers=" + FormatTiers(existingTiers) +
@@ -297,6 +305,7 @@ namespace WorldExtras
             for (int i = 0; i < targetExp.Length; i++)
                 newExp[i] = new FP { RawValue = targetExp[i] };
             upgrades.ItemValueExpPerLevel = newExp;
+            _configPatched = true;
 
             _log?.Invoke(
                 "[whisper] (" + source + ") AFTER  FeatureTiers=" + FormatTiers(ReadExistingTiers(upgrades.FeatureTiers)) +

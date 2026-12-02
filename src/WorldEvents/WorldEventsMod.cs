@@ -30,6 +30,9 @@ namespace WorldEvents
 
         private WorldEventsPanel _panel;
         private bool _active;
+        internal static WorldEventsMod Instance { get; private set; }
+        internal bool IsActive => _active;
+        internal WorldEventsPanel Panel => _panel;
 
         public override void OnInitializeMelon()
         {
@@ -40,6 +43,7 @@ namespace WorldEvents
                 return;
             }
 
+            Instance = this;
             BindPreferences();
             string branch = ReadAssemblyMetadata("GitBranch");
             string commit = ReadAssemblyMetadata("GitCommit");

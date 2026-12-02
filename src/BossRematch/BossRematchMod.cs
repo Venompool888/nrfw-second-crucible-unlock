@@ -17,10 +17,15 @@ namespace BossRematch
     /// </summary>
     public sealed class BossRematchMod : MelonMod
     {
+        private static BossRematchMod _self;
         private HarmonyLib.Harmony _harmony;
         private BossRematchConfig _config;
         private RematchUi _ui;
         private bool _active;
+
+        internal static bool IsActive => _self != null && _self._active;
+        internal static RematchUi ActiveUi => _self?._ui;
+        internal static BossRematchConfig ActiveConfig => _self?._config;
 
         public override void OnInitializeMelon()
         {
@@ -31,6 +36,7 @@ namespace BossRematch
                 return;
             }
 
+            _self = this;
             BossRematchLog.Init(MelonLoader.Utils.MelonEnvironment.UserDataDirectory);
             string branch = ReadAssemblyMetadata("GitBranch") ?? "unknown";
             string commit = ReadAssemblyMetadata("GitCommit") ?? "unknown";

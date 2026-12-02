@@ -7,6 +7,9 @@ namespace Survival
     internal sealed class SurvivalHud
     {
         private const int MaxErrors = 3;
+        private const int VkShift = 0x10;
+        private const int VkControl = 0x11;
+        private const int VkAlt = 0x12;
         private readonly HotkeyEdgeState _hotkey = new HotkeyEdgeState();
         private GUIStyle _headerStyle;
         private GUIStyle _lineStyle;
@@ -28,7 +31,11 @@ namespace Survival
             try
             {
                 bool focused = IsCurrentProcessForeground();
-                bool down = focused && (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+                bool noModifiers =
+                    (GetAsyncKeyState(VkControl) & 0x8000) == 0 &&
+                    (GetAsyncKeyState(VkAlt) & 0x8000) == 0 &&
+                    (GetAsyncKeyState(VkShift) & 0x8000) == 0;
+                bool down = focused && noModifiers && (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
                 return _hotkey.Step(focused, down);
             }
             catch

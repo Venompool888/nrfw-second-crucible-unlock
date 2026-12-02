@@ -53,6 +53,7 @@ namespace TownEconomy
                 }
             }
 
+            _tier4AppliedCount = upgradedDirectors;
             Write("vendor-t4 summary: directors=" + upgradedDirectors + "/" + TownEconomyPolicy.VendorTier4Specs.Length
                 + " controllers=" + patchedControllers
                 + " generators=" + repairedGenerators

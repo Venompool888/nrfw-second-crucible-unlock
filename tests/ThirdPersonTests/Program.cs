@@ -177,10 +177,15 @@ Check(!BuildGuardPolicy.Validate("99999999", ThirdPersonPolicy.ExpectedGameAssem
 Check(!BuildGuardPolicy.Validate("22928553", 12345, ThirdPersonPolicy.ExpectedMetadataSize, out _), "wrong GameAssembly size fails closed");
 Check(!BuildGuardPolicy.Validate("22928553", ThirdPersonPolicy.ExpectedGameAssemblySize, 12345, out _), "wrong metadata size fails closed");
 
-// 8. Hook plan integrity
+// 8. Hook plan integrity & bare hotkey modifier guard
 Check(ThirdPersonHookPlan.Hooks.Length == 6, "6 Harmony hooks declared");
 Check(ThirdPersonHookPlan.Dependencies.Length >= 30, "all runtime API dependencies declared for PE audit");
 Check(ThirdPersonHookPlan.Hooks.Select(h => h.Type + "." + h.Method).Distinct().Count() == ThirdPersonHookPlan.Hooks.Length, "all hook targets are distinct");
+Check(ThirdPersonPolicy.IsBareHotkeyPressed(true, false, false, false), "bare F7 allowed");
+Check(!ThirdPersonPolicy.IsBareHotkeyPressed(true, true, false, false), "Ctrl+F7 blocked (no Allies conflict)");
+Check(!ThirdPersonPolicy.IsBareHotkeyPressed(true, false, true, false), "Alt+F7 blocked");
+Check(!ThirdPersonPolicy.IsBareHotkeyPressed(true, false, false, true), "Shift+F7 blocked");
+Check(!ThirdPersonPolicy.IsBareHotkeyPressed(false, false, false, false), "unpressed F7 false");
 
 Console.WriteLine($"{checks} checks; {failures} failures");
 Environment.ExitCode = failures == 0 ? 0 : 1;
