@@ -108,7 +108,7 @@ static class Program
     }
     static int Main(string[] args)
     {
-        string source = args.Length == 0 ? "../../src/CrucibleUnlock/EnemyRestorationRuntime.cs" : args[0];
+        string source = args.Length == 0 ? "src/CrucibleUnlock/EnemyRestorationRuntime.cs" : args[0];
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);
         Check(BuildGuard.Checks == 1, "Actual Install invokes build guard");
         Check(EnemyRestorationActionHooks.Installs == 1, "R10: view hooks install within module owner transaction");
@@ -158,6 +158,8 @@ static class Program
         Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.PumpCalls >= 1,
             "Ready pump activates room3 fire VFX once template loads");
         Check(first.m_assetByGuid.Count == 27 && first.m_loadedWrappers.Count == 27, "All fourteen character, eight private weapon, and five repaired action wrappers available before ready");
+        Check(EnemyRestorationRuntime.CurrentViewsReady && !first.m_assetByGuid.ContainsKey(new AssetGuid { Value = 3343704259559081122L }),
+            "Embedded keeper blink needs no entry in the published private view set");
         var publishedWeapons = EnemyRestorationWeaponViews.LastWeapons;
         Check(publishedWeapons != null && publishedWeapons.Length == 14 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>
             !p.HasPrivateWeapon ? publishedWeapons[i] == null : ReferenceEquals(publishedWeapons[i],simulation.DynamicAssetDB.Assets[p.PrivateWeaponGuid])).All(v=>v),

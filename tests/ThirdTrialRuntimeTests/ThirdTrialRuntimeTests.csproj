@@ -14,6 +14,7 @@
     <Compile Include="../../src/CrucibleUnlock/TrialFrameContent.cs" Link="TrialFrameContent.cs" />
     <Compile Include="../../src/CrucibleUnlock/FourthTrialRuntime.cs" Link="FourthTrialRuntime.cs" />
     <Compile Include="../../src/CrucibleUnlock/FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeepersPolicy.cs" Link="FourthKeepersPolicy.cs" />
     <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
     <EmbeddedResource Include="../../research/enemy-restoration/bindings.json" LogicalName="NRFW.EnemyRestoration.Bindings.json" />
     <EmbeddedResource Include="../../research/third-trial/rooms.json" LogicalName="NRFW.ThirdTrial.Rooms.json" />

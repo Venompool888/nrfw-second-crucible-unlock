@@ -416,12 +416,19 @@ static class Program
     sealed class FourthFixture
     {
         public readonly Frame Frame=new();public readonly InfiniteDungeonPlaylist Original=Template();
-        public FourthFixture()
+        public FourthFixture(bool keepersAssets=false)
         {
             void Add(AssetObject a,long id){a.Guid=new(){Value=id};Frame.Assets[id]=a;}
             Add(new InfiniteDungeonFloorData(),FourthTrialPolicy.BossFloorGuid);
             Add(new NuggetData(),FourthTrialPolicy.ExecutionerNuggetGuid);
             Add(new WorldSpawnPointData(),FourthTrialPolicy.SpawnPointGuid);
+            if(keepersAssets)
+            {
+                Add(new InfiniteDungeonFloorData(),FourthKeepersPolicy.ArenaFloorGuid);
+                Add(new NuggetData(),FourthKeepersPolicy.ArenaNuggetGuid);
+                Add(new NuggetData(),FourthKeepersPolicy.ArenaLightsNuggetGuid);
+                Add(new NuggetData(),FourthKeepersPolicy.ArenaEnvironmentNuggetGuid);
+            }
             Frame.Context.ResourceManager.Assets.Add(FourthTrialPolicy.TemplatePlaylistGuid,Original);
         }
         public void Init()=>typeof(FourthTrialRuntime).GetMethod("AfterInit",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{Frame});
@@ -430,6 +437,7 @@ static class Program
 
     static void FourthRuntime()
     {
+        FourthTrialRuntime.KeepersRouteProbe=null;
         FourthTrialRuntime.StopWithoutNativeReads();FourthTrialRuntime.Install();
         Check(TrialRepairLog.Hooks.Any(h=>h.PatchType==typeof(FourthTrialRuntime)&&h.Postfix=="AfterInit"&&h.TargetType==typeof(InitializeContentSystem)),"fourth: OnInit postfix registered");
         var f=new FourthFixture();string source=Snapshot(f.Original);f.Init();var p=f.Private;
@@ -477,7 +485,32 @@ static class Program
               rebuilt.State==original.State&&rebuilt.Field==original.Field&&FourthTrialRuntime.ResolveReadyPlaylist(lost.Frame)==null,
             "fourth: self-test failure closes original and rebuilt Frames identically");
         Check(Last("[fourth-trial] SIMULATION REGISTERED").Contains("ONLINE-COPY CHECK FAILED field=SpawnPoint"),"fourth: self-test failure logged");
-        FourthTrialRuntime.StopWithoutNativeReads();
+
+        try
+        {
+            FourthTrialRuntime.KeepersRouteProbe=_=>true;
+            var keepers=new FourthFixture(keepersAssets:true);keepers.Init();
+            var playlist=keepers.Private;
+            Check(playlist!=null&&playlist.Entries.Count==3&&playlist.Path==FourthKeepersPolicy.Path,
+                "fourth: true probe builds the three-entry Keepers playlist");
+            var arena=playlist.Entries[0];
+            Check(!arena.RandomizedFromType&&(int)arena.FloorType==2&&arena.SpecificFloor.Id.Value==FourthKeepersPolicy.ArenaFloorGuid&&
+                  Enumerable.Range(0,arena.Nuggets.Length).Select(i=>arena.Nuggets[i].Id.Value).SequenceEqual(new[]
+                  {FourthKeepersPolicy.ArenaNuggetGuid,FourthKeepersPolicy.ArenaLightsNuggetGuid,FourthKeepersPolicy.ArenaEnvironmentNuggetGuid}),
+                "fourth: Keepers arena has the fixed floor and three ordered nuggets");
+            Check(FourthTrialRuntime.Evaluate(keepers.Frame).State==TrialFrameReadiness.Ready,
+                "fourth: Keepers playlist reads Ready");
+
+            FourthTrialRuntime.KeepersRouteProbe=_=>throw new InvalidOperationException("fixture Keepers probe failure");
+            var fallback=new FourthFixture(keepersAssets:true);fallback.Init();
+            Check(fallback.Private?.Entries.Count==2&&fallback.Private.Path==FourthTrialPolicy.Path&&FourthTrialRuntime.IsFrameReady(fallback.Frame),
+                "fourth: throwing probe falls back to the ready two-entry classic playlist");
+        }
+        finally
+        {
+            FourthTrialRuntime.KeepersRouteProbe=null;
+            FourthTrialRuntime.StopWithoutNativeReads();
+        }
     }
     static void CheckOfficialInitializationOrder()
     {

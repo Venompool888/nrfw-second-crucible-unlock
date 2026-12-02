@@ -50,6 +50,35 @@ namespace CrucibleUnlock
             }
         };
 
+        // T-089 Keepers route (offline games): the classic content plus the arena floor
+        // and its ordered nugget list.
+        public static TrialDependency[] FourthKeepersStaticDependencies()
+        {
+            var result = new List<TrialDependency> { new TrialDependency(FourthKeepersPolicy.ArenaFloorGuid, TrialDependencyKind.Floor) };
+            foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) result.Add(new TrialDependency(nugget, TrialDependencyKind.Nugget));
+            result.AddRange(FourthStaticDependencies());
+            return result.ToArray();
+        }
+
+        // Entry 0 = Keepers council arena; entry 1 = Broken Vow boss floor; entry 2 = the
+        // native randomized reward. Same GUID as the classic route, its own Path.
+        public static TrialPlaylistSpec FourthKeepersPlaylist()
+        {
+            var classic = FourthPlaylist();
+            classic.Path = FourthKeepersPolicy.Path;
+            classic.Entries = new[]
+            {
+                new TrialPlaylistEntrySpec
+                {
+                    RandomizedFromType = false, FloorType = FourthKeepersPolicy.ArenaFloorType,
+                    SpecificFloor = FourthKeepersPolicy.ArenaFloorGuid, Nuggets = FourthKeepersPolicy.EntryNuggetGuids
+                },
+                classic.Entries[0],
+                classic.Entries[1]
+            };
+            return classic;
+        }
+
         // Seven fixed dual-enemy Arena entries (full ordered nugget lists) plus the
         // native randomized reward. Roguelite type, third spawn point, respite 5/5.
         public static TrialPlaylistSpec ThirdPlaylist(ThirdTrialCatalog rooms)
