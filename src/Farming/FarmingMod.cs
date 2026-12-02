@@ -387,6 +387,8 @@ namespace Farming
 
                 _onlineSkipLogged = false;
                 DrainPlotRollback(__0, session);
+                if ((++session.RetireTick & 3) == 0 && !Blocked("plot-retire"))
+                    try { RetireMissingPlots(__0, session); } catch (Exception e) { Error("plot-retire", e); }
                 if (_shopEnabled && !session.StockWritten && session.TableDelay-- <= 0)
                 {
                     session.TableDelay = 59;
@@ -538,11 +540,11 @@ namespace Farming
 
         private static bool Blocked(string stage) => Faults.TryGetValue(stage, out int n) && n >= 3;
 
-        private static void Error(string stage, Exception e)
+        private static void Error(string stage, Exception e, long? plotId = null)
         {
             int n = Faults.AddOrUpdate(stage, 1, (_, old) => Math.Min(4, old + 1));
             if (n <= 3 && Interlocked.Increment(ref _errorBudget) <= 20)
-                Write("ERROR(" + stage + ") attempt=" + n + " " + e.GetType().Name + ": " + e.Message);
+                Write("ERROR(" + stage + ") attempt=" + n + (plotId.HasValue ? " id=" + plotId : "") + " " + e.GetType().Name + ": " + e.Message);
         }
 
         internal static bool IsEnabled => _enabled && !_definitionsOnly;
@@ -578,6 +580,7 @@ namespace Farming
 
         internal static bool RequestSpawnPlotFromHub()
         {
+            if (PlotConsumerBlocked()) return false;
             if (!IsEnabled || _offlineState != 1 || _session?.Commands.Queue(true, Nrfw.Ui.HubActionReceipt.Capture("farming/spawn_plot")) != true)
             {
                 _lastHubFeedback = "开地未接单：请确认离线角色已就绪，且没有待处理的地块。";

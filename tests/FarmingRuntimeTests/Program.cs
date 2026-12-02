@@ -61,6 +61,58 @@ public sealed partial class FarmingMod
                 Expect(next.IsEmpty && issuer.Count==1 && issuer.Single().Contains(retire?"拒绝":"成功") && f.Creates==(retire?0:1),"wrong receipt or stale spawn");
             } finally {AppDomain.CurrentDomain.SetData(Nrfw.Ui.HubActionReceipt.Key,null);}
         });
+        foreach (string site in new[]{"plot-snapshot","pump-plot-views"}) Scenario("retirement survives fuse: "+site,f=>
+        {
+            Spawn(f);PumpPlotViews();var first=_session.Plots.Values.Single();var deadRoot=ActivePlotViews.Single().Root;Spawn(f);PumpPlotViews();Spawn(f);
+            Expect(RequestSpawnPlotFromHub(),"accepted before fuse");
+            for(int i=0;i<3;i++)Error(site,new Exception("injected"));
+            f.Destroy(first.Entity);f.EndDestroy();Ticks(f,8);PumpPlotViews();
+            Expect(_session.PlotCount==2 && _session.Notices.IsEmpty && ActivePlotViews.All(v=>!v.Record.Retired) && ActivePlotViews.Count==1 && !UnityEngine.Object.Live.Contains(deadRoot) && f.Creates==3,"lost cleanup or removed live view");
+            for(int i=0;i<100;i++)Expect(!RequestSpawnPlotFromHub(),"accepted after fuse");
+        });
+        Scenario("retired plots cannot renew the session row budget",f=>
+        {
+            var slot=f.InstanceDataStorage.m_storageLinkedEntityInstanceData;
+            Spawn(f);var foreign=new FarmableGroundStaticInstanceData();int index=slot.Add(777,foreign);
+            var seen=new HashSet<long>();
+            for(int i=0;i<MaxPlotRows;i++)
+            {
+                if(i>0)Spawn(f);var rec=_session.Plots.Values.Single();
+                Expect(seen.Add(rec.InstanceGuid) && slot.m_storage.Count==i+2,"retired GUID or row reused");
+                f.Destroy(rec.Entity);f.EndDestroy();Ticks(f,8);PumpPlotViews();
+            }
+            for(int i=0;i<100;i++)Spawn(f);
+            Expect(f.Creates==64 && slot.m_lookup.Count==65 && slot.m_storage.Count==65 && _session.Plots.Count==0 && LastHubFeedback.Contains("上限"),"limit bypassed without live plots");
+            Expect(slot.m_storage[index-1]==foreign && slot.m_lookup[777]==index,"foreign index changed");
+            using var next=new Frame();Start(next);Spawn(next);
+            Expect(next.Creates==1 && next.InstanceDataStorage.m_storageLinkedEntityInstanceData.m_storage.Count==1,"new session did not recover");
+        });
+        Scenario("stalled delivery backpressure without leaking rows",f=>
+        {
+            for(int i=0;i<MaxPlotRows+10;i++)
+            {
+                Spawn(f);foreach(var rec in _session.Plots.Values)f.Destroy(rec.Entity);f.EndDestroy();Ticks(f,4);
+            }
+            Expect(f.Creates==MaxPlotRows && _session.Notices.Count==MaxPlotRows && f.InstanceDataStorage.m_storageLinkedEntityInstanceData.m_storage.Count==MaxPlotRows,"unbounded delivery backlog");
+            PumpPlotViews();Spawn(f);Expect(_session.Notices.IsEmpty && f.Creates==MaxPlotRows,"draining notices renewed the row budget");
+        });
+        Scenario("build faults use one diagnostic key",f=>
+        {
+            int before=Faults.Count;Fault.Site="bounds";
+            for(int i=0;i<30;i++){Spawn(f);PumpPlotViews();}
+            Expect(Faults.Count==before+1 && Faults.ContainsKey("build-plot-view"),"per-plot fault keys");
+        });
+        Scenario("sort table replacement releases only still-owned values",f=>
+        {
+            var ledger=new FarmSortRows();
+            for(int i=1;i<=100;i++)
+            {
+                ledger.Select((IntPtr)i,e=>throw e);var map=new Dictionary<int,int>();
+                foreach(int key in new[]{1,2})ledger.Rows.Insert(()=>map.Add(key,3),()=>map.TryGetValue(key,out int v)&&v==3,()=>map.Remove(key));
+                map[2]=4;ledger.Select((IntPtr)i,e=>throw e);Expect(map.Count==2,"same map released");
+                ledger.Select((IntPtr)(i+1),e=>throw e);Expect(map.Count==1 && map[2]==4 && ledger.Rows.Count==0,"old table retained or foreign value removed");
+            }
+        });
         Scenario("native tile allocation preserved",f=>{f.Preallocated=true;Spawn(f);Expect(f.Allocations==0&&SpawnedPlotCount==1,"never replace native memory");});
         foreach(string site in new[]{"persistent","mesh-name","bounds","material-1","material-2","material-3","parent","component"})Scenario("factory rollback: "+site,f=>
         {Spawn(f);Fault.Site=site;PumpPlotViews();Expect(Fault.Hits==1 && UnityEngine.Object.Live.Count==0 && ActivePlotViews.Count==0,"factory leaked owned objects");});
