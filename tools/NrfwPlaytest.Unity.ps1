@@ -10,7 +10,7 @@ function Test-NrfwUnityRoot([string]$Path, [string]$GameRoot) {
 
 function Read-NrfwUnityStats([string]$Path) {
     $stats = @{ firstUtc = $null; lastUtc = $null; watchdogUtc = $null; shutdownUtc = $null
-        errorCount = 0; peakPerSecond = 0; longestRunSeconds = 0; groups = @() }
+        knownSyntheticViewLoadFailures = 0; errorCount = 0; peakPerSecond = 0; longestRunSeconds = 0; groups = @() }
     $buckets = @{}
     $groups = [hashtable]::new([StringComparer]::Ordinal)
     foreach ($line in [IO.File]::ReadLines($Path)) {
@@ -22,6 +22,10 @@ function Read-NrfwUnityStats([string]$Path) {
         if ($message -ceq 'Unstable environment, too many exceptions, terminating build.') { $stats.watchdogUtc = $stamp }
         if ($message -ceq 'Input System module state changed to: Shutdown.') { $stats.shutdownUtc = $stamp }
         if ($level -cnotin 'E', 'X') { continue }
+        if ($message -cmatch '^Loading Quantum View for \[F782DACE9D90[0-9A-F]{4}\] did not succeed\. Status: Failed$') {
+            $stats.knownSyntheticViewLoadFailures++
+            continue
+        }
         $stats.errorCount++
         $second = $stamp.Substring(0, 19)
         $buckets[$second]++
