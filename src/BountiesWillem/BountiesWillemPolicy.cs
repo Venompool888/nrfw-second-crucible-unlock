@@ -96,7 +96,7 @@ namespace BountiesWillem
     // unit tests and the offline PE metadata hook audit can compile this file standalone.
     internal static class BountiesWillemPolicy
     {
-        internal const string Version = "0.1.0-t116.1";
+        internal const string Version = "0.1.0-t116.2";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedGlobalMetadataBytes = 31206504L;

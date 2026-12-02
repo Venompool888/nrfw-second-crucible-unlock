@@ -22,7 +22,11 @@ namespace PvpArena
 {
     public sealed partial class PvpArenaMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(open: path =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            return new StreamWriter(path, append: true);
+        });
         private static readonly object RecentLogLock = new();
         private static readonly Queue<string> RecentLogs = new();
         private const int MaxRecentLogs = 18;
@@ -399,18 +403,7 @@ namespace PvpArena
                 return RecentLogs.ToArray();
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(_logPath));
-                using var writer = new StreamWriter(_logPath, append: true);
-                while (PendingLogs.TryDequeue(out string line))
-                    writer.WriteLine(line);
-            }
-            catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
 
         private static string ReadAssemblyMetadata(string key)
         {

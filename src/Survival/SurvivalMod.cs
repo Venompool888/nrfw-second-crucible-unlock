@@ -29,7 +29,7 @@ namespace Survival
         private const int HudSampleIntervalFrames = 15;
         private const int ExpectedHungerComponentSize = 0x28;
 
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static readonly object HudLock = new();
         private static readonly Dictionary<string, SystemBase> TrackedSystems = new(StringComparer.Ordinal);
         private static readonly SurvivalHud Hud = new();
@@ -872,19 +872,6 @@ namespace Survival
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [NRFWSurvival] " + line);
         }
 
-        private static void FlushLogs()
-        {
-            if (string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty) return;
-            try
-            {
-                using var sw = new StreamWriter(_logPath, append: true);
-                while (PendingLogs.TryDequeue(out string line))
-                    sw.WriteLine(line);
-            }
-            catch
-            {
-                // Avoid throwing from diagnostic log flushes.
-            }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

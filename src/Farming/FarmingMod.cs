@@ -31,7 +31,7 @@ namespace Farming
     // custom Farm Hoe & Watering Can use private GUIDs -- drop them or back up your save before uninstall.
     public sealed partial class FarmingMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(echo: line => MelonLogger.Msg(line));
         private static string _logPath;
         private static bool _enabled;
         private static bool _singleplayerOnly = true;
@@ -526,19 +526,6 @@ namespace Farming
             return true;
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var lines = new List<string>();
-            while (PendingLogs.TryDequeue(out string line)) lines.Add(line);
-            if (lines.Count == 0) return;
-            foreach (string line in lines) MelonLogger.Msg(line);
-            try
-            {
-                if (!string.IsNullOrEmpty(_logPath))
-                    File.AppendAllLines(_logPath, lines);
-            }
-            catch { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
     }
 }

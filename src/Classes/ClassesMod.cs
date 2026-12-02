@@ -23,7 +23,7 @@ namespace Classes
     // Never calls dead ClassAPI/ClassSystem stubs, never writes original save files, and applies stats only in offline play.
     public sealed partial class ClassesMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(capacity: 256, batch: 32, echo: line => MelonLogger.Msg("[classes] " + line));
         private static HarmonyLib.Harmony _harmony;
         private static bool _enabled;
         private static string _logPath = "";
@@ -545,25 +545,9 @@ namespace Classes
 
         private static void Write(string message)
         {
-            if (PendingLogs.Count < 256)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message);
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var batch = new List<string>(32);
-            while (batch.Count < 32 && PendingLogs.TryDequeue(out string line))
-            {
-                batch.Add(line);
-                MelonLogger.Msg("[classes] " + line);
-            }
-            try
-            {
-                if (!string.IsNullOrEmpty(_logPath))
-                    File.AppendAllLines(_logPath, batch);
-            }
-            catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

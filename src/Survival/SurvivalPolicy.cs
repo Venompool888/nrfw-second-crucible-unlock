@@ -246,7 +246,7 @@ namespace Survival
 
     public static class SurvivalPolicy
     {
-        public const string Version = "0.1.0-t116.1";
+        public const string Version = "0.1.0-t116.2";
         public const string PublicBuildId = "22928553";
         public const int DefaultHudToggleVk = 0x75; // VK_F6
 

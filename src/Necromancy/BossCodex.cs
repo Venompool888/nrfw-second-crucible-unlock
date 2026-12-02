@@ -319,7 +319,7 @@ namespace Necromancy
             _bossCodexView = null;
             if (v == null) return;
             v.Codex.ViewReady = v.Codex.ArmamentViewMapped = false;
-            Releases.Retire(v.Rows, () => DestroyBossCodexViewResources(v));
+            Releases.Retire(v.Rows, () => DestroyBossCodexViewResources(v), "codex");
         }
 
         private static void DestroyBossCodexViewResources(BossCodexView codexView)

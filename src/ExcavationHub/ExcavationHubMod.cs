@@ -35,7 +35,7 @@ namespace ExcavationHub
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
-        private static readonly ConcurrentQueue<string> PendingLogs = new ConcurrentQueue<string>();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static readonly HubBridgeRegistry Registry = new HubBridgeRegistry();
         private static readonly StrictHotkeyEdgeDetector ToggleDetector = new StrictHotkeyEdgeDetector(HubPolicy.HotkeyCooldownMs);
         private static readonly StrictHotkeyEdgeDetector EscapeDetector = new StrictHotkeyEdgeDetector(180L);
@@ -622,18 +622,6 @@ namespace ExcavationHub
             try { MelonLogger.Msg(message); } catch { }
         }
 
-        private static void FlushLogs()
-        {
-            if (string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty) return;
-            try
-            {
-                using var sw = new StreamWriter(_logPath, append: true);
-                while (PendingLogs.TryDequeue(out string line))
-                {
-                    sw.WriteLine(line);
-                }
-            }
-            catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

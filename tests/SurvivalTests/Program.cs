@@ -237,7 +237,7 @@ Check(SurvivalPolicy.FormatDangerLine(syncingUnlimitedSnap).EndsWith(" · VeryLo
 Check(SurvivalPolicy.FormatHeaderLine(syncingUnlimitedSnap) == "SURVIVAL · VeryLongRealmNameExc  [F6]", "Long realm name truncates to 20 chars");
 
 // 8. Version & hook plan sanity checks.
-Check(SurvivalPolicy.Version == "0.1.0-t116.1", "Branch test version follows 0.1.0-t116.1 convention");
+Check(SurvivalPolicy.Version == "0.1.0-t116.2", "Branch test version follows 0.1.0-t116.2 convention");
 Check(SurvivalPolicy.PublicBuildId == "22928553", "Targets public build 22928553");
 Check(SurvivalHookPlan.Hooks.Length == 6, "Hook plan declares all 6 hooks");
 Check(SurvivalHookPlan.NativeLayouts.Length == 8, "Hook plan declares all 8 native layout assertions");

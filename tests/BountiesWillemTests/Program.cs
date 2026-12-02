@@ -19,7 +19,7 @@ void Check(bool condition, string name)
 }
 
 // ---- 1. Version & Build Guard Constants -----------------------------------------------------
-Check(BountiesWillemPolicy.Version == "0.1.0-t116.1", "version follows t116.1 convention");
+Check(BountiesWillemPolicy.Version == "0.1.0-t116.2", "version follows t116.2 convention");
 Check(BountiesWillemPolicy.TargetBuildId == "22928553", "target Steam build is public 22928553");
 Check(BountiesWillemPolicy.ExpectedGameAssemblyBytes == 217805824L, "GameAssembly size constant matches build 22928553");
 Check(BountiesWillemPolicy.ExpectedGlobalMetadataBytes == 31206504L, "global-metadata size constant matches build 22928553");

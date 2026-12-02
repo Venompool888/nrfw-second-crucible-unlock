@@ -13,6 +13,9 @@ namespace Il2CppInterop.Runtime.InteropTypes.Arrays
 {
     public class Il2CppReferenceArray<T>
     {
+        private static long _serial;
+        private readonly IntPtr _pointer = (IntPtr)Interlocked.Increment(ref _serial);
+        public IntPtr Pointer { get { Engine.Touch(); return _pointer; } }
         internal readonly T[] Data;
         public Il2CppReferenceArray(T[] items) { Engine.Touch(); Data = items; }
         public int Length { get { Engine.Touch(); return Data.Length; } }
@@ -30,11 +33,16 @@ namespace Il2CppQuantum
     public class AssetObject : Proxy { }
     public class Game : Proxy { public bool IsOffline => true; }
     public class Frame { public Game Game { get { Engine.Touch(); return new(); } } public Proxy InstanceDataStorage => new(); }
-    public class VendorTableData
+    public class VendorTableData : Proxy
     {
         public class VendorTableItem : Proxy { }
         internal Il2CppReferenceArray<VendorTableItem> Raw;
-        public Il2CppReferenceArray<VendorTableItem> Items { get { Engine.Touch(); return Raw; } set { Engine.Touch(); Raw = value; } }
+        internal bool FailBefore, FailAfter, FailRead, LoseReadAfterWrite, IgnoreWrite;
+        public Il2CppReferenceArray<VendorTableItem> Items
+        {
+            get { Engine.Touch(); if (FailRead) throw new IOException(); return Raw; }
+            set { Engine.Touch(); if (FailBefore) throw new IOException(); if (IgnoreWrite) return; Raw = value; if (LoseReadAfterWrite) FailRead = true; if (FailAfter) throw new IOException(); }
+        }
     }
 }
 namespace Il2Cpp
@@ -76,7 +84,7 @@ namespace NRFWWeapons
     public sealed partial class WeaponsMod : MelonLoader.MelonMod
     {
         internal static bool _enabled;
-        internal static readonly ResolverViews Releases = new(_ => { });
+        internal static readonly ResolverViews Releases = new(_ => { }, _ => { });
         internal static int Retires, Unpatches, Flushes;
         private sealed class Owner { internal void UnpatchSelf() => Unpatches++; }
         private static readonly Owner _textHarmony = new(), _simHarmony = new();

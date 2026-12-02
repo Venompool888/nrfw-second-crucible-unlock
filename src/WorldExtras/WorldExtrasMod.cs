@@ -14,7 +14,7 @@ namespace WorldExtras
 {
     public sealed class WorldExtrasMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private HarmonyLib.Harmony _whisperHarmony;
         private HarmonyLib.Harmony _compendiumHarmony;
@@ -140,16 +140,7 @@ namespace WorldExtras
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + message);
         }
 
-        private static void Flush()
-        {
-            if (string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty) return;
-            var sb = new StringBuilder();
-            while (PendingLogs.TryDequeue(out string line))
-                sb.AppendLine(line);
-            if (sb.Length == 0) return;
-            try { File.AppendAllText(_logPath, sb.ToString()); }
-            catch { /* Ignore transient file locks on log append. */ }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
 
         private static string ReadAssemblyMetadata(string key)
         {

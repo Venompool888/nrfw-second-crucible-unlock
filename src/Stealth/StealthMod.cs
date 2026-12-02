@@ -26,7 +26,7 @@ namespace Stealth
     //   Module C: Full 29-class melee Riposte finisher coverage for humanoid & bruiser configs
     public sealed partial class StealthMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private static bool _installed;
         private static bool _enabled => _installed && !Nrfw.ProcessLifetime.IsQuitting;
@@ -424,18 +424,9 @@ namespace Stealth
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            var batch = new List<string>();
-            while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
-            if (batch.Count == 0) return;
-            try { File.AppendAllLines(_logPath, batch); }
-            catch (Exception) { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
     }
 }

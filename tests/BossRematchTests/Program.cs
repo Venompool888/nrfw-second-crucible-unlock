@@ -12,7 +12,7 @@ void Check(bool condition, string message)
 }
 
 // 1. Version and public build 22928553 metadata constants.
-Check(BossRematchPolicy.Version == "0.1.0-t116.1", "Expected pre-merge ticket version 0.1.0-t116.1");
+Check(BossRematchPolicy.Version == "0.1.0-t116.2", "Expected pre-merge ticket version 0.1.0-t116.2");
 Check(BossRematchPolicy.ExpectedSteamBuildId == "22928553", "Expected Steam build 22928553");
 Check(BossRematchPolicy.ExpectedGameAssemblySize == 217805824L, "GameAssembly.dll size constant");
 Check(BossRematchPolicy.ExpectedGlobalMetadataSize == 31206504L, "global-metadata.dat size constant");

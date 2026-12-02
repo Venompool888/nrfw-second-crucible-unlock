@@ -64,7 +64,7 @@ namespace NRFWExotics
                             };
                         }
 
-                        Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count);
+                        Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count, Write);
                         Write("vendor-table " + vendor.Key + " " + label + " table=" + tableGuid +
                               " kept=" + kept.Count + " added=" + entries.Count +
                               (removed > 0 ? " replaced=" + removed : ""));

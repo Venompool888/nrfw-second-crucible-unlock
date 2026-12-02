@@ -86,7 +86,7 @@ namespace Classes
     // Pure logic, balance clamps, persistence, and verified hook metadata (zero Unity/IL2CPP dependencies).
     internal static class ClassesPolicy
     {
-        internal const string Version = "0.1.0-t116.1";
+        internal const string Version = "0.1.0-t116.2";
         internal const string ProfileFileName = "NRFWClasses_profiles.json";
         internal const string DefaultProfileKey = "slot_default";
 
