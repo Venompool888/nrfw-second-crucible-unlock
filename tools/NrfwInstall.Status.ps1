@@ -1,26 +1,13 @@
-function Test-NrfwGameplay([string[]]$Lines) {
-    $patterns = @(
-        '\[Crucible_Unlock\]\s+\S+T\S+\s+\[(?:enemy-restoration|third-trial|fourth-trial)\]\s+(?:SIMULATION|VIEWS) READY\b',
-        '\[Crucible_Unlock\]\s+\S+T\S+\s+\[third-spawn\]\s+(?:REPLACED|RESULT)\b',
-        '\[necromancy\]\s+[\d:.]+\s+coop-sync\s+(?:session offline=|FP frame=|stuck-teleport held\b|DESYNC counter\b)',
-        '\[Bowgun_Audio_Sync\]\s+\[bowgun-repair\]\s+utc=\S+\s+HERO entity=',
-        '\[NRFW_World_Events_Director\]\s+\[world-events\]\s+new Quantum simulation detected\b'
-    )
-    foreach ($line in $Lines) {
-        if ($line -match ('^\[\d\d:\d\d:\d\d(?:\.\d+)?\]\s+(?:\[[^\]]+\]\s+)?(?:' + ($patterns -join '|') + ')')) { return $true }
-    }
-    return $false
-}
+. (Join-Path $PSScriptRoot 'NrfwGameplay.ps1')
 
-function Read-NrfwRun([IO.FileInfo]$File) {
-    $lines = @(Get-Content -LiteralPath $File.FullName -Encoding UTF8)
+function Read-NrfwRun([IO.FileInfo]$File, [string[]]$Lines = @(Get-Content -LiteralPath $File.FullName -Encoding UTF8), [Nullable[datetime]]$StartUtc) {
     $plugins = @{}
     $banners = @{}
     $excavation = $null
     $clock = $null
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
-        if (-not $clock -and $line -match '^\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]') { $clock = [timespan]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
+        if ($null -eq $StartUtc -and -not $clock -and $line -match '^\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]') { $clock = [timespan]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
         if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -match '^\[[\d:.]+\]\s+by NRFW research\s*$' -and
             $line -match '^\[[\d:.]+\]\s+(?<name>.+?)\s+v(?<version>\S+)\s*$') {
             $plugins[$Matches.name] = @{ version = $Matches.version }
@@ -35,12 +22,15 @@ function Read-NrfwRun([IO.FileInfo]$File) {
         }
     }
     foreach ($key in $banners.Keys) { $plugins[$key] = $banners[$key] }
-    $start = $File.LastWriteTime
-    if ($null -ne $clock) {
-        $start = $File.LastWriteTime.Date.Add($clock)
-        if ($start -gt $File.LastWriteTime.AddSeconds(1)) { $start = $start.AddDays(-1) }
+    if ($null -eq $StartUtc) {
+        $start = $File.LastWriteTime
+        if ($null -ne $clock) {
+            $start = $File.LastWriteTime.Date.Add($clock)
+            if ($start -gt $File.LastWriteTime.AddSeconds(1)) { $start = $start.AddDays(-1) }
+        }
+        $StartUtc = $start.ToUniversalTime()
     }
-    @{ path = $File.FullName; startUtc = $start.ToUniversalTime(); bytes = $File.Length; plugins = $plugins; gameplay = Test-NrfwGameplay $lines; excavation = $excavation }
+    @{ path = $File.FullName; startUtc = $StartUtc; bytes = $File.Length; plugins = $plugins; gameplay = Test-NrfwGameplay $lines; excavation = $excavation }
 }
 
 function Compare-NrfwRun($Run, $State) {

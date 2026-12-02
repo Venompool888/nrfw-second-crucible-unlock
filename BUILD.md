@@ -78,3 +78,18 @@ The installer atomically writes `config_overrides.csv` and `UserData/NRFWExcavat
 `-Source` selects the matching checked-out Git worktree. The installer builds its plugin projects under `src/` in Release and takes only their own DLLs from `bin/Release/`. The public set is `CrucibleUnlock.dll`, `NRFWBowgunAudioSync.dll` and `NRFWNecromancy.dll`; excavation also includes its branch-specific plugin projects. Set up the build references in the source worktree first. Alternatively, `-ArtifactsDir` supplies **the whole set** in a flat directory; `-Source` can be inferred if the DLLs agree on `GitBranch`. A resolvable artifact `GitCommit` takes precedence over a moved branch for ticket and ancestry checks. Tracked changes and untracked build inputs (including `src/` and project/MSBuild files) require `-AllowDirty`; untracked backups do not. Without `GitDirty`, a prebuilt DLL's dirty status may be unknown.
 
 Use your own unique `-Session` for every work session (for example, your Claude session ID); replace the placeholder above, do not reuse it or another session's ID. The same requirement applies to `rollback.ps1`. `-Html` writes to `%LOCALAPPDATA%\NRFW\nrfw-status.html` unless you specify a different report path. Do not overwrite another session's unplayed slot without coordination (see [development process §4](docs/DEVELOPMENT-PROCESS.md#4-安装测试版)). Mark only a post-install log with matching plugin identities and gameplay evidence. The script prints the backup path and generates `rollback.ps1` there; both rollback forms restore the backed-up DLLs and captured settings and record a new state. Logs are kept as evidence, not restored over live logs. No script launches the game.
+
+### 试玩后自动核对
+
+用 PowerShell 7，在试玩退出后运行：
+
+```powershell
+pwsh -NoProfile -File tools/nrfw-playtest-scan.ps1
+pwsh -NoProfile -File tools/nrfw-playtest-scan.ps1 -Json
+pwsh -NoProfile -File tools/nrfw-playtest-report.ps1 -Id '<队列 ID>'
+pwsh -NoProfile -File tools/nrfw-playtest-scan.ps1 -Ack '<队列 ID>' -Note '已核对'
+```
+
+扫描复用双线安装配置（可用 `-LinesConfig` 覆盖），仅将当前安装之后的日志会话入队。枚举日志前后任一次发现对应游戏在运行，就跳过它的 `Latest.log` 和最新归档。会话时间优先读日志开头的完整启动日期时间，否则读归档文件名；`Latest.log` 与归档前 40 行相同则保留归档，无法确定日期的单独 `Latest.log` 不入队。默认打印新入队会话，`-Json` 扫描后列出全部未处理记录。扫描不改游戏或存档，队列保存在 `%LOCALAPPDATA%\NRFW\playtest\`。
+
+报告默认写到仓库外的项目根 `doc/试玩报告/`，也可传 `-OutDir`。输出必须在两条线的游戏根、`excavation.dataStoreRoot` 和 `%USERPROFILE%\AppData\LocalLow` 以外，且路径不可经过 junction/symlink；可用 `-LinesConfig` 覆盖默认双线配置。文件名为 `YYYY-MM-DD-<line>-HHmmss-<id8>.md`，只有 `-Force` 才会替换已有报告。报告中的离线工单检查不是验收结论；按[开发流程 §7a](docs/DEVELOPMENT-PROCESS.md#7a-试玩后核对待验证工单每次试玩都做2026-12-02-维护者要求) 核对证据、填写结论后再 `-Ack`。`-Ack` 只归档队列记录，不会关单或释放试玩槽。

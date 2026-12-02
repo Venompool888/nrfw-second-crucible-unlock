@@ -31,12 +31,12 @@ function Read-NrfwJson([string]$Path) {
     Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
 }
 
-function Write-NrfwAtomicFile([string]$Path, [byte[]]$Bytes) {
+function Write-NrfwAtomicFile([string]$Path, [byte[]]$Bytes, [switch]$NoClobber) {
     $temp = "$Path.$PID.tmp"
     $stream = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
     try {
         try { $stream.Write($Bytes, 0, $Bytes.Length) } finally { $stream.Dispose() }
-        [IO.File]::Move($temp, $Path, $true)
+        [IO.File]::Move($temp, $Path, -not $NoClobber)
     } finally { [IO.File]::Delete($temp) }
 }
 
@@ -106,13 +106,16 @@ function Get-NrfwSharedOverride {
     Join-Path (Get-NrfwPersistentDataPath) 'config_overrides.csv'
 }
 
-function Assert-NrfwStorageRoot([string]$Path, [string]$Label, $Lines) {
+function Assert-NrfwStorageRoot([string]$Path, [string]$Label, $Lines, [switch]$GameRootsOnly) {
     $localLow = Get-NrfwFullPath (Get-NrfwLocalLow)
     if ($Path -eq $localLow -or (Test-NrfwUnderPath $Path $localLow)) { throw "$Label must be outside LocalLow: $Path" }
     foreach ($line in 'public', 'excavation') {
         $game = $Lines[$line].gameRoot
-        $common = Split-Path -Parent $game
-        if ($Path -eq $common -or (Test-NrfwUnderPath $Path $common)) { throw "$Label must be outside $line steamapps/common and the game directory: $Path" }
+        $root = if ($GameRootsOnly) { $game } else { Split-Path -Parent $game }
+        if ($Path -eq $root -or (Test-NrfwUnderPath $Path $root)) {
+            $protected = if ($GameRootsOnly) { "$line game directory" } else { "$line steamapps/common and the game directory" }
+            throw "$Label must be outside $protected`: $Path"
+        }
     }
     Assert-NrfwNoPathLinks $Path $Label
 }

@@ -27,7 +27,7 @@ try {
     RunFixtureGit @('config', 'commit.gpgsign', 'false')
     RunFixtureGit @('config', 'core.autocrlf', 'false')
     New-Item -ItemType Directory -Path 'tools', 'src/TestMod', 'src/LegacyMod', 'src/Unrelated', 'src/Shared', 'docs/tickets' | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../tools/playtest-ticket-check.ps1') -Destination 'tools'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../tools/playtest-ticket-check.ps1'), (Join-Path $PSScriptRoot '../../tools/NrfwGameplay.ps1') -Destination 'tools'
     Set-Content 'src/TestMod/TestMod.cs' '[assembly: MelonInfo(typeof(TestMod.Entry), TestMod.Identity.PluginName, "1.0.0", "NRFW research")]'
     Set-Content 'src/TestMod/Identity.cs' 'internal static class Identity { internal const string PluginName = "Test Mod"; }'
     Set-Content 'src/LegacyMod/LegacyMod.cs' '[assembly: MelonInfo(typeof(LegacyMod.Entry), "Legacy Mod", "1.0.0", "NRFW research")]'
@@ -74,6 +74,13 @@ try {
     Check 'crucible-gameplay' ($load + '[00:00:05.000] [Crucible_Unlock] [runtime-unlock] matched reads: quest=1 condition=0 inverted=1') 'T-123 \[INCLUDED\]'
     Check 'necromancy-gameplay' ($load + '[00:00:05.000] [necromancy] 00:00:05.000 hook FIRST HIT RaisedMinionSystem.Update') 'T-123 \[INCLUDED\]'
     Check 'startup-only-is-not-playtest' ($load + ($banner -f $merged) + '[00:00:03.000] [Bowgun_Audio_Sync] [bowgun-repair] utc=2026-12-02T00:00:03.0000000Z INSTALLED version=1.0.0') '未进入游戏，不能验证'
+    Check 'literal,path' ($load + $play) @('=== Log: literal,path\.log', 'T-123 \[INCLUDED\]')
+    $logs = @((Join-Path $fixture 'literal,path.log'), (Join-Path $fixture 'startup-only-is-not-playtest.log'))
+    $report = & ./tools/playtest-ticket-check.ps1 -Offline -Ref excavation -Log $logs | Out-String
+    if ($report -notmatch '=== Log: literal,path\.log' -or $report -notmatch '=== Log: startup-only-is-not-playtest\.log') {
+        throw "FAIL: array of literal log paths`n$report"
+    }
+    Write-Output 'PASS: array of literal log paths'
 } finally {
     Pop-Location
     Remove-Item -LiteralPath $fixture -Recurse -Force

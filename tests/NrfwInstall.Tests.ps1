@@ -87,7 +87,7 @@ try {
     $commit = FixtureGit $repo @('rev-parse', '--short', 'main')
     $digCommit = FixtureGit $repo @('rev-parse', '--short', 'excavation')
     [IO.Directory]::CreateDirectory($tools) | Out-Null
-    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/nrfw-*.ps1" -Destination $tools
+    Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/nrfw-*.ps1" -Destination $tools
     . "$tools/NrfwInstall.Common.ps1"
     . "$tools/NrfwInstall.Transaction.ps1"
     . "$tools/NrfwInstall.Status.ps1"
