@@ -17,6 +17,12 @@
 
 ## 测试中（0）
 
+## 待合入（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-093](T-093.md) | [#154](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/154) | fix | P3 | WorldExtras | 挖掘线 Items 图鉴补齐工具符文集合视图 |
+
 ## 搁置（1）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 代码 |

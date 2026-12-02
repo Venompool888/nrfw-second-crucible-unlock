@@ -9,6 +9,7 @@ namespace WorldExtras
     {
         private static Action<string> _log;
         private static bool _loggedShowCheck;
+        private static bool _loggedRuneView;
         private static int _activatedItemsCount;
         private static bool _verifiedHasItemsTab;
 
@@ -88,6 +89,34 @@ namespace WorldExtras
 
                     if (WorldExtrasPolicy.ShouldActivateCompendiumButton(category, hasController, active))
                     {
+                        // T-093: isolated so a failed view copy never blocks activating the Items tab.
+                        try
+                        {
+                            var items = btn.CollectionController.TryCast<CompendiumItemCollectionController>();
+                            var views = items?.CollectionViewData;
+                            bool hasUtility = views != null && views.ContainsKey(CompendiumItemCategory.UtilityRune);
+                            bool copied = false;
+                            if (views != null && WorldExtrasPolicy.ShouldCopyRuneView(
+                                views.ContainsKey(CompendiumItemCategory.Rune), hasUtility))
+                            {
+                                views.Add(CompendiumItemCategory.UtilityRune, views[CompendiumItemCategory.Rune]);
+                                copied = true;
+                            }
+                            if (!_loggedRuneView)
+                            {
+                                _loggedRuneView = true;
+                                _log?.Invoke("[compendium] Items Rune -> UtilityRune: viewKeysAdded=" + (copied ? 1 : 0) +
+                                    "; alreadyPresent=" + hasUtility);
+                            }
+                        }
+                        catch (Exception e)
+                        {
+                            if (!_loggedRuneView)
+                            {
+                                _loggedRuneView = true;
+                                _log?.Invoke("[compendium] Items Rune -> UtilityRune copy FAILED " + e.GetType().Name + ": " + e.Message);
+                            }
+                        }
                         btn.gameObject.SetActive(true);
                         activated++;
                         _activatedItemsCount++;

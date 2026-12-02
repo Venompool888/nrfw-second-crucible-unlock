@@ -33,6 +33,9 @@ namespace WorldExtrasTests
             TestAdvanceLevelAndExp();
             TestMinimumLevelSyncForExistingSaves();
             TestCompendiumActivationGuard();
+            Check(WorldExtrasPolicy.ShouldCopyRuneView(true, false), "Missing UtilityRune view gets a Rune template");
+            Check(!WorldExtrasPolicy.ShouldCopyRuneView(true, true), "Existing UtilityRune view is never replaced");
+            Check(!WorldExtrasPolicy.ShouldCopyRuneView(false, false), "Missing Rune template does not create an empty view");
             TestHookContractsAndVersion();
 
             Console.WriteLine($"WorldExtrasTests: {_passed} passed, {_failed} failed.");
@@ -314,7 +317,7 @@ namespace WorldExtrasTests
 
         private static void TestHookContractsAndVersion()
         {
-            Check(WorldExtrasPolicy.Version == "0.1.0-t045.1", "Ticket branch version format is 0.1.0-t045.1");
+            Check(WorldExtrasPolicy.Version == "0.1.0-t093.1", "Ticket branch version format is 0.1.0-t093.1");
             Check(WorldExtrasPolicy.ExpectedSteamBuildId == "22928553", "Targets public build 22928553");
             Check(WorldExtrasPolicy.Hooks.Length == 6, "Exactly 6 declared Harmony hook contracts");
             var unique = new HashSet<string>(
