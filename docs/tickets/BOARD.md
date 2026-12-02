@@ -42,6 +42,11 @@
 | [T-103](T-103.md) | #173 | excavation | BountiesWillem | 悬赏结算、临时实体、展示与生命周期修复 |
 | [T-104](T-104.md) | #174 | excavation | Classes | 角色存档槽绑定、事务写入与高频回调保护 |
 | [T-101](T-101.md) | #170 | excavation | ExcavationHub | 输入所有权、按钮分发与伪实机回归 |
+## 待合入
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-109](T-109.md) | [#193](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/193) | fix | P1 | Farming | 地块事务、视图回收与跨会话写入保护（依赖 T-074） |
 
 ## 搁置（1）
 

@@ -23,7 +23,8 @@ internal static class Program
 
     private static int Main()
     {
-        Check(FarmingPolicy.Version == "0.1.0-combo.20261203-1", "ticket version");
+        Check(FarmingPolicy.Version == "0.1.0-t109.1", "ticket version");
+        Check(FarmingPolicy.Hooks.Length == 6 && FarmingPolicy.RuntimeCalls.Length == 16 && FarmingPolicy.LayoutFields.Length == 23, "audited hook, runtime call and field contracts");
         TestSeedAndCropCatalog();
         TestStrippedExclusion();
         TestToolMappingsAndPrefabGuids();
@@ -228,6 +229,8 @@ internal static class Program
 
     private static void TestSpawnSafetyGate()
     {
+        Check(!FarmingPolicy.CanSpawnPlotNow(true, true, null, false, true), "unknown trial blocks spawn");
+        Check(!FarmingPolicy.CanSpawnPlotNow(true, true, false, null, true), "unknown combat blocks spawn");
         Check(FarmingPolicy.CanSpawnPlotNow(true, true, false, false, true), "offline peaceful hero allowed");
         Check(!FarmingPolicy.CanSpawnPlotNow(true, false, false, false, true), "online blocked when singleplayerOnly=true");
         Check(!FarmingPolicy.CanSpawnPlotNow(true, null, false, false, true), "undecided session blocked when singleplayerOnly=true");

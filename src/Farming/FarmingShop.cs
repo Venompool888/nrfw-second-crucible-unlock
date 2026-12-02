@@ -9,12 +9,9 @@ namespace Farming
     public sealed partial class FarmingMod
     {
         // Adds Farm Hoe, Watering Can, and all 11 shipped native seeds to Grinnich's L1..L6 VendorTableData
-        // restock tables. Always strips previously appended rows from this plugin first so re-entry is idempotent.
+        // restock tables. Preserve existing direct and inherited stock; own only newly appended rows.
         private static void StockGrinnichTables(Frame f, FarmingSession session, bool addRows)
         {
-            var managedIds = new HashSet<long>();
-            foreach (var tool in FarmingPolicy.CustomTools) managedIds.Add(tool.ItemGuid);
-            foreach (var seed in FarmingPolicy.Seeds) managedIds.Add(seed.SeedGuid);
 
             var entriesToAdd = new List<(long Guid, int Count)>();
             if (addRows)
@@ -28,33 +25,37 @@ namespace Farming
             }
 
             ConditionCollection always;
+            if (Blocked("grinnich-conditions")) return;
             try { always = UnconditionalVendorConditions(f); }
             catch (Exception e) { Error("grinnich-conditions", e); return; }
 
             foreach (var (level, tableGuid) in FarmingPolicy.GrinnichStockTables)
             {
+                if (session.CompleteTables.Contains(level) || Blocked("grinnich-table-L" + level)) continue;
                 try
                 {
                     var table = Asset<VendorTableData>(f, tableGuid)
                         ?? throw new InvalidOperationException("Grinnich L" + level + " VendorTableData missing");
                     var kept = new List<VendorTableData.VendorTableItem>();
-                    int removed = 0;
+                    var present = new HashSet<long>();
+                    CollectInheritedItems(f, table, new HashSet<long> { tableGuid }, present);
                     var existing = table.Items;
                     if (existing != null)
                     {
                         for (int i = 0; i < existing.Length; ++i)
                         {
                             var row = existing[i];
-                            if (row?.Item != null && managedIds.Contains(row.Item.ItemData.Id.Value)) ++removed;
-                            else kept.Add(row);
+                            kept.Add(row);
+                            if (row?.Item != null) present.Add(row.Item.ItemData.Id.Value);
                         }
                     }
 
-                    var next = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count + entriesToAdd.Count);
+                    var missing = entriesToAdd.FindAll(entry => !present.Contains(entry.Guid));
+                    var next = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count + missing.Count);
                     for (int i = 0; i < kept.Count; ++i) next[i] = kept[i];
-                    for (int i = 0; i < entriesToAdd.Count; ++i)
+                    for (int i = 0; i < missing.Count; ++i)
                     {
-                        var (guid, count) = entriesToAdd[i];
+                        var (guid, count) = missing[i];
                         next[kept.Count + i] = new VendorTableData.VendorTableItem
                         {
                             Item = new PersistentItemInstance
@@ -67,11 +68,32 @@ namespace Farming
                             Conditions = always,
                         };
                     }
-                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
-                    Write("grinnich L" + level + " table=" + tableGuid + " shipped=" + kept.Count + " added=" + entriesToAdd.Count +
-                          (removed > 0 ? " (replaced " + removed + ")" : ""));
+                    if (missing.Count != 0)
+                    {
+                        Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
+                        if (table.Items?.Pointer != next.Pointer) throw new InvalidOperationException("stock readback");
+                    }
+                    session.CompleteTables.Add(level);
+                    Write("grinnich L" + level + " table=" + tableGuid + " kept=" + kept.Count + " added=" + missing.Count);
                 }
                 catch (Exception e) { Error("grinnich-table-L" + level, e); }
+            }
+            session.StockWritten = session.CompleteTables.Count == FarmingPolicy.GrinnichStockTables.Length;
+        }
+
+        private static void CollectInheritedItems(Frame f, VendorTableData table, HashSet<long> seen, HashSet<long> present)
+        {
+            var parents = table.TryCast<RewardVendorTableData>()?.AdditionalTables;
+            if (parents == null) return;
+            for (int i = 0; i < parents.Length; ++i)
+            {
+                long guid = parents[i].Id.Value;
+                if (!seen.Add(guid)) continue;
+                var parent = Asset<VendorTableData>(f, guid) ?? throw new InvalidOperationException("missing parent table " + guid);
+                var rows = parent.Items;
+                if (rows != null) for (int j = 0; j < rows.Length; ++j)
+                    if (rows[j]?.Item != null) present.Add(rows[j].Item.ItemData.Id.Value);
+                CollectInheritedItems(f, parent, seen, present);
             }
         }
 
@@ -89,14 +111,9 @@ namespace Farming
         // so players do not need to wait for a daily vendor reset to buy tools or seeds.
         private static void TopUpGrinnichShelves(Frame f, FarmingSession session)
         {
-            session.ShelvesToppedUp = true;
             var storage = f.InstanceDataStorage;
             var lookup = storage?.m_storageRuntimeActivity?.m_lookup;
-            if (lookup == null)
-            {
-                Write("grinnich shelves SKIP: RuntimeActivity storage missing");
-                return;
-            }
+            if (lookup == null) return;
 
             var stockList = new List<(string Key, HeroItemData Data, long Guid, int Count)>();
             foreach (var tool in FarmingPolicy.CustomTools)
@@ -113,6 +130,7 @@ namespace Farming
 
             foreach (var (level, actGuid) in FarmingPolicy.GrinnichRestockActivities)
             {
+                if (session.CompleteShelves.Contains(level) || Blocked("grinnich-shelf-L" + level)) continue;
                 try
                 {
                     if (!lookup.ContainsKey(actGuid)) continue;
@@ -124,26 +142,44 @@ namespace Farming
                     int had = 0, added = 0, failed = 0;
                     foreach (var (key, data, guid, count) in stockList)
                     {
+                        if (session.ShelfItems.Contains((level, guid))) { ++had; continue; }
+                        string site = "shelf-L" + level + "-" + key;
+                        if (Blocked(site)) { ++failed; continue; }
                         try
                         {
                             var id = new AssetRefHeroItemData { Id = MakeGuid(guid) };
-                            if (InventoryAPI.GetItemMatchingCount(f, shelf, id, false) > 0) { ++had; continue; }
-                            var item = ItemsAPI.Create(f, data, count, ItemRarity.White, NewInventoryItemSource.Loot);
-                            if (item.IsValid)
-                                InventoryAPI.TransferCount(f, shelf, item, count, NewInventoryItemSource.Loot, true, false, false);
-                            if (item.IsValid && InventoryAPI.GetItemMatchingCount(f, shelf, id, false) > 0) ++added;
-                            else ++failed;
+                            int needed = count - InventoryAPI.GetItemMatchingCount(f, shelf, id, false);
+                            if (needed > 0)
+                            {
+                                if (!session.PendingShelfItems.TryGetValue((level, guid), out var item) || !f.Exists(item))
+                                {
+                                    item = ItemsAPI.Create(f, data, needed, ItemRarity.White, NewInventoryItemSource.Loot);
+                                    if (!item.IsValid) { ++failed; continue; }
+                                    session.PendingShelfItems[(level, guid)] = item;
+                                }
+                                InventoryAPI.TransferCount(f, shelf, item, needed, NewInventoryItemSource.Loot, true, false, false);
+                                if (InventoryAPI.GetItemMatchingCount(f, shelf, id, false) < count) { ++failed; continue; }
+                                ++added;
+                            }
+                            else ++had;
+                            session.PendingShelfItems.Remove((level, guid));
+                            session.ShelfItems.Add((level, guid));
                         }
                         catch (Exception e)
                         {
                             ++failed;
-                            Error("shelf-" + key, e);
+                            Error(site, e);
                         }
                     }
-                    Write("grinnich L" + level + " shelf=" + shelf.Raw + " had=" + had + " added=" + added + " failed=" + failed);
+                    if (failed == 0 && had + added == session.Tools.Count + FarmingPolicy.Seeds.Length)
+                    {
+                        session.CompleteShelves.Add(level);
+                        Write("grinnich L" + level + " shelf=" + shelf.Raw + " had=" + had + " added=" + added + " failed=0 complete=" + session.CompleteShelves.Count + "/6");
+                    }
                 }
                 catch (Exception e) { Error("grinnich-shelf-L" + level, e); }
             }
+            session.ShelvesToppedUp = session.CompleteShelves.Count == FarmingPolicy.GrinnichRestockActivities.Length;
         }
 
         // Optional one-time starter farming kit for a configured character (grant_character):
@@ -156,81 +192,58 @@ namespace Farming
                 if (!string.IsNullOrEmpty(name)) session.StarterGrantAttempted = true;
                 return;
             }
+            if (!GrantPack(f, hero, session, session.AutoGrant, out int grantedItems)) return;
             session.StarterGrantAttempted = true;
-
-            int grantedItems = 0;
-            foreach (var tool in FarmingPolicy.CustomTools)
-            {
-                if (!session.Tools.TryGetValue(tool.ItemGuid, out var st) || st.Asset == null) continue;
-                try
-                {
-                    var id = new AssetRefHeroItemData { Id = MakeGuid(tool.ItemGuid) };
-                    if (InventoryAPI.GetItemMatchingCount(f, hero, id, true) > 0) continue;
-                    var item = ItemsAPI.Create(f, st.Asset, 1, ItemRarity.White, NewInventoryItemSource.Loot);
-                    if (item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false))
-                        ++grantedItems;
-                }
-                catch (Exception e) { Error("grant-" + tool.Key, e); }
-            }
-
-            foreach (var seed in FarmingPolicy.Seeds)
-            {
-                if (!seed.InStarterPack) continue;
-                try
-                {
-                    var data = Asset<HeroItemData>(f, seed.SeedGuid);
-                    if (data == null) continue;
-                    var item = ItemsAPI.Create(f, data, seed.ShopStackCount, ItemRarity.White, NewInventoryItemSource.Loot);
-                    if (item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false))
-                        ++grantedItems;
-                }
-                catch (Exception e) { Error("grant-seed-" + seed.Key, e); }
-            }
-
-            if (grantedItems > 0)
-            {
-                _grantedList = FarmingPolicy.AddGrantedCharacter(_grantedList, name);
-                Interlocked.Exchange(ref _grantedDirty, 1);
-                Write("starter farming pack granted: items=" + grantedItems);
-            }
+            _grantedList = FarmingPolicy.AddGrantedCharacter(_grantedList, name);
+            Interlocked.Exchange(ref _grantedDirty, 1);
+            Write("starter farming pack complete items=" + grantedItems);
         }
 
         // One-click Hub starter kit grant in offline/solo sessions (no grant_character cfg edit required).
         private static void GrantStarterPackImmediate(Frame f, EntityRef hero, FarmingSession session)
         {
-            int grantedItems = 0;
+            bool complete = GrantPack(f, hero, session, session.HubGrant, out int grantedItems);
+            if (complete) session.HubGrant.Clear();
+            _lastHubFeedback = complete ? "体验包已发放，请检查背包或脚下掉落袋。" : "体验包未完整发放，请查看日志。";
+            Write("hub starter farming pack complete=" + complete + " items=" + grantedItems);
+        }
+
+        private static bool GrantPack(Frame f, EntityRef hero, FarmingSession session, HashSet<long> fulfilled, out int granted)
+        {
+            int added = 0;
+            bool complete = true;
             foreach (var tool in FarmingPolicy.CustomTools)
             {
-                if (!session.Tools.TryGetValue(tool.ItemGuid, out var st) || st.Asset == null) continue;
-                try
-                {
-                    var id = new AssetRefHeroItemData { Id = MakeGuid(tool.ItemGuid) };
-                    if (InventoryAPI.GetItemMatchingCount(f, hero, id, true) > 0) continue;
-                    var item = ItemsAPI.Create(f, st.Asset, 1, ItemRarity.White, NewInventoryItemSource.Loot);
-                    if (item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false))
-                        ++grantedItems;
-                }
-                catch (Exception e) { Error("hub-grant-" + tool.Key, e); }
+                session.Tools.TryGetValue(tool.ItemGuid, out var state);
+                complete &= Give(tool.ItemGuid, state?.Asset, 1, true);
             }
-
             foreach (var seed in FarmingPolicy.Seeds)
+                if (seed.InStarterPack) complete &= Give(seed.SeedGuid, Asset<HeroItemData>(f, seed.SeedGuid), seed.ShopStackCount, false);
+            granted = added;
+            return complete;
+
+            bool Give(long guid, HeroItemData asset, int count, bool tool)
             {
-                if (!seed.InStarterPack) continue;
+                if (fulfilled.Contains(guid)) return true;
+                string site = "grant-" + guid;
+                if (asset == null || Blocked(site) || session.UncertainGrants.Contains(guid)) return false;
                 try
                 {
-                    var data = Asset<HeroItemData>(f, seed.SeedGuid);
-                    if (data == null) continue;
-                    var item = ItemsAPI.Create(f, data, seed.ShopStackCount, ItemRarity.White, NewInventoryItemSource.Loot);
-                    if (item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false))
-                        ++grantedItems;
+                    if (!tool || InventoryAPI.GetItemMatchingCount(f, hero, new AssetRefHeroItemData { Id = MakeGuid(guid) }, true) == 0)
+                    {
+                        var item = ItemsAPI.Create(f, asset, count, ItemRarity.White, NewInventoryItemSource.Loot);
+                        if (!item.IsValid) return false;
+                        // A thrown delivery can already have dropped a bag. Never mint it again on an ambiguous result.
+                        session.UncertainGrants.Add(guid);
+                        if (!InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false)) return false;
+                        session.UncertainGrants.Remove(guid);
+                        ++added;
+                    }
+                    fulfilled.Add(guid);
+                    return true;
                 }
-                catch (Exception e) { Error("hub-grant-seed-" + seed.Key, e); }
+                catch (Exception e) { Error(site, e); return false; }
             }
-
-            _lastHubFeedback = grantedItems > 0
-                ? "已发放农耕体验包（共 " + grantedItems + " 组物品，请检查背包或脚下掉落袋）。"
-                : "背包已有农具或发放被跳过，可在格林尼奇处补充购买。";
-            Write("hub starter farming pack granted: items=" + grantedItems);
         }
     }
 }

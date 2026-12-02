@@ -28,16 +28,19 @@ namespace Farming
     //  3. Provides a focus-gated hotkey (default F9) to spawn a tillable FarmableGround plot in front
     //     of the player outside combat/Crucible, with configurable grid size and growth multiplier.
     // Uninstall safety: all 11 native seeds & harvested crops use vanilla GUIDs (safe on uninstall);
-    // custom Farm Hoe & Watering Can use private GUIDs -- drop them or back up your save before uninstall.
+    // Private tools may be in realm inventories too. Keep both character and realm backups.
     public sealed partial class FarmingMod : MelonMod
     {
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static bool _definitionsOnly;
+        private static readonly object SimLifecycle = new();
+        private static long _generation;
         private static bool _singleplayerOnly = true;
         private static bool _shopEnabled = true;
         private static bool _useEnglish;
-        private static float _growthMultiplier = FarmingPolicy.DefaultGrowthMultiplier;
+        private static volatile float _growthMultiplier = FarmingPolicy.DefaultGrowthMultiplier;
         private static int _gridWidth = FarmingPolicy.DefaultGridWidth;
         private static int _gridHeight = FarmingPolicy.DefaultGridHeight;
         private static float _spawnDistance = FarmingPolicy.DefaultSpawnDistance;
@@ -50,14 +53,15 @@ namespace Farming
         private static string _grantTarget = "";
         private static volatile string _grantedList = "";
         private static int _grantedDirty;
-        private static int _pendingStarterPackGrant;
+        private static long _growthSaveDue;
         private static volatile string _lastHubFeedback = "";
 
         private const int VK_SHIFT = 0x10;
         private const int VK_CONTROL = 0x11;
         private const int VK_MENU = 0x12;
 
-        private static long _heroRaw;
+        private static readonly ConcurrentDictionary<string, int> Faults = new();
+        private static FarmCommands.Binding _hotkeyBinding;
         private static int _errorBudget;
 
         private static readonly Stopwatch _uptimeClock = Stopwatch.StartNew();
@@ -137,14 +141,10 @@ namespace Farming
                   "; shop=" + _shopEnabled);
             Write("UNINSTALL NOTICE: all 11 native seeds & crops use vanilla GUIDs (safe on uninstall). Custom Farm Hoe (0x" +
                   FarmingPolicy.FarmHoeItemGuid.ToString("X16") + ") and Watering Can (0x" +
-                  FarmingPolicy.WateringCanItemGuid.ToString("X16") + ") use private GUIDs -- drop them or back up your save before uninstalling NRFWFarming.");
+                  FarmingPolicy.WateringCanItemGuid.ToString("X16") + ") use private GUIDs -- back up character AND realm together; dropping tools does not clear storage or shelves.");
 
-            if (!cfgEnabled)
-            {
-                Write("DISABLED by MelonPreferences enabled=false");
-                Flush();
-                return;
-            }
+            _definitionsOnly = !cfgEnabled;
+            if (_definitionsOnly) Write("definitions only: saved tools remain resolvable; no stock, grants, plots or growth writes");
 
             try
             {
@@ -188,22 +188,44 @@ namespace Farming
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            lock (SimLifecycle)
+            {
+                _session?.Commands.Bind(0);
+                _session = null;
+                InitializedStorages.Clear();
+                Nrfw.FrameWriteGate.RetireStock(Write);
+            }
+            _textHarmony?.UnpatchSelf();
+            _simHarmony?.UnpatchSelf();
+            _simHarmony = _textHarmony = null;
+            _worldSimSeen = _textHooked = _textHookSkipLogged = false;
+            _menuHookClock.Reset();
+            _offlineState = 0;
+            _hotkeyBinding = null;
+            _hotkeyDetector.Reset();
             RetireToolViews();
-            Releases.Finish();
             RetirePlotViews();
+            Releases.Finish();
+            SaveGrowth(true);
+            SaveGrantedCharacters();
             Flush();
         }
 
         public override void OnUpdate()
         {
-            if (!_enabled) return;
-            CaptureHero();
-            TryInstallMenuHooks();
-            PumpToolViews();
-            PollSpawnHotkey();
-            PumpPlotViews();
-            SaveGrantedCharacters();
-            Flush();
+            try
+            {
+                if (!_enabled || Blocked("update")) return;
+                CaptureHero();
+                TryInstallMenuHooks();
+                PumpToolViews();
+                PollSpawnHotkey();
+                PumpPlotViews();
+                SaveGrantedCharacters();
+                SaveGrowth(false);
+            }
+            catch (Exception e) { Error("update", e); }
+            finally { Flush(); }
         }
 
         private static bool IsGameWindowFocused()
@@ -216,25 +238,21 @@ namespace Farming
 
         private static void PollSpawnHotkey()
         {
-            if (ExcavationHubBridge.HubControlled) return;
             try
             {
+                if (ExcavationHubBridge.HubControlled) { _hotkeyBinding = null; return; }
+                if (Blocked("hotkey")) return;
+                var binding = _session?.Commands.Current;
+                bool changed = binding != _hotkeyBinding;
+                _hotkeyBinding = binding;
                 bool focused = IsGameWindowFocused();
                 bool noModifiers =
                     (GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0 &&
                     (GetAsyncKeyState(VK_MENU) & 0x8000) == 0 &&
                     (GetAsyncKeyState(VK_SHIFT) & 0x8000) == 0;
-                bool down = focused && noModifiers && (GetAsyncKeyState(_hotkeyVk) & 0x8000) != 0;
-                if (_hotkeyDetector.Update(focused, down, _uptimeClock.Elapsed.TotalSeconds))
-                {
-                    if (_session == null || Interlocked.Read(ref _heroRaw) == 0)
-                    {
-                        Write("hotkey pressed but no active world/hero yet");
-                        return;
-                    }
-                    Interlocked.Increment(ref _pendingPlotSpawns);
-                    Write("hotkey triggered: queued FarmableGround spawn (" + _gridWidth + "x" + _gridHeight + ")");
-                }
+                bool down = (GetAsyncKeyState(_hotkeyVk) & 0x8000) != 0;
+                if (_hotkeyDetector.Update(true, down, _uptimeClock.Elapsed.TotalSeconds) && focused && noModifiers &&
+                    !changed && binding != null) RequestSpawnPlotFromHub();
             }
             catch (Exception e) { Error("hotkey", e); }
         }
@@ -264,40 +282,56 @@ namespace Farming
             }
             catch (Exception e)
             {
+                _textHarmony.UnpatchSelf();
                 Write("deferred text hooks FAILED (tooltips fall back to ItemNameMsg): " + e.GetType().Name + ": " + e.Message);
             }
         }
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
-            if (!_enabled || __result == null) return;
+            try
+            {
+                lock (SimLifecycle)
+                {
+                    if (!_enabled || __result == null) return;
+                    ResetSession();
+                }
+            }
+            catch (Exception e) { Error("create-systems", e); }
+        }
+
+        private static void ResetSession()
+        {
             _worldSimSeen = true;
             _offlineState = 0;
             _onlineSkipLogged = false;
             Nrfw.FrameWriteGate.RetireStock(Write);
+            _session?.Commands.Bind(0);
             _session = null;
             InitializedStorages.Clear();
-            Interlocked.Exchange(ref _hubPlotReceipt, null)?.Invoke("拒绝：世界已切换");
-            Interlocked.Exchange(ref _pendingPlotSpawns, 0);
-            Interlocked.Exchange(ref _pendingStarterPackGrant, 0);
-            _hotkeyDetector.Reset();
-            Write("new world simulation detected; session state reset");
+            Faults.Clear();
+            Interlocked.Exchange(ref _errorBudget, 0);
+            _lastHubFeedback = "";
+            ++_generation;
+            Write("new world simulation detected; generation=" + _generation);
         }
 
         private static void AfterContentInit(Frame __0)
         {
-            if (!_enabled || __0 == null) return;
             try
             {
-                var storage = __0.InstanceDataStorage ?? throw new InvalidOperationException("InstanceDataStorage missing");
-                var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("ResourceManager missing");
-                if (!InitializedStorages.Add(storage.Pointer)) return;
-
-                var session = new FarmingSession { Storage = storage.Pointer, Manager = manager.Pointer };
-                RegisterCustomTools(__0, storage, session);
-                _session = session;
-
-                // Defer all stock writes until confirmation for this storage.
+                lock (SimLifecycle)
+                {
+                    if (!_enabled || __0 == null) return;
+                    var storage = __0.InstanceDataStorage ?? throw new InvalidOperationException("InstanceDataStorage missing");
+                    var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("ResourceManager missing");
+                    if (InitializedStorages.Contains(storage.Pointer)) return;
+                    var session = new FarmingSession { Storage = storage.Pointer, Manager = manager.Pointer };
+                    RegisterCustomTools(__0, storage, session);
+                    InitializedStorages.Add(storage.Pointer);
+                    _session?.Commands.Bind(0);
+                    _session = session;
+                }
             }
             catch (Exception e) { Error("content-init", e); }
         }
@@ -306,27 +340,53 @@ namespace Farming
         {
             try
             {
-                if (!_enabled || __0 == null || !__0.IsVerified) return;
+                lock (SimLifecycle)
+                {
+                    if (!_enabled || _definitionsOnly || Blocked("end-of-frame") || __0 == null || !__0.IsVerified) return;
+                    Tick(__0);
+                }
+            }
+            catch (Exception e) { _session?.Commands.Take(null); Error("end-of-frame", e); }
+        }
+
+        private static void Tick(Frame __0)
+        {
                 var session = SessionFor(__0);
                 if (session == null) return;
-                if (!Nrfw.FrameWriteGate.Allows(__0)) return;
-                if (_shopEnabled && !session.StockWritten) { StockGrinnichTables(__0, session, true); session.StockWritten = true; }
+                bool allowed = Nrfw.FrameWriteGate.Allows(__0);
                 bool? offline = DecideOffline(__0);
-                if (_singleplayerOnly && offline != true)
+                if (!allowed || offline != true)
                 {
                     if (!_onlineSkipLogged)
                     {
                         _onlineSkipLogged = true;
-                        Write("singleplayer_only guard: online session detected; skipping dynamic plot spawns, shelf top-up and starter grants");
+                        Write("farm writes paused: gate=" + allowed + " offline=" + (offline?.ToString() ?? "unknown"));
                     }
-                    Interlocked.Exchange(ref _pendingPlotSpawns, 0);
-                    Interlocked.Exchange(ref _hubPlotReceipt, null)?.Invoke("拒绝：离线状态未确认");
+                    session.Commands.Take(null);
                     return;
                 }
 
-                var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
-                if (!hero.IsValid || !InventoryAPI.GetInventoryEntity(__0, hero).IsValid)
+                _onlineSkipLogged = false;
+                DrainPlotRollback(__0, session);
+                if (_shopEnabled && !session.StockWritten && session.TableDelay-- <= 0)
                 {
+                    session.TableDelay = 59;
+                    StockGrinnichTables(__0, session, true);
+                }
+                var binding = session.Commands.Current;
+                var hero = new EntityRef { Raw = binding?.Hero ?? 0 };
+                if (binding != session.StableHero)
+                {
+                    session.StableHero = binding;
+                    session.HeroFrames = session.WaterDelay = session.GrantDelay = 0;
+                    session.AutoGrant.Clear();
+                    session.HubGrant.Clear();
+                    session.UncertainGrants.Clear();
+                    session.StarterGrantAttempted = session.WaterFillInitialized = false;
+                }
+                if (!hero.IsValid || !AiUtils.ExistsAlive(__0, hero) || !InventoryAPI.GetInventoryEntity(__0, hero).IsValid)
+                {
+                    session.Commands.Take(null);
                     session.HeroFrames = 0;
                     return;
                 }
@@ -336,20 +396,31 @@ namespace Farming
                     return;
                 }
 
-                if (_shopEnabled && !session.ShelvesToppedUp && session.ToolsViewReady)
-                    TopUpGrinnichShelves(__0, session);
+                if (_shopEnabled && !session.ShelvesToppedUp && session.ToolsViewReady && session.ShelfDelay-- <= 0)
+                {
+                    session.ShelfDelay = 59;
+                    if (!Blocked("grinnich-lookup"))
+                        try { TopUpGrinnichShelves(__0, session); } catch (Exception e) { Error("grinnich-lookup", e); }
+                }
 
-                if (!session.StarterGrantAttempted && session.ToolsViewReady && !string.IsNullOrWhiteSpace(_grantTarget))
+                if (!session.StarterGrantAttempted && session.ToolsViewReady && !string.IsNullOrWhiteSpace(_grantTarget) && session.GrantDelay-- <= 0)
+                {
+                    session.GrantDelay = 59;
                     TryGrantStarterPack(__0, hero, session);
+                }
 
-                if (session.ToolsViewReady && Interlocked.Exchange(ref _pendingStarterPackGrant, 0) > 0)
+                var requests = session.Commands.Take(binding);
+                if (requests.Plot)
+                {
+                    if (session.Commands.Current == binding) ProcessPendingPlotSpawns(__0, hero, session, offline, requests.Receipt);
+                    else requests.Receipt?.Invoke("拒绝：控制角色已切换");
+                }
+                if (requests.Pack && session.ToolsViewReady && session.Commands.Current == binding)
                     GrantStarterPackImmediate(__0, hero, session);
 
                 EnsureInitialWaterFill(__0, hero, session);
-                ProcessPendingPlotSpawns(__0, hero, session, offline);
-                SnapshotPlotStates(__0, session);
-            }
-            catch (Exception e) { Error("end-of-frame", e); }
+                if (!Blocked("plot-snapshot"))
+                    try { SnapshotPlotStates(__0, session); } catch (Exception e) { Error("plot-snapshot", e); }
         }
 
         private static bool? QueryOffline(Frame f)
@@ -366,7 +437,8 @@ namespace Farming
         private static bool? DecideOffline(Frame f)
         {
             int state = _offlineState;
-            bool? offline = QueryOffline(f);
+            bool? offline = Blocked("offline-read") ? null : QueryOffline(f);
+            if (!offline.HasValue) _offlineState = 0;
             if (offline.HasValue && state != (offline.Value ? 1 : 2))
             {
                 _offlineState = offline.Value ? 1 : 2;
@@ -383,23 +455,25 @@ namespace Farming
 
         private static void CaptureHero()
         {
+            var session = _session;
+            if (session == null || Blocked("capture-hero")) return;
             try
             {
                 var view = ViewFrame.Active;
                 ulong raw = 0;
-                if (view != null && !view.IsDisposed)
+                if (view != null && !view.IsDisposed && Releases.LiveStorage(view) == session.Storage)
                 {
                     var players = view.Players.Item2;
                     if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid) raw = hero.Raw;
                 }
-                long prev = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-                if (unchecked((ulong)prev) != raw && raw != 0) Write("hero bound=" + raw);
+                session.Commands.Bind(raw);
             }
-            catch (Exception e) { Error("capture-hero", e); }
+            catch (Exception e) { session.Commands.Bind(0); Error("capture-hero", e); }
         }
 
         private static string HeroName(Frame f, EntityRef hero)
         {
+            if (Blocked("hero-name")) return "";
             try
             {
                 if (RuntimeCharacterDataAPI.TryGetCharacterRef(f, hero, out RuntimeCharacterReference character))
@@ -443,20 +517,23 @@ namespace Farming
         internal static void Write(string line) =>
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [NRFWFarming] " + line);
 
+        private static bool Blocked(string stage) => Faults.TryGetValue(stage, out int n) && n >= 3;
+
         private static void Error(string stage, Exception e)
         {
-            if (Interlocked.Increment(ref _errorBudget) <= 20)
-                Write("ERROR(" + stage + ") " + e.GetType().Name + ": " + e.Message);
+            int n = Faults.AddOrUpdate(stage, 1, (_, old) => Math.Min(4, old + 1));
+            if (n <= 3 && Interlocked.Increment(ref _errorBudget) <= 20)
+                Write("ERROR(" + stage + ") attempt=" + n + " " + e.GetType().Name + ": " + e.Message);
         }
 
-        internal static bool IsEnabled => _enabled;
+        internal static bool IsEnabled => _enabled && !_definitionsOnly;
         internal static float GrowthMultiplier => _growthMultiplier;
         internal static int GridWidth => _gridWidth;
         internal static int GridHeight => _gridHeight;
         internal static bool ShopEnabled => _shopEnabled;
         internal static int OfflineState => _offlineState;
-        internal static bool HasActiveHero => _session != null && Interlocked.Read(ref _heroRaw) != 0;
-        internal static int SpawnedPlotCount => _session?.Plots.Count ?? 0;
+        internal static bool HasActiveHero => _session?.Commands.Current != null;
+        internal static int SpawnedPlotCount => _session?.PlotCount ?? 0;
         internal static string LastHubFeedback => _lastHubFeedback;
 
         internal static void SetGrowthMultiplier(float value)
@@ -467,30 +544,27 @@ namespace Farming
             if (_growthMultiplierEntry != null)
             {
                 _growthMultiplierEntry.Value = clamped;
-                try { MelonPreferences.Save(); } catch { }
+                _growthSaveDue = Environment.TickCount64 + 750;
             }
             _lastHubFeedback = "作物生长倍率已调整为 x" + clamped.ToString("0.#", CultureInfo.InvariantCulture);
             Write("growth_rate_multiplier updated to " + clamped.ToString("0.##", CultureInfo.InvariantCulture));
         }
 
+        private static void SaveGrowth(bool force)
+        {
+            if (_growthSaveDue == 0 || (!force && Environment.TickCount64 < _growthSaveDue)) return;
+            _growthSaveDue = 0;
+            try { MelonPreferences.Save(); } catch (Exception e) { Error("save-growth", e); }
+        }
+
         internal static bool RequestSpawnPlotFromHub()
         {
-            if (!_enabled || _session == null || Interlocked.Read(ref _heroRaw) == 0)
+            if (!IsEnabled || _offlineState != 1 || _session?.Commands.Queue(true, Nrfw.Ui.HubActionReceipt.Capture("farming/spawn_plot")) != true)
             {
-                _lastHubFeedback = "请先进入单机存档并控制角色，再生成农田地块。";
+                _lastHubFeedback = "开地未接单：请确认离线角色已就绪，且没有待处理的地块。";
                 return false;
             }
-            if (_singleplayerOnly && _offlineState == 2)
-            {
-                _lastHubFeedback = "联机模式下已禁用动态农田生成。";
-                return false;
-            }
-            var receipt = Nrfw.Ui.HubActionReceipt.Capture("farming/spawn_plot") ?? UnobservedPlot;
-            if (Interlocked.CompareExchange(ref _hubPlotReceipt, receipt, null) != null)
-            {
-                _lastHubFeedback = "拒绝重复请求：已有地块等待模拟处理";
-                return false;
-            }
+
             _lastHubFeedback = "已排队在角色前方生成 " + _gridWidth + "x" + _gridHeight + " 农田（非战斗/非试炼内立即落地）。";
             Write("hub requested FarmableGround spawn (" + _gridWidth + "x" + _gridHeight + ")");
             return true;
@@ -498,17 +572,13 @@ namespace Farming
 
         internal static bool RequestStarterPackFromHub()
         {
-            if (!_enabled || _session == null || Interlocked.Read(ref _heroRaw) == 0)
+            var session = _session;
+            if (!IsEnabled || _offlineState != 1 || session?.ToolsViewReady != true || !session.Commands.Queue(false))
             {
                 _lastHubFeedback = "请先进入单机存档并控制角色，再领取农具体验包。";
                 return false;
             }
-            if (_singleplayerOnly && _offlineState == 2)
-            {
-                _lastHubFeedback = "联机模式下已禁用体验包发放。";
-                return false;
-            }
-            Interlocked.Exchange(ref _pendingStarterPackGrant, 1);
+
             _lastHubFeedback = "已请求发放农用锄头 + 农用水壶 + 土豆/南瓜/西红柿种子各 5 份...";
             Write("hub requested immediate farming starter pack grant");
             return true;
@@ -520,9 +590,9 @@ namespace Farming
             var lines = new List<string>();
             while (PendingLogs.TryDequeue(out string line)) lines.Add(line);
             if (lines.Count == 0) return;
-            foreach (string line in lines) MelonLogger.Msg(line);
             try
             {
+                foreach (string line in lines) MelonLogger.Msg(line);
                 if (!string.IsNullOrEmpty(_logPath))
                     File.AppendAllLines(_logPath, lines);
             }
