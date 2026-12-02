@@ -157,6 +157,7 @@ namespace Necromancy
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
                 _bossSession = null;
+                DetachStaleBossViewsFromContext();
                 BossStorages.Clear();
                 _bossReadWithoutSession = 0;
                 RaisedDamageOwners.Clear();

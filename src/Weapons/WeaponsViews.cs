@@ -13,6 +13,7 @@ namespace NRFWWeapons
 {
     public sealed partial class WeaponsMod
     {
+        private static readonly object ViewContextLock = new();
         private static RuntimeAssetResolutionContext _viewContext;
         private static WeaponSession _viewSession;
         private static readonly Dictionary<long, WeaponViewRecord> WeaponViews = new();
@@ -28,25 +29,89 @@ namespace NRFWWeapons
             internal WeaponStaticDataAsset Wrapper;
             internal LocalizedMessage NameMsg;
             internal bool ItemListed;
+            internal bool ContextDetached;
+        }
+
+        private static void DetachWrapperFromContext(RuntimeAssetResolutionContext ctx, AssetObject data, AssetBase wrapper, bool listed)
+        {
+            if (ctx == null || data == null) return;
+            var guid = data.Guid;
+            if (wrapper != null && ctx.m_loadedWrappers != null &&
+                ctx.m_loadedWrappers.TryGetValue(guid, out var old) && old?.Pointer == wrapper.Pointer)
+                ctx.m_loadedWrappers.Remove(guid);
+            if (ctx.m_assetByGuid != null &&
+                ctx.m_assetByGuid.TryGetValue(guid, out var asset) && asset?.Pointer == data.Pointer)
+                ctx.m_assetByGuid.Remove(guid);
+            if (listed && ctx.m_allAssets != null)
+                ctx.m_allAssets.Remove(data);
+        }
+
+        // Simulation-thread ResetSession runs before InitializeContentSystem.OnInit / SelectionSystem.GetLootSelectionPool.
+        // Detach stale 0xC000... HeroItemData entries from ResourceManager before asset validation iterates m_allAssets.
+        private static void DetachStaleWeaponViewsFromContext()
+        {
+            lock (ViewContextLock)
+            {
+                var ctx = _viewContext;
+                if (ctx == null || WeaponViews.Count == 0) return;
+                try
+                {
+                    foreach (var rec in WeaponViews.Values)
+                    {
+                        if (rec.ContextDetached) continue;
+                        rec.ContextDetached = true;
+                        if (rec.Weapon != null)
+                        {
+                            rec.Weapon.ViewReady = false;
+                            rec.Weapon.ArmamentViewMapped = false;
+                        }
+                        DetachWrapperFromContext(ctx, rec.Weapon?.Item, rec.Wrapper, rec.ItemListed);
+                        rec.ItemListed = false;
+                    }
+                }
+                catch (Exception e)
+                {
+                    ReportError("view-detach", e);
+                }
+            }
         }
 
         private static void RetireWeaponViews(IntPtr currentResolver)
         {
-            foreach (var rec in WeaponViews.Values)
+            WeaponViewRecord[] records;
+            lock (ViewContextLock)
             {
-                if (rec.Weapon != null)
+                var oldCtx = _viewContext;
+                records = new WeaponViewRecord[WeaponViews.Count];
+                WeaponViews.Values.CopyTo(records, 0);
+                foreach (var rec in records)
                 {
-                    rec.Weapon.ViewReady = false;
-                    rec.Weapon.ArmamentViewMapped = false;
+                    if (rec.Weapon != null)
+                    {
+                        rec.Weapon.ViewReady = false;
+                        rec.Weapon.ArmamentViewMapped = false;
+                    }
+                    if (!rec.ContextDetached && oldCtx != null && oldCtx.Pointer == currentResolver)
+                    {
+                        try { DetachWrapperFromContext(oldCtx, rec.Weapon?.Item, rec.Wrapper, rec.ItemListed); }
+                        catch (Exception e) { ReportError("view-retire", e); }
+                    }
+                    rec.ContextDetached = true;
+                    rec.ItemListed = false;
                 }
-                try
-                {
-                    if (_viewContext != null && _viewContext.Pointer == currentResolver)
-                        RemoveWrapper(_viewContext, rec.Weapon?.Item, rec.Wrapper, rec.ItemListed);
-                    else if (rec.Wrapper != null)
-                        UnityObject.Destroy(rec.Wrapper);
-                }
-                catch (Exception e) { ReportError("view-retire", e); }
+
+                WeaponViews.Clear();
+                WeaponViewFailures.Clear();
+                TemplateWaitLogged.Clear();
+                _orderRegisteredCount = 0;
+                _viewContext = null;
+                _viewSession = null;
+            }
+
+            foreach (var rec in records)
+            {
+                try { if (rec.Wrapper != null) UnityObject.Destroy(rec.Wrapper); }
+                catch (Exception e) { ReportError("view-destroy", e); }
 
                 try
                 {
@@ -63,13 +128,6 @@ namespace NRFWWeapons
                 }
                 catch (Exception e) { ReportError("armview-remove", e); }
             }
-
-            WeaponViews.Clear();
-            WeaponViewFailures.Clear();
-            TemplateWaitLogged.Clear();
-            _orderRegisteredCount = 0;
-            _viewContext = null;
-            _viewSession = null;
         }
 
         private static void PumpWeaponViews()
@@ -103,8 +161,12 @@ namespace NRFWWeapons
                     return;
                 }
 
-                _viewSession = session;
-                _viewContext = ctx;
+                lock (ViewContextLock)
+                {
+                    if (_session != session) return;
+                    _viewSession = session;
+                    _viewContext = ctx;
+                }
 
                 foreach (var reg in session.Weapons.Values)
                 {
@@ -112,7 +174,7 @@ namespace NRFWWeapons
                     if (!reg.ViewReady && !WeaponViewFailures.Contains(id))
                     {
                         if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer) return;
-                        TryRegisterWeaponView(ctx, reg);
+                        TryRegisterWeaponView(ctx, reg, session);
                     }
                     if (reg.ViewReady && !reg.ArmamentViewMapped)
                     {
@@ -128,7 +190,7 @@ namespace NRFWWeapons
             }
         }
 
-        private static void TryRegisterWeaponView(RuntimeAssetResolutionContext ctx, RegisteredWeapon reg)
+        private static void TryRegisterWeaponView(RuntimeAssetResolutionContext ctx, RegisteredWeapon reg, WeaponSession session)
         {
             var spec = reg.Spec;
             var templateGuid = MakeGuid(spec.TemplateWeaponGuid);
@@ -149,10 +211,6 @@ namespace NRFWWeapons
                     throw new InvalidOperationException("template wrapper type/GUID mismatch");
 
                 var itemGuid = MakeGuid(spec.ItemGuid);
-                if (ctx.m_assetByGuid.ContainsKey(itemGuid) || ctx.m_loadedWrappers.ContainsKey(itemGuid) ||
-                    ctx.m_wrappersBeingLoaded?.ContainsKey(itemGuid) == true)
-                    throw new InvalidOperationException("resolver GUID collision " + HexId(spec.ItemGuid));
-
                 cloned = UnityObject.Instantiate(templateWrapper);
                 if (cloned == null) throw new InvalidOperationException("WeaponStaticDataAsset clone failed");
                 cloned.AssetGuid = itemGuid;
@@ -169,32 +227,45 @@ namespace NRFWWeapons
                 nameMsg = CloneWeaponNameMsg(templateWrapper, spec);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
 
-                ctx.m_assetByGuid.Add(itemGuid, reg.Item);
-                ctx.m_loadedWrappers.Add(itemGuid, cloned);
-                ctx.m_allAssets.Add(reg.Item);
-                listed = true;
-
-                if (!ctx.TryFindWrapperImpl(itemGuid, out var found, false) || found?.Pointer != cloned.Pointer ||
-                    found.AssetGuid.Value != itemGuid.Value ||
-                    !ctx.m_assetByGuid.TryGetValue(itemGuid, out var data) || data?.Pointer != reg.Item.Pointer ||
-                    found.AssetObject?.Pointer != reg.Item.Pointer)
-                    throw new InvalidOperationException("wrapper readback verification failed");
-
-                WeaponViews[spec.ItemGuid] = new WeaponViewRecord
+                lock (ViewContextLock)
                 {
-                    Weapon = reg,
-                    Wrapper = cloned,
-                    NameMsg = nameMsg,
-                    ItemListed = true,
-                };
-                reg.ViewReady = true;
+                    if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
+                    {
+                        UnityObject.Destroy(cloned);
+                        if (nameMsg != null) UnityObject.Destroy(nameMsg);
+                        return;
+                    }
+                    if (ctx.m_assetByGuid.ContainsKey(itemGuid) || ctx.m_loadedWrappers.ContainsKey(itemGuid) ||
+                        ctx.m_wrappersBeingLoaded?.ContainsKey(itemGuid) == true)
+                        throw new InvalidOperationException("resolver GUID collision " + HexId(spec.ItemGuid));
+
+                    ctx.m_assetByGuid.Add(itemGuid, reg.Item);
+                    ctx.m_loadedWrappers.Add(itemGuid, cloned);
+                    ctx.m_allAssets.Add(reg.Item);
+                    listed = true;
+
+                    if (!ctx.TryFindWrapperImpl(itemGuid, out var found, false) || found?.Pointer != cloned.Pointer ||
+                        found.AssetGuid.Value != itemGuid.Value ||
+                        !ctx.m_assetByGuid.TryGetValue(itemGuid, out var data) || data?.Pointer != reg.Item.Pointer ||
+                        found.AssetObject?.Pointer != reg.Item.Pointer)
+                        throw new InvalidOperationException("wrapper readback verification failed");
+
+                    WeaponViews[spec.ItemGuid] = new WeaponViewRecord
+                    {
+                        Weapon = reg,
+                        Wrapper = cloned,
+                        NameMsg = nameMsg,
+                        ItemListed = true,
+                    };
+                    reg.ViewReady = true;
+                }
                 Write("weapon " + spec.Key + " VIEW READY prefab=" + (_useCustomPrefabs ? spec.PrefabGuidHex : "template"));
             }
             catch (Exception e)
             {
                 WeaponViewFailures.Add(spec.ItemGuid);
                 Write("weapon " + spec.Key + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
-                try { RemoveWrapper(ctx, reg.Item, cloned, listed); } catch { }
+                try { lock (ViewContextLock) { RemoveWrapper(ctx, reg.Item, cloned, listed); } } catch { }
                 try { if (nameMsg != null) UnityObject.Destroy(nameMsg); } catch { }
             }
         }

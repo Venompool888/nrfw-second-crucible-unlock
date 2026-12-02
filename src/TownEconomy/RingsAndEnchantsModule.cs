@@ -71,8 +71,18 @@ namespace TownEconomy
                     foreach (long eg in spec.EnchantmentGuids)
                     {
                         var ench = FindAsset<EnchantmentData>(f, eg);
-                        if (ench != null && ench.ModifierDataRef.Id.Value != 0)
-                            validEnchGuids.Add(eg);
+                        if (ench == null || ench.ModifierDataRef.Id.Value == 0)
+                            continue;
+                        if (!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(spec.UniqueRarity, (int)ench.Type))
+                        {
+                            Write("rings SKIP incompatible enchant " + eg + " on " + spec.Key
+                                + " (rarity=" + spec.UniqueRarity + ", type=" + (int)ench.Type + ")");
+                            continue;
+                        }
+                        int targetMask = TownEconomyPolicy.EnsureRingItemTypeMask((int)ench.ItemType);
+                        if ((int)ench.ItemType != targetMask)
+                            ench.ItemType = (EnchantableItemType)targetMask;
+                        validEnchGuids.Add(eg);
                     }
                     if (validEnchGuids.Count == 0)
                     {

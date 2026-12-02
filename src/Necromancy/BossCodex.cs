@@ -37,6 +37,7 @@ namespace Necromancy
             internal WeaponStaticDataAsset Item;
             internal LocalizedMessage NameMsg;
             internal bool ItemListed;
+            internal bool ContextDetached;
         }
 
         // Clones Tome of Healing into an independent off-hand Necromancy Codex with empty CraftingIngredients
@@ -221,25 +222,39 @@ namespace Necromancy
                     if (tomeWrapper == null || tomeWrapper.AssetGuid.Value != NecromancyPolicy.TomeOfHealing)
                         throw new InvalidOperationException("shipped tomeOfHealing wrapper type/GUID mismatch");
                     var codexGuid = BossGuid(NecromancyPolicy.CodexItemGuid);
-                    if (ctx.m_assetByGuid.ContainsKey(codexGuid) || ctx.m_loadedWrappers.ContainsKey(codexGuid) ||
-                        ctx.m_wrappersBeingLoaded?.ContainsKey(codexGuid) == true)
-                        throw new InvalidOperationException("codex resolver GUID collision " + BossId(codexGuid.Value));
 
                     var cloned = UnityObject.Instantiate(tomeWrapper);
                     if (cloned == null) throw new InvalidOperationException("codex wrapper clone failed");
                     cloned.AssetGuid = codexGuid;
                     cloned.hideFlags = HideFlags.DontSave;
                     ApplyBossCodexIcon(cloned);
-                    _bossCodexView = new BossCodexView { Codex = codex, Item = cloned };
+                    var codexView = new BossCodexView { Codex = codex, Item = cloned };
                     var nameMsg = CloneBossCodexNameMsg(tomeWrapper);
-                    if (nameMsg != null) { cloned.ItemNameMsg = nameMsg; _bossCodexView.NameMsg = nameMsg; }
+                    if (nameMsg != null) { cloned.ItemNameMsg = nameMsg; codexView.NameMsg = nameMsg; }
 
-                    ctx.m_assetByGuid.Add(codexGuid, codex.Item);
-                    ctx.m_loadedWrappers.Add(codexGuid, cloned);
-                    ctx.m_allAssets.Add(codex.Item);
-                    _bossCodexView.ItemListed = true;
-                    VerifyBossWrapper(ctx, codexGuid, cloned, codex.Item);
-                    codex.ViewReady = true;
+                    lock (BossViewContextLock)
+                    {
+                        if (_bossSession != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
+                        {
+                            if (codexView.NameMsg != null) UnityObject.Destroy(codexView.NameMsg);
+                            UnityObject.Destroy(cloned);
+                            return;
+                        }
+                        if (ctx.m_assetByGuid.ContainsKey(codexGuid) || ctx.m_loadedWrappers.ContainsKey(codexGuid) ||
+                            ctx.m_wrappersBeingLoaded?.ContainsKey(codexGuid) == true)
+                        {
+                            _bossCodexView = codexView;
+                            throw new InvalidOperationException("codex resolver GUID collision " + BossId(codexGuid.Value));
+                        }
+
+                        _bossCodexView = codexView;
+                        ctx.m_assetByGuid.Add(codexGuid, codex.Item);
+                        ctx.m_loadedWrappers.Add(codexGuid, cloned);
+                        ctx.m_allAssets.Add(codex.Item);
+                        codexView.ItemListed = true;
+                        VerifyBossWrapper(ctx, codexGuid, cloned, codex.Item);
+                        codex.ViewReady = true;
+                    }
                     Write("codex VIEW READY item TryFindWrapperImpl verified");
                 }
                 catch (Exception e)
@@ -310,16 +325,36 @@ namespace Necromancy
 
         private static void RemoveBossCodexView(RuntimeAssetResolutionContext ctx)
         {
-            if (_bossCodexView?.Codex != null)
+            BossCodexView codexView;
+            lock (BossViewContextLock)
             {
-                _bossCodexView.Codex.ViewReady = false;
-                _bossCodexView.Codex.ArmamentViewMapped = false;
+                codexView = _bossCodexView;
+                _bossCodexView = null;
+                if (codexView?.Codex != null)
+                {
+                    codexView.Codex.ViewReady = false;
+                    codexView.Codex.ArmamentViewMapped = false;
+                }
+                if (ctx != null && codexView != null && !codexView.ContextDetached)
+                {
+                    DetachBossWrapperFromContext(ctx, codexView.Codex?.Item, codexView.Item, codexView.ItemListed);
+                    codexView.ContextDetached = true;
+                    codexView.ItemListed = false;
+                }
             }
-            if (ctx != null && _bossCodexView != null)
-                RemoveBossWrapper(ctx, _bossCodexView.Codex.Item, _bossCodexView.Item, _bossCodexView.ItemListed);
+            if (codexView != null) DestroyBossCodexViewResources(codexView);
+        }
+
+        private static void DestroyBossCodexViewResources(BossCodexView codexView)
+        {
             try
             {
-                if (_bossCodexView?.NameMsg != null) UnityObject.Destroy(_bossCodexView.NameMsg);
+                if (codexView.Item != null) { UnityObject.Destroy(codexView.Item); codexView.Item = null; }
+            }
+            catch (Exception e) { BossError("codex VIEW destroy", e); }
+            try
+            {
+                if (codexView.NameMsg != null) { UnityObject.Destroy(codexView.NameMsg); codexView.NameMsg = null; }
             }
             catch (Exception e) { BossError("codex NAME-MSG destroy", e); }
             try
@@ -329,7 +364,6 @@ namespace Necromancy
                 viewsLookup?.Remove(new AssetRefArmamentData { Id = BossGuid(NecromancyPolicy.CodexArmamentGuid) });
             }
             catch (Exception e) { BossError("codex ARMAMENT-VIEW remove", e); }
-            _bossCodexView = null;
         }
 
         // Public 22928553 tomeOfHealingView.prefab lost its old FieldID=0 link (-371295843) when reparented onto

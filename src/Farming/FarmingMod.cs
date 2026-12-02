@@ -271,6 +271,7 @@ namespace Farming
             _offlineState = 0;
             _onlineSkipLogged = false;
             _session = null;
+            DetachStaleToolViewsFromContext();
             InitializedStorages.Clear();
             Interlocked.Exchange(ref _pendingPlotSpawns, 0);
             Interlocked.Exchange(ref _pendingStarterPackGrant, 0);

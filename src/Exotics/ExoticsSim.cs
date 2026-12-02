@@ -56,6 +56,7 @@ namespace NRFWExotics
             _session = null;
             PrefixStorages.Clear();
             PostfixStorages.Clear();
+            DetachStalePipeViewsFromContext();
         }
 
         private static ExoticsSession SessionFor(Frame f)

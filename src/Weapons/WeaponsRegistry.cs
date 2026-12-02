@@ -45,6 +45,7 @@ namespace NRFWWeapons
             _session = null;
             InitializedStorages.Clear();
             _readWithoutSessionLogs = 0;
+            DetachStaleWeaponViewsFromContext();
         }
 
         private static WeaponSession SessionFor(Frame f)
