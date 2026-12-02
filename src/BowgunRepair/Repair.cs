@@ -12,7 +12,7 @@ using EntityView = Il2CppMoon.Forsaken.EntityView;
 using Il2CppMoon;
 using Il2CppMoon.Wwise;
 
-[assembly: MelonInfo(typeof(BowgunRepair.Repair), "Bowgun Audio Sync", "0.3.3", "NRFW research")]
+[assembly: MelonInfo(typeof(BowgunRepair.Repair), "Bowgun Audio Sync", "0.3.3-t116.1", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -49,8 +49,19 @@ public sealed class Repair : MelonMod
         internal readonly ReleasePolicy Release = new();
     }
 
+    public override void OnApplicationQuit()
+    {
+        Nrfw.ProcessLifetime.BeginQuit();
+        _enabled = false;
+        CancelActive("process exit");
+        Saved.Clear();
+        _hero = null;
+        _heroRaw = 0;
+    }
+
     public override void OnInitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         _self = this;
         try
         {
@@ -71,13 +82,14 @@ public sealed class Repair : MelonMod
             try { BlockInputRouting.Install(type,Log); }
             catch (Exception input) { Log("INPUT_EXTENSION_INSTALL_FAILED "+input); }
             _enabled = true;
-            Log("INSTALLED version=0.3.3; two managed audio callbacks; two narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
+            Log("INSTALLED version=0.3.3-t116.1; two managed audio callbacks; two narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
         }
         catch (Exception e) { BlockInputRouting.Shutdown(); _patches?.UnpatchSelf(); LoggerInstance.Error("[bowgun-repair] INSTALL_FAILED " + e); }
     }
 
     public override void OnLateUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         try
         {
             // Cleanup remains available after fail-closed disabling. Never
@@ -143,6 +155,7 @@ public sealed class Repair : MelonMod
 
     private static void BeforeStart(ActionView __0, EntityView __1)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (__0 == null) return;
         try
         {
@@ -280,6 +293,7 @@ public sealed class Repair : MelonMod
 
     private static void BeforeWeaponInstantiation(HeroWeaponView __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (!_enabled) return;
         try
         {
@@ -292,6 +306,7 @@ public sealed class Repair : MelonMod
 
     private static void AfterProjectileReleased(ProjectileView __instance)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (!_enabled || __instance == null || !__instance.IsBoundToEntity) return;
         var shot = _active;
         if (shot == null || shot.Fired || _hero == null) return;
@@ -355,6 +370,7 @@ public sealed class Repair : MelonMod
 
     private static void BeforeReturn(ActionView __0)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         if (__0 == null) return;
         try
         {
@@ -452,11 +468,10 @@ public sealed class Repair : MelonMod
     }
     public override void OnDeinitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         BlockInputRouting.Shutdown();
         _enabled = false; CancelActive("shutdown");
         SweepSaved();
-        // Process shutdown tears down live engine objects. Avoid unmuting them
-        // while their timeline could still run during teardown.
         Saved.Clear(); _hero=null; _heroRaw=0;
         _patches?.UnpatchSelf();
     }

@@ -156,6 +156,7 @@ namespace PvpArena
 
         private static void AfterExecuteDuelCommand(Frame __0, int __1, DuelPlayerCommand __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
             _duelLastEvent = "Cmd:" + __2.CommandType + " p=" + __1 + " target=" + __2.TargetPlayer.Raw;
             Write("[duel-cmd] playerIndex=" + __1 + "; type=" + __2.CommandType + "; target=" + __2.TargetPlayer.Raw +
@@ -164,6 +165,7 @@ namespace PvpArena
 
         private static void AfterStartDuelMatch(DuelArenaDirector __instance, Frame __0, int __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
             int active = __instance != null ? __instance.GetActiveDuelCount(__0) : 0;
             _duelActiveCount = active;
@@ -173,6 +175,7 @@ namespace PvpArena
 
         private static void AfterEndDuelWithWinner(DuelArenaDirector __instance, Frame __0, int __1, EntityRef __2, EntityRef __3, DuelEndReason __4, bool __5)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_duelHudDiagnostics || __0 == null || !__0.IsVerified) return;
             _duelLastEvent = "End idx=" + __1 + " reason=" + __4;
             Write("[duel] EndDuelWithWinner duelIndex=" + __1 + "; winner=" + __2.Raw + "; loser=" + __3.Raw +
@@ -181,6 +184,7 @@ namespace PvpArena
 
         private static void AfterTryGetPvpDamageScalarOverride(Frame __0, ref FP __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_duelOverrideEnabled) return;
             if (_duelConfig.ModePreset == DuelModePreset.Vanilla) return;
             __1 = SecondsToFp(_duelConfig.PvpDamageScalar);
@@ -189,6 +193,7 @@ namespace PvpArena
 
         private static void AfterDuelHudSetVisible(DuelUIHUD __instance, bool __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             _duelHudLastVisible = __0;
             if (!_duelHudDiagnostics) return;
@@ -207,6 +212,7 @@ namespace PvpArena
 
         private static void BeforeDuelHudSetTwoVTwo(ref bool __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_duelOverrideEnabled) return;
             if (_duelConfig.ModePreset == DuelModePreset.OneVOne)
                 __0 = false;
@@ -216,6 +222,7 @@ namespace PvpArena
 
         private static void AfterDuelHudSetTwoVTwo(bool __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             _duelHudLastTwoVTwo = __0;
             if (_duelHudDiagnostics)

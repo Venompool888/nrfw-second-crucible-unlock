@@ -29,7 +29,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.0-t047.1", "plugin version matches 0.1.0-t047.1");
+        Check(ArsenalCatalog.Version == "0.1.0-t116.2", "plugin version matches 0.1.0-t116.2");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");

@@ -23,7 +23,7 @@ namespace Classes
     // Never calls dead ClassAPI/ClassSystem stubs, never writes original save files, and applies stats only in offline play.
     public sealed partial class ClassesMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(capacity: 256, batch: 32, echo: line => MelonLogger.Msg("[classes] " + line));
         private static HarmonyLib.Harmony _harmony;
         private static bool _enabled;
         private static string _logPath = "";
@@ -49,8 +49,16 @@ namespace Classes
         private static ProfileStore _store = new();
         private static string _loadedProfileKey = "";
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -112,6 +120,7 @@ namespace Classes
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             RestoreCursorIfOpen();
             if (_harmony != null)
             {
@@ -126,6 +135,7 @@ namespace Classes
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
 
             CaptureLocalHero();
@@ -151,6 +161,7 @@ namespace Classes
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || ExcavationHubBridge.HubControlled) return;
             DrawClassesGui();
         }
@@ -188,6 +199,7 @@ namespace Classes
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             Interlocked.Exchange(ref _heroRaw, 0L);
             Interlocked.Exchange(ref _heroLevel, 0);
@@ -201,6 +213,7 @@ namespace Classes
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
@@ -254,6 +267,7 @@ namespace Classes
 
         private static unsafe void AfterExtractStats(Frame __0, EntityRef __1, AttributeComponent* __2, StatsComponent* __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || __3 == null || !__1.IsValid) return;
             if (Volatile.Read(ref _offlineState) != 1) return;
 
@@ -286,6 +300,7 @@ namespace Classes
         // Optional read-only linkage with dormant vanilla CharacterClassScreenMain. Never calls ClassAPI.
         private static void AfterClassScreenShow(CharacterClassScreenMain __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             try
             {
@@ -530,25 +545,9 @@ namespace Classes
 
         private static void Write(string message)
         {
-            if (PendingLogs.Count < 256)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + message);
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var batch = new List<string>(32);
-            while (batch.Count < 32 && PendingLogs.TryDequeue(out string line))
-            {
-                batch.Add(line);
-                MelonLogger.Msg("[classes] " + line);
-            }
-            try
-            {
-                if (!string.IsNullOrEmpty(_logPath))
-                    File.AppendAllLines(_logPath, batch);
-            }
-            catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

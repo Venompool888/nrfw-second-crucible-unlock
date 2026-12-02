@@ -39,6 +39,7 @@ namespace CrucibleUnlock
 
         private static void AmountForEnemy(Frame __0, EntityRef __1, ViewSidePickupIntegerContentsType __2, ref FP __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || __2 != ViewSidePickupIntegerContentsType.CrucibleTrace) return;
             try
             {

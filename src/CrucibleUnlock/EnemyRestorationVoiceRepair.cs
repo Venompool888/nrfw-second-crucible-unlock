@@ -96,6 +96,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeFulfill(CharacterView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_active || !EnemyRestorationRuntime.CurrentViewsReady || __instance == null) return;
             try { Apply(__instance, EnemyRestorationRuntime.Catalog); }
             catch (Exception error) { ReportError(error); }
@@ -104,18 +105,28 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterFulfill(CharacterView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_active || __instance == null) return;
             try { Observe(__instance); }
             catch (Exception error) { ReportError(error); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeUnbound(CharacterView __instance) { SafeRelease(__instance); }
+        private static void BeforeUnbound(CharacterView __instance)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            SafeRelease(__instance);
+        }
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeReturned(CharacterView __instance) { SafeRelease(__instance); }
+        private static void BeforeReturned(CharacterView __instance)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            SafeRelease(__instance);
+        }
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeDestroyed(EntityView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { SafeRelease(__instance?.TryCast<CharacterView>()); }
             catch (Exception error) { ReportError(error); }
         }

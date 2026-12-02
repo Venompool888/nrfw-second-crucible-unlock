@@ -31,7 +31,7 @@ namespace Farming
     // custom Farm Hoe & Watering Can use private GUIDs -- drop them or back up your save before uninstall.
     public sealed partial class FarmingMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(echo: line => MelonLogger.Msg(line));
         private static string _logPath;
         private static bool _enabled;
         private static bool _singleplayerOnly = true;
@@ -85,8 +85,17 @@ namespace Farming
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Releases.Finish();
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -188,6 +197,12 @@ namespace Farming
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            Nrfw.FrameWriteGate.RetireStock(Write);
+            if (Nrfw.ProcessLifetime.IsQuitting)
+            {
+                Releases.Finish();
+                return;
+            }
             RetireToolViews();
             Releases.Finish();
             RetirePlotViews();
@@ -196,6 +211,7 @@ namespace Farming
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             CaptureHero();
             TryInstallMenuHooks();
@@ -270,6 +286,7 @@ namespace Farming
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             _worldSimSeen = true;
             _offlineState = 0;
@@ -285,6 +302,7 @@ namespace Farming
 
         private static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {
@@ -303,6 +321,7 @@ namespace Farming
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __0 == null || !__0.IsVerified) return;
@@ -507,19 +526,6 @@ namespace Farming
             return true;
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var lines = new List<string>();
-            while (PendingLogs.TryDequeue(out string line)) lines.Add(line);
-            if (lines.Count == 0) return;
-            foreach (string line in lines) MelonLogger.Msg(line);
-            try
-            {
-                if (!string.IsNullOrEmpty(_logPath))
-                    File.AppendAllLines(_logPath, lines);
-            }
-            catch { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
     }
 }

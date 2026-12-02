@@ -27,7 +27,7 @@ namespace Arsenal
     // All distributed items use their shipped QDB AssetGuids (safe to uninstall without corrupting saves).
     public sealed partial class ArsenalMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private static volatile bool _enabled;
         private static ArsenalConfig _config = new();
@@ -63,8 +63,16 @@ namespace Arsenal
             internal bool CoopSkipLogged;
         }
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -148,12 +156,14 @@ namespace Arsenal
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _enabled = false;
             Flush();
         }
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             CaptureHero();
             TryInstallMenuHooks();
@@ -207,6 +217,7 @@ namespace Arsenal
 
         private static void BeforeContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _worldSimSeen = true;
             if (!_enabled || __0 == null) return;
             try
@@ -224,6 +235,7 @@ namespace Arsenal
 
         private static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {
@@ -454,6 +466,7 @@ namespace Arsenal
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableVendorStocking || __0 == null || !__0.IsVerified) return;
             var session = _session;
             if (session == null || session.ShelvesDone || __0.InstanceDataStorage?.Pointer != session.Storage) return;
@@ -571,6 +584,7 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByEntity(Frame __0, EntityRef __1, RuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes || __0 == null || __2 == null) return;
             try
             {
@@ -594,6 +608,7 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByComponent(Frame __0, WeaponComponent* __1, HeroRuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes || __0 == null || __1 == null || __2 == null) return;
             try
             {
@@ -623,6 +638,7 @@ namespace Arsenal
 
         private static void AfterRuneScreenFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes || __instance == null || __0 == null) return;
             try
             {
@@ -757,6 +773,7 @@ namespace Arsenal
 
         private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             try
             {
@@ -769,6 +786,7 @@ namespace Arsenal
 
         private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             try
             {
@@ -833,16 +851,6 @@ namespace Arsenal
         private static void Write(string line) =>
             PendingLogs.Enqueue("[" + DateTime.UtcNow.ToString("HH:mm:ss.fff") + "] " + line);
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            try
-            {
-                var batch = new List<string>();
-                while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
-                if (batch.Count > 0) File.AppendAllLines(_logPath, batch);
-            }
-            catch { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
     }
 }

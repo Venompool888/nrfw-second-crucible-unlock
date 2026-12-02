@@ -26,9 +26,10 @@ namespace Stealth
     //   Module C: Full 29-class melee Riposte finisher coverage for humanoid & bruiser configs
     public sealed partial class StealthMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
-        private static bool _enabled;
+        private static bool _installed;
+        private static bool _enabled => _installed && !Nrfw.ProcessLifetime.IsQuitting;
         private static int _errors;
 
         // Preferences
@@ -55,8 +56,16 @@ namespace Stealth
         private static volatile int _coopState; // 0 = undecided, 1 = offline/normal, 2 = safe
         private static bool _coopLocalSkipLogged;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _installed = false;
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -105,7 +114,7 @@ namespace Stealth
             }
             catch (Exception e)
             {
-                _enabled = false;
+                _installed = false;
                 Write("DISABLED build guard failed: " + e.GetType().Name + ": " + e.Message);
                 Flush();
                 return;
@@ -164,13 +173,13 @@ namespace Stealth
                         new[] { typeof(WeaponClass) }, nameof(BeforeFinisherGetAction), typeof(AssetRefFinisherPairedActionData));
                 }
 
-                _enabled = true;
+                _installed = true;
                 Write("installed all enabled hooks cleanly");
             }
             catch (Exception e)
             {
                 harmony.UnpatchSelf();
-                _enabled = false;
+                _installed = false;
                 Write("DISABLED hook install failed: " + e.GetType().Name + ": " + e.Message);
             }
             Flush();
@@ -178,6 +187,7 @@ namespace Stealth
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_enabled) CaptureHero();
             if (_grantDone && _grantedCharactersEntry != null && _grantRequested)
             {
@@ -414,18 +424,9 @@ namespace Stealth
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            var batch = new List<string>();
-            while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
-            if (batch.Count == 0) return;
-            try { File.AppendAllLines(_logPath, batch); }
-            catch (Exception) { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
     }
 }

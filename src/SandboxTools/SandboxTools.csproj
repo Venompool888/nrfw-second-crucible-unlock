@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWSandboxTools</AssemblyName>
     <RootNamespace>SandboxTools</RootNamespace>
-    <Version>0.1.0-t056.1</Version>
-    <InformationalVersion>0.1.0-t056.1</InformationalVersion>
+    <Version>0.1.0-t116.2</Version>
+    <InformationalVersion>0.1.0-t116.2</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -78,4 +78,5 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/PendingFileLog.cs" /></ItemGroup>
 </Project>

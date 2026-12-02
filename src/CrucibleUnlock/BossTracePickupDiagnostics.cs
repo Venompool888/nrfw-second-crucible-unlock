@@ -33,9 +33,17 @@ namespace CrucibleUnlock
             InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value == TrialRepairPolicy.PlaylistGuid;
 
         private static void BeforeGenerate(Frame __0, EntityRef __1, EntityRef __2, ViewSidePickupIntegerContentsType __3,
-            FP __4, FP __5, bool __6, bool __7) => Generated("ENTER", __0, __1, __2, __3, __4, __5, __6, __7);
+            FP __4, FP __5, bool __6, bool __7)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            Generated("ENTER", __0, __1, __2, __3, __4, __5, __6, __7);
+        }
         private static void AfterGenerate(Frame __0, EntityRef __1, EntityRef __2, ViewSidePickupIntegerContentsType __3,
-            FP __4, FP __5, bool __6, bool __7) => Generated("RETURN", __0, __1, __2, __3, __4, __5, __6, __7);
+            FP __4, FP __5, bool __6, bool __7)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            Generated("RETURN", __0, __1, __2, __3, __4, __5, __6, __7);
+        }
         private static void Generated(string stage, Frame frame, EntityRef source, EntityRef target,
             ViewSidePickupIntegerContentsType type, FP total, FP perOrb, bool share, bool ignoreDistance)
         {
@@ -69,6 +77,7 @@ namespace CrucibleUnlock
         private static string Describe(FPVector3 value) => "raw(" + value.X.RawValue + "," + value.Y.RawValue + "," + value.Z.RawValue + ")";
         private static void AfterDeliver(Frame __0, EntityRef __1, ViewSidePickupIntegerContentsType __2, int __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!InScope(__0, __2)) return;

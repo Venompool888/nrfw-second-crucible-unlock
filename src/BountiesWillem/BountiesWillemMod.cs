@@ -35,7 +35,7 @@ namespace BountiesWillem
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(batch: 64, echo: line => MelonLogger.Msg("[bounties-willem] " + line));
         private static readonly HotkeyEdgeDetector HotkeyDetector = new();
         private static readonly CooldownGate ActionCooldown = new(BountiesWillemPolicy.DefaultSpawnCooldownSeconds);
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
@@ -59,8 +59,16 @@ namespace BountiesWillem
         private static MelonPreferences_Entry<bool> _openOnStart;
         private static MelonPreferences_Entry<bool> _defaultFirebomb;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -135,6 +143,7 @@ namespace BountiesWillem
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             BountyHuntRuntime.ResetSession(Write);
             HousingComfortRuntime.ResetSession();
             WillemShowcaseRuntime.ResetSession();
@@ -143,6 +152,7 @@ namespace BountiesWillem
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
 
             CaptureHero();
@@ -153,6 +163,7 @@ namespace BountiesWillem
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || ExcavationHubBridge.HubControlled) return;
             if (!_panelVisible) return;
 
@@ -167,6 +178,7 @@ namespace BountiesWillem
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             BountyHuntRuntime.ResetSession(Write);
             HousingComfortRuntime.ResetSession();
@@ -177,6 +189,7 @@ namespace BountiesWillem
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {
@@ -203,6 +216,7 @@ namespace BountiesWillem
         // Prevent ANY ephemeral bounty target or Willem showcase entity from ever writing into Realm save data.
         private static bool BeforeStoreEntitySaveData(Frame __0, EntityRef __1, AssetGuid __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || !__1.IsValid) return true;
             if (BountyHuntRuntime.IsEphemeralEntity(__1.Raw) || WillemShowcaseRuntime.IsTrackedWillemEntity(__1.Raw))
                 return false;
@@ -639,20 +653,9 @@ namespace BountiesWillem
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && PendingLogs.TryDequeue(out var line))
-            {
-                lines.Add(line);
-                MelonLogger.Msg("[bounties-willem] " + line);
-            }
-            try { File.AppendAllLines(_logPath, lines); } catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

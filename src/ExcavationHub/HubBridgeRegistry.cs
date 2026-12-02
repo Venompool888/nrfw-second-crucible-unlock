@@ -170,7 +170,7 @@ namespace ExcavationHub
 
         public string SafeGetStatusSummary(DockedModuleEntry entry)
         {
-            if (entry == null || entry.StatusSummaryMethod == null) return "";
+            if (Nrfw.ProcessLifetime.IsQuitting || entry == null || entry.StatusSummaryMethod == null) return "";
             try
             {
                 object val = entry.StatusSummaryMethod.Invoke(null, null);
@@ -187,7 +187,7 @@ namespace ExcavationHub
 
         public bool SafeDrawContent(DockedModuleEntry entry, float contentWidth)
         {
-            if (entry == null || entry.DrawContentMethod == null) return false;
+            if (Nrfw.ProcessLifetime.IsQuitting || entry == null || entry.DrawContentMethod == null) return false;
             try
             {
                 entry.DrawContentMethod.Invoke(null, new object[] { contentWidth });
@@ -204,7 +204,7 @@ namespace ExcavationHub
 
         public bool TryExecuteAction(DockedModuleEntry entry, string actionId, string arg)
         {
-            if (entry == null || entry.TryExecuteActionMethod == null) return false;
+            if (Nrfw.ProcessLifetime.IsQuitting || entry == null || entry.TryExecuteActionMethod == null) return false;
             try
             {
                 object res = entry.TryExecuteActionMethod.Invoke(null, new object[] { actionId ?? "", arg ?? "" });

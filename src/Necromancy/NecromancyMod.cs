@@ -26,7 +26,7 @@ namespace Necromancy
     // Single-player only: every peer of a session would need identical systems.
     public sealed partial class NecromancyMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> Pending = new();
+        private static readonly Nrfw.PendingFileLog Pending = new(batch: 64, echo: line => MelonLogger.Msg("[necromancy] " + line));
         private static MelonPreferences_Entry<string> _grantedEntry;
         private static MelonPreferences_Entry<string> _targetEntry;
         private static string _targetCharacter = "";
@@ -39,8 +39,17 @@ namespace Necromancy
         private bool _minionVisualInstallPending;
         private static string _logPath;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Releases.Finish();
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             var category = MelonPreferences.CreateCategory("NRFWNecromancy", "NRFW Necromancy");
             _targetEntry = category.CreateEntry("grant_character", NecromancyPolicy.DefaultTargetCharacter,
                 description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots, plus the runes loose. Once per character.");
@@ -92,18 +101,32 @@ namespace Necromancy
 
         // MelonLoader dispatches late initialization before regular frame updates.
         // Crucible prepares its offering-view helpers during that late initialization.
-        public override void OnLateInitializeMelon() => _minionVisualInstallPending = _enabled;
+        public override void OnLateInitializeMelon()
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            _minionVisualInstallPending = _enabled;
+        }
 
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            Nrfw.FrameWriteGate.RetireStock(Write);
+            if (Nrfw.ProcessLifetime.IsQuitting)
+            {
+                Releases.Finish();
+                return;
+            }
             RetireBossViews();
             Releases.Finish();
             _minionVisualInstallPending = false;
             StopRaisedMinionDamageProtection();
         }
 
-        public override void OnLateUpdate() => UpdateRaiseCastView();
+        public override void OnLateUpdate()
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            UpdateRaiseCastView();
+        }
 
         // Tome of Healing accepts the three necromancy runes. Each overload is patched on its own
         // so a failure here leaves the rest of the plugin running.
@@ -125,6 +148,7 @@ namespace Necromancy
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_minionVisualInstallPending)
             {
                 _minionVisualInstallPending = false;
@@ -157,6 +181,7 @@ namespace Necromancy
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             MarkWorldSimulationStarted();
             ResetCoopSession();
@@ -226,6 +251,7 @@ namespace Necromancy
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __0 == null || !__0.IsVerified) return;
@@ -476,6 +502,7 @@ namespace Necromancy
 
         private static void AfterFormationSlot(Frame __0, EntityRef __1, EntityRef __2, ref int __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__0 == null || !__2.IsValid) return;
@@ -524,7 +551,11 @@ namespace Necromancy
 
         private static int _hitLogs;
 
-        private static void AfterCharacterDamageResolvedInstance(EventDamageResolved __0) => AfterCharacterDamageResolved(__0);
+        private static void AfterCharacterDamageResolvedInstance(EventDamageResolved __0)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            AfterCharacterDamageResolved(__0);
+        }
 
         // 0.12.0 playtest: the maintainer still lost health near minions but no hero/minion HIT was logged.
         // Log every hit on the local hero with all source proxies so the real attacker (minion, its projectile or
@@ -533,6 +564,7 @@ namespace Necromancy
 
         private static void AfterHeroDamageResolved(EventDamageResolved __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__0 == null || !_enabled) return;
             try
             {
@@ -603,6 +635,7 @@ namespace Necromancy
 
         private static void AfterCharacterDamageResolved(EventDamageResolved e)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (e == null || !_enabled) return;
             try
             {
@@ -624,6 +657,7 @@ namespace Necromancy
         // throwing. After 3 failed attempts the component is disabled and never retried.
         private static bool BeforeApplyTint(Il2CppMoon.Forsaken.RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (__instance == null) return false;
             IntPtr key = __instance.Pointer;
             TintAttempts.TryGetValue(key, out int attempts);
@@ -726,6 +760,7 @@ namespace Necromancy
 
         private static void AfterApplyTint(Il2CppMoon.Forsaken.RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance == null || __instance.Pointer != _tintInFlight) return;   // skipped by the prefix: not a success
             _tintInFlight = IntPtr.Zero;
             TintSuccesses.TryGetValue(__instance.Pointer, out int ok);
@@ -994,6 +1029,7 @@ namespace Necromancy
 
         private static unsafe void AfterGestureCommand(Frame __0, int __1, PerformGesturePlayerCommand __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             // React only in the confirmed command stream, not during prediction/replay.
             try
             {
@@ -1341,6 +1377,7 @@ namespace Necromancy
 
         private static unsafe void BeforeRaisedUpdate(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _simFrame = null;
             MinionLandingCorrections.Clear();
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
@@ -1605,6 +1642,7 @@ namespace Necromancy
 
         private static unsafe bool BeforeTargetStillValid(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 FirstHit(ref _targetValidHit, nameof(BeforeTargetStillValid));
@@ -2005,6 +2043,7 @@ namespace Necromancy
         // the frame (no __instance: binding the FrameEvents interop struct instance in a Harmony patch is not proven).
         private static void AfterMinionSpawned(EntityRef __0, AssetGuid __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 FirstHit(ref _minionSpawnedHit, nameof(AfterMinionSpawned));
@@ -2141,6 +2180,7 @@ namespace Necromancy
         private static void AfterMinionTeleported(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1,
             Il2CppPhoton.Deterministic.FPVector3 __2, EventRaisedMinionTeleported __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 FirstHit(ref _minionTeleportedHit, nameof(AfterMinionTeleported));
@@ -2222,6 +2262,7 @@ namespace Necromancy
 
         private static bool BeforeRaiseData(Frame __0, RaiseMinionActionData __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 FirstHit(ref _raiseDataHit, nameof(BeforeRaiseData));
@@ -2250,6 +2291,7 @@ namespace Necromancy
 
         private static bool BeforeEnemyRegen(Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 FirstHit(ref _enemyRegenHit, nameof(BeforeEnemyRegen));
@@ -2263,6 +2305,7 @@ namespace Necromancy
         // A minion we expired leaves no raisable corpse.
         private static bool BeforeNpcDied(Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             FirstHit(ref _npcDiedHit, nameof(BeforeNpcDied));
             if (!Expired.Contains(__1.Raw)) return true;
             try { if (__0 != null && __0.IsVerified) Write("expired minion " + __1.Raw + " leaves no corpse"); }
@@ -2310,6 +2353,7 @@ namespace Necromancy
 
         private static bool BeforeSearchPath(Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 FirstHit(ref _searchPathHit, nameof(BeforeSearchPath));
@@ -2325,6 +2369,7 @@ namespace Necromancy
 
         private static void BeforeResolveNavData(Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 FirstHit(ref _resolveNavDataHit, nameof(BeforeResolveNavData));
@@ -2399,6 +2444,7 @@ namespace Necromancy
 
         private static void AfterAreAllies(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__result)
             {
                 if (_nativeAllyLogs < 10 && __0 != null && __0.IsVerified && (Minions.ContainsKey(__1.Raw) || Minions.ContainsKey(__2.Raw)) &&
@@ -2431,6 +2477,7 @@ namespace Necromancy
         // Entity overload: exact match on the weapon item's data GUID.
         private static unsafe void AfterCompatibleByEntity(Frame __0, EntityRef __1, RuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__result || !_enabled || __0 == null || __2 == null) return;
             try
             {
@@ -2451,6 +2498,7 @@ namespace Necromancy
         // Component overload carries no item GUID; accept only class-less weapons (the tome is Class=None).
         private static unsafe void AfterCompatibleByComponent(Frame __0, WeaponComponent* __1, HeroRuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__result || !_enabled || __1 == null || __2 == null) return;
             try
             {
@@ -2472,12 +2520,14 @@ namespace Necromancy
 
         private static void AfterCorpseUpdate(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _corpseTicks) == 1) Write("CorpseMarkerSystem running"); }
             catch (Exception e) { Error("corpse-update", e); }
         }
 
         private static void AfterRaisedUpdate(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _simFrame = null;
             FinishMinionLandings(__0);
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
@@ -2542,6 +2592,7 @@ namespace Necromancy
 
         private static unsafe void RestoreFollowStartDistances(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             var pending = FollowStartRestore;
             Exception failure = null;
             for (int i = pending.Count - 1; i >= 0; --i)
@@ -2565,6 +2616,7 @@ namespace Necromancy
 
         private static void AfterRaiseExecute(Frame __0, EntityRef __1, RaiseMinionActionData __instance, bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance != null && IsPrivateBossAction(__instance.Guid.Value)) LogBossExecute(__0, __1, __instance, __result);
@@ -2576,12 +2628,14 @@ namespace Necromancy
 
         private static void AfterCanRaise(Frame __0, EntityRef __1, bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _canRaise) <= 10) Write("raise CanRaiseNearby caster=" + __1.Raw + " -> " + __result); }
             catch (Exception e) { BossError("can-raise", e); }
         }
 
         private static void AfterHealExecute(Frame __0, EntityRef __1, bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _heals) <= 100) Write("healMinions Execute caster=" + __1.Raw + " -> " + __result); }
             catch (Exception e) { BossError("heal-execute", e); }
         }
@@ -2621,15 +2675,9 @@ namespace Necromancy
 
         private static void Write(string text)
         {
-            if (Pending.Count < 512) Pending.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+            Pending.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void Flush()
-        {
-            if (Pending.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && Pending.TryDequeue(out var line)) { lines.Add(line); MelonLogger.Msg("[necromancy] " + line); }
-            try { File.AppendAllLines(_logPath, lines); } catch { }
-        }
+        private static void Flush() => Pending.Flush(_logPath);
     }
 }

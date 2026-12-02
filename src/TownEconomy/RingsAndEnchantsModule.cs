@@ -212,7 +212,7 @@ namespace TownEconomy
                             Conditions = always,
                         };
                     }
-                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
+                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count, Write);
                     Write("rings eleanor L" + level + " root table=" + tableGuid + " kept=" + kept.Count + " added=" + readyGuids.Count
                         + (removed > 0 ? " replaced=" + removed : ""));
                 }

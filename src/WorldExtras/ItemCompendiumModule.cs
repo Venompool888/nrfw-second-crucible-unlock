@@ -67,6 +67,7 @@ namespace WorldExtras
         // via GetComponentsInChildren<CompendiumCategoryButton>(includeInactive: false).
         private static void BeforeCategoriesInitialize(CompendiumCategoriesContainer __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance == null) return;
             try
             {
@@ -120,6 +121,7 @@ namespace WorldExtras
 
         private static void AfterCompendiumShow(CompendiumScreen __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance == null || _loggedShowCheck) return;
             try
             {

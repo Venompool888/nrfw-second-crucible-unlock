@@ -30,6 +30,7 @@ namespace CrucibleUnlock
 
         private static void BeforeInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {

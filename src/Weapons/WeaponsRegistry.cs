@@ -56,6 +56,7 @@ namespace NRFWWeapons
 
         private static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __0 == null) return;
@@ -453,6 +454,7 @@ namespace NRFWWeapons
 
         private static void BeforeHeroLoad(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __0 == null) return;

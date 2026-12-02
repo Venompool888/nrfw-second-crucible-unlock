@@ -236,16 +236,16 @@ internal static class Program
             Assert(!StealthPolicy.AllowLocalWrites(StealthCoopMode.Auto, null), "auto+unknown blocks local writes");
 
             // Config digest determinism & sensitivity
-            ulong d1 = StealthPolicy.Digest("0.1.0-t046.1|True|True|False|8|True");
-            ulong d2 = StealthPolicy.Digest("0.1.0-t046.1|True|True|False|8|True");
-            ulong d3 = StealthPolicy.Digest("0.1.0-t046.1|True|True|False|12|True");
+            ulong d1 = StealthPolicy.Digest("0.1.0-t116.2|True|True|False|8|True");
+            ulong d2 = StealthPolicy.Digest("0.1.0-t116.2|True|True|False|8|True");
+            ulong d3 = StealthPolicy.Digest("0.1.0-t116.2|True|True|False|12|True");
             Equal(d1, d2);
             Assert(d1 != d3, "digest changes when config changes");
         });
 
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0-t046.1", StealthPolicy.Version);
+            Equal("0.1.0-t116.2", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
             Equal(15, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();

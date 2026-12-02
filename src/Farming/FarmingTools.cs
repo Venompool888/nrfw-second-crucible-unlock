@@ -54,7 +54,7 @@ namespace Farming
             }
         }
 
-        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e));
+        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e), Write);
         private static RuntimeAssetResolutionContext _toolViewContext;
         private static FarmingSession _toolViewSession;
         private static readonly Dictionary<long, CustomToolViewState> ToolViews = new();
@@ -264,7 +264,7 @@ namespace Farming
         {
             if (v.NameMsg != null) UnityObject.Destroy(v.NameMsg);
             if (v.Wrapper != null) UnityObject.Destroy(v.Wrapper);
-        });
+        }, v.Tool.Spec.Key);
 
         private static void PumpToolViews()
         {
@@ -496,6 +496,7 @@ namespace Farming
 
         private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             var spec = FarmingPolicy.FindCustomTool(__instance.AssetGuid.Value);
             if (spec != null) __result = _useEnglish ? spec.NameEn : spec.NameZh;
@@ -503,6 +504,7 @@ namespace Farming
 
         private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             var spec = FarmingPolicy.FindCustomTool(__instance.AssetGuid.Value);
             if (spec != null) __result = _useEnglish ? spec.DescEn : spec.DescZh;

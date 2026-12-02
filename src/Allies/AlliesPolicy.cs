@@ -78,7 +78,7 @@ namespace Allies
     // No MelonLoader, Unity, or IL2CPP dependencies so tests and hook audits can compile directly.
     public static class AlliesPolicy
     {
-        public const string Version = "0.1.0-t054.1";
+        public const string Version = "0.1.0-t116.2";
         public const string ExpectedSteamBuildId = "22928553";
         public const long GameAssemblyExpectedSize = 217805824L;
         public const long GlobalMetadataExpectedSize = 31206504L;

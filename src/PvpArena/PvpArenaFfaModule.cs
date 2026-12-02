@@ -182,6 +182,7 @@ namespace PvpArena
 
         private static bool BeforeFfaCharacterEngaged(FreeForAllPVPDirector __instance, Frame __0, RuntimeCharacterReference __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_enabled || __0 == null) return true;
             long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
             if (PvpArenaPolicy.ShouldBlockFfaZone(_ffaEnabled, _ffaAllowGallowsZone, strategyGuid))
@@ -195,6 +196,7 @@ namespace PvpArena
 
         private static void AfterFfaCharacterEngaged(FreeForAllPVPDirector __instance, Frame __0, RuntimeCharacterReference __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__0.IsVerified) return;
             long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
             _ffaLastStatus = "Zone engaged char=" + __1.Index;
@@ -204,6 +206,7 @@ namespace PvpArena
 
         private static void AfterFfaCharacterDisengaged(FreeForAllPVPDirector __instance, Frame __0, RuntimeCharacterReference __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__0.IsVerified) return;
             long strategyGuid = __instance != null ? __instance.StrategyData.Id.Value : 0L;
             _ffaLastStatus = "Zone disengaged char=" + __1.Index;

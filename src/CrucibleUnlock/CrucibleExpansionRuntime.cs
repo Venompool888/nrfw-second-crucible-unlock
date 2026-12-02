@@ -55,6 +55,7 @@ namespace CrucibleUnlock
 
         private static void AfterInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
 
             // Isolate each module so a failure in one expansion feature never compromises

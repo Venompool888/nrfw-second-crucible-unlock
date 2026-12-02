@@ -796,17 +796,20 @@ namespace Necromancy
 
         private static void AfterLookViewBound(EntityView __instance, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_enabled && _visualsOn && __instance != null && __1.IsValid)
                 ObserveBoundLookView(__instance, __1.Raw);
         }
 
         private static void BeforeLookDisable(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance != null && LookStates.TryGetValue(__instance.Pointer, out var state)) state.Disabling = true;
         }
 
         private static void AfterLookDisable(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             // OnDisable skips native removal if its applied flag was already cleared.
             try { if (__instance != null) RestoreMinionLook(__instance.Pointer, "OnDisable"); }
             catch (Exception e) { Error("look disable", e); }
@@ -814,6 +817,7 @@ namespace Necromancy
 
         private static unsafe bool BeforeRemoveTint(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (__instance == null) return true;
             LookStates.TryGetValue(__instance.Pointer, out var state);
             // RemoveAddedEffect can already have retired the managed state before Unity invokes OnDisable.
@@ -843,6 +847,7 @@ namespace Necromancy
 
         private static void AfterRemoveTint(RaisedMinionVisualEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance != null && LookStates.TryGetValue(__instance.Pointer, out var state) && state.RemoveReason != null)
@@ -887,6 +892,7 @@ namespace Necromancy
 
         private static bool BeforeAddBlood(CharacterBloodAmount __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             try
             {
                 if (!_enabled || _lookConfig.Blood || __instance == null) return true;

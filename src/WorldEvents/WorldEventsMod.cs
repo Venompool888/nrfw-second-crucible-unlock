@@ -34,8 +34,15 @@ namespace WorldEvents
         internal bool IsActive => _active;
         internal WorldEventsPanel Panel => _panel;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _active = false;
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -78,6 +85,7 @@ namespace WorldEvents
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_active) return;
             _panel?.PollHotkey();
             WorldEventsRuntime.PumpMainThread();
@@ -85,12 +93,14 @@ namespace WorldEvents
 
         public override void OnGUI()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_active) return;
             _panel?.OnGUI();
         }
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _active = false;
             WorldEventsRuntime.Uninstall();
         }
