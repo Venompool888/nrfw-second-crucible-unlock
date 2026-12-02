@@ -244,7 +244,7 @@ namespace CrucibleUnlock
                 throw new InvalidOperationException("Native integration group layout mismatch.");
         }
 
-        private static unsafe void VerifyComponentLayout()
+        internal static unsafe void VerifyComponentLayout()
         {
             if (_componentLayoutVerified) return;
             VerifyIntegrationGroupLayout();
@@ -259,7 +259,7 @@ namespace CrucibleUnlock
 
         // These are official AOT specializations. Get returns an UNBOXED component
         // pointer, not a CLR wrapper or IL2CPP object; never construct a class at it.
-        private static unsafe EntityRef ReadIdentityScope(Frame frame, EntityRef entity)
+        internal static unsafe EntityRef ReadIdentityScope(Frame frame, EntityRef entity)
         {
             var pointer = EntityRefExtensions.Get<IdentityComponent>(entity, frame);
             if (pointer == null) throw new InvalidOperationException("Identity component Has=true/Get=null; entity=" + entity.Raw);
@@ -273,14 +273,14 @@ namespace CrucibleUnlock
             return *(IntegrationGroupComponent*)pointer;
         }
 
-        private static unsafe DynamicSpawnerDataRef ReadSourceSpawnerRef(Frame frame, EntityRef entity)
+        internal static unsafe DynamicSpawnerDataRef ReadSourceSpawnerRef(Frame frame, EntityRef entity)
         {
             var pointer = EntityRefExtensions.Get<DynamicSpawnerComponent>(entity, frame);
             if (pointer == null) throw new InvalidOperationException("Dynamic spawner Has=true/Get=null; entity=" + entity.Raw);
             return *(DynamicSpawnerDataRef*)pointer;
         }
 
-        private static unsafe AssetRefNpcData ReadStoredNpcRef(Frame frame, EntityRef entity)
+        internal static unsafe AssetRefNpcData ReadStoredNpcRef(Frame frame, EntityRef entity)
         {
             var pointer = EntityRefExtensions.Get<DynamicNpcSpawnerComponent>(entity, frame);
             if (pointer == null) throw new InvalidOperationException("NPC spawner Has=true/Get=null; entity=" + entity.Raw);
