@@ -32,8 +32,7 @@ namespace CrucibleUnlock
 
         private static bool Active(InfiniteDungeonBossRushPlaylistRuleDirector director, Frame frame)
         {
-            if (!_enabled || director == null || frame == null || !frame.IsVerified ||
-                (_errors >= 3 && frame.Game?.IsOffline == true) || !director.IsDirectorActive(frame)) return false;
+            if (!_enabled || director == null || frame == null || !frame.IsVerified || !director.IsDirectorActive(frame)) return false;
             var playlist = InfiniteDungeonAPI.GetSourcePlaylist(frame);
             return FourthTrialPolicy.IsBossRushPlaylist(playlist.Id.Value);
         }
@@ -63,8 +62,7 @@ namespace CrucibleUnlock
         {
             try
             {
-                if (!Active(__instance, __0) || !RoomReuseStreamingRepair.CanMaintainCallbackFloor(__0) ||
-                    !RoomReuseStreamingRepair.MatchesCurrentFloor(__0, _floor) ||
+                if (!Active(__instance, __0) || !RoomReuseStreamingRepair.MatchesCurrentFloor(__0, _floor) ||
                     !RoomReuseStreamingRepair.IsRepeatedRoom(__0, _floor)) return;
                 var entry = InfiniteDungeonAPI.GetRuntimePlaylist(__0)[_floor];
                 var node = StreamingAPI.FindStreamingNode(__0, entry.Chunk.Id);
@@ -136,9 +134,8 @@ namespace CrucibleUnlock
 
         private static void Error(string stage, Exception e)
         {
-            if (_errors >= 3) return;
-            ++_errors;
-            TrialRepairLog.Write("[bossrush-progress] ERROR " + stage + ": " + e.GetType().Name + ": " + e.Message);
+            if (++_errors <= 3) TrialRepairLog.Write("[bossrush-progress] ERROR " + stage + ": " + e.GetType().Name + ": " + e.Message);
+            if (_errors >= 3) { _enabled = false; TrialRepairLog.Write("[bossrush-progress] disabled after errors; restart required"); }
         }
     }
 }

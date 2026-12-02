@@ -9,8 +9,7 @@ namespace CrucibleUnlock
 {
     internal static class RoomReuseStreamingRepair
     {
-        private static bool _enabled, _offlineWriteFailed;
-        private static bool _loggedOnlineSkip;
+        private static bool _enabled;
         private static int _floor = -1, _errors;
         private static ulong _runEntity;
         private static long _runStart;
@@ -31,11 +30,10 @@ namespace CrucibleUnlock
         private static bool InRun(Frame frame, string stage)
         {
             if (!_enabled || frame == null || !frame.IsVerified ||
-                ((_offlineWriteFailed || _errors >= 3) && frame.Game?.IsOffline == true) ||
                 !FourthTrialPolicy.IsBossRushPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value)) return false;
             var state = InfiniteDungeonAPI.GetDungeonState(frame);
             bool allowed = RoomReusePolicy.IsNativeActiveState((int)state);
-            string value = "dungeonState=" + state + "; stateValue=" + (int)state + "; allowed=" + allowed;
+            string value = "floor=" + _floor + "; dungeonState=" + state + "; stateValue=" + (int)state + "; allowed=" + allowed;
             if (value != _lastScopeLog)
             {
                 _lastScopeLog = value;
@@ -46,7 +44,6 @@ namespace CrucibleUnlock
 
         public static void FloorStarted(Frame frame, int index)
         {
-            if (!RoomReusePolicy.CanUseCallbackFloor(frame.Game?.IsOffline)) return;
             _floor = index;
             _runEntity = InfiniteDungeonAPI.StateEntity(frame).Raw;
             _runStart = InfiniteDungeonAPI.GetRunStartTime(frame).RawValue;
@@ -73,7 +70,7 @@ namespace CrucibleUnlock
             string operation = "scope";
             try
             {
-                if (!InRun(__0, "streaming") || !CanMaintainCallbackFloor(__0)) return;
+                if (!InRun(__0, "streaming")) return;
                 operation = "run-identity";
                 if (!MatchesCurrentFloor(__0, _floor)) { LogSkip("streaming", _floor, "run-or-floor-identity"); return; }
                 operation = "native-current-floor";
@@ -91,17 +88,6 @@ namespace CrucibleUnlock
                 ApplyDesiredEntry(__0, _floor, "streaming", ref operation);
             }
             catch (Exception e) { Error("after-streaming/" + operation, e); }
-        }
-
-        internal static bool CanMaintainCallbackFloor(Frame frame)
-        {
-            if (RoomReusePolicy.CanUseCallbackFloor(frame.Game?.IsOffline)) return true;
-            if (!_loggedOnlineSkip)
-            {
-                _loggedOnlineSkip = true;
-                TrialRepairLog.Write("[bossrush-reuse] ONLINE_SKIP cached floor unavailable from snapshot; native streaming maintenance and integration binding");
-            }
-            return false;
         }
 
         internal static bool MatchesCurrentFloor(Frame frame, int index) => index >= 0 && index == _floor &&
@@ -185,7 +171,7 @@ namespace CrucibleUnlock
                     catch (Exception writeError)
                     {
                         // Also restore on readback exceptions, not just a mismatched value.
-                        _offlineWriteFailed = true;
+                        _enabled = false;
                         string failedOperation = operation;
                         operation = "restore-after-write-error/" + bucket.Id.Value;
                         try
@@ -195,10 +181,10 @@ namespace CrucibleUnlock
                         }
                         catch (Exception restoreError)
                         {
-                            throw new AggregateException("Previous desired state could not be restored after " +
+                            throw new AggregateException("Content repair disabled; previous desired state could not be restored after " +
                                 failedOperation, writeError, restoreError);
                         }
-                        throw new InvalidOperationException("Previous desired state restored after " +
+                        throw new InvalidOperationException("Content repair disabled; previous desired state restored after " +
                             failedOperation, writeError);
                     }
                 }
@@ -236,9 +222,8 @@ namespace CrucibleUnlock
 
         private static void Error(string stage, Exception e)
         {
-            if (_errors >= 3) return;
-            ++_errors;
-            TrialRepairLog.Write("[bossrush-reuse] ERROR " + stage + ": " + e);
+            if (++_errors <= 3) TrialRepairLog.Write("[bossrush-reuse] ERROR " + stage + ": " + e);
+            if (_errors >= 3) { _enabled = false; TrialRepairLog.Write("[bossrush-reuse] disabled after errors; restart required"); }
         }
     }
 }

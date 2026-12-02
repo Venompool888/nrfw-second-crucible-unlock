@@ -19,9 +19,6 @@ internal static class RoomReusePolicyTests
         Check(!RoomReusePolicy.ShouldMaintainEntry(2, 3, true), "next transition cannot reapply previous floor payload");
         Check(!RoomReusePolicy.ShouldMaintainEntry(3, 3, false), "return to entrance cannot maintain old room payload");
         Check(!RoomReusePolicy.ShouldMaintainEntry(-1, -1, true), "unbound index cannot maintain payload");
-        Check(RoomReusePolicy.CanUseCallbackFloor(true), "offline keeps its callback floor");
-        Check(!RoomReusePolicy.CanUseCallbackFloor(false) && !RoomReusePolicy.CanUseCallbackFloor(null),
-            "online/unknown cannot use callback history for maintenance or rebinding");
         long[] rooms = { 10, 20, 20, 20, 20, 20, 20, 20, 30, 40 };
         long[] bossNuggets = { 0, 111, 222, 333, 444, 555, 666, 777, 0, 0 };
         for (int index = 2; index <= 7; ++index)
