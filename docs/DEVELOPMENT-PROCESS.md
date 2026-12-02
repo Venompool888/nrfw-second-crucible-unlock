@@ -27,7 +27,7 @@
   - 工具链 `tools/`（安装、状态、日志核对脚本）。只在 `main` 上维护，从 `<主检出>` 运行，两条线都用它。
   - GitHub issue 编号空间。
   - 隐私规则和项目铁律（第 9 节）。
-- 第三种工单线 **tooling**：只改 `main` 上的 `tools/` 和流程文档，两线共用。分支 `t/T-xxx-slug`，工单放 `main`，标签 `line:tooling`。
+- 第三种工单线 **tooling**：只改 `main` 上的 `tools/`、构建配置（`Directory.Build.props`）、验证入口（`verify-*.ps1`）、工具与流程测试（`tests/*.Tests.ps1` 等）和流程文档，不改插件源码；两线共用。分支 `t/T-xxx-slug`，工单放 `main`，标签 `line:tooling`。
 
 ## 1. 工单
 

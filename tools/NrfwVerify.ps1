@@ -39,10 +39,11 @@ function Assert-NrfwBoardUnchanged([string]$Repo) {
     $line = Get-NrfwBranchLine $Repo $branch $head $main $dig
     $trunk = if ($line -eq 'excavation') { $dig } else { $main }
     if (!$trunk) { Write-Warning "Skipping BOARD.md check: missing $line trunk."; return }
-    $baseRow = Invoke-NrfwGitLines $Repo @('merge-base',$head,$trunk) -Optional
+    # Shallow clones or $PSNativeCommandUseErrorActionPreference can turn a missing merge-base into an exception.
+    try { $baseRow = Invoke-NrfwGitLines $Repo @('merge-base',$head,$trunk) -Optional } catch { $baseRow = $null }
     if (!$baseRow) { Write-Warning "Skipping BOARD.md check: no merge-base with $line trunk."; return }
     $base = $baseRow[0]
-    $original = Invoke-NrfwGitLines $Repo @('show',"${base}:$board") -Optional
+    try { $original = Invoke-NrfwGitLines $Repo @('show',"${base}:$board") -Optional } catch { $original = $null }
     if (!($original -match 'nrfw:github-board')) { return }
     # Check the branch tip, index and worktree; a local restore cannot hide a committed change.
     foreach ($target in @(@($base,$head), @('--cached',$base), @($base))) {

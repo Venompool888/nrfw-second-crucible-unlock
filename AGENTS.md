@@ -36,7 +36,7 @@
 状态：待审批 → 待做 → 进行中 → 待合入 → 已合入·待试玩验证 → 已验证（关单）/ 试玩未通过（回到进行中或开修复单）。搁置另列。
 
 1. **取号建 issue**：从主检出运行 `./tools/new-ticket.ps1 -Title '标题' -Line tooling -Labels 'task','P1','待审批' -BodyFile './issue-body.md'`（按实际选线和标签）。脚本加锁取号、建单并复查；手工备选见开发流程 1.2。
-2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/` 和流程文档），和「依赖」：必须先合入的工单号，没有写「无」（开发流程 1.6）。加归属线标签和唯一阶段标签 `待审批`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。`BOARD.md` 是 GitHub 实时筛选入口，不逐单手改。
+2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/`、构建配置、验证入口、工具测试和流程文档，不改插件源码），和「依赖」：必须先合入的工单号，没有写「无」（开发流程 1.6）。加归属线标签和唯一阶段标签 `待审批`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。`BOARD.md` 是 GitHub 实时筛选入口，不逐单手改。
 3. **审批**：维护者，或维护者授权的协调会话批准，依据写进工单进度记录。批准前不动工（开发中新发现的 bug 除外）。
 4. **开 worktree**（在主检出里执行）：
    ```powershell
