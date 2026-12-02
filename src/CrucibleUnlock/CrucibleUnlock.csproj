@@ -9,7 +9,7 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>0.11.7</Version>
+    <Version>0.11.8-t108.1</Version>
     <NrfwGenerateVersion>true</NrfwGenerateVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyName>CrucibleUnlock</AssemblyName>

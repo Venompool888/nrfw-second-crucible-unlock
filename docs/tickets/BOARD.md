@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-108](T-108.md) | [#179](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/179) | bug | P2 | third-trial / enemy-restoration / broken-vow | 第三试炼恢复敌人与背誓人补完的运行时健壮性（`0.11.8-t108.1`，待试玩） |
 
 ## 测试中（0）
 

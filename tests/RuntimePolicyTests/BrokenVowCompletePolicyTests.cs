@@ -34,6 +34,27 @@ internal static class BrokenVowCompletePolicyTests
         if (BrokenVowCompletePolicy.CooldownFlagRangedRetaliation != 4)
             throw new Exception("CooldownFlags.RangedRetaliation constant mismatch.");
 
+        int first = 0, second = 0;
+        var failure = new InvalidOperationException("commit failed");
+        try
+        {
+            BrokenVowCompletePolicy.Commit(new List<(Action, Action)>
+            {
+                (() => first = 1, () => first = 0),
+                (() => second = 2, () => second = 0),
+                (() => throw failure, () => { })
+            });
+            throw new Exception("Failed commit was not reported.");
+        }
+        catch (InvalidOperationException error) when (ReferenceEquals(error, failure)) { }
+        if (first != 0 || second != 0) throw new Exception("Failed second write must undo the first write.");
+        BrokenVowCompletePolicy.Commit(new List<(Action, Action)>
+        {
+            (() => first = 1, () => first = 0),
+            (() => second = 2, () => second = 0)
+        });
+        if (first != 1 || second != 2) throw new Exception("Retry must commit both fields together.");
+
         Console.WriteLine("PASS: Broken Vow complete AI restoration policy checks.");
     }
 }

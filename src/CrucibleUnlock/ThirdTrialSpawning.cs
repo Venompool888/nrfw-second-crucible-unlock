@@ -74,36 +74,15 @@ namespace CrucibleUnlock
                 // points at the content source, and its integration group is copied
                 // from that source before Spawn. SpawnerData on the new component
                 // is populated only after Spawn returns, so scope comes from origin.
-                phase = "new-components";
-                bool hasNpcSpawner = __0.Has<DynamicNpcSpawnerComponent>(__1);
-                bool hasGroup = __0.Has<IntegrationGroupComponent>(__1);
-                bool hasIdentity = __0.Has<IdentityComponent>(__1);
-                if (!hasNpcSpawner || !hasGroup || !hasIdentity)
-                    return Block(__0, ref __result, "new NPC spawner components missing; npc=" + hasNpcSpawner +
-                        "; integration=" + hasGroup + "; identity=" + hasIdentity);
+                phase = "new-integration-group";
+                if (!__0.Has<IntegrationGroupComponent>(__1))
+                    return Block(__0, ref __result, "new NPC spawner integration component missing");
                 phase = "component-layout";
-                VerifyComponentLayout();
-                phase = "identity-scope";
-                origin = ReadIdentityScope(__0, __1);
-                if (origin.Raw == 0 || origin.Raw == __1.Raw)
-                    return Block(__0, ref __result, "new NPC spawner identity has invalid source scope");
-                phase = "source-components";
-                bool hasSourceSpawner = __0.Has<DynamicSpawnerComponent>(origin);
-                bool hasSourceGroup = __0.Has<IntegrationGroupComponent>(origin);
-                if (!hasSourceSpawner || !hasSourceGroup)
-                    return Block(__0, ref __result, "source spawner components missing; dynamic=" + hasSourceSpawner +
-                        "; integration=" + hasSourceGroup);
-                phase = "integration-groups";
+                VerifyIntegrationGroupLayout();
+                phase = "new-owner";
                 var group = ReadIntegrationGroup(__0, __1);
-                var sourceGroup = ReadIntegrationGroup(__0, origin);
-                phase = "owner-refs; newIndex=" + group.StreamingNodeDataIndex.m_index +
-                    "; sourceIndex=" + sourceGroup.StreamingNodeDataIndex.m_index;
                 var owner = group.StreamingNodeDataIndex.Get(__0);
-                var sourceOwner = sourceGroup.StreamingNodeDataIndex.Get(__0);
-                if (owner == null || sourceOwner == null) return Block(__0, ref __result, "integration streaming node missing");
-                if (group.IntegrationId != sourceGroup.IntegrationId || owner.Id.Value != sourceOwner.Id.Value ||
-                    owner.Entity.Raw != sourceOwner.Entity.Raw)
-                    return Block(__0, ref __result, "new/source spawner integration ownership mismatch");
+                if (owner == null) return Block(__0, ref __result, "integration streaming node missing");
 
                 // RuntimeStreamingNodeRef is the source of ownership even while the
                 // next room is preloaded and GetCurrentFloor still names this room.
@@ -116,12 +95,45 @@ namespace CrucibleUnlock
                     if (node.Kind == StreamingNodeKind.Bucket) bucket = node;
                     if (node.Kind == StreamingNodeKind.Nugget) nugget = node;
                 }
-                if (chunk == null) return Block(__0, ref __result, "spawner chunk ancestry missing");
+                if (chunk == null)
+                {
+                    if (node == null && bucket == null && nugget == null &&
+                        (owner.Kind == StreamingNodeKind.Root || owner.Kind == StreamingNodeKind.World || owner.Kind == StreamingNodeKind.Area))
+                        return true; // An above-chunk owner with no arena ancestor.
+                    return Block(__0, ref __result, "spawner chunk ancestry missing");
+                }
+                if (chunk.Id.Value == 0) return Block(__0, ref __result, "spawner chunk identity missing");
                 ThirdTrialStage stage = null;
                 int stageIndex = -1;
                 for (int i = 0; i < _catalog.Stages.Length; i++)
                     if (_catalog.Stages[i].ChunkGuid == chunk.Id.Value) { stage = _catalog.Stages[i]; stageIndex = i; break; }
                 if (stage == null) return true; // Third-trial reward / entrance content.
+
+                phase = "new-components";
+                bool hasNpcSpawner = __0.Has<DynamicNpcSpawnerComponent>(__1);
+                bool hasIdentity = __0.Has<IdentityComponent>(__1);
+                if (!hasNpcSpawner || !hasIdentity)
+                    return Block(__0, ref __result, "new NPC spawner components missing; npc=" + hasNpcSpawner + "; identity=" + hasIdentity);
+                phase = "component-layout";
+                VerifyComponentLayout();
+                phase = "identity-scope";
+                origin = ReadIdentityScope(__0, __1);
+                if (origin.Raw == 0 || origin.Raw == __1.Raw)
+                    return Block(__0, ref __result, "new NPC spawner identity has invalid source scope");
+                phase = "source-components";
+                bool hasSourceSpawner = __0.Has<DynamicSpawnerComponent>(origin);
+                bool hasSourceGroup = __0.Has<IntegrationGroupComponent>(origin);
+                if (!hasSourceSpawner || !hasSourceGroup)
+                    return Block(__0, ref __result, "source spawner components missing; dynamic=" + hasSourceSpawner +
+                        "; integration=" + hasSourceGroup);
+                phase = "source-owner";
+                var sourceGroup = ReadIntegrationGroup(__0, origin);
+                var sourceOwner = sourceGroup.StreamingNodeDataIndex.Get(__0);
+                if (sourceOwner == null) return Block(__0, ref __result, "source integration streaming node missing");
+                if (group.IntegrationId != sourceGroup.IntegrationId || owner.Id.Value != sourceOwner.Id.Value ||
+                    owner.Entity.Raw != sourceOwner.Entity.Raw)
+                    return Block(__0, ref __result, "new/source spawner integration ownership mismatch");
+
                 // The group may point at a parent node; where nugget/bucket nodes
                 // occur in its ancestry, require the manifest identities too.
                 if ((bucket != null && bucket.Id.Value != stage.BucketGuid) ||
@@ -222,18 +234,25 @@ namespace CrucibleUnlock
             catch { } // Diagnostics never change the native result or runtime control.
         }
 
+        private static unsafe void VerifyIntegrationGroupLayout()
+        {
+            if (_componentLayoutVerified) return;
+            IntegrationGroupComponent group = default;
+            if (sizeof(IntegrationGroupComponent) != 8 || IntegrationGroupComponent.SIZE != 8 ||
+                (byte*)&group.IntegrationId - (byte*)&group != 0 ||
+                (byte*)&group.StreamingNodeDataIndex - (byte*)&group != 4)
+                throw new InvalidOperationException("Native integration group layout mismatch.");
+        }
+
         private static unsafe void VerifyComponentLayout()
         {
             if (_componentLayoutVerified) return;
+            VerifyIntegrationGroupLayout();
             IdentityComponent identity = default;
-            IntegrationGroupComponent group = default;
             if (sizeof(IdentityComponent) != 24 || IdentityComponent.SIZE != 24 ||
-                sizeof(IntegrationGroupComponent) != 8 || IntegrationGroupComponent.SIZE != 8 ||
                 sizeof(EntityRef) != 8 || sizeof(DynamicSpawnerDataRef) != 4 || sizeof(AssetRefNpcData) != 8 ||
                 DynamicSpawnerComponent.SIZE != 32 || DynamicNpcSpawnerComponent.SIZE != 80 ||
-                (byte*)&identity.Scope - (byte*)&identity != 8 ||
-                (byte*)&group.IntegrationId - (byte*)&group != 0 ||
-                (byte*)&group.StreamingNodeDataIndex - (byte*)&group != 4)
+                (byte*)&identity.Scope - (byte*)&identity != 8)
                 throw new InvalidOperationException("Native spawner component layout mismatch.");
             _componentLayoutVerified = true;
         }

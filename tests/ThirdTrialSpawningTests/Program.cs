@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json;
 using CrucibleUnlock;
 using Il2CppQuantum;
@@ -87,6 +86,26 @@ static class Program
         Check(passed.Allow&&passed.Npc==123456&&other.Frame.ComponentReads.Count==0,"Original second source passes without component reads or NPC modification");
         var missing=new Fixture();missing.Frame.Components.Remove((missing.Entity.Raw,typeof(IntegrationGroupComponent)));var blocked=missing.Call();
         Check(!blocked.Allow&&blocked.Result==0&&blocked.Npc==123456&&blocked.Reasons.Length==1,"Missing integration ownership stays fail closed");
+        foreach (var ownerKind in new[] { StreamingNodeKind.Chunk, StreamingNodeKind.World })
+        {
+            var outside = new Fixture();
+            var group = outside.Group;
+            group.StreamingNodeDataIndex.Node = new RuntimeStreamingNode { Kind = ownerKind, Id = new() { Value = 42 } };
+            outside.Group = group;
+            outside.Frame.Components.Remove((outside.Entity.Raw, typeof(DynamicNpcSpawnerComponent)));
+            outside.Frame.Components.Remove((outside.Entity.Raw, typeof(IdentityComponent)));
+            var passOutside = outside.Call();
+            Check(passOutside.Allow && passOutside.Npc == 123456 && passOutside.Result == 987,
+                "T-108: proven non-arena owner bypasses strict spawner checks: " + ownerKind);
+        }
+        var reward = new Fixture();
+        reward.Group.StreamingNodeDataIndex.Node.Parent.Parent.Id = new() { Value = 42 };
+        reward.Frame.Components.Remove((reward.Origin.Raw, typeof(DynamicSpawnerComponent)));
+        reward.Frame.Components.Remove((reward.Origin.Raw, typeof(IntegrationGroupComponent)));
+        Check(reward.Call().Allow, "T-108: reward chunk passes without source spawner or source group");
+        var orphan = new Fixture();
+        orphan.Group.StreamingNodeDataIndex.Node.Parent = null;
+        Check(!orphan.Call().Allow, "T-108: broken nugget ancestry cannot prove non-arena ownership");
         var preload=new Fixture(5);preload.Frame.IsVerified=false;preload.Frame.PlayerCurrentChunk=ThirdTrialCatalog.LoadEmbedded().Stages[0].ChunkGuid;
         var predicted=preload.Call(); Check(predicted.Allow&&predicted.Npc==ThirdTrialRuntime.Replacement(preload.Stage.ProfileKey),"Predicted/preloaded stage uses owning chunk profile despite player's different current room");
         foreach(string failure in new[]{"npc","identity","scope0","selfScope","originSpawner","originGroup","groupId","ownerId","ownerEntity","mapping","unknownGuid","sourceData","entry","ready"})
@@ -189,7 +208,7 @@ static class Program
         ThirdTrialSpawning.Dispose();
         Frame.FreeAllBuffers();
         string source=args.Length>0?args[0]:"src/CrucibleUnlock/ThirdTrialSpawning.cs";
-        var report=new{source=Path.GetFullPath(source),source_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant(),actual_source_compiled=true,
+        var report=new{source=Path.GetFullPath(source),actual_source_compiled=true,
             managed_fakes_only=true,checks,passed=Failures.Count==0,failures=Failures,
             limitation="Real blittable buffers model native components; fake QListPtr equality throws on null operands like observed wrapper. Does not execute game pointer/equality methods or prove live R8 spawn/argument writeback; no game DLLs."};
         if(args.Length>1)File.WriteAllText(args[1],JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
