@@ -141,16 +141,25 @@ internal static class Program
         long t20 = 20L << 16;
         Check(NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 3, 3, false, t20, null), "idle Boss minion away from its owner starts following");
         Check(!NecromancyPolicy.BossIdleShouldFollow(true, 8, 3, 3, 3, false, t20, null), "idle-follow leaves an already following minion alone");
-        Check(!NecromancyPolicy.BossIdleShouldFollow(false, 3, 3, 9, 3, false, t20, null), "idle-follow needs the owner beyond the follow start distance");
+        double rest = NecromancyPolicy.RestDistance(2, 2);
+        Check(!NecromancyPolicy.BossIdleShouldFollow(false, 3.8, rest, 9, 3, false, t20, null) &&
+              !NecromancyPolicy.BossIdleShouldFollow(false, 5, rest, 9, 3, false, t20, null) &&
+              NecromancyPolicy.BossIdleShouldFollow(false, 5.01, rest, 9, 3, false, t20, null), "idle-follow starts beyond formation + stop + 1 m");
         Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 2.9, 3, false, t20, null), "idle-follow waits for the still time");
         Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 5.9, 3, true, t20, null) &&
               NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 6, 3, true, t20, null), "an action in progress doubles the idle-follow wait");
         Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 9, 3, false, t20, 16L << 16) &&
               NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 9, 3, false, t20, 14L << 16), "a hit in the last five seconds keeps the minion in combat");
         Check(!NecromancyPolicy.BossIdleShouldFollow(false, 8, 3, 99, 0, false, t20, null), "zero idle-follow seconds disables it");
-        Check(NecromancyPolicy.BossIdleFollowEnd(10, 2, 1, true) == "hit" && NecromancyPolicy.BossIdleFollowEnd(3, 2, 1, false) == "arrived" &&
-              NecromancyPolicy.BossIdleFollowEnd(10, 2, 30, false) == "timeout" && NecromancyPolicy.BossIdleFollowEnd(10, 2, 29, false) == null,
-              "idle-follow ends on a hit, on arrival or after the time limit");
+        Check(NecromancyPolicy.BossIdleFollowEnd(4, rest, false, false, 1, false) == "arrived" &&
+              NecromancyPolicy.BossIdleFollowEnd(4.01, rest, false, false, 1, false) == null,
+              "arrival includes the edge of the formation even if follow never started");
+        Check(NecromancyPolicy.BossIdleFollowEnd(8, rest, true, true, 2, false) == null &&
+              NecromancyPolicy.BossIdleFollowEnd(8, rest, true, false, 3, false) == "stopped",
+              "outside formation, end only once native follow has started and then stopped");
+        Check(NecromancyPolicy.BossIdleFollowEnd(10, rest, false, false, 1, true) == "hit" &&
+              NecromancyPolicy.BossIdleFollowEnd(10, rest, false, false, 30, false) == "timeout" &&
+              NecromancyPolicy.BossIdleFollowEnd(10, rest, false, false, 29, false) == null, "hit and timeout remain independent exits");
         Check(NecromancyPolicy.ClampBossIdleFollowSeconds(-1f) == 0f && NecromancyPolicy.ClampBossIdleFollowSeconds(3f) == 3f &&
               NecromancyPolicy.ClampBossIdleFollowSeconds(99f) == 30f, "idle-follow config clamps to 0..30 seconds");
         // T-036 regression: before the fix only Boss-rune minions got the navmesh re-pick, so a plain raised minion

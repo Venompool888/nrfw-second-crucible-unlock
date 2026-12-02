@@ -1507,7 +1507,7 @@ namespace Necromancy
                             owner.X.RawValue, owner.Y.RawValue, owner.Z.RawValue);
                         ownerDist = FormattableString.Invariant($"{dist:0.##}m");
                     }
-                    Write(FormattableString.Invariant($"boss-minion FOLLOW-TELEPORT entity={NecromancyPolicy.EntityLabel(minion.Raw)} A={BossId(action)} still={still:0.##}s ownerDist={ownerDist}"));
+                    Write(FormattableString.Invariant($"boss-minion FOLLOW-TELEPORT entity={NecromancyPolicy.EntityLabel(minion.Raw)} A={BossId(action)} still={still:0.##}s ownerDist={ownerDist} {FollowPathLabel(f, minion)}"));
                     ++anchor.Logs;
                 }
                 BossFollowAnchors[minion.Raw] = (now, pos, anchor.Logs);
@@ -1519,6 +1519,22 @@ namespace Necromancy
                 DisableBossFollowTeleport(e);
                 return false;
             }
+        }
+
+        // MoveTowardPosition looks up the path on the minion itself. Missing/unreadable is not a zero-point path.
+        private static unsafe string FollowPathLabel(Frame f, EntityRef minion)
+        {
+            try
+            {
+                int index = ComponentTypeId.GetComponentIndex("PathFollowingComponent");
+                if (index > 0 && f.Has(minion, index))
+                {
+                    var path = (PathFollowingComponent*)f.GetPointer(minion, index);
+                    return FormattableString.Invariant($"pathStatus={path->CurrentRequest.Status} pathPoints={path->WaypointCount}");
+                }
+                return "pathStatus=missing pathPoints=-";
+            }
+            catch { return "pathStatus=? pathPoints=?"; }
         }
 
         // T-016 round 3 (nav report, public 22928553): Warrick / Echo Knight AI ship NavMeshDynamicSearch=false, so
@@ -1601,7 +1617,7 @@ namespace Necromancy
         private static bool _bossIdleFollowFailed;
         private static int _targetValidHit;
         private static int _bossIdleLogs;
-        private static readonly Dictionary<ulong, long> BossTargetSuppressed = new(); // minion -> sim time started; sim thread
+        private static readonly Dictionary<ulong, (long Started, bool HasFollowed)> BossTargetSuppressed = new(); // sim thread
         private static readonly Dictionary<ulong, (long Time, Il2CppPhoton.Deterministic.FPVector3 Position)> BossIdleAnchors = new();
 
         private static unsafe bool BeforeTargetStillValid(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
@@ -1657,7 +1673,7 @@ namespace Necromancy
                 long action = comp->RaiseActionGuid.Value;
                 if (!IsPrivateBossAction(action)) return;
                 ulong raw = minion.Raw;
-                bool active = BossTargetSuppressed.TryGetValue(raw, out long started);
+                bool active = BossTargetSuppressed.TryGetValue(raw, out var session);
                 if (!active && !verified) return;
                 var transform = GetSimTransform(f, minion);
                 var ownerTransform = GetSimTransform(f, comp->Owner);
@@ -1668,13 +1684,15 @@ namespace Necromancy
                     owner.X.RawValue, owner.Y.RawValue, owner.Z.RawValue);
                 long now = f.TimeSinceStart.RawValue;
                 long? lastHit = MinionLastDamage.TryGetValue(raw, out long hit) ? hit : null;
+                bool following = comp->IsFollowing.Value != 0;
+                // A ringed minion (T-013 spacing) rests on its ring, not on the formation radius.
+                double formation = SpacingRings.TryGetValue(raw, out double ring) ? ring : comp->FormationRadius.RawValue / 65536.0;
+                double rest = NecromancyPolicy.RestDistance(formation, comp->FollowStopDistance.RawValue / 65536.0);
                 if (active && verified)
                 {
-                    // A ringed minion (T-013 spacing) is back when it stands on its ring, not at FollowStopDistance.
-                    double stopDistance = comp->FollowStopDistance.RawValue / 65536.0;
-                    if (SpacingRings.TryGetValue(raw, out double ring))
-                        stopDistance = NecromancyPolicy.RestDistance(ring, stopDistance);
-                    string end = NecromancyPolicy.BossIdleFollowEnd(ownerDist, stopDistance,
+                    long started = session.Started;
+                    if (following && !session.HasFollowed) BossTargetSuppressed[raw] = (started, true);
+                    string end = NecromancyPolicy.BossIdleFollowEnd(ownerDist, rest, session.HasFollowed, following,
                         (now - started) / 65536.0, lastHit != null && lastHit.Value > started);
                     if (end != null)
                     {
@@ -1687,7 +1705,6 @@ namespace Necromancy
                 }
                 if (!active)
                 {
-                    bool following = comp->IsFollowing.Value != 0;
                     if (following || EntranceActive(raw) || !BossIdleAnchors.TryGetValue(raw, out var anchor) ||
                         NecromancyPolicy.DistanceRaw(anchor.Position.X.RawValue, anchor.Position.Y.RawValue, anchor.Position.Z.RawValue,
                             pos.X.RawValue, pos.Y.RawValue, pos.Z.RawValue) >= 0.3)
@@ -1698,10 +1715,10 @@ namespace Necromancy
                     double still = (now - anchor.Time) / 65536.0;
                     if (still < _bossIdleFollowSeconds) return;
                     bool busy = MinionActionBusy(f, minion);
-                    if (!NecromancyPolicy.BossIdleShouldFollow(following, ownerDist, comp->FollowStartDistance.RawValue / 65536.0,
+                    if (!NecromancyPolicy.BossIdleShouldFollow(following, ownerDist, rest,
                             still, _bossIdleFollowSeconds, busy, now, lastHit))
                         return;
-                    BossTargetSuppressed[raw] = now;
+                    BossTargetSuppressed[raw] = (now, false);
                     if (Interlocked.Increment(ref _bossIdleLogs) <= 300)
                         Write(FormattableString.Invariant($"boss-minion IDLE-FOLLOW start entity={NecromancyPolicy.EntityLabel(raw)} A={BossId(action)} still={still:0.#}s ownerDist={ownerDist:0.#}m actionBusy={busy}"));
                 }
