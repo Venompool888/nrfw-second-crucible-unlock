@@ -298,6 +298,17 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Spine4Joint", Transform, false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.CharacterViewEffects", "get_Pelvis", Transform, false, Array.Empty<string>()),
     ("UnityEngine.SkinnedMeshRenderer", "get_bones", Arrays + "Il2CppReferenceArray`1<" + Transform + ">", false, Array.Empty<string>()),
+    // T-076: ground-rise emergence & melt pool VFX/sound.
+    (Renderer, "get_bounds", "UnityEngine.Bounds", false, Array.Empty<string>()),
+    ("UnityEngine.Bounds", "get_min", Vector3, false, Array.Empty<string>()),
+    ("UnityEngine.Bounds", "get_max", Vector3, false, Array.Empty<string>()),
+    (Transform, "get_position", Vector3, false, Array.Empty<string>()),
+    (Transform, "set_position", "Void", false, new[] { Vector3 }),
+    (Transform, "get_localScale", Vector3, false, Array.Empty<string>()),
+    (Transform, "Find", Transform, false, new[] { "System.String" }),
+    ("UnityEngine.Time", "get_deltaTime", "System.Single", true, Array.Empty<string>()),
+    ("Il2CppMoon.Timeline.WwiseSoundAnimator", "OnStartPlayback", "Void", false, Array.Empty<string>()),
+    ("Il2CppMoon.Timeline.WwiseSoundAnimator", "ForceStopSound", "Void", false, Array.Empty<string>()),
 })
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
         m.Args.SequenceEqual(parameters)) == 1, $"look vfx call {type}.{name}({string.Join(",", parameters)}) -> {result}");
@@ -852,6 +863,8 @@ using (var pe = new PEReader(s))
     while (!us.IsNil) { userStrings.Add(r.GetUserString(us)); us = r.GetNextHandle(us); }
     foreach (var h in NecromancyPolicy.Hooks) Check(userStrings.Contains(h.Method), "plugin patches '" + h.Method + "' by name");
     Check(userStrings.Any(u => u.StartsWith("entrance start", StringComparison.Ordinal)), "plugin logs entrance start");
+    Check(userStrings.Any(u => u.StartsWith("rise sim START", StringComparison.Ordinal)) &&
+          userStrings.Any(u => u.StartsWith("rise visual START", StringComparison.Ordinal)), "plugin logs T-076 ground rise");
     // T-015 0.18.2: CrucibleUnlock JIT-compiles its view helpers before its own EntityView.GetActionView /
     // InitializeResourceManager detours; patching those first from this plugin crashed the game at launch.
     foreach (string forbidden in new[] { "GetActionView", "InitializeResourceManager" })
@@ -900,7 +913,7 @@ using (var pe = new PEReader(s))
         ("AfterBossName", "Void", new[] { "Il2Cpp.HeroItemDataAsset", "System.String&" }),
         ("AfterBossDescription", "Void", new[] { "Il2Cpp.HeroItemDataAsset", "System.String&" }),
         ("AfterRaiseExecute", "Void", new[] { Frame, Entity, Q + "RaiseMinionActionData", "System.Boolean" }),
-        ("AfterMinionSpawned", "Void", new[] { Entity, Guid }),
+        ("AfterMinionSpawned", "Void", new[] { Entity, FPVector3, Guid }),
         ("AfterMinionTeleported", "Void", new[] { Entity, FPVector3, FPVector3, Q + "EventRaisedMinionTeleported" }),
         // T-013 round 2: the prefix also reads the frame and the target (assist retarget); the formation-slot
         // postfix rewrites the slot of a ringed minion.
