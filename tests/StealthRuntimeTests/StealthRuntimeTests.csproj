@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);NETSDK1138</NoWarn></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Stealth/StealthRuntime.cs;../../src/Stealth/StealthPolicy.cs;../../src/Stealth/StealthInvisibility.cs;../../src/Stealth/StealthSneakingAndAi.cs;../../src/Stealth/StealthRiposte.cs" Link="Production/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

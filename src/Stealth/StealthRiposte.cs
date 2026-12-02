@@ -9,8 +9,7 @@ namespace Stealth
     // bruiserRiposteFinisherConfig (2304334566342820840) from 8 weapon classes to all 29 melee weapon classes.
     public sealed partial class StealthMod
     {
-        private static readonly HashSet<long> ExpandedRiposteConfigs = new();
-        private static readonly Dictionary<long, (int WeaponClass, long ActionGuid)[]> VanillaRiposteSnapshots = new();
+        private static readonly Dictionary<IntPtr, IntPtr> ExpandedRiposteConfigs = new();
         private static bool _riposteActionsVerified;
 
         private static void ResetRiposteSession()
@@ -61,13 +60,14 @@ namespace Stealth
 
         private static void BeforeFinisherGetAction(FinisherWeaponConfig __instance, WeaponClass __0)
         {
-            if (!_enabled || !_riposteAllMeleeEnabled || !_riposteActionsVerified || __instance == null) return;
             try
             {
+                if (!Active("riposte-lazy-expand") || !_enabled || !_riposteAllMeleeEnabled || !_riposteActionsVerified || __instance == null) return;
                 long guid = __instance.Guid.Value;
-                if (!StealthPolicy.IsRiposteConfig(guid) || ExpandedRiposteConfigs.Contains(guid)) return;
+                if (!StealthPolicy.IsRiposteConfig(guid)) return;
                 bool isBruiser = guid == StealthPolicy.BruiserRiposteConfigGuid;
                 ExpandRiposteConfig(__instance, isBruiser, isBruiser ? "bruiser" : "humanoid", "GetAction");
+                Success("riposte-lazy-expand");
             }
             catch (Exception e) { Error("riposte-lazy-expand", e); }
         }
@@ -75,17 +75,16 @@ namespace Stealth
         private static void ExpandRiposteConfig(FinisherWeaponConfig config, bool isBruiser, string label, string stage)
         {
             long guid = config.Guid.Value;
-            if (!ExpandedRiposteConfigs.Add(guid)) return;
-
-            if (!VanillaRiposteSnapshots.TryGetValue(guid, out var existing))
-            {
-                existing = SnapshotFinisherPairs(config.FinisherPairs);
-                VanillaRiposteSnapshots[guid] = existing;
-            }
+            var original = config.FinisherPairs;
+            if (original == null || original.Length == 0 || (ExpandedRiposteConfigs.TryGetValue(config.Pointer, out var installed) && installed == original.Pointer)) return;
+            var existing = SnapshotFinisherPairs(original);
+            if (existing.Length != original.Length || !StealthPolicy.CompleteRiposteBaseline(existing)) return;
 
             var expanded = StealthPolicy.BuildExpandedRipostePairs(isBruiser, existing);
+            if (existing.Length == expanded.Length) return;
             var pairs = new Il2CppReferenceArray<FinisherWeaponConfig.WeaponFinisherPair>(expanded.Length);
-            for (int i = 0; i < expanded.Length; ++i)
+            for (int i = 0; i < existing.Length; ++i) pairs[i] = original[i];
+            for (int i = existing.Length; i < expanded.Length; ++i)
             {
                 pairs[i] = new FinisherWeaponConfig.WeaponFinisherPair
                 {
@@ -94,11 +93,13 @@ namespace Stealth
                 };
             }
 
+            RestoreAssets.Add(() => { if (config.FinisherPairs?.Pointer == pairs.Pointer) config.FinisherPairs = original; });
             config.FinisherPairs = pairs;
             var readback = config.FinisherPairs;
-            if (readback == null || readback.Length != expanded.Length)
+            if (readback?.Pointer != pairs.Pointer || readback.Length != expanded.Length)
                 throw new InvalidOperationException("FinisherPairs readback length mismatch for " + label);
 
+            ExpandedRiposteConfigs[config.Pointer] = readback.Pointer;
             Write("riposte expanded " + label + " (" + stage + ") guid=" + guid +
                   " pairs " + existing.Length + " -> " + readback.Length);
         }

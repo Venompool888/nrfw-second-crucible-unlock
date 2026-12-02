@@ -12,7 +12,7 @@ namespace Stealth
     // Zero game/Unity/IL2CPP references so offline unit tests and PE metadata audit compile this file directly.
     internal static class StealthPolicy
     {
-        internal const string Version = "0.1.0-t046.1";
+        internal const string Version = "0.1.0-t097.1";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;
@@ -94,6 +94,38 @@ namespace Stealth
             next = enableAutoSneaking ? (next | DebugFlagAutoSneaking) : (next & ~DebugFlagAutoSneaking);
             return next;
         }
+
+        internal static int ApplyOwnedFlags(int before, int desired, ref int owned)
+        {
+            int next = (before & ~(owned & ~desired)) | desired;
+            owned = (owned | ~before) & desired;
+            return next;
+        }
+
+        internal sealed class Fault
+        {
+            internal int Total, Streak, Suppressed;
+            private long _last;
+            internal (bool First, int Summary) Record(long now)
+            {
+                ++Streak;
+                if (++Total == 1) { _last = now; return (true, 0); }
+                ++Suppressed;
+                if (now - _last < 5000) return (false, 0);
+                int summary = Suppressed; Suppressed = 0; _last = now;
+                return (false, summary);
+            }
+        }
+
+        internal const int AttemptLimit = 3, RetryInterval = 60;
+        internal static bool ProbeDue(bool started, bool ready, int attempts, ref int wait) =>
+            started && !ready && attempts < AttemptLimit && --wait <= 0;
+
+        internal sealed record Target(long Epoch, IntPtr Game, ulong Hero, int Character, int Player = 0);
+        internal static bool RequestMatches(Target request, Target current) =>
+            request != null && request.Hero != 0 && request.Game != IntPtr.Zero && request == current;
+
+        internal static bool GrantConfirmed(int before, bool added, int after) => before > 0 || (added && after > 0);
 
         internal const float DefaultGroupAlertRadiusMeters = 8.0f;
         internal const float MinGroupAlertRadiusMeters = 0.0f;
@@ -202,6 +234,14 @@ namespace Stealth
         internal static bool IsRiposteConfig(long guid) =>
             guid == HumanoidRiposteConfigGuid || guid == BruiserRiposteConfigGuid;
 
+        internal static bool CompleteRiposteBaseline((int WeaponClass, long ActionGuid)[] pairs)
+        {
+            if (pairs == null || pairs.Length < VanillaRiposteWeaponClasses.Length) return false;
+            var classes = new HashSet<int>();
+            foreach (var p in pairs) if (p.ActionGuid <= 0 || !classes.Add(p.WeaponClass)) return false;
+            return VanillaRiposteWeaponClasses.All(classes.Contains);
+        }
+
         internal static bool TryClassifyMeleeWeapon(int weaponClass, out RiposteWeaponArchetype archetype)
         {
             foreach (var entry in MeleeRiposteClassification)
@@ -273,14 +313,12 @@ namespace Stealth
         internal static bool IsCoopSafe(StealthCoopMode mode, bool? offline) =>
             mode == StealthCoopMode.On || (mode == StealthCoopMode.Auto && offline != true);
 
-        internal static bool SafeWhileUndecided(StealthCoopMode mode) => mode != StealthCoopMode.Off;
-
-        // Eleanor restock tables are written at content init; omit when known online or forced safe.
+        // Neither the shop nor a local grant is authorized until the game confirms offline.
         internal static bool AllowShopRows(StealthCoopMode mode, bool? offline) =>
-            mode == StealthCoopMode.Off || (mode == StealthCoopMode.Auto && offline != false);
+            AllowLocalWrites(mode, offline);
 
         // Local-hero writes (Eleanor shelf top-up, one-shot grant_character) only run outside safe mode.
-        internal static bool AllowLocalWrites(StealthCoopMode mode, bool? offline) => !IsCoopSafe(mode, offline);
+        internal static bool AllowLocalWrites(StealthCoopMode mode, bool? offline) => offline == true && mode != StealthCoopMode.On;
 
         internal const ulong DigestSeed = 14695981039346656037UL;
 
@@ -300,6 +338,7 @@ namespace Stealth
         // ---- Harmony hook contract table (audited offline by tools/StealthHookAudit) -------------
         internal static readonly (string Type, string Method, string[] Args, string Return)[] Hooks =
         {
+            ("Il2CppQuantum.MoonQuantumGame", "OnDestroy", Array.Empty<string>(), "Void"),
             // Core lifecycle & Module A simulation
             ("Il2CppQuantum.SystemSetup", "CreateSystems",
                 new[] { "Il2CppQuantum.RuntimeConfig", "Il2CppQuantum.SimulationConfig" },

@@ -24,7 +24,7 @@ namespace Stealth
             _shelfTopUpDone = false;
             _invisExecLogs = 0;
             _invisBreakLogs = 0;
-            _invisDieLogs = 0;
+            _invisDieLogs = _visualAttachLogs = _timelineGuardLogs = 0;
         }
 
         // ---- 1. SystemSetup.CreateSystems: register missing InvisibilitySystem ------------------
@@ -69,59 +69,71 @@ namespace Stealth
         private static void EnsureInvisibilitySystemEnabled(Frame f)
         {
             if (_invisibilityEnableChecks >= 3 || _invisibilitySystem == null) return;
-            ++_invisibilityEnableChecks;
             bool on = _invisibilitySystem.IsEnabledInHierarchy(f);
             if (!on)
             {
                 _invisibilitySystem.Enable(f);
                 Write("ENABLED InvisibilitySystem (was off); now=" + _invisibilitySystem.IsEnabledInHierarchy(f));
             }
-            else if (_invisibilityEnableChecks == 1)
+            else if (_invisibilityEnableChecks == 0)
             {
                 Write("InvisibilitySystem enabled");
             }
+            ++_invisibilityEnableChecks;
         }
 
         // ---- 2. Invisibility diagnostics --------------------------------------------------------
 
         private static void AfterInvisibilityActionExecute(InvisibilityActionData __instance, Frame __0, EntityRef __1, bool __result)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-            if (Interlocked.Increment(ref _invisExecLogs) <= 20)
-                Write("invisibility Execute action=" + (__instance?.Guid.Value ?? 0) + " entity=" + __1.Raw + " ok=" + __result);
+            try
+            {
+                if (!Active("execute") || !_enabled || __0 == null || _invisExecLogs >= 20) return;
+                if (__0.IsVerified) { Write("invisibility Execute action=" + (__instance?.Guid.Value ?? 0) + " entity=" + __1.Raw + " ok=" + __result); ++_invisExecLogs; }
+                Success("execute");
+            }
+            catch (Exception e) { Error("execute", e); }
         }
 
         private static void AfterInvisibilityDamageResolved(Frame __0, Damage __1, DamageResponse __2)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-            if (Interlocked.Increment(ref _invisBreakLogs) <= 5)
-                Write("InvisibilitySystem.OnDamageResolved hit entity=" + __1.HitEntity.Raw);
+            try
+            {
+                if (!Active("damage") || !_enabled || __0 == null || _invisBreakLogs >= 5) return;
+                if (__0.IsVerified) { Write("InvisibilitySystem.OnDamageResolved hit entity=" + __1.HitEntity.Raw); ++_invisBreakLogs; }
+                Success("damage");
+            }
+            catch (Exception e) { Error("damage", e); }
         }
 
         private static void AfterInvisibilityPlayerDied(Frame __0, EntityRef __1, Damage __2, DamageResponse __3, int __4)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-            if (Interlocked.Increment(ref _invisDieLogs) <= 5)
-                Write("InvisibilitySystem.OnPlayerDied entity=" + __1.Raw);
+            try
+            {
+                if (!Active("died") || !_enabled || __0 == null || _invisDieLogs >= 5) return;
+                if (__0.IsVerified) { Write("InvisibilitySystem.OnPlayerDied entity=" + __1.Raw); ++_invisDieLogs; }
+                Success("died");
+            }
+            catch (Exception e) { Error("died", e); }
         }
 
         // ---- 3. HeroView dynamic InvisibilityVisualEffect & empty-timeline guard ----------------
 
         private static void AfterHeroViewOnEnable(HeroView __instance)
         {
-            if (!_enabled || !_invisibilityEnabled || __instance == null) return;
-            EnsureInvisibilityVisualEffect(__instance, "OnEnable");
+            try { if (Active("visual-enable")) { EnsureInvisibilityVisualEffect(__instance, "OnEnable"); Success("visual-enable"); } }
+            catch (Exception e) { Error("visual-enable", e); }
         }
 
         private static void AfterHeroViewBoundToEntity(HeroView __instance, Frame __0, EntityRef __1)
         {
-            if (!_enabled || !_invisibilityEnabled || __instance == null) return;
-            EnsureInvisibilityVisualEffect(__instance, "OnBoundToEntity");
+            try { if (Active("visual-bound")) { EnsureInvisibilityVisualEffect(__instance, "OnBoundToEntity"); Success("visual-bound"); } }
+            catch (Exception e) { Error("visual-bound", e); }
         }
 
         private static void EnsureInvisibilityVisualEffect(HeroView heroView, string stage)
         {
-            try
+            if (!_enabled || heroView == null) return;
             {
                 var go = heroView.gameObject;
                 if (go == null) return;
@@ -140,34 +152,29 @@ namespace Stealth
                 {
                     // AddComponent runs Awake/OnEnable while m_entityView is still null; cycle enabled
                     // once m_entityView is bound so OnEnable sees the HeroView and subscribes cleanly.
-                    try
-                    {
-                        effect.enabled = false;
-                        effect.enabled = true;
-                    }
-                    catch (Exception) { }
+                    effect.enabled = false;
+                    effect.enabled = true;
                 }
                 if (added || effect.m_renderers == null || effect.m_renderers.Count == 0)
                 {
-                    try { effect.RefreshRenderers(); }
-                    catch (Exception) { }
+                    effect.RefreshRenderers();
                 }
                 if (added && Interlocked.Increment(ref _visualAttachLogs) <= 20)
                     Write("attached InvisibilityVisualEffect on HeroView (" + stage + ") go=" + go.name +
                           " renderers=" + (effect.m_renderers?.Count ?? -1));
             }
-            catch (Exception e) { Error("invis-visual-" + stage, e); }
         }
 
         private static void BeforeInvisibilityActivated(InvisibilityVisualEffect __instance, EventInvisibilityActivated __0)
         {
-            if (!_enabled || __instance == null) return;
             try
             {
+                if (!Active("invis-activated-prep") || !_enabled || __instance == null) return;
                 if (__instance.m_entityView == null)
                     __instance.m_entityView = __instance.gameObject?.GetComponent(Il2CppType.Of<Il2CppMoon.Forsaken.EntityView>())?.TryCast<Il2CppMoon.Forsaken.EntityView>();
                 if (__instance.m_renderers == null || __instance.m_renderers.Count == 0)
                     __instance.RefreshRenderers();
+                Success("invis-activated-prep");
             }
             catch (Exception e) { Error("invis-activated-prep", e); }
         }
@@ -177,13 +184,14 @@ namespace Stealth
         // drives the alpha fade and shader state.
         private static bool BeforeTimelineStartView(TimelineActionView __instance)
         {
-            if (!_enabled || __instance == null) return true;
             try
             {
+                if (!Active("timeline-start-guard") || !_enabled || __instance == null) return true;
                 bool isInvis = __instance.TryCast<InvisibilityActionView>() != null;
                 if (!isInvis) return true;
-                bool hasTimeline = __instance.Timeline != null;
+                bool hasTimeline = __instance.Timeline != null || __instance.m_runningTimeline != null;
                 bool hasEffective = __instance.EffectiveTimeline != null;
+                Success("timeline-start-guard");
                 if (StealthPolicy.ShouldGuardEmptyTimeline(isInvis, hasTimeline, hasEffective))
                 {
                     if (Interlocked.Increment(ref _timelineGuardLogs) <= 10)
@@ -197,13 +205,14 @@ namespace Stealth
 
         private static bool BeforeTimelineUpdateView(TimelineActionView __instance, float __0)
         {
-            if (!_enabled || __instance == null) return true;
             try
             {
+                if (!Active("timeline-update-guard") || !_enabled || __instance == null) return true;
                 bool isInvis = __instance.TryCast<InvisibilityActionView>() != null;
                 if (!isInvis) return true;
                 bool hasRunning = __instance.m_runningTimeline != null || __instance.Timeline != null;
                 bool hasEffective = __instance.EffectiveTimeline != null;
+                Success("timeline-update-guard");
                 if (StealthPolicy.ShouldGuardEmptyTimeline(isInvis, hasRunning, hasEffective))
                     return false;
             }
@@ -213,36 +222,28 @@ namespace Stealth
 
         // ---- 4. Spectre utility rune (3603178977604993781) acquisition --------------------------
 
-        private static void InitSpectreAndShop(Frame f)
+        private static bool InitSpectreAndShop(Frame f)
         {
             var spectre = Asset<HeroRuneData>(f, StealthPolicy.SpectreRuneGuid);
-            if (spectre == null)
-            {
-                Write("spectre HeroRuneData missing: guid=" + StealthPolicy.SpectreRuneGuid);
-                return;
-            }
-
-            // Ensure spectre is droppable and verify shipped IsUtility / action linkage.
-            if (!spectre.CanBeDropped) spectre.CanBeDropped = true;
+            if (spectre == null || f.InstanceDataStorage?.m_storageItemAttachments?.m_lookup?.ContainsKey(StealthPolicy.SpectreRuneGuid) != true) return false;
             long firstAction = spectre.Actions != null && spectre.Actions.Length > 0 ? spectre.Actions[0].Id.Value : 0;
             RuneDataRef runeRef = RunesAPI.GetRune(f, new AssetRefHeroItemData { Id = new AssetGuid { Value = StealthPolicy.SpectreRuneGuid } });
+            if (runeRef.IsDefault || !spectre.IsUtility || firstAction != StealthPolicy.SpectreActionGuid) return false;
+            if (!spectre.CanBeDropped)
+            {
+                RestoreAssets.Add(() => { if (spectre.CanBeDropped) spectre.CanBeDropped = false; });
+                spectre.CanBeDropped = true;
+            }
             Write("spectre verified: guid=" + spectre.Guid.Value + " isUtility=" + spectre.IsUtility +
                   " canBeDropped=" + spectre.CanBeDropped + " action=" + firstAction +
                   " runeIndex=" + runeRef.m_index + " default=" + runeRef.IsDefault);
 
-            if (_spectreInShop) StockEleanorSpectre(f, AllowShopRowsNow(f));
+            return true;
         }
 
-        // Shared static VendorTableData assets: always strip our previous spectre entry first,
-        // then append 1 unconditional spectre row when addRow is true (offline sessions).
-        private static void StockEleanorSpectre(Frame f, bool addRow)
+        private static void StockEleanorSpectre(Frame f)
         {
-            ConditionCollection always = null;
-            if (addRow)
-            {
-                try { always = UnconditionalStockConditions(f); }
-                catch (Exception e) { Error("eleanor-template", e); return; }
-            }
+            var always = UnconditionalStockConditions(f);
 
             foreach (var (level, guid) in StealthPolicy.EleanorStockTables)
             {
@@ -263,10 +264,10 @@ namespace Stealth
                         }
                     }
 
-                    int extra = addRow ? 1 : 0;
+                    if (removed != 0) continue; // Native/another mod owns an existing row.
+                    const int extra = 1;
                     var items = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count + extra);
                     for (int k = 0; k < kept.Count; ++k) items[k] = kept[k];
-                    if (addRow)
                     {
                         items[kept.Count] = new VendorTableData.VendorTableItem
                         {
@@ -280,12 +281,23 @@ namespace Stealth
                             Conditions = always,
                         };
                     }
+                    var owned = items[kept.Count];
+                    RestoreShopRows.Add(() =>
+                    {
+                        var current = table.Items;
+                        if (current == null) return;
+                        var rest = new List<VendorTableData.VendorTableItem>();
+                        foreach (var row in current) if (row?.Pointer != owned.Pointer) rest.Add(row);
+                        if (rest.Count == current.Length) return;
+                        bool original = rest.Count == (old?.Length ?? 0);
+                        for (int i = 0; original && i < rest.Count; ++i) original = rest[i]?.Pointer == old[i]?.Pointer;
+                        table.Items = original ? old : new Il2CppReferenceArray<VendorTableData.VendorTableItem>(rest.ToArray());
+                    });
                     table.Items = items;
                     var back = table.Items;
                     if (back == null || back.Length != kept.Count + extra)
                         throw new InvalidOperationException("Items readback mismatch");
-                    Write("eleanor L" + level + " table=" + guid + " shipped=" + kept.Count + " spectre=" + extra +
-                          (removed > 0 ? " (replaced " + removed + ")" : ""));
+                    Write("eleanor L" + level + " table=" + guid + " shipped=" + kept.Count + " spectre=" + extra);
                 }
                 catch (Exception e) { Error("eleanor-L" + level, e); }
             }
@@ -337,59 +349,22 @@ namespace Stealth
             }
         }
 
-        private static void TryGrantSpectre(Frame f, EntityRef hero)
+        private static bool GiveSpectre(Frame f, EntityRef hero)
         {
-            string name = HeroName(f, hero);
-            if (!StealthPolicy.IsTargetCharacter(_targetCharacter, name))
+            var spectre = Asset<HeroRuneData>(f, StealthPolicy.SpectreRuneGuid);
+            if (spectre == null) return false;
+            var id = new AssetRefHeroItemData { Id = new AssetGuid { Value = StealthPolicy.SpectreRuneGuid } };
+            int before = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
+            bool added = false;
+            if (before == 0)
             {
-                if (hero.Raw != _lastRejectedHero)
-                {
-                    _lastRejectedHero = hero.Raw;
-                    Write("spectre grant waiting: loaded character does not match configured grant_character");
-                }
-                return;
-            }
-
-            _grantedName = name;
-            _grantDone = true;
-            try
-            {
-                var spectre = Asset<HeroRuneData>(f, StealthPolicy.SpectreRuneGuid);
-                if (spectre == null) { Write("spectre grant SKIP: HeroRuneData missing"); return; }
-                var id = new AssetRefHeroItemData { Id = new AssetGuid { Value = StealthPolicy.SpectreRuneGuid } };
-                int before = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
-                if (!StealthPolicy.ShouldAwardSpectre(_grantRequested, f.IsVerified, hero.IsValid, before))
-                {
-                    Write("spectre grant SKIP: hero already holds count=" + before);
-                    return;
-                }
                 var item = ItemsAPI.Create(f, spectre, 1, ItemRarity.White, NewInventoryItemSource.Loot);
-                bool added = item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
-                int after = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
-                Write("GRANTED spectre entity=" + item.Raw + " added=" + added + " count " + before + " -> " + after);
+                added = item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
             }
-            catch (Exception e) { Error("grant-spectre", e); }
-        }
-
-        private static void TryGrantSpectreDirect(Frame f, EntityRef hero)
-        {
-            try
-            {
-                var spectre = Asset<HeroRuneData>(f, StealthPolicy.SpectreRuneGuid);
-                if (spectre == null) { Write("hub spectre grant SKIP: HeroRuneData missing"); return; }
-                var id = new AssetRefHeroItemData { Id = new AssetGuid { Value = StealthPolicy.SpectreRuneGuid } };
-                int before = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
-                if (before > 0)
-                {
-                    Write("hub spectre grant SKIP: hero already holds count=" + before);
-                    return;
-                }
-                var item = ItemsAPI.Create(f, spectre, 1, ItemRarity.White, NewInventoryItemSource.Loot);
-                bool added = item.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
-                int after = InventoryAPI.GetItemMatchingCount(f, hero, id, true);
-                Write("HUB GRANTED spectre entity=" + item.Raw + " added=" + added + " count " + before + " -> " + after);
-            }
-            catch (Exception e) { Error("hub-grant-spectre", e); }
+            int after = before > 0 ? before : InventoryAPI.GetItemMatchingCount(f, hero, id, true);
+            bool confirmed = StealthPolicy.GrantConfirmed(before, added, after);
+            Write("spectre grant epoch=" + _binding.Epoch + " hero=" + hero.Raw + " added=" + added + " count=" + before + "->" + after + " confirmed=" + confirmed);
+            return confirmed;
         }
     }
 }

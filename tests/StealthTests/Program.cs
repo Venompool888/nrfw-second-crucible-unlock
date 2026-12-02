@@ -180,6 +180,9 @@ internal static class Program
                 (14, StealthPolicy.BruiserRiposte2HActionGuid),
             };
 
+            Assert(StealthPolicy.CompleteRiposteBaseline(vanillaHumanoid), "complete shipped baseline");
+            Assert(!StealthPolicy.CompleteRiposteBaseline(vanillaHumanoid.Skip(1).ToArray()), "partially loaded table");
+            Assert(!StealthPolicy.CompleteRiposteBaseline(vanillaHumanoid.Append(vanillaHumanoid[0]).ToArray()), "duplicate row");
             var expandedH = StealthPolicy.BuildExpandedRipostePairs(false, vanillaHumanoid);
             var expandedB = StealthPolicy.BuildExpandedRipostePairs(true, vanillaBruiser);
             Equal(29, expandedH.Length);
@@ -228,7 +231,8 @@ internal static class Program
 
             // Shop rows & local writes
             Assert(StealthPolicy.AllowShopRows(StealthCoopMode.Auto, true), "auto+offline allows shop rows");
-            Assert(StealthPolicy.AllowShopRows(StealthCoopMode.Auto, null), "auto+unknown allows shop rows at content init");
+            Assert(!StealthPolicy.AllowShopRows(StealthCoopMode.Auto, null), "unknown cannot authorize shop rows");
+            Assert(!StealthPolicy.AllowLocalWrites(StealthCoopMode.Off, false), "off does not authorize offline-only writes online");
             Assert(!StealthPolicy.AllowShopRows(StealthCoopMode.Auto, false), "auto+online blocks shop rows");
             Assert(!StealthPolicy.AllowShopRows(StealthCoopMode.On, true), "on blocks shop rows");
             Assert(StealthPolicy.AllowLocalWrites(StealthCoopMode.Auto, true), "auto+offline allows local writes");
@@ -243,11 +247,50 @@ internal static class Program
             Assert(d1 != d3, "digest changes when config changes");
         });
 
+        Run("attachment probing only after init, once per retry window, max three", () =>
+        {
+            int wait = 2;
+            Assert(!StealthPolicy.ProbeDue(false, false, 0, ref wait), "before OnInit");
+            Assert(!StealthPolicy.ProbeDue(true, false, 1, ref wait), "too early");
+            Assert(StealthPolicy.ProbeDue(true, false, 1, ref wait), "retry due");
+            Assert(!StealthPolicy.ProbeDue(true, true, 1, ref wait), "ready");
+            Assert(!StealthPolicy.ProbeDue(true, false, 3, ref wait), "spent");
+        });
+        Run("fault site keeps first stack and counts suppressed errors over a time window", () =>
+        {
+            var f = new StealthPolicy.Fault(); Equal((true, 0), f.Record(100));
+            Equal((false, 0), f.Record(101)); Equal(1, f.Suppressed);
+            f.Streak = 0; Equal((false, 0), f.Record(5000)); Equal(1, f.Streak);
+            Equal((false, 3), f.Record(5100)); Equal(0, f.Suppressed);
+            Equal((false, 0), f.Record(5200)); Equal(3, f.Streak);
+        });
+        Run("receipt requires possession, not item creation or dropped bag", () =>
+        {
+            Assert(StealthPolicy.GrantConfirmed(1, false, 1), "held");
+            Assert(StealthPolicy.GrantConfirmed(0, true, 1), "confirmed transfer");
+            Assert(!StealthPolicy.GrantConfirmed(0, true, 0), "bag not inventory");
+            Assert(!StealthPolicy.GrantConfirmed(0, false, 1), "transfer failed");
+        });
+        Run("immutable request is specific to epoch, world, player, entity and character", () =>
+        {
+            var a = new StealthPolicy.Target(1, new IntPtr(2), 3, 4, 5);
+            Assert(StealthPolicy.RequestMatches(a, a with {}), "identical binding");
+            foreach (var other in new[] { a with { Epoch = 2 }, a with { Game = new IntPtr(3) }, a with { Hero = 4 }, a with { Character = 5 }, a with { Player = 6 }, null })
+                Assert(!StealthPolicy.RequestMatches(a, other), "different binding");
+        });
+        Run("owned flags release without clearing bits already set by another writer", () =>
+        {
+            int owned = 0;
+            Equal(0xC1, StealthPolicy.ApplyOwnedFlags(0x81, 0x41, ref owned)); Equal(0x40, owned);
+            Equal(0x81, StealthPolicy.ApplyOwnedFlags(0xC1, 0, ref owned)); Equal(0, owned);
+            Equal(0x41, StealthPolicy.ApplyOwnedFlags(0x40, 1, ref owned)); Equal(1, owned);
+            Equal(0x40, StealthPolicy.ApplyOwnedFlags(0x41, 0, ref owned));
+        });
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0-t046.1", StealthPolicy.Version);
+            Equal("0.1.0-t097.1", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
-            Equal(15, StealthPolicy.Hooks.Length);
+            Equal(16, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();
             Equal(keys.Count, keys.Distinct().Count());
         });
