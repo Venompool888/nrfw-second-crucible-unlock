@@ -1,5 +1,31 @@
+using System;
+using System.Threading;
+
 namespace CrucibleUnlock
 {
+    internal sealed record BowgunRoute(IntPtr Game, int Frame, ulong Hero, ulong Weapon, bool Offhand)
+    {
+        internal bool Matches(IntPtr game, int frame, ulong hero, ulong weapon, bool offhand)
+            => Game == game && Frame == frame && Hero == hero && Weapon == weapon && Offhand == offhand;
+    }
+
+    internal sealed class BowgunErrorBudget
+    {
+        private int _functional, _observer;
+
+        internal int Record(string stage, out bool disable)
+        {
+            if (stage is "poll-observer" or "controller-observer" or "hud-scope")
+            {
+                disable = false;
+                return Interlocked.Increment(ref _observer);
+            }
+            int count = Interlocked.Increment(ref _functional);
+            disable = count >= 3;
+            return count;
+        }
+    }
+
     internal static class BowgunInputPolicy
     {
         internal const long ArmamentGuid = 3819488842592029946L;
@@ -15,6 +41,15 @@ namespace CrucibleUnlock
 
         internal static bool ShouldRoute(long armament, bool gameplay, bool gamepad, bool lb)
             => armament == ArmamentGuid && gameplay && gamepad && lb;
+
+        // No proven IL2CPP finalizer on public. If the previous postfix was skipped,
+        // drop the stale scope rather than saving/restoring it (also safe on re-entry).
+        internal static bool TryBeginHudScope(ref bool suppress)
+        {
+            bool clean = !suppress;
+            suppress = false;
+            return clean;
+        }
 
         internal static int ShotModifiers(int original)
             => (original & ~(0x0f | 0x7800 | 0x20000 | 0x40000000 | 0x0f000000)) | OffhandAttack1;
