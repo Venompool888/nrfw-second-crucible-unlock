@@ -123,27 +123,67 @@ function Get-NrfwTicketDependencies([string]$Repo, [string]$Ticket, [string[]]$C
 }
 
 function Get-NrfwFirstParentSet([string]$Repo, [string]$TrunkCommit, [hashtable]$Cache) {
-    if (-not $TrunkCommit) { return @{} }
-    $key = "first-parent:$TrunkCommit"
-    if ($Cache -and $Cache.ContainsKey($key)) { return $Cache[$key] }
     $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($c in Invoke-NrfwGitLines $Repo @('rev-list', '--first-parent', $TrunkCommit)) { $null = $set.Add($c) }
+    if (-not $TrunkCommit) { return , $set }
+    $key = "first-parent:$TrunkCommit"
+    if ($Cache -and $Cache.ContainsKey($key)) { return , $Cache[$key] }
+    $lines = Invoke-NrfwGitLines $Repo @('rev-list', '--first-parent', $TrunkCommit)
+    foreach ($c in $lines) { $null = $set.Add($c) }
     if ($Cache) { $Cache[$key] = $set }
-    $set
+    return , $set
 }
 
-function Test-NrfwOwnCommitsIn([string]$Repo, [string]$Tip, [string]$Build, [string]$TrunkCommit, $FirstParent) {
-    # Does $Build contain at least one commit of the ticket branch at $Tip that is not trunk history?
-    # A branch with no commits of its own (tip on the trunk's first-parent chain) is no evidence at all.
-    if ($FirstParent -and $FirstParent.Contains($Tip)) { return $false }
-    $base = Invoke-NrfwGitLines $Repo @('merge-base', $Tip, $Build) -Optional
-    if (-not $base) { return $false }
-    if ($FirstParent -and $FirstParent.Contains($base[0])) { return $false }
-    if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $base[0] $TrunkCommit) -and -not (Test-NrfwGitAncestor $Repo $Tip $TrunkCommit)) {
-        # The shared part is already trunk history: the build has none of this branch's own commits.
-        return $false
+function Get-NrfwCommitSet([string]$Repo, [string[]]$Arguments, [string]$Key, [hashtable]$Cache) {
+    # rev-list output as a set, cached by $Key.
+    if ($Cache -and $Cache.ContainsKey($Key)) { return , $Cache[$Key] }
+    $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $lines = Invoke-NrfwGitLines $Repo $Arguments -Optional
+    foreach ($c in $lines) { if ($c) { $null = $set.Add($c) } }
+    if ($Cache) { $Cache[$Key] = $set }
+    return , $set
+}
+
+function Get-NrfwOwnCommits([string]$Repo, $Ref, [string]$TrunkCommit, $Refs, [hashtable]$Cache) {
+    # The ticket branch's own commits: not trunk history, not merges (syncs), and not commits that came from another
+    # ticket branch it was forked from or merged in (that branch's tip is an ancestor of this tip). When some of what is
+    # left carries the branch's ticket id in its title (the repo's "T-0xx: ..." convention), only those count.
+    $key = "own:${TrunkCommit}:$($Ref.name):$($Ref.commit)"
+    if ($Cache -and $Cache.ContainsKey($key)) { return , $Cache[$key] }
+    $id = @(Get-NrfwTicketIds @($Ref.name))[0]
+    $exclude = @()
+    if ($TrunkCommit) { $exclude += "^$TrunkCommit" }
+    $merged = Invoke-NrfwGitLines $Repo @('for-each-ref', '--merged', $Ref.commit, '--format=%(refname)%09%(objectname)', 'refs/heads/t', 'refs/heads/x', 'refs/remotes/origin/t', 'refs/remotes/origin/x') -Optional
+    foreach ($row in $merged) {
+        $parts = "$row" -split "`t", 2
+        if ($parts.Count -lt 2 -or $parts[1] -ieq $Ref.commit) { continue }
+        $otherId = @(Get-NrfwTicketIds @($parts[0]))[0]
+        if (-not $otherId -or $otherId -ceq $id) { continue }
+        $exclude += "^$($parts[1])"
     }
-    $true
+    $rows = Invoke-NrfwGitLines $Repo (@('rev-list', '--no-merges', '--format=%H%x09%s', $Ref.commit) + $exclude) -Optional
+    $all = @(); $titled = @()
+    foreach ($row in $rows) {
+        if ("$row" -like 'commit *') { continue }
+        $parts = "$row" -split "`t", 2
+        if ($parts[0] -notmatch '^[0-9a-f]{40}$') { continue }
+        $all += $parts[0]
+        if ($id -and $parts.Count -gt 1 -and $parts[1] -cmatch "$([regex]::Escape($id))(?!\d)") { $titled += $parts[0] }
+    }
+    $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($c in $(if ($titled.Count) { $titled } else { $all })) { $null = $set.Add($c) }
+    if ($Cache) { $Cache[$key] = $set }
+    return , $set
+}
+
+function Test-NrfwOwnCommitsIn([string]$Repo, $Ref, [string]$Build, [string]$TrunkCommit, $Refs, [hashtable]$Cache) {
+    # Does $Build contain at least one of the ticket branch's own commits? Set intersection, so it does not depend on
+    # which merge base git picks when the branch and the build have both synced the trunk.
+    $own = Get-NrfwOwnCommits $Repo $Ref $TrunkCommit $Refs $Cache
+    if (-not $own.Count) { return $false }
+    $exclude = if ($TrunkCommit) { @("^$TrunkCommit") } else { @() }
+    $inBuild = Get-NrfwCommitSet $Repo (@('rev-list', $Build) + $exclude) "build:${TrunkCommit}:${Build}" $Cache
+    foreach ($c in $own) { if ($inBuild.Contains($c)) { return $true } }
+    $false
 }
 
 function Test-NrfwDependencies([string[]]$Tickets, [hashtable]$DependencyMap, [hashtable]$BaseBoard, [hashtable]$TipBoard = @{}, [hashtable]$InBuild = @{}, [hashtable]$InTrunk = @{}) {
@@ -189,7 +229,7 @@ function Get-NrfwDependencyChecks([string]$Repo, [string]$TrunkCommit, $Refs, [s
         foreach ($r in @($Refs.Values | Where-Object { $_.name -cmatch "^[tx]/$([regex]::Escape($dep))(-|$)" })) {
             if ($firstParent.Contains($r.commit)) { continue }   # no commits of its own yet
             if (Test-NrfwGitAncestor $Repo $r.commit $SourceCommit) { $inBuild[$dep] = 'full' }
-            elseif (-not $inBuild[$dep] -and (Test-NrfwOwnCommitsIn $Repo $r.commit $SourceCommit $TrunkCommit $firstParent)) { $inBuild[$dep] = 'partial' }
+            elseif (-not $inBuild[$dep] -and (Test-NrfwOwnCommitsIn $Repo $r $SourceCommit $TrunkCommit $Refs $Cache)) { $inBuild[$dep] = 'partial' }
             if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { $inTrunk[$dep] = $true }
         }
     }
@@ -198,11 +238,14 @@ function Get-NrfwDependencyChecks([string]$Repo, [string]$TrunkCommit, $Refs, [s
 
 function Get-NrfwComboMembers([string]$Repo, [string]$ComboCommit, [string]$TrunkCommit, $Refs, [hashtable]$Cache = @{}) {
     # Open ticket branches the combo contains commits of, even if the branch moved on after the combo was built.
-    $firstParent = Get-NrfwFirstParentSet $Repo $TrunkCommit $Cache
+    # Branches the trunk board lists as merged or verified are not open, even when old rewritten history makes git disagree.
+    $board = Get-NrfwBoardAt $Repo $TrunkCommit $Cache
     @(foreach ($r in $Refs.Values) {
         if ($r.name -cnotmatch '^[tx]/') { continue }
         if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { continue }
-        if (Test-NrfwOwnCommitsIn $Repo $r.commit $ComboCommit $TrunkCommit $firstParent) { $r.name }
+        $id = @(Get-NrfwTicketIds @($r.name))[0]
+        if ($id -and $board[$id].category -in 'merged', 'verified') { continue }
+        if (Test-NrfwOwnCommitsIn $Repo $r $ComboCommit $TrunkCommit $Refs $Cache) { $r.name }
     }) | Sort-Object
 }
 
@@ -403,8 +446,10 @@ function Format-NrfwInstalledBadge($Installed, [TimeZoneInfo]$Zone = [TimeZoneIn
 function Format-NrfwBranchSummary($Branch) {
     $bits = @(Get-NrfwStatusLabel $Branch.status)
     if ($Branch.kind -eq 'ticket' -and -not $Branch.boardKnown) { $bits += '看板上没有这张工单' }
-    if ($Branch.boardMerged) { $bits += "看板记为已合入，但分支有 $($Branch.ahead) 个提交不在主干里（旧历史或合入后的新提交）" }
+    if ($Branch.boardMerged -and $Branch.ahead -eq 0) { $bits += '看板记为已合入，分支没有自己的提交（快进合入，或已和主干一致）' }
+    elseif ($Branch.boardMerged) { $bits += "看板记为已合入，但分支有 $($Branch.ahead) 个提交不在主干里（旧历史或合入后的新提交）" }
     elseif (-not $Branch.merged) {
+        if ($Branch.ahead -eq 0) { $bits += '没有自己的提交' }
         $bits += "领先 $($Branch.ahead) / 落后 $($Branch.behind)"
         if ($Branch.fork) { $bits += "从 $(Format-NrfwShortCommit $Branch.fork) 拉出" }
     }

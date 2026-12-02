@@ -122,6 +122,33 @@ try {
     $combo3 = @(G @('rev-parse', 'HEAD'))[0]
     G @('switch', '-q', 't/T-121-base') | Out-Null
     Put "$repo/n.txt" 'base 2'; $null = Commit 'T-121: later'
+    # Stacked branches: T-124 and T-125 fork from unmerged T-123; a combo holds T-123 and the board-merged T-109.
+    G @('switch', '-q', '-c', 't/T-123-a', 'main') | Out-Null
+    Put "$repo/o.txt" 'a'; $null = Commit 'T-123: a'
+    G @('switch', '-q', '-c', 't/T-124-b') | Out-Null
+    Ticket 'T-124' 'T-198'; $null = Commit 'T-124: b'
+    G @('switch', '-q', '-c', 't/T-125-c', 't/T-123-a') | Out-Null
+    Ticket 'T-125' 'T-124'; $t125 = Commit 'T-125: c'
+    G @('switch', '-q', '-c', 'combo/public-20261204-3', 'main') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'combo T-123', 't/T-123-a') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'old squashed T-109', 't/T-109-squashed') | Out-Null
+    $combo4 = @(G @('rev-parse', 'HEAD'))[0]
+    # T-127 took T-126, then both synced a newer trunk commit: git's single merge base is that trunk commit.
+    $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE = '2001-01-01T00:00:00Z'
+    G @('switch', '-q', '-c', 't/T-126-dep', 'main') | Out-Null
+    Put "$repo/p.txt" 'dep'; $null = Commit 'T-126: dep'
+    G @('switch', '-q', '-c', 't/T-127-user', 'main') | Out-Null
+    Ticket 'T-127' 'T-126'; $null = Commit 'T-127: user'
+    G @('merge', '-q', '--no-ff', '-m', 'take T-126', 't/T-126-dep') | Out-Null
+    $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE = '2001-06-01T00:00:00Z'
+    G @('switch', '-q', 'main') | Out-Null
+    Put "$repo/q.txt" 'later'; $null = Commit 'main: later work'
+    G @('switch', '-q', 't/T-126-dep') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'sync main', 'main') | Out-Null
+    G @('switch', '-q', 't/T-127-user') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'sync main', 'main') | Out-Null
+    $t127 = @(G @('rev-parse', 'HEAD'))[0]
+    Remove-Item Env:GIT_AUTHOR_DATE, Env:GIT_COMMITTER_DATE
     G @('switch', '-q', 'main') | Out-Null
     $mainTip = @(G @('rev-parse', 'HEAD'))[0]
 
@@ -210,6 +237,13 @@ try {
     Assert ($build.Count -eq 1 -and $build[0].ticket -eq 'T-119' -and $build[0].how -eq 'missing') 'combo member that moved on is still checked'
     $build = @(Get-NrfwBuildDependencies $repo public 'combo/public-20261204-2' $combo3)
     Assert ($build.Count -eq 1 -and $build[0].satisfied -and $build[0].how -eq 'included-older') 'dependency included at an older commit'
+    $members = @(Get-NrfwComboMembers $repo $combo4 $mainTip (Get-NrfwBranchRefs $repo))
+    Assert (($members -join ',') -eq 't/T-123-a') 'stacked branch and board-merged branch are not combo members'
+    Assert (@(Get-NrfwBuildDependencies $repo public 'combo/public-20261204-3' $combo4).Count -eq 0) 'stacked branch outside the combo is not checked'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-125-c' $t125)
+    Assert ($build.Count -eq 1 -and $build[0].dependency -eq 'T-124' -and $build[0].how -eq 'missing') 'shared base commits do not count as the dependency'
+    $build = @(Get-NrfwBuildDependencies $repo public 't/T-127-user' $t127)
+    Assert ($build.Count -eq 1 -and $build[0].satisfied -and $build[0].how -eq 'included-older') 'dependency found when both branches synced the trunk'
     $null = Test-NrfwGitAncestor $repo $t113 $mainTip
     Assert ($LASTEXITCODE -eq 0) 'ancestry probe leaves LASTEXITCODE clean'
     Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041要用它的格式 |')) -join ',') -eq 'T-041') 'ticket id followed by Chinese text'
