@@ -17,33 +17,23 @@ string quantumDll = Path.Combine(generatedDir, "Il2Cppmoon.quantum.forsaken.dll"
 string engineDll = Path.Combine(generatedDir, "Il2CppQuantum.Engine.dll");
 string detDll = Path.Combine(generatedDir, "Il2CppQuantum.Deterministic.dll");
 string forsakenDll = Path.Combine(generatedDir, "Il2Cpp__forsaken.dll");
-<<<<<<< HEAD
-=======
 string unityCoreDll = Path.Combine(generatedDir, "UnityEngine.CoreModule.dll");
 string imageConvDll = Path.Combine(generatedDir, "UnityEngine.ImageConversionModule.dll");
->>>>>>> x/T-088-rune-shop-icons
 
 if (!File.Exists(quantumDll)) throw new FileNotFoundException("Missing game assembly", quantumDll);
 if (!File.Exists(engineDll)) throw new FileNotFoundException("Missing Quantum engine assembly", engineDll);
 if (!File.Exists(detDll)) throw new FileNotFoundException("Missing deterministic assembly", detDll);
-<<<<<<< HEAD
-if (!File.Exists(forsakenDll)) throw new FileNotFoundException("Missing game view assembly", forsakenDll);
-=======
 if (!File.Exists(forsakenDll)) throw new FileNotFoundException("Missing forsaken assembly", forsakenDll);
 if (!File.Exists(unityCoreDll)) throw new FileNotFoundException("Missing UnityEngine.CoreModule assembly", unityCoreDll);
 if (!File.Exists(imageConvDll)) throw new FileNotFoundException("Missing UnityEngine.ImageConversionModule assembly", imageConvDll);
->>>>>>> x/T-088-rune-shop-icons
 if (!File.Exists(pluginDll)) throw new FileNotFoundException("Missing built plugin DLL", pluginDll);
 
 var quantum = PeIndex.Load(quantumDll);
 var engine = PeIndex.Load(engineDll);
 var det = PeIndex.Load(detDll);
 var forsaken = PeIndex.Load(forsakenDll);
-<<<<<<< HEAD
-=======
 var unityCore = PeIndex.Load(unityCoreDll);
 var imageConv = PeIndex.Load(imageConvDll);
->>>>>>> x/T-088-rune-shop-icons
 var plugin = PeIndex.Load(pluginDll);
 
 int checks = 0;

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading;
 using Il2Cpp;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Pooling;
@@ -18,15 +21,22 @@ namespace NRFWExotics
         private static ExoticsSession _viewSession;
         private static readonly Dictionary<long, PipeViewRecord> PipeViews = new();
         private static readonly HashSet<long> PipeViewFailures = new();
+        private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> EmbeddedIcons = new();
         private static bool _pipeTemplateWaitLogged;
 
         private static IntPtr _nameMsgCtxPtr;
         private static readonly Dictionary<long, LocalizedMessage> ShippedPatchedNameMsgs = new();
         private static bool _nameMsgFailed, _nameMsgWaitLogged;
+        private static IntPtr _plagueWhipViewCtxPtr;
+        private static bool _plagueWhipViewPatched;
 
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
+        private static bool _jawGutterSpinSuppressedLogged;
+        private static long _jawGutterLbDownSinceMs;
+        private static bool _jawGutterOtherPressed;
+        private static int _jawGutterTapLogs;
 
         private sealed class PipeViewRecord
         {
@@ -108,6 +118,7 @@ namespace NRFWExotics
                 PipeViews.Clear();
                 PipeViewFailures.Clear();
                 _pipeTemplateWaitLogged = false;
+                _plagueWhipViewPatched = false;
                 _orderRegisteredCount = 0;
                 _viewContext = null;
                 _viewSession = null;
@@ -182,8 +193,12 @@ namespace NRFWExotics
 
                     if (session.PlagueWhipArmamentReady && !session.PlagueWhipArmamentViewMapped)
                     {
-                        TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
-                            "plagueWhip", () => session.PlagueWhipArmamentViewMapped = true);
+                        if (!TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.CoiledDawnArmamentGuid,
+                                "plagueWhip(coiledDawn)", () => session.PlagueWhipArmamentViewMapped = true))
+                        {
+                            TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
+                                "plagueWhip(fallback)", () => session.PlagueWhipArmamentViewMapped = true);
+                        }
                     }
                 }
                 else if (session != null && session.Pipes.Count > 0 && !session.ViewContextWaitLogged)
@@ -192,6 +207,7 @@ namespace NRFWExotics
                     Write("pipes VIEW waiting for runtime resolver");
                 }
 
+                EnsurePlagueWhipView(ctx);
                 EnsureShippedNameMessages(ctx);
                 EnsureItemSortOrder();
             }
@@ -237,6 +253,8 @@ namespace NRFWExotics
                     cloned.PrefabRef = new PooledPrefabRef { Guid = prefabGuid };
                 }
 
+                bool iconApplied = ApplyEmbeddedIcon(cloned, spec.ItemGuid, spec.IconResourceName, "pipe " + spec.Key);
+
                 nameMsg = CloneLocalizedMessage(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name", spec.NameZh, spec.NameEn);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
 
@@ -272,7 +290,8 @@ namespace NRFWExotics
                     };
                     reg.ViewReady = true;
                 }
-                Write("pipe " + spec.Key + " VIEW READY prefab=" + (_config.UseCustomPipePrefabs ? spec.PrefabGuidHex : "template"));
+                Write("pipe " + spec.Key + " VIEW READY prefab=" + (_config.UseCustomPipePrefabs ? spec.PrefabKey : "template") +
+                      " icon=" + iconApplied);
             }
             catch (Exception e)
             {
@@ -283,15 +302,15 @@ namespace NRFWExotics
             }
         }
 
-        private static void TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, Action onMapped)
+        private static bool TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, Action onMapped)
         {
             var viewFrame = ViewFrame.Active;
-            if (viewFrame == null || viewFrame.IsDisposed) return;
+            if (viewFrame == null || viewFrame.IsDisposed) return false;
             var viewsLookup = viewFrame.ArmamentViews.Item1?.ViewsLookup;
-            if (viewsLookup == null) return;
+            if (viewsLookup == null) return false;
 
             var templateRef = new AssetRefArmamentData { Id = MakeGuid(templateArmGuid) };
-            if (!viewsLookup.TryGetValue(templateRef, out var templateView) || templateView == null) return;
+            if (!viewsLookup.TryGetValue(templateRef, out var templateView) || templateView == null) return false;
 
             var targetRef = new AssetRefArmamentData { Id = MakeGuid(targetArmGuid) };
             if (!viewsLookup.ContainsKey(targetRef))
@@ -299,6 +318,87 @@ namespace NRFWExotics
 
             onMapped();
             Write(label + " ARMAMENT-VIEW mapped");
+            return true;
+        }
+
+        private static void EnsurePlagueWhipView(RuntimeAssetResolutionContext ctx)
+        {
+            if (!_config.EnableExoticWeapons || ctx == null || ctx.m_loadedWrappers == null) return;
+            if (ctx.Pointer != _plagueWhipViewCtxPtr)
+            {
+                _plagueWhipViewCtxPtr = ctx.Pointer;
+                _plagueWhipViewPatched = false;
+            }
+            if (_plagueWhipViewPatched) return;
+
+            try
+            {
+                if (!ctx.TryFindWrapperImpl(MakeGuid(ExoticsPolicy.PlagueWhipItemGuid), out var wrapperBase, true)) return;
+                var wrapper = wrapperBase?.TryCast<WeaponStaticDataAsset>();
+                if (wrapper == null) return;
+
+                // Shipped heroPlagueWhipView.prefab has MeshFilter(mesh=NONE); bind real whipAView.prefab and rendered whip icon.
+                wrapper.PrefabRef = new PooledPrefabRef
+                {
+                    Guid = new SerializableGuid(ExoticsPolicy.PlagueWhipPrefabData1, ExoticsPolicy.PlagueWhipPrefabData2),
+                };
+                wrapper.Moveset = (WeaponStaticDataAsset.MovesetLabel)ExoticsPolicy.MovesetKatana;
+                bool iconApplied = ApplyEmbeddedIcon(wrapper, ExoticsPolicy.PlagueWhipItemGuid,
+                    ExoticsPolicy.PlagueWhipIconResourceName, "plagueWhip");
+
+                _plagueWhipViewPatched = true;
+                Write("module-A plagueWhip VIEW patched prefab=whipAView moveset=Katana icon=" + iconApplied);
+            }
+            catch (Exception e)
+            {
+                _plagueWhipViewPatched = true;
+                Write("module-A plagueWhip VIEW FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static bool ApplyEmbeddedIcon(HeroItemDataAsset wrapper, long cacheKey, string resourceName, string label)
+        {
+            var sprite = LoadEmbeddedIcon(cacheKey, resourceName, label);
+            if (sprite == null || wrapper == null) return false;
+            wrapper.ItemIcon = sprite;
+            wrapper.ItemTexture = sprite;
+            return true;
+        }
+
+        private static Sprite LoadEmbeddedIcon(long cacheKey, string resourceName, string label)
+        {
+            if (string.IsNullOrEmpty(resourceName)) return null;
+            if (EmbeddedIcons.TryGetValue(cacheKey, out var cached))
+                return cached.Sprite;
+
+            Texture2D texture = null;
+            Sprite sprite = null;
+            try
+            {
+                using var stream = typeof(ExoticsMod).Assembly.GetManifestResourceStream(resourceName)
+                    ?? throw new FileNotFoundException("Embedded PNG not found: " + resourceName);
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                var bytes = ms.ToArray();
+
+                texture = new Texture2D(2, 2) { hideFlags = HideFlags.DontSave };
+                if (!ImageConversion.LoadImage(texture, new Il2CppStructArray<byte>(bytes), false))
+                    throw new InvalidOperationException("PNG decode failed");
+                sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100);
+                if (sprite == null) throw new InvalidOperationException("Sprite.Create returned null");
+                sprite.hideFlags = HideFlags.DontSave;
+                Write(label + " ICON loaded " + resourceName + " " + texture.width + "x" + texture.height);
+            }
+            catch (Exception e)
+            {
+                Write(label + " ICON fallback: " + e.GetType().Name + ": " + e.Message);
+                if (sprite != null) UnityObject.Destroy(sprite);
+                if (texture != null) UnityObject.Destroy(texture);
+                texture = null;
+                sprite = null;
+            }
+            EmbeddedIcons[cacheKey] = (texture, sprite);
+            return sprite;
         }
 
         private static void EnsureShippedNameMessages(RuntimeAssetResolutionContext ctx)
@@ -464,6 +564,98 @@ namespace NRFWExotics
                 }
             }
             catch (Exception e) { ReportError("GetDescription", e); }
+        }
+
+        // Prevent HeroPlagueWhipView.OnUpdate from applying lassoBlockLoop spin postprocess to jawGutterView.
+        private static bool BeforeHeroPlagueWhipOnUpdate(HeroPlagueWhipView __instance)
+        {
+            if (!_enabled || !_config.EnableExoticWeapons || __instance == null) return true;
+            try
+            {
+                if (!ExoticsPolicy.IsJawGutterViewObjectName(__instance.name)) return true;
+                if (!_jawGutterSpinSuppressedLogged)
+                {
+                    _jawGutterSpinSuppressedLogged = true;
+                    Write("module-A jawGutter lassoBlockLoop suppressed on HeroPlagueWhipView");
+                }
+                return false;
+            }
+            catch (Exception e)
+            {
+                ReportError("jawGutter-view", e);
+                return true;
+            }
+        }
+
+        // Quick LB tap (released within JawGutterTapMaxHoldMs without modifier face-button combos)
+        // triggers OffhandAttack1 (katarAttackA1) while preserving hold-LB blocking & LB+X/Y specials.
+        private static void AfterLocalInput(QuantumLocalInputSource __instance, Frame __0)
+        {
+            if (!_enabled || !_config.EnableExoticWeapons || __instance == null || __0 == null) return;
+            try
+            {
+                var revised = __instance.m_revisedInput;
+                if (revised == null) return;
+                var input = __instance.m_input;
+                bool gameplay = input.GameplayInputSent && !revised.CinematicLock &&
+                    !__instance.m_cancellingMenu && __instance.m_menuBuffer <= 0;
+                bool lb = revised.GetButton(RevisedInputActions.Default_Block, true);
+                if (!gameplay)
+                {
+                    _jawGutterLbDownSinceMs = 0;
+                    _jawGutterOtherPressed = false;
+                    return;
+                }
+
+                var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
+                var item = hero.IsValid ? EquipmentAPI.GetEquippedOffhand(__0, hero) : default;
+                var armament = item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__0, item) : null;
+                long armGuid = armament?.Id.Value ?? 0;
+                if (armGuid != ExoticsPolicy.JawGutterArmamentGuid)
+                {
+                    _jawGutterLbDownSinceMs = 0;
+                    _jawGutterOtherPressed = false;
+                    return;
+                }
+
+                long now = Environment.TickCount64;
+                if (lb)
+                {
+                    if (_jawGutterLbDownSinceMs == 0)
+                    {
+                        _jawGutterLbDownSinceMs = now;
+                        _jawGutterOtherPressed = false;
+                    }
+                    if ((int)input.Modifiers != 0 ||
+                        input.Attack._frameDown > input.Attack._frameUp ||
+                        revised.GetButton(RevisedInputActions.Default_SpecialAttack, true))
+                    {
+                        _jawGutterOtherPressed = true;
+                    }
+                    return;
+                }
+
+                long downSince = _jawGutterLbDownSinceMs;
+                bool otherPressed = _jawGutterOtherPressed;
+                _jawGutterLbDownSinceMs = 0;
+                _jawGutterOtherPressed = false;
+                if (downSince <= 0) return;
+
+                long elapsed = now - downSince;
+                if (!ExoticsPolicy.ShouldTriggerJawGutterTap(armGuid, gameplay, lb, elapsed, otherPressed))
+                    return;
+
+                input.Offhand = true;
+                input.Attack = true;
+                input.Modifiers = (InputModifier)ExoticsPolicy.JawGutterTapModifiers((int)input.Modifiers);
+                __instance.m_input = input;
+                if (_jawGutterTapLogs < 5)
+                {
+                    ++_jawGutterTapLogs;
+                    Write("module-A jawGutter tap-LB routed offhandAttack1 holdMs=" + elapsed);
+                }
+            }
+            catch (Exception e) { ReportError("jawGutter-input", e); }
         }
     }
 }
