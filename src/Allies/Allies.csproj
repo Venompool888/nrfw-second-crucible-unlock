@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWAllies</AssemblyName>
     <RootNamespace>Allies</RootNamespace>
-    <Version>0.1.0-t054.1</Version>
-    <InformationalVersion>0.1.0-t054.1</InformationalVersion>
+    <Version>0.1.0-t102.1</Version>
+    <InformationalVersion>0.1.0-t102.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Compile Include="../Shared/NativeDetourCoordinator.cs" Link="NativeDetourCoordinator.cs" />
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime"><HintPath>../../vendor/generated/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
