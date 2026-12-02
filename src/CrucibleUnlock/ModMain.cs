@@ -18,14 +18,14 @@ namespace CrucibleUnlock
     /// 第二试炼解锁 mod。
     ///
     /// 正式版固定 runtime-unlock：校验版本后覆盖第二试炼的两处完成状态读取，退出游戏即失效。
-    /// 已验收修复固定启用，详细位移采样关闭；玩家只配置 Boss 痕迹数量。
+    /// 已验收修复固定启用，详细位移采样关闭；玩家可配置 Boss 痕迹数量及版本角标开关。
     /// 旧 mode / 修复开关 / 弩枪类别配置不再读取，也不改写或删除。
     ///
     /// 旧持久写入代码保留供研究，但本版本入口不执行 unlock / unlock-dry。
     ///
     /// 核心逻辑在 ReflectionPlan.cs / UnlockRunner.cs，与加载器和游戏类型解耦，可用 selftest.ps1 离线验证。
     /// </summary>
-    public class ModMain : MelonMod
+    public partial class ModMain : MelonMod
     {
         internal const string PluginName = "Crucible Unlock";
         private const string CategoryId = "CrucibleUnlock";
@@ -101,11 +101,23 @@ namespace CrucibleUnlock
         private string _baseDirectory;
         private bool _runtimeActive;
         private bool _phase2RepairActive;
+        private string _versionLabelText;
+        private bool _versionLabelMixed;
 
         public override void OnInitializeMelon()
         {
-            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+            var build = NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
+            if (category.CreateEntry("show_version_label", true, "显示版本角标", "重启生效").Value)
+            {
+                _versionLabelMixed = build.Mixed;
+                _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, build.Commit, build.Dirty, build.Line, build.Mixed);
+                LoggerInstance.Msg($"[version-label] enabled text={_versionLabelText}");
+            }
+            else
+            {
+                LoggerInstance.Msg("[version-label] disabled");
+            }
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;

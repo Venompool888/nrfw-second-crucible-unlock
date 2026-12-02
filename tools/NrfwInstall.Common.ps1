@@ -3,6 +3,8 @@ $NrfwExe = 'NoRestForTheWicked.exe'
 $NrfwStateFile = 'Mods/NRFW-INSTALLED.json'
 $NrfwShortcut = 'NRFW 挖掘版.lnk'
 $NrfwOverride = 'NoRestForTheWicked_Data/StreamingAssets/config_overrides.csv'
+$NrfwExcavationConfig = 'UserData/NRFWExcavationMode.json'
+$NrfwSeedMarker = 'NRFW-SEEDED.json'
 $NrfwAppId = '1371980'
 $NrfwCopyMarker = 'NRFW-COPY.json'
 
@@ -29,11 +31,30 @@ function Read-NrfwJson([string]$Path) {
     Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
 }
 
-function Write-NrfwJson([string]$Path, $Value) {
+function Write-NrfwAtomicFile([string]$Path, [byte[]]$Bytes) {
     $temp = "$Path.$PID.tmp"
-    [IO.File]::WriteAllText($temp, (ConvertTo-Json -InputObject $Value -Depth 16))
-    try { [IO.File]::Move($temp, $Path, $true) }
-    finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+    $stream = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
+    try {
+        try { $stream.Write($Bytes, 0, $Bytes.Length) } finally { $stream.Dispose() }
+        [IO.File]::Move($temp, $Path, $true)
+    } finally { [IO.File]::Delete($temp) }
+}
+
+function Write-NrfwJson([string]$Path, $Value) {
+    Write-NrfwAtomicFile $Path ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 16)))
+}
+
+function Assert-NrfwNoPathLinks([string]$Path, [string]$Label) {
+    $parts = [Collections.Generic.Stack[string]]::new()
+    for ($part = Get-NrfwFullPath $Path; $part; $part = [IO.Path]::GetDirectoryName($part)) { $parts.Push($part) }
+    while ($parts.Count) {
+        $part = $parts.Pop()
+        $item = [IO.FileInfo]::new($part)
+        $attributes = $item.Attributes
+        if ($item.LinkTarget -or ([int]$attributes -ne -1 -and ($attributes -band [IO.FileAttributes]::ReparsePoint))) {
+            throw "$Label must not use a reparse point: $part"
+        }
+    }
 }
 
 function Assert-NrfwOutsideGames([string]$Path, $Lines) {
@@ -59,11 +80,7 @@ function Get-NrfwSteamLayout([string]$Game, [string]$Line) {
         throw "$Line.gameRoot must have the layout <library>/steamapps/common/<game>: $Game"
     }
     $library = Split-Path -Parent $steamApps
-    foreach ($directory in $Game, $common, $steamApps, $library) {
-        if ((Get-Item -LiteralPath $directory -ErrorAction Ignore).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-            throw "$Line Steam layout must not use a directory link: $directory"
-        }
-    }
+    Assert-NrfwNoPathLinks $Game "$Line.gameRoot"
     @{ library = $library; manifest = Join-Path $steamApps "appmanifest_$NrfwAppId.acf" }
 }
 
@@ -71,6 +88,33 @@ function Read-NrfwBuildId([string]$Manifest, [string]$Line) {
     if (-not [IO.File]::Exists($Manifest)) { throw "$Line Steam manifest missing: $Manifest" }
     if ((Get-Content -LiteralPath $Manifest -Raw) -notmatch '"buildid"\s+"(\d+)"') { throw "$Line Steam manifest has no valid buildid: $Manifest" }
     $Matches[1]
+}
+
+function Get-NrfwLocalLow {
+    Join-Path $env:USERPROFILE 'AppData/LocalLow'
+}
+
+function Get-NrfwPersistentDataPath {
+    Join-Path (Get-NrfwLocalLow) 'Moon Studios/NoRestForTheWicked'
+}
+
+function Get-NrfwPublicDataStore {
+    Join-Path (Get-NrfwPersistentDataPath) 'DataStore'
+}
+
+function Get-NrfwSharedOverride {
+    Join-Path (Get-NrfwPersistentDataPath) 'config_overrides.csv'
+}
+
+function Assert-NrfwStorageRoot([string]$Path, [string]$Label, $Lines) {
+    $localLow = Get-NrfwFullPath (Get-NrfwLocalLow)
+    if ($Path -eq $localLow -or (Test-NrfwUnderPath $Path $localLow)) { throw "$Label must be outside LocalLow: $Path" }
+    foreach ($line in 'public', 'excavation') {
+        $game = $Lines[$line].gameRoot
+        $common = Split-Path -Parent $game
+        if ($Path -eq $common -or (Test-NrfwUnderPath $Path $common)) { throw "$Label must be outside $line steamapps/common and the game directory: $Path" }
+    }
+    Assert-NrfwNoPathLinks $Path $Label
 }
 
 function Read-NrfwLines([string]$Path, [switch]$Create) {
@@ -89,7 +133,15 @@ function Read-NrfwLines([string]$Path, [switch]$Create) {
     $copy = Get-NrfwSteamLayout $dig excavation
     if ($steam.library -eq $copy.library) { throw 'The excavation copy must use a separate library (outside public steamapps/common).' }
     Assert-NrfwSeparateLibraryPath $copy.library $lines
-    foreach ($backup in $lines.public.backupRoot, $lines.excavation.backupRoot) { Assert-NrfwSeparateLibraryPath $backup $lines }
+    $save = $lines.excavation.dataStoreRoot ?? (Join-Path $copy.library 'DataStore')
+    if (-not [IO.Path]::IsPathFullyQualified($save)) { throw 'excavation.dataStoreRoot must be an absolute path.' }
+    $save = $lines.excavation.dataStoreRoot = Get-NrfwFullPath $save
+    Assert-NrfwStorageRoot $save 'excavation.dataStoreRoot' $lines
+    foreach ($key in 'public', 'excavation') {
+        $backup = $lines[$key].backupRoot
+        Assert-NrfwStorageRoot $backup "$key.backupRoot" $lines
+        if ($backup -eq $save -or (Test-NrfwUnderPath $backup $save)) { throw "$key.backupRoot must be outside excavation.dataStoreRoot: $backup" }
+    }
     $null = Read-NrfwBuildId $steam.manifest public
     if (-not $Create -or [IO.File]::Exists($copy.manifest)) { $null = Read-NrfwBuildId $copy.manifest excavation }
     $lines
@@ -100,13 +152,17 @@ function Assert-NrfwOriginal([string]$Root) {
 }
 
 function Assert-NrfwCopyMarker([string]$Source, [string]$Target) {
-    if ($Source -eq $Target) { throw 'Source and copy target must be different.' }
+    if ($Source -eq $Target -or (Test-NrfwUnderPath $Source $Target) -or (Test-NrfwUnderPath $Target $Source)) {
+        throw 'Source and copy target must be separate, non-nested roots.'
+    }
     $path = Join-Path $Target $NrfwCopyMarker
-    if (-not [IO.File]::Exists($path)) { throw "Refresh target needs $NrfwCopyMarker; register the existing copy with -Adopt." }
+    Assert-NrfwNoPathLinks $path $NrfwCopyMarker
+    if (-not [IO.File]::Exists($path)) { throw "Excavation target needs $NrfwCopyMarker; register the existing copy with -Adopt." }
     $marker = Read-NrfwJson $path
     if ($marker.source -ne $Source -or $marker.appid -ne $NrfwAppId -or -not $marker.createdUtc) {
         throw "Invalid copy marker: source, appid or creation time does not match the configured copy: $path"
     }
+    $marker
 }
 
 function Read-NrfwState([string]$Root) {
@@ -273,6 +329,7 @@ function Get-NrfwMainRefs {
 }
 
 function Get-NrfwSourceLine([string]$Source, [string]$Commit = $Source) {
+    if ($Source -cmatch '^combo/excavation-') { return 'excavation' }
     if ($Source -cmatch '^(main$|combo/)') { return 'public' }
     if ($Source -cmatch '^(excavation($|/)|x/)') { return 'excavation' }
     $dig = & git -C $NrfwRepo rev-parse --verify --quiet 'refs/heads/excavation^{commit}'
@@ -383,9 +440,11 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     if ($dlls.dirty -contains $true) { $dirty = $true }
     elseif ($null -eq $dirty -and $dlls.dirty -notcontains $null) { $dirty = $false }
     if ($dirty -and -not $AllowDirty) { throw 'Dirty build metadata; use -AllowDirty to record that explicitly.' }
-    $main = Get-NrfwMainRefs | Select-Object -First 1
-    if (-not $main) { throw 'Cannot calculate tickets: main ref not found.' }
-    $titles = @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$main..$evidence"))
+    $base = if ($Line -eq 'excavation') {
+        @('refs/heads/excavation', 'refs/remotes/origin/excavation') | Where-Object { & git -C $NrfwRepo rev-parse --verify --quiet $_ 2>$null; $LASTEXITCODE -eq 0 } | Select-Object -First 1
+    } else { Get-NrfwMainRefs | Select-Object -First 1 }
+    if (-not $base) { throw "Cannot calculate tickets: trunk ref for line '$Line' not found." }
+    $titles = @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$base..$evidence"))
     @{ ref = $Source; commit = $identity; dirty = $dirty; dlls = $dlls; tickets = @(Get-NrfwTickets $Source $titles) }
 }
 

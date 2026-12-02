@@ -109,7 +109,7 @@ gh issue list -R Venompool888/nrfw-second-crucible-unlock --state all --limit 10
 - 构建把 `GitBranch`、`GitCommit`、`GitDirty`、`BuildTimeUtc`、`NrfwLine` 写进 `AssemblyMetadata`（T-067）。取不到的项记为 `unknown`。
 - `NrfwLine` 的判定顺序：
   1. 显式覆盖 `-p:NrfwLine=public|excavation` 优先。
-  2. 按分支名：`main`、`combo/*` 为 `public`；`excavation`、`excavation/*`、`x/*` 为 `excavation`。
+2. 按分支名：`main`、`combo/public-*`（及旧名 `combo/t…`）为 `public`；`excavation`、`excavation/*`、`x/*`、`combo/excavation-*` 为 `excavation`。
   3. 其他分支（含 `t/*` 和 detached HEAD）按 Git 历史：`git merge-base HEAD excavation` 是 `main` 或 `origin/main` 的祖先时为 `public`，否则为 `excavation`。判定不了时，`t/*` 回退为 `public`，其余为 `unknown`。
 - 插件在 `OnInitializeMelon` 一开始打印横幅：
 
@@ -192,7 +192,7 @@ gh issue list -R Venompool888/nrfw-second-crucible-unlock --state all --limit 10
 
   把涉及插件的版本改为 `<主干版本>-combo.YYYYMMDD-n` 并提交，提交标题写成员工单号。跑第 1、2 层，再 `-Source combo/public-20261203-1` 安装。
 - 合测包分支只用于试玩，**永不合入主干**。试玩通过后，各成员工单分别走第 5 节合入。
-- 注意：截至本文，`Directory.Build.props` 和安装脚本按分支名把 `combo/*` 一律判为 public。工具识别 `combo/excavation-*` 之前（另开 tooling 工单），挖掘线高风险工单逐个装单工单测试版，不建挖掘线合测包。
+- 合测包分支名必须带线：公开线 `combo/public-YYYYMMDD-n`，挖掘线 `combo/excavation-YYYYMMDD-n`；`Directory.Build.props` 与安装脚本按此判定线，挖掘线合测包的工单清单以 `excavation` 为基线计算。
 
 ### 4.4 槽被占用
 
