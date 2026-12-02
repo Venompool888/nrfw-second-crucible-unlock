@@ -34,7 +34,7 @@ internal static class Program
             for (int i = 0; i < repairs.Length; ++i)
             {
                 var (p, r) = repairs[i];
-                Actions[i] = new ActionData
+                Actions[i] = new MeleeAttackData
                 {
                     Guid = new AssetGuid { Value = r.ClonedActionGuid },
                     Path = p.Path("action/" + r.RepairIndex)
@@ -48,7 +48,12 @@ internal static class Program
 
     public static void Main()
     {
-        // 1. Happy path registration & idempotency
+        // 1. Abstract ScriptableObject guard & happy path registration & idempotency
+        Check(typeof(AssetBase).IsAbstract && typeof(CommonActionDataAsset).IsAbstract &&
+            typeof(ActionDataAsset).IsAbstract && typeof(MeleeAttackDataBaseAsset).IsAbstract,
+            "fake ActionDataAsset hierarchy mirrors real IL2CPP abstract flags");
+        Check(ScriptableObject.CreateInstance<ActionDataAsset>() == null,
+            "ScriptableObject.CreateInstance rejects abstract ActionDataAsset (mirrors Unity)");
         var f = new Fixture();
         int created = ActionData.Created;
         Check(f.Actions.Length == 5, "embedded catalog has five repaired staff spell actions");
@@ -58,6 +63,7 @@ internal static class Program
         {
             var data = f.Actions[i];
             var wrapper = (ActionDataAsset)f.Ctx.m_loadedWrappers[data.Guid];
+            Check(wrapper is MeleeAttackDataAsset, "staff spell wrapper is concrete MeleeAttackDataAsset: " + i);
             Check(wrapper != null && wrapper.AssetGuid.Value == data.Guid.Value && wrapper.name == data.Path && wrapper.hideFlags == HideFlags.DontSave,
                 "wrapper metadata matches canonical action: " + i);
             Check(f.Ctx.FindAsset(data.Guid).Pointer == data.Pointer && wrapper.AssetObject.Pointer == data.Pointer,
@@ -71,10 +77,19 @@ internal static class Program
         f.Actions = (ActionData[])f.Actions.Clone();
         Check(f.Ensure(), "cloned array with identical pointers accepted");
 
+        // 1b. Concrete wrapper dispatch for RangedAttackData and AnimatedActionData
+        var mixed = new Fixture();
+        mixed.Actions[1] = new RangedAttackData { Guid = mixed.Actions[1].Guid, Path = mixed.Actions[1].Path };
+        mixed.Actions[2] = new AnimatedActionData { Guid = mixed.Actions[2].Guid, Path = mixed.Actions[2].Path };
+        Check(mixed.Ensure(), "mixed concrete ActionData subclasses register cleanly");
+        Check(mixed.Ctx.m_loadedWrappers[mixed.Actions[0].Guid] is MeleeAttackDataAsset, "MeleeAttackData -> MeleeAttackDataAsset");
+        Check(mixed.Ctx.m_loadedWrappers[mixed.Actions[1].Guid] is RangedAttackDataAsset, "RangedAttackData -> RangedAttackDataAsset");
+        Check(mixed.Ctx.m_loadedWrappers[mixed.Actions[2].Guid] is AnimatedActionDataAsset, "AnimatedActionData -> AnimatedActionDataAsset");
+
         // 2. Failure & atomic rollback cases
         foreach (string failure in new[]
         {
-            "null", "length", "missing", "guid", "path", "pointer", "duplicatePointer", "profileIndex", "repairIndex",
+            "null", "length", "missing", "unsupportedActionType", "guid", "path", "pointer", "duplicatePointer", "profileIndex", "repairIndex",
             "assetCollision", "wrapperCollision", "pendingCollision", "listGuid", "listPath",
             "dictionaryPostAdd", "wrapperPostAdd", "listPostAdd", "globalResolve"
         })
@@ -87,17 +102,20 @@ internal static class Program
                 case "null": f.Actions = null; break;
                 case "length": f.Actions = new ActionData[2]; break;
                 case "missing": f.Actions[0] = null; break;
+                case "unsupportedActionType":
+                    f.Actions[2] = new UnsupportedActionData { Guid = f.Actions[2].Guid, Path = f.Actions[2].Path };
+                    break;
                 case "guid": f.Actions[0].Guid = new AssetGuid { Value = 9 }; break;
                 case "path": f.Actions[0].Path = "foreign"; break;
                 case "pointer": f.Actions[0].Pointer = IntPtr.Zero; break;
                 case "duplicatePointer": f.Actions[1].Pointer = f.Actions[0].Pointer; break;
                 case "profileIndex": f.StaffProfile.Index = 99; break;
                 case "repairIndex": f.StaffProfile.ActionRepairs[0].RepairIndex = 99; break;
-                case "assetCollision": f.Ctx.m_assetByGuid.Add(guid, new ActionData()); break;
-                case "wrapperCollision": f.Ctx.m_loadedWrappers.Add(guid, new ActionDataAsset()); break;
+                case "assetCollision": f.Ctx.m_assetByGuid.Add(guid, new MeleeAttackData()); break;
+                case "wrapperCollision": f.Ctx.m_loadedWrappers.Add(guid, new MeleeAttackDataAsset()); break;
                 case "pendingCollision": f.Ctx.m_wrappersBeingLoaded.Add(guid, new object()); break;
-                case "listGuid": f.Ctx.m_allAssets.Add(new ActionData { Guid = guid, Path = "foreign" }); break;
-                case "listPath": f.Ctx.m_allAssets.Add(new ActionData { Guid = new AssetGuid { Value = 8 }, Path = f.Actions[0].Path }); break;
+                case "listGuid": f.Ctx.m_allAssets.Add(new MeleeAttackData { Guid = guid, Path = "foreign" }); break;
+                case "listPath": f.Ctx.m_allAssets.Add(new MeleeAttackData { Guid = new AssetGuid { Value = 8 }, Path = f.Actions[0].Path }); break;
                 case "dictionaryPostAdd": f.Ctx.m_assetByGuid.FailAfterAdd = 2; break;
                 case "wrapperPostAdd": f.Ctx.m_loadedWrappers.FailAfterAdd = 2; break;
                 case "listPostAdd": f.Ctx.m_allAssets.FailAfterAdd = 2; break;
@@ -108,6 +126,8 @@ internal static class Program
                 Check(f.Ctx.m_assetByGuid.Count + f.Ctx.m_loadedWrappers.Count + f.Ctx.m_allAssets.Count == 1, "foreign item preserved: " + failure);
             else
                 f.Empty("no partial registrations after rollback: " + failure);
+            if (failure == "unsupportedActionType")
+                Check(UnityEngine.Object.Destroyed >= destroyedBefore + 2, "unsupported type failure rolls back earlier created wrappers");
             if (failure == "dictionaryPostAdd" || failure == "wrapperPostAdd" || failure == "listPostAdd" || failure == "globalResolve")
                 Check(UnityEngine.Object.Destroyed >= destroyedBefore + 5, "rollback destroys all created ActionDataAsset wrappers: " + failure);
         }
@@ -120,7 +140,7 @@ internal static class Program
             var wrapper = (ActionDataAsset)f.Ctx.m_loadedWrappers[f.Actions[0].Guid];
             switch (mutation)
             {
-                case "canonical": f.Actions[0] = new ActionData { Guid = f.Actions[0].Guid, Path = f.Actions[0].Path }; break;
+                case "canonical": f.Actions[0] = new MeleeAttackData { Guid = f.Actions[0].Guid, Path = f.Actions[0].Path }; break;
                 case "wrapperGuid": wrapper.AssetGuid = new AssetGuid { Value = 123 }; break;
                 case "globalResolve": AssetBase.Resolve = _ => null; break;
                 case "assets": f.Ctx.m_assetByGuid = new FakeDictionary<AssetGuid, AssetObject>(); break;
@@ -145,7 +165,7 @@ internal static class Program
         Check(EnemyRestorationActionViewBridge.TryResolve(owner, action0, f.Catalog) == null && TrialRepairLog.Logs.Count == 0,
             "non-owning profile returns null without logging miss");
         EnemyRestorationOwnerScope.ResolvedProfile = f.StaffProfile;
-        Check(EnemyRestorationActionViewBridge.TryResolve(owner, new ActionData { Guid = new AssetGuid { Value = repair0.SourceActionGuid } }, f.Catalog) == null && TrialRepairLog.Logs.Count == 0,
+        Check(EnemyRestorationActionViewBridge.TryResolve(owner, new MeleeAttackData { Guid = new AssetGuid { Value = repair0.SourceActionGuid } }, f.Catalog) == null && TrialRepairLog.Logs.Count == 0,
             "positive static GUID ignored by bridge");
         Check(EnemyRestorationActionViewBridge.TryResolve(owner, action0, f.Catalog) == null,
             "missing source ActionView in m_actionViewMap returns null");

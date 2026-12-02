@@ -56,7 +56,14 @@ namespace UnityEngine
     public class ScriptableObject : Object
     {
         public static int Created;
-        public static T CreateInstance<T>() where T : ScriptableObject, new() { ++Created; return new T(); }
+        // Mirrors real Unity runtime behavior: instantiating an abstract ScriptableObject
+        // subclass (such as Il2Cpp.ActionDataAsset in global-metadata.dat) returns null.
+        public static T CreateInstance<T>() where T : ScriptableObject
+        {
+            if (typeof(T).IsAbstract) return null;
+            ++Created;
+            return (T)Activator.CreateInstance(typeof(T));
+        }
     }
 }
 
@@ -72,23 +79,34 @@ namespace Il2CppQuantum
         public AssetGuid Guid { get => guid; set { guid = value; ++Writes; } }
         public string Path { get => path; set { path = value; ++Writes; } }
     }
-    public class ActionData : AssetObject
+    public abstract class ActionData : AssetObject
     {
         public static int Created;
-        public ActionData() { ++Created; }
+        protected ActionData() { ++Created; }
     }
+    public abstract class MeleeAttackDataBase : ActionData { }
+    public class MeleeAttackData : MeleeAttackDataBase { }
+    public class RangedAttackData : ActionData { }
+    public class AnimatedActionData : ActionData { }
+    public class UnsupportedActionData : ActionData { }
 }
 
 namespace Il2Cpp
 {
-    public class AssetBase : UnityEngine.ScriptableObject
+    public abstract class AssetBase : UnityEngine.ScriptableObject
     {
         public AssetGuid AssetGuid;
         public static Func<AssetGuid, AssetObject> Resolve;
         public AssetObject AssetObject => Resolve(AssetGuid);
     }
-    public class CommonActionDataAsset : AssetBase { }
-    public class ActionDataAsset : CommonActionDataAsset { }
+    public abstract class CommonActionDataAsset : AssetBase { }
+    public abstract class ActionDataAsset : CommonActionDataAsset { }
+    public abstract class MeleeAttackDataBaseAsset : ActionDataAsset { }
+    public class MeleeAttackDataAsset : MeleeAttackDataBaseAsset { }
+    public class RangedAttackDataAsset : ActionDataAsset { }
+    public abstract class AnimatedActionDataCommonAsset : ActionDataAsset { }
+    public abstract class AnimatedActionDataBaseAsset : AnimatedActionDataCommonAsset { }
+    public class AnimatedActionDataAsset : AnimatedActionDataBaseAsset { }
     public class RuntimeAssetResolutionContext : FakeNative
     {
         public FakeDictionary<AssetGuid, AssetObject> m_assetByGuid = new FakeDictionary<AssetGuid, AssetObject>();

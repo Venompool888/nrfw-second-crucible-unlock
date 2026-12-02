@@ -7,8 +7,9 @@ using UnityEngine;
 namespace CrucibleUnlock
 {
     // Main-thread bridge for canonical cloned ActionData simulation assets.
-    // Registers cloned dynamic ActionData instances and lightweight ActionDataAsset
-    // wrappers in RuntimeAssetResolutionContext so EntityView.UpdateActionViewActionComponent
+    // Registers cloned dynamic ActionData instances and concrete ActionDataAsset
+    // wrappers (e.g. MeleeAttackDataAsset; ActionDataAsset itself is abstract in
+    // IL2CPP) in RuntimeAssetResolutionContext so EntityView.UpdateActionViewActionComponent
     // and EntityView.OnActionChanged resolve them without Addressables misses or error floods.
     internal static class EnemyRestorationActionViews
     {
@@ -106,7 +107,7 @@ namespace CrucibleUnlock
                 for (int i = 0; i < expected.Count; ++i)
                 {
                     var entry = expected[i];
-                    entry.Wrapper = ScriptableObject.CreateInstance<ActionDataAsset>();
+                    entry.Wrapper = CreateWrapper(entry.Data, entry.Path);
                     if (entry.Wrapper == null)
                         throw new InvalidOperationException("Cannot create enemy repaired action wrapper: " + entry.Path);
                     entry.Wrapper.name = entry.Path;
@@ -150,6 +151,22 @@ namespace CrucibleUnlock
         // and EnemyRestorationWeaponViews) to prevent retired native pointer reuse and keep
         // repeated Ensure calls on the same resolver idempotent without native teardown reads.
         public static void StopWithoutUnityReads() { }
+
+        private static ActionDataAsset CreateWrapper(ActionData data, string path)
+        {
+            // ActionDataAsset, CommonActionDataAsset, MeleeAttackDataBaseAsset, and
+            // AnimatedActionDataBaseAsset are abstract in IL2CPP global-metadata.dat
+            // (even though Il2CppInterop strips the abstract flag on managed proxies).
+            // Unity's ScriptableObject.CreateInstance rejects abstract classes and returns null.
+            if (data.TryCast<MeleeAttackData>() != null)
+                return ScriptableObject.CreateInstance<MeleeAttackDataAsset>();
+            if (data.TryCast<RangedAttackData>() != null)
+                return ScriptableObject.CreateInstance<RangedAttackDataAsset>();
+            if (data.TryCast<AnimatedActionData>() != null)
+                return ScriptableObject.CreateInstance<AnimatedActionDataAsset>();
+            throw new InvalidOperationException("Unsupported enemy repaired action type for concrete ActionDataAsset wrapper (" +
+                data.GetType().Name + "): " + path);
+        }
 
         private static void RequireCaches(RuntimeAssetResolutionContext ctx)
         {
