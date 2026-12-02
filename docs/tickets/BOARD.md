@@ -1,9 +1,9 @@
 # 工单看板：GitHub 实时视图
 
 <!-- nrfw:github-board public -->
-<!-- nrfw:legacy-board 535c45adca75577ad7fbfe0d1eeeda803f6688ca -->
+<!-- nrfw:legacy-board 6d96d958290eae890a6c18b382dccd4240d80b18 -->
 
-本页是 public 与 tooling 的实时工单入口。GitHub 的归属线、唯一阶段标签与 open/closed 状态是当前阶段来源。 阶段标签冲突不在各阶段视图显示，请到[待核对](#待核对与历史补标)查看。工单文件保留决定与证据；[切换前的手工看板](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/535c45adca75577ad7fbfe0d1eeeda803f6688ca/docs/tickets/BOARD.md)只供追溯。
+本页是 public 与 tooling 的实时工单入口。GitHub 的归属线、唯一阶段标签与 open/closed 状态是当前阶段来源。 阶段标签冲突不在各阶段视图显示，请到[待核对](#待核对与历史补标)查看。工单文件保留决定与证据；[切换前的手工看板](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/6d96d958290eae890a6c18b382dccd4240d80b18/docs/tickets/BOARD.md)只供追溯。
 
 ## 本线总览
 
