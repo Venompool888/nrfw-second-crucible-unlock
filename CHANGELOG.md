@@ -1,5 +1,11 @@
 # Version history
 
+## Necromancy 0.27.0 — 2026-12-02
+
+- T-076: Raised minions now emerge from underground instead of popping in out of thin air. A view-only `OnLateUpdate` offset reverses the Crucible entry descent curve (fast rise from `-depth` easing smoothly to `0`, default `1.2s`, dynamic depth from renderer bounds clamped to `1.8..4.2m`, fallback `2.4m`) while simulation pauses minion AI via `FindEntranceAi` (`AiControllerComponent.IsDisabled`) and sets `DamageResolverComponent.IgnoreDamage` for the fixed simulation duration (`DurationRaw`) so co-op clients stay deterministic.
+- T-076: Clones `enterCrucibleMelt` decals, mist/mud/flesh particles and Wwise audio with timeline/animator components stripped and materials privatized, defaulting to a spectral purple-blue tint (`ghost`; configurable `ghost` / `original` / `off`). Skips minions with a dedicated Boss entrance (foot Echo Knight) and never re-triggers on minion teleports. New `NRFWNecromancy` preferences: `minion_rise_enabled`, `minion_rise_duration_seconds` (`0.3..4.0`), `minion_rise_pause_ai`, `minion_rise_vfx`.
+- T-076: `NecromancyBossRuneTests` 168/168; `NecromancyLookTests` 115/115; `NecromancyHookAudit` passes with 35 hooks unchanged and zero unstripping stubs. Play-tested on `0.26.6-t076.1` (`66f9be2`): paired `rise sim`/`rise visual` cycles (`vfx=ghost sound=True`), Echo Knight `rise SKIP reason=boss-entrance`, no teleport re-triggers, zero `rise` errors.
+
 ## Crucible Unlock 0.11.5 — 2026-12-02
 
 - T-070: A small corner label shows which build is running: `NRFW 公开版 <version> · <commit>` (plus `· dirty` / `· 测试版`; red with `[混装]` when excavation-line plugins are mixed in). Turn it off with `show_version_label` in MelonPreferences. Logs `[version-label] enabled|shown`. No gameplay change. Not play-tested yet.
