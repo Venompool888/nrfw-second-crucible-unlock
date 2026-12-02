@@ -56,9 +56,17 @@ namespace TownEconomy
     );
 
     // Pure managed catalog, validation, and policy rules. Zero IL2CPP/Unity dependencies so unit tests compile it standalone.
+    internal sealed class RingDefinitions
+    {
+        private readonly Dictionary<long, long[]> _rows = new();
+        internal void Clear() => _rows.Clear();
+        internal void Add(long guid, List<long> validated) => _rows.Add(guid, validated.ToArray());
+        internal bool TryGet(long guid, out long[] validated) => _rows.TryGetValue(guid, out validated);
+    }
+
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.0-t088.1";
+        internal const string Version = "0.1.0-t074.3";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedMetadataSize = 31206504L;
@@ -270,8 +278,12 @@ namespace TownEconomy
             new("spawnExplosionOnRuneAttack",              4432353918048495307L, 1852964186761455341L, 0, 0, 16, 19661L),
         };
 
+        internal static bool CompleteDeathDefiance(List<long> accepted) => accepted.Contains(ResurrectionEnchant) && accepted.Contains(2109608512654201310L);
+        internal const long ResurrectionEnchant = 1661531910291572730L;
+        internal const long ResurrectionModifier = 4351266093128517520L;
+
         // ---- Module B2: 8 vanilla real-GUID high-tier rings / medallions with Golden (Type=3) QDB enchantments ----
-        // Every enchantment below is verified Type=3 (Golden), absent from StrippedAssetGuidsSet, non-empty ModifierData,
+        // Except for ResurrectionEnchant, these are shipped Type=3 (Golden), absent from StrippedAssetGuidsSet, non-empty ModifierData,
         // and disjoint from UnreferencedEnchantSpecs so Module B1 never demotes its Type from 3 to 1.
         internal static readonly UnreleasedRingSpec[] UnreleasedRingSpecs =
         {
@@ -283,9 +295,8 @@ namespace TownEconomy
             }),
             new("deathDefianceRing", 2048977294794254632L, 37, 500, 3, new[]
             {
-                2144056827446874320L, // damageScalesWithMissingHealth (Golden)
+                ResurrectionEnchant,  // unreferenced event enchant; normalized to Gold/Ring before validation
                 2109608512654201310L, // healingIncreased (Golden, Ring)
-                1197761804335634687L, // maxHealthIncreased (Golden)
             }),
             new("chloranthyRing", 4030552121549453804L, 49, 550, 3, new[]
             {

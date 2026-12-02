@@ -27,6 +27,8 @@ namespace Nrfw
 
         internal static bool IsKey(int key) => key >= 0 && key < KeyCount;
 
+        internal static bool SameMap(IntPtr previous, IntPtr current) => previous != IntPtr.Zero && previous == current;
+
         internal static int MaxLengthFor(int key) => key == SpecialsKey ? MaxSpecials : MaxActionsPerKey;
 
         // The proxy-independent ABI the manual set_Item call relies on: an 8-byte struct whose only field sits right

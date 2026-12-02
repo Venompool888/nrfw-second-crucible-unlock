@@ -226,8 +226,7 @@ namespace Nrfw
             }
             catch (Exception e)
             {
-                log?.Invoke("ERROR[selection-guard] " + label + " still invalid after restore: " + e.Message + " -> clearing the map");
-                try { map.Clear(); } catch (Exception clearError) { log?.Invoke("ERROR[selection-guard] " + label + " Clear failed: " + clearError.Message); }
+                log?.Invoke("ERROR[selection-guard] " + label + " still invalid after restore: " + e.Message + "; untouched keys preserved");
                 return false;
             }
         }

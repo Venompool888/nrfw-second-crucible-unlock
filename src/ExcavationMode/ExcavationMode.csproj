@@ -2,8 +2,8 @@
   <PropertyGroup>
     <AssemblyName>NRFWExcavationMode</AssemblyName>
     <RootNamespace>ExcavationMode</RootNamespace>
-    <Version>0.1.0-t074.1</Version>
-    <InformationalVersion>0.1.0-t074.1</InformationalVersion>
+    <Version>0.1.0-t074.3</Version>
+    <InformationalVersion>0.1.0-t074.3</InformationalVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
   </PropertyGroup>
@@ -18,6 +18,8 @@
     <Reference Include="0Harmony"><HintPath>$(VendorRefsDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>$(VendorRefsDir)/MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime"><HintPath>$(VendorGeneratedDir)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Engine"><HintPath>$(VendorGeneratedDir)/Il2CppQuantum.Engine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Deterministic"><HintPath>$(VendorGeneratedDir)/Il2CppQuantum.Deterministic.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cppmscorlib"><HintPath>$(VendorGeneratedDir)/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__forsaken"><HintPath>$(VendorGeneratedDir)/Il2Cpp__forsaken.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonCore"><HintPath>$(VendorGeneratedDir)/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
