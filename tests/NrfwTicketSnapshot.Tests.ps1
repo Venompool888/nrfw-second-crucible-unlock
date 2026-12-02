@@ -74,10 +74,18 @@ function git {
         ('b'*40)+"`tMerge branch 't/T-002-fixture' into excavation"
         ('c'*40)+"`tUnrelated change mentioning T-001"
         ('d'*40)+"`tMerge branch 't/T-001-wrong-target' into main"
+    } elseif ($command -match ' log .* fixture-history$') {
+        ('a'*40)+"`tMerge pull request #1 from fixture/x/T-101-needs-T-103"
+        ('b'*40)+"`tT-101, T-102: fix mentions T-103"
+        ('c'*40)+"`tMerge unrelated change (depends on T-104)"
+        ('d'*40)+"`tMerge branch 't/T-105-needs-T-106' into excavation"
     }
 }
 $evidence=@(Get-NrfwDirectTicketMerges -RepositoryDirectory 'fixture-only')
 Assert-Snapshot ($evidence.Count -eq 1 -and $evidence[0].line -eq 'excavation' -and $evidence[0].id -eq 'T-002') 'Direct evidence must require exact target merge subject.'
+$history = Get-NrfwTicketMergeHistory 'fixture-only' 'fixture-history'
+Assert-Snapshot (($history.Keys | Sort-Object) -join ',' -ceq 'T-101,T-102,T-105') 'History must ignore incidental ticket mentions in subjects and branch slugs.'
+Assert-Snapshot ($history['T-101'].Count -eq 2 -and ('b'*40) -in $history['T-102'] -and ('d'*40) -in $history['T-105']) 'History must preserve PR, shared, and direct delivery identities.'
 $empty = @(ConvertTo-NrfwTicketSnapshots -Issues @() -PullRequests @())
 Assert-Snapshot ($empty.Count -eq 2 -and @($empty[0].tickets).Count -eq 0) 'Successful empty results must remain empty.'
 
@@ -92,6 +100,9 @@ function gh {
     if ($global:nrfwSnapshotTestMode -eq 'malformed') { return '{"message":"bad"}' }
     if ($global:nrfwSnapshotTestMode -eq 'empty' -or $Endpoint -notmatch 'issues\?state=all.*page=1$') { return '[]' }
     $page = @(1..100 | ForEach-Object { New-TestIssue $_ ('T-{0:000}' -f $_) 'public' })
+    foreach ($name in 'area:workflow','P0','P3','P4','bug','feature','task','enhancement','待决定','unlisted example') {
+        $page[0].labels += [pscustomobject]@{name=$name}
+    }
     return (ConvertTo-Json -InputObject $page -Depth 6 -Compress)
 }
 $root = Join-Path $PSScriptRoot ('.snapshot-test-' + [guid]::NewGuid().ToString('N'))
@@ -180,11 +191,15 @@ try {
         Assert-Snapshot ($local.source -eq 'cache' -and $local.tickets[0].title -eq 'T-001 test') 'Local refresh keeps the title.'
         $seed = Get-NrfwTicketSnapshot -Line public -SnapshotDirectory $fixtureSeeds
         Assert-Snapshot ($seed.tickets.Count -eq 100 -and -not ($seed.tickets | Where-Object { $_.PSObject.Properties['title'] })) 'Seed refresh must write no title fields.'
+        Assert-Snapshot ('custom-label' -in $local.tickets[0].labels -and 'unlisted example' -in $local.tickets[0].labels) 'Local cache may still retain unlisted labels.'
+        $allowedLabels = 'line:public','待试玩验证','area:workflow','P0','P3','bug','feature','task','enhancement','待决定'
+        Assert-Snapshot (-not (Compare-Object $allowedLabels $seed.tickets[0].labels)) 'Seed refresh must keep exactly the allowed labels.'
     } finally { $env:LOCALAPPDATA = $oldLocalData }
     foreach ($line in 'public', 'excavation') {
         $seedFile = Join-Path $PSScriptRoot "../tools/ticket-snapshots/$line.json"
         $bundled = Get-Content -LiteralPath $seedFile -Raw -Encoding UTF8 | ConvertFrom-Json
         Assert-Snapshot (-not ($bundled.tickets | Where-Object { $_.PSObject.Properties['title'] })) "Checked-in $line seed still stores titles."
+        Assert-Snapshot (-not ($bundled.tickets.labels | Where-Object { $_ -cnotmatch '^(?:(?:line|area):.+|P[0-3]|bug|feature|task|enhancement|待审批|待做|进行中|待合入|待试玩验证|已验证|搁置|待核对|待决定)$' })) "Checked-in $line seed stores unlisted labels."
     }
     Write-Output "PASS: $script:passed ticket snapshot assertions."
 } finally {

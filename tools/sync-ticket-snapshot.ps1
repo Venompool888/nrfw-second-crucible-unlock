@@ -75,7 +75,7 @@ try {
             }
         }
     )
-    $snapshots = @(ConvertTo-NrfwTicketSnapshots -Issues $issues -PullRequests $prs -DirectMerges $directMerges -KnownSnapshots $knownSnapshots -OmitTitle:$writingSeed)
+    $snapshots = @(ConvertTo-NrfwTicketSnapshots -Issues $issues -PullRequests $prs -DirectMerges $directMerges -KnownSnapshots $knownSnapshots -ForSeed:$writingSeed)
     $selected = @($snapshots | Where-Object { $Line -eq 'all' -or $_.line -eq $Line })
     foreach ($snapshot in $selected) {
         $target = Join-Path $SnapshotDirectory ($snapshot.line + '.json')

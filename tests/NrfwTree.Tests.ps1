@@ -380,12 +380,13 @@ try {
     $before = Commit 'Switch to GitHub board'
     $delivery = Commit 'T-130: squashed delivery'
     Ticket 'T-131' 'T-132'
+    Ticket 'T-133' 'T-134'
     $preMerge = Commit 'T-131: needs T-132'
     G @('switch', '-qc', 't/T-132-deleted') | Out-Null
     Put "$repo/dependency.txt" 'fixture'
     $null = Commit 'T-132: dependency work'
     G @('switch', '-q', 'main') | Out-Null
-    G @('merge', '-q', '--no-ff', '-m', 'Merge T-132', 't/T-132-deleted') | Out-Null
+    G @('merge', '-q', '--no-ff', '-m', 'Merge pull request #132 from fixture/t/T-132-needs-T-134', 't/T-132-deleted') | Out-Null
     G @('branch', '-d', 't/T-132-deleted') | Out-Null
     $postMerge = @(G @('rev-parse', 'HEAD'))[0]
     Put "$repo/docs/tickets/BOARD.md" $board
@@ -406,6 +407,8 @@ try {
         Assert ($later['T-108'].category -eq 'shelved' -and -not $dependency[0].satisfied) 'withdrawn delivery stays shelved even when its original merge is reachable'
         $post = @(Get-NrfwDependencyChecks $repo $postMerge @{} @('T-131') $postMerge)
         Assert ($post[0].satisfied -and $post[0].how -eq 'trunk-merged') 'same-line merge satisfies a dependency absent from the snapshot after its branch is deleted'
+        $incidental = @(Get-NrfwDependencyChecks $repo $postMerge @{} @('T-133') $postMerge)
+        Assert (-not $incidental[0].satisfied -and $incidental[0].how -eq 'missing') 'a ticket mentioned in a PR branch slug cannot satisfy a dependency'
         $pre = @(Get-NrfwDependencyChecks $repo $postMerge @{} @('T-131') $preMerge)
         Assert (-not $pre[0].satisfied -and $pre[0].how -eq 'not-synced') 'deleted dependency branch still requires synchronizing past its merge'
         $cachePath = "$env:LOCALAPPDATA/NRFW/ticket-snapshots/public.json"

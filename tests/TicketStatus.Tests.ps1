@@ -32,9 +32,29 @@ try {
     }
     foreach($code in @('line-count','stage-count','verified-open','pr-base')){if($code -notin $result.findings.code){throw "Missing check: $code"}}
     $board = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../docs/tickets/BOARD.md') -Encoding UTF8
-    $verifiedLink = [uri]::UnescapeDataString(($board | Where-Object { $_ -match '^\| 已验证 \|' }))
-    foreach ($stage in '待审批','待做','进行中','待合入','待试玩验证','搁置','待核对') {
-        if (-not $verifiedLink.Contains(('-label:"{0}"' -f $stage))) { throw "Verified board filter does not exclude conflicting stage: $stage" }
+    $stages = '待审批','待做','进行中','待合入','待试玩验证','已验证','搁置','待核对'
+    foreach ($stage in $stages[0..6]) {
+        $row = $board | Where-Object { $_ -match "^\| $stage \|" }
+        $links = [regex]::Matches($row, '\?q=([^)]*)\)')
+        $expectedCount = if ($stage -eq '待试玩验证') { 2 } else { 1 }
+        if ($links.Count -ne $expectedCount) { throw "Missing board filter for $stage" }
+        foreach ($link in $links) {
+            $query = [uri]::UnescapeDataString($link.Groups[1].Value)
+            foreach ($other in $stages) {
+                $qualifier = if ($other -eq $stage) { ' label:"{0}"' -f $other } else { ' -label:"{0}"' -f $other }
+                if (-not $query.Contains($qualifier)) { throw "Board filter for $stage is missing $qualifier" }
+            }
+            if ($query.Contains('-label:"待决定"')) { throw 'Auxiliary label must not count as a stage conflict.' }
+        }
+    }
+    for ($i = 0; $i -lt $stages.Count - 1; $i++) {
+        $stage = $stages[$i]
+        $row = $board | Where-Object { $_ -match ('^  - \[{0}与其他阶段冲突\]' -f $stage) }
+        $query = [uri]::UnescapeDataString([regex]::Match($row, '\?q=([^)]*)\)').Groups[1].Value)
+        $others = ($stages[($i + 1)..7] | ForEach-Object { 'label:"{0}"' -f $_ }) -join ' OR '
+        if (-not $query.EndsWith((' label:"{0}" AND ({1})' -f $stage, $others)) -or $query -match 'is:(open|closed)') {
+            throw "Reconciliation must find conflicts with $stage in both open and closed tickets."
+        }
     }
     $ci = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../.github/workflows/ci.yml') -Raw
     if ($ci -notmatch '(?m)^permissions:\r?\n  contents: read\r?$') { throw 'CI should grant only read access to contents by default.' }
@@ -42,7 +62,7 @@ try {
     # The invalid fixture is expected to exit 1. GitHub's pwsh wrapper propagates
     # LASTEXITCODE after the script returns, so clear it only after all assertions pass.
     $global:LASTEXITCODE = 0
-    Write-Output 'PASS: 17 ticket metadata, board and CI assertions.'
+    Write-Output 'PASS: 96 ticket metadata, board and CI assertions.'
 } finally {
     $resolved=[IO.Path]::GetFullPath($testRoot)
     $allowed=[IO.Path]::GetFullPath($PSScriptRoot).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar

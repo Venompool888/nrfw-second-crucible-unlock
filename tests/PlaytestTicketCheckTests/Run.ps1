@@ -159,10 +159,11 @@ try {
     Add-Content 'src/TestMod/TestMod.cs' '// Fixture second delivery'
     RunFixtureGit @('commit', '-qam', 'T-123: second delivery')
     RunFixtureGit @('checkout', '-q', 'excavation')
-    RunFixtureGit @('merge', '--no-ff', '-qm', 'Merge T-123: second delivery', 'x/T-123-second')
+    RunFixtureGit @('merge', '--no-ff', '-qm', 'T-123, T-126: second delivery depends on T-068', 'x/T-123-second')
     $second = RunFixtureGit @('rev-parse', '--short', 'HEAD')
     Check 'stale-snapshot-first-delivery-is-partial' ($load + ($banner -f $merged) + ($legacyBanner -f $merged) + $play) @('T-123 \[PARTIAL\]', '构建早于工单最终合入的那一轮')
     Check 'stale-snapshot-second-delivery-is-included' ($load + ($banner -f $second) + ($legacyBanner -f $merged) + $play) 'T-123 \[INCLUDED\]'
+    Check 'incidental-ticket-mention-is-not-a-delivery' ($load + ($banner -f $second) + ($legacyBanner -f $merged) + $play) 'T-068 \[UNKNOWN\]'
     $defaultRef = & ./tools/playtest-ticket-check.ps1 -Offline -Line excavation -SnapshotDirectory $snapDir -Log $snapshotLog | Out-String
     if ($defaultRef -notmatch 'T-123 \[PARTIAL\]') { throw "FAIL: default checker ref sees local trunk ahead of origin`n$defaultRef" }
     Write-Output 'PASS: default ref sees local trunk ahead of origin'

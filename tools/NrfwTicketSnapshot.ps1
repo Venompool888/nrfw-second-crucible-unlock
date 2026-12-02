@@ -91,7 +91,14 @@ function Get-NrfwTicketMergeHistory([string]$RepositoryDirectory, [string]$Ref) 
     $result = Invoke-NrfwSnapshotGit $RepositoryDirectory @('log', '--first-parent', '--merges', '--format=%H%x09%s', $Ref)
     foreach ($row in $result.Output) {
         $commit, $subject = $row -split "`t", 2
-        foreach ($id in ([regex]::Matches($subject, '\bT-\d{3,}\b').Value | Select-Object -Unique)) {
+        # Only attribute the merge to its source ticket branch or to explicit leading ticket IDs.
+        if ($subject -cmatch '^Merge pull request #\d+ from [^/\s]+/[tx]/(T-\d{3,})-\S+(?:\s|$)' -or
+            $subject -cmatch "^Merge branch '[tx]/(T-\d{3,})-[^']+' into (?:main|excavation)$") {
+            $ids = @($Matches[1])
+        } elseif ($subject -cmatch '^(T-\d{3,}(?:\s*,\s*T-\d{3,})*)\s*:') {
+            $ids = $Matches[1] -split '\s*,\s*' | Select-Object -Unique
+        } else { continue }
+        foreach ($id in $ids) {
             if (-not $history.ContainsKey($id)) { $history[$id] = [Collections.Generic.List[string]]::new() }
             $history[$id].Add($commit)
         }
@@ -145,7 +152,7 @@ function Read-NrfwTicketSnapshot([string]$Path, [string]$Line, [string]$Source) 
 function ConvertTo-NrfwTicketSnapshots {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Issues,
           [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$PullRequests,
-          [object[]]$DirectMerges=@(), [object[]]$KnownSnapshots=@(), [switch]$OmitTitle)
+          [object[]]$DirectMerges=@(), [object[]]$KnownSnapshots=@(), [switch]$ForSeed)
     $now = [DateTime]::UtcNow.ToString('o')
     foreach ($line in @('public','excavation')) {
         $base = if ($line -eq 'public') { 'main' } else { 'excavation' }
@@ -192,8 +199,11 @@ function ConvertTo-NrfwTicketSnapshots {
             if (-not $belongs -and $commits.Count -eq 0) { continue }
             # Never publish arbitrary labels or suspicious title content into local artifacts.
             $safeLabels = @($labels | Where-Object { $_ -match '^[\p{L}\p{N} :_./-]{1,80}$' -and $_ -notmatch '(?i)([A-Z]:[\\/]|\b7656119\d{10}\b)' })
+            if ($ForSeed) {
+                $safeLabels = @($safeLabels | Where-Object { $_ -cmatch '^(?:(?:line|area):.+|P[0-3]|bug|feature|task|enhancement|待审批|待做|进行中|待合入|待试玩验证|已验证|搁置|待核对|待决定)$' })
+            }
             $record = [ordered]@{id=$id;issue=[long]$issue.number;state=([string]$issue.state).ToLowerInvariant();labels=$safeLabels;commits=$commits}
-            if (-not $OmitTitle) {
+            if (-not $ForSeed) {
                 $title = [string]$issue.title
                 if ($title -match '(?i)([A-Z]:[\\/]|\\\\|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b7656119\d{10}\b)' -or $title -match '[\r\n\x00-\x1f]') { $title = $id }
                 $record.title = $title
