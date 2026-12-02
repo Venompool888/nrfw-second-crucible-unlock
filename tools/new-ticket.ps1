@@ -38,7 +38,12 @@ try {
     $link = & gh @arguments
     if ($LASTEXITCODE -or $link -notmatch '/issues/(\d+)$') { throw "Could not confirm gh issue create: $link" }
     $number = [int]$Matches[1]
-    $conflicts = @(Get-TicketNumbers | Where-Object { $_.ticket -eq $next -and $_.issue -ne $number })
-    if ($conflicts) { throw "$id 已创建：$link；与 issue #$($conflicts.issue -join ', #') 同号，请改号。" }
     Write-Output "$id $link"
+    try { $conflicts = @(Get-TicketNumbers | Where-Object { $_.ticket -eq $next -and $_.issue -ne $number }) }
+    catch {
+        Write-Warning "$id 已创建：$link；复查失败，请人工核对编号，不要重新建单。$($_.Exception.Message)"
+        $global:LASTEXITCODE = 0 # Creation succeeded; do not signal a retry to a calling script.
+        return
+    }
+    if ($conflicts) { throw "$id 已创建：$link；与 issue #$($conflicts.issue -join ', #') 同号，请改号。" }
 } finally { $lock.Dispose() } # Keep the lock file; the open handle owns the lock.

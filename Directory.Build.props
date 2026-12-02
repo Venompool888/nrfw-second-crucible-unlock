@@ -109,7 +109,7 @@
     <!-- Resolve the display version only for plugins. Keep Version numeric for the SDK's assembly/file versions. -->
     <PropertyGroup Condition="'$(NrfwGenerateVersion)' == 'true' and !$(Version.Contains('-'))">
       <_NrfwSuffix>-dev</_NrfwSuffix>
-      <_NrfwTicketPattern>^t/T-([0-9]{3})-.+$</_NrfwTicketPattern>
+      <_NrfwTicketPattern>^t/T-([0-9]{3,})-.+$</_NrfwTicketPattern>
       <_NrfwComboPattern>^combo/public-([0-9]{8}-[0-9]+)$</_NrfwComboPattern>
       <_NrfwTicket Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '$(_NrfwTicketPattern)'))">$([System.Text.RegularExpressions.Regex]::Replace('$(_NrfwCheckedOutBranch)', '$(_NrfwTicketPattern)', '$1'))</_NrfwTicket>
       <_NrfwSuffix Condition="$([System.String]::Equals('$(_NrfwCheckedOutBranch)', 'main'))"></_NrfwSuffix>

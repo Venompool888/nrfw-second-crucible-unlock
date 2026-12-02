@@ -11,26 +11,33 @@ function gh {
     if ($args[0] -eq 'api') {
         if ('--paginate' -notin $args -or -not ($args -match 'state=all')) { throw 'Incomplete issue list' }
         $calls.Add('list')
-        '{"number":90,"title":"T-008 linked to T-098"}'
+        '{"number":90,"title":"T-008 linked to T-999"}'
         if ($calls.Contains('create')) {
-            '{"number":123,"title":"T-099: New ticket"}'
-            if ($collision) { '{"number":124,"title":"T-099: Concurrent ticket"}' }
+            if ($scenario -eq 'offline') { $global:LASTEXITCODE = 1; return }
+            '{"number":123,"title":"T-1000: New ticket"}'
+            if ($scenario -eq 'collision') { '{"number":124,"title":"T-1000: Concurrent ticket"}' }
         }
     } elseif ($args[0] -eq 'issue' -and $args[1] -eq 'create') {
-        if ('T-099: New ticket' -notin $args -or 'line:tooling' -notin $args -or 'P1' -notin $args -or 'body.md' -notin $args) { throw "Bad creation arguments: $args" }
+        if ('T-1000: New ticket' -notin $args -or 'line:tooling' -notin $args -or 'P1' -notin $args -or 'body.md' -notin $args) { throw "Bad creation arguments: $args" }
         $calls.Add('create'); $url
     } else { throw "Unexpected gh invocation: $args" }
 }
 try {
-    foreach ($collision in $false,$true) {
+    foreach ($scenario in 'ok','collision','offline') {
         $calls = [Collections.Generic.List[string]]::new()
         try {
-            $out = & $script -Title 'New ticket' -Line tooling -Labels task,P1 -BodyFile body.md
-            if ($collision -or "$out" -notlike "*T-099*$url*") { throw 'Wrong new-ticket result' }
+            & $script -Title 'New ticket' -Line tooling -Labels task,P1 -BodyFile body.md 3>&1 | ForEach-Object {
+                if ($_ -ceq "T-1000 $url") { $calls.Add('published') }
+                elseif ($_ -is [System.Management.Automation.WarningRecord] -and "$_" -like "*$url*人工核对*") { $calls.Add('warning') }
+                else { throw "Unexpected result: $_" }
+            }
+            if ($scenario -eq 'collision') { throw 'Expected collision error' }
+            if ($LASTEXITCODE) { throw "Successful creation signalled a retry: $LASTEXITCODE" }
         } catch {
-            if (!$collision -or $_ -notlike '*T-099*改号*') { throw }
+            if ($scenario -ne 'collision' -or $_ -notlike '*T-1000*改号*') { throw }
         }
-        if (($calls -join '/') -ne 'list/create/list') { throw "Wrong sequence: $calls" }
+        $expected = if ($scenario -eq 'offline') { 'list/create/published/list/warning' } else { 'list/create/published/list' }
+        if (($calls -join '/') -ne $expected) { throw "Wrong sequence: $calls" }
         [IO.File]::OpenWrite($lockPath).Dispose()
     }
     'PASS: locked ticket allocation, creation, collision recheck and lock release (mock gh)'

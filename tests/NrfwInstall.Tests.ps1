@@ -184,7 +184,7 @@ try {
         Assert ((Get-NrfwManifest public 't/T-021-test' '' -AllowDirty).dirty) 'post-build change is recorded with -AllowDirty'
     }
 
-    Assert (((Get-NrfwTickets 'combo/t041-t062-t063' @('T-012: sample', 'T-041: duplicate')) -join ',') -eq 'T-012,T-041,T-062,T-063') 'legacy combo and commit titles'
+    Assert (((Get-NrfwTickets 'combo/t041-t062-t1063' @('T-1012: sample', 'T-041: duplicate')) -join ',') -eq 'T-041,T-062,T-1012,T-1063') 'legacy combo and commit titles'
     Assert (((Get-NrfwTickets 'combo/20261202-1' @('T-066: sample and T-021')) -join ',') -eq 'T-021,T-066') 'dated combo uses only commit titles'
     Assert (Test-NrfwGameRunning $public @([pscustomobject]@{ Path = "$public/bin/game.exe" })) 'process under target'
     Assert (Test-NrfwGameRunning $public @([pscustomobject]@{ Path = $null })) 'unknown process path blocks'

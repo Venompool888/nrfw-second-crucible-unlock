@@ -40,7 +40,14 @@ try {
     G update-ref -d refs/remotes/origin/main
     G branch -D main | Out-Null
     CheckVersion '1.2.3-dev' # no merge-base: do not invent a ticket revision
+    function ExpectWarning([scriptblock]$Action, $pattern) {
+        $warnings = @(& $Action 3>&1 | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        if (!($warnings -match $pattern)) { throw "Expected warning: $pattern" }
+    }
+    ExpectWarning { Assert-NrfwBoardUnchanged $dir } 'trunk'
     G branch main HEAD~1
+    G switch -qc t/T-1000-fixture
+    CheckVersion '1.2.3-t1000.1'
 
     function ExpectBlocked {
         try { Assert-NrfwBoardUnchanged $dir } catch {
@@ -62,6 +69,22 @@ try {
     G switch -qc x/T-002-fixture
     Assert-NrfwBoardUnchanged $dir # differs from main, not from excavation
     Add-Content $board 'excavation edit'; ExpectBlocked
-    Set-Content $board 'legacy table'; Assert-NrfwBoardUnchanged $dir
+    Set-Content $board 'legacy table'; ExpectBlocked
+    Remove-Item $board; ExpectBlocked
+    G restore $board
+    G switch --orphan unrelated 2>$null
+    G commit --allow-empty -qm unrelated
+    ExpectWarning { Assert-NrfwBoardUnchanged $dir } 'merge-base'
+    G switch -qc main-legacy main
+    Set-Content $board 'legacy table'; G commit -qam 'legacy trunk'
+    G branch -f main HEAD
+    G switch -qc t/T-003-legacy
+    Set-Content $board '<!-- nrfw:github-board public -->'; Assert-NrfwBoardUnchanged $dir
+    if ($env:OS -eq 'Windows_NT') {
+        $env:PATH = $env:SystemRoot
+        ExpectWarning { Set-NrfwVerifyPath $Dotnet } 'git'
+        ExpectWarning { Assert-NrfwBoardUnchanged $dir } 'git'
+        CheckVersion '1.2.3-dev'
+    }
     'PASS: branch versions, legacy version and line-specific board guard'
 } finally { $env:PATH = $originalPath; Pop-Location; Remove-Item $dir -Recurse -Force }
