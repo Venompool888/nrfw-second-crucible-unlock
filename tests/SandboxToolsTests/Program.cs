@@ -25,7 +25,7 @@ namespace SandboxToolsTests
 
         private static int Main()
         {
-            Check(SandboxToolsPolicy.Version == "0.1.0-t094.2", "preflight ticket version");
+            Check(SandboxToolsPolicy.Version == "0.1.0-combo.20261203-1", "preflight ticket version");
             Check(!Preflight.Policy.RuntimeTarget(true, false), "resolvable asset without storage cannot spawn");
             Check(!Preflight.Policy.RuntimeTarget(false, true), "orphaned storage entry cannot spawn");
             Check(Preflight.Policy.RuntimeTarget(true, true), "resolved and registered target can spawn");
@@ -36,7 +36,7 @@ namespace SandboxToolsTests
                 "missing public staff prototype preserves field and GUID");
             Check(Preflight.Policy.TargetFailure(7, true, "ProjectileData", (_, _) => throw new InvalidOperationException()) ==
                 "ProjectileData target=7 preflight read failed: InvalidOperationException", "read failure refuses and preserves target");
-            Check(SandboxToolsPolicy.Version == "0.1.0-t101.1", "T-101 receipt version");
+            Check(SandboxToolsPolicy.Version == "0.1.0-combo.20261203-1", "T-101 receipt version");
             TestScenicCatalogAndBounds();
             TestTimeScaleClampingAndAutoReset();
             Check(SandboxToolsPolicy.ToolVisible(false, true, 30, 0), "standalone visibility");

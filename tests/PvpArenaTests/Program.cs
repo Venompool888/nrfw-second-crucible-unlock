@@ -34,7 +34,7 @@ internal static class Program
         TestHookTableIntegrity();
         TestSimFailurePolicy();
         TestIntentOwnership();
-        Assert(PvpArenaPolicy.Version == "0.1.0-t091.2", "T-091 plugin version");
+        Assert(PvpArenaPolicy.Version == "0.1.0-combo.20261203-1", "T-091 plugin version");
 
         Console.WriteLine($"PvpArenaTests summary: passed={_passed}, failed={_failed}");
         return _failed == 0 ? 0 : 1;

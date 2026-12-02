@@ -162,7 +162,7 @@ Check(ExcavationModePolicy.PollIntervalMs("failed") == 0, "failed is not polled"
 Check(ExcavationModePolicy.PollIntervalMs(null) == 0, "unknown state is not polled");
 
 // T-074: version label layout.
-const string labelText = "NRFW 挖掘版 0.1.0-t074.3 · abc1234 · 离线 ? · 独立存档 ?";
+const string labelText = "NRFW 挖掘版 0.1.0-combo.20261203-1 · abc1234 · 离线 ? · 独立存档 ?";
 var l1080 = ExcavationModePolicy.ComputeLabelLayout(1920, 1080, labelText);
 Check(l1080.Scale == 1f && l1080.FontSize == 13 && l1080.Height == 22f, "1920x1080: scale 1, font 13, strip 22");
 Check(l1080.Y + l1080.Height <= 1080 && l1080.X >= 0 && l1080.X + l1080.Width <= 1920, "1920x1080: strip inside the screen");
@@ -224,12 +224,12 @@ finally { domain.SetData(ExcavationModeGate.StateKey, savedState); }
         {
             var info = reader.GetBlobReader(attribute.Value);
             info.ReadUInt16(); info.ReadSerializedString(); info.ReadSerializedString();
-            versioned = info.ReadSerializedString() == "0.1.0-t074.3";
+            versioned = info.ReadSerializedString() == "0.1.0-combo.20261203-1";
         }
         if (reader.StringComparer.Equals(type.Name, "AssemblyInformationalVersionAttribute"))
         {
             var version = reader.GetBlobReader(attribute.Value);
-            infoVersioned = version.ReadUInt16() == 1 && version.ReadSerializedString() == "0.1.0-t101.1";
+            infoVersioned = version.ReadUInt16() == 1 && version.ReadSerializedString() == "0.1.0-combo.20261203-1";
         }
         if (!reader.StringComparer.Equals(type.Namespace, "System.Reflection") ||
             !reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;

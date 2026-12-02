@@ -40,7 +40,7 @@ void ExpectThrows<TException>(Action action, string name) where TException : Exc
 }
 
 // 1. Version, metadata, and safe vanilla defaults
-Expect(WorldEventsPolicy.Version == "0.1.0-t099.1", "version follows 0.1.0-t099.1 convention");
+Expect(WorldEventsPolicy.Version == "0.1.0-combo.20261203-1", "version follows 0.1.0-combo.20261203-1 convention");
 Expect(WorldEventsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
 Expect(WorldEventsPolicy.PreferenceCategory == "NRFWWorldEvents", "preference category is NRFWWorldEvents");
 Expect(WorldEventsPolicy.VkControl == 0x11 && WorldEventsPolicy.VkF9 == 0x78, "hotkey is Ctrl+F9");

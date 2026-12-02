@@ -267,7 +267,7 @@ namespace Survival
 
     public static class SurvivalPolicy
     {
-        public const string Version = "0.1.0-t098.1";
+        public const string Version = "0.1.0-combo.20261203-1";
         public static bool SavePreferences(Action applyAndSave, Action restore, Action<Exception> report)
         {
             try { applyAndSave(); return true; }

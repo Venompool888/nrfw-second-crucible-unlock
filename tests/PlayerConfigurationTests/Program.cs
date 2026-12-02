@@ -181,7 +181,7 @@ internal static class Program
     private static void AssertRuntime(ModMain mod, int traces)
     {
         Equal(string.Join(",", ExpectedInstall), string.Join(",", Boundary.Calls));
-        Assert(mod.LoggerInstance.Messages.Contains("Crucible Unlock 0.11.0-t096.1 已加载"), "wrong loaded version");
+        Assert(mod.LoggerInstance.Messages.Contains("Crucible Unlock 0.11.0-combo.20261203-1 已加载"), "wrong loaded version");
         Equal(30, Boundary.ConfiguredWeaponClass);
         Equal(traces, BossTraceDropApi.Amount);
         Equal(0, mod.LoggerInstance.Errors.Count);

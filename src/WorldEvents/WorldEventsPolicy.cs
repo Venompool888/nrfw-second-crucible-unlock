@@ -305,7 +305,7 @@ namespace WorldEvents
 
     internal static class WorldEventsPolicy
     {
-        public const string Version = "0.1.0-t099.1";
+        public const string Version = "0.1.0-combo.20261203-1";
         public const string PluginName = "NRFW World Events Director";
         public const string PreferenceCategory = "NRFWWorldEvents";
         public const string ExpectedBuildId = "22928553";

@@ -23,7 +23,7 @@ internal static class Program
 
     private static int Main()
     {
-        Check(FarmingPolicy.Version == "0.1.0-t074.3", "ticket version");
+        Check(FarmingPolicy.Version == "0.1.0-combo.20261203-1", "ticket version");
         TestSeedAndCropCatalog();
         TestStrippedExclusion();
         TestToolMappingsAndPrefabGuids();
@@ -40,7 +40,7 @@ internal static class Program
 
     private static void TestSeedAndCropCatalog()
     {
-        Check(FarmingPolicy.Version == "0.1.0-t101.1", "T-101 receipt version");
+        Check(FarmingPolicy.Version == "0.1.0-combo.20261203-1", "T-101 receipt version");
         Check(FarmingPolicy.Seeds.Length == 11, "exact 11 native seeds defined");
         Check(FarmingPolicy.Crops.Length == 3, "exact 3 native crops defined");
 

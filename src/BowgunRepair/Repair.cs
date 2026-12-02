@@ -12,7 +12,7 @@ using EntityView = Il2CppMoon.Forsaken.EntityView;
 using Il2CppMoon;
 using Il2CppMoon.Wwise;
 
-[assembly: MelonInfo(typeof(BowgunRepair.Repair), "Bowgun Audio Sync", "0.3.3-t105.1", "NRFW research")]
+[assembly: MelonInfo(typeof(BowgunRepair.Repair), "Bowgun Audio Sync", "0.3.3-combo.20261203-1", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -75,7 +75,7 @@ public sealed class Repair : MelonMod
             try { BlockInputRouting.Install(type,Log); }
             catch (Exception input) { Log("INPUT_EXTENSION_INSTALL_FAILED "+input); }
             _enabled = true;
-            Log("INSTALLED version=0.3.3-t105.1; two managed audio callbacks; three narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
+            Log("INSTALLED version=0.3.3-combo.20261203-1; two managed audio callbacks; three narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
         }
         catch (Exception e) { BlockInputRouting.Shutdown(); _patches?.UnpatchSelf(); LoggerInstance.Error("[bowgun-repair] INSTALL_FAILED " + e); }
     }

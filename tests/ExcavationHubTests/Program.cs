@@ -311,7 +311,7 @@ namespace ExcavationHubTests
 
         private static void TestHookPlanDeclarations()
         {
-            Check(HubPolicy.Version == "0.1.0-t101.1", "T-101 release version");
+            Check(HubPolicy.Version == "0.1.0-combo.20261203-1", "T-101 release version");
             Check(HubPolicy.Hooks.Length == 11, "11 Harmony hooks declared in HubPolicy.Hooks");
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var h in HubPolicy.Hooks)

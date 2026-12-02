@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWSurvival</AssemblyName>
     <RootNamespace>Survival</RootNamespace>
-    <Version>0.1.0-t098.1</Version>
-    <InformationalVersion>0.1.0-t098.1</InformationalVersion>
+    <Version>0.1.0-combo.20261203-1</Version>
+    <InformationalVersion>0.1.0-combo.20261203-1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

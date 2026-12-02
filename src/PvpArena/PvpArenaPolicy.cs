@@ -269,7 +269,7 @@ namespace PvpArena
     /// </summary>
     public static class PvpArenaPolicy
     {
-        public const string Version = "0.1.0-t091.2";
+        public const string Version = "0.1.0-combo.20261203-1";
         public const string AssemblyName = "NRFWPvpArena";
         public const string PreferencesCategory = "NRFWPvpArena";
 

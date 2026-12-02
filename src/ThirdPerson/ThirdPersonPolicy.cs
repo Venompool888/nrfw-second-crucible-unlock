@@ -233,7 +233,7 @@ namespace ThirdPerson
 
     public static class ThirdPersonPolicy
     {
-        public const string Version = "0.1.0-t100.1";
+        public const string Version = "0.1.0-combo.20261203-1";
         public const string CategoryId = "NRFWThirdPerson";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;

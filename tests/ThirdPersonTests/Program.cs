@@ -178,7 +178,7 @@ Check(!BuildGuardPolicy.Validate("22928553", 12345, ThirdPersonPolicy.ExpectedMe
 Check(!BuildGuardPolicy.Validate("22928553", ThirdPersonPolicy.ExpectedGameAssemblySize, 12345, out _), "wrong metadata size fails closed");
 
 // 8. Hook plan integrity & bare hotkey modifier guard
-Check(ThirdPersonPolicy.Version == "0.1.0-t100.1", "T-100 version");
+Check(ThirdPersonPolicy.Version == "0.1.0-combo.20261203-1", "T-100 version");
 Check(ThirdPersonHookPlan.Hooks.Length == 9, "9 Harmony hooks declared");
 Check(CameraModeStateMachine.ShouldForceSafeExit(new ToggleSafetyContext(true, false, false, false, false, false, false, false, 0, CameraModeKind.Default), out _), "lost camera clears tracking even when mode unreadable");
 Check(ThirdPersonHookPlan.Dependencies.Length == 59, "all runtime API dependencies declared for PE audit");
