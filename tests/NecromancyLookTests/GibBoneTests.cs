@@ -18,6 +18,9 @@ internal static class GibBoneTests
             (P(203), true), // VFX child "Sparks"
         };
         var owned = new HashSet<IntPtr> { P(201), P(202), P(203) };
+        check(MinionLookPolicy.MayDestroyVfxAfterGibForget(true), "clones may be destroyed after their bones were forgotten");
+        check(!MinionLookPolicy.MayDestroyVfxAfterGibForget(false),
+            "T-095 r2: a failed gib forget keeps the clones alive (destroying them leaves dead m_allBones entries)");
         var removals = MinionLookPolicy.GibBoneRemovals(skeleton, owned);
         check(removals.Count == 3 && removals[0] == 5 && removals[1] == 3 && removals[2] == 2,
             "clone transforms are removed, highest index first so RemoveAt keeps later indices valid");

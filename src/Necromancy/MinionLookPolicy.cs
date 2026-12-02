@@ -232,6 +232,10 @@ boss.dust_rate = 7
         // GibSystem.MarkWound throws NullReferenceException at the first destroyed Transform, on every
         // later melee hit. Returns the m_allBones indices to drop, highest first so RemoveAt is safe:
         // entries owned by the clones about to be destroyed, and entries Unity has already destroyed.
+        // T-095 round 2: a VFX clone may be destroyed only after its Transforms were removed from every
+        // GibSystem.m_allBones; if that removal failed, the clone must stay alive (deactivated) instead.
+        internal static bool MayDestroyVfxAfterGibForget(bool forgotten) => forgotten;
+
         internal static List<int> GibBoneRemovals(IReadOnlyList<(IntPtr Pointer, bool Alive)> bones, ISet<IntPtr> owned)
         {
             var removals = new List<int>();
