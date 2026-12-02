@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using ExcavationHub;
+using Nrfw.Ui;
 
 // Synthetic test bridges in isolated namespaces (matching the locked ExcavationHubBridge contract).
 namespace FakeSandboxPlugin
@@ -103,6 +104,7 @@ namespace ExcavationHubTests
             TestCodexFiltering();
             TestBridgeDiscoveryAndIsolation();
             TestHookPlanDeclarations();
+            TestUguiReflectionGuard();
 
             Console.WriteLine($"ExcavationHubTests: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -292,6 +294,42 @@ namespace ExcavationHubTests
                 Check(seen.Add(key), "Unique hook target declared: " + key);
                 Check(h.Kind == "prefix" || h.Kind == "postfix", "Valid patch kind on " + h.Method);
             }
+        }
+
+        private class BaseProxy
+        {
+            public IntPtr Pointer { get; }
+            public BaseProxy(IntPtr ptr) => Pointer = ptr;
+        }
+
+        private sealed class DerivedProxy : BaseProxy
+        {
+            public DerivedProxy(IntPtr ptr) : base(ptr) { }
+            public int Mode { get; set; } = -1;
+            public int FailingProp { get => 0; set => throw new InvalidOperationException("native setter failed"); }
+        }
+
+        private static void TestUguiReflectionGuard()
+        {
+            var ptr = new IntPtr(0xCAFE);
+            var raw = new BaseProxy(ptr);
+            var modeProp = typeof(DerivedProxy).GetProperty(nameof(DerivedProxy.Mode))!;
+            var failProp = typeof(DerivedProxy).GetProperty(nameof(DerivedProxy.FailingProp))!;
+
+            object wrapped = UguiReflectionGuard.WrapProxy(raw, raw.Pointer, typeof(DerivedProxy));
+            Check(wrapped is DerivedProxy dp && dp.Pointer == ptr, "Hub UguiReflectionGuard.WrapProxy wraps BaseProxy pointer");
+
+            UguiReflectionGuard.SetPropertyStrict(wrapped, modeProp, 2);
+            Check(((DerivedProxy)wrapped).Mode == 2, "Hub SetPropertyStrict sets Mode after WrapProxy");
+
+            string logged = null;
+            Check(!UguiReflectionGuard.TrySetProperty(raw, modeProp, 1, s => logged = s, "Mode") && logged != null,
+                "Hub TrySetProperty rejects mismatched BaseProxy cleanly");
+
+            logged = null;
+            Check(!UguiReflectionGuard.TrySetProperty(wrapped, failProp, 1, s => logged = s, "FailingProp") &&
+                  logged != null && logged.Contains("native setter failed"),
+                "Hub TrySetProperty unwraps TargetInvocationException cleanly");
         }
     }
 }

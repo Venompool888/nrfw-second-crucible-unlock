@@ -53,6 +53,7 @@ public sealed class ExcavationModeMod : MelonMod
     private Text _warningText;
     private bool _overlayDirty = true;
     private bool _overlayInitLogged;
+    private bool _overlayInitFailed;
 
     public override void OnInitializeMelon()
     {
@@ -143,8 +144,7 @@ public sealed class ExcavationModeMod : MelonMod
 
     public override void OnUpdate()
     {
-        try { SyncOverlayUi(); }
-        catch { }
+        TrySyncOverlayUi();
 
         long now = Environment.TickCount64;
         if (_state is not ("pending" or "ready") || now < _nextCheck) return;
@@ -194,18 +194,39 @@ public sealed class ExcavationModeMod : MelonMod
         if (result.State == _state) return;
         Publish(result.State, result.Reason);
         if (result.State == "failed") DisableOverlays();
-        try { SyncOverlayUi(); }
-        catch { }
+        TrySyncOverlayUi();
     }
 
     public override void OnDeinitializeMelon()
+    {
+        _overlayInitFailed = false;
+        DestroyOverlayUi();
+    }
+
+    private void DestroyOverlayUi()
     {
         try { _overlayCanvas?.Destroy(); } catch { }
         _overlayCanvas = null;
         _badgePanelGo = null;
         _badgeText = null;
+        Array.Clear(_badgeBorders, 0, _badgeBorders.Length);
         _warningPanelGo = null;
         _warningText = null;
+    }
+
+    private void TrySyncOverlayUi()
+    {
+        if (_overlayInitFailed) return;
+        try
+        {
+            SyncOverlayUi();
+        }
+        catch (Exception e)
+        {
+            _overlayInitFailed = true;
+            DestroyOverlayUi();
+            LoggerInstance.Error("ExcavationMode uGUI overlay disabled after error (circuit-breaker tripped): " + e);
+        }
     }
 
     private void Publish(string state, string reason)

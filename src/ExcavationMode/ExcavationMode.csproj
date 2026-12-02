@@ -10,6 +10,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="NrfwLine" Value="excavation" />
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Compile Include="../Shared/UguiReflectionGuard.cs" Link="UguiReflectionGuard.cs" />
     <Compile Include="../Shared/UguiCanvasHelper.cs" Link="UguiCanvasHelper.cs" />
     <Compile Include="../Classes/PublicBuildGate.cs" Link="PublicBuildGate.cs" />
   </ItemGroup>

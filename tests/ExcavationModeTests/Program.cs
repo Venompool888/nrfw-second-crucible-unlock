@@ -1,10 +1,12 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using ExcavationMode;
 using Nrfw;
+using Nrfw.Ui;
 
 int passed = 0, failed = 0;
 void Check(bool condition, string label)
@@ -175,7 +177,87 @@ if (args.Length > 0)
     }
     Check(asmRefs.Contains("UnityEngine.UI"), "NRFWExcavationMode.dll references UnityEngine.UI for uGUI ScreenSpaceOverlay badge");
     Check(!asmRefs.Contains("UnityEngine.IMGUIModule"), "NRFWExcavationMode.dll no longer depends on invisible IMGUIModule");
+
+    bool hasGuard = false, hasHelper = false, hasCircuitBreakerField = false, hasTrySync = false, hasDestroyOverlay = false;
+    foreach (var th in reader.TypeDefinitions)
+    {
+        var td = reader.GetTypeDefinition(th);
+        string ns = reader.GetString(td.Namespace);
+        string tn = reader.GetString(td.Name);
+        if (ns == "Nrfw.Ui" && tn == "UguiReflectionGuard") hasGuard = true;
+        else if (ns == "Nrfw.Ui" && tn == "UguiCanvasHelper") hasHelper = true;
+        else if (ns == "ExcavationMode" && tn == "ExcavationModeMod")
+        {
+            foreach (var fh in td.GetFields())
+            {
+                if (reader.GetString(reader.GetFieldDefinition(fh).Name) == "_overlayInitFailed")
+                    hasCircuitBreakerField = true;
+            }
+            foreach (var mh in td.GetMethods())
+            {
+                string mn = reader.GetString(reader.GetMethodDefinition(mh).Name);
+                if (mn == "TrySyncOverlayUi") hasTrySync = true;
+                else if (mn == "DestroyOverlayUi") hasDestroyOverlay = true;
+            }
+        }
+    }
+    Check(hasGuard && hasHelper, "NRFWExcavationMode.dll compiles shared UguiReflectionGuard + UguiCanvasHelper");
+    Check(hasCircuitBreakerField && hasTrySync && hasDestroyOverlay,
+        "ExcavationModeMod includes _overlayInitFailed circuit-breaker and DestroyOverlayUi cleanup");
+}
+
+// UguiReflectionGuard pure-managed proxy wrapping & property checks
+{
+    var ptr = new IntPtr(0x12345678);
+    var baseComp = new FakeComponentProxy(ptr);
+    var renderModeProp = typeof(FakeCanvasProxy).GetProperty(nameof(FakeCanvasProxy.RenderMode))!;
+    var sortingProp = typeof(FakeCanvasProxy).GetProperty(nameof(FakeCanvasProxy.SortingOrder))!;
+
+    // Reproduces the exact Il2CppInterop base Component vs derived Canvas TargetException trap:
+    bool rejectedBase = false;
+    try { UguiReflectionGuard.SetPropertyStrict(baseComp, renderModeProp, 0); }
+    catch (InvalidOperationException) { rejectedBase = true; }
+    Check(rejectedBase, "SetPropertyStrict rejects base Component proxy with descriptive InvalidOperationException");
+
+    object wrapped = UguiReflectionGuard.WrapProxy(baseComp, baseComp.Pointer, typeof(FakeCanvasProxy));
+    Check(wrapped is FakeCanvasProxy fp && fp.Pointer == ptr, "WrapProxy wraps IntPtr into derived Canvas proxy");
+    Check(ReferenceEquals(UguiReflectionGuard.WrapProxy(wrapped, ptr, typeof(FakeCanvasProxy)), wrapped),
+        "WrapProxy is identity when already matching targetType");
+
+    UguiReflectionGuard.SetPropertyStrict(wrapped, renderModeProp, 0);
+    UguiReflectionGuard.SetPropertyStrict(wrapped, sortingProp, 29000);
+    Check(((FakeCanvasProxy)wrapped).RenderMode == 0 && ((FakeCanvasProxy)wrapped).SortingOrder == 29000,
+        "SetPropertyStrict writes properties cleanly after WrapProxy");
+
+    bool rejectedZero = false;
+    try { UguiReflectionGuard.WrapProxy(baseComp, IntPtr.Zero, typeof(FakeCanvasProxy)); }
+    catch (InvalidOperationException) { rejectedZero = true; }
+    Check(rejectedZero, "WrapProxy rejects IntPtr.Zero instead of producing broken wrapper");
+
+    string warn = null;
+    Check(!UguiReflectionGuard.TrySetProperty(baseComp, renderModeProp, 1, s => warn = s, "Canvas.renderMode") && warn != null,
+        "TrySetProperty rejects mismatched proxy via logWarning without throwing");
+    warn = null;
+    Check(!UguiReflectionGuard.TrySetProperty(wrapped, sortingProp, "not-an-int", s => warn = s, "Canvas.sortingOrder") && warn != null,
+        "TrySetProperty rejects mismatched value type without throwing");
+    warn = null;
+    Check(UguiReflectionGuard.TrySetProperty(wrapped, sortingProp, 30000, s => warn = s, "Canvas.sortingOrder") &&
+          warn == null && ((FakeCanvasProxy)wrapped).SortingOrder == 30000,
+        "TrySetProperty writes valid property cleanly");
 }
 
 Console.WriteLine($"ExcavationModeTests: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
+
+internal class FakeComponentProxy
+{
+    public IntPtr Pointer { get; }
+    public FakeComponentProxy(IntPtr pointer) => Pointer = pointer;
+}
+
+internal sealed class FakeCanvasProxy : FakeComponentProxy
+{
+    public FakeCanvasProxy(IntPtr pointer) : base(pointer) { }
+    public int RenderMode { get; set; } = -1;
+    public int SortingOrder { get; set; }
+}

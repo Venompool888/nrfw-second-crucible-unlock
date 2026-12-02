@@ -284,6 +284,20 @@ using (var ppe = new PEReader(ps))
         (unresolved.Count > 0 ? ": " + string.Join("; ", unresolved.Take(5)) : ""));
     Check(foundStubs.Count == 0, "compiled plugin calls ZERO 'Method unstripping failed' stubs" +
         (foundStubs.Count > 0 ? ": " + string.Join("; ", foundStubs) : ""));
+
+    // Verify uGUI proxy guard & circuit-breaker symbols exist in compiled NRFWExcavationHub.dll
+    bool hasGuardType = pr.TypeDefinitions.Any(th =>
+    {
+        var td = pr.GetTypeDefinition(th);
+        return pr.GetString(td.Namespace) == "Nrfw.Ui" && pr.GetString(td.Name) == "UguiReflectionGuard";
+    });
+    var modDef = pr.GetTypeDefinition(modType);
+    bool hasHubUiFailed = modDef.GetFields().Any(fh => pr.GetString(pr.GetFieldDefinition(fh).Name) == "_hubUiFailed");
+    bool hasBreaker = modDef.GetMethods().Any(mh => pr.GetString(pr.GetMethodDefinition(mh).Name) == "TripHubUiCircuitBreaker");
+    bool hasForceClose = modDef.GetMethods().Any(mh => pr.GetString(pr.GetMethodDefinition(mh).Name) == "ForceHubClosedAndRestoreInput");
+    Check(hasGuardType, "NRFWExcavationHub.dll embeds Nrfw.Ui.UguiReflectionGuard");
+    Check(hasHubUiFailed && hasBreaker && hasForceClose,
+        "ExcavationHubMod declares _hubUiFailed, TripHubUiCircuitBreaker, ForceHubClosedAndRestoreInput");
 }
 
 if (failures > 0)

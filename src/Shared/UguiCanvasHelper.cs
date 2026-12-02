@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using MelonLoader;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -93,11 +95,13 @@ internal static class UguiCanvasHelper
     private static PropertyInfo _textFontStyleProp;
     private static PropertyInfo _textHorizOverflowProp;
     private static PropertyInfo _textVertOverflowProp;
+    private static PropertyInfo _layoutChildAlignmentProp;
 
     private static bool _fontAttempted;
     private static UnityEngine.Object _cjkFont;
     private static Sprite _whiteSprite;
     private static Texture2D _whiteTex;
+    private static readonly HashSet<string> LoggedWarnings = new(StringComparer.Ordinal);
 
     internal static bool HasCjkFont
     {
@@ -118,42 +122,54 @@ internal static class UguiCanvasHelper
         EnsureReflection();
         EnsureFontLoaded();
 
-        if (_canvasType == null)
-            throw new InvalidOperationException("UnityEngine.Canvas type unavailable at runtime.");
+        if (_canvasType == null || _canvasRenderModeProp == null || _renderModeType == null)
+            throw new InvalidOperationException("UnityEngine.Canvas runtime metadata unavailable.");
 
         var rootGo = new GameObject(name);
         rootGo.hideFlags = HideFlags.DontSave;
         UnityEngine.Object.DontDestroyOnLoad(rootGo);
 
-        var canvasIl2Type = Il2CppType.From(_canvasType);
-        Component canvas = rootGo.AddComponent(canvasIl2Type);
-        if (canvas == null)
-            throw new InvalidOperationException("Failed to add UnityEngine.Canvas component.");
-
-        if (_canvasRenderModeProp != null && _renderModeType != null)
-            _canvasRenderModeProp.SetValue(canvas, Enum.ToObject(_renderModeType, 0)); // ScreenSpaceOverlay
-        _canvasSortingOrderProp?.SetValue(canvas, sortingOrder);
-        _canvasPixelPerfectProp?.SetValue(canvas, true);
-
-        CanvasScaler scaler = AddComp<CanvasScaler>(rootGo);
-        if (scaler != null)
+        try
         {
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(refWidth, refHeight);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
-        }
+            var canvasIl2Type = Il2CppType.From(_canvasType);
+            Component rawCanvas = rootGo.AddComponent(canvasIl2Type);
+            if (rawCanvas == null)
+                throw new InvalidOperationException("Failed to add UnityEngine.Canvas component.");
 
-        GraphicRaycaster raycaster = null;
-        if (interactive)
+            // AddComponent(Il2CppSystem.Type) returns a base UnityEngine.Component proxy;
+            // wrap its native pointer as UnityEngine.Canvas before writing Canvas properties.
+            object canvasProxy = UguiReflectionGuard.WrapProxy(rawCanvas, rawCanvas.Pointer, _canvasType);
+            UguiReflectionGuard.SetPropertyStrict(canvasProxy, _canvasRenderModeProp, Enum.ToObject(_renderModeType, 0)); // ScreenSpaceOverlay
+            if (_canvasSortingOrderProp != null)
+                UguiReflectionGuard.SetPropertyStrict(canvasProxy, _canvasSortingOrderProp, sortingOrder);
+            if (_canvasPixelPerfectProp != null)
+                UguiReflectionGuard.SetPropertyStrict(canvasProxy, _canvasPixelPerfectProp, true);
+
+            CanvasScaler scaler = AddComp<CanvasScaler>(rootGo);
+            if (scaler != null)
+            {
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(refWidth, refHeight);
+                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+                scaler.matchWidthOrHeight = 0.5f;
+            }
+
+            GraphicRaycaster raycaster = null;
+            if (interactive)
+            {
+                raycaster = AddComp<GraphicRaycaster>(rootGo);
+            }
+
+            RectTransform rootRect = rootGo.GetComponent(Il2CppType.Of<RectTransform>())?.TryCast<RectTransform>()
+                ?? AddComp<RectTransform>(rootGo);
+
+            return new UguiCanvasRoot(rootGo, rootRect, (canvasProxy as Component) ?? rawCanvas, scaler, raycaster);
+        }
+        catch
         {
-            raycaster = AddComp<GraphicRaycaster>(rootGo);
+            try { UnityEngine.Object.Destroy(rootGo); } catch { }
+            throw;
         }
-
-        RectTransform rootRect = rootGo.GetComponent(Il2CppType.Of<RectTransform>())?.TryCast<RectTransform>()
-            ?? AddComp<RectTransform>(rootGo);
-
-        return new UguiCanvasRoot(rootGo, rootRect, canvas, scaler, raycaster);
     }
 
     internal static T AddComp<T>(GameObject go) where T : Component
@@ -319,20 +335,17 @@ internal static class UguiCanvasHelper
         if (txt == null) return;
         EnsureReflection();
         EnsureFontLoaded();
-        try
-        {
-            if (_cjkFont != null && _textFontProp != null)
-                _textFontProp.SetValue(txt, _cjkFont);
-            if (_textAlignmentProp != null && _textAnchorType != null)
-                _textAlignmentProp.SetValue(txt, Enum.ToObject(_textAnchorType, alignCode));
-            if (_textFontStyleProp != null && _fontStyleType != null)
-                _textFontStyleProp.SetValue(txt, Enum.ToObject(_fontStyleType, bold ? 1 : 0));
-            if (_textHorizOverflowProp != null && _horizOverflowType != null)
-                _textHorizOverflowProp.SetValue(txt, Enum.ToObject(_horizOverflowType, wrap ? 0 : 1));
-            if (_textVertOverflowProp != null && _vertOverflowType != null)
-                _textVertOverflowProp.SetValue(txt, Enum.ToObject(_vertOverflowType, 1)); // Overflow
-        }
-        catch { }
+
+        if (_cjkFont != null && _textFontProp != null)
+            UguiReflectionGuard.TrySetProperty(txt, _textFontProp, _cjkFont, LogWarnOnce, "Text.font");
+        if (_textAlignmentProp != null && _textAnchorType != null)
+            UguiReflectionGuard.TrySetProperty(txt, _textAlignmentProp, Enum.ToObject(_textAnchorType, alignCode), LogWarnOnce, "Text.alignment");
+        if (_textFontStyleProp != null && _fontStyleType != null)
+            UguiReflectionGuard.TrySetProperty(txt, _textFontStyleProp, Enum.ToObject(_fontStyleType, bold ? 1 : 0), LogWarnOnce, "Text.fontStyle");
+        if (_textHorizOverflowProp != null && _horizOverflowType != null)
+            UguiReflectionGuard.TrySetProperty(txt, _textHorizOverflowProp, Enum.ToObject(_horizOverflowType, wrap ? 0 : 1), LogWarnOnce, "Text.horizontalOverflow");
+        if (_textVertOverflowProp != null && _vertOverflowType != null)
+            UguiReflectionGuard.TrySetProperty(txt, _textVertOverflowProp, Enum.ToObject(_vertOverflowType, 1), LogWarnOnce, "Text.verticalOverflow");
     }
 
     internal static Button CreateButton(
@@ -598,12 +611,15 @@ internal static class UguiCanvasHelper
     {
         if (group == null) return;
         EnsureReflection();
-        try
+        if (_layoutChildAlignmentProp != null && _textAnchorType != null)
         {
-            if (_textAnchorType != null)
-                typeof(LayoutGroup).GetProperty("childAlignment")?.SetValue(group, Enum.ToObject(_textAnchorType, alignCode));
+            UguiReflectionGuard.TrySetProperty(
+                group,
+                _layoutChildAlignmentProp,
+                Enum.ToObject(_textAnchorType, alignCode),
+                LogWarnOnce,
+                "LayoutGroup.childAlignment");
         }
-        catch { }
     }
 
     internal static Sprite GetWhiteSprite()
@@ -627,19 +643,13 @@ internal static class UguiCanvasHelper
         _reflectionInit = true;
 
         _canvasType = ResolveUnityType("UnityEngine.Canvas");
-        _renderModeType = ResolveUnityType("UnityEngine.RenderMode");
         if (_canvasType != null)
         {
             _canvasRenderModeProp = _canvasType.GetProperty("renderMode", BindingFlags.Public | BindingFlags.Instance);
             _canvasSortingOrderProp = _canvasType.GetProperty("sortingOrder", BindingFlags.Public | BindingFlags.Instance);
             _canvasPixelPerfectProp = _canvasType.GetProperty("pixelPerfect", BindingFlags.Public | BindingFlags.Instance);
+            _renderModeType = _canvasRenderModeProp?.PropertyType ?? ResolveUnityType("UnityEngine.RenderMode");
         }
-
-        _fontType = ResolveUnityType("UnityEngine.Font");
-        _textAnchorType = ResolveUnityType("UnityEngine.TextAnchor");
-        _fontStyleType = ResolveUnityType("UnityEngine.FontStyle");
-        _horizOverflowType = ResolveUnityType("UnityEngine.HorizontalWrapMode");
-        _vertOverflowType = ResolveUnityType("UnityEngine.VerticalWrapMode");
 
         var textType = typeof(Text);
         _textFontProp = textType.GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
@@ -647,6 +657,13 @@ internal static class UguiCanvasHelper
         _textFontStyleProp = textType.GetProperty("fontStyle", BindingFlags.Public | BindingFlags.Instance);
         _textHorizOverflowProp = textType.GetProperty("horizontalOverflow", BindingFlags.Public | BindingFlags.Instance);
         _textVertOverflowProp = textType.GetProperty("verticalOverflow", BindingFlags.Public | BindingFlags.Instance);
+        _layoutChildAlignmentProp = typeof(LayoutGroup).GetProperty("childAlignment", BindingFlags.Public | BindingFlags.Instance);
+
+        _fontType = _textFontProp?.PropertyType ?? ResolveUnityType("UnityEngine.Font");
+        _textAnchorType = _textAlignmentProp?.PropertyType ?? _layoutChildAlignmentProp?.PropertyType ?? ResolveUnityType("UnityEngine.TextAnchor");
+        _fontStyleType = _textFontStyleProp?.PropertyType ?? ResolveUnityType("UnityEngine.FontStyle");
+        _horizOverflowType = _textHorizOverflowProp?.PropertyType ?? ResolveUnityType("UnityEngine.HorizontalWrapMode");
+        _vertOverflowType = _textVertOverflowProp?.PropertyType ?? ResolveUnityType("UnityEngine.VerticalWrapMode");
     }
 
     private static void EnsureFontLoaded()
@@ -692,12 +709,29 @@ internal static class UguiCanvasHelper
 
             if (created is UnityEngine.Object fontObj && fontObj != null)
             {
-                fontObj.hideFlags = HideFlags.DontSave;
-                try { UnityEngine.Object.DontDestroyOnLoad(fontObj); } catch { }
-                _cjkFont = fontObj;
+                object wrapped = UguiReflectionGuard.WrapProxy(fontObj, fontObj.Pointer, _fontType);
+                if (wrapped is UnityEngine.Object typedFont && typedFont != null)
+                {
+                    typedFont.hideFlags = HideFlags.DontSave;
+                    try { UnityEngine.Object.DontDestroyOnLoad(typedFont); } catch { }
+                    _cjkFont = typedFont;
+                }
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            LogWarnOnce("EnsureFontLoaded: " + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private static void LogWarnOnce(string message)
+    {
+        if (string.IsNullOrEmpty(message)) return;
+        lock (LoggedWarnings)
+        {
+            if (!LoggedWarnings.Add(message)) return;
+        }
+        try { MelonLogger.Warning("[UguiCanvasHelper] " + message); } catch { }
     }
 
     private static Type ResolveUnityType(string fullName)

@@ -125,12 +125,23 @@ namespace ExcavationHub
 
         private static void SyncHubCanvasUi()
         {
+            if (_hubUiFailed)
+            {
+                ForceHubClosedAndRestoreInput();
+                return;
+            }
+
             bool welcomeEligible = !_hubOpen && IsWelcomeToastEligible();
             if (!_hubOpen && !welcomeEligible && (_hubCanvas == null || !_hubCanvas.IsAlive))
                 return;
 
             EnsureHubCanvasCreated();
-            if (_hubCanvas == null || !_hubCanvas.IsAlive) return;
+            if (_hubCanvas == null || !_hubCanvas.IsAlive)
+            {
+                TripHubUiCircuitBreaker("EnsureHubCanvasCreated",
+                    new InvalidOperationException("Hub uGUI Canvas is unavailable or not alive."));
+                return;
+            }
 
             if (_hubModalRoot != null && _hubModalRoot.activeSelf != _hubOpen)
                 _hubModalRoot.SetActive(_hubOpen);
@@ -191,21 +202,29 @@ namespace ExcavationHub
         {
             if (_hubCanvas != null && _hubCanvas.IsAlive) return;
 
-            _hubCanvas = UguiCanvasHelper.CreateOverlayCanvas(
-                "NRFW_ExcavationHub_Canvas",
-                sortingOrder: 30000,
-                interactive: true);
-
-            BuildHubModal();
-            BuildWelcomeToastModal();
-
-            _hubModalRoot.SetActive(false);
-            _toastModalRoot.SetActive(false);
-
-            if (!_canvasInitLogged)
+            try
             {
-                _canvasInitLogged = true;
-                Write("uGUI ScreenSpaceOverlay Canvas ready (1920x1080 ref, cjk=" + UguiCanvasHelper.HasCjkFont + ")");
+                _hubCanvas = UguiCanvasHelper.CreateOverlayCanvas(
+                    "NRFW_ExcavationHub_Canvas",
+                    sortingOrder: 30000,
+                    interactive: true);
+
+                BuildHubModal();
+                BuildWelcomeToastModal();
+
+                _hubModalRoot.SetActive(false);
+                _toastModalRoot.SetActive(false);
+
+                if (!_canvasInitLogged)
+                {
+                    _canvasInitLogged = true;
+                    Write("uGUI ScreenSpaceOverlay Canvas ready (1920x1080 ref, cjk=" + UguiCanvasHelper.HasCjkFont + ")");
+                }
+            }
+            catch
+            {
+                DestroyHubCanvasUi();
+                throw;
             }
         }
 
