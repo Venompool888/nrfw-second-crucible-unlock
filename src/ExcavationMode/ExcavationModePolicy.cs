@@ -84,7 +84,17 @@ internal static class ExcavationModePolicy
         {
             while (reader.Peek() >= 0)
             {
+                if (reader.Peek() is '\r' or '\n' or '#')
+                {
+                    reader.ReadLine();
+                    continue;
+                }
                 string scope = ReadCsvField(reader);
+                if (scope.StartsWith('#'))
+                {
+                    reader.ReadLine();
+                    continue;
+                }
                 if (reader.Read() != ',') return "override CSV row must contain three columns";
                 string key = ReadCsvField(reader);
                 if (reader.Read() != ',') return "override CSV row must contain three columns";
@@ -160,12 +170,12 @@ internal static class ExcavationModePolicy
 
 internal sealed class ExcavationRuntimeChecks
 {
-    private readonly long _startedAt;
+    private long? _firstActiveViewFrame;
     private bool _wasInitialized;
     private long? _missingDirectorySince;
     private int _consecutiveExceptions;
 
-    internal ExcavationRuntimeChecks(long startedAt) => _startedAt = startedAt;
+    internal void ObserveViewFrame(long now) => _firstActiveViewFrame ??= now;
 
     internal bool RecordException() => ++_consecutiveExceptions >= 5;
 
@@ -182,12 +192,12 @@ internal sealed class ExcavationRuntimeChecks
         }
 
         if (!_wasInitialized)
-            return now - _startedAt >= 180_000 ? ("failed", "timeout") : decision;
+            return _firstActiveViewFrame is long first && now - first >= 600_000 ? ("failed", "timeout") : decision;
         if (!string.IsNullOrWhiteSpace(actualStore)) _missingDirectorySince = null;
         else
         {
             _missingDirectorySince ??= now;
-            if (now - _missingDirectorySince.Value >= 60_000) return ("failed", "timeout");
+            if (now - _missingDirectorySince.Value >= 300_000) return ("failed", "timeout");
         }
         return decision;
     }

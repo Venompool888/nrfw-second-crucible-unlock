@@ -65,13 +65,19 @@
 
 ## 挖掘模式（T-068）
 
-`NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。插件校验 CSV 的 `Path,Configuration,Override` 表头、独立存档路径和 `ForceOfflineMode=true`，并拒绝存档根、其直属子目录及构建号目录下一级的 junction／symlink；通过后才加装 Harmony 兜底。
+`NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。插件校验 CSV 的 `Path,Configuration,Override` 表头、独立存档路径和 `ForceOfflineMode=true`，并拒绝存档根及其所有祖先、直属子目录、构建号目录下一级的 junction／symlink；通过后才加装 Harmony 兜底。
 
-查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（初始化后 60 秒仍无目录，或启动后 180 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 16 个叠加插件及总控台、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件及总控台；三个核心插件不受此门控。
+查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 16 个叠加插件及总控台、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件及总控台；三个核心插件不受此门控。
 
 左下角默认显示 `NRFW 挖掘版`、插件版本、短提交号，以及离线／独立存档的 `✓`、`?` 或 `✗`。绿＝就绪，黄＝等待确认，红＝失败。在副本的 `UserData/MelonPreferences.cfg` 将 `[NRFWExcavationMode]` 下的 `show_version_label` 设为 `false` 可关闭角标；失败红框仍会显示。
 
 挖掘存档默认放在副本 Steam 库根下的 `DataStore`，必须位于 LocalLow 之外。公开线存档只读复制一次；以后两个存档根不再同步，挖掘档永不回流公开线。挖掘档无云备份，由安装器在安装前按大小和时间做本地备份，不算哈希。
+
+### 已知限制
+
+- CSV 核对通过后，叠加插件在 `pending` 阶段即放行，此时游戏实际存档目录尚未确认。
+- 失败停用会撤掉叠加补丁，但不会回滚插件已经修改的游戏状态。
+- 主菜单阶段无法确认离线状态，角标显示 `?`。
 
 ---
 

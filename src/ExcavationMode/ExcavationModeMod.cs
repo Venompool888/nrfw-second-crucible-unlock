@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -38,7 +37,7 @@ public sealed class ExcavationModeMod : MelonMod
     private bool? _offline;
     private string _reason;
     private long _nextCheck;
-    private ExcavationRuntimeChecks _runtimeChecks;
+    private readonly ExcavationRuntimeChecks _runtimeChecks = new();
     private bool? _storeMatches;
     private string _versionLabelPrefix;
     private string _versionLabel;
@@ -95,9 +94,6 @@ public sealed class ExcavationModeMod : MelonMod
         if (reason != null) return reason;
 
         PublicBuildGate.Verify(Path.Combine(gameRoot, "Mods"), null);
-        using var process = Process.GetCurrentProcess();
-        long processAgeMs = (long)(DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds;
-        _runtimeChecks = new ExcavationRuntimeChecks(Environment.TickCount64 - Math.Max(0, processAgeMs));
         Volatile.Write(ref _expectedStore, config.DataStoreRoot);
         HarmonyInstance.Patch(AccessTools.Method(typeof(ConfigurationOverrides), nameof(ConfigurationOverrides.GetStringOverride),
             new[] { typeof(string), typeof(bool) }), prefix: new HarmonyMethod(typeof(ExcavationModeMod), nameof(OverrideString)));
@@ -106,9 +102,15 @@ public sealed class ExcavationModeMod : MelonMod
 
     private static bool IsReparsePoint(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
+    private static bool HasReparsePointInAncestors(string path)
+    {
+        string parent = Path.GetDirectoryName(path);
+        return (parent != null && HasReparsePointInAncestors(parent)) || IsReparsePoint(path);
+    }
+
     private static bool HasStartupReparsePoint(string root)
     {
-        if (IsReparsePoint(root)) return true;
+        if (HasReparsePointInAncestors(root)) return true;
         foreach (string directory in Directory.EnumerateDirectories(root))
         {
             if (IsReparsePoint(directory)) return true;
@@ -116,22 +118,6 @@ public sealed class ExcavationModeMod : MelonMod
                 Directory.EnumerateDirectories(directory).Any(IsReparsePoint)) return true;
         }
         return false;
-    }
-
-    private static bool HasRuntimeReparsePoint(string actualStore, string root)
-    {
-        actualStore = ExcavationModePolicy.NormalizePath(actualStore);
-        if (!ExcavationModePolicy.IsWithin(actualStore, root)) return false;
-        if (IsReparsePoint(root)) return true;
-        if (string.Equals(actualStore, root, StringComparison.OrdinalIgnoreCase)) return false;
-
-        int start = Path.EndsInDirectorySeparator(root) ? root.Length : root.Length + 1;
-        for (int end = actualStore.IndexOf(Path.DirectorySeparatorChar, start); end != -1;
-            end = actualStore.IndexOf(Path.DirectorySeparatorChar, end + 1))
-        {
-            if (IsReparsePoint(actualStore[..end])) return true;
-        }
-        return IsReparsePoint(actualStore);
     }
 
     private static bool OverrideString(string __0, ref string __result)
@@ -156,12 +142,15 @@ public sealed class ExcavationModeMod : MelonMod
         try
         {
             var view = ViewFrame.Active;
+            if (view != null) _runtimeChecks.ObserveViewFrame(now);
             var save = view?.OfflineSaveData;
             bool initialized = save?.m_isInitialized == true;
             string actualStore = initialized ? save.DataStoreDirectory : null;
-            bool hasReparsePoint = HasRuntimeReparsePoint(actualStore, _expectedStore);
+            if (!Directory.Exists(actualStore)) actualStore = null;
+            bool hasReparsePoint = ExcavationModePolicy.IsWithin(actualStore, _expectedStore) &&
+                HasReparsePointInAncestors(ExcavationModePolicy.NormalizePath(actualStore));
             bool? storeMatches = ExcavationModePolicy.CheckStore(_expectedStore, actualStore, hasReparsePoint);
-            bool? offline = _offline;
+            bool? offline = null;
             if (storeMatches != false)
             {
                 var session = view?.GetQtnSession();
@@ -178,9 +167,14 @@ public sealed class ExcavationModeMod : MelonMod
         }
         catch (Exception e)
         {
+            if (_offline != null)
+            {
+                _offline = null;
+                RefreshVersionLabel();
+            }
             if (!_runtimeChecks.RecordException()) return;
             _actualStore = null;
-            _offline = _storeMatches = null;
+            _storeMatches = null;
             RefreshVersionLabel();
             result = ("failed", "runtime check error (" + e.GetType().Name + ")");
         }
