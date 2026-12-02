@@ -79,3 +79,4 @@ jobs:
           ./tests/NrfwTree.Tests.ps1
           ./tests/NrfwTicketSnapshot.Tests.ps1
           ./tests/TicketStatus.Tests.ps1
+          ./tests/NrfwWorkflowTools.Tests.ps1
