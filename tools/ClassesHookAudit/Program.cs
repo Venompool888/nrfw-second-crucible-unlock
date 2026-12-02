@@ -26,6 +26,7 @@ var fieldLayouts = new HashSet<(string Type, string Field, string FieldType, int
 string[] inspectedAssemblies =
 {
     "Il2Cppmoon.quantum.forsaken",
+    "Il2Cppmoon.common",
     "Il2Cpp__forsaken",
     "Il2CppQuantum.Engine",
     "Il2CppQuantum.Deterministic",
@@ -73,7 +74,7 @@ foreach (string asm in inspectedAssemblies)
             }
         }
 
-        if (tn is "Il2CppQuantum.EntityRef" or "Il2CppPhoton.Deterministic.FP")
+        if (tn is "Il2CppQuantum.EntityRef" or "Il2CppPhoton.Deterministic.FP" or "Il2CppMoon.SerializableGuid" or "Il2CppQuantum.RuntimeCrossReferenceDefinitions+Source" or "Il2CppQuantum.StatsComponent")
         {
             foreach (var fh in td.GetFields())
             {
@@ -128,6 +129,19 @@ foreach (var (type, name, ret, isStatic, argsSig) in new[]
     (Q + "StatsComponent", "Add", "Void", false, new[] { Frame, Q + "StatType", Q + "StatModificationType", FP }),
     (Q + "LevelSystem", "GetLevel", "System.Int32", true, new[] { Frame, Entity }),
     (Q + "RuntimeCharacterDataAPI", "TryGetCharacterRef", "System.Boolean", true, new[] { Frame, Entity, Q + "RuntimeCharacterReference&" }),
+    (Q + "QuantumGame", "GetLocalPlayers", "Il2CppSystem.Collections.Generic.List`1<Il2CppQuantum.PlayerRef>", false, Array.Empty<string>()),
+    (Q + "PlayerRef", "op_Implicit", "System.Int32", true, new[] { Q + "PlayerRef" }),
+    ("Il2CppSystem.Collections.Generic.List`1", "get_Item", "!0", false, new[] { "System.Int32" }),
+    ("Il2CppSystem.Collections.Generic.List`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    (Frame, "GetSharedVerifiedData", Q + "SharedVerifiedData", false, Array.Empty<string>()),
+    (Q + "SharedVerifiedData", "get_CrossReferences", Q + "RuntimeCrossReferenceDefinitions", false, Array.Empty<string>()),
+    (Q + "RuntimeCrossReferenceDefinitions", "get_Characters", "Il2CppMoon.Collections.ValueList`1<Il2CppQuantum.RuntimeCrossReferenceDefinitions+Source>", false, Array.Empty<string>()),
+    ("Il2CppMoon.Collections.ValueList`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    ("Il2CppMoon.Collections.ValueList`1", "get_Item", "!0", false, new[] { "System.Int32" }),
+    (Q + "RuntimeCharacterReference", "get_Index", "System.Int32", false, Array.Empty<string>()),
+    (Q + "Core.FrameBase", "Exists", "System.Boolean", false, new[] { Entity }),
+    (Q + "StatsComponent", "get_SIZE", "System.Int32", true, Array.Empty<string>()),
+    ("UnityEngine.Object", "Destroy", "Void", true, new[] { "UnityEngine.Object" }),
     (Q + "SavesAPIReferenceExtensions", "GetName", "System.String", true, new[] { Q + "RuntimeCharacterReference", Frame }),
     (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
     (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
@@ -146,6 +160,9 @@ foreach (var (type, name, ret, isStatic, argsSig) in new[]
     Check(matches == 1, $"native API {type}.{name}({string.Join(", ", argsSig)}) -> {ret}");
 }
 
+Check(fieldLayouts.Contains((Q + "RuntimeCrossReferenceDefinitions+Source", "LocalSaveId", "Il2CppMoon.SerializableGuid", 8)), "runtime character source.LocalSaveId @8");
+Check(fieldLayouts.Contains(("Il2CppMoon.SerializableGuid", "m_data1", "System.UInt64", 0)) && fieldLayouts.Contains(("Il2CppMoon.SerializableGuid", "m_data2", "System.UInt64", 8)), "128-bit save GUID layout");
+Check(fieldLayouts.Contains((Q + "StatsComponent", "_Stats_", Q + "StatsComponent+__Stats__e__FixedBuffer", 8)), "inline stats buffer @8");
 Check(fieldLayouts.Contains((Entity, "Raw", "System.UInt64", 0)), "EntityRef.Raw @0x0 verified");
 Check(fieldLayouts.Contains((FP, "RawValue", "System.Int64", 0)), "FP.RawValue @0x0 verified");
 
@@ -172,6 +189,7 @@ using (var ppe = new PEReader(ps))
         us = pr.GetNextHandle(us);
     }
 
+    Check(!refMethodNames.Contains("GetName") && !refMethodNames.Contains("get_IsAuthoritativeVerified"), "no display-name binding or authority-as-offline fallback");
     // Hook names referenced in plugin
     foreach (var h in ClassesPolicy.Hooks)
         Check(userStrings.Contains(h.Method), $"compiled plugin patches '{h.Method}' by name");
@@ -292,7 +310,7 @@ using (var ppe = new PEReader(ps))
         if (stubState.Value) foundStubs.Add($"{scopeAsm}!{targetType}.{methodName}({argSig})");
     }
 
-    Check(scannedCalls >= 25, $"IL unstripping-stub scanner verified {scannedCalls} referenced Unity/IL2CPP methods");
+    Check(scannedCalls >= 82, $"IL unstripping-stub scanner verified {scannedCalls} referenced Unity/IL2CPP methods");
     Check(unresolved.Count == 0, "all referenced Unity/IL2CPP methods resolved cleanly" +
         (unresolved.Count > 0 ? ": " + string.Join("; ", unresolved.Take(5)) : ""));
     Check(foundStubs.Count == 0, "compiled plugin calls ZERO 'Method unstripping failed' stubs" +

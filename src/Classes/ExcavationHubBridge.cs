@@ -2,7 +2,12 @@ namespace Classes
 {
     public static class ExcavationHubBridge
     {
-        public static bool HubControlled { get; set; }
+        private static bool _hubControlled;
+        public static bool HubControlled
+        {
+            get => _hubControlled;
+            set { if (value && !_hubControlled) ClassesMod.ClosePanel(); _hubControlled = value; }
+        }
         public static string Category => "classes_allies";
         public static string TabId => "classes";
         public static string TabTitle => "职业与特质";

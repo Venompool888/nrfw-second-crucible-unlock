@@ -23,8 +23,10 @@ namespace Classes
         internal string ClassNameEn { get; }
         internal string ClassNameZh { get; }
         internal int AvailablePoints { get; }
-        internal int[] TraitRanks { get; }
-        internal ResolvedStatEffect[] Effects { get; }
+        private readonly int[] _ranks;
+        private readonly ResolvedStatEffect[] _effects;
+        internal ReadOnlySpan<int> TraitRanks => _ranks;
+        internal ReadOnlySpan<ResolvedStatEffect> Effects => _effects;
 
         internal ActiveBuildSnapshot(int classEnumId, string classNameEn, string classNameZh,
             int availablePoints, int[] traitRanks, ResolvedStatEffect[] effects)
@@ -33,8 +35,8 @@ namespace Classes
             ClassNameEn = classNameEn ?? "";
             ClassNameZh = classNameZh ?? "";
             AvailablePoints = availablePoints;
-            TraitRanks = traitRanks ?? new[] { 0, 0, 0 };
-            Effects = effects ?? Array.Empty<ResolvedStatEffect>();
+            _ranks = traitRanks == null ? new int[3] : (int[])traitRanks.Clone();
+            _effects = effects == null ? Array.Empty<ResolvedStatEffect>() : (ResolvedStatEffect[])effects.Clone();
         }
 
         internal bool HasActiveEffects => ClassEnumId > 0 && Effects.Length > 0;
@@ -65,15 +67,22 @@ namespace Classes
     internal struct ComboKeyState
     {
         private bool _wasComboPressed;
+        private bool _waitForRelease;
 
         internal bool Update(bool windowFocused, bool ctrlDown, bool triggerKeyDown, bool altDown, bool shiftDown)
         {
             if (!windowFocused)
             {
                 _wasComboPressed = false;
+                _waitForRelease = true;
                 return false;
             }
 
+            if (_waitForRelease)
+            {
+                if (!triggerKeyDown || !ctrlDown) _waitForRelease = false;
+                return false;
+            }
             bool comboNow = ctrlDown && triggerKeyDown && !altDown && !shiftDown;
             bool fired = comboNow && !_wasComboPressed;
             _wasComboPressed = comboNow;
@@ -86,7 +95,7 @@ namespace Classes
     // Pure logic, balance clamps, persistence, and verified hook metadata (zero Unity/IL2CPP dependencies).
     internal static class ClassesPolicy
     {
-        internal const string Version = "0.1.0-t058.1";
+        internal const string Version = "0.1.0-t104.1";
         internal const string ProfileFileName = "NRFWClasses_profiles.json";
         internal const string DefaultProfileKey = "slot_default";
 
@@ -185,15 +194,51 @@ namespace Classes
 
         internal static bool ShouldApplySimulation(bool? isOffline) => isOffline == true;
 
+        internal readonly record struct SaveSlot(ulong Low, ulong High)
+        {
+            internal string Key => this == default ? null : "save_" + Convert.ToBase64String(
+                new Guid((int)Low, (short)(Low >> 32), (short)(Low >> 48), BitConverter.GetBytes(High)).ToByteArray());
+        }
+
+        internal sealed class FailureBudget
+        {
+            private int _streak, _suppressed;
+            private long? _next;
+            internal volatile bool Disabled;
+            internal void Success() => _streak = 0;
+            internal (bool Stack, int Summary, bool Tripped) Failure(long now)
+            {
+                if (Disabled) return default;
+                bool first = !_next.HasValue;
+                if (!first) _suppressed++;
+                Disabled = ++_streak == 5;
+                if (first || now >= _next || Disabled)
+                {
+                    _next = now + 10000;
+                    int count = _suppressed;
+                    _suppressed = 0;
+                    return (first, count, Disabled);
+                }
+                return default;
+            }
+        }
+
+        internal const int NativeStatsBytes = 8 + 0x76 * 24;
+        internal static bool ValidStatsSize(int bytes) => bytes == NativeStatsBytes;
+        internal static bool CanEdit(bool ready, object seen, object current, bool saveDisabled, bool statsDisabled) =>
+            ready && seen != null && ReferenceEquals(seen, current) && !saveDisabled && !statsDisabled;
+
+        internal static bool CanBind(bool verified, bool? offline, int players) =>
+            verified && ShouldApplySimulation(offline) && players == 1;
+
         internal static int AvailablePointsForLevel(int level)
         {
             if (level <= 0) return 0;
             return Math.Clamp(level / PointsPerLevels, 0, MaxTotalPoints);
         }
 
-        internal static int SpentPoints(int[] ranks)
+        internal static int SpentPoints(ReadOnlySpan<int> ranks)
         {
-            if (ranks == null) return 0;
             int total = 0;
             int len = Math.Min(ranks.Length, TraitSlotCount);
             for (int i = 0; i < len; ++i)
