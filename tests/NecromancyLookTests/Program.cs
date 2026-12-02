@@ -9,6 +9,7 @@ internal static class Program
     private static int Main()
     {
         CheckVisualLifetime();
+        GibBoneTests.Run(Check);
         RendererHandoffTests.Run(Check);
         MaterialBaselineTests.Run(Check);
         ModelChangeTests.Run(Check);
