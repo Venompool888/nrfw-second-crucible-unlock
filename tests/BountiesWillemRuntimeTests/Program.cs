@@ -73,6 +73,20 @@ foreach(var order in new[]{"sim-first","main-first","new-world","supersede","men
 Run("visible preview recalled after sim consumes",f=>{f.Context.Missing.Add(BountiesWillemPolicy.NpcWillemGuid);ThreadCheck.Done=true;
     int c=ThreadCheck.Created,d=ThreadCheck.Destroyed,r=ThreadCheck.Released;Request("summon_willem");Sim(f);mod.OnUpdate();Request("dismiss_willem");Sim(f);mod.OnUpdate();mod.OnUpdate();
     Expect(ThreadCheck.Created==c+1&&ThreadCheck.Destroyed==d+1&&ThreadCheck.Released==r+1,"preview cleanup not exactly once");});
+foreach (bool reset in new[] { false, true }) Run("Hub receipt stays with issuing window; reset=" + reset,f=>{
+    var oldWindow = new System.Collections.Concurrent.ConcurrentQueue<string>();
+    var nextWindow = new System.Collections.Concurrent.ConcurrentQueue<string>();
+    AppDomain.CurrentDomain.SetData(Nrfw.Ui.HubActionReceipt.Key,oldWindow);
+    try {
+        f.Context.Missing.Add(BountiesWillemPolicy.NpcWillemGuid); Request("summon_willem"); Sim(f); mod.OnUpdate();
+        Expect(oldWindow.IsEmpty,"load start was reported as success");
+        Mod.ExpireCooldown(); Expect(!ExcavationHubBridge.TryExecuteAction("summon_willem",null),"pending Hub summon was overwritten");
+        AppDomain.CurrentDomain.SetData(Nrfw.Ui.HubActionReceipt.Key,nextWindow);
+        if(reset) New(); ThreadCheck.Done=true; mod.OnUpdate(); mod.OnUpdate();
+        Expect(nextWindow.IsEmpty && oldWindow.Any(x=>x.Contains(reset ? "取消" : "已展示只读模型")),"late result missing or sent to wrong window");
+        Expect(oldWindow.Count(x=>x.Contains(reset ? "取消" : "已展示只读模型"))==1,"duplicate terminal receipt");
+    } finally { AppDomain.CurrentDomain.SetData(Nrfw.Ui.HubActionReceipt.Key,null); }
+});
 Run("housing only on demand; failed counts unknown",f=>{Sim(f,1800);Expect(f.BufferCalls==0,"hidden panel scanned");Request("refresh_comfort");Sim(f);
     Expect(f.BufferCalls==1&&HousingComfortRuntime.CurrentSnapshot.CountsByCategory[2]==1,"furniture index/body not read");f.BadBuffer=true;Request("refresh_comfort");Sim(f);
     Expect(HousingComfortRuntime.CurrentSnapshot.CountsByCategory==null,"partial result reported as success");});

@@ -17,7 +17,7 @@ public sealed partial class BountiesWillemMod
         PreviewGate,SetupGate,SaveGate,SpawnGate,SummonGate,CancelGate,DismissGate,StopGate };
     private static volatile SessionBinding Binding = new(0,0);
     private static ulong viewHero;
-    private static bool stopping;
+    private static bool stopping, hubSummonPending;
     private static long epoch, comfortUntil, huntUntil;
     private static void Subscribe(bool comfort)
     {
@@ -38,6 +38,8 @@ public sealed partial class BountiesWillemMod
         {
             var issued = Binding;
             if (!_enabled || issued.Hero == 0 || issued.Hero != viewHero || Requests.Count >= 32) return false;
+            Action<string> receipt = actionId == "summon_willem" ? Nrfw.Ui.HubActionReceipt.Capture("bounties_willem/summon_willem") : null;
+            if (receipt != null && hubSummonPending) { receipt("拒绝：上一次召唤仍在处理中"); return false; }
             switch (actionId)
             {
                 case "spawn_bounty" when BountiesWillemPolicy.FindHunt(arg) != null && !SpawnGate.Disabled && !HuntGate.Disabled:
@@ -50,9 +52,15 @@ public sealed partial class BountiesWillemMod
                 default: return false;
             }
             if (actionId is "summon_willem" or "dismiss_willem") WillemShowcaseRuntime.InvalidatePreview();
+            if (receipt != null)
+            {
+                var deliver = receipt;
+                hubSummonPending = true;
+                receipt = message => { hubSummonPending = false; deliver(message); };
+            }
             Requests.Enqueue(new(issued,actionId,arg,_firebombVariantEnabled,
                 string.Equals(arg,"sewers",StringComparison.OrdinalIgnoreCase) ? WillemVariant.Sewers : _selectedWillemVariant,
-                actionId == "summon_willem" ? Nrfw.Ui.HubActionReceipt.Capture("bounties_willem/summon_willem") : null));
+                receipt));
             return true;
         }
     }
