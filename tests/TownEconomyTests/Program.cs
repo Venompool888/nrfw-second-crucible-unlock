@@ -73,6 +73,18 @@ internal static class Program
     private static void TestRingCatalogAndNegativeCases()
     {
         var rings = TownEconomyPolicy.UnreleasedRingSpecs;
+        Assert(rings.Single(r => r.Key == "deathDefianceRing").EnchantmentGuids.SequenceEqual(new[] { 1661531910291572730L, 2109608512654201310L }), "death defiance restores rebirth and healing");
+        Assert(TownEconomyPolicy.Version == "0.1.0-t074.3", "ticket version");
+        Assert(!TownEconomyPolicy.CompleteDeathDefiance(new() { 1661531910291572730L }) &&
+            !TownEconomyPolicy.CompleteDeathDefiance(new() { 2109608512654201310L }) &&
+            TownEconomyPolicy.CompleteDeathDefiance(new() { 1661531910291572730L, 2109608512654201310L }), "neither half of death-defiance may stock alone");
+        var session = new RingDefinitions();
+        var accepted = new List<long> { 7 };
+        session.Add(1, accepted);
+        accepted.Add(8);
+        Assert(session.TryGet(1, out var row) && row.SequenceEqual(new long[] { 7 }) && !session.TryGet(2, out _), "only successfully defined rings and copied validated enchantments can stock");
+        session.Clear();
+        Assert(!session.TryGet(1, out _), "second world cannot stock a first-world ring");
         Assert(rings.Length == 8, "expected exactly 8 unreleased high-tier rings/medallions");
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var guids = new HashSet<long>();

@@ -12,14 +12,14 @@ using MelonLoader;
 using Nrfw;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0-t074.1", "NRFW research")]
+[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.0-t074.3", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 [assembly: MelonPriority(-1000)]
 
 namespace ExcavationMode;
 
-public sealed class ExcavationModeMod : MelonMod
+public sealed partial class ExcavationModeMod : MelonMod
 {
     private const string OverrideCsv = "config_overrides.csv";
     private static readonly HashSet<string> OverlayNames = new(StringComparer.Ordinal)
@@ -36,7 +36,10 @@ public sealed class ExcavationModeMod : MelonMod
     private string _actualStore;
     private bool? _offline;
     private string _reason;
-    private long _nextCheck;
+    private long _nextCheck, _nextStoreCheck;
+    private string _checkedPath, _checkedDirectory;
+    private bool _checkedReparse, _disablePending;
+    private int _updateErrors;
     private readonly ExcavationRuntimeChecks _runtimeChecks = new();
     private bool? _storeMatches;
     private string _versionLabelPrefix;
@@ -51,6 +54,7 @@ public sealed class ExcavationModeMod : MelonMod
 
     public override void OnInitializeMelon()
     {
+        RevokePermission();
         string reason;
         try { reason = InitializeMode(); }
         catch (Exception e)
@@ -98,6 +102,7 @@ public sealed class ExcavationModeMod : MelonMod
         if (reason != null) return reason;
 
         PublicBuildGate.Verify(Path.Combine(gameRoot, "Mods"), null);
+        InstallViewConsumers();
         Volatile.Write(ref _expectedStore, config.DataStoreRoot);
         HarmonyInstance.Patch(AccessTools.Method(typeof(ConfigurationOverrides), nameof(ConfigurationOverrides.GetStringOverride),
             new[] { typeof(string), typeof(bool) }), prefix: new HarmonyMethod(typeof(ExcavationModeMod), nameof(OverrideString)));
@@ -138,6 +143,28 @@ public sealed class ExcavationModeMod : MelonMod
 
     public override void OnUpdate()
     {
+        try
+        {
+            if (_disablePending)
+            {
+                DisableOverlays();
+                _disablePending = false;
+            }
+            else
+            {
+                Poll();
+                if (_state == "ready") RefreshLateCandidates();
+            }
+        }
+        catch (Exception e)
+        {
+            if (++_updateErrors <= 3 || _updateErrors % 600 == 0)
+                LoggerInstance.Error("runtime publish/disable error: " + e.Message);
+        }
+    }
+
+    private void Poll()
+    {
         long now = Environment.TickCount64;
         if (_state is not ("pending" or "ready") || now < _nextCheck) return;
         _nextCheck = now + Math.Max(ExcavationModePolicy.PendingPollMs, ExcavationModePolicy.PollIntervalMs(_state));
@@ -147,24 +174,41 @@ public sealed class ExcavationModeMod : MelonMod
         {
             var view = ViewFrame.Active;
             if (view != null) _runtimeChecks.ObserveViewFrame(now);
+            if (view?.IsDisposed == true) view = null;
             var save = view?.OfflineSaveData;
             bool initialized = save?.m_isInitialized == true;
-            string actualStore = initialized ? save.DataStoreDirectory : null;
-            if (!Directory.Exists(actualStore)) actualStore = null;
-            bool hasReparsePoint = ExcavationModePolicy.IsWithin(actualStore, _expectedStore) &&
-                HasReparsePointInAncestors(ExcavationModePolicy.NormalizePath(actualStore));
+            string path = initialized ? save.DataStoreDirectory : null;
+            if (ExcavationModePolicy.RecheckStore(now, _nextStoreCheck, path, _checkedPath))
+            {
+                _checkedDirectory = Directory.Exists(path) ? path : null;
+                _checkedReparse = ExcavationModePolicy.IsWithin(_checkedDirectory, _expectedStore) &&
+                    HasReparsePointInAncestors(ExcavationModePolicy.NormalizePath(_checkedDirectory));
+                _checkedPath = path;
+                _nextStoreCheck = now + ExcavationModePolicy.StoreRecheckMs;
+            }
+            string actualStore = _checkedDirectory;
+            bool hasReparsePoint = _checkedReparse;
             bool? storeMatches = ExcavationModePolicy.CheckStore(_expectedStore, actualStore, hasReparsePoint);
             bool? offline = null;
+            IntPtr gameId = IntPtr.Zero, storageId = IntPtr.Zero;
             if (storeMatches != false)
             {
-                // T-074: the session getter throws while a session is being built or torn down; that is "unknown".
+                // No live view/session is normal at the menu. A throwing getter on a live view is bounded.
                 offline = _runtimeChecks.ReadOffline(() =>
                 {
-                    var session = view?.GetQtnSession();
-                    return session?.GameStarted == true ? session.Game?.IsOffline : null;
-                }, out _);
+                    var session = view?.SessionHandler?.Item1?.CurrentlyBoundHandle;
+                    if (session == null || session.SessionHasManualDestructionInProgress() || !session.GameStarted) return null;
+                    var game = session.Game ?? throw new InvalidOperationException("started session without game");
+                    var frame = view.GetQtnVerified();
+                    if (frame?.Game?.Pointer != game.Pointer || frame.InstanceDataStorage == null) return null;
+                    gameId = game.Pointer;
+                    storageId = frame.InstanceDataStorage.Pointer;
+                    return game.IsOffline;
+                }, out var error);
+                if (error != null) throw new InvalidOperationException("offline read: " + error.GetType().Name, error);
             }
             result = _runtimeChecks.Check(now, initialized, _expectedStore, actualStore, offline, hasReparsePoint);
+            ExcavationModeGate.PublishPermission(result.State, offline, storeMatches, gameId, storageId);
             _actualStore = actualStore;
             if (_offline != offline || _storeMatches != storeMatches)
             {
@@ -175,22 +219,35 @@ public sealed class ExcavationModeMod : MelonMod
         }
         catch (Exception e)
         {
+            RevokePermission();
             if (_offline != null)
             {
                 _offline = null;
                 RefreshVersionLabel();
             }
-            if (!_runtimeChecks.RecordException(now)) return;
+            if (!_runtimeChecks.RecordException(now))
+            {
+                if (_state == "ready") Publish("pending", "retrying runtime check");
+                return;
+            }
             _actualStore = null;
             _storeMatches = null;
             RefreshVersionLabel();
-            result = ("failed", "runtime check error (" + e.GetType().Name + ")");
+            result = ("failed", "runtime check error (" + (e.InnerException ?? e).GetType().Name + ")");
         }
 
         if (result.State == _state) return;
-        Publish(result.State, result.Reason);
-        if (result.State == "failed") DisableOverlays();
+        _disablePending = result.State == "failed";
+        try { Publish(result.State, result.Reason); }
+        finally
+        {
+            if (_disablePending) { DisableOverlays(); _disablePending = false; }
+        }
     }
+
+    private static void RevokePermission() => ExcavationModeGate.PublishPermission(null, null, null, IntPtr.Zero, IntPtr.Zero);
+
+    public override void OnDeinitializeMelon() => RevokePermission();
 
     private void Publish(string state, string reason)
     {
@@ -207,10 +264,11 @@ public sealed class ExcavationModeMod : MelonMod
         var assemblies = new HashSet<Assembly>();
         foreach (var melon in MelonBase.RegisteredMelons.ToArray())
         {
-            string name = melon.Info.Name;
-            if (melon == this || name is "Crucible Unlock" or "NRFW Necromancy" or "Bowgun Audio Sync") continue;
+            string name = "unknown";
             try
             {
+                name = melon.Info.Name;
+                if (melon == this || name is "Crucible Unlock" or "NRFW Necromancy" or "Bowgun Audio Sync") continue;
                 var assembly = melon.MelonAssembly.Assembly;
                 if (!OverlayNames.Contains(name) && !assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
                     .Any(a => a.Key == "NrfwLine" && a.Value == "excavation")) continue;

@@ -1,3 +1,4 @@
+using Nrfw;
 using System;
 using System.Collections.Generic;
 using Il2Cpp;
@@ -26,8 +27,7 @@ namespace Farming
             internal CustomToolState Tool;
             internal ToolItemDataAsset Wrapper;
             internal LocalizedMessage NameMsg;
-            internal bool AssetListed;
-            internal bool ContextDetached;
+            internal readonly ViewOwnership Rows = new();
         }
 
         private sealed class FarmingSession
@@ -36,7 +36,7 @@ namespace Farming
             internal readonly Dictionary<long, CustomToolState> Tools = new();
             internal readonly Dictionary<ulong, SpawnedPlotRecord> Plots = new();
             internal int HeroFrames;
-            internal bool ShelvesToppedUp;
+            internal bool ShelvesToppedUp, StockWritten;
             internal bool StarterGrantAttempted;
             internal bool WaterFillInitialized;
             internal bool ViewWaitLogged;
@@ -54,7 +54,7 @@ namespace Farming
             }
         }
 
-        private static readonly object ToolViewContextLock = new();
+        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e));
         private static RuntimeAssetResolutionContext _toolViewContext;
         private static FarmingSession _toolViewSession;
         private static readonly Dictionary<long, CustomToolViewState> ToolViews = new();
@@ -244,99 +244,37 @@ namespace Farming
 
         // ---- Main thread: register tool Unity wrappers, 3D prefabs, localized names, and sort order ----
 
-        private static void DetachToolAssetFromContext(RuntimeAssetResolutionContext ctx, CustomToolViewState view)
+        private static void RetireToolViews()
         {
-            if (ctx == null || view?.Tool == null) return;
-            var guid = MakeGuid(view.Tool.Spec.ItemGuid);
-            if (view.Wrapper != null && ctx.m_loadedWrappers != null &&
-                ctx.m_loadedWrappers.TryGetValue(guid, out var old) && old?.Pointer == view.Wrapper.Pointer)
-                ctx.m_loadedWrappers.Remove(guid);
-            if (ctx.m_assetByGuid != null && view.Tool.Asset != null &&
-                ctx.m_assetByGuid.TryGetValue(guid, out var asset) && asset?.Pointer == view.Tool.Asset.Pointer)
-                ctx.m_assetByGuid.Remove(guid);
-            if (view.AssetListed && view.Tool.Asset != null && ctx.m_allAssets != null)
+            foreach (var rec in ToolViews.Values)
             {
-                ctx.m_allAssets.Remove(view.Tool.Asset);
-                view.AssetListed = false;
+                rec.Tool.ViewReady = false;
+                QueueRelease(rec);
             }
+            Write("resolver retire views=" + ToolViews.Count + " allAssets=0");
+            ToolViews.Clear();
+            ToolViewFailures.Clear();
+            _toolViewContext = null;
+            _toolViewSession = null;
+            _toolTemplateWaitLogged = false;
+            _itemOrderCount = 0;
         }
 
-        // Simulation-thread AfterCreateSystems runs before InitializeContentSystem.OnInit / SelectionSystem.GetLootSelectionPool.
-        // Detach stale 0xC000... HeroItemData entries from ResourceManager before asset validation iterates m_allAssets.
-        private static void DetachStaleToolViewsFromContext()
+        private static void QueueRelease(CustomToolViewState v) => Releases.Retire(v.Rows, () =>
         {
-            lock (ToolViewContextLock)
-            {
-                var ctx = _toolViewContext;
-                if (ctx == null || ToolViews.Count == 0) return;
-                try
-                {
-                    foreach (var v in ToolViews.Values)
-                    {
-                        if (v.ContextDetached) continue;
-                        v.ContextDetached = true;
-                        if (v.Tool != null) v.Tool.ViewReady = false;
-                        DetachToolAssetFromContext(ctx, v);
-                    }
-                }
-                catch (Exception e) { Error("detach-tool-views", e); }
-            }
-        }
-
-        private static void RetireToolViews(IntPtr currentResolver)
-        {
-            CustomToolViewState[] records;
-            lock (ToolViewContextLock)
-            {
-                var oldCtx = _toolViewContext;
-                records = new CustomToolViewState[ToolViews.Count];
-                ToolViews.Values.CopyTo(records, 0);
-                foreach (var v in records)
-                {
-                    if (v.Tool != null) v.Tool.ViewReady = false;
-                    if (!v.ContextDetached && oldCtx != null && oldCtx.Pointer == currentResolver)
-                    {
-                        try { DetachToolAssetFromContext(oldCtx, v); }
-                        catch (Exception e) { Error("retire-tool-view", e); }
-                    }
-                    v.ContextDetached = true;
-                    v.AssetListed = false;
-                }
-                ToolViews.Clear();
-                ToolViewFailures.Clear();
-                _toolViewContext = null;
-                _toolViewSession = null;
-                _toolTemplateWaitLogged = false;
-                _itemOrderCount = 0;
-            }
-            foreach (var v in records)
-            {
-                try { if (v?.NameMsg != null) UnityObject.Destroy(v.NameMsg); }
-                catch (Exception e) { Error("retire-tool-namemsg", e); }
-                try { if (v?.Wrapper != null) UnityObject.Destroy(v.Wrapper); }
-                catch (Exception e) { Error("retire-tool-wrapper", e); }
-            }
-        }
-
-        private static void RemoveToolView(RuntimeAssetResolutionContext ctx, CustomToolViewState view)
-        {
-            lock (ToolViewContextLock)
-            {
-                if (ctx != null && view != null && !view.ContextDetached)
-                {
-                    DetachToolAssetFromContext(ctx, view);
-                    view.ContextDetached = true;
-                }
-            }
-            if (view?.NameMsg != null) UnityObject.Destroy(view.NameMsg);
-            if (view?.Wrapper != null) UnityObject.Destroy(view.Wrapper);
-        }
+            if (v.NameMsg != null) UnityObject.Destroy(v.NameMsg);
+            if (v.Wrapper != null) UnityObject.Destroy(v.Wrapper);
+        });
 
         private static void PumpToolViews()
         {
             try
             {
                 var session = _session;
+                var live = Releases.LiveStorage();
+                Releases.Drain();
+                if (!live.HasValue) return;
+                if (session != null && session.Storage != live.Value) session = null;
                 if (session == null && _toolViewSession == null) return;
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
                 var manager = Il2CppMoon.Forsaken.Core.ResourceManager;
@@ -344,7 +282,7 @@ namespace Farming
                     resolver?.Pointer != _toolViewContext?.Pointer ||
                     manager?.Pointer != _toolViewSession.Manager))
                 {
-                    RetireToolViews(resolver?.Pointer ?? IntPtr.Zero);
+                    RetireToolViews();
                     RetirePlotViews();
                 }
 
@@ -362,12 +300,9 @@ namespace Farming
                     return;
                 }
 
-                lock (ToolViewContextLock)
-                {
-                    if (_session != session) return;
-                    _toolViewSession = session;
-                    _toolViewContext = ctx;
-                }
+                if (_session != session) return;
+                _toolViewSession = session;
+                _toolViewContext = ctx;
                 EnsureItemSortOrder();
 
                 if (ToolViews.Count + ToolViewFailures.Count >= session.Tools.Count) return;
@@ -393,6 +328,7 @@ namespace Farming
                     var viewState = new CustomToolViewState { Tool = tool };
                     try
                     {
+                        if (!Releases.CanInsert(ctx, MakeGuid(id))) continue;
                         if (!RegisterSingleToolView(ctx, viewState, shovelWrapper, session)) return;
                         Write("tool " + tool.Spec.Key + " VIEW READY prefab=" + tool.Spec.PrefabGuidHex);
                     }
@@ -400,7 +336,7 @@ namespace Farming
                     {
                         ToolViewFailures.Add(id);
                         Write("tool " + tool.Spec.Key + " VIEW FAILED: " + e.GetType().Name + ": " + e.Message);
-                        try { RemoveToolView(ctx, viewState); } catch { }
+                        QueueRelease(viewState);
                     }
                 }
                 EnsureItemSortOrder();
@@ -473,29 +409,21 @@ namespace Farming
             }
 
             viewState.Wrapper = wrapper;
-            lock (ToolViewContextLock)
+            if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
             {
-                if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
-                {
-                    if (viewState.NameMsg != null) { UnityObject.Destroy(viewState.NameMsg); viewState.NameMsg = null; }
-                    UnityObject.Destroy(wrapper);
-                    viewState.Wrapper = null;
-                    return false;
-                }
-                if (ctx.m_assetByGuid.ContainsKey(guid) || ctx.m_loadedWrappers.ContainsKey(guid))
-                    throw new InvalidOperationException("resolver GUID collision 0x" + spec.ItemGuid.ToString("X16"));
-
-                ctx.m_assetByGuid.Add(guid, viewState.Tool.Asset);
-                ctx.m_loadedWrappers.Add(guid, wrapper);
-                ctx.m_allAssets.Add(viewState.Tool.Asset);
-                viewState.AssetListed = true;
-
-                if (!ctx.TryFindWrapperImpl(guid, out var found, false) || found?.Pointer != wrapper.Pointer)
-                    throw new InvalidOperationException("TryFindWrapperImpl readback failed for " + spec.Key);
-
-                ToolViews[spec.ItemGuid] = viewState;
-                viewState.Tool.ViewReady = true;
+                if (viewState.NameMsg != null) { UnityObject.Destroy(viewState.NameMsg); viewState.NameMsg = null; }
+                UnityObject.Destroy(wrapper);
+                viewState.Wrapper = null;
+                return false;
             }
+
+            ResolverViews.Insert(viewState.Rows, ctx, guid, viewState.Tool.Asset, wrapper);
+
+            if (!ctx.TryFindWrapperImpl(guid, out var found, false) || found?.Pointer != wrapper.Pointer)
+                throw new InvalidOperationException("TryFindWrapperImpl readback failed for " + spec.Key);
+
+            ToolViews[spec.ItemGuid] = viewState;
+            viewState.Tool.ViewReady = true;
             return true;
         }
 

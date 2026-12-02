@@ -15,13 +15,13 @@ namespace NRFWExotics
         private static readonly HashSet<IntPtr> PostfixStorages = new();
         private static volatile ExoticsSession _session;
 
-        // T-074: shipped selection assets live in the process-wide asset DB and survive sessions, so the vanilla snapshot,
-        // the arrays we wrote and the "gave up" flag are per process. ResetSession must not clear them.
+        // Keep the proxy alive: identical GUIDs do not imply identical selection maps.
         private static readonly Dictionary<long, ShippedSelectionPatch> ShippedSelectionPatches = new();
         private static readonly HashSet<long> SelectionBlockedItems = new();
 
         private sealed class ShippedSelectionPatch
         {
+            internal ArmamentActionSelectionSetNew Map;
             internal SelectionMapWriter.SlotSnapshot[] Vanilla;
             internal readonly Dictionary<int, Il2CppReferenceArray<ActionAndOverride>> Written = new();
             internal bool Disabled;
@@ -32,8 +32,10 @@ namespace NRFWExotics
             internal IntPtr Storage;
             internal IntPtr Manager;
             internal readonly Dictionary<long, RegisteredPipe> Pipes = new();
+            internal readonly ViewOwnership WhipViewRows = new();
             internal bool PlagueWhipArmamentReady;
             internal bool PlagueWhipArmamentViewMapped;
+            internal bool StockWritten;
             internal bool ShelvesDone;
             internal bool PipeShelvesDone;
             internal int HeroFrames;
@@ -53,10 +55,11 @@ namespace NRFWExotics
 
         private static void ResetSession()
         {
+            Nrfw.FrameWriteGate.RetireStock(Write);
             _session = null;
+            SelectionBlockedItems.Clear();
             PrefixStorages.Clear();
             PostfixStorages.Clear();
-            DetachStalePipeViewsFromContext();
         }
 
         private static ExoticsSession SessionFor(Frame f)
@@ -147,8 +150,7 @@ namespace NRFWExotics
 
                 _session = session;
 
-                if (_config.EnableVendorStocking)
-                    StockAllVendorTables(__0, session, IsOfflineFrame(__0));
+                // Static stock is rebuilt on the first verified frame with a confirmed datastore.
 
                 Write("content init done: pipes=" + session.Pipes.Count + "/" + (_config.EnableOffhandPipes ? ExoticsPolicy.CustomPipes.Length : 0) +
                       " plagueWhipArm=" + session.PlagueWhipArmamentReady + " offline=" + IsOfflineFrame(__0));
@@ -376,7 +378,8 @@ namespace NRFWExotics
                     new[] { ExoticsPolicy.PlagueWhirlActionGuid, ExoticsPolicy.PlagueThrowActionGuid }, "plagueWhip.Specials");
                 // T-074: a clone with a bad slot must never enter DynamicAssetDB.
                 SelectionMapWriter.Validate(customSelection.SelectionData, "plagueWhip.actions");
-                f.AddAsset(customSelection, selectionGuid);
+                using var publication = new ArmamentPublication(Write);
+                publication.Publish(f, customSelection, selectionGuid);
 
                 var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
                 weaponsList.Add(new AssetRefWeaponStaticData { Id = whipGuid });
@@ -391,8 +394,11 @@ namespace NRFWExotics
                 if (normalCount == 0 || specialCount == 0)
                     throw new InvalidOperationException("plagueWhip combos empty normal=" + normalCount + " specials=" + specialCount);
 
-                storage.Add(whipArmament);
-                AppendRuntimeArmament(f, armamentSystem, whipArmament, whipGuid);
+                publication.BeforeRow(storage.m_storageRuntimeArmament, armGuid.Value, whipArmament);
+                if (storage.Add(whipArmament).Get(f)?.Pointer != whipArmament.Pointer)
+                    throw new InvalidOperationException("whip armament readback failed");
+                AppendRuntimeArmament(f, armamentSystem, whipArmament, whipGuid, publication);
+                publication.Commit();
 
                 Write("module-A plagueWhip ARMAMENT READY item=" + ExoticsPolicy.PlagueWhipItemGuid +
                       " arm=" + HexId(armGuid.Value) + " normal=" + normalCount + " specials=" + specialCount);
@@ -470,13 +476,17 @@ namespace NRFWExotics
             SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Parries, new[] { spec.ParryActionGuid }, spec.Key + ".Parries");
             SelectionMapWriter.Validate(customSelection.SelectionData, spec.Key + ".actions");
 
-            f.AddAsset(cloned, itemGuid);
-            if (f.DynamicAssetDB.FindAsset(itemGuid)?.Pointer != cloned.Pointer || cloned.Guid.Value != itemGuid.Value)
-                throw new InvalidOperationException("pipe WeaponStaticData AddAsset readback failed");
+            using var publication = new ArmamentPublication(Write);
+            publication.Publish(f, cloned, itemGuid);
+            publication.Publish(f, customSelection, selectionGuid);
 
-            f.AddAsset(customSelection, selectionGuid);
-            if (f.DynamicAssetDB.FindAsset(selectionGuid)?.Pointer != customSelection.Pointer)
-                throw new InvalidOperationException("pipe ActionSelectionData AddAsset readback failed");
+            var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
+            weaponsList.Add(new AssetRefWeaponStaticData { Id = itemGuid });
+            var serialized = AllocateSerializedArmament(armGuid, selectionGuid, origArmament.WeaponCollider, weaponsList);
+            long seedId = spec.SelectionSeedId;
+            var pipeArmament = new RuntimeArmament(f, serialized, origArmament.Parent, ref seedId);
+            int specialsCount = pipeArmament.GetCombo(f.Cast<IAssetResolutionContext>(), ArmamentActionType.Specials)?.Length ?? 0;
+            if (specialsCount == 0) throw new InvalidOperationException("pipe RuntimeArmament Specials resolved empty");
 
             var oldItem = new AssetRefHeroItemData { Id = itemGuid };
             var weaponData = new WeaponData { Guid = itemGuid, Class = (WeaponClass)ExoticsPolicy.WeaponClassPipe };
@@ -485,28 +495,25 @@ namespace NRFWExotics
             var commodity = CloneCommodityData(itemGuid, origCommodity, spec.BaseItemValue);
             var attachments = new ItemAttachments { Guid = itemGuid, OldItemId = oldItem };
 
+            publication.BeforeRow(storage.m_storageWeaponData, itemGuid.Value, weaponData);
             attachments.WeaponData = storage.Add(weaponData);
+            publication.BeforeRow(storage.m_storageEquipmentData, itemGuid.Value, equipData);
             attachments.EquipmentData = storage.Add(equipData);
+            publication.BeforeRow(storage.m_storageItemData, itemDataGuid.Value, itemData);
             attachments.ItemData = storage.Add(itemData);
+            publication.BeforeRow(storage.m_storageCommodityData, itemGuid.Value, commodity);
             attachments.CommodityData = storage.Add(commodity);
+            publication.BeforeRow(storage.m_storageItemAttachments, itemGuid.Value, attachments);
             var attached = storage.Add(attachments).Get(f);
             if (attached?.Pointer != attachments.Pointer ||
                 storage.Resolve(new ItemAttachmentsId { InternalId = itemGuid.Value }).Get(f)?.Pointer != attachments.Pointer)
                 throw new InvalidOperationException("pipe ItemAttachments Add readback failed");
 
-            var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
-            weaponsList.Add(new AssetRefWeaponStaticData { Id = itemGuid });
-            var serialized = AllocateSerializedArmament(armGuid, selectionGuid, origArmament.WeaponCollider, weaponsList);
-            long seedId = spec.SelectionSeedId;
-            var pipeArmament = new RuntimeArmament(f, serialized, origArmament.Parent, ref seedId);
-
-            var ctx = f.Cast<IAssetResolutionContext>();
-            int specialsCount = pipeArmament.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
-            if (specialsCount == 0)
-                throw new InvalidOperationException("pipe RuntimeArmament Specials resolved empty");
-
-            storage.Add(pipeArmament);
-            AppendRuntimeArmament(f, armamentSystem, pipeArmament, itemGuid);
+            publication.BeforeRow(storage.m_storageRuntimeArmament, armGuid.Value, pipeArmament);
+            if (storage.Add(pipeArmament).Get(f)?.Pointer != pipeArmament.Pointer)
+                throw new InvalidOperationException("pipe RuntimeArmament storage readback failed");
+            AppendRuntimeArmament(f, armamentSystem, pipeArmament, itemGuid, publication);
+            publication.Commit();
 
             Write("module-B pipe " + spec.Key + " SIM READY I=" + HexId(spec.ItemGuid) +
                   " arm=" + HexId(spec.ArmamentGuid) + " specials=" + specialsCount + " prefab=" + spec.PrefabKey);
@@ -688,30 +695,22 @@ namespace NRFWExotics
         }
 
         // Patches a SHIPPED ArmamentActionSelectionData in place. The game's own BuildArmaments reads this asset, so a bad
-        // slot here kills world load for every item (issue #118). Snapshot once per process, write, verify, and on any
-        // failure restore the vanilla slots and leave the item unpatched for the rest of the process.
+        // slot here kills world load for every item (#118). Snapshot per native map; restore only attempted keys.
         private static bool ApplyShippedSelectionPatch(Frame f, string label, long assetGuid, long itemGuid,
             (ArmamentActionType Key, long[] Actions)[] plan)
         {
-            if (!ShippedSelectionPatches.TryGetValue(assetGuid, out var state))
-                ShippedSelectionPatches[assetGuid] = state = new ShippedSelectionPatch();
-            if (state.Disabled)
-            {
-                SelectionBlockedItems.Add(itemGuid);
-                return false;
-            }
-
             var map = Asset<ArmamentActionSelectionData>(f, assetGuid)?.SelectionData;
             if (map == null)
             {
-                state.Disabled = true;
                 SelectionBlockedItems.Add(itemGuid);
                 Write("ERROR[selection-guard] " + label + " asset=" + assetGuid + " SelectionData missing; item left unpatched");
                 return false;
             }
 
-            var plannedKeys = new List<int>();
-            foreach (var entry in plan) plannedKeys.Add((int)entry.Key);
+            if (!ShippedSelectionPatches.TryGetValue(assetGuid, out var state) || !SelectionSlotPolicy.SameMap(state.Map.Pointer, map.Pointer))
+                ShippedSelectionPatches[assetGuid] = state = new ShippedSelectionPatch { Map = map };
+            if (state.Disabled) { SelectionBlockedItems.Add(itemGuid); return false; }
+            var attempted = new List<int>();
             string failingKey = "-";
             try
             {
@@ -728,12 +727,14 @@ namespace NRFWExotics
                         state.Written[(int)key] = actions;
                         continue;
                     }
+                    attempted.Add((int)key);
                     SelectionMapWriter.Set(map, key, actions, label + "." + key, guids.Length);
                     state.Written[(int)key] = actions;
                     ++wrote;
                 }
                 failingKey = "validate";
                 int present = SelectionMapWriter.Validate(map, label + ".actions");
+                SelectionBlockedItems.Remove(itemGuid);
                 Write("selection-guard " + label + " OK asset=" + assetGuid + " keys=" + present + " wrote=" + wrote +
                       (wrote == 0 ? " (already patched in this process)" : "") + " " + SelectionMapWriter.Describe());
                 return true;
@@ -742,11 +743,11 @@ namespace NRFWExotics
             {
                 state.Disabled = true;
                 SelectionBlockedItems.Add(itemGuid);
-                bool restored = state.Vanilla == null || SelectionMapWriter.Restore(map, state.Vanilla, plannedKeys, label, Write);
+                bool restored = state.Vanilla == null || SelectionMapWriter.Restore(map, state.Vanilla, attempted, label, Write);
                 Write("ERROR[selection-guard] " + label + " asset=" + assetGuid + " key=" + failingKey + " " +
                       e.GetType().Name + ": " + e.Message + " -> " +
-                      (state.Vanilla == null ? "nothing written" : restored ? "vanilla slots restored" : "RESTORE INCOMPLETE (map cleared)") +
-                      "; " + label + " disabled for this process");
+                      (state.Vanilla == null ? "nothing written" : restored ? "vanilla slots restored" : "RESTORE INCOMPLETE") +
+                      "; " + label + " disabled for this map");
                 return false;
             }
         }
@@ -800,12 +801,19 @@ namespace NRFWExotics
             };
         }
 
-        private static void AppendRuntimeArmament(Frame f, ArmamentSystem armamentSystem, RuntimeArmament armament, AssetGuid weaponGuid)
+        private static void AppendRuntimeArmament(Frame f, ArmamentSystem armamentSystem, RuntimeArmament armament, AssetGuid weaponGuid, ArmamentPublication publication)
         {
             var existing = armamentSystem.Armaments;
             var grown = new Il2CppReferenceArray<RuntimeArmament>(existing.Length + 1);
             for (int i = 0; i < existing.Length; ++i) grown[i] = existing[i];
             grown[existing.Length] = armament;
+            bool rebuild = armamentSystem.m_weaponToArmamentRef?.Count > 0;
+            publication.Undo(() =>
+            {
+                if (armamentSystem.Armaments?.Pointer != grown.Pointer) return;
+                armamentSystem.Armaments = existing;
+                if (rebuild) armamentSystem.RebuildWeaponToArmamentLookup(f);
+            });
             armamentSystem.Armaments = grown;
 
             if (armamentSystem.m_weaponToArmamentRef?.Count > 0)

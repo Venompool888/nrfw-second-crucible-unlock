@@ -177,6 +177,8 @@ internal static class ExcavationModePolicy
     internal const int ReadyPollMs = 2000;
     internal const int StoreRecheckMs = 2000; // filesystem checks (Directory.Exists, reparse points) stay at this cadence
 
+    internal static bool RecheckStore(long now, long next, string path, string checkedPath) => now >= next || path != checkedPath;
+
     internal static int PollIntervalMs(string state) => state switch
     {
         "pending" => PendingPollMs,
@@ -244,9 +246,7 @@ internal sealed class ExcavationRuntimeChecks
         return ++_consecutiveExceptions >= ExceptionLimit && now - _firstException.Value >= ExceptionWindowMs;
     }
 
-    // T-074: reading the Quantum session throws while a session is being created or torn down (GetQtnSession dereferences
-    // ViewFrame state that is null then). That means "offline unknown", not a broken mode: it must not count toward the
-    // exception rule above, which unloads every overlay.
+    // Keep unknown separate from a failed read: Poll budgets the latter before calling Check.
     internal bool? ReadOffline(Func<bool?> read, out Exception error)
     {
         error = null;

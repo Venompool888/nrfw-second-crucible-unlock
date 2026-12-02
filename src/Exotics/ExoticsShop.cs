@@ -64,7 +64,7 @@ namespace NRFWExotics
                             };
                         }
 
-                        table.Items = items;
+                        Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count);
                         Write("vendor-table " + vendor.Key + " " + label + " table=" + tableGuid +
                               " kept=" + kept.Count + " added=" + entries.Count +
                               (removed > 0 ? " replaced=" + removed : ""));
@@ -96,6 +96,8 @@ namespace NRFWExotics
             var session = SessionFor(f);
             if (session == null) return;
 
+            if (!Nrfw.FrameWriteGate.Allows(f)) return;
+            if (!session.StockWritten) { StockAllVendorTables(f, session, true); session.StockWritten = true; }
             bool needShippedShelves = !session.ShelvesDone;
             bool needPipeShelves = !session.PipeShelvesDone && session.Pipes.Count > 0 &&
                 session.Pipes.Values.All(p => p.ViewReady);
