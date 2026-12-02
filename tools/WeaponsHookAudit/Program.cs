@@ -93,7 +93,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated game assemblies
-Check(WeaponsPolicy.Hooks.Length == 6, "6 Harmony hooks declared in WeaponsPolicy.Hooks");
+Check(WeaponsPolicy.Hooks.Length == 8, "8 Harmony hooks declared in WeaponsPolicy.Hooks");
 foreach (var h in WeaponsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -132,6 +132,13 @@ var expectedEnums = new[]
     (Q + "AttributeMask", "Strength", WeaponsPolicy.AttrStrength),
     (Q + "AttributeMask", "Dexterity", WeaponsPolicy.AttrDexterity),
     (Q + "ItemRarity", "White", WeaponsPolicy.GrantedWeaponRarity),
+    (Q + "CharacterBoneId", "RightHandWeaponSocket", WeaponsPolicy.CharacterBoneRightHandSocket),
+    (Q + "CharacterBoneId", "LeftHandWeaponSocket", WeaponsPolicy.CharacterBoneLeftHandSocket),
+    (Q + "QuantumActionSectionId", "InterruptibleByAll", WeaponsPolicy.ActionSectionInterruptibleByAll),
+    (Q + "QuantumActionSectionId", "InterruptibleByMovement", WeaponsPolicy.ActionSectionInterruptibleByMovement),
+    (Q + "QuantumActionSectionId", "InterruptibleByAction", WeaponsPolicy.ActionSectionInterruptibleByAction),
+    (Q + "QuantumActionSectionId", "InterruptibleByNextAttack", WeaponsPolicy.ActionSectionInterruptibleByNextAttack),
+    (Q + "QuantumActionSectionId", "AllowActionQueueing", WeaponsPolicy.ActionSectionAllowActionQueueing),
 };
 foreach (var (t, f, val) in expectedEnums)
     Check(fields.TryGetValue((t, f), out var info) && info.EnumInt == val, $"enum {t}.{f} == {val}");
@@ -142,6 +149,9 @@ var expectedLayouts = new[]
     (AssetGuidType, "Value", "System.Int64", 0x0),
     (Entity, "Raw", "System.UInt64", 0x0),
     (FP, "RawValue", "System.Int64", 0x0),
+    ("Il2CppPhoton.Deterministic.FPVector3", "X", FP, 0x0),
+    ("Il2CppPhoton.Deterministic.FPVector3", "Y", FP, 0x8),
+    ("Il2CppPhoton.Deterministic.FPVector3", "Z", FP, 0x10),
     (Q + "ItemType", "WeaponType", Q + "WeaponType", 0x1C),
     ("Il2CppMoon.SerializableGuid", "m_data1", "System.UInt64", 0x0),
     ("Il2CppMoon.SerializableGuid", "m_data2", "System.UInt64", 0x8),
@@ -160,6 +170,8 @@ var expectedLayouts = new[]
     (Q + "AssetRefArmamentData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefActionData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefArmamentActionSelectionData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefWeaponColliderData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefWeaponColliderID", "Id", AssetGuidType, 0x0),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
@@ -189,7 +201,20 @@ var expectedCalls = new[]
     (Q + "ActionAndOverride", "New", Arrays + "Il2CppReferenceArray`1<" + Q + "ActionAndOverride>", true, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
     (Q + "BalanceConfigData", "get_Weapon", Q + "BalanceConfigData+WeaponConfig", false, Array.Empty<string>()),
     (Q + "BalanceConfigData+WeaponConfig", "get_CoreStatModifiers", Q + "WeaponTypeCoreStatsModifiers", false, Array.Empty<string>()),
-    (Q + "ItemStatsSystem", "GetOrInitializeAllRunes", "Il2CppMoon.Collections.ListView`1<" + Q + "HeroRuneData>", false, new[] { Frame }),
+    (Q + "InstanceDataStorageSystem+Storage`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    (Q + "InstanceDataStorageSystem+Storage`1", "Get", "!0", false, new[] { "System.Int32" }),
+    (Q + "WeaponStaticData", "set_BackstabClass", "Void", false, new[] { Q + "WeaponClass" }),
+    (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
+    (Q + "WeaponColliderData", "get_Colliders", Arrays + "Il2CppReferenceArray`1<" + Q + "WeaponColliderData+WeaponCollider>", false, Array.Empty<string>()),
+    (Q + "ActionData", "get_TimelineData", Q + "TimelineActionData", false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "set_Duration", "Void", false, new[] { FP }),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_WeaponData", Q + "AssetRefWeaponStaticData", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_RightHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_LeftHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
+    ("UnityEngine.Transform", "Find", "UnityEngine.Transform", false, new[] { "System.String" }),
+    ("UnityEngine.Transform", "set_localPosition", "Void", false, new[] { "UnityEngine.Vector3" }),
+    ("UnityEngine.Transform", "set_localRotation", "Void", false, new[] { "UnityEngine.Quaternion" }),
+    ("UnityEngine.Transform", "InverseTransformDirection", "UnityEngine.Vector3", false, new[] { "UnityEngine.Vector3" }),
     (Q + "ItemsAPI", "Create", Entity, true, new[] { Frame, Q + "HeroItemData", "System.Int32", Q + "ItemRarity", Q + "NewInventoryItemSource" }),
     (Q + "InventoryAPI", "TransferCount", "Il2CppSystem.ValueTuple`2<" + Entity + ",System.Int32>", true,
         new[] { Frame, Entity, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean", "System.Boolean", "System.Boolean" }),

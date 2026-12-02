@@ -16,8 +16,11 @@ namespace NRFWWeapons
         private static RuntimeAssetResolutionContext _viewContext;
         private static WeaponSession _viewSession;
         private static readonly Dictionary<long, WeaponViewRecord> WeaponViews = new();
+        private static readonly Dictionary<long, ClonedWrapperRecord> SupportingWrappers = new();
         private static readonly HashSet<long> WeaponViewFailures = new();
+        private static readonly HashSet<long> SupportingWrapperFailures = new();
         private static readonly HashSet<long> TemplateWaitLogged = new();
+        private static readonly Dictionary<IntPtr, NunchakuViewWhipState> NunchakuWhipStates = new();
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
@@ -28,6 +31,32 @@ namespace NRFWWeapons
             internal WeaponStaticDataAsset Wrapper;
             internal LocalizedMessage NameMsg;
             internal bool ItemListed;
+        }
+
+        private sealed class ClonedWrapperRecord
+        {
+            internal AssetObject Data;
+            internal AssetBase Wrapper;
+            internal bool Listed;
+        }
+
+        private sealed class NunchakuHandState
+        {
+            internal Transform Root;
+            internal Transform Rig;
+            internal Transform TrailStart;
+            internal Transform TrailEnd;
+            internal Transform HeatTrailEnd;
+            internal Vector3 PrevWorldPos;
+            internal bool HasPrevPos;
+            internal float PitchDeg;
+            internal float RollDeg;
+        }
+
+        private sealed class NunchakuViewWhipState
+        {
+            internal NunchakuHandState Right;
+            internal NunchakuHandState Left;
         }
 
         private static void RetireWeaponViews(IntPtr currentResolver)
@@ -64,9 +93,24 @@ namespace NRFWWeapons
                 catch (Exception e) { ReportError("armview-remove", e); }
             }
 
+            foreach (var sup in SupportingWrappers.Values)
+            {
+                try
+                {
+                    if (_viewContext != null && _viewContext.Pointer == currentResolver)
+                        RemoveWrapper(_viewContext, sup.Data, sup.Wrapper, sup.Listed);
+                    else if (sup.Wrapper != null)
+                        UnityObject.Destroy(sup.Wrapper);
+                }
+                catch (Exception e) { ReportError("support-view-retire", e); }
+            }
+
             WeaponViews.Clear();
+            SupportingWrappers.Clear();
             WeaponViewFailures.Clear();
+            SupportingWrapperFailures.Clear();
             TemplateWaitLogged.Clear();
+            NunchakuWhipStates.Clear();
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -120,6 +164,7 @@ namespace NRFWWeapons
                     }
                 }
 
+                PumpNunchakuActionWrappers(ctx, session);
                 EnsureItemSortOrder();
             }
             catch (Exception e)
@@ -317,6 +362,206 @@ namespace NRFWWeapons
                 if (spec != null) __result = _englishText ? spec.DescEn : spec.DescZh;
             }
             catch (Exception e) { ReportError("GetDescription", e); }
+        }
+
+        private static void PumpNunchakuActionWrappers(RuntimeAssetResolutionContext ctx, WeaponSession session)
+        {
+            if (ctx == null || session == null) return;
+            foreach (var act in WeaponsPolicy.NunchakuActionTimelines)
+            {
+                if (!SupportingWrappers.ContainsKey(act.ClonedActionGuid) &&
+                    !SupportingWrapperFailures.Contains(act.ClonedActionGuid))
+                {
+                    TryRegisterClonedWrapper(ctx, session, act.BaseActionGuid, act.ClonedActionGuid, "action:" + act.PathSuffix);
+                }
+            }
+            if (!SupportingWrappers.ContainsKey(WeaponsPolicy.NunchakuColliderGuid) &&
+                !SupportingWrapperFailures.Contains(WeaponsPolicy.NunchakuColliderGuid))
+            {
+                TryRegisterClonedWrapper(ctx, session, WeaponsPolicy.TemplateChippedDaggersColliderGuid,
+                    WeaponsPolicy.NunchakuColliderGuid, "nunchaku-collider", optionalMissing: true);
+            }
+        }
+
+        private static void TryRegisterClonedWrapper(
+            RuntimeAssetResolutionContext ctx, WeaponSession session, long templateGuidRaw, long customGuidRaw, string label, bool optionalMissing = false)
+        {
+            var customGuid = MakeGuid(customGuidRaw);
+            var templateGuid = MakeGuid(templateGuidRaw);
+            AssetObject dataObj = null;
+            AssetBase clonedWrapper = null;
+            bool listed = false;
+
+            try
+            {
+                if (!session.SupportingAssets.TryGetValue(customGuidRaw, out dataObj) || dataObj == null)
+                    return;
+
+                if (!ctx.TryFindWrapperImpl(templateGuid, out var templateWrapper, true) || templateWrapper == null)
+                {
+                    if (optionalMissing) SupportingWrapperFailures.Add(customGuidRaw);
+                    return;
+                }
+
+                if (ctx.m_assetByGuid.ContainsKey(customGuid) || ctx.m_loadedWrappers.ContainsKey(customGuid) ||
+                    ctx.m_wrappersBeingLoaded?.ContainsKey(customGuid) == true)
+                    throw new InvalidOperationException("wrapper GUID collision " + HexId(customGuidRaw));
+
+                clonedWrapper = UnityObject.Instantiate(templateWrapper);
+                if (clonedWrapper == null) throw new InvalidOperationException("wrapper Instantiate failed");
+                clonedWrapper.AssetGuid = customGuid;
+                clonedWrapper.hideFlags = HideFlags.DontSave;
+                clonedWrapper.name = "NRFW_" + label;
+
+                ctx.m_assetByGuid.Add(customGuid, dataObj);
+                ctx.m_loadedWrappers.Add(customGuid, clonedWrapper);
+                ctx.m_allAssets.Add(dataObj);
+                listed = true;
+
+                SupportingWrappers[customGuidRaw] = new ClonedWrapperRecord
+                {
+                    Data = dataObj,
+                    Wrapper = clonedWrapper,
+                    Listed = true,
+                };
+            }
+            catch (Exception e)
+            {
+                SupportingWrapperFailures.Add(customGuidRaw);
+                Write("support wrapper " + label + " FAILED: " + e.GetType().Name + ": " + e.Message);
+                try { RemoveWrapper(ctx, dataObj, clonedWrapper, listed); } catch { }
+            }
+        }
+
+        private static void AfterWeaponViewEquip(HeroWeaponView __instance)
+        {
+            try
+            {
+                if (!_enabled || __instance == null) return;
+                long weaponGuid = __instance.WeaponData.Id.Value;
+                if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
+                {
+                    NunchakuWhipStates.Remove(__instance.Pointer);
+                    return;
+                }
+
+                var right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit");
+                var left = SetupNunchakuHandRig(__instance.LeftHandWeapon?.Transform, "weaponRigLeft", null);
+                NunchakuWhipStates[__instance.Pointer] = new NunchakuViewWhipState
+                {
+                    Right = right,
+                    Left = left,
+                };
+            }
+            catch (Exception e)
+            {
+                ReportError("weapon-view-equip", e);
+            }
+        }
+
+        private static void AfterWeaponViewUpdate(HeroWeaponView __instance, float __0)
+        {
+            try
+            {
+                if (!_enabled || __instance == null) return;
+                long weaponGuid = __instance.WeaponData.Id.Value;
+                if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
+                {
+                    if (NunchakuWhipStates.Count > 0) NunchakuWhipStates.Remove(__instance.Pointer);
+                    return;
+                }
+
+                if (!NunchakuWhipStates.TryGetValue(__instance.Pointer, out var state))
+                {
+                    state = new NunchakuViewWhipState
+                    {
+                        Right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit"),
+                        Left = SetupNunchakuHandRig(__instance.LeftHandWeapon?.Transform, "weaponRigLeft", null),
+                    };
+                    NunchakuWhipStates[__instance.Pointer] = state;
+                }
+
+                UpdateNunchakuHandWhip(state.Right, __0);
+                UpdateNunchakuHandWhip(state.Left, __0);
+            }
+            catch (Exception e)
+            {
+                ReportError("weapon-view-update", e);
+            }
+        }
+
+        private static NunchakuHandState SetupNunchakuHandRig(Transform root, string rigName, string blockHitName)
+        {
+            if (root == null) return null;
+            var rig = root.Find(rigName);
+            if (rig == null) return null;
+
+            rig.localPosition = new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
+            rig.localRotation = Quaternion.identity;
+
+            if (!string.IsNullOrEmpty(blockHitName))
+            {
+                var hit = root.Find(blockHitName);
+                if (hit != null) hit.localPosition = new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
+            }
+
+            var trailStart = root.Find("trailStart");
+            if (trailStart != null) trailStart.localPosition = new Vector3(0f, 0.75f, 0f);
+
+            var trailEnd = root.Find("trailEnd");
+            if (trailEnd != null) trailEnd.localPosition = new Vector3(0f, 1.21f, 0f);
+
+            var heatTrailEnd = root.Find("heatTrailEnd");
+            if (heatTrailEnd != null) heatTrailEnd.localPosition = new Vector3(0f, 1.21f, 0f);
+
+            var surfStart = root.Find("surfaceCollisionStart");
+            if (surfStart != null) surfStart.localPosition = new Vector3(0f, 0.25f, 0f);
+
+            return new NunchakuHandState
+            {
+                Root = root,
+                Rig = rig,
+                TrailStart = trailStart,
+                TrailEnd = trailEnd,
+                HeatTrailEnd = heatTrailEnd,
+                PrevWorldPos = root.position,
+                HasPrevPos = true,
+            };
+        }
+
+        private static void UpdateNunchakuHandWhip(NunchakuHandState hand, float dt)
+        {
+            if (hand == null || hand.Root == null || hand.Rig == null) return;
+            Vector3 worldPos = hand.Root.position;
+            if (!hand.HasPrevPos || dt <= 1e-4f || dt > 0.2f)
+            {
+                hand.PrevWorldPos = worldPos;
+                hand.HasPrevPos = true;
+                return;
+            }
+
+            Vector3 worldVel = (worldPos - hand.PrevWorldPos) / dt;
+            hand.PrevWorldPos = worldPos;
+            Vector3 localVel = hand.Root.InverseTransformDirection(worldVel);
+
+            float targetPitch = (float)WeaponsPolicy.ClampWhipAngle(-localVel.z * WeaponsPolicy.NunchakuWhipVelocityGain);
+            float targetRoll = (float)WeaponsPolicy.ClampWhipAngle(localVel.x * WeaponsPolicy.NunchakuWhipVelocityGain);
+            float rate = System.Math.Abs(targetPitch) + System.Math.Abs(targetRoll) > 1.0f
+                ? WeaponsPolicy.NunchakuWhipFollowRate
+                : WeaponsPolicy.NunchakuWhipReturnRate;
+            float blend = 1f - (float)System.Math.Exp(-rate * dt);
+
+            hand.PitchDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.PitchDeg + (targetPitch - hand.PitchDeg) * blend);
+            hand.RollDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.RollDeg + (targetRoll - hand.RollDeg) * blend);
+
+            // Pivot around hand palm (0,0,0) so gripped handle stays locked in palm while outer chain/baton whips.
+            Quaternion rot = Quaternion.Euler(hand.PitchDeg, 0f, hand.RollDeg);
+            hand.Rig.localPosition = rot * new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
+            hand.Rig.localRotation = rot;
+
+            if (hand.TrailStart != null) hand.TrailStart.localPosition = rot * new Vector3(0f, 0.75f, 0f);
+            if (hand.TrailEnd != null) hand.TrailEnd.localPosition = rot * new Vector3(0f, 1.21f, 0f);
+            if (hand.HeatTrailEnd != null) hand.HeatTrailEnd.localPosition = rot * new Vector3(0f, 1.21f, 0f);
         }
     }
 }

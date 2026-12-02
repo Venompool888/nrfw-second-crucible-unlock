@@ -106,14 +106,48 @@ internal static class Program
         Check(allNativeActions.All(g => g > 0), "all native weapon action GUIDs are positive");
         Check(allNativeActions.Distinct().Count() == allNativeActions.Length, "all 31 native weapon action GUIDs are unique");
 
-        // Verify custom overrides reference real tracked actions and cover all 4 Crossbow actions & Nunchaku specials & Katana ComboB
+        // Verify custom overrides reference real tracked actions and cover all 4 Crossbow actions, Nunchaku repaired combos & specials, & Katana ComboB
         var overrideActionSet = new HashSet<long>(
             WeaponsPolicy.Weapons.SelectMany(w => w.ActionOverrides).SelectMany(o => o.ActionGuids));
         foreach (long a in WeaponsPolicy.AllCrossbowActions)
             Check(overrideActionSet.Contains(a), "Crossbow action wired into weapon combos: " + a);
-        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckDoubleStrike), "Nunchaku doubleStrike wired");
-        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckWhirlwind), "Nunchaku nunchuckWhirlwind wired");
-        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckRoll), "Nunchaku nunchuckRoll wired");
+        foreach (long a in new[]
+        {
+            WeaponsPolicy.ClonedNunchuckAttackA1, WeaponsPolicy.ClonedNunchuckAttackB1,
+            WeaponsPolicy.ClonedNunchuckRollAttackA, WeaponsPolicy.ClonedNunchuckDoubleStrike,
+            WeaponsPolicy.ClonedNunchuckWhirlwind, WeaponsPolicy.ClonedNunchuckRoll
+        })
+        {
+            Check(a < 0, "cloned Nunchaku action GUID uses DynamicExplicit high bits: 0x" + a.ToString("X16"));
+            Check(allCustomGuids.Add(a), "cloned Nunchaku action GUID unique: 0x" + a.ToString("X16"));
+            Check(!necromancyGuids.Contains(a), "cloned Nunchaku action GUID disjoint from Necromancy: 0x" + a.ToString("X16"));
+            Check(overrideActionSet.Contains(a), "cloned Nunchaku action wired into combos: 0x" + a.ToString("X16"));
+        }
+        Check(WeaponsPolicy.NunchakuColliderGuid < 0 && allCustomGuids.Add(WeaponsPolicy.NunchakuColliderGuid) &&
+              !necromancyGuids.Contains(WeaponsPolicy.NunchakuColliderGuid),
+            "Nunchaku custom collider GUID unique and disjoint");
+
+        var ironwhip = WeaponsPolicy.Weapons.Single(w => w.Key == "nunchaku_ironwhip");
+        Check(ironwhip.CloneActionSelection &&
+              ironwhip.ActionOverrides.Any(o => o.ArmamentActionType == WeaponsPolicy.ActionTypeNormalCombos && o.ActionGuids.Length == 4) &&
+              ironwhip.ActionOverrides.Any(o => o.ArmamentActionType == WeaponsPolicy.ActionTypeRunCombos) &&
+              ironwhip.ActionOverrides.Any(o => o.ArmamentActionType == WeaponsPolicy.ActionTypeRollCombos),
+            "nunchaku_ironwhip has full 4-hit NormalCombos plus Run/Roll combos");
+
+        foreach (var tl in WeaponsPolicy.NunchakuActionTimelines)
+        {
+            Check(WeaponsPolicy.AllNunchakuActions.Contains(tl.BaseActionGuid), "timeline base action tracked: " + tl.PathSuffix);
+            Check(tl.FrameCount > 0 && Math.Abs(tl.DurationSeconds - tl.FrameCount / 60.0) < 1e-6,
+                "timeline duration matches 60fps FrameCount: " + tl.PathSuffix);
+            Check(tl.ActiveStartSeconds > 0 && tl.ActiveStartSeconds < tl.RecoveryStartSeconds && tl.RecoveryStartSeconds <= tl.DurationSeconds,
+                "timeline AttackSections monotonic within Duration: " + tl.PathSuffix);
+            Check(tl.ColliderStartSeconds > 0 && tl.ColliderStartSeconds < tl.ColliderEndSeconds && tl.ColliderEndSeconds <= tl.DurationSeconds,
+                "timeline WeaponColliders within Duration: " + tl.PathSuffix);
+            Check(tl.QueueWindowStartSeconds > 0 && tl.QueueWindowStartSeconds < tl.NextAttackWindowStartSeconds &&
+                  tl.NextAttackWindowStartSeconds <= tl.MovementInterruptStartSeconds && tl.MovementInterruptStartSeconds <= tl.DurationSeconds,
+                "timeline combo/interrupt windows monotonic: " + tl.PathSuffix);
+        }
+
         foreach (long a in new[]
         {
             WeaponsPolicy.KatanaAttackA2Windup, WeaponsPolicy.KatanaAttackA2, WeaponsPolicy.KatanaAttackB2,
@@ -145,7 +179,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 6, "6 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 8, "8 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");
@@ -182,13 +216,31 @@ internal static class Program
         Check(WeaponsPolicy.HasGrant(granted2, "TestHeroA", "katana_sakura") && WeaponsPolicy.HasGrant(granted2, "TestHeroA", "nunchaku_ironwhip"),
             "AddGrant preserves prior grants");
 
-        // 9. Crossbow rune compatibility rules
+        // 9. Crossbow rune compatibility & mis-tagged shield rune exclusion rules
         Check(WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21 }), "Bow+Greatbow rune adds Crossbow");
         Check(WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 21 }), "Greatbow rune adds Crossbow");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21, 30 }), "already containing Crossbow is skipped");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 14, 15, 32, 34 }), "melee-only rune is skipped");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(Array.Empty<int>()), "empty class list is skipped");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(null), "null class list is skipped");
+        Check(WeaponsPolicy.KnownShieldRuneGuids.Count == 11, "11 QDB mis-tagged shield runes tracked");
+        foreach (long shieldRune in WeaponsPolicy.KnownShieldRuneGuids)
+        {
+            Check(WeaponsPolicy.IsShieldMisTaggedRune(shieldRune), "shield rune recognized: " + shieldRune);
+            Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21 }, shieldRune),
+                "shield rune excluded from Crossbow even with Bow/Greatbow flags: " + shieldRune);
+        }
+
+        // 10. Nunchaku view grip & whip angle bounds
+        Check(WeaponsPolicy.ClampWhipAngle(10.0) == 10.0, "whip angle inside bounds preserved");
+        Check(WeaponsPolicy.ClampWhipAngle(90.0) == WeaponsPolicy.NunchakuWhipMaxAngleDeg, "whip angle positive clamped");
+        Check(WeaponsPolicy.ClampWhipAngle(-90.0) == -WeaponsPolicy.NunchakuWhipMaxAngleDeg, "whip angle negative clamped");
+        Check(WeaponsPolicy.ClampWhipAngle(double.NaN) == 0.0, "whip angle NaN fallback 0");
+        Check(WeaponsPolicy.ClampWhipAngle(double.PositiveInfinity) == 0.0, "whip angle Inf fallback 0");
+        var nunchaku0 = WeaponsPolicy.Weapons.Single(w => w.Key == "nunchaku_ironwhip");
+        Check(WeaponsPolicy.IsNunchakuItemGuid(nunchaku0.ItemGuid), "IsNunchakuItemGuid detects nunchaku_ironwhip");
+        Check(!WeaponsPolicy.IsNunchakuItemGuid(WeaponsPolicy.Weapons.Single(w => w.Key == "katana_odachi").ItemGuid),
+            "IsNunchakuItemGuid excludes non-nunchaku weapon");
 
         // 10. BuildGuard negative tests (using temp fake Steam tree)
         CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify("", null), "BuildGuard rejects empty mods path");
