@@ -30,14 +30,21 @@ try {
         Assert-NrfwGameStopped $source
         Assert-NrfwGameStopped $target
         if ($Adopt) {
-            Write-NrfwJson (Join-Path $target $NrfwCopyMarker) @{ source = $source; createdUtc = [datetime]::UtcNow.ToString('o'); appid = $NrfwAppId }
+            $markerPath = Join-Path $target $NrfwCopyMarker
+            Assert-NrfwNoPathLinks $markerPath $NrfwCopyMarker
+            $marker = @{ source = $source; createdUtc = [datetime]::UtcNow.ToString('o'); appid = $NrfwAppId }
+            if ([IO.File]::Exists($markerPath)) {
+                $existing = Read-NrfwJson $markerPath
+                if ($existing.seededDataStoreRoot) { $marker.seededDataStoreRoot = $existing.seededDataStoreRoot }
+            }
+            Write-NrfwJson $markerPath $marker
             $lines.excavation.Remove('sourceBuild')
             Write-NrfwJson $LinesConfig $lines
             "Registered existing excavation copy: $target"
             return
         }
         if ($Refresh) {
-            Assert-NrfwCopyMarker $source $target
+            $null = Assert-NrfwCopyMarker $source $target
             Assert-NrfwLine excavation (Read-NrfwState $target) @()
         }
         $rules = if ($Refresh) { Get-NrfwRefreshRules } else { @{ dirs = @(); files = @() } }
