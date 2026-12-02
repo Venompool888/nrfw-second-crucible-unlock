@@ -236,6 +236,12 @@ boss.dust_rate = 7
         // GibSystem.m_allBones; if that removal failed, the clone must stay alive (deactivated) instead.
         internal static bool MayDestroyVfxAfterGibForget(bool forgotten) => forgotten;
 
+        // T-095 round 3: Object.Destroy only takes effect at the end of the frame. While a doomed clone
+        // still hangs on a bone, a first hit later in the same frame runs GibSystem.Init and snapshots its
+        // Transforms, which are dead one frame later. So a clone is moved off the skeleton (onto the
+        // inactive staging host) before Destroy; if that move failed it stays alive and inactive instead.
+        internal static bool MayDestroyVfxClone(bool forgotten, bool detached) => forgotten && detached;
+
         internal static List<int> GibBoneRemovals(IReadOnlyList<(IntPtr Pointer, bool Alive)> bones, ISet<IntPtr> owned)
         {
             var removals = new List<int>();

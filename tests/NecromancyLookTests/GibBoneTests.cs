@@ -21,6 +21,11 @@ internal static class GibBoneTests
         check(MinionLookPolicy.MayDestroyVfxAfterGibForget(true), "clones may be destroyed after their bones were forgotten");
         check(!MinionLookPolicy.MayDestroyVfxAfterGibForget(false),
             "T-095 r2: a failed gib forget keeps the clones alive (destroying them leaves dead m_allBones entries)");
+        check(MinionLookPolicy.MayDestroyVfxClone(true, true), "T-095 r3: forgotten and moved off the skeleton -> destroy");
+        check(!MinionLookPolicy.MayDestroyVfxClone(true, false),
+            "T-095 r3: a clone still on a live bone is parked, not destroyed (a same-frame GibSystem.Init would snapshot it)");
+        check(!MinionLookPolicy.MayDestroyVfxClone(false, true) && !MinionLookPolicy.MayDestroyVfxClone(false, false),
+            "T-095 r3: without a successful gib forget a clone is never destroyed");
         var removals = MinionLookPolicy.GibBoneRemovals(skeleton, owned);
         check(removals.Count == 3 && removals[0] == 5 && removals[1] == 3 && removals[2] == 2,
             "clone transforms are removed, highest index first so RemoveAt keeps later indices valid");
