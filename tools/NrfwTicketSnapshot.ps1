@@ -67,7 +67,7 @@ function Get-NrfwLegacyBoardDeliveries {
     }
     # Immutable pre-migration board revisions also linked by the replacement boards.
     $baselines = @{
-        public = '3e6ca0a40169c53a0ea9ab7f7be211571424574f'
+        public = 'ce04f5f3decc3b7bbb0661e57ad876f6ab5109d3'
         excavation = '867ff5a62b97c70e0bed9a78d1a3a49d2c07f6cf'
     }
     foreach ($line in @('public', 'excavation')) {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "line": "excavation",
-  "updatedUtc": "2026-12-02T05:54:14.0183944Z",
+  "updatedUtc": "2026-12-02T06:16:07.6367995Z",
   "tickets": [
     {
       "id": "T-044",
@@ -339,7 +339,7 @@
         "P1",
         "area:workflow",
         "line:excavation",
-        "进行中"
+        "待合入"
       ],
       "commits": []
     }

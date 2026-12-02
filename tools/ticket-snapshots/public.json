@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "line": "public",
-  "updatedUtc": "2026-12-02T05:54:14.0183944Z",
+  "updatedUtc": "2026-12-02T06:16:07.6367995Z",
   "tickets": [
     {
       "id": "T-001",
@@ -862,10 +862,12 @@
         "feature",
         "P2",
         "area:necromancy",
-        "line:public",
-        "进行中"
+        "待试玩验证",
+        "line:public"
       ],
-      "commits": []
+      "commits": [
+        "a7ce4e25631a97993a5975950467905e998e3a91"
+      ]
     },
     {
       "id": "T-077",
@@ -890,7 +892,7 @@
         "P1",
         "area:workflow",
         "line:tooling",
-        "进行中"
+        "待合入"
       ],
       "commits": []
     }

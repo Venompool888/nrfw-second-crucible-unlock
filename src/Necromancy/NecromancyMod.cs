@@ -86,6 +86,7 @@ namespace Necromancy
             if (_enabled) InstallMinionLifecycle(category);
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
+            if (_enabled) InstallMinionGroundRise(category);
             Flush();
         }
 
@@ -96,10 +97,16 @@ namespace Necromancy
         public override void OnDeinitializeMelon()
         {
             _minionVisualInstallPending = false;
+            ResetMinionGroundRiseSim();
+            ResetMinionGroundRiseVisuals();
             StopRaisedMinionDamageProtection();
         }
 
-        public override void OnLateUpdate() => UpdateRaiseCastView();
+        public override void OnLateUpdate()
+        {
+            UpdateRaiseCastView();
+            LateUpdateMinionGroundRise();
+        }
 
         // Tome of Healing accepts the three necromancy runes. Each overload is patched on its own
         // so a failure here leaves the rest of the plugin running.
@@ -132,6 +139,7 @@ namespace Necromancy
             if (_enabled && _bossEnabled) PumpBossViews();
             SaveBossGrants();
             if (_enabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
+            if (_enabled) UpdateMinionGroundRiseVisuals();
             if (_grantDone && _grantedEntry != null && _grantRequested)
             {
                 _grantRequested = false;
@@ -156,6 +164,7 @@ namespace Necromancy
             if (!_enabled || __result == null) return;
             MarkWorldSimulationStarted();
             ResetCoopSession();
+            ResetMinionGroundRiseSim();
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -233,6 +242,7 @@ namespace Necromancy
                     TickEntrances(__0);
                     TickBossRunes(__0);
                 }
+                TickMinionGroundRiseSim(__0);
                 if (_lifetimeSeconds <= 0 ||
                     !CoopSkips(__0, CoopFeature.Lifetime, "minion_lifetime_seconds (spawn times are kept outside the frame); minions stay until killed"))
                     TickLifetime(__0);
@@ -1995,7 +2005,7 @@ namespace Necromancy
 
         // Register only; the profile is applied by RetryMinionProfiles in the next RaisedMinionSystem.Update, which has
         // the frame (no __instance: binding the FrameEvents interop struct instance in a Harmony patch is not proven).
-        private static void AfterMinionSpawned(EntityRef __0, AssetGuid __2)
+        private static void AfterMinionSpawned(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1, AssetGuid __2)
         {
             try
             {
@@ -2012,6 +2022,7 @@ namespace Necromancy
                 if (!CoopSafeNow && !MinionProfiles.ContainsKey(__0.Raw))
                     PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
                 TrackBossSpawn(__0, __2);
+                TrackMinionGroundRiseSpawn(__0, __1, __2);
             }
             catch (Exception e) { Write("spawn-register ERROR " + e.GetType().Name + ": " + e.Message); }
         }
