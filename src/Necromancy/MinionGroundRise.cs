@@ -95,7 +95,7 @@ namespace Necromancy
                 description: "Seconds for a newly summoned minion to rise from underground (0.3..4.0).").Value;
             _riseDurationSeconds = MinionGroundRisePolicy.ClampDuration(rawDuration);
             _risePauseAi = category.CreateEntry("minion_rise_pause_ai", MinionGroundRisePolicy.DefaultPauseAi,
-                description: "Pause minion AI and grant damage immunity during the ground-emergence window (deterministic in co-op).").Value;
+                description: "Pause minion AI and grant damage immunity during the ground-emergence window (offline only).").Value;
             string rawVfx = category.CreateEntry("minion_rise_vfx", MinionGroundRisePolicy.DefaultVfxModeText,
                 description: "Ground melt pool VFX/sound on summon: ghost (spectral purple/blue), original (Crucible red/black), or off.").Value;
             _riseVfxMode = MinionGroundRisePolicy.ParseVfxMode(rawVfx);
@@ -149,6 +149,7 @@ namespace Necromancy
             }
             if (!ActiveSimRises.ContainsKey(entity.Raw))
                 PendingSimRises.Enqueue((entity.Raw, actionGuid));
+            if (_visualsDisabled) return;
             var spawnPos = new Vector3(pos.X.RawValue / 65536f, pos.Y.RawValue / 65536f, pos.Z.RawValue / 65536f);
             PendingVisualRises.TryAdd(entity.Raw, new PendingVisualRise(actionGuid, spawnPos, Environment.TickCount64));
         }
@@ -165,7 +166,12 @@ namespace Necromancy
 
         private static unsafe void TickMinionGroundRiseSim(Frame f)
         {
-            if (!_enabled || !_riseEnabled || f == null) return;
+            if (!_enabled || !_riseEnabled || f == null || (PendingSimRises.IsEmpty && ActiveSimRises.Count == 0)) return;
+            if (CoopSkips(f, CoopFeature.GroundRiseSim, "ground rise is visual only outside offline games"))
+            {
+                while (PendingSimRises.TryDequeue(out _)) { }
+                return;
+            }
             try
             {
                 long now = f.TimeSinceStart.RawValue;
@@ -359,7 +365,7 @@ namespace Necromancy
                     Write(FormattableString.Invariant(
                         $"rise visual START entity={raw} go={view.gameObject.name} height={height:0.##}m depth={depth:0.##}m duration={_riseDurationSeconds:0.##}s vfx={(hasVfx ? MinionGroundRisePolicy.VfxModeText(_riseVfxMode) : "off")} sound={hasSound}"));
             }
-            catch (Exception e) { Error("rise-visual-start", e); }
+            catch (Exception e) { VisualError("rise-visual-start", e); }
         }
 
         private static double MeasureMinionHeight(EntityView view)
@@ -641,7 +647,7 @@ namespace Necromancy
                 DestroyMeltPool(pool);
                 if (clone != null && pool.Root == null)
                     try { UnityEngine.Object.Destroy(clone); } catch { }
-                Error("rise-melt-spawn", e);
+                VisualError("rise-melt-spawn", e);
                 return (false, false);
             }
         }

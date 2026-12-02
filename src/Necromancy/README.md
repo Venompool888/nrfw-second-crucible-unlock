@@ -6,7 +6,7 @@
 
 1. **补系统**：后缀挂 `SystemSetup.CreateSystems`。实机确认原版生成的 105 个系统里没有 `CorpseMarkerSystem` 和 `RaisedMinionSystem`，插件把它们追加到根数组；会话前几帧再检查 `IsEnabledInHierarchy`，关着就 `Enable`。
 2. **宝典可镶死灵符文**：后缀挂 `RunesAPI.Weapon.IsRuneCompatible` 的两个重载，只放行「治疗宝典（或无类别武器）+ 三枚原版死灵符文或已注册的 Boss 符文」，其他组合保持原判定。
-3. **按角色发放（每个角色一次）**：`grant_character` 填的角色读档约 5 秒后，背包里没有治疗宝典就新建一本金色宝典，再把三枚符文直接写进它的符文槽 1–3（运行时先核对原生布局，不符就不写），然后请求 `ArmamentReload`；背包里没有散装符文时各补发 1 枚。发过的角色名记进 `granted_characters`。
+3. **按角色发放（每个角色一次）**：`grant_character` 填的角色读档约 5 秒后，背包里没有治疗宝典就新建一本金色宝典，再把三枚符文直接写进它的符文槽 1–3（运行时先核对原生布局，不符就不写），然后请求 `ArmamentReload`，不另发散装符文。发过的角色名记进 `granted_characters`。
 4. **随从着色**：从 `RaisedMinionSystem.GetMinionFormationSlot` 记下随从实体，在主线程给它的 `EntityView` 补挂原版的 `RaisedMinionVisualEffect`（敌人模型上原本没有这个组件）。
 5. **随从不误伤**：原生伤害入口按 `RaisedMinionComponent.Owner` 识别玩家召出的随从，拦截玩家↔随从和随从↔随从的伤害。范围技逐目标判断，投射物通过 `InstigatorRef` 追溯发射者并跳过受保护目标。玩家↔玩家以及与敌人的伤害交给原版结算。日志 `minion damage BLOCKED` 区分伤害拦截和投射物碰撞拦截。
 6. **随从不自动回满、可选时限**：前缀挂 `HealthSystem.UpdateEnemyHealthRegen`，对随从跳过敌人脱战回血。原版数据没有随从时限；`minion_lifetime_seconds` 到时用 `DamageAPI.Kill` 结束随从，`CorpseMarkerSystem.OnNpcDied` 对到期随从不留尸体。
@@ -111,17 +111,17 @@ minion_profile_overrides = ""
 游戏联机时每端各跑一份模拟并互相比对校验和，插件写进模拟的东西各端必须在同一帧完全一样。安全模式下插件只做「只看帧内数据、资产和配置」的写入。**双方都要装同一版本，下面的配置也要一样。**
 
 - `coop_sync`：`auto`（默认）在线会话才进安全模式，离线世界行为不变；`on` 始终进安全模式，可以先单机试；`off` 始终按原逻辑。
-- 安全模式下照常工作：起尸、复活、治疗随从、Boss 符文召唤、任意武器镶嵌、防误伤、随从不回血、传回距离倍数、`minion_npc`、Boss 随从换区重绑导航、表情反应（任何玩家做表情，他的随从都会反应）、出场演出（任何召唤者）、随从外观。
-- 安全模式下换成固定规则：拦传送只看当前帧——离主人 `minion_stuck_hold_near_radius` 米内一律拦；在传回范围内且没在跟随时拦。没有 10 秒上限，也不看「最近打中过敌人」。表情反应的 `pick: cycle` 按 `random` 处理，`profile:` 规则按 NPC 现算。
-- 安全模式下关掉：随从时限、间距环、助战传送、Boss 随从兜底传送和闲置跟随、分档配置里的数值和 `stuck=` 模式、进世界时给附魔师货架补货、旧金色法典改白、法典／宝典／符文发放、第四试炼宝箱出法典。在线会话里附魔师的进货表也不加 Boss 符文（没卖掉的库存会随世界存档上传）。每项第一次跳过时写一行 `coop-sync SKIP <功能>`。
-- 两端必须相同：插件版本、`coop_sync`、`minion_team`、`minion_teleport_distance_multiplier`、`minion_npc`、`minion_max_active`、`minion_stuck_teleport_in_combat`、`minion_height_teleport_in_range`、`minion_stuck_hold_near_radius`、`minion_height_hold_max_dy`、`boss_runes_enabled`、`boss_runes_any_weapon`、`boss_runes_in_shop`、`boss_entrance_enabled`、`boss_minion_nav_dynamic_search`、`roar_enabled`，以及 `NRFWNecromancyBossRunes.json`、`NRFWNecromancyReactions.json`。其他改模拟的插件也要相同。外观配置 `NRFWNecromancyLook.cfg`、文字语言、图标可以不同。
+- 安全模式下照常工作：起尸、复活、治疗随从、Boss 符文召唤、任意武器镶嵌、防误伤、随从不回血、传回距离倍数、`minion_npc`、Boss 随从换区重绑导航、出场演出（任何召唤者）、随从外观。
+- 安全模式下换成固定规则：拦传送只看当前帧——离主人 `minion_stuck_hold_near_radius` 米内一律拦；在传回范围内且没在跟随时拦。没有 10 秒上限，也不看「最近打中过敌人」。在线世界的普通召唤起身只有视觉升起和特效，不会暂停 AI 或免伤，即使 `coop_sync=off` 也是如此。
+- 安全模式下关掉：表情触发的随从强制动作（冷却不在帧内）、随从时限、间距环、助战传送、Boss 随从兜底传送和闲置跟随、分档配置里的数值和 `stuck=` 模式、进世界时给附魔师货架补货、旧金色法典改白、法典／宝典／符文发放、第四试炼宝箱出法典。在线会话里附魔师的进货表也不加 Boss 符文（没卖掉的库存会随世界存档上传）。每项第一次跳过时写一行 `coop-sync SKIP <功能>`。
+- 两端必须相同：插件版本、`coop_sync`、`minion_team`、`minion_teleport_distance_multiplier`、`minion_npc`、`minion_max_active`、`minion_stuck_teleport_in_combat`、`minion_height_teleport_in_range`、`minion_stuck_hold_near_radius`、`minion_height_hold_max_dy`、`boss_runes_enabled`、`boss_runes_any_weapon`、`boss_runes_in_shop`、`boss_entrance_enabled`、`boss_minion_nav_dynamic_search`、`roar_enabled`、`minion_rise_enabled`、`minion_rise_pause_ai`、`minion_rise_duration_seconds`，以及 `NRFWNecromancyBossRunes.json`、`NRFWNecromancyReactions.json`。其他改模拟的插件也要相同。外观配置 `NRFWNecromancyLook.cfg`、文字语言、图标可以不同。
 - 日志怎么比：
   - `coop-sync session offline=<bool> ... safe=<bool> ... version=...`：每个会话一行，两人都应是 `safe=True`、版本相同。
   - `coop-sync config settings=<十六进制> runes=<十六进制>(n) reactions=<十六进制>(n)`：三个值两人必须相同，哪个不同就是哪份配置不一样。
   - `coop-sync FP frame=<帧号> minions=<n> hash=<十六进制> heroes=<n> heroHash=<十六进制>`：每 300 个确认帧一行（有随从时）。两人日志里相同帧号的 `hash` 相同，说明随从状态一致；第一处不同的帧号就是分叉点。`heroHash` 不同而 `hash` 相同，说明分叉不在随从身上。
   - `coop-sync DESYNC counter a -> b`：游戏自己的失步计数变了。
   - `coop-sync assets frame=... dynamicResolved=n sameObject=m runeTable=k`：Boss 符文资产在当前帧里能不能解析；后加入的一端 `sameObject` 可能小于 `dynamicResolved`，属于预期。
-- 已知没解决：出场演出进行中（约 7 秒）有人加入；表情反应冷却窗口内有人加入；服务器如果自己也跑模拟，双方都装也无法同步。详见工单 T-032。
+- 已知没解决：出场演出进行中（约 7 秒）有人加入；服务器如果自己也跑模拟，双方都装也无法同步。详见工单 T-032。
 
 ## 构建与离线核验
 

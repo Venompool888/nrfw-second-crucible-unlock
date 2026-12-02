@@ -13,7 +13,11 @@
 
 ## 待做（0）
 
-## 进行中（0）
+## 进行中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-106](T-106.md) | [#177](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/177) | bug | P1 | necromancy | 隔离召唤起身与表情反应的联机模拟写入，修复表现层及会话清理 |
 
 ## 测试中（0）
 
