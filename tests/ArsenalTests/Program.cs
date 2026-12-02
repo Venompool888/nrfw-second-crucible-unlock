@@ -1,3 +1,4 @@
+extern alias harness;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,6 +18,7 @@ internal static class Program
 
     private static int Main()
     {
+        Check(harness::Program.Main() == 0, "production callback scenarios passed");
         TestCatalogCountsAndGuidUniqueness();
         TestStrippedAssetGuidsZeroIntersection();
         TestShieldRuneCompatibility();
