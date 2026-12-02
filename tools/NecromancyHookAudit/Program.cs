@@ -40,6 +40,10 @@ var layoutFields = new[]
     // T-016 round 3: Boss-rune minions get NavMeshTracker dynamic search; nav index is read for the log.
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "NavMeshDynamicSearch", FieldType: "Il2CppQuantum.QBoolean", Offset: 0x08),
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "State", FieldType: "Il2CppQuantum.NavMeshTrackerState", Offset: 0),
+    // T-022: FOLLOW-TELEPORT reads plain fields, not the generated Waypoints accessor.
+    (Type: "Il2CppQuantum.PathFollowingComponent", Field: "CurrentRequest", FieldType: "Il2CppQuantum.PathFollowingRequest", Offset: 0x548),
+    (Type: "Il2CppQuantum.PathFollowingRequest", Field: "Status", FieldType: "Il2CppQuantum.PathFollowingRequestStatus", Offset: 0x08),
+    (Type: "Il2CppQuantum.PathFollowingComponent", Field: "WaypointCount", FieldType: "System.Int32", Offset: 0x04),
     // T-037 sink diagnostics read the tracker's first / last on-navmesh positions.
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "FirstPosOnNavmesh", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x18),
     (Type: "Il2CppQuantum.NavMeshTrackerComponent", Field: "LastPosOnNavmesh", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x30),

@@ -455,15 +455,16 @@ namespace Necromancy
 
         // An action in progress doubles the wait instead of vetoing it: a wind-up should not be cut short, but a Boss
         // that keeps an idle action on the layer must not be stuck forever either.
-        internal static bool BossIdleShouldFollow(bool following, double ownerDist, double followStart, double stillSeconds,
+        internal static bool BossIdleShouldFollow(bool following, double ownerDist, double restDistance, double stillSeconds,
             double limitSeconds, bool actionBusy, long now, long? lastHit) =>
-            limitSeconds > 0 && !following && ownerDist > followStart &&
+            limitSeconds > 0 && !following && ownerDist > restDistance + 1.0 &&
             stillSeconds >= (actionBusy ? limitSeconds * 2 : limitSeconds) &&
             (lastHit == null || now - lastHit.Value > (long)(BossIdleHitGraceSeconds * 65536));
 
-        // "arrived" / "hit" / "timeout" ends the override; null keeps it.
-        internal static string BossIdleFollowEnd(double ownerDist, double followStop, double elapsedSeconds, bool hitSinceStart) =>
-            hitSinceStart ? "hit" : ownerDist <= followStop + 1.0 ? "arrived" : elapsedSeconds >= BossIdleFollowMaxSeconds ? "timeout" : null;
+        internal static string BossIdleFollowEnd(double ownerDist, double restDistance, bool hasFollowed, bool following,
+            double elapsedSeconds, bool hitSinceStart) =>
+            hitSinceStart ? "hit" : ownerDist <= restDistance ? "arrived" : hasFollowed && !following ? "stopped" :
+            elapsedSeconds >= BossIdleFollowMaxSeconds ? "timeout" : null;
 
         // Hold range: horizontal distance within the teleport distance and |dy| within maxDy (maxDy <= 0 = no limit).
         internal static bool InHoldRange(double horiz, double dy, double maxDist, double maxDy) =>
