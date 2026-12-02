@@ -40,7 +40,7 @@ void ExpectThrows<TException>(Action action, string name) where TException : Exc
 }
 
 // 1. Version, metadata, and safe vanilla defaults
-Expect(WorldEventsPolicy.Version == "0.1.0-t060.1", "version follows 0.1.0-t060.1 convention");
+Expect(WorldEventsPolicy.Version == "0.1.0-t099.1", "version follows 0.1.0-t099.1 convention");
 Expect(WorldEventsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
 Expect(WorldEventsPolicy.PreferenceCategory == "NRFWWorldEvents", "preference category is NRFWWorldEvents");
 Expect(WorldEventsPolicy.VkControl == 0x11 && WorldEventsPolicy.VkF9 == 0x78, "hotkey is Ctrl+F9");
@@ -255,7 +255,27 @@ finally
 }
 
 // 10. Hook registry non-empty & unique
-Expect(WorldEventsPolicy.Hooks.Length == 10, "hook registry declares 10 audited hooks");
+Expect(WorldEventsPolicy.Hooks.Length == 11, "hook registry declares 11 audited hooks");
+Expect(WorldEventsPolicy.Hooks.Any(h => h.Callback == "BeforeGameDestroy" && h.IsPrefix), "end cleanup precedes native teardown");
+var draft = new WorldEventsConfig { EventSpawnTags = " ONE,two", XpMultiplier = 3 };
+var frozen = new DirectorSettings(draft);
+draft.XpMultiplier = 1; frozen.Edit().EventSpawnTags = "three";
+Expect(frozen.XpMultiplier == 3 && frozen.Matches(" one ") && !frozen.Matches("three"), "published config and parsed tags isolate editors");
+var issued = new DirectorSession(1,true,17);
+Expect(issued.Accepts(issued), "matching live authority accepts");
+Expect(!issued.Accepts(new(2,true,17)) && !issued.Accepts(new(1,true,18)) && !issued.Accepts(new(1,true,17)), "epoch, role, and revoked lease cannot replay");
+Expect(frozen.NeedsCalendar(true) && !frozen.NeedsCalendar(false) && !new DirectorSettings(new()).NeedsCalendar(true), "calendar requires offline and non-vanilla settings");
+Expect(frozen.ReleaseView(1,issued,1) && !frozen.ReleaseView(1,issued,0) && frozen.ReleaseView(0,issued,0), "restore targets bound manager epoch only; replaced epochs retire");
+Expect(!new DirectorSettings(new(){WeatherOverrideEnabled=true}).ReleaseView(1,issued,1), "later weather lock supersedes old restore");
+Expect(!chord.StandaloneEdge(false,true,true) && !chord.StandaloneEdge(true,true,true) && !chord.StandaloneEdge(true,true,false) && chord.StandaloneEdge(true,true,true), "standalone ignores held F9 after focus/dock transition until released");
+var unknown = new DirectorSession(1,false,17); var noHero = new DirectorSession(1,true,0);
+Expect(!unknown.Accepts(unknown) && !noHero.Accepts(noHero), "unknown mode or absent hero cannot issue");
+var failures = new HookFailures(); var fault = new Exception("native unavailable");
+Expect(failures.Fail("clock", fault).Contains(fault.ToString()), "first error includes exception");
+for (int i=0; i<4; i++) { failures.Success(); failures.Fail("clock", fault); }
+Expect(!failures.Disabled, "nonconsecutive failures do not trip");
+for (int i=0; i<3; i++) failures.Fail("clock",fault);
+Expect(failures.Fail("clock",fault).Contains("DISABLED clock suppressed=8") && failures.Disabled && failures.Fail("clock",fault)==null, "breaker emits one summary then stays silent");
 Expect(WorldEventsPolicy.Hooks.All(h => !string.IsNullOrWhiteSpace(h.Assembly) && !string.IsNullOrWhiteSpace(h.Type) && !string.IsNullOrWhiteSpace(h.Method) && !string.IsNullOrWhiteSpace(h.Callback)), "all hook specs have non-empty metadata");
 
 Console.WriteLine($"WorldEventsTests: {passed} passed, {failed} failed.");

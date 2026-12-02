@@ -126,6 +126,8 @@ namespace WorldEvents
         public bool DisableHitReactions = WorldEventsPolicy.DefaultDisableHitReactions;
         public bool AllowNegativeStamina = WorldEventsPolicy.DefaultAllowNegativeStamina;
 
+        public WorldEventsConfig Clone() => (WorldEventsConfig)MemberwiseClone();
+
         public void Normalize()
         {
             RealmDifficulty = WorldEventsPolicy.ClampRealmDifficulty(RealmDifficulty);
@@ -154,6 +156,75 @@ namespace WorldEvents
         }
     }
 
+    // Only editors receive a mutable draft. No caller can mutate the published instance or its tags.
+    internal sealed class DirectorSettings
+    {
+        private readonly WorldEventsConfig _values;
+        private readonly string[] _tags;
+        internal DirectorSettings(WorldEventsConfig draft)
+        {
+            _values = draft.Clone();
+            _values.Normalize();
+            _tags = WorldEventsPolicy.ParseSpawnTags(_values.EventSpawnTags);
+            Weather = WorldEventsPolicy.GetWeatherPreset(_values.WeatherPresetId);
+        }
+        internal WorldEventsConfig Edit() => _values.Clone();
+        internal bool EnableDirector => _values.EnableDirector;
+        internal bool DifficultyOverrideEnabled => _values.DifficultyOverrideEnabled;
+        internal int RealmDifficulty => _values.RealmDifficulty;
+        internal float XpMultiplier => _values.XpMultiplier;
+        internal float LootCountMultiplier => _values.LootCountMultiplier;
+        internal float TimeSpeedMultiplier => _values.TimeSpeedMultiplier;
+        internal bool FreezeTime => _values.FreezeTime;
+        internal bool WeatherOverrideEnabled => _values.WeatherOverrideEnabled;
+        internal readonly WeatherPresetDefinition Weather;
+        internal bool EnableDeathItemDrop => _values.EnableDeathItemDrop;
+        internal bool DestroyBrokenTools => _values.DestroyBrokenTools;
+        internal bool DisableHitReactions => _values.DisableHitReactions;
+        internal bool AllowNegativeStamina => _values.AllowNegativeStamina;
+        internal string EventSpawnTags => _values.EventSpawnTags;
+        internal string WeatherPresetId => Weather.Id;
+        internal bool NeedsCalendar(bool offline) => offline && EnableDirector &&
+            (TagCount > 0 || !WorldEventsPolicy.IsVanillaMultiplier(XpMultiplier));
+        internal bool ReleaseView(long ownerEpoch, DirectorSession live, long postedEpoch) =>
+            ownerEpoch != live.Epoch || !live.Offline || !EnableDirector ||
+            (postedEpoch == ownerEpoch && !WeatherOverrideEnabled);
+        internal int TagCount => _tags.Length;
+        internal string Tag(int index) => _tags[index];
+        internal bool Matches(string key)
+        {
+            foreach (var tag in _tags)
+                if (key.AsSpan().Trim().Equals(tag.AsSpan(), StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+    }
+
+    internal sealed record DirectorSession(long Epoch, bool Offline, ulong Hero)
+    {
+        internal bool Accepts(DirectorSession source) => Offline && Hero != 0 && ReferenceEquals(this, source);
+    }
+
+    internal sealed class HookFailures
+    {
+        private int _consecutive, _total, _suppressed;
+        internal bool Disabled => System.Threading.Volatile.Read(ref _consecutive) >= 5;
+        internal void Success() { if (_consecutive != 0 && !Disabled) System.Threading.Interlocked.Exchange(ref _consecutive, 0); }
+        internal string Fail(string site, Exception error)
+        {
+            lock (this)
+            {
+                if (Disabled) return null;
+                _consecutive++;
+                if (++_total == 1) return $"[world-events] ERROR {site}: {error}";
+                _suppressed++;
+                if (!Disabled && _suppressed < 60) return null;
+                string line = $"[world-events] {(Disabled ? "DISABLED" : "ERROR")} {site} suppressed={_suppressed} total={_total}";
+                _suppressed = 0;
+                return line;
+            }
+        }
+    }
+
     internal sealed class HotkeyChordDetector
     {
         private bool _wasChordDown;
@@ -172,6 +243,14 @@ namespace WorldEvents
             return risingEdge;
         }
 
+        private bool _awaitRelease;
+        public bool StandaloneEdge(bool available, bool modifierDown, bool keyDown)
+        {
+            if (!available) { _awaitRelease = true; Reset(); return false; }
+            if (_awaitRelease && keyDown) return false;
+            _awaitRelease = false;
+            return Update(true, modifierDown, keyDown);
+        }
         public void Reset() => _wasChordDown = false;
     }
 
@@ -226,7 +305,7 @@ namespace WorldEvents
 
     internal static class WorldEventsPolicy
     {
-        public const string Version = "0.1.0-t060.1";
+        public const string Version = "0.1.0-t099.1";
         public const string PluginName = "NRFW World Events Director";
         public const string PreferenceCategory = "NRFWWorldEvents";
         public const string ExpectedBuildId = "22928553";
@@ -331,6 +410,8 @@ namespace WorldEvents
 
         public static readonly HookSpec[] Hooks =
         {
+            new HookSpec("Il2Cppmoon.quantum.forsaken", Q + "MoonQuantumGame", "OnDestroy", "Void",
+                Array.Empty<string>(), "WorldEventsRuntime", "BeforeGameDestroy", isPrefix: true),
             new HookSpec(
                 "Il2Cppmoon.quantum.forsaken",
                 Q + "SystemSetup",

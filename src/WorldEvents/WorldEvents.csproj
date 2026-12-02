@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWWorldEvents</AssemblyName>
     <RootNamespace>WorldEvents</RootNamespace>
-    <Version>0.1.0-t060.1</Version>
-    <InformationalVersion>0.1.0-t060.1</InformationalVersion>
+    <Version>0.1.0-t099.1</Version>
+    <InformationalVersion>0.1.0-t099.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
