@@ -171,6 +171,7 @@ gh api --paginate 'repos/Venompool888/nrfw-second-crucible-unlock/issues?state=a
 - bug 修复带回归测试：能写成纯逻辑测试的就写（修复前失败、修复后通过）；只能实机观察的，在工单「试玩验收」一节写明日志判据（看哪一行、什么值算修好）。
 - 新测试要能失败：用几组错误输入证明判定会挂。不准改弱或删除断言、跳过测试、对特定输入特判。
 - 插件日志带来源、时间和关键参数（实体、槽位、版本），方便和试玩时间点对上。调试循环：先有可复现的失败（日志哪一行）→ 加诊断或测试验证猜想 → 定位 → 修 → 回归。不靠猜着改。
+- 两层都有封装好的命令（短 PATH、离线方法库）：第 1 层 `tools/nrfw-verify-plugin.ps1 -Root <worktree> -Plugin <插件>`，第 2 层 `tools/nrfw-verify-full.ps1 -Root <worktree>`。合测合并、工单收尾和审查红旗清单见 [协调会话工作流工具](WORKFLOW-TOOLS.md)（T-122）。
 
 ## 4. 安装测试版
 

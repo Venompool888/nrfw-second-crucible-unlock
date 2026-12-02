@@ -3,13 +3,14 @@ param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 . "$root/tools/NrfwVerify.ps1"
-$Dotnet = Resolve-NrfwVerifyTool $Dotnet "$root/.dotnet/dotnet.exe" dotnet
-$originalPath = $env:PATH
+. "$root/tools/NrfwEnv.ps1"
+$Dotnet = Resolve-NrfwDotnet -Root $root -Dotnet $Dotnet
+$saved = Save-NrfwEnvironment
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('nrfw-workflow-' + [guid]::NewGuid())
 New-Item -ItemType Directory $dir | Out-Null
 Push-Location $dir
 try {
-    Set-NrfwVerifyPath $Dotnet
+    $Dotnet = Set-NrfwBuildEnvironment -Root $root -Dotnet $Dotnet
     Copy-Item "$root/Directory.Build.props" .
     Set-Content fixture.csproj '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>1.2.3</Version><NrfwGenerateVersion>true</NrfwGenerateVersion></PropertyGroup></Project>'
     function CheckVersion($expected, $baseline = '1.2.3') {
@@ -82,9 +83,9 @@ try {
     Set-Content $board '<!-- nrfw:github-board public -->'; Assert-NrfwBoardUnchanged $dir
     if ($env:OS -eq 'Windows_NT') {
         $env:PATH = $env:SystemRoot
-        ExpectWarning { Set-NrfwVerifyPath $Dotnet } 'git'
+        ExpectWarning { Set-NrfwBuildEnvironment -Root $root -Dotnet $Dotnet } 'git'
         ExpectWarning { Assert-NrfwBoardUnchanged $dir } 'git'
         CheckVersion '1.2.3-dev'
     }
     'PASS: branch versions, legacy version and line-specific board guard'
-} finally { $env:PATH = $originalPath; Pop-Location; Remove-Item $dir -Recurse -Force }
+} finally { Restore-NrfwEnvironment $saved; Pop-Location; Remove-Item $dir -Recurse -Force }

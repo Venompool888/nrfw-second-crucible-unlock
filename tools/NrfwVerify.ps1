@@ -1,24 +1,4 @@
-# Resolve executables against the caller's PATH before reducing the child environment.
-function Resolve-NrfwVerifyTool([string]$Override, [string]$Preferred, [string[]]$Commands) {
-    if ($Override) { return (Get-Command $Override -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
-    if (Test-Path -LiteralPath $Preferred -PathType Leaf) { return (Get-Item -LiteralPath $Preferred).FullName }
-    foreach ($name in $Commands) {
-        $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($command) { return $command.Source }
-    }
-    throw "Cannot find $Preferred or $($Commands -join '/') on PATH."
-}
-
-function Set-NrfwVerifyPath([string]$Dotnet) {
-    $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (!$git) { Write-Warning 'Git not found on PATH; builds will use the -dev fallback.' }
-    if ($env:OS -eq 'Windows_NT') {
-        $dirs = @((Split-Path $Dotnet), $PSHOME, "$env:SystemRoot\System32", $env:SystemRoot, "$env:SystemRoot\System32\WindowsPowerShell\v1.0")
-        if ($git) { $dirs = @((Split-Path $git.Source)) + $dirs }
-        $env:PATH = $dirs -join ';'
-    }
-}
-
+# Verify the GitHub-driven board against the ticket branch's merge base.
 function Assert-NrfwBoardUnchanged([string]$Repo) {
     $board = 'docs/tickets/BOARD.md'
     if (!(Get-Command git -CommandType Application -ErrorAction SilentlyContinue)) { Write-Warning 'Skipping BOARD.md check: Git unavailable.'; return }
