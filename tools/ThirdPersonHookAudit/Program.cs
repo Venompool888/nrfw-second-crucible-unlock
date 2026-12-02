@@ -20,7 +20,8 @@ var provider = new SignatureNameProvider();
 var methods = new List<(string Assembly, string Type, string Method, string Return, string[] Args, bool IsStatic)>();
 var cameraModeEnumValues = new Dictionary<string, int>(StringComparer.Ordinal);
 
-foreach (string assembly in new[] { "Il2Cpp__forsaken", "UnityEngine.CoreModule" })
+bool entityLayout = false;
+foreach (string assembly in ThirdPersonHookPlan.Dependencies.Select(d => d.Assembly).Append("Il2CppQuantum.Engine").Distinct())
 {
     string dllPath = Path.Combine(referencesDir, assembly + ".dll");
     using var stream = File.OpenRead(dllPath);
@@ -31,6 +32,9 @@ foreach (string assembly in new[] { "Il2Cpp__forsaken", "UnityEngine.CoreModule"
     {
         var type = reader.GetTypeDefinition(th);
         string typeName = provider.GetTypeFromDefinition(reader, th, 0);
+
+        if (typeName == "Il2CppQuantum.EntityRef")
+            entityLayout |= type.GetFields().Select(reader.GetFieldDefinition).Any(f => reader.GetString(f.Name) == "Raw" && f.DecodeSignature(provider, null) == "System.UInt64" && f.GetOffset() == 0);
 
         if (typeName == "Il2CppMoon.Forsaken.PlayerCameraMode")
         {
@@ -82,6 +86,8 @@ int CountMethod(string assembly, string type, string method, string returnType, 
         m.Return == returnType &&
         m.IsStatic == isStatic &&
         m.Args.SequenceEqual(parameters));
+
+Check(entityLayout, "EntityRef.Raw UInt64 @0");
 
 // 1. Negative regression checks: ensure broken signatures are rejected.
 Check(

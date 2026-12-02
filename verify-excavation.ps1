@@ -57,6 +57,7 @@ $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
     $modeTests,
     'tests/ThirdPersonTests/ThirdPersonTests.csproj',
+    'tests/ThirdPersonRuntimeTests/ThirdPersonRuntimeTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
     'tests/StealthTests/StealthTests.csproj',
     'tests/ArsenalTests/ArsenalTests.csproj',

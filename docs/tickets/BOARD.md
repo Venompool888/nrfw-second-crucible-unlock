@@ -15,6 +15,12 @@
 
 ## 进行中（0）
 
+## 待合入（1）
+
+| 工单 | GitHub | 线 | 模块 | 标题 |
+|---|---|---|---|---|
+| [T-100](T-100.md) | [#168](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/168) | excavation | ThirdPerson | 本地相机保护、配置归还与会话隔离 |
+
 ## 测试中（0）
 
 ## 搁置（1）
