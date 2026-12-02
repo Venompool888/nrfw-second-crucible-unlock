@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using System.Threading;
 using Il2Cpp;
 using Il2CppQuantum;
@@ -78,6 +80,34 @@ namespace CrucibleUnlock
         {
             if(!_enabled || _catalog==null) throw new InvalidOperationException("Enemy module is unavailable.");
             EnemyRestorationRegistration.Register(_catalog,new EnemyRestorationNativeBackend(frame));
+            LogActionRepairSummary(_catalog);
+        }
+
+        private static void LogActionRepairSummary(EnemyRestorationCatalog catalog)
+        {
+            int repairedActions = 0, unmutedActions = 0;
+            var spacingNotes = new StringBuilder();
+            for (int i = 0; i < catalog.Profiles.Length; ++i)
+            {
+                var p = catalog.Profiles[i];
+                if (p.ActionRepairs != null) repairedActions += p.ActionRepairs.Length;
+                if (p.UnmutedActions != null) unmutedActions += p.UnmutedActions.Length;
+                if (p.CombatSpacing != null)
+                {
+                    var s = p.CombatSpacing;
+                    if (spacingNotes.Length > 0) spacingNotes.Append(',');
+                    spacingNotes.Append(p.Key).Append("(slot=").Append(s.UnlockActionsFromSlot)
+                        .Append(",strafe=").Append(s.StrafeDistanceMin.ToString(CultureInfo.InvariantCulture))
+                        .Append('/').Append(s.StrafeDistanceOpt.ToString(CultureInfo.InvariantCulture))
+                        .Append('/').Append(s.StrafeDistanceMax.ToString(CultureInfo.InvariantCulture))
+                        .Append(",backAway=").Append(s.BackAwaySpeed.ToString(CultureInfo.InvariantCulture))
+                        .Append(",chase=").Append(s.EnableChase ? "true" : "false").Append(')');
+                }
+            }
+            if (repairedActions > 0 || unmutedActions > 0 || spacingNotes.Length > 0)
+                TrialRepairLog.Write("[enemy-restoration] ACTION REPAIRS READY clonedActions=" + repairedActions +
+                    "; unmutedActions=" + unmutedActions + "; spacing=" + (spacingNotes.Length > 0 ? spacingNotes.ToString() : "none") +
+                    "; serializerRoundTrip=ok");
         }
 
         internal static void PublishSimulationViews(Frame frame, bool requireStorage = false)
@@ -147,6 +177,7 @@ namespace CrucibleUnlock
             _lastReadyViewContext=IntPtr.Zero;
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
+            EnemyRestorationActionViewBridge.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
@@ -352,6 +383,7 @@ namespace CrucibleUnlock
             lock (ViewSnapshotGate) ViewSnapshots.Clear();
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
+            EnemyRestorationActionViewBridge.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();

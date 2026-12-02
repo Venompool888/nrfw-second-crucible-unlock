@@ -1,4 +1,4 @@
-"""Validate T-038/T-040 restored-enemy bindings and 7-room dual-enemy alignment (offline, no hashes)."""
+"""Validate T-038/T-040/T-077 restored-enemy bindings and 7-room dual-enemy alignment (offline, no hashes)."""
 import copy
 import json
 from pathlib import Path
@@ -15,15 +15,24 @@ RISEN_GREATAXE_VIEW = 2296993486721618178
 DUELIST_VIEW = 2068748903748226794
 CAVE_HAMMER_VIEW = 2052555454811022408
 BRUTE_FEMALE_VIEW = 722855385675698443
-# T-077: staff actions whose SpawnEntityEvents point at entity prototypes stripped from the
-# public build (1517195206467649175 / 1216095536748647184 / 3691129084533141998).
-STAFF_MISSING_SPAWN_ACTIONS = [
-    3356984145834573191,  # enemyStaffMagicProjectileData
-    1551878732143769872,  # enemyStaffMagicBoomData
-    276077059702575896,   # enemyStaffBackstabProtectionData
-    1980494871944493826,  # enemyStaffMagicMultipleProjectilesData (unlock)
-    231513580776679527,   # enemyStaffMagicAOEData (unlock)
-]
+
+# T-077: staff actions whose shipped SpawnEntityEvents point at entity prototypes stripped
+# from the public 22928553 build, paired with their verified live replacement targets
+# (all confirmed present in public QDB + qdb_assets_all + aa/catalog.bin with valid views).
+STAFF_MULTI_HIT_ACTION = 1869440178793326423  # enemyStaffAttackMultiHitData (vanilla DebugParams.Mute=true)
+STAFF_REQUIRED_ACTION_REPAIRS = {
+    3356984145834573191: ("convert_spawn_to_projectile", 1517195206467649175, 2264231442976667368, 1),  # enemyStaffMagicProjectileData -> fireballMageGirlProjectileData
+    1980494871944493826: ("convert_spawn_to_projectile", 1517195206467649175, 2264231442976667368, 5),  # enemyStaffMagicMultipleProjectilesData -> fireballMageGirlProjectileData x5
+    276077059702575896: ("replace_spawn_entity", 1517195206467649175, 2891859845749015254, 0),          # enemyStaffBackstabProtectionData -> bountyHuntsmenAoESlam
+    1551878732143769872: ("replace_spawn_entity", 1216095536748647184, 1731200086129670444, 0),         # enemyStaffMagicBoomData -> executionerAOESmallData
+    231513580776679527: ("replace_spawn_entity", 3691129084533141998, 938345782660645469, 0),           # enemyStaffMagicAOEData -> echoKnightAOEBigData
+}
+VERIFIED_LIVE_REPAIR_TARGETS = {
+    2264231442976667368,  # fireballMageGirlProjectileData (View 712848341479810424)
+    2891859845749015254,  # bountyHuntsmenAoESlam (View 3703552491954252223)
+    1731200086129670444,  # executionerAOESmallData (View 858761320972462347)
+    938345782660645469,   # echoKnightAOEBigData (View 1213404552922104279)
+}
 
 EXPECTED_ROOMS = [
     ("inquisitor_halberd", "inquisitor_double_daggers"),
@@ -37,7 +46,65 @@ EXPECTED_ROOMS = [
 
 
 def has_private_weapon(profile):
-    return bool(profile.get("blocked_actions")) or (profile.get("parried_hit_reaction_guid", 0) > 0) or (profile.get("recoil_reaction_guid", 0) > 0)
+    return (
+        bool(profile.get("blocked_actions"))
+        or bool(profile.get("unmuted_actions"))
+        or bool(profile.get("action_repairs"))
+        or (profile.get("parried_hit_reaction_guid", 0) > 0)
+        or (profile.get("recoil_reaction_guid", 0) > 0)
+    )
+
+
+def validate_action_repairs(profile):
+    blocked = set(profile.get("blocked_actions") or [])
+    unmuted = profile.get("unmuted_actions") or []
+    repairs = profile.get("action_repairs") or []
+    spacing = profile.get("combat_spacing")
+    if profile.get("is_generic") and (unmuted or repairs or spacing is not None):
+        raise ValueError(f"Generic profile {profile['key']} cannot configure unmuted_actions, action_repairs, or combat_spacing")
+    if len(set(unmuted)) != len(unmuted) or any(g <= 0 or g in blocked for g in unmuted):
+        raise ValueError(f"Invalid/duplicate/blocked unmuted_actions in {profile['key']}")
+    seen_sources = set()
+    for repair in repairs:
+        src = repair.get("source_action_guid", 0)
+        mode = repair.get("mode")
+        target = repair.get("target_guid", 0)
+        if src <= 0 or src in seen_sources or src in blocked:
+            raise ValueError(f"Invalid/duplicate/blocked action repair source {src} in {profile['key']}")
+        seen_sources.add(src)
+        if target not in VERIFIED_LIVE_REPAIR_TARGETS:
+            raise ValueError(f"Unverified/missing live replacement target {target} in {profile['key']}")
+        if mode == "convert_spawn_to_projectile":
+            projs = repair.get("projectiles") or []
+            if not (1 <= len(projs) <= 12):
+                raise ValueError(f"Projectile repair count out of range (1..12) for {src} in {profile['key']}")
+            if repair.get("local_pos_override") is not None or repair.get("local_rot_override") is not None:
+                raise ValueError(f"Projectile repair cannot set spawn entity overrides for {src}")
+            for spec in projs:
+                st = spec.get("spawn_time", -1)
+                rt = spec.get("release_time", -1)
+                pos = spec.get("local_pos")
+                if st < 0 or rt < st or not isinstance(pos, list) or len(pos) != 3:
+                    raise ValueError(f"Invalid projectile event spec for {src} in {profile['key']}")
+        elif mode == "replace_spawn_entity":
+            if repair.get("projectiles"):
+                raise ValueError(f"Spawn-entity repair cannot declare projectiles for {src}")
+            pos_ov = repair.get("local_pos_override")
+            rot_ov = repair.get("local_rot_override")
+            if pos_ov is not None and (not isinstance(pos_ov, list) or len(pos_ov) != 3):
+                raise ValueError(f"Invalid local_pos_override for {src}")
+            if rot_ov is not None and (not isinstance(rot_ov, list) or len(rot_ov) != 4):
+                raise ValueError(f"Invalid local_rot_override for {src}")
+        else:
+            raise ValueError(f"Unsupported action repair mode {mode!r} in {profile['key']}")
+    if spacing is not None:
+        slot = spacing.get("unlock_actions_from_slot", -1)
+        smin = spacing.get("strafe_distance_min", -1)
+        sopt = spacing.get("strafe_distance_opt", -1)
+        smax = spacing.get("strafe_distance_max", -1)
+        back = spacing.get("back_away_speed", 0)
+        if slot not in (0, 1, 2) or smin < 0 or sopt < smin or smax < sopt or back <= 0:
+            raise ValueError(f"Invalid combat_spacing in {profile['key']}")
 
 
 def validate(bindings, rooms):
@@ -80,6 +147,7 @@ def validate(bindings, rooms):
             raise ValueError(f"Forbidden FactionRisen affix in {p['key']}")
         if PRISONNER_BRUTE_BOSS_AFFIX in affixes:
             raise ValueError(f"Forbidden PrisonnerBruteBoss affix in {p['key']}")
+        validate_action_repairs(p)
 
     if profiles[0]["key"] != "inquisitor_halberd" or profiles[0].get("costume_source_view_guid") != INQUISITOR_VIEW:
         raise ValueError("Halberd costume mismatch")
@@ -119,8 +187,33 @@ def validate(bindings, rooms):
     p10 = profiles[10]
     if p10["key"] != "inquisitor_staff" or p10["weapon_guid"] != 1394824603177888154 or p10.get("costume_source_view_guid") != INQUISITOR_VIEW or p10.get("combat_style") != 2 or p10.get("is_generic"):
         raise ValueError("inquisitor_staff configuration mismatch")
-    if sorted(p10.get("blocked_actions") or []) != sorted(STAFF_MISSING_SPAWN_ACTIONS):
-        raise ValueError("inquisitor_staff spell actions with missing spawn prototypes must stay blocked")
+    if p10.get("blocked_actions"):
+        raise ValueError("inquisitor_staff must not leave restored spell actions blocked")
+    if p10.get("unmuted_actions") != [STAFF_MULTI_HIT_ACTION]:
+        raise ValueError("inquisitor_staff must unmute enemyStaffAttackMultiHitData")
+    repairs_by_src = {r["source_action_guid"]: r for r in (p10.get("action_repairs") or [])}
+    if set(repairs_by_src) != set(STAFF_REQUIRED_ACTION_REPAIRS):
+        raise ValueError("inquisitor_staff must repair all 5 stripped-prototype spell actions")
+    for src, (mode, missing_guid, target_guid, proj_count) in STAFF_REQUIRED_ACTION_REPAIRS.items():
+        r = repairs_by_src[src]
+        if r.get("mode") != mode or r.get("replaced_missing_guid") != missing_guid or r.get("target_guid") != target_guid:
+            raise ValueError(f"inquisitor_staff repair mismatch for {src}")
+        if mode == "convert_spawn_to_projectile" and len(r.get("projectiles") or []) != proj_count:
+            raise ValueError(f"inquisitor_staff projectile count mismatch for {src}")
+    backstab = repairs_by_src[276077059702575896]
+    if backstab.get("local_pos_override") != [0.0, 0.0, 2.0] or backstab.get("local_rot_override") != [0.0, 0.0, 0.0, 1.0]:
+        raise ValueError("inquisitor_staff Backstab Protection must override ground-forward spawn transform")
+    spacing = p10.get("combat_spacing") or {}
+    if (
+        spacing.get("unlock_actions_from_slot") != 1
+        or spacing.get("enable_strafe") is not True
+        or spacing.get("strafe_distance_min") != 3.0
+        or spacing.get("strafe_distance_opt") != 6.0
+        or spacing.get("strafe_distance_max") != 9.0
+        or spacing.get("back_away_speed") != 3.0
+        or spacing.get("enable_chase") is not False
+    ):
+        raise ValueError("inquisitor_staff combat_spacing caster configuration mismatch")
 
     p11 = profiles[11]
     if p11["key"] != "duelist_rapier" or p11["npc_template_guid"] != 3530714546651076487 or p11["weapon_guid"] != 2394601029858631339 or p11["view_template_guid"] != DUELIST_VIEW or p11["character_type"] != 21:
@@ -145,7 +238,22 @@ def main():
     validate(bindings, rooms)
 
     faults = []
-    for label in ("duplicate_key", "old_room6", "wrong_room9_slot", "risen_affix", "bruiser_fire_infusion", "room_mismatch", "missing_halberd_reaction", "faction_mismatch", "generic_weapon", "staff_spell_unblocked", "brute_boss_affix"):
+    for label in (
+        "duplicate_key",
+        "old_room6",
+        "wrong_room9_slot",
+        "risen_affix",
+        "bruiser_fire_infusion",
+        "room_mismatch",
+        "missing_halberd_reaction",
+        "faction_mismatch",
+        "generic_weapon",
+        "staff_spell_unrepaired",
+        "staff_repair_missing_target",
+        "staff_unmute_missing",
+        "staff_spacing_missing",
+        "brute_boss_affix",
+    ):
         b, r = copy.deepcopy(bindings), copy.deepcopy(rooms)
         if label == "duplicate_key":
             b["profiles"][5]["key"] = b["profiles"][4]["key"]
@@ -166,8 +274,14 @@ def main():
             b["profiles"][11]["enemy_faction"] = 16384
         elif label == "generic_weapon":
             b["profiles"][13]["weapon_guid"] = 123
-        elif label == "staff_spell_unblocked":
-            b["profiles"][10]["blocked_actions"] = b["profiles"][10]["blocked_actions"][1:]
+        elif label == "staff_spell_unrepaired":
+            b["profiles"][10]["action_repairs"] = b["profiles"][10]["action_repairs"][1:]
+        elif label == "staff_repair_missing_target":
+            b["profiles"][10]["action_repairs"][0]["target_guid"] = 1517195206467649175
+        elif label == "staff_unmute_missing":
+            b["profiles"][10]["unmuted_actions"] = []
+        elif label == "staff_spacing_missing":
+            b["profiles"][10].pop("combat_spacing", None)
         else:
             b["profiles"][13]["additional_affixes"].append(PRISONNER_BRUTE_BOSS_AFFIX)
         try:
@@ -177,7 +291,7 @@ def main():
         else:
             raise AssertionError(f"Fault was accepted: {label}")
 
-    print(f"PASS: T-040 bindings & 7-room dual-enemy manifest validated (14 unique profiles, 7 rooms / 81 spawners, 8 private weapons, {len(faults)} rejected fault cases)")
+    print(f"PASS: T-040/T-077 bindings & 7-room dual-enemy manifest validated (14 unique profiles, 7 rooms / 81 spawners, 8 private weapons, 5 staff action repairs, {len(faults)} rejected fault cases)")
 
 
 if __name__ == "__main__":
