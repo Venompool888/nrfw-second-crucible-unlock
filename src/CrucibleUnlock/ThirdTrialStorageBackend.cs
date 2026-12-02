@@ -19,6 +19,7 @@ namespace CrucibleUnlock
         // Strong wrappers retain only these plugin-owned objects. The storage system
         // itself is never cached; its current pointer is checked on every callback.
         private static readonly Dictionary<IntPtr, Ownership> Owners = new();
+        internal static void BeginSession() => Owners.Clear();
         private readonly Ownership _owned;
         public ThirdTrialStorageBackend(Frame frame)
         {

@@ -3,13 +3,13 @@ namespace CrucibleUnlock
     // Shared by the runtime registration and the PE metadata-only signature gate.
     internal sealed class BowgunHookSpec
     {
-        internal readonly string Assembly, Type, Method, ReturnType, Prefix, Postfix;
+        internal readonly string Assembly, Type, Method, ReturnType, Prefix, Postfix, Finalizer;
         internal readonly string[] Parameters;
         internal BowgunHookSpec(string assembly, string type, string method, string result,
-            string[] parameters, string prefix = null, string postfix = null)
+            string[] parameters, string prefix = null, string postfix = null, string finalizer = null)
         {
             Assembly = assembly; Type = type; Method = method; ReturnType = result;
-            Parameters = parameters; Prefix = prefix; Postfix = postfix;
+            Parameters = parameters; Prefix = prefix; Postfix = postfix; Finalizer = finalizer;
         }
     }
 
@@ -51,7 +51,7 @@ namespace CrucibleUnlock
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, prefix: "BeforeProjectile"),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.PlayerEquipmentHUD",
                 "UpdateState", "Void", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" },
-                prefix: "BeforeHudState", postfix: "AfterHudState"),
+                prefix: "BeforeHudState", finalizer: "AfterHudState"),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.RevisedInput",
                 "GetButton", "System.Boolean", new[] { "System.Int32", "System.Boolean" }, postfix: "AfterHudButton"),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.QuantumLocalInputSource",

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/VisualCloneAttempt.cs;../../src/CrucibleUnlock/AssetWritePolicy.cs;../../src/CrucibleUnlock/TrialSession.cs;../../src/CrucibleUnlock/BowgunRoute.cs;../../src/CrucibleUnlock/BowgunInputPolicy.cs;../../src/CrucibleUnlock/FifthTrial*.cs;../../src/CrucibleUnlock/FifthWaveProgress.cs;../../src/CrucibleUnlock/CrucibleExpansion*.cs;../../src/CrucibleUnlock/ArenaF1Policy.cs;../../src/CrucibleUnlock/HiddenBoonPolicy.cs;../../src/CrucibleUnlock/KeepersCoordinatorPolicy.cs;../../src/CrucibleUnlock/FourthTrialPolicy.cs;../../src/CrucibleUnlock/TrialRepairPolicy.cs;../../src/CrucibleUnlock/EchoCap*.cs" />
+  </ItemGroup>
+</Project>

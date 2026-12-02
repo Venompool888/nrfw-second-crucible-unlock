@@ -62,15 +62,15 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGetActionView(EntityView __instance, ActionData __0, ref ActionView __result)
         {
-            if (!_enabled || __instance == null || __result != null || __0 == null || __0.Guid.Value != TrialRepairPolicy.OfferingGuid) return;
-            TrialRepairLog.Write("[ritual-view] missing offering matched; entering isolated view helper");
-            RepairOffering(__instance, __0, ref __result);
+            if (!_enabled || __instance == null || __result != null || __0 == null ) return;
+            try { if (__0.Guid.Value == TrialRepairPolicy.OfferingGuid) RepairOffering(__instance, __0, ref __result); }
+            catch (Exception e) { if (++_errors <= 3) TrialRepairLog.Write("[ritual-view] lookup failed: " + e.Message); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RepairOffering(EntityView __instance, ActionData __0, ref ActionView __result)
         {
-            TrialRepairLog.Write("[ritual-view] offering helper entered");
+
             GameObject root = null;
             var decals = new List<GameObject>();
             GeneralInteractableView bowl = null;

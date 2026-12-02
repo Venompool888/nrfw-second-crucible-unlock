@@ -28,9 +28,9 @@ namespace CrucibleUnlock
             return -1;
         }
 
-        public static int SelectNugget(long bucket, long[] candidateBuckets)
+        public static int SelectNugget(long bucket, System.ReadOnlySpan<long> candidateBuckets)
         {
-            if (bucket == 0 || candidateBuckets == null) return -1;
+            if (bucket == 0 || candidateBuckets.IsEmpty) return -1;
             int found = -1;
             for (int i = 0; i < candidateBuckets.Length; ++i)
             {

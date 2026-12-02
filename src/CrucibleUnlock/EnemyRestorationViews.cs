@@ -74,6 +74,11 @@ namespace CrucibleUnlock
             // reconfigure or load another EntityViewData in the Unity resolver.
             if (canonicalViews == null || canonicalViews.Length != catalog.Profiles.Length)
                 throw new InvalidOperationException("Canonical enemy view snapshot is incomplete.");
+            if (Owned.TryGetValue(ctx.Pointer, out var owned))
+            {
+                ValidateOwned(ctx, catalog, canonicalViews, owned);
+                return true;
+            }
             var views = (EntityViewData[])canonicalViews.Clone();
             var dataPointers = new HashSet<IntPtr>();
             for (int i = 0; i < views.Length; ++i)
@@ -83,11 +88,6 @@ namespace CrucibleUnlock
                 if (p == null || p.Index != i || data == null || data.Guid.Value != p.ViewGuid ||
                     data.Path != p.Path("view") || data.Pointer == IntPtr.Zero || !dataPointers.Add(data.Pointer))
                     throw new InvalidOperationException("Canonical enemy view identity/configuration mismatch at index " + i);
-            }
-            if (Owned.TryGetValue(ctx.Pointer, out var owned))
-            {
-                ValidateOwned(ctx, catalog, views, owned);
-                return true;
             }
 
             var lut = InitializeQuantumAssetDatabase.GeneratedLut;

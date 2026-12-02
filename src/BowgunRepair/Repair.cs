@@ -12,7 +12,7 @@ using EntityView = Il2CppMoon.Forsaken.EntityView;
 using Il2CppMoon;
 using Il2CppMoon.Wwise;
 
-[assembly: MelonInfo(typeof(BowgunRepair.Repair), "Bowgun Audio Sync", "0.3.3", "NRFW research")]
+[assembly: MelonInfo(typeof(BowgunRepair.Repair), "Bowgun Audio Sync", "0.3.3-t105.1", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -47,6 +47,8 @@ public sealed class Repair : MelonMod
         internal int Sequence;
         internal bool Fired, CastCacheReset, RaiseCacheReset;
         internal readonly ReleasePolicy Release = new();
+        internal readonly HashSet<ulong> BoundDuringShot = new();
+        internal MoonQuantumGame Game;
     }
 
     public override void OnInitializeMelon()
@@ -54,6 +56,7 @@ public sealed class Repair : MelonMod
         _self = this;
         try
         {
+            Nrfw.NrfwBuildInfo.LogStartup("Bowgun Audio Sync", Log, msg => LoggerInstance.Warning(msg));
             VerifyProjectileLayout();
             var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "CrucibleUnlock");
             var type = assembly.GetType("CrucibleUnlock.BowgunInputRepair", true);
@@ -67,11 +70,12 @@ public sealed class Repair : MelonMod
             _patches.Patch(start, prefix:new HarmonyMethod(typeof(Repair),nameof(BeforeStart)) { priority = HarmonyLib.Priority.First });
             _patches.Patch(returned, prefix:new HarmonyMethod(typeof(Repair),nameof(BeforeReturn)));
             PatchNative(typeof(HeroWeaponView), "OnInstantiatedFromPool", nameof(BeforeWeaponInstantiation), true);
+            PatchNative(typeof(ProjectileView), "OnBoundToEntity", nameof(BeforeProjectileBound), true, typeof(Frame), typeof(EntityRef));
             PatchNative(typeof(ProjectileView), "OnProjectileReleased", nameof(AfterProjectileReleased), false);
             try { BlockInputRouting.Install(type,Log); }
             catch (Exception input) { Log("INPUT_EXTENSION_INSTALL_FAILED "+input); }
             _enabled = true;
-            Log("INSTALLED version=0.3.3; two managed audio callbacks; two narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
+            Log("INSTALLED version=0.3.3-t105.1; two managed audio callbacks; three narrow native hooks; native crossbow raise/fire; native sound animator and handles; timeline constraints unchanged; guarded lifecycle cleanup; keyboardExtension="+BlockInputRouting.Enabled);
         }
         catch (Exception e) { BlockInputRouting.Shutdown(); _patches?.UnpatchSelf(); LoggerInstance.Error("[bowgun-repair] INSTALL_FAILED " + e); }
     }
@@ -203,13 +207,12 @@ public sealed class Repair : MelonMod
                 var empty = EventReference.Empty;
                 if (empty == null || empty.m_shortId != 0 || empty.Guid.ToString() != Guid.Empty.ToString())
                     throw new InvalidOperationException("Empty sound reference must be a non-null invalid event");
-                var excluded = new List<ulong>();
-                foreach (var projectile in UnityEngine.Object.FindObjectsOfType<ProjectileView>())
-                    if (projectile != null && projectile.IsBoundToEntity) excluded.Add(projectile.EntityRef.Raw);
+                var game = frame.Game;
+                if (game == null) return;
                 var shot = new Shot { View=__0, ViewPointer=__0.Pointer, HostPointer=host.Pointer, Sound=sound, Empty=empty, HeroView=hero,
                     Binding=new ShotBinding(local.Raw,item.Raw,hero.Pointer.ToInt64(),weaponView.Pointer.ToInt64(),__0.Pointer.ToInt64()),
-                    Sequence=++_sequence, Raise=raise };
-                shot.Release.Begin(local.Raw,item.Raw,excluded);
+                    Sequence=++_sequence, Raise=raise, Game=game };
+                shot.Release.Begin(local.Raw,item.Raw,Array.Empty<ulong>());
                 Saved[__0.Pointer] = shot;
                 Change(shot.RaiseFields,()=>raise.Event,v=>raise.Event=v,nativeRaise,(a,b)=>a?.Pointer==b?.Pointer);
                 Change(shot.RaiseFields,()=>(int)raise.EventStyle,v=>raise.EventStyle=(Il2Cpp.WwiseGlobalDefinitions.TimelineEventStyle)v,0);
@@ -229,7 +232,7 @@ public sealed class Repair : MelonMod
                 _hero = hero; _heroRaw = local.Raw;
                 _active = shot;
                 Log("ARMED shot="+shot.Sequence+"; hero="+local.Raw+"; item="+item.Raw+"; view="+__0.Pointer+
-                    "; sound="+sound.Pointer+"; start="+begin.TimeOffset+"; endRelative="+end.TimeOffset+"; existingExcluded="+excluded.Count+
+                    "; sound="+sound.Pointer+"; start="+begin.TimeOffset+"; endRelative="+end.TimeOffset+"; onlyNewBindings=true"+
                     "; raise="+NativeAudioPolicy.RaiseGuid+"; fire="+NativeAudioPolicy.FireGuid+"; weaponHost="+host.Pointer);
                 return;
             }
@@ -269,11 +272,11 @@ public sealed class Repair : MelonMod
         return shot.Binding.Matches(new ShotBinding(local.Raw,item.Raw,_hero.Pointer.ToInt64(),view.Pointer.ToInt64(),current.Pointer.ToInt64()));
     }
 
-    private static void PatchNative(Type type, string method, string callback, bool prefix)
+    private static void PatchNative(Type type, string method, string callback, bool prefix, params Type[] args)
     {
-        var target = type.GetMethod(method, BindingFlags.Public|BindingFlags.Instance, null, Type.EmptyTypes, null);
+        var target = type.GetMethod(method, BindingFlags.Public|BindingFlags.Instance, null, args, null);
         if (target == null || target.ReturnType != typeof(void) || target.IsAbstract)
-            throw new MissingMethodException(type.FullName,method+" exact void/no-argument signature");
+            throw new MissingMethodException(type.FullName,method+" exact void signature");
         var patch = new HarmonyMethod(typeof(Repair),callback);
         _patches.Patch(target, prefix:prefix ? patch : null, postfix:prefix ? null : patch);
     }
@@ -290,13 +293,26 @@ public sealed class Repair : MelonMod
         catch (Exception e) { Error("weapon audio binding",e); }
     }
 
-    private static void AfterProjectileReleased(ProjectileView __instance)
+    private static void BeforeProjectileBound(Frame __0, EntityRef __1)
     {
-        if (!_enabled || __instance == null || !__instance.IsBoundToEntity) return;
         var shot = _active;
-        if (shot == null || shot.Fired || _hero == null) return;
+        if (!_enabled || shot == null || shot.Fired) return;
         try
         {
+            if (__0?.Game?.Pointer == shot.Game.Pointer && __1.IsValid && __0.TryGet<ProjectileComponent>(__1, out var data) &&
+                data.InstigatorRef.Raw == shot.Binding.Hero && data.FiringWeaponData.Raw == shot.Binding.Item && data.Data.Id.Value == 3144285392061863817L)
+                shot.BoundDuringShot.Add(__1.Raw);
+        }
+        catch (Exception e) { Error("projectile binding", e); }
+    }
+
+    private static void AfterProjectileReleased(ProjectileView __instance)
+    {
+        var shot = _active;
+        if (!_enabled || shot == null || shot.Fired) return;
+        try
+        {
+            if (__instance == null || !__instance.IsBoundToEntity || _hero == null) return;
             if (!HasCurrentBinding(shot))
             { CancelActive("action/equipment changed before native release"); return; }
             if (shot.Sound == null || shot.Sound.Event?.Pointer != shot.Empty.Pointer)
@@ -315,7 +331,7 @@ public sealed class Repair : MelonMod
             ulong weapon = data.FiringWeaponData.Raw;
             // The native callback is the release transition; polling IsReleased
             // or current simulated State can miss arrows stopped in this frame.
-            if (!shot.Release.Claim(entity,owner,weapon,true)) return;
+            if (frame.Game?.Pointer != shot.Game.Pointer || !shot.BoundDuringShot.Contains(entity) || !shot.Release.Claim(entity,owner,weapon,true)) return;
             shot.Fired = true; // Claim before calling audio; never retry a possible successful post.
             long observed = Stopwatch.GetTimestamp();
             var host = shot.Sound.EffectiveSoundHost;
@@ -440,7 +456,12 @@ public sealed class Repair : MelonMod
         CancelActive("hero/map unbound");
         _hero = null; _heroRaw = 0; Startup.Reset(); _startupState = null;
     }
-    private static void Log(string text) => _self.LoggerInstance.Msg("[bowgun-repair] utc="+DateTime.UtcNow.ToString("o")+" "+text);
+    private static int _logBudget;
+    private static void Log(string text)
+    {
+        if (Interlocked.Increment(ref _logBudget) <= 128)
+            _self.LoggerInstance.Msg("[bowgun-repair] utc="+DateTime.UtcNow.ToString("o")+" "+text);
+    }
     private static void Error(string stage,Exception error)
     {
         if (++_errors <= 3) _self.LoggerInstance.Warning("[bowgun-repair] ERROR stage="+stage+"; "+error);
@@ -454,6 +475,7 @@ public sealed class Repair : MelonMod
     {
         BlockInputRouting.Shutdown();
         _enabled = false; CancelActive("shutdown");
+        _cleanupAt = 0;
         SweepSaved();
         // Process shutdown tears down live engine objects. Avoid unmuting them
         // while their timeline could still run during teardown.

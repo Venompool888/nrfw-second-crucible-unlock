@@ -12,7 +12,7 @@ internal static class Program
     {
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
-        "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
+        "husk-name", "session-generation", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
         "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "broken-vow-ground", "floor-shuffler",
     };
 

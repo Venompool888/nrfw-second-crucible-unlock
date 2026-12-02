@@ -117,6 +117,7 @@ namespace CrucibleUnlock
     }
     internal static class BossTracePickupDiagnostics { public static void Install() { Boundary.Install("trace-pickup"); } }
     internal static class HuskBossNameRepair { public static void Install() { Boundary.Install("husk-name"); } }
+    internal static class TrialSession { public static void Install() { Boundary.Install("session-generation"); } }
     internal static class EchoCapRepair { public static void Install() { Boundary.Install("echo-cap"); } }
     internal static class RitualAnimatorRepair { public static void Install() { Boundary.Install("ritual-animator"); } }
     internal static class RitualViewRepair
@@ -186,7 +187,7 @@ namespace CrucibleUnlock
     {
         public static object ResolveReadyFifthPlaylist(object frame) => null;
         public static void Configure(CrucibleExpansionConfig config) { Boundary.ConfiguredExpansion = config; }
-        public static void Install()
+        public static void Install(Func<bool> authorized)
         {
             Boundary.Install("expansion-runtime");
             if (Boundary.RejectExpansion) throw new InvalidOperationException("fixture expansion installation failed");
