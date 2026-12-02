@@ -15,7 +15,11 @@
 
 ## 进行中（0）
 
-## 测试中（0）
+## 测试中（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-077](T-077.md) | [#125](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/125) | bug | P1 | third-trial | 第三试炼法杖审判者放法术卡死后闪退：完整恢复 10/10 招式与 5 个缺失原型法术（Crucible Unlock 0.11.5-t077.4） |
 
 ## 搁置（1）
 

@@ -57,6 +57,18 @@ Check(ReferenceEquals(EnemyRestorationReactionViews.LastCatalog,EnemyRestoration
 EnemyRestorationReactionViews.Throw=true;
 Check(Repair(humanoid,parry)==null,"Repair exception stays missing"); Repair(humanoid,parry);
 Check(TrialRepairLog.Logs.Count(x=>x.Contains("sword parry error"))==1,"Reaction errors logged once");
+var clonedAction = new ActionData { Guid=new(){Value=-611686018427187904L} }; var bridgedView = new ActionView();
+EnemyRestorationRuntime.CurrentViewsReady=false;
+Check(Repair(humanoid,clonedAction)==null && EnemyRestorationActionViewBridge.Calls==0,"Disabled module does not bridge cloned ActionView");
+EnemyRestorationRuntime.CurrentViewsReady=true;
+Check(ReferenceEquals(Repair(humanoid,clonedAction,bridgedView),bridgedView) && EnemyRestorationActionViewBridge.Calls==0,"Existing ActionView preserved for cloned action");
+Check(Repair(humanoid,clonedAction)==null && EnemyRestorationActionViewBridge.Calls==1,"Unmatched cloned action keeps null result");
+EnemyRestorationActionViewBridge.Result=bridgedView;
+Check(ReferenceEquals(Repair(humanoid,clonedAction),bridgedView) && ReferenceEquals(EnemyRestorationActionViewBridge.LastCatalog,EnemyRestorationRuntime.Catalog),"Cloned dynamic action bridges to original weapon ActionView with module catalog");
+EnemyRestorationActionViewBridge.Throw=true;
+Check(Repair(humanoid,clonedAction)==null,"Bridge exception stays missing"); Repair(humanoid,clonedAction);
+Check(TrialRepairLog.Logs.Count(x=>x.Contains("action view bridge error"))==1,"Bridge errors logged once");
+EnemyRestorationActionViewBridge.Throw=false;
 EnemyRestorationRuntime.CurrentViewsReady=false;
 Call("BeforeHumanoidReturned",new object[]{humanoid}); Call("BeforeEntityDestroyed",new object[]{humanoid});
 Check(EnemyRestorationReactionViews.Releases==2,"Both cleanup paths remain active after module stop");
@@ -132,6 +144,11 @@ namespace CrucibleUnlock
   public const long ParryGuid=2122162585542657617;public const long BlockedGuid=1496781608746759672;public static int Calls,Releases; public static bool Throw,ThrowCleanup;public static ActionView Result;public static EnemyRestorationCatalog LastCatalog;
   public static ActionView TryRepair(EntityView owner,ActionData action,EnemyRestorationCatalog catalog) { ++Calls;LastCatalog=catalog;if(Throw)throw new InvalidOperationException("injected clone failure");return Result; }
   public static void Release(EntityView owner) { ++Releases;if(ThrowCleanup)throw new InvalidOperationException("injected cleanup failure"); }
+ }
+ static class EnemyRestorationActionViewBridge
+ {
+  public static int Calls; public static bool Throw; public static ActionView Result; public static EnemyRestorationCatalog LastCatalog;
+  public static ActionView TryResolve(EntityView owner,ActionData action,EnemyRestorationCatalog catalog) { ++Calls;LastCatalog=catalog;if(Throw)throw new InvalidOperationException("injected bridge failure");return Result; }
  }
  static class EnemyRestorationAudioDiagnostics
  {
