@@ -3,8 +3,10 @@ using CrucibleUnlock;
 
 internal static class BowgunInputPolicyTests
 {
+    private static int _checks;
     private static void Check(bool condition, string name)
     {
+        ++_checks;
         if (!condition) throw new Exception("FAIL bowgun: " + name);
     }
 
@@ -44,6 +46,32 @@ internal static class BowgunInputPolicyTests
         Check(!BowgunInputPolicy.ShouldWriteWeaponClass(30, 30), "an already applied class is not rewritten");
         Check(!BowgunInputPolicy.ShouldWriteWeaponClass(30, 21), "an unexpected class value is left untouched");
         Check(!BowgunInputPolicy.ShouldWriteWeaponClass(0, 0), "class writing can be disabled");
-        Console.WriteLine("PASS: 25 bowgun input policy checks; no game assemblies loaded.");
+        var route = new BowgunRoute(new IntPtr(5), 100, local, 42, true);
+        bool Matches(int frame = 100, ulong hero = local, ulong weapon = 42, bool offhand = true, int game = 5)
+            => route.Matches(new IntPtr(game), frame, hero, weapon, offhand);
+        Check(Matches(), "exact routed frame, game, hero, weapon and hand");
+        Check(Matches(130), "last allowed frame is inclusive");
+        Check(!Matches(99), "frame before the input stays native");
+        Check(!Matches(131), "window expires after 30 frames");
+        Check(Matches(101) && Matches(101) && Matches(102), "repeated native queries can reuse the same route");
+        Check(!Matches(hero:other), "old hero cannot authorize a new binding");
+        Check(!Matches(weapon:43) && !Matches(weapon:0), "different instance of same bowgun or no item");
+        Check(!Matches(offhand:false), "mainhand query for same item");
+        Check(!Matches(game:6), "world change with reused frame and entities");
+        bool scope = true; // interrupted UpdateState: postfix never ran
+        Check(!BowgunInputPolicy.TryBeginHudScope(ref scope) && !scope, "stale scope reset, suspect update stays native");
+        Check(BowgunInputPolicy.TryBeginHudScope(ref scope), "next clean HUD update can suppress again");
+        var errors = new BowgunErrorBudget();
+        foreach (var stage in new[]{ "hud-scope", "controller-observer", "poll-observer", "poll-observer" })
+        {
+            errors.Record(stage, out bool disable);
+            Check(!disable, stage + " never disables firing");
+        }
+        for (int i = 1; i <= 3; ++i)
+        {
+            int count = errors.Record("input", out bool disable);
+            Check(count == i && disable == (i == 3), "functional errors keep their own three-strike budget");
+        }
+        Console.WriteLine($"PASS: {_checks} bowgun input policy checks; no game assemblies loaded.");
     }
 }

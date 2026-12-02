@@ -9,7 +9,9 @@ namespace BowgunRepair;
 // hooks and the tested gamepad path intact; fill only the missing keyboard path.
 internal static class BlockInputRouting
 {
-    private static FieldInfo _coreEnabled, _hero, _captureUntil, _modifiers, _hudScope;
+    private static FieldInfo _coreEnabled, _hero, _hudScope;
+    private static Action<Frame,EntityRef,EntityRef> _publishOffhandRoute;
+    private static Action _clearRoute;
     private static Func<int,int> _shotModifiers;
     private static Action<string> _log;
     private static HarmonyLib.Harmony _patches;
@@ -27,8 +29,9 @@ internal static class BlockInputRouting
             throw new InvalidOperationException("Inspected keyboard input ABI differs");
         _coreEnabled=Field(core,"_enabled",typeof(bool));
         _hero=Field(core,"_boundHeroRaw",typeof(long));
-        _captureUntil=Field(core,"_captureUntil",typeof(long));
-        _modifiers=Field(core,"_lastRoutedModifiers",typeof(int));
+        _publishOffhandRoute=Method(core,"PublishOffhandRoute",typeof(void),typeof(Frame),typeof(EntityRef),typeof(EntityRef))
+            .CreateDelegate<Action<Frame,EntityRef,EntityRef>>();
+        _clearRoute=Method(core,"ClearRoute",typeof(void)).CreateDelegate<Action>();
         _hudScope=Field(core,"_suppressHudBlock",typeof(bool));
         if (!_hudScope.IsDefined(typeof(ThreadStaticAttribute),false))
             throw new InvalidOperationException("Expected thread-scoped native HUD read guard");
@@ -73,6 +76,7 @@ internal static class BlockInputRouting
             var revised=__0.m_revisedInput;
             if (revised==null || revised.CurrentInputStyleDetected!=CurrentInputStyle.KeyboardAndMouse)
             { _held=false; return true; }
+            _clearRoute(); // This keyboard sample replaces the previous input, including menu/release.
             bool block=revised.GetButton(RevisedInputActions.Default_Block,true);
             if (!block) { _held=false; return false; }
             var input=__0.m_input;
@@ -95,11 +99,7 @@ internal static class BlockInputRouting
             input.Attack=true;
             input.Modifiers=(InputModifier)_shotModifiers((int)input.Modifiers);
             __0.m_input=input;
-            _modifiers.SetValue(null,(int)input.Modifiers);
-            // The unchanged native special-combo callback reads this core CLR
-            // window. Publish modifiers first, then the active routing window.
-            System.Threading.Thread.MemoryBarrier();
-            _captureUntil.SetValue(null,Environment.TickCount64+2500);
+            _publishOffhandRoute(__1,hero,item);
             if (!_held && ++_routes<=24)
                 _log("INPUT_ROUTED style=KeyboardAndMouse; action=Default_Block; hero="+hero.Raw+"; item="+item.Raw+"; modifiers="+input.Modifiers);
             _held=true;
