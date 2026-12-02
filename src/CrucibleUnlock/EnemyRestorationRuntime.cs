@@ -17,6 +17,8 @@ namespace CrucibleUnlock
         private static int _reportedFailure;
         private static int _reportedViewWaitStates;
         private static volatile bool _currentViewsReady;
+        // View side only (T-043): set by a Unity view failure, read only by the view pump.
+        private static volatile bool _viewsFailed;
         private static IntPtr _readyViewManager;
         private static readonly object ViewSnapshotGate = new object();
         private static readonly Dictionary<IntPtr, SimulationViewSnapshot> ViewSnapshots = new Dictionary<IntPtr, SimulationViewSnapshot>();
@@ -55,6 +57,7 @@ namespace CrucibleUnlock
                 _reportedFailure = 0;
                 _reportedViewWaitStates = 0;
                 _currentViewsReady = false;
+                _viewsFailed = false;
                 _readyViewManager = IntPtr.Zero;
                 lock (ViewSnapshotGate) ViewSnapshots.Clear();
                 _enabled = true;
@@ -168,7 +171,7 @@ namespace CrucibleUnlock
             // Official UpdateAsyncQuantumViewAssetLoading.Tick inlines the
             // resolver Update body, so a detour on that body has no live caller.
             // Melon OnUpdate supplies retries without relying on native inlining.
-            if (!_enabled) return;
+            if (!_enabled || _viewsFailed) return;
             try
             {
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
@@ -274,7 +277,22 @@ namespace CrucibleUnlock
                     ReportViewWait(32, "official private weapon views");
                 }
             }
-            catch (Exception error) { Fail("Unity view resolution", error); }
+            catch (Exception error) { FailViews("Unity view resolution", error); }
+        }
+
+        // T-043: a Unity view failure stops only the view pump and view repairs on this peer.
+        // It never clears _enabled, which simulation-side registration (EnsureSimulationAssets
+        // in the next game's OnInit) requires; otherwise this peer's later games would skip
+        // registration or close the third trial while the other peers stay open.
+        private static void FailViews(string stage, Exception error)
+        {
+            EnemyRestorationVoiceRepair.StopWithoutUnityReads();
+            _viewsFailed = true;
+            _currentViewsReady = false;
+            _readyViewManager = IntPtr.Zero;
+            if (Interlocked.Exchange(ref _reportedFailure, 1) == 0)
+                TrialRepairLog.Write("[enemy-restoration] VIEWS DISABLED during " + stage +
+                    " (presentation only; restored-enemy simulation registration stays enabled): " + error);
         }
 
         private static void ReportViewWait(int state, string reason)
@@ -296,18 +314,30 @@ namespace CrucibleUnlock
 
         // Future spawn code must request the NPC from its current simulation
         // callback frame. This never constructs entities or retains a Frame.
-        public static bool TryGetNpc(Frame frame, string key, out AssetRefNpcData npc)
+        // T-043: Frame content only, through the same predicate as third-trial readiness
+        // (TrialFrameReadinessPolicy.NpcAssetMismatch) under the options that this game's
+        // OnInit self-test chose, so a Path dropped from readiness is dropped here too.
+        // Unity view readiness and this module's view/enabled flags never decide a spawn.
+        public static bool TryGetNpc(Frame frame, string key, TrialContentOptions options, out AssetRefNpcData npc)
         {
             npc = default;
-            if (!IsSimulationViewsReady(frame) || key == null) return false;
-            foreach (var profile in _catalog.Profiles)
+            var catalog = _catalog;
+            if (frame == null || key == null || catalog?.Profiles == null) return false;
+            foreach (var profile in catalog.Profiles)
             {
                 if (!string.Equals(profile.Key, key, StringComparison.Ordinal)) continue;
-                var asset = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = profile.NpcGuid });
-                var data = asset?.TryCast<NpcData>();
-                if (data == null || data.Guid.Value != profile.NpcGuid || data.Path != profile.Path("npc") ||
-                    data.EntityDataAssetRef.Id.Value != profile.HostGuid || data.ControllerDataAssetRef.Id.Value != profile.ControllerGuid)
-                    return false;
+                var data = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = profile.NpcGuid })?.TryCast<NpcData>();
+                var content = data == null ? null : new TrialNpcContent
+                {
+                    NpcPresent = true, NpcGuid = data.Guid.Value, NpcPath = data.Path,
+                    Host = data.EntityDataAssetRef.Id.Value, Controller = data.ControllerDataAssetRef.Id.Value
+                };
+                var spec = new TrialNpcSpec
+                {
+                    Key = profile.Key, NpcGuid = profile.NpcGuid, NpcPath = profile.Path("npc"),
+                    Host = profile.HostGuid, Controller = profile.ControllerGuid
+                };
+                if (TrialFrameReadinessPolicy.NpcAssetMismatch(content, spec, options) != null) return false;
                 npc = new AssetRefNpcData { Id = new AssetGuid { Value = profile.NpcGuid } };
                 return true;
             }

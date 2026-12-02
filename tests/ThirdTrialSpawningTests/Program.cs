@@ -39,16 +39,17 @@ static class Program
             Frame.Integration.Nodes.Add(7,nugget);
             Frame.Playlist.Add(new(){Chunk=new(){Id=new(){Value=Stage.ChunkGuid}},Nuggets=new(){Values=Stage.EntryNuggetGuids.Select(g=>new AssetRefNuggetData{Id=new(){Value=g}}).ToList()}});
         }
+        // Reasons = the verified-frame BLOCKED records this call wrote (predicted frames write none).
         public (bool Allow,long Npc,long Result,string[] Reasons) Call()
         {
-            ThirdTrialRuntime.Failures.Clear();ThirdTrialRuntime.Lookups.Clear();ThirdTrialRuntime.Ready=Ready;
+            ThirdTrialRuntime.Lookups.Clear();ThirdTrialRuntime.Ready=Ready;int logged=Logs.Count;
             var npc=new AssetRefNpcData{Id=new(){Value=123456}};var result=new EntityRef{Raw=987};
             var parameters=TrialRepairLog.Callback.GetParameters();
             var values=parameters.Select(p=>p.Name switch {"__instance"=>(object)Instance,"__0"=>Frame,"__1"=>Entity,"__2"=>npc,"__result"=>result,_=>throw new Exception("unknown callback parameter "+p.Name)}).ToArray();
             bool allow=(bool)TrialRepairLog.Callback.Invoke(null,values);
             npc=(AssetRefNpcData)values[Array.FindIndex(parameters,p=>p.Name=="__2")];
             result=(EntityRef)values[Array.FindIndex(parameters,p=>p.Name=="__result")];
-            return(allow,npc.Id.Value,result.Raw,ThirdTrialRuntime.Failures.ToArray());
+            return(allow,npc.Id.Value,result.Raw,Logs.Skip(logged).Where(m=>m.Contains("[third-spawn] BLOCKED")).ToArray());
         }
         public long CompleteNative(long npc,long result,long? storedNpc=null)
         {
@@ -111,6 +112,20 @@ static class Program
             var rejected=f.Call();
             Check(!rejected.Allow&&rejected.Result==0&&rejected.Npc==123456&&rejected.Reasons.Length==1,"Strict scope/readiness remains closed: "+failure);
         }
+        // T-043 review: no seal. The spawn is blocked on every frame (fail closed for that
+        // spawn); verified frames are logged; nothing sticky changes the next spawn's answer.
+        var predictedBlock=new Fixture();predictedBlock.Frame.IsVerified=false;predictedBlock.Ready=false;var predictedBlockCall=predictedBlock.Call();
+        Check(!predictedBlockCall.Allow&&predictedBlockCall.Result==0&&predictedBlockCall.Npc==123456&&predictedBlockCall.Reasons.Length==0,
+            "T-043: predicted-frame block fails closed and is not logged");
+        var verifiedBlock=new Fixture();verifiedBlock.Ready=false;var verifiedBlockCall=verifiedBlock.Call();
+        Check(!verifiedBlockCall.Allow&&verifiedBlockCall.Reasons.Length==1&&verifiedBlockCall.Reasons[0].Contains("verified frame 900")&&
+            verifiedBlockCall.Reasons[0].Contains("no seal")&&verifiedBlockCall.Reasons[0].Contains("MAY DESYNC"),
+            "T-043: verified-frame block logged with frame number, no-seal and desync note");
+        verifiedBlock.Ready=true;var afterBlock=verifiedBlock.Call();
+        Check(afterBlock.Allow&&afterBlock.Npc==ThirdTrialRuntime.Replacement(verifiedBlock.Stage.ProfileKey)&&afterBlock.Reasons.Length==0,
+            "T-043: after a verified block the next spawn answers from the Frame again (as on a late joiner)");
+        var predictedScope=new Fixture();predictedScope.Frame.IsVerified=false;predictedScope.Frame.Integration.Nodes.Clear();var predictedScopeCall=predictedScope.Call();
+        Check(!predictedScopeCall.Allow&&predictedScopeCall.Reasons.Length==0,"T-043: predicted scope mismatch blocks this spawn only");
         var unknown=new Fixture();unknown.Frame.ThrowSource=true;var unknownCall=unknown.Call();
         Check(unknownCall.Allow&&unknownCall.Npc==123456&&unknown.Frame.ComponentReads.Count==0,"Unknown source identity passes native guard without scope reads");
         var repeated=new Fixture();int logCount=Logs.Count(m=>m.Contains("[third-spawn] REPLACED"));repeated.Call();repeated.Call();
@@ -121,14 +136,14 @@ static class Program
         int results=Logs.Count(m=>m.Contains("[third-spawn] RESULT"));if(phaseCall.Allow)phase.CompleteNative(phaseCall.Npc,702);
         Check(Logs.Count(m=>m.Contains("[third-spawn] RESULT"))==results,"Repeated result diagnostics bounded per profile and phase");
         var logError=new Fixture(4);logError.Frame.IsVerified=false;var errorCall=logError.Call();logError.Frame.ThrowNpcGet=true;
-        Check((errorCall.Allow?logError.CompleteNative(errorCall.Npc,703):0)==703&&ThirdTrialRuntime.Failures.Count==0&&Logs.Count(m=>m.Contains("[third-spawn] LOGERROR"))==1,
+        Check((errorCall.Allow?logError.CompleteNative(errorCall.Npc,703):0)==703&&Logs.Count(m=>m.Contains("[third-spawn] LOGERROR"))==1,
             "Diagnostic read exception logs once without changing native result or failing runtime");
         if(errorCall.Allow)logError.CompleteNative(errorCall.Npc,704);Check(Logs.Count(m=>m.Contains("[third-spawn] LOGERROR"))==1,"Diagnostic errors remain bounded");
         logError.Frame.ThrowNpcGet=false;
         Check((errorCall.Allow?logError.CompleteNative(errorCall.Npc,708):0)==708&&Logs.Any(m=>m.Contains("RESULT expectedNpc="+errorCall.Npc)&&m.Contains("entity=708")),
             "Initial diagnostic read failure does not consume success bit; later native result can be recorded");
         var mismatch=new Fixture(6);mismatch.Frame.IsVerified=false;var mismatchCall=mismatch.Call();
-        Check((mismatchCall.Allow?mismatch.CompleteNative(mismatchCall.Npc,705,42):0)==705&&ThirdTrialRuntime.Failures.Count==0&&
+        Check((mismatchCall.Allow?mismatch.CompleteNative(mismatchCall.Npc,705,42):0)==705&&
             Logs.Any(m=>m.Contains("RESULT expectedNpc="+mismatchCall.Npc+"; storedNpc=42; entity=705")),
             "Result diagnostics actually read stored field, exposing mismatch without changing native result or runtime");
         var nullComponent=new Fixture();nullComponent.Frame.NullDynamicGet=true;var nullCall=nullComponent.Call();
@@ -159,7 +174,7 @@ static class Program
         var nullNpc=new Fixture(6,spawnerSlot:1);nullNpc.Frame.IsVerified=false;var nullNpcCall=nullNpc.Call();
         Check(nullNpcCall.Allow&&nullNpcCall.Npc==ThirdTrialRuntime.Replacement("brute_female"),"Room 7 odd spawner slot spawns brute_female cleanly");
         nullNpc.Frame.NullRawPointers.Add((nullNpc.Entity.Raw,typeof(DynamicNpcSpawnerComponent)));
-        Check((nullNpcCall.Allow?nullNpc.CompleteNative(nullNpcCall.Npc,709):0)==709&&ThirdTrialRuntime.Failures.Count==0,
+        Check((nullNpcCall.Allow?nullNpc.CompleteNative(nullNpcCall.Npc,709):0)==709,
             "Null NPC diagnostic pointer does not change native result or trial control");
         nullNpc.Frame.NullRawPointers.Clear();
         Check((nullNpcCall.Allow?nullNpc.CompleteNative(nullNpcCall.Npc,710):0)==710&&Logs.Any(m=>m.Contains("RESULT expectedNpc="+nullNpcCall.Npc)&&m.Contains("entity=710")),

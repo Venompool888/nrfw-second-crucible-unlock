@@ -1,0 +1,11 @@
+{
+  "_setup": "Copy to %LOCALAPPDATA%/NRFW/nrfw-lines.json; -LinesConfig overrides NRFW_LINES_CONFIG and the default.",
+  "public": {
+    "gameRoot": "X:/path/to/SteamLibrary/steamapps/common/NoRestForTheWicked",
+    "backupRoot": "X:/path/to/backups/public"
+  },
+  "excavation": {
+    "gameRoot": "Y:/path/to/ExcavationLibrary/steamapps/common/NoRestForTheWicked",
+    "backupRoot": "X:/path/to/backups/excavation"
+  }
+}

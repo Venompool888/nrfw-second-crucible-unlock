@@ -796,8 +796,9 @@ namespace Necromancy
 
         private static void AfterLookViewBound(EntityView __instance, EntityRef __1)
         {
-            if (_enabled && _visualsOn && __instance != null && __1.IsValid)
-                ObserveBoundLookView(__instance, __1.Raw);
+            if (!_enabled || __instance == null || !__1.IsValid) return;
+            NotifyBoundRiseView(__instance, __1.Raw);
+            if (_visualsOn) ObserveBoundLookView(__instance, __1.Raw);
         }
 
         private static void BeforeLookDisable(RaisedMinionVisualEffect __instance)
