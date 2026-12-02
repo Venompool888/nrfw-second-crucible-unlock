@@ -10,6 +10,10 @@
     <Compile Include="../../src/Shared/ViewOwnership.cs" />
     <Compile Include="../../src/Shared/SelectionSlotPolicy.cs" />
     <Compile Include="../Shared/ResolverRegression.cs" />
+    <Compile Include="../Shared/OwnedNameRegression.cs" />
+    <Compile Include="../../src/Weapons/OwnedItemName.cs" />
+    <Compile Include="../../src/Weapons/NunchakuHands.cs" />
+    <Compile Include="../ShopDeliveryRuntimeTests/HandScenarios.cs" />
     <Compile Include="../../src/Weapons/WeaponsPolicy.cs" Link="WeaponsPolicy.cs" />
     <Compile Include="../../src/Weapons/WeaponsBuildGuard.cs" Link="WeaponsBuildGuard.cs" />
   </ItemGroup>

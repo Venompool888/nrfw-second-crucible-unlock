@@ -169,7 +169,9 @@ namespace NRFWWeapons
                         if (!reg.PendingGrant.IsValid) reg.PendingGrant = ItemsAPI.Create(f, reg.Item, 1, (ItemRarity)WeaponsPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot);
                         added = reg.PendingGrant.IsValid && InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, reg.PendingGrant, NewInventoryItemSource.Loot, false);
                     }
-                    Write("grant starter " + reg.Spec.Key + " confirmed=" + added);
+                    if (WeaponsPolicy.LogGrantResult(added, ref reg.GrantFailureSamples))
+                        Write("grant starter " + reg.Spec.Key + " confirmed=" + added + " failureSamples=" + reg.GrantFailureSamples +
+                            "/" + WeaponsPolicy.GrantFailureSampleLimit + " pending=" + reg.PendingGrant.IsValid);
                     if (added)
                     {
                         reg.GrantChecked = true;

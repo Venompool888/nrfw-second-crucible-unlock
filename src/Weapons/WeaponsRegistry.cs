@@ -43,6 +43,7 @@ namespace NRFWWeapons
             internal bool ArmamentViewMapped;
             internal bool ShelfChecked;
             internal bool GrantChecked;
+            internal int GrantFailureSamples;
             internal EntityRef PendingGrant;
         }
 

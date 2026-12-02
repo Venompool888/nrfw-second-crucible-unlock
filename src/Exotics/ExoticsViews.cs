@@ -195,8 +195,8 @@ namespace NRFWExotics
                 }
 
                 bool iconApplied = ApplyEmbeddedIcon(cloned, spec.ItemGuid, spec.IconResourceName, "pipe " + spec.Key);
-
-                rec.NameMsg = nameMsg = CloneLocalizedMessage(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name", spec.NameZh, spec.NameEn);
+                nameMsg = OwnedItemName.Clone(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name",
+                    _config.UseEnglishText ? spec.NameEn : spec.NameZh, spec.NameEn, msg => rec.NameMsg = msg);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
 
                 if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
@@ -222,7 +222,7 @@ namespace NRFWExotics
             catch (Exception e)
             {
                 PipeViewFailures.Add(spec.ItemGuid);
-                Write("pipe " + spec.Key + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
+                Write("pipe " + spec.Key + " VIEW NOT READY nameOwned=" + (rec.NameMsg != null) + ": " + e.GetType().Name + ": " + e.Message);
                 QueueRelease(rec);
             }
         }
@@ -363,11 +363,11 @@ namespace NRFWExotics
                         continue;
                     }
 
-                    var msg = CloneLocalizedMessage(template, "nrfw.exotics." + target.Key + ".Name", target.NameZh, target.NameEn);
+                    var rows = new ViewOwnership();
+                    var msg = OwnedItemName.Clone(template, "nrfw.exotics." + target.Key + ".Name",
+                        _config.UseEnglishText ? target.NameEn : target.NameZh, target.NameEn, m => NameEdits.Add((rows, m)));
                     if (msg != null)
                     {
-                        var rows = new ViewOwnership();
-                        NameEdits.Add((rows, msg));
                         var original = wrapper.ItemNameMsg;
                         rows.Insert(() => wrapper.ItemNameMsg = msg, () => wrapper.ItemNameMsg?.Pointer == msg.Pointer,
                             () => wrapper.ItemNameMsg = original);
@@ -382,31 +382,8 @@ namespace NRFWExotics
             catch (Exception e)
             {
                 _nameMsgFailed = true;
-                Write("name-msg FAILED: " + e.GetType().Name + ": " + e.Message);
+                Write("name-msg FAILED owned=" + NameEdits.Count + " patched=" + ShippedPatchedNameMsgs.Count + ": " + e.GetType().Name + ": " + e.Message);
             }
-        }
-
-        private static LocalizedMessage CloneLocalizedMessage(LocalizedMessage template, string id, string nameZh, string nameEn)
-        {
-            if (template == null) return null;
-            var msg = UnityObject.Instantiate(template);
-            if (msg == null) throw new InvalidOperationException("LocalizedMessage clone failed");
-            msg.hideFlags = HideFlags.DontSave;
-            string zh = _config.UseEnglishText ? nameEn : nameZh;
-            msg.Id = id;
-            msg.English = nameEn;
-            msg.SimplifiedChinese = zh;
-            msg.TraditionalChinese = zh;
-            msg.French = nameEn;
-            msg.Italian = nameEn;
-            msg.German = nameEn;
-            msg.Spanish = nameEn;
-            msg.BrazilianPortuguese = nameEn;
-            msg.Korean = nameEn;
-            msg.Russian = nameEn;
-            msg.Japanese = nameEn;
-            msg.Polish = nameEn;
-            return msg;
         }
 
         private static void EnsureItemSortOrder()

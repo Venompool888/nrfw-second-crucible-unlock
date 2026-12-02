@@ -12,6 +12,8 @@
     <Compile Include="../../src/Shared/ViewOwnership.cs" />
     <Compile Include="../../src/Shared/SelectionSlotPolicy.cs" />
     <Compile Include="../Shared/ResolverRegression.cs" />
+    <Compile Include="../Shared/OwnedNameRegression.cs" />
+    <Compile Include="../../src/Weapons/OwnedItemName.cs" />
     <Compile Include="..\..\src\Exotics\ExoticsPolicy.cs" Link="ExoticsPolicy.cs" />
     <None Update="stripped_guids_22928553.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

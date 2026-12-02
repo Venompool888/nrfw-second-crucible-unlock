@@ -38,6 +38,25 @@ public sealed partial class WeaponsMod
     private sealed class Hands { internal Grip Left, Right; }
     private static readonly Dictionary<IntPtr, Hands> Grips = new();
     private static int _gripFaults;
+    private static bool _loggedGripRetire;
+
+    private static void BeforeHandCleanup(HeroWeaponView __instance)
+    {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
+        try
+        {
+            var key = __instance.Pointer;
+            if (!Grips.Remove(key, out var hands)) return;
+            try { hands.Left?.Restore(); }
+            finally { hands.Right?.Restore(); }
+            if (!_loggedGripRetire)
+            {
+                _loggedGripRetire = true;
+                Write("nunchaku grip retired view=" + key + " active=" + Grips.Count);
+            }
+        }
+        catch (Exception e) { ReportError("nunchaku-retire", e); }
+    }
 
     private static void AfterWeaponViewEquip(HeroWeaponView __instance) => AfterHandUpdate(__instance, 0f);
 
@@ -51,7 +70,7 @@ public sealed partial class WeaponsMod
             var session = _viewSession;
             if (session == null || session != _session || !session.Weapons.TryGetValue(__instance.WeaponData.Id.Value, out var w) || w.Spec.Family != WeaponFamily.Nunchaku)
             {
-                if (Grips.TryGetValue(key, out var retired)) { retired.Left?.Restore(); retired.Right?.Restore(); Grips.Remove(key); }
+                BeforeHandCleanup(__instance);
                 return;
             }
             if (!Grips.TryGetValue(key, out var hands)) Grips.Add(key, hands = new());

@@ -18,6 +18,7 @@
     <EmbeddedResource Include="Icons\*.png" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Weapons/OwnedItemName.cs" />
     <Compile Include="../Shared/ArmamentPublication.cs" />
     <Compile Include="../Shared/FrameWriteGate.cs" />
     <Compile Include="../Shared/ShopDelivery.cs" />

@@ -76,6 +76,7 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
+        OwnedNameRegression.Run(Check);
         Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, false, true, true), "second unsafe hook action blocks sale");
         Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.PlagueWhipItemGuid, true, true, false), "unpublished armament blocks whip only");
         Check(ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, true, false, false), "independent repaired hook allowed");

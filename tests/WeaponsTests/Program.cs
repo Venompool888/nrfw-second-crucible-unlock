@@ -44,6 +44,12 @@ internal static class Program
     private static int Main()
     {
         ResolverRegression.Run(Check);
+        OwnedNameRegression.Run(Check);
+        WeaponsMod.CheckHands(Check);
+        int samples = 0;
+        Check(Enumerable.Range(0, 3600).Count(_ => WeaponsPolicy.LogGrantResult(false, ref samples)) == 3 && samples == 3,
+            "continuous refusal saturates per-item log budget");
+        Check(WeaponsPolicy.LogGrantResult(true, ref samples), "confirmed delivery after suppression still logged");
         // 1. Version & BuildGuard constants
         Check(WeaponsPolicy.Version == "0.1.0-combo.20261203-1", "version follows 0.1.0-combo.20261203-1 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
@@ -180,7 +186,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 8, "8 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 9, "9 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");
@@ -275,6 +281,7 @@ internal static class Program
             try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
 
+        WeaponsMod.CheckLateHandCleanup(Check);
         Console.WriteLine($"WeaponsTests: passed={_passed} failed={_failed}");
         return _failed == 0 ? 0 : 1;
     }
