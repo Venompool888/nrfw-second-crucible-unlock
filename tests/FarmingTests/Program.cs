@@ -23,7 +23,7 @@ internal static class Program
 
     private static int Main()
     {
-        Check(FarmingPolicy.Version == "0.1.0-t109.1", "ticket version");
+        Check(FarmingPolicy.Version == "0.1.0-combo.20261203-1", "ticket version");
         Check(FarmingPolicy.Hooks.Length == 6 && FarmingPolicy.RuntimeCalls.Length == 16 && FarmingPolicy.LayoutFields.Length == 23, "audited hook, runtime call and field contracts");
         TestSeedAndCropCatalog();
         TestStrippedExclusion();
