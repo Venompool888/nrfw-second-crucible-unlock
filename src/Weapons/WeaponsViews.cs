@@ -41,6 +41,7 @@ namespace NRFWWeapons
             }
             Grips.Clear();
             _gripFaults = 0;
+            _loggedGripRetire = false;
             foreach (var rec in WeaponViews.Values)
             {
                 rec.Weapon.ViewReady = false;
@@ -162,7 +163,8 @@ namespace NRFWWeapons
                     cloned.PrefabRef = new PooledPrefabRef { Guid = prefabGuid };
                 }
 
-                rec.NameMsg = nameMsg = CloneWeaponNameMsg(templateWrapper, spec);
+                nameMsg = OwnedItemName.Clone(templateWrapper.ItemNameMsg, "nrfw.weapons." + spec.Key + ".Name",
+                    _englishText ? spec.NameEn : spec.NameZh, spec.NameEn, msg => rec.NameMsg = msg);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
 
                 if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
@@ -187,33 +189,9 @@ namespace NRFWWeapons
             catch (Exception e)
             {
                 WeaponViewFailures.Add(spec.ItemGuid);
-                Write("weapon " + spec.Key + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
+                Write("weapon " + spec.Key + " VIEW NOT READY nameOwned=" + (rec.NameMsg != null) + ": " + e.GetType().Name + ": " + e.Message);
                 QueueRelease(rec);
             }
-        }
-
-        private static LocalizedMessage CloneWeaponNameMsg(WeaponStaticDataAsset template, CustomWeaponSpec spec)
-        {
-            if (template.ItemNameMsg == null) return null;
-            var msg = UnityObject.Instantiate(template.ItemNameMsg);
-            if (msg == null) throw new InvalidOperationException("ItemNameMsg clone failed");
-            msg.hideFlags = HideFlags.DontSave;
-            string en = spec.NameEn;
-            string zh = _englishText ? en : spec.NameZh;
-            msg.Id = "nrfw.weapons." + spec.Key + ".Name";
-            msg.English = en;
-            msg.SimplifiedChinese = zh;
-            msg.TraditionalChinese = zh;
-            msg.French = en;
-            msg.Italian = en;
-            msg.German = en;
-            msg.Spanish = en;
-            msg.BrazilianPortuguese = en;
-            msg.Korean = en;
-            msg.Russian = en;
-            msg.Japanese = en;
-            msg.Polish = en;
-            return msg;
         }
 
         private static void TryMapArmamentView(RegisteredWeapon reg)

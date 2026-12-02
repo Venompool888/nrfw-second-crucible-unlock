@@ -129,6 +129,7 @@ namespace NRFWWeapons
                 PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
                 PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "OnUpdate", new[] { typeof(float) }, nameof(AfterHandUpdate), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "CleanUp", Type.EmptyTypes, nameof(BeforeHandCleanup), typeof(void));
                 PatchPrefix(_simHarmony, typeof(PlayerSerialization), "LoadHeroFromPlayerSerializedData",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(CharacterContents) },
                     nameof(BeforeHeroLoad), typeof(bool));
@@ -136,7 +137,7 @@ namespace NRFWWeapons
                 Releases.Bind("Weapons", PumpWeaponViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in WeaponViews.Values) if (v.Weapon.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim/view hooks installed (5/5); active weapons=" + _activeSpecs.Length +
+                Write("sim/view hooks installed (6/6); active weapons=" + _activeSpecs.Length +
                       " [" + string.Join(", ", _activeSpecs.Select(s => s.Key)) + "]");
             }
             catch (Exception e)

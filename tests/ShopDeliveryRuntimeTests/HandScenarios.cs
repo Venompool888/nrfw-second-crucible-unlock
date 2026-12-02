@@ -1,4 +1,5 @@
-using Il2CppQuantum;
+using System;
+using System.Collections.Generic;
 using Il2CppMoon.Forsaken;
 using UnityEngine;
 
@@ -9,10 +10,13 @@ namespace UnityEngine {
 }
 namespace Il2CppMoon.Forsaken {
     internal class CharacterWeapon { public Transform Transform; }
-    internal class HeroWeaponView { public IntPtr Pointer => (IntPtr)42; public Ref WeaponData=new(999); public CharacterWeapon RightHandWeapon=new(), LeftHandWeapon=new(); }
+    internal class HandWeaponRef { public HandWeaponRef Id => this; public long Value => 999; }
+    internal class HeroWeaponView { public IntPtr Pointer = (IntPtr)42; public HandWeaponRef WeaponData=new(); public CharacterWeapon RightHandWeapon=new(), LeftHandWeapon=new(); }
 }
 namespace NRFWWeapons {
+#if !WEAPONS_POLICY_TESTS
     internal enum WeaponFamily { Nunchaku }
+#endif
     public sealed partial class WeaponsMod {
         private sealed class Weapon { public Weapon Spec=>this; public WeaponFamily Family=>WeaponFamily.Nunchaku; }
         private sealed class Session { public Dictionary<long,Weapon> Weapons=new(){{999,new()}}; }
@@ -26,6 +30,18 @@ namespace NRFWWeapons {
             var left=new Transform{localPosition=pose}; v.LeftHandWeapon.Transform=new(); AfterHandUpdate(v,.016f);
             v.LeftHandWeapon.Transform.Child=left; AfterHandUpdate(v,.016f); check(left.localPosition.y==.49f,"left rig late after right was ready");
             _session=new(); AfterHandUpdate(v,.016f); check(right.localPosition==pose && left.localPosition==pose && Grips.Count==0,"pooled pose restored on session switch");
+            _viewSession = _session;
+            for (int i = 1; i <= 1000; i++) {
+                v.Pointer = (IntPtr)i;
+                AfterHandUpdate(v,.016f);
+                var external = new Vector3(i,7,9);
+                left.localPosition = external; // An external pose write must survive retirement.
+                BeforeHandCleanup(v);
+                BeforeHandCleanup(v);
+                if (Grips.Count != 0 || left.localPosition != external || right.localPosition != pose)
+                    throw new Exception("pool cleanup retained a view or overwrote its pose");
+            }
+            check(Grips.Count == 0,"distinct and reused views retired without another update");
         }
     }
 }

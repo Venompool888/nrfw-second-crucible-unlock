@@ -44,8 +44,14 @@ internal static class Program
     private static int Main()
     {
         ResolverRegression.Run(Check);
+        OwnedNameRegression.Run(Check);
+        WeaponsMod.CheckHands(Check);
+        int samples = 0;
+        Check(Enumerable.Range(0, 3600).Count(_ => WeaponsPolicy.LogGrantResult(false, ref samples)) == 3 && samples == 3,
+            "continuous refusal saturates per-item log budget");
+        Check(WeaponsPolicy.LogGrantResult(true, ref samples), "confirmed delivery after suppression still logged");
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.0-t111.1", "version follows 0.1.0-t111.1 convention");
+        Check(WeaponsPolicy.Version == "0.1.0-t111.2", "version follows 0.1.0-t111.2 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -146,7 +152,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 7, "7 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 8, "8 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");

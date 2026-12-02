@@ -54,7 +54,15 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.0-t111.1";
+        internal const string Version = "0.1.0-t111.2";
+        internal const int GrantFailureSampleLimit = 3; // First refusal plus two retries distinguish a persistent failure.
+        internal static bool LogGrantResult(bool added, ref int failureSamples)
+        {
+            if (added) return true;
+            if (failureSamples >= GrantFailureSampleLimit) return false;
+            ++failureSamples;
+            return true;
+        }
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -407,6 +415,7 @@ namespace NRFWWeapons
             new WeaponHookSpec(
                 "Il2CppQuantum.PlayerSerialization", "LoadHeroFromPlayerSerializedData", "System.Boolean",
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.CharacterContents" }, IsDeferred: false),
+            new WeaponHookSpec("Il2CppMoon.Forsaken.HeroWeaponView", "CleanUp", "Void", Array.Empty<string>(), IsDeferred: false),
             new WeaponHookSpec("Il2CppMoon.Forsaken.HeroWeaponView", "OnUpdate", "Void", new[] { "System.Single" }, IsDeferred: false),
             new WeaponHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
