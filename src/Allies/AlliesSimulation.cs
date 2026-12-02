@@ -67,6 +67,10 @@ namespace Allies
         private static readonly ConcurrentDictionary<ulong, byte> TrackedSet = new();
         private static readonly List<TrackedCompanion> ActiveAlliesList = new();
         private static readonly List<TrackedCompanion> ActivePetsList = new();
+        // At the 30-frame cadence this budgets at most 512 existence checks per simulated second.
+        private const int MaxConvertedEnemies = 256;
+        private const int BrawlLogSamples = 3;
+        private static int _brawlPruneLogs, _brawlCapLogs;
         private static readonly HashSet<ulong> ConvertedEnemySet = new();
         private static readonly List<EntityRef> BrawlCandidates = new();
         private static readonly BrawlIndex BrawlPositions = new(AlliesPolicy.DefaultEnemyBrawlAggroRange);
@@ -152,6 +156,7 @@ namespace Allies
             ActiveAlliesList.Clear();
             ActivePetsList.Clear();
             ConvertedEnemySet.Clear();
+            _brawlPruneLogs = _brawlCapLogs = 0;
             BrawlCandidates.Clear();
             BrawlPositions.Clear();
             _lastBrawlScanFrame = -30;
@@ -777,6 +782,12 @@ namespace Allies
                 return;
             }
 
+            int removed = ConvertedEnemySet.RemoveWhere(raw => !f.Exists(new EntityRef { Raw = raw }));
+            if (removed > 0 && _brawlPruneLogs < BrawlLogSamples)
+            {
+                _brawlPruneLogs++;
+                Write($"brawl prune session={_session} removed={removed} retained={ConvertedEnemySet.Count} cap={MaxConvertedEnemies}");
+            }
             if (_teamIdx <= 0 || _npcIdx <= 0) return;
             var heroTransform = GetTransformPtr(f, hero);
             if (heroTransform == null) return;
@@ -790,6 +801,7 @@ namespace Allies
             double radiusSq = (double)AlliesPolicy.DefaultEnemyBrawlRadius * AlliesPolicy.DefaultEnemyBrawlRadius;
             var hPos = heroTransform->RawPosition;
 
+            int deferred = 0;
             int total = _entityScanBuffer.Count;
             for (int i = 0; i < total; i++)
             {
@@ -810,6 +822,11 @@ namespace Allies
 
                 if (AlliesPolicy.ShouldConvertEnemyToFriendlyFire(true, true, false, false, teamGuid))
                 {
+                    if (ConvertedEnemySet.Count >= MaxConvertedEnemies && !ConvertedEnemySet.Contains(entity.Raw))
+                    {
+                        deferred++;
+                        continue;
+                    }
                     ConvertedEnemySet.Add(entity.Raw);
                     team->Data = new AssetRefTeamData { Id = new AssetGuid { Value = AlliesPolicy.TeamDataEnemiesFriendlyFire } };
                 }
@@ -819,6 +836,12 @@ namespace Allies
                     BrawlCandidates.Add(entity);
                     BrawlPositions.Add(dx, dz);
                 }
+            }
+
+            if (ConvertedEnemySet.Count == MaxConvertedEnemies && _brawlCapLogs < BrawlLogSamples)
+            {
+                _brawlCapLogs++;
+                Write($"brawl cap session={_session} tracked={ConvertedEnemySet.Count} cap={MaxConvertedEnemies} deferred={deferred}");
             }
 
             // Nudge idle brawl-enabled enemies within range to pick a neighboring enemy target.
