@@ -256,6 +256,16 @@ try {
     $cli = (& "$tools/nrfw-status.ps1" -Tree -Line excavation -All -LinesConfig (Join-Path $root 'missing.json') 3>$null) -join "`n"
     Assert ($cli -notmatch '公开线' -and $cli -match 'x/T-105-dig') 'nrfw-status -Tree -Line excavation'
 
+    # Script parameters are case-insensitive variables: a local `$report = …` would overwrite the -Report switch.
+    foreach ($script in 'nrfw-status.ps1', 'nrfw-install.ps1') {
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $sourceTools $script), [ref]$null, [ref]$null)
+        $params = @($ast.ParamBlock.Parameters | Where-Object { $_.StaticType -eq [switch] } | ForEach-Object { $_.Name.VariablePath.UserPath })
+        $clash = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] }, $false) |
+            Where-Object { $_.Left.VariablePath.UserPath -in $params } |
+            ForEach-Object { $_.Left.VariablePath.UserPath })
+        Assert ($clash.Count -eq 0) "$script does not reuse a switch parameter name as a local variable ($($clash -join ', '))"
+    }
+
     "PASS: $script:passed NRFW tree/report assertions, 0 failed (temporary git repository)."
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }

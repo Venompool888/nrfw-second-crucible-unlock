@@ -46,7 +46,7 @@ if ($MarkPlaytested) {
     Set-NrfwPlaytested $lines[$Line].gameRoot $Line $Log
     "Marked $Line playtested."
 } else {
-    $report = @(Format-NrfwStatus $lines)
+    $statusText = @(Format-NrfwStatus $lines)
     if ($Html) {
         if (-not $HtmlPath) { $HtmlPath = Get-NrfwLocalPath 'nrfw-status.html' }
         $HtmlPath = Get-NrfwFullPath $HtmlPath
@@ -72,9 +72,9 @@ if ($MarkPlaytested) {
         $style = 'body{font-family:system-ui,sans-serif;margin:24px}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid #8884;padding:8px 12px;vertical-align:top;text-align:left}ul{margin:0;padding-left:18px}li{margin:3px 0;overflow-wrap:anywhere}pre{white-space:pre-wrap;margin:0;font-size:14px}' + $NrfwTreeCss
         "<!doctype html><html lang=`"zh-CN`"><meta charset=`"utf-8`"><title>NRFW status</title><style>$style</style><h1>NRFW 两份游戏安装状态</h1><p>生成于 $stamp（只读快照，重新运行 nrfw-status.ps1 -Html 刷新）</p><h2>现在装的是什么</h2>$($now -join '')<h2>两份游戏详情</h2><table><tr><th>公开线 public</th><th>挖掘线 excavation</th></tr><tr>$($cells -join '')</tr></table><h2>分支树</h2>$legend$($trees -join '')</html>" |
             Set-Content -LiteralPath $HtmlPath -Encoding UTF8
-        $report
+        $statusText
         "HTML written: $HtmlPath"
         return
     }
-    $report
+    $statusText
 }
