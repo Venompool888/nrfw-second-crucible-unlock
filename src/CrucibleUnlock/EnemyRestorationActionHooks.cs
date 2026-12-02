@@ -25,6 +25,7 @@ namespace CrucibleUnlock
             Prepare(typeof(EnemyRestorationReactionViews), nameof(EnemyRestorationReactionViews.TryRepair));
             Prepare(typeof(EnemyRestorationReactionViews), nameof(EnemyRestorationReactionViews.Release));
             Prepare(typeof(EnemyRestorationActionViewBridge), nameof(EnemyRestorationActionViewBridge.TryResolve));
+            Prepare(typeof(EnemyRestorationActionRepairPolicy), nameof(EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Equip));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Repair));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Bridge));
@@ -84,7 +85,7 @@ namespace CrucibleUnlock
             if (!EnemyRestorationRuntime.CurrentViewsReady || __instance == null || __result != null || __0 == null) return;
             long guid = __0.Guid.Value;
             if (guid < 0) { Bridge(__instance, __0, ref __result); return; }
-            if (guid == EnemyRestorationReactionViews.ParryGuid || guid == EnemyRestorationReactionViews.BlockedGuid)
+            if (EnemyRestorationActionRepairPolicy.TryResolveReactionTemplate(guid, out _))
                 Repair(__instance, __0, ref __result);
         }
 

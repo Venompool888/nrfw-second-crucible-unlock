@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net6.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup>
-  <ItemGroup><Compile Include="../../src/CrucibleUnlock/EnemyRestorationActionHooks.cs" Link="ActualHooks.cs" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/EnemyRestorationActionHooks.cs" Link="ActualHooks.cs" />
+    <Compile Include="../../src/CrucibleUnlock/EnemyRestorationActionRepairPolicy.cs" Link="EnemyRestorationActionRepairPolicy.cs" />
+  </ItemGroup>
 </Project>

@@ -23,10 +23,11 @@
 |---|---|---|---|---|---|---|
 | [T-021](T-021.md) | [#33](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/33) | feature | P2 | performance | 性能优化与实时管线诊断插件（NRFW Performance 0.3.0；2026-12-01 维护者决定暂时放弃，已从 `main` 撤出） | 分支 `t/T-021-performance-optimizer`（`2edc3a9`） |
 
-## 已合入（37）
+## 已合入（38）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 合入 |
 |---|---|---|---|---|---|---|
+| [T-041](T-041.md) | [#74](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/74) | bug | P1 | third-trial | 修复第三试炼恢复敌人实战缺陷：双匕首 12 招 0 伤与动作级弹反视图缺失（Crucible Unlock 0.11.7；法杖部分由 T-077 替代，测试版 `0.11.0-t041.1` 已试玩双匕首，合入版待试玩验证） | PR #156 · `6d96d8b` |
 | [T-077](T-077.md) | [#125](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/125) | bug | P1 | third-trial | 第三试炼法杖审判者放法术卡死后闪退：完整恢复 10/10 招式与 5 个缺失原型法术（Crucible Unlock 0.11.6，测试版 `0.11.5-t077.4` 已试玩通过，合入版待试玩验证） | PR #150 · `8a0ed3d` |
 | [T-076](T-076.md) | [#122](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/122) | feature | P2 | necromancy | 死灵随从召唤地底升起过渡（反转试炼下沉曲线 + 地面融池特效，Necromancy 0.27.0，待试玩验证） | PR #124 · `a7ce4e2` |
 | [T-075](T-075.md) | [#121](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/121) | task | P1 | workflow | 安装可追溯：固定安装报告、状态页分支树、工单依赖 | PR #123 |
