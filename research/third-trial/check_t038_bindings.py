@@ -15,6 +15,15 @@ RISEN_GREATAXE_VIEW = 2296993486721618178
 DUELIST_VIEW = 2068748903748226794
 CAVE_HAMMER_VIEW = 2052555454811022408
 BRUTE_FEMALE_VIEW = 722855385675698443
+# T-077: staff actions whose SpawnEntityEvents point at entity prototypes stripped from the
+# public build (1517195206467649175 / 1216095536748647184 / 3691129084533141998).
+STAFF_MISSING_SPAWN_ACTIONS = [
+    3356984145834573191,  # enemyStaffMagicProjectileData
+    1551878732143769872,  # enemyStaffMagicBoomData
+    276077059702575896,   # enemyStaffBackstabProtectionData
+    1980494871944493826,  # enemyStaffMagicMultipleProjectilesData (unlock)
+    231513580776679527,   # enemyStaffMagicAOEData (unlock)
+]
 
 EXPECTED_ROOMS = [
     ("inquisitor_halberd", "inquisitor_double_daggers"),
@@ -110,6 +119,8 @@ def validate(bindings, rooms):
     p10 = profiles[10]
     if p10["key"] != "inquisitor_staff" or p10["weapon_guid"] != 1394824603177888154 or p10.get("costume_source_view_guid") != INQUISITOR_VIEW or p10.get("combat_style") != 2 or p10.get("is_generic"):
         raise ValueError("inquisitor_staff configuration mismatch")
+    if sorted(p10.get("blocked_actions") or []) != sorted(STAFF_MISSING_SPAWN_ACTIONS):
+        raise ValueError("inquisitor_staff spell actions with missing spawn prototypes must stay blocked")
 
     p11 = profiles[11]
     if p11["key"] != "duelist_rapier" or p11["npc_template_guid"] != 3530714546651076487 or p11["weapon_guid"] != 2394601029858631339 or p11["view_template_guid"] != DUELIST_VIEW or p11["character_type"] != 21:
@@ -134,7 +145,7 @@ def main():
     validate(bindings, rooms)
 
     faults = []
-    for label in ("duplicate_key", "old_room6", "wrong_room9_slot", "risen_affix", "bruiser_fire_infusion", "room_mismatch", "missing_halberd_reaction", "faction_mismatch", "generic_weapon", "brute_boss_affix"):
+    for label in ("duplicate_key", "old_room6", "wrong_room9_slot", "risen_affix", "bruiser_fire_infusion", "room_mismatch", "missing_halberd_reaction", "faction_mismatch", "generic_weapon", "staff_spell_unblocked", "brute_boss_affix"):
         b, r = copy.deepcopy(bindings), copy.deepcopy(rooms)
         if label == "duplicate_key":
             b["profiles"][5]["key"] = b["profiles"][4]["key"]
@@ -155,6 +166,8 @@ def main():
             b["profiles"][11]["enemy_faction"] = 16384
         elif label == "generic_weapon":
             b["profiles"][13]["weapon_guid"] = 123
+        elif label == "staff_spell_unblocked":
+            b["profiles"][10]["blocked_actions"] = b["profiles"][10]["blocked_actions"][1:]
         else:
             b["profiles"][13]["additional_affixes"].append(PRISONNER_BRUTE_BOSS_AFFIX)
         try:
