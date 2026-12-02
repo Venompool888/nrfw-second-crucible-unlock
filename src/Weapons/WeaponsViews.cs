@@ -34,6 +34,13 @@ namespace NRFWWeapons
 
         private static void RetireWeaponViews()
         {
+            foreach (var hands in Grips.Values)
+            {
+                try { hands.Left?.Restore(); hands.Right?.Restore(); }
+                catch (Exception e) { ReportError("nunchaku-retire", e); }
+            }
+            Grips.Clear();
+            _gripFaults = 0;
             foreach (var rec in WeaponViews.Values)
             {
                 rec.Weapon.ViewReady = false;
@@ -44,6 +51,7 @@ namespace NRFWWeapons
             WeaponViews.Clear();
             WeaponViewFailures.Clear();
             TemplateWaitLogged.Clear();
+            _orderFailed = false;
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -60,6 +68,7 @@ namespace NRFWWeapons
             try
             {
                 var session = _session;
+                if (session?.ViewFaults >= 3) return;
                 var live = Releases.LiveStorage();
                 Releases.Drain();
                 if (!live.HasValue) return;
@@ -113,6 +122,7 @@ namespace NRFWWeapons
             }
             catch (Exception e)
             {
+                if (_session is { } faulted) ++faulted.ViewFaults;
                 ReportError("view-pump", e);
             }
         }

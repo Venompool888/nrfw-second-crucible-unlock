@@ -45,7 +45,7 @@ internal static class Program
     {
         ResolverRegression.Run(Check);
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.0-t074.3", "version follows 0.1.0-t074.3 convention");
+        Check(WeaponsPolicy.Version == "0.1.0-t111.1", "version follows 0.1.0-t111.1 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -146,7 +146,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 6, "6 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 7, "7 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");

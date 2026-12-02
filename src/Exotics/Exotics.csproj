@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWExotics</AssemblyName>
     <RootNamespace>NRFWExotics</RootNamespace>
-    <Version>0.1.0-t074.3</Version>
-    <InformationalVersion>0.1.0-t074.3</InformationalVersion>
+    <Version>0.1.0-t111.1</Version>
+    <InformationalVersion>0.1.0-t111.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -17,6 +17,7 @@
   <ItemGroup>
     <Compile Include="../Shared/ArmamentPublication.cs" />
     <Compile Include="../Shared/FrameWriteGate.cs" />
+    <Compile Include="../Shared/ShopDelivery.cs" />
     <Compile Include="../Shared/ViewOwnership.cs" />
     <Compile Include="../Shared/ResolverViews.cs" />
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />

@@ -21,7 +21,9 @@ namespace NRFWExotics
         private static readonly HashSet<long> PipeViewFailures = new();
         private static bool _pipeTemplateWaitLogged;
 
-        private static IntPtr _nameMsgCtxPtr;
+        private static IReadOnlyList<TextOverrideSpec> _nameTargets = Array.Empty<TextOverrideSpec>();
+        private static readonly IReadOnlyList<ShopItemSpec> SortTargets = ExoticsPolicy.GetAllShoppableItems();
+        private static readonly List<(ViewOwnership Rows, LocalizedMessage Clone)> NameEdits = new();
         private static readonly Dictionary<long, LocalizedMessage> ShippedPatchedNameMsgs = new();
         private static bool _nameMsgFailed, _nameMsgWaitLogged;
 
@@ -51,6 +53,10 @@ namespace NRFWExotics
                 Releases.Retire(_viewSession.WhipViewRows, () => { });
                 _viewSession.PlagueWhipArmamentViewMapped = false;
             }
+            foreach (var edit in NameEdits) Releases.Retire(edit.Rows, () => UnityObject.Destroy(edit.Clone));
+            NameEdits.Clear();
+            ShippedPatchedNameMsgs.Clear();
+            _nameMsgWaitLogged = _nameMsgFailed = _orderFailed = false;
             PipeViews.Clear();
             PipeViewFailures.Clear();
             _pipeTemplateWaitLogged = false;
@@ -70,6 +76,7 @@ namespace NRFWExotics
             try
             {
                 var session = _session;
+                if (session?.ViewFaults >= 3) return;
                 var live = Releases.LiveStorage();
                 Releases.Drain();
                 if (!live.HasValue) return;
@@ -119,11 +126,15 @@ namespace NRFWExotics
                     Write("pipes VIEW waiting for runtime resolver");
                 }
 
-                EnsureShippedNameMessages(ctx);
-                EnsureItemSortOrder();
+                if (session != null && session == _viewSession && _viewContext == ctx)
+                {
+                    EnsureShippedNameMessages(ctx);
+                    EnsureItemSortOrder();
+                }
             }
             catch (Exception e)
             {
+                if (_session is { } faulted) ++faulted.ViewFaults;
                 ReportError("view-pump", e);
             }
         }
@@ -217,17 +228,8 @@ namespace NRFWExotics
 
         private static void EnsureShippedNameMessages(RuntimeAssetResolutionContext ctx)
         {
-            if (_nameMsgFailed || ctx == null || ctx.m_loadedWrappers == null) return;
-            var targets = ExoticsPolicy.GetEnabledNameMsgTargets(_config);
-            if (targets.Count == 0) return;
-
-            if (ctx.Pointer != _nameMsgCtxPtr)
-            {
-                _nameMsgCtxPtr = ctx.Pointer;
-                ShippedPatchedNameMsgs.Clear();
-                _nameMsgWaitLogged = false;
-            }
-            if (ShippedPatchedNameMsgs.Count >= targets.Count) return;
+            var targets = _nameTargets;
+            if (_nameMsgFailed || ShippedPatchedNameMsgs.Count >= targets.Count) return;
 
             try
             {
@@ -262,8 +264,11 @@ namespace NRFWExotics
                     var msg = CloneLocalizedMessage(template, "nrfw.exotics." + target.Key + ".Name", target.NameZh, target.NameEn);
                     if (msg != null)
                     {
-                        wrapper.ItemNameMsg = msg;
-                        wrapper.name = _config.UseEnglishText ? target.NameEn : target.NameZh;
+                        var rows = new ViewOwnership();
+                        NameEdits.Add((rows, msg));
+                        var original = wrapper.ItemNameMsg;
+                        rows.Insert(() => wrapper.ItemNameMsg = msg, () => wrapper.ItemNameMsg?.Pointer == msg.Pointer,
+                            () => wrapper.ItemNameMsg = original);
                         ShippedPatchedNameMsgs[target.ItemGuid] = msg;
                         ++updated;
                     }
@@ -308,7 +313,7 @@ namespace NRFWExotics
             try
             {
                 var map = InventoryHelper.s_hierarchicalItemTypeMap;
-                var all = ExoticsPolicy.GetAllShoppableItems();
+                var all = SortTargets;
                 if (map == null || (map.Pointer == _orderMapPtr && _orderRegisteredCount == all.Count)) return;
 
                 int tomeOrder = map.TryGetValue(ItemRef(ExoticsPolicy.TomeOfHealingItemGuid), out int tOrder) ? tOrder : map.Count;

@@ -93,7 +93,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated game assemblies
-Check(WeaponsPolicy.Hooks.Length == 6, "6 Harmony hooks declared in WeaponsPolicy.Hooks");
+Check(WeaponsPolicy.Hooks.Length == 7, "7 Harmony hooks declared in WeaponsPolicy.Hooks");
 foreach (var h in WeaponsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -141,6 +141,8 @@ var expectedLayouts = new[]
 {
     (AssetGuidType, "Value", "System.Int64", 0x0),
     (Entity, "Raw", "System.UInt64", 0x0),
+    ("UnityEngine.Vector3", "x", "System.Single", 0),
+    ("UnityEngine.Vector3", "z", "System.Single", 8),
     (FP, "RawValue", "System.Int64", 0x0),
     (Q + "ItemType", "WeaponType", Q + "WeaponType", 0x1C),
     ("Il2CppMoon.SerializableGuid", "m_data1", "System.UInt64", 0x0),
@@ -168,6 +170,25 @@ foreach (var (t, f, ft, off) in expectedLayouts)
 // 4. Audit critical runtime methods called by NRFWWeapons
 var expectedCalls = new[]
 {
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_WeaponData", Q + "AssetRefWeaponStaticData", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_RightHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_LeftHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.CharacterWeapon", "get_Transform", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("UnityEngine.Vector3", "get_zero", "UnityEngine.Vector3", true, Array.Empty<string>()),
+    ("UnityEngine.Vector3", ".ctor", "Void", false, new[] { "System.Single", "System.Single", "System.Single" }),
+    ("UnityEngine.Vector3", "op_Subtraction", "UnityEngine.Vector3", true, new[] { "UnityEngine.Vector3", "UnityEngine.Vector3" }),
+    ("UnityEngine.Vector3", "op_Division", "UnityEngine.Vector3", true, new[] { "UnityEngine.Vector3", "System.Single" }),
+    ("UnityEngine.Vector3", "op_Equality", "System.Boolean", true, new[] { "UnityEngine.Vector3", "UnityEngine.Vector3" }),
+    ("UnityEngine.Quaternion", "op_Equality", "System.Boolean", true, new[] { "UnityEngine.Quaternion", "UnityEngine.Quaternion" }),
+    ("UnityEngine.Quaternion", "Euler", "UnityEngine.Quaternion", true, new[] { "System.Single", "System.Single", "System.Single" }),
+    ("UnityEngine.Quaternion", "op_Multiply", "UnityEngine.Vector3", true, new[] { "UnityEngine.Quaternion", "UnityEngine.Vector3" }),
+    ("UnityEngine.Transform", "Find", "UnityEngine.Transform", false, new[] { "System.String" }),
+    ("UnityEngine.Transform", "get_position", "UnityEngine.Vector3", false, Array.Empty<string>()),
+    ("UnityEngine.Transform", "get_localPosition", "UnityEngine.Vector3", false, Array.Empty<string>()),
+    ("UnityEngine.Transform", "get_localRotation", "UnityEngine.Quaternion", false, Array.Empty<string>()),
+    ("UnityEngine.Transform", "set_localPosition", "Void", false, new[] { "UnityEngine.Vector3" }),
+    ("UnityEngine.Transform", "set_localRotation", "Void", false, new[] { "UnityEngine.Quaternion" }),
+    ("UnityEngine.Transform", "InverseTransformDirection", "UnityEngine.Vector3", false, new[] { "UnityEngine.Vector3" }),
     (Q + "Core.FrameBase", "AddAsset", "Void", false, new[] { Asset, AssetGuidType }),
     (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
     (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),

@@ -55,6 +55,7 @@ $plugins = @(
 
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
+    'tests/ShopDeliveryRuntimeTests/ShopDeliveryRuntimeTests.csproj',
     $modeTests,
     'tests/ThirdPersonTests/ThirdPersonTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
