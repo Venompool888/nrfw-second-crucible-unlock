@@ -99,6 +99,7 @@ internal static class Program
         foreach (var item in ArsenalPolicy.GetAllShoppableItems()) allGuids.Add((item.Key, item.ItemGuid));
         foreach (var r in ArsenalCatalog.ShieldRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
         foreach (var g in ArsenalCatalog.GreatshieldActionTimelines) allGuids.Add((g.Key + ".anim", g.AnimationGuid));
+        allGuids.Add(("weaponColliderImpact", ArsenalCatalog.WeaponColliderImpactGuid));
         foreach (var r in ArsenalCatalog.PlugAndPlayRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
         foreach (var e in ArsenalCatalog.BleedEnchantments) allGuids.Add((e.Key, e.EnchantmentGuid));
         allGuids.Add(("bleedInfusion", ArsenalCatalog.BleedInfusionModifierGuid));

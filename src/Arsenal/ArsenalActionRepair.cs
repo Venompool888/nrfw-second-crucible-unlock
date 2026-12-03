@@ -1,3 +1,4 @@
+using System;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -16,8 +17,15 @@ namespace Arsenal
             int fixedCount = 0;
             foreach (var spec in ArsenalCatalog.GreatshieldActionTimelines)
             {
-                if (RepairGreatshieldAction(f, spec))
-                    ++fixedCount;
+                try
+                {
+                    if (RepairGreatshieldAction(f, spec))
+                        ++fixedCount;
+                }
+                catch (Exception e)
+                {
+                    ArsenalMod.WriteLog("WARN greatshield-timeline error " + spec.Key + ": " + e.GetType().Name + ": " + e.Message);
+                }
             }
             ArsenalMod.WriteLog("greatshield-timelines repaired=" + fixedCount + "/" +
                                 ArsenalCatalog.GreatshieldActionTimelines.Length);
@@ -54,17 +62,23 @@ namespace Arsenal
             for (int i = 0; i < segFrames.Length; ++i)
             {
                 var seg = segments[i];
+                if (seg == null)
+                {
+                    ArsenalMod.WriteLog("WARN null Segment[" + i + "] on " + spec.Key);
+                    return false;
+                }
+                // Do not assign seg.DurationTime: native set_DurationTime back-computes and overwrites FrameCount,
+                // shortening segments by 1 frame when FrameToRawFP truncates. get_DurationTime derives from FrameCount.
                 seg.FrameCount = segFrames[i];
                 seg.RetimingFrames = 0;
-                seg.DurationTime = FrameFP(segFrames[i]);
             }
 
-            if (action.Animations != null && action.Animations.Count > 0)
+            if (action.Animations != null && action.Animations.Count > 0 && action.Animations[0] != null)
                 action.Animations[0].FrameCount = spec.TotalFrames;
 
             FP totalDuration = FrameFP(spec.TotalFrames);
             td.Duration = totalDuration;
-            if (td.StateInfos != null && td.StateInfos.Length > 0)
+            if (td.StateInfos != null && td.StateInfos.Length > 0 && td.StateInfos[0] != null)
                 td.StateInfos[0].End = totalDuration;
 
             td.AttackSections = new AttackSections
@@ -79,7 +93,7 @@ namespace Arsenal
 
             ArsenalMod.WriteLog("repaired greatshield action=" + spec.Key +
                                 " frames=" + spec.TotalFrames +
-                                " segs=" + spec.StartupFrames + "+" + spec.ActiveFrames + "+" + spec.RecoveryFrames +
+                                " segs=" + segments[0].FrameCount + "+" + segments[1].FrameCount + "+" + segments[2].FrameCount +
                                 " colliders=" + colliderCount +
                                 " rmKeys=" + rmKeys);
             return true;
