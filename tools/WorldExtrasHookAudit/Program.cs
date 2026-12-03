@@ -59,6 +59,8 @@ var checkedEnums = new[]
     (Type: F + "CompendiumCategory", Field: "Tutorials", Value: WorldExtrasPolicy.CompendiumCategoryTutorials),
     (Type: F + "CompendiumCategory", Field: "Characters", Value: WorldExtrasPolicy.CompendiumCategoryCharacters),
     (Type: F + "CompendiumCategory", Field: "Bestiary", Value: WorldExtrasPolicy.CompendiumCategoryBestiary),
+    (Type: F + "CompendiumItemCategory", Field: "Rune", Value: 6),
+    (Type: F + "CompendiumItemCategory", Field: "UtilityRune", Value: 9),
     (Type: F + "CompendiumCategory", Field: "Items", Value: WorldExtrasPolicy.CompendiumCategoryItems),
     (Type: F + "CompendiumCategory", Field: "Archives", Value: WorldExtrasPolicy.CompendiumCategoryArchives),
 };
@@ -129,7 +131,7 @@ void Check(bool ok, string label)
 }
 
 // 1. Audit every Harmony hook target declared in WorldExtrasPolicy.Hooks
-Check(WorldExtrasPolicy.Hooks.Length == 6, "6 declared Harmony hooks in WorldExtrasPolicy");
+Check(WorldExtrasPolicy.Hooks.Length == 8, "8 declared Harmony hooks in WorldExtrasPolicy");
 foreach (var h in WorldExtrasPolicy.Hooks)
 {
     int matches = methods.Count(m =>
@@ -157,6 +159,13 @@ foreach (var e in checkedEnums)
 // 4. Audit every game API call used by WhisperUpgradesModule and ItemCompendiumModule
 var apiCalls = new (string Type, string Name, string Return, bool Static, string[] Args)[]
 {
+    (SimCfg, "set_WhisperUpgrades", "Void", false, new[] { WhisperCfg }),
+    (WhisperCfg, ".ctor", "Void", false, Array.Empty<string>()),
+    (WhisperCfg, "set_RestEffects", "Void", false, new[] { Collections + "List`1<" + WhisperRest + ">" }),
+    (WhisperCfg, "get_GlobalItemValueMultiplier", FP, false, Array.Empty<string>()),
+    (WhisperCfg, "set_GlobalItemValueMultiplier", "Void", false, new[] { FP }),
+    ("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "get_Pointer", "System.IntPtr", false, Array.Empty<string>()),
     (SimCfg, "get_WhisperUpgrades", WhisperCfg, false, Array.Empty<string>()),
     (WhisperCfg, "get_ItemValueExpPerLevel", Arrays + "Il2CppStructArray`1<" + FP + ">", false, Array.Empty<string>()),
     (WhisperCfg, "set_ItemValueExpPerLevel", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + FP + ">" }),
@@ -187,6 +196,12 @@ var apiCalls = new (string Type, string Name, string Return, bool Static, string
     (F + "WhisperUpgradeScreen+WhisperFeatureLocalizations+WhisperFeatureLocalizationEntry", "get_FeatureFlag", Q + "WhisperFeatureUpgrades", false, Array.Empty<string>()),
     (F + "WhisperUpgradeScreen+WhisperFeatureLocalizations+WhisperFeatureLocalizationEntry", "get_Localization", F + "LocalizedMessage", false, Array.Empty<string>()),
     (F + "WhisperUpgradeScreen+WhisperFeatureLocalizations+WhisperFeatureLocalizationEntry", "get_Icon", "UnityEngine.Sprite", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionController`2", "get_CollectionViewData",
+        F + "CompendiumCollectionController`2+CompendiumCollectionViewDataMap<!0,!1>", false, Array.Empty<string>()),
+    (Collections + "Dictionary`2", "ContainsKey", "System.Boolean", false, new[] { "!0" }),
+    (Collections + "Dictionary`2", "get_Item", "!1", false, new[] { "!0" }),
+    (Collections + "Dictionary`2", "Add", "Void", false, new[] { "!0", "!1" }),
+    ("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "TryCast", "!!0", false, Array.Empty<string>()),
     (F + "CompendiumCategoryButton", "get_Category", F + "CompendiumCategory", false, Array.Empty<string>()),
     (F + "CompendiumCategoryButton", "get_CollectionController", F + "CompendiumCollectionControllerBase", false, Array.Empty<string>()),
     (F + "CompendiumScreen", "get_CategoriesContainer", F + "CompendiumCategoriesContainer", false, Array.Empty<string>()),

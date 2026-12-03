@@ -34,6 +34,36 @@ namespace WorldExtras
         }
     }
 
+    // Per hook and per session. Never let a failing diagnostic change the hook result.
+    internal sealed class FailureBudget
+    {
+        private int streak, failures, suppressed;
+        private long nextSummary;
+        public bool Disabled => System.Threading.Volatile.Read(ref streak) >= 8;
+        public void Success() { lock (this) if (!Disabled) streak = 0; }
+        public void Fail(Action<string> log, string site, Exception error)
+        {
+            lock (this)
+            {
+                if (Disabled) return;
+                ++streak;
+                ++failures;
+                try
+                {
+                    if (failures == 1) log?.Invoke(site + " ERROR " + error);
+                    else ++suppressed;
+                    if (Disabled || (failures > 1 && Environment.TickCount64 >= nextSummary))
+                    {
+                        log?.Invoke(site + (Disabled ? " DISABLED" : " ERROR") + " failures=" + failures + " suppressed=" + suppressed);
+                        suppressed = 0;
+                    }
+                }
+                catch { /* The diagnostic sink is not part of the transaction. */ }
+                if (failures == 1 || suppressed == 0) nextSummary = Environment.TickCount64 + 15000;
+            }
+        }
+    }
+
     public readonly struct LevelExpState
     {
         public int Level { get; }
@@ -52,7 +82,10 @@ namespace WorldExtras
     /// </summary>
     public static class WorldExtrasPolicy
     {
-        public const string Version = "0.1.0-t045.1";
+        public const string Version = "0.1.0-t093.2";
+
+        public static bool CanWrite(bool verified, bool? offline) => verified && offline == true;
+        public static bool ShouldInspectItems(int category, bool controller) => category == CompendiumCategoryItems && controller;
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
         public const long ExpectedGlobalMetadataSize = 31206504L;
@@ -76,6 +109,8 @@ namespace WorldExtras
         public const int CompendiumCategoryCharacters = 1;
         public const int CompendiumCategoryBestiary = 2;
         public const int CompendiumCategoryItems = 3;
+
+        public static bool ShouldCopyRuneView(bool hasRune, bool hasUtilityRune) => hasRune && !hasUtilityRune;
         public const int CompendiumCategoryArchives = 4;
 
         // Default Tier 1-4 restoration plan: preserves vanilla Tier 1 [FastTravelPoint(2)]
@@ -105,13 +140,9 @@ namespace WorldExtras
         // Exact Harmony hook targets verified by WorldExtrasHookAudit against vendor/generated.
         public static readonly HookSpec[] Hooks =
         {
-            new HookSpec(
-                "Il2CppQuantum.SystemSetup",
-                "CreateSystems",
-                "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>",
-                true,
-                "Il2CppQuantum.RuntimeConfig",
-                "Il2CppQuantum.SimulationConfig"),
+            new HookSpec("Il2CppQuantum.MoonQuantumGame", "OnGameStart", "Void", false, "Il2CppPhoton.Deterministic.DeterministicFrame"),
+            new HookSpec("Il2CppQuantum.InitializeContentSystem", "OnInit", "Void", false, "Il2CppQuantum.Frame"),
+            new HookSpec("Il2CppQuantum.MoonQuantumGame", "OnDestroy", "Void", false),
             new HookSpec(
                 "Il2CppQuantum.CerimWhisperData",
                 "LoadPersistentData",
