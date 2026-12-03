@@ -25,8 +25,26 @@ namespace SandboxToolsTests
 
         private static int Main()
         {
+            Check(SandboxToolsPolicy.Version == "0.1.0-t094.2", "preflight ticket version");
+            Check(!Preflight.Policy.RuntimeTarget(true, false), "resolvable asset without storage cannot spawn");
+            Check(!Preflight.Policy.RuntimeTarget(false, true), "orphaned storage entry cannot spawn");
+            Check(Preflight.Policy.RuntimeTarget(true, true), "resolved and registered target can spawn");
+            Check(Preflight.Policy.TargetFailure(0, true, "OverrideProjectile", (_, _) => throw new Exception()) == null,
+                "zero override is not a missing projectile and never calls the resolver");
+            Check(Preflight.Policy.TargetFailure(1517195206467649175, false, "SpawnEntity", (id, shot) =>
+                id == 1517195206467649175 && !shot ? "storage missing" : null) == "SpawnEntity target=1517195206467649175 storage missing",
+                "missing public staff prototype preserves field and GUID");
+            Check(Preflight.Policy.TargetFailure(7, true, "ProjectileData", (_, _) => throw new InvalidOperationException()) ==
+                "ProjectileData target=7 preflight read failed: InvalidOperationException", "read failure refuses and preserves target");
             TestScenicCatalogAndBounds();
             TestTimeScaleClampingAndAutoReset();
+            Check(SandboxToolsPolicy.ToolVisible(false, true, 30, 0), "standalone visibility");
+            Check(SandboxToolsPolicy.ToolVisible(true, false, 30, 29), "embedded draw heartbeat");
+            Check(!SandboxToolsPolicy.ToolVisible(true, true, 30, 28), "registration and stale standalone window do not imply visible page");
+            var actor = new Nrfw.ActorStamp(3, 11);
+            Check(actor.Allows(actor, true, true), "live actor accepts verified offline request");
+            Check(!actor.Allows(new(4, 11), true, true) && !actor.Allows(new(3, 12), true, true), "reject reused hero or changed role");
+            Check(!actor.Allows(actor, false, true) && !actor.Allows(actor, true, false), "reject predicted or online");
             TestCheatRouterWhitelistAndLimits();
             TestPresetSpawningAndForwardMath();
             TestHotkeyParsingAndFocusEdgeStateMachine();

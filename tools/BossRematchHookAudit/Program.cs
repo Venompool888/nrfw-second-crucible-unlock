@@ -92,11 +92,15 @@ if (CountMethod("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.BossBattleDirector
     throw new Exception("FAIL: metadata gate failed negative regression check.");
 Console.WriteLine("PASS: metadata gate rejects mismatched parameter signature.");
 
-// 2. Verify all 6 Harmony hook target signatures uniquely exist.
+// 2. Verify all 8 Harmony hook target signatures uniquely exist.
 const string QAsm = "Il2Cppmoon.quantum.forsaken";
 const string Q = "Il2CppQuantum.";
 var hooks = new[]
 {
+    (Holder: "BossRematch.BossRematchRuntime", Callback: "BeforeGameDestroy", IsPrefix: true,
+        Asm: QAsm, Type: Q + "MoonQuantumGame", Method: "OnDestroy", Ret: "Void", Args: Array.Empty<string>()),
+    (Holder: "BossRematch.BossRematchRuntime", Callback: "AfterCreateSystems", IsPrefix: false,
+        Asm: QAsm, Type: Q + "SystemSetup", Method: "CreateSystems", Ret: "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>", Args: new[] { Q + "RuntimeConfig", Q + "SimulationConfig" }),
     (Holder: "BossRematch.MoveInjectionRuntime", Callback: "BeforeContentInit", IsPrefix: true,
         Asm: QAsm, Type: Q + "InitializeContentSystem", Method: "OnInit", Ret: "Void",
         Args: new[] { Q + "Frame" }),
@@ -117,6 +121,7 @@ var hooks = new[]
         Args: new[] { Q + "Frame", "Il2CppPhoton.Deterministic.FP", Q + "EntityRef" }),
 };
 
+if (hooks.Length != 8) throw new Exception("FAIL: incomplete runtime hook registry");
 foreach (var h in hooks)
 {
     int matches = CountMethod(h.Asm, h.Type, h.Method, h.Ret, h.Args);
@@ -128,6 +133,10 @@ foreach (var h in hooks)
 // 3. Verify critical native API methods, base types, enum constants, and explicit struct layouts.
 var requiredApis = new[]
 {
+    ("UnityEngine.IMGUIModule", "UnityEngine.GUIUtility", "get_keyboardControl", "System.Int32", Array.Empty<string>()),
+    ("Il2CppQuantum.Deterministic", "Il2CppPhoton.Deterministic.DeterministicFrame", "get_Number", "System.Int32", Array.Empty<string>()),
+    (QAsm, Q + "Frame", "GetPlayerHero", Q + "EntityRef", new[] { Q + "PlayerRef" }),
+    ("Il2CppQuantum.Deterministic", Q + "PlayerRef", "op_Implicit", Q + "PlayerRef", new[] { "System.Int32" }),
     (QAsm, Q + "BossBattleDirector", "GetBattleState", Q + "BossBattleState", new[] { Q + "Frame" }),
     (QAsm, Q + "BossBattleDirector", "SetState", "Void", new[] { Q + "Frame", Q + "BossBattleState", Q + "EntityRef" }),
     (QAsm, Q + "BossBattleDirector", "DestroyAllAssociatedEnemiesForRespawn", "Void", new[] { Q + "Frame" }),
@@ -140,6 +149,20 @@ var requiredApis = new[]
     ("Il2CppQuantum.Engine", Q + "IAssetSerializerExtensions", "AssetToByteArray", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<System.Byte>", new[] { Q + "IAssetSerializer", Q + "AssetObject" }),
     ("Il2CppQuantum.Engine", Q + "IAssetSerializerExtensions", "AssetsFromByteArray", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.AssetObject>", new[] { Q + "IAssetSerializer", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<System.Byte>" }),
 };
+
+int preflightChecks = 0;
+ActionPreflightContracts.Require(false, (type, name, ret, parameters) =>
+{
+    if (methods.Count(m => !m.Static && m.Type == type && m.Method == name && m.Return == ret && m.Args.SequenceEqual(parameters)) != 1)
+        throw new Exception($"FAIL: preflight call {type}.{name} -> {ret}");
+    preflightChecks++;
+}, (type, name, ft, offset) =>
+{
+    if (!fieldLayouts.Contains((type, name, ft, offset))) throw new Exception($"FAIL: preflight field {type}.{name}");
+    preflightChecks++;
+});
+if (preflightChecks != 35) throw new Exception("FAIL: incomplete move preflight contract registry");
+Console.WriteLine($"PASS: {preflightChecks} move preflight calls and fields verified.");
 
 foreach (var api in requiredApis)
 {

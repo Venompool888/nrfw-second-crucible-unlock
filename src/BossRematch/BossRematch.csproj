@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWBossRematch</AssemblyName>
     <RootNamespace>BossRematch</RootNamespace>
-    <Version>0.1.0-t055.1</Version>
-    <InformationalVersion>0.1.0-t055.1</InformationalVersion>
+    <Version>0.1.0-t094.2</Version>
+    <InformationalVersion>0.1.0-t094.2</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -15,6 +15,9 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/ActionPreflight*.cs" />
+    <Compile Include="../Shared/SessionHookPolicy.cs" />
+    <EmbeddedResource Include="../../tests/ArsenalTests/stripped_guids_22928553.json" LogicalName="stripped_guids.json" />
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>
