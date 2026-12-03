@@ -4,6 +4,15 @@ using Il2CppMoon.Forsaken;
 using Il2CppQuantum;
 using UnityEngine;
 
+namespace HarmonyLib
+{
+    internal class HarmonyMethod { public HarmonyMethod(System.Reflection.MethodInfo m) { } }
+    internal class Harmony
+    {
+        public void Patch(System.Reflection.MethodInfo m, HarmonyMethod prefix = null, HarmonyMethod postfix = null) { }
+    }
+}
+
 namespace UnityEngine
 {
     internal class Object

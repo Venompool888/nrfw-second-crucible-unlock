@@ -119,6 +119,7 @@ public static class Program
         Run("wall bounce before and after clock rewind", WallRewind);
         Run("text hook exceptions and context recovery", M.TestPresentation);
         Run("owner teardown and active flight cleanup twice", M.TestUnload);
+        Run("upgrade cost level clamp and 8-error circuit breaker", UpgradeCostClamp);
         Console.WriteLine($"ArsenalRuntimeHarnessTests: {passed}/{passed+failed} scenarios passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
@@ -204,5 +205,44 @@ public static class Program
         p.StateTime = Il2CppPhoton.Deterministic.FP._2;
         for (ulong raw = 1; raw <= 40; ++raw) { b.F.Live.Add(raw); for (int i=0; i<3; ++i) Check(!B.Update(b.Clone,b.F,raw), "no failed stop replay"); }
         Check(b.Clone.Stops == 24 && b.Events.Count == 0 && M.Logs.Count(l => l.Contains("reason=capacity")) == 1, "eight live faults trip once");
+    }
+    private static void UpgradeCostClamp()
+    {
+        ArsenalUpgradeCostGuard.Install(new HarmonyLib.Harmony(), M.Logs.Add);
+        var ctx = new FakeAssetResolutionContext();
+        ctx.Templates[210125241162334235L] = new ItemUpgradeTemplateData { UpgradeLevels = new Il2CppReferenceArray<ItemUpgradeTemplateLevelData>(16) };
+        var shield = new HeroItemData { Guid = World.Id(1900163309539848596L), UpgradeTemplate = new() { Id = World.Id(210125241162334235L) } };
+
+        int lvl = 29;
+        for (int i = 0; i < 10; ++i)
+        {
+            lvl = 29;
+            ArsenalUpgradeCostGuard.BeforeGetUpgradeIngredientsItemValue(ctx, shield, ref lvl);
+            Check(lvl == 16, "level 29 clamped to 16");
+        }
+        Check(M.Logs.Count(l => l.StartsWith("upgrade-cost clamped item=1900163309539848596")) == 1, "per-GUID clamp log deduped");
+
+        lvl = 12;
+        ArsenalUpgradeCostGuard.BeforeGetUpgradeIngredientsItemValue(ctx, shield, ref lvl);
+        Check(lvl == 12, "in-bounds level 12 unchanged");
+
+        ctx.ThrowOnGet = true;
+        for (int i = 0; i < 12; ++i)
+        {
+            lvl = 29;
+            ArsenalUpgradeCostGuard.BeforeGetUpgradeIngredientsItemValue(ctx, shield, ref lvl);
+            Check(lvl == 29, "fault does not alter level");
+        }
+        Check(M.Logs.Count(l => l.StartsWith("ERROR[upgrade-cost]")) == 1 && M.Logs.Count(l => l.StartsWith("DISABLED[upgrade-cost]")) == 1, "circuit breaker trips at 8 consecutive errors");
+
+        ctx.ThrowOnGet = false;
+        lvl = 29;
+        ArsenalUpgradeCostGuard.BeforeGetUpgradeIngredientsItemValue(ctx, shield, ref lvl);
+        Check(lvl == 29, "disabled guard stays disabled until session reset");
+
+        M.Start();
+        lvl = 29;
+        ArsenalUpgradeCostGuard.BeforeGetUpgradeIngredientsItemValue(ctx, shield, ref lvl);
+        Check(lvl == 16, "session reset re-enables upgrade-cost guard");
     }
 }

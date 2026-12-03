@@ -114,6 +114,7 @@ namespace Arsenal
                     new[] { typeof(Frame), typeof(WeaponComponent).MakePointerType(), typeof(HeroRuneData) }, nameof(AfterCompatibleByComponent), typeof(bool));
                 if (_config.EnableShieldRunes)
                     ArsenalBucklerRepair.InstallHooks(_simHarmony, Write);
+                ArsenalUpgradeCostGuard.Install(_simHarmony, Write);
                 _enabled = true;
                 Write("installed " + ArsenalCatalog.Version + "; modules: shieldRunes=" + _config.EnableShieldRunes +
                       "(anyShield=" + _config.ShieldRunesAnyShield + ") plugRunes=" + _config.EnablePlugAndPlayRunes +

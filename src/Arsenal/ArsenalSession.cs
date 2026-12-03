@@ -29,6 +29,7 @@ namespace Arsenal
             _worldSimSeen = true;
             _session = null;
             ArsenalBucklerRepair.BeginSimulation();
+            ArsenalUpgradeCostGuard.ResetSession();
             ResetErrorBudget();
             Write("session start generation=" + Interlocked.Increment(ref _generation));
         }

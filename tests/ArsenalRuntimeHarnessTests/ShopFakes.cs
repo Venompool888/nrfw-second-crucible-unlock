@@ -1,4 +1,5 @@
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppPhoton.Deterministic;
 namespace Il2CppInterop.Runtime.InteropTypes { internal class Il2CppObjectBase { } }
 namespace Il2CppInterop.Runtime.InteropTypes.Arrays
 {
@@ -14,7 +15,35 @@ namespace Il2CppQuantum
 {
     internal struct AssetRefHeroItemData { public AssetGuid Id; }
     internal struct AssetRefRewardVendorTableData { public AssetGuid Id; }
-    internal class HeroItemData : AssetObject { }
+    internal interface IAssetResolutionContext { }
+    internal class FakeAssetResolutionContext : IAssetResolutionContext
+    {
+        public Dictionary<long, ItemUpgradeTemplateData> Templates = new();
+        public bool ThrowOnGet;
+    }
+    internal class ItemUpgradeTemplateLevelData { }
+    internal class ItemUpgradeTemplateData : AssetObject
+    {
+        public Il2CppReferenceArray<ItemUpgradeTemplateLevelData> UpgradeLevels;
+    }
+    internal struct AssetRefItemUpgradeTemplateData
+    {
+        public AssetGuid Id;
+        public ItemUpgradeTemplateData Get(IAssetResolutionContext ctx)
+        {
+            if (ctx is FakeAssetResolutionContext f)
+            {
+                if (f.ThrowOnGet) throw new Exception("template lookup error");
+                return f.Templates.GetValueOrDefault(Id.Value);
+            }
+            return null;
+        }
+    }
+    internal static class EconomyAPI
+    {
+        public static FP GetUpgradeIngredientsItemValue(IAssetResolutionContext ctx, HeroItemData item, int level) => default;
+    }
+    internal class HeroItemData : AssetObject { public AssetRefItemUpgradeTemplateData UpgradeTemplate; }
     internal class PersistentItemInstance { public AssetRefHeroItemData ItemData; public int Level; public PersistentStackData Stack; public PersistentDurabilityData Durability; }
     internal class PersistentStackData { public int Count; }
     internal class PersistentDurabilityData { public int Durability; }

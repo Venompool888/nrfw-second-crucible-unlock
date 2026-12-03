@@ -164,6 +164,13 @@ namespace Arsenal
             return list;
         }
 
+        internal static int ClampUpgradeCostLevel(int level, int templateEntryCount)
+        {
+            if (level <= 1) return level;
+            if (templateEntryCount <= 0) return 1;
+            return level > templateEntryCount ? templateEntryCount : level;
+        }
+
         // Exact Harmony hook signatures audited by tools/ArsenalHookAudit.
         private const string Q = "Il2CppQuantum.";
         internal static readonly HookContract[] Hooks =
@@ -176,6 +183,7 @@ namespace Arsenal
             new("Il2Cpp.HeroItemDataAsset", "GetName", "System.String", Array.Empty<string>()),
             new("Il2Cpp.HeroItemDataAsset", "GetDescription", "System.String", Array.Empty<string>()),
             new("Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", "_OnAsyncRequestsAreCompleted_b__0", "System.Boolean", new[] { Q + "Frame", Q + "EntityRef" }),
+            new(Q + "EconomyAPI", "GetUpgradeIngredientsItemValue", "Il2CppPhoton.Deterministic.FP", new[] { Q + "IAssetResolutionContext", Q + "HeroItemData", "System.Int32" }),
         };
     }
 }

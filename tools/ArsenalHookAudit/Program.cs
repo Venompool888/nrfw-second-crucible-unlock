@@ -60,6 +60,7 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "EntityDataRef", "m_index", "System.Int32", 0x00),
     (Q + "EntityDataId", "InternalId", "System.Int64", 0x00),
     (Q + "AssetRefEntityViewData", "Id", Guid, 0x00),
+    (Q + "AssetRefItemUpgradeTemplateData", "Id", Guid, 0x00),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -166,8 +167,8 @@ foreach (string asm in assemblies)
     }
 }
 
-// 1. Audit all 8 Harmony hooks + 13 buckler/boomerang Harmony hooks
-Check(ArsenalPolicy.Hooks.Length == 8, "8 Harmony hooks in ArsenalPolicy.Hooks");
+// 1. Audit all 9 Harmony hooks + 13 buckler/boomerang Harmony hooks
+Check(ArsenalPolicy.Hooks.Length == 9, "9 Harmony hooks in ArsenalPolicy.Hooks");
 foreach (var h in ArsenalPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -322,6 +323,10 @@ RequireCall(Q + "EntityDataRef", "Get", Q + "EntityData", false, Frame);
 RequireCall(Q + "EntityDataWithViewData", "get_ViewData", Q + "AssetRefEntityViewData", false);
 RequireCall(Q + "ActionProjectileEvent", "get_OverrideProjectile", Q + "AssetRefProjectileData", false);
 RequireCall(Q + "ActionData", "GetProjectileData", Q + "ProjectileData", false, Frame, Entity, Q + "ActionProjectileEvent");
+RequireCall(Q + "HeroItemData", "get_UpgradeTemplate", Q + "AssetRefItemUpgradeTemplateData", false);
+RequireCall(Q + "AssetRefItemUpgradeTemplateData", "Get", Q + "ItemUpgradeTemplateData", false, Q + "IAssetResolutionContext");
+RequireCall(Q + "ItemUpgradeTemplateData", "get_UpgradeLevels", Arrays + "Il2CppReferenceArray`1<" + Q + "ItemUpgradeTemplateLevelData>", false);
+RequireCall(Q + "AssetObject", "get_Guid", Guid, false);
 
 // 5. Audit compiled plugin PE metadata (read-only)
 Check(File.Exists(pluginDll), "built plugin DLL exists: " + Path.GetFileName(pluginDll));
