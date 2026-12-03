@@ -145,12 +145,16 @@ namespace CrucibleUnlock
                 TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateKeepers",
                     new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType() },
                     typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateKeepers));
+                TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateInactivity",
+                    new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType(),
+                        typeof(Il2CppSystem.Span<AiCoordinatorSystem.AgentInfo>) },
+                    typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateInactivity));
                 TrialRepairLog.Patch(owner, typeof(InfiniteDungeonBossRushPlaylistRuleDirector), "UpdateActiveRun",
                     new[] { typeof(Frame) }, typeof(FourthKeepersRuntime), prefix: nameof(BeforeRuleUpdate));
                 _harmony = owner;
                 _routeActive = false;
                 _enabled = true;
-                TrialRepairLog.Write("[fourth-keepers] installed native Spawn, UpdateKeepers and BossRush rule hooks; arena=" +
+                TrialRepairLog.Write("[fourth-keepers] installed native Spawn, UpdateKeepers, UpdateInactivity and BossRush rule hooks; arena=" +
                     FourthKeepersPolicy.ArenaChunkGuid + "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
             }
             catch
@@ -264,6 +268,7 @@ namespace CrucibleUnlock
             data.GreatSwordDash = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.GreatSwordDashGuid } };
             data.SwordShieldDash = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldDashGuid } };
             data.SwordShieldGrab = new AssetRefPairedActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldGrabGuid } };
+            data.ArenaRadius = FP.FromRaw(FourthKeepersPolicy.ArenaRadiusRaw);
             data.GreatSwordGrabReleaseWindow = new FPVector2(FP.FromRaw(FourthKeepersPolicy.ReleaseWindowMinRaw),
                 FP.FromRaw(FourthKeepersPolicy.ReleaseWindowMaxRaw));
             if (!MatchesCoordinator(data)) throw new InvalidOperationException("Prepared Keepers coordinator mismatch.");
@@ -287,7 +292,7 @@ namespace CrucibleUnlock
                 center.X.RawValue == FourthKeepersPolicy.ArenaCenterXRaw &&
                 center.Y.RawValue == FourthKeepersPolicy.ArenaCenterYRaw &&
                 center.Z.RawValue == FourthKeepersPolicy.ArenaCenterZRaw &&
-                data.ArenaRadius.RawValue > 0 &&
+                data.ArenaRadius.RawValue == FourthKeepersPolicy.ArenaRadiusRaw &&
                 data.KeepersBlink.Id.Value == FourthKeepersPolicy.KeepersBlinkGuid &&
                 data.GreatSwordDash.Id.Value == FourthKeepersPolicy.GreatSwordDashGuid &&
                 data.SwordShieldDash.Id.Value == FourthKeepersPolicy.SwordShieldDashGuid &&
@@ -478,6 +483,15 @@ namespace CrucibleUnlock
             if (!_enabled || __0 == null || __1 == null) return true;
             if (*(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return true; // not ours
             return GuardUpdateKeepers(__0, __1);
+        }
+
+        // Native UpdateInactivity heals every live agent of a zone-0 coordinator while one of them has a
+        // stale combat timestamp. Skip it for this plugin's coordinator only (offline Keepers route).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static unsafe bool BeforeUpdateInactivity(Frame __0, AiCoordinatorComponent* __1)
+        {
+            if (!_enabled || __0 == null || __1 == null) return true;
+            return *(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid;
         }
 
         private static unsafe bool GuardUpdateKeepers(Frame frame, AiCoordinatorComponent* coordinator)

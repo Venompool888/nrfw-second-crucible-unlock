@@ -18,7 +18,7 @@ internal static class FourthKeepersPolicyTests
         Check(IsPrivateGuid(CoordinatorGuid) && (unchecked((ulong)CoordinatorGuid) >> 62) == 3UL, "coordinator GUID has private high bits");
         Check(CoordinatorGuid != FourthTrialPolicy.PrivatePlaylistGuid && CoordinatorGuid != ThirdTrialPolicy.PlaylistGuid,
             "coordinator GUID does not collide with either private playlist");
-        Check(CoordinatorZoneGuid != 0, "nonzero zone skips native inactivity healing");
+        Check(CoordinatorZoneGuid == 0, "zone 0: native SelectRandomTarget only picks players of the coordinator's zone");
 
         const long secondRaw = 1L << 16;
         Check(BlinkDuration == 53885 && TeleportStart == 26214 && TeleportEnd == 29491 && SectionStart == 27525 &&
@@ -41,6 +41,8 @@ internal static class FourthKeepersPolicyTests
         Check(!Grab(d: distanceSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 42125), "outside horizontal range or cone");
         Check(GrabClocksReady(3 * secondRaw, 0, -1) && !GrabClocksReady(3 * secondRaw - 1, 0, -1) &&
             !GrabClocksReady(20 * secondRaw, 0, 11 * secondRaw + 1), "clock gate checked before any interop");
+        Check(ArenaRadiusRaw == 22 * secondRaw && ArenaRadiusRaw > 15 * secondRaw,
+            "arena radius covers the floor the keepers used (p95 21.3 m; native default 15 m refused every relay)");
         Check(ReleaseWindowMinRaw == 157286 && ReleaseWindowMaxRaw == 183501 &&
             ReleaseWindowMaxRaw + SectionStart < 211833, "relay blink reaches section 5 before the ~3.23 s victim lock ends");
         Check(!Grab(y: secondRaw + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");

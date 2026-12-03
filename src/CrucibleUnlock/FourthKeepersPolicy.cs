@@ -33,10 +33,12 @@ namespace CrucibleUnlock
         // Native UpdateBossBattle runs GetLiveAgentsInfo / UpdateCulling / UpdateTargeting /
         // UpdateInactivity only for coordinators with ZoneGuid 0. UpdateInactivity heals every live
         // agent (~10 % of current health per second) while any agent's combat timestamp is stale,
-        // which made the woken pair unkillable in the 2026-12-02 playtest. Coordinators made by
-        // BossBattleDirector always carry their zone, so a non-zero value matches the native boss
-        // path. CreateAiCoordinator only stores it; no native code looks coordinators up by zone.
-        public const int CoordinatorZoneGuid = -611689;
+        // which made the woken pair unkillable in the 2026-12-02 playtest. A non-zero zone avoided it
+        // but also starved <UpdateKeepers>g__SelectRandomTarget, which only picks players whose zone
+        // equals the coordinator's: no coordinated blink, dash or grab relay ever ran (2026-12-03
+        // playtest). So the zone stays 0 (players in the arena carry zone 0, as in the first playtest)
+        // and FourthKeepersRuntime skips UpdateInactivity for this coordinator only.
+        public const int CoordinatorZoneGuid = 0;
         public const int HumanoidEnemyCharacterType = 21;
 
         // Instance ids written into the coordinator asset. The mod enters phase 1 itself, so
@@ -80,6 +82,12 @@ namespace CrucibleUnlock
         // victim locked until about 3.23 s and the patched blink reaches section 5 0.42 s after it starts,
         // so the sword-shield must start its blink by about 2.8 s to arrive while the victim is still held.
         internal const long ReleaseWindowMinRaw = 157286, ReleaseWindowMaxRaw = 183501; // 2.4 s, 2.8 s
+        // The native relay only blinks the sword-shield to "greatsword + 5 m forward" when that point lies
+        // within ArenaRadius of ArenaCenter. The ctor default 15 m is smaller than this arena: in the
+        // 2026-12-03 playtest the keepers stood 16.8 m from the centre on median, 21.3 m at p95 and 23 m
+        // at most, so all four greatsword grabs were refused a relay. 22 m covers the floor they used and
+        // still refuses a point past the edge (greatsword at the rim facing out).
+        internal const long ArenaRadiusRaw = 22 * SimulationSecondRaw;
 
         internal static bool GrabClocksReady(long now, long entry, long last) =>
             now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
