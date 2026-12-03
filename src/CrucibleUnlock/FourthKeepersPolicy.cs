@@ -85,9 +85,10 @@ namespace CrucibleUnlock
         // The native relay only blinks the sword-shield to "greatsword + 5 m forward" when that point lies
         // within ArenaRadius of ArenaCenter. The ctor default 15 m is smaller than this arena: in the
         // 2026-12-03 playtest the keepers stood 16.8 m from the centre on median, 21.3 m at p95 and 23 m
-        // at most, so all four greatsword grabs were refused a relay. 22 m covers the floor they used and
-        // still refuses a point past the edge (greatsword at the rim facing out).
-        internal const long ArenaRadiusRaw = 22 * SimulationSecondRaw;
+        // at most, so all four greatsword grabs were refused a relay. The next playtest (combo-7, 22 m)
+        // saw them up to 28.1 m out (the dual dash carries them outward) and refused the relay again.
+        // 30 m covers every position observed on this floor and still refuses a point far past it.
+        internal const long ArenaRadiusRaw = 30 * SimulationSecondRaw;
 
         internal static bool GrabClocksReady(long now, long entry, long last) =>
             now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
