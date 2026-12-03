@@ -69,14 +69,18 @@ foreach (var (version, commit, dirty, line, mixedInstall, expected) in new[]
 })
     Check(VersionLabel.Format(version, commit, dirty, line, mixedInstall) == expected, $"version label: {expected}");
 
-// Local verification also audits the built plugin PEs without loading them.
-foreach (string path in args)
+// Local verification also audits the three built PEs without loading them.
+bool noGit = args.Length > 0 && args[0] == "--no-git";
+foreach (string path in noGit ? args[1..] : args)
 {
     var built = NrfwBuildInfo.ReadPluginMetadata(path);
     string file = Path.GetFileName(path);
     foreach (string key in metadata.Keys)
         Check(built.Metadata.TryGetValue(key, out string value) && !string.IsNullOrWhiteSpace(value), $"{file}: {key}");
-    Check(built.Metadata["GitBranch"] != "HEAD" && Regex.IsMatch(built.Metadata["GitCommit"], "^[0-9a-f]{7,}$") &&
+    bool sourceMatches = noGit
+        ? built.Metadata["GitBranch"] == "unknown" && built.Metadata["GitCommit"] == "unknown" && built.Version.EndsWith("-dev", StringComparison.Ordinal)
+        : built.Metadata["GitBranch"] != "HEAD" && Regex.IsMatch(built.Metadata["GitCommit"], "^[0-9a-f]{7,}$");
+    Check(sourceMatches &&
         built.Metadata["GitDirty"] is "true" or "false" or "unknown" &&
         DateTime.TryParseExact(built.Metadata["BuildTimeUtc"], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var time) &&
         time.Kind == DateTimeKind.Utc, $"{file}: build metadata values");

@@ -29,10 +29,10 @@ For CI without game files, `.github/workflows/ci.yml` runs 26 pure-managed test 
 For the complete R17 offline gate, use:
 
 ```powershell
-./verify-third-trial.ps1 -Dotnet 'C:/path/to/dotnet.exe' -Python '../item-db/.venv/Scripts/python.exe' -ReportDirectory 'artifacts/r17-verification'
+./verify-third-trial.ps1
 ```
 
-This runs 28 build, managed regression, PE/JIT metadata and source-resource tasks. The two source audits require the local NRFW research workspace: `research/crucible-deep/combat/bundle_select.py`, `research/quantum-runtime/quantum-full.sqlite`, `research/item-db/output/items.sqlite`, Python/UnityPy dependencies and the owned Build 22928553 bundles. These are read-only inputs, not shipped dependencies. The curved-sword auditor is included in this checkout and does not depend on another unmerged feature checkout. Missing local source inputs are a validation limitation, not a reason to launch the game.
+This runs 28 build, managed regression, PE/JIT metadata and source-resource tasks. Both gates prefer the repository SDK and shorten PATH for Windows child processes. The trial gate prefers `../item-db/.venv/Scripts/python.exe`, otherwise `python` or `py` on PATH. Use `-Dotnet`, `-Python` or `-ReportDirectory` to override its defaults.
 
 The old `package-local.ps1` hash gate was removed. `package_r17.py` records the historical frozen R17 candidate and its installation baseline; this workflow does not regenerate those historical packages or publish a release.
 
@@ -47,6 +47,8 @@ dotnet build src/EchoCombo/EchoCombo.csproj -c Release
 ```
 
 These build and verification commands do not install into a real game or launch it. Runtime coverage and limits are recorded in `CHANGELOG.md` and the version-specific `release-manifest.json`; static checks do not establish PS hardware support or audible onset.
+
+For repeated combination playtest builds, enable conflict-resolution reuse in this repository with `git config rerere.enabled true`. When the same ticket branches conflict again, Git can reuse the recorded resolution. Review the resulting diff before committing.
 
 ## Local test installation
 

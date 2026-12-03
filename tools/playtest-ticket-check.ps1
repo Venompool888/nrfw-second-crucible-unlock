@@ -180,7 +180,7 @@ foreach ($it in $snapshot.tickets) {
     $legacyPendingState = $it.state -match '待试玩验证|awaiting playtest|playtest verification'
     if (-not $labelled -and -not $legacyPendingState) { continue }
     # Legacy snapshot/board records may not have line labels. The snapshot itself is line-scoped.
-    if ($it.id -notmatch '^T-(\d{3})$') { continue }
+    if ($it.id -notmatch '^T-(\d{3,})$') { continue }
     $num = [int]$Matches[1]
     $tickets += [pscustomobject]@{
         Id = $it.id; Num = $num; Issue = $it.issue; State = $it.state; Title = $it.title
@@ -229,6 +229,8 @@ function Test-CommitIncluded([string]$Sha, [string]$BuildCommit) {
     return @('unknown', "cannot check ancestry for build commit $BuildCommit")
 }
 
+# Only legacy logs without a build commit use csproj history, and only for the
+# trunk baseline range. The loaded version itself always comes from the log.
 $versionEndCache = @{}
 function Get-VersionEnd([string]$Dir, [string]$Base) {
     $key = "$Dir|$Base"
@@ -252,13 +254,8 @@ function Get-VersionEnd([string]$Dir, [string]$Base) {
     return $result
 }
 
-function Test-Included([string]$Sha, [int]$Num, [string]$Dir, [string]$Version) {
-    $pre = if ($Version.Contains('-')) { $Version.Substring($Version.IndexOf('-') + 1) } else { '' }
-    foreach ($m in [regex]::Matches($pre, '(?<![0-9a-z])t(\d{3})')) {
-        if ([int]$m.Groups[1].Value -eq $Num) { return @('yes', "version $Version names T-$('{0:000}' -f $Num)") }
-    }
-    $base = ($Version -split '-', 2)[0]
-    if ($base -notmatch '^\d+\.\d+\.\d+$') { return @('unknown', "cannot read a baseline from $Version") }
+function Test-Included([string]$Sha, [string]$Dir, [string]$base) {
+    if ($base -notmatch '^\d+\.\d+\.\d+$') { return @('unknown', "no build commit for non-release version $base; trunk history cannot establish inclusion") }
     $end = Get-VersionEnd $Dir $base
     if (-not $end) { return @('unknown', "baseline $base never appears on $Ref for $Dir") }
     switch (Invoke-Git @('merge-base', '--is-ancestor', $Sha, $end) -ExitCode) {
@@ -315,7 +312,7 @@ foreach ($path in $Log) {
                 $r = if ($run.Commits.ContainsKey($name)) {
                     Test-CommitIncluded $sha $run.Commits[$name]
                 } else {
-                    Test-Included $sha $t.Num $d $run.Plugins[$name]
+                    Test-Included $sha $d $run.Plugins[$name]
                 }
                 $states += $r[0]; $why += "${name}: $($r[1])"
             }
