@@ -35,7 +35,7 @@ internal static unsafe class Program
     static void Ui(Frame f) { ViewFrame.Active = new() { Frame = f }; W.BeforeWhisperUpgradeScreenOnEnable(new()); }
     static void LogSink(Action<string> sink)
     {
-        var h = new Harmony("diagnostic observer"); W.Install(h, sink); h.UnpatchSelf();
+        var h = new Harmony("diagnostic observer"); W.Install(h, sink); ItemCompendiumModule.Install(h, sink); h.UnpatchSelf();
     }
     static void Gating()
     {
@@ -139,19 +139,65 @@ internal static unsafe class Program
         Require(Lines.Count(l => l.Contains("contribute DISABLED") && l.Contains("suppressed=7")) == 2 &&
             Lines.Count(l => l.Contains("contribute ERROR") && l.Contains(" at ")) == 2 && Lines.Count < 25, "noisy/missing fault stacks: " + Lines.Count);
     }
+    static CompendiumCollectionViewData NewRuneView()
+    {
+        var v = new CompendiumCollectionViewData
+        {
+            Title = new LocalizedMessage(),
+            Description = new LocalizedMessage(),
+            ExecuteEntryButtonLabel = new LocalizedMessage(),
+            Icon = new UnityEngine.Sprite(),
+            Background = new UnityEngine.Sprite(),
+            SortOrder = 71,
+            Layout = CollectionLayout.Grid,
+            LayoutFlags = CollectionLayoutFlags.IncludeUnknown,
+        };
+        v.SyncBoxedMemory();
+        return v;
+    }
     static void ActiveItems()
     {
         var f = Begin(); var container = new CompendiumCategoriesContainer(); var ctrl = new CompendiumItemCollectionController();
-        ctrl.CollectionViewData.Add(CompendiumItemCategory.Rune, 71);
+        var runeView = NewRuneView();
+        ctrl.CollectionViewData.SeedClean(CompendiumItemCategory.Rune, runeView);
         var btn = new CompendiumCategoryButton { Category = CompendiumCategory.Items, CollectionController = ctrl };
         btn.gameObject.activeSelf = true; container.gameObject.Children = new[] { btn };
         ItemCompendiumModule.BeforeCategoriesInitialize(container); ItemCompendiumModule.BeforeCategoriesInitialize(container);
-        Require(ctrl.CollectionViewData[CompendiumItemCategory.UtilityRune] == 71 && ItemCompendiumModule.ActivatedItemsCount == 0, "already active needs view but not activation");
+        var copied = ctrl.CollectionViewData[CompendiumItemCategory.UtilityRune];
+        Require(ctrl.CollectionViewData.ProxyAddCalls == 0, "must not call buggy Il2CppInterop Dictionary.Add proxy");
+        Require(copied.Title.RawPtr == runeView.Title.RawPtr && copied.Title.RawPtr != Il2CppInterop.Runtime.IL2CPP.ViewClassPtr, "Title corrupted by boxed header");
+        Require(copied.Description.RawPtr == runeView.Description.RawPtr &&
+            copied.ExecuteEntryButtonLabel.RawPtr == runeView.ExecuteEntryButtonLabel.RawPtr &&
+            copied.Icon == runeView.Icon && copied.Background == runeView.Background &&
+            copied.SortOrder == 71 && copied.Layout == CollectionLayout.Grid &&
+            copied.LayoutFlags == CollectionLayoutFlags.IncludeUnknown, "view payload fields did not match");
+        Require(ItemCompendiumModule.ActivatedItemsCount == 0, "already active needs view but not activation");
         btn.gameObject.activeSelf = false; ItemCompendiumModule.BeforeCategoriesInitialize(container); container.m_categoryButtons.Add(btn.Category, btn);
         ItemCompendiumModule.AfterCompendiumShow(new() { CategoriesContainer = container });
         Require(btn.gameObject.activeSelf && ItemCompendiumModule.VerifiedHasItemsTab && ItemCompendiumModule.ActivatedItemsCount == 1, "new tab not verified");
         W.BeforeGameStart(f.Game);
         Require(!ItemCompendiumModule.VerifiedHasItemsTab && ItemCompendiumModule.ActivatedItemsCount == 0, "stale compendium");
+    }
+    static void CompendiumRollback()
+    {
+        Begin(); Lines.Clear();
+        var container = new CompendiumCategoriesContainer(); var ctrl = new CompendiumItemCollectionController();
+        ctrl.CollectionViewData.SeedClean(CompendiumItemCategory.Rune, NewRuneView());
+        var btn = new CompendiumCategoryButton { Category = CompendiumCategory.Items, CollectionController = ctrl };
+        container.gameObject.Children = new[] { btn };
+
+        Inject.CorruptInvoke = true;
+        try { ItemCompendiumModule.BeforeCategoriesInitialize(container); }
+        finally { Inject.CorruptInvoke = false; }
+        Require(!ctrl.CollectionViewData.ContainsKey(CompendiumItemCategory.UtilityRune), "boxed-header leak was not rolled back");
+        Require(Lines.Any(l => l.Contains("[compendium] copy view ERROR")), "missing copy view error log");
+
+        Begin(); Lines.Clear();
+        Inject.MismatchInvoke = true;
+        try { ItemCompendiumModule.BeforeCategoriesInitialize(container); }
+        finally { Inject.MismatchInvoke = false; }
+        Require(!ctrl.CollectionViewData.ContainsKey(CompendiumItemCategory.UtilityRune), "field-mismatch write was not rolled back");
+        Require(Lines.Any(l => l.Contains("[compendium] copy view ERROR")), "missing mismatch error log");
     }
     static void NonOwned()
     {
@@ -193,7 +239,8 @@ internal static unsafe class Program
             Scenario("late destroy and init from previous game sharing config", LateOwner);
             Scenario("decode fallback vs post-commit sink failure", DecodeFallback);
             Scenario("1800 frames, per-site native faults, generation change, delayed UI and simulation calls", Storm);
-            Scenario("active Items repaired, no duplicate, diagnostics reset", ActiveItems);
+            Scenario("active Items repaired via unboxed invoke, no duplicate, diagnostics reset", ActiveItems);
+            Scenario("corrupted or mismatched view read-back rolls back UtilityRune cleanly", CompendiumRollback);
             Scenario("conditional restoration and preexisting valid table", NonOwned);
             Scenario("1800 host updates with unavailable sink and bounded backlog", FlushFailures);
             Scenario("repeated initialization, unload, reinstall with real hook registrations", Lifecycle);

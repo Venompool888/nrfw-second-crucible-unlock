@@ -334,7 +334,7 @@ namespace WorldExtrasTests
 
         private static void TestHookContractsAndVersion()
         {
-            Check(WorldExtrasPolicy.Version == "0.1.0-t093.2", "Round 2 version is 0.1.0-t093.2");
+            Check(WorldExtrasPolicy.Version == "0.1.0-t093.3", "Round 3 version is 0.1.0-t093.3");
             Check(WorldExtrasPolicy.ExpectedSteamBuildId == "22928553", "Targets public build 22928553");
             Check(WorldExtrasPolicy.Hooks.Length == 8, "Exactly 8 declared Harmony hook contracts");
             var unique = new HashSet<string>(
