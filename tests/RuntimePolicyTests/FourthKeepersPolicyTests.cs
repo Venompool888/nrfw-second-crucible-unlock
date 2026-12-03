@@ -41,8 +41,8 @@ internal static class FourthKeepersPolicyTests
         Check(!Grab(d: distanceSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 42125), "outside horizontal range or cone");
         Check(GrabClocksReady(3 * secondRaw, 0, -1) && !GrabClocksReady(3 * secondRaw - 1, 0, -1) &&
             !GrabClocksReady(20 * secondRaw, 0, 11 * secondRaw + 1), "clock gate checked before any interop");
-        Check(ArenaRadiusRaw == 22 * secondRaw && ArenaRadiusRaw > 15 * secondRaw,
-            "arena radius covers the floor the keepers used (p95 21.3 m; native default 15 m refused every relay)");
+        Check(ArenaRadiusRaw == 30 * secondRaw && ArenaRadiusRaw > (long)(28.1 * secondRaw),
+            "arena radius covers every keeper position observed on this floor (28.1 m; 15 m and 22 m refused every relay)");
         Check(ReleaseWindowMinRaw == 157286 && ReleaseWindowMaxRaw == 183501 &&
             ReleaseWindowMaxRaw + SectionStart < 211833, "relay blink reaches section 5 before the ~3.23 s victim lock ends");
         Check(!Grab(y: secondRaw + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");

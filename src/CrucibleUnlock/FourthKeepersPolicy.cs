@@ -4,7 +4,7 @@ namespace CrucibleUnlock
 {
     public enum FourthKeeperSlot { None = 0, SwordShield1 = 1, SwordShield2 = 2, GreatSword = 3 }
     public enum FourthKeeperSpawnDecision { Pass = 0, Block = 1, Replace = 2 }
-    public enum FourthKeepersGuardAction { RunNative = 0, EnterPhaseOne = 1, DestroyCoordinator = 2 }
+    public enum FourthKeepersGuardAction { RunNative = 0, EnterPhaseOne = 1, DestroyCoordinator = 2, WakePairAndRunNative = 3 }
 
     // T-089: floor 1 of the fourth trial is the cut "Keepers" encounter (BossBattleType 110,
     // AiCoordinatorSystem.UpdateKeepers). Pure data and decisions only; no game types.
@@ -85,9 +85,10 @@ namespace CrucibleUnlock
         // The native relay only blinks the sword-shield to "greatsword + 5 m forward" when that point lies
         // within ArenaRadius of ArenaCenter. The ctor default 15 m is smaller than this arena: in the
         // 2026-12-03 playtest the keepers stood 16.8 m from the centre on median, 21.3 m at p95 and 23 m
-        // at most, so all four greatsword grabs were refused a relay. 22 m covers the floor they used and
-        // still refuses a point past the edge (greatsword at the rim facing out).
-        internal const long ArenaRadiusRaw = 22 * SimulationSecondRaw;
+        // at most, so all four greatsword grabs were refused a relay. The next playtest (combo-7, 22 m)
+        // saw them up to 28.1 m out (the dual dash carries them outward) and refused the relay again.
+        // 30 m covers every position observed on this floor and still refuses a point far past it.
+        internal const long ArenaRadiusRaw = 30 * SimulationSecondRaw;
 
         internal static bool GrabClocksReady(long now, long entry, long last) =>
             now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
@@ -192,7 +193,9 @@ namespace CrucibleUnlock
         //                                            created in native order, no PureId sort needed)
         //   phase 0, otherwise                    -> destroy
         //   phase 1, the first keeper alive       -> native (it only waits)
-        //   phase 1, first dead, pair alive       -> native (it wakes the pair, phase 2)
+        //   phase 1, first dead, pair alive       -> restore the waiting pair's DamageReceiver colliders via
+        //                                            BossBattleDirector.SetAvailableForFightStateOnEnemy(..., true),
+        //                                            then native (it wakes the pair, phase 2)
         //   phase 1, first dead, pair incomplete  -> destroy; native would "wake" a corpse
         //   phase 2, pair alive                   -> native
         //   phase 2, pair incomplete              -> destroy (nothing left to coordinate)
@@ -209,8 +212,9 @@ namespace CrucibleUnlock
                         ? FourthKeepersGuardAction.EnterPhaseOne
                         : FourthKeepersGuardAction.DestroyCoordinator;
                 case 1:
-                    return firstAlive || pairAlive
-                        ? FourthKeepersGuardAction.RunNative
+                    if (firstAlive) return FourthKeepersGuardAction.RunNative;
+                    return pairAlive
+                        ? FourthKeepersGuardAction.WakePairAndRunNative
                         : FourthKeepersGuardAction.DestroyCoordinator;
                 case 2:
                     return pairAlive
