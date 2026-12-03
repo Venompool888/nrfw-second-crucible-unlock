@@ -148,6 +148,16 @@ namespace WorldExtras
             return config?.Pointer == p.Config.Pointer && config.WhisperUpgrades?.Pointer == p.Ready.Pointer;
         }
 
+        // Read-only Unity ViewFrame.Active.GetQtn() is a predicted frame (IsVerified == false).
+        private static bool IsCurrentOfflineSession(Frame frame, Publication p)
+        {
+            if (p == null || p.Generation != _generation || frame == null) return false;
+            var game = frame.Game;
+            if (game == null || !game.IsOffline || game.Pointer != p.Game.Pointer) return false;
+            var config = frame.SimulationConfig;
+            return config?.Pointer == p.Config.Pointer && config.WhisperUpgrades?.Pointer == p.Ready.Pointer;
+        }
+
         internal static void BeforeLoadPersistentData(Frame __0, EntityRef __2, BaseEcsPersistentData __3)
         {
             try
@@ -214,7 +224,7 @@ namespace WorldExtras
                     if (_ui.Disabled || _loggedUi || __instance == null) return;
                     var view = ViewFrame.Active;
                     var frame = view != null && !view.IsDisposed ? view.GetQtn() : null;
-                    bool ready = IsCurrentOfflineFrame(frame, _published);
+                    bool ready = IsCurrentOfflineSession(frame, _published);
                     Log($"[whisper] session={_generation} UI readOnly=True ready={ready}; {(ready ? "extended" : "vanilla fallback")}");
                     _loggedUi = true;
                     _ui.Success();

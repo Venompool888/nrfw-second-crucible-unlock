@@ -208,6 +208,24 @@ internal static unsafe class Program
         W.BeforeGameStart(f.Game); W.AfterContentInit(f); Require(W.ConfigPatched, "already matching plan not recognized"); W.AfterDestroy(f.Game);
         Require(writes == f.SimulationConfig.Publishes, "claimed ownership for matching tables");
     }
+    static void PredictedUiReadiness()
+    {
+        var f = Ready();
+        var predicted = new Frame { GameValue = f.GameValue, SimulationConfig = f.SimulationConfig, Verified = false };
+        ViewFrame.Active = new() { Frame = predicted };
+        Lines.Clear();
+        int writes = Writes;
+        W.BeforeWhisperUpgradeScreenOnEnable(new());
+        Require(Writes == writes && Lines.Last().Contains("UI readOnly=True ready=True; extended"), "predicted ViewFrame should report ready=True");
+
+        // Re-check online/wrong-generation frames still report ready=False
+        W.BeforeGameStart(new());
+        W.AfterContentInit(Ready());
+        predicted.GameValue = new() { IsOffline = false };
+        Lines.Clear();
+        W.BeforeWhisperUpgradeScreenOnEnable(new());
+        Require(Lines.Last().Contains("UI readOnly=True ready=False; vanilla fallback"), "online frame must stay ready=False");
+    }
     static void FlushFailures()
     {
         Begin(); File.Delete(LogPath); Directory.CreateDirectory(LogPath);
@@ -242,6 +260,7 @@ internal static unsafe class Program
             Scenario("active Items repaired via unboxed invoke, no duplicate, diagnostics reset", ActiveItems);
             Scenario("corrupted or mismatched view read-back rolls back UtilityRune cleanly", CompendiumRollback);
             Scenario("conditional restoration and preexisting valid table", NonOwned);
+            Scenario("predicted ViewFrame reports Whisper UI ready=True without writes", PredictedUiReadiness);
             Scenario("1800 host updates with unavailable sink and bounded backlog", FlushFailures);
             Scenario("repeated initialization, unload, reinstall with real hook registrations", Lifecycle);
             Console.WriteLine($"WorldExtrasRuntimeTests: {passed}/{passed} scenarios passed"); return 0;

@@ -82,7 +82,7 @@ namespace WorldExtras
     /// </summary>
     public static class WorldExtrasPolicy
     {
-        public const string Version = "0.1.0-t093.3";
+        public const string Version = "0.1.0-t093.4";
 
         public static bool CanWrite(bool verified, bool? offline) => verified && offline == true;
         public static bool ShouldInspectItems(int category, bool controller) => category == CompendiumCategoryItems && controller;
