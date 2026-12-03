@@ -22,6 +22,7 @@ internal static class Program
         TestShieldRuneCompatibility();
         TestVendorBucketingAndModuleToggles();
         TestTextOverrides();
+        TestGreatshieldActionTimelines();
         TestHookContracts();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
@@ -97,6 +98,8 @@ internal static class Program
         var allGuids = new List<(string Label, long Guid)>();
         foreach (var item in ArsenalPolicy.GetAllShoppableItems()) allGuids.Add((item.Key, item.ItemGuid));
         foreach (var r in ArsenalCatalog.ShieldRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
+        foreach (var g in ArsenalCatalog.GreatshieldActionTimelines) allGuids.Add((g.Key + ".anim", g.AnimationGuid));
+        allGuids.Add(("weaponColliderImpact", ArsenalCatalog.WeaponColliderImpactGuid));
         foreach (var r in ArsenalCatalog.PlugAndPlayRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
         foreach (var e in ArsenalCatalog.BleedEnchantments) allGuids.Add((e.Key, e.EnchantmentGuid));
         allGuids.Add(("bleedInfusion", ArsenalCatalog.BleedInfusionModifierGuid));
@@ -239,6 +242,74 @@ internal static class Program
             "tremorSlam keeps shipped localization (no override)");
         Check(ArsenalPolicy.GetAllNameMsgTargets(cfg).Count == 15,
             "15 ItemNameMsg override targets (11 shield runes + 4 unnamed plug-and-play runes)");
+    }
+
+    private static void TestGreatshieldActionTimelines()
+    {
+        var greatRunes = ArsenalCatalog.ShieldRunes
+            .Where(r => r.RequiredShieldType == ArsenalCatalog.ShieldTypeGreat)
+            .ToArray();
+        var specs = ArsenalCatalog.GreatshieldActionTimelines;
+        Check(specs.Length == 4 && specs.Length == greatRunes.Length, "4 Greatshield timeline repair specs");
+
+        var expectedActionGuids = greatRunes.Select(r => r.ActionGuid).ToHashSet();
+        var seenAnimGuids = new HashSet<long>();
+        var expectedTotalFrames = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["shield_pushBack"] = 191,
+            ["shield_shieldRush"] = 190,
+            ["shield_specialMultiHit"] = 141,
+            ["shield_specialMultiHitThreeHit"] = 208,
+        };
+
+        foreach (var s in specs)
+        {
+            Check(expectedActionGuids.Contains(s.ActionGuid), $"{s.Key} matches a Greatshield rune ActionGuid");
+            Check(s.AnimationGuid > 0 && seenAnimGuids.Add(s.AnimationGuid), $"{s.Key} has unique positive AnimationGuid");
+            Check(expectedTotalFrames.TryGetValue(s.Key, out int expFrames) && s.TotalFrames == expFrames,
+                $"{s.Key} TotalFrames == {expFrames}");
+            Check(s.StartupFrames > 0 && s.ActiveFrames > 0 && s.RecoveryFrames > 0,
+                $"{s.Key} has positive Startup/Active/Recovery frame counts");
+            Check(s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames,
+                $"{s.Key} segments sum cleanly to TotalFrames ({s.TotalFrames})");
+            Check(s.ActiveStartFrame == s.StartupFrames &&
+                  s.RecoveryStartFrame == s.StartupFrames + s.ActiveFrames,
+                $"{s.Key} AttackSections align with Startup/Active/Recovery boundaries");
+            Check(s.InterruptActionFrame >= s.RecoveryStartFrame &&
+                  s.InterruptAllFrame >= s.InterruptActionFrame &&
+                  s.InterruptAllFrame < s.TotalFrames,
+                $"{s.Key} interrupt windows never fire before RecoveryStartFrame");
+            Check(s.QueueingStartFrame >= s.ActiveStartFrame && s.QueueingStartFrame < s.RecoveryStartFrame,
+                $"{s.Key} queueing starts inside Active window");
+
+            long rawDur = ArsenalPolicy.FrameToRawFP(s.TotalFrames);
+            Check(rawDur > 109226L, $"{s.Key} Duration raw FP ({rawDur}) exceeds 100-frame 1.667s stub");
+            Check(s.ColliderWindows != null && s.ColliderWindows.Length >= 2,
+                $"{s.Key} defines {s.ColliderWindows?.Length ?? 0} multi-segment hit collider window(s)");
+
+            int prevEnd = 0;
+            for (int i = 0; i < s.ColliderWindows!.Length; ++i)
+            {
+                var w = s.ColliderWindows[i];
+                Check(w.SubDamageId == i &&
+                      w.StartFrame >= s.ActiveStartFrame &&
+                      w.EndFrame <= s.RecoveryStartFrame &&
+                      w.StartFrame < w.EndFrame &&
+                      w.StartFrame >= prevEnd,
+                    $"{s.Key} collider[{i}] window [{w.StartFrame},{w.EndFrame}] SubDamageId={w.SubDamageId} valid");
+                prevEnd = w.EndFrame;
+            }
+        }
+
+        // Buckler and Medium shield actions remain untouched
+        var repairedActions = specs.Select(s => s.ActionGuid).ToHashSet();
+        foreach (var nonGreat in ArsenalCatalog.ShieldRunes.Where(r => r.RequiredShieldType != ArsenalCatalog.ShieldTypeGreat))
+            Check(!repairedActions.Contains(nonGreat.ActionGuid), $"non-Greatshield rune {nonGreat.Key} untouched");
+
+        Check(ArsenalPolicy.FrameToRawFP(0) == 0 &&
+              ArsenalPolicy.FrameToRawFP(1) == 1092L &&
+              ArsenalPolicy.FrameToRawFP(60) == 65536L,
+            "FrameToRawFP produces exact deterministic Quantum FP raw values");
     }
 
     private static void TestHookContracts()
