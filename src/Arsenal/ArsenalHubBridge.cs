@@ -10,7 +10,7 @@ namespace Arsenal
             if (!_enabled) return "未启用或版本校验未通过";
             int totalShop = ArsenalPolicy.GetAllShoppableItems().Count;
             string menuHooks = _menuHooksInstalled ? "符文界面与文本已挂载" : "等待主菜单挂载";
-            string shelves = _session != null && _session.ShelvesDone ? "货架已补货" : "待进世界补货";
+            string shelves = _session?.ShelvesDone == true ? "货架已补货" : "待进世界补货";
             return $"82 件原生军械 | 战盾符文={(_config.EnableShieldRunes ? "开" : "关")} | 流血体系={(_config.EnableBleedSystem ? "开" : "关")} | {menuHooks} | {shelves} ({totalShop} 项)";
         }
 
