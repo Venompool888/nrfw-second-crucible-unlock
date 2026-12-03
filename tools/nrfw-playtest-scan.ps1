@@ -132,7 +132,8 @@ function Add-NrfwPlaytestSessions($Lines, $Seen, [string]$SeenPath, $Recorded, [
             if ($unity.stats -and ([datetimeoffset]$unity.stats.lastUtc).UtcDateTime -gt $endUtc) {
                 $endUtc = ([datetimeoffset]$unity.stats.lastUtc).UtcDateTime
             }
-            $exit = Get-NrfwExitEvidence $gameRoot $endUtc $unity.stats ([bool]($logLines -match '\[session\] application quit\b'))
+            $exit = Get-NrfwExitEvidence $gameRoot $endUtc $unity.stats ([bool]($logLines -match '\[session\] application quit\b')) `
+                -MelonLines $logLines -SessionStart $candidate.startUtc
             $record = @{
                 id = $id; key = $key; line = $line; gameRoot = $gameRoot; logPath = $run.path
                 startUtc = $startUtc; endUtc = $endUtc.ToString('o'); unity = $unity; exit = $exit

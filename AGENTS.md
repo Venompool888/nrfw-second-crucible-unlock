@@ -35,11 +35,8 @@
 
 状态：待审批 → 待做 → 进行中 → 待合入 → 已合入·待试玩验证 → 已验证（关单）/ 试玩未通过（回到进行中或开修复单）。搁置另列。
 
-1. **查号**：新号 = issue 里现有最大 T 号 + 1。
-   ```powershell
-   gh issue list --repo Venompool888/nrfw-second-crucible-unlock --state all --limit 1000 --json title --jq '.[].title' | Select-String 'T-\d{3}' -AllMatches | ForEach-Object { $_.Matches.Value } | Sort-Object | Select-Object -Last 1
-   ```
-2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/` 和流程文档），和「依赖」：必须先合入的工单号，没有写「无」（开发流程 1.6）。加归属线标签和唯一阶段标签 `待审批`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。`BOARD.md` 是 GitHub 实时筛选入口，不逐单手改。
+1. **取号建 issue**：从主检出运行 `./tools/new-ticket.ps1 -Title '标题' -Line tooling -Labels 'task','P1','待审批' -BodyFile './issue-body.md'`（按实际选线和标签）。脚本加锁取号、建单并复查；手工备选见开发流程 1.2。
+2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/`、构建配置、验证入口、工具测试和流程文档，不改插件源码），和「依赖」：必须先合入的工单号，没有写「无」（开发流程 1.6）。加归属线标签和唯一阶段标签 `待审批`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。`BOARD.md` 是 GitHub 实时筛选入口，不逐单手改。
 3. **审批**：维护者，或维护者授权的协调会话批准，依据写进工单进度记录。批准前不动工（开发中新发现的 bug 除外）。
 4. **开 worktree**（在主检出里执行）：
    ```powershell
@@ -52,7 +49,7 @@
    New-Item -ItemType Junction -Path vendor -Target ../../crucible-mod/vendor
    New-Item -ItemType Junction -Path .dotnet -Target ../../crucible-mod/.dotnet
    ```
-5. **开发**：提交小而完整，信息以工单号开头 `T-xxx: …`。测试版版本号 `<本线版本>-tNNN.r`，不占纯 `X.Y.Z`。只同步本线主干。
+5. **开发**：提交小而完整，信息以工单号开头 `T-xxx: …`。公开线工单分支不再手改 csproj 版本；构建自动生成 `-tNNN.r` 或合测后缀，主干发布时只改纯 `X.Y.Z`。挖掘线仍按本线规则。只同步本线主干。
 6. **测试**：第 1 层每次改动都跑（构建 + 纯逻辑测试 + PE 元数据审计）；第 2 层合入前跑（见上表）。第 3 层是维护者试玩加日志。
 7. **审查与 PR**：至少一次独立审查；隐私扫描；`git push -u origin <分支>`；`gh pr create --base <本线主干>`，正文写 `Refs #n`（不写 `Closes`）、测试结果、风险、试玩验收点。工单改「待合入」。
 8. **合入**：满足下方清单后 `gh pr merge <n> --merge`。随后在本线主干定纯 `X.Y.Z`、写本线 CHANGELOG，工单补合入记录，issue 阶段改为 `待试玩验证`。再拉取最新主干：public / tooling 在主检出里 `git pull --ff-only`；excavation 在 `excavation` 的 worktree 里 `git pull --ff-only`。需要本机缓存时运行 `./tools/sync-ticket-snapshot.ps1`（默认只写本机缓存），不手改看板行。
