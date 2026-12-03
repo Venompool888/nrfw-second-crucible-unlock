@@ -74,10 +74,6 @@
       <HintPath>..\..\vendor\generated\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="UnityEngine.IMGUIModule">
-      <HintPath>..\..\vendor\generated\UnityEngine.IMGUIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
     <Reference Include="UnityEngine.AnimationModule">
       <HintPath>..\..\vendor\generated\UnityEngine.AnimationModule.dll</HintPath>
       <Private>false</Private>

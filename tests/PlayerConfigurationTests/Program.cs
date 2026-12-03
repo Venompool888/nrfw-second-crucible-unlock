@@ -37,7 +37,38 @@ internal static class Program
         {
             MelonPreferences.Existing["show_version_label"] = false;
             var mod = Initialize();
+            mod.OnUpdate();
+            Equal(0, mod.BadgeCreates);
             Equal("[version-label] disabled", mod.LoggerInstance.Messages.Single(message => message.StartsWith("[version-label]")));
+        });
+        Run("badge is created once and only changed content or tint is applied", () =>
+        {
+            var mod = Initialize();
+            mod.OnUpdate();
+            mod.OnUpdate();
+            var shown = "[version-label] shown text=" + mod.BadgeValue.Item1;
+            Equal(1, mod.BadgeUpdates);
+            mod.SetBadgeValue("new version", false);
+            mod.OnUpdate();
+            Equal(("new version", false), mod.BadgeValue);
+            mod.SetBadgeValue("new version", true);
+            mod.OnUpdate();
+            Equal(("new version", true), mod.BadgeValue);
+            Equal(3, mod.BadgeUpdates);
+            Equal(1, mod.BadgeCreates);
+            Equal(shown, mod.LoggerInstance.Messages.Single(m => m.StartsWith("[version-label] shown")));
+        });
+        Run("failed badge reports the step once and never retries", () =>
+        {
+            var mod = Initialize();
+            mod.RejectBadgeFont = true;
+            mod.OnUpdate();
+            mod.OnUpdate();
+            Equal(1, mod.BadgeCreates);
+            Equal(1, mod.BadgeDestroys);
+            Equal(0, mod.BadgeUpdates);
+            Assert(!mod.LoggerInstance.Messages.Any(m => m.StartsWith("[version-label] shown")), "reported shown after failure");
+            Equal("[version-label] failed step=font: NotSupportedException: fixture font unavailable", mod.LoggerInstance.Warnings.Single());
         });
         foreach (string mode in new[] { "probe", "runtime-unlock", "unknown", "unlock", "unlock-dry", "" })
             Run("legacy mode '" + mode + "' and disabled repairs cannot block release", () =>
