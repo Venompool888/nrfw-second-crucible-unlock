@@ -2,23 +2,16 @@
 # reads PE metadata; never loads game DLLs, installs a plugin or launches a game.
 [CmdletBinding()]
 param(
-    [string]$Dotnet = 'dotnet',
-    [string]$Python = '../item-db/.venv/Scripts/python.exe',
+    [string]$Dotnet,
+    [string]$Python,
     [string]$ReportDirectory = 'artifacts\third-launch\r17-repair\verification'
 )
 $ErrorActionPreference = 'Stop'
 $base = $PSScriptRoot
+. (Join-Path $base 'tools/NrfwEnv.ps1')
+$Python = Resolve-NrfwPython -Root $base -Python $Python
 $reportDir = if ([IO.Path]::IsPathRooted($ReportDirectory)) { $ReportDirectory } else { Join-Path $base $ReportDirectory }
-$env:DOTNET_CLI_HOME = Join-Path $base '.dotnet-home'
-$env:NUGET_PACKAGES = Join-Path $base '.nuget'
-$env:TEMP = Join-Path $base '.tmp'
-$env:TMP = $env:TEMP
-$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-$env:DOTNET_NOLOGO = '1'
-$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-foreach ($directory in @($reportDir,$env:DOTNET_CLI_HOME,$env:NUGET_PACKAGES,$env:TEMP)) {
-    New-Item -ItemType Directory -Path $directory -Force | Out-Null
-}
+New-Item -ItemType Directory -Path $reportDir -Force | Out-Null
 $results = [Collections.Generic.List[object]]::new()
 function RunOffline([string]$Name, [string[]]$Arguments) {
     $output = & $Dotnet @Arguments 2>&1
@@ -37,8 +30,11 @@ function RunSourceAudit([string]$Name, [string]$Script) {
     $results.Add([pscustomobject]@{name=$Name;exit_code=$code;arguments=@($Script);log=$log})
     Write-Output "$Name exit=$code : $(($output | Select-Object -Last 1) -as [string])"
 }
-Push-Location -LiteralPath $base
+$saved = Save-NrfwEnvironment
 try {
+    $Dotnet = Set-NrfwBuildEnvironment -Root $base -Dotnet $Dotnet -IsolateDotnetHome
+    Push-Location -LiteralPath $base
+    try {
     RunOffline 'build-core' @('build','src/CrucibleUnlock/CrucibleUnlock.csproj','-c','Release','-v','minimal')
     RunOffline 'build-audio' @('build','src/BowgunRepair/BowgunRepair.csproj','-c','Release','-v','minimal')
     foreach ($name in @('RuntimePolicyTests','BowgunRepairTests','PlayerConfigurationTests',
@@ -65,5 +61,5 @@ try {
         ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $reportDir 'summary.json') -Encoding utf8
     if ($failed.Count -ne 0) { throw "Offline candidate checks failed: $($failed.name -join ', ')" }
     Write-Output "PASS: $($results.Count) candidate build, managed regression and PE metadata tasks; no installation or game launch."
-}
-finally { Pop-Location }
+    } finally { Pop-Location }
+} finally { Restore-NrfwEnvironment $saved }

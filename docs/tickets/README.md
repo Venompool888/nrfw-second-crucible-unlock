@@ -1,26 +1,22 @@
 # 工单与分支流程
 
-整个仓库的流程见 `docs/DEVELOPMENT-PROCESS.md`。这里是工单的细则。
+完整规则见 [开发流程](../DEVELOPMENT-PROCESS.md)。本页说明工单文件与 GitHub 阶段的分工。
 
-## 工单
+## 工单记录
 
-- 每个问题一张工单：`docs/tickets/T-xxx.md`，总览在 `BOARD.md`，同时是公开仓库的一个 issue，两边一一对应。
-- **编号不撞**：取号前看 `docs/tickets/` 和 `gh issue list -R Venompool888/nrfw-second-crucible-unlock --state all`，用最大编号加 1，建好马上提交。
-- 每张工单写：类型、优先级（P0 最急，到 P3）、线、模块、状态、负责会话、分支、合入提交、**依赖**、相关工单、进度记录。
-- 「依赖」写必须先合入的同线工单号，例如 `| 依赖 | T-041、T-052（要用它的数据格式） |`，没有写「无」。括号里写原因，括号里的工单号不算依赖。安装脚本据此拒绝缺依赖的安装，分支树据此标「✗ 依赖」（`../DEVELOPMENT-PROCESS.md` 1.6）。
-- bug 必须有：在做什么、复现步骤、实际结果、期望结果、证据（日志文件名和时间点，脱敏后）。
-- 状态：`awaiting-approval`（GitHub 标签「待审批」）→ `todo` → `in-progress` → `testing` → `done`（已合入 main）→ `verified`（试玩确认）。
-- 设计问题待定时加标签「待决定」。
+- 每件事有一张 GitHub issue 和本线 `docs/tickets/T-xxx.md`。编号在两线间全局唯一，用主检出的 `tools/new-ticket.ps1` 取号并建 issue（手工备选见开发流程 1.2）。public、tooling 工单文件放 `main`；excavation 放 `excavation`。跨线移植在目标线开新单，不合并两条主干。
+- 表头写类型、优先级、线、模块、状态、负责会话、分支、合入提交、依赖、相关工单。依赖写必须先合入的同线工单号，没有则写「无」；安装器会按提交历史和工单表头核验，不能只凭阶段标签认定依赖满足（开发流程 1.6）。
+- bug 记录复现步骤、实际与期望结果、脱敏证据。每次批准、合入、验收和回退的依据写进进度记录。原始试玩日志、截图和本机路径不进仓库。
+- `BOARD.md` 是 GitHub 实时筛选入口，不逐单维护 Markdown 工单行。旧手工表在该页的固定 Git 链接可追溯。主检出的 `./tools/sync-ticket-snapshot.ps1` 默认只刷新本机缓存；仓库内置种子仅由维护者显式指定 `-SnapshotDirectory ./tools/ticket-snapshots`，经 tooling PR 审查后更新。状态页注明生成时间，显示游戏活动和世界进入证据，并提示工单验收以 GitHub 记录为准。
 
-## 标签
+## GitHub 标签与状态
 
-- 类型：`feature`、`task`、`bug`
-- 优先级：`P0`–`P3`
-- 模块：`area:necromancy`、`area:workflow` 等
-- 流程：`待审批`、`待决定`、`待试玩验证`、`已验证`
+- 归属线恰好一个：`line:public`、`line:tooling`、`line:excavation`。工具线工单进入公开视图。
+- 阶段恰好一个：`待审批` → `待做` → `进行中` → `待合入` → `待试玩验证` → `已验证`。另有 `搁置`、`待核对`；`待决定` 是辅助标签，不是阶段。阶段变化先删旧标签，再加新标签。历史工单缺阶段或标签与开关状态冲突，进入待核对，不靠旧看板猜测。
+- `待审批` 表示尚未批准；`待合入` 需 PR、第 1/2 层通过与独立审查；`待试玩验证` 表示已经合入本线主干、等待工单验收；`已验证` 对应验收通过并关闭的 issue。
+- 同时保留类型 `feature` / `task` / `bug`、优先级 `P0`–`P3`、模块 `area:*` 标签。GitHub 标签和 open/closed 是当前阶段来源，本机快照只是带时间的只读投影。
 
-## 分支
+## 分支、PR 与交付
 
-- 每张工单一个分支 `t/T-xxx-slug`，每个分支一个 worktree（`..\crucible-mod-wt\T-xxx`），不在主目录切分支。
-- 一组紧密相关的 bug 若在同一分支里修完（例如 T-001 的子问题），在各自工单里写明「随 T-xxx 合入」，PR 里一起 `Refs`。
-- PR 写 `Refs #n`，不写 `Closes`：合入后 issue 保持打开并加「待试玩验证」，试玩日志核对通过后才改「已验证」并关闭（见 `../DEVELOPMENT-PROCESS.md` 第 7a 节）。
+- 一单一分支一 worktree：public / tooling 用 `t/T-xxx-slug`，从最新 `main` 拉；excavation 用 `x/T-xxx-slug`，从最新 `excavation` 拉。主检出始终停在 `main`；工具脚本只在 `main` 维护并从主检出运行。
+- PR 指向本线主干，正文写 `Refs #n`，不写 `Closes`。合入后 issue 保持打开并切到 `待试玩验证`；插件线工单须核对本线实际加载版本并通过试玩判据；工具线工单没有实机试玩项时，按工单写明的离线验收（测试、一次真实使用）通过即可切 `已验证` 并关单。合测包仅供试玩，永不合入。

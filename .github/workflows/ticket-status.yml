@@ -1,0 +1,37 @@
+name: Ticket metadata (read only)
+on:
+  issues:
+    types: [opened, edited, labeled, unlabeled, reopened, closed]
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      # Always run trusted default-branch code; never check out or execute PR code.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Metadata fixture regressions
+        shell: pwsh
+        run: ./tests/TicketStatus.Tests.ps1
+      - name: Check event or all open tickets and PRs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_KIND: ${{ github.event_name }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          $parameters = @{}
+          if ($env:EVENT_KIND -eq 'issues') { $parameters.IssueNumber = [int]$env:ISSUE_NUMBER }
+          if ($env:EVENT_KIND -eq 'pull_request_target') { $parameters.PullRequestNumber = [int]$env:PR_NUMBER }
+          ./tools/check-ticket-status.ps1 @parameters
