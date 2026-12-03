@@ -58,6 +58,10 @@ internal static class FourthKeepersPolicyTests
         Check(!EnteredPhaseTwo(2, 2), "steady phase two is not marked again");
         Check(!EnteredPhaseTwo(0, 2), "no phase two mark without observing phase one");
         Check(!EnteredPhaseTwo(1, 1), "steady phase one is not marked");
+        Check(ShouldEnablePairFightState(1, 2), "phase 1 -> 2 enables pair fight state via BossBattleDirector");
+        Check(!ShouldEnablePairFightState(0, 1) && !ShouldEnablePairFightState(1, 1) &&
+            !ShouldEnablePairFightState(2, 2) && !ShouldEnablePairFightState(-1, 2),
+            "only an actual phase 1 -> 2 wake re-enables pair fight state");
 
         const long otherArenaSpawner = -1572110364L;
         const long outsideSpawner = 123L;

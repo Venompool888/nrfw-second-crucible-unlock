@@ -131,6 +131,8 @@ foreach(var hook in hooks) {
   string name=plugin.GetString(parameter.Name),actual=sig.ParameterTypes[parameter.SequenceNumber-1],expected;
   if(name=="__instance")expected=hook.Type;
   else if(name=="__result")expected=hook.Return+"&";
+  else if(name=="__state" && (hook.Callback=="BeforeUpdateKeepers" || hook.Callback=="AfterUpdateKeepers"))
+    expected=hook.Prefix?"System.Int32&":"System.Int32";
   else if(name.StartsWith("__") && int.TryParse(name.Substring(2),out int i) && i<hook.Args.Length) {
     expected=hook.Args[i];
     if(hook.Callback=="BeforeSpawn" && name=="__2")expected+="&";
@@ -310,6 +312,14 @@ foreach(var c in keeperWrapperMembers)Console.WriteLine("FAIL: T-089 Keepers cod
 if(keeperGenericReads.Count+keeperWrapperMembers.Count!=0)
  throw new Exception("T-089 Keepers component audit failed: "+keeperGenericReads.Count+" generic read(s), "+keeperWrapperMembers.Count+" wrapper member call(s).");
 Console.WriteLine("PASS: T-089 Keepers code reads native components through the index path or proven forms only, and touches no member of a wrapper-class component.");
+string fightStateKey=Q+"BossBattleDirector::SetAvailableForFightStateOnEnemy("+Q+"Frame,"+Q+"EntityRef,System.Boolean)->Void";
+if(!definitions.TryGetValue(fightStateKey,out int fightStateDefs)||fightStateDefs!=1)
+ throw new Exception("T-089 native fight-state API missing or ambiguous in generated assemblies: "+fightStateKey);
+if(!keeperCalls.Contains(Q+"BossBattleDirector.SetAvailableForFightStateOnEnemy"))
+ throw new Exception("T-089 Keepers code does not call BossBattleDirector.SetAvailableForFightStateOnEnemy.");
+if(!Calls(PluginMethod("CrucibleUnlock.FourthKeepersRuntime","AfterUpdateKeepers")).Contains("CrucibleUnlock.FourthKeepersRuntime.HandlePhaseTwoWake"))
+ throw new Exception("T-089 AfterUpdateKeepers does not re-enable phase-2 keepers fight state on transition.");
+Console.WriteLine("PASS: T-089 Keepers fight-state wake-up uses BossBattleDirector.SetAvailableForFightStateOnEnemy (single generated definition, non-stub) and runs on phase 1 -> 2 in AfterUpdateKeepers.");
 Console.WriteLine("PASS: generated entry null guard does not call native QListPtr equality.");
 var startupCalls=Calls(PluginMethod("CrucibleUnlock.ModMain","OnLateInitializeMelon"));
 int entryInstall=startupCalls.IndexOf("CrucibleUnlock.ThirdTrialEntry.Install");
@@ -393,6 +403,7 @@ if(!Calls(PluginMethod("CrucibleUnlock.FloorShufflerHeal","Heal")).Contains("Cru
 Console.WriteLine("PASS: T-042 heal/gate installs sit outside the upstream install try block; simulation entry guards are written only by Install/Stop (no per-call latch); heal uses TryHeal.");
 var userStrings=new List<string>();
 for(var us=MetadataTokens.UserStringHandle(1);!us.IsNil;us=plugin.GetNextHandle(us))userStrings.Add(plugin.GetUserString(us));
+if(userStrings.Contains("g__SetActive"))throw new Exception("T-089: plugin still references the incomplete native g__SetActive helper instead of BossBattleDirector.SetAvailableForFightStateOnEnemy.");
 foreach(string forbidden in new[]{"FinishGenerating","UpdateShufflesAfterRun","ReadNextToAppendToPlaylist","TryRemoveChunk","UpdateGenerating"})
  if(userStrings.Contains(forbidden))throw new Exception("T-042: plugin names throwing native shuffler code as a hook target: "+forbidden);
 if(!userStrings.Contains("SelectNextPlaylist") || !userStrings.Contains("Execute") || !userStrings.Contains("ShowInteractionHint"))

@@ -230,6 +230,9 @@ namespace CrucibleUnlock
 
         public static bool EnteredPhaseTwo(int previousPhase, int phase) => previousPhase == 1 && phase == 2;
 
+        public static bool ShouldEnablePairFightState(int phaseBefore, int phaseAfter) =>
+            EnteredPhaseTwo(phaseBefore, phaseAfter);
+
         // The waiting pair is switched off from the moment the mod enters phase 1 until native
         // code wakes it for phase 2. A coordinator destroyed in that window (or while entering
         // it) must wake the pair first, or it would stand in the arena with its AI off.

@@ -31,8 +31,6 @@ namespace CrucibleUnlock
     internal static partial class FourthKeepersRuntime
     {
         private const string OwnerId = "NRFW.CrucibleUnlock.FourthKeepersRuntime";
-        // AiCoordinatorSystem.<UpdateKeepers>g__SetActive|23_10(Frame, EntityRef, bool), build 22928553.
-        private const int SetActiveToken = 0x06002735;
         private const string CreateMethodField =
             "NativeMethodInfoPtr_CreateAiCoordinator_Public_Static_EntityRef_Frame_AiCoordinatorSettings_Span_1_EntityRef_Int32_EntityRef_0";
         // AiCoordinatorComponent (88 bytes): BossBattle +4, Phase +0xC, StaticData +0x18,
@@ -64,7 +62,7 @@ namespace CrucibleUnlock
         private static volatile bool _enabled;
         // Game scope: written only by PrepareGame (InitializeContentSystem.OnInit).
         private static volatile bool _routeActive;
-        private static IntPtr _createMethod, _setActiveMethod;
+        private static IntPtr _createMethod;
         private static int _healthIndex = -1, _pawnIndex = -1, _controllerIndex = -1;
         // Components are read only through ComponentTypeId index + Frame.GetPointer. Managed generic
         // instantiations over native component structs (TryGet<T>, EntityRefExtensions.Get<T>) are not
@@ -116,19 +114,11 @@ namespace CrucibleUnlock
             _createMethod = (IntPtr)field.GetValue(null);
             if (_createMethod == IntPtr.Zero) throw new InvalidOperationException("CreateAiCoordinator native method unavailable.");
 
-            IntPtr klass = Il2CppClassPointerStore<AiCoordinatorSystem>.NativeClassPtr;
-            if (klass == IntPtr.Zero) throw new InvalidOperationException("AiCoordinatorSystem native class unavailable.");
-            IntPtr setActive = IL2CPP.GetIl2CppMethodByToken(klass, SetActiveToken);
-            string setActiveName = setActive == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(IL2CPP.il2cpp_method_get_name(setActive));
-            if (setActiveName == null || setActiveName.IndexOf("g__SetActive", StringComparison.Ordinal) < 0 ||
-                IL2CPP.il2cpp_method_get_param_count(setActive) != 3)
-                throw new InvalidOperationException("Keepers SetActive native method differs from the verified build: " + (setActiveName ?? "null"));
-            _setActiveMethod = setActive;
-
             _healthIndex = -1; // resolved per game in PrepareGame, once the simulation's component table exists
             if (!WarrickCoordinatorLookup.Ready) throw new InvalidOperationException("Coordinator lookup is not initialized.");
 
-            foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(ReportDiagnostics),
+            foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(HandlePhaseTwoWake),
+                nameof(WakePair), nameof(WakeOne), nameof(SetActive), nameof(ReportDiagnostics),
                 nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
                 nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer), nameof(HandleBeforeSpawn),
                 nameof(HandleAfterSpawn), nameof(HandleBeforeRuleUpdate) })
@@ -475,22 +465,46 @@ namespace CrucibleUnlock
         // ---- coordinator guard: one call of native UpdateKeepers ----
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static unsafe bool BeforeUpdateKeepers(Frame __0, AiCoordinatorComponent* __1)
+        private static unsafe bool BeforeUpdateKeepers(Frame __0, AiCoordinatorComponent* __1, out int __state)
         {
+            __state = -1;
             if (!_enabled || __0 == null || __1 == null) return true;
             if (*(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return true; // not ours
+            __state = *(int*)((byte*)__1 + OffsetPhase);
             __1->ZoneGuid = FourthKeepersPolicy.TargetingZoneGuid; // native target selection reads it
             return GuardUpdateKeepers(__0, __1);
         }
 
         // Back to the private zone before UpdateBossBattle re-reads it: no zone-0 culling, targeting or
         // inactivity pass for this coordinator (see FourthKeepersPolicy.CoordinatorZoneGuid).
+        // When native UpdateKeepers just woke the pair (phase 1 -> 2), also re-enable their fight state
+        // through BossBattleDirector.SetAvailableForFightStateOnEnemy so child DamageReceiver colliders
+        // disabled during phase-1 unculling are turned back on.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static unsafe void AfterUpdateKeepers(Frame __0, AiCoordinatorComponent* __1)
+        private static unsafe void AfterUpdateKeepers(Frame __0, AiCoordinatorComponent* __1, int __state)
         {
             if (!_enabled || __1 == null) return;
-            if (*(long*)((byte*)__1 + OffsetStaticData) == FourthKeepersPolicy.CoordinatorGuid)
-                __1->ZoneGuid = FourthKeepersPolicy.CoordinatorZoneGuid;
+            if (*(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return;
+            __1->ZoneGuid = FourthKeepersPolicy.CoordinatorZoneGuid;
+            if (__0 != null && FourthKeepersPolicy.ShouldEnablePairFightState(__state, *(int*)((byte*)__1 + OffsetPhase)))
+                HandlePhaseTwoWake(__0, __1);
+        }
+
+        private static unsafe void HandlePhaseTwoWake(Frame frame, AiCoordinatorComponent* coordinator)
+        {
+            try
+            {
+                byte* component = (byte*)coordinator;
+                EntityRef owner = *(EntityRef*)(component + OffsetOwner);
+                EntityRef* agents = (EntityRef*)(component + OffsetAgents);
+                WakePair(frame, agents[1], agents[2]);
+                Report(ref _guardLogs, frame, "PHASE 2 FIGHT-STATE ENABLED: ss2=" + agents[1].Raw +
+                    " gs=" + agents[2].Raw + "; coordinator=" + owner.Raw);
+            }
+            catch (Exception error)
+            {
+                Report(ref _errorLogs, frame, "ERROR phase-2 wake: " + error.Message);
+            }
         }
 
 
@@ -626,17 +640,8 @@ namespace CrucibleUnlock
         private static unsafe bool HealthIsAlive(byte* health) =>
             *(uint*)(health + OffsetHealthFlag) > 0 || *(long*)(health + OffsetHealthAmount) > 0;
 
-        private static unsafe void SetActive(Frame frame, EntityRef keeper, bool active)
-        {
-            byte flag = active ? (byte)1 : (byte)0;
-            void** args = stackalloc void*[3];
-            args[0] = (void*)IL2CPP.Il2CppObjectBaseToPtrNotNull(frame);
-            args[1] = &keeper;
-            args[2] = &flag;
-            IntPtr exception = IntPtr.Zero;
-            IL2CPP.il2cpp_runtime_invoke(_setActiveMethod, IntPtr.Zero, args, ref exception);
-            Il2CppException.RaiseExceptionIfNecessary(exception);
-        }
+        private static void SetActive(Frame frame, EntityRef keeper, bool active) =>
+            BossBattleDirector.SetAvailableForFightStateOnEnemy(frame, keeper, active);
 
         private static unsafe void ReportDiagnostics(Frame frame, AiCoordinatorComponent* coordinator, EntityRef owner,
             int phase, EntityRef* agents)
