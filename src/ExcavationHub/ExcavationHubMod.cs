@@ -61,6 +61,7 @@ namespace ExcavationHub
         private static int _eofFirstHit;
         private static int _inputBlockFirstHit;
         private static int _errors;
+        private static bool _loggedFirstCapture;
 
         // Cursor stack
         private static bool _cursorSaved;
@@ -158,6 +159,7 @@ namespace ExcavationHub
         public override void OnDeinitializeMelon()
         {
             _hubUiFailed = false;
+            _loggedFirstCapture = false;
             ForceHubClosedAndRestoreInput();
             DestroyHubCanvasUi();
             ImguiCaptureBridge.Uninstall();
@@ -194,6 +196,21 @@ namespace ExcavationHub
 
             try
             {
+                if (_hubOpen)
+                {
+                    DockedModuleEntry active = ResolveCurrentlySelectedDockedModule();
+                    if (active != null && active.HasDrawContent)
+                    {
+                        bool ok = ImguiCaptureBridge.CaptureDraw(Registry, active, 860f);
+                        if (!_loggedFirstCapture && ok && ImguiCaptureBridge.LatestTree?.Root != null &&
+                            ImguiCaptureBridge.LatestTree.Root.Children.Count > 0)
+                        {
+                            _loggedFirstCapture = true;
+                            Write("first OnUpdate module capture ready: tab=" + active.TabId +
+                                  " topNodes=" + ImguiCaptureBridge.LatestTree.Root.Children.Count);
+                        }
+                    }
+                }
                 SyncHubCanvasUi();
             }
             catch (Exception e)
@@ -206,23 +223,7 @@ namespace ExcavationHub
 
         public override void OnGUI()
         {
-            if (!_enabled || _hubUiFailed || !_hubOpen) return;
-            try
-            {
-                Event ev = Event.current;
-                if (ev == null || ev.type != EventType.Repaint) return;
-
-                DockedModuleEntry active = ResolveCurrentlySelectedDockedModule();
-                if (active == null || !active.HasDrawContent) return;
-
-                HubTheme.EnsureReady(Write);
-                HubTheme.ApplySkinForDockedContent();
-                ImguiCaptureBridge.CaptureDraw(Registry, active, 860f);
-            }
-            catch (Exception e)
-            {
-                RecordError("OnGUI", e);
-            }
+            // Unity 6000 + MelonLoader 0.7.3 does not fire OnGUI(); docked capture runs in OnUpdate().
         }
 
         // ---- Hook Installation ------------------------------------------------------------------

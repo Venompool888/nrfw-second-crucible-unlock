@@ -68,6 +68,8 @@ namespace ExcavationHub
         private static Color _currentColor = Color.white;
         private static Color _currentBgColor = Color.white;
         private static Color _currentContentColor = Color.white;
+        private static bool _currentEnabled = true;
+        private static GUISkin _captureSkin;
 
         private static readonly Dictionary<IntPtr, (int Kind, float Value)> OptionHints = new Dictionary<IntPtr, (int, float)>();
 
@@ -126,9 +128,15 @@ namespace ExcavationHub
                 PatchPrefix(harmony, typeof(GUI), "set_color", new[] { typeof(Color) }, nameof(BeforeSetColor));
                 PatchPrefix(harmony, typeof(GUI), "set_backgroundColor", new[] { typeof(Color) }, nameof(BeforeSetBgColor));
                 PatchPrefix(harmony, typeof(GUI), "set_contentColor", new[] { typeof(Color) }, nameof(BeforeSetContentColor));
+                PatchPrefix(harmony, typeof(GUI), "get_backgroundColor", Type.EmptyTypes, nameof(BeforeGetBgColor));
+                PatchPrefix(harmony, typeof(GUI), "get_contentColor", Type.EmptyTypes, nameof(BeforeGetContentColor));
+                PatchPrefix(harmony, typeof(GUI), "get_enabled", Type.EmptyTypes, nameof(BeforeGetEnabled));
+                PatchPrefix(harmony, typeof(GUI), "set_enabled", new[] { typeof(bool) }, nameof(BeforeSetEnabled));
+                PatchPrefix(harmony, typeof(GUI), "get_skin", Type.EmptyTypes, nameof(BeforeGetSkin));
+                PatchPrefix(harmony, typeof(GUIUtility), "CheckOnGUI", Type.EmptyTypes, nameof(BeforeCheckOnGUI));
 
                 _harmony = harmony;
-                log?.Invoke("IMGUI->uGUI capture bridge installed (19 icf-unique GUILayout/GUI hooks)");
+                log?.Invoke("IMGUI->uGUI capture bridge installed (25 icf-unique GUILayout/GUI/GUIUtility hooks)");
             }
             catch (Exception ex)
             {
@@ -141,8 +149,14 @@ namespace ExcavationHub
         internal static void Uninstall()
         {
             _capturing = false;
+            _currentEnabled = true;
             ClearPendingInteractions("");
             LatestTree = null;
+            if (_captureSkin != null)
+            {
+                try { UnityEngine.Object.Destroy(_captureSkin); } catch { }
+                _captureSkin = null;
+            }
             if (_harmony != null)
             {
                 try { _harmony.UnpatchSelf(); } catch { }
@@ -187,6 +201,7 @@ namespace ExcavationHub
             _currentColor = Color.white;
             _currentBgColor = Color.white;
             _currentContentColor = Color.white;
+            _currentEnabled = true;
             OptionHints.Clear();
 
             bool ok;
@@ -515,6 +530,62 @@ namespace ExcavationHub
             if (!_capturing) return true;
             _currentContentColor = __0;
             return false;
+        }
+
+        private static bool BeforeGetBgColor(ref Color __result)
+        {
+            if (!_capturing) return true;
+            __result = _currentBgColor;
+            return false;
+        }
+
+        private static bool BeforeGetContentColor(ref Color __result)
+        {
+            if (!_capturing) return true;
+            __result = _currentContentColor;
+            return false;
+        }
+
+        private static bool BeforeGetEnabled(ref bool __result)
+        {
+            if (!_capturing) return true;
+            __result = _currentEnabled;
+            return false;
+        }
+
+        private static bool BeforeSetEnabled(bool __0)
+        {
+            if (!_capturing) return true;
+            _currentEnabled = __0;
+            return false;
+        }
+
+        private static bool BeforeCheckOnGUI() => !_capturing;
+
+        private static bool BeforeGetSkin(ref GUISkin __result)
+        {
+            if (!_capturing) return true;
+            __result = EnsureCaptureSkin();
+            return false;
+        }
+
+        private static GUISkin EnsureCaptureSkin()
+        {
+            if (_captureSkin != null) return _captureSkin;
+            var skin = ScriptableObject.CreateInstance<GUISkin>();
+            skin.hideFlags = HideFlags.HideAndDontSave;
+            if (skin.box == null) skin.box = new GUIStyle();
+            if (skin.label == null) skin.label = new GUIStyle();
+            if (skin.textField == null) skin.textField = new GUIStyle();
+            if (skin.button == null) skin.button = new GUIStyle();
+            if (skin.toggle == null) skin.toggle = new GUIStyle();
+            if (skin.horizontalSlider == null) skin.horizontalSlider = new GUIStyle();
+            if (skin.horizontalSliderThumb == null) skin.horizontalSliderThumb = new GUIStyle();
+            if (skin.horizontalScrollbar == null) skin.horizontalScrollbar = new GUIStyle();
+            if (skin.verticalScrollbar == null) skin.verticalScrollbar = new GUIStyle();
+            if (skin.scrollView == null) skin.scrollView = new GUIStyle();
+            _captureSkin = skin;
+            return _captureSkin;
         }
     }
 }
