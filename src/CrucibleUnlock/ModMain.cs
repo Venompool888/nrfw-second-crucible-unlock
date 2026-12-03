@@ -130,7 +130,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("guard_broken_warrick_music = True（内置）");
             LoggerInstance.Msg("trace_boss_motion = False（内置）");
             LoggerInstance.Msg("third_trial = True（内置；7房双怪搭配，14种恢复敌人；沿用正式版固定修复）");
-            LoggerInstance.Msg("fourth_trial = True（直通背誓人 BossRush 测试入口，T-027）；broken_vow_complete = True");
+            LoggerInstance.Msg("fourth_trial = True（背誓人 BossRush，T-027；离线世界第 1 层加守誓者三人议会，T-089）；broken_vow_complete = True");
             LoggerInstance.Msg("third/fourth online = 按当前帧内容判定就绪（T-043）；联机时所有玩家须装同版本 Crucible Unlock 与 Necromancy");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
@@ -203,6 +203,18 @@ namespace CrucibleUnlock
                     FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
                         message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                     FourthTrialRuntime.Install();
+                    // T-089: the Keepers floor is optional. Its failure leaves the classic one-floor route.
+                    try
+                    {
+                        FourthKeepersRuntime.Install();
+                        FourthTrialRuntime.KeepersRouteProbe = FourthKeepersRuntime.PrepareGame;
+                    }
+                    catch (Exception keepersError)
+                    {
+                        FourthTrialRuntime.KeepersRouteProbe = null;
+                        FourthKeepersRuntime.StopWithoutNativeReads();
+                        LoggerInstance.Error("[fourth-keepers] installation failed; fourth trial keeps the Broken Vow only route: " + keepersError);
+                    }
                 }
                 catch (Exception fourthError)
                 {
