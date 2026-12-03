@@ -43,6 +43,10 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "RuntimeActivityId", "InternalId", "System.Int64", 0x00),
     (ItemRef, "Id", Guid, 0x00),
     (Q + "AssetRefWeaponStaticData", "Id", Guid, 0x00),
+    (Q + "AssetRefWeaponColliderID", "Id", Guid, 0x00),
+    (Q + "AttackSections", "ActiveStartTime", FP, 0x00),
+    (Q + "AttackSections", "RecoveryStartTime", FP, 0x08),
+    (Q + "DamageBalanceData", "DamagePercentageModifier", FP, 0x08),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -59,6 +63,12 @@ var checkedEnums = new (string Type, string Member, int Value)[]
     (Q + "EnchantableItemType", "Gloves", 64),
     (Q + "EnchantableItemType", "Ring", 128),
     (Q + "EnchantableItemType", "Shield", 256),
+    (Q + "QuantumActionSectionId", "InterruptibleByAll", 2),
+    (Q + "QuantumActionSectionId", "InterruptibleByAction", 4),
+    (Q + "QuantumActionSectionId", "InterruptibleByNextAttack", 6),
+    (Q + "QuantumActionSectionId", "AllowActionQueueing", 10),
+    (Q + "ActionType", "Everything", -1),
+    (Q + "CharacterBoneId", "LeftHandWeaponSocket", 1003),
     ("Il2Cpp.ResourceType", "Focus", 3),
     ("Il2Cpp.CostMode", "Flat", 0),
 };
@@ -196,6 +206,49 @@ RequireCall("Il2CppMoon.Forsaken.RuneScreen", "get_InspectingUtility", "System.B
 RequireCall("Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", "get___4__this", "Il2CppMoon.Forsaken.RuneScreen", false);
 RequireCall("Il2CppMoon.Forsaken.InventoryHelper", "get_s_hierarchicalItemTypeMap", Collections + "Dictionary`2<" + ItemRef + ",System.Int32>", true);
 RequireCall("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true);
+RequireCall(Q + "ActionData", "get_TimelineData", Q + "TimelineActionData", false);
+RequireCall(Q + "ActionData", "get_Segments", Collections + "List`1<" + Q + "Timeline.ActionSegment>", false);
+RequireCall(Q + "ActionData", "get_Animations", Collections + "List`1<" + Q + "Timeline.ActionAnimation>", false);
+RequireCall(Q + "Timeline.ActionSegment", "set_FrameCount", "Void", false, "System.Int32");
+RequireCall(Q + "Timeline.ActionSegment", "set_RetimingFrames", "Void", false, "System.Int32");
+RequireCall(Q + "Timeline.ActionSegment", "set_DurationTime", "Void", false, FP);
+RequireCall(Q + "Timeline.ActionAnimation", "set_FrameCount", "Void", false, "System.Int32");
+RequireCall(Q + "TimelineActionData", "set_Duration", "Void", false, FP);
+RequireCall(Q + "TimelineActionData", "get_StateInfos", Arrays + "Il2CppReferenceArray`1<" + Q + "ActionStateInfo>", false);
+RequireCall(Q + "TimelineActionData", "set_AttackSections", "Void", false, Q + "AttackSections");
+RequireCall(Q + "TimelineActionData", "get_Sections", Collections + "List`1<" + Q + "ActionSection2>", false);
+RequireCall(Q + "TimelineActionData", "get_RmCurve", Q + "RootMotionCurve", false);
+RequireCall(Q + "TimelineActionData", "get_WeaponColliders", Collections + "List`1<" + Q + "QuantumWeaponCollider>", false);
+RequireCall(Q + "ActionStateInfo", "set_End", "Void", false, FP);
+RequireCall(Q + "ActionSection2", ".ctor", "Void", false);
+RequireCall(Q + "ActionSection2", "set_Id", "Void", false, Q + "QuantumActionSectionId");
+RequireCall(Q + "ActionSection2", "set_Start", "Void", false, FP);
+RequireCall(Q + "ActionSection2", "set_End", "Void", false, FP);
+RequireCall(Q + "ActionSection2", "set_WindowsStartTime", "Void", false, FP);
+RequireCall(Q + "ActionSection2", "set_WindowEndTime", "Void", false, FP);
+RequireCall(Q + "ActionSection2", "set_Mask", "Void", false, Q + "ActionType");
+RequireCall(Q + "QuantumAnimationData", "get_RootMotion", Q + "RootMotionCurve", false);
+RequireCall(Q + "QuantumAnimationData", "GetBoneInfo", "System.Boolean", false, Q + "CharacterBoneId", Q + "QuantumAnimationData+BoneInfo&");
+RequireCall(Q + "QuantumAnimationData+BoneInfo", "get_Positions", Q + "FPVector3Curve", false);
+RequireCall(Q + "QuantumAnimationData+BoneInfo", "get_Rotations", Q + "FPQuaternionCurve", false);
+RequireCall(Q + "QuantumWeaponCollider", ".ctor", "Void", false);
+RequireCall(Q + "QuantumWeaponCollider", "set_BoneId", "Void", false, Q + "CharacterBoneId");
+RequireCall(Q + "QuantumWeaponCollider", "set_ColliderIdRef", "Void", false, Q + "AssetRefWeaponColliderID");
+RequireCall(Q + "QuantumWeaponCollider", "set_StartTime", "Void", false, FP);
+RequireCall(Q + "QuantumWeaponCollider", "set_EndTime", "Void", false, FP);
+RequireCall(Q + "QuantumWeaponCollider", "set_WindowsStartTime", "Void", false, FP);
+RequireCall(Q + "QuantumWeaponCollider", "set_WindowEndTime", "Void", false, FP);
+RequireCall(Q + "QuantumWeaponCollider", "set_SubDamageId", "Void", false, "System.Int32");
+RequireCall(Q + "QuantumWeaponCollider", "set_UseAlternateStrikeData", "Void", false, "System.Boolean");
+RequireCall(Q + "QuantumWeaponCollider", "set_IsProjectile", "Void", false, "System.Boolean");
+RequireCall(Q + "QuantumWeaponCollider", "set_IsOptional", "Void", false, "System.Boolean");
+RequireCall(Q + "QuantumWeaponCollider", "set_PositionCurve", "Void", false, Q + "FPVector3Curve");
+RequireCall(Q + "QuantumWeaponCollider", "set_RotationCurve", "Void", false, Q + "FPQuaternionCurve");
+RequireCall(Q + "QuantumWeaponCollider", "set_DirectionCurve", "Void", false, Q + "FPVector3Curve");
+RequireCall(Q + "QuantumWeaponCollider", "set_StrikeData", "Void", false, Q + "DamageBalanceData");
+RequireCall(Q + "FPVector3Curve", ".ctor", "Void", false);
+RequireCall(Q + "FPQuaternionCurve", ".ctor", "Void", false);
+RequireCall(Q + "DamageBalanceData", ".ctor", "Void", false);
 
 // 5. Audit compiled plugin PE metadata (read-only)
 Check(File.Exists(pluginDll), "built plugin DLL exists: " + Path.GetFileName(pluginDll));
