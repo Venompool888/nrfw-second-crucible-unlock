@@ -1,7 +1,7 @@
 # T-075: branch tree, ticket board and dependency checks, read only from local git.
 # Pure git reads: no network, no game files, no hashing. Every function takes the repository explicitly.
 
-$NrfwTreeTicketPattern = 'T-\d{3}(?!\d)'
+$NrfwTreeTicketPattern = 'T-\d{3,}(?!\d)'
 $script:NrfwEncodingWarned = $false
 $script:NrfwBranchLineCache = @{}
 
@@ -61,7 +61,7 @@ function Get-NrfwBuildKind([string]$Line, [string]$Ref, [string]$Action) {
     if (-not $Ref) { return 'other' }
     if ($Ref -ceq (Get-NrfwTrunkName $Line)) { return 'trunk' }
     if ($Ref -cmatch '^combo/') { return 'combo' }
-    if ($Ref -cmatch '^[tx]/T-\d{3}') { return 'ticket' }
+    if ($Ref -cmatch '^[tx]/T-\d{3,}') { return 'ticket' }
     'other'
 }
 
@@ -83,7 +83,7 @@ function ConvertFrom-NrfwBoard([string[]]$Lines) {
     foreach ($line in $Lines) {
         if ($line -match '^##\s+(?<name>[^（(]+)') { $section = $Matches.name.Trim(); continue }
         if (-not $section) { continue }
-        if ($line -match '^\|\s*\[(?<id>T-\d{3})\]') {
+        if ($line -match '^\|\s*\[(?<id>T-\d{3,})\]') {
             $id = $Matches.id
             $category = Get-NrfwBoardCategory $section
             # A ticket listed twice (a leftover row) takes its most advanced section.
@@ -349,7 +349,7 @@ function Get-NrfwBranchRefs([string]$Repo) {
         $ref = $parts[0]
         $name = if ($ref -like 'refs/heads/*') { $ref.Substring(11) } elseif ($ref -like 'refs/remotes/origin/*') { $ref.Substring(20) } else { continue }
         if ($name -ceq 'HEAD') { continue }
-        if ($name -cnotmatch '^([tx]/T-\d{3}|combo/)') { continue }
+        if ($name -cnotmatch '^([tx]/T-\d{3,}|combo/)') { continue }
         $local = $ref -like 'refs/heads/*'
         if ($branches.Contains($name) -and -not $local) { continue }
         $branches[$name] = @{ name = $name; ref = $ref; commit = $parts[1]; date = $parts[2]; subject = if ($parts.Count -gt 3) { $parts[3] } else { '' }; local = $local }

@@ -1,5 +1,9 @@
 # Version history
 
+## Crucible Unlock 0.11.9 — 2026-12-03
+
+- T-086: The public-line version badge (bottom left) is drawn with a persistent uGUI overlay instead of IMGUI `OnGUI`, which threw `NotSupportedException` on the first frame in this game build and never showed. A failure at any step is logged once (`[version-label] failed step=…`) and the badge is removed instead of retrying every frame. Play-tested 2026-12-03 (`[version-label] shown`, no badge errors).
+
 ## Crucible Unlock 0.11.8 — 2026-12-03
 
 - T-107: Online worlds no longer let local settings or the local wall clock change the deterministic simulation. The boss trace drop amount (`boss_trace_drop_amount`) is applied offline only; online games keep the native amount (`[boss-traces] ONLINE_SKIP`). The reinforced bowgun LB special-combo override only applies offline and only to the locally bound hero; online games keep the native combo list (`[bowgun-lb] ONLINE_SKIP`), so the LB special shot behaves as in the unmodded game online. Offline behaviour is unchanged. Not play-tested yet.

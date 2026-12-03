@@ -40,7 +40,7 @@ Assert-NrfwNoPathLinks $path 'Report path'
 if (-not $Force -and (Test-Path -LiteralPath $path)) { throw "Report already exists: $path (use -Force to replace it)." }
 $compared = @(Compare-NrfwRun $record @{ current = $record.install; line = $record.line } | ForEach-Object { "- $($_.text)" })
 $mode = $record.excavationMode
-$checkTickets = [regex]::Matches($record.playtestTicketCheck, '(?m)^[ \t]+(T-\d{3}) \[(?:INCLUDED|PARTIAL|UNKNOWN)\] docs/tickets/') | ForEach-Object { $_.Groups[1].Value }
+$checkTickets = [regex]::Matches($record.playtestTicketCheck, '(?m)^[ \t]+(T-\d{3,}) \[(?:INCLUDED|PARTIAL|UNKNOWN)\] docs/tickets/') | ForEach-Object { $_.Groups[1].Value }
 $tickets = @($record.install.tickets + $checkTickets | Where-Object { $_ } | Sort-Object -Unique)
 $rows = if ($tickets.Count) { $tickets | ForEach-Object { "| $_ |  |  |  |" } } else { '|  |  |  |  |' }
 $unity = $record.unity
@@ -90,6 +90,7 @@ $fence
 
 - 退出类型：$($exit.type ?? '未知')
 - 归档日志：$($unity.archivePath ?? $unity.status ?? '旧队列未记录')
+- 已知无害的合成资产视图加载失败：$($stats.knownSyntheticViewLoadFailures ?? '未统计')（单独计数）
 - E/X 峰值：$($stats.peakPerSecond ?? '未知') 行/秒；最长连续出现 E/X：$($stats.longestRunSeconds ?? '未知') 秒
 - 看门狗终止行（UTC）：$(if ($stats.watchdogUtc) { Format-UtcStamp $stats.watchdogUtc } else { '未记录' })
 - 正常退出标记：$(if ($stats.shutdownUtc) { "Unity Shutdown @ $(Format-UtcStamp $stats.shutdownUtc)" } elseif ($exit.loaderQuit) { 'MelonLoader application quit' } else { '未记录' })
