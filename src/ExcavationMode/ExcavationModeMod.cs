@@ -256,6 +256,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     public override void OnDeinitializeMelon()
     {
+        RevokePermission();
         _overlayInitFailed = false;
         DestroyOverlayUi();
     }
@@ -287,8 +288,6 @@ public sealed partial class ExcavationModeMod : MelonMod
     }
 
     private static void RevokePermission() => ExcavationModeGate.PublishPermission(null, null, null, IntPtr.Zero, IntPtr.Zero);
-
-    public override void OnDeinitializeMelon() => RevokePermission();
 
     private void Publish(string state, string reason)
     {
