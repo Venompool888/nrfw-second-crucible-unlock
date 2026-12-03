@@ -18,7 +18,7 @@ internal static class FourthKeepersPolicyTests
         Check(IsPrivateGuid(CoordinatorGuid) && (unchecked((ulong)CoordinatorGuid) >> 62) == 3UL, "coordinator GUID has private high bits");
         Check(CoordinatorGuid != FourthTrialPolicy.PrivatePlaylistGuid && CoordinatorGuid != ThirdTrialPolicy.PlaylistGuid,
             "coordinator GUID does not collide with either private playlist");
-        Check(CoordinatorZoneGuid == 0, "zone 0: native SelectRandomTarget only picks players of the coordinator's zone");
+        Check(CoordinatorZoneGuid != 0 && TargetingZoneGuid == 0, "private zone outside UpdateKeepers (no zone-0 culling/inactivity pass), zone 0 inside it (native target selection)");
 
         const long secondRaw = 1L << 16;
         Check(BlinkDuration == 53885 && TeleportStart == 26214 && TeleportEnd == 29491 && SectionStart == 27525 &&
