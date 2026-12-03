@@ -7,6 +7,7 @@ using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
+using Nrfw;
 
 namespace NRFWWeapons
 {
@@ -24,7 +25,7 @@ namespace NRFWWeapons
             internal int HeroFrames;
             internal bool ReadLogged;
             internal bool ViewContextWaitLogged;
-            internal bool CoopSkipLogged;
+            internal bool CoopSkipLogged, StockWritten;
         }
 
         private sealed class RegisteredWeapon
@@ -41,6 +42,7 @@ namespace NRFWWeapons
 
         private static void ResetSession()
         {
+            Nrfw.FrameWriteGate.RetireStock(Write);
             _session = null;
             InitializedStorages.Clear();
             _readWithoutSessionLogs = 0;
@@ -61,6 +63,15 @@ namespace NRFWWeapons
                 var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("frame ResourceManager missing");
                 if (!InitializedStorages.Add(storage.Pointer)) return;
 
+                // T-074: when the game's own InitializeContentSystem.Initialize failed, no armaments or item rows exist.
+                // Registering weapons or stocking vendors on that frame only adds noise and half-built state.
+                string upstream = ContentInitProblem(__0, storage);
+                if (upstream != null)
+                {
+                    Write("content init FAILED upstream; skipping postfix (" + upstream + ")");
+                    return;
+                }
+
                 EnsureBalanceConfigWeaponTypes(__0);
                 if (_crossbowBowRunes) EnsureCrossbowRuneCompatibility(__0, storage);
 
@@ -79,8 +90,7 @@ namespace NRFWWeapons
                 }
 
                 _session = session;
-                if (_stockFillmore)
-                    StockFillmoreTables(__0, session, IsOfflineFrame(__0));
+                // Stock is deferred until the mode confirms this world's verified storage.
                 Write("content init done: registered=" + session.Weapons.Count + "/" + _activeSpecs.Length +
                       " offline=" + IsOfflineFrame(__0));
             }
@@ -159,9 +169,7 @@ namespace NRFWWeapons
             cloned.RequiredLearnedRecipe = default;
             ApplyWeaponStatScaling(cloned, spec);
 
-            f.AddAsset(cloned, itemGuid);
-            if (f.DynamicAssetDB.FindAsset(itemGuid)?.Pointer != cloned.Pointer || cloned.Guid.Value != itemGuid.Value)
-                throw new InvalidOperationException("WeaponStaticData AddAsset readback failed");
+            using var publication = new ArmamentPublication(Write);
 
             // Prepare native or customized ArmamentActionSelectionData.
             ArmamentActionSelectionData customSelection = null;
@@ -174,9 +182,9 @@ namespace NRFWWeapons
                     ?? throw new InvalidOperationException("base ActionSelectionData missing: " + spec.BaseActionSelectionGuid);
                 customSelection = CloneAsset(f, baseSelection, "NRFW/Weapons/" + spec.Key + "/Actions");
                 ApplyActionOverrides(f, customSelection, spec);
-                f.AddAsset(customSelection, selectionGuid);
-                if (f.DynamicAssetDB.FindAsset(selectionGuid)?.Pointer != customSelection.Pointer)
-                    throw new InvalidOperationException("ActionSelectionData AddAsset readback failed");
+                // T-074: a clone with a bad slot must never enter DynamicAssetDB.
+                SelectionMapWriter.Validate(customSelection.SelectionData, spec.Key + ".actions");
+                publication.Publish(f, customSelection, selectionGuid);
             }
             else
             {
@@ -184,36 +192,10 @@ namespace NRFWWeapons
                     throw new InvalidOperationException("native ActionSelectionData missing: " + spec.BaseActionSelectionGuid);
             }
 
-            // Register the 5 item storage records.
-            var oldItem = new AssetRefHeroItemData { Id = itemGuid };
-            var weaponData = new WeaponData { Guid = itemGuid, Class = (WeaponClass)spec.WeaponClass };
-            var equipData = new EquipmentData { Guid = itemGuid, EquipType = origEquip.EquipType };
-            var itemData = new ItemData { Guid = itemDataGuid, OldItemData = oldItem };
-            var commodity = CloneCommodityData(itemGuid, origCommodity, spec.BaseItemValue);
-            var attachments = new ItemAttachments { Guid = itemGuid, OldItemId = oldItem };
+            publication.Publish(f, cloned, itemGuid);
 
-            attachments.WeaponData = storage.Add(weaponData);
-            if (storage.Resolve(new WeaponDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != weaponData.Pointer)
-                throw new InvalidOperationException("WeaponData Add readback failed");
-
-            attachments.EquipmentData = storage.Add(equipData);
-            if (storage.Resolve(new EquipmentDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != equipData.Pointer)
-                throw new InvalidOperationException("EquipmentData Add readback failed");
-
-            attachments.ItemData = storage.Add(itemData);
-            if (storage.Resolve(new ItemDataId { InternalId = itemDataGuid.Value }).Get(f)?.Pointer != itemData.Pointer)
-                throw new InvalidOperationException("ItemData Add readback failed");
-
-            attachments.CommodityData = storage.Add(commodity);
-            if (storage.Resolve(new CommodityDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != commodity.Pointer)
-                throw new InvalidOperationException("CommodityData Add readback failed");
-
-            var attached = storage.Add(attachments).Get(f);
-            if (attached?.Pointer != attachments.Pointer ||
-                storage.Resolve(new ItemAttachmentsId { InternalId = itemGuid.Value }).Get(f)?.Pointer != attachments.Pointer)
-                throw new InvalidOperationException("ItemAttachments Add readback failed");
-
-            // Construct and register the weapon's RuntimeArmament linked to our ActionSelection and template's WeaponCollider + Parent filter.
+            // Construct and verify the weapon's RuntimeArmament (our ActionSelection, the template's WeaponCollider + Parent filter)
+            // BEFORE any storage row is added (T-074): if the armament cannot be built, no half-registered item rows remain.
             var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
             weaponsList.Add(new AssetRefWeaponStaticData { Id = itemGuid });
             var serializedPtr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<SerializedArmament>.NativeClassPtr);
@@ -239,6 +221,42 @@ namespace NRFWWeapons
             if (normalCombo == null || normalCombo.Length == 0)
                 throw new InvalidOperationException("RuntimeArmament NormalCombos resolved empty");
 
+            // Register the 5 item storage records.
+            var oldItem = new AssetRefHeroItemData { Id = itemGuid };
+            var weaponData = new WeaponData { Guid = itemGuid, Class = (WeaponClass)spec.WeaponClass };
+            var equipData = new EquipmentData { Guid = itemGuid, EquipType = origEquip.EquipType };
+            var itemData = new ItemData { Guid = itemDataGuid, OldItemData = oldItem };
+            var commodity = CloneCommodityData(itemGuid, origCommodity, spec.BaseItemValue);
+            var attachments = new ItemAttachments { Guid = itemGuid, OldItemId = oldItem };
+
+            publication.BeforeRow(storage.m_storageWeaponData, itemGuid.Value, weaponData);
+            attachments.WeaponData = storage.Add(weaponData);
+            if (storage.Resolve(new WeaponDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != weaponData.Pointer)
+                throw new InvalidOperationException("WeaponData Add readback failed");
+
+            publication.BeforeRow(storage.m_storageEquipmentData, itemGuid.Value, equipData);
+            attachments.EquipmentData = storage.Add(equipData);
+            if (storage.Resolve(new EquipmentDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != equipData.Pointer)
+                throw new InvalidOperationException("EquipmentData Add readback failed");
+
+            publication.BeforeRow(storage.m_storageItemData, itemDataGuid.Value, itemData);
+            attachments.ItemData = storage.Add(itemData);
+            if (storage.Resolve(new ItemDataId { InternalId = itemDataGuid.Value }).Get(f)?.Pointer != itemData.Pointer)
+                throw new InvalidOperationException("ItemData Add readback failed");
+
+            publication.BeforeRow(storage.m_storageCommodityData, itemGuid.Value, commodity);
+            attachments.CommodityData = storage.Add(commodity);
+            if (storage.Resolve(new CommodityDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != commodity.Pointer)
+                throw new InvalidOperationException("CommodityData Add readback failed");
+
+            publication.BeforeRow(storage.m_storageItemAttachments, itemGuid.Value, attachments);
+            var attached = storage.Add(attachments).Get(f);
+            if (attached?.Pointer != attachments.Pointer ||
+                storage.Resolve(new ItemAttachmentsId { InternalId = itemGuid.Value }).Get(f)?.Pointer != attachments.Pointer)
+                throw new InvalidOperationException("ItemAttachments Add readback failed");
+
+            // Register the verified RuntimeArmament.
+            publication.BeforeRow(storage.m_storageRuntimeArmament, armGuid.Value, armament);
             var armRef = storage.Add(armament);
             if (storage.Resolve(new RuntimeArmamentId { InternalId = armGuid.Value }).Get(f)?.Pointer != armament.Pointer ||
                 armRef.Get(f)?.Pointer != armament.Pointer)
@@ -247,6 +265,13 @@ namespace NRFWWeapons
             var grown = new Il2CppReferenceArray<RuntimeArmament>(existingArmaments.Length + 1);
             for (int idx = 0; idx < existingArmaments.Length; ++idx) grown[idx] = existingArmaments[idx];
             grown[existingArmaments.Length] = armament;
+            bool rebuild = armamentSystem.m_weaponToArmamentRef?.Count > 0;
+            publication.Undo(() =>
+            {
+                if (armamentSystem.Armaments?.Pointer != grown.Pointer) return;
+                armamentSystem.Armaments = existingArmaments;
+                if (rebuild) armamentSystem.RebuildWeaponToArmamentLookup(f);
+            });
             armamentSystem.Armaments = grown;
 
             if (armamentSystem.m_weaponToArmamentRef?.Count > 0)
@@ -257,6 +282,7 @@ namespace NRFWWeapons
                     throw new InvalidOperationException("TryGetArmamentRef readback failed");
             }
 
+            publication.Commit();
             Write("weapon " + spec.Key + " SIM READY I=" + HexId(spec.ItemGuid) + " arm=" + HexId(spec.ArmamentGuid) +
                   " class=" + spec.WeaponClass + " wtype=" + spec.WeaponType + " normalCombo=" + normalCombo.Length);
             return new RegisteredWeapon
@@ -289,11 +315,14 @@ namespace NRFWWeapons
             mods[stat] = entry;
         }
 
+        // T-074: every selection slot write goes through SelectionMapWriter (manual native set_Item + read-back). The generated
+        // EnumMap indexer setter must never be used for this map: it stores the boxed object's class pointer in the slot.
         private static void ApplyActionOverrides(Frame f, ArmamentActionSelectionData selection, CustomWeaponSpec spec)
         {
             var map = selection.SelectionData ?? throw new InvalidOperationException("SelectionData missing on cloned ActionSelection");
             foreach (var ov in spec.ActionOverrides)
             {
+                string label = spec.Key + "." + (ArmamentActionType)ov.ArmamentActionType;
                 var refs = new Il2CppStructArray<AssetRefActionData>(ov.ActionGuids.Length);
                 for (int i = 0; i < ov.ActionGuids.Length; ++i)
                 {
@@ -303,14 +332,26 @@ namespace NRFWWeapons
                     refs[i] = new AssetRefActionData { Id = MakeGuid(actionId) };
                 }
 
-                var entryPtr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<ActionSelectionData2>.NativeClassPtr);
-                if (entryPtr == IntPtr.Zero)
-                    throw new InvalidOperationException("ActionSelectionData2 allocation failed");
-                var entry = new ActionSelectionData2(entryPtr)
-                {
-                    Actions = ActionAndOverride.New(refs),
-                };
-                map[(ArmamentActionType)ov.ArmamentActionType] = entry;
+                var actions = SelectionMapWriter.NewActions(map, refs, ov.ActionGuids.Length, label);
+                SelectionMapWriter.Set(map, (ArmamentActionType)ov.ArmamentActionType, actions, label, ov.ActionGuids.Length);
+            }
+        }
+
+        // Null when the game's own content init produced what the postfix builds on.
+        private static string ContentInitProblem(Frame f, InstanceDataStorageSystem storage)
+        {
+            try
+            {
+                var armaments = f.ArmamentSystem?.Armaments;
+                if (armaments == null || armaments.Length == 0) return "ArmamentSystem.Armaments empty";
+                var attachments = storage.m_storageItemAttachments?.m_lookup;
+                if (attachments == null || !attachments.ContainsKey(WeaponsPolicy.TemplateChippedDaggersGuid))
+                    return "ItemAttachments table has no template row";
+                return null;
+            }
+            catch (Exception e)
+            {
+                return e.GetType().Name + ": " + e.Message;
             }
         }
 
