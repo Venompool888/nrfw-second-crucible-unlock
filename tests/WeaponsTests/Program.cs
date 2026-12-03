@@ -44,7 +44,7 @@ internal static class Program
     private static int Main()
     {
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.0-t123.1", "version follows 0.1.0-t123.1 convention");
+        Check(WeaponsPolicy.Version == "0.1.0-t123.2", "version follows 0.1.0-t123.2 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -113,15 +113,13 @@ internal static class Program
             Check(overrideActionSet.Contains(a), "Crossbow action wired into weapon combos: " + a);
         foreach (long a in new[]
         {
-            WeaponsPolicy.ClonedNunchuckAttackA1, WeaponsPolicy.ClonedNunchuckAttackB1,
-            WeaponsPolicy.ClonedNunchuckRollAttackA, WeaponsPolicy.ClonedNunchuckDoubleStrike,
-            WeaponsPolicy.ClonedNunchuckWhirlwind, WeaponsPolicy.ClonedNunchuckRoll
+            WeaponsPolicy.NunchuckAttackA1, WeaponsPolicy.NunchuckAttackB1,
+            WeaponsPolicy.NunchuckRollAttackA, WeaponsPolicy.NunchuckDoubleStrike,
+            WeaponsPolicy.NunchuckWhirlwind, WeaponsPolicy.NunchuckRoll
         })
         {
-            Check(a < 0, "cloned Nunchaku action GUID uses DynamicExplicit high bits: 0x" + a.ToString("X16"));
-            Check(allCustomGuids.Add(a), "cloned Nunchaku action GUID unique: 0x" + a.ToString("X16"));
-            Check(!necromancyGuids.Contains(a), "cloned Nunchaku action GUID disjoint from Necromancy: 0x" + a.ToString("X16"));
-            Check(overrideActionSet.Contains(a), "cloned Nunchaku action wired into combos: 0x" + a.ToString("X16"));
+            Check(a > 0, "repaired Nunchaku action keeps native positive QDB GUID for ActionView binding: " + a);
+            Check(overrideActionSet.Contains(a), "repaired Nunchaku action wired into combos: " + a);
         }
         Check(WeaponsPolicy.NunchakuColliderGuid < 0 && allCustomGuids.Add(WeaponsPolicy.NunchakuColliderGuid) &&
               !necromancyGuids.Contains(WeaponsPolicy.NunchakuColliderGuid),
@@ -241,6 +239,14 @@ internal static class Program
         Check(WeaponsPolicy.IsNunchakuItemGuid(nunchaku0.ItemGuid), "IsNunchakuItemGuid detects nunchaku_ironwhip");
         Check(!WeaponsPolicy.IsNunchakuItemGuid(WeaponsPolicy.Weapons.Single(w => w.Key == "katana_odachi").ItemGuid),
             "IsNunchakuItemGuid excludes non-nunchaku weapon");
+        Check(WeaponsPolicy.IsNunchakuViewWeapon(WeaponsPolicy.OriginalIronwhipWeaponDataGuid, null),
+            "IsNunchakuViewWeapon matches native ironwhipChains WeaponData GUID");
+        Check(WeaponsPolicy.IsNunchakuViewWeapon(0L, "ironwhipChainsView(Clone)"),
+            "IsNunchakuViewWeapon matches ironwhipChains prefab name fallback");
+        Check(WeaponsPolicy.IsNunchakuViewWeapon(nunchaku0.ItemGuid, ""),
+            "IsNunchakuViewWeapon matches custom nunchaku ItemGuid");
+        Check(!WeaponsPolicy.IsNunchakuViewWeapon(WeaponsPolicy.TemplateChippedDaggersGuid, "chippedDaggersView(Clone)"),
+            "IsNunchakuViewWeapon rejects non-nunchaku prefab");
 
         // 11. Embedded icon resource mapping (distinct icons for Nunchaku & Crossbow)
         var iconNames = new HashSet<string>();

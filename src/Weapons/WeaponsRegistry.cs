@@ -71,7 +71,7 @@ namespace NRFWWeapons
                 if (hasNunchaku)
                 {
                     nunchakuColliderRef = EnsureNunchakuColliderData(__0, session);
-                    EnsureNunchakuActionTimelines(__0, session);
+                    EnsureNunchakuActionTimelines(__0);
                 }
 
                 foreach (var spec in _activeSpecs)
@@ -420,33 +420,20 @@ namespace NRFWWeapons
             return new AssetRefWeaponColliderData { Id = colliderGuid };
         }
 
-        private static void EnsureNunchakuActionTimelines(Frame f, WeaponSession session)
+        private static void EnsureNunchakuActionTimelines(Frame f)
         {
             int patched = 0;
             foreach (var spec in WeaponsPolicy.NunchakuActionTimelines)
             {
-                var targetGuid = MakeGuid(spec.ClonedActionGuid);
-                var existing = f.DynamicAssetDB.FindAsset(targetGuid);
-                if (existing != null)
-                {
-                    session.SupportingAssets[spec.ClonedActionGuid] = existing;
-                    continue;
-                }
-
                 var baseAction = Asset<MeleeAttackData>(f, spec.BaseActionGuid);
                 if (baseAction == null)
                     throw new InvalidOperationException("missing base Nunchaku MeleeAttackData " + spec.BaseActionGuid);
 
-                var cloned = CloneAsset(f, baseAction, "NRFW/Weapons/Actions/" + spec.PathSuffix);
-                PatchMeleeAttackTimeline(cloned, spec);
-                f.AddAsset(cloned, targetGuid);
-                if (f.DynamicAssetDB.FindAsset(targetGuid)?.Pointer != cloned.Pointer)
-                    throw new InvalidOperationException("Nunchaku action AddAsset readback failed: " + spec.PathSuffix);
-                session.SupportingAssets[spec.ClonedActionGuid] = cloned;
+                PatchMeleeAttackTimeline(baseAction, spec);
                 ++patched;
             }
             if (patched > 0)
-                Write("nunchaku action timelines patched=" + patched + "/" + WeaponsPolicy.NunchakuActionTimelines.Length);
+                Write("nunchaku action timelines repaired in-place=" + patched + "/" + WeaponsPolicy.NunchakuActionTimelines.Length);
         }
 
         private static void PatchMeleeAttackTimeline(MeleeAttackData action, CustomActionTimelineSpec spec)
@@ -517,15 +504,13 @@ namespace NRFWWeapons
                 int startFrames = Math.Max(1, (int)Math.Round(spec.ActiveStartSeconds * 60.0));
                 int activeFrames = Math.Max(1, (int)Math.Round((spec.ColliderEndSeconds - spec.ActiveStartSeconds) * 60.0));
                 int recoveryFrames = Math.Max(1, spec.FrameCount - startFrames - activeFrames);
+                // Do not assign seg.DurationTime: native set_DurationTime back-computes and truncates FrameCount.
                 segments[0].FrameCount = startFrames;
                 segments[0].RetimingFrames = 0;
-                segments[0].DurationTime = MakeFp(startFrames / 60.0);
                 segments[1].FrameCount = activeFrames;
                 segments[1].RetimingFrames = 0;
-                segments[1].DurationTime = MakeFp(activeFrames / 60.0);
                 segments[2].FrameCount = recoveryFrames;
                 segments[2].RetimingFrames = 0;
-                segments[2].DurationTime = MakeFp(recoveryFrames / 60.0);
             }
 
             var anims = action.Animations;

@@ -69,7 +69,7 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.0-t123.1";
+        internal const string Version = "0.1.0-t123.2";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -319,10 +319,10 @@ namespace NRFWWeapons
                 CloneActionSelection: true,
                 ActionOverrides: new[]
                 {
-                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { ClonedNunchuckAttackA1, ClonedNunchuckAttackB1, ClonedNunchuckRollAttackA, ClonedNunchuckDoubleStrike }),
-                    new WeaponActionOverride(ActionTypeRunCombos, new[] { ClonedNunchuckRoll }),
-                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { ClonedNunchuckRoll }),
-                    new WeaponActionOverride(ActionTypeRollCombos, new[] { ClonedNunchuckRollAttackA }),
+                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { NunchuckAttackA1, NunchuckAttackB1, NunchuckRollAttackA, NunchuckDoubleStrike }),
+                    new WeaponActionOverride(ActionTypeRunCombos, new[] { NunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { NunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeRollCombos, new[] { NunchuckRollAttackA }),
                 },
                 PrefabGuidHex: "27889b5d7742360438c318910e8d74fa",
                 PrefabGuidData1: 0x3604774227889B5DUL,
@@ -351,10 +351,10 @@ namespace NRFWWeapons
                 CloneActionSelection: true,
                 ActionOverrides: new[]
                 {
-                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { ClonedNunchuckAttackA1, ClonedNunchuckAttackB1, ClonedNunchuckDoubleStrike, ClonedNunchuckWhirlwind }),
-                    new WeaponActionOverride(ActionTypeRunCombos, new[] { ClonedNunchuckRollAttackA }),
-                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { ClonedNunchuckRollAttackA }),
-                    new WeaponActionOverride(ActionTypeRollCombos, new[] { ClonedNunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { NunchuckAttackA1, NunchuckAttackB1, NunchuckDoubleStrike, NunchuckWhirlwind }),
+                    new WeaponActionOverride(ActionTypeRunCombos, new[] { NunchuckRollAttackA }),
+                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { NunchuckRollAttackA }),
+                    new WeaponActionOverride(ActionTypeRollCombos, new[] { NunchuckRoll }),
                 },
                 PrefabGuidHex: "27889b5d7742360438c318910e8d74fa",
                 PrefabGuidData1: 0x3604774227889B5DUL,
@@ -633,6 +633,9 @@ namespace NRFWWeapons
             return hasBow;
         }
 
+        // Original shipped-but-unreleased ironwhipChainsView.prefab serialized WeaponData GUID.
+        internal const long OriginalIronwhipWeaponDataGuid = 4186359201360208948L;
+
         internal static bool IsNunchakuItemGuid(long itemGuid)
         {
             foreach (var w in Weapons)
@@ -641,6 +644,14 @@ namespace NRFWWeapons
                     return true;
             }
             return false;
+        }
+
+        internal static bool IsNunchakuViewWeapon(long weaponGuid, string viewName)
+        {
+            if (weaponGuid == OriginalIronwhipWeaponDataGuid || IsNunchakuItemGuid(weaponGuid))
+                return true;
+            return !string.IsNullOrEmpty(viewName) &&
+                   viewName.IndexOf("ironwhipChains", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         internal static double ClampWhipAngle(double degrees) =>

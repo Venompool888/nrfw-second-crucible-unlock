@@ -27,6 +27,7 @@ namespace NRFWWeapons
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
+        private static bool _nunchakuViewMatchedLogged;
 
         private sealed class WeaponViewRecord
         {
@@ -115,6 +116,7 @@ namespace NRFWWeapons
             SupportingWrapperFailures.Clear();
             TemplateWaitLogged.Clear();
             DisposeAllNunchakuSoftChains(clearMeshCache: true);
+            _nunchakuViewMatchedLogged = false;
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -372,14 +374,6 @@ namespace NRFWWeapons
         private static void PumpNunchakuActionWrappers(RuntimeAssetResolutionContext ctx, WeaponSession session)
         {
             if (ctx == null || session == null) return;
-            foreach (var act in WeaponsPolicy.NunchakuActionTimelines)
-            {
-                if (!SupportingWrappers.ContainsKey(act.ClonedActionGuid) &&
-                    !SupportingWrapperFailures.Contains(act.ClonedActionGuid))
-                {
-                    TryRegisterClonedWrapper(ctx, session, act.BaseActionGuid, act.ClonedActionGuid, "action:" + act.PathSuffix);
-                }
-            }
             if (!SupportingWrappers.ContainsKey(WeaponsPolicy.NunchakuColliderGuid) &&
                 !SupportingWrapperFailures.Contains(WeaponsPolicy.NunchakuColliderGuid))
             {
@@ -452,6 +446,20 @@ namespace NRFWWeapons
             }
         }
 
+        private static bool IsNunchakuView(HeroWeaponView view)
+        {
+            if (view == null) return false;
+            long weaponGuid = view.WeaponData.Id.Value;
+            string viewName = view.name;
+            bool matched = WeaponsPolicy.IsNunchakuViewWeapon(weaponGuid, viewName);
+            if (matched && !_nunchakuViewMatchedLogged)
+            {
+                _nunchakuViewMatchedLogged = true;
+                Write("nunchaku view matched name=" + (viewName ?? "(null)") + " weaponData=" + weaponGuid);
+            }
+            return matched;
+        }
+
         private static void AfterWeaponViewEquip(HeroWeaponView __instance)
         {
             try
@@ -460,8 +468,7 @@ namespace NRFWWeapons
                 if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
                     DisposeViewWhipState(oldState);
 
-                long weaponGuid = __instance.WeaponData.Id.Value;
-                if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
+                if (!IsNunchakuView(__instance))
                     return;
 
                 var right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit");
@@ -483,8 +490,7 @@ namespace NRFWWeapons
             try
             {
                 if (!_enabled || __instance == null) return;
-                long weaponGuid = __instance.WeaponData.Id.Value;
-                if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
+                if (!IsNunchakuView(__instance))
                 {
                     if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
                         DisposeViewWhipState(oldState);
