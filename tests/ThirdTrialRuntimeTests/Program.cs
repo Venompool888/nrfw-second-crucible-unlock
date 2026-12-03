@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json;
 using CrucibleUnlock;
 using Il2CppQuantum;
@@ -94,7 +93,7 @@ static class Program
         Exception failure=null;
         try { Run(); } catch(Exception error) { failure=error; Console.WriteLine("FAIL: "+error.Message); }
         string source=args.Length>0?args[0]:"src/CrucibleUnlock/ThirdTrialRuntime.cs";
-        var report=new {source=Path.GetFullPath(source),source_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant(),
+        var report=new {source=Path.GetFullPath(source),
             actual_source_compiled=true,managed_fakes_only=true,checks,passed=failure==null,failure=failure?.ToString(),
             limitation="Actual ThirdRuntime/storage source with managed publisher fake verifies complete-bootstrap ordering, not native runtime publication or rendering."};
         if(args.Length>1)File.WriteAllText(args[1],JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
