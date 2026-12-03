@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 using CrucibleUnlock;
 using Il2Cpp;
@@ -330,8 +329,7 @@ static class Program
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name.StartsWith("Il2Cpp", StringComparison.OrdinalIgnoreCase) ||
             a.GetName().Name.StartsWith("Unity", StringComparison.OrdinalIgnoreCase)), "No game/Unity/Il2Cpp assemblies loaded");
 
-        string hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant();
-        var report = new { source = Path.GetFullPath(source), source_sha256 = hash, actual_source_compiled = true, managed_fakes_only = true,
+        var report = new { source = Path.GetFullPath(source), actual_source_compiled = true, managed_fakes_only = true,
             checks, loader_updates = loaderUpdates, missing_pump_dispatches = missingPumps, ensure_calls = EnemyRestorationViews.Calls,
             ready_records = TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY")), passed = Failures.Count == 0, failures = Failures,
             limitation = "Exercises actual runtime Install/publication/pump with managed Core/View/Harmony fakes. Does not execute game DLLs, validate ModMain PE wiring, or establish live R5 readiness or native rendering." };
