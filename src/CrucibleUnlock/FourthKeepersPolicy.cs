@@ -37,7 +37,7 @@ namespace CrucibleUnlock
         // but also starved <UpdateKeepers>g__SelectRandomTarget, which only picks players whose zone
         // equals the coordinator's: no coordinated blink, dash or grab relay ever ran (2026-12-03
         // playtest). So the zone stays 0 (players in the arena carry zone 0, as in the first playtest)
-        // and FourthKeepersRuntime skips UpdateInactivity for this coordinator only.
+        // and FourthKeepersRuntime keeps the keepers' combat timestamps current, so UpdateInactivity never heals.
         public const int CoordinatorZoneGuid = 0;
         public const int HumanoidEnemyCharacterType = 21;
 

@@ -129,7 +129,7 @@ namespace CrucibleUnlock
             if (!WarrickCoordinatorLookup.Ready) throw new InvalidOperationException("Coordinator lookup is not initialized.");
 
             foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(ReportDiagnostics),
-                nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
+                nameof(DescribeKeeper), nameof(FindKeeperController), nameof(KeepInCombat), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
                 nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer), nameof(HandleBeforeSpawn),
                 nameof(HandleAfterSpawn), nameof(HandleBeforeRuleUpdate) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
@@ -145,16 +145,13 @@ namespace CrucibleUnlock
                 TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateKeepers",
                     new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType() },
                     typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateKeepers));
-                TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateInactivity",
-                    new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType(),
-                        typeof(Il2CppSystem.Span<AiCoordinatorSystem.AgentInfo>) },
-                    typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateInactivity));
+
                 TrialRepairLog.Patch(owner, typeof(InfiniteDungeonBossRushPlaylistRuleDirector), "UpdateActiveRun",
                     new[] { typeof(Frame) }, typeof(FourthKeepersRuntime), prefix: nameof(BeforeRuleUpdate));
                 _harmony = owner;
                 _routeActive = false;
                 _enabled = true;
-                TrialRepairLog.Write("[fourth-keepers] installed native Spawn, UpdateKeepers, UpdateInactivity and BossRush rule hooks; arena=" +
+                TrialRepairLog.Write("[fourth-keepers] installed native Spawn, UpdateKeepers and BossRush rule hooks; arena=" +
                     FourthKeepersPolicy.ArenaChunkGuid + "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
             }
             catch
@@ -485,14 +482,6 @@ namespace CrucibleUnlock
             return GuardUpdateKeepers(__0, __1);
         }
 
-        // Native UpdateInactivity heals every live agent of a zone-0 coordinator while one of them has a
-        // stale combat timestamp. Skip it for this plugin's coordinator only (offline Keepers route).
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static unsafe bool BeforeUpdateInactivity(Frame __0, AiCoordinatorComponent* __1)
-        {
-            if (!_enabled || __0 == null || __1 == null) return true;
-            return *(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid;
-        }
 
         private static unsafe bool GuardUpdateKeepers(Frame frame, AiCoordinatorComponent* coordinator)
         {
@@ -514,6 +503,7 @@ namespace CrucibleUnlock
                 switch (action)
                 {
                     case FourthKeepersGuardAction.RunNative:
+                        KeepInCombat(frame, agents);
                         if (phase == 2) TryGreatSwordGrab(frame, third);
                         else _phaseTwoStart = -1;
                         ReportDiagnostics(frame, coordinator, owner, phase, agents);
@@ -521,8 +511,7 @@ namespace CrucibleUnlock
                     case FourthKeepersGuardAction.EnterPhaseOne:
                         // Native phase 0 = sort by instance id, switch the pair off, phase 1, signal.
                         // The agents were created in native order, so the sort is not needed.
-                        ClearCombatTimestamp(frame, second);
-                        ClearCombatTimestamp(frame, third);
+                        KeepInCombat(frame, agents);
                         SetActive(frame, second, false);
                         SetActive(frame, third, false);
                         *(int*)(component + OffsetPhase) = 1;
@@ -567,14 +556,23 @@ namespace CrucibleUnlock
         // A keeper about to be switched off must not carry an old combat timestamp: its AI no
         // longer refreshes it, and the engine would read that as "the fight went idle" and heal
         // all three keepers every tick. Best effort; a keeper that never fought already has 0.
-        private static unsafe void ClearCombatTimestamp(Frame frame, EntityRef keeper)
+        // Native UpdateInactivity (run later in the same UpdateBossBattle tick for a zone-0 coordinator)
+        // takes, per live agent with a non-zero controller combat timestamp (+0x78), now - timestamp
+        // rounded to whole seconds; any non-zero result heals every live agent (~10 % per second). That
+        // made the woken pair unkillable on 2026-12-02. Stamping the three keepers with "now" each tick
+        // keeps them in combat, which they are in this closed arena; no extra native hook is needed.
+        private static unsafe void KeepInCombat(Frame frame, EntityRef* agents)
         {
-            try
+            long now = frame.TimeSinceStart.RawValue;
+            for (int i = 0; i < 3; i++)
             {
-                byte* controller = FindKeeperController(frame, keeper);
-                if (controller != null) *(long*)(controller + OffsetControllerCombatTimestamp) = 0L;
+                try
+                {
+                    byte* controller = FindKeeperController(frame, agents[i]);
+                    if (controller != null) *(long*)(controller + OffsetControllerCombatTimestamp) = now;
+                }
+                catch (Exception) { }
             }
-            catch (Exception) { }
         }
 
         private static unsafe byte* FindKeeperController(Frame frame, EntityRef keeper)

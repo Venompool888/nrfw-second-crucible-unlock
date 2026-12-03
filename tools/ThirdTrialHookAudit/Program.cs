@@ -19,7 +19,6 @@ var hooks=new[] {
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"DynamicNpcSpawnerData","Spawn",Q+"EntityRef",new[]{Q+"Frame",Q+"EntityRef",Q+"AssetRefNpcData","Il2CppPhoton.Deterministic.FPVector3","Il2CppPhoton.Deterministic.FP",Q+"EnemyDifficulty","System.Int64","System.String"},"FourthKeepersRuntime","BeforeSpawn",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"DynamicNpcSpawnerData","Spawn",Q+"EntityRef",new[]{Q+"Frame",Q+"EntityRef",Q+"AssetRefNpcData","Il2CppPhoton.Deterministic.FPVector3","Il2CppPhoton.Deterministic.FP",Q+"EnemyDifficulty","System.Int64","System.String"},"FourthKeepersRuntime","AfterSpawn",false),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"AiCoordinatorSystem","UpdateKeepers","Void",new[]{Q+"Frame",Q+"AiCoordinatorComponent*"},"FourthKeepersRuntime","BeforeUpdateKeepers",true),
- new Spec("Il2Cppmoon.quantum.forsaken",Q+"AiCoordinatorSystem","UpdateInactivity","Void",new[]{Q+"Frame",Q+"AiCoordinatorComponent*","Il2CppSystem.Span`1<"+Q+"AiCoordinatorSystem+AgentInfo>"},"FourthKeepersRuntime","BeforeUpdateInactivity",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonBossRushPlaylistRuleDirector","UpdateActiveRun","Void",new[]{Q+"Frame"},"FourthKeepersRuntime","BeforeRuleUpdate",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.HumanoidEnemyView","OnItemAssetResolved","Void",new[]{"Il2Cpp.EnemyItemDataBaseAsset","System.Boolean"},"EnemyRestorationActionHooks","BeforeItemAssetResolved",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","GetActionView","Il2CppMoon.Forsaken.ActionView",new[]{Q+"ActionData","System.Boolean&"},"EnemyRestorationActionHooks","AfterGetActionView",false),
@@ -407,7 +406,7 @@ var simulationRoots=new (string Type,string Method)[]{
  ("ThirdTrialEntry","QuestPrefix"),("ThirdTrialEntry","ConditionPrefix"),("ThirdTrialEntry","AfterSelectNextPlaylist"),
  ("FourthTrialEntry","QuestPrefix"),("FourthTrialEntry","ConditionPrefix"),("FourthTrialEntry","AfterSelectNextPlaylist"),
  ("ThirdTrialRuntime","BeforeRuleUpdate"),("ThirdTrialSpawning","BeforeSpawn"),
- ("FourthKeepersRuntime","BeforeSpawn"),("FourthKeepersRuntime","AfterSpawn"),("FourthKeepersRuntime","BeforeUpdateKeepers"),("FourthKeepersRuntime","BeforeUpdateInactivity"),("FourthKeepersRuntime","BeforeRuleUpdate"),
+ ("FourthKeepersRuntime","BeforeSpawn"),("FourthKeepersRuntime","AfterSpawn"),("FourthKeepersRuntime","BeforeUpdateKeepers"),("FourthKeepersRuntime","BeforeRuleUpdate"),
  ("ThirdTrialRuntime","IsFrameReady"),("FourthTrialRuntime","IsFrameReady"),
  ("ThirdTrialRuntime","ResolveReadyPlaylist"),("FourthTrialRuntime","ResolveReadyPlaylist"),
  ("ThirdTrialRuntime","TryGetNpc"),("EnemyRestorationRuntime","TryGetNpc")};

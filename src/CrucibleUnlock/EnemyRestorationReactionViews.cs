@@ -41,6 +41,7 @@ namespace CrucibleUnlock
         private static int _cleanupErrors;
         private static bool _blinkFailureLogged, _blinkGaveUp;
         private static long _blinkRetryAtMs;
+        private static IntPtr _blinkContext;
 
         public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog)
         {
@@ -53,7 +54,9 @@ namespace CrucibleUnlock
                 next.Add(guid, ready);
             }
             bool first = _ready == null || _ready[ParryGuid].Context.Pointer != ctx.Pointer;
-            if (first) _blinkGaveUp = false;
+            // Blink retry state belongs to the resolver, not to the parry/blocked readiness: a required
+            // source that briefly reports "not ready" must not reset the 2 s pace or a validation give-up.
+            if (_blinkContext != ctx.Pointer) { _blinkContext = ctx.Pointer; _blinkGaveUp = false; _blinkRetryAtMs = 0; }
             if (!first && _ready.TryGetValue(KeeperBlinkGuid, out var known)) next.Add(KeeperBlinkGuid, known);
             else TryAddBlink(ctx, next, first);
             _ready = next; // Publish only after both original sources have validated.
@@ -70,7 +73,7 @@ namespace CrucibleUnlock
         {
             if (_blinkGaveUp) return;
             long now = Environment.TickCount64;
-            if (!first && now < _blinkRetryAtMs) return;
+            if (now < _blinkRetryAtMs) return;
             _blinkRetryAtMs = now + 2000;
             try
             {
