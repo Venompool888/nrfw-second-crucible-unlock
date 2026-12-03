@@ -189,6 +189,7 @@ namespace Arsenal
                 ++ok;
             }
             Write("shield-runes prefix patched=" + ok + "/" + ArsenalCatalog.ShieldRunes.Length);
+            ArsenalActionRepair.PatchGreatshieldActionTimelines(f);
             ArsenalBucklerRepair.RepairBucklerAndThrowRunes(f);
             RequireComplete("shield templates", ok, ArsenalCatalog.ShieldRunes.Length);
         }
@@ -500,6 +501,8 @@ namespace Arsenal
                 throw new MissingMethodException(type.FullName, name);
             return method;
         }
+
+        internal static void WriteLog(string line) => Write(line);
 
         private static void Write(string line)
         {
