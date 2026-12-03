@@ -249,6 +249,17 @@ namespace CrucibleUnlock
             {
                 LoggerInstance.Error($"执行失败: {error}");
             }
+
+            // A failed view or route install must not skip the shared generation guard.
+            if (_runtimeActive)
+            {
+                try { FloorShufflerHeal.Install(); }
+                catch (Exception error)
+                {
+                    FloorShufflerHeal.StopWithoutNativeReads();
+                    LoggerInstance.Error("[floor-shuffler] installation failed; vanilla shuffler only: " + error);
+                }
+            }
         }
 
         public override void OnUpdate()
@@ -308,6 +319,7 @@ namespace CrucibleUnlock
         public override void OnApplicationQuit()
         {
             _phase2RepairActive = false;
+            FloorShufflerHeal.StopWithoutNativeReads();
             ThirdTrialHudRepair.StopWithoutUnityReads();
             ThirdTrialEntry.StopWithoutUnityReads();
             ThirdTrialSpawning.StopWithoutNativeReads();

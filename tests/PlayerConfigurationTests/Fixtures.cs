@@ -63,11 +63,21 @@ namespace CrucibleUnlock
     {
         public static readonly List<string> Calls = new List<string>();
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectExpansion;
+        public static string RejectInstall;
         public static int ConfiguredWeaponClass;
         public static CrucibleExpansionConfig ConfiguredExpansion;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; }
-        public static void Install(string name) { Calls.Add(name); }
+        { Calls.Clear(); RejectInstall = null; RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; }
+        public static void Install(string name)
+        {
+            Calls.Add(name);
+            if (name == RejectInstall) throw new InvalidOperationException("fixture install failure: " + name);
+        }
+    }
+    internal static class FloorShufflerHeal
+    {
+        public static void Install() => Boundary.Install("floor-shuffler");
+        public static void StopWithoutNativeReads() => Boundary.Install("floor-shuffler-stop");
     }
     internal static class BuildGuard
     {

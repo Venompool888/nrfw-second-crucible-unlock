@@ -17,6 +17,12 @@
 
 ## 测试中（0）
 
+## 待合入（1）
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-096](T-096.md) | [#164](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/164) | fix | P1 | CrucibleUnlock | 试炼洗牌表自愈移植（含第五试炼与 ArenaF1） |
+
 ## 搁置（1）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 代码 |
