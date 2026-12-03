@@ -1,3 +1,4 @@
+extern alias harness;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,6 +18,7 @@ internal static class Program
 
     private static int Main()
     {
+        Check(harness::Program.Main() == 0, "production callback scenarios passed");
         TestCatalogCountsAndGuidUniqueness();
         TestStrippedAssetGuidsZeroIntersection();
         TestShieldRuneCompatibility();
@@ -24,13 +26,15 @@ internal static class Program
         TestTextOverrides();
         TestGreatshieldActionTimelines();
         TestHookContracts();
+        TestBucklerCatalogSpecs();
+        TestBucklerStorageRegistrationPolicy();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.0-t047.1", "plugin version matches 0.1.0-t047.1");
+        Check(ArsenalCatalog.Version == "0.1.0-t087.5", "plugin version matches 0.1.0-t087.5");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
@@ -313,7 +317,93 @@ internal static class Program
 
     private static void TestHookContracts()
     {
-        Check(ArsenalPolicy.Hooks.Length == 7, "7 Harmony hook contracts declared");
+        Check(ArsenalPolicy.Hooks.Length == 8, "8 Harmony hook contracts declared");
+        Check(ArsenalPolicy.Hooks.Count(h => h.Method == "CreateSystems") == 1, "session boundary declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
+        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 13, "13 buckler/boomerang Harmony hook contracts declared (12 + GetProjectileData guard)");
+    }
+
+    private static void TestBucklerCatalogSpecs()
+    {
+        Check(ArsenalBucklerCatalog.ShieldActionFixes.Length == 3, "3 shield action timeline/collider fixes defined");
+        Check(ArsenalBucklerCatalog.BucklerThrowProjectileGuid < 0, "custom buckler throw ProjectileData GUID uses negative dynamic namespace");
+        Check(ArsenalBucklerCatalog.FrameToRawFP(60) == ArsenalBucklerCatalog.RawFpOne, "60 frames == 1.0s FP");
+        Check(ArsenalBucklerCatalog.SecondsToRawFP(1.5) == 98304L, "1.5s == 98304 raw FP");
+
+        Check(ArsenalBucklerCatalog.BoomerangOutboundSpeed > 0.0 &&
+              ArsenalBucklerCatalog.BoomerangReturnSpeed >= ArsenalBucklerCatalog.BoomerangOutboundSpeed,
+            "boomerang return speed >= outbound speed > 0");
+        Check(ArsenalBucklerCatalog.BoomerangOutboundSeconds > 0.0 &&
+              ArsenalBucklerCatalog.BoomerangOutboundSeconds < ArsenalBucklerCatalog.BoomerangMaxSeconds &&
+              ArsenalBucklerCatalog.BoomerangMaxSeconds < ArsenalBucklerCatalog.BoomerangLifetimeSeconds,
+            "boomerang timing bounds outbound < max < lifetime");
+
+        var expected = new Dictionary<string, (long ActionGuid, long AnimGuid, int TotalFrames, bool HasProj, int ColliderCount, long ColliderGuid)>
+        {
+            ["shield_throw"] = (1509863855119400446L, 3125558718138188711L, 86, true, 0, 0L),
+            ["shield_shieldSmash"] = (2391823368467527496L, 3170606150051423253L, 148, false, 1, 382900681479956968L),
+            ["shield_shieldThrow"] = (1926435650713038136L, 770339442684570008L, 344, false, 2, 2839166351341991137L),
+        };
+
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in ArsenalBucklerCatalog.ShieldActionFixes)
+        {
+            Check(seenKeys.Add(s.Key), $"unique ShieldActionFixSpec key {s.Key}");
+            Check(expected.TryGetValue(s.Key, out var exp), $"expected shield action fix {s.Key}");
+            Check(s.ActionGuid == exp.ActionGuid && s.AnimationGuid == exp.AnimGuid, $"action/anim GUIDs match QDB for {s.Key}");
+            Check(s.TotalFrames == exp.TotalFrames, $"total frames == {exp.TotalFrames} for {s.Key}");
+            Check(s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames, $"segment frame sum == TotalFrames for {s.Key}");
+            Check(s.ActiveStartFrame == s.StartupFrames &&
+                  s.RecoveryStartFrame == s.StartupFrames + s.ActiveFrames &&
+                  s.InterruptActionFrame >= s.RecoveryStartFrame &&
+                  s.InterruptAllFrame >= s.InterruptActionFrame &&
+                  s.InterruptAllFrame < s.TotalFrames &&
+                  s.QueueingStartFrame >= s.ActiveStartFrame &&
+                  s.QueueingStartFrame < s.TotalFrames,
+                $"action timing/interrupt frames ordered inside timeline for {s.Key}");
+            Check(s.BoneId == ArsenalBucklerCatalog.CharacterBoneLeftHandShieldSocket, $"shield collider bound to LeftHandShieldSocket (1006) for {s.Key}");
+            Check(s.AddBoomerangProjectile == exp.HasProj, $"boomerang projectile flag for {s.Key}");
+            if (exp.HasProj)
+                Check(s.ProjectileReleaseFrame > 0 && s.ProjectileReleaseFrame < s.TotalFrames, $"projectile release frame inside action for {s.Key}");
+            Check(s.ColliderWindows.Length == exp.ColliderCount, $"collider window count == {exp.ColliderCount} for {s.Key}");
+            foreach (var w in s.ColliderWindows)
+            {
+                Check(w.ColliderGuid == exp.ColliderGuid, $"shipped shield collider GUID for {s.Key}");
+                Check(w.StartFrame >= s.ActiveStartFrame && w.EndFrame > w.StartFrame && w.EndFrame <= s.RecoveryStartFrame + 1,
+                    $"collider window [{w.StartFrame}..{w.EndFrame}] valid for {s.Key}");
+            }
+        }
+        Check(seenKeys.Count == expected.Count, "all 3 expected shield action fixes checked");
+    }
+
+    // T-087 Round 3 (excavation crash 2026-12-02 22:23): the clone was only in DynamicAssetDB, native
+    // InstantiationAPI.Create resolved it through InstanceDataStorageSystem and threw every tick.
+    private static void TestBucklerStorageRegistrationPolicy()
+    {
+        Check(ArsenalBucklerCatalog.ThrowAxeViewDataGuid == 972739289946953892L, "throwAxe view data GUID (clone keeps the shipped view)");
+
+        // Registration decision: never register before the native static export ran; never Add twice (native insert throws).
+        Check(ArsenalBucklerPolicy.DecideRegistration(false, false) == BucklerRegistrationAction.Fail, "no static export -> Fail (fail closed)");
+        Check(ArsenalBucklerPolicy.DecideRegistration(false, true) == BucklerRegistrationAction.Fail, "no static export even if clone present -> Fail");
+        Check(ArsenalBucklerPolicy.DecideRegistration(true, false) == BucklerRegistrationAction.Add, "exported, clone missing -> Add");
+        Check(ArsenalBucklerPolicy.DecideRegistration(true, true) == BucklerRegistrationAction.Reuse, "exported, clone present -> Reuse (no duplicate Add)");
+
+        // 1-based EntityDataRef indices.
+        Check(!ArsenalBucklerPolicy.IsValidStorageIndex(0, 5), "index 0 is the default ref, invalid");
+        Check(ArsenalBucklerPolicy.IsValidStorageIndex(1, 5) && ArsenalBucklerPolicy.IsValidStorageIndex(5, 5), "indices 1..Count valid");
+        Check(!ArsenalBucklerPolicy.IsValidStorageIndex(6, 5) && !ArsenalBucklerPolicy.IsValidStorageIndex(1, 0), "index past Count or empty list invalid");
+
+        // GetProjectileData guard: only substitute when the clone is not usable.
+        Check(!ArsenalBucklerPolicy.NeedsFallback(true, true), "registered clone -> keep native result");
+        Check(ArsenalBucklerPolicy.NeedsFallback(false, true), "unregistered storage -> fallback to shipped template");
+        Check(ArsenalBucklerPolicy.NeedsFallback(true, false), "null native result -> fallback");
+        Check(ArsenalBucklerPolicy.ReadinessLabel(true) == "SIM READY" && ArsenalBucklerPolicy.ReadinessLabel(false) == "DEGRADED",
+            "log labels the maintainer checks after a playtest");
+
+        // The guard hook must be declared with the exact native signature.
+        Check(ArsenalBucklerCatalog.BucklerHooks.Any(h => h.Type == "Il2CppQuantum.ActionData" && h.Method == "GetProjectileData" &&
+                                                          h.Return == "Il2CppQuantum.ProjectileData" && h.Args.Length == 3 &&
+                                                          h.Args[2] == "Il2CppQuantum.ActionProjectileEvent"),
+            "GetProjectileData guard hook contract declared");
     }
 }

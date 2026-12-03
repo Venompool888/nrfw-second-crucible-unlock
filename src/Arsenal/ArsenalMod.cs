@@ -14,7 +14,6 @@ using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using MelonLoader;
 using UnityEngine;
-using UnityObject = UnityEngine.Object;
 
 [assembly: MelonInfo(typeof(Arsenal.ArsenalMod), Arsenal.ArsenalCatalog.PluginName, Arsenal.ArsenalCatalog.Version, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
@@ -31,37 +30,15 @@ namespace Arsenal
         private static string _logPath;
         private static volatile bool _enabled;
         private static ArsenalConfig _config = new();
-        private static long _heroRaw;
-        private static int _errorCount, _compatLogs, _runeScreenLogs, _runeScreenErrors;
+        private static int _compatLogs, _runeScreenLogs, _pendingCount;
         private static int _itemCompIdx = -1;
         private static int _weaponCompIdx = -1;
-
-        private static readonly HashSet<IntPtr> PatchedPrefixStorages = new();
-        private static readonly HashSet<IntPtr> PatchedPostfixStorages = new();
-        private static volatile ArsenalSession _session;
 
         // Main-menu deferred hooks: installed on the first OnUpdate frame (after all plugins'
         // OnLateInitializeMelon JIT preflights finish, before any world simulation exists).
         private static volatile bool _worldSimSeen;
         private static bool _menuHooksInstalled, _menuHookSkipLogged;
         private static HarmonyLib.Harmony _simHarmony, _menuHarmony;
-
-        // Main-thread caches for item order map and localized ItemNameMsg wrappers.
-        private static IntPtr _orderMapPtr;
-        private static bool _orderMapFailed;
-        private static IntPtr _nameMsgCtxPtr;
-        private static readonly Dictionary<long, LocalizedMessage> PatchedNameMsgs = new();
-        private static bool _nameMsgFailed, _nameMsgWaitLogged;
-        private static ulong _runeScreenWeaponRaw;
-        private static int _runeScreenWeaponShieldType;
-
-        private sealed class ArsenalSession
-        {
-            internal IntPtr Storage;
-            internal int HeroFrames;
-            internal bool ShelvesDone;
-            internal bool CoopSkipLogged;
-        }
 
         public override void OnInitializeMelon()
         {
@@ -76,6 +53,8 @@ namespace Arsenal
             var category = MelonPreferences.CreateCategory("NRFWArsenal", "NRFW Arsenal");
             bool enableShieldRunes = category.CreateEntry("enable_shield_runes", true,
                 description: "Enable 11 shield-exclusive runes on matching shields (blocks bows) and stock them at Eleanor.").Value;
+            ArsenalBucklerRepair.BoomerangEnabled = category.CreateEntry("enable_buckler_boomerang", true,
+                description: "Light-shield throw launches the spinning boomerang projectile (T-087). False: the throw plays as animation only.").Value;
             bool shieldRunesAnyShield = category.CreateEntry("shield_runes_any_shield", false,
                 description: "False: match Light/Medium/Great shield tier strictly. True: allow any shield rune on any shield.").Value;
             bool enablePlugRunes = category.CreateEntry("enable_plug_and_play_runes", true,
@@ -120,9 +99,12 @@ namespace Arsenal
                 return;
             }
 
+            _nameTargets = ArsenalPolicy.GetAllNameMsgTargets(_config);
             _simHarmony = new HarmonyLib.Harmony("NRFW.Arsenal.Sim");
             try
             {
+                PatchPostfix(_simHarmony, typeof(SystemSetup), "CreateSystems", new[] { typeof(RuntimeConfig), typeof(SimulationConfig) },
+                    nameof(AfterCreateSystems), typeof(Il2CppReferenceArray<SystemBase>));
                 PatchPrefix(_simHarmony, typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) }, nameof(BeforeContentInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) }, nameof(AfterContentInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update", new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
@@ -130,6 +112,8 @@ namespace Arsenal
                     new[] { typeof(Frame), typeof(EntityRef), typeof(RuneData) }, nameof(AfterCompatibleByEntity), typeof(bool));
                 PatchPostfix(_simHarmony, typeof(RunesAPI.Weapon), "IsRuneCompatible",
                     new[] { typeof(Frame), typeof(WeaponComponent).MakePointerType(), typeof(HeroRuneData) }, nameof(AfterCompatibleByComponent), typeof(bool));
+                if (_config.EnableShieldRunes)
+                    ArsenalBucklerRepair.InstallHooks(_simHarmony, Write);
                 _enabled = true;
                 Write("installed " + ArsenalCatalog.Version + "; modules: shieldRunes=" + _config.EnableShieldRunes +
                       "(anyShield=" + _config.ShieldRunesAnyShield + ") plugRunes=" + _config.EnablePlugAndPlayRunes +
@@ -143,22 +127,6 @@ namespace Arsenal
                 _enabled = false;
                 Write("DISABLED sim hook install failed: " + e.GetType().Name + ": " + e.Message);
             }
-            Flush();
-        }
-
-        public override void OnDeinitializeMelon()
-        {
-            _enabled = false;
-            Flush();
-        }
-
-        public override void OnUpdate()
-        {
-            if (!_enabled) return;
-            CaptureHero();
-            TryInstallMenuHooks();
-            EnsureItemOrderMap();
-            EnsureNameMessages();
             Flush();
         }
 
@@ -205,41 +173,6 @@ namespace Arsenal
 
         // ---- Simulation content init (Prefix: before ExportRandomAssets; Postfix: tables & RuneData) ----
 
-        private static void BeforeContentInit(Frame __0)
-        {
-            _worldSimSeen = true;
-            if (!_enabled || __0 == null) return;
-            try
-            {
-                var storage = __0.InstanceDataStorage;
-                if (storage == null || !PatchedPrefixStorages.Add(storage.Pointer)) return;
-
-                if (_config.EnableShieldRunes) PatchShieldRuneTemplates(__0);
-                if (_config.EnablePlugAndPlayRunes) PatchPlugAndPlayRuneTemplates(__0);
-                PatchEquipmentAndConsumableTemplates(__0);
-                if (_config.EnableBleedSystem) PatchBleedEnchantments(__0);
-            }
-            catch (Exception e) { Error("content-init-prefix", e); }
-        }
-
-        private static void AfterContentInit(Frame __0)
-        {
-            if (!_enabled || __0 == null) return;
-            try
-            {
-                var storage = __0.InstanceDataStorage;
-                if (storage == null || !PatchedPostfixStorages.Add(storage.Pointer)) return;
-
-                if (_config.EnableShieldRunes) SyncShieldRuneData(__0);
-                if (_config.EnablePlugAndPlayRunes) SyncPlugAndPlayRuneData(__0);
-                if (_config.EnableVendorStocking) StockAllVendorTables(__0);
-
-                _session = new ArsenalSession { Storage = storage.Pointer };
-                Write("session initialized storage=" + storage.Pointer);
-            }
-            catch (Exception e) { Error("content-init-postfix", e); }
-        }
-
         private static void PatchShieldRuneTemplates(Frame f)
         {
             int ok = 0;
@@ -257,6 +190,8 @@ namespace Arsenal
             }
             Write("shield-runes prefix patched=" + ok + "/" + ArsenalCatalog.ShieldRunes.Length);
             ArsenalActionRepair.PatchGreatshieldActionTimelines(f);
+            ArsenalBucklerRepair.RepairBucklerAndThrowRunes(f);
+            RequireComplete("shield templates", ok, ArsenalCatalog.ShieldRunes.Length);
         }
 
         private static void SyncShieldRuneData(Frame f)
@@ -272,6 +207,7 @@ namespace Arsenal
                 runeData.CompatibleClasses = emptyClasses;
                 ++synced;
             }
+            RequireComplete("shield sync", synced, ArsenalCatalog.ShieldRunes.Length);
             Write("shield-runes RuneData synced=" + synced + "/" + ArsenalCatalog.ShieldRunes.Length);
         }
 
@@ -297,16 +233,18 @@ namespace Arsenal
                     ++costFixed;
                 ++ok;
             }
+            RequireComplete("plug templates", ok, ArsenalCatalog.PlugAndPlayRunes.Length);
             Write("plug-and-play runes prefix patched=" + ok + "/" + ArsenalCatalog.PlugAndPlayRunes.Length +
                   " classFixed=" + classFixed + " costFixed=" + costFixed);
         }
 
         private static void SyncPlugAndPlayRuneData(Frame f)
         {
-            int synced = 0;
+            int synced = 0, expected = 0;
             foreach (var spec in ArsenalCatalog.PlugAndPlayRunes)
             {
                 if (spec.CompatibleClassesOverride == null) continue;
+                ++expected;
                 var runeRef = RunesAPI.GetRune(f, ItemRef(spec.ItemGuid));
                 if (runeRef.IsDefault) continue;
                 var runeData = runeRef.Get(f);
@@ -317,6 +255,7 @@ namespace Arsenal
                 runeData.CompatibleClasses = arr;
                 ++synced;
             }
+            RequireComplete("plug sync", synced, expected);
             Write("plug-and-play RuneData class overrides synced=" + synced);
         }
 
@@ -325,7 +264,7 @@ namespace Arsenal
         private static bool PatchActionFocusCost(Frame f, long actionGuid, int focusAmount, string label)
         {
             var action = Asset<ActionData>(f, actionGuid);
-            if (action == null) { Write("WARN missing ActionData for focus cost fix: " + label + " " + actionGuid); return false; }
+            if (action == null) throw new InvalidOperationException("missing focus cost action=" + actionGuid);
             var currentCost = action.Cost;
             if (currentCost?.Costs != null && currentCost.Costs.Length > 0)
             {
@@ -336,8 +275,7 @@ namespace Arsenal
             var helpers = source?.Costs;
             if (helpers == null || helpers.Length == 0 || helpers[0]?.Entries == null || helpers[0].Entries.Count == 0)
             {
-                Write("WARN focus-cost " + label + " AdditionalCost empty; cannot move without template");
-                return false;
+                throw new InvalidOperationException("focus-cost " + label + " AdditionalCost empty");
             }
             var helper = helpers[0];
             helper.Resource = Il2Cpp.ResourceType.Focus;
@@ -365,6 +303,7 @@ namespace Arsenal
                 data.CanBeSold = true;
                 ++patched;
             }
+            RequireComplete("equipment", patched, enabledCount);
             Write("equipment/consumables prefix patched=" + patched + "/" + enabledCount);
         }
 
@@ -380,156 +319,13 @@ namespace Arsenal
                 ench.DropFrequency = new FP { RawValue = 1L << 16 };
                 ++ok;
             }
+            RequireComplete("bleed", ok, ArsenalCatalog.BleedEnchantments.Length);
             Write("bleed enchantments unlocked=" + ok + "/" + ArsenalCatalog.BleedEnchantments.Length);
         }
 
-        // ---- Dual-layer Sacrament vendor stocking -------------------------------------------
-
-        private static void StockAllVendorTables(Frame f)
+        private static void RequireComplete(string stage, int actual, int expected)
         {
-            ConditionCollection always;
-            try { always = UnconditionalStockConditions(f); }
-            catch (Exception e) { Error("vendor-template", e); return; }
-
-            var allManaged = ArsenalPolicy.GetAllManagedShopGuids();
-            foreach (var vendor in ArsenalCatalog.Vendors)
-            {
-                var entries = ArsenalPolicy.GetVendorItems(vendor.Bucket, _config);
-                foreach (var (level, tableGuid) in vendor.StockTables)
-                {
-                    try
-                    {
-                        var table = Asset<VendorTableData>(f, tableGuid)
-                            ?? throw new InvalidOperationException("VendorTableData missing: " + tableGuid);
-                        var kept = new List<VendorTableData.VendorTableItem>();
-                        int removed = 0;
-                        var old = table.Items;
-                        if (old != null)
-                        {
-                            for (int i = 0; i < old.Length; ++i)
-                            {
-                                var row = old[i];
-                                if (row?.Item != null && allManaged.Contains(row.Item.ItemData.Id.Value)) ++removed;
-                                else kept.Add(row);
-                            }
-                        }
-                        var items = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count + entries.Count);
-                        for (int i = 0; i < kept.Count; ++i) items[i] = kept[i];
-                        for (int i = 0; i < entries.Count; ++i)
-                        {
-                            var entry = entries[i];
-                            items[kept.Count + i] = new VendorTableData.VendorTableItem
-                            {
-                                Item = new PersistentItemInstance
-                                {
-                                    ItemData = ItemRef(entry.ItemGuid),
-                                    Level = 1,
-                                    Stack = new PersistentStackData { Count = entry.Count },
-                                    Durability = new PersistentDurabilityData { Durability = 100 },
-                                },
-                                Conditions = always,
-                            };
-                        }
-                        table.Items = items;
-                        Write("vendor-table " + vendor.Key + " L" + level + " table=" + tableGuid +
-                              " kept=" + kept.Count + " added=" + entries.Count +
-                              (removed > 0 ? " replaced=" + removed : ""));
-                    }
-                    catch (Exception e) { Error("vendor-table-" + vendor.Key + "-L" + level, e); }
-                }
-            }
-        }
-
-        private static ConditionCollection UnconditionalStockConditions(Frame f)
-        {
-            var rows = Asset<VendorTableData>(f, ArsenalCatalog.IlariaLevel1StockTable)?.Items;
-            if (rows == null || rows.Length == 0 || rows[0] == null)
-                throw new InvalidOperationException("Ilaria L1 template row missing");
-            var c = rows[0].Conditions;
-            static int N<T>(Il2CppReferenceArray<T> a) where T : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase => a?.Length ?? 0;
-            int used = N(c.WorldEvents) + N(c.Quests) + N(c.QuestSteps) + N(c.Activities) + N(c.Boons) + N(c.HasItems) + N(c.HasModifiers) + N(c.TimesOfDay);
-            if (used != 0 || c.HasGold.Gold != 0)
-                throw new InvalidOperationException("Ilaria L1 template row is conditional (" + used + ")");
-            return c;
-        }
-
-        private static void AfterEndOfFrame(Frame __0)
-        {
-            if (!_enabled || !_config.EnableVendorStocking || __0 == null || !__0.IsVerified) return;
-            var session = _session;
-            if (session == null || session.ShelvesDone || __0.InstanceDataStorage?.Pointer != session.Storage) return;
-
-            try
-            {
-                bool offline = true;
-                try { offline = __0.Game == null || __0.Game.IsOffline; } catch { }
-                if (!offline)
-                {
-                    if (!session.CoopSkipLogged)
-                    {
-                        session.CoopSkipLogged = true;
-                        Write("live shelf top-up skipped in multiplayer (restock tables remain active)");
-                    }
-                    return;
-                }
-
-                var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
-                if (!hero.IsValid || !InventoryAPI.GetInventoryEntity(__0, hero).IsValid) { session.HeroFrames = 0; return; }
-                if (++session.HeroFrames < ArsenalPolicy.ShelfSettleFrames) return;
-
-                session.ShelvesDone = true;
-                StockLiveVendorShelves(__0);
-            }
-            catch (Exception e) { Error("end-of-frame", e); }
-        }
-
-        private static void StockLiveVendorShelves(Frame f)
-        {
-            var storage = f.InstanceDataStorage;
-            var lookup = storage?.m_storageRuntimeActivity?.m_lookup;
-            if (lookup == null) { Write("live shelves SKIP: RuntimeActivity storage missing"); return; }
-
-            foreach (var vendor in ArsenalCatalog.Vendors)
-            {
-                var entries = ArsenalPolicy.GetVendorItems(vendor.Bucket, _config);
-                if (entries.Count == 0) continue;
-                foreach (var (level, activityGuid) in vendor.RestockActivities)
-                {
-                    try
-                    {
-                        if (!lookup.ContainsKey(activityGuid)) continue;
-                        var activity = storage.Resolve(new RuntimeActivityId { InternalId = activityGuid }).Get(f);
-                        var shelf = activity == null ? default : activity.GetInventoryEntity(f);
-                        if (!shelf.IsValid) continue;
-                        if (InventoryAPI.GetInventoryEntity(f, shelf).Raw != shelf.Raw) continue;
-
-                        int had = 0, added = 0, failed = 0;
-                        foreach (var entry in entries)
-                        {
-                            try
-                            {
-                                var id = ItemRef(entry.ItemGuid);
-                                if (InventoryAPI.GetItemMatchingCount(f, shelf, id, false) > 0) { ++had; continue; }
-                                var itemData = Asset<HeroItemData>(f, entry.ItemGuid);
-                                if (itemData == null) { ++failed; continue; }
-                                var created = ItemsAPI.Create(f, itemData, entry.Count, ItemRarity.White, NewInventoryItemSource.Loot);
-                                if (created.IsValid)
-                                    InventoryAPI.TransferCount(f, shelf, created, entry.Count, NewInventoryItemSource.Loot, true, false, false);
-                                if (created.IsValid && InventoryAPI.GetItemMatchingCount(f, shelf, id, false) > 0) ++added;
-                                else ++failed;
-                            }
-                            catch (Exception e)
-                            {
-                                ++failed;
-                                Error("shelf-" + vendor.Key + "-" + entry.Key, e);
-                            }
-                        }
-                        Write("live-shelf " + vendor.Key + " L" + level + " shelf=" + shelf.Raw +
-                              " had=" + had + " added=" + added + " failed=" + failed);
-                    }
-                    catch (Exception e) { Error("live-shelf-" + vendor.Key + "-L" + level, e); }
-                }
-            }
+            if (actual != expected) throw new InvalidOperationException(stage + " incomplete=" + actual + "/" + expected);
         }
 
         // ---- Non-generic IL2CPP-safe component pointer lookup -------------------------------
@@ -572,9 +368,10 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByEntity(Frame __0, EntityRef __1, RuneData __2, ref bool __result)
         {
-            if (!_enabled || !_config.EnableShieldRunes || __0 == null || __2 == null) return;
+            if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
+                if (__0 == null || __2 == null) return;
                 long runeGuid = __2.Guid.Value;
                 if (!ArsenalPolicy.IsShieldRune(runeGuid)) return;
                 var wc = TryGetCompPtr<WeaponComponent>(__0, __1, ref _weaponCompIdx, "WeaponComponent");
@@ -595,9 +392,10 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByComponent(Frame __0, WeaponComponent* __1, HeroRuneData __2, ref bool __result)
         {
-            if (!_enabled || !_config.EnableShieldRunes || __0 == null || __1 == null || __2 == null) return;
+            if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
+                if (__0 == null || __1 == null || __2 == null) return;
                 long runeGuid = __2.Guid.Value;
                 if (!ArsenalPolicy.IsShieldRune(runeGuid)) return;
                 int weaponClass = (int)__1->Class;
@@ -624,9 +422,10 @@ namespace Arsenal
 
         private static void AfterRuneScreenFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
-            if (!_enabled || !_config.EnableShieldRunes || __instance == null || __0 == null) return;
+            if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
+                if (__instance == null || __0 == null) return;
                 var screen = __instance.__4__this;
                 if (screen == null || screen.InspectingUtility) return;
                 var slot = screen.SelectedWeapon;
@@ -637,12 +436,7 @@ namespace Arsenal
                 long runeGuid = ResolveItemGuidSafe(__0, __1);
                 if (runeGuid == 0 || !ArsenalPolicy.IsShieldRune(runeGuid)) return;
 
-                if (weapon.Raw != _runeScreenWeaponRaw)
-                {
-                    _runeScreenWeaponShieldType = ResolveShieldTypeFromEntity(__0, weapon);
-                    _runeScreenWeaponRaw = weapon.Raw;
-                }
-                int shieldType = _runeScreenWeaponShieldType;
+                int shieldType = ResolveShieldTypeFromEntity(__0, weapon);
                 if (!ArsenalPolicy.IsShieldRuneCompatible(runeGuid, shieldType, _config.ShieldRunesAnyShield))
                 {
                     __result = false;
@@ -658,132 +452,15 @@ namespace Arsenal
                 if (Interlocked.Increment(ref _runeScreenLogs) <= 16)
                     Write("rune-screen ALLOW shield rune=" + runeGuid + " on shieldType=" + shieldType);
             }
-            catch (Exception e)
-            {
-                if (Interlocked.Increment(ref _runeScreenErrors) <= 5)
-                    Write("rune-screen filter ERROR " + e.GetType().Name + ": " + e.Message);
-            }
-        }
-
-        // ---- Main-thread UI helpers: sorting map + localized ItemNameMsg & GetName/GetDescription ----
-
-        private static void EnsureItemOrderMap()
-        {
-            if (_orderMapFailed) return;
-            try
-            {
-                var map = InventoryHelper.s_hierarchicalItemTypeMap;
-                if (map == null || map.Pointer == _orderMapPtr) return;
-                int fallbackOrder = map.TryGetValue(ItemRef(ArsenalCatalog.ReleasedHealRuneGuid), out int order) ? order : map.Count;
-                int added = 0;
-                foreach (var entry in ArsenalPolicy.GetAllShoppableItems())
-                {
-                    var key = ItemRef(entry.ItemGuid);
-                    if (map.ContainsKey(key)) continue;
-                    map[key] = fallbackOrder;
-                    ++added;
-                }
-                _orderMapPtr = map.Pointer;
-                if (added > 0) Write("item-order map backfilled=" + added + " entries (total=" + map.Count + ")");
-            }
-            catch (Exception e)
-            {
-                _orderMapFailed = true;
-                Write("item-order map FAILED " + e.GetType().Name + ": " + e.Message);
-            }
-        }
-
-        private static void EnsureNameMessages()
-        {
-            if (_nameMsgFailed) return;
-            var targets = ArsenalPolicy.GetAllNameMsgTargets(_config);
-            if (targets.Count == 0) return;
-
-            var ctx = Il2CppMoon.Forsaken.Core.AssetCtx?.TryCast<RuntimeAssetResolutionContext>();
-            if (ctx == null || ctx.m_loadedWrappers == null) return;
-            if (ctx.Pointer != _nameMsgCtxPtr)
-            {
-                _nameMsgCtxPtr = ctx.Pointer;
-                PatchedNameMsgs.Clear();
-                _nameMsgWaitLogged = false;
-            }
-            if (PatchedNameMsgs.Count >= targets.Count) return;
-
-            try
-            {
-                if (!ctx.TryFindWrapperImpl(Guid(ArsenalCatalog.LocalizedMsgTemplateItemGuid), out var tplBase, true) ||
-                    tplBase?.TryCast<HeroItemDataAsset>()?.ItemNameMsg == null)
-                {
-                    if (!_nameMsgWaitLogged)
-                    {
-                        _nameMsgWaitLogged = true;
-                        Write("name-msg waiting for LocalizedMessage template wrapper");
-                    }
-                    return;
-                }
-                var template = tplBase.TryCast<HeroItemDataAsset>().ItemNameMsg;
-                int updated = 0;
-                foreach (var (itemGuid, key, nameZh, nameEn) in targets)
-                {
-                    if (PatchedNameMsgs.ContainsKey(itemGuid)) continue;
-                    if (!ctx.TryFindWrapperImpl(Guid(itemGuid), out var wrapperBase, true)) continue;
-                    var wrapper = wrapperBase?.TryCast<HeroItemDataAsset>();
-                    if (wrapper == null) continue;
-
-                    var msg = UnityObject.Instantiate(template);
-                    if (msg == null) throw new InvalidOperationException("LocalizedMessage clone failed");
-                    msg.hideFlags = HideFlags.DontSave;
-                    msg.Id = "nrfw.arsenal." + key + ".Name";
-                    string zh = _config.UseEnglishText ? nameEn : nameZh;
-                    msg.English = nameEn;
-                    msg.SimplifiedChinese = zh;
-                    msg.TraditionalChinese = zh;
-                    msg.French = nameEn; msg.Italian = nameEn; msg.German = nameEn; msg.Spanish = nameEn;
-                    msg.BrazilianPortuguese = nameEn; msg.Korean = nameEn; msg.Russian = nameEn;
-                    msg.Japanese = nameEn; msg.Polish = nameEn;
-                    wrapper.ItemNameMsg = msg;
-                    wrapper.name = zh;
-                    PatchedNameMsgs[itemGuid] = msg;
-                    ++updated;
-                }
-                if (updated > 0)
-                    Write("name-msg patched=" + updated + " (total=" + PatchedNameMsgs.Count + "/" + targets.Count + ")");
-            }
-            catch (Exception e)
-            {
-                _nameMsgFailed = true;
-                Write("name-msg FAILED " + e.GetType().Name + ": " + e.Message);
-            }
-        }
-
-        private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
-        {
-            if (!_enabled || __instance == null) return;
-            try
-            {
-                if (ArsenalPolicy.TryGetTextOverride(__instance.AssetGuid.Value, _config.UseEnglishText, _config, out string name, out _) &&
-                    !string.IsNullOrEmpty(name))
-                    __result = name;
-            }
-            catch (Exception e) { Error("GetName", e); }
-        }
-
-        private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
-        {
-            if (!_enabled || __instance == null) return;
-            try
-            {
-                if (ArsenalPolicy.TryGetTextOverride(__instance.AssetGuid.Value, _config.UseEnglishText, _config, out _, out string desc) &&
-                    !string.IsNullOrEmpty(desc))
-                    __result = desc;
-            }
-            catch (Exception e) { Error("GetDescription", e); }
+            catch (Exception e) { Error("rune-screen", e); }
         }
 
         // ---- Infrastructure helpers ---------------------------------------------------------
 
         private static void CaptureHero()
         {
+            var session = _session;
+            if (session == null) return;
             try
             {
                 var view = ViewFrame.Active;
@@ -794,10 +471,10 @@ namespace Arsenal
                     if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
                         raw = hero.Raw;
                 }
-                long previous = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
+                long previous = Interlocked.Exchange(ref session.HeroRaw, unchecked((long)raw));
                 if (unchecked((ulong)previous) != raw && raw != 0) Write("hero bound=" + raw);
             }
-            catch (Exception e) { Error("hero", e); }
+            catch (Exception e) { Interlocked.Exchange(ref session.HeroRaw, 0); Error("hero", e); }
         }
 
         private static AssetGuid Guid(long value) => new AssetGuid { Value = value };
@@ -825,23 +502,21 @@ namespace Arsenal
             return method;
         }
 
-        private static void Error(string stage, Exception e)
+        private static void Write(string line)
         {
-            if (Interlocked.Increment(ref _errorCount) <= 20)
-                Write("ERROR[" + stage + "] " + e.GetType().Name + ": " + e.Message);
+            if (Interlocked.Increment(ref _pendingCount) > 512) { Interlocked.Decrement(ref _pendingCount); return; }
+            PendingLogs.Enqueue("[" + DateTime.UtcNow.ToString("HH:mm:ss.fff") + "] " + line);
         }
 
         internal static void WriteLog(string line) => Write(line);
-        private static void Write(string line) =>
-            PendingLogs.Enqueue("[" + DateTime.UtcNow.ToString("HH:mm:ss.fff") + "] " + line);
 
-        private static void Flush()
+        private static void Flush(int limit = 64)
         {
             if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
             try
             {
                 var batch = new List<string>();
-                while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
+                while (batch.Count < limit && PendingLogs.TryDequeue(out string line)) { Interlocked.Decrement(ref _pendingCount); batch.Add(line); }
                 if (batch.Count > 0) File.AppendAllLines(_logPath, batch);
             }
             catch { }
