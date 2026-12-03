@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using PatchOwner = HarmonyLib.Harmony;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -8,7 +9,7 @@ namespace CrucibleUnlock
     internal static class BossTraceDropRepair
     {
         private static bool _enabled;
-        private static int _errors;
+        private static int _errors, _onlineSkipLogged;
 
         internal static void Install()
         {
@@ -50,7 +51,13 @@ namespace CrucibleUnlock
                 // This scene's configured boss has EntityData.IsBoss=false.
                 // Use its exact scene instance only; never grant ordinary enemies traces.
                 if (!boss) boss = IsHuskInstance(__0, __1);
-                if (!BossTraceDropPolicy.ShouldOverride(active, playlist, (int)__2, boss)) return;
+                bool? offline = __0.Game?.IsOffline;
+                if (!BossTraceDropPolicy.ShouldOverride(active, playlist, (int)__2, boss, offline == true))
+                {
+                    if (boss && offline == false && Interlocked.Exchange(ref _onlineSkipLogged, 1) == 0)
+                        TrialRepairLog.Write("[boss-traces] ONLINE_SKIP: keeping native boss trace amount");
+                    return;
+                }
                 int amount = BossTraceDropApi.Amount;
                 long original = __result.RawValue;
                 // Keep the original calculation/RNG consumption. Change only its return value,

@@ -16,12 +16,23 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        // ---- T-037 round 2: lift a minion that sank into the ground (raw fixed point, 65536 = 1 m) ---------------
+        // ---- T-037 round 2 & T-065 deep-drop rescue (raw fixed point, 65536 = 1 m) ----------------------------
         internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner
         internal const long SinkFeetProbeStart = 19661;         // feet probe: from 0.3 m above the feet, 1.0 m down
         internal const long SinkCorrectionMaxStart = 3 * 65536; // never probe from more than 3 m above the minion
+        internal const long DeepDropRescueMinDy = 8L << 16;     // T-065: standing on a real floor >= 8 m below owner
+        internal const double DeepDropRescueMaxHorizMeters = 20.0;
 
-        internal static bool IsSinkCorrectionCandidate(long dyRaw) => dyRaw > SinkCorrectionMinDy;
+        internal static bool IsSinkCorrectionCandidate(long dyRaw, bool rising = false) => !rising && dyRaw > SinkCorrectionMinDy;
+
+        internal static double HorizontalDistanceRaw(long ax, long az, long bx, long bz)
+        {
+            double dx = (bx - ax) / 65536.0, dz = (bz - az) / 65536.0;
+            return Math.Sqrt(dx * dx + dz * dz);
+        }
+
+        internal static bool IsDeepDropRescueCandidate(long dyRaw, double horizMeters) =>
+            dyRaw >= DeepDropRescueMinDy && horizMeters >= 0.0 && horizMeters <= DeepDropRescueMaxHorizMeters;
 
         // Start at most 1 m above the owner's height (and at most 3 m above the minion): a roof over both is not a floor.
         internal static long SinkCorrectionProbeStart(long dyRaw) => Math.Min(SinkCorrectionMaxStart, dyRaw + 65536);

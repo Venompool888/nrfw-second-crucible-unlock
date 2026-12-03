@@ -1,7 +1,7 @@
 # T-075: branch tree, ticket board and dependency checks, read only from local git.
 # Pure git reads: no network, no game files, no hashing. Every function takes the repository explicitly.
 
-$NrfwTreeTicketPattern = 'T-\d{3}(?!\d)'
+$NrfwTreeTicketPattern = 'T-\d{3,}(?!\d)'
 $script:NrfwEncodingWarned = $false
 $script:NrfwBranchLineCache = @{}
 
@@ -61,7 +61,7 @@ function Get-NrfwBuildKind([string]$Line, [string]$Ref, [string]$Action) {
     if (-not $Ref) { return 'other' }
     if ($Ref -ceq (Get-NrfwTrunkName $Line)) { return 'trunk' }
     if ($Ref -cmatch '^combo/') { return 'combo' }
-    if ($Ref -cmatch '^[tx]/T-\d{3}') { return 'ticket' }
+    if ($Ref -cmatch '^[tx]/T-\d{3,}') { return 'ticket' }
     'other'
 }
 
@@ -83,7 +83,7 @@ function ConvertFrom-NrfwBoard([string[]]$Lines) {
     foreach ($line in $Lines) {
         if ($line -match '^##\s+(?<name>[^（(]+)') { $section = $Matches.name.Trim(); continue }
         if (-not $section) { continue }
-        if ($line -match '^\|\s*\[(?<id>T-\d{3})\]') {
+        if ($line -match '^\|\s*\[(?<id>T-\d{3,})\]') {
             $id = $Matches.id
             $category = Get-NrfwBoardCategory $section
             # A ticket listed twice (a leftover row) takes its most advanced section.
@@ -98,8 +98,51 @@ function ConvertFrom-NrfwBoard([string[]]$Lines) {
 function Get-NrfwTicketBoard([string]$Repo, [string]$TrunkCommit) {
     if (-not $TrunkCommit) { return @{} }
     $text = Invoke-NrfwGitLines $Repo @('show', "${TrunkCommit}:docs/tickets/BOARD.md") -Optional
-    if (-not $text) { return @{} }
-    ConvertFrom-NrfwBoard $text
+    $marker = $text -cmatch '^<!-- nrfw:github-board (public|excavation) -->$'
+    $board = ConvertFrom-NrfwBoard $text
+    if ($marker) {
+        $line = ($marker[0] -split ' ')[2]
+        $reachable = Get-NrfwFirstParentSet $Repo $TrunkCommit @{}
+        $legacy = $text -cmatch '^<!-- nrfw:legacy-board ([0-9a-f]{40}) -->$'
+        if ($legacy) {
+            $baseline = ($legacy[0] -split ' ')[2]
+            if ($reachable.Contains($baseline)) {
+                $old = Invoke-NrfwGitLines $Repo @('show', "${baseline}:docs/tickets/BOARD.md") -Optional
+                $board = ConvertFrom-NrfwBoard $old
+            }
+        }
+    }
+    . (Join-Path $PSScriptRoot 'NrfwTicketSnapshot.ps1')
+    # A stale snapshot or legacy table can omit a merge whose ticket branch is already gone.
+    $history = Get-NrfwTicketMergeHistory $Repo $TrunkCommit
+    foreach ($id in $history.Keys) {
+        if ($board[$id].category -notin 'merged', 'verified', 'shelved') {
+            $board[$id] = @{ category = 'merged'; section = '已合入' }
+        }
+    }
+    if (-not $marker) { return $board }
+    $snapshot = Get-NrfwTicketSnapshot -Line $line
+    foreach ($ticket in $snapshot.tickets) {
+        # A later withdrawal leaves the original merge in first-parent history.
+        if ('搁置' -in $ticket.labels -or ($board[$ticket.id].category -eq 'shelved' -and $ticket.state -eq 'closed' -and '已验证' -notin $ticket.labels)) {
+            $board[$ticket.id] = @{ category = 'shelved'; section = '搁置' }
+            continue
+        }
+        # A label alone cannot satisfy an install dependency at a historical fork.
+        if ($ticket.commits.Count) {
+            $missing = @($ticket.commits | Where-Object { -not $reachable.Contains($_) })
+            if ($missing.Count) { $board.Remove($ticket.id); continue }
+            $verified = (Get-NrfwTicketStage $ticket) -eq '已验证'
+            $board[$ticket.id] = if ($verified) { @{ category = 'verified'; section = '已验证' } }
+                                 else { @{ category = 'merged'; section = '已合入' } }
+        } elseif ($board[$ticket.id].category -notin 'merged', 'verified') {
+            $stage = @($ticket.labels | Where-Object { $_ -in '待审批','待做','进行中','待合入','搁置' })
+            if ($stage.Count -eq 1) {
+                $board[$ticket.id] = @{ category = (Get-NrfwBoardCategory $stage[0]); section = $stage[0] }
+            }
+        }
+    }
+    return $board
 }
 
 function ConvertFrom-NrfwTicketDependencies([string]$Ticket, [string[]]$Lines) {
@@ -195,7 +238,8 @@ function Test-NrfwDependencies([string[]]$Tickets, [hashtable]$DependencyMap, [h
         foreach ($dep in @($DependencyMap[$ticket]) | Where-Object { $_ } | Sort-Object -Unique) {
             $base = $BaseBoard[$dep].category
             $tip = $TipBoard[$dep].category
-            $how = if ($base -eq 'verified') { 'trunk-verified' }
+            $how = if ($tip -eq 'shelved' -or $base -eq 'shelved') { 'shelved' }
+            elseif ($base -eq 'verified') { 'trunk-verified' }
             elseif ($base -eq 'merged') { 'trunk-merged' }
             elseif ($InBuild[$dep]) { if ($InTrunk[$dep]) { 'trunk-merged' } elseif ('partial' -eq $InBuild[$dep]) { 'included-older' } else { 'included' } }
             elseif ($tip -in 'merged', 'verified' -or $InTrunk[$dep]) { 'not-synced' }
@@ -277,6 +321,7 @@ function Format-NrfwDependencyText($Check) {
         'included' { '随本次一起安装' }
         'included-older' { '随本次一起安装（包含它较早的提交，不是该分支最新）' }
         'not-synced' { '已合入主干，但这个分支还没同步主干（先同步主干再装）' }
+        'shelved' { '工单已搁置，请核对其撤出记录' }
         default { '未合入主干，也不在本次安装里' }
     }
     "$($Check.ticket) 依赖 $($Check.dependency)：$how"
@@ -304,7 +349,7 @@ function Get-NrfwBranchRefs([string]$Repo) {
         $ref = $parts[0]
         $name = if ($ref -like 'refs/heads/*') { $ref.Substring(11) } elseif ($ref -like 'refs/remotes/origin/*') { $ref.Substring(20) } else { continue }
         if ($name -ceq 'HEAD') { continue }
-        if ($name -cnotmatch '^([tx]/T-\d{3}|combo/)') { continue }
+        if ($name -cnotmatch '^([tx]/T-\d{3,}|combo/)') { continue }
         $local = $ref -like 'refs/heads/*'
         if ($branches.Contains($name) -and -not $local) { continue }
         $branches[$name] = @{ name = $name; ref = $ref; commit = $parts[1]; date = $parts[2]; subject = if ($parts.Count -gt 3) { $parts[3] } else { '' }; local = $local }
@@ -373,13 +418,12 @@ function Get-NrfwTreeModel([string]$Repo, [string]$Line, $State, [switch]$All) {
         $b.boardMerged = -not $b.merged -and $b.kind -eq 'ticket' -and $categories.Count -and
             @($categories | Where-Object { $_ -notin 'merged', 'verified' }).Count -eq 0
         $b.status = if ($b.kind -eq 'combo') { if ($b.merged) { 'combo-merged' } else { 'combo' } }
+        elseif ($categories -contains 'shelved') { 'shelved' }
         elseif ($b.merged -or $b.boardMerged) {
             if ($categories.Count -and @($categories | Where-Object { $_ -ne 'verified' }).Count -eq 0) { 'verified' }
             elseif ($categories -contains 'merged' -or $categories -contains 'verified') { 'merged' }
             else { 'merged-untracked' }
-        } else {
-            if ($categories -contains 'shelved') { 'shelved' } else { 'open' }
-        }
+        } else { 'open' }
         $b.boardSection = @($statusTickets | ForEach-Object { $board[$_].section } | Where-Object { $_ } | Select-Object -Unique) -join ' / '
         $b.dependencies = @()
         $b.installedHere = $installed -and $installed.ref -ceq $b.name
