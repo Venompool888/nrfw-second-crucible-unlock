@@ -528,8 +528,9 @@ namespace NRFWWeapons
                     }
                 }
 
-                UpdateNunchakuHandWhip(state.Right, __0);
-                UpdateNunchakuHandWhip(state.Left, __0);
+                bool isSheathed = __instance.IsSheated;
+                UpdateNunchakuHandWhip(state.Right, __0, isSheathed);
+                UpdateNunchakuHandWhip(state.Left, __0, isSheathed);
             }
             catch (Exception e)
             {
@@ -579,17 +580,34 @@ namespace NRFWWeapons
             };
         }
 
-        private static void UpdateNunchakuHandWhip(NunchakuHandState hand, float dt)
+        private static void UpdateNunchakuHandWhip(NunchakuHandState hand, float dt, bool isSheathed)
         {
             if (hand == null || hand.Root == null || hand.Rig == null) return;
 
             if (hand.SoftChain != null && hand.SoftChain.IsAlive)
             {
-                UpdateSoftChainRig(hand, dt);
+                UpdateSoftChainRig(hand, dt, isSheathed);
                 return;
             }
 
             Vector3 worldPos = hand.Root.position;
+            if (isSheathed)
+            {
+                hand.PrevWorldPos = worldPos;
+                hand.HasPrevPos = true;
+                float calmDt = float.IsFinite(dt) && dt > 1e-4f ? System.Math.Min(dt, 0.05f) : 0.016f;
+                float calmBlend = 1f - (float)System.Math.Exp(-WeaponsPolicy.NunchakuWhipReturnRate * calmDt);
+                hand.PitchDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.PitchDeg * (1f - calmBlend));
+                hand.RollDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.RollDeg * (1f - calmBlend));
+                Quaternion calmRot = Quaternion.Euler(hand.PitchDeg, 0f, hand.RollDeg);
+                hand.Rig.localPosition = calmRot * new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
+                hand.Rig.localRotation = calmRot;
+                if (hand.TrailStart != null) hand.TrailStart.localPosition = calmRot * new Vector3(0f, 0.75f, 0f);
+                if (hand.TrailEnd != null) hand.TrailEnd.localPosition = calmRot * new Vector3(0f, 1.21f, 0f);
+                if (hand.HeatTrailEnd != null) hand.HeatTrailEnd.localPosition = calmRot * new Vector3(0f, 1.21f, 0f);
+                return;
+            }
+
             if (!hand.HasPrevPos || dt <= 1e-4f || dt > 0.2f)
             {
                 hand.PrevWorldPos = worldPos;

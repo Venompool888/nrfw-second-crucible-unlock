@@ -49,6 +49,7 @@ namespace NRFWWeapons
         private sealed class NunchakuSoftChainRig
         {
             internal Transform ChainRoot;
+            internal Transform LinksRoot;
             internal MeshRenderer OriginalRenderer;
             internal Transform[] LinkTransforms = Array.Empty<Transform>();
             internal Transform FarHandleTransform;
@@ -56,6 +57,7 @@ namespace NRFWWeapons
 
             internal bool IsAlive =>
                 ChainRoot != null &&
+                LinksRoot != null &&
                 FarHandleTransform != null &&
                 Solver != null;
 
@@ -84,6 +86,7 @@ namespace NRFWWeapons
                 catch { }
 
                 ChainRoot = null;
+                LinksRoot = null;
                 OriginalRenderer = null;
                 LinkTransforms = Array.Empty<Transform>();
                 FarHandleTransform = null;
@@ -352,24 +355,35 @@ namespace NRFWWeapons
                         rootTf, "Grip", meshSet.GripMesh, materials, shadowCasting, renderLayerMask, layer,
                         meshFilterType, meshRendererType);
 
+                    var linksRootGo = new GameObject("Links") { hideFlags = HideFlags.DontSave };
+                    linksRootGo.layer = layer;
+                    Transform linksRootTf = linksRootGo.transform;
+                    linksRootTf.SetParent(rootTf);
+                    linksRootTf.localPosition = Vector3.zero;
+                    linksRootTf.localRotation = Quaternion.identity;
+
+                    ResolveSolverRigPose(rig, out ChainVec3 rigPos, out ChainQuat rigRot, out float worldScale, out ChainVec3 compScale);
+                    linksRootTf.localScale = ToUnityVec3(compScale);
+
                     var linkTransforms = new Transform[meshSet.LinkMeshes.Length];
                     for (int i = 0; i < meshSet.LinkMeshes.Length; ++i)
                     {
                         linkTransforms[i] = CreateSoftChainPartObject(
-                            rootTf, "Link_" + i, meshSet.LinkMeshes[i], materials, shadowCasting, renderLayerMask, layer,
+                            linksRootTf, "Link_" + i, meshSet.LinkMeshes[i], materials, shadowCasting, renderLayerMask, layer,
                             meshFilterType, meshRendererType);
                     }
 
                     Transform farTf = CreateSoftChainPartObject(
-                        rootTf, "FarHandle", meshSet.FarHandleMesh, materials, shadowCasting, renderLayerMask, layer,
+                        linksRootTf, "FarHandle", meshSet.FarHandleMesh, materials, shadowCasting, renderLayerMask, layer,
                         meshFilterType, meshRendererType);
 
                     var solver = new NunchakuChainSolver(meshSet.Spec);
-                    solver.Reset(ToChainVec3(rig.position), ToChainQuat(rig.rotation));
+                    solver.Reset(rigPos, rigRot, worldScale);
 
                     var softRig = new NunchakuSoftChainRig
                     {
                         ChainRoot = rootTf,
+                        LinksRoot = linksRootTf,
                         OriginalRenderer = srcRenderer,
                         LinkTransforms = linkTransforms,
                         FarHandleTransform = farTf,
@@ -434,7 +448,7 @@ namespace NRFWWeapons
             return tf;
         }
 
-        private static void UpdateSoftChainRig(NunchakuHandState hand, float dt)
+        private static void UpdateSoftChainRig(NunchakuHandState hand, float dt, bool isSheathed)
         {
             if (hand?.SoftChain == null || hand.Rig == null || !hand.SoftChain.IsAlive) return;
 
@@ -446,7 +460,9 @@ namespace NRFWWeapons
                 if (hand.SoftChain.OriginalRenderer != null && hand.SoftChain.OriginalRenderer.enabled)
                     hand.SoftChain.OriginalRenderer.enabled = false;
 
-                hand.SoftChain.Solver.Step(ToChainVec3(hand.Rig.position), ToChainQuat(hand.Rig.rotation), dt);
+                ResolveSolverRigPose(hand.Rig, out ChainVec3 rigPos, out ChainQuat rigRot, out float worldScale, out ChainVec3 compScale);
+                hand.SoftChain.LinksRoot.localScale = ToUnityVec3(compScale);
+                hand.SoftChain.Solver.Step(rigPos, rigRot, dt, worldScale, isSheathed);
                 ApplySoftChainTransforms(hand.Rig, hand.SoftChain);
 
                 if (hand.Root != null)
@@ -464,8 +480,27 @@ namespace NRFWWeapons
             }
         }
 
+        private static void ResolveSolverRigPose(
+            Transform rig,
+            out ChainVec3 rigPos,
+            out ChainQuat rigRot,
+            out float worldScale,
+            out ChainVec3 compScale)
+        {
+            rigPos = ToChainVec3(rig.position);
+            Vector3 lossy = rig.lossyScale;
+            worldScale = NunchakuChainPolicy.ComputeUniformChainScale(lossy.x, lossy.y, lossy.z);
+            compScale = NunchakuChainPolicy.ComputeCompensatingLocalScale(worldScale, lossy.x, lossy.y, lossy.z);
+
+            ChainQuat rawRot = ToChainQuat(rig.rotation).Normalized;
+            rigRot = lossy.y < 0f
+                ? ChainQuat.Multiply(rawRot, new ChainQuat(0f, 0f, 1f, 0f)).Normalized
+                : rawRot;
+        }
+
         private static void ApplySoftChainTransforms(Transform rig, NunchakuSoftChainRig softRig)
         {
+            Transform spaceTf = softRig.LinksRoot != null ? softRig.LinksRoot : rig;
             ChainQuat invRigRot = ChainQuat.Inverse(ToChainQuat(rig.rotation));
             var solver = softRig.Solver;
 
@@ -473,13 +508,13 @@ namespace NRFWWeapons
             {
                 Transform linkTf = softRig.LinkTransforms[i];
                 if (linkTf == null) continue;
-                linkTf.localPosition = rig.InverseTransformPoint(ToUnityVec3(solver.LinkWorldPos[i]));
+                linkTf.localPosition = spaceTf.InverseTransformPoint(ToUnityVec3(solver.LinkWorldPos[i]));
                 linkTf.localRotation = ToUnityQuat(ChainQuat.Multiply(invRigRot, solver.LinkWorldRot[i]));
             }
 
             if (softRig.FarHandleTransform != null)
             {
-                softRig.FarHandleTransform.localPosition = rig.InverseTransformPoint(ToUnityVec3(solver.FarHandleWorldPos));
+                softRig.FarHandleTransform.localPosition = spaceTf.InverseTransformPoint(ToUnityVec3(solver.FarHandleWorldPos));
                 softRig.FarHandleTransform.localRotation = ToUnityQuat(ChainQuat.Multiply(invRigRot, solver.FarHandleWorldRot));
             }
         }

@@ -163,9 +163,9 @@ namespace NRFWWeapons
             if (f.LengthSquared <= 1e-12f || t.LengthSquared <= 1e-12f) return Identity;
 
             float dot = Math.Clamp(ChainVec3.Dot(f, t), -1f, 1f);
-            if (dot > 0.99999f) return Identity;
+            if (dot > 0.9999999f) return Identity;
 
-            if (dot < -0.99999f)
+            if (dot < -0.999999f)
             {
                 ChainVec3 ortho = ChainVec3.Cross(ChainVec3.Right, f);
                 if (ortho.LengthSquared < 1e-6f)
@@ -193,10 +193,14 @@ namespace NRFWWeapons
         internal const float MaxClevisBendDeg = 38.0f;
         internal const float GravityY = -9.81f;
         internal const float Damping = 0.965f;
-        internal const int ConstraintIterations = 6;
+        internal const float SheathDamping = 0.70f;
+        internal const int ConstraintIterations = 8;
         internal const float MinStepDt = 1e-4f;
         internal const float MaxStepDt = 0.05f;
+        internal const float HitchClampMaxDt = 0.5f;
         internal const float TeleportThreshold = 2.0f;
+        internal const float TwistFollowBlend = 0.15f;
+        internal const float MaxTwistFollowDegPerStep = 8.0f;
 
         internal const float GripCapsuleStartY = -0.72f;
         internal const float GripCapsuleEndY = -0.26f;
@@ -205,6 +209,23 @@ namespace NRFWWeapons
         internal const float IdleFoldBias = 1.6f;
         internal const float IdleSpeedThreshold = 0.5f;
         internal const int MaxSoftChainFaults = 3;
+
+        internal static float ComputeUniformChainScale(float scaleX, float scaleY, float scaleZ)
+        {
+            if (float.IsFinite(scaleY) && MathF.Abs(scaleY) > 1e-4f)
+                return MathF.Abs(scaleY);
+            float maxAbs = MathF.Max(
+                float.IsFinite(scaleX) ? MathF.Abs(scaleX) : 0f,
+                float.IsFinite(scaleZ) ? MathF.Abs(scaleZ) : 0f);
+            return maxAbs > 1e-4f ? maxAbs : 1f;
+        }
+
+        internal static ChainVec3 ComputeCompensatingLocalScale(float worldScale, float scaleX, float scaleY, float scaleZ)
+        {
+            float safeWorld = float.IsFinite(worldScale) && worldScale > 1e-4f ? worldScale : 1f;
+            float Comp(float axis) => float.IsFinite(axis) && MathF.Abs(axis) > 1e-4f ? safeWorld / axis : 1f;
+            return new ChainVec3(Comp(scaleX), Comp(scaleY), Comp(scaleZ));
+        }
     }
 
     internal sealed class NunchakuPartMeshData
@@ -461,6 +482,11 @@ namespace NRFWWeapons
         private readonly float[] _segmentLengths;
         private readonly float[] _linkLerpT;
         private readonly float[] _invMass;
+        private readonly ChainVec3[] _prevSegDir;
+        private readonly ChainQuat[] _prevSegRot;
+        private ChainVec3 _lastRigPos;
+        private ChainQuat _lastRigRot = ChainQuat.Identity;
+        private float _scale = 1f;
 
         internal ChainVec3[] NodePos { get; }
         internal ChainVec3[] NodePrevPos { get; }
@@ -487,6 +513,8 @@ namespace NRFWWeapons
             NodePrevPos = new ChainVec3[nodeCount];
             LinkWorldPos = new ChainVec3[_linkCount];
             LinkWorldRot = new ChainQuat[_linkCount];
+            _prevSegDir = new ChainVec3[_linkCount + 1];
+            _prevSegRot = new ChainQuat[_linkCount + 1];
 
             _invMass = new float[nodeCount];
             _invMass[0] = 0f;
@@ -496,12 +524,13 @@ namespace NRFWWeapons
             _invMass[_linkCount + 1] = 0.35f;
         }
 
-        internal void Reset(ChainVec3 rigWorldPos, ChainQuat rigWorldRot)
+        internal void Reset(ChainVec3 rigWorldPos, ChainQuat rigWorldRot, float scale = 1f)
         {
             if (!rigWorldPos.IsFinite || !rigWorldRot.IsFinite) return;
 
+            _scale = float.IsFinite(scale) && scale > 1e-4f ? scale : 1f;
             ChainQuat rot = rigWorldRot.Normalized;
-            ChainVec3 anchor0 = rigWorldPos + rot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f));
+            ChainVec3 anchor0 = rigWorldPos + rot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY * _scale, 0f));
             ChainVec3 gripUp = rot.Rotate(ChainVec3.Up).Normalized;
             ChainVec3 foldDir = rot.Rotate(ChainVec3.Forward).Normalized;
             ChainVec3 targetDown = (ChainVec3.Down + foldDir * 0.35f).Normalized;
@@ -518,64 +547,126 @@ namespace NRFWWeapons
                 ChainVec3 desiredDir = ChainVec3.Lerp(prevDir, targetDown, 0.75f).Normalized;
                 if (desiredDir.LengthSquared <= 1e-12f) desiredDir = prevDir;
                 ChainVec3 clampedDir = ClampDirection(prevDir, desiredDir, maxDeg);
-                NodePos[i + 1] = NodePos[i] + clampedDir * _segmentLengths[i];
+                NodePos[i + 1] = NodePos[i] + clampedDir * (_segmentLengths[i] * _scale);
                 NodePrevPos[i + 1] = NodePos[i + 1];
                 prevDir = clampedDir;
             }
 
-            ApplyGripCapsulePushOut(rigWorldPos, rot);
-            EnforceFinalPoseConstraints(anchor0, gripUp);
+            ProjectFinalPoseWithCapsule(rigWorldPos, rot, anchor0, gripUp);
 
             for (int i = 0; i < NodePos.Length; ++i)
                 NodePrevPos[i] = NodePos[i];
 
+            _lastRigPos = rigWorldPos;
+            _lastRigRot = rot;
             Initialized = true;
-            ComputeOutputs(rot, gripUp);
+            ComputeOutputs(rot, gripUp, initializeTwist: true, applyTwistSpring: false);
         }
 
-        internal void Step(ChainVec3 rigWorldPos, ChainQuat rigWorldRot, float dt)
+        internal void Step(ChainVec3 rigWorldPos, ChainQuat rigWorldRot, float dt, float scale = 1f, bool sheathed = false)
         {
-            if (!rigWorldPos.IsFinite || !rigWorldRot.IsFinite || !float.IsFinite(dt))
+            if (!rigWorldPos.IsFinite || !rigWorldRot.IsFinite)
                 return;
 
+            float safeScale = float.IsFinite(scale) && scale > 1e-4f ? scale : _scale;
             ChainQuat rot = rigWorldRot.Normalized;
             if (!Initialized)
             {
-                Reset(rigWorldPos, rot);
+                Reset(rigWorldPos, rot, safeScale);
                 return;
             }
 
-            if (dt <= NunchakuChainPolicy.MinStepDt || dt > 0.2f)
-                return;
+            if (MathF.Abs(safeScale - _scale) > 1e-4f)
+            {
+                float ratio = safeScale / _scale;
+                for (int i = 0; i < NodePos.Length; ++i)
+                {
+                    NodePos[i] = rigWorldPos + (NodePos[i] - rigWorldPos) * ratio;
+                    NodePrevPos[i] = rigWorldPos + (NodePrevPos[i] - rigWorldPos) * ratio;
+                }
+                _scale = safeScale;
+            }
 
-            float stepDt = MathF.Min(dt, NunchakuChainPolicy.MaxStepDt);
-            ChainVec3 anchor0 = rigWorldPos + rot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f));
+            ChainVec3 anchor0 = rigWorldPos + rot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY * _scale, 0f));
             ChainVec3 gripUp = rot.Rotate(ChainVec3.Up).Normalized;
 
-            if (ChainVec3.Distance(anchor0, NodePos[0]) > NunchakuChainPolicy.TeleportThreshold)
+            if (ChainVec3.Distance(anchor0, NodePos[0]) > NunchakuChainPolicy.TeleportThreshold * MathF.Max(1f, _scale))
             {
-                Reset(rigWorldPos, rot);
+                Reset(rigWorldPos, rot, _scale);
                 return;
             }
 
-            float anchorSpeed = ChainVec3.Distance(anchor0, NodePrevPos[0]) / stepDt;
-            ChainVec3 foldBias = ChainVec3.Zero;
-            if (anchorSpeed < NunchakuChainPolicy.IdleSpeedThreshold)
+            bool skipIntegration = !float.IsFinite(dt) || dt <= NunchakuChainPolicy.MinStepDt || dt > NunchakuChainPolicy.HitchClampMaxDt;
+            if (skipIntegration)
             {
-                float biasWeight = NunchakuChainPolicy.IdleFoldBias *
-                                   (1f - anchorSpeed / NunchakuChainPolicy.IdleSpeedThreshold);
-                foldBias = rot.Rotate(ChainVec3.Forward).Normalized * biasWeight;
+                for (int iter = 0; iter < 4; ++iter)
+                {
+                    NodePos[0] = anchor0;
+                    SolveDistanceConstraints();
+                    ApplyAngleClamps(gripUp);
+                    ApplyGripCapsulePushOut(rigWorldPos, rot);
+                }
+
+                ProjectFinalPoseWithCapsule(rigWorldPos, rot, anchor0, gripUp);
+                for (int i = 0; i < NodePos.Length; ++i)
+                {
+                    if (!NodePos[i].IsFinite)
+                    {
+                        Reset(rigWorldPos, rot, _scale);
+                        return;
+                    }
+                    NodePrevPos[i] = NodePos[i];
+                }
+
+                _lastRigPos = rigWorldPos;
+                _lastRigRot = rot;
+                ComputeOutputs(rot, gripUp, initializeTwist: false, applyTwistSpring: false);
+                return;
             }
 
-            ChainVec3 accel = new ChainVec3(0f, NunchakuChainPolicy.GravityY, 0f) + foldBias;
-            float dtSq = stepDt * stepDt;
-
-            for (int i = 1; i < NodePos.Length; ++i)
+            float stepDt = MathF.Min(dt, NunchakuChainPolicy.MaxStepDt);
+            if (sheathed)
             {
-                ChainVec3 current = NodePos[i];
-                ChainVec3 vel = (current - NodePrevPos[i]) * NunchakuChainPolicy.Damping;
-                NodePrevPos[i] = current;
-                NodePos[i] = current + vel + accel * dtSq;
+                // Carry chain with sheath socket so sprinting/dodging injects zero world-velocity whip, then settle calmly under gravity.
+                ChainQuat deltaRigRot = ChainQuat.Multiply(rot, ChainQuat.Inverse(_lastRigRot)).Normalized;
+                for (int i = 1; i < NodePos.Length; ++i)
+                {
+                    NodePos[i] = rigWorldPos + deltaRigRot.Rotate(NodePos[i] - _lastRigPos);
+                    NodePrevPos[i] = rigWorldPos + deltaRigRot.Rotate(NodePrevPos[i] - _lastRigPos);
+                }
+
+                ChainVec3 sheathFold = rot.Rotate(ChainVec3.Forward).Normalized * (NunchakuChainPolicy.IdleFoldBias * 0.5f);
+                ChainVec3 sheathAccel = new ChainVec3(0f, NunchakuChainPolicy.GravityY, 0f) + sheathFold;
+                float sheathDtSq = stepDt * stepDt;
+                for (int i = 1; i < NodePos.Length; ++i)
+                {
+                    ChainVec3 current = NodePos[i];
+                    ChainVec3 vel = (current - NodePrevPos[i]) * NunchakuChainPolicy.SheathDamping;
+                    NodePrevPos[i] = current;
+                    NodePos[i] = current + vel + sheathAccel * sheathDtSq;
+                }
+            }
+            else
+            {
+                float anchorSpeed = ChainVec3.Distance(anchor0, NodePrevPos[0]) / stepDt;
+                ChainVec3 foldBias = ChainVec3.Zero;
+                if (anchorSpeed < NunchakuChainPolicy.IdleSpeedThreshold)
+                {
+                    float biasWeight = NunchakuChainPolicy.IdleFoldBias *
+                                       (1f - anchorSpeed / NunchakuChainPolicy.IdleSpeedThreshold);
+                    foldBias = rot.Rotate(ChainVec3.Forward).Normalized * biasWeight;
+                }
+
+                ChainVec3 accel = new ChainVec3(0f, NunchakuChainPolicy.GravityY, 0f) + foldBias;
+                float dtSq = stepDt * stepDt;
+
+                for (int i = 1; i < NodePos.Length; ++i)
+                {
+                    ChainVec3 current = NodePos[i];
+                    ChainVec3 vel = (current - NodePrevPos[i]) * NunchakuChainPolicy.Damping;
+                    NodePrevPos[i] = current;
+                    NodePos[i] = current + vel + accel * dtSq;
+                }
             }
 
             NodePrevPos[0] = NodePos[0];
@@ -589,20 +680,20 @@ namespace NRFWWeapons
                 ApplyGripCapsulePushOut(rigWorldPos, rot);
             }
 
-            EnforceFinalPoseConstraints(anchor0, gripUp);
-            ApplyGripCapsulePushOut(rigWorldPos, rot);
-            EnforceFinalPoseConstraints(anchor0, gripUp);
+            ProjectFinalPoseWithCapsule(rigWorldPos, rot, anchor0, gripUp);
 
             for (int i = 0; i < NodePos.Length; ++i)
             {
                 if (!NodePos[i].IsFinite)
                 {
-                    Reset(rigWorldPos, rot);
+                    Reset(rigWorldPos, rot, _scale);
                     return;
                 }
             }
 
-            ComputeOutputs(rot, gripUp);
+            _lastRigPos = rigWorldPos;
+            _lastRigRot = rot;
+            ComputeOutputs(rot, gripUp, initializeTwist: false, applyTwistSpring: true);
         }
 
         private void SolveDistanceConstraints()
@@ -613,7 +704,7 @@ namespace NRFWWeapons
                 ChainVec3 b = NodePos[i + 1];
                 ChainVec3 delta = b - a;
                 float dist = delta.Length;
-                float target = _segmentLengths[i];
+                float target = _segmentLengths[i] * _scale;
                 if (dist <= 1e-6f) continue;
 
                 float wA = _invMass[i];
@@ -643,7 +734,7 @@ namespace NRFWWeapons
                     ? NunchakuChainPolicy.MaxClevisBendDeg
                     : NunchakuChainPolicy.MaxLinkBendDeg;
                 ChainVec3 clamped = ClampDirection(prevDir, dir, maxDeg);
-                NodePos[i + 1] = NodePos[i] + clamped * (segLen > 1e-6f ? segLen : _segmentLengths[i]);
+                NodePos[i + 1] = NodePos[i] + clamped * (segLen > 1e-6f ? segLen : _segmentLengths[i] * _scale);
             }
         }
 
@@ -661,17 +752,103 @@ namespace NRFWWeapons
                     ? NunchakuChainPolicy.MaxClevisBendDeg
                     : NunchakuChainPolicy.MaxLinkBendDeg;
                 ChainVec3 clamped = ClampDirection(prevDir, dir, maxDeg);
-                NodePos[i + 1] = NodePos[i] + clamped * _segmentLengths[i];
+                NodePos[i + 1] = NodePos[i] + clamped * (_segmentLengths[i] * _scale);
             }
         }
 
-        private void ApplyGripCapsulePushOut(ChainVec3 rigWorldPos, ChainQuat rigWorldRot)
+        private void ProjectFinalPoseWithCapsule(ChainVec3 rigWorldPos, ChainQuat rigWorldRot, ChainVec3 anchor0, ChainVec3 gripUp)
         {
-            ChainVec3 capA = rigWorldPos + rigWorldRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY, 0f));
-            ChainVec3 capB = rigWorldPos + rigWorldRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY, 0f));
+            for (int pass = 0; pass < 3; ++pass)
+            {
+                EnforceFinalPoseConstraints(anchor0, gripUp);
+                if (!ApplyGripCapsulePushOut(rigWorldPos, rigWorldRot))
+                    return;
+                if (pass < 2)
+                {
+                    NodePos[0] = anchor0;
+                    SolveDistanceConstraints();
+                }
+            }
+
+            // Final exact-length sweep that preserves grip capsule clearance for nodes >= 2 and the entire far-handle segment.
+            ChainVec3 capA = rigWorldPos + rigWorldRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY * _scale, 0f));
+            ChainVec3 capB = rigWorldPos + rigWorldRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY * _scale, 0f));
             ChainVec3 ab = capB - capA;
             float abLenSq = ab.LengthSquared;
-            if (abLenSq <= 1e-8f) return;
+            float radius = NunchakuChainPolicy.GripCapsuleRadius * _scale;
+            ChainVec3 fallbackPush = rigWorldRot.Rotate(ChainVec3.Forward).Normalized;
+
+            NodePos[0] = anchor0;
+            for (int i = 0; i < _segmentLengths.Length; ++i)
+            {
+                float segLen = _segmentLengths[i] * _scale;
+                ChainVec3 prevDir = i == 0 ? gripUp : (NodePos[i] - NodePos[i - 1]).Normalized;
+                if (prevDir.LengthSquared <= 1e-12f) prevDir = gripUp;
+
+                ChainVec3 seg = NodePos[i + 1] - NodePos[i];
+                ChainVec3 dir = seg.Length > 1e-6f ? seg.Normalized : prevDir;
+                float maxDeg = (i == 0 || i == _linkCount)
+                    ? NunchakuChainPolicy.MaxClevisBendDeg
+                    : NunchakuChainPolicy.MaxLinkBendDeg;
+                ChainVec3 clamped = ClampDirection(prevDir, dir, maxDeg);
+                ChainVec3 cand = NodePos[i] + clamped * segLen;
+
+                if (i >= 1 && abLenSq > 1e-8f)
+                {
+                    for (int sub = 0; sub < 3; ++sub)
+                    {
+                        float t = Math.Clamp(ChainVec3.Dot(cand - capA, ab) / abLenSq, 0f, 1f);
+                        ChainVec3 closest = capA + ab * t;
+                        ChainVec3 diff = cand - closest;
+                        float dist = diff.Length;
+                        if (dist >= radius) break;
+
+                        ChainVec3 pushDir = dist > 1e-6f ? diff / dist : fallbackPush;
+                        ChainVec3 pushed = closest + pushDir * (radius + 1e-4f * _scale);
+                        ChainVec3 pushedDir = (pushed - NodePos[i]).Normalized;
+                        if (pushedDir.LengthSquared <= 1e-12f) pushedDir = pushDir;
+                        cand = NodePos[i] + pushedDir * segLen;
+                    }
+                }
+
+                if (i == _linkCount && abLenSq > 1e-8f)
+                {
+                    for (int sub = 0; sub < 4; ++sub)
+                    {
+                        ClosestPointsSegments(NodePos[i], cand, capA, capB, out float s, out _, out ChainVec3 c1, out ChainVec3 c2);
+                        ChainVec3 diff = c1 - c2;
+                        float dist = diff.Length;
+                        if (dist >= radius) break;
+
+                        ChainVec3 pushDir = dist > 1e-6f
+                            ? diff / dist
+                            : ChainVec3.Cross(ab, cand - NodePos[i]).Normalized;
+                        if (pushDir.LengthSquared <= 1e-12f) pushDir = fallbackPush;
+
+                        float need = radius - dist + 2e-4f * _scale;
+                        ChainVec3 pushedTip = cand + pushDir * (need / MathF.Max(s, 0.25f));
+                        ChainVec3 pushedDir = (pushedTip - NodePos[i]).Normalized;
+                        if (pushedDir.LengthSquared <= 1e-12f) pushedDir = pushDir;
+                        cand = NodePos[i] + pushedDir * segLen;
+                    }
+                }
+
+                NodePos[i + 1] = cand;
+            }
+        }
+
+        private bool ApplyGripCapsulePushOut(ChainVec3 rigWorldPos, ChainQuat rigWorldRot)
+        {
+            ChainVec3 capA = rigWorldPos + rigWorldRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY * _scale, 0f));
+            ChainVec3 capB = rigWorldPos + rigWorldRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY * _scale, 0f));
+            ChainVec3 ab = capB - capA;
+            float abLenSq = ab.LengthSquared;
+            if (abLenSq <= 1e-8f) return false;
+
+            float radius = NunchakuChainPolicy.GripCapsuleRadius * _scale;
+            float margin = 1e-4f * _scale;
+            ChainVec3 fallbackPush = rigWorldRot.Rotate(ChainVec3.Forward).Normalized;
+            bool pushed = false;
 
             for (int i = 2; i < NodePos.Length; ++i)
             {
@@ -680,14 +857,92 @@ namespace NRFWWeapons
                 ChainVec3 closest = capA + ab * t;
                 ChainVec3 diff = p - closest;
                 float dist = diff.Length;
-                if (dist < NunchakuChainPolicy.GripCapsuleRadius)
+                if (dist < radius)
                 {
-                    ChainVec3 pushDir = dist > 1e-6f
-                        ? diff / dist
-                        : rigWorldRot.Rotate(ChainVec3.Forward).Normalized;
-                    NodePos[i] = closest + pushDir * NunchakuChainPolicy.GripCapsuleRadius;
+                    ChainVec3 pushDir = dist > 1e-6f ? diff / dist : fallbackPush;
+                    NodePos[i] = closest + pushDir * (radius + margin);
+                    pushed = true;
                 }
             }
+
+            // Push the entire far-handle rigid segment (NodePos[_linkCount]..NodePos[_linkCount + 1]) out of the grip capsule.
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                ChainVec3 p0 = NodePos[_linkCount];
+                ChainVec3 p1 = NodePos[_linkCount + 1];
+                ClosestPointsSegments(p0, p1, capA, capB, out _, out _, out ChainVec3 c1, out ChainVec3 c2);
+                ChainVec3 diff = c1 - c2;
+                float dist = diff.Length;
+                if (dist >= radius) break;
+
+                ChainVec3 pushDir = dist > 1e-6f
+                    ? diff / dist
+                    : ChainVec3.Cross(ab, p1 - p0).Normalized;
+                if (pushDir.LengthSquared <= 1e-12f) pushDir = fallbackPush;
+
+                ChainVec3 push = pushDir * (radius - dist + margin);
+                NodePos[_linkCount] = p0 + push;
+                NodePos[_linkCount + 1] = p1 + push;
+                pushed = true;
+            }
+
+            return pushed;
+        }
+
+        internal static void ClosestPointsSegments(
+            ChainVec3 p1, ChainVec3 q1, ChainVec3 p2, ChainVec3 q2,
+            out float s, out float t, out ChainVec3 c1, out ChainVec3 c2)
+        {
+            ChainVec3 d1 = q1 - p1;
+            ChainVec3 d2 = q2 - p2;
+            ChainVec3 r = p1 - p2;
+            float a = d1.LengthSquared;
+            float e = d2.LengthSquared;
+            float f = ChainVec3.Dot(d2, r);
+
+            if (a <= 1e-12f && e <= 1e-12f)
+            {
+                s = 0f;
+                t = 0f;
+                c1 = p1;
+                c2 = p2;
+                return;
+            }
+
+            if (a <= 1e-12f)
+            {
+                s = 0f;
+                t = Math.Clamp(f / e, 0f, 1f);
+            }
+            else
+            {
+                float c = ChainVec3.Dot(d1, r);
+                if (e <= 1e-12f)
+                {
+                    t = 0f;
+                    s = Math.Clamp(-c / a, 0f, 1f);
+                }
+                else
+                {
+                    float b = ChainVec3.Dot(d1, d2);
+                    float denom = a * e - b * b;
+                    s = denom > 1e-12f ? Math.Clamp((b * f - c * e) / denom, 0f, 1f) : 0f;
+                    t = (b * s + f) / e;
+                    if (t < 0f)
+                    {
+                        t = 0f;
+                        s = Math.Clamp(-c / a, 0f, 1f);
+                    }
+                    else if (t > 1f)
+                    {
+                        t = 1f;
+                        s = Math.Clamp((b - c) / a, 0f, 1f);
+                    }
+                }
+            }
+
+            c1 = p1 + d1 * s;
+            c2 = p2 + d2 * t;
         }
 
         private static ChainVec3 ClampDirection(ChainVec3 prevDir, ChainVec3 dir, float maxDeg)
@@ -708,7 +963,14 @@ namespace NRFWWeapons
             return q.Rotate(prevDir).Normalized;
         }
 
-        private void ComputeOutputs(ChainQuat rigWorldRot, ChainVec3 gripUp)
+        private static ChainQuat AlignUp(ChainQuat q, ChainVec3 targetUp)
+        {
+            ChainQuat nq = q.Normalized;
+            ChainVec3 curUp = nq.Rotate(ChainVec3.Up);
+            return ChainQuat.Multiply(ChainQuat.FromToRotation(curUp, targetUp), nq).Normalized;
+        }
+
+        private void ComputeOutputs(ChainQuat rigWorldRot, ChainVec3 gripUp, bool initializeTwist, bool applyTwistSpring)
         {
             ChainQuat runningRot = rigWorldRot.Normalized;
             ChainVec3 runningAxis = gripUp;
@@ -717,19 +979,48 @@ namespace NRFWWeapons
             {
                 ChainVec3 seg = NodePos[i + 1] - NodePos[i];
                 ChainVec3 segDir = seg.Length > 1e-6f ? seg / seg.Length : runningAxis;
-                runningRot = ChainQuat.Multiply(ChainQuat.FromToRotation(runningAxis, segDir), runningRot).Normalized;
+                ChainQuat spatialRot = AlignUp(ChainQuat.Multiply(ChainQuat.FromToRotation(runningAxis, segDir), runningRot), segDir);
+
+                ChainQuat outRot;
+                if (initializeTwist || i == 0)
+                {
+                    outRot = spatialRot;
+                }
+                else
+                {
+                    ChainQuat transported = AlignUp(ChainQuat.Multiply(ChainQuat.FromToRotation(_prevSegDir[i], segDir), _prevSegRot[i]), segDir);
+                    if (applyTwistSpring)
+                    {
+                        ChainVec3 refX = transported.Rotate(ChainVec3.Right);
+                        ChainVec3 tgtX = spatialRot.Rotate(ChainVec3.Right);
+                        float cosA = Math.Clamp(ChainVec3.Dot(refX, tgtX), -1f, 1f);
+                        float sinA = ChainVec3.Dot(segDir, ChainVec3.Cross(refX, tgtX));
+                        float twistRad = MathF.Atan2(sinA, cosA);
+                        float maxStep = NunchakuChainPolicy.MaxTwistFollowDegPerStep * (MathF.PI / 180f);
+                        float stepTwist = Math.Clamp(twistRad * NunchakuChainPolicy.TwistFollowBlend, -maxStep, maxStep);
+                        outRot = AlignUp(ChainQuat.Multiply(ChainQuat.FromAxisAngle(segDir, stepTwist), transported), segDir);
+                    }
+                    else
+                    {
+                        outRot = transported;
+                    }
+                }
+
+                _prevSegDir[i] = segDir;
+                _prevSegRot[i] = outRot;
+                runningRot = outRot;
                 runningAxis = segDir;
 
                 if (i < _linkCount)
                 {
                     LinkWorldPos[i] = ChainVec3.Lerp(NodePos[i], NodePos[i + 1], _linkLerpT[i]);
-                    LinkWorldRot[i] = runningRot;
+                    LinkWorldRot[i] = outRot;
                 }
                 else
                 {
                     FarHandleWorldPos = NodePos[i];
-                    FarHandleWorldRot = runningRot;
-                    FarHandleTipWorldPos = NodePos[i + 1];
+                    FarHandleWorldRot = outRot;
+                    FarHandleTipWorldPos = FarHandleWorldPos + outRot.Rotate(ChainVec3.Up) * (_segmentLengths[i] * _scale);
                 }
             }
         }

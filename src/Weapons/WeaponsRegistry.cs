@@ -429,14 +429,14 @@ namespace NRFWWeapons
                 if (baseAction == null)
                     throw new InvalidOperationException("missing base Nunchaku MeleeAttackData " + spec.BaseActionGuid);
 
-                PatchMeleeAttackTimeline(baseAction, spec);
+                PatchMeleeAttackTimeline(f, baseAction, spec);
                 ++patched;
             }
             if (patched > 0)
                 Write("nunchaku action timelines repaired in-place=" + patched + "/" + WeaponsPolicy.NunchakuActionTimelines.Length);
         }
 
-        private static void PatchMeleeAttackTimeline(MeleeAttackData action, CustomActionTimelineSpec spec)
+        private static void PatchMeleeAttackTimeline(Frame f, MeleeAttackData action, CustomActionTimelineSpec spec)
         {
             var durationFp = MakeFp(spec.DurationSeconds);
             var activeFp = MakeFp(spec.ActiveStartSeconds);
@@ -446,6 +446,21 @@ namespace NRFWWeapons
             var queueFp = MakeFp(spec.QueueWindowStartSeconds);
             var nextAtkFp = MakeFp(spec.NextAttackWindowStartSeconds);
             var moveFp = MakeFp(spec.MovementInterruptStartSeconds);
+            var allInterruptFp = MakeFp(WeaponsPolicy.ComputeInterruptibleByAllStartSeconds(spec));
+
+            QuantumAnimationData anim = null;
+            var anims = action.Animations;
+            if (anims != null)
+            {
+                for (int i = 0; i < anims.Count; ++i)
+                {
+                    var animEntry = anims[i];
+                    if (animEntry == null) continue;
+                    if (anim == null && animEntry.Animation.Id.Value != 0L)
+                        anim = Asset<QuantumAnimationData>(f, animEntry.Animation.Id.Value);
+                    animEntry.FrameCount = spec.FrameCount;
+                }
+            }
 
             var tl = action.TimelineData;
             if (tl != null)
@@ -469,41 +484,25 @@ namespace NRFWWeapons
                 var sections = tl.Sections;
                 if (sections != null)
                 {
-                    for (int i = 0; i < sections.Count; ++i)
-                    {
-                        var sec = sections[i];
-                        if (sec == null) continue;
-                        int secId = (int)sec.Id;
-                        FP startFp = sec.Start;
-                        if (secId == WeaponsPolicy.ActionSectionAllowActionQueueing)
-                            startFp = sec.Start.RawValue == 0 ? queueFp : MakeFp(Math.Min(spec.QueueWindowStartSeconds, spec.DurationSeconds * 0.5));
-                        else if (secId == WeaponsPolicy.ActionSectionInterruptibleByNextAttack)
-                            startFp = nextAtkFp;
-                        else if (secId == WeaponsPolicy.ActionSectionInterruptibleByAction)
-                            startFp = nextAtkFp;
-                        else if (secId == WeaponsPolicy.ActionSectionInterruptibleByMovement)
-                            startFp = moveFp;
-                        else if (secId == WeaponsPolicy.ActionSectionInterruptibleByAll)
-                            startFp = MakeFp(Math.Min(spec.DurationSeconds, Math.Max(spec.MovementInterruptStartSeconds, spec.DurationSeconds - 0.10)));
-                        else if (sec.Start.RawValue > durationFp.RawValue)
-                            startFp = recoveryFp;
-
-                        sec.Start = startFp;
-                        sec.WindowsStartTime = startFp;
-                        sec.End = durationFp;
-                        sec.WindowEndTime = durationFp;
-                    }
+                    sections.Clear();
+                    sections.Add(MakeActionSection(QuantumActionSectionId.AllowActionQueueing, queueFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByNextAttack, nextAtkFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByAction, nextAtkFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByMovement, moveFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByAll, allInterruptFp, durationFp));
                 }
 
-                PatchWeaponColliderList(tl.WeaponColliders, colStartFp, colEndFp, spec.IncludeLeftHandCollider);
+                if (anim != null && tl.RmCurve != null)
+                    CopyCurveKeys(anim.RootMotion, tl.RmCurve, durationFp, spec.DurationSeconds);
+
+                PatchWeaponColliderList(
+                    tl.WeaponColliders, anim, colStartFp, colEndFp, durationFp, spec.DurationSeconds, spec.IncludeLeftHandCollider);
             }
 
             var segments = action.Segments;
             if (segments != null && segments.Count >= 3)
             {
-                int startFrames = Math.Max(1, (int)Math.Round(spec.ActiveStartSeconds * 60.0));
-                int activeFrames = Math.Max(1, (int)Math.Round((spec.ColliderEndSeconds - spec.ActiveStartSeconds) * 60.0));
-                int recoveryFrames = Math.Max(1, spec.FrameCount - startFrames - activeFrames);
+                var (startFrames, activeFrames, recoveryFrames) = WeaponsPolicy.ComputeActionSegmentFrames(spec);
                 // Do not assign seg.DurationTime: native set_DurationTime back-computes and truncates FrameCount.
                 segments[0].FrameCount = startFrames;
                 segments[0].RetimingFrames = 0;
@@ -512,24 +511,69 @@ namespace NRFWWeapons
                 segments[2].FrameCount = recoveryFrames;
                 segments[2].RetimingFrames = 0;
             }
+        }
 
-            var anims = action.Animations;
-            if (anims != null)
+        private static ActionSection2 MakeActionSection(QuantumActionSectionId id, FP start, FP end) => new()
+        {
+            Id = id,
+            Start = start,
+            End = end,
+            WindowsStartTime = start,
+            WindowEndTime = end,
+            Mask = ActionType.Everything,
+        };
+
+        private static int CopyCurveKeys<T>(
+            CurveKeyStorage<T> src, CurveKeyStorage<T> dst, FP totalDuration, double durationSeconds)
+            where T : new()
+        {
+            if (src == null || dst == null || src.Keys == null || src.Keys.Length == 0)
+                return 0;
+
+            var srcKeys = src.Keys;
+            int count = srcKeys.Length;
+            bool appendTail = count * (1.0 / 60.0) < durationSeconds - 1e-4;
+            var converted = new Il2CppReferenceArray<CurveKeyValuePair<T>>(appendTail ? count + 1 : count);
+            for (int i = 0; i < count; ++i)
             {
-                for (int i = 0; i < anims.Count; ++i)
+                FP time = (i == count - 1 && !appendTail)
+                    ? totalDuration
+                    : MakeFp(Math.Min(i / 60.0, durationSeconds));
+                converted[i] = new CurveKeyValuePair<T>
                 {
-                    if (anims[i] != null) anims[i].FrameCount = spec.FrameCount;
-                }
+                    Time = time,
+                    Value = srcKeys[i].Value,
+                };
             }
+            if (appendTail)
+            {
+                converted[count] = new CurveKeyValuePair<T>
+                {
+                    Time = totalDuration,
+                    Value = srcKeys[count - 1].Value,
+                };
+            }
+            dst.Keys = converted;
+            return converted.Length;
         }
 
         private static void PatchWeaponColliderList(
             Il2CppSystem.Collections.Generic.List<QuantumWeaponCollider> colliders,
-            FP startFp, FP endFp, bool includeLeftHand)
+            QuantumAnimationData anim,
+            FP startFp,
+            FP endFp,
+            FP totalDuration,
+            double durationSeconds,
+            bool includeLeftHand)
         {
             if (colliders == null || colliders.Count == 0) return;
             QuantumWeaponCollider primary = colliders[0];
             bool hasLeft = false;
+
+            QuantumAnimationData.BoneInfo leftBone = null;
+            bool hasLeftBone = anim != null &&
+                               anim.GetBoneInfo((CharacterBoneId)WeaponsPolicy.CharacterBoneLeftHandSocket, out leftBone) &&
+                               leftBone != null;
 
             for (int i = 0; i < colliders.Count; ++i)
             {
@@ -540,7 +584,11 @@ namespace NRFWWeapons
                 c.EndTime = endFp;
                 c.WindowEndTime = endFp;
                 if ((int)c.BoneId == WeaponsPolicy.CharacterBoneLeftHandSocket)
+                {
                     hasLeft = true;
+                    if (hasLeftBone)
+                        ApplyLeftHandBoneCurves(c, leftBone, totalDuration, durationSeconds);
+                }
             }
 
             if (includeLeftHand && !hasLeft && primary != null)
@@ -565,8 +613,30 @@ namespace NRFWWeapons
                         IsProjectile = primary.IsProjectile,
                         IsOptional = primary.IsOptional,
                     };
+                    if (hasLeftBone)
+                        ApplyLeftHandBoneCurves(left, leftBone, totalDuration, durationSeconds);
                     colliders.Add(left);
                 }
+            }
+        }
+
+        private static void ApplyLeftHandBoneCurves(
+            QuantumWeaponCollider collider,
+            QuantumAnimationData.BoneInfo leftBone,
+            FP totalDuration,
+            double durationSeconds)
+        {
+            if (leftBone.Positions != null && leftBone.Positions.Keys != null && leftBone.Positions.Keys.Length > 0)
+            {
+                var posCurve = new FPVector3Curve();
+                CopyCurveKeys(leftBone.Positions, posCurve, totalDuration, durationSeconds);
+                collider.PositionCurve = posCurve;
+            }
+            if (leftBone.Rotations != null && leftBone.Rotations.Keys != null && leftBone.Rotations.Keys.Length > 0)
+            {
+                var rotCurve = new FPQuaternionCurve();
+                CopyCurveKeys(leftBone.Rotations, rotCurve, totalDuration, durationSeconds);
+                collider.RotationCurve = rotCurve;
             }
         }
 

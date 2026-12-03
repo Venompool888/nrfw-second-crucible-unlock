@@ -69,7 +69,7 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.0-t123.2";
+        internal const string Version = "0.1.0-t123.3";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -653,6 +653,17 @@ namespace NRFWWeapons
             return !string.IsNullOrEmpty(viewName) &&
                    viewName.IndexOf("ironwhipChains", StringComparison.OrdinalIgnoreCase) >= 0;
         }
+
+        internal static (int Startup, int Active, int Recovery) ComputeActionSegmentFrames(CustomActionTimelineSpec spec)
+        {
+            int startFrames = Math.Max(1, (int)Math.Round(spec.ActiveStartSeconds * 60.0));
+            int activeFrames = Math.Max(1, (int)Math.Round((spec.RecoveryStartSeconds - spec.ActiveStartSeconds) * 60.0));
+            int recoveryFrames = Math.Max(1, spec.FrameCount - startFrames - activeFrames);
+            return (startFrames, activeFrames, recoveryFrames);
+        }
+
+        internal static double ComputeInterruptibleByAllStartSeconds(CustomActionTimelineSpec spec) =>
+            Math.Min(spec.DurationSeconds, Math.Max(spec.MovementInterruptStartSeconds, spec.DurationSeconds - 0.10));
 
         internal static double ClampWhipAngle(double degrees) =>
             double.IsNaN(degrees) || double.IsInfinity(degrees)

@@ -44,7 +44,7 @@ internal static class Program
     private static int Main()
     {
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.0-t123.2", "version follows 0.1.0-t123.2 convention");
+        Check(WeaponsPolicy.Version == "0.1.0-t123.3", "version follows 0.1.0-t123.3 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -144,6 +144,14 @@ internal static class Program
             Check(tl.QueueWindowStartSeconds > 0 && tl.QueueWindowStartSeconds < tl.NextAttackWindowStartSeconds &&
                   tl.NextAttackWindowStartSeconds <= tl.MovementInterruptStartSeconds && tl.MovementInterruptStartSeconds <= tl.DurationSeconds,
                 "timeline combo/interrupt windows monotonic: " + tl.PathSuffix);
+            var (startupF, activeF, recoveryF) = WeaponsPolicy.ComputeActionSegmentFrames(tl);
+            Check(startupF >= 1 && activeF >= 1 && recoveryF >= 1 &&
+                  startupF + activeF + recoveryF == tl.FrameCount &&
+                  activeF == Math.Max(1, (int)Math.Round((tl.RecoveryStartSeconds - tl.ActiveStartSeconds) * 60.0)),
+                $"timeline segments sum to FrameCount and Active matches RecoveryStart-ActiveStart: {tl.PathSuffix} ({startupF}+{activeF}+{recoveryF}={tl.FrameCount})");
+            double allStart = WeaponsPolicy.ComputeInterruptibleByAllStartSeconds(tl);
+            Check(allStart >= tl.MovementInterruptStartSeconds && allStart <= tl.DurationSeconds,
+                "InterruptibleByAll stays >= InterruptibleByMovement and <= Duration: " + tl.PathSuffix);
         }
 
         foreach (long a in new[]
@@ -404,17 +412,168 @@ internal static class Program
             solver.Step(rigPos, rigRot, 1f / 60f);
         Check(solver.FarHandleTipWorldPos.IsFinite, "far handle remains finite after settling");
 
-        // Solver test 3: invalid dt / NaN / teleport guard
-        solver.Step(rigPos, rigRot, 0f);
-        solver.Step(rigPos, rigRot, -0.05f);
-        solver.Step(rigPos, rigRot, 2.0f);
-        solver.Step(rigPos, rigRot, float.NaN);
+        // Solver test 3: skipped/invalid/hitch dt keeps anchor pinned, angles clamped, and capsule clear
+        var dtSeq = new[] { 0f, -0.05f, float.NaN, 0.35f, 2.0f, 1f / 60f };
+        for (int sIdx = 0; sIdx < dtSeq.Length; ++sIdx)
+        {
+            rigPos = rigPos + new ChainVec3(0.06f, 0.02f, -0.03f);
+            rigRot = ChainQuat.Multiply(ChainQuat.FromAxisAngle(ChainVec3.Forward, 0.12f), rigRot).Normalized;
+            solver.Step(rigPos, rigRot, dtSeq[sIdx]);
+
+            ChainVec3 expectedAnchor = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f));
+            float anchorGap = ChainVec3.Distance(solver.NodePos[0], expectedAnchor);
+            Check(anchorGap < 1e-4f, $"dt={dtSeq[sIdx]} keeps NodePos[0] pinned to grip anchor (gap={anchorGap:F6})");
+
+            ChainVec3 stepGripUp = rigRot.Rotate(ChainVec3.Up).Normalized;
+            ChainVec3 clevisDir = (solver.NodePos[1] - solver.NodePos[0]).Normalized;
+            float clevisDeg = MathF.Acos(Math.Clamp(ChainVec3.Dot(stepGripUp, clevisDir), -1f, 1f)) * (180f / MathF.PI);
+            Check(clevisDeg <= NunchakuChainPolicy.MaxClevisBendDeg + 1e-2f,
+                $"dt={dtSeq[sIdx]} preserves clevis angle limit ({clevisDeg:F2}deg)");
+
+            var sCapA = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY, 0f));
+            var sCapB = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY, 0f));
+            NunchakuChainSolver.ClosestPointsSegments(
+                solver.NodePos[split.LinkParts.Length], solver.NodePos[split.LinkParts.Length + 1],
+                sCapA, sCapB, out _, out _, out ChainVec3 sc1, out ChainVec3 sc2);
+            float segClear = ChainVec3.Distance(sc1, sc2) - NunchakuChainPolicy.GripCapsuleRadius;
+            Check(segClear >= -1e-4f, $"dt={dtSeq[sIdx]} keeps far-handle segment clear of grip capsule ({segClear:F5}m)");
+        }
+
+        // Solver test 4: teleport guard
         var teleportPos = new ChainVec3(100f, 10f, -50f);
         solver.Step(teleportPos, rigRot, 1f / 60f);
-        Check(ChainVec3.Distance(solver.NodePos[0], teleportPos + new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f)) < 1e-3f,
+        Check(ChainVec3.Distance(solver.NodePos[0], teleportPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f))) < 1e-3f,
             "teleport snaps anchor cleanly without NaN");
         Check(solver.FarHandleTipWorldPos.IsFinite && ChainVec3.Distance(solver.FarHandleTipWorldPos, teleportPos) < 2.0f,
             "teleport snaps far handle cleanly without stretching");
+
+        // Solver test 5: rapid 360-deg 3D swing + sudden halt has zero >90deg twist flips and <1e-4m tip consistency
+        var swingSolver = new NunchakuChainSolver(split);
+        var swingPos = new ChainVec3(0f, 1.5f, 0f);
+        var swingRot = ChainQuat.Identity;
+        swingSolver.Reset(swingPos, swingRot);
+        var prevDirs = new ChainVec3[split.LinkParts.Length + 1];
+        var prevRots = new ChainQuat[split.LinkParts.Length + 1];
+        void CaptureFrame()
+        {
+            for (int i = 0; i < split.LinkParts.Length; ++i)
+            {
+                prevRots[i] = swingSolver.LinkWorldRot[i];
+                prevDirs[i] = prevRots[i].Rotate(ChainVec3.Up).Normalized;
+            }
+            prevRots[split.LinkParts.Length] = swingSolver.FarHandleWorldRot;
+            prevDirs[split.LinkParts.Length] = prevRots[split.LinkParts.Length].Rotate(ChainVec3.Up).Normalized;
+        }
+        CaptureFrame();
+        float maxTwistJump = 0f;
+        int flipsOver90 = 0;
+        float minSwingCapClear = float.PositiveInfinity;
+        float maxTipDrift = 0f;
+        float farSegLen = split.SegmentLengths[split.LinkParts.Length];
+        for (int f = 1; f <= 90; ++f)
+        {
+            if (f <= 45)
+            {
+                float angle = (f / 45f) * (2f * MathF.PI);
+                swingPos = new ChainVec3(MathF.Cos(angle) * 0.6f, 1.5f + MathF.Sin(angle * 2f) * 0.25f, MathF.Sin(angle) * 0.6f);
+                swingRot = ChainQuat.Multiply(
+                    ChainQuat.FromAxisAngle(ChainVec3.Forward, MathF.Sin(angle) * 1.1f),
+                    ChainQuat.FromAxisAngle(ChainVec3.Right, angle)).Normalized;
+            }
+            swingSolver.Step(swingPos, swingRot, 1f / 60f);
+
+            for (int i = 0; i <= split.LinkParts.Length; ++i)
+            {
+                ChainQuat curRot = i < split.LinkParts.Length ? swingSolver.LinkWorldRot[i] : swingSolver.FarHandleWorldRot;
+                ChainVec3 curDir = curRot.Rotate(ChainVec3.Up).Normalized;
+                ChainQuat transported = ChainQuat.Multiply(ChainQuat.FromToRotation(prevDirs[i], curDir), prevRots[i]).Normalized;
+                ChainVec3 refX = transported.Rotate(ChainVec3.Right);
+                ChainVec3 curX = curRot.Rotate(ChainVec3.Right);
+                float cosA = Math.Clamp(ChainVec3.Dot(refX, curX), -1f, 1f);
+                float twistDeg = MathF.Acos(cosA) * (180f / MathF.PI);
+                if (twistDeg > maxTwistJump) maxTwistJump = twistDeg;
+                if (twistDeg > 90f) ++flipsOver90;
+            }
+            CaptureFrame();
+
+            var swCapA = swingPos + swingRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY, 0f));
+            var swCapB = swingPos + swingRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY, 0f));
+            NunchakuChainSolver.ClosestPointsSegments(
+                swingSolver.NodePos[split.LinkParts.Length], swingSolver.NodePos[split.LinkParts.Length + 1],
+                swCapA, swCapB, out _, out _, out ChainVec3 fc1, out ChainVec3 fc2);
+            float clear = ChainVec3.Distance(fc1, fc2) - NunchakuChainPolicy.GripCapsuleRadius;
+            if (clear < minSwingCapClear) minSwingCapClear = clear;
+
+            ChainVec3 expectedTip = swingSolver.FarHandleWorldPos + swingSolver.FarHandleWorldRot.Rotate(ChainVec3.Up) * farSegLen;
+            float tipDrift = ChainVec3.Distance(expectedTip, swingSolver.FarHandleTipWorldPos);
+            if (tipDrift > maxTipDrift) maxTipDrift = tipDrift;
+        }
+        Check(flipsOver90 == 0 && maxTwistJump < 30f, $"360-deg swing has zero >90deg twist flips (max={maxTwistJump:F2}deg, flips={flipsOver90})");
+        Check(minSwingCapClear >= -1e-4f, $"360-deg swing keeps far-handle segment clear of grip capsule ({minSwingCapClear:F5}m)");
+        Check(maxTipDrift < 1e-4f, $"FarHandleTipWorldPos aligns with FarHandleWorldRot.Rotate(Up)*len ({maxTipDrift:F6}m)");
+
+        // Solver test 6: sheathing calms chain during fast sprint/dodge movement and resumes cleanly
+        var sheathSolver = new NunchakuChainSolver(split);
+        var shPos = new ChainVec3(0f, 1.5f, 0f);
+        var shRot = ChainQuat.FromAxisAngle(ChainVec3.Forward, 0.4f);
+        sheathSolver.Reset(shPos, shRot);
+        for (int f = 0; f < 40; ++f)
+        {
+            shPos = new ChainVec3(f * 0.20f, 1.5f, 0f); // 12 m/s sprint/dodge speed
+            sheathSolver.Step(shPos, shRot, 1f / 60f, scale: 1f, sheathed: true);
+        }
+        Check(sheathSolver.FarHandleTipWorldPos.Y < sheathSolver.NodePos[0].Y - 0.35f,
+            $"sheathed sprint hangs calmly downward ({sheathSolver.FarHandleTipWorldPos.Y:F3} < {sheathSolver.NodePos[0].Y:F3})");
+        Check(sheathSolver.FarHandleTipWorldPos.X > shPos.X - 0.35f,
+            "sheathed sprint does not trail/whip wildly behind character");
+        sheathSolver.Step(shPos, shRot, 1f / 60f, scale: 1f, sheathed: false);
+        Check(sheathSolver.FarHandleTipWorldPos.IsFinite, "unsheathe transition remains finite");
+
+        // Solver test 7: non-unit & mirrored rig.lossyScale compensation (LinksRoot + Solver scale)
+        var scaleCases = new[]
+        {
+            (0.5f, 0.5f, 0.5f),
+            (2.0f, 2.0f, 2.0f),
+            (1.0f, 1.5f, 1.0f),
+            (-1.0f, 1.0f, 1.0f),
+        };
+        foreach (var (sx, sy, sz) in scaleCases)
+        {
+            float wScale = NunchakuChainPolicy.ComputeUniformChainScale(sx, sy, sz);
+            ChainVec3 compScale = NunchakuChainPolicy.ComputeCompensatingLocalScale(wScale, sx, sy, sz);
+            Check(MathF.Abs(sx * compScale.X - wScale) < 1e-4f &&
+                  MathF.Abs(sy * compScale.Y - wScale) < 1e-4f &&
+                  MathF.Abs(sz * compScale.Z - wScale) < 1e-4f,
+                $"compensating LinksRoot scale cancels ({sx},{sy},{sz}) to uniform +{wScale}");
+
+            var scSolver = new NunchakuChainSolver(split);
+            var scBasePos = new ChainVec3(1f, 2f, -1f);
+            var scPos = scBasePos;
+            var scRot = ChainQuat.FromAxisAngle(ChainVec3.Forward, 0.75f);
+            scSolver.Reset(scPos, scRot, wScale);
+            for (int f = 0; f < 30; ++f)
+            {
+                scPos = scBasePos + new ChainVec3(f * 0.03f, 0f, 0f);
+                scSolver.Step(scPos, scRot, 1f / 60f, wScale, sheathed: false);
+            }
+
+            ChainVec3 gripAnchorWorld = scPos + scRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY * sy, 0f));
+            Check(ChainVec3.Distance(gripAnchorWorld, scSolver.NodePos[0]) < 1e-4f,
+                $"scale ({sx},{sy},{sz}) keeps Grip anchor locked to NodePos[0]");
+
+            // Simulate LinksRoot -> FarHandle transform chain with mirrored/non-unit rig.lossyScale
+            ChainQuat invRig = ChainQuat.Inverse(scRot);
+            ChainVec3 deltaWorld = scSolver.FarHandleWorldPos - scPos;
+            ChainVec3 unrotated = invRig.Rotate(deltaWorld);
+            ChainVec3 localPos = new(unrotated.X / wScale, unrotated.Y / wScale, unrotated.Z / wScale);
+            ChainQuat localRot = ChainQuat.Multiply(invRig, scSolver.FarHandleWorldRot);
+            ChainVec3 localTip = localPos + localRot.Rotate(new ChainVec3(0f, farSegLen, 0f));
+            ChainVec3 linksRootScaled = new(localTip.X * compScale.X, localTip.Y * compScale.Y, localTip.Z * compScale.Z);
+            ChainVec3 rigScaled = new(linksRootScaled.X * sx, linksRootScaled.Y * sy, linksRootScaled.Z * sz);
+            ChainVec3 renderedFarTip = scPos + scRot.Rotate(rigScaled);
+            float tipErr = ChainVec3.Distance(renderedFarTip, scSolver.FarHandleTipWorldPos);
+            Check(tipErr < 1e-4f, $"scale ({sx},{sy},{sz}) rendered FarTip matches Solver.FarHandleTipWorldPos ({tipErr:F6}m)");
+        }
 
         // Tracker lifecycle & fault circuit breaker
         var tracker = new NunchakuSoftChainTracker();
