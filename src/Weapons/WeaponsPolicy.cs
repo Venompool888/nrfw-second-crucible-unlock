@@ -69,7 +69,7 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.0-t083.3";
+        internal const string Version = "0.1.0-t123.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -516,6 +516,9 @@ namespace NRFWWeapons
             new WeaponHookSpec(
                 "Il2CppMoon.Forsaken.HeroWeaponView", "OnUpdate", "Void",
                 new[] { "System.Single" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "CleanUp", "Void",
+                Array.Empty<string>(), IsDeferred: false),
         };
 
         // Shield runes whose QDB CompatibleClasses carry stray Bow(20)/Greatbow(21) flags (same QDB bug mitigated in NRFWArsenal).

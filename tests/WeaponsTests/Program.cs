@@ -44,7 +44,7 @@ internal static class Program
     private static int Main()
     {
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.0-t083.3", "version follows 0.1.0-t083.3 convention");
+        Check(WeaponsPolicy.Version == "0.1.0-t123.1", "version follows 0.1.0-t123.1 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -179,7 +179,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 8, "8 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 9, "9 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");
@@ -255,7 +255,10 @@ internal static class Program
         }
         Check(iconNames.Count == 4, "4 distinct embedded PNG icons declared for Nunchaku + Crossbow");
 
-        // 10. BuildGuard negative tests (using temp fake Steam tree)
+        // 12. T-123 soft-chain mesh splitter, Verlet chain solver, and lifecycle/circuit breaker
+        RunSoftChainTests();
+
+        // 13. BuildGuard negative tests (using temp fake Steam tree)
         CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify("", null), "BuildGuard rejects empty mods path");
         string tempRoot = Path.Combine(Path.GetTempPath(), "nrfw-weapons-guard-" + Guid.NewGuid().ToString("N"));
         try
@@ -276,5 +279,150 @@ internal static class Program
 
         Console.WriteLine($"WeaponsTests: passed={_passed} failed={_failed}");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void RunSoftChainTests()
+    {
+        var verts = new List<ChainVec3>();
+        var norms = new List<ChainVec3>();
+        var tangs = new List<ChainVec4>();
+        var uvs = new List<ChainVec2>();
+        var tris = new List<int>();
+
+        void AddConnectedBox(float minY, float maxY)
+        {
+            int b = verts.Count;
+            verts.Add(new ChainVec3(-0.02f, minY, -0.02f));
+            verts.Add(new ChainVec3(0.02f, minY, -0.02f));
+            verts.Add(new ChainVec3(0.02f, maxY, 0.02f));
+            verts.Add(new ChainVec3(-0.02f, maxY, 0.02f));
+            for (int k = 0; k < 4; ++k)
+            {
+                norms.Add(ChainVec3.Forward);
+                tangs.Add(new ChainVec4(1f, 0f, 0f, 1f));
+                uvs.Add(new ChainVec2(0.1f * k, 0.2f));
+            }
+            tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+            tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
+        }
+
+        // Gripped handle + small clevis pieces inside [-0.26, -0.215] (span < 0.05 -> grouped with grip)
+        AddConnectedBox(-0.72f, -0.24f);
+        AddConnectedBox(-0.25f, -0.22f);
+        // 9 chain links inside [-0.26, +0.26] with span 0.071 > 0.05
+        float[] linkCenters = { -0.218f, -0.169f, -0.113f, -0.058f, -0.006f, 0.044f, 0.100f, 0.155f, 0.210f };
+        foreach (float c in linkCenters)
+            AddConnectedBox(c - 0.0355f, c + 0.0355f);
+        // Far handle + small clevis pieces inside [+0.215, +0.257]
+        AddConnectedBox(0.22f, 0.25f);
+        AddConnectedBox(0.24f, 0.72f);
+
+        var split = NunchakuMeshSplitter.Split(verts.ToArray(), norms.ToArray(), tangs.ToArray(), uvs.ToArray(), tris.ToArray());
+        Check(split.Success, "synthetic nunchaku mesh splits cleanly");
+        Check(split.LinkParts.Length == 9, "splitter extracts 9 chain link components");
+        Check(split.TotalOutputTriangles == split.TotalInputTriangles && split.TotalOutputTriangles == 26,
+            "splitter preserves all 26 input triangles");
+        Check(Math.Abs(split.GripPart.PivotOffsetY) < 1e-6f, "grip pivot offset is 0");
+        Check(Math.Abs(split.FarHandlePart.PivotOffsetY - NunchakuChainPolicy.FarHandleAnchorY) < 1e-6f,
+            "far handle pivot offset matches FarHandleAnchorY");
+        for (int i = 0; i < split.LinkParts.Length; ++i)
+        {
+            var lp = split.LinkParts[i];
+            Check(lp.Normals.Length == lp.Vertices.Length && lp.Tangents.Length == lp.Vertices.Length && lp.UVs.Length == lp.Vertices.Length,
+                $"link {i} preserves vertex attributes");
+            if (i > 0)
+                Check(lp.RestCenterY > split.LinkParts[i - 1].RestCenterY, $"link {i} sorted ascending by RestCenterY");
+        }
+        for (int i = 0; i < split.SegmentLengths.Length; ++i)
+            Check(split.SegmentLengths[i] > 0.01f, $"segment {i} length positive");
+
+        // Negative test: single-piece dagger without chain links must fail split cleanly
+        var daggerVerts = new[]
+        {
+            new ChainVec3(0f, -0.3f, 0f),
+            new ChainVec3(0.05f, 0.4f, 0f),
+            new ChainVec3(-0.05f, 0.4f, 0f),
+        };
+        var daggerSplit = NunchakuMeshSplitter.Split(daggerVerts, null, null, null, new[] { 0, 1, 2 });
+        Check(!daggerSplit.Success, "single-piece non-nunchaku mesh is rejected by splitter");
+
+        // Solver test 1: idle droop under gravity
+        var solver = new NunchakuChainSolver(split);
+        var rigPos = new ChainVec3(0f, 1.5f, 0f);
+        var rigRot = ChainQuat.Identity;
+        solver.Reset(rigPos, rigRot);
+        for (int f = 0; f < 120; ++f)
+            solver.Step(rigPos, rigRot, 1f / 60f);
+
+        Check(solver.FarHandleTipWorldPos.Y < solver.NodePos[0].Y, "idle nunchaku far handle droops below grip anchor");
+        for (int i = 0; i < solver.NodePos.Length; ++i)
+            Check(solver.NodePos[i].IsFinite, $"idle node {i} finite");
+
+        ChainVec3 gripUp = rigRot.Rotate(ChainVec3.Up).Normalized;
+        for (int i = 0; i < split.SegmentLengths.Length; ++i)
+        {
+            float segLen = ChainVec3.Distance(solver.NodePos[i], solver.NodePos[i + 1]);
+            Check(MathF.Abs(segLen - split.SegmentLengths[i]) <= 1e-3f,
+                $"idle segment {i} length preserved ({segLen:F4} vs {split.SegmentLengths[i]:F4})");
+
+            ChainVec3 prevDir = i == 0 ? gripUp : (solver.NodePos[i] - solver.NodePos[i - 1]).Normalized;
+            ChainVec3 dir = (solver.NodePos[i + 1] - solver.NodePos[i]).Normalized;
+            float angleDeg = MathF.Acos(Math.Clamp(ChainVec3.Dot(prevDir, dir), -1f, 1f)) * (180f / MathF.PI);
+            float limit = (i == 0 || i == split.LinkParts.Length)
+                ? NunchakuChainPolicy.MaxClevisBendDeg
+                : NunchakuChainPolicy.MaxLinkBendDeg;
+            Check(angleDeg <= limit + 1e-2f, $"idle joint {i} angle clamped ({angleDeg:F2} <= {limit:F2})");
+        }
+
+        // Anti-clipping capsule verification (nodes 2..N-1 stay outside gripped handle capsule)
+        var capA = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY, 0f));
+        var capB = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY, 0f));
+        var ab = capB - capA;
+        float abSq = ab.LengthSquared;
+        for (int i = 2; i < solver.NodePos.Length; ++i)
+        {
+            float t = Math.Clamp(ChainVec3.Dot(solver.NodePos[i] - capA, ab) / abSq, 0f, 1f);
+            float dist = ChainVec3.Distance(solver.NodePos[i], capA + ab * t);
+            Check(dist >= NunchakuChainPolicy.GripCapsuleRadius - 1e-3f,
+                $"node {i} stays outside grip capsule ({dist:F4} >= {NunchakuChainPolicy.GripCapsuleRadius:F4})");
+        }
+
+        // Solver test 2: swing inertia & lag when moving rapidly in +X
+        for (int f = 0; f < 10; ++f)
+        {
+            rigPos = new ChainVec3((f + 1) * 0.08f, 1.5f, 0f);
+            solver.Step(rigPos, rigRot, 1f / 60f);
+        }
+        Check(solver.FarHandleTipWorldPos.X < rigPos.X, "moving +X causes far handle to lag behind (-X side)");
+        for (int f = 0; f < 90; ++f)
+            solver.Step(rigPos, rigRot, 1f / 60f);
+        Check(solver.FarHandleTipWorldPos.IsFinite, "far handle remains finite after settling");
+
+        // Solver test 3: invalid dt / NaN / teleport guard
+        solver.Step(rigPos, rigRot, 0f);
+        solver.Step(rigPos, rigRot, -0.05f);
+        solver.Step(rigPos, rigRot, 2.0f);
+        solver.Step(rigPos, rigRot, float.NaN);
+        var teleportPos = new ChainVec3(100f, 10f, -50f);
+        solver.Step(teleportPos, rigRot, 1f / 60f);
+        Check(ChainVec3.Distance(solver.NodePos[0], teleportPos + new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f)) < 1e-3f,
+            "teleport snaps anchor cleanly without NaN");
+        Check(solver.FarHandleTipWorldPos.IsFinite && ChainVec3.Distance(solver.FarHandleTipWorldPos, teleportPos) < 2.0f,
+            "teleport snaps far handle cleanly without stretching");
+
+        // Tracker lifecycle & fault circuit breaker
+        var tracker = new NunchakuSoftChainTracker();
+        Check(tracker.AttachRig(101, 201) && tracker.ActiveRigCount == 1 && tracker.CachedMeshCount == 1,
+            "tracker records attached rig and cached mesh");
+        Check(tracker.DetachRig(101) && tracker.ActiveRigCount == 0, "tracker detaches rig cleanly");
+        tracker.RetireSession(clearMeshes: true);
+        Check(tracker.CachedMeshCount == 0, "tracker clears mesh cache on session retire");
+        tracker.AttachRig(102, 202);
+        tracker.RecordFault();
+        tracker.RecordFault();
+        Check(!tracker.IsTripped, "breaker stays closed below MaxSoftChainFaults");
+        tracker.RecordFault();
+        Check(tracker.IsTripped && tracker.ActiveRigCount == 0 && !tracker.AttachRig(103, 202),
+            "breaker trips at 3 faults, clears active rigs, and blocks re-attach");
     }
 }

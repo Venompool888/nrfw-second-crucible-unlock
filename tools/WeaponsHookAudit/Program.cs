@@ -94,7 +94,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated game assemblies
-Check(WeaponsPolicy.Hooks.Length == 8, "8 Harmony hooks declared in WeaponsPolicy.Hooks");
+Check(WeaponsPolicy.Hooks.Length == 9, "9 Harmony hooks declared in WeaponsPolicy.Hooks");
 foreach (var h in WeaponsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -215,7 +215,41 @@ var expectedCalls = new[]
     ("UnityEngine.Transform", "Find", "UnityEngine.Transform", false, new[] { "System.String" }),
     ("UnityEngine.Transform", "set_localPosition", "Void", false, new[] { "UnityEngine.Vector3" }),
     ("UnityEngine.Transform", "set_localRotation", "Void", false, new[] { "UnityEngine.Quaternion" }),
+    ("UnityEngine.Transform", "set_localScale", "Void", false, new[] { "UnityEngine.Vector3" }),
+    ("UnityEngine.Transform", "get_rotation", "UnityEngine.Quaternion", false, Array.Empty<string>()),
+    ("UnityEngine.Transform", "SetParent", "Void", false, new[] { "UnityEngine.Transform" }),
+    ("UnityEngine.Transform", "TransformPoint", "UnityEngine.Vector3", false, new[] { "UnityEngine.Vector3" }),
+    ("UnityEngine.Transform", "InverseTransformPoint", "UnityEngine.Vector3", false, new[] { "UnityEngine.Vector3" }),
     ("UnityEngine.Transform", "InverseTransformDirection", "UnityEngine.Vector3", false, new[] { "UnityEngine.Vector3" }),
+    ("UnityEngine.Mesh", ".ctor", "Void", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "get_isReadable", "System.Boolean", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "get_vertices", Arrays + "Il2CppStructArray`1<UnityEngine.Vector3>", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "set_vertices", "Void", false, new[] { Arrays + "Il2CppStructArray`1<UnityEngine.Vector3>" }),
+    ("UnityEngine.Mesh", "get_normals", Arrays + "Il2CppStructArray`1<UnityEngine.Vector3>", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "set_normals", "Void", false, new[] { Arrays + "Il2CppStructArray`1<UnityEngine.Vector3>" }),
+    ("UnityEngine.Mesh", "get_tangents", Arrays + "Il2CppStructArray`1<UnityEngine.Vector4>", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "set_tangents", "Void", false, new[] { Arrays + "Il2CppStructArray`1<UnityEngine.Vector4>" }),
+    ("UnityEngine.Mesh", "GetUVs", "Void", false, new[] { "System.Int32", Collections + "List`1<UnityEngine.Vector2>" }),
+    ("UnityEngine.Mesh", "SetUVs", "Void", false, new[] { "System.Int32", Arrays + "Il2CppStructArray`1<UnityEngine.Vector2>" }),
+    ("UnityEngine.Mesh", "get_triangles", Arrays + "Il2CppStructArray`1<System.Int32>", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "set_triangles", "Void", false, new[] { Arrays + "Il2CppStructArray`1<System.Int32>" }),
+    ("UnityEngine.Mesh", "RecalculateBounds", "Void", false, Array.Empty<string>()),
+    ("UnityEngine.MeshFilter", "get_sharedMesh", "UnityEngine.Mesh", false, Array.Empty<string>()),
+    ("UnityEngine.MeshFilter", "set_sharedMesh", "Void", false, new[] { "UnityEngine.Mesh" }),
+    ("UnityEngine.Renderer", "get_enabled", "System.Boolean", false, Array.Empty<string>()),
+    ("UnityEngine.Renderer", "set_enabled", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.Renderer", "get_sharedMaterials", Arrays + "Il2CppReferenceArray`1<UnityEngine.Material>", false, Array.Empty<string>()),
+    ("UnityEngine.Renderer", "set_sharedMaterials", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<UnityEngine.Material>" }),
+    ("UnityEngine.Renderer", "get_shadowCastingMode", "UnityEngine.Rendering.ShadowCastingMode", false, Array.Empty<string>()),
+    ("UnityEngine.Renderer", "set_shadowCastingMode", "Void", false, new[] { "UnityEngine.Rendering.ShadowCastingMode" }),
+    ("UnityEngine.Renderer", "set_receiveShadows", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.Renderer", "get_renderingLayerMaskExt", "System.UInt32", false, Array.Empty<string>()),
+    ("UnityEngine.Renderer", "set_renderingLayerMaskExt", "Void", false, new[] { "System.UInt32" }),
+    ("UnityEngine.GameObject", "GetComponent", "UnityEngine.Component", false, new[] { "Il2CppSystem.Type" }),
+    ("UnityEngine.GameObject", "AddComponent", "UnityEngine.Component", false, new[] { "Il2CppSystem.Type" }),
+    ("UnityEngine.GameObject", "SetActive", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.GameObject", "get_layer", "System.Int32", false, Array.Empty<string>()),
+    ("UnityEngine.GameObject", "set_layer", "Void", false, new[] { "System.Int32" }),
     (Q + "ItemsAPI", "Create", Entity, true, new[] { Frame, Q + "HeroItemData", "System.Int32", Q + "ItemRarity", Q + "NewInventoryItemSource" }),
     (Q + "InventoryAPI", "TransferCount", "Il2CppSystem.ValueTuple`2<" + Entity + ",System.Int32>", true,
         new[] { Frame, Entity, Entity, "System.Int32", Q + "NewInventoryItemSource", "System.Boolean", "System.Boolean", "System.Boolean" }),

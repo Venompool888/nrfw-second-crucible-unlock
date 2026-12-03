@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWWeapons</AssemblyName>
     <RootNamespace>NRFWWeapons</RootNamespace>
-    <Version>0.1.0-t083.3</Version>
-    <InformationalVersion>0.1.0-t083.3</InformationalVersion>
+    <Version>0.1.0-t123.1</Version>
+    <InformationalVersion>0.1.0-t123.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

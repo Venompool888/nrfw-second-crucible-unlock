@@ -54,6 +54,7 @@ namespace NRFWWeapons
             internal bool HasPrevPos;
             internal float PitchDeg;
             internal float RollDeg;
+            internal NunchakuSoftChainRig SoftChain;
         }
 
         private sealed class NunchakuViewWhipState
@@ -113,7 +114,7 @@ namespace NRFWWeapons
             WeaponViewFailures.Clear();
             SupportingWrapperFailures.Clear();
             TemplateWaitLogged.Clear();
-            NunchakuWhipStates.Clear();
+            DisposeAllNunchakuSoftChains(clearMeshCache: true);
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -437,17 +438,31 @@ namespace NRFWWeapons
             }
         }
 
+        private static void BeforeWeaponViewCleanUp(HeroWeaponView __instance)
+        {
+            try
+            {
+                if (__instance == null) return;
+                if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
+                    DisposeViewWhipState(oldState);
+            }
+            catch (Exception e)
+            {
+                ReportError("weapon-view-cleanup", e);
+            }
+        }
+
         private static void AfterWeaponViewEquip(HeroWeaponView __instance)
         {
             try
             {
                 if (!_enabled || __instance == null) return;
+                if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
+                    DisposeViewWhipState(oldState);
+
                 long weaponGuid = __instance.WeaponData.Id.Value;
                 if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
-                {
-                    NunchakuWhipStates.Remove(__instance.Pointer);
                     return;
-                }
 
                 var right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit");
                 var left = SetupNunchakuHandRig(__instance.LeftHandWeapon?.Transform, "weaponRigLeft", null);
@@ -471,18 +486,40 @@ namespace NRFWWeapons
                 long weaponGuid = __instance.WeaponData.Id.Value;
                 if (!WeaponsPolicy.IsNunchakuItemGuid(weaponGuid))
                 {
-                    if (NunchakuWhipStates.Count > 0) NunchakuWhipStates.Remove(__instance.Pointer);
+                    if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
+                        DisposeViewWhipState(oldState);
                     return;
                 }
+
+                Transform rightRoot = __instance.RightHandWeapon?.Transform;
+                Transform leftRoot = __instance.LeftHandWeapon?.Transform;
 
                 if (!NunchakuWhipStates.TryGetValue(__instance.Pointer, out var state))
                 {
                     state = new NunchakuViewWhipState
                     {
-                        Right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit"),
-                        Left = SetupNunchakuHandRig(__instance.LeftHandWeapon?.Transform, "weaponRigLeft", null),
+                        Right = SetupNunchakuHandRig(rightRoot, "weaponRigRight", "locatorBlockHit"),
+                        Left = SetupNunchakuHandRig(leftRoot, "weaponRigLeft", null),
                     };
                     NunchakuWhipStates[__instance.Pointer] = state;
+                }
+                else
+                {
+                    IntPtr curRightPtr = rightRoot != null ? rightRoot.Pointer : IntPtr.Zero;
+                    IntPtr oldRightPtr = state.Right?.Root != null ? state.Right.Root.Pointer : IntPtr.Zero;
+                    if (curRightPtr != oldRightPtr)
+                    {
+                        DisposeHandState(state.Right);
+                        state.Right = SetupNunchakuHandRig(rightRoot, "weaponRigRight", "locatorBlockHit");
+                    }
+
+                    IntPtr curLeftPtr = leftRoot != null ? leftRoot.Pointer : IntPtr.Zero;
+                    IntPtr oldLeftPtr = state.Left?.Root != null ? state.Left.Root.Pointer : IntPtr.Zero;
+                    if (curLeftPtr != oldLeftPtr)
+                    {
+                        DisposeHandState(state.Left);
+                        state.Left = SetupNunchakuHandRig(leftRoot, "weaponRigLeft", null);
+                    }
                 }
 
                 UpdateNunchakuHandWhip(state.Right, __0);
@@ -521,6 +558,8 @@ namespace NRFWWeapons
             var surfStart = root.Find("surfaceCollisionStart");
             if (surfStart != null) surfStart.localPosition = new Vector3(0f, 0.25f, 0f);
 
+            NunchakuSoftChainRig softChain = TryAttachSoftChainRig(rig, rigName);
+
             return new NunchakuHandState
             {
                 Root = root,
@@ -530,12 +569,20 @@ namespace NRFWWeapons
                 HeatTrailEnd = heatTrailEnd,
                 PrevWorldPos = root.position,
                 HasPrevPos = true,
+                SoftChain = softChain,
             };
         }
 
         private static void UpdateNunchakuHandWhip(NunchakuHandState hand, float dt)
         {
             if (hand == null || hand.Root == null || hand.Rig == null) return;
+
+            if (hand.SoftChain != null && hand.SoftChain.IsAlive)
+            {
+                UpdateSoftChainRig(hand, dt);
+                return;
+            }
+
             Vector3 worldPos = hand.Root.position;
             if (!hand.HasPrevPos || dt <= 1e-4f || dt > 0.2f)
             {
