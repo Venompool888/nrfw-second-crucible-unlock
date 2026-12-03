@@ -88,7 +88,7 @@ void Check(bool ok, string label)
 }
 
 // 1. Audit every Harmony hook in PvpArenaPolicy.Hooks for unique exact signature.
-Check(PvpArenaPolicy.Hooks.Length == 13, "13 Harmony hooks registered in PvpArenaPolicy.Hooks");
+Check(PvpArenaPolicy.Hooks.Length == 14, "14 Harmony hooks registered in PvpArenaPolicy.Hooks");
 foreach (var h in PvpArenaPolicy.Hooks)
 {
     int matches = methods.Count(m =>
@@ -120,6 +120,17 @@ var requiredApis = new (string Type, string Method, string Return, bool IsStatic
     (Q + "DuelArenaDirectorStrategyData", "set_CountdownDuration", "System.Void", false, new[] { FP }),
     (Q + "DuelArenaDirectorStrategyData", "set_DuelParryCooldown", "System.Void", false, new[] { FP }),
     (Q + "DuelArenaDirectorStrategyData", "set_StartingFocusValue", "System.Void", false, new[] { "System.Int32" }),
+    (Q + "QuantumGame", "get_Session", "Il2CppPhoton.Deterministic.DeterministicSession", false, Array.Empty<string>()),
+    ("Il2CppPhoton.Deterministic.DeterministicSession", "get_FrameVerified", "Il2CppPhoton.Deterministic.DeterministicFrame", false, Array.Empty<string>()),
+    (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
+    (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
+    (Frame, "GetPlayerHero", Entity, false, new[] { Q + "PlayerRef" }),
+    (Q + "PlayerRef", "op_Implicit", Q + "PlayerRef", true, new[] { "System.Int32" }),
+    (Q + "HeroItemData", "get_ThomasApproved", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "HeroItemData", "get_CanBeSold", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "HeroItemData", "get_CanBeDropped", "System.Boolean", false, Array.Empty<string>()),
+    (Frame, "get_GameComponent", Q + "GameData*", false, Array.Empty<string>()),
+    (Frame, "get__globals", Q + "_globals_*", false, Array.Empty<string>()),
     (Q + "GameData", "HasFlag", "System.Boolean", false, new[] { Q + "MoonGameFlags" }),
     (Q + "GameData", "SetFlag", "System.Void", false, new[] { Q + "MoonGameFlags", "System.Boolean" }),
     (Q + "SimulationConfig+ArenaConfig", "set_TimeToStartFirstRound", "System.Void", false, new[] { FP }),
@@ -212,7 +223,26 @@ if (File.Exists(pluginDll))
     Check(!asmRefs.Contains("UnityEngine.InputLegacyModule"), "plugin does not reference missing UnityEngine.InputLegacyModule");
 
     var memberRefs = pr.MemberReferences.Select(h => pr.GetString(pr.GetMemberReference(h).Name)).ToHashSet();
+    Check(memberRefs.Contains("get_GameComponent") && !pr.MemberReferences.Select(pr.GetMemberReference).Any(m =>
+        m.Parent.Kind == HandleKind.TypeReference && pr.GetString(pr.GetTypeReference((TypeReferenceHandle)m.Parent).Name) == "_globals_"),
+        "plugin reads GameComponent directly and never calls a _globals_ wrapper member");
     Check(!memberRefs.Contains("TryGetPointer"), "plugin avoids IL2CPP-unsafe Frame.TryGetPointer");
+
+    var simCallbacks = new HashSet<string> {
+        "AfterCreateSystems", "AfterEndOfFrame", "AfterExecuteDuelCommand", "AfterStartDuelMatch", "AfterEndDuelWithWinner",
+        "AfterTryGetPvpDamageScalarOverride", "BeforeFfaCharacterEngaged", "AfterFfaCharacterEngaged", "AfterFfaCharacterDisengaged",
+        "BeforeTryRestockVendor", "BeforeMatchmakingUpdateNoActiveMatch", "BeforeGameDestroy", "OnUpdate", "OnGUI",
+        "AfterMatchmakingResultsEnter", "AfterDuelHudSetVisible", "BeforeDuelHudSetTwoVTwo", "AfterDuelHudSetTwoVTwo"
+    };
+    foreach (var mh in pr.MethodDefinitions)
+    {
+        var m = pr.GetMethodDefinition(mh);
+        if (!simCallbacks.Contains(pr.GetString(m.Name)) || sig.GetTypeFromDefinition(pr, m.GetDeclaringType(), 0) != "PvpArena.PvpArenaMod") continue;
+        if (ppe.GetMethodBody(m.RelativeVirtualAddress).ExceptionRegions.Any(e => e.Kind == ExceptionRegionKind.Catch &&
+            e.TryOffset == 0 && e.CatchType.Kind == HandleKind.TypeReference &&
+            sig.GetTypeFromReference(pr, (TypeReferenceHandle)e.CatchType, 0) == "System.Exception")) simCallbacks.Remove(pr.GetString(m.Name));
+    }
+    Check(simCallbacks.Count == 0, "all simulation callbacks catch System.Exception from entry; missing: " + string.Join(", ", simCallbacks));
 
     var pluginTypes = pr.TypeDefinitions.Select(th => sig.GetTypeFromDefinition(pr, th, 0)).ToHashSet();
     Check(pluginTypes.Contains("PvpArena.PvpArenaMod"), "plugin defines PvpArena.PvpArenaMod");
