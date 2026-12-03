@@ -31,7 +31,7 @@ function Read-NrfwRun([IO.FileInfo]$File, [string[]]$Lines = @(Get-Content -Lite
         }
         $StartUtc = $start.ToUniversalTime()
     }
-    @{ path = $File.FullName; startUtc = $StartUtc; bytes = $File.Length; plugins = $plugins; gameplay = Test-NrfwGameplay $lines; excavation = $excavation }
+    @{ path = $File.FullName; startUtc = $StartUtc; bytes = $File.Length; plugins = $plugins; gameplay = Test-NrfwGameplay $lines; worldEvidence = Get-NrfwWorldEvidence $lines; excavation = $excavation }
 }
 
 function Compare-NrfwRun($Run, $State) {
@@ -76,6 +76,7 @@ function Set-NrfwPlaytested([string]$Game, [string]$Line, [string]$Log) {
         $run = Read-NrfwRun (Get-Item -LiteralPath $Log)
         if ($run.startUtc -lt ([datetime]$state.current.installedUtc).ToUniversalTime()) { throw 'Log started before this installation.' }
         if (-not $run.gameplay) { throw 'Log has no NRFW gameplay evidence.' }
+        if ($run.worldEvidence -eq 'failed') { throw 'World loading failed in this session.' }
         if (@(Compare-NrfwRun $run $state | Where-Object { -not $_.ok }).Count) { throw 'Log does not match the installed plugin set.' }
         $state.current.playtested = @{ utc = [datetime]::UtcNow.ToString('o'); log = $run.path; launchUtc = $run.startUtc.ToString('o') }
         Write-NrfwState $Game $state
@@ -137,7 +138,23 @@ function Get-NrfwStatusColumn([string]$Line, $Lines) {
         "Tickets: $(if ($current.tickets.Count) { $current.tickets -join ', ' } else { '-' })"
         $runs = @(Get-NrfwRecentRuns $game $current | Sort-Object { $_.startUtc } -Descending)
         $gameplay = if ($runs.gameplay -contains $true) { 'yes' } else { 'not seen' }
-        "$($runs.Count) launch(es); gameplay: $gameplay; marked: $(if ($current.playtested) { 'yes' } else { 'no' })"
+        "$($runs.Count) launch(es); activity: $gameplay"
+        "最近一次世界进入证据：$(Format-NrfwWorldEvidence $runs[0].worldEvidence)"
+        "试玩槽已标记：$(if ($current.playtested) { '是' } else { '否' })"
+        try {
+            . (Join-Path $PSScriptRoot 'NrfwTicketSnapshot.ps1')
+            $ticketSnapshot = Get-NrfwTicketSnapshot -Line $Line
+            if (-not $ticketSnapshot) { throw '无可用工单快照' }
+            $source = if ($ticketSnapshot.source -eq 'seed') { '仓库种子' } else { '本机缓存' }
+            "工单快照：$source · $(([datetimeoffset]$ticketSnapshot.updatedUtc).UtcDateTime.ToString('u'))"
+            if ($current.tickets.Count) {
+                foreach ($id in $current.tickets) {
+                    $ticket = $ticketSnapshot.tickets | Where-Object id -eq $id | Select-Object -First 1
+                    $stage = Get-NrfwTicketStage $ticket
+                    "工单验收 $id：$(if ($stage -in '已验证','待核对') { $stage } else { '未确认' })"
+                }
+            } else { '工单验收：安装清单未列单号，按本线工单核对' }
+        } catch { "工单验收：离线清单不可用（$($_.Exception.Message)）" }
     } else {
         'No recorded installation'
         'Session: -'

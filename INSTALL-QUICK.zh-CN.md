@@ -1,39 +1,46 @@
-# Second Crucible（第二试炼）Mod｜四步安装
+# Second Crucible（第二试炼）Mod｜快速安装
 
 [English](INSTALL-QUICK.md)
 
-适用于 Windows Steam 玩家。准备好官方游戏、浏览器和文件资源管理器。
+## 1 · 下载前先确认 Steam Build ID
 
-适用：**Steam public Build 22928553 · Mod 0.11.0 正式版**（含死灵法师 0.26.4）。离线构建和测试已通过；尚未实机试玩的部分见 [0.11.0 发布说明](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)。
+只支持 Steam 公测分支（`public`）的《恶意不息》**Build 22928553**，其他版本不保证能用。如果 Build ID 不同，请先不要安装，等兼容的版本发布。
 
-**装本地测试版？**请用 [`tools/nrfw-install.ps1`](BUILD.md#local-test-installation)，不手抄 DLL。构建指南也说明了如何建立、启动和刷新挖掘副本。
+在 Steam 库中右键游戏 → **属性 → 已安装文件**，查看 **Build ID**（构建 ID）。如果 Steam 没显示，就在该游戏所在的 Steam 库中找到 `steamapps/appmanifest_1371980.acf`，用文本编辑器打开，查看 `buildid` 的值。找不到 `steamapps` 时，可用 **管理 → 浏览本地文件** 打开游戏目录，再向上返回两级。不要修改清单文件。
 
-## 1 · 下载 MelonLoader
+## 2 · 安装 MelonLoader
 
-下载 [MelonLoader 官方 0.7.3 安装器](https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.Installer.exe)。
+已验证的加载器版本是 [MelonLoader 0.7.3](https://github.com/LavaGang/MelonLoader/releases/tag/v0.7.3)。打开官方 Windows 安装器，选择 **No Rest for the Wicked／恶意不息**，版本选 **0.7.3**，点击 **Install**。如果列表里没有游戏，点击 **Add Game Manually**，选择游戏安装目录中的 `NoRestForTheWicked.exe`。
 
-## 2 · 安装加载器
+## 3 · 选择要下载的文件
 
-打开安装器，找到 **No Rest for the Wicked／恶意不息**，选择 **0.7.3** 并点击 **Install**。如果列表中没有游戏，点击 **Add Game Manually**，选择游戏安装目录里的 `NoRestForTheWicked.exe`。
+打开 [GitHub Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases)，展开最新发布版（目前为 `v0.11.0`）的 **Assets**，从同一发布版下载所需文件：
 
-## 3 · 下载 Mod DLL
+| 文件 | 用途 |
+|---|---|
+| `CrucibleUnlock.dll` | 核心，解锁并修复试炼。 |
+| `NRFWBowgunAudioSync.dll` | 独立的弩枪音效／输入组件；和核心一起装，获得完整的强化重弩支持。 |
+| `NRFWNecromancy.dll` | 独立死灵法师插件，不装前两个 DLL 也能用。 |
+| `NRFWNecromancyBossRunes-icons.zip` | 可选的死灵符文与法典图标包；不装则使用原版图标。 |
 
-从 GitHub 下载 [CrucibleUnlock.dll（0.11.0）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/CrucibleUnlock.dll)和 [NRFWBowgunAudioSync.dll（0.3.3）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWBowgunAudioSync.dll)，无需解压。完整弩枪输入和音效仍依赖独立的音频／输入组件。
+## 4 · 放好文件并启动游戏
 
-想用死灵法师，再下载 [NRFWNecromancy.dll（0.26.4）](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancy.dll)，以及可选的[符文图标包](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancyBossRunes-icons.zip)。死灵法师不依赖前两个 DLL，可以单独装。
+1. 退出游戏后，在 Steam 库中右键游戏 → **管理 → 浏览本地文件**。在游戏可执行文件所在目录打开 `Mods` 文件夹；没有就新建。
+2. 把选好的 DLL 直接复制到 `Mods`。如果下载了图标包，解压到 `UserData`（没有就新建），确保图片位于 `UserData/NRFWNecromancyBossRunes/`。不要把 ZIP 放进 `Mods`。
+3. 装了死灵法师的话，首次启动前先[备份存档](#卸载或回退)。然后从 Steam 启动游戏。装了核心就可以去试炼大厅的第二个献祭盆。装了死灵法师的话，请先在主菜单等几秒再进世界（见[死灵法师说明](src/Necromancy/README.md#游玩前须知)）。
 
-## 4 · 把 DLL 放进 Mods
+## 设置与联机
 
-在 Steam 库中右键游戏 → **管理** → **浏览本地文件**。打开游戏安装目录下的 `Mods` 文件夹；没有就新建。把下载的 DLL 复制进去，最终位置应为 `游戏安装目录\Mods\CrucibleUnlock.dll` 和 `游戏安装目录\Mods\NRFWBowgunAudioSync.dll`（装了死灵法师的话，还有 `游戏安装目录\Mods\NRFWNecromancy.dll`）。图标包解压到 `游戏安装目录\UserData`，得到 `UserData\NRFWNecromancyBossRunes\` 文件夹。
+全新安装不用改配置。想调整设置时，先启动一次游戏再退出，然后编辑 `UserData/MelonPreferences.cfg` 中已有的区块。不要覆盖这份共享文件，也不要照抄旧教程中的区块。
 
-加载器首次启动时会自动创建 `UserData\MelonPreferences.cfg`。Mod 默认启用已验收的运行行为和修复，全新安装无需修改配置。只有想调整 Boss 痕迹数量时，才编辑现有 `[CrucibleUnlock]` 区块中的 `boss_trace_drop_amount`。允许范围为 0–1000，默认 300，0 表示目标 Boss 不掉落痕迹。请在游戏退出时编辑，并保留其他 Mod 的配置区块。旧 `mode`、修复开关和 `bowgun_weapon_class` 均会忽略；弩枪类别 30 为内置默认。详见[完整设置说明](src/CrucibleUnlock/PLAYER-CONFIG-0.9.17.md)（0.10.0 的设置项没有变化）。
+- `[CrucibleUnlock]`：`boss_trace_drop_amount` 默认 `300`（整数 `0`–`1000`；`0` 表示符合条件的 Boss 不掉痕迹）。在尚未发布的主干核心 **0.11.8** 中，此覆盖仅离线生效；强化重弩的 LB 特殊连段覆盖也仅对离线本机角色生效，联机沿用原版掉落数量与特殊连段。可下载的 `v0.11.0` 不含这两项限制。版本角标见[核心设置](README.zh-CN.md#核心设置)。
+- `[NRFWNecromancy]`：设置及符文、法典获取方式见[死灵法师说明](src/Necromancy/README.md)。推荐单机；联机安全模式 `coop_sync` 可用，但尚未实机验证。
+- 联机时所有玩家必须使用同版本的 Mod；使用死灵法师时配置也必须相同。第三、第四试炼的联机玩法尚未实机验证。
 
-**死灵法师领取符文和法典：** 启动一次游戏再退出，在同一个文件的 `[NRFWNecromancy]` 区块里填 `grant_character = "角色名"`（发治疗宝典和三枚起尸符文，每个角色一次）。死灵法典在第四试炼的奖励箱里：第四座雕像献祭，打败背誓人，打开奖励房里出独特武器的大箱，每个角色能拿一次（需要同时装核心）；只装死灵法师的话，把 `codex_auto_grant` 设为 `true` 并填 `boss_tome_character = "角色名"`，进入世界时直接发一本。其余 Boss 符文到埃莉诺的附魔商店购买。死灵法师只支持单机；卸载前先备份存档。
+## 卸载或回退
 
-可选的 [`MelonPreferences.cfg` 示例](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.9.17/MelonPreferences.cfg)只包含 Crucible Unlock 设置，并非必需。不要用它覆盖已经存在的共享配置文件。
-
-**完成。现在由你本人通过 Steam 启动游戏，前往试炼中心的第二个血盆体验第二试炼。**
-
-如果游戏版本不是 Build 22928553，或安装后无法正常使用，请联系作者。
+1. **先退出游戏。** 在文件资源管理器打开 `%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked`，把整个 `DataStore` 文件夹复制到游戏目录和存档目录之外的安全位置。建议首次用死灵法师之前也备份一份，以便恢复到存档里没有自制物品的状态。
+2. 在 `Mods` 中删除已装的 `CrucibleUnlock.dll`、`NRFWBowgunAudioSync.dll`、`NRFWNecromancy.dll`。要回退就换成旧发布版对应的 DLL，不要并存两套。可另行删除可选的图标文件夹，别动其他 Mod 的文件。
+3. **如果埃莉诺曾进货自制 Boss 符文，卸载或回退死灵法师可能导致读档报错。** 未加载插件时，自制符文和法典也可能消失。如果读档失败，退出游戏，恢复兼容的插件和符文配置后再试，或恢复一份加入自制物品之前的备份。回退 DLL 不会回退存档。
 
 [返回项目首页](README.zh-CN.md)
