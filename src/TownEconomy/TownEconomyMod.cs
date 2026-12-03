@@ -32,6 +32,7 @@ namespace TownEconomy
         private static bool _enableUnreleasedRings = true;
         private static bool _stockRingsAtEleanor = true;
         private static bool _soloOnlyGuard = true;
+        private static bool _useEnglishText;
         private static MelonPreferences_Entry<bool> _avoidanceEnabledEntry;
         private static AvoidanceSettings _avoidance = new(
             TownEconomyPolicy.DefaultAvoidanceEnabled,
@@ -78,6 +79,9 @@ namespace TownEconomy
                 description: "Stock all 8 restored rings in Eleanor's L1-L4 tables and top up her existing solo shelves.").Value;
             _soloOnlyGuard = category.CreateEntry("solo_only_guard", true,
                 description: "Only run live shelf mutations and experimental avoidance in offline/solo sessions (prevents co-op desync).").Value;
+            string textLang = category.CreateEntry("text_language", "zh",
+                description: "Override text language for unnamed/placeholder rings and medallions: zh or en.").Value;
+            _useEnglishText = string.Equals(textLang?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
 
             _avoidanceEnabledEntry = category.CreateEntry("enable_local_avoidance", TownEconomyPolicy.DefaultAvoidanceEnabled,
                 description: "Experimental: register native ORCA/RVO Avoidance.LocalAvoidanceSystem and set SimulationConfig.Ai.AvoidanceEnabled=true.");
@@ -134,7 +138,8 @@ namespace TownEconomy
                     + "; enchants=" + _enableUnreferencedEnchants + " (x" + _enchantWeightScale.ToString("0.##", CultureInfo.InvariantCulture) + ")"
                     + "; rings=" + _enableUnreleasedRings + " (shop=" + _stockRingsAtEleanor + ")"
                     + "; avoidance=" + _avoidance.Enabled + " (agents=" + _avoidance.MaxAgents + ", horizon=" + _avoidance.TimeHorizon.ToString("0.##", CultureInfo.InvariantCulture) + ")"
-                    + "; solo_only=" + _soloOnlyGuard);
+                    + "; solo_only=" + _soloOnlyGuard
+                    + "; lang=" + (_useEnglishText ? "en" : "zh"));
             }
             catch (Exception e)
             {
@@ -145,7 +150,12 @@ namespace TownEconomy
             Flush();
         }
 
-        public override void OnUpdate() => Flush();
+        public override void OnUpdate()
+        {
+            if (_enabled)
+                EnsureRingAndEnchantLocalization();
+            Flush();
+        }
 
         public override void OnDeinitializeMelon() => Flush();
 

@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\TownEconomy\TownEconomyPolicy.cs" Link="TownEconomyPolicy.cs" />
+    <Compile Include="..\..\src\TownEconomy\RingLocalizationCatalog.cs" Link="RingLocalizationCatalog.cs" />
     <None Include="stripped_guids_22928553.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -16,15 +16,18 @@ string pluginDll = args[1];
 string quantumDll = Path.Combine(generatedDir, "Il2Cppmoon.quantum.forsaken.dll");
 string engineDll = Path.Combine(generatedDir, "Il2CppQuantum.Engine.dll");
 string detDll = Path.Combine(generatedDir, "Il2CppQuantum.Deterministic.dll");
+string forsakenDll = Path.Combine(generatedDir, "Il2Cpp__forsaken.dll");
 
 if (!File.Exists(quantumDll)) throw new FileNotFoundException("Missing game assembly", quantumDll);
 if (!File.Exists(engineDll)) throw new FileNotFoundException("Missing Quantum engine assembly", engineDll);
 if (!File.Exists(detDll)) throw new FileNotFoundException("Missing deterministic assembly", detDll);
+if (!File.Exists(forsakenDll)) throw new FileNotFoundException("Missing game view assembly", forsakenDll);
 if (!File.Exists(pluginDll)) throw new FileNotFoundException("Missing built plugin DLL", pluginDll);
 
 var quantum = PeIndex.Load(quantumDll);
 var engine = PeIndex.Load(engineDll);
 var det = PeIndex.Load(detDll);
+var forsaken = PeIndex.Load(forsakenDll);
 var plugin = PeIndex.Load(pluginDll);
 
 int checks = 0;
@@ -174,6 +177,26 @@ CheckProperty(quantum, Q + "SimulationConfig+AiConfig", "AvoidanceBoundRadiusSca
 CheckFieldOffset(engine, Q + "AssetGuid", "Value", "System.Int64", 0x00);
 CheckFieldOffset(engine, Q + "EntityRef", "Raw", "System.UInt64", 0x00);
 CheckFieldOffset(det, "Il2CppPhoton.Deterministic.FP", "RawValue", "System.Int64", 0x00);
+
+// 5b. Audit Ring/Modifier Localization APIs in Il2Cpp__forsaken.dll
+const string F = "Il2Cpp.";
+const string MF = "Il2CppMoon.Forsaken.";
+CheckProperty(forsaken, MF + "Core", "AssetCtx", F + "IAssetWrapperResolver", true, false);
+CheckProperty(forsaken, F + "RuntimeAssetResolutionContext", "m_loadedWrappers",
+    "Il2CppSystem.Collections.Generic.Dictionary`2<" + Q + "AssetGuid," + F + "AssetBase>", true, false);
+CheckMethod(forsaken, F + "RuntimeAssetResolutionContext", "TryFindWrapperImpl", "System.Boolean",
+    new[] { Q + "AssetGuid", "ref " + F + "AssetBase", "System.Boolean" }, isStatic: false);
+CheckProperty(forsaken, F + "HeroItemDataAsset", "ItemNameMsg", MF + "LocalizedMessage", true, true);
+CheckProperty(forsaken, F + "HeroItemDataAsset", "ItemFlavourMsg", MF + "LocalizedMessage", true, true);
+CheckProperty(forsaken, F + "HeroItemDataAsset", "DescriptionData", MF + "DescriptionData", true, true);
+CheckProperty(forsaken, F + "ModifierDataAsset", "DescriptionData", MF + "DescriptionData", true, true);
+CheckProperty(forsaken, MF + "DescriptionData", "IsPlaceholder", "System.Boolean", true, true);
+CheckProperty(forsaken, MF + "DescriptionData", "Description", MF + "LocalizedMessage", true, true);
+CheckProperty(forsaken, MF + "DescriptionData", "OrderOverrideList", "Il2CppSystem.Collections.Generic.List`1<System.Int32>", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "Id", "System.String", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "English", "System.String", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "SimplifiedChinese", "System.String", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "TraditionalChinese", "System.String", true, true);
 
 // 6. Audit the built NRFWTownEconomy.dll PE metadata itself
 if (plugin.AssemblyName != "NRFWTownEconomy")
