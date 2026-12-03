@@ -31,14 +31,16 @@ namespace CrucibleUnlock
         public const string CoordinatorPath = "fourth-trial/keepers/coordinator";
         public const int BossBattleTypeKeepers = 110;
         // Native UpdateBossBattle runs GetLiveAgentsInfo / UpdateCulling / UpdateTargeting /
-        // UpdateInactivity only for coordinators with ZoneGuid 0. UpdateInactivity heals every live
-        // agent (~10 % of current health per second) while any agent's combat timestamp is stale,
-        // which made the woken pair unkillable in the 2026-12-02 playtest. A non-zero zone avoided it
-        // but also starved <UpdateKeepers>g__SelectRandomTarget, which only picks players whose zone
-        // equals the coordinator's: no coordinated blink, dash or grab relay ever ran (2026-12-03
-        // playtest). So the zone stays 0 (players in the arena carry zone 0, as in the first playtest)
-        // and FourthKeepersRuntime keeps the keepers' combat timestamps current, so UpdateInactivity never heals.
-        public const int CoordinatorZoneGuid = 0;
+        // UpdateInactivity after the per-type handler, only for coordinators with ZoneGuid 0 (it re-reads
+        // the field after UpdateKeepers returns). Playtests: zone 0 (12-02, 12-03 combo-7) left the woken
+        // pair undamageable; a non-zero zone (combo-6) made them killable but starved
+        // <UpdateKeepers>g__SelectRandomTarget, which only picks players whose zone equals the
+        // coordinator's (players here carry 0), so no coordinated blink, dash or relay ran.
+        // So the coordinator keeps a private non-zero zone, and FourthKeepersRuntime sets it to
+        // TargetingZoneGuid only for the duration of native UpdateKeepers (prefix), restoring it in a
+        // postfix before UpdateBossBattle checks it again.
+        public const int CoordinatorZoneGuid = -611689;
+        public const int TargetingZoneGuid = 0;
         public const int HumanoidEnemyCharacterType = 21;
 
         // Instance ids written into the coordinator asset. The mod enters phase 1 itself, so
