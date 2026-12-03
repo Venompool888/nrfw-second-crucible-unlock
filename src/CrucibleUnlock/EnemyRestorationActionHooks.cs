@@ -15,11 +15,11 @@ namespace CrucibleUnlock
     // Owner proof and item/timeline lifecycle work live in isolated helpers.
     internal static class EnemyRestorationActionHooks
     {
-        private static int _equipFailure, _reactionFailure, _bridgeFailure, _cleanupFailure, _keeperCleanupFailure, _audioFailure, _vfxFailure;
+        private static int _equipFailure, _reactionFailure, _blinkFailure, _bridgeFailure, _cleanupFailure, _keeperCleanupFailure, _audioFailure, _vfxFailure;
 
         internal static void Install(PatchOwner owner)
         {
-            _equipFailure = _reactionFailure = _bridgeFailure = _cleanupFailure = _keeperCleanupFailure = _audioFailure = _vfxFailure = 0;
+            _equipFailure = _reactionFailure = _blinkFailure = _bridgeFailure = _cleanupFailure = _keeperCleanupFailure = _audioFailure = _vfxFailure = 0;
             Prepare(typeof(EnemyRestorationKeeperWeaponViews), nameof(EnemyRestorationKeeperWeaponViews.TryEquip));
             Prepare(typeof(EnemyRestorationKeeperWeaponViews), nameof(EnemyRestorationKeeperWeaponViews.Release));
             Prepare(typeof(EnemyRestorationReactionViews), nameof(EnemyRestorationReactionViews.TryRepair));
@@ -122,7 +122,12 @@ namespace CrucibleUnlock
             try { result = EnemyRestorationReactionViews.TryRepair(view, action, EnemyRestorationRuntime.Catalog); }
             catch (Exception error)
             {
-                if (Interlocked.Exchange(ref _reactionFailure, 1) == 0)
+                if (action.Guid.Value == EnemyRestorationReactionViews.KeeperBlinkGuid)
+                {
+                    if (Interlocked.Exchange(ref _blinkFailure, 1) == 0)
+                        TrialRepairLog.Write("[enemy-animation] KEEPER BLINK repair error: " + error);
+                }
+                else if (Interlocked.Exchange(ref _reactionFailure, 1) == 0)
                     TrialRepairLog.Write("[enemy-animation] sword parry error: " + error);
             }
         }
