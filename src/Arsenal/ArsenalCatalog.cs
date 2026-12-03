@@ -31,6 +31,26 @@ namespace Arsenal
         string DescZh,
         string DescEn);
 
+    internal sealed record WeaponColliderWindowSpec(
+        int StartFrame,
+        int EndFrame,
+        int SubDamageId);
+
+    internal sealed record ShieldActionTimelineSpec(
+        string Key,
+        long ActionGuid,
+        long AnimationGuid,
+        int TotalFrames,
+        int StartupFrames,
+        int ActiveFrames,
+        int RecoveryFrames,
+        int ActiveStartFrame,
+        int RecoveryStartFrame,
+        int InterruptActionFrame,
+        int InterruptAllFrame,
+        int QueueingStartFrame,
+        WeaponColliderWindowSpec[] ColliderWindows);
+
     internal sealed record PlugAndPlayRuneSpec(
         string Key,
         long ItemGuid,
@@ -66,7 +86,7 @@ namespace Arsenal
     // Every GUID below exists in quantumDatabase.bin and has 0 overlap with StrippedAssetGuidsSet.
     internal static class ArsenalCatalog
     {
-        internal const string Version = "0.1.0-t047.1";
+        internal const string Version = "0.1.0";
         internal const string PluginName = "NRFW Arsenal";
         internal const string TargetBuildId = "22928553";
 
@@ -97,6 +117,52 @@ namespace Arsenal
 
         // Reference GUID for shipped bleed infusion modifier (DamageSchool.Bleed = 1, 10s).
         internal const long BleedInfusionModifierGuid = 2148402103238327403L;
+
+        // Greatshield action timeline repair constants (verified against QDB + Quantum enums).
+        internal const int ActionFrameRate = 60;
+        internal const int CharacterBoneLeftHandWeaponSocket = 1003;
+        internal const long WeaponColliderImpactGuid = 382900681479956968L;
+
+        internal static readonly ShieldActionTimelineSpec[] GreatshieldActionTimelines =
+        {
+            new("shield_pushBack", 1856462506922076574L, 1746919430626196658L,
+                TotalFrames: 191, StartupFrames: 28, ActiveFrames: 78, RecoveryFrames: 85,
+                ActiveStartFrame: 28, RecoveryStartFrame: 106,
+                InterruptActionFrame: 108, InterruptAllFrame: 135, QueueingStartFrame: 28,
+                new[]
+                {
+                    new WeaponColliderWindowSpec(29, 36, 0),
+                    new WeaponColliderWindowSpec(91, 103, 1),
+                }),
+            new("shield_shieldRush", 2419142986628841105L, 467299066396993307L,
+                TotalFrames: 190, StartupFrames: 44, ActiveFrames: 91, RecoveryFrames: 55,
+                ActiveStartFrame: 44, RecoveryStartFrame: 135,
+                InterruptActionFrame: 137, InterruptAllFrame: 152, QueueingStartFrame: 44,
+                new[]
+                {
+                    new WeaponColliderWindowSpec(50, 114, 0),
+                    new WeaponColliderWindowSpec(115, 130, 1),
+                }),
+            new("shield_specialMultiHit", 2700578419439406313L, 3665480330505221805L,
+                TotalFrames: 141, StartupFrames: 44, ActiveFrames: 52, RecoveryFrames: 45,
+                ActiveStartFrame: 44, RecoveryStartFrame: 96,
+                InterruptActionFrame: 98, InterruptAllFrame: 115, QueueingStartFrame: 44,
+                new[]
+                {
+                    new WeaponColliderWindowSpec(44, 55, 0),
+                    new WeaponColliderWindowSpec(86, 95, 1),
+                }),
+            new("shield_specialMultiHitThreeHit", 275304906962451527L, 3859251441562651059L,
+                TotalFrames: 208, StartupFrames: 44, ActiveFrames: 115, RecoveryFrames: 49,
+                ActiveStartFrame: 44, RecoveryStartFrame: 159,
+                InterruptActionFrame: 161, InterruptAllFrame: 178, QueueingStartFrame: 44,
+                new[]
+                {
+                    new WeaponColliderWindowSpec(44, 55, 0),
+                    new WeaponColliderWindowSpec(85, 94, 1),
+                    new WeaponColliderWindowSpec(136, 157, 2),
+                }),
+        };
 
         // ---- Module A1: 11 Shield-exclusive combat runes ---------------------------------------
         internal static readonly ShieldRuneSpec[] ShieldRunes =
