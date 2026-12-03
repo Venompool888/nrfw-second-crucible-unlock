@@ -5,11 +5,16 @@ on:
     branches: [ main ]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   pure-tests:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup .NET 6
         uses: actions/setup-dotnet@v4
@@ -72,3 +77,6 @@ jobs:
           ./tests/NrfwInstall.Tests.ps1
           ./tests/NrfwPlaytestScan.Tests.ps1
           ./tests/NrfwTree.Tests.ps1
+          ./tests/NrfwTicketSnapshot.Tests.ps1
+          ./tests/TicketStatus.Tests.ps1
+          ./tests/NrfwWorkflowTools.Tests.ps1

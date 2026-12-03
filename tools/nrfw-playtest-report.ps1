@@ -40,9 +40,20 @@ Assert-NrfwNoPathLinks $path 'Report path'
 if (-not $Force -and (Test-Path -LiteralPath $path)) { throw "Report already exists: $path (use -Force to replace it)." }
 $compared = @(Compare-NrfwRun $record @{ current = $record.install; line = $record.line } | ForEach-Object { "- $($_.text)" })
 $mode = $record.excavationMode
-$checkTickets = [regex]::Matches($record.playtestTicketCheck, '(?m)^[ \t]+(T-\d{3}) \[(?:INCLUDED|PARTIAL|UNKNOWN)\] docs/tickets/') | ForEach-Object { $_.Groups[1].Value }
+$checkTickets = [regex]::Matches($record.playtestTicketCheck, '(?m)^[ \t]+(T-\d{3,}) \[(?:INCLUDED|PARTIAL|UNKNOWN)\] docs/tickets/') | ForEach-Object { $_.Groups[1].Value }
 $tickets = @($record.install.tickets + $checkTickets | Where-Object { $_ } | Sort-Object -Unique)
 $rows = if ($tickets.Count) { $tickets | ForEach-Object { "| $_ |  |  |  |" } } else { '|  |  |  |  |' }
+$unity = $record.unity
+$stats = $unity.stats
+$exit = $record.exit
+function Format-UtcStamp($Value) { ([datetimeoffset]$Value).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
+$groupRows = foreach ($g in $stats.groups) {
+    $cells = @($g.method, $g.exception, $g.message) -replace '\|', '\|'
+    "| $($cells -join ' | ') | $($g.count) | $(Format-UtcStamp $g.firstUtc) | $(Format-UtcStamp $g.lastUtc) |"
+}
+$eventRows = foreach ($event in $exit.events) {
+    "- $(Format-UtcStamp $event.timeUtc) 事件 1000：$($event.code) @ $($event.module)+$($event.offset)（$($event.type)）"
+}
 $fence = '```'
 $markdown = @"
 # 试玩报告：$date $($record.line)
@@ -51,7 +62,9 @@ $markdown = @"
 - 游戏根：$($record.gameRoot)
 - 日志：$($record.logPath)
 - 会话：$($start.ToString('o')) 至 $($end.ToString('o')) (UTC)
-- 是否进入游戏：$(if ($record.gameplay) { '是' } else { '否' })
+- 游戏活动：$(if ($record.gameplay) { '是' } else { '未见' })
+- 世界进入证据：$(Format-NrfwWorldEvidence $record.worldEvidence)
+- 工单验收：逐项填写下方判据及日志证据
 
 ## 安装来源与工单
 
@@ -67,11 +80,28 @@ $(if ($compared.Count) { $compared -join "`n" } else { '无插件记录' })
 
 ## 错误摘要
 
-错误/异常：$($record.errors.count) 行（最多摘录前 5 条）。
+错误/异常：$($record.errors.count + [int]$stats.errorCount) 行已记录（MelonLoader：$($record.errors.count)；Unity E/X：$($stats.errorCount ?? '未知')）。以下最多摘录 5 条 MelonLoader 日志。
 
 $fence
 $($record.errors.summaries -join "`n")
 $fence
+
+## Unity 日志与退出原因
+
+- 退出类型：$($exit.type ?? '未知')
+- 归档日志：$($unity.archivePath ?? $unity.status ?? '旧队列未记录')
+- 已知无害的合成资产视图加载失败：$($stats.knownSyntheticViewLoadFailures ?? '未统计')（单独计数）
+- E/X 峰值：$($stats.peakPerSecond ?? '未知') 行/秒；最长连续出现 E/X：$($stats.longestRunSeconds ?? '未知') 秒
+- 看门狗终止行（UTC）：$(if ($stats.watchdogUtc) { Format-UtcStamp $stats.watchdogUtc } else { '未记录' })
+- 正常退出标记：$(if ($stats.shutdownUtc) { "Unity Shutdown @ $(Format-UtcStamp $stats.shutdownUtc)" } elseif ($exit.loaderQuit) { 'MelonLoader application quit' } else { '未记录' })
+- Windows 应用事件：$(if ($eventRows) { '见下' } elseif ($exit.eventQuery -eq 'ok') { '窗口内无匹配事件' } else { '未能核实' })
+$($eventRows -join "`n")
+
+风暴分组（按次数，最多 5 组）：
+
+| 方法 | 异常类型 | 消息（数字已归一化） | 次数 | 首次 UTC | 末次 UTC |
+| --- | --- | --- | ---: | --- | --- |
+$(if ($groupRows) { $groupRows -join "`n" } elseif ($stats) { '| 无重复分组 | | | | | |' } else { '| 未知 | | | | | |' })
 
 ## 挖掘模式
 

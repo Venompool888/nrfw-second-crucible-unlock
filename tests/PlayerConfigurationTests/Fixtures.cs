@@ -59,6 +59,22 @@ namespace MelonLoader
 
 namespace CrucibleUnlock
 {
+    public partial class ModMain
+    {
+        internal int BadgeCreates, BadgeUpdates, BadgeDestroys;
+        internal bool RejectBadgeFont;
+        internal (string, bool) BadgeValue;
+        internal void SetBadgeValue(string text, bool mixed) => (_versionLabelText, _versionLabelMixed) = (text, mixed);
+        private void CreateVersionLabel(ref string step)
+        {
+            BadgeCreates++;
+            step = "font";
+            if (RejectBadgeFont) throw new NotSupportedException("fixture font unavailable");
+        }
+        private void ApplyVersionLabel(string text, bool mixed) { BadgeUpdates++; BadgeValue = (text, mixed); }
+        private void DestroyVersionLabel() => BadgeDestroys++;
+    }
+
     internal static class Boundary
     {
         public static readonly List<string> Calls = new List<string>();

@@ -22,6 +22,8 @@ dist/
 # Personal data and diagnostics
 backups/
 /tools/nrfw-lines.local.json
+/tools/ticket-snapshots/.sync.lock
+/tools/ticket-snapshots/.snapshot-*.tmp
 nrfw-status*.html
 *.log
 *.dmp

@@ -19,6 +19,9 @@ namespace CrucibleUnlock
         internal static int ShotModifiers(int original)
             => (original & ~(0x0f | 0x7800 | 0x20000 | 0x40000000 | 0x0f000000)) | OffhandAttack1;
 
+        internal static bool CanUseRoutedWindow(bool offline, ulong controlledHero, ulong boundHero)
+            => offline && boundHero != 0 && controlledHero == boundHero;
+
         // Only the reinforced bowgun, only its four special slots, and only while an LB shot
         // routed by this plugin is still in flight. The window matters: native GetSpecialCombo is
         // also called by unrelated paths (weapon view setup, rune selection, mainhand resolution),
