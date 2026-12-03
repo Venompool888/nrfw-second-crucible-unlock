@@ -65,14 +65,14 @@ try {
     FixtureGit @('commit', '-qm', 'Public board')
     FixtureGit @('update-ref', 'refs/remotes/origin/main', 'HEAD')
     FixtureGit @('checkout', '-qb', 'excavation')
-    Put "$root/docs/tickets/BOARD.md" '| [T-067](T-067.md) | 待试玩验证 |'
+    Put "$root/docs/tickets/BOARD.md" '| [T-1067](T-1067.md) | 待试玩验证 |'
     $ticketSnapshotDir = Join-Path $env:LOCALAPPDATA 'NRFW/ticket-snapshots'
     [IO.Directory]::CreateDirectory($ticketSnapshotDir) | Out-Null
     . (Join-Path $tools 'NrfwTicketSnapshot.ps1')
     foreach ($snapshot in (ConvertTo-NrfwTicketSnapshots -Issues @() -PullRequests @())) {
         Put (Join-Path $ticketSnapshotDir ($snapshot.line + '.json')) (ConvertTo-Json -InputObject $snapshot -Depth 8)
     }
-    $ticketIssue = @{ number=105; title='T-067 Fixture'; state='open'; pull_request=$null; labels=@(@{name='line:excavation'},@{name='待试玩验证'}) }
+    $ticketIssue = @{ number=105; title='T-1067 Fixture'; state='open'; pull_request=$null; labels=@(@{name='line:excavation'},@{name='待试玩验证'}) }
     foreach ($snapshot in (ConvertTo-NrfwTicketSnapshots -Issues @($ticketIssue) -PullRequests @())) {
         Put (Join-Path $ticketSnapshotDir ($snapshot.line + '.json')) (ConvertTo-Json -InputObject $snapshot -Depth 8)
     }
@@ -173,7 +173,7 @@ untimed trailer
     Assert ([datetime]$digRun.endUtc -eq $day.AddHours(23).AddMinutes(59).ToUniversalTime()) 'untimed final line falls back to mtime'
     Assert (-not $pubRun.gameplay -and $digRun.gameplay) 'only actual gameplay evidence counts'
     Assert ($pubRun.playtestTicketCheck -match '=== Log: finished,public\.log' -and $pubRun.playtestTicketCheck -match '游戏活动：未见' -and $pubRun.playtestTicketCheck -match '世界进入证据：未确认') "public scan and actual checker agree; comma path stays literal`n$($pubRun.playtestTicketCheck)"
-    Assert ($digRun.playtestTicketCheck -match '游戏活动：是' -and $digRun.playtestTicketCheck -match '世界进入证据：未确认' -and $digRun.playtestTicketCheck -match 'T-067 \[UNKNOWN\]' -and $digRun.playtestTicketCheck -match '不能据此验证') "excavation scan and actual checker distinguish activity from world entry and use the excavation ref`n$($digRun.playtestTicketCheck)"
+    Assert ($digRun.playtestTicketCheck -match '游戏活动：是' -and $digRun.playtestTicketCheck -match '世界进入证据：未确认' -and $digRun.playtestTicketCheck -match 'T-1067 \[UNKNOWN\]' -and $digRun.playtestTicketCheck -match '不能据此验证') "excavation scan and actual checker distinguish activity from world entry and use the excavation ref`n$($digRun.playtestTicketCheck)"
     Assert ($pubRun.errors.count -eq 6 -and $pubRun.errors.summaries.Count -eq 5 -and $pubRun.errors.summaries[-1] -like '*fifth') 'count error lines once and keep the first five'
     Assert ($pubRun.banners.DemoCore.version -eq '1.2.3' -and $pubRun.banners.DemoCore.commit -eq 'abcdef1' -and $pubRun.banners.DemoCore.line -eq 'public') 'persist banner identity'
     Assert ($pubRun.install.ref -eq 'main' -and $pubRun.install.session -eq 'fixture-public' -and $pubRun.install.dlls[0].name -eq 'DemoCore' -and $pubRun.install.dlls[0].version -eq '1.2.3') 'persist install snapshot'
@@ -236,7 +236,7 @@ untimed trailer
     $otherPath = & $report -Id $otherRun.id -OutDir $out
     Assert ($otherPath -ne $path) 'two sessions at the same second get different report names'
     $text = Get-Content -LiteralPath (& $report -Id $digRun.id -OutDir $out) -Raw
-    Assert ($text.Contains('游戏活动：是') -and $text.Contains('世界进入证据：未确认') -and $text.Contains('DemoCore 1.2.3 (version only): OK') -and $text.Contains("datastore=$save") -and $text.Contains('| T-067 |  |  |  |')) 'report covers legacy versions, excavation state and real checker ticket rows'
+    Assert ($text.Contains('游戏活动：是') -and $text.Contains('世界进入证据：未确认') -and $text.Contains('DemoCore 1.2.3 (version only): OK') -and $text.Contains("datastore=$save") -and $text.Contains('| T-1067 |  |  |  |')) 'report covers legacy versions, excavation state and real checker ticket rows'
 
     foreach ($field in '## Unity 日志与退出原因', '退出类型：看门狗异常风暴', '错误/异常：9 行', 'MelonLoader：0', 'Unity E/X：9', '已知无害的合成资产视图加载失败：8', 'UpdateActionLayerAction', 'Quantum.LookupException', 'ID -#', $u.archivePath) {
         Assert ($text.Contains($field)) "rotated crash report contains $field"
@@ -314,7 +314,7 @@ untimed trailer
     $eventFixture.events = @(FixtureEvent $dig $afterMidnight.AddHours(1).AddSeconds(9) 'c0000409' '9aaa29')
     $remoteQueue = & $scan -Json -LinesConfig $config | ConvertFrom-Json -NoEnumerate
     $remoteRun = $remoteQueue | Where-Object logPath -like '*26-12-3_1-0-0.log'
-    Assert ($remoteRun.playtestTicketCheck -match 'T-067 \[UNKNOWN\]' -and $remoteRun.playtestTicketCheck -match 'history \(origin/excavation\)') "scanner runs checker with only origin/excavation available`n$($remoteRun.playtestTicketCheck)"
+    Assert ($remoteRun.playtestTicketCheck -match 'T-1067 \[UNKNOWN\]' -and $remoteRun.playtestTicketCheck -match 'history \(origin/excavation\)') "scanner runs checker with only origin/excavation available`n$($remoteRun.playtestTicketCheck)"
     Assert ($remoteRun.exit.type -ceq '退出时 abort（初始化失败后）') "scanner uses markers from selected session: $($remoteRun.exit | ConvertTo-Json -Depth 6) end=$($remoteRun.endUtc)"
     $text = Get-Content -LiteralPath (& $report -Id $remoteRun.id -OutDir $out) -Raw
     foreach ($field in '0xc0000409 @ GameAssembly.dll+0x9aaa29','[session] application quit; closing','deinitialized','content init FAILED upstream','watchdog: 未记录',$afterMidnight.AddHours(1).AddSeconds(7).ToUniversalTime().ToString('o')) {

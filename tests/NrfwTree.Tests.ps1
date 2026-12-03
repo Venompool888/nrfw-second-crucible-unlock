@@ -248,7 +248,7 @@ try {
     Assert ($LASTEXITCODE -eq 0) 'ancestry probe leaves LASTEXITCODE clean'
     Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041要用它的格式 |')) -join ',') -eq 'T-041') 'ticket id followed by Chinese text'
     Assert (@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | 无（相关 T-066） |')).Count -eq 0) 'ids in brackets are remarks'
-    Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041 (see T-050), T-0521 |')) -join ',') -eq 'T-041') 'ascii brackets and longer numbers'
+    Assert ((@(ConvertFrom-NrfwTicketDependencies 'T-120' @('| 依赖 | T-041 (see T-050), T-1021 |')) -join ',') -eq 'T-041,T-1021') 'ignore bracketed mentions and keep the entire four-digit dependency'
     $dup = ConvertFrom-NrfwBoard @('## 测试中（1）', '| [T-120](T-120.md) | x |', '## 已合入（1）', '| [T-120](T-120.md) | x |')
     Assert ($dup['T-120'].category -eq 'merged') 'a leftover row does not hide a merged ticket'
 
