@@ -224,7 +224,19 @@ internal static class Program
    Check(f.Ensure()&&f.Ensure()&&RepairBlink(f)==null&&f.Repair()!=null&&RepairBlocked(f)!=null,"optional blink isolated: "+fault);
    EnemyRestorationReactionViews.Release(f.Owner);
   }
-  Check(TrialRepairLog.Lines.FindAll(s=>s.Contains("KEEPER BLINK unavailable")).Count==1,"blink source failure logged once");
+  // A wrapper that exists but fails validation is permanent for its context (one line per context);
+  // a wrapper that is not loaded yet is retried, and logged only once per process.
+  Check(TrialRepairLog.Lines.FindAll(s=>s.Contains("KEEPER BLINK unavailable")).Count==2,"invalid blink source logged once per context");
+  Check(TrialRepairLog.Lines.FindAll(s=>s.Contains("KEEPER BLINK source not loaded yet")).Count==1,"missing blink source logged once");
+  {
+   // 2026-12-03 playtest: the keeper view (and the blink wrapper) loads after parry/blocked are ready.
+   var f=new Fixture();Check(f.Ensure()&&RepairBlink(f)==null,"blink missing at first Ensure");
+   AddBlink(f);Check(f.Ensure()&&RepairBlink(f)==null,"blink retry is rate-limited");
+   System.Threading.Thread.Sleep(2100);
+   Check(f.Ensure()&&RepairBlink(f)!=null,"late-loaded blink source is picked up by the retry");
+   Check(TrialRepairLog.Lines.Exists(s=>s.Contains("KEEPER BLINK SOURCE READY")),"late blink source logged as ready");
+   EnemyRestorationReactionViews.Release(f.Owner);
+  }
   foreach(var foreign in new[]{null,new ActionView()})
   {
    var f=new Fixture();AddBlink(f);Check(f.Ensure(),"blink collision fixture ready");int clones=UO.Instantiated;f.Owner.m_actionViewMap[Blink]=foreign;

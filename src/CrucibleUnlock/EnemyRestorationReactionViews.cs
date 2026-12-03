@@ -39,7 +39,8 @@ namespace CrucibleUnlock
         private static readonly Dictionary<(IntPtr Owner, long Guid), Owned> Copies = new Dictionary<(IntPtr, long), Owned>();
         private static readonly HashSet<string> LoggedProfiles = new HashSet<string>(StringComparer.Ordinal);
         private static int _cleanupErrors;
-        private static bool _blinkFailureLogged;
+        private static bool _blinkFailureLogged, _blinkGaveUp;
+        private static long _blinkRetryAtMs;
 
         public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog)
         {
@@ -52,29 +53,47 @@ namespace CrucibleUnlock
                 next.Add(guid, ready);
             }
             bool first = _ready == null || _ready[ParryGuid].Context.Pointer != ctx.Pointer;
-            if (first)
-            {
-                try
-                {
-                    var blink = Resolve(ctx, KeeperBlinkGuid);
-                    if (blink == null) throw new InvalidOperationException("Source wrapper missing.");
-                    next.Add(KeeperBlinkGuid, blink);
-                }
-                catch (Exception error)
-                {
-                    if (!_blinkFailureLogged)
-                    {
-                        _blinkFailureLogged = true;
-                        TrialRepairLog.Write("[enemy-animation] KEEPER BLINK unavailable: " + error.Message);
-                    }
-                }
-            }
-            else if (_ready.TryGetValue(KeeperBlinkGuid, out var blink)) next.Add(KeeperBlinkGuid, blink);
+            if (first) _blinkGaveUp = false;
+            if (!first && _ready.TryGetValue(KeeperBlinkGuid, out var known)) next.Add(KeeperBlinkGuid, known);
+            else TryAddBlink(ctx, next, first);
             _ready = next; // Publish only after both original sources have validated.
             if (first)
                 foreach (var pair in next)
                     TrialRepairLog.Write("[enemy-animation] " + Label(pair.Key) + " SOURCE READY guid=" + pair.Key + "; tracks=" + TrackCount(pair.Key) + "; clip=" + ClipName(pair.Key) + "; context=" + ctx.Pointer);
             return true;
+        }
+
+        // The keeper view (and with it the blink wrapper) usually loads after the parry and
+        // blocked sources, so a missing wrapper is retried every two seconds. A wrapper that
+        // exists but fails validation is permanent for this context. Parry/blocked never wait on it.
+        private static void TryAddBlink(RuntimeAssetResolutionContext ctx, Dictionary<long, Ready> next, bool first)
+        {
+            if (_blinkGaveUp) return;
+            long now = Environment.TickCount64;
+            if (!first && now < _blinkRetryAtMs) return;
+            _blinkRetryAtMs = now + 2000;
+            try
+            {
+                var blink = Resolve(ctx, KeeperBlinkGuid);
+                if (blink == null)
+                {
+                    if (!_blinkFailureLogged)
+                    {
+                        _blinkFailureLogged = true;
+                        TrialRepairLog.Write("[enemy-animation] KEEPER BLINK source not loaded yet; retrying every 2 s");
+                    }
+                    return;
+                }
+                next.Add(KeeperBlinkGuid, blink);
+                if (!first)
+                    TrialRepairLog.Write("[enemy-animation] KEEPER BLINK SOURCE READY guid=" + KeeperBlinkGuid + "; tracks=" +
+                        TrackCount(KeeperBlinkGuid) + "; context=" + ctx.Pointer);
+            }
+            catch (Exception error)
+            {
+                _blinkGaveUp = true;
+                TrialRepairLog.Write("[enemy-animation] KEEPER BLINK unavailable: " + error.Message);
+            }
         }
 
         private static Ready Resolve(RuntimeAssetResolutionContext ctx, long guid)

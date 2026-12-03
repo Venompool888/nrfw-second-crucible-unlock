@@ -66,6 +66,13 @@ namespace CrucibleUnlock
         private static volatile bool _routeActive;
         private static IntPtr _createMethod, _setActiveMethod;
         private static int _healthIndex = -1, _pawnIndex = -1, _controllerIndex = -1;
+        // Components are read only through ComponentTypeId index + Frame.GetPointer. Managed generic
+        // instantiations over native component structs (TryGet<T>, EntityRefExtensions.Get<T>) are not
+        // proven in play and a crash in the runtime cannot be caught (2026-12-03 playtest). Only types the
+        // interop projects as real structs (ExplicitLayout: AiCoordinator, AiController, Action,
+        // DamageResolver, Pawn, Transform) may be dereferenced as T*; Character/Health/spawner components
+        // are Il2CppSystem.ValueType wrapper classes and are read as raw bytes or not at all.
+        private static int _actionIndex = -1, _damageIndex = -1;
         private static long _greatSwordNpcGuid, _swordShieldNpcGuid;
         // GC root for the coordinator assets this process created.
         private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
@@ -123,7 +130,7 @@ namespace CrucibleUnlock
 
             foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(ReportDiagnostics),
                 nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
-                nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HandleBeforeSpawn),
+                nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer), nameof(HandleBeforeSpawn),
                 nameof(HandleAfterSpawn), nameof(HandleBeforeRuleUpdate) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
                     .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).MethodHandle);
@@ -195,6 +202,8 @@ namespace CrucibleUnlock
                 // Optional (used only to reset a combat timestamp): missing indices just skip that step.
                 Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
                 Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
+                Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
+                Volatile.Write(ref _damageIndex, ComponentTypeId.GetComponentIndex("DamageResolverComponent"));
                 RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.ArenaFloorGuid);
                 foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) RequireStatic<NuggetData>(f, nugget);
                 foreach (long action in FourthKeepersPolicy.RequiredActionGuids) RequireStatic<AssetObject>(f, action);
@@ -656,7 +665,7 @@ namespace CrucibleUnlock
 
         private static unsafe string DescribeKeeper(Frame frame, EntityRef keeper)
         {
-            string alive = "?", amount = "?", ignoreDamage = "?", receiversDisabled = "?";
+            string alive = "?", amount = "?", ignoreDamage = "?";
             string combatTimestamp = "?", xz = "?", distance = "?";
             bool exists = false;
             try
@@ -683,22 +692,11 @@ namespace CrucibleUnlock
                 catch (Exception) { }
                 try
                 {
-                    if (EntityRefExtensions.Has<DamageResolverComponent>(keeper, frame))
-                    {
-                        var damage = EntityRefExtensions.Get<DamageResolverComponent>(keeper, frame);
-                        if (damage != null) ignoreDamage = (bool)damage->IgnoreDamage ? "true" : "false";
-                    }
+                    var damage = (DamageResolverComponent*)ComponentPointer(frame, keeper, Volatile.Read(ref _damageIndex));
+                    if (damage != null) ignoreDamage = (bool)damage->IgnoreDamage ? "true" : "false";
                 }
                 catch (Exception) { }
-                try
-                {
-                    if (EntityRefExtensions.Has<CharacterComponent>(keeper, frame))
-                    {
-                        var character = EntityRefExtensions.Get<CharacterComponent>(keeper, frame);
-                        if (character != null) receiversDisabled = (bool)character->AreDamageReceiversDisabled ? "true" : "false";
-                    }
-                }
-                catch (Exception) { }
+
                 try
                 {
                     byte* controller = FindKeeperController(frame, keeper);
@@ -721,7 +719,7 @@ namespace CrucibleUnlock
                 }
                 catch (Exception) { }
             }
-            return $"{keeper.Raw}[alive={alive} m_amount={amount} IgnoreDamage={ignoreDamage} AreDamageReceiversDisabled={receiversDisabled} combatTimestamp={combatTimestamp} xz={xz} distance={distance}]";
+            return $"{keeper.Raw}[alive={alive} m_amount={amount} IgnoreDamage={ignoreDamage} combatTimestamp={combatTimestamp} xz={xz} distance={distance}]";
         }
 
         // Diagnostics only: verified frames, bounded per kind, never read by a decision.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using static CrucibleUnlock.FourthKeepersPolicy;
@@ -107,7 +108,7 @@ namespace CrucibleUnlock
                 long now = frame.TimeSinceStart.RawValue;
                 if (_phaseTwoStart < 0) _phaseTwoStart = now;
                 if (!GrabClocksReady(now, _phaseTwoStart, _lastGrab)) return;
-                if (BuildupAPI.IsFrozen(frame, gs) || !frame.TryGet<ActionComponent>(gs, out var action) || action.ActionLayerData.Id.Value != 0) return;
+                if (BuildupAPI.IsFrozen(frame, gs) || !HasActionComponent(frame, gs) || ActionGuid(frame, gs) != 0) return;
                 var controller = (AiControllerComponent*)FindKeeperController(frame, gs);
                 if (controller == null) return;
                 var target = controller->AttackTargetRef;
@@ -145,8 +146,18 @@ namespace CrucibleUnlock
             }
         }
 
-        private static long ActionGuid(Frame frame, EntityRef keeper) =>
-            frame.TryGet<ActionComponent>(keeper, out var action) ? action.ActionLayerData.Id.Value : 0;
+        // Index path only (see _actionIndex): no managed generic over ActionComponent.
+        private static unsafe long ActionGuid(Frame frame, EntityRef keeper)
+        {
+            var action = (ActionComponent*)ComponentPointer(frame, keeper, Volatile.Read(ref _actionIndex));
+            return action == null ? 0 : action->ActionLayerData.Id.Value;
+        }
+
+        private static unsafe bool HasActionComponent(Frame frame, EntityRef keeper) =>
+            ComponentPointer(frame, keeper, Volatile.Read(ref _actionIndex)) != null;
+
+        private static unsafe void* ComponentPointer(Frame frame, EntityRef entity, int index) =>
+            index > 0 && Exists(frame, entity) && frame.Has(entity, index) ? frame.GetPointer(entity, index) : null;
 
         private static void ReportMove(Frame frame, EntityRef keeper, string slot, ref long previous)
         {
