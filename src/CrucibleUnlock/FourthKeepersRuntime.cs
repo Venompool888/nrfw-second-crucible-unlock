@@ -345,7 +345,8 @@ namespace CrucibleUnlock
                 if (spawnerIndex <= 0 || !frame.Has(spawner, spawnerIndex)) return true;
                 byte* spawnerPtr = (byte*)frame.GetPointer(spawner, spawnerIndex);
                 if (spawnerPtr == null) return true;
-                long spawnerNpcGuid = *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid);
+                var instance = AttachmentAPI.NpcData.GetNpcInstanceData(frame, spawner);
+                long spawnerNpcGuid = instance != null ? instance.Guid : *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid);
                 AssetRefNpcData gsNpc = default;
                 bool ready = ThirdTrialRuntime.TryGetNpc(frame, FourthKeepersPolicy.SwordShieldProfileKey, out var ssNpc) &&
                     ThirdTrialRuntime.TryGetNpc(frame, FourthKeepersPolicy.GreatSwordProfileKey, out gsNpc);
@@ -353,10 +354,11 @@ namespace CrucibleUnlock
                 {
                     if (spawnerNpcGuid == FourthKeepersPolicy.BossRoomSpawnerNpcGuid && !ready)
                         Report(ref _errorLogs, frame, "SPAWN boss-room keepers not ready; native boss kept at spawner=" + spawner.Raw);
+                    else if (spawnerNpcGuid != 0 && spawnerNpcGuid != FourthKeepersPolicy.BossRoomSpawnerNpcGuid)
+                        Report(ref _spawnLogs, frame, $"SPAWN pass spawner={spawner.Raw} instanceGuid={spawnerNpcGuid}");
                     return true;
                 }
 
-                var instance = AttachmentAPI.NpcData.GetNpcInstanceData(frame, spawner);
                 if (instance != null && !NpcSpawnerData.DoesMeetSpawnConditions(frame, instance, flags)) return true;
 
                 NpcSpawnerData.DestroyAllMinions(frame, spawner);
@@ -390,6 +392,7 @@ namespace CrucibleUnlock
                     BossBattleDirector.SetAvailableForFightStateOnEnemy(frame, keeper, false);
                 }
 
+                *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) = spawnerNpcGuid;
                 Volatile.Write(ref _bossSpawnerHint, unchecked((long)spawner.Raw));
                 Report(ref _spawnLogs, frame, $"SPAWNED BOSS ROOM COUNCIL spawner={spawner.Raw} npcGuid={spawnerNpcGuid} ss1={ss1.Raw} ss2={ss2.Raw} gs={gs.Raw}");
                 spawnedEntity = ss1;
@@ -468,7 +471,10 @@ namespace CrucibleUnlock
             int spawnerIndex = Volatile.Read(ref _npcSpawnerIndex);
             if (spawnerIndex <= 0 || !Exists(frame, spawner) || !frame.Has(spawner, spawnerIndex)) return false;
             byte* spawnerPtr = (byte*)frame.GetPointer(spawner, spawnerIndex);
-            if (spawnerPtr == null || *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) != FourthKeepersPolicy.BossRoomSpawnerNpcGuid)
+            if (spawnerPtr == null) return false;
+            var instance = AttachmentAPI.NpcData.GetNpcInstanceData(frame, spawner);
+            long spawnerNpcGuid = instance != null ? instance.Guid : *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid);
+            if (spawnerNpcGuid != FourthKeepersPolicy.BossRoomSpawnerNpcGuid)
                 return false;
             first = *(EntityRef*)(spawnerPtr + _offsetNpcSpawnerMainNpcEntity);
             if (first.Raw == 0) return false;
@@ -512,7 +518,8 @@ namespace CrucibleUnlock
                 view.ReleaseViewStrategy();
                 view.m_currentViewStrategy = replacement;
                 replacement.Initialize(view, zone, coordinator);
-                Report(ref _hudLogs, frame, "HUD_STRATEGY -> NoBoss; zone=" + zone);
+                if (Volatile.Read(ref _hudLogs) < MaxLogs && Interlocked.Increment(ref _hudLogs) <= MaxLogs)
+                    TrialRepairLog.Write("[fourth-keepers] HUD_STRATEGY -> NoBoss; zone=" + zone);
             }
             catch (Exception) { }
         }
