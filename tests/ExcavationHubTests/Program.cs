@@ -135,7 +135,7 @@ namespace ExcavationHubTests
             Check(HubPolicy.NormalizeBadge("invalid") == HubPolicy.BadgeLive, "NormalizeBadge falls back to LIVE");
             Check(HubPolicy.ShopDirectory.Length >= 4, "ShopDirectory lists core Sacrament vendors");
             Check(HubPolicy.SaveSafetyNotices.Length == 3, "SaveSafetyNotices covers Weapons/Exotics/Farming");
-            Check(HubPolicy.HotkeyReferences.Length >= 5, "HotkeyReferences lists F2/F7/F8/F11/F6");
+            Check(HubPolicy.HotkeyReferences.Length >= 4, "HotkeyReferences lists F2/F8/F11/F6");
         }
 
         private static void TestHotkeyPolicyAndDetector()
@@ -193,9 +193,9 @@ namespace ExcavationHubTests
 
         private static void TestCodexIntegrityAndHygiene()
         {
-            Check(ArchaeologyCodexCatalog.All.Length == 24, "Codex contains exactly 24 fragments");
+            Check(ArchaeologyCodexCatalog.All.Length == 23, "Codex contains exactly 23 fragments");
             Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.CutMaps) == 6, "6 CutMaps fragments");
-            Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.DismantledSystems) == 6, "6 DismantledSystems fragments");
+            Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.DismantledSystems) == 5, "5 DismantledSystems fragments");
             Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.CutLoreAndNpcs) == 6, "6 CutLoreAndNpcs fragments");
             Check(ArchaeologyCodexCatalog.CountByCategory(FragmentCategory.ExcavationLeads) == 6, "6 ExcavationLeads fragments");
 
@@ -223,7 +223,7 @@ namespace ExcavationHubTests
 
         private static void TestCodexFiltering()
         {
-            Check(ArchaeologyCodexCatalog.Filter(-1, "").Count == 24, "Unfiltered returns all 24");
+            Check(ArchaeologyCodexCatalog.Filter(-1, "").Count == 23, "Unfiltered returns all 23");
             Check(ArchaeologyCodexCatalog.Filter((int)FragmentCategory.CutMaps, "").Count == 6, "Category filter returns 6");
             var willem = ArchaeologyCodexCatalog.Filter(-1, "威廉");
             Check(willem.Count >= 1 && willem.Exists(f => f.Id == "ARC-LOR-01"), "Search '威廉' finds ARC-LOR-01");

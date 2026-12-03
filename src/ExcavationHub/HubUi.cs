@@ -197,7 +197,7 @@ namespace ExcavationHub
             {
                 GUILayout.BeginVertical(HubTheme.StyleCard);
                 GUILayout.Label(
-                    HubPolicy.WrapText("当前尚未扫描到带 ExcavationHubBridge 的挖掘模块。请确认其它 NRFW*.dll 已安装于 Mods/ 目录；内置「考古残片档案馆（24 条）」与总览速查仍可随时使用。", contentW - 24f),
+                    HubPolicy.WrapText("当前尚未扫描到带 ExcavationHubBridge 的挖掘模块。请确认其它 NRFW*.dll 已安装于 Mods/ 目录；内置「考古残片档案馆（23 条）」与总览速查仍可随时使用。", contentW - 24f),
                     HubTheme.StyleMuted);
                 GUILayout.EndVertical();
             }
@@ -651,18 +651,6 @@ namespace ExcavationHub
                     }
                     break;
                 }
-                case FragmentActionKind.ToggleThirdPerson:
-                {
-                    if (Registry.TryExecuteActionAcrossAny("third_person", "toggle", "", out string tabTitle))
-                    {
-                        SetToast("已通过 " + tabTitle + " 切换越肩第三人称视角");
-                    }
-                    else
-                    {
-                        SetToast("未检测到 NRFWThirdPerson 或当前未在世界内（也可按 F7 直接切换）");
-                    }
-                    break;
-                }
                 case FragmentActionKind.SpawnFarmPlot:
                 {
                     if (Registry.TryExecuteActionAcrossAny("farming", "spawn_plot", "", out string tabTitle))
@@ -747,7 +735,7 @@ namespace ExcavationHub
             GUILayout.Label("<b><color=#D4A44A>❖ 考古挖掘总控台已就绪</color></b>  <color=#34D399>(已对接 " + Registry.Count + " 模块)</color>", HubTheme.StyleBody);
             GUILayout.Space(2f);
             GUILayout.Label(
-                HubPolicy.WrapText("按 [" + _settings.HotkeyName + "] 打开总控台，查看玩法控制、商人货架速查与 24 条考古档案馆。", r.width - 30f, 12),
+                HubPolicy.WrapText("按 [" + _settings.HotkeyName + "] 打开总控台，查看玩法控制、商人货架速查与 23 条考古档案馆。", r.width - 30f, 12),
                 HubTheme.StyleMuted);
             GUILayout.Space(6f);
 

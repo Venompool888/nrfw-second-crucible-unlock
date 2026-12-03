@@ -1,5 +1,5 @@
-# Build all 21 plugins (3 core + mode + 16 overlays + Hub), run 20 pure-managed suites and the mode DLL PE check,
-# 18 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
+# Build all plugins, run pure-managed suites and the mode DLL PE check,
+# PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
 # No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
 param([string]$Dotnet = '')
@@ -32,8 +32,7 @@ $plugins = @(
     'src/BowgunRepair/BowgunRepair.csproj',
     'src/Necromancy/Necromancy.csproj',
     'src/ExcavationMode/ExcavationMode.csproj',
-    # 16 independent excavation overlays
-    'src/ThirdPerson/ThirdPerson.csproj',
+    # 15 independent excavation overlays
     'src/WorldExtras/WorldExtras.csproj',
     'src/Stealth/Stealth.csproj',
     'src/Arsenal/Arsenal.csproj',
@@ -56,7 +55,6 @@ $plugins = @(
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
     $modeTests,
-    'tests/ThirdPersonTests/ThirdPersonTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
     'tests/StealthTests/StealthTests.csproj',
     'tests/ArsenalTests/ArsenalTests.csproj',
@@ -78,7 +76,6 @@ $tests = @(
 )
 
 $audits = @(
-    @{ Tool = 'tools/ThirdPersonHookAudit/ThirdPersonHookAudit.csproj';             Dll = 'src/ThirdPerson/bin/Release/NRFWThirdPerson.dll' },
     @{ Tool = 'tools/WorldExtrasHookAudit/WorldExtrasHookAudit.csproj';             Dll = 'src/WorldExtras/bin/Release/NRFWWorldExtras.dll' },
     @{ Tool = 'tools/StealthHookAudit/StealthHookAudit.csproj';                     Dll = 'src/Stealth/bin/Release/NRFWStealth.dll' },
     @{ Tool = 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj';                     Dll = 'src/Arsenal/bin/Release/NRFWArsenal.dll' },
@@ -103,7 +100,6 @@ $allPluginDlls = @(
     'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll',
     'src/Necromancy/bin/Release/NRFWNecromancy.dll',
     'src/ExcavationMode/bin/Release/NRFWExcavationMode.dll',
-    'src/ThirdPerson/bin/Release/NRFWThirdPerson.dll',
     'src/WorldExtras/bin/Release/NRFWWorldExtras.dll',
     'src/Stealth/bin/Release/NRFWStealth.dll',
     'src/Arsenal/bin/Release/NRFWArsenal.dll',
@@ -153,4 +149,4 @@ foreach ($relDll in $allPluginDlls) {
 }
 RunSdk $icfArgs
 
-"PASS: $($plugins.Count) plugin builds (3 core + mode + 16 overlays + Hub), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."
+"PASS: $($plugins.Count) plugin builds (3 core + mode + 15 overlays + Hub), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."

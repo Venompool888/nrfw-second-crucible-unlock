@@ -15,6 +15,12 @@
 
 ## 进行中（0）
 
+## 待合入（1）
+
+| 工单 | GitHub | 线 | 模块 | 标题 |
+|---|---|---|---|---|
+| [T-127](T-127.md) | [#230](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/230) | excavation | Hub | 移除越肩相机及配套入口 |
+
 ## 测试中（0）
 
 ## 搁置（1）

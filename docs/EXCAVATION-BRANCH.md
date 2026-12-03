@@ -4,26 +4,25 @@
 
 ## 分支定位与边界
 
-- **永久独立长期分支**：`excavation` 基于 `main` 创建，用于汇总公测版（`public / 22928553`）全部挖掘与复原特性（共 17 个已过审工单：T-044～T-047、T-049～T-061）。
+- **永久独立长期分支**：`excavation` 基于 `main` 创建，用于汇总公测版（`public / 22928553`）全部挖掘与复原特性（共 16 个已过审工单：T-045～T-047、T-049～T-061）。
 - **绝不默认合入 `main`**：本分支**可定期从 `main` 同步适配**（保持与主线 `CrucibleUnlock`、`BowgunRepair`、`Necromancy` 兼容），但**除非维护者明确提出特殊要求，否则永不合入 `main`**，也不主动创建指向 `main` 的 PR。
 - **不自动安装、不改游戏本体**：本分支所有插件均为独立 MelonLoader 插件（除 T-050 扩展 `CrucibleUnlock.dll` 外），只通过本地构建产物与离线审计验收，**不会修改、覆盖或删除游戏本体任何文件**，亦不计算本地文件哈希。
 
 ---
 
-## 全部模块清单（统一总控台 + 17 个挖掘工单）
+## 全部模块清单（统一总控台 + 16 个挖掘工单）
 
-> 说明：本分支共包含 **21 个插件**（3 个核心插件、16 个独立挖掘叠加插件、统一总控台 `NRFWExcavationHub.dll` 和隔离检查 `NRFWExcavationMode.dll`）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
+> 说明：本分支共包含 **20 个插件**（3 个核心插件、15 个独立挖掘叠加插件、统一总控台 `NRFWExcavationHub.dll` 和隔离检查 `NRFWExcavationMode.dll`）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
 
 ### 统一总控台与「考古残片档案馆」（`NRFWExcavationHub.dll`）
 
 - **唯一主入口**：游戏中按 **`F2`** 打开／关闭「恶意不息 · 考古挖掘总控台（Cerim Archive）」，按 `Esc` 关闭；打开期间自动接管鼠标游标并屏蔽底层角色移动／出招／快捷键输入。
-- **零耦合自动对接**：17 个模块全部实现 `ExcavationHubBridge` 静态桥接契约；当 `NRFWExcavationHub.dll` 存在时自动将各模块收纳入 8 大左侧分组（`总览与指引`、`职业与随从`、`沙盒与世界`、`战斗与试炼`、`农耕与家园`、`城镇与装备`、`生存模式`、`考古档案馆`），并抑制旧的独立悬浮面板与 `Ctrl+F6..F11` 面板热键；若单独拆出使用任一模块 DLL，仍自动退回独立模式与完整 CJK 字体。
-- **内置「考古残片档案馆 (Archaeology Codex)」**：收录公测版 `public / 22928553` 的 24 条精选考古残片（未开放地图与删减场景、拆解与未实装系统、未放出剧情与人物线索、待深挖遗珠），严格区分 `[实证 · Public 22928553]` 与 `[剧情推断 / 设计还原]`，并支持一键跳转功能页、传送勘探删减场景（含 `sacramentBuilderInterior` 与 `hillsCaveC`）与安全召唤农民 Willem 展示。
+- **零耦合自动对接**：16 个模块全部实现 `ExcavationHubBridge` 静态桥接契约；当 `NRFWExcavationHub.dll` 存在时自动将各模块收纳入 8 大左侧分组（`总览与指引`、`职业与随从`、`沙盒与世界`、`战斗与试炼`、`农耕与家园`、`城镇与装备`、`生存模式`、`考古档案馆`），并抑制旧的独立悬浮面板与 `Ctrl+F6..F11` 面板热键；若单独拆出使用任一模块 DLL，仍自动退回独立模式与完整 CJK 字体。
+- **内置「考古残片档案馆 (Archaeology Codex)」**：收录公测版 `public / 22928553` 的 23 条精选考古残片（未开放地图与删减场景、拆解与未实装系统、未放出剧情与人物线索、待深挖遗珠），严格区分 `[实证 · Public 22928553]` 与 `[剧情推断 / 设计还原]`，并支持一键跳转功能页、传送勘探删减场景（含 `sacramentBuilderInterior` 与 `hillsCaveC`）与安全召唤农民 Willem 展示。
 
 | 工单 | 模块简介 | 插件 DLL | 版本号 | 快捷入口 | 对应单测 / PE 审计 |
 |---|---|---|---|---|---|
-| 总控台 | 统一考古挖掘总控台、零方块 CJK 主题与 24 条考古残片档案馆 | `NRFWExcavationHub.dll` | `0.1.0-excavation.1` | `F2`（主入口）／`Esc` 关闭 | `ExcavationHubTests` / `ExcavationHubHookAudit` |
-| [T-044](tickets/T-044.md) | 官方越肩第三人称视角切换（Gameplay ↔ ThirdPerson） | `NRFWThirdPerson.dll` | `0.1.0-t044.1` | `F7`（直达）／`F2` 总控台调参 | `ThirdPersonTests` / `ThirdPersonHookAudit` |
+| 总控台 | 统一考古挖掘总控台、零方块 CJK 主题与 23 条考古残片档案馆 | `NRFWExcavationHub.dll` | `0.1.0-excavation.1` | `F2`（主入口）／`Esc` 关闭 | `ExcavationHubTests` / `ExcavationHubHookAudit` |
 | [T-045](tickets/T-045.md) | 世界系统补完（低语台多级升级 + 隐藏物品图鉴） | `NRFWWorldExtras.dll` | `0.1.0-t045.1` | `F2` 总控台查看状态 | `WorldExtrasTests` / `WorldExtrasHookAudit` |
 | [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.0-t046.1` | `F2` 总控台开关与一键领幽灵术 | `StealthTests` / `StealthHookAudit` |
 | [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展 | `NRFWArsenal.dll` | `0.1.0-t047.1` | `F2` 总控台商店速查 | `ArsenalTests` / `ArsenalHookAudit` |
@@ -51,7 +50,6 @@
 |---|---|---|
 | `F2` | `NRFWExcavationHub.dll` | 开关统一考古挖掘总控台与「考古残片档案馆」（`Esc` 关闭） |
 | `F6` | `NRFWSurvival.dll`（T-051） | 切换生存模式 HUD 显示（严格裸键） |
-| `F7` | `NRFWThirdPerson.dll`（T-044） | 切换原版俯视角 ↔ 官方越肩第三人称视角（严格裸键） |
 | `F8` | （预留给自由相机） | 本分支不占用 |
 | `F11` | `NRFWSandboxTools.dll`（T-056） | 一键切换纯净拍照画面（隐藏/恢复 UI、水印与版本号，严格裸键） |
 | `F9` / `F10` / `Ctrl+F6`..`Ctrl+F11` | 各独立插件 | **仅当未安装 `NRFWExcavationHub.dll` 时启用**；安装总控台后统一由 `F2` 接管，彻底消除多窗口重叠与误触 |
@@ -63,13 +61,13 @@
 1. **版本门控**：各插件均校验目标构建版本（公测 `public / 22928553`），遇到版本不匹配时安全退化为只读/不生效状态，避免盲打偏移或破坏帧状态。
 2. **单机离线优先**：凡涉及刷怪、数值改写、状态机干预、职业/特质、生存/世界导演与 PvP 试验的模块，均带有联机/非单机门控或默认保守（Vanilla-Safe）开关；请勿在公开联机或共享多人世界中盲目启用实验项。
 3. **源存档保护**：自研持久化状态（如职业点数、配置偏好、面板记忆等）均写入独立插件配置或匿名槽位 JSON，**不直接改写游戏源存档文件**；实机试玩前仍建议先手动备份角色与世界存档。
-4. **按需启用**：16 个叠加插件均为独立 DLL，可按需在挖掘副本中启用，但依赖下面的挖掘模式检查。
+4. **按需启用**：15 个叠加插件均为独立 DLL，可按需在挖掘副本中启用，但依赖下面的挖掘模式检查。
 
 ## 挖掘模式（T-068）
 
 `NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。插件校验 CSV 的 `Path,Configuration,Override` 表头、独立存档路径和 `ForceOfflineMode=true`，并拒绝存档根及其所有祖先、直属子目录、构建号目录下一级的 junction／symlink；通过后才加装 Harmony 兜底。
 
-查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 16 个叠加插件及总控台、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件及总控台；三个核心插件不受此门控。
+查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 15 个叠加插件及总控台、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件及总控台；三个核心插件不受此门控。
 
 左下角默认显示 `NRFW 挖掘版`、插件版本、短提交号，以及离线／独立存档的 `✓`、`?` 或 `✗`。绿＝就绪，黄＝等待确认，红＝失败。在副本的 `UserData/MelonPreferences.cfg` 将 `[NRFWExcavationMode]` 下的 `show_version_label` 设为 `false` 可关闭角标；失败红框仍会显示。
 
@@ -88,10 +86,10 @@
 > 所有命令均在仓库根目录（或本分支独立 worktree 根目录）执行；不启动游戏、不自动安装插件、不校验本地文件哈希。
 
 ```powershell
-# 1. 全量编译解决方案（21 插件 + 43 纯托管测试 + 24 工具，要求 0 Warning / 0 Error）
+# 1. 全量编译解决方案（插件、纯托管测试及工具，要求 0 Warning / 0 Error）
 .\.dotnet\dotnet.exe build NRFWMods.sln -c Release
 
-# 2. 一键运行 excavation 全量验证（21 插件构建 + 19 套纯托管测试 + 模式 DLL PE 元数据检查 + 18 套 PE Hook 审计 + ExcavationIcfAudit）
+# 2. 一键运行 excavation 全量验证（插件构建 + 纯托管测试 + 模式 DLL PE 元数据检查 + PE Hook 审计 + ExcavationIcfAudit）
 powershell -ExecutionPolicy Bypass -File .\verify-excavation.ps1
 
 # 3. 运行原有核心插件与第三/第四试炼离线验证

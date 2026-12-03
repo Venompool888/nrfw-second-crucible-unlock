@@ -164,12 +164,12 @@ namespace ExcavationHub
         {
             new HubCategoryDefinition(CatOverview, "总览与指引", "模块状态、商人货架速查、存档安全与快捷键"),
             new HubCategoryDefinition(CatClassesAllies, "职业与随从", "20 职业特质系统、9 名战斗友军与宠物狗"),
-            new HubCategoryDefinition(CatSandboxWorld, "沙盒与世界", "世界导演、自由录片、隐藏景点与越肩视角"),
+            new HubCategoryDefinition(CatSandboxWorld, "沙盒与世界", "世界导演、自由录片、隐藏景点"),
             new HubCategoryDefinition(CatCombatTrials, "战斗与试炼", "Boss 重战、未放出悬赏、竞技场与试炼状态"),
             new HubCategoryDefinition(CatFarmingHousing, "农耕与家园", "圣礼城农田耕种闭环与家园舒适度透视"),
             new HubCategoryDefinition(CatTownGear, "城镇与装备", "T4 商人、复原戒指/附魔、武器/战盾/异域装备与潜行"),
             new HubCategoryDefinition(CatSurvival, "生存模式", "3 命硬核生存模式状态与下一会话开关"),
-            new HubCategoryDefinition(CatArchaeology, "考古档案馆", "24 条 Public 22928553 考古残片与历史展示"),
+            new HubCategoryDefinition(CatArchaeology, "考古档案馆", "23 条 Public 22928553 考古残片与历史展示"),
         };
 
         private const string Q = "Il2CppQuantum.";
@@ -332,7 +332,6 @@ namespace ExcavationHub
         public static readonly HotkeyReferenceEntry[] HotkeyReferences =
         {
             new HotkeyReferenceEntry("F2", "考古挖掘总控台（本面板）", "NRFWExcavationHub", "打开时按 Esc 关闭；自动解锁鼠标并拦截游戏输入"),
-            new HotkeyReferenceEntry("F7", "官方越肩第三人称视角", "NRFWThirdPerson", "纯 F7（不含 Ctrl/Alt/Shift），不与总控台冲突"),
             new HotkeyReferenceEntry("F8", "自由相机", "FreeCam（若已安装）", "独立镜头开关"),
             new HotkeyReferenceEntry("F11", "官方纯净拍照模式", "NRFWSandboxTools", "纯 F11 隐藏游戏 HUD，适合配合隐藏景点截图"),
             new HotkeyReferenceEntry("F6", "生存模式饥饿 HUD", "NRFWSurvival", "仅当生存模式已启用时生效，严格隔离修饰键"),

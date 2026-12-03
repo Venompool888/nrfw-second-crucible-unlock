@@ -26,7 +26,7 @@ public sealed class ExcavationModeMod : MelonMod
     {
         "NRFW Allies", "NRFW Arsenal", "NRFW Boss Rematch", "NRFW Bounties & Willem", "NRFW Classes", "NRFW Exotics",
         "NRFW Farming", "NRFW PvP Arena", "NRFW Sandbox & Cinema Tools", "NRFW Stealth", "NRFW Survival Mode",
-        "NRFW Third Person Camera", "NRFW Town Economy", "NRFW Weapons", "NRFW World Events Director", "NRFW World Extras",
+        "NRFW Town Economy", "NRFW Weapons", "NRFW World Events Director", "NRFW World Extras",
         "NRFW Excavation Hub"
     };
 

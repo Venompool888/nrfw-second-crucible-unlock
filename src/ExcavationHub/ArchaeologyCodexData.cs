@@ -26,7 +26,6 @@ namespace ExcavationHub
         OpenHubTab = 1,
         TeleportSpot = 2,
         SummonWillem = 3,
-        ToggleThirdPerson = 4,
         SpawnFarmPlot = 5,
     }
 
@@ -91,10 +90,10 @@ namespace ExcavationHub
         }
     }
 
-    // 24 curated archaeological fragments verified exclusively from public Build 22928553.
+    // 23 curated archaeological fragments verified exclusively from public Build 22928553.
     public static class ArchaeologyCodexCatalog
     {
-        public const int ExpectedTotalCount = 24;
+        public const int ExpectedTotalCount = 23;
 
         public static string CategoryTitleZh(FragmentCategory cat) => cat switch
         {
@@ -249,25 +248,7 @@ namespace ExcavationHub
                 whyCutOrPlaceholder: "公测 22928553 仅留 QDB 钥匙、传送点名与破坏件记录，没有任何对应的 .unity 地形与模型几何体，无法在客户端中还原进入。",
                 primaryAction: FragmentActionSpec.None),
 
-            // ===================== Category 2: 拆解与未实装系统 (6) =====================
-            new ArchaeologicalFragment(
-                id: "ARC-SYS-01",
-                category: FragmentCategory.DismantledSystems,
-                status: RestorationStatus.Live,
-                title: "官方越肩第三人称视角",
-                subtitle: "PlayerCameraMode.ThirdPerson = 4（46 字段原厂配置）",
-                linkedTicket: "T-044",
-                linkedHotkey: "F7",
-                verifiedEvidence: new[]
-                {
-                    "游戏原生保留完整的 PlayerCameraMode.ThirdPerson = 4 枚举、46 字段镜头参数结构以及自动关闭 Curved World 曲面弯曲的管线。",
-                    "由 NRFWThirdPerson 接入，支持纯 F7（严格屏蔽 Ctrl/Alt/Shift）即时切换并在总控台内实时微调肩位偏移、距离与视野。",
-                },
-                storyInference: "Moon Studios 内部确实构建过与常规斜俯视角并行的越肩第三人称镜头系统，用于过场过渡测试或备选探索模式。",
-                whyCutOrPlaceholder: "正式版未开放热键入口；已完整恢复，可按 F7 或点击下方按钮直接切换。",
-                primaryAction: new FragmentActionSpec(FragmentActionKind.ToggleThirdPerson, "立即切换越肩视角", "toggle"),
-                secondaryAction: new FragmentActionSpec(FragmentActionKind.OpenHubTab, "调整镜头参数", "third_person")),
-
+            // ===================== Category 2: 拆解与未实装系统 (5) =====================
             new ArchaeologicalFragment(
                 id: "ARC-SYS-02",
                 category: FragmentCategory.DismantledSystems,
