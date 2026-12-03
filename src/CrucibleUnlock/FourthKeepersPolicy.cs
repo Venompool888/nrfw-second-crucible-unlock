@@ -3,11 +3,12 @@ using System;
 namespace CrucibleUnlock
 {
     public enum FourthKeeperSlot { None = 0, SwordShield1 = 1, SwordShield2 = 2, GreatSword = 3 }
-    public enum FourthKeeperSpawnDecision { Pass = 0, Block = 1, Replace = 2 }
+    public enum FourthKeeperSpawnDecision { Pass = 0, Replace = 1 }
     public enum FourthKeepersGuardAction { RunNative = 0, EnterPhaseOne = 1, DestroyCoordinator = 2 }
 
     // T-089: floor 1 of the fourth trial is the cut "Keepers" encounter (BossBattleType 110,
-    // AiCoordinatorSystem.UpdateKeepers). Pure data and decisions only; no game types.
+    // AiCoordinatorSystem.UpdateKeepers), hosted inside the Crucible boss room (infiniteDungeonBossC)
+    // using the darakBossFight encounter nugget. Pure data and decisions only; no game types.
     //
     // Native flow (public beta 22928553, read from UpdateKeepers): the coordinator keeps
     // Agents = [sword-shield 1, sword-shield 2, greatsword]. Phase 1: sword-shield 1 fights
@@ -15,13 +16,15 @@ namespace CrucibleUnlock
     // up and performs the coordinated blink, dual dash and grab.
     public static class FourthKeepersPolicy
     {
-        // Arena hosting the fight: infiniteDungeonArenaW. Not used by the third trial, flat floor.
-        public const long ArenaFloorGuid = 3449843559221664373L;
-        public const long ArenaChunkGuid = 3955892002784340021L;
-        public const long ArenaNuggetGuid = 4131913166896686007L;
-        public const long ArenaLightsNuggetGuid = 4277053543262497885L;
-        public const long ArenaEnvironmentNuggetGuid = 507936970959980865L;
-        public const int ArenaFloorType = 2; // Arena
+        // Floor 1 hosts Keepers in the real Crucible boss room (infiniteDungeonBossC, 402881206395237272)
+        // via darakBossFight (1895530167724632230). Floor 2 reuses infiniteDungeonBossC for Broken Vow.
+        public const long BossFloorGuid = FourthTrialPolicy.BossFloorGuid;
+        public const long BossChunkGuid = 2924819513664309194L;
+        public const long BossRoomNuggetGuid = 1895530167724632230L; // darakBossFight
+        public const int BossRoomFloorType = 4;
+        public const int BossRoomZoneGuid = -874381071; // darakBossBattleDirectorStrategy.ZoneGuid
+        public const long BossRoomSpawnerNpcGuid = 92273670L; // npcDarakOutskirts NpcInstanceData.Guid
+        public const int BossBattleStatePending = 2; // BossBattleState.Pending
 
         // Playlist path of the two-combat-floor route. The classic one-floor route keeps
         // FourthTrialPolicy.Path, so its content and digest do not change.
@@ -31,16 +34,14 @@ namespace CrucibleUnlock
         public const string CoordinatorPath = "fourth-trial/keepers/coordinator";
         public const int BossBattleTypeKeepers = 110;
         // Native UpdateBossBattle runs GetLiveAgentsInfo / UpdateCulling / UpdateTargeting /
-        // UpdateInactivity after the per-type handler, only for coordinators with ZoneGuid 0 (it re-reads
-        // the field after UpdateKeepers returns). Playtests: zone 0 (12-02, 12-03 combo-7) left the woken
-        // pair undamageable; a non-zero zone (combo-6) made them killable but starved
-        // <UpdateKeepers>g__SelectRandomTarget, which only picks players whose zone equals the
-        // coordinator's (players here carry 0), so no coordinated blink, dash or relay ran.
-        // So the coordinator keeps a private non-zero zone, and FourthKeepersRuntime sets it to
-        // TargetingZoneGuid only for the duration of native UpdateKeepers (prefix), restoring it in a
-        // postfix before UpdateBossBattle checks it again.
-        public const int CoordinatorZoneGuid = -611689;
-        public const int TargetingZoneGuid = 0;
+        // UpdateInactivity after the per-type handler only for coordinators with ZoneGuid 0 (it re-reads
+        // the field after UpdateKeepers returns). Meanwhile <UpdateKeepers>g__SelectRandomTarget only picks
+        // players whose active zone equals coordinator->ZoneGuid. Inside darakBossFight's BossBattleZone,
+        // the player carries BossRoomZoneGuid (-874381071), which is non-zero: using BossRoomZoneGuid
+        // for both CoordinatorZoneGuid and TargetingZoneGuid lets native target selection match the player
+        // while keeping UpdateBossBattle's zone-0 culling/inactivity pass permanently disabled.
+        public const int CoordinatorZoneGuid = BossRoomZoneGuid;
+        public const int TargetingZoneGuid = BossRoomZoneGuid;
         public const int HumanoidEnemyCharacterType = 21;
 
         // Instance ids written into the coordinator asset. The mod enters phase 1 itself, so
@@ -84,13 +85,9 @@ namespace CrucibleUnlock
         // victim locked until about 3.23 s and the patched blink reaches section 5 0.42 s after it starts,
         // so the sword-shield must start its blink by about 2.8 s to arrive while the victim is still held.
         internal const long ReleaseWindowMinRaw = 157286, ReleaseWindowMaxRaw = 183501; // 2.4 s, 2.8 s
-        // The native relay only blinks the sword-shield to "greatsword + 5 m forward" when that point lies
-        // within ArenaRadius of ArenaCenter. The ctor default 15 m is smaller than this arena: in the
-        // 2026-12-03 playtest the keepers stood 16.8 m from the centre on median, 21.3 m at p95 and 23 m
-        // at most, so all four greatsword grabs were refused a relay. The next playtest (combo-7, 22 m)
-        // saw them up to 28.1 m out (the dual dash carries them outward) and refused the relay again.
-        // 30 m covers every position observed on this floor and still refuses a point far past it.
-        internal const long ArenaRadiusRaw = 30 * SimulationSecondRaw;
+        // Circular Crucible boss room (infiniteDungeonBossC, X in [-3632.6,-3598.0], Z in [-1544.4,-1504.6], Y ~ 55.33).
+        // 22 m covers the playable circle while rejecting out-of-bounds relay points.
+        internal const long ArenaRadiusRaw = 22 * SimulationSecondRaw;
 
         internal static bool GrabClocksReady(long now, long entry, long last) =>
             now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
@@ -101,45 +98,28 @@ namespace CrucibleUnlock
             dy >= -SimulationSecondRaw && dy <= SimulationSecondRaw &&
             cosine >= GrabMinCosRaw && GrabClocksReady(now, entry, last);
 
-        // Arena centre in raw FP (16.16). X/Z: centre of the arena's spawn points; Y: the floor
-        // height most of them share. Native blink destinations take their height from Y.
-        public const long ArenaCenterXRaw = -118980608L; // -1815.5
-        public const long ArenaCenterYRaw = 3606446L;    //    55.03
-        public const long ArenaCenterZRaw = -137854976L; // -2103.5
+        // Boss room centre & initial trio formation in raw FP (16.16), facing 2.88 rad toward the fog gate.
+        public const long ArenaCenterXRaw = -237010944L; // -3616.5
+        public const long ArenaCenterYRaw = 3626107L;    //    55.33
+        public const long ArenaCenterZRaw = -99745792L;  // -1522.0
+        public const long BossRoomFacingRaw = 188744L;   //   ~2.88 rad (faces fog gate at Z=-1543.0)
+        public const long FormationYRaw = ArenaCenterYRaw;
+        public const long SwordShield1XRaw = -237010944L; // -3616.5
+        public const long SwordShield1ZRaw = -99942400L;  // -1525.0
+        public const long SwordShield2XRaw = -237404160L; // -3622.5
+        public const long SwordShield2ZRaw = -99287040L;  // -1515.0
+        public const long GreatSwordXRaw = -236617728L;   // -3610.5
+        public const long GreatSwordZRaw = -99287040L;    // -1515.0
 
         public const string GreatSwordProfileKey = "keeper_greatsword";
         public const string SwordShieldProfileKey = "keeper_sword_shield_left";
 
-        // Native spawn points of the arena's combat nugget. The three slots have no player-count
-        // condition and a zero miss chance, so they also fire for a solo player.
-        public const long SwordShield1SpawnerGuid = 1822475288L;
-        public const long SwordShield2SpawnerGuid = 814755727L;
-        public const long GreatSwordSpawnerGuid = -720022302L;
-
-        private static readonly long[] ArenaSpawners =
-        {
-            -1572110364L, -1508803857L, -720022302L, -548390834L, -504774955L, -504301384L,
-            240659693L, 814755727L, 1083892048L, 1822475288L, 1933077274L
-        };
-
-        public static long[] ArenaSpawnerGuids => (long[])ArenaSpawners.Clone();
-
-        public static long[] EntryNuggetGuids => new[] { ArenaNuggetGuid, ArenaLightsNuggetGuid, ArenaEnvironmentNuggetGuid };
+        public static long[] EntryNuggetGuids => new[] { BossRoomNuggetGuid };
 
         public static long[] RequiredActionGuids =>
             new[] { KeepersBlinkGuid, GreatSwordDashGuid, SwordShieldDashGuid, SwordShieldGrabGuid, GreatSwordGrabGuid };
 
         public static bool IsPrivateGuid(long guid) => ((ulong)guid >> 62) == 3UL;
-
-        public static bool IsArenaSpawner(long spawnerGuid) => Array.IndexOf(ArenaSpawners, spawnerGuid) >= 0;
-
-        public static FourthKeeperSlot SlotFor(long spawnerGuid)
-        {
-            if (spawnerGuid == SwordShield1SpawnerGuid) return FourthKeeperSlot.SwordShield1;
-            if (spawnerGuid == SwordShield2SpawnerGuid) return FourthKeeperSlot.SwordShield2;
-            if (spawnerGuid == GreatSwordSpawnerGuid) return FourthKeeperSlot.GreatSword;
-            return FourthKeeperSlot.None;
-        }
 
         public static string ProfileKeyFor(FourthKeeperSlot slot)
         {
@@ -170,18 +150,24 @@ namespace CrucibleUnlock
         public static bool UseKeepersRoute(bool installed, bool? offline, bool restoredEnemiesReady) =>
             installed && offline == true && restoredEnemiesReady;
 
-        // One native spawn-point call. Scope is the private fourth playlist with the Keepers
-        // route. Slots become keepers; every other spawn point of that arena stays empty.
-        // A slot whose keeper cannot be resolved lets the native enemy through: an arena with
-        // no enemy at all would never clear.
-        public static FourthKeeperSpawnDecision DecideSpawn(bool keepersRoute, long sourcePlaylist, long spawnerGuid,
-            bool replacementReady)
+        // Boss-room spawn interception: only replace darakBossFight's NPC spawner (92273670)
+        // when running the private fourth-trial Keepers route and restored assets are ready.
+        public static FourthKeeperSpawnDecision DecideBossRoomSpawn(bool keepersRoute, long sourcePlaylist,
+            long spawnerNpcGuid, bool keepersReady)
         {
-            if (!keepersRoute || sourcePlaylist != FourthTrialPolicy.PrivatePlaylistGuid || !IsArenaSpawner(spawnerGuid))
+            if (!keepersRoute || sourcePlaylist != FourthTrialPolicy.PrivatePlaylistGuid ||
+                spawnerNpcGuid != BossRoomSpawnerNpcGuid || !keepersReady)
                 return FourthKeeperSpawnDecision.Pass;
-            if (SlotFor(spawnerGuid) == FourthKeeperSlot.None) return FourthKeeperSpawnDecision.Block;
-            return replacementReady ? FourthKeeperSpawnDecision.Replace : FourthKeeperSpawnDecision.Pass;
+            return FourthKeeperSpawnDecision.Replace;
         }
+
+        // Only form the Keepers coordinator once the player crosses the fog gate and enters BossBattleState.Pending.
+        public static bool ShouldFormCouncilInBossRoom(bool battleFound, int battleState) =>
+            battleFound && battleState == BossBattleStatePending;
+
+        // Suppress Darak's single-boss bottom HUD bar during the Floor 1 Keepers council fight only.
+        public static bool ShouldSuppressBossHud(bool keepersRoute, long sourcePlaylist, int zoneGuid) =>
+            keepersRoute && sourcePlaylist == FourthTrialPolicy.PrivatePlaylistGuid && zoneGuid == BossRoomZoneGuid;
 
         // What to do before one native UpdateKeepers call on the mod's coordinator.
         // "Alive" here means: the entity exists, has an AI controller and has health left.

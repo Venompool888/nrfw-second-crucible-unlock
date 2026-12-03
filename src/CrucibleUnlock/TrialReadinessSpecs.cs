@@ -50,18 +50,17 @@ namespace CrucibleUnlock
             }
         };
 
-        // T-089 Keepers route (offline games): the classic content plus the arena floor
-        // and its ordered nugget list.
+        // T-089 Keepers route (offline games): the classic BossRush dependencies plus darakBossFight
+        // nugget for Floor 1 (reusing BossFloorGuid).
         public static TrialDependency[] FourthKeepersStaticDependencies()
         {
-            var result = new List<TrialDependency> { new TrialDependency(FourthKeepersPolicy.ArenaFloorGuid, TrialDependencyKind.Floor) };
+            var result = new List<TrialDependency>(FourthStaticDependencies());
             foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) result.Add(new TrialDependency(nugget, TrialDependencyKind.Nugget));
-            result.AddRange(FourthStaticDependencies());
             return result.ToArray();
         }
 
-        // Entry 0 = Keepers council arena; entry 1 = Broken Vow boss floor; entry 2 = the
-        // native randomized reward. Same GUID as the classic route, its own Path.
+        // Entry 0 = Keepers council boss room (BossC + darakBossFight); entry 1 = Broken Vow boss floor;
+        // entry 2 = the native randomized reward. Same GUID as the classic route, its own Path.
         public static TrialPlaylistSpec FourthKeepersPlaylist()
         {
             var classic = FourthPlaylist();
@@ -70,8 +69,8 @@ namespace CrucibleUnlock
             {
                 new TrialPlaylistEntrySpec
                 {
-                    RandomizedFromType = false, FloorType = FourthKeepersPolicy.ArenaFloorType,
-                    SpecificFloor = FourthKeepersPolicy.ArenaFloorGuid, Nuggets = FourthKeepersPolicy.EntryNuggetGuids
+                    RandomizedFromType = false, FloorType = FourthKeepersPolicy.BossRoomFloorType,
+                    SpecificFloor = FourthKeepersPolicy.BossFloorGuid, Nuggets = FourthKeepersPolicy.EntryNuggetGuids
                 },
                 classic.Entries[0],
                 classic.Entries[1]

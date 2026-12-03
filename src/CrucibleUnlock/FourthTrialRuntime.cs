@@ -10,7 +10,7 @@ namespace CrucibleUnlock
     // Registers a private BossRush playlist for the Fourth Trial statue.
     // Classic route: Entry 0 = Broken Vow (executionerBossFight), Entry 1 = Native Reward Room.
     // T-089 Keepers route (offline games only, chosen per game in OnInit):
-    // Entry 0 = Keepers council arena, Entry 1 = Broken Vow, Entry 2 = Native Reward Room.
+    // Entry 0 = Keepers council boss room (BossC + darakBossFight), Entry 1 = Broken Vow (BossC + executionerBossFight), Entry 2 = Native Reward Room.
     // T-043: readiness is decided from the CURRENT Frame's content only. Online, the
     // private playlist in a Frame is a rebuilt copy (equal content, new native object),
     // so object identity and InstanceDataStorage pointers are never consulted.
@@ -94,7 +94,7 @@ namespace CrucibleUnlock
                 _initialized = true;
                 if (check.Ok)
                     TrialRepairLog.Write("[fourth-trial] SIMULATION READY: " + (_keepersRoute
-                        ? "Keepers council arena + Broken Vow 2-floor BossRush + native reward"
+                        ? "Keepers council boss room + Broken Vow 2-floor BossRush + native reward"
                         : "Broken Vow 1-boss direct BossRush + native reward") + "; source=" +
                         FourthTrialPolicy.PrivatePlaylistGuid + "; readiness=Frame content; digest=" + local.Digest +
                         "; predicate=" + options.Name);
@@ -163,24 +163,24 @@ namespace CrucibleUnlock
             var entries = new Il2CppSystem.Collections.Generic.List<InfiniteDungeonPlaylistEntry>();
             if (keepers)
             {
-                // T-089 floor 1: a native arena floor. Its spawn points are filled by FourthKeepersRuntime.
-                RequireAsset<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.ArenaFloorGuid);
-                long[] arenaNuggetGuids = FourthKeepersPolicy.EntryNuggetGuids;
-                var arenaNuggets = new Il2CppStructArray<AssetRefNuggetData>(arenaNuggetGuids.Length);
-                for (int i = 0; i < arenaNuggetGuids.Length; ++i)
+                // T-089 floor 1: Crucible boss room (BossC) with darakBossFight nugget.
+                RequireAsset<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.BossFloorGuid);
+                long[] bossNuggetGuids = FourthKeepersPolicy.EntryNuggetGuids;
+                var bossNuggets = new Il2CppStructArray<AssetRefNuggetData>(bossNuggetGuids.Length);
+                for (int i = 0; i < bossNuggetGuids.Length; ++i)
                 {
-                    RequireAsset<NuggetData>(f, arenaNuggetGuids[i]);
-                    arenaNuggets[i] = new AssetRefNuggetData { Id = new AssetGuid { Value = arenaNuggetGuids[i] } };
+                    RequireAsset<NuggetData>(f, bossNuggetGuids[i]);
+                    bossNuggets[i] = new AssetRefNuggetData { Id = new AssetGuid { Value = bossNuggetGuids[i] } };
                 }
                 entries.Add(new InfiniteDungeonPlaylistEntry
                 {
                     RandomizedFromType = false,
-                    FloorType = (InfiniteDungeonFloorType)FourthKeepersPolicy.ArenaFloorType,
+                    FloorType = (InfiniteDungeonFloorType)FourthKeepersPolicy.BossRoomFloorType,
                     SpecificFloor = new AssetRefInfiniteDungeonFloorData
                     {
-                        Id = new AssetGuid { Value = FourthKeepersPolicy.ArenaFloorGuid }
+                        Id = new AssetGuid { Value = FourthKeepersPolicy.BossFloorGuid }
                     },
-                    Nuggets = arenaNuggets
+                    Nuggets = bossNuggets
                 });
             }
             entries.Add(new InfiniteDungeonPlaylistEntry

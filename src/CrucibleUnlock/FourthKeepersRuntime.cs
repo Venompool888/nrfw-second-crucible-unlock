@@ -6,28 +6,28 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Il2CppInterop.Runtime;
+using Il2CppMoon.Forsaken;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using PatchOwner = HarmonyLib.Harmony;
 
 namespace CrucibleUnlock
 {
-    // T-089: floor 1 of the fourth trial, the cut Keepers encounter.
+    // T-089: floor 1 of the fourth trial, the cut Keepers encounter hosted in the Crucible
+    // boss room (infiniteDungeonBossC + darakBossFight).
     //
-    // Spawning stays native: the arena's own spawn points fire as usual and only the NPC
-    // reference of three of them is replaced (same technique as the third trial); every
-    // other spawn point of that arena is left empty.
-    // The coordinator (BossBattleType 110) is created by native CreateAiCoordinator once the
-    // three keepers stand alive in the Frame (checked on the BossRush rule update, because a
-    // keeper is not necessarily complete in the tick it spawns), and destroyed when nobody is
-    // left, because native code never destroys it and the floor's clear condition waits for it
-    // to be gone.
+    // Spawning intercepts NpcSpawnerData.TrySpawnEntityForSpawner for darakBossFight's NPC spawner
+    // (NpcGuid 92273670), spawning ss1 into MainNpc and ss2 + gs into MinionsList so native
+    // BossBattleDirector tracks all three until defeated, keeps the fog gate and boss music up,
+    // and positions them in formation inside the circular boss room.
+    // The coordinator (BossBattleType 110) is created by native CreateAiCoordinator once the player
+    // crosses the fog gate (BossBattleState.Pending) and all three keepers stand alive in the Frame,
+    // and is destroyed when nobody is left or phase 2 pair breaks, so the floor clears cleanly.
     //
     // Spawn and council guards prove entity state from the current Frame. Only the offline
-    // phase-two grab keeps its entry/cooldown clocks and failure count between ticks. The spawner hint
-    // kept between callbacks (which NPC spawner entity last served each slot) says
-    // where to look and is re-proved from the Frame on every use. A missing hint can only mean
-    // "no coordinator", never a wrong one. The Keepers route runs in offline games only.
+    // phase-two grab keeps its entry/cooldown clocks and failure count between ticks. The boss
+    // spawner hint kept between callbacks says where to look and is re-proved from the Frame on
+    // every use. The Keepers route runs in offline games only.
     internal static partial class FourthKeepersRuntime
     {
         private const string OwnerId = "NRFW.CrucibleUnlock.FourthKeepersRuntime";
@@ -38,9 +38,10 @@ namespace CrucibleUnlock
         private const int OffsetBossBattle = 0x04, OffsetPhase = 0x0C, OffsetStaticData = 0x18, OffsetAgents = 0x20, OffsetOwner = 0x40;
         // HealthComponent: native "is alive" is (uint at +4) > 0 || (amount at +0x10) > 0.
         private const int OffsetHealthFlag = 0x04, OffsetHealthAmount = 0x10;
-        // DynamicNpcSpawnerComponent (80 bytes): MainNpc, the spawned entity, at +0x40
-        // (native GetSpawnedEntityInstanceRef returns exactly this field).
-        private const int OffsetSpawnerMainNpc = 0x40;
+        // NpcContainer (24 bytes): EntityInstanceRef at +8.
+        private const int ExpectedNpcContainerSize = 0x18, ExpectedNpcContainerEntityOffset = 8;
+        // QListInternal header: Count @0, Capacity @4, Stride @8, Items @0xC.
+        private const int OffsetQListStride = 8, OffsetQListItems = 12;
         // AiControllerComponent.LastCombatActivityTimestamp (FP). The native per-tick pass of a
         // zone-less coordinator heals every agent while any agent's non-zero timestamp is old.
         private const int OffsetControllerCombatTimestamp = 0x78;
@@ -63,7 +64,10 @@ namespace CrucibleUnlock
         // Game scope: written only by PrepareGame (InitializeContentSystem.OnInit).
         private static volatile bool _routeActive;
         private static IntPtr _createMethod;
-        private static int _healthIndex = -1, _pawnIndex = -1, _controllerIndex = -1;
+        private static int _offsetNpcSpawnerNpcGuid = -1, _offsetNpcSpawnerState = -1,
+            _offsetNpcSpawnerMainNpcEntity = -1, _offsetNpcSpawnerMinionsList = -1, _offsetNpcSpawnerSpawningTime = -1;
+        private static int _healthIndex = -1, _pawnIndex = -1, _controllerIndex = -1,
+            _npcSpawnerIndex = -1, _transformIndex = -1;
         // Components are read only through ComponentTypeId index + Frame.GetPointer. Managed generic
         // instantiations over native component structs (TryGet<T>, EntityRefExtensions.Get<T>) are not
         // proven in play and a crash in the runtime cannot be caught (2026-12-03 playtest). Only types the
@@ -74,11 +78,11 @@ namespace CrucibleUnlock
         private static long _greatSwordNpcGuid, _swordShieldNpcGuid;
         // GC root for the coordinator assets this process created.
         private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
-        // Hint only, see the class comment: NPC spawner entity (raw) last seen per agent index.
-        private static readonly long[] SlotSpawnerHints = new long[3];
+        // Hint only: raw NpcSpawner entity hosting the trio in darakBossFight, re-proved from Frame every use.
+        private static long _bossSpawnerHint;
         // Game scope fault counter (reset by PrepareGame). Stops further coordinator attempts.
         private static int _faults;
-        private static int _spawnLogs, _councilLogs, _guardLogs, _errorLogs, _diagLogs;
+        private static int _spawnLogs, _councilLogs, _guardLogs, _errorLogs, _diagLogs, _hudLogs;
         private static int _lastObservedPhase;
         private static long _lastDiagTimeRaw;
 
@@ -94,19 +98,29 @@ namespace CrucibleUnlock
             _swordShieldNpcGuid = NpcGuidOf(profiles, FourthKeepersPolicy.SwordShieldProfileKey);
 
             if (sizeof(EntityRef) != 8 || sizeof(AiCoordinatorComponent) != 0x58 || AiCoordinatorComponent.SIZE != 0x58 ||
+                sizeof(NpcContainer) != ExpectedNpcContainerSize || NpcContainer.SIZE != ExpectedNpcContainerSize ||
+                Marshal.OffsetOf<NpcContainer>(nameof(NpcContainer.EntityInstanceRef)).ToInt64() != ExpectedNpcContainerEntityOffset ||
+                sizeof(TransformComponent) <= 0 ||
                 sizeof(NativeCoordinatorSettings) != 16 || sizeof(NativeEntitySpan) != 16 ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.BossBattle)).ToInt64() != OffsetBossBattle ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Phase)).ToInt64() != OffsetPhase ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.StaticData)).ToInt64() != OffsetStaticData ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.LastCombatActivityTimestamp)).ToInt64() != OffsetControllerCombatTimestamp)
-                throw new InvalidOperationException("Coordinator/controller component layout differs from the verified build.");
-            // HealthComponent is a boxed wrapper in the generated interop, so its layout comes
-            // from the native field table (offsets there include the 16-byte object header).
+                throw new InvalidOperationException("Coordinator/controller/container component layout differs from the verified build.");
+            // HealthComponent and NpcSpawnerComponent are boxed wrappers in the generated interop, so their
+            // field offsets come from the native field table (offsets there include the 16-byte object header).
             IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
             IntPtr amountField = healthClass == IntPtr.Zero ? IntPtr.Zero : IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_amount");
             if (amountField == IntPtr.Zero || (long)IL2CPP.il2cpp_field_get_offset(amountField) - 2 * IntPtr.Size != OffsetHealthAmount)
                 throw new InvalidOperationException("Health component layout differs from the verified build.");
+
+            IntPtr spawnerClass = Il2CppClassPointerStore<NpcSpawnerComponent>.NativeClassPtr;
+            _offsetNpcSpawnerNpcGuid = ResolveNativeFieldOffset(spawnerClass, "NpcGuid");
+            _offsetNpcSpawnerState = ResolveNativeFieldOffset(spawnerClass, "State");
+            _offsetNpcSpawnerMainNpcEntity = ResolveNativeFieldOffset(spawnerClass, "MainNpc") + ExpectedNpcContainerEntityOffset;
+            _offsetNpcSpawnerMinionsList = ResolveNativeFieldOffset(spawnerClass, "MinionsList");
+            _offsetNpcSpawnerSpawningTime = ResolveNativeFieldOffset(spawnerClass, "SpawningTime");
 
             var field = typeof(AiCoordinatorSystem).GetField(CreateMethodField, BindingFlags.NonPublic | BindingFlags.Static);
             if (field == null || field.FieldType != typeof(IntPtr))
@@ -115,34 +129,40 @@ namespace CrucibleUnlock
             if (_createMethod == IntPtr.Zero) throw new InvalidOperationException("CreateAiCoordinator native method unavailable.");
 
             _healthIndex = -1; // resolved per game in PrepareGame, once the simulation's component table exists
+            _npcSpawnerIndex = -1;
+            _transformIndex = -1;
             if (!WarrickCoordinatorLookup.Ready) throw new InvalidOperationException("Coordinator lookup is not initialized.");
 
             foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(HandlePhaseTwoWake),
                 nameof(WakePair), nameof(WakeOne), nameof(SetActive), nameof(ReportDiagnostics),
                 nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
-                nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer), nameof(HandleBeforeSpawn),
-                nameof(HandleAfterSpawn), nameof(HandleBeforeRuleUpdate) })
+                nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer),
+                nameof(HandleBeforeTrySpawn), nameof(HandleAfterBossHud), nameof(PositionKeeper), nameof(TryReadBossRoomCouncil),
+                nameof(HandleBeforeRuleUpdate) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
                     .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).MethodHandle);
 
             var owner = new PatchOwner(OwnerId);
             try
             {
-                TrialRepairLog.Patch(owner, typeof(DynamicNpcSpawnerData), "Spawn",
-                    new[] { typeof(Frame), typeof(EntityRef), typeof(AssetRefNpcData), typeof(FPVector3),
-                        typeof(FP), typeof(EnemyDifficulty), typeof(long), typeof(string) },
-                    typeof(FourthKeepersRuntime), prefix: nameof(BeforeSpawn), postfix: nameof(AfterSpawn), returnType: typeof(EntityRef));
+                TrialRepairLog.Patch(owner, typeof(NpcSpawnerData), "TrySpawnEntityForSpawner",
+                    new[] { typeof(Frame), typeof(EntityRef), typeof(NpcSpawnerData.SpawnFlags), typeof(EntityRef).MakeByRefType() },
+                    typeof(FourthKeepersRuntime), prefix: nameof(BeforeTrySpawn), returnType: typeof(bool));
                 TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateKeepers",
                     new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType() },
                     typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateKeepers), postfix: nameof(AfterUpdateKeepers));
 
                 TrialRepairLog.Patch(owner, typeof(InfiniteDungeonBossRushPlaylistRuleDirector), "UpdateActiveRun",
                     new[] { typeof(Frame) }, typeof(FourthKeepersRuntime), prefix: nameof(BeforeRuleUpdate));
+                TrialRepairLog.Patch(owner, typeof(BossStatsView), "UpdateHud",
+                    new[] { typeof(Frame), typeof(float), typeof(EntityRef) },
+                    typeof(FourthKeepersRuntime), postfix: nameof(AfterBossHud));
                 _harmony = owner;
                 _routeActive = false;
                 _enabled = true;
-                TrialRepairLog.Write("[fourth-keepers] installed native Spawn, UpdateKeepers and BossRush rule hooks; arena=" +
-                    FourthKeepersPolicy.ArenaChunkGuid + "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
+                TrialRepairLog.Write("[fourth-keepers] installed boss-room TrySpawn, UpdateKeepers, BossRush rule and HUD suppression hooks; chunk=" +
+                    FourthKeepersPolicy.BossChunkGuid + "; nugget=" + FourthKeepersPolicy.BossRoomNuggetGuid +
+                    "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
             }
             catch
             {
@@ -150,6 +170,17 @@ namespace CrucibleUnlock
                 owner.UnpatchSelf();
                 throw;
             }
+        }
+
+        private static int ResolveNativeFieldOffset(IntPtr nativeClass, string fieldName)
+        {
+            IntPtr fieldPtr = nativeClass == IntPtr.Zero ? IntPtr.Zero : IL2CPP.il2cpp_class_get_field_from_name(nativeClass, fieldName);
+            if (fieldPtr == IntPtr.Zero)
+                throw new InvalidOperationException("Missing native field on NpcSpawnerComponent: " + fieldName);
+            int offset = (int)((long)IL2CPP.il2cpp_field_get_offset(fieldPtr) - 2 * IntPtr.Size);
+            if (offset < 0)
+                throw new InvalidOperationException("Unexpected native field offset on NpcSpawnerComponent." + fieldName + ": " + offset);
+            return offset;
         }
 
         private static long NpcGuidOf(EnemyRestorationProfile[] profiles, string key)
@@ -165,9 +196,9 @@ namespace CrucibleUnlock
         internal static bool PrepareGame(Frame f)
         {
             _routeActive = false;
-            for (int i = 0; i < SlotSpawnerHints.Length; ++i) Volatile.Write(ref SlotSpawnerHints[i], 0L);
+            Volatile.Write(ref _bossSpawnerHint, 0L);
             Volatile.Write(ref _faults, 0);
-            _spawnLogs = 0; _councilLogs = 0; _guardLogs = 0; _errorLogs = 0; _diagLogs = 0;
+            _spawnLogs = 0; _councilLogs = 0; _guardLogs = 0; _errorLogs = 0; _diagLogs = 0; _hudLogs = 0;
             _lastObservedPhase = 0;
             _lastDiagTimeRaw = 0;
             _phaseTwoStart = _lastGrab = -1;
@@ -190,12 +221,18 @@ namespace CrucibleUnlock
                 int healthIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
                 if (healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
                 Volatile.Write(ref _healthIndex, healthIndex);
+                int spawnerIndex = ComponentTypeId.GetComponentIndex("NpcSpawnerComponent");
+                if (spawnerIndex <= 0) throw new InvalidOperationException("NpcSpawnerComponent index unavailable.");
+                Volatile.Write(ref _npcSpawnerIndex, spawnerIndex);
+                int transformIndex = ComponentTypeId.GetComponentIndex("TransformComponent");
+                if (transformIndex <= 0) throw new InvalidOperationException("TransformComponent index unavailable.");
+                Volatile.Write(ref _transformIndex, transformIndex);
                 // Optional (used only to reset a combat timestamp): missing indices just skip that step.
                 Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
                 Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
                 Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
                 Volatile.Write(ref _damageIndex, ComponentTypeId.GetComponentIndex("DamageResolverComponent"));
-                RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.ArenaFloorGuid);
+                RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.BossFloorGuid);
                 foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) RequireStatic<NuggetData>(f, nugget);
                 foreach (long action in FourthKeepersPolicy.RequiredActionGuids) RequireStatic<AssetObject>(f, action);
                 if (!ThirdTrialRuntime.TryGetNpc(f, FourthKeepersPolicy.GreatSwordProfileKey, out var greatSword) ||
@@ -210,8 +247,9 @@ namespace CrucibleUnlock
                     TrialRepairLog.Write("[fourth-keepers] BLINK PATCH unavailable: " + error.Message);
                 }
                 _routeActive = true;
-                TrialRepairLog.Write("[fourth-keepers] route=keepers for this game: floor 1 Keepers council (arena " +
-                    FourthKeepersPolicy.ArenaChunkGuid + "), floor 2 Broken Vow; coordinator=" + FourthKeepersPolicy.CoordinatorGuid);
+                TrialRepairLog.Write("[fourth-keepers] route=keepers for this game: floor 1 Keepers council boss room (chunk " +
+                    FourthKeepersPolicy.BossChunkGuid + ", nugget " + FourthKeepersPolicy.BossRoomNuggetGuid +
+                    "), floor 2 Broken Vow; coordinator=" + FourthKeepersPolicy.CoordinatorGuid);
                 return true;
             }
             catch (Exception error)
@@ -288,76 +326,99 @@ namespace CrucibleUnlock
                 data.GreatSwordGrabReleaseWindow.Y.RawValue == FourthKeepersPolicy.ReleaseWindowMaxRaw;
         }
 
-        // ---- native spawn point: replace three, leave the rest of the arena empty ----
+        // ---- native boss-room spawner: replace darakBossFight's spawner with the 3-keeper council ----
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static bool BeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result) =>
-            HandleBeforeSpawn(__0, __1, ref __2, ref __result);
+        private static unsafe bool BeforeTrySpawn(NpcSpawnerData __instance, Frame __0, EntityRef __1,
+            NpcSpawnerData.SpawnFlags __2, ref EntityRef __3, ref bool __result) =>
+            HandleBeforeTrySpawn(__instance, __0, __1, __2, ref __3, ref __result);
 
-        private static bool HandleBeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result)
+        private static unsafe bool HandleBeforeTrySpawn(NpcSpawnerData spawnerData, Frame frame, EntityRef spawner,
+            NpcSpawnerData.SpawnFlags flags, ref EntityRef spawnedEntity, ref bool result)
         {
-            if (!_enabled || !_routeActive || __0 == null) return true;
+            if (!_enabled || !_routeActive || spawnerData == null || frame == null || spawner.Raw == 0) return true;
             try
             {
-                long source = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
+                long source = InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value;
                 if (source != FourthTrialPolicy.PrivatePlaylistGuid) return true;
-                if (!TryReadSpawnerGuid(__0, __1, out long spawnerGuid)) return true;
-                var slot = FourthKeepersPolicy.SlotFor(spawnerGuid);
-                AssetRefNpcData replacement = default;
-                bool ready = slot != FourthKeeperSlot.None &&
-                    ThirdTrialRuntime.TryGetNpc(__0, FourthKeepersPolicy.ProfileKeyFor(slot), out replacement);
-                switch (FourthKeepersPolicy.DecideSpawn(true, source, spawnerGuid, ready))
+                int spawnerIndex = Volatile.Read(ref _npcSpawnerIndex);
+                if (spawnerIndex <= 0 || !frame.Has(spawner, spawnerIndex)) return true;
+                byte* spawnerPtr = (byte*)frame.GetPointer(spawner, spawnerIndex);
+                if (spawnerPtr == null) return true;
+                long spawnerNpcGuid = *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid);
+                AssetRefNpcData gsNpc = default;
+                bool ready = ThirdTrialRuntime.TryGetNpc(frame, FourthKeepersPolicy.SwordShieldProfileKey, out var ssNpc) &&
+                    ThirdTrialRuntime.TryGetNpc(frame, FourthKeepersPolicy.GreatSwordProfileKey, out gsNpc);
+                if (FourthKeepersPolicy.DecideBossRoomSpawn(true, source, spawnerNpcGuid, ready) == FourthKeeperSpawnDecision.Pass)
                 {
-                    case FourthKeeperSpawnDecision.Replace:
-                        __2 = replacement;
-                        Report(ref _spawnLogs, __0, "SPAWN slot=" + slot + "; spawner=" + spawnerGuid + "; NPC=" + replacement.Id.Value);
-                        return true;
-                    case FourthKeeperSpawnDecision.Block:
-                        __result = default;
-                        return false;
-                    default:
-                        if (slot != FourthKeeperSlot.None)
-                            Report(ref _errorLogs, __0, "SPAWN slot=" + slot + " keeper not ready; native enemy kept at spawner=" + spawnerGuid);
-                        return true;
+                    if (spawnerNpcGuid == FourthKeepersPolicy.BossRoomSpawnerNpcGuid && !ready)
+                        Report(ref _errorLogs, frame, "SPAWN boss-room keepers not ready; native boss kept at spawner=" + spawner.Raw);
+                    return true;
                 }
+
+                var instance = AttachmentAPI.NpcData.GetNpcInstanceData(frame, spawner);
+                if (instance != null && !NpcSpawnerData.DoesMeetSpawnConditions(frame, instance, flags)) return true;
+
+                NpcSpawnerData.DestroyAllMinions(frame, spawner);
+                *(EntityRef*)(spawnerPtr + _offsetNpcSpawnerMainNpcEntity) = default;
+                *(int*)(spawnerPtr + _offsetNpcSpawnerState) = 1;
+                *(long*)(spawnerPtr + _offsetNpcSpawnerSpawningTime) = 0;
+
+                var difficulty = spawnerData.GetDifficulty(frame, spawner);
+                EntityRef ss1 = SpawningAPI.SpawnEntity(frame, spawner, ssNpc, difficulty, false);
+                EntityRef ss2 = SpawningAPI.SpawnEntity(frame, spawner, ssNpc, difficulty, true);
+                EntityRef gs = SpawningAPI.SpawnEntity(frame, spawner, gsNpc, difficulty, true);
+                if (ss1.Raw == 0 || ss2.Raw == 0 || gs.Raw == 0)
+                {
+                    NpcSpawnerData.DestroyAllSpawnedEntities(frame, spawner);
+                    *(int*)(spawnerPtr + _offsetNpcSpawnerState) = 0;
+                    Report(ref _errorLogs, frame, $"ERROR boss-room trio spawn incomplete ss1={ss1.Raw} ss2={ss2.Raw} gs={gs.Raw}; native fallback");
+                    return true;
+                }
+
+                PositionKeeper(frame, ss1, FourthKeepersPolicy.SwordShield1XRaw, FourthKeepersPolicy.FormationYRaw,
+                    FourthKeepersPolicy.SwordShield1ZRaw, FourthKeepersPolicy.BossRoomFacingRaw);
+                PositionKeeper(frame, ss2, FourthKeepersPolicy.SwordShield2XRaw, FourthKeepersPolicy.FormationYRaw,
+                    FourthKeepersPolicy.SwordShield2ZRaw, FourthKeepersPolicy.BossRoomFacingRaw);
+                PositionKeeper(frame, gs, FourthKeepersPolicy.GreatSwordXRaw, FourthKeepersPolicy.FormationYRaw,
+                    FourthKeepersPolicy.GreatSwordZRaw, FourthKeepersPolicy.BossRoomFacingRaw);
+
+                foreach (var keeper in new[] { ss1, ss2, gs })
+                {
+                    try { frame.Signals.OnNpcSpawned(keeper); } catch (Exception) { }
+                    try { frame.Events.NpcSpawned(keeper); } catch (Exception) { }
+                    BossBattleDirector.SetAvailableForFightStateOnEnemy(frame, keeper, false);
+                }
+
+                Volatile.Write(ref _bossSpawnerHint, unchecked((long)spawner.Raw));
+                Report(ref _spawnLogs, frame, $"SPAWNED BOSS ROOM COUNCIL spawner={spawner.Raw} npcGuid={spawnerNpcGuid} ss1={ss1.Raw} ss2={ss2.Raw} gs={gs.Raw}");
+                spawnedEntity = ss1;
+                result = true;
+                return false;
             }
             catch (Exception error)
             {
-                // Fail open: an arena with native enemies still clears; an empty one would not.
-                Report(ref _errorLogs, __0, "ERROR spawn-prefix; native spawn kept: " + error);
+                Report(ref _errorLogs, frame, "ERROR boss-room try-spawn; native spawn kept: " + error);
                 return true;
             }
         }
 
-        // Remembers which NPC spawner entity served a keeper slot. A hint only: TryFormCouncil
-        // proves it from the Frame before every use.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result) =>
-            HandleAfterSpawn(__0, __1, __2, __result);
-
-        private static void HandleAfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, EntityRef __result)
+        private static unsafe void PositionKeeper(Frame frame, EntityRef keeper, long xRaw, long yRaw, long zRaw, long facingRaw)
         {
-            if (!_enabled || !_routeActive || __0 == null) return;
-            long npc = __2.Id.Value;
-            if (npc != _greatSwordNpcGuid && npc != _swordShieldNpcGuid) return;
-            try
-            {
-                if (__result.Raw == 0 || InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid)
-                    return;
-                if (!TryReadSpawnerGuid(__0, __1, out long spawnerGuid)) return;
-                int index = FourthKeepersPolicy.AgentIndexFor(FourthKeepersPolicy.SlotFor(spawnerGuid));
-                if (index < 0) return;
-                Volatile.Write(ref SlotSpawnerHints[index], unchecked((long)__1.Raw));
-                Report(ref _spawnLogs, __0, "SPAWNED agent=" + index + "; spawner=" + spawnerGuid + "; entity=" + __result.Raw);
-            }
-            catch (Exception error)
-            {
-                Report(ref _errorLogs, __0, "ERROR spawn-postfix; slot hint not recorded: " + error);
-            }
+            int transformIndex = Volatile.Read(ref _transformIndex);
+            if (transformIndex <= 0 || !Exists(frame, keeper) || !frame.Has(keeper, transformIndex)) return;
+            var desired = new FPVector3 { X = FP.FromRaw(xRaw), Y = FP.FromRaw(yRaw), Z = FP.FromRaw(zRaw) };
+            FPVector3 snapped = desired;
+            try { snapped = SpawningAPI.SnapPositionToGround(frame, desired); }
+            catch (Exception) { }
+            var transform = (TransformComponent*)frame.GetPointer(keeper, transformIndex);
+            if (transform == null) return;
+            transform->Position = snapped;
+            transform->Rotation = FP.FromRaw(facingRaw);
         }
 
-        // BossRush rule update of an active run: form the council as soon as all three keepers
-        // are alive in this Frame. Cheap when there is nothing to do.
+        // BossRush rule update of an active run: form the council once the player crosses the fog gate
+        // (BossBattleState.Pending) and all three keepers are alive in this Frame.
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeRuleUpdate(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0) =>
             HandleBeforeRuleUpdate(__instance, __0);
@@ -366,13 +427,16 @@ namespace CrucibleUnlock
         {
             if (!_enabled || !_routeActive || __0 == null || __instance == null) return;
             if (Volatile.Read(ref _faults) >= MaxFaultsPerGame) return;
-            if (Volatile.Read(ref SlotSpawnerHints[0]) == 0 || Volatile.Read(ref SlotSpawnerHints[1]) == 0 ||
-                Volatile.Read(ref SlotSpawnerHints[2]) == 0) return;
+            long spawnerRaw = Volatile.Read(ref _bossSpawnerHint);
+            if (spawnerRaw == 0) return;
             try
             {
                 if (!__instance.IsDirectorActive(__0) ||
                     InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid) return;
-                TryFormCouncil(__0);
+                bool battleFound = BossBattleAPI.TryGetBossBattle(__0, FourthKeepersPolicy.BossRoomZoneGuid, out var director);
+                int battleState = battleFound && director != null ? (int)director.GetBattleState(__0) : -1;
+                if (!FourthKeepersPolicy.ShouldFormCouncilInBossRoom(battleFound, battleState)) return;
+                TryFormCouncil(__0, new EntityRef { Raw = unchecked((ulong)spawnerRaw) });
             }
             catch (Exception error)
             {
@@ -381,61 +445,77 @@ namespace CrucibleUnlock
             }
         }
 
-        // The source spawn point of a freshly created NPC spawner entity (see ThirdTrialSpawning).
-        private static bool TryReadSpawnerGuid(Frame frame, EntityRef npcSpawner, out long spawnerGuid)
-        {
-            spawnerGuid = 0;
-            if (npcSpawner.Raw == 0 || !frame.Has<DynamicNpcSpawnerComponent>(npcSpawner) || !frame.Has<IdentityComponent>(npcSpawner))
-                return false;
-            ThirdTrialSpawning.VerifyComponentLayout();
-            EntityRef origin = ThirdTrialSpawning.ReadIdentityScope(frame, npcSpawner);
-            if (origin.Raw == 0 || origin.Raw == npcSpawner.Raw || !frame.Has<DynamicSpawnerComponent>(origin)) return false;
-            var data = ThirdTrialSpawning.ReadSourceSpawnerRef(frame, origin).Get(frame);
-            if (data == null) return false;
-            spawnerGuid = data.Guid;
-            return spawnerGuid != 0;
-        }
-
         // All three keepers present, alive and not yet coordinated: create the native coordinator.
-        private static void TryFormCouncil(Frame frame)
+        private static void TryFormCouncil(Frame frame, EntityRef spawner)
         {
-            EntityRef first = default, second = default, third = default;
-            for (int index = 0; index < 3; ++index)
-            {
-                var spawner = new EntityRef { Raw = unchecked((ulong)Volatile.Read(ref SlotSpawnerHints[index])) };
-                if (!TryProveSlotSpawner(frame, spawner, index)) return;
-                EntityRef npc = ReadMainNpc(frame, spawner);
-                if (npc.Raw == 0 || !IsAlive(frame, npc) || !AiUtils.IsAiControlled(frame, npc)) return;
-                // One lookup is enough to leave early on every tick of a running fight.
-                if (HasCoordinator(frame, npc)) return;
-                if (index == 0) first = npc; else if (index == 1) second = npc; else third = npc;
-            }
+            if (!TryReadBossRoomCouncil(frame, spawner, out EntityRef first, out EntityRef second, out EntityRef third)) return;
             if (first.Raw == second.Raw || first.Raw == third.Raw || second.Raw == third.Raw) return;
+            if (!IsAlive(frame, first) || !IsAlive(frame, second) || !IsAlive(frame, third)) return;
+            if (!AiUtils.IsAiControlled(frame, first) || !AiUtils.IsAiControlled(frame, second) || !AiUtils.IsAiControlled(frame, third)) return;
+            if (HasCoordinator(frame, first) || HasCoordinator(frame, second) || HasCoordinator(frame, third)) return;
             EntityRef coordinator = CreateCoordinator(frame, first, second, third);
             if (coordinator.Raw == 0) Interlocked.Increment(ref _faults);
             Report(ref _councilLogs, frame, (coordinator.Raw != 0 ? "COUNCIL FORMED" : "COUNCIL NOT FORMED (native create returned no entity)") +
                 " ss1=" + first.Raw + " ss2=" + second.Raw + " gs=" + third.Raw + " coordinator=" + coordinator.Raw);
         }
 
-        // Frame proof that this entity is the live NPC spawner of the given agent slot and holds
-        // the restored keeper for it.
-        private static bool TryProveSlotSpawner(Frame frame, EntityRef spawner, int agentIndex)
+        // Proves from the Frame that this entity is the live NpcSpawner holding Darak's slot
+        // (NpcGuid 92273670) and reads [MainNpc, MinionsList[0], MinionsList[1]].
+        private static unsafe bool TryReadBossRoomCouncil(Frame frame, EntityRef spawner,
+            out EntityRef first, out EntityRef second, out EntityRef third)
         {
-            if (!Exists(frame, spawner) || !TryReadSpawnerGuid(frame, spawner, out long spawnerGuid)) return false;
-            var slot = FourthKeepersPolicy.SlotFor(spawnerGuid);
-            if (FourthKeepersPolicy.AgentIndexFor(slot) != agentIndex) return false;
-            long expected = slot == FourthKeeperSlot.GreatSword ? _greatSwordNpcGuid : _swordShieldNpcGuid;
-            return ThirdTrialSpawning.ReadStoredNpcRef(frame, spawner).Id.Value == expected;
-        }
-
-        private static unsafe EntityRef ReadMainNpc(Frame frame, EntityRef spawner)
-        {
-            var pointer = EntityRefExtensions.Get<DynamicNpcSpawnerComponent>(spawner, frame);
-            return pointer == null ? default : *(EntityRef*)((byte*)pointer + OffsetSpawnerMainNpc);
+            first = default; second = default; third = default;
+            int spawnerIndex = Volatile.Read(ref _npcSpawnerIndex);
+            if (spawnerIndex <= 0 || !Exists(frame, spawner) || !frame.Has(spawner, spawnerIndex)) return false;
+            byte* spawnerPtr = (byte*)frame.GetPointer(spawner, spawnerIndex);
+            if (spawnerPtr == null || *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) != FourthKeepersPolicy.BossRoomSpawnerNpcGuid)
+                return false;
+            first = *(EntityRef*)(spawnerPtr + _offsetNpcSpawnerMainNpcEntity);
+            if (first.Raw == 0) return false;
+            int listOffset = *(int*)(spawnerPtr + _offsetNpcSpawnerMinionsList);
+            if (listOffset <= 0) return false;
+            byte* heap = (byte*)(IntPtr)frame.ResolveList(new Ptr { Offset = 0 });
+            if (heap == null || (byte*)(IntPtr)frame.ResolveList(new Ptr { Offset = listOffset }) - heap != listOffset)
+                return false;
+            byte* header = heap + listOffset;
+            int count = *(int*)header;
+            int stride = *(int*)(header + OffsetQListStride);
+            int itemsOffset = *(int*)(header + OffsetQListItems);
+            if (count < 2 || stride != ExpectedNpcContainerSize || itemsOffset <= 0) return false;
+            second = *(EntityRef*)(heap + itemsOffset + ExpectedNpcContainerEntityOffset);
+            third = *(EntityRef*)(heap + itemsOffset + stride + ExpectedNpcContainerEntityOffset);
+            return second.Raw != 0 && third.Raw != 0;
         }
 
         private static unsafe bool HasCoordinator(Frame frame, EntityRef agent) =>
             WarrickCoordinatorLookup.TryGetComponent(frame, agent, out AiCoordinatorComponent* _);
+
+        // Suppress Darak's single-boss bottom HUD bar during the Floor 1 Keepers council fight only
+        // (view-thread hook; does not touch simulation state).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AfterBossHud(BossStatsView __instance, Frame __0) =>
+            HandleAfterBossHud(__instance, __0);
+
+        private static void HandleAfterBossHud(BossStatsView view, Frame frame)
+        {
+            if (!_enabled || !_routeActive || view == null || frame == null) return;
+            try
+            {
+                var strategy = view.m_currentViewStrategy;
+                if (strategy == null) return;
+                int zone = strategy.BossBattleZoneId;
+                long sourcePlaylist = InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value;
+                if (!FourthKeepersPolicy.ShouldSuppressBossHud(true, sourcePlaylist, zone)) return;
+                if (strategy.TryCast<NoBossHealthBarStrategy>() != null) return;
+                var coordinator = strategy.AiCoordinatorRef;
+                var replacement = new NoBossHealthBarStrategy();
+                view.ReleaseViewStrategy();
+                view.m_currentViewStrategy = replacement;
+                replacement.Initialize(view, zone, coordinator);
+                Report(ref _hudLogs, frame, "HUD_STRATEGY -> NoBoss; zone=" + zone);
+            }
+            catch (Exception) { }
+        }
 
         private static unsafe EntityRef CreateCoordinator(Frame frame, EntityRef first, EntityRef second, EntityRef third)
         {
@@ -534,7 +614,9 @@ namespace CrucibleUnlock
                         return true;
                     case FourthKeepersGuardAction.EnterPhaseOne:
                         // Native phase 0 = sort by instance id, switch the pair off, phase 1, signal.
-                        // The agents were created in native order, so the sort is not needed.
+                        // The agents were created in native order, so the sort is not needed. Ensure ss1
+                        // has active fight-state before switching ss2 and gs off.
+                        SetActive(frame, first, true);
                         SetActive(frame, second, false);
                         SetActive(frame, third, false);
                         *(int*)(component + OffsetPhase) = 1;
@@ -721,7 +803,7 @@ namespace CrucibleUnlock
                         double x = position.X.RawValue / scale, z = position.Z.RawValue / scale;
                         double dx = x - FourthKeepersPolicy.ArenaCenterXRaw / scale, dz = z - FourthKeepersPolicy.ArenaCenterZRaw / scale;
                         xz = FormattableString.Invariant($"({x:0.0},{z:0.0})");
-                        distance = Math.Sqrt(dx * dx + dz * dz).ToString("0.0", CultureInfo.InvariantCulture);
+                        distance = System.Math.Sqrt(dx * dx + dz * dz).ToString("0.0", CultureInfo.InvariantCulture);
                     }
                 }
                 catch (Exception) { }

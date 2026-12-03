@@ -125,11 +125,12 @@ internal static class TrialFrameReadinessPolicyTests
         Check(keepersSpec.Entries.Length == 3 && keepersSpec.Path == FourthKeepersPolicy.Path && keepersSpec.Guid == classicSpec.Guid,
             "Keepers spec adds one entry and has its own path but keeps the private playlist GUID");
         var keepersArena = keepersSpec.Entries[0];
-        Check(!keepersArena.RandomizedFromType && keepersArena.CheckFloorAndNuggets && keepersArena.FloorType == 2 &&
-              keepersArena.SpecificFloor == FourthKeepersPolicy.ArenaFloorGuid && keepersArena.Nuggets.SequenceEqual(new[]
+        Check(!keepersArena.RandomizedFromType && keepersArena.CheckFloorAndNuggets &&
+              keepersArena.FloorType == FourthKeepersPolicy.BossRoomFloorType &&
+              keepersArena.SpecificFloor == FourthKeepersPolicy.BossFloorGuid && keepersArena.Nuggets.SequenceEqual(new[]
               {
-                  FourthKeepersPolicy.ArenaNuggetGuid, FourthKeepersPolicy.ArenaLightsNuggetGuid, FourthKeepersPolicy.ArenaEnvironmentNuggetGuid
-              }), "Keepers entry 0 is the fixed arena with three ordered nuggets");
+                  FourthKeepersPolicy.BossRoomNuggetGuid
+              }), "Keepers entry 0 is BossC with the Darak boss fight nugget");
         var brokenVow = keepersSpec.Entries[1];
         var classicBoss = classicSpec.Entries[0];
         Check(brokenVow.RandomizedFromType == classicBoss.RandomizedFromType && brokenVow.FloorType == classicBoss.FloorType &&
@@ -138,7 +139,7 @@ internal static class TrialFrameReadinessPolicyTests
         var keepersReward = keepersSpec.Entries[2];
         Check(keepersReward.RandomizedFromType && keepersReward.FloorType == 4 && !keepersReward.CheckFloorAndNuggets,
             "Keepers entry 2 is the native randomized reward");
-        Check(TrialReadinessSpecs.FourthKeepersStaticDependencies().Length == 7, "Keepers static dependencies");
+        Check(TrialReadinessSpecs.FourthKeepersStaticDependencies().Length == 4, "Keepers static dependencies");
 
         // Third trial: real embedded catalogs, seven arenas + reward, fourteen profiles.
         var rooms = ThirdTrialCatalog.LoadEmbedded();

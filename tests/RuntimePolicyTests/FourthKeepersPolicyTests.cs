@@ -18,7 +18,8 @@ internal static class FourthKeepersPolicyTests
         Check(IsPrivateGuid(CoordinatorGuid) && (unchecked((ulong)CoordinatorGuid) >> 62) == 3UL, "coordinator GUID has private high bits");
         Check(CoordinatorGuid != FourthTrialPolicy.PrivatePlaylistGuid && CoordinatorGuid != ThirdTrialPolicy.PlaylistGuid,
             "coordinator GUID does not collide with either private playlist");
-        Check(CoordinatorZoneGuid != 0 && TargetingZoneGuid == 0, "private zone outside UpdateKeepers (no zone-0 culling/inactivity pass), zone 0 inside it (native target selection)");
+        Check(CoordinatorZoneGuid == BossRoomZoneGuid && TargetingZoneGuid == BossRoomZoneGuid && BossRoomZoneGuid != 0,
+            "coordinator and targeting share the non-zero BossC zone (no zone-0 culling/inactivity pass, native target selection matches player)");
 
         const long secondRaw = 1L << 16;
         Check(BlinkDuration == 53885 && TeleportStart == 26214 && TeleportEnd == 29491 && SectionStart == 27525 &&
@@ -41,8 +42,8 @@ internal static class FourthKeepersPolicyTests
         Check(!Grab(d: distanceSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 42125), "outside horizontal range or cone");
         Check(GrabClocksReady(3 * secondRaw, 0, -1) && !GrabClocksReady(3 * secondRaw - 1, 0, -1) &&
             !GrabClocksReady(20 * secondRaw, 0, 11 * secondRaw + 1), "clock gate checked before any interop");
-        Check(ArenaRadiusRaw == 30 * secondRaw && ArenaRadiusRaw > (long)(28.1 * secondRaw),
-            "arena radius covers every keeper position observed on this floor (28.1 m; 15 m and 22 m refused every relay)");
+        Check(ArenaRadiusRaw == 22 * secondRaw,
+            "arena radius covers the playable BossC circle while rejecting out-of-bounds relay points");
         Check(ReleaseWindowMinRaw == 157286 && ReleaseWindowMaxRaw == 183501 &&
             ReleaseWindowMaxRaw + SectionStart < 211833, "relay blink reaches section 5 before the ~3.23 s victim lock ends");
         Check(!Grab(y: secondRaw + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");
@@ -63,16 +64,10 @@ internal static class FourthKeepersPolicyTests
             !ShouldEnablePairFightState(2, 2) && !ShouldEnablePairFightState(-1, 2),
             "only an actual phase 1 -> 2 wake re-enables pair fight state");
 
-        const long otherArenaSpawner = -1572110364L;
-        const long outsideSpawner = 123L;
-        Check(SlotFor(SwordShield1SpawnerGuid) == FourthKeeperSlot.SwordShield1, "first sword-shield spawner slot");
-        Check(SlotFor(SwordShield2SpawnerGuid) == FourthKeeperSlot.SwordShield2, "second sword-shield spawner slot");
-        Check(SlotFor(GreatSwordSpawnerGuid) == FourthKeeperSlot.GreatSword, "greatsword spawner slot");
-        Check(SlotFor(otherArenaSpawner) == FourthKeeperSlot.None, "arena non-slot spawner");
-        var spawners = ArenaSpawnerGuids;
-        Check(spawners.Length == 11 && spawners.Distinct().Count() == 11, "eleven distinct arena spawners");
-        Check(spawners.Contains(SwordShield1SpawnerGuid) && spawners.Contains(SwordShield2SpawnerGuid) &&
-              spawners.Contains(GreatSwordSpawnerGuid), "all three slot spawners are in the arena");
+        Check(BossFloorGuid == FourthTrialPolicy.BossFloorGuid && BossRoomFloorType == 4 && BossRoomNuggetGuid == 1895530167724632230L,
+            "BossC floor, type, and darakBossFight nugget");
+        Check(BossRoomSpawnerNpcGuid == 92273670L && BossBattleStatePending == 2,
+            "BossC Darak spawner GUID and BossBattleState.Pending value");
 
         Check(ProfileKeyFor(FourthKeeperSlot.SwordShield1) == "keeper_sword_shield_left" && AgentIndexFor(FourthKeeperSlot.SwordShield1) == 0,
             "first sword-shield profile and agent index");
@@ -81,11 +76,13 @@ internal static class FourthKeepersPolicyTests
         Check(ProfileKeyFor(FourthKeeperSlot.GreatSword) == "keeper_greatsword" && AgentIndexFor(FourthKeeperSlot.GreatSword) == 2,
             "greatsword profile and agent index");
         Check(ProfileKeyFor(FourthKeeperSlot.None) == null && AgentIndexFor(FourthKeeperSlot.None) == -1, "no profile or agent index for a non-slot");
-        Check(EntryNuggetGuids.SequenceEqual(new[] { ArenaNuggetGuid, ArenaLightsNuggetGuid, ArenaEnvironmentNuggetGuid }),
-            "arena combat nugget precedes lights and environment");
-        Check(ArenaCenterXRaw == (long)Math.Round(-1815.5 * 65536), "arena centre raw X");
-        Check(ArenaCenterYRaw == (long)Math.Round(55.03 * 65536), "arena centre raw Y");
-        Check(ArenaCenterZRaw == (long)Math.Round(-2103.5 * 65536), "arena centre raw Z");
+        Check(EntryNuggetGuids.SequenceEqual(new[] { BossRoomNuggetGuid }),
+            "BossC Keepers floor uses only darakBossFight nugget");
+        Check(ArenaCenterXRaw == (long)Math.Round(-3616.5 * 65536), "boss room centre raw X");
+        Check(ArenaCenterYRaw == (long)Math.Round(55.33 * 65536), "boss room centre raw Y");
+        Check(ArenaCenterZRaw == (long)Math.Round(-1522.0 * 65536), "boss room centre raw Z");
+        Check(SwordShield1XRaw == ArenaCenterXRaw && SwordShield1ZRaw == (long)Math.Round(-1525.0 * 65536), "ss1 formation offset");
+        Check(SwordShield2XRaw == (long)Math.Round(-3622.5 * 65536) && GreatSwordXRaw == (long)Math.Round(-3610.5 * 65536), "ss2 and gs flank offsets");
 
         Check(!UseKeepersRoute(false, true, true), "not installed: classic route");
         Check(!UseKeepersRoute(true, false, true), "online: classic route");
@@ -94,12 +91,16 @@ internal static class FourthKeepersPolicyTests
         Check(UseKeepersRoute(true, true, true), "installed offline with restored enemies: Keepers route");
 
         const long fourth = FourthTrialPolicy.PrivatePlaylistGuid;
-        Check(DecideSpawn(false, fourth, SwordShield1SpawnerGuid, true) == FourthKeeperSpawnDecision.Pass, "route off: pass");
-        Check(DecideSpawn(true, ThirdTrialPolicy.PlaylistGuid, SwordShield1SpawnerGuid, true) == FourthKeeperSpawnDecision.Pass, "other playlist: pass");
-        Check(DecideSpawn(true, fourth, outsideSpawner, true) == FourthKeeperSpawnDecision.Pass, "outside arena: pass");
-        Check(DecideSpawn(true, fourth, otherArenaSpawner, false) == FourthKeeperSpawnDecision.Block, "arena non-slot: block");
-        Check(DecideSpawn(true, fourth, SwordShield1SpawnerGuid, true) == FourthKeeperSpawnDecision.Replace, "slot ready: replace");
-        Check(DecideSpawn(true, fourth, SwordShield1SpawnerGuid, false) == FourthKeeperSpawnDecision.Pass, "slot not ready: pass");
+        const long otherSpawner = 123L;
+        Check(DecideBossRoomSpawn(false, fourth, BossRoomSpawnerNpcGuid, true) == FourthKeeperSpawnDecision.Pass, "route off: pass");
+        Check(DecideBossRoomSpawn(true, ThirdTrialPolicy.PlaylistGuid, BossRoomSpawnerNpcGuid, true) == FourthKeeperSpawnDecision.Pass, "other playlist: pass");
+        Check(DecideBossRoomSpawn(true, fourth, otherSpawner, true) == FourthKeeperSpawnDecision.Pass, "other spawner: pass");
+        Check(DecideBossRoomSpawn(true, fourth, BossRoomSpawnerNpcGuid, true) == FourthKeeperSpawnDecision.Replace, "boss room spawner ready: replace");
+        Check(DecideBossRoomSpawn(true, fourth, BossRoomSpawnerNpcGuid, false) == FourthKeeperSpawnDecision.Pass, "boss room spawner not ready: pass");
+        Check(ShouldFormCouncilInBossRoom(true, BossBattleStatePending), "Pending state forms council");
+        Check(!ShouldFormCouncilInBossRoom(true, 3) && !ShouldFormCouncilInBossRoom(false, BossBattleStatePending), "non-Pending or missing director waits");
+        Check(ShouldSuppressBossHud(true, fourth, BossRoomZoneGuid), "BossC keepers suppresses single-boss HUD");
+        Check(!ShouldSuppressBossHud(true, fourth, 0) && !ShouldSuppressBossHud(false, fourth, BossRoomZoneGuid), "HUD suppression scoped to keepers BossC zone");
 
         foreach (int phase in new[] { 0, 1, 2, 3 })
             Check(DecideGuard(phase, true, true, true, healthWithoutController: true) == FourthKeepersGuardAction.DestroyCoordinator,

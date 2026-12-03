@@ -423,12 +423,7 @@ static class Program
             Add(new NuggetData(),FourthTrialPolicy.ExecutionerNuggetGuid);
             Add(new WorldSpawnPointData(),FourthTrialPolicy.SpawnPointGuid);
             if(keepersAssets)
-            {
-                Add(new InfiniteDungeonFloorData(),FourthKeepersPolicy.ArenaFloorGuid);
-                Add(new NuggetData(),FourthKeepersPolicy.ArenaNuggetGuid);
-                Add(new NuggetData(),FourthKeepersPolicy.ArenaLightsNuggetGuid);
-                Add(new NuggetData(),FourthKeepersPolicy.ArenaEnvironmentNuggetGuid);
-            }
+                Add(new NuggetData(),FourthKeepersPolicy.BossRoomNuggetGuid);
             Frame.Context.ResourceManager.Assets.Add(FourthTrialPolicy.TemplatePlaylistGuid,Original);
         }
         public void Init()=>typeof(FourthTrialRuntime).GetMethod("AfterInit",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{Frame});
@@ -492,10 +487,10 @@ static class Program
             Check(playlist!=null&&playlist.Entries.Count==3&&playlist.Path==FourthKeepersPolicy.Path,
                 "fourth: true probe builds the three-entry Keepers playlist");
             var arena=playlist.Entries[0];
-            Check(!arena.RandomizedFromType&&(int)arena.FloorType==2&&arena.SpecificFloor.Id.Value==FourthKeepersPolicy.ArenaFloorGuid&&
+            Check(!arena.RandomizedFromType&&(int)arena.FloorType==FourthKeepersPolicy.BossRoomFloorType&&arena.SpecificFloor.Id.Value==FourthKeepersPolicy.BossFloorGuid&&
                   Enumerable.Range(0,arena.Nuggets.Length).Select(i=>arena.Nuggets[i].Id.Value).SequenceEqual(new[]
-                  {FourthKeepersPolicy.ArenaNuggetGuid,FourthKeepersPolicy.ArenaLightsNuggetGuid,FourthKeepersPolicy.ArenaEnvironmentNuggetGuid}),
-                "fourth: Keepers arena has the fixed floor and three ordered nuggets");
+                  {FourthKeepersPolicy.BossRoomNuggetGuid}),
+                "fourth: Keepers boss room has the fixed BossC floor and single Darak boss nugget");
             Check(FourthTrialRuntime.Evaluate(keepers.Frame).State==TrialFrameReadiness.Ready,
                 "fourth: Keepers playlist reads Ready");
 
