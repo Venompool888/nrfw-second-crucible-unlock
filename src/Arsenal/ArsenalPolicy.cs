@@ -25,6 +25,10 @@ namespace Arsenal
         internal const double MenuHookDelaySeconds = 0.0;
         internal const int ShelfSettleFrames = 90;
 
+        /// <summary>Converts an authored 60 FPS frame index to Quantum deterministic FP raw value.</summary>
+        internal static long FrameToRawFP(int frame, int frameRate = ArsenalCatalog.ActionFrameRate) =>
+            (long)frame * 65536L / frameRate;
+
         private static readonly Dictionary<long, ShieldRuneSpec> ShieldRunesByGuid =
             ArsenalCatalog.ShieldRunes.ToDictionary(r => r.ItemGuid);
 
@@ -164,6 +168,7 @@ namespace Arsenal
         private const string Q = "Il2CppQuantum.";
         internal static readonly HookContract[] Hooks =
         {
+            new(Q + "SystemSetup", "CreateSystems", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.SystemBase>", new[] { Q + "RuntimeConfig", Q + "SimulationConfig" }),
             new(Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }),
             new(Q + "EndOfFrameSystem", "Update", "Void", new[] { Q + "Frame" }),
             new(Q + "RunesAPI+Weapon", "IsRuneCompatible", "System.Boolean", new[] { Q + "Frame", Q + "EntityRef", Q + "RuneData" }),
