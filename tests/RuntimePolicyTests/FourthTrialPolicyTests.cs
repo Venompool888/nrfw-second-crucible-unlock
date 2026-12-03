@@ -21,8 +21,8 @@ internal static class FourthTrialPolicyTests
             TrialRepairPolicy.ShouldSetFloor(true, true, FourthTrialPolicy.PrivatePlaylistGuid, 2, 2))
             throw new Exception("TrialRepairPolicy fourth trial floor check mismatch.");
 
-        if (!BossTraceDropPolicy.ShouldOverride(true, FourthTrialPolicy.PrivatePlaylistGuid, 0, true) ||
-            BossTraceDropPolicy.ShouldOverride(true, FourthTrialPolicy.PrivatePlaylistGuid, 0, false))
+        if (!BossTraceDropPolicy.ShouldOverride(true, FourthTrialPolicy.PrivatePlaylistGuid, 0, true, offline: true) ||
+            BossTraceDropPolicy.ShouldOverride(true, FourthTrialPolicy.PrivatePlaylistGuid, 0, false, offline: true))
             throw new Exception("BossTraceDropPolicy fourth trial check mismatch.");
 
         if (!EchoCapPolicy.ShouldRaise(true, FourthTrialPolicy.PrivatePlaylistGuid, EchoCapPolicy.NativeDefault) ||

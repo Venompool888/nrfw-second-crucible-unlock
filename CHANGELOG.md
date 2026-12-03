@@ -1,5 +1,13 @@
 # Version history
 
+## Crucible Unlock 0.11.8 — 2026-12-03
+
+- T-107: Online worlds no longer let local settings or the local wall clock change the deterministic simulation. The boss trace drop amount (`boss_trace_drop_amount`) is applied offline only; online games keep the native amount (`[boss-traces] ONLINE_SKIP`). The reinforced bowgun LB special-combo override only applies offline and only to the locally bound hero; online games keep the native combo list (`[bowgun-lb] ONLINE_SKIP`), so the LB special shot behaves as in the unmodded game online. Offline behaviour is unchanged. Not play-tested yet.
+
+## Necromancy 0.27.1 — 2026-12-03
+
+- T-065: Teleport landings are checked for solid ground even when the native target is level with the owner; a landing that hangs over a ledge is re-picked (both sides at the same distance, in front of the owner, half distance, then the owner's feet; logs `ledge-reposition` / `owner-floor`). A minion standing on a real floor at least 8 m below its owner and within 20 m horizontally is pulled back to the owner's floor (`minion SINK deep-rescue`). Offline games only, like the T-035/T-037 landing writes. Skipped while a T-076 ground rise is pending or running. Not play-tested yet.
+
 ## Crucible Unlock 0.11.7 — 2026-12-02
 
 - T-041: Fixes the Third Crucible floor-1 Dual-Dagger Inquisitor (`inquisitor_double_daggers`) 0-damage bug and action-level parry/blocked reaction view misses (PR #156). Preflights and idempotently repairs all 12 exclusive `inquisitorDoubleDaggersData` actions (`EnemyRestorationActionRepair` + `EnemyRestorationActionRepairPolicy`, verified 0 vanilla/player users in public QDB 22928553): resets `DamageCompoundingPercentageModifier` from `-100%` (`-65536`) to `0` and `DamageSchool` from `None` to `Physical (9)`, and updates `ParriedHitReaction` / `RecoilReaction` to canonical 13-track sword reactions with strict readback checks.

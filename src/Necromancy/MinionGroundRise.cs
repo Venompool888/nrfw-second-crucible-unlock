@@ -147,15 +147,25 @@ namespace Necromancy
                     Write("rise SKIP entity=" + entity.Raw + " action=" + BossId(actionGuid) + " reason=boss-entrance");
                 return;
             }
-            if (_risePauseAi && !ActiveSimRises.ContainsKey(entity.Raw))
+            if (!ActiveSimRises.ContainsKey(entity.Raw))
                 PendingSimRises.Enqueue((entity.Raw, actionGuid));
             var spawnPos = new Vector3(pos.X.RawValue / 65536f, pos.Y.RawValue / 65536f, pos.Z.RawValue / 65536f);
             PendingVisualRises.TryAdd(entity.Raw, new PendingVisualRise(actionGuid, spawnPos, Environment.TickCount64));
         }
 
+        private static bool IsMinionGroundRising(ulong entity)
+        {
+            if (ActiveSimRises.ContainsKey(entity)) return true;
+            // The raised-minion update can run before the end-of-frame tick consumes a spawn.
+            if (!PendingSimRises.IsEmpty)
+                foreach (var pending in PendingSimRises)
+                    if (pending.Entity == entity) return true;
+            return false;
+        }
+
         private static unsafe void TickMinionGroundRiseSim(Frame f)
         {
-            if (!_enabled || !_riseEnabled || !_risePauseAi || f == null) return;
+            if (!_enabled || !_riseEnabled || f == null) return;
             try
             {
                 long now = f.TimeSinceStart.RawValue;
@@ -176,7 +186,7 @@ namespace Necromancy
                     var enabled = new QBoolean { Value = 1 };
                     bool immune = false, paused = false;
                     string aiPath = "off";
-                    if (!_riseImmunityFailed)
+                    if (_risePauseAi && !_riseImmunityFailed)
                     {
                         try
                         {
@@ -197,7 +207,7 @@ namespace Necromancy
                             Write("rise invincible UNAVAILABLE " + e.GetType().Name + ": " + e.Message);
                         }
                     }
-                    if (!_riseAiPauseFailed)
+                    if (_risePauseAi && !_riseAiPauseFailed)
                     {
                         try
                         {

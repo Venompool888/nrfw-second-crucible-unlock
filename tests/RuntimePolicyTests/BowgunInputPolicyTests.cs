@@ -23,6 +23,12 @@ internal static class BowgunInputPolicyTests
             "clear conflicting rune selection bits, preserve parry/equipment/movement flags");
         Check(BowgunInputPolicy.ShotModifiers(0) == 2048, "one default offhand action");
         Check(BowgunInputPolicy.ShotModifiers(2048) == 2048, "repeated input polling is idempotent");
+        const ulong local = 7, other = 8;
+        Check(BowgunInputPolicy.CanUseRoutedWindow(true, local, local), "offline local hero can use the routed window");
+        Check(!BowgunInputPolicy.CanUseRoutedWindow(true, other, local), "offline other hero keeps native combo");
+        Check(!BowgunInputPolicy.CanUseRoutedWindow(false, local, local), "online local hero keeps native combo");
+        Check(!BowgunInputPolicy.CanUseRoutedWindow(false, other, local), "online other hero keeps native combo");
+        Check(!BowgunInputPolicy.CanUseRoutedWindow(true, 0, 0), "missing hero binding keeps native combo");
         const long bowgunWeapon = BowgunInputPolicy.WeaponGuid;
         Check(BowgunInputPolicy.ShouldProvideSpecialCombo(bowgunWeapon, 0, true), "bowgun offhand special slot 0 is supplied during a routed shot");
         Check(BowgunInputPolicy.ShouldProvideSpecialCombo(bowgunWeapon, BowgunInputPolicy.MaxSpecialSlot, true),
@@ -38,6 +44,6 @@ internal static class BowgunInputPolicyTests
         Check(!BowgunInputPolicy.ShouldWriteWeaponClass(30, 30), "an already applied class is not rewritten");
         Check(!BowgunInputPolicy.ShouldWriteWeaponClass(30, 21), "an unexpected class value is left untouched");
         Check(!BowgunInputPolicy.ShouldWriteWeaponClass(0, 0), "class writing can be disabled");
-        Console.WriteLine("PASS: 20 bowgun input policy checks; no game assemblies loaded.");
+        Console.WriteLine("PASS: 25 bowgun input policy checks; no game assemblies loaded.");
     }
 }
