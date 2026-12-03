@@ -95,7 +95,11 @@ function Get-NrfwPlaytestDetails([string[]]$LogLines, [IO.FileInfo]$File) {
 
 function Invoke-NrfwPlaytestTicketCheck([string]$Log, [string]$Line) {
     $parameters = @{ Log = $Log; Offline = $true }
-    if ($Line -eq 'excavation') { $parameters.Ref = 'excavation' }
+    if ($Line -eq 'excavation') {
+        $repo = Split-Path -Parent $PSScriptRoot
+        $local = Invoke-NrfwGitLines $repo @('rev-parse', '--verify', '--quiet', 'refs/heads/excavation^{commit}') -Optional
+        $parameters.Ref = if ($local) { 'excavation' } else { 'origin/excavation' }
+    }
     try { (& (Join-Path $PSScriptRoot 'playtest-ticket-check.ps1') @parameters) -join [Environment]::NewLine }
     catch { $_ | Out-String }
 }
@@ -128,7 +132,8 @@ function Add-NrfwPlaytestSessions($Lines, $Seen, [string]$SeenPath, $Recorded, [
             if ($unity.stats -and ([datetimeoffset]$unity.stats.lastUtc).UtcDateTime -gt $endUtc) {
                 $endUtc = ([datetimeoffset]$unity.stats.lastUtc).UtcDateTime
             }
-            $exit = Get-NrfwExitEvidence $gameRoot $endUtc $unity.stats ([bool]($logLines -match '\[session\] application quit\b'))
+            $exit = Get-NrfwExitEvidence $gameRoot $endUtc $unity.stats ([bool]($logLines -match '\[session\] application quit\b')) `
+                -MelonLines $logLines -SessionStart $candidate.startUtc
             $record = @{
                 id = $id; key = $key; line = $line; gameRoot = $gameRoot; logPath = $run.path
                 startUtc = $startUtc; endUtc = $endUtc.ToString('o'); unity = $unity; exit = $exit
@@ -137,7 +142,7 @@ function Add-NrfwPlaytestSessions($Lines, $Seen, [string]$SeenPath, $Recorded, [
                     installedUtc = $installedUtc.ToString('o'); tickets = @($current.tickets | Where-Object { $_ })
                     dlls = @(foreach ($dll in $current.dlls) { @{ name = $dll.name; version = $dll.version; commit = $dll.commit } })
                 }
-                plugins = $run.plugins; banners = $banners; gameplay = $run.gameplay
+                plugins = $run.plugins; banners = $banners; gameplay = $run.gameplay; worldEvidence = $run.worldEvidence
                 errors = $details.errors; excavationMode = $details.excavationMode
                 playtestTicketCheck = Invoke-NrfwPlaytestTicketCheck $run.path $line
             }
@@ -188,7 +193,7 @@ try {
     } else {
         "New queued sessions: $($new.Count)"
         foreach ($record in $new) {
-            "$($record.id) $($record.line) $($record.startUtc) gameplay=$($record.gameplay) melonErrors=$($record.errors.count) unityErrors=$($record.unity.stats.errorCount ?? 'n/a') exit=$($record.exit.type) ($([IO.Path]::GetFileName($record.logPath)))"
+            "$($record.id) $($record.line) $($record.startUtc) activity=$($record.gameplay) world=$(Format-NrfwWorldEvidence $record.worldEvidence) melonErrors=$($record.errors.count) unityErrors=$($record.unity.stats.errorCount ?? 'n/a') exit=$($record.exit.type) ($([IO.Path]::GetFileName($record.logPath)))"
         }
     }
 } finally { $lock.Dispose() }

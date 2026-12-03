@@ -4,7 +4,6 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 // PEReader and metadata decoding only. No Assembly.Load, dependency resolution,
@@ -189,10 +188,7 @@ if (earlyRequired)
 }
 Require(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name?.StartsWith("Il2Cpp", StringComparison.OrdinalIgnoreCase) == true ||
     a.GetName().Name?.StartsWith("Unity", StringComparison.OrdinalIgnoreCase) == true), "An Il2Cpp/Unity assembly is loaded into the audit process.");
-string hash;
-using (var hashFile = File.OpenRead(inputPath))
-using (var sha = SHA256.Create()) hash = Convert.ToHexString(sha.ComputeHash(hashFile)).ToLowerInvariant();
-var report = new { input = inputPath, sha256 = hash, metadata_only = true, target, callback_il_bytes = callbackBytes,
+var report = new { input = inputPath, input_bytes = new FileInfo(inputPath).Length, metadata_only = true, target, callback_il_bytes = callbackBytes,
     callback_locals = callbackLocals, callback_calls_helper = callsHelper, native_enumerator_reference_count = enumeratorReferences,
     il2cpp_array_getenumerator_reference_count = arrayEnumeratorReferences, install_preparemethod_il_offsets = prepareOffsets,
     native_array_reference_count = nativeArrayReferences,

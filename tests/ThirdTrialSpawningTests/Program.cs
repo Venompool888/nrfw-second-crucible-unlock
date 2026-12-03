@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json;
 using CrucibleUnlock;
 using Il2CppQuantum;
@@ -189,7 +188,7 @@ static class Program
         ThirdTrialSpawning.Dispose();
         Frame.FreeAllBuffers();
         string source=args.Length>0?args[0]:"src/CrucibleUnlock/ThirdTrialSpawning.cs";
-        var report=new{source=Path.GetFullPath(source),source_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant(),actual_source_compiled=true,
+        var report=new{source=Path.GetFullPath(source),actual_source_compiled=true,
             managed_fakes_only=true,checks,passed=Failures.Count==0,failures=Failures,
             limitation="Real blittable buffers model native components; fake QListPtr equality throws on null operands like observed wrapper. Does not execute game pointer/equality methods or prove live R8 spawn/argument writeback; no game DLLs."};
         if(args.Length>1)File.WriteAllText(args[1],JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
