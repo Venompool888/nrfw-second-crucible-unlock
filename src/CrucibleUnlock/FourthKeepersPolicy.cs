@@ -114,6 +114,46 @@ namespace CrucibleUnlock
         public const string GreatSwordProfileKey = "keeper_greatsword";
         public const string SwordShieldProfileKey = "keeper_sword_shield_left";
 
+        public static readonly BossRoomEncounterSpec KeepersBossRoomSpec = new BossRoomEncounterSpec
+        {
+            Id = "fourth-trial-keepers-council",
+            SourcePlaylistGuid = FourthTrialPolicy.PrivatePlaylistGuid,
+            DonorSpawnerNpcGuid = BossRoomSpawnerNpcGuid,
+            DonorZoneGuid = BossRoomZoneGuid,
+            WakeMode = BossRoomWakeMode.CoordinatorManaged,
+            HudMode = BossRoomHudMode.SuppressToNoBoss,
+            Members = new[]
+            {
+                new BossRoomMemberPlacement
+                {
+                    ProfileKey = SwordShieldProfileKey,
+                    UseCustomPosition = true,
+                    XRaw = SwordShield1XRaw,
+                    YRaw = FormationYRaw,
+                    ZRaw = SwordShield1ZRaw,
+                    FacingRaw = BossRoomFacingRaw
+                },
+                new BossRoomMemberPlacement
+                {
+                    ProfileKey = SwordShieldProfileKey,
+                    UseCustomPosition = true,
+                    XRaw = SwordShield2XRaw,
+                    YRaw = FormationYRaw,
+                    ZRaw = SwordShield2ZRaw,
+                    FacingRaw = BossRoomFacingRaw
+                },
+                new BossRoomMemberPlacement
+                {
+                    ProfileKey = GreatSwordProfileKey,
+                    UseCustomPosition = true,
+                    XRaw = GreatSwordXRaw,
+                    YRaw = FormationYRaw,
+                    ZRaw = GreatSwordZRaw,
+                    FacingRaw = BossRoomFacingRaw
+                }
+            }
+        };
+
         public static long[] EntryNuggetGuids => new[] { BossRoomNuggetGuid };
 
         public static long[] RequiredActionGuids =>
@@ -153,21 +193,19 @@ namespace CrucibleUnlock
         // Boss-room spawn interception: only replace darakBossFight's NPC spawner (92273670)
         // when running the private fourth-trial Keepers route and restored assets are ready.
         public static FourthKeeperSpawnDecision DecideBossRoomSpawn(bool keepersRoute, long sourcePlaylist,
-            long spawnerNpcGuid, bool keepersReady)
-        {
-            if (!keepersRoute || sourcePlaylist != FourthTrialPolicy.PrivatePlaylistGuid ||
-                spawnerNpcGuid != BossRoomSpawnerNpcGuid || !keepersReady)
-                return FourthKeeperSpawnDecision.Pass;
-            return FourthKeeperSpawnDecision.Replace;
-        }
+            long spawnerNpcGuid, bool keepersReady) =>
+            BossRoomEncounterPolicy.ShouldReplaceStaticTrySpawn(
+                keepersRoute && keepersReady, sourcePlaylist, spawnerNpcGuid, false, KeepersBossRoomSpec)
+                ? FourthKeeperSpawnDecision.Replace
+                : FourthKeeperSpawnDecision.Pass;
 
         // Only form the Keepers coordinator once the player crosses the fog gate and enters BossBattleState.Pending.
         public static bool ShouldFormCouncilInBossRoom(bool battleFound, int battleState) =>
-            battleFound && battleState == BossBattleStatePending;
+            BossRoomEncounterPolicy.ShouldFormCouncilOnPending(battleFound, battleState);
 
         // Suppress Darak's single-boss bottom HUD bar during the Floor 1 Keepers council fight only.
         public static bool ShouldSuppressBossHud(bool keepersRoute, long sourcePlaylist, int zoneGuid) =>
-            keepersRoute && sourcePlaylist == FourthTrialPolicy.PrivatePlaylistGuid && zoneGuid == BossRoomZoneGuid;
+            BossRoomEncounterPolicy.ShouldSuppressBossHud(keepersRoute, sourcePlaylist, zoneGuid, KeepersBossRoomSpec);
 
         // What to do before one native UpdateKeepers call on the mod's coordinator.
         // "Alive" here means: the entity exists, has an AI controller and has health left.

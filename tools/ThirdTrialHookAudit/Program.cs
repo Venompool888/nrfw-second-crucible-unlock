@@ -16,7 +16,9 @@ var hooks=new[] {
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonRoguelitePlaylistRuleDirector","UpdateActiveRun","Void",new[]{Q+"Frame"},"ThirdTrialRuntime","BeforeRuleUpdate",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"DynamicNpcSpawnerData","Spawn",Q+"EntityRef",new[]{Q+"Frame",Q+"EntityRef",Q+"AssetRefNpcData","Il2CppPhoton.Deterministic.FPVector3","Il2CppPhoton.Deterministic.FP",Q+"EnemyDifficulty","System.Int64","System.String"},"ThirdTrialSpawning","BeforeSpawn",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"DynamicNpcSpawnerData","Spawn",Q+"EntityRef",new[]{Q+"Frame",Q+"EntityRef",Q+"AssetRefNpcData","Il2CppPhoton.Deterministic.FPVector3","Il2CppPhoton.Deterministic.FP",Q+"EnemyDifficulty","System.Int64","System.String"},"ThirdTrialSpawning","AfterSpawn",false),
- new Spec("Il2Cppmoon.quantum.forsaken",Q+"NpcSpawnerData","TrySpawnEntityForSpawner","System.Boolean",new[]{Q+"Frame",Q+"EntityRef",Q+"NpcSpawnerData+SpawnFlags",Q+"EntityRef&"},"FourthKeepersRuntime","BeforeTrySpawn",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossEnemySpawnerOverride","OnUpdateEntityInstance","Void",new[]{Q+"Frame","Il2CppPhoton.Deterministic.FP",Q+"EntityRef"},"BossRoomEncounterRuntime","BeforeBossSpawnerUpdate",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"NpcSpawnerData","TrySpawnEntityForSpawner","System.Boolean",new[]{Q+"Frame",Q+"EntityRef",Q+"NpcSpawnerData+SpawnFlags",Q+"EntityRef&"},"BossRoomEncounterRuntime","BeforeStaticTrySpawn",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossBattleDirector","OnEnterPending","Void",new[]{Q+"Frame"},"BossRoomEncounterRuntime","AfterBossEnterPending",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.BossStatsView","UpdateHud","Void",new[]{Q+"Frame","System.Single",Q+"EntityRef"},"FourthKeepersRuntime","AfterBossHud",false),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"AiCoordinatorSystem","UpdateKeepers","Void",new[]{Q+"Frame",Q+"AiCoordinatorComponent*"},"FourthKeepersRuntime","BeforeUpdateKeepers",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"AiCoordinatorSystem","UpdateKeepers","Void",new[]{Q+"Frame",Q+"AiCoordinatorComponent*"},"FourthKeepersRuntime","AfterUpdateKeepers",false),
@@ -290,7 +292,7 @@ var keeperGenericAllowed=new HashSet<string>(StringComparer.Ordinal){
  "System.Runtime.InteropServices.Marshal.OffsetOf<"+Q+"AiControllerComponent>",
  "System.Runtime.InteropServices.Marshal.OffsetOf<"+Q+"AiCoordinatorComponent>"};
 var keeperCalls=plugin.TypeDefinitions
- .Where(t=>provider.GetTypeFromDefinition(plugin,t,0).StartsWith("CrucibleUnlock.FourthKeepersRuntime",StringComparison.Ordinal))
+ .Where(t=>{string tn=provider.GetTypeFromDefinition(plugin,t,0);return tn.StartsWith("CrucibleUnlock.FourthKeepersRuntime",StringComparison.Ordinal)||tn.StartsWith("CrucibleUnlock.BossRoomEncounterRuntime",StringComparison.Ordinal);})
  .SelectMany(t=>plugin.GetTypeDefinition(t).GetMethods())
  .Where(h=>plugin.GetMethodDefinition(h).RelativeVirtualAddress!=0).SelectMany(Calls).Distinct().ToList();
 var keeperGenericReads=keeperCalls
@@ -319,6 +321,10 @@ if(!Calls(PluginMethod("CrucibleUnlock.FourthKeepersRuntime","AfterUpdateKeepers
  throw new Exception("T-089 AfterUpdateKeepers does not re-enable phase-2 keepers fight state on transition.");
 Console.WriteLine("PASS: T-089 Keepers fight-state wake-up uses BossBattleDirector.SetAvailableForFightStateOnEnemy (single generated definition, non-stub) and runs on phase 1 -> 2 in AfterUpdateKeepers.");
 foreach(var bossRoomApi in new[]{
+ Q+"BossEnemySpawnerOverride::get_SpawnAsReadyForCombat()->System.Boolean",
+ Q+"AttachmentAPI+NpcData::GetNpcInstanceData("+Q+"Frame,"+Q+"EntityRef)->"+Q+"NpcInstanceData",
+ Q+"ConditionCollection::ConditionPassed("+Q+"Frame,"+Q+"EntityRef)->System.Boolean",
+ Q+"BossBattleDirector::OnEnterPending("+Q+"Frame)->Void",
  Q+"SpawningAPI::SpawnEntity("+Q+"Frame,"+Q+"EntityRef,"+Q+"AssetRefNpcData,"+Q+"EnemyDifficulty,System.Boolean)->"+Q+"EntityRef",
  Q+"SpawningAPI::SnapPositionToGround("+Q+"Frame,Il2CppPhoton.Deterministic.FPVector3)->Il2CppPhoton.Deterministic.FPVector3",
  Q+"NpcSpawnerData::DestroyAllMinions("+Q+"Frame,"+Q+"EntityRef)->Void",
@@ -327,9 +333,11 @@ foreach(var bossRoomApi in new[]{
  if(!definitions.TryGetValue(bossRoomApi,out int apiDefs)||apiDefs!=1)
   throw new Exception("T-089 Boss Room native API missing or ambiguous in generated assemblies: "+bossRoomApi);
 }
+if(!hooks.Any(h=>h.Type==Q+"BossEnemySpawnerOverride"&&h.Method=="OnUpdateEntityInstance"&&h.CallbackType=="BossRoomEncounterRuntime"&&h.Callback=="BeforeBossSpawnerUpdate"))
+ throw new Exception("BossRoomEncounterRuntime must hook BossEnemySpawnerOverride.OnUpdateEntityInstance.");
 if(keeperCalls.Any(c=>c.StartsWith(Q+"Core.FrameBase.ResolveList<",StringComparison.Ordinal)))
  throw new Exception("T-089 Keepers code calls generic FrameBase.ResolveList<T> instead of non-generic ResolveList(Ptr).");
-Console.WriteLine("PASS: T-089 Keepers Boss Room native APIs verified and no generic ResolveList<T> call exists.");
+Console.WriteLine("PASS: T-089 Keepers & generalized Boss Room native APIs + BossEnemySpawnerOverride hook verified; no generic ResolveList<T> call exists.");
 Console.WriteLine("PASS: generated entry null guard does not call native QListPtr equality.");
 var startupCalls=Calls(PluginMethod("CrucibleUnlock.ModMain","OnLateInitializeMelon"));
 int entryInstall=startupCalls.IndexOf("CrucibleUnlock.ThirdTrialEntry.Install");
@@ -428,7 +436,8 @@ var simulationRoots=new (string Type,string Method)[]{
  ("ThirdTrialEntry","QuestPrefix"),("ThirdTrialEntry","ConditionPrefix"),("ThirdTrialEntry","AfterSelectNextPlaylist"),
  ("FourthTrialEntry","QuestPrefix"),("FourthTrialEntry","ConditionPrefix"),("FourthTrialEntry","AfterSelectNextPlaylist"),
  ("ThirdTrialRuntime","BeforeRuleUpdate"),("ThirdTrialSpawning","BeforeSpawn"),
- ("FourthKeepersRuntime","BeforeTrySpawn"),("FourthKeepersRuntime","BeforeUpdateKeepers"),("FourthKeepersRuntime","AfterUpdateKeepers"),("FourthKeepersRuntime","BeforeRuleUpdate"),
+ ("BossRoomEncounterRuntime","BeforeBossSpawnerUpdate"),("BossRoomEncounterRuntime","BeforeStaticTrySpawn"),("BossRoomEncounterRuntime","AfterBossEnterPending"),
+ ("FourthKeepersRuntime","BeforeUpdateKeepers"),("FourthKeepersRuntime","AfterUpdateKeepers"),("FourthKeepersRuntime","BeforeRuleUpdate"),
  ("ThirdTrialRuntime","IsFrameReady"),("FourthTrialRuntime","IsFrameReady"),
  ("ThirdTrialRuntime","ResolveReadyPlaylist"),("FourthTrialRuntime","ResolveReadyPlaylist"),
  ("ThirdTrialRuntime","TryGetNpc"),("EnemyRestorationRuntime","TryGetNpc")};
@@ -492,7 +501,9 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
  "CrucibleUnlock.ThirdTrialSpawning._reportedProfiles","CrucibleUnlock.ThirdTrialSpawning._reportedResults",
  "CrucibleUnlock.ThirdTrialSpawning._reportedLogError","CrucibleUnlock.ThirdTrialSpawning._reportedBlocks",
  "CrucibleUnlock.ThirdTrialSpawning._componentLayoutVerified",
- "CrucibleUnlock.FourthKeepersRuntime._spawnLogs","CrucibleUnlock.FourthKeepersRuntime._councilLogs",
+ "CrucibleUnlock.BossRoomEncounterRuntime._spawnLogs","CrucibleUnlock.BossRoomEncounterRuntime._errorLogs",
+ "CrucibleUnlock.BossRoomEncounterRuntime._mismatchLogs","CrucibleUnlock.BossRoomEncounterRuntime._mismatchReported",
+ "CrucibleUnlock.FourthKeepersRuntime._councilLogs",
  "CrucibleUnlock.FourthKeepersRuntime._guardLogs","CrucibleUnlock.FourthKeepersRuntime._errorLogs",
  "CrucibleUnlock.FourthKeepersRuntime._diagLogs","CrucibleUnlock.FourthKeepersRuntime._lastDiagTimeRaw",
  "CrucibleUnlock.FourthKeepersRuntime._moveLogs","CrucibleUnlock.FourthKeepersRuntime._grabLogs",
@@ -505,7 +516,7 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
 // online requires removing this exemption first.
 // The phase-two grab clocks and failure limit are likewise reset for each offline game.
 var offlineRouteOnly=new HashSet<string>(StringComparer.Ordinal){"CrucibleUnlock.FourthKeepersRuntime._faults",
- "CrucibleUnlock.FourthKeepersRuntime._bossSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
+ "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
 bool IsLogSink(string field)=>field.StartsWith("CrucibleUnlock.TrialRepairLog.",StringComparison.Ordinal);
 var decisionAccess=StaticAccess(simulationVisited);
 var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!offlineRouteOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
