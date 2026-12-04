@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon;
 using Il2CppMoon.Forsaken.Effects;
 using UnityEngine;
 using UnityObject = UnityEngine.Object;
@@ -58,6 +59,7 @@ namespace NRFWWeapons
             internal MeshRenderer[] LinkRenderers = Array.Empty<MeshRenderer>();
             internal MeshRenderer FarHandleRenderer;
             internal Mesh FarHandleMesh;
+            internal float FarHandleLength;
             internal MaterialPropertyBlock SharedMpb;
             internal bool HadPropertyBlock;
             internal Transform[] LinkTransforms = Array.Empty<Transform>();
@@ -109,6 +111,7 @@ namespace NRFWWeapons
                 LinkRenderers = Array.Empty<MeshRenderer>();
                 FarHandleRenderer = null;
                 FarHandleMesh = null;
+                FarHandleLength = 0f;
                 SharedMpb = null;
                 HadPropertyBlock = false;
                 LinkTransforms = Array.Empty<Transform>();
@@ -430,6 +433,11 @@ namespace NRFWWeapons
                     var solver = new NunchakuChainSolver(meshSet.Spec);
                     solver.Reset(rigPos, rigRot, worldScale);
 
+                    float farLen = meshSet.Spec.SegmentLengths != null &&
+                                   meshSet.Spec.SegmentLengths.Length > linkTransforms.Length
+                        ? meshSet.Spec.SegmentLengths[linkTransforms.Length]
+                        : 0.48f;
+
                     var softRig = new NunchakuSoftChainRig
                     {
                         ChainRoot = rootTf,
@@ -440,6 +448,7 @@ namespace NRFWWeapons
                         LinkRenderers = linkRenderers,
                         FarHandleRenderer = farRenderer,
                         FarHandleMesh = meshSet.FarHandleMesh,
+                        FarHandleLength = farLen,
                         LinkTransforms = linkTransforms,
                         FarHandleTransform = farTf,
                         Solver = solver,
@@ -553,8 +562,39 @@ namespace NRFWWeapons
                 if (!melee.IsBlunt) melee.IsBlunt = true;
                 SyncSoftChainPropertyBlock(rig);
 
+                var farTf = rig.FarHandleTransform;
+                if (farTf == null) return;
+
+                float centerY = WeaponsPolicy.ComputeNunchakuEnchantmentLocalCenterY(rig.FarHandleLength);
+                var localCenter = new Vector3(0f, centerY, 0f);
+
+                var erf = __instance.ElementsRootFollow;
+                if (erf != null)
+                {
+                    var targets = erf.m_targets;
+                    if (targets == null || targets.Count != 1 || targets[0] == null || targets[0].Pointer != farTf.Pointer)
+                    {
+                        erf.ClearTargets();
+                        erf.AddTarget(farTf);
+                    }
+                    erf.OffsetSpace = OffsetSpace.Local;
+                    erf.PositionOffset = localCenter;
+                    erf.RotationOffset = Vector3.zero;
+                }
+
+                var elementsRoot = __instance.ElementsRoot;
+                if (elementsRoot != null)
+                {
+                    Vector3 ls = elementsRoot.localScale;
+                    float targetY = WeaponsPolicy.ComputeNunchakuEnchantmentScaleY(rig.FarHandleLength, __instance.ElementsRootVerticalSizeOffset);
+                    if (MathF.Abs(ls.y - targetY) > 1e-3f)
+                        elementsRoot.localScale = new Vector3(ls.x, targetY, ls.z);
+                    elementsRoot.position = farTf.TransformPoint(localCenter);
+                    elementsRoot.rotation = farTf.rotation;
+                }
+
                 var elements = __instance.Elements;
-                if (elements == null || rig.FarHandleTransform == null) return;
+                if (elements == null) return;
 
                 int enchantCount = melee.m_enchantmentEffects?.Count ?? 0;
                 if (rig.LastEnchantCount != enchantCount)
@@ -566,7 +606,23 @@ namespace NRFWWeapons
                 for (int i = 0; i < elements.Length; ++i)
                 {
                     var elem = elements[i];
-                    if (elem == null || !elem.IsMeshParticles) continue;
+                    if (elem == null) continue;
+
+                    var followRoot = elem.FollowWeaponRoot;
+                    if (followRoot != null)
+                    {
+                        var fTargets = followRoot.m_targets;
+                        if (fTargets == null || fTargets.Count != 1 || fTargets[0] == null || fTargets[0].Pointer != farTf.Pointer)
+                        {
+                            followRoot.ClearTargets();
+                            followRoot.AddTarget(farTf);
+                        }
+                        followRoot.OffsetSpace = OffsetSpace.Local;
+                        followRoot.PositionOffset = Vector3.zero;
+                        followRoot.RotationOffset = Vector3.zero;
+                    }
+
+                    if (!elem.IsMeshParticles) continue;
                     var ps = elem.Particles;
                     if (ps == null) continue;
 
@@ -577,8 +633,9 @@ namespace NRFWWeapons
                     }
 
                     var psTf = ps.transform;
-                    psTf.position = rig.FarHandleTransform.position;
-                    psTf.rotation = rig.FarHandleTransform.rotation;
+                    psTf.position = farTf.position;
+                    psTf.rotation = farTf.rotation;
+                    psTf.localScale = farTf.lossyScale;
                 }
             }
             catch (Exception e)
@@ -609,8 +666,17 @@ namespace NRFWWeapons
                 {
                     Vector3 farStartLocal = hand.Root.InverseTransformPoint(ToUnityVec3(hand.SoftChain.Solver.FarHandleWorldPos));
                     Vector3 farTipLocal = hand.Root.InverseTransformPoint(ToUnityVec3(hand.SoftChain.Solver.FarHandleTipWorldPos));
-                    if (hand.TrailStart != null) hand.TrailStart.localPosition = farStartLocal;
-                    if (hand.TrailEnd != null) hand.TrailEnd.localPosition = farTipLocal;
+                    Quaternion farRot = hand.SoftChain.FarHandleTransform.rotation;
+                    if (hand.TrailStart != null)
+                    {
+                        hand.TrailStart.localPosition = farStartLocal;
+                        hand.TrailStart.rotation = farRot;
+                    }
+                    if (hand.TrailEnd != null)
+                    {
+                        hand.TrailEnd.localPosition = farTipLocal;
+                        hand.TrailEnd.rotation = farRot;
+                    }
                     if (hand.HeatTrailEnd != null) hand.HeatTrailEnd.localPosition = farTipLocal;
                 }
             }

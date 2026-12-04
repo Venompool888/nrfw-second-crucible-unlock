@@ -274,7 +274,8 @@ namespace NRFWWeapons
 
             if (reg.Spec.Family == WeaponFamily.Nunchaku)
             {
-                var nunchakuFilter = FindArmamentViewFilter(templateArmView.Parent, WeaponsPolicy.NunchucksArmamentFilterGuid);
+                var nunchakuFilter = FindArmamentViewFilterFromWorldLut(WeaponsPolicy.NunchucksArmamentFilterGuid)
+                    ?? FindArmamentViewFilter(templateArmView.Parent, WeaponsPolicy.NunchucksArmamentFilterGuid);
                 if (nunchakuFilter != null)
                 {
                     mappedView = new RuntimeArmamentView
@@ -296,6 +297,23 @@ namespace NRFWWeapons
 
             reg.ArmamentViewMapped = true;
             Write("weapon " + reg.Spec.Key + " ARMAMENT-VIEW mapped" + (nativeFilterBound ? " (native nunchucks filter)" : ""));
+        }
+
+        private static RuntimeArmamentViewFilter FindArmamentViewFilterFromWorldLut(long targetFilterGuid)
+        {
+            if (_viewContext == null) return null;
+            if (!_viewContext.TryFindWrapperImpl(MakeGuid(WeaponsPolicy.OfficialWorldLutGuid), out var wrapper, true) || wrapper == null)
+                return null;
+            var lut = wrapper.TryCast<WorldLUTAsset>();
+            var filters = lut?.ArmamentViewsFilters;
+            if (filters == null) return null;
+            for (int i = 0; i < filters.Length; ++i)
+            {
+                var f = filters[i];
+                if (f != null && f.Data.Id.Value == targetFilterGuid)
+                    return f;
+            }
+            return null;
         }
 
         private static RuntimeArmamentViewFilter FindArmamentViewFilter(RuntimeArmamentViewFilter startFilter, long targetFilterGuid)
@@ -625,6 +643,23 @@ namespace NRFWWeapons
             if (surfStart != null) surfStart.localPosition = new Vector3(0f, 0.25f, 0f);
 
             NunchakuSoftChainRig softChain = TryAttachSoftChainRig(rig, rigName);
+            if (softChain != null && softChain.IsAlive)
+            {
+                Vector3 farStartLocal = root.InverseTransformPoint(ToUnityVec3(softChain.Solver.FarHandleWorldPos));
+                Vector3 farTipLocal = root.InverseTransformPoint(ToUnityVec3(softChain.Solver.FarHandleTipWorldPos));
+                Quaternion farRot = softChain.FarHandleTransform.rotation;
+                if (trailStart != null)
+                {
+                    trailStart.localPosition = farStartLocal;
+                    trailStart.rotation = farRot;
+                }
+                if (trailEnd != null)
+                {
+                    trailEnd.localPosition = farTipLocal;
+                    trailEnd.rotation = farRot;
+                }
+                if (heatTrailEnd != null) heatTrailEnd.localPosition = farTipLocal;
+            }
 
             return new NunchakuHandState
             {

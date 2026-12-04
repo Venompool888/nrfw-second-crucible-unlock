@@ -304,6 +304,17 @@ internal static class Program
             "Riposte config without DoubleDagger(17) is skipped");
         Check(!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(Array.Empty<int>()), "empty finisher list skipped");
         Check(!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(null), "null finisher list skipped");
+        Check(WeaponsPolicy.OfficialWorldLutGuid > 0, "OfficialWorldLutGuid positive");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentLocalCenterY(0.48f) - 0.24f) < 1e-5f,
+            "ComputeNunchakuEnchantmentLocalCenterY halves baton length");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentLocalCenterY(0.05f) - 0.24f) < 1e-5f &&
+              MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentLocalCenterY(float.NaN) - 0.24f) < 1e-5f,
+            "ComputeNunchakuEnchantmentLocalCenterY clamps tiny/NaN baton lengths");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentScaleY(0.48f, 0.20f) - 0.68f) < 1e-5f,
+            "ComputeNunchakuEnchantmentScaleY adds positive vertical offset");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentScaleY(0.48f, -0.45f) - 0.10f) < 1e-5f &&
+              MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentScaleY(float.NaN, float.NaN) - 0.48f) < 1e-5f,
+            "ComputeNunchakuEnchantmentScaleY enforces floor and NaN fallback");
 
         // 13. T-123 soft-chain mesh splitter, vertex colors32 propagation, Verlet chain solver, and lifecycle/circuit breaker
         RunSoftChainTests();

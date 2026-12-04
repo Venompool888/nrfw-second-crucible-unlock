@@ -116,6 +116,7 @@ namespace NRFWWeapons
 
         // Public 22928553 QDB native Nunchaku ArmamentFilter, FinisherWeaponConfig (Riposte) & DropLevel threshold.
         internal const int MinElementalTraitDropLevel = 4; // QDB elemental traits (fire/ice/lightning/plagueDamageOverride) require DropLevel >= 4.
+        internal const long OfficialWorldLutGuid = 8265928748392077239L;
         internal const long NunchucksArmamentFilterGuid = 232652584756839709L;
         internal const long HumanoidRiposteFinisherConfigGuid = 1329251254093988863L;
         internal const long BruiserRiposteFinisherConfigGuid = 2304334566342820840L;
@@ -711,6 +712,19 @@ namespace NRFWWeapons
                 if (c == WeaponClassDoubleDagger) hasDoubleDagger = true;
             }
             return hasDoubleDagger;
+        }
+
+        internal static float ComputeNunchakuEnchantmentLocalCenterY(float farHandleLength)
+        {
+            float safeLen = float.IsFinite(farHandleLength) && farHandleLength > 0.15f ? farHandleLength : 0.48f;
+            return safeLen * 0.5f;
+        }
+
+        internal static float ComputeNunchakuEnchantmentScaleY(float farHandleLength, float verticalSizeOffset)
+        {
+            float safeLen = float.IsFinite(farHandleLength) && farHandleLength > 0.15f ? farHandleLength : 0.48f;
+            float safeOff = float.IsFinite(verticalSizeOffset) ? verticalSizeOffset : 0f;
+            return MathF.Max(0.10f, safeLen + safeOff);
         }
     }
 }

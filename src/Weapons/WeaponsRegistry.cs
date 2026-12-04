@@ -534,6 +534,7 @@ namespace NRFWWeapons
             try
             {
                 int added = 0;
+                int already = 0;
                 foreach (long cfgGuid in WeaponsPolicy.RiposteFinisherConfigGuids)
                 {
                     var cfg = Asset<FinisherWeaponConfig>(f, cfgGuid);
@@ -542,17 +543,23 @@ namespace NRFWWeapons
 
                     var classes = new int[pairs.Length];
                     AssetRefFinisherPairedActionData doubleDaggerAction = default;
+                    bool hasNunchaku = false;
                     for (int i = 0; i < pairs.Length; ++i)
                     {
                         var pair = pairs[i];
                         if (pair == null) continue;
                         classes[i] = (int)pair.Class;
+                        if ((int)pair.Class == WeaponsPolicy.WeaponClassNunchaku)
+                            hasNunchaku = true;
                         if ((int)pair.Class == WeaponsPolicy.WeaponClassDoubleDagger)
                             doubleDaggerAction = pair.PairedAction;
                     }
 
                     if (!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(classes))
+                    {
+                        if (hasNunchaku) ++already;
                         continue;
+                    }
 
                     var grown = new Il2CppReferenceArray<FinisherWeaponConfig.WeaponFinisherPair>(pairs.Length + 1);
                     for (int i = 0; i < pairs.Length; ++i)
@@ -565,7 +572,7 @@ namespace NRFWWeapons
                     cfg.FinisherPairs = grown;
                     ++added;
                 }
-                Write("nunchaku riposte finishers ensured: added=" + added + "/" + WeaponsPolicy.RiposteFinisherConfigGuids.Length);
+                Write("nunchaku riposte finishers ensured: added=" + added + " already=" + already + "/" + WeaponsPolicy.RiposteFinisherConfigGuids.Length);
             }
             catch (Exception e)
             {
