@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWTownEconomy</AssemblyName>
     <RootNamespace>TownEconomy</RootNamespace>
-    <Version>0.1.0-t088.1</Version>
-    <InformationalVersion>0.1.0-t088.1</InformationalVersion>
+    <Version>0.1.1-t088.2</Version>
+    <InformationalVersion>0.1.1-t088.2</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -15,6 +15,7 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/FrameWriteGate.cs" />
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>

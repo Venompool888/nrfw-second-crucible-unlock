@@ -121,6 +121,8 @@ namespace NRFWExotics
                 PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
 
+                Releases.Bind("Exotics", PumpExoticsViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
+                    visit => { foreach (var v in PipeViews.Values) if (v.Pipe.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
                 Write("sim hooks installed (3 targets / 4 patches)");
             }
@@ -137,9 +139,11 @@ namespace NRFWExotics
 
         public override void OnDeinitializeMelon()
         {
+            _enabled = false;
+            RetirePipeViews();
+            Releases.Finish();
             try { _textHarmony?.UnpatchSelf(); } catch { }
             try { _simHarmony?.UnpatchSelf(); } catch { }
-            _enabled = false;
             Flush();
         }
 
@@ -199,9 +203,9 @@ namespace NRFWExotics
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || __0 == null || !__0.IsVerified) return;
                 TickVendorShelves(__0);
             }
             catch (Exception e)
@@ -230,8 +234,8 @@ namespace NRFWExotics
 
         private static bool IsOfflineFrame(Frame f)
         {
-            try { return f?.Game == null || f.Game.IsOffline; }
-            catch { return true; }
+            try { return f?.Game?.IsOffline == true; }
+            catch (Exception e) { ReportError("offline-read", e); return false; }
         }
 
         private static AssetGuid MakeGuid(long value) => new AssetGuid { Value = value };

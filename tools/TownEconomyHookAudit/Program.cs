@@ -136,6 +136,7 @@ CheckProperty(quantum, Q + "EnchantmentData", "ItemType", Q + "EnchantableItemTy
 CheckProperty(quantum, Q + "EnchantmentData", "ModifierDataRef", Q + "AssetRefModifierData", true, true);
 CheckProperty(quantum, Q + "HeroItemData", "CanBeDropped", "System.Boolean", true, true);
 CheckProperty(quantum, Q + "HeroItemData", "ThomasApproved", "System.Boolean", true, true);
+CheckProperty(quantum, Q + "HeroItemData", "DropLevel", "System.Int32", true, true);
 CheckProperty(quantum, Q + "HeroItemData", "BaseItemValue", "System.Int32", true, true);
 CheckProperty(quantum, Q + "HeroItemData", "UniqueItemConfig", Q + "UniqueItemConfig", true, true);
 CheckProperty(quantum, Q + "UniqueItemConfig", "IsUnique", "System.Boolean", true, true);

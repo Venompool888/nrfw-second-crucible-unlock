@@ -72,6 +72,7 @@ namespace Farming
             if (!_enabled || __0 == null || !__2.IsValid) return;
             try
             {
+                if (!Nrfw.FrameWriteGate.Allows(__0)) return;
                 var fg = TryGetCompPtr<FarmableGroundComponent>(__0, __2, ref _farmableGroundIdx, "FarmableGroundComponent");
                 if (fg == null) return;
                 long desired = FarmingPolicy.GrowthMultiplierToFpRaw(_growthMultiplier);
