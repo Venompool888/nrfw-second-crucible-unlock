@@ -141,6 +141,8 @@ namespace NRFWWeapons
                 PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "CleanUp",
                     Type.EmptyTypes, nameof(BeforeWeaponViewCleanUp), typeof(void));
 
+                Releases.Bind("Weapons", PumpWeaponViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
+                    visit => { foreach (var v in WeaponViews.Values) if (v.Weapon.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
                 Write("sim hooks installed (7/7); active weapons=" + _activeSpecs.Length +
                       " [" + string.Join(", ", _activeSpecs.Select(s => s.Key)) + "]");
@@ -158,10 +160,12 @@ namespace NRFWWeapons
 
         public override void OnDeinitializeMelon()
         {
+            _enabled = false;
             try { DisposeAllNunchakuSoftChains(clearMeshCache: true); } catch { }
+            RetireWeaponViews();
+            Releases.Finish();
             try { _textHarmony?.UnpatchSelf(); } catch { }
             try { _simHarmony?.UnpatchSelf(); } catch { }
-            _enabled = false;
             Flush();
         }
 
@@ -242,9 +246,9 @@ namespace NRFWWeapons
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || __0 == null || !__0.IsVerified) return;
                 TickShopAndGrants(__0);
             }
             catch (Exception e)
@@ -297,8 +301,8 @@ namespace NRFWWeapons
 
         private static bool IsOfflineFrame(Frame f)
         {
-            try { return f?.Game != null && f.Game.IsOffline; }
-            catch { return false; }
+            try { return f?.Game?.IsOffline == true; }
+            catch (Exception e) { ReportError("offline-read", e); return false; }
         }
 
         private static string ReadAssemblyMeta(string key)

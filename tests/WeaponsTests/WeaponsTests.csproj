@@ -7,6 +7,9 @@
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Shared/ViewOwnership.cs" />
+    <Compile Include="../../src/Shared/SelectionSlotPolicy.cs" />
+    <Compile Include="../Shared/ResolverRegression.cs" />
     <Compile Include="../../src/Weapons/WeaponsPolicy.cs" Link="WeaponsPolicy.cs" />
     <Compile Include="../../src/Weapons/WeaponsBuildGuard.cs" Link="WeaponsBuildGuard.cs" />
     <Compile Include="../../src/Weapons/NunchakuChainPolicy.cs" Link="NunchakuChainPolicy.cs" />

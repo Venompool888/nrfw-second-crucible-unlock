@@ -43,6 +43,7 @@ internal static class Program
 
     private static int Main()
     {
+        ResolverRegression.Run(Check);
         // 1. Version & BuildGuard constants
         Check(WeaponsPolicy.Version == "0.1.0-t123.3", "version follows 0.1.0-t123.3 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
