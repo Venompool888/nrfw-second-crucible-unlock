@@ -66,7 +66,7 @@ namespace TownEconomy
 
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.0-t074.3";
+        internal const string Version = "0.1.0";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedMetadataSize = 31206504L;

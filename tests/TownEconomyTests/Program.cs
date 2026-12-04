@@ -74,7 +74,7 @@ internal static class Program
     {
         var rings = TownEconomyPolicy.UnreleasedRingSpecs;
         Assert(rings.Single(r => r.Key == "deathDefianceRing").EnchantmentGuids.SequenceEqual(new[] { 1661531910291572730L, 2109608512654201310L }), "death defiance restores rebirth and healing");
-        Assert(TownEconomyPolicy.Version == "0.1.0-t074.3", "ticket version");
+        Assert(TownEconomyPolicy.Version == "0.1.0", "release version");
         Assert(!TownEconomyPolicy.CompleteDeathDefiance(new() { 1661531910291572730L }) &&
             !TownEconomyPolicy.CompleteDeathDefiance(new() { 2109608512654201310L }) &&
             TownEconomyPolicy.CompleteDeathDefiance(new() { 1661531910291572730L, 2109608512654201310L }), "neither half of death-defiance may stock alone");
