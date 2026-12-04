@@ -243,11 +243,87 @@ internal static class Program
             Assert(d1 != d3, "digest changes when config changes");
         });
 
+        Run("persistent invisibility handoff, toggle-off gating and Focus drain arithmetic", () =>
+        {
+            Assert(StealthPolicy.ShouldBeginPersistentInvisibility(true, false), "first invisible tick triggers handoff");
+            Assert(!StealthPolicy.ShouldBeginPersistentInvisibility(false, false), "pending delay tick does not handoff");
+            Assert(!StealthPolicy.ShouldBeginPersistentInvisibility(true, true), "already persistent does not double-handoff");
+
+            Assert(StealthPolicy.ShouldFinishLayerForPersistent(true), "persistent entity frees Action Layer 1");
+            Assert(!StealthPolicy.ShouldFinishLayerForPersistent(false), "non-persistent action runs normally");
+
+            Assert(StealthPolicy.ShouldSkipCleanupForHandoff(true, true), "handoff skips Layer-1 Deactivate cleanup");
+            Assert(!StealthPolicy.ShouldSkipCleanupForHandoff(true, false), "subsequent cleanup is not skipped once handoff flag consumed");
+            Assert(!StealthPolicy.ShouldSkipCleanupForHandoff(false, true), "non-persistent entity runs cleanup");
+
+            long minDur = 16384L; // 0.25s in Q48.16 FP
+            Assert(!StealthPolicy.CanToggleOffPersistent(0L, minDur), "0s < 0.25s blocks immediate toggle-off");
+            Assert(!StealthPolicy.CanToggleOffPersistent(16383L, minDur), "just under 0.25s blocks toggle-off");
+            Assert(StealthPolicy.CanToggleOffPersistent(16384L, minDur), "exact 0.25s allows toggle-off");
+            Assert(StealthPolicy.CanToggleOffPersistent(65536L, minDur), "1.0s allows toggle-off");
+            Assert(StealthPolicy.CanToggleOffPersistent(0L, -100L), "negative minDuration treated as 0");
+
+            // 5.0 Focus/s over ~1/60s (~1092 raw) -> ~5460 raw/tick
+            long fivePerSec = 5L << 16;
+            long dt60Hz = 1092L;
+            Equal((5L * dt60Hz), StealthPolicy.ComputeFocusDrainRaw(fivePerSec, dt60Hz));
+            // Fractional drain (1.5 Focus/s * 0.5s = 0.75 -> 49152 raw)
+            long onePointFive = 98304L;
+            long halfSec = 32768L;
+            Equal(49152L, StealthPolicy.ComputeFocusDrainRaw(onePointFive, halfSec));
+            // Counterexamples for zero/negative
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(0L, dt60Hz));
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(-fivePerSec, dt60Hz));
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(fivePerSec, 0L));
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(fivePerSec, -dt60Hz));
+
+            Assert(StealthPolicy.HasEnoughFocusForDrain(5460L, 5460L, false), "exact focus pays drain");
+            Assert(!StealthPolicy.HasEnoughFocusForDrain(5459L, 5460L, false), "insufficient focus depletes stealth");
+            Assert(StealthPolicy.HasEnoughFocusForDrain(0L, 5460L, true), "infinite focus sustains stealth at 0");
+            Assert(StealthPolicy.HasEnoughFocusForDrain(0L, 0L, false), "zero drain sustains stealth");
+        });
+
+        Run("break-on-damage, break-on-attack flags and visual renderer filtering", () =>
+        {
+            long minDur = 16384L;
+            Assert(StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 1L, 0L, 0L), "taken HP damage breaks");
+            Assert(StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 0L, 1L, 0L), "taken poise damage breaks");
+            Assert(StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 0L, 0L, 1L), "taken stagger breaks");
+            // Counterexamples:
+            Assert(!StealthPolicy.ShouldBreakOnDamage(false, StealthPolicy.DamageResponseTaken, 100L, 0L, 0L), "BreakOnDamage=false ignored");
+            Assert(!StealthPolicy.ShouldBreakOnDamage(true, 3 /*Blocked*/, 100L, 0L, 0L), "blocked hit ignored");
+            Assert(!StealthPolicy.ShouldBreakOnDamage(true, 5 /*Dodged*/, 100L, 0L, 0L), "dodged hit ignored");
+            Assert(!StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 0L, 0L, 0L), "zero-effect hit ignored");
+
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponAttack, minDur, minDur), "light attack breaks");
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponSpecial, 65536L, minDur), "weapon special breaks");
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponChargeAttack, 65536L, minDur), "charge attack breaks");
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingRunAttack, 65536L, minDur), "run attack breaks");
+            // Counterexamples:
+            Assert(!StealthPolicy.ShouldBreakOnAttack(false, StealthPolicy.HeroFlagExecutingWeaponAttack, 65536L, minDur), "BreakOnAttack=false ignored");
+            Assert(!StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponAttack, minDur - 1, minDur), "before minDuration ignored");
+            Assert(!StealthPolicy.ShouldBreakOnAttack(true, 0x02 | 0x80 | 0x4000, 65536L, minDur), "healing/utility/combat flags do not break");
+
+            Assert(StealthPolicy.IsExcludedVisualRendererType(null), "null type excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("ParticleSystemRenderer"), "particles excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("TrailRenderer"), "trails excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("LineRenderer"), "lines excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("VFXRenderer"), "VFX renderer excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("BloodDecalRenderer"), "decals excluded");
+            Assert(!StealthPolicy.IsExcludedVisualRendererType("SkinnedMeshRenderer"), "skinned armor/body kept");
+            Assert(!StealthPolicy.IsExcludedVisualRendererType("MeshRenderer"), "weapon mesh kept");
+
+            Assert(StealthPolicy.ShouldApplyVisualFallback(true, false), "sync ON when sim active and view false");
+            Assert(StealthPolicy.ShouldApplyVisualFallback(false, true), "sync OFF when sim inactive and view true");
+            Assert(!StealthPolicy.ShouldApplyVisualFallback(true, true), "no redundant ON sync");
+            Assert(!StealthPolicy.ShouldApplyVisualFallback(false, false), "no redundant OFF sync");
+        });
+
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0-t046.1", StealthPolicy.Version);
+            Equal("0.1.0-t128.1", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
-            Equal(15, StealthPolicy.Hooks.Length);
+            Equal(20, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();
             Equal(keys.Count, keys.Distinct().Count());
         });
