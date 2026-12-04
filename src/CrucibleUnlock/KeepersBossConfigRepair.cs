@@ -34,6 +34,7 @@ namespace CrucibleUnlock
         private static int _viewErrors;
         private static int _statLogs;
         private static int _hudLogs;
+        private static int _lastLoggedHudCount = -1;
         private static readonly HashSet<ulong> LoggedStatEntities = new HashSet<ulong>();
 
         // View-thread state only (standby animator freeze/restore). Never read by simulation decisions.
@@ -84,6 +85,7 @@ namespace CrucibleUnlock
                 _simErrors = 0;
                 _statLogs = 0;
                 _hudLogs = 0;
+                _lastLoggedHudCount = -1;
                 LoggedStatEntities.Clear();
                 _enabled = true;
                 TrialRepairLog.Write("[keepers-boss] installed scoped Boss stats, IsBoss, finisher immunity, overhead bar suppression and dynamic multi-bar HUD hooks");
@@ -190,24 +192,12 @@ namespace CrucibleUnlock
                 if (guid == ssGuid) { isGreatSword = false; return true; }
             }
 
-            // Fallback match against active council members if asset lookup returned null.
-            if (FourthKeepersRuntime.TryGetActiveCouncil(frame, out var ss1, out var ss2, out var gs))
-            {
-                if (entity.Raw == gs.Raw) { isGreatSword = true; return true; }
-                if (entity.Raw == ss1.Raw || entity.Raw == ss2.Raw) { isGreatSword = false; return true; }
-            }
-
             return false;
         }
 
-        internal static bool HasOtherLivingCouncilMember(Frame frame, EntityRef victim)
-        {
-            if (frame == null || victim.Raw == 0 || !IsKeepersBossEntity(frame, victim)) return false;
-            if (!FourthKeepersRuntime.TryGetActiveCouncil(frame, out var ss1, out var ss2, out var gs)) return false;
-            return (ss1.Raw != victim.Raw && FourthKeepersRuntime.IsCouncilMemberAlive(frame, ss1)) ||
-                   (ss2.Raw != victim.Raw && FourthKeepersRuntime.IsCouncilMemberAlive(frame, ss2)) ||
-                   (gs.Raw != victim.Raw && FourthKeepersRuntime.IsCouncilMemberAlive(frame, gs));
-        }
+        internal static bool HasOtherLivingCouncilMember(Frame frame, EntityRef victim) =>
+            frame != null && victim.Raw != 0 && IsKeepersBossEntity(frame, victim) &&
+            FourthKeepersRuntime.HasOtherLivingCouncilMember(frame, victim);
 
         // ---- Simulation & HUD detours (short NoInlining trampolines + prepared handlers) ----
 
@@ -322,15 +312,21 @@ namespace CrucibleUnlock
                     (int)director.GetBattleState(frame) != FourthKeepersPolicy.BossBattleStatePending)
                     return;
 
-                if (!FourthKeepersRuntime.TryGetActiveCouncil(frame, out var ss1, out var ss2, out var gs))
+                if (!FourthKeepersRuntime.CollectActiveFightingKeepers(frame, out var a0, out var a1, out var a2, out int activeCount))
                     return;
 
-                if (FourthKeepersRuntime.IsCouncilMemberAlive(frame, ss1) && !FourthKeepersRuntime.IsKeeperStandingBy(frame, ss1))
-                    validBosses.Add(ss1);
-                if (FourthKeepersRuntime.IsCouncilMemberAlive(frame, ss2) && !FourthKeepersRuntime.IsKeeperStandingBy(frame, ss2))
-                    validBosses.Add(ss2);
-                if (FourthKeepersRuntime.IsCouncilMemberAlive(frame, gs) && !FourthKeepersRuntime.IsKeeperStandingBy(frame, gs))
-                    validBosses.Add(gs);
+                if (activeCount >= 1) validBosses.Add(a0);
+                if (activeCount >= 2) validBosses.Add(a1);
+                if (activeCount >= 3) validBosses.Add(a2);
+
+                if (frame.IsVerified && activeCount != Volatile.Read(ref _lastLoggedHudCount) &&
+                    Volatile.Read(ref _hudLogs) < MaxLogs && Interlocked.Increment(ref _hudLogs) <= MaxLogs)
+                {
+                    Volatile.Write(ref _lastLoggedHudCount, activeCount);
+                    TrialRepairLog.Write("[keepers-boss] HUD_BOSSES count=" + activeCount +
+                        "; entities=[" + a0.Raw + "," + a1.Raw + "," + a2.Raw + "]" +
+                        "; frame=" + frame.Number);
+                }
             }
             catch (Exception e) { SimError("valid-bosses", e); }
         }
@@ -352,11 +348,14 @@ namespace CrucibleUnlock
 
                 if (strategy.TryCast<MultipleHealthBarsForMultipleBossesStrategy>() == null)
                 {
-                    var multi = view.GetHealthBarStrategy((BossBattleType)FourthKeepersPolicy.BossBattleTypeKeepers)
-                                    ?.TryCast<MultipleHealthBarsForMultipleBossesStrategy>()
-                                ?? new MultipleHealthBarsForMultipleBossesStrategy();
+                    var multi = new MultipleHealthBarsForMultipleBossesStrategy
+                    {
+                        CountAliveOnly = true,
+                        IgnoreDisabled = true
+                    };
                     view.ReleaseViewStrategy();
                     view.m_currentViewStrategy = multi;
+                    Volatile.Write(ref _lastLoggedHudCount, -1);
                     multi.Initialize(view, FourthKeepersPolicy.BossRoomZoneGuid, default);
                     if (Volatile.Read(ref _hudLogs) < MaxLogs && Interlocked.Increment(ref _hudLogs) <= MaxLogs)
                         TrialRepairLog.Write("[keepers-boss] HUD_STRATEGY -> MultipleHealthBarsForMultipleBossesStrategy; zone=" +
@@ -365,30 +364,20 @@ namespace CrucibleUnlock
 
                 var groups = view.ViewElementGroups;
                 if (groups == null || groups.Count == 0) return;
-                if (!FourthKeepersRuntime.TryGetActiveCouncil(frame, out var ss1, out var ss2, out var gs)) return;
-
-                EntityRef a0 = default, a1 = default, a2 = default;
-                int activeCount = 0;
-                void PushActive(EntityRef m)
-                {
-                    if (!FourthKeepersRuntime.IsCouncilMemberAlive(frame, m) || FourthKeepersRuntime.IsKeeperStandingBy(frame, m))
-                        return;
-                    if (activeCount == 0) a0 = m;
-                    else if (activeCount == 1) a1 = m;
-                    else if (activeCount == 2) a2 = m;
-                    activeCount++;
-                }
-                PushActive(ss1);
-                PushActive(ss2);
-                PushActive(gs);
+                if (!FourthKeepersRuntime.CollectActiveFightingKeepers(frame, out var a0, out var a1, out var a2, out int activeCount))
+                    return;
 
                 string cultureName = CultureInfo.CurrentUICulture?.Name;
                 int count = activeCount < groups.Count ? activeCount : groups.Count;
                 for (int i = 0; i < count; ++i)
                 {
                     EntityRef activeEntity = i == 0 ? a0 : (i == 1 ? a1 : a2);
+                    var group = groups[i];
+                    if (group == null) continue;
+                    var go = group.gameObject;
+                    if (go != null && !go.activeSelf) go.SetActive(true);
                     if (!TryIdentifyKeepersBoss(frame, activeEntity, out bool isGreatSword)) continue;
-                    var label = groups[i]?.BossName;
+                    var label = group.BossName;
                     if (label == null) continue;
                     string original = label.text;
                     string resolved = KeepersBossConfigPolicy.ResolveKeeperBossName(isGreatSword, original, cultureName);

@@ -88,6 +88,8 @@ namespace CrucibleUnlock
                 nameof(TrySpawnReplacementGroup),
                 nameof(PositionMember),
                 nameof(TryReadReplacementGroup),
+                nameof(TryReadPresentSpawnerEntities),
+                nameof(PushUniqueEntity),
                 nameof(ReportUnreplacedIfNeeded)
             })
             {
@@ -485,6 +487,78 @@ namespace CrucibleUnlock
 
             members = result;
             return true;
+        }
+
+        // Tolerates despawned/nulled MainNpc and dead MinionsList removals during live combat
+        // (BossEnemySpawnerOverride 05A04A28 & UpdateMinions 059CBFFD destroy corpses ~1s after death).
+        internal static unsafe bool TryReadPresentSpawnerEntities(
+            Frame frame,
+            EntityRef spawner,
+            long expectedSpawnerNpcGuid,
+            out EntityRef m0,
+            out EntityRef m1,
+            out EntityRef m2,
+            out EntityRef m3,
+            out int count)
+        {
+            m0 = default;
+            m1 = default;
+            m2 = default;
+            m3 = default;
+            count = 0;
+
+            if (frame == null || expectedSpawnerNpcGuid == 0) return false;
+            int spawnerIndex = Volatile.Read(ref _npcSpawnerIndex);
+            if (spawnerIndex <= 0 || !Exists(frame, spawner) || !frame.Has(spawner, spawnerIndex)) return false;
+            byte* spawnerPtr = (byte*)frame.GetPointer(spawner, spawnerIndex);
+            if (spawnerPtr == null) return false;
+
+            var instance = AttachmentAPI.NpcData.GetNpcInstanceData(frame, spawner);
+            long spawnerNpcGuid = instance != null ? instance.Guid : *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid);
+            if (spawnerNpcGuid != expectedSpawnerNpcGuid) return false;
+
+            EntityRef main = *(EntityRef*)(spawnerPtr + _offsetNpcSpawnerMainNpcEntity);
+            PushUniqueEntity(frame, main, ref m0, ref m1, ref m2, ref m3, ref count);
+
+            int listOffset = *(int*)(spawnerPtr + _offsetNpcSpawnerMinionsList);
+            if (listOffset > 0)
+            {
+                byte* heap = (byte*)(IntPtr)frame.ResolveList(new Ptr { Offset = 0 });
+                if (heap != null && (byte*)(IntPtr)frame.ResolveList(new Ptr { Offset = listOffset }) - heap == listOffset)
+                {
+                    byte* header = heap + listOffset;
+                    int listCount = *(int*)header;
+                    int stride = *(int*)(header + OffsetQListStride);
+                    int itemsOffset = *(int*)(header + OffsetQListItems);
+                    if (listCount > 0 && stride == ExpectedNpcContainerSize && itemsOffset > 0)
+                    {
+                        int limit = listCount < 16 ? listCount : 16;
+                        for (int i = 0; i < limit && count < 4; ++i)
+                        {
+                            EntityRef minion = *(EntityRef*)(heap + itemsOffset + i * stride + ExpectedNpcContainerEntityOffset);
+                            PushUniqueEntity(frame, minion, ref m0, ref m1, ref m2, ref m3, ref count);
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static void PushUniqueEntity(Frame frame, EntityRef candidate,
+            ref EntityRef m0, ref EntityRef m1, ref EntityRef m2, ref EntityRef m3, ref int count)
+        {
+            if (count >= 4 || !Exists(frame, candidate)) return;
+            if ((count > 0 && m0.Raw == candidate.Raw) ||
+                (count > 1 && m1.Raw == candidate.Raw) ||
+                (count > 2 && m2.Raw == candidate.Raw) ||
+                (count > 3 && m3.Raw == candidate.Raw))
+                return;
+            if (count == 0) m0 = candidate;
+            else if (count == 1) m1 = candidate;
+            else if (count == 2) m2 = candidate;
+            else m3 = candidate;
+            count++;
         }
 
         private static bool Exists(Frame frame, EntityRef entity) =>

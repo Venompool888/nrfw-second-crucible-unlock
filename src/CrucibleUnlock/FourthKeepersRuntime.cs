@@ -101,6 +101,53 @@ namespace CrucibleUnlock
                 out first, out second, out third);
         }
 
+        internal static bool TryReadPresentCouncil(Frame frame, out EntityRef m0, out EntityRef m1, out EntityRef m2, out EntityRef m3, out int count)
+        {
+            m0 = default; m1 = default; m2 = default; m3 = default; count = 0;
+            if (!_enabled || !_routeActive || frame == null) return false;
+            long spawnerRaw = BossRoomEncounterRuntime.ActiveSpawnerHint;
+            if (spawnerRaw == 0) return false;
+            return BossRoomEncounterRuntime.TryReadPresentSpawnerEntities(
+                frame,
+                new EntityRef { Raw = unchecked((ulong)spawnerRaw) },
+                FourthKeepersPolicy.BossRoomSpawnerNpcGuid,
+                out m0, out m1, out m2, out m3, out count);
+        }
+
+        internal static bool CollectActiveFightingKeepers(Frame frame, out EntityRef a0, out EntityRef a1, out EntityRef a2, out int activeCount)
+        {
+            a0 = default; a1 = default; a2 = default; activeCount = 0;
+            if (!TryReadPresentCouncil(frame, out var m0, out var m1, out var m2, out var m3, out int count))
+                return false;
+
+            for (int i = 0; i < count; ++i)
+            {
+                EntityRef candidate = i == 0 ? m0 : (i == 1 ? m1 : (i == 2 ? m2 : m3));
+                if (!IsCouncilMemberAlive(frame, candidate) || IsKeeperStandingBy(frame, candidate))
+                    continue;
+                if (activeCount == 0) a0 = candidate;
+                else if (activeCount == 1) a1 = candidate;
+                else if (activeCount == 2) a2 = candidate;
+                if (activeCount < 3) activeCount++;
+            }
+
+            return true;
+        }
+
+        internal static bool HasOtherLivingCouncilMember(Frame frame, EntityRef victim)
+        {
+            if (!_enabled || !_routeActive || frame == null || victim.Raw == 0) return false;
+            if (!TryReadPresentCouncil(frame, out var m0, out var m1, out var m2, out var m3, out int count))
+                return false;
+            for (int i = 0; i < count; ++i)
+            {
+                EntityRef candidate = i == 0 ? m0 : (i == 1 ? m1 : (i == 2 ? m2 : m3));
+                if (candidate.Raw != 0 && candidate.Raw != victim.Raw && IsCouncilMemberAlive(frame, candidate))
+                    return true;
+            }
+            return false;
+        }
+
         internal static unsafe void Install()
         {
             if (_harmony != null) throw new InvalidOperationException("Fourth-trial Keepers hooks are already installed.");
@@ -138,7 +185,7 @@ namespace CrucibleUnlock
                 nameof(WakePair), nameof(WakeOne), nameof(SetActive), nameof(IsKeeperDisabled), nameof(ReportDiagnostics),
                 nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
                 nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer),
-                nameof(TryReadBossRoomCouncil), nameof(HandleBeforeRuleUpdate), nameof(TryFormCouncil) })
+                nameof(TryReadBossRoomCouncil), nameof(TryReadPresentCouncil), nameof(CollectActiveFightingKeepers), nameof(HasOtherLivingCouncilMember), nameof(HandleBeforeRuleUpdate), nameof(TryFormCouncil) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
                     .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).MethodHandle);
 

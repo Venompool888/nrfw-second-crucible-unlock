@@ -70,6 +70,45 @@ namespace CrucibleUnlock
         public static bool ShouldDropCouncilBossTraces(bool isKeepersBoss, bool hasOtherLivingCouncilMember) =>
             !isKeepersBoss || !hasOtherLivingCouncilMember;
 
+        public static ulong[] FilterActiveBossRaws(ulong[] presentRaws, bool[] alive, bool[] standingBy)
+        {
+            if (presentRaws == null || alive == null || standingBy == null) return Array.Empty<ulong>();
+            int len = presentRaws.Length;
+            if (alive.Length < len) len = alive.Length;
+            if (standingBy.Length < len) len = standingBy.Length;
+            if (len <= 0) return Array.Empty<ulong>();
+
+            var collected = new ulong[len];
+            int count = 0;
+            for (int i = 0; i < len; ++i)
+            {
+                ulong raw = presentRaws[i];
+                if (raw == 0 || !alive[i] || standingBy[i]) continue;
+                bool dup = false;
+                for (int j = 0; j < count; ++j)
+                {
+                    if (collected[j] == raw) { dup = true; break; }
+                }
+                if (!dup) collected[count++] = raw;
+            }
+            if (count == collected.Length) return collected;
+            var trimmed = new ulong[count];
+            Array.Copy(collected, trimmed, count);
+            return trimmed;
+        }
+
+        public static bool HasOtherLivingMember(ulong victimRaw, ulong[] presentRaws, bool[] alive)
+        {
+            if (presentRaws == null || alive == null) return false;
+            int len = presentRaws.Length < alive.Length ? presentRaws.Length : alive.Length;
+            for (int i = 0; i < len; ++i)
+            {
+                ulong raw = presentRaws[i];
+                if (raw != 0 && raw != victimRaw && alive[i]) return true;
+            }
+            return false;
+        }
+
         public static bool ShouldFreezeStandbyAnimator(bool shouldStandby, bool hasWeaponEquipped, int evaluatedFrames) =>
             shouldStandby && hasWeaponEquipped && evaluatedFrames >= StandbyPoseWarmupFrames;
 

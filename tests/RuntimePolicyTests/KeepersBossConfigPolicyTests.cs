@@ -57,6 +57,39 @@ internal static class KeepersBossConfigPolicyTests
         Check(KeepersBossConfigPolicy.ShouldDropCouncilBossTraces(false, true),
             "non-Keepers boss never deferred");
 
+        // Phase-1 / Phase-2 live HUD & drop filter across MainNpc despawn.
+        ulong[] p1 = KeepersBossConfigPolicy.FilterActiveBossRaws(
+            new[] { 101UL, 102UL, 103UL },
+            new[] { true, true, true },
+            new[] { false, true, true });
+        Check(p1.Length == 1 && p1[0] == 101UL, "Phase 1 shows only ss1 while pair stands by");
+
+        ulong[] p2Immediate = KeepersBossConfigPolicy.FilterActiveBossRaws(
+            new[] { 101UL, 102UL, 103UL },
+            new[] { false, true, true },
+            new[] { false, false, false });
+        Check(p2Immediate.Length == 2 && p2Immediate[0] == 102UL && p2Immediate[1] == 103UL,
+            "Phase 2 immediate shows ss2 + gs while ss1 corpse still exists");
+
+        ulong[] p2DespawnedMain = KeepersBossConfigPolicy.FilterActiveBossRaws(
+            new[] { 102UL, 103UL },
+            new[] { true, true },
+            new[] { false, false });
+        Check(p2DespawnedMain.Length == 2 && p2DespawnedMain[0] == 102UL && p2DespawnedMain[1] == 103UL,
+            "Phase 2 continues showing ss2 + gs after ss1 MainNpc despawns and nulls");
+
+        ulong[] p2OneLeft = KeepersBossConfigPolicy.FilterActiveBossRaws(
+            new[] { 103UL },
+            new[] { true },
+            new[] { false });
+        Check(p2OneLeft.Length == 1 && p2OneLeft[0] == 103UL,
+            "Phase 2 shows remaining gs after ss2 also despawns");
+
+        Check(KeepersBossConfigPolicy.HasOtherLivingMember(102UL, new[] { 102UL, 103UL }, new[] { false, true }),
+            "HasOtherLivingMember remains true for ss2 when MainNpc ss1 already despawned and gs lives");
+        Check(!KeepersBossConfigPolicy.HasOtherLivingMember(103UL, new[] { 103UL }, new[] { false }),
+            "HasOtherLivingMember returns false when final Keeper gs dies");
+
         // Phase-1 standby Animator freeze warmup gate.
         Check(!KeepersBossConfigPolicy.ShouldFreezeStandbyAnimator(false, true, 10),
             "never freeze active fighter");
