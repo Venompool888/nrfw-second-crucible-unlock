@@ -120,6 +120,8 @@ var requiredApis = new (string Type, string Method, string Return, bool IsStatic
     (Q + "DuelArenaDirectorStrategyData", "set_CountdownDuration", "System.Void", false, new[] { FP }),
     (Q + "DuelArenaDirectorStrategyData", "set_DuelParryCooldown", "System.Void", false, new[] { FP }),
     (Q + "DuelArenaDirectorStrategyData", "set_StartingFocusValue", "System.Void", false, new[] { "System.Int32" }),
+    (Frame, "get_GameComponent", Q + "GameData*", false, Array.Empty<string>()),
+    (Frame, "get_SimulationConfig", Q + "SimulationConfig", false, Array.Empty<string>()),
     (Q + "GameData", "HasFlag", "System.Boolean", false, new[] { Q + "MoonGameFlags" }),
     (Q + "GameData", "SetFlag", "System.Void", false, new[] { Q + "MoonGameFlags", "System.Boolean" }),
     (Q + "SimulationConfig+ArenaConfig", "set_TimeToStartFirstRound", "System.Void", false, new[] { FP }),

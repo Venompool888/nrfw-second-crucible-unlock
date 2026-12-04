@@ -22,6 +22,7 @@ namespace NRFWWeapons
             internal IntPtr Storage;
             internal IntPtr Manager;
             internal readonly Dictionary<long, RegisteredWeapon> Weapons = new();
+            internal readonly Dictionary<long, AssetObject> SupportingAssets = new();
             internal int HeroFrames;
             internal bool ReadLogged;
             internal bool ViewContextWaitLogged;
@@ -76,11 +77,19 @@ namespace NRFWWeapons
                 if (_crossbowBowRunes) EnsureCrossbowRuneCompatibility(__0, storage);
 
                 var session = new WeaponSession { Storage = storage.Pointer, Manager = manager.Pointer };
+                bool hasNunchaku = _activeSpecs.Any(s => s.Family == WeaponFamily.Nunchaku);
+                AssetRefWeaponColliderData nunchakuColliderRef = default;
+                if (hasNunchaku)
+                {
+                    nunchakuColliderRef = EnsureNunchakuColliderData(__0, session);
+                    EnsureNunchakuActionTimelines(__0);
+                }
+
                 foreach (var spec in _activeSpecs)
                 {
                     try
                     {
-                        var reg = RegisterCustomWeapon(__0, storage, spec);
+                        var reg = RegisterCustomWeapon(__0, storage, spec, nunchakuColliderRef);
                         session.Weapons[spec.ItemGuid] = reg;
                     }
                     catch (Exception e)
@@ -100,7 +109,8 @@ namespace NRFWWeapons
             }
         }
 
-        private static RegisteredWeapon RegisterCustomWeapon(Frame f, InstanceDataStorageSystem storage, CustomWeaponSpec spec)
+        private static RegisteredWeapon RegisterCustomWeapon(
+            Frame f, InstanceDataStorageSystem storage, CustomWeaponSpec spec, AssetRefWeaponColliderData nunchakuColliderRef)
         {
             var itemGuid = MakeGuid(spec.ItemGuid);
             var itemDataGuid = MakeGuid(spec.ItemDataGuid);
@@ -152,8 +162,11 @@ namespace NRFWWeapons
                 ?? throw new InvalidOperationException("template WeaponStaticData missing: " + spec.TemplateWeaponGuid);
             var cloned = CloneAsset(f, templateWeapon, "NRFW/Weapons/" + spec.Key + "/Item");
 
-            // Patch identity, weapon class/type, progression, and balanced stat multipliers while preserving template colliders & projectiles.
+            // Patch identity, weapon class/type, backstab class, progression, and balanced stat multipliers.
             cloned.Class = (WeaponClass)spec.WeaponClass;
+            cloned.BackstabClass = (WeaponClass)spec.WeaponClass;
+            if (spec.Family == WeaponFamily.Nunchaku && nunchakuColliderRef.Id.Value != 0)
+                cloned.WeaponCollider = nunchakuColliderRef;
             var itemType = cloned.ItemType;
             itemType.WeaponType = (WeaponType)spec.WeaponType;
             cloned.ItemType = itemType;
@@ -201,12 +214,15 @@ namespace NRFWWeapons
             var serializedPtr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<SerializedArmament>.NativeClassPtr);
             if (serializedPtr == IntPtr.Zero)
                 throw new InvalidOperationException("SerializedArmament allocation failed");
+            var effectiveCollider = spec.Family == WeaponFamily.Nunchaku && nunchakuColliderRef.Id.Value != 0
+                ? nunchakuColliderRef
+                : origArmament.WeaponCollider;
             var serialized = new SerializedArmament(serializedPtr)
             {
                 Data = new AssetRefArmamentData { Id = armGuid },
                 Filter = default,
                 ActionSelection = new AssetRefArmamentActionSelectionData { Id = selectionGuid },
-                WeaponCollider = origArmament.WeaponCollider,
+                WeaponCollider = effectiveCollider,
                 Weapons = weaponsList,
                 ViewAssets = new Il2CppSystem.Collections.Generic.List<SerializedArmament.ViewAssetData>(),
             };
@@ -315,6 +331,9 @@ namespace NRFWWeapons
             mods[stat] = entry;
         }
 
+        private static ActionData ResolveActionData(Frame f, long actionId) =>
+            f?.DynamicAssetDB?.FindAsset(MakeGuid(actionId))?.TryCast<ActionData>() ?? Asset<ActionData>(f, actionId);
+
         // T-074: every selection slot write goes through SelectionMapWriter (manual native set_Item + read-back). The generated
         // EnumMap indexer setter must never be used for this map: it stores the boxed object's class pointer in the slot.
         private static void ApplyActionOverrides(Frame f, ArmamentActionSelectionData selection, CustomWeaponSpec spec)
@@ -327,8 +346,8 @@ namespace NRFWWeapons
                 for (int i = 0; i < ov.ActionGuids.Length; ++i)
                 {
                     long actionId = ov.ActionGuids[i];
-                    if (Asset<ActionData>(f, actionId) == null)
-                        throw new InvalidOperationException("missing native ActionData " + actionId + " for " + spec.Key);
+                    if (ResolveActionData(f, actionId) == null)
+                        throw new InvalidOperationException("missing ActionData " + actionId + " for " + spec.Key);
                     refs[i] = new AssetRefActionData { Id = MakeGuid(actionId) };
                 }
 
@@ -387,39 +406,334 @@ namespace NRFWWeapons
             }
         }
 
-        // Appends WeaponClass.Crossbow (30) to shipped Bow/Greatbow runes so Crossbows can socket ranged runes at Eleanor's shop.
+        private static FP MakeFp(double seconds) =>
+            new FP { RawValue = (long)Math.Round(seconds * 65536.0) };
+
+        private static AssetRefWeaponColliderData EnsureNunchakuColliderData(Frame f, WeaponSession session)
+        {
+            var colliderGuid = MakeGuid(WeaponsPolicy.NunchakuColliderGuid);
+            var existing = f.DynamicAssetDB.FindAsset(colliderGuid)?.TryCast<WeaponColliderData>();
+            if (existing != null)
+            {
+                session.SupportingAssets[WeaponsPolicy.NunchakuColliderGuid] = existing;
+                return new AssetRefWeaponColliderData { Id = colliderGuid };
+            }
+
+            var template = Asset<WeaponColliderData>(f, WeaponsPolicy.TemplateChippedDaggersColliderGuid);
+            if (template == null)
+            {
+                Write("nunchaku collider SKIP: template WeaponColliderData missing");
+                return default;
+            }
+
+            var cloned = CloneAsset(f, template, "NRFW/Weapons/Nunchaku/ColliderData");
+            var cols = cloned.Colliders;
+            if (cols != null)
+            {
+                var extents = new FPVector3
+                {
+                    X = MakeFp(WeaponsPolicy.NunchakuColliderExtentX),
+                    Y = MakeFp(WeaponsPolicy.NunchakuColliderExtentY),
+                    Z = MakeFp(WeaponsPolicy.NunchakuColliderExtentZ),
+                };
+                var offset = new FPVector3
+                {
+                    X = default,
+                    Y = MakeFp(WeaponsPolicy.NunchakuColliderOffsetY),
+                    Z = default,
+                };
+                for (int i = 0; i < cols.Length; ++i)
+                {
+                    var col = cols[i];
+                    if (col == null) continue;
+                    col.Extents = extents;
+                    col.Offset = offset;
+                }
+            }
+
+            f.AddAsset(cloned, colliderGuid);
+            if (f.DynamicAssetDB.FindAsset(colliderGuid)?.Pointer != cloned.Pointer)
+                throw new InvalidOperationException("WeaponColliderData AddAsset readback failed");
+
+            session.SupportingAssets[WeaponsPolicy.NunchakuColliderGuid] = cloned;
+            Write("nunchaku collider READY guid=" + HexId(WeaponsPolicy.NunchakuColliderGuid) +
+                  " count=" + (cols?.Length ?? 0));
+            return new AssetRefWeaponColliderData { Id = colliderGuid };
+        }
+
+        private static void EnsureNunchakuActionTimelines(Frame f)
+        {
+            int patched = 0;
+            foreach (var spec in WeaponsPolicy.NunchakuActionTimelines)
+            {
+                var baseAction = Asset<MeleeAttackData>(f, spec.BaseActionGuid);
+                if (baseAction == null)
+                    throw new InvalidOperationException("missing base Nunchaku MeleeAttackData " + spec.BaseActionGuid);
+
+                PatchMeleeAttackTimeline(f, baseAction, spec);
+                ++patched;
+            }
+            if (patched > 0)
+                Write("nunchaku action timelines repaired in-place=" + patched + "/" + WeaponsPolicy.NunchakuActionTimelines.Length);
+        }
+
+        private static void PatchMeleeAttackTimeline(Frame f, MeleeAttackData action, CustomActionTimelineSpec spec)
+        {
+            var durationFp = MakeFp(spec.DurationSeconds);
+            var activeFp = MakeFp(spec.ActiveStartSeconds);
+            var recoveryFp = MakeFp(spec.RecoveryStartSeconds);
+            var colStartFp = MakeFp(spec.ColliderStartSeconds);
+            var colEndFp = MakeFp(spec.ColliderEndSeconds);
+            var queueFp = MakeFp(spec.QueueWindowStartSeconds);
+            var nextAtkFp = MakeFp(spec.NextAttackWindowStartSeconds);
+            var moveFp = MakeFp(spec.MovementInterruptStartSeconds);
+            var allInterruptFp = MakeFp(WeaponsPolicy.ComputeInterruptibleByAllStartSeconds(spec));
+
+            QuantumAnimationData anim = null;
+            var anims = action.Animations;
+            if (anims != null)
+            {
+                for (int i = 0; i < anims.Count; ++i)
+                {
+                    var animEntry = anims[i];
+                    if (animEntry == null) continue;
+                    if (anim == null && animEntry.Animation.Id.Value != 0L)
+                        anim = Asset<QuantumAnimationData>(f, animEntry.Animation.Id.Value);
+                    animEntry.FrameCount = spec.FrameCount;
+                }
+            }
+
+            var tl = action.TimelineData;
+            if (tl != null)
+            {
+                tl.Duration = durationFp;
+
+                var atkSections = tl.AttackSections;
+                atkSections.ActiveStartTime = activeFp;
+                atkSections.RecoveryStartTime = recoveryFp;
+                tl.AttackSections = atkSections;
+
+                var states = tl.StateInfos;
+                if (states != null)
+                {
+                    for (int i = 0; i < states.Length; ++i)
+                    {
+                        if (states[i] != null) states[i].End = durationFp;
+                    }
+                }
+
+                var sections = tl.Sections;
+                if (sections != null)
+                {
+                    sections.Clear();
+                    sections.Add(MakeActionSection(QuantumActionSectionId.AllowActionQueueing, queueFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByNextAttack, nextAtkFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByAction, nextAtkFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByMovement, moveFp, durationFp));
+                    sections.Add(MakeActionSection(QuantumActionSectionId.InterruptibleByAll, allInterruptFp, durationFp));
+                }
+
+                if (anim != null && tl.RmCurve != null)
+                    CopyCurveKeys(anim.RootMotion, tl.RmCurve, durationFp, spec.DurationSeconds);
+
+                PatchWeaponColliderList(
+                    tl.WeaponColliders, anim, colStartFp, colEndFp, durationFp, spec.DurationSeconds, spec.IncludeLeftHandCollider);
+            }
+
+            var segments = action.Segments;
+            if (segments != null && segments.Count >= 3)
+            {
+                var (startFrames, activeFrames, recoveryFrames) = WeaponsPolicy.ComputeActionSegmentFrames(spec);
+                // Do not assign seg.DurationTime: native set_DurationTime back-computes and truncates FrameCount.
+                segments[0].FrameCount = startFrames;
+                segments[0].RetimingFrames = 0;
+                segments[1].FrameCount = activeFrames;
+                segments[1].RetimingFrames = 0;
+                segments[2].FrameCount = recoveryFrames;
+                segments[2].RetimingFrames = 0;
+            }
+        }
+
+        private static ActionSection2 MakeActionSection(QuantumActionSectionId id, FP start, FP end) => new()
+        {
+            Id = id,
+            Start = start,
+            End = end,
+            WindowsStartTime = start,
+            WindowEndTime = end,
+            Mask = ActionType.Everything,
+        };
+
+        private static int CopyCurveKeys<T>(
+            CurveKeyStorage<T> src, CurveKeyStorage<T> dst, FP totalDuration, double durationSeconds)
+            where T : new()
+        {
+            if (src == null || dst == null || src.Keys == null || src.Keys.Length == 0)
+                return 0;
+
+            var srcKeys = src.Keys;
+            int count = srcKeys.Length;
+            bool appendTail = count * (1.0 / 60.0) < durationSeconds - 1e-4;
+            var converted = new Il2CppReferenceArray<CurveKeyValuePair<T>>(appendTail ? count + 1 : count);
+            for (int i = 0; i < count; ++i)
+            {
+                FP time = (i == count - 1 && !appendTail)
+                    ? totalDuration
+                    : MakeFp(Math.Min(i / 60.0, durationSeconds));
+                converted[i] = new CurveKeyValuePair<T>
+                {
+                    Time = time,
+                    Value = srcKeys[i].Value,
+                };
+            }
+            if (appendTail)
+            {
+                converted[count] = new CurveKeyValuePair<T>
+                {
+                    Time = totalDuration,
+                    Value = srcKeys[count - 1].Value,
+                };
+            }
+            dst.Keys = converted;
+            return converted.Length;
+        }
+
+        private static void PatchWeaponColliderList(
+            Il2CppSystem.Collections.Generic.List<QuantumWeaponCollider> colliders,
+            QuantumAnimationData anim,
+            FP startFp,
+            FP endFp,
+            FP totalDuration,
+            double durationSeconds,
+            bool includeLeftHand)
+        {
+            if (colliders == null || colliders.Count == 0) return;
+            QuantumWeaponCollider primary = colliders[0];
+            bool hasLeft = false;
+
+            QuantumAnimationData.BoneInfo leftBone = null;
+            bool hasLeftBone = anim != null &&
+                               anim.GetBoneInfo((CharacterBoneId)WeaponsPolicy.CharacterBoneLeftHandSocket, out leftBone) &&
+                               leftBone != null;
+
+            for (int i = 0; i < colliders.Count; ++i)
+            {
+                var c = colliders[i];
+                if (c == null) continue;
+                c.StartTime = startFp;
+                c.WindowsStartTime = startFp;
+                c.EndTime = endFp;
+                c.WindowEndTime = endFp;
+                if ((int)c.BoneId == WeaponsPolicy.CharacterBoneLeftHandSocket)
+                {
+                    hasLeft = true;
+                    if (hasLeftBone)
+                        ApplyLeftHandBoneCurves(c, leftBone, totalDuration, durationSeconds);
+                }
+            }
+
+            if (includeLeftHand && !hasLeft && primary != null)
+            {
+                var ptr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<QuantumWeaponCollider>.NativeClassPtr);
+                if (ptr != IntPtr.Zero)
+                {
+                    var left = new QuantumWeaponCollider(ptr)
+                    {
+                        BoneId = (CharacterBoneId)WeaponsPolicy.CharacterBoneLeftHandSocket,
+                        ColliderIdRef = new AssetRefWeaponColliderID { Id = MakeGuid(WeaponsPolicy.LeftBladeColliderIdGuid) },
+                        StartTime = startFp,
+                        WindowsStartTime = startFp,
+                        EndTime = endFp,
+                        WindowEndTime = endFp,
+                        PositionCurve = primary.PositionCurve,
+                        DirectionCurve = primary.DirectionCurve,
+                        RotationCurve = primary.RotationCurve,
+                        SubDamageId = primary.SubDamageId,
+                        UseAlternateStrikeData = primary.UseAlternateStrikeData,
+                        StrikeData = primary.StrikeData,
+                        IsProjectile = primary.IsProjectile,
+                        IsOptional = primary.IsOptional,
+                    };
+                    if (hasLeftBone)
+                        ApplyLeftHandBoneCurves(left, leftBone, totalDuration, durationSeconds);
+                    colliders.Add(left);
+                }
+            }
+        }
+
+        private static void ApplyLeftHandBoneCurves(
+            QuantumWeaponCollider collider,
+            QuantumAnimationData.BoneInfo leftBone,
+            FP totalDuration,
+            double durationSeconds)
+        {
+            if (leftBone.Positions != null && leftBone.Positions.Keys != null && leftBone.Positions.Keys.Length > 0)
+            {
+                var posCurve = new FPVector3Curve();
+                CopyCurveKeys(leftBone.Positions, posCurve, totalDuration, durationSeconds);
+                collider.PositionCurve = posCurve;
+            }
+            if (leftBone.Rotations != null && leftBone.Rotations.Keys != null && leftBone.Rotations.Keys.Length > 0)
+            {
+                var rotCurve = new FPQuaternionCurve();
+                CopyCurveKeys(leftBone.Rotations, rotCurve, totalDuration, durationSeconds);
+                collider.RotationCurve = rotCurve;
+            }
+        }
+
+        // Appends WeaponClass.Crossbow (30) to shipped Bow/Greatbow runes (excluding known mis-tagged shield runes) via Storage<RuneData>.m_lookup.
         private static void EnsureCrossbowRuneCompatibility(Frame f, InstanceDataStorageSystem storage)
         {
             try
             {
-                var allRunes = f.ItemStatsSystem?.GetOrInitializeAllRunes(f);
-                if (allRunes == null) return;
-                int updated = 0;
-                for (int i = 0; i < allRunes.Count; ++i)
+                var lookup = storage?.m_storageRuneData?.m_lookup;
+                if (lookup == null)
                 {
-                    var heroRune = allRunes[i];
-                    if (heroRune == null || heroRune.IsUtility) continue;
-                    var classes = heroRune.CompatibleClasses;
+                    Write("crossbow rune compatibility SKIP: m_storageRuneData.m_lookup unavailable");
+                    return;
+                }
+
+                var runeIds = new List<long>(lookup.Count);
+                foreach (var kv in lookup)
+                    runeIds.Add(kv.Key);
+
+                int updated = 0;
+                int skippedShield = 0;
+                for (int i = 0; i < runeIds.Count; ++i)
+                {
+                    long runeGuid = runeIds[i];
+                    var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
+                    if (runtimeRune == null || runtimeRune.IsUtility) continue;
+
+                    long oldGuid = runtimeRune.OldData.Id.Value;
+                    if (WeaponsPolicy.IsShieldMisTaggedRune(runeGuid) || WeaponsPolicy.IsShieldMisTaggedRune(oldGuid))
+                    {
+                        ++skippedShield;
+                        continue;
+                    }
+
+                    HeroRuneData heroRune = oldGuid != 0L ? Asset<HeroRuneData>(f, oldGuid) : null;
+                    if (heroRune != null && heroRune.IsUtility) continue;
+
+                    var classes = runtimeRune.CompatibleClasses;
+                    if (classes == null || classes.Length == 0)
+                        classes = heroRune?.CompatibleClasses;
                     if (classes == null || classes.Length == 0) continue;
 
                     var ints = new int[classes.Length];
                     for (int c = 0; c < classes.Length; ++c) ints[c] = (int)classes[c];
-                    if (!WeaponsPolicy.ShouldAddCrossbowCompatibility(ints)) continue;
+                    if (!WeaponsPolicy.ShouldAddCrossbowCompatibility(ints, runeGuid)) continue;
 
                     var grown = new Il2CppStructArray<WeaponClass>(classes.Length + 1);
                     for (int c = 0; c < classes.Length; ++c) grown[c] = classes[c];
                     grown[classes.Length] = (WeaponClass)WeaponsPolicy.WeaponClassCrossbow;
-                    heroRune.CompatibleClasses = grown;
 
-                    long runeGuid = heroRune.Guid.Value;
-                    if (storage.m_storageRuneData?.m_lookup?.ContainsKey(runeGuid) == true)
-                    {
-                        var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
-                        if (runtimeRune != null) runtimeRune.CompatibleClasses = grown;
-                    }
+                    runtimeRune.CompatibleClasses = grown;
+                    if (heroRune != null) heroRune.CompatibleClasses = grown;
                     ++updated;
                 }
-                Write("crossbow rune compatibility: appended Crossbow(30) to " + updated + " Bow/Greatbow rune(s)");
+                Write("crossbow rune compatibility: appended Crossbow(30) to " + updated +
+                      " Bow/Greatbow rune(s) (scanned=" + runeIds.Count + ", excludedShield=" + skippedShield + ")");
             }
             catch (Exception e)
             {

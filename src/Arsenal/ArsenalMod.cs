@@ -291,7 +291,7 @@ namespace Arsenal
 
         private static void PatchEquipmentAndConsumableTemplates(Frame f)
         {
-            int enabledCount = 0, patched = 0;
+            int enabledCount = 0, patched = 0, dropLevelClamped = 0;
             foreach (var item in ArsenalCatalog.EquipmentAndConsumables)
             {
                 if (!ArsenalPolicy.IsModuleEnabled(item.Module, _config)) continue;
@@ -301,10 +301,16 @@ namespace Arsenal
                 data.ThomasApproved = true;
                 data.CanBeDropped = true;
                 data.CanBeSold = true;
+                int clampedDropLevel = ArsenalPolicy.ClampSupportedDropLevel(data.DropLevel);
+                if (clampedDropLevel != data.DropLevel)
+                {
+                    data.DropLevel = clampedDropLevel;
+                    ++dropLevelClamped;
+                }
                 ++patched;
             }
             RequireComplete("equipment", patched, enabledCount);
-            Write("equipment/consumables prefix patched=" + patched + "/" + enabledCount);
+            Write("equipment/consumables prefix patched=" + patched + "/" + enabledCount + " dropLevelClamped=" + dropLevelClamped);
         }
 
         private static void PatchBleedEnchantments(Frame f)
