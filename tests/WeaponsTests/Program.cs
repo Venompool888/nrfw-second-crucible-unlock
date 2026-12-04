@@ -45,7 +45,7 @@ internal static class Program
     {
         ResolverRegression.Run(Check);
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.0-t074.3", "version follows 0.1.0-t074.3 convention");
+        Check(WeaponsPolicy.Version == "0.1.0", "version follows 0.1.0 release convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -107,14 +107,54 @@ internal static class Program
         Check(allNativeActions.All(g => g > 0), "all native weapon action GUIDs are positive");
         Check(allNativeActions.Distinct().Count() == allNativeActions.Length, "all 31 native weapon action GUIDs are unique");
 
-        // Verify custom overrides reference real tracked actions and cover all 4 Crossbow actions & Nunchaku specials & Katana ComboB
+        // Verify custom overrides reference real tracked actions and cover all 4 Crossbow actions, Nunchaku repaired combos & specials, & Katana ComboB
         var overrideActionSet = new HashSet<long>(
             WeaponsPolicy.Weapons.SelectMany(w => w.ActionOverrides).SelectMany(o => o.ActionGuids));
         foreach (long a in WeaponsPolicy.AllCrossbowActions)
             Check(overrideActionSet.Contains(a), "Crossbow action wired into weapon combos: " + a);
-        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckDoubleStrike), "Nunchaku doubleStrike wired");
-        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckWhirlwind), "Nunchaku nunchuckWhirlwind wired");
-        Check(overrideActionSet.Contains(WeaponsPolicy.NunchuckRoll), "Nunchaku nunchuckRoll wired");
+        foreach (long a in new[]
+        {
+            WeaponsPolicy.NunchuckAttackA1, WeaponsPolicy.NunchuckAttackB1,
+            WeaponsPolicy.NunchuckRollAttackA, WeaponsPolicy.NunchuckDoubleStrike,
+            WeaponsPolicy.NunchuckWhirlwind, WeaponsPolicy.NunchuckRoll
+        })
+        {
+            Check(a > 0, "repaired Nunchaku action keeps native positive QDB GUID for ActionView binding: " + a);
+            Check(overrideActionSet.Contains(a), "repaired Nunchaku action wired into combos: " + a);
+        }
+        Check(WeaponsPolicy.NunchakuColliderGuid < 0 && allCustomGuids.Add(WeaponsPolicy.NunchakuColliderGuid) &&
+              !necromancyGuids.Contains(WeaponsPolicy.NunchakuColliderGuid),
+            "Nunchaku custom collider GUID unique and disjoint");
+
+        var ironwhip = WeaponsPolicy.Weapons.Single(w => w.Key == "nunchaku_ironwhip");
+        Check(ironwhip.CloneActionSelection &&
+              ironwhip.ActionOverrides.Any(o => o.ArmamentActionType == WeaponsPolicy.ActionTypeNormalCombos && o.ActionGuids.Length == 4) &&
+              ironwhip.ActionOverrides.Any(o => o.ArmamentActionType == WeaponsPolicy.ActionTypeRunCombos) &&
+              ironwhip.ActionOverrides.Any(o => o.ArmamentActionType == WeaponsPolicy.ActionTypeRollCombos),
+            "nunchaku_ironwhip has full 4-hit NormalCombos plus Run/Roll combos");
+
+        foreach (var tl in WeaponsPolicy.NunchakuActionTimelines)
+        {
+            Check(WeaponsPolicy.AllNunchakuActions.Contains(tl.BaseActionGuid), "timeline base action tracked: " + tl.PathSuffix);
+            Check(tl.FrameCount > 0 && Math.Abs(tl.DurationSeconds - tl.FrameCount / 60.0) < 1e-6,
+                "timeline duration matches 60fps FrameCount: " + tl.PathSuffix);
+            Check(tl.ActiveStartSeconds > 0 && tl.ActiveStartSeconds < tl.RecoveryStartSeconds && tl.RecoveryStartSeconds <= tl.DurationSeconds,
+                "timeline AttackSections monotonic within Duration: " + tl.PathSuffix);
+            Check(tl.ColliderStartSeconds > 0 && tl.ColliderStartSeconds < tl.ColliderEndSeconds && tl.ColliderEndSeconds <= tl.DurationSeconds,
+                "timeline WeaponColliders within Duration: " + tl.PathSuffix);
+            Check(tl.QueueWindowStartSeconds > 0 && tl.QueueWindowStartSeconds < tl.NextAttackWindowStartSeconds &&
+                  tl.NextAttackWindowStartSeconds <= tl.MovementInterruptStartSeconds && tl.MovementInterruptStartSeconds <= tl.DurationSeconds,
+                "timeline combo/interrupt windows monotonic: " + tl.PathSuffix);
+            var (startupF, activeF, recoveryF) = WeaponsPolicy.ComputeActionSegmentFrames(tl);
+            Check(startupF >= 1 && activeF >= 1 && recoveryF >= 1 &&
+                  startupF + activeF + recoveryF == tl.FrameCount &&
+                  activeF == Math.Max(1, (int)Math.Round((tl.RecoveryStartSeconds - tl.ActiveStartSeconds) * 60.0)),
+                $"timeline segments sum to FrameCount and Active matches RecoveryStart-ActiveStart: {tl.PathSuffix} ({startupF}+{activeF}+{recoveryF}={tl.FrameCount})");
+            double allStart = WeaponsPolicy.ComputeInterruptibleByAllStartSeconds(tl);
+            Check(allStart >= tl.MovementInterruptStartSeconds && allStart <= tl.DurationSeconds,
+                "InterruptibleByAll stays >= InterruptibleByMovement and <= Duration: " + tl.PathSuffix);
+        }
+
         foreach (long a in new[]
         {
             WeaponsPolicy.KatanaAttackA2Windup, WeaponsPolicy.KatanaAttackA2, WeaponsPolicy.KatanaAttackB2,
@@ -146,7 +186,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 6, "6 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 9, "9 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");
@@ -183,15 +223,57 @@ internal static class Program
         Check(WeaponsPolicy.HasGrant(granted2, "TestHeroA", "katana_sakura") && WeaponsPolicy.HasGrant(granted2, "TestHeroA", "nunchaku_ironwhip"),
             "AddGrant preserves prior grants");
 
-        // 9. Crossbow rune compatibility rules
+        // 9. Crossbow rune compatibility & mis-tagged shield rune exclusion rules
         Check(WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21 }), "Bow+Greatbow rune adds Crossbow");
         Check(WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 21 }), "Greatbow rune adds Crossbow");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21, 30 }), "already containing Crossbow is skipped");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 14, 15, 32, 34 }), "melee-only rune is skipped");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(Array.Empty<int>()), "empty class list is skipped");
         Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(null), "null class list is skipped");
+        Check(WeaponsPolicy.KnownShieldRuneGuids.Count == 11, "11 QDB mis-tagged shield runes tracked");
+        foreach (long shieldRune in WeaponsPolicy.KnownShieldRuneGuids)
+        {
+            Check(WeaponsPolicy.IsShieldMisTaggedRune(shieldRune), "shield rune recognized: " + shieldRune);
+            Check(!WeaponsPolicy.ShouldAddCrossbowCompatibility(new[] { 20, 21 }, shieldRune),
+                "shield rune excluded from Crossbow even with Bow/Greatbow flags: " + shieldRune);
+        }
 
-        // 10. BuildGuard negative tests (using temp fake Steam tree)
+        // 10. Nunchaku view grip & whip angle bounds
+        Check(WeaponsPolicy.ClampWhipAngle(10.0) == 10.0, "whip angle inside bounds preserved");
+        Check(WeaponsPolicy.ClampWhipAngle(90.0) == WeaponsPolicy.NunchakuWhipMaxAngleDeg, "whip angle positive clamped");
+        Check(WeaponsPolicy.ClampWhipAngle(-90.0) == -WeaponsPolicy.NunchakuWhipMaxAngleDeg, "whip angle negative clamped");
+        Check(WeaponsPolicy.ClampWhipAngle(double.NaN) == 0.0, "whip angle NaN fallback 0");
+        Check(WeaponsPolicy.ClampWhipAngle(double.PositiveInfinity) == 0.0, "whip angle Inf fallback 0");
+        var nunchaku0 = WeaponsPolicy.Weapons.Single(w => w.Key == "nunchaku_ironwhip");
+        Check(WeaponsPolicy.IsNunchakuItemGuid(nunchaku0.ItemGuid), "IsNunchakuItemGuid detects nunchaku_ironwhip");
+        Check(!WeaponsPolicy.IsNunchakuItemGuid(WeaponsPolicy.Weapons.Single(w => w.Key == "katana_odachi").ItemGuid),
+            "IsNunchakuItemGuid excludes non-nunchaku weapon");
+        Check(WeaponsPolicy.IsNunchakuViewWeapon(WeaponsPolicy.OriginalIronwhipWeaponDataGuid, null),
+            "IsNunchakuViewWeapon matches native ironwhipChains WeaponData GUID");
+        Check(WeaponsPolicy.IsNunchakuViewWeapon(0L, "ironwhipChainsView(Clone)"),
+            "IsNunchakuViewWeapon matches ironwhipChains prefab name fallback");
+        Check(WeaponsPolicy.IsNunchakuViewWeapon(nunchaku0.ItemGuid, ""),
+            "IsNunchakuViewWeapon matches custom nunchaku ItemGuid");
+        Check(!WeaponsPolicy.IsNunchakuViewWeapon(WeaponsPolicy.TemplateChippedDaggersGuid, "chippedDaggersView(Clone)"),
+            "IsNunchakuViewWeapon rejects non-nunchaku prefab");
+
+        // 11. Embedded icon resource mapping (distinct icons for Nunchaku & Crossbow)
+        var iconNames = new HashSet<string>();
+        foreach (var w in WeaponsPolicy.Weapons)
+        {
+            string res = WeaponsPolicy.GetEmbeddedIconResourceName(w);
+            if (w.Family == WeaponFamily.Nunchaku || w.Family == WeaponFamily.Crossbow)
+                Check(!string.IsNullOrEmpty(res) && iconNames.Add(res),
+                    "distinct embedded icon mapped for " + w.Key + ": " + res);
+            else
+                Check(res == null, "Katana preserves template curved-sword icon: " + w.Key);
+        }
+        Check(iconNames.Count == 4, "4 distinct embedded PNG icons declared for Nunchaku + Crossbow");
+
+        // 12. T-123 soft-chain mesh splitter, Verlet chain solver, and lifecycle/circuit breaker
+        RunSoftChainTests();
+
+        // 13. BuildGuard negative tests (using temp fake Steam tree)
         CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify("", null), "BuildGuard rejects empty mods path");
         string tempRoot = Path.Combine(Path.GetTempPath(), "nrfw-weapons-guard-" + Guid.NewGuid().ToString("N"));
         try
@@ -212,5 +294,301 @@ internal static class Program
 
         Console.WriteLine($"WeaponsTests: passed={_passed} failed={_failed}");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void RunSoftChainTests()
+    {
+        var verts = new List<ChainVec3>();
+        var norms = new List<ChainVec3>();
+        var tangs = new List<ChainVec4>();
+        var uvs = new List<ChainVec2>();
+        var tris = new List<int>();
+
+        void AddConnectedBox(float minY, float maxY)
+        {
+            int b = verts.Count;
+            verts.Add(new ChainVec3(-0.02f, minY, -0.02f));
+            verts.Add(new ChainVec3(0.02f, minY, -0.02f));
+            verts.Add(new ChainVec3(0.02f, maxY, 0.02f));
+            verts.Add(new ChainVec3(-0.02f, maxY, 0.02f));
+            for (int k = 0; k < 4; ++k)
+            {
+                norms.Add(ChainVec3.Forward);
+                tangs.Add(new ChainVec4(1f, 0f, 0f, 1f));
+                uvs.Add(new ChainVec2(0.1f * k, 0.2f));
+            }
+            tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+            tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
+        }
+
+        // Gripped handle + small clevis pieces inside [-0.26, -0.215] (span < 0.05 -> grouped with grip)
+        AddConnectedBox(-0.72f, -0.24f);
+        AddConnectedBox(-0.25f, -0.22f);
+        // 9 chain links inside [-0.26, +0.26] with span 0.071 > 0.05
+        float[] linkCenters = { -0.218f, -0.169f, -0.113f, -0.058f, -0.006f, 0.044f, 0.100f, 0.155f, 0.210f };
+        foreach (float c in linkCenters)
+            AddConnectedBox(c - 0.0355f, c + 0.0355f);
+        // Far handle + small clevis pieces inside [+0.215, +0.257]
+        AddConnectedBox(0.22f, 0.25f);
+        AddConnectedBox(0.24f, 0.72f);
+
+        var split = NunchakuMeshSplitter.Split(verts.ToArray(), norms.ToArray(), tangs.ToArray(), uvs.ToArray(), tris.ToArray());
+        Check(split.Success, "synthetic nunchaku mesh splits cleanly");
+        Check(split.LinkParts.Length == 9, "splitter extracts 9 chain link components");
+        Check(split.TotalOutputTriangles == split.TotalInputTriangles && split.TotalOutputTriangles == 26,
+            "splitter preserves all 26 input triangles");
+        Check(Math.Abs(split.GripPart.PivotOffsetY) < 1e-6f, "grip pivot offset is 0");
+        Check(Math.Abs(split.FarHandlePart.PivotOffsetY - NunchakuChainPolicy.FarHandleAnchorY) < 1e-6f,
+            "far handle pivot offset matches FarHandleAnchorY");
+        for (int i = 0; i < split.LinkParts.Length; ++i)
+        {
+            var lp = split.LinkParts[i];
+            Check(lp.Normals.Length == lp.Vertices.Length && lp.Tangents.Length == lp.Vertices.Length && lp.UVs.Length == lp.Vertices.Length,
+                $"link {i} preserves vertex attributes");
+            if (i > 0)
+                Check(lp.RestCenterY > split.LinkParts[i - 1].RestCenterY, $"link {i} sorted ascending by RestCenterY");
+        }
+        for (int i = 0; i < split.SegmentLengths.Length; ++i)
+            Check(split.SegmentLengths[i] > 0.01f, $"segment {i} length positive");
+
+        // Negative test: single-piece dagger without chain links must fail split cleanly
+        var daggerVerts = new[]
+        {
+            new ChainVec3(0f, -0.3f, 0f),
+            new ChainVec3(0.05f, 0.4f, 0f),
+            new ChainVec3(-0.05f, 0.4f, 0f),
+        };
+        var daggerSplit = NunchakuMeshSplitter.Split(daggerVerts, null, null, null, new[] { 0, 1, 2 });
+        Check(!daggerSplit.Success, "single-piece non-nunchaku mesh is rejected by splitter");
+
+        // Solver test 1: idle droop under gravity
+        var solver = new NunchakuChainSolver(split);
+        var rigPos = new ChainVec3(0f, 1.5f, 0f);
+        var rigRot = ChainQuat.Identity;
+        solver.Reset(rigPos, rigRot);
+        for (int f = 0; f < 120; ++f)
+            solver.Step(rigPos, rigRot, 1f / 60f);
+
+        Check(solver.FarHandleTipWorldPos.Y < solver.NodePos[0].Y, "idle nunchaku far handle droops below grip anchor");
+        for (int i = 0; i < solver.NodePos.Length; ++i)
+            Check(solver.NodePos[i].IsFinite, $"idle node {i} finite");
+
+        ChainVec3 gripUp = rigRot.Rotate(ChainVec3.Up).Normalized;
+        for (int i = 0; i < split.SegmentLengths.Length; ++i)
+        {
+            float segLen = ChainVec3.Distance(solver.NodePos[i], solver.NodePos[i + 1]);
+            Check(MathF.Abs(segLen - split.SegmentLengths[i]) <= 1e-3f,
+                $"idle segment {i} length preserved ({segLen:F4} vs {split.SegmentLengths[i]:F4})");
+
+            ChainVec3 prevDir = i == 0 ? gripUp : (solver.NodePos[i] - solver.NodePos[i - 1]).Normalized;
+            ChainVec3 dir = (solver.NodePos[i + 1] - solver.NodePos[i]).Normalized;
+            float angleDeg = MathF.Acos(Math.Clamp(ChainVec3.Dot(prevDir, dir), -1f, 1f)) * (180f / MathF.PI);
+            float limit = (i == 0 || i == split.LinkParts.Length)
+                ? NunchakuChainPolicy.MaxClevisBendDeg
+                : NunchakuChainPolicy.MaxLinkBendDeg;
+            Check(angleDeg <= limit + 1e-2f, $"idle joint {i} angle clamped ({angleDeg:F2} <= {limit:F2})");
+        }
+
+        // Anti-clipping capsule verification (nodes 2..N-1 stay outside gripped handle capsule)
+        var capA = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY, 0f));
+        var capB = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY, 0f));
+        var ab = capB - capA;
+        float abSq = ab.LengthSquared;
+        for (int i = 2; i < solver.NodePos.Length; ++i)
+        {
+            float t = Math.Clamp(ChainVec3.Dot(solver.NodePos[i] - capA, ab) / abSq, 0f, 1f);
+            float dist = ChainVec3.Distance(solver.NodePos[i], capA + ab * t);
+            Check(dist >= NunchakuChainPolicy.GripCapsuleRadius - 1e-3f,
+                $"node {i} stays outside grip capsule ({dist:F4} >= {NunchakuChainPolicy.GripCapsuleRadius:F4})");
+        }
+
+        // Solver test 2: swing inertia & lag when moving rapidly in +X
+        for (int f = 0; f < 10; ++f)
+        {
+            rigPos = new ChainVec3((f + 1) * 0.08f, 1.5f, 0f);
+            solver.Step(rigPos, rigRot, 1f / 60f);
+        }
+        Check(solver.FarHandleTipWorldPos.X < rigPos.X, "moving +X causes far handle to lag behind (-X side)");
+        for (int f = 0; f < 90; ++f)
+            solver.Step(rigPos, rigRot, 1f / 60f);
+        Check(solver.FarHandleTipWorldPos.IsFinite, "far handle remains finite after settling");
+
+        // Solver test 3: skipped/invalid/hitch dt keeps anchor pinned, angles clamped, and capsule clear
+        var dtSeq = new[] { 0f, -0.05f, float.NaN, 0.35f, 2.0f, 1f / 60f };
+        for (int sIdx = 0; sIdx < dtSeq.Length; ++sIdx)
+        {
+            rigPos = rigPos + new ChainVec3(0.06f, 0.02f, -0.03f);
+            rigRot = ChainQuat.Multiply(ChainQuat.FromAxisAngle(ChainVec3.Forward, 0.12f), rigRot).Normalized;
+            solver.Step(rigPos, rigRot, dtSeq[sIdx]);
+
+            ChainVec3 expectedAnchor = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f));
+            float anchorGap = ChainVec3.Distance(solver.NodePos[0], expectedAnchor);
+            Check(anchorGap < 1e-4f, $"dt={dtSeq[sIdx]} keeps NodePos[0] pinned to grip anchor (gap={anchorGap:F6})");
+
+            ChainVec3 stepGripUp = rigRot.Rotate(ChainVec3.Up).Normalized;
+            ChainVec3 clevisDir = (solver.NodePos[1] - solver.NodePos[0]).Normalized;
+            float clevisDeg = MathF.Acos(Math.Clamp(ChainVec3.Dot(stepGripUp, clevisDir), -1f, 1f)) * (180f / MathF.PI);
+            Check(clevisDeg <= NunchakuChainPolicy.MaxClevisBendDeg + 1e-2f,
+                $"dt={dtSeq[sIdx]} preserves clevis angle limit ({clevisDeg:F2}deg)");
+
+            var sCapA = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY, 0f));
+            var sCapB = rigPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY, 0f));
+            NunchakuChainSolver.ClosestPointsSegments(
+                solver.NodePos[split.LinkParts.Length], solver.NodePos[split.LinkParts.Length + 1],
+                sCapA, sCapB, out _, out _, out ChainVec3 sc1, out ChainVec3 sc2);
+            float segClear = ChainVec3.Distance(sc1, sc2) - NunchakuChainPolicy.GripCapsuleRadius;
+            Check(segClear >= -1e-4f, $"dt={dtSeq[sIdx]} keeps far-handle segment clear of grip capsule ({segClear:F5}m)");
+        }
+
+        // Solver test 4: teleport guard
+        var teleportPos = new ChainVec3(100f, 10f, -50f);
+        solver.Step(teleportPos, rigRot, 1f / 60f);
+        Check(ChainVec3.Distance(solver.NodePos[0], teleportPos + rigRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY, 0f))) < 1e-3f,
+            "teleport snaps anchor cleanly without NaN");
+        Check(solver.FarHandleTipWorldPos.IsFinite && ChainVec3.Distance(solver.FarHandleTipWorldPos, teleportPos) < 2.0f,
+            "teleport snaps far handle cleanly without stretching");
+
+        // Solver test 5: rapid 360-deg 3D swing + sudden halt has zero >90deg twist flips and <1e-4m tip consistency
+        var swingSolver = new NunchakuChainSolver(split);
+        var swingPos = new ChainVec3(0f, 1.5f, 0f);
+        var swingRot = ChainQuat.Identity;
+        swingSolver.Reset(swingPos, swingRot);
+        var prevDirs = new ChainVec3[split.LinkParts.Length + 1];
+        var prevRots = new ChainQuat[split.LinkParts.Length + 1];
+        void CaptureFrame()
+        {
+            for (int i = 0; i < split.LinkParts.Length; ++i)
+            {
+                prevRots[i] = swingSolver.LinkWorldRot[i];
+                prevDirs[i] = prevRots[i].Rotate(ChainVec3.Up).Normalized;
+            }
+            prevRots[split.LinkParts.Length] = swingSolver.FarHandleWorldRot;
+            prevDirs[split.LinkParts.Length] = prevRots[split.LinkParts.Length].Rotate(ChainVec3.Up).Normalized;
+        }
+        CaptureFrame();
+        float maxTwistJump = 0f;
+        int flipsOver90 = 0;
+        float minSwingCapClear = float.PositiveInfinity;
+        float maxTipDrift = 0f;
+        float farSegLen = split.SegmentLengths[split.LinkParts.Length];
+        for (int f = 1; f <= 90; ++f)
+        {
+            if (f <= 45)
+            {
+                float angle = (f / 45f) * (2f * MathF.PI);
+                swingPos = new ChainVec3(MathF.Cos(angle) * 0.6f, 1.5f + MathF.Sin(angle * 2f) * 0.25f, MathF.Sin(angle) * 0.6f);
+                swingRot = ChainQuat.Multiply(
+                    ChainQuat.FromAxisAngle(ChainVec3.Forward, MathF.Sin(angle) * 1.1f),
+                    ChainQuat.FromAxisAngle(ChainVec3.Right, angle)).Normalized;
+            }
+            swingSolver.Step(swingPos, swingRot, 1f / 60f);
+
+            for (int i = 0; i <= split.LinkParts.Length; ++i)
+            {
+                ChainQuat curRot = i < split.LinkParts.Length ? swingSolver.LinkWorldRot[i] : swingSolver.FarHandleWorldRot;
+                ChainVec3 curDir = curRot.Rotate(ChainVec3.Up).Normalized;
+                ChainQuat transported = ChainQuat.Multiply(ChainQuat.FromToRotation(prevDirs[i], curDir), prevRots[i]).Normalized;
+                ChainVec3 refX = transported.Rotate(ChainVec3.Right);
+                ChainVec3 curX = curRot.Rotate(ChainVec3.Right);
+                float cosA = Math.Clamp(ChainVec3.Dot(refX, curX), -1f, 1f);
+                float twistDeg = MathF.Acos(cosA) * (180f / MathF.PI);
+                if (twistDeg > maxTwistJump) maxTwistJump = twistDeg;
+                if (twistDeg > 90f) ++flipsOver90;
+            }
+            CaptureFrame();
+
+            var swCapA = swingPos + swingRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleStartY, 0f));
+            var swCapB = swingPos + swingRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripCapsuleEndY, 0f));
+            NunchakuChainSolver.ClosestPointsSegments(
+                swingSolver.NodePos[split.LinkParts.Length], swingSolver.NodePos[split.LinkParts.Length + 1],
+                swCapA, swCapB, out _, out _, out ChainVec3 fc1, out ChainVec3 fc2);
+            float clear = ChainVec3.Distance(fc1, fc2) - NunchakuChainPolicy.GripCapsuleRadius;
+            if (clear < minSwingCapClear) minSwingCapClear = clear;
+
+            ChainVec3 expectedTip = swingSolver.FarHandleWorldPos + swingSolver.FarHandleWorldRot.Rotate(ChainVec3.Up) * farSegLen;
+            float tipDrift = ChainVec3.Distance(expectedTip, swingSolver.FarHandleTipWorldPos);
+            if (tipDrift > maxTipDrift) maxTipDrift = tipDrift;
+        }
+        Check(flipsOver90 == 0 && maxTwistJump < 30f, $"360-deg swing has zero >90deg twist flips (max={maxTwistJump:F2}deg, flips={flipsOver90})");
+        Check(minSwingCapClear >= -1e-4f, $"360-deg swing keeps far-handle segment clear of grip capsule ({minSwingCapClear:F5}m)");
+        Check(maxTipDrift < 1e-4f, $"FarHandleTipWorldPos aligns with FarHandleWorldRot.Rotate(Up)*len ({maxTipDrift:F6}m)");
+
+        // Solver test 6: sheathing calms chain during fast sprint/dodge movement and resumes cleanly
+        var sheathSolver = new NunchakuChainSolver(split);
+        var shPos = new ChainVec3(0f, 1.5f, 0f);
+        var shRot = ChainQuat.FromAxisAngle(ChainVec3.Forward, 0.4f);
+        sheathSolver.Reset(shPos, shRot);
+        for (int f = 0; f < 40; ++f)
+        {
+            shPos = new ChainVec3(f * 0.20f, 1.5f, 0f); // 12 m/s sprint/dodge speed
+            sheathSolver.Step(shPos, shRot, 1f / 60f, scale: 1f, sheathed: true);
+        }
+        Check(sheathSolver.FarHandleTipWorldPos.Y < sheathSolver.NodePos[0].Y - 0.35f,
+            $"sheathed sprint hangs calmly downward ({sheathSolver.FarHandleTipWorldPos.Y:F3} < {sheathSolver.NodePos[0].Y:F3})");
+        Check(sheathSolver.FarHandleTipWorldPos.X > shPos.X - 0.35f,
+            "sheathed sprint does not trail/whip wildly behind character");
+        sheathSolver.Step(shPos, shRot, 1f / 60f, scale: 1f, sheathed: false);
+        Check(sheathSolver.FarHandleTipWorldPos.IsFinite, "unsheathe transition remains finite");
+
+        // Solver test 7: non-unit & mirrored rig.lossyScale compensation (LinksRoot + Solver scale)
+        var scaleCases = new[]
+        {
+            (0.5f, 0.5f, 0.5f),
+            (2.0f, 2.0f, 2.0f),
+            (1.0f, 1.5f, 1.0f),
+            (-1.0f, 1.0f, 1.0f),
+        };
+        foreach (var (sx, sy, sz) in scaleCases)
+        {
+            float wScale = NunchakuChainPolicy.ComputeUniformChainScale(sx, sy, sz);
+            ChainVec3 compScale = NunchakuChainPolicy.ComputeCompensatingLocalScale(wScale, sx, sy, sz);
+            Check(MathF.Abs(sx * compScale.X - wScale) < 1e-4f &&
+                  MathF.Abs(sy * compScale.Y - wScale) < 1e-4f &&
+                  MathF.Abs(sz * compScale.Z - wScale) < 1e-4f,
+                $"compensating LinksRoot scale cancels ({sx},{sy},{sz}) to uniform +{wScale}");
+
+            var scSolver = new NunchakuChainSolver(split);
+            var scBasePos = new ChainVec3(1f, 2f, -1f);
+            var scPos = scBasePos;
+            var scRot = ChainQuat.FromAxisAngle(ChainVec3.Forward, 0.75f);
+            scSolver.Reset(scPos, scRot, wScale);
+            for (int f = 0; f < 30; ++f)
+            {
+                scPos = scBasePos + new ChainVec3(f * 0.03f, 0f, 0f);
+                scSolver.Step(scPos, scRot, 1f / 60f, wScale, sheathed: false);
+            }
+
+            ChainVec3 gripAnchorWorld = scPos + scRot.Rotate(new ChainVec3(0f, NunchakuChainPolicy.GripAnchorY * sy, 0f));
+            Check(ChainVec3.Distance(gripAnchorWorld, scSolver.NodePos[0]) < 1e-4f,
+                $"scale ({sx},{sy},{sz}) keeps Grip anchor locked to NodePos[0]");
+
+            // Simulate LinksRoot -> FarHandle transform chain with mirrored/non-unit rig.lossyScale
+            ChainQuat invRig = ChainQuat.Inverse(scRot);
+            ChainVec3 deltaWorld = scSolver.FarHandleWorldPos - scPos;
+            ChainVec3 unrotated = invRig.Rotate(deltaWorld);
+            ChainVec3 localPos = new(unrotated.X / wScale, unrotated.Y / wScale, unrotated.Z / wScale);
+            ChainQuat localRot = ChainQuat.Multiply(invRig, scSolver.FarHandleWorldRot);
+            ChainVec3 localTip = localPos + localRot.Rotate(new ChainVec3(0f, farSegLen, 0f));
+            ChainVec3 linksRootScaled = new(localTip.X * compScale.X, localTip.Y * compScale.Y, localTip.Z * compScale.Z);
+            ChainVec3 rigScaled = new(linksRootScaled.X * sx, linksRootScaled.Y * sy, linksRootScaled.Z * sz);
+            ChainVec3 renderedFarTip = scPos + scRot.Rotate(rigScaled);
+            float tipErr = ChainVec3.Distance(renderedFarTip, scSolver.FarHandleTipWorldPos);
+            Check(tipErr < 1e-4f, $"scale ({sx},{sy},{sz}) rendered FarTip matches Solver.FarHandleTipWorldPos ({tipErr:F6}m)");
+        }
+
+        // Tracker lifecycle & fault circuit breaker
+        var tracker = new NunchakuSoftChainTracker();
+        Check(tracker.AttachRig(101, 201) && tracker.ActiveRigCount == 1 && tracker.CachedMeshCount == 1,
+            "tracker records attached rig and cached mesh");
+        Check(tracker.DetachRig(101) && tracker.ActiveRigCount == 0, "tracker detaches rig cleanly");
+        tracker.RetireSession(clearMeshes: true);
+        Check(tracker.CachedMeshCount == 0, "tracker clears mesh cache on session retire");
+        tracker.AttachRig(102, 202);
+        tracker.RecordFault();
+        tracker.RecordFault();
+        Check(!tracker.IsTripped, "breaker stays closed below MaxSoftChainFaults");
+        tracker.RecordFault();
+        Check(tracker.IsTripped && tracker.ActiveRigCount == 0 && !tracker.AttachRig(103, 202),
+            "breaker trips at 3 faults, clears active rigs, and blocks re-attach");
     }
 }
