@@ -38,6 +38,7 @@ namespace Stealth
         private static bool _visualFallbackActive;
         private static int _lastVisualChildCount = -1;
         private static int _visualSyncFrameCounter;
+        private static int _visualMismatchFrames;
         private static int _focusCompIdx = -1;
         private static int _heroCompIdx = -1;
         private static int _transform3DCompIdx = -1;
@@ -61,6 +62,7 @@ namespace Stealth
             _visualFallbackActive = false;
             _lastVisualChildCount = -1;
             _visualSyncFrameCounter = 0;
+            _visualMismatchFrames = 0;
         }
 
         // ---- 1. SystemSetup.CreateSystems: register missing InvisibilitySystem ------------------
@@ -381,7 +383,7 @@ namespace Stealth
             bool wantInvisible = _localHeroPersistentInvisible;
             bool needBind = _visualCheckedHeroRaw != heroRaw;
             int tick = ++_visualSyncFrameCounter;
-            if (!needBind && !wantInvisible && !_visualFallbackActive && (tick % 120) != 0)
+            if (!needBind && !wantInvisible && !_visualFallbackActive && _visualMismatchFrames == 0 && (tick % 120) != 0)
                 return;
 
             try
@@ -401,36 +403,49 @@ namespace Stealth
                               " renderers=" + (effect.m_renderers?.Count ?? -1));
                 }
 
-                if (StealthPolicy.ShouldApplyVisualFallback(wantInvisible, effect.m_isInvisible))
+                if (!StealthPolicy.ShouldApplyVisualFallback(wantInvisible, effect.m_isInvisible))
                 {
-                    if (wantInvisible)
+                    _visualMismatchFrames = 0;
+                    if (!wantInvisible)
                     {
-                        RefreshAndSupplementRenderers(effect, out int totalChild);
-                        effect.SetInvisible(true, StealthPolicy.DefaultInvisibilityAlpha, StealthPolicy.DefaultFadeInDuration);
-                        _visualFallbackActive = true;
-                        _lastVisualChildCount = totalChild;
-                        if (Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
-                            Write("invis visual synced ON go=" + ev.gameObject.name +
-                                  " renderers=" + (effect.m_renderers?.Count ?? -1) + " totalChild=" + totalChild);
-                    }
-                    else
-                    {
-                        effect.SetInvisible(false, 1.0f, StealthPolicy.DefaultFadeOutDuration);
                         _visualFallbackActive = false;
-                        if (Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
-                            Write("invis visual synced OFF go=" + ev.gameObject.name +
-                                  " renderers=" + (effect.m_renderers?.Count ?? -1));
+                    }
+                    else if (effect.m_isInvisible && (tick % 30) == 0)
+                    {
+                        var all = ev.gameObject.GetComponentsInChildren(Il2CppType.Of<UnityEngine.Renderer>(), false);
+                        int childCount = all?.Length ?? 0;
+                        if (childCount != _lastVisualChildCount)
+                        {
+                            RefreshAndSupplementRenderers(effect, out int totalChild);
+                            _lastVisualChildCount = totalChild;
+                            effect.ApplyAlphaToRenderers(effect.m_currentAlpha);
+                        }
                     }
                 }
-                else if (wantInvisible && effect.m_isInvisible && (tick % 30) == 0)
+                else
                 {
-                    var all = ev.gameObject.GetComponentsInChildren(Il2CppType.Of<UnityEngine.Renderer>(), false);
-                    int childCount = all?.Length ?? 0;
-                    if (childCount != _lastVisualChildCount)
+                    int mismatchFrames = ++_visualMismatchFrames;
+                    if (StealthPolicy.ShouldTriggerVisualFallback(wantInvisible, effect.m_isInvisible, mismatchFrames))
                     {
-                        RefreshAndSupplementRenderers(effect, out int totalChild);
-                        _lastVisualChildCount = totalChild;
-                        effect.ApplyAlphaToRenderers(effect.m_currentAlpha);
+                        _visualMismatchFrames = 0;
+                        if (wantInvisible)
+                        {
+                            RefreshAndSupplementRenderers(effect, out int totalChild);
+                            effect.SetInvisible(true, StealthPolicy.DefaultInvisibilityAlpha, StealthPolicy.DefaultFadeInDuration);
+                            _visualFallbackActive = true;
+                            _lastVisualChildCount = totalChild;
+                            if (Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
+                                Write("invis visual synced ON go=" + ev.gameObject.name +
+                                      " renderers=" + (effect.m_renderers?.Count ?? -1) + " totalChild=" + totalChild);
+                        }
+                        else
+                        {
+                            effect.SetInvisible(false, 1.0f, StealthPolicy.DefaultFadeOutDuration);
+                            _visualFallbackActive = false;
+                            if (Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
+                                Write("invis visual synced OFF go=" + ev.gameObject.name +
+                                      " renderers=" + (effect.m_renderers?.Count ?? -1));
+                        }
                     }
                 }
             }
@@ -465,7 +480,9 @@ namespace Stealth
                     }
                     catch (Exception) { }
                 }
-                RefreshAndSupplementRenderers(effect, out int totalChild);
+                int totalChild = -1;
+                if (added || effect.m_renderers == null || effect.m_renderers.Count == 0)
+                    RefreshAndSupplementRenderers(effect, out totalChild);
                 if (added && Interlocked.Increment(ref _visualAttachLogs) <= 20)
                     Write("attached InvisibilityVisualEffect on HeroView (" + stage + ") go=" + go.name +
                           " renderers=" + (effect.m_renderers?.Count ?? -1) + " totalChild=" + totalChild);
@@ -521,6 +538,7 @@ namespace Stealth
                     __instance.m_entityView = __instance.gameObject?.GetComponent(Il2CppType.Of<Il2CppMoon.Forsaken.EntityView>())?.TryCast<Il2CppMoon.Forsaken.EntityView>();
                 RefreshAndSupplementRenderers(__instance, out int totalChild);
                 _lastVisualChildCount = totalChild;
+                _visualMismatchFrames = 0;
                 if (Interlocked.Increment(ref _invisVisualEventLogs) <= 20)
                     Write("invis visual OnInvisibilityActivated go=" + (__instance.gameObject?.name ?? "null") +
                           " entity=" + (__0?.Entity.Raw ?? 0) +
@@ -532,6 +550,8 @@ namespace Stealth
         private static void AfterInvisibilityDeactivated(InvisibilityVisualEffect __instance, EventInvisibilityDeactivated __0)
         {
             if (!_enabled || __instance == null) return;
+            _visualMismatchFrames = 0;
+            _visualFallbackActive = false;
             if (Interlocked.Increment(ref _invisVisualEventLogs) <= 20)
                 Write("invis visual OnInvisibilityDeactivated go=" + (__instance.gameObject?.name ?? "null") +
                       " entity=" + (__0?.Entity.Raw ?? 0) +

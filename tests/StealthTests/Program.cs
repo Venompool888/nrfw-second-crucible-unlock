@@ -317,11 +317,18 @@ internal static class Program
             Assert(StealthPolicy.ShouldApplyVisualFallback(false, true), "sync OFF when sim inactive and view true");
             Assert(!StealthPolicy.ShouldApplyVisualFallback(true, true), "no redundant ON sync");
             Assert(!StealthPolicy.ShouldApplyVisualFallback(false, false), "no redundant OFF sync");
+
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(true, false, 0), "grace frame 0 defers to native Quantum event");
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(true, false, StealthPolicy.VisualFallbackGraceFrames - 1), "grace period suppresses double fade");
+            Assert(StealthPolicy.ShouldTriggerVisualFallback(true, false, StealthPolicy.VisualFallbackGraceFrames), "ON fallback fires after grace frames");
+            Assert(StealthPolicy.ShouldTriggerVisualFallback(false, true, StealthPolicy.VisualFallbackGraceFrames + 1), "OFF fallback fires after grace frames");
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(true, true, StealthPolicy.VisualFallbackGraceFrames + 5), "matched ON state never triggers fallback");
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(false, false, StealthPolicy.VisualFallbackGraceFrames + 5), "matched OFF state never triggers fallback");
         });
 
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0-t128.1", StealthPolicy.Version);
+            Equal("0.1.0-t128.2", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
             Equal(20, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();
