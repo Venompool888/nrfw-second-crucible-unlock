@@ -427,7 +427,8 @@ foreach(var bossRoomApi in new[]{
  Q+"SpawningAPI::SpawnEntity("+Q+"Frame,"+Q+"EntityRef,"+Q+"AssetRefNpcData,"+Q+"EnemyDifficulty,System.Boolean)->"+Q+"EntityRef",
  Q+"SpawningAPI::SnapPositionToGround("+Q+"Frame,Il2CppPhoton.Deterministic.FPVector3)->Il2CppPhoton.Deterministic.FPVector3",
  Q+"NpcSpawnerData::DestroyAllMinions("+Q+"Frame,"+Q+"EntityRef)->Void",
- Q+"BossBattleAPI::TryGetBossBattle("+Q+"Frame,System.Int32,"+Q+"BossBattleDirector&)->System.Boolean"
+ Q+"BossBattleAPI::TryGetBossBattle("+Q+"Frame,System.Int32,"+Q+"BossBattleDirector&)->System.Boolean",
+ Q+"StatsSystemUtility::IsInvincible("+Q+"Frame,"+Q+"EntityRef)->System.Boolean"
 }) {
  if(!definitions.TryGetValue(bossRoomApi,out int apiDefs)||apiDefs!=1)
   throw new Exception("T-089 Boss Room native API missing or ambiguous in generated assemblies: "+bossRoomApi);
@@ -606,6 +607,7 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
  "CrucibleUnlock.FourthKeepersRuntime._guardLogs","CrucibleUnlock.FourthKeepersRuntime._errorLogs",
  "CrucibleUnlock.FourthKeepersRuntime._diagLogs","CrucibleUnlock.FourthKeepersRuntime._lastDiagTimeRaw",
  "CrucibleUnlock.FourthKeepersRuntime._moveLogs","CrucibleUnlock.FourthKeepersRuntime._grabLogs",
+ "CrucibleUnlock.FourthKeepersRuntime._activeGrabOutcomeLogged",
  "CrucibleUnlock.FourthKeepersRuntime._ss2Action","CrucibleUnlock.FourthKeepersRuntime._gsAction",
  "CrucibleUnlock.FourthKeepersRuntime._lastObservedPhase","CrucibleUnlock.FourthKeepersRuntime._hudLogs"};
 // T-089: the Keepers floor exists in offline games only (FourthKeepersPolicy.UseKeepersRoute), where
@@ -615,7 +617,7 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
 // online requires removing this exemption first.
 // The phase-two grab clocks and failure limit are likewise reset for each offline game.
 var offlineRouteOnly=new HashSet<string>(StringComparer.Ordinal){"CrucibleUnlock.FourthKeepersRuntime._faults",
- "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
+ "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._activeGrabDirectorRaw","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
 bool IsLogSink(string field)=>field.StartsWith("CrucibleUnlock.TrialRepairLog.",StringComparison.Ordinal);
 var decisionAccess=StaticAccess(simulationVisited);
 var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!offlineRouteOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();

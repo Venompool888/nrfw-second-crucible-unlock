@@ -34,21 +34,34 @@ internal static class FourthKeepersPolicyTests
             BlinkShape(53885, new[] { 2, 7, 5 }, 1, false, true) == BlinkTimelineShape.Unknown &&
             BlinkShape(53885, new[] { 2, 7, 5 }, 1, true, false) == BlinkTimelineShape.Unknown, "reject divergent or partial patches");
         Check(RequiredActionGuids.Contains(1484833376915808628L), "greatsword paired action dependency");
-        const long radius = 196608, distanceSq = radius * radius, minSq = 32768L * 32768L;
-        Check(GrabMinCosRaw == 42126, "50-degree half angle (grab resolve span 100 degrees)");
-        bool Grab(long d = distanceSq, long y = secondRaw, long cos = 42126, long now = 12 * secondRaw,
-            long entry = 9 * secondRaw, long last = 3 * secondRaw) => CanStartGrab(d, y, cos, now, entry, last);
-        Check(Grab() && Grab(y: -secondRaw) && Grab(d: minSq), "inclusive 0.5..3 m, both heights, 50-degree half angle and clocks");
-        Check(!Grab(d: distanceSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 42125), "outside horizontal range or cone");
-        Check(GrabClocksReady(3 * secondRaw, 0, -1) && !GrabClocksReady(3 * secondRaw - 1, 0, -1) &&
-            !GrabClocksReady(20 * secondRaw, 0, 11 * secondRaw + 1), "clock gate checked before any interop");
+        const long minDist = 26214L, maxDist = 157286L, minSq = minDist * minDist, radiusSq = maxDist * maxDist;
+        const long lockMinDist = 16384L, lockMaxDist = 140902L, lockMinSq = lockMinDist * lockMinDist, lockMaxSq = lockMaxDist * lockMaxDist;
+        Check(GrabMinCosRaw == 53684 && GrabLockMinCosRaw == 53684, "35-degree half angle (grab initiation & lock span 70 degrees)");
+        bool Grab(long d = radiusSq, long y = 98304L, long cos = 53684, long now = 21 * secondRaw,
+            long entry = 15 * secondRaw, long last = 6 * secondRaw, bool invincible = false) =>
+            CanStartGrab(d, y, cos, now, entry, last, invincible);
+        Check(Grab() && Grab(y: -secondRaw) && Grab(d: minSq), "inclusive 0.40..2.40 m, height -1.0..+1.5 m, 35-degree half angle and clocks");
+        Check(!Grab(d: radiusSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 53683), "outside horizontal initiation range or cone");
+        Check(!Grab(invincible: true), "reject grab initiation while victim is invincible");
+        Check(GrabClocksReady(6 * secondRaw, 0, -1) && !GrabClocksReady(6 * secondRaw - 1, 0, -1) &&
+            !GrabClocksReady(20 * secondRaw, 0, 5 * secondRaw + 1), "clock gate checked before any interop");
+        Check(CanLockGrabVictim(lockMaxSq, 98304L, 53684, false) && CanLockGrabVictim(lockMinSq, -secondRaw, 53684, false),
+            "live windup lock allows 0.25..2.15 m, height -1.0..+1.5 m, 35-degree half angle");
+        Check(!CanLockGrabVictim(lockMaxSq + 1, 0, 65536, false) && !CanLockGrabVictim(lockMinSq - 1, 0, 65536, false),
+            "live windup lock rejects step-back beyond 2.15 m (even inside 2.40 m start range)");
+        Check(!CanLockGrabVictim(secondRaw * secondRaw, 0, 53683, false) &&
+            !CanLockGrabVictim(secondRaw * secondRaw, 98305L, 65536, false) &&
+            !CanLockGrabVictim(secondRaw * secondRaw, -secondRaw - 1, 65536, false),
+            "live windup lock rejects flanking or out-of-height targets");
+        Check(!CanLockGrabVictim(secondRaw * secondRaw, 0, 65536, true),
+            "live windup lock rejects point-blank invincible/dodging victim so grab cleanly whiffs");
         Check(ArenaRadiusRaw == 22 * secondRaw,
             "arena radius covers the playable BossC circle while rejecting out-of-bounds relay points");
         Check(ReleaseWindowMinRaw == 157286 && ReleaseWindowMaxRaw == 183501 &&
             ReleaseWindowMaxRaw + SectionStart < 211833, "relay blink reaches section 5 before the ~3.23 s victim lock ends");
-        Check(!Grab(y: secondRaw + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");
-        Check(!Grab(entry: 9 * secondRaw + 1) && !Grab(last: 3 * secondRaw + 1), "early phase or cooldown");
-        Check(Grab(now: 3 * secondRaw, entry: 0, last: -1), "first grab needs only the entry delay");
+        Check(!Grab(y: 98304L + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");
+        Check(!Grab(entry: 15 * secondRaw + 1) && !Grab(last: 6 * secondRaw + 1), "early phase or cooldown");
+        Check(Grab(now: 6 * secondRaw, entry: 0, last: -1), "first grab needs only the entry delay");
         Check(!IsDiagnosticDue(secondRaw - 1, 0), "no sample before one second since reset");
         Check(IsDiagnosticDue(secondRaw, 0), "sample at one second since reset");
         Check(!IsDiagnosticDue(2 * secondRaw, secondRaw + 1), "no sample before one full second since the last sample");
@@ -82,8 +95,8 @@ internal static class FourthKeepersPolicyTests
         Check(ArenaCenterYRaw == (long)Math.Round(55.33 * 65536), "boss room centre raw Y");
         Check(ArenaCenterZRaw == (long)Math.Round(-1522.0 * 65536), "boss room centre raw Z");
         Check(SwordShield1XRaw == ArenaCenterXRaw && SwordShield1ZRaw == (long)Math.Round(-1525.0 * 65536), "ss1 formation offset");
-        Check(SwordShield2XRaw == (long)Math.Round(-3621.5 * 65536) && SwordShield2ZRaw == (long)Math.Round(-1516.5 * 65536) &&
-            GreatSwordXRaw == (long)Math.Round(-3611.5 * 65536) && GreatSwordZRaw == (long)Math.Round(-1516.5 * 65536), "ss2 and gs flank offsets");
+        Check(SwordShield2XRaw == (long)Math.Round(-3620.5 * 65536) && SwordShield2ZRaw == (long)Math.Round(-1518.0 * 65536) &&
+            GreatSwordXRaw == (long)Math.Round(-3612.5 * 65536) && GreatSwordZRaw == (long)Math.Round(-1518.0 * 65536), "ss2 and gs flank offsets");
 
         Check(!UseKeepersRoute(false, true, true), "not installed: classic route");
         Check(!UseKeepersRoute(true, false, true), "online: classic route");

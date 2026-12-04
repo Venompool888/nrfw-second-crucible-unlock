@@ -354,7 +354,7 @@ namespace CrucibleUnlock
                     multi = new MultipleHealthBarsForMultipleBossesStrategy
                     {
                         CountAliveOnly = true,
-                        IgnoreDisabled = true
+                        IgnoreDisabled = false
                     };
                     view.ReleaseViewStrategy();
                     view.m_currentViewStrategy = multi;

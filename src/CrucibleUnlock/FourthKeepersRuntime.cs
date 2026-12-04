@@ -42,6 +42,12 @@ namespace CrucibleUnlock
         // AiControllerComponent.IsDisabled (QBoolean @0x14), LastCombatActivityTimestamp (FP @0x78).
         private const int OffsetControllerIsDisabled = 0x14;
         private const int OffsetControllerCombatTimestamp = 0x78;
+        // PairedActionComponent: Data (AssetRefPairedActionData @0x00), InstanceData (PairedActionInstanceData @0x08).
+        // PairedActionInstanceData: FailedLockVictim (+0x10), ShouldLockVictim (+0x18), VictimLocked (+0x1C),
+        // Attacker (+0x28), Victim (+0x38).
+        private const int OffsetPairedData = 0x00, OffsetPairedInstance = 0x08;
+        private const int OffsetPairedFailedLock = 0x10, OffsetPairedShouldLock = 0x18, OffsetPairedVictimLocked = 0x1C,
+            OffsetPairedAttacker = 0x28, OffsetPairedVictim = 0x38;
         private const int MaxLogs = 40; // per kind and per game
         private const int MaxDiagLogs = 240; // per game
         // A coordinator that cannot be created or guarded is not retried in the same game:
@@ -68,7 +74,7 @@ namespace CrucibleUnlock
         // interop projects as real structs (ExplicitLayout: AiCoordinator, AiController, Action,
         // DamageResolver, Pawn, Transform) may be dereferenced as T*; Character/Health/spawner components
         // are Il2CppSystem.ValueType wrapper classes and are read as raw bytes or not at all.
-        private static int _actionIndex = -1, _damageIndex = -1;
+        private static int _actionIndex = -1, _damageIndex = -1, _pairedActionIndex = -1;
         private static long _greatSwordNpcGuid, _swordShieldNpcGuid;
         // GC root for the coordinator assets this process created.
         private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
@@ -120,18 +126,26 @@ namespace CrucibleUnlock
             if (!TryReadPresentCouncil(frame, out var m0, out var m1, out var m2, out var m3, out int count))
                 return false;
 
+            CollectKeepersMatchingStandby(frame, m0, m1, m2, m3, count, includeStandby: false, ref a0, ref a1, ref a2, ref activeCount);
+            if (activeCount == 0)
+                CollectKeepersMatchingStandby(frame, m0, m1, m2, m3, count, includeStandby: true, ref a0, ref a1, ref a2, ref activeCount);
+
+            return true;
+        }
+
+        private static void CollectKeepersMatchingStandby(Frame frame, EntityRef m0, EntityRef m1, EntityRef m2, EntityRef m3,
+            int count, bool includeStandby, ref EntityRef a0, ref EntityRef a1, ref EntityRef a2, ref int activeCount)
+        {
             for (int i = 0; i < count; ++i)
             {
                 EntityRef candidate = i == 0 ? m0 : (i == 1 ? m1 : (i == 2 ? m2 : m3));
-                if (!IsCouncilMemberAlive(frame, candidate) || IsKeeperStandingBy(frame, candidate))
+                if (!IsCouncilMemberAlive(frame, candidate) || IsKeeperStandingBy(frame, candidate) != includeStandby)
                     continue;
                 if (activeCount == 0) a0 = candidate;
                 else if (activeCount == 1) a1 = candidate;
                 else if (activeCount == 2) a2 = candidate;
                 if (activeCount < 3) activeCount++;
             }
-
-            return true;
         }
 
         internal static bool HasOtherLivingCouncilMember(Frame frame, EntityRef victim)
@@ -163,8 +177,15 @@ namespace CrucibleUnlock
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.StaticData)).ToInt64() != OffsetStaticData ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.IsDisabled)).ToInt64() != OffsetControllerIsDisabled ||
-                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.LastCombatActivityTimestamp)).ToInt64() != OffsetControllerCombatTimestamp)
-                throw new InvalidOperationException("Coordinator/controller/container component layout differs from the verified build.");
+                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.LastCombatActivityTimestamp)).ToInt64() != OffsetControllerCombatTimestamp ||
+                Marshal.OffsetOf(typeof(PairedActionComponent), nameof(PairedActionComponent.Data)).ToInt64() != OffsetPairedData ||
+                Marshal.OffsetOf(typeof(PairedActionComponent), nameof(PairedActionComponent.InstanceData)).ToInt64() != OffsetPairedInstance ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.FailedLockVictim)).ToInt64() != OffsetPairedFailedLock ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.ShouldLockVictim)).ToInt64() != OffsetPairedShouldLock ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.VictimLocked)).ToInt64() != OffsetPairedVictimLocked ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.Attacker)).ToInt64() != OffsetPairedAttacker ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.Victim)).ToInt64() != OffsetPairedVictim)
+                throw new InvalidOperationException("Coordinator/controller/container/paired-action component layout differs from the verified build.");
             // HealthComponent is a boxed wrapper in the generated interop, so its
             // field offsets come from the native field table (offsets there include the 16-byte object header).
             IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
@@ -184,8 +205,10 @@ namespace CrucibleUnlock
             foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(HandlePhaseTwoWake),
                 nameof(WakePair), nameof(WakeOne), nameof(SetActive), nameof(IsKeeperDisabled), nameof(ReportDiagnostics),
                 nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
-                nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer),
-                nameof(TryReadBossRoomCouncil), nameof(TryReadPresentCouncil), nameof(CollectActiveFightingKeepers), nameof(HasOtherLivingCouncilMember), nameof(HandleBeforeRuleUpdate), nameof(TryFormCouncil) })
+                nameof(UpdateActiveGrabLock), nameof(TryMeasureTargetGeometry), nameof(TryGreatSwordGrab), nameof(ReportMove),
+                nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer),
+                nameof(TryReadBossRoomCouncil), nameof(TryReadPresentCouncil), nameof(CollectActiveFightingKeepers),
+                nameof(CollectKeepersMatchingStandby), nameof(HasOtherLivingCouncilMember), nameof(HandleBeforeRuleUpdate), nameof(TryFormCouncil) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
                     .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).MethodHandle);
 
@@ -234,6 +257,8 @@ namespace CrucibleUnlock
             _lastObservedPhase = 0;
             _lastDiagTimeRaw = 0;
             _phaseTwoStart = _lastGrab = -1;
+            _activeGrabDirectorRaw = 0;
+            _activeGrabOutcomeLogged = 0;
             _ss2Action = _gsAction = 0;
             _grabFaults = _grabLogs = _moveLogs = 0;
             if (!_enabled || f == null) return false;
@@ -258,6 +283,7 @@ namespace CrucibleUnlock
                 Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
                 Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
                 Volatile.Write(ref _damageIndex, ComponentTypeId.GetComponentIndex("DamageResolverComponent"));
+                Volatile.Write(ref _pairedActionIndex, ComponentTypeId.GetComponentIndex("PairedActionComponent"));
                 RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.BossFloorGuid);
                 foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) RequireStatic<NuggetData>(f, nugget);
                 foreach (long action in FourthKeepersPolicy.RequiredActionGuids) RequireStatic<AssetObject>(f, action);
@@ -540,8 +566,17 @@ namespace CrucibleUnlock
                 switch (action)
                 {
                     case FourthKeepersGuardAction.RunNative:
-                        if (phase == 2) TryGreatSwordGrab(frame, third);
-                        else _phaseTwoStart = -1;
+                        if (phase == 2)
+                        {
+                            UpdateActiveGrabLock(frame, third);
+                            TryGreatSwordGrab(frame, third);
+                        }
+                        else
+                        {
+                            _phaseTwoStart = -1;
+                            _activeGrabDirectorRaw = 0;
+                            _activeGrabOutcomeLogged = 0;
+                        }
                         ReportDiagnostics(frame, coordinator, owner, phase, agents);
                         return true;
                     case FourthKeepersGuardAction.EnterPhaseOne:
@@ -555,6 +590,8 @@ namespace CrucibleUnlock
                         _lastObservedPhase = 0;
                         _phaseTwoStart = -1;
                         _lastGrab = -1;
+                        _activeGrabDirectorRaw = 0;
+                        _activeGrabOutcomeLogged = 0;
                         _ss2Action = 0;
                         _gsAction = 0;
                         try { frame.Signals.OnAiCoordinatorPhaseChanged(owner, 1); }
@@ -567,6 +604,8 @@ namespace CrucibleUnlock
                         // from: no second coordinator in this game.
                         if (firstBroken || secondBroken || thirdBroken) Volatile.Write(ref _faults, MaxFaultsPerGame);
                         if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(frame, second, third);
+                        _activeGrabDirectorRaw = 0;
+                        _activeGrabOutcomeLogged = 0;
                         ReleaseAgents(agents);
                         DestroyCoordinator(frame, owner);
                         Report(ref _guardLogs, frame, "COORDINATOR DESTROYED phase=" + phase + "; alive=" + firstAlive + "/" +
@@ -581,6 +620,8 @@ namespace CrucibleUnlock
                 // off and remove the coordinator instead.
                 Volatile.Write(ref _faults, MaxFaultsPerGame);
                 if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(frame, second, third);
+                _activeGrabDirectorRaw = 0;
+                _activeGrabOutcomeLogged = 0;
                 ReleaseAgents(agents);
                 try { DestroyCoordinator(frame, owner); } catch (Exception) { }
                 Report(ref _errorLogs, frame, "ERROR guard phase=" + phase + "; coordinator=" + owner.Raw + " destroyed: " + error);

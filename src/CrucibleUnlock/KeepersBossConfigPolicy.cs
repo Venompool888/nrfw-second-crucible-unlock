@@ -14,17 +14,17 @@ namespace CrucibleUnlock
         public const int StatBuildupThresholdCoefficient = 50;
         public const int StatPoiseDefense = 55;
 
-        // Stat scaling targeting ~11,277 combined HP across the 3-member council:
-        // ss1 (~636.5 -> ~3,501), ss2 (~636.5 -> ~3,501), gs (950 -> 4,275).
-        public const long SwordShieldHealthNumerator = 11;
+        // Stat scaling targeting ~9,528 combined HP across the 3-member council:
+        // ss1 (~636.5 -> ~2,864), ss2 (~636.5 -> ~2,864), gs (950 -> 3,800).
+        public const long SwordShieldHealthNumerator = 9;
         public const long SwordShieldHealthDenominator = 2;
-        public const long GreatSwordHealthNumerator = 9;
-        public const long GreatSwordHealthDenominator = 2;
-        public const long DamageNumerator = 5;
-        public const long DamageDenominator = 4; // +25%
+        public const long GreatSwordHealthNumerator = 4;
+        public const long GreatSwordHealthDenominator = 1;
+        public const long DamageNumerator = 21;
+        public const long DamageDenominator = 20; // +5% (below Floor 2 Broken Vow +15%)
         public const long BuildupThresholdMultiplier = 2; // x2 status resistance
         public const long PoiseDamageBonusRaw = 32768L;     // +0.5
-        public const long PoiseDefenseBonusRaw = 65536L;    // +1.0
+        public const long PoiseDefenseBonusRaw = 32768L;    // +0.5
 
         public const int StandbyPoseWarmupFrames = 6;
 
@@ -79,11 +79,24 @@ namespace CrucibleUnlock
             if (len <= 0) return Array.Empty<ulong>();
 
             var collected = new ulong[len];
+            int count = CollectMatchingRaws(presentRaws, alive, standingBy, len, includeStandby: false, collected);
+            if (count == 0)
+                count = CollectMatchingRaws(presentRaws, alive, standingBy, len, includeStandby: true, collected);
+
+            if (count == collected.Length) return collected;
+            var trimmed = new ulong[count];
+            Array.Copy(collected, trimmed, count);
+            return trimmed;
+        }
+
+        private static int CollectMatchingRaws(ulong[] presentRaws, bool[] alive, bool[] standingBy, int len,
+            bool includeStandby, ulong[] collected)
+        {
             int count = 0;
             for (int i = 0; i < len; ++i)
             {
                 ulong raw = presentRaws[i];
-                if (raw == 0 || !alive[i] || standingBy[i]) continue;
+                if (raw == 0 || !alive[i] || standingBy[i] != includeStandby) continue;
                 bool dup = false;
                 for (int j = 0; j < count; ++j)
                 {
@@ -91,10 +104,7 @@ namespace CrucibleUnlock
                 }
                 if (!dup) collected[count++] = raw;
             }
-            if (count == collected.Length) return collected;
-            var trimmed = new ulong[count];
-            Array.Copy(collected, trimmed, count);
-            return trimmed;
+            return count;
         }
 
         public static bool HasOtherLivingMember(ulong victimRaw, ulong[] presentRaws, bool[] alive)

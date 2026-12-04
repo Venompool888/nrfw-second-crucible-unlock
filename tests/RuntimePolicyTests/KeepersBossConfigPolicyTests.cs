@@ -30,20 +30,20 @@ internal static class KeepersBossConfigPolicyTests
             true, false, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomSpawnerNpcGuid),
             "rejects outside active crucible run");
 
-        // Boss-tier stat scaling (~11,277 total HP across ss1 + ss2 + gs).
+        // Boss-tier stat scaling (~9,528 total HP across ss1 + ss2 + gs).
         long ssScaledHp = KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatMaxHealth, 41713550L);
         long gsScaledHp = KeepersBossConfigPolicy.ScaleStatRaw(true, KeepersBossConfigPolicy.StatMaxHealth, 62259200L);
-        Check(ssScaledHp == 229424525L, "sword-shield HP scales x5.5 (~3,501 HP)");
-        Check(gsScaledHp == 280166400L, "greatsword HP scales x4.5 (4,275 HP)");
+        Check(ssScaledHp == 187710975L, "sword-shield HP scales x4.5 (~2,864 HP)");
+        Check(gsScaledHp == 249036800L, "greatsword HP scales x4.0 (3,800 HP)");
         long councilTotalHp = (ssScaledHp * 2 + gsScaledHp) / 65536L;
-        Check(councilTotalHp >= 11000 && councilTotalHp <= 12000, "council total HP matches Crucible Boss tier (~11,276)");
+        Check(councilTotalHp >= 9000 && councilTotalHp <= 10000, "council total HP matches Floor 1 Crucible Boss tier (~9,528)");
 
-        Check(KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatDamage, 400000L) == 500000L,
-            "damage scales +25%");
+        Check(KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatDamage, 400000L) == 420000L,
+            "damage scales +5% (below Floor 2 Broken Vow +15%)");
         Check(KeepersBossConfigPolicy.ScaleStatRaw(true, KeepersBossConfigPolicy.StatBuildupThresholdCoefficient, 65536L) == 131072L,
             "status buildup threshold scales x2");
-        Check(KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatPoiseDefense, 65536L) == 131072L,
-            "poise defense gets +1.0 bonus");
+        Check(KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatPoiseDefense, 65536L) == 98304L,
+            "poise defense gets +0.5 bonus");
         Check(KeepersBossConfigPolicy.ScaleStatRaw(true, KeepersBossConfigPolicy.StatPoiseDamage, 65536L) == 98304L,
             "poise damage gets +0.5 bonus");
         Check(KeepersBossConfigPolicy.ScaleStatRaw(true, 999, 12345L) == 12345L,
@@ -63,6 +63,13 @@ internal static class KeepersBossConfigPolicyTests
             new[] { true, true, true },
             new[] { false, true, true });
         Check(p1.Length == 1 && p1[0] == 101UL, "Phase 1 shows only ss1 while pair stands by");
+
+        ulong[] p1ToP2Transition = KeepersBossConfigPolicy.FilterActiveBossRaws(
+            new[] { 101UL, 102UL, 103UL },
+            new[] { false, true, true },
+            new[] { false, true, true });
+        Check(p1ToP2Transition.Length == 2 && p1ToP2Transition[0] == 102UL && p1ToP2Transition[1] == 103UL,
+            "Phase 1->2 transition frame avoids 1-frame empty HUD while standby pair wakes");
 
         ulong[] p2Immediate = KeepersBossConfigPolicy.FilterActiveBossRaws(
             new[] { 101UL, 102UL, 103UL },

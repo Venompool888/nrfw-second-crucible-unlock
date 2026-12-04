@@ -76,11 +76,13 @@ namespace CrucibleUnlock
             return BlinkTimelineShape.Unknown;
         }
 
-        // Greatsword grab gate: the grab asset's own AiAttackResolveParams (0.5..3 m, 100 degree span)
-        // rather than the looser 4.5 m / 120 degree selection entry, so the plugin does not start whiffs.
-        internal const long GrabMinDistRaw = 32768, GrabMaxDistRaw = 196608, GrabMinCosRaw = 42126; // 0.5 m, 3 m, cos 50 deg
-        internal const long GrabEntryDelayRaw = 3 * SimulationSecondRaw, GrabCooldownRaw = 9 * SimulationSecondRaw,
-            GrabRejectRetryRaw = 2 * SimulationSecondRaw;
+        // Greatsword grab gate: tighten initiation range/cone and re-validate live ShouldLockVictim
+        // during the 1.100 s windup so stepping back, flanking, or dodge-rolling causes a clean whiff.
+        internal const long GrabMinDistRaw = 26214, GrabMaxDistRaw = 157286, GrabMinCosRaw = 53684; // 0.40 m, 2.40 m, cos 35 deg
+        internal const long GrabLockMinDistRaw = 16384, GrabLockMaxDistRaw = 140902, GrabLockMinCosRaw = 53684; // 0.25 m, 2.15 m, cos 35 deg
+        internal const long GrabMinDyRaw = -SimulationSecondRaw, GrabMaxDyRaw = 98304; // -1.0 m .. +1.5 m
+        internal const long GrabEntryDelayRaw = 6 * SimulationSecondRaw, GrabCooldownRaw = 15 * SimulationSecondRaw,
+            GrabRejectRetryRaw = 3 * SimulationSecondRaw;
         // Release window handed to the native relay (ctor default 3..4 s). The greatsword grab keeps the
         // victim locked until about 3.23 s and the patched blink reaches section 5 0.42 s after it starts,
         // so the sword-shield must start its blink by about 2.8 s to arrive while the victim is still held.
@@ -93,10 +95,17 @@ namespace CrucibleUnlock
             now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
 
         // Distance squared uses raw X/Z differences (32 fractional bits); cosine, height and clocks are 16.16.
-        internal static bool CanStartGrab(long distanceSquared, long dy, long cosine, long now, long entry, long last) =>
+        internal static bool CanStartGrab(long distanceSquared, long dy, long cosine, long now, long entry, long last, bool victimInvincible = false) =>
+            !victimInvincible &&
             distanceSquared >= GrabMinDistRaw * GrabMinDistRaw && distanceSquared <= GrabMaxDistRaw * GrabMaxDistRaw &&
-            dy >= -SimulationSecondRaw && dy <= SimulationSecondRaw &&
+            dy >= GrabMinDyRaw && dy <= GrabMaxDyRaw &&
             cosine >= GrabMinCosRaw && GrabClocksReady(now, entry, last);
+
+        internal static bool CanLockGrabVictim(long distanceSquared, long dy, long cosine, bool victimInvincible) =>
+            !victimInvincible &&
+            distanceSquared >= GrabLockMinDistRaw * GrabLockMinDistRaw && distanceSquared <= GrabLockMaxDistRaw * GrabLockMaxDistRaw &&
+            dy >= GrabMinDyRaw && dy <= GrabMaxDyRaw &&
+            cosine >= GrabLockMinCosRaw;
 
         // Boss room centre & initial trio formation in raw FP (16.16), facing 2.88 rad toward the fog gate.
         public const long ArenaCenterXRaw = -237010944L; // -3616.5
@@ -106,10 +115,10 @@ namespace CrucibleUnlock
         public const long FormationYRaw = ArenaCenterYRaw;
         public const long SwordShield1XRaw = -237010944L; // -3616.5
         public const long SwordShield1ZRaw = -99942400L;  // -1525.0
-        public const long SwordShield2XRaw = -237338624L; // -3621.5
-        public const long SwordShield2ZRaw = -99385344L;  // -1516.5
-        public const long GreatSwordXRaw = -236683264L;   // -3611.5
-        public const long GreatSwordZRaw = -99385344L;    // -1516.5
+        public const long SwordShield2XRaw = -237273088L; // -3620.5
+        public const long SwordShield2ZRaw = -99483648L;  // -1518.0
+        public const long GreatSwordXRaw = -236748800L;   // -3612.5
+        public const long GreatSwordZRaw = -99483648L;    // -1518.0
 
         public const string GreatSwordProfileKey = "keeper_greatsword";
         public const string SwordShieldProfileKey = "keeper_sword_shield_left";

@@ -9,8 +9,8 @@ namespace CrucibleUnlock
 {
     internal static partial class FourthKeepersRuntime
     {
-        private static long _phaseTwoStart, _lastGrab, _ss2Action, _gsAction;
-        private static int _grabFaults, _grabLogs, _moveLogs;
+        private static long _phaseTwoStart, _lastGrab, _activeGrabDirectorRaw, _ss2Action, _gsAction;
+        private static int _grabFaults, _grabLogs, _moveLogs, _activeGrabOutcomeLogged;
 
         private static void EnsureBlinkPatched(Frame f)
         {
@@ -100,11 +100,92 @@ namespace CrucibleUnlock
             return BlinkShape(timeline.Duration.RawValue, ids, regions?.Count ?? 0, regionMatches, sectionMatches);
         }
 
-        private static unsafe void TryGreatSwordGrab(Frame frame, EntityRef gs)
+        private static bool TryMeasureTargetGeometry(Frame frame, EntityRef attacker, EntityRef victim,
+            out long distSq, out long dy, out long cos)
         {
-            if (_grabFaults >= 3) return;
+            distSq = 0; dy = 0; cos = 0;
+            if (!frame.TryGet<TransformComponent>(attacker, out var attackerTransform) ||
+                !frame.TryGet<TransformComponent>(victim, out var victimTransform))
+                return false;
+            var delta = victimTransform.Position - attackerTransform.Position;
+            var forward = attackerTransform.Forward;
+            long dx = delta.X.RawValue, dz = delta.Z.RawValue;
+            distSq = dx * dx + dz * dz;
+            dy = delta.Y.RawValue;
+            if (distSq == 0)
+            {
+                cos = SimulationSecondRaw;
+                return true;
+            }
+            var direction = new FPVector2(delta.X, delta.Z);
+            var facing = new FPVector2(forward.X, forward.Z);
+            if (facing.X.RawValue == 0 && facing.Y.RawValue == 0) return false;
+            cos = FPVector2.Dot(direction.Normalized, facing.Normalized).RawValue;
+            return true;
+        }
+
+        private static unsafe void UpdateActiveGrabLock(Frame frame, EntityRef gs)
+        {
+            long directorRaw = _activeGrabDirectorRaw;
+            if (directorRaw == 0) return;
             try
             {
+                var director = new EntityRef { Raw = unchecked((ulong)directorRaw) };
+                byte* comp = (byte*)ComponentPointer(frame, director, Volatile.Read(ref _pairedActionIndex));
+                if (comp == null || *(long*)(comp + OffsetPairedData) != GreatSwordGrabGuid ||
+                    (*(EntityRef*)(comp + OffsetPairedInstance + OffsetPairedAttacker)).Raw != gs.Raw)
+                {
+                    _activeGrabDirectorRaw = 0;
+                    _activeGrabOutcomeLogged = 0;
+                    return;
+                }
+
+                byte* inst = comp + OffsetPairedInstance;
+                int locked = *(int*)(inst + OffsetPairedVictimLocked);
+                int failed = *(int*)(inst + OffsetPairedFailedLock);
+                if (locked != 0)
+                {
+                    if (_activeGrabOutcomeLogged == 0 && frame.IsVerified)
+                    {
+                        _activeGrabOutcomeLogged = 1;
+                        Report(ref _grabLogs, frame, "GS GRAB locked victim");
+                    }
+                    return;
+                }
+                if (failed != 0)
+                {
+                    if (_activeGrabOutcomeLogged == 0 && frame.IsVerified)
+                    {
+                        _activeGrabOutcomeLogged = 1;
+                        Report(ref _grabLogs, frame, "GS GRAB whiffed (dodged or out of reach)");
+                    }
+                    return;
+                }
+
+                // Native PairedActionTask::OnExecute (05BBBC90) re-evaluates ShouldLockVictim every tick
+                // during the 1.100 s windup; direct PairedActionSystem.ExecuteAction does not, so keep
+                // updating ShouldLockVictim until LockActor resolves at t=1.100 s.
+                EntityRef victim = *(EntityRef*)(inst + OffsetPairedVictim);
+                bool canLock = IsAlive(frame, gs) && !BuildupAPI.IsFrozen(frame, gs) &&
+                    IsAlive(frame, victim) && frame.IsPlayerControlled(victim) &&
+                    TryMeasureTargetGeometry(frame, gs, victim, out long distSq, out long dy, out long cos) &&
+                    CanLockGrabVictim(distSq, dy, cos, StatsSystemUtility.IsInvincible(frame, victim));
+                *(int*)(inst + OffsetPairedShouldLock) = canLock ? 1 : 0;
+            }
+            catch (Exception error)
+            {
+                _activeGrabDirectorRaw = 0;
+                _activeGrabOutcomeLogged = 0;
+                Report(ref _grabLogs, frame, "GS GRAB lock update error: " + error.Message);
+            }
+        }
+
+        private static unsafe void TryGreatSwordGrab(Frame frame, EntityRef gs)
+        {
+            if (_grabFaults >= 3 || _activeGrabDirectorRaw != 0) return;
+            try
+            {
+                if (Volatile.Read(ref _pairedActionIndex) <= 0) return;
                 long now = frame.TimeSinceStart.RawValue;
                 if (_phaseTwoStart < 0) _phaseTwoStart = now;
                 if (!GrabClocksReady(now, _phaseTwoStart, _lastGrab)) return;
@@ -112,15 +193,10 @@ namespace CrucibleUnlock
                 var controller = (AiControllerComponent*)FindKeeperController(frame, gs);
                 if (controller == null) return;
                 var target = controller->AttackTargetRef;
-                if (!IsAlive(frame, target) || !frame.IsPlayerControlled(target) ||
-                    !frame.TryGet<TransformComponent>(gs, out var attacker) || !frame.TryGet<TransformComponent>(target, out var victim)) return;
-                var delta = victim.Position - attacker.Position;
-                var forward = attacker.Forward;
-                var direction = new FPVector2(delta.X, delta.Z);
-                var facing = new FPVector2(forward.X, forward.Z);
-                long dx = delta.X.RawValue, dz = delta.Z.RawValue;
-                if (!CanStartGrab(dx * dx + dz * dz, delta.Y.RawValue, FPVector2.Dot(direction.Normalized, facing.Normalized).RawValue,
-                    now, _phaseTwoStart, _lastGrab)) return;
+                if (!IsAlive(frame, target) || !frame.IsPlayerControlled(target)) return;
+                if (!TryMeasureTargetGeometry(frame, gs, target, out long distSq, out long dy, out long cos)) return;
+                if (!CanStartGrab(distSq, dy, cos, now, _phaseTwoStart, _lastGrab, StatsSystemUtility.IsInvincible(frame, target)))
+                    return;
                 // Not while the player is already held (for example by the sword-shield relay grab).
                 long victimAction = ActionGuid(frame, target);
                 if (victimAction != 0 && frame.FindAsset<AssetObject>(new AssetGuid { Value = victimAction })?.TryCast<PairedActionDummyActionData>() != null) return;
@@ -131,12 +207,15 @@ namespace CrucibleUnlock
                 {
                     // A refusal (victim busy, dodging, ...) is not a fault: try again shortly.
                     _lastGrab = now - GrabCooldownRaw + GrabRejectRetryRaw;
-                    Report(ref _grabLogs, frame, "GS GRAB refused by the paired-action system; retry in 2 s");
+                    Report(ref _grabLogs, frame, "GS GRAB refused by the paired-action system; retry in 3 s");
                     return;
                 }
                 _lastGrab = now;
                 _grabFaults = 0;
-                Report(ref _grabLogs, frame, $"GS GRAB started gs={gs.Raw} victim={target.Raw}");
+                _activeGrabDirectorRaw = unchecked((long)director.Raw);
+                _activeGrabOutcomeLogged = 0;
+                UpdateActiveGrabLock(frame, gs);
+                Report(ref _grabLogs, frame, $"GS GRAB started gs={gs.Raw} victim={target.Raw} director={director.Raw}");
             }
             catch (Exception error)
             {
