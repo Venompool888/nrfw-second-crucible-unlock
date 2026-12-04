@@ -36,6 +36,7 @@ namespace Stealth
         private static bool _spectreInShop = true;
         private static bool _sidlingEnabled = true;
         private static bool _autoSneakingEnabled;
+        private static WallSneakMode _wallSneakMode = WallSneakMode.Undetected;
         private static float _groupAlertRadiusMeters = StealthPolicy.DefaultGroupAlertRadiusMeters;
         private static bool _riposteAllMeleeEnabled = true;
         private static StealthCoopMode _coopMode = StealthCoopMode.Auto;
@@ -78,7 +79,10 @@ namespace Stealth
             _sidlingEnabled = category.CreateEntry("sidling_enabled", true,
                 description: "Module B: set PluginInstanceDebugFlags.Sidling (0x40) on PlayerControllerComponent to enable wall-sneak and wall-tap.").Value;
             _autoSneakingEnabled = category.CreateEntry("auto_sneaking_enabled", false,
-                description: "Module B: also set PluginInstanceDebugFlags.AutoSneaking (0x01). Default false preserves manual control.").Value;
+                description: "Module B (legacy override): force PluginInstanceDebugFlags.AutoSneaking (0x01) when wall_sneak_mode is unset. Prefer wall_sneak_mode.").Value;
+            string wallSneakModeText = category.CreateEntry("wall_sneak_mode", StealthPolicy.DefaultWallSneakMode,
+                description: "Module B: wall sneak auto-stick mode: undetected = auto-stick when undetected/invisible and not target-locked (native default); always = always auto-stick; manual = require Interact while pushing into a wall.").Value;
+            _wallSneakMode = StealthPolicy.ParseWallSneakMode(wallSneakModeText, _autoSneakingEnabled);
             float rawAlertRadius = category.CreateEntry("group_alert_radius_meters", StealthPolicy.DefaultGroupAlertRadiusMeters,
                 description: "Module B: GroupAlertRadius (meters, 0-30) applied to combat AI whose shipped value is 0. Set to 0 for vanilla.").Value;
             _groupAlertRadiusMeters = StealthPolicy.ClampGroupAlertRadius(rawAlertRadius);
@@ -94,7 +98,7 @@ namespace Stealth
             Write("startup version=" + StealthPolicy.Version + " branch=" + ReadAssemblyMeta("GitBranch") +
                   " commit=" + ReadAssemblyMeta("GitCommit") +
                   " modules=[invis=" + _invisibilityEnabled + " shop=" + _spectreInShop +
-                  " sidling=" + _sidlingEnabled + " autoSneak=" + _autoSneakingEnabled +
+                  " sidling=" + _sidlingEnabled + " wallSneakMode=" + StealthPolicy.WallSneakModeText(_wallSneakMode) +
                   " alertR=" + _groupAlertRadiusMeters.ToString("0.##", CultureInfo.InvariantCulture) + "m" +
                   " riposte=" + _riposteAllMeleeEnabled + " coop=" + StealthPolicy.CoopModeText(_coopMode) + "]" +
                   " grantRequested=" + _grantRequested);
@@ -155,11 +159,16 @@ namespace Stealth
                         new[] { typeof(float) }, nameof(BeforeTimelineUpdateView));
                 }
 
-                // Module B: Sidling flags + wall-tap diagnostics + AI GroupAlertRadius
-                if (_sidlingEnabled || _autoSneakingEnabled)
+                // Module B: Sidling flags + wall-tap (100% X responsiveness) + AI GroupAlertRadius
+                if (_sidlingEnabled || _autoSneakingEnabled || _wallSneakMode != WallSneakMode.Manual)
                 {
                     PatchPrefix(harmony, typeof(PlayerControllerData), "OnUpdateEntityInstance",
                         new[] { typeof(Frame), typeof(FP), typeof(EntityRef) }, nameof(BeforePlayerControllerUpdate));
+                    PatchPostfix(harmony, typeof(SneakingData), "Execute",
+                        new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterSneakingExecute), typeof(bool));
+                    PatchPostfix(harmony, typeof(SneakingData), "OnPlayerControllerUpdate",
+                        new[] { typeof(Frame), typeof(EntityRef), typeof(EntityRef), typeof(Il2CppQuantum.Input).MakePointerType(), typeof(FP) },
+                        nameof(AfterSneakingOnPlayerControllerUpdate));
                     PatchPostfix(harmony, typeof(AINoiseSystem), "OnSneakingWallTapPerformed",
                         new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterWallTapPerformed));
                 }
@@ -353,7 +362,7 @@ namespace Stealth
             sb.Append(StealthPolicy.Version).Append('|')
               .Append(_invisibilityEnabled).Append('|')
               .Append(_sidlingEnabled).Append('|')
-              .Append(_autoSneakingEnabled).Append('|')
+              .Append(StealthPolicy.WallSneakModeText(_wallSneakMode)).Append('|')
               .Append(_groupAlertRadiusMeters.ToString("R", inv)).Append('|')
               .Append(_riposteAllMeleeEnabled);
             return StealthPolicy.Digest(sb.ToString());

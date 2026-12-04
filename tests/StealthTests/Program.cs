@@ -326,11 +326,93 @@ internal static class Program
             Assert(!StealthPolicy.ShouldTriggerVisualFallback(false, false, StealthPolicy.VisualFallbackGraceFrames + 5), "matched OFF state never triggers fallback");
         });
 
+        Run("wall sneak undetected mode and 100%-responsive X wall-tap state transitions", () =>
+        {
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode(null));
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode(""));
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode("undetected"));
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode("NATIVE"));
+            Equal(WallSneakMode.Always, StealthPolicy.ParseWallSneakMode("", legacyAutoSneaking: true));
+            Equal(WallSneakMode.Always, StealthPolicy.ParseWallSneakMode("always"));
+            Equal(WallSneakMode.Manual, StealthPolicy.ParseWallSneakMode("manual"));
+            Equal(WallSneakMode.Manual, StealthPolicy.ParseWallSneakMode("off", legacyAutoSneaking: true));
+
+            Equal("undetected", StealthPolicy.WallSneakModeText(WallSneakMode.Undetected));
+            Equal("always", StealthPolicy.WallSneakModeText(WallSneakMode.Always));
+            Equal("manual", StealthPolicy.WallSneakModeText(WallSneakMode.Manual));
+
+            // Undetected mode: auto-stick when not in combat, no attackers, not locked on
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: false),
+                "undetected + unlocked enables AutoSneaking");
+
+            // Spotted in combat or targeted by attackers -> disable AutoSneaking unless invisible
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: true),
+                "SelfInCombat disables AutoSneaking when visible");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 1,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: true),
+                "attackersCount > 0 disables AutoSneaking when visible");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: true, currentlySidling: false, currentAutoSneaking: true),
+                "locked target disables AutoSneaking");
+
+            // Invisible bypasses detection, unless locked on
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 2,
+                isInvisible: true, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: false),
+                "invisible + unlocked re-enables AutoSneaking even with combat/attackers");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: true, hasLockedTarget: true, currentlySidling: false, currentAutoSneaking: true),
+                "locked target blocks AutoSneaking even while invisible");
+
+            // Mid-sidle preserves current AutoSneaking bit to avoid sticky hysteresis jitter
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 1,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: true, currentAutoSneaking: true),
+                "mid-sidle preserves active AutoSneaking");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: true, currentAutoSneaking: false),
+                "mid-sidle preserves inactive AutoSneaking");
+
+            // Always / Manual / disabled sidling
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Always, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 3,
+                isInvisible: false, hasLockedTarget: true, currentlySidling: false, currentAutoSneaking: false),
+                "always mode forces AutoSneaking");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Manual, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: true, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: true),
+                "manual mode keeps AutoSneaking off");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Always, sidlingEnabled: false, heroFlags: 0, attackersCount: 0,
+                isInvisible: true, hasLockedTarget: false, currentlySidling: true, currentAutoSneaking: true),
+                "sidlingEnabled=false clears AutoSneaking even mid-sidle");
+
+            // Wall-tap (X / Attack) responsiveness across all SneakingState values
+            Equal(WallTapAction.QueueTap, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateStarting));
+            Equal(WallTapAction.StartTapNow, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateIdle));
+            Equal(WallTapAction.StartTapNow, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateMovingLeft));
+            Equal(WallTapAction.StartTapNow, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateMovingRight));
+            // Counterexamples: Tap, Exiting, unpressed, disabled, invalid state
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateTap));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateExiting));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, false, StealthPolicy.SneakingStateIdle));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(false, true, StealthPolicy.SneakingStateIdle));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, true, 99));
+        });
+
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0", StealthPolicy.Version);
+            Equal("0.1.0-t130.1", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
-            Equal(20, StealthPolicy.Hooks.Length);
+            Equal(22, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();
             Equal(keys.Count, keys.Distinct().Count());
         });
