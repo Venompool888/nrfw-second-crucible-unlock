@@ -24,7 +24,9 @@ namespace NRFWExotics
 
             foreach (var vendor in ExoticsPolicy.Vendors)
             {
-                var entries = ExoticsPolicy.GetVendorItems(vendor.Bucket, _config, isOffline, readyPipes);
+                // T-074: an item whose shipped action selection could not be patched is left vanilla and is not stocked.
+                var entries = ExoticsPolicy.GetVendorItems(vendor.Bucket, _config, isOffline, readyPipes)
+                    .Where(e => !SelectionBlockedItems.Contains(e.ItemGuid)).ToList();
                 foreach (var (label, tableGuid) in vendor.StockTables)
                 {
                     try
@@ -62,7 +64,7 @@ namespace NRFWExotics
                             };
                         }
 
-                        table.Items = items;
+                        Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count);
                         Write("vendor-table " + vendor.Key + " " + label + " table=" + tableGuid +
                               " kept=" + kept.Count + " added=" + entries.Count +
                               (removed > 0 ? " replaced=" + removed : ""));
@@ -94,6 +96,8 @@ namespace NRFWExotics
             var session = SessionFor(f);
             if (session == null) return;
 
+            if (!Nrfw.FrameWriteGate.Allows(f)) return;
+            if (!session.StockWritten) { StockAllVendorTables(f, session, true); session.StockWritten = true; }
             bool needShippedShelves = !session.ShelvesDone;
             bool needPipeShelves = !session.PipeShelvesDone && session.Pipes.Count > 0 &&
                 session.Pipes.Values.All(p => p.ViewReady);
@@ -145,7 +149,7 @@ namespace NRFWExotics
             foreach (var vendor in ExoticsPolicy.Vendors)
             {
                 var entries = ExoticsPolicy.GetVendorItems(vendor.Bucket, _config, isOffline: true, readyPipes)
-                    .Where(e => e.IsCustomGuid == customPipesOnly)
+                    .Where(e => e.IsCustomGuid == customPipesOnly && !SelectionBlockedItems.Contains(e.ItemGuid))
                     .ToList();
                 if (entries.Count == 0) continue;
 

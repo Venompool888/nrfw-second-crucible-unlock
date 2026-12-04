@@ -60,7 +60,7 @@ namespace NRFWWeapons
                         };
                     }
 
-                    table.Items = items;
+                    Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count);
                     var back = table.Items;
                     if (back == null || back.Length != kept.Count + ready.Length ||
                         (ready.Length > 0 && back[back.Length - 1].Item.ItemData.Id.Value != ready[ready.Length - 1]))
@@ -94,6 +94,7 @@ namespace NRFWWeapons
             var session = SessionFor(f);
             if (session == null || session.Weapons.Count == 0) return;
 
+            if (!Nrfw.FrameWriteGate.Allows(f)) return;
             if (!IsOfflineFrame(f))
             {
                 if (!session.CoopSkipLogged)
@@ -104,6 +105,7 @@ namespace NRFWWeapons
                 return;
             }
 
+            if (_stockFillmore && !session.StockWritten) { StockFillmoreTables(f, session, true); session.StockWritten = true; }
             bool shelfPending = _stockFillmore && session.Weapons.Values.Any(w => w.ViewReady && !w.ShelfChecked);
             bool grantPending = !string.IsNullOrWhiteSpace(_grantCharacter) &&
                 session.Weapons.Values.Any(w => w.ViewReady && !w.GrantChecked);

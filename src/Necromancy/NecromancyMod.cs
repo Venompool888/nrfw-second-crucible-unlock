@@ -67,6 +67,10 @@ namespace Necromancy
                     postfix: nameof(AfterCanRaise), returns: typeof(bool));
                 Patch(harmony, typeof(HealMinionsActionData), "Execute", new[] { typeof(Frame), typeof(EntityRef) },
                     postfix: nameof(AfterHealExecute), returns: typeof(bool));
+                Releases.Bind("Necromancy", () => { if (_enabled && _bossEnabled) PumpBossViews(); },
+                    () => _enabled && _bossSession == _bossViewSession ? _bossSession?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _bossViewContext,
+                    visit => { foreach (var v in BossViews.Values) if (v.Rune.ViewReady) visit(v.Item, v.Rows.Insert);
+                        if (_bossCodexView?.Codex.ViewReady == true) visit(_bossCodexView.Item, _bossCodexView.Rows.Insert); });
                 _enabled = true;
                 Write("installed " + NecromancyPolicy.Version + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
             }
@@ -92,6 +96,9 @@ namespace Necromancy
 
         public override void OnDeinitializeMelon()
         {
+            _enabled = false;
+            RetireBossViews();
+            Releases.Finish();
             _minionVisualInstallPending = false;
             StopRaisedMinionDamageProtection();
         }
@@ -156,6 +163,7 @@ namespace Necromancy
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
+                Nrfw.FrameWriteGate.RetireStock(Write);
                 _bossSession = null;
                 BossStorages.Clear();
                 _bossReadWithoutSession = 0;
@@ -218,12 +226,12 @@ namespace Necromancy
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || __0 == null || !__0.IsVerified) return;
                 EnsureEnabled(__0);
                 bool coopSafe = CoopSafe(__0);
-                if (_grantRequested && !_grantDone &&
+                if (_grantRequested && !_grantDone && Nrfw.FrameWriteGate.Allows(__0) &&
                     !CoopSkips(__0, CoopFeature.Grants, "one-time tome and rune grant (decided by the local character)")) TryGrant(__0);
                 if (_bossEnabled)
                 {
@@ -468,14 +476,17 @@ namespace Necromancy
 
         private static void AfterFormationSlot(Frame __0, EntityRef __1, EntityRef __2, ref int __result)
         {
-            if (__0 == null || !__2.IsValid) return;
-            // T-013 spacing: a ringed minion always uses slot 0 (its own bearing, 1x radius); see NecromancyPolicy.AssignRings.
-            if (SpacingRings.Count != 0 && SpacingRings.ContainsKey(__2.Raw)) __result = 0;
-            Minions[__2.Raw] = Environment.TickCount64;
-            if (__0.IsVerified) RememberRaisedDamageSource(__0, __2);
-            if (__0.IsVerified && !MinionBirth.ContainsKey(__2.Raw) && !Expired.Contains(__2.Raw))
-                MinionBirth[__2.Raw] = __0.TimeSinceStart.RawValue;
-            if (__0.IsVerified && !TeamChecked.Contains(__2.Raw)) { TeamChecked.Add(__2.Raw); try { SetMinionTeam(__0, __1, __2); } catch (Exception e) { Error("minion-team", e); } }
+            try
+            {
+                if (__0 == null || !__2.IsValid) return;
+                if (SpacingRings.ContainsKey(__2.Raw)) __result = 0;
+                Minions[__2.Raw] = Environment.TickCount64;
+                if (!__0.IsVerified) return;
+                RememberRaisedDamageSource(__0, __2);
+                if (!MinionBirth.ContainsKey(__2.Raw) && !Expired.Contains(__2.Raw)) MinionBirth[__2.Raw] = __0.TimeSinceStart.RawValue;
+                if (TeamChecked.Add(__2.Raw)) SetMinionTeam(__0, __1, __2);
+            }
+            catch (Exception e) { Error("formation-slot", e); }
         }
 
         // ---- minion team (T-006) ------------------------------------------------------------
@@ -984,9 +995,9 @@ namespace Necromancy
         private static unsafe void AfterGestureCommand(Frame __0, int __1, PerformGesturePlayerCommand __2)
         {
             // React only in the confirmed command stream, not during prediction/replay.
-            if (!_enabled || !_roarEnabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || !_roarEnabled || __0 == null || !__0.IsVerified) return;
                 EntityRef hero = __0.GetPlayerHero(__1);
                 if (!hero.IsValid) return;
                 // T-032: every peer must react to every player's gesture the same way. Offline keeps the local-hero gate.
@@ -2254,7 +2265,8 @@ namespace Necromancy
         {
             FirstHit(ref _npcDiedHit, nameof(BeforeNpcDied));
             if (!Expired.Contains(__1.Raw)) return true;
-            if (__0 != null && __0.IsVerified) Write("expired minion " + __1.Raw + " leaves no corpse");
+            try { if (__0 != null && __0.IsVerified) Write("expired minion " + __1.Raw + " leaves no corpse"); }
+            catch (Exception e) { BossError("npc-died", e); }
             return false;
         }
 
@@ -2460,7 +2472,8 @@ namespace Necromancy
 
         private static void AfterCorpseUpdate(Frame __0)
         {
-            if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _corpseTicks) == 1) Write("CorpseMarkerSystem running");
+            try { if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _corpseTicks) == 1) Write("CorpseMarkerSystem running"); }
+            catch (Exception e) { Error("corpse-update", e); }
         }
 
         private static void AfterRaisedUpdate(Frame __0)
@@ -2563,14 +2576,14 @@ namespace Necromancy
 
         private static void AfterCanRaise(Frame __0, EntityRef __1, bool __result)
         {
-            if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _canRaise) <= 10)
-                Write("raise CanRaiseNearby caster=" + __1.Raw + " -> " + __result);
+            try { if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _canRaise) <= 10) Write("raise CanRaiseNearby caster=" + __1.Raw + " -> " + __result); }
+            catch (Exception e) { BossError("can-raise", e); }
         }
 
         private static void AfterHealExecute(Frame __0, EntityRef __1, bool __result)
         {
-            if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _heals) <= 100)
-                Write("healMinions Execute caster=" + __1.Raw + " -> " + __result);
+            try { if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _heals) <= 100) Write("healMinions Execute caster=" + __1.Raw + " -> " + __result); }
+            catch (Exception e) { BossError("heal-execute", e); }
         }
 
         // ---- main thread helpers -----------------------------------------------------------
