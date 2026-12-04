@@ -128,6 +128,11 @@ const string FP = "Il2CppPhoton.Deterministic.FP";
 const string FP3 = "Il2CppPhoton.Deterministic.FPVector3";
 var requiredApis = new (string Type, string Method, string Return, bool Static, string[] Args)[]
 {
+    ("Il2CppMoon.TheLoop.ViewFrame", "get_SessionHandler", "Il2CppSystem.ValueTuple`2<Il2Cppframeworks.session.SessionHandlerState, Il2Cppframeworks.session.SessionHandlerAPI>", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.session.SessionHandlerState", "get_CurrentlyBoundHandle", "Il2Cppframeworks.session.Session", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.session.Session", "SessionHasManualDestructionInProgress", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.session.Session", "get_GameStarted", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.TheLoop.ViewFrame", "GetQtnVerified", Q + "Frame", false, Array.Empty<string>()),
     (Q + "InstantiationAPI", "Create", Q + "EntityRef", true,
         new[] { Q + "Frame", Q + "EntityRef", Q + "EntityData", FP3, FP, "Il2CppSystem.Nullable`1<System.Int64>", "System.Boolean", Q + "PredictedSpawnId" }),
     (Q + "Frame", "HeapAllocateAndClear", Q + "Ptr", false, new[] { "System.Int32" }),

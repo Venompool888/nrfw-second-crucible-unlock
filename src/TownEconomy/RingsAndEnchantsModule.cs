@@ -51,10 +51,13 @@ namespace TownEconomy
             Write("enchants summary: enabled=" + applied + "/" + TownEconomyPolicy.UnreferencedEnchantSpecs.Length + " skipped=" + skipped);
         }
 
+        private static readonly RingDefinitions DefinedRings = new();
+
         // Module B2: Restore the 8 vanilla real-GUID high-tier rings/medallions with verified real QDB enchantments.
         private static void ApplyUnreleasedRingsDefinitions(Frame f)
         {
             int applied = 0, skipped = 0;
+            DefinedRings.Clear();
             foreach (var spec in TownEconomyPolicy.UnreleasedRingSpecs)
             {
                 try
@@ -71,13 +74,33 @@ namespace TownEconomy
                     foreach (long eg in spec.EnchantmentGuids)
                     {
                         var ench = FindAsset<EnchantmentData>(f, eg);
-                        if (ench != null && ench.ModifierDataRef.Id.Value != 0)
-                            validEnchGuids.Add(eg);
+                        if (ench == null || ench.ModifierDataRef.Id.Value == 0)
+                            continue;
+                        if (eg == TownEconomyPolicy.ResurrectionEnchant)
+                        {
+                            if (ench.ModifierDataRef.Id.Value != TownEconomyPolicy.ResurrectionModifier ||
+                                FindAsset<AssetObject>(f, TownEconomyPolicy.ResurrectionModifier) == null) continue;
+                            ench.DropFrequency = default;
+                            if (ench.DropFrequency.RawValue != 0) continue;
+                            ench.Type = (EnchantmentType)3;
+                            ench.ItemType = (EnchantableItemType)128;
+                        }
+                        if (!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(spec.UniqueRarity, (int)ench.Type))
+                        {
+                            Write("rings SKIP incompatible enchant " + eg + " on " + spec.Key
+                                + " (rarity=" + spec.UniqueRarity + ", type=" + (int)ench.Type + ")");
+                            continue;
+                        }
+                        int targetMask = TownEconomyPolicy.EnsureRingItemTypeMask((int)ench.ItemType);
+                        if ((int)ench.ItemType != targetMask)
+                            ench.ItemType = (EnchantableItemType)targetMask;
+                        validEnchGuids.Add(eg);
                     }
-                    if (validEnchGuids.Count == 0)
+                    if (validEnchGuids.Count == 0 || (spec.Key == "deathDefianceRing" &&
+                        !TownEconomyPolicy.CompleteDeathDefiance(validEnchGuids)))
                     {
                         ++skipped;
-                        Write("rings SKIP " + spec.Key + ": 0 resolvable enchantments");
+                        Write("rings SKIP " + spec.Key + ": required enchantments unavailable");
                         continue;
                     }
 
@@ -106,6 +129,7 @@ namespace TownEconomy
                     }
                     unique.UniqueEnchantments = list;
                     ring.UniqueItemConfig = unique;
+                    DefinedRings.Add(spec.Guid, validEnchGuids);
                     ++applied;
                 }
                 catch (Exception e)
@@ -131,10 +155,9 @@ namespace TownEconomy
             foreach (var spec in TownEconomyPolicy.UnreleasedRingSpecs)
             {
                 ringGuids.Add(spec.Guid);
-                if (FindAsset<HeroItemData>(f, spec.Guid) != null)
+                if (DefinedRings.TryGet(spec.Guid, out _))
                     readyGuids.Add(spec.Guid);
             }
-            if (readyGuids.Count == 0) return;
 
             var targetTables = new HashSet<long>(TownEconomyPolicy.ResolveRingInjectionStockTables(_enableVendorTier4));
             foreach (var (level, tableGuid, _) in TownEconomyPolicy.EleanorStockLevels)
@@ -189,7 +212,7 @@ namespace TownEconomy
                             Conditions = always,
                         };
                     }
-                    table.Items = next;
+                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
                     Write("rings eleanor L" + level + " root table=" + tableGuid + " kept=" + kept.Count + " added=" + readyGuids.Count
                         + (removed > 0 ? " replaced=" + removed : ""));
                 }
@@ -226,6 +249,7 @@ namespace TownEconomy
                     {
                         try
                         {
+                            if (!DefinedRings.TryGet(spec.Guid, out var validated)) continue;
                             var ringData = FindAsset<HeroItemData>(f, spec.Guid);
                             if (ringData == null) { ++failed; continue; }
 
@@ -242,7 +266,7 @@ namespace TownEconomy
                                 // Fallback guard: ensure unique enchantments are populated even if Create skipped them.
                                 if (EnchantmentsAPI.GetEnchantmentCount(f, entity) == 0)
                                 {
-                                    foreach (long eg in spec.EnchantmentGuids)
+                                    foreach (long eg in validated)
                                         EnchantmentsAPI.AddEnchantment(f, entity, new AssetRefEnchantmentData { Id = new AssetGuid { Value = eg } });
                                 }
                                 InventoryAPI.TransferCount(f, shelf, entity, 1, NewInventoryItemSource.Loot, true, false, false);
