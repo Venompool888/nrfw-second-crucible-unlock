@@ -3,9 +3,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Il2Cpp;
+using Il2Cppframeworks.armaments;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
 using Il2CppMoon.Forsaken;
+using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.Pooling;
 using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
@@ -64,6 +66,7 @@ namespace NRFWWeapons
         {
             internal NunchakuHandState Right;
             internal NunchakuHandState Left;
+            internal bool BluntSynced;
         }
 
         private static void RetireWeaponViews()
@@ -265,14 +268,60 @@ namespace NRFWWeapons
             var templateArmRef = new AssetRefArmamentData { Id = MakeGuid(reg.Spec.TemplateArmamentGuid) };
             if (!viewsLookup.TryGetValue(templateArmRef, out var templateArmView) || templateArmView == null) return;
 
+            RuntimeArmamentView mappedView = templateArmView;
+            bool nativeFilterBound = false;
             var customArmRef = new AssetRefArmamentData { Id = MakeGuid(reg.Spec.ArmamentGuid) };
+
+            if (reg.Spec.Family == WeaponFamily.Nunchaku)
+            {
+                var nunchakuFilter = FindArmamentViewFilter(templateArmView.Parent, WeaponsPolicy.NunchucksArmamentFilterGuid);
+                if (nunchakuFilter != null)
+                {
+                    mappedView = new RuntimeArmamentView
+                    {
+                        Data = customArmRef,
+                        Filter = nunchakuFilter.Data,
+                        Weapon = new AssetRefWeaponStaticData { Id = MakeGuid(reg.Spec.ItemGuid) },
+                        Parent = nunchakuFilter,
+                        ParentViewFilterIndex = -1,
+                    };
+                    nativeFilterBound = true;
+                }
+            }
+
             if (!viewsLookup.ContainsKey(customArmRef))
-                WeaponViews[reg.Spec.ItemGuid].Rows.Insert(() => viewsLookup.Add(customArmRef, templateArmView),
-                    () => viewsLookup.TryGetValue(customArmRef, out var current) && current?.Pointer == templateArmView.Pointer,
+                WeaponViews[reg.Spec.ItemGuid].Rows.Insert(() => viewsLookup.Add(customArmRef, mappedView),
+                    () => viewsLookup.TryGetValue(customArmRef, out var current) && current?.Pointer == mappedView.Pointer,
                     () => viewsLookup.Remove(customArmRef));
 
             reg.ArmamentViewMapped = true;
-            Write("weapon " + reg.Spec.Key + " ARMAMENT-VIEW mapped");
+            Write("weapon " + reg.Spec.Key + " ARMAMENT-VIEW mapped" + (nativeFilterBound ? " (native nunchucks filter)" : ""));
+        }
+
+        private static RuntimeArmamentViewFilter FindArmamentViewFilter(RuntimeArmamentViewFilter startFilter, long targetFilterGuid)
+        {
+            if (startFilter == null) return null;
+            var root = startFilter;
+            for (int depth = 0; depth < 16 && root.Parent != null; ++depth)
+                root = root.Parent;
+
+            var visited = new HashSet<IntPtr>();
+            var queue = new Queue<RuntimeArmamentViewFilter>();
+            queue.Enqueue(root);
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                if (cur == null || !visited.Add(cur.Pointer)) continue;
+                if (cur.Data.Id.Value == targetFilterGuid)
+                    return cur;
+                var children = cur.Children;
+                if (children == null) continue;
+                for (int i = 0; i < children.Count; ++i)
+                {
+                    if (children[i] != null) queue.Enqueue(children[i]);
+                }
+            }
+            return null;
         }
 
         // Registers custom weapons in InventoryHelper.s_hierarchicalItemTypeMap using their template's sort position,
@@ -430,6 +479,10 @@ namespace NRFWWeapons
                 if (!IsNunchakuView(__instance))
                     return;
 
+                PatchNunchakuEquippedViewData(__instance);
+                var equipMelee = __instance.MeleeEffects;
+                if (equipMelee != null && !equipMelee.IsBlunt) equipMelee.IsBlunt = true;
+
                 var right = SetupNunchakuHandRig(__instance.RightHandWeapon?.Transform, "weaponRigRight", "locatorBlockHit");
                 var left = SetupNunchakuHandRig(__instance.LeftHandWeapon?.Transform, "weaponRigLeft", null);
                 NunchakuWhipStates[__instance.Pointer] = new NunchakuViewWhipState
@@ -437,6 +490,7 @@ namespace NRFWWeapons
                     Right = right,
                     Left = left,
                 };
+                SyncNunchakuMeleeEffectsBlunt(__instance, NunchakuWhipStates[__instance.Pointer]);
             }
             catch (Exception e)
             {
@@ -455,6 +509,10 @@ namespace NRFWWeapons
                         DisposeViewWhipState(oldState);
                     return;
                 }
+
+                PatchNunchakuEquippedViewData(__instance);
+                var updateMelee = __instance.MeleeEffects;
+                if (updateMelee != null && !updateMelee.IsBlunt) updateMelee.IsBlunt = true;
 
                 Transform rightRoot = __instance.RightHandWeapon?.Transform;
                 Transform leftRoot = __instance.LeftHandWeapon?.Transform;
@@ -490,11 +548,53 @@ namespace NRFWWeapons
                 bool isSheathed = __instance.IsSheated;
                 UpdateNunchakuHandWhip(state.Right, __0, isSheathed);
                 UpdateNunchakuHandWhip(state.Left, __0, isSheathed);
+                if (!state.BluntSynced) SyncNunchakuMeleeEffectsBlunt(__instance, state);
             }
             catch (Exception e)
             {
                 ReportError("weapon-view-update", e);
             }
+        }
+
+        private static void SyncNunchakuMeleeEffectsBlunt(HeroWeaponView view, NunchakuViewWhipState state)
+        {
+            if (view == null || state == null) return;
+            int expected = (state.Right != null ? 1 : 0) + (state.Left != null ? 1 : 0);
+            var mainMelee = view.MeleeEffects;
+            if (mainMelee != null && !mainMelee.IsBlunt) mainMelee.IsBlunt = true;
+
+            var allMelee = MeleeEffects.m_all;
+            if (allMelee == null) return;
+            int matched = 0;
+            for (int i = 0; i < allMelee.Count; ++i)
+            {
+                var me = allMelee[i];
+                if (me == null) continue;
+                var ownerView = me.m_heroWeaponView;
+                if (ownerView == null || ownerView.Pointer != view.Pointer) continue;
+                if (!me.IsBlunt) me.IsBlunt = true;
+                ++matched;
+            }
+            if (expected > 0 && matched >= expected)
+                state.BluntSynced = true;
+        }
+
+        private static void PatchNunchakuEquippedViewData(HeroWeaponView view)
+        {
+            if (view == null || view.WeaponData.Id.Value != WeaponsPolicy.OriginalIronwhipWeaponDataGuid)
+                return;
+            var itemEntity = view.ItemEntity;
+            if (!itemEntity.IsValid) return;
+
+            var frame = ViewFrame.Active?.GetQtnVerified();
+            if (frame == null) return;
+
+            var attachments = ItemsAPI.GetAttachments(frame, itemEntity);
+            if (attachments == null) return;
+
+            long actualItemGuid = attachments.OldItemId.Id.Value;
+            if (WeaponsPolicy.IsNunchakuItemGuid(actualItemGuid))
+                view.WeaponData = new AssetRefWeaponStaticData { Id = MakeGuid(actualItemGuid) };
         }
 
         private static NunchakuHandState SetupNunchakuHandRig(Transform root, string rigName, string blockHitName)

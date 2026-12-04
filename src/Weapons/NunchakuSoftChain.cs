@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken.Effects;
 using UnityEngine;
 using UnityObject = UnityEngine.Object;
 
@@ -12,6 +13,7 @@ namespace NRFWWeapons
         private const string SoftChainContainerName = "NRFW_NunchakuSoftChain";
         private static readonly Dictionary<IntPtr, SplitNunchakuMeshSet> SplitMeshCache = new();
         private static readonly HashSet<IntPtr> UnsupportedSplitMeshes = new();
+        private static readonly Dictionary<IntPtr, NunchakuSoftChainRig> SoftChainByOriginalRenderer = new();
         private static int _softChainFaults;
         private static bool _softChainBreakerLogged;
 
@@ -51,9 +53,18 @@ namespace NRFWWeapons
             internal Transform ChainRoot;
             internal Transform LinksRoot;
             internal MeshRenderer OriginalRenderer;
+            internal IntPtr OriginalRendererPtr;
+            internal MeshRenderer GripRenderer;
+            internal MeshRenderer[] LinkRenderers = Array.Empty<MeshRenderer>();
+            internal MeshRenderer FarHandleRenderer;
+            internal Mesh FarHandleMesh;
+            internal MaterialPropertyBlock SharedMpb;
+            internal bool HadPropertyBlock;
             internal Transform[] LinkTransforms = Array.Empty<Transform>();
             internal Transform FarHandleTransform;
             internal NunchakuChainSolver Solver;
+            internal int LastEnchantCount = -1;
+            internal readonly HashSet<IntPtr> BoundShapeParticlePtrs = new();
 
             internal bool IsAlive =>
                 ChainRoot != null &&
@@ -63,6 +74,12 @@ namespace NRFWWeapons
 
             internal void Dispose()
             {
+                if (OriginalRendererPtr != IntPtr.Zero)
+                {
+                    SoftChainByOriginalRenderer.Remove(OriginalRendererPtr);
+                    OriginalRendererPtr = IntPtr.Zero;
+                }
+
                 try
                 {
                     if (OriginalRenderer != null)
@@ -88,9 +105,17 @@ namespace NRFWWeapons
                 ChainRoot = null;
                 LinksRoot = null;
                 OriginalRenderer = null;
+                GripRenderer = null;
+                LinkRenderers = Array.Empty<MeshRenderer>();
+                FarHandleRenderer = null;
+                FarHandleMesh = null;
+                SharedMpb = null;
+                HadPropertyBlock = false;
                 LinkTransforms = Array.Empty<Transform>();
                 FarHandleTransform = null;
                 Solver = null;
+                LastEnchantCount = -1;
+                BoundShapeParticlePtrs.Clear();
             }
         }
 
@@ -115,6 +140,7 @@ namespace NRFWWeapons
                 try { DisposeViewWhipState(state); } catch { }
             }
             NunchakuWhipStates.Clear();
+            SoftChainByOriginalRenderer.Clear();
 
             if (clearMeshCache)
             {
@@ -156,6 +182,7 @@ namespace NRFWWeapons
 
             var rawNormals = sourceMesh.normals;
             var rawTangents = sourceMesh.tangents;
+            var rawColors = sourceMesh.colors32;
             var uvList = new Il2CppSystem.Collections.Generic.List<Vector2>();
             sourceMesh.GetUVs(0, uvList);
 
@@ -204,7 +231,18 @@ namespace NRFWWeapons
             for (int i = 0; i < rawTris.Length; ++i)
                 tris[i] = rawTris[i];
 
-            NunchakuSplitResult split = NunchakuMeshSplitter.Split(verts, normals, tangents, uvs, tris);
+            ChainColor32[] colors = null;
+            if (rawColors != null && rawColors.Length == vCount)
+            {
+                colors = new ChainColor32[vCount];
+                for (int i = 0; i < vCount; ++i)
+                {
+                    Color32 c = rawColors[i];
+                    colors[i] = new ChainColor32(c.r, c.g, c.b, c.a);
+                }
+            }
+
+            NunchakuSplitResult split = NunchakuMeshSplitter.Split(verts, normals, tangents, uvs, tris, colors);
             if (!split.Success)
             {
                 UnsupportedSplitMeshes.Add(ptr);
@@ -291,6 +329,17 @@ namespace NRFWWeapons
                     mesh.SetUVs(0, uvs);
                 }
 
+                // Enchantment shaders mask glow/frost using vertex colors; default white matches MeleeEffects.ProcessWeaponMesh.
+                var colors = new Il2CppStructArray<Color32>(vCount);
+                bool hasPartColors = part.Colors != null && part.Colors.Length == vCount;
+                for (int i = 0; i < vCount; ++i)
+                {
+                    colors[i] = hasPartColors
+                        ? new Color32(part.Colors[i].R, part.Colors[i].G, part.Colors[i].B, part.Colors[i].A)
+                        : new Color32(255, 255, 255, 255);
+                }
+                mesh.colors32 = colors;
+
                 var tris = new Il2CppStructArray<int>(part.Triangles.Length);
                 for (int i = 0; i < part.Triangles.Length; ++i)
                     tris[i] = part.Triangles[i];
@@ -353,7 +402,7 @@ namespace NRFWWeapons
 
                     CreateSoftChainPartObject(
                         rootTf, "Grip", meshSet.GripMesh, materials, shadowCasting, renderLayerMask, layer,
-                        meshFilterType, meshRendererType);
+                        meshFilterType, meshRendererType, out MeshRenderer gripRenderer);
 
                     var linksRootGo = new GameObject("Links") { hideFlags = HideFlags.DontSave };
                     linksRootGo.layer = layer;
@@ -366,16 +415,17 @@ namespace NRFWWeapons
                     linksRootTf.localScale = ToUnityVec3(compScale);
 
                     var linkTransforms = new Transform[meshSet.LinkMeshes.Length];
+                    var linkRenderers = new MeshRenderer[meshSet.LinkMeshes.Length];
                     for (int i = 0; i < meshSet.LinkMeshes.Length; ++i)
                     {
                         linkTransforms[i] = CreateSoftChainPartObject(
                             linksRootTf, "Link_" + i, meshSet.LinkMeshes[i], materials, shadowCasting, renderLayerMask, layer,
-                            meshFilterType, meshRendererType);
+                            meshFilterType, meshRendererType, out linkRenderers[i]);
                     }
 
                     Transform farTf = CreateSoftChainPartObject(
                         linksRootTf, "FarHandle", meshSet.FarHandleMesh, materials, shadowCasting, renderLayerMask, layer,
-                        meshFilterType, meshRendererType);
+                        meshFilterType, meshRendererType, out MeshRenderer farRenderer);
 
                     var solver = new NunchakuChainSolver(meshSet.Spec);
                     solver.Reset(rigPos, rigRot, worldScale);
@@ -385,18 +435,26 @@ namespace NRFWWeapons
                         ChainRoot = rootTf,
                         LinksRoot = linksRootTf,
                         OriginalRenderer = srcRenderer,
+                        OriginalRendererPtr = srcRenderer.Pointer,
+                        GripRenderer = gripRenderer,
+                        LinkRenderers = linkRenderers,
+                        FarHandleRenderer = farRenderer,
+                        FarHandleMesh = meshSet.FarHandleMesh,
                         LinkTransforms = linkTransforms,
                         FarHandleTransform = farTf,
                         Solver = solver,
                     };
 
                     ApplySoftChainTransforms(rig, softRig);
+                    SyncSoftChainPropertyBlock(softRig);
+                    SoftChainByOriginalRenderer[srcRenderer.Pointer] = softRig;
                     srcRenderer.enabled = false;
                     Write("nunchaku soft-chain attached rig=" + rigName + " links=" + linkTransforms.Length);
                     return softRig;
                 }
                 catch
                 {
+                    SoftChainByOriginalRenderer.Remove(srcRenderer.Pointer);
                     try { srcRenderer.enabled = true; } catch { }
                     try
                     {
@@ -424,7 +482,8 @@ namespace NRFWWeapons
             uint renderLayerMask,
             int layer,
             Il2CppSystem.Type meshFilterType,
-            Il2CppSystem.Type meshRendererType)
+            Il2CppSystem.Type meshRendererType,
+            out MeshRenderer outRenderer)
         {
             var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
             go.layer = layer;
@@ -445,7 +504,87 @@ namespace NRFWWeapons
             mr.shadowCastingMode = shadowCasting;
             mr.receiveShadows = true;
             mr.renderingLayerMaskExt = renderLayerMask;
+            outRenderer = mr;
             return tf;
+        }
+
+        private static void SyncSoftChainPropertyBlock(NunchakuSoftChainRig rig)
+        {
+            if (rig == null || rig.OriginalRenderer == null) return;
+            var src = rig.OriginalRenderer;
+            if (src.HasPropertyBlock())
+            {
+                rig.SharedMpb ??= new MaterialPropertyBlock();
+                src.GetPropertyBlock(rig.SharedMpb);
+                ApplyPropertyBlockToParts(rig, rig.SharedMpb);
+                rig.HadPropertyBlock = true;
+            }
+            else if (rig.HadPropertyBlock)
+            {
+                ApplyPropertyBlockToParts(rig, null);
+                rig.HadPropertyBlock = false;
+            }
+        }
+
+        private static void ApplyPropertyBlockToParts(NunchakuSoftChainRig rig, MaterialPropertyBlock block)
+        {
+            if (rig.GripRenderer != null) rig.GripRenderer.SetPropertyBlock(block);
+            if (rig.LinkRenderers != null)
+            {
+                for (int i = 0; i < rig.LinkRenderers.Length; ++i)
+                {
+                    if (rig.LinkRenderers[i] != null) rig.LinkRenderers[i].SetPropertyBlock(block);
+                }
+            }
+            if (rig.FarHandleRenderer != null) rig.FarHandleRenderer.SetPropertyBlock(block);
+        }
+
+        private static void AfterWeaponEnchantmentLateUpdate(WeaponEnchantmentEffect __instance)
+        {
+            try
+            {
+                if (!_enabled || __instance == null || !__instance.m_isAttached) return;
+                var melee = __instance.m_meleeEffects;
+                var wr = melee?.WeaponRenderer;
+                if (wr == null) return;
+                if (!SoftChainByOriginalRenderer.TryGetValue(wr.Pointer, out var rig) || rig == null || !rig.IsAlive)
+                    return;
+
+                if (!melee.IsBlunt) melee.IsBlunt = true;
+                SyncSoftChainPropertyBlock(rig);
+
+                var elements = __instance.Elements;
+                if (elements == null || rig.FarHandleTransform == null) return;
+
+                int enchantCount = melee.m_enchantmentEffects?.Count ?? 0;
+                if (rig.LastEnchantCount != enchantCount)
+                {
+                    rig.BoundShapeParticlePtrs.Clear();
+                    rig.LastEnchantCount = enchantCount;
+                }
+
+                for (int i = 0; i < elements.Length; ++i)
+                {
+                    var elem = elements[i];
+                    if (elem == null || !elem.IsMeshParticles) continue;
+                    var ps = elem.Particles;
+                    if (ps == null) continue;
+
+                    if (rig.FarHandleMesh != null && rig.BoundShapeParticlePtrs.Add(ps.Pointer))
+                    {
+                        var shape = ps.shape;
+                        shape.mesh = rig.FarHandleMesh;
+                    }
+
+                    var psTf = ps.transform;
+                    psTf.position = rig.FarHandleTransform.position;
+                    psTf.rotation = rig.FarHandleTransform.rotation;
+                }
+            }
+            catch (Exception e)
+            {
+                RecordSoftChainFault("enchant-late-update", e);
+            }
         }
 
         private static void UpdateSoftChainRig(NunchakuHandState hand, float dt, bool isSheathed)
@@ -464,6 +603,7 @@ namespace NRFWWeapons
                 hand.SoftChain.LinksRoot.localScale = ToUnityVec3(compScale);
                 hand.SoftChain.Solver.Step(rigPos, rigRot, dt, worldScale, isSheathed);
                 ApplySoftChainTransforms(hand.Rig, hand.SoftChain);
+                SyncSoftChainPropertyBlock(hand.SoftChain);
 
                 if (hand.Root != null)
                 {

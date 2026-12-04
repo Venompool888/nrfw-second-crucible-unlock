@@ -83,6 +83,7 @@ namespace NRFWWeapons
                 {
                     nunchakuColliderRef = EnsureNunchakuColliderData(__0, session);
                     EnsureNunchakuActionTimelines(__0);
+                    EnsureNunchakuRiposteFinishers(__0);
                 }
 
                 foreach (var spec in _activeSpecs)
@@ -165,6 +166,9 @@ namespace NRFWWeapons
             // Patch identity, weapon class/type, backstab class, progression, and balanced stat multipliers.
             cloned.Class = (WeaponClass)spec.WeaponClass;
             cloned.BackstabClass = (WeaponClass)spec.WeaponClass;
+            int defaultVisualType = WeaponsPolicy.ResolveDefaultDamageVisualType(spec);
+            if (defaultVisualType > 0)
+                cloned.DefaultDamageVisualType = (DamageVisualType)defaultVisualType;
             if (spec.Family == WeaponFamily.Nunchaku && nunchakuColliderRef.Id.Value != 0)
                 cloned.WeaponCollider = nunchakuColliderRef;
             var itemType = cloned.ItemType;
@@ -227,10 +231,13 @@ namespace NRFWWeapons
                 ViewAssets = new Il2CppSystem.Collections.Generic.List<SerializedArmament.ViewAssetData>(),
             };
 
+            var parentFilter = spec.Family == WeaponFamily.Nunchaku
+                ? FindArmamentFilter(armamentSystem, origArmament.Parent, WeaponsPolicy.NunchucksArmamentFilterGuid)
+                : origArmament.Parent;
             long seedId = spec.SelectionSeedId;
-            var armament = new RuntimeArmament(f, serialized, origArmament.Parent, ref seedId);
+            var armament = new RuntimeArmament(f, serialized, parentFilter, ref seedId);
             if (armament.Id.Value != armGuid.Value || armament.Weapons == null || armament.Weapons.Count != 1 ||
-                armament.Weapons[0].Id.Value != itemGuid.Value || armament.Parent?.Pointer != origArmament.Parent.Pointer)
+                armament.Weapons[0].Id.Value != itemGuid.Value || armament.Parent?.Pointer != parentFilter.Pointer)
                 throw new InvalidOperationException("RuntimeArmament verification failed");
 
             var normalCombo = armament.GetCombo(f.Cast<IAssetResolutionContext>(), ArmamentActionType.NormalCombos);
@@ -264,6 +271,9 @@ namespace NRFWWeapons
             attachments.CommodityData = storage.Add(commodity);
             if (storage.Resolve(new CommodityDataId { InternalId = itemGuid.Value }).Get(f)?.Pointer != commodity.Pointer)
                 throw new InvalidOperationException("CommodityData Add readback failed");
+
+            if (!origAttachments.UpgradesData.IsDefault)
+                attachments.UpgradesData = origAttachments.UpgradesData;
 
             publication.BeforeRow(storage.m_storageItemAttachments, itemGuid.Value, attachments);
             var attached = storage.Add(attachments).Get(f);
@@ -300,7 +310,8 @@ namespace NRFWWeapons
 
             publication.Commit();
             Write("weapon " + spec.Key + " SIM READY I=" + HexId(spec.ItemGuid) + " arm=" + HexId(spec.ArmamentGuid) +
-                  " class=" + spec.WeaponClass + " wtype=" + spec.WeaponType + " normalCombo=" + normalCombo.Length);
+                  " class=" + spec.WeaponClass + " wtype=" + spec.WeaponType +
+                  " filter=" + parentFilter.Data.Id.Value + " normalCombo=" + normalCombo.Length);
             return new RegisteredWeapon
             {
                 Spec = spec,
@@ -477,6 +488,91 @@ namespace NRFWWeapons
                 Write("nunchaku action timelines repaired in-place=" + patched + "/" + WeaponsPolicy.NunchakuActionTimelines.Length);
         }
 
+        private static RuntimeArmamentFilter FindArmamentFilter(
+            ArmamentSystem armamentSystem, RuntimeArmamentFilter fallbackParent, long targetFilterGuid)
+        {
+            var filters = armamentSystem?.Filters;
+            if (filters != null)
+            {
+                for (int i = 0; i < filters.Length; ++i)
+                {
+                    var candidate = filters[i];
+                    if (candidate != null && candidate.Data.Id.Value == targetFilterGuid)
+                        return candidate;
+                }
+            }
+
+            if (fallbackParent == null) return null;
+
+            var root = fallbackParent;
+            for (int depth = 0; depth < 16 && root.Parent != null; ++depth)
+                root = root.Parent;
+
+            var visited = new HashSet<IntPtr>();
+            var queue = new Queue<RuntimeArmamentFilter>();
+            queue.Enqueue(root);
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                if (cur == null || !visited.Add(cur.Pointer)) continue;
+                if (cur.Data.Id.Value == targetFilterGuid)
+                    return cur;
+                var children = cur.Children;
+                if (children == null) continue;
+                for (int i = 0; i < children.Count; ++i)
+                {
+                    if (children[i] != null) queue.Enqueue(children[i]);
+                }
+            }
+
+            Write("nunchaku armament filter fallback: target " + targetFilterGuid + " not found, keeping template parent");
+            return fallbackParent;
+        }
+
+        private static void EnsureNunchakuRiposteFinishers(Frame f)
+        {
+            try
+            {
+                int added = 0;
+                foreach (long cfgGuid in WeaponsPolicy.RiposteFinisherConfigGuids)
+                {
+                    var cfg = Asset<FinisherWeaponConfig>(f, cfgGuid);
+                    var pairs = cfg?.FinisherPairs;
+                    if (pairs == null || pairs.Length == 0) continue;
+
+                    var classes = new int[pairs.Length];
+                    AssetRefFinisherPairedActionData doubleDaggerAction = default;
+                    for (int i = 0; i < pairs.Length; ++i)
+                    {
+                        var pair = pairs[i];
+                        if (pair == null) continue;
+                        classes[i] = (int)pair.Class;
+                        if ((int)pair.Class == WeaponsPolicy.WeaponClassDoubleDagger)
+                            doubleDaggerAction = pair.PairedAction;
+                    }
+
+                    if (!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(classes))
+                        continue;
+
+                    var grown = new Il2CppReferenceArray<FinisherWeaponConfig.WeaponFinisherPair>(pairs.Length + 1);
+                    for (int i = 0; i < pairs.Length; ++i)
+                        grown[i] = pairs[i];
+                    grown[pairs.Length] = new FinisherWeaponConfig.WeaponFinisherPair
+                    {
+                        Class = (WeaponClass)WeaponsPolicy.WeaponClassNunchaku,
+                        PairedAction = doubleDaggerAction,
+                    };
+                    cfg.FinisherPairs = grown;
+                    ++added;
+                }
+                Write("nunchaku riposte finishers ensured: added=" + added + "/" + WeaponsPolicy.RiposteFinisherConfigGuids.Length);
+            }
+            catch (Exception e)
+            {
+                ReportError("nunchaku-riposte-finishers", e);
+            }
+        }
+
         private static void PatchMeleeAttackTimeline(Frame f, MeleeAttackData action, CustomActionTimelineSpec spec)
         {
             var durationFp = MakeFp(spec.DurationSeconds);
@@ -551,6 +647,17 @@ namespace NRFWWeapons
                 segments[1].RetimingFrames = 0;
                 segments[2].FrameCount = recoveryFrames;
                 segments[2].RetimingFrames = 0;
+            }
+
+            var dmgCfg = action.DamageConfig;
+            if (dmgCfg != null)
+            {
+                var dmg = dmgCfg.Damage;
+                if ((int)dmg.VisualType != WeaponsPolicy.DamageVisualTypeCrushLight)
+                {
+                    dmg.VisualType = (DamageVisualType)WeaponsPolicy.DamageVisualTypeCrushLight;
+                    dmgCfg.Damage = dmg;
+                }
             }
         }
 

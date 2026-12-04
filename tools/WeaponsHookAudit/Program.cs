@@ -34,6 +34,7 @@ string[] assemblies =
     "Il2Cppmscorlib",
     "UnityEngine.CoreModule",
     "UnityEngine.ImageConversionModule",
+    "UnityEngine.ParticleSystemModule",
 };
 
 foreach (string asm in assemblies)
@@ -94,7 +95,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated game assemblies
-Check(WeaponsPolicy.Hooks.Length == 9, "9 Harmony hooks declared in WeaponsPolicy.Hooks");
+Check(WeaponsPolicy.Hooks.Length == 10, "10 Harmony hooks declared in WeaponsPolicy.Hooks");
 foreach (var h in WeaponsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -104,6 +105,7 @@ foreach (var h in WeaponsPolicy.Hooks)
 // 2. Audit enum constants relied upon by WeaponsPolicy
 var expectedEnums = new[]
 {
+    (Q + "WeaponClass", "DoubleDagger", WeaponsPolicy.WeaponClassDoubleDagger),
     (Q + "WeaponClass", "Bow", WeaponsPolicy.WeaponClassBow),
     (Q + "WeaponClass", "Greatbow", WeaponsPolicy.WeaponClassGreatbow),
     (Q + "WeaponClass", "Crossbow", WeaponsPolicy.WeaponClassCrossbow),
@@ -132,6 +134,9 @@ var expectedEnums = new[]
     (Q + "ItemStatType", "AttackStaminaCost", 3),
     (Q + "AttributeMask", "Strength", WeaponsPolicy.AttrStrength),
     (Q + "AttributeMask", "Dexterity", WeaponsPolicy.AttrDexterity),
+    (Q + "DamageVisualType", "Pierce", WeaponsPolicy.DamageVisualTypePierce),
+    (Q + "DamageVisualType", "SlashLight", WeaponsPolicy.DamageVisualTypeSlashLight),
+    (Q + "DamageVisualType", "CrushLight", WeaponsPolicy.DamageVisualTypeCrushLight),
     (Q + "ItemRarity", "White", WeaponsPolicy.GrantedWeaponRarity),
     (Q + "CharacterBoneId", "RightHandWeaponSocket", WeaponsPolicy.CharacterBoneRightHandSocket),
     (Q + "CharacterBoneId", "LeftHandWeaponSocket", WeaponsPolicy.CharacterBoneLeftHandSocket),
@@ -173,6 +178,9 @@ var expectedLayouts = new[]
     (Q + "AssetRefArmamentActionSelectionData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefWeaponColliderData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefWeaponColliderID", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefArmamentFilterData", "Id", AssetGuidType, 0x0),
+    (Q + "DamageBalanceData", "DamageSchool", Q + "DamageSchool", 0x40),
+    (Q + "DamageBalanceData", "VisualType", Q + "DamageVisualType", 0x4C),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
@@ -213,7 +221,36 @@ var expectedCalls = new[]
     (Q + "InstanceDataStorageSystem+Storage`1", "get_m_lookup", Collections + "Dictionary`2<System.Int64,System.Int32>", false, Array.Empty<string>()),
     (Storage, "Resolve", Q + "RuneDataRef", false, new[] { Q + "RuneDataId" }),
     (Q + "WeaponStaticData", "set_BackstabClass", "Void", false, new[] { Q + "WeaponClass" }),
+    (Q + "WeaponStaticData", "set_DefaultDamageVisualType", "Void", false, new[] { Q + "DamageVisualType" }),
     (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
+    (Q + "ActionData", "get_DamageConfig", Q + "ActionDamageConfig", false, Array.Empty<string>()),
+    (Q + "ActionDamageConfig", "get_Damage", Q + "DamageBalanceData", false, Array.Empty<string>()),
+    (Q + "ActionDamageConfig", "set_Damage", "Void", false, new[] { Q + "DamageBalanceData" }),
+    (Q + "ItemAttachments", "get_UpgradesData", Q + "UpgradesDataRef", false, Array.Empty<string>()),
+    (Q + "ItemAttachments", "set_UpgradesData", "Void", false, new[] { Q + "UpgradesDataRef" }),
+    (Q + "UpgradesDataRef", "get_IsDefault", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "ArmamentSystem", "get_Filters", Arrays + "Il2CppReferenceArray`1<" + Q + "RuntimeArmamentFilter>", false, Array.Empty<string>()),
+    (Q + "RuntimeArmamentFilter", "get_Data", Q + "AssetRefArmamentFilterData", false, Array.Empty<string>()),
+    (Q + "RuntimeArmamentFilter", "get_Parent", Q + "RuntimeArmamentFilter", false, Array.Empty<string>()),
+    (Q + "RuntimeArmamentFilter", "get_Children", Collections + "List`1<" + Q + "RuntimeArmamentFilter>", false, Array.Empty<string>()),
+    (Q + "FinisherWeaponConfig", "get_FinisherPairs", Arrays + "Il2CppReferenceArray`1<" + Q + "FinisherWeaponConfig+WeaponFinisherPair>", false, Array.Empty<string>()),
+    (Q + "FinisherWeaponConfig", "set_FinisherPairs", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<" + Q + "FinisherWeaponConfig+WeaponFinisherPair>" }),
+    (Q + "FinisherWeaponConfig+WeaponFinisherPair", ".ctor", "Void", false, Array.Empty<string>()),
+    (Q + "FinisherWeaponConfig+WeaponFinisherPair", "get_Class", Q + "WeaponClass", false, Array.Empty<string>()),
+    (Q + "FinisherWeaponConfig+WeaponFinisherPair", "set_Class", "Void", false, new[] { Q + "WeaponClass" }),
+    (Q + "FinisherWeaponConfig+WeaponFinisherPair", "get_PairedAction", Q + "AssetRefFinisherPairedActionData", false, Array.Empty<string>()),
+    (Q + "FinisherWeaponConfig+WeaponFinisherPair", "set_PairedAction", "Void", false, new[] { Q + "AssetRefFinisherPairedActionData" }),
+    (Q + "ItemsAPI", "GetAttachments", Q + "ItemAttachments", true, new[] { Frame, Entity }),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentView", ".ctor", "Void", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentView", "get_Parent", "Il2Cppframeworks.armaments.RuntimeArmamentViewFilter", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentView", "set_Data", "Void", false, new[] { Q + "AssetRefArmamentData" }),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentView", "set_Filter", "Void", false, new[] { Q + "AssetRefArmamentFilterData" }),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentView", "set_Weapon", "Void", false, new[] { Q + "AssetRefWeaponStaticData" }),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentView", "set_Parent", "Void", false, new[] { "Il2Cppframeworks.armaments.RuntimeArmamentViewFilter" }),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentView", "set_ParentViewFilterIndex", "Void", false, new[] { "System.Int32" }),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentViewFilter", "get_Data", Q + "AssetRefArmamentFilterData", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentViewFilter", "get_Parent", "Il2Cppframeworks.armaments.RuntimeArmamentViewFilter", false, Array.Empty<string>()),
+    ("Il2Cppframeworks.armaments.RuntimeArmamentViewFilter", "get_Children", Collections + "List`1<Il2Cppframeworks.armaments.RuntimeArmamentViewFilter>", false, Array.Empty<string>()),
     (Q + "WeaponColliderData", "get_Colliders", Arrays + "Il2CppReferenceArray`1<" + Q + "WeaponColliderData+WeaponCollider>", false, Array.Empty<string>()),
     (Q + "ActionData", "get_TimelineData", Q + "TimelineActionData", false, Array.Empty<string>()),
     (Q + "ActionData", "get_Animations", Collections + "List`1<" + Q + "Timeline.ActionAnimation>", false, Array.Empty<string>()),
@@ -226,9 +263,26 @@ var expectedCalls = new[]
     (Q + "FPVector3Curve", ".ctor", "Void", false, Array.Empty<string>()),
     (Q + "FPQuaternionCurve", ".ctor", "Void", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.HeroItemView", "get_IsSheated", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroItemView", "get_ItemEntity", Entity, false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.HeroWeaponView", "get_WeaponData", Q + "AssetRefWeaponStaticData", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "set_WeaponData", "Void", false, new[] { Q + "AssetRefWeaponStaticData" }),
     ("Il2CppMoon.Forsaken.HeroWeaponView", "get_RightHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.HeroWeaponView", "get_LeftHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_MeleeEffects", "Il2CppMoon.Forsaken.Effects.MeleeEffects", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_m_all", Collections + "List`1<Il2CppMoon.Forsaken.Effects.MeleeEffects>", true, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_m_heroWeaponView", "Il2CppMoon.Forsaken.HeroWeaponView", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_WeaponRenderer", "UnityEngine.Renderer", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_IsBlunt", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "set_IsBlunt", "Void", false, new[] { "System.Boolean" }),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_m_enchantmentEffects", Collections + "List`1<Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect>", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_m_isAttached", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_m_meleeEffects", "Il2CppMoon.Forsaken.Effects.MeleeEffects", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_Elements", Arrays + "Il2CppReferenceArray`1<Il2CppMoon.Forsaken.Effects.EnchantmentEffectElement>", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.EnchantmentEffectElement", "get_IsMeshParticles", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.EnchantmentEffectElement", "get_Particles", "UnityEngine.ParticleSystem", false, Array.Empty<string>()),
+    ("UnityEngine.ParticleSystem", "get_shape", "UnityEngine.ParticleSystem+ShapeModule", false, Array.Empty<string>()),
+    ("UnityEngine.ParticleSystem+ShapeModule", "set_mesh", "Void", false, new[] { "UnityEngine.Mesh" }),
+    ("UnityEngine.MaterialPropertyBlock", ".ctor", "Void", false, Array.Empty<string>()),
     ("UnityEngine.Transform", "get_lossyScale", "UnityEngine.Vector3", false, Array.Empty<string>()),
     ("UnityEngine.Transform", "Find", "UnityEngine.Transform", false, new[] { "System.String" }),
     ("UnityEngine.Transform", "set_localPosition", "Void", false, new[] { "UnityEngine.Vector3" }),
@@ -249,6 +303,8 @@ var expectedCalls = new[]
     ("UnityEngine.Mesh", "set_tangents", "Void", false, new[] { Arrays + "Il2CppStructArray`1<UnityEngine.Vector4>" }),
     ("UnityEngine.Mesh", "GetUVs", "Void", false, new[] { "System.Int32", Collections + "List`1<UnityEngine.Vector2>" }),
     ("UnityEngine.Mesh", "SetUVs", "Void", false, new[] { "System.Int32", Arrays + "Il2CppStructArray`1<UnityEngine.Vector2>" }),
+    ("UnityEngine.Mesh", "get_colors32", Arrays + "Il2CppStructArray`1<UnityEngine.Color32>", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "set_colors32", "Void", false, new[] { Arrays + "Il2CppStructArray`1<UnityEngine.Color32>" }),
     ("UnityEngine.Mesh", "get_triangles", Arrays + "Il2CppStructArray`1<System.Int32>", false, Array.Empty<string>()),
     ("UnityEngine.Mesh", "set_triangles", "Void", false, new[] { Arrays + "Il2CppStructArray`1<System.Int32>" }),
     ("UnityEngine.Mesh", "RecalculateBounds", "Void", false, Array.Empty<string>()),
@@ -263,6 +319,9 @@ var expectedCalls = new[]
     ("UnityEngine.Renderer", "set_receiveShadows", "Void", false, new[] { "System.Boolean" }),
     ("UnityEngine.Renderer", "get_renderingLayerMaskExt", "System.UInt32", false, Array.Empty<string>()),
     ("UnityEngine.Renderer", "set_renderingLayerMaskExt", "Void", false, new[] { "System.UInt32" }),
+    ("UnityEngine.Renderer", "HasPropertyBlock", "System.Boolean", false, Array.Empty<string>()),
+    ("UnityEngine.Renderer", "GetPropertyBlock", "Void", false, new[] { "UnityEngine.MaterialPropertyBlock" }),
+    ("UnityEngine.Renderer", "SetPropertyBlock", "Void", false, new[] { "UnityEngine.MaterialPropertyBlock" }),
     ("UnityEngine.GameObject", "GetComponent", "UnityEngine.Component", false, new[] { "Il2CppSystem.Type" }),
     ("UnityEngine.GameObject", "AddComponent", "UnityEngine.Component", false, new[] { "Il2CppSystem.Type" }),
     ("UnityEngine.GameObject", "SetActive", "Void", false, new[] { "System.Boolean" }),
