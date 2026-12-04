@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.5";
+        internal const string Version = "0.26.6";
 
         // ---- T-037 round 2: lift a minion that sank into the ground (raw fixed point, 65536 = 1 m) ---------------
         internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner

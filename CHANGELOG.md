@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Allies 0.1.0 / Necromancy 0.26.6 — 2026-12-04 (excavation line)
+
+- T-080 (PR #142): Fixed `STATUS_STACK_OVERFLOW` (`0xc00000fd`) crash on dummy/enemy combat hits caused by `NRFWAllies` and `NRFWNecromancy` independently installing Dobby `NativeHook<T>` trampolines on identical RVAs (`DamageResolverSystem.ResolveDamage` `0x5C0C170` and `ProjectileData.OnCollisionWithDamageReceiver` `0x5B522A0`). Added `src/Shared/NativeDetourCoordinator.cs` to install one shared primary Dobby detour per RVA and multiplex managed filter pointers with keep-alive on primary plugin detach.
+
 ## NRFW Weapons 0.1.0 — 2026-12-04 (excavation line)
 
 - T-074 (PR #159): Switched action selection map writes to `SelectionMapWriter` / `SelectionSlotPolicy` (eliminating `EnumMap.set_Item` boxing overflow), adopted shared `ViewOwnership` / `ResolverViews` / `Releases` / `ArmamentPublication` / `FrameWriteGate` lifecycle guards cleanly without mutating `m_allAssets`, and deferred Fillmore offline stocking until confirmed offline play.
