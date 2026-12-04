@@ -123,11 +123,21 @@ namespace Stealth
                 PatchPostfix(harmony, typeof(InitializeContentSystem), "OnInit",
                     new[] { typeof(Frame) }, nameof(AfterInitializeContent));
 
-                // Module A: Invisibility diagnostics + Unity view presentation
+                // Module A: Invisibility simulation handoff + diagnostics + Unity view presentation
                 if (_invisibilityEnabled)
                 {
+                    PatchPrefix(harmony, typeof(ActionData), "CanExecute",
+                        new[] { typeof(Frame), typeof(EntityRef) }, nameof(BeforeActionDataCanExecute), typeof(bool));
+                    PatchPrefix(harmony, typeof(InvisibilityActionData), "Execute",
+                        new[] { typeof(Frame), typeof(EntityRef) }, nameof(BeforeInvisibilityActionExecute), typeof(bool));
                     PatchPostfix(harmony, typeof(InvisibilityActionData), "Execute",
                         new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterInvisibilityActionExecute), typeof(bool));
+                    PatchPostfix(harmony, typeof(InvisibilityActionData), "Update",
+                        new[] { typeof(Frame), typeof(EntityRef), typeof(FP) }, nameof(AfterInvisibilityActionUpdate));
+                    PatchPostfix(harmony, typeof(InvisibilityActionData), "HasFinished",
+                        new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterInvisibilityHasFinished), typeof(bool));
+                    PatchPrefix(harmony, typeof(InvisibilityActionData), "PerformCleanup",
+                        new[] { typeof(Frame), typeof(EntityRef), typeof(bool) }, nameof(BeforeInvisibilityPerformCleanup));
                     PatchPostfix(harmony, typeof(InvisibilitySystem), "OnDamageResolved",
                         new[] { typeof(Frame), typeof(Damage), typeof(DamageResponse) }, nameof(AfterInvisibilityDamageResolved));
                     PatchPostfix(harmony, typeof(InvisibilitySystem), "OnPlayerDied",
@@ -137,6 +147,8 @@ namespace Stealth
                         new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterHeroViewBoundToEntity));
                     PatchPrefix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityActivated",
                         new[] { typeof(EventInvisibilityActivated) }, nameof(BeforeInvisibilityActivated));
+                    PatchPostfix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityDeactivated",
+                        new[] { typeof(EventInvisibilityDeactivated) }, nameof(AfterInvisibilityDeactivated));
                     PatchPrefix(harmony, typeof(TimelineActionView), "OnStartView",
                         Type.EmptyTypes, nameof(BeforeTimelineStartView));
                     PatchPrefix(harmony, typeof(TimelineActionView), "OnUpdateView",
@@ -178,7 +190,11 @@ namespace Stealth
 
         public override void OnUpdate()
         {
-            if (_enabled) CaptureHero();
+            if (_enabled)
+            {
+                CaptureHero();
+                if (_invisibilityEnabled) EnsureHeroVisualEffectFromTracker();
+            }
             if (_grantDone && _grantedCharactersEntry != null && _grantRequested)
             {
                 _grantRequested = false;
@@ -216,7 +232,11 @@ namespace Stealth
             if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
-                if (_invisibilityEnabled) EnsureInvisibilitySystemEnabled(__0);
+                if (_invisibilityEnabled)
+                {
+                    EnsureInvisibilitySystemEnabled(__0);
+                    UpdatePersistentInvisibility(__0);
+                }
                 bool safe = IsSessionCoopSafe(__0);
                 if (safe)
                 {
