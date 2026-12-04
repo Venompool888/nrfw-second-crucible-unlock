@@ -106,6 +106,9 @@ namespace TownEconomy
 
                     ring.CanBeDropped = true;
                     ring.ThomasApproved = true;
+                    int clampedDropLevel = TownEconomyPolicy.ClampSupportedDropLevel(ring.DropLevel);
+                    if (clampedDropLevel != ring.DropLevel)
+                        ring.DropLevel = clampedDropLevel;
                     if (ring.BaseItemValue < spec.MinBaseItemValue)
                         ring.BaseItemValue = spec.MinBaseItemValue;
 

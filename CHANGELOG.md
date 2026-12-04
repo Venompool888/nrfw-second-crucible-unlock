@@ -1,5 +1,10 @@
 # Version history
 
+## NRFW Arsenal 0.1.1 / Town Economy 0.1.1 / PvP Arena 0.1.0-t053.3 — 2026-12-05 (excavation line)
+
+- `NRFWPvpArena` (`0.1.0-t053.3`): Replaced IL2CPP-unsafe `Frame._globals` / `Frame._simulationConfig` field reads in `PvpArenaFfaModule.TickFfaModule` and `PvpArenaRoundModule.ApplySimulationArenaConfig` with `Frame.GameComponent` and `Frame.SimulationConfig`, eliminating the 8x startup `sim-tick ERROR NullReferenceException` burst on verified simulation frames.
+- `NRFWArsenal` (`0.1.1`) & `NRFWTownEconomy` (`0.1.1`): Clamped restored `HeroItemData.DropLevel` to the maximum supported vanilla Tier-3 upgrade cap (`21`, matching public `22928553`'s 16-entry `ItemUpgradeTemplateData.UpgradeLevels`) during initialization so restored high-tier equipment and rings do not spawn at Level 17–30 and trigger Fillmore upgrade-cost errors or `VendorItemUpgradeScreenV2` `ArgumentOutOfRangeException`.
+
 ## NRFW Allies 0.1.0 / Necromancy 0.26.6 — 2026-12-04 (excavation line)
 
 - T-080 (PR #142): Fixed `STATUS_STACK_OVERFLOW` (`0xc00000fd`) crash on dummy/enemy combat hits caused by `NRFWAllies` and `NRFWNecromancy` independently installing Dobby `NativeHook<T>` trampolines on identical RVAs (`DamageResolverSystem.ResolveDamage` `0x5C0C170` and `ProjectileData.OnCollisionWithDamageReceiver` `0x5B522A0`). Added `src/Shared/NativeDetourCoordinator.cs` to install one shared primary Dobby detour per RVA and multiplex managed filter pointers with keep-alive on primary plugin detach.
