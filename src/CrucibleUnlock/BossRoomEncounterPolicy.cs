@@ -11,7 +11,8 @@ namespace CrucibleUnlock
     public enum BossRoomHudMode
     {
         Native = 0,
-        SuppressToNoBoss = 1
+        SuppressToNoBoss = 1,
+        KeepersDynamicMultiBar = 2
     }
 
     public sealed class BossRoomMemberPlacement
@@ -54,6 +55,19 @@ namespace CrucibleUnlock
         public const int BossBattleStatePending = 2;
         public const int BossBattleStateResetting = 3;
         public const int BossBattleStateDefeated = 4;
+
+        // SpawningAPI.SnapPositionToGround (05B47E80) casts downward 2.0m starting AT desired.Y with
+        // ZERO upward lift, missing sloped floors above desired.Y. Two overlapping probes give a continuous
+        // [-1.90m, +1.90m] ground-capture band around any nominal room center Y.
+        public const long GroundSnapHighLiftRaw = 124518L; // +1.90m (16.16 FP)
+        public const long GroundSnapLowLiftRaw = 6554L;    // +0.10m (16.16 FP)
+
+        public static int SelectGroundSnapStage(long highProbeYRaw, long highSnappedYRaw, long lowProbeYRaw, long lowSnappedYRaw)
+        {
+            if (highSnappedYRaw < highProbeYRaw) return 1;
+            if (lowSnappedYRaw < lowProbeYRaw) return 2;
+            return 0;
+        }
 
         public static bool ValidateSpec(BossRoomEncounterSpec spec, out string error)
         {

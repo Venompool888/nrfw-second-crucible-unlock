@@ -1,0 +1,86 @@
+using System;
+using CrucibleUnlock;
+
+internal static class KeepersBossConfigPolicyTests
+{
+    private static int _checks;
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new Exception("FAIL (KeepersBossConfigPolicy): " + name);
+        _checks++;
+    }
+
+    internal static void Run()
+    {
+        // Scoped Keepers boss spawner identification (rejects Third Trial and Broken Vow).
+        Check(KeepersBossConfigPolicy.MatchesKeepersBossSpawner(
+            true, true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomSpawnerNpcGuid),
+            "matches private Fourth Trial playlist + Keepers BossC donor spawner");
+        Check(!KeepersBossConfigPolicy.MatchesKeepersBossSpawner(
+            true, true, TrialRepairPolicy.PlaylistGuid, FourthKeepersPolicy.BossRoomSpawnerNpcGuid),
+            "rejects Third Trial playlist so shared Keepers remain regular mobs");
+        Check(!KeepersBossConfigPolicy.MatchesKeepersBossSpawner(
+            true, true, FourthTrialPolicy.PrivatePlaylistGuid, BrokenVowBossPolicy.InstanceGuid),
+            "rejects Broken Vow spawner on Floor 2");
+        Check(!KeepersBossConfigPolicy.MatchesKeepersBossSpawner(
+            false, true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomSpawnerNpcGuid),
+            "rejects when keepers route inactive");
+        Check(!KeepersBossConfigPolicy.MatchesKeepersBossSpawner(
+            true, false, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomSpawnerNpcGuid),
+            "rejects outside active crucible run");
+
+        // Boss-tier stat scaling (~11,277 total HP across ss1 + ss2 + gs).
+        long ssScaledHp = KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatMaxHealth, 41713550L);
+        long gsScaledHp = KeepersBossConfigPolicy.ScaleStatRaw(true, KeepersBossConfigPolicy.StatMaxHealth, 62259200L);
+        Check(ssScaledHp == 229424525L, "sword-shield HP scales x5.5 (~3,501 HP)");
+        Check(gsScaledHp == 280166400L, "greatsword HP scales x4.5 (4,275 HP)");
+        long councilTotalHp = (ssScaledHp * 2 + gsScaledHp) / 65536L;
+        Check(councilTotalHp >= 11000 && councilTotalHp <= 12000, "council total HP matches Crucible Boss tier (~11,276)");
+
+        Check(KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatDamage, 400000L) == 500000L,
+            "damage scales +25%");
+        Check(KeepersBossConfigPolicy.ScaleStatRaw(true, KeepersBossConfigPolicy.StatBuildupThresholdCoefficient, 65536L) == 131072L,
+            "status buildup threshold scales x2");
+        Check(KeepersBossConfigPolicy.ScaleStatRaw(false, KeepersBossConfigPolicy.StatPoiseDefense, 65536L) == 131072L,
+            "poise defense gets +1.0 bonus");
+        Check(KeepersBossConfigPolicy.ScaleStatRaw(true, KeepersBossConfigPolicy.StatPoiseDamage, 65536L) == 98304L,
+            "poise damage gets +0.5 bonus");
+        Check(KeepersBossConfigPolicy.ScaleStatRaw(true, 999, 12345L) == 12345L,
+            "unrelated StatType remains unchanged");
+
+        // Boss trace defer logic: single payout on last surviving member.
+        Check(!KeepersBossConfigPolicy.ShouldDropCouncilBossTraces(true, true),
+            "defers Boss traces while another council member is alive");
+        Check(KeepersBossConfigPolicy.ShouldDropCouncilBossTraces(true, false),
+            "drops Boss traces on final surviving council member");
+        Check(KeepersBossConfigPolicy.ShouldDropCouncilBossTraces(false, true),
+            "non-Keepers boss never deferred");
+
+        // Phase-1 standby Animator freeze warmup gate.
+        Check(!KeepersBossConfigPolicy.ShouldFreezeStandbyAnimator(false, true, 10),
+            "never freeze active fighter");
+        Check(!KeepersBossConfigPolicy.ShouldFreezeStandbyAnimator(true, false, 10),
+            "never freeze before weapon is equipped");
+        Check(!KeepersBossConfigPolicy.ShouldFreezeStandbyAnimator(true, true, KeepersBossConfigPolicy.StandbyPoseWarmupFrames - 1),
+            "never freeze before warmup frames elapse");
+        Check(KeepersBossConfigPolicy.ShouldFreezeStandbyAnimator(true, true, KeepersBossConfigPolicy.StandbyPoseWarmupFrames),
+            "freeze once standing by with weapon equipped and warmup satisfied");
+
+        // Localized Boss HUD names.
+        Check(KeepersBossConfigPolicy.ResolveKeeperBossName(false, "黑口剑盾僵尸", "en-US") == "守誓者 · 执盾卫",
+            "zh-CN sword-shield name resolved from Simplified label");
+        Check(KeepersBossConfigPolicy.ResolveKeeperBossName(true, "大劍戰士", "en-US") == "守誓者 · 執劍衛",
+            "zh-TW greatsword name resolved from Traditional characters");
+        Check(KeepersBossConfigPolicy.ResolveKeeperBossName(false, "剣盾の番人", "en-US") == "誓いの守護者・盾衛",
+            "ja name resolved from Kana");
+        Check(KeepersBossConfigPolicy.ResolveKeeperBossName(true, "대검 수호자", "en-US") == "서약의 수호자 · 대검병",
+            "ko name resolved from Hangul");
+        Check(KeepersBossConfigPolicy.ResolveKeeperBossName(false, "Страж", "en-US") == "Хранитель клятвы — Щитоносец",
+            "ru name resolved from Cyrillic");
+        Check(KeepersBossConfigPolicy.ResolveKeeperBossName(true, "Risen Fighter", "en-US") == "Oathkeeper Greatsword",
+            "en fallback resolves English name");
+
+        Console.WriteLine($"PASS: KeepersBossConfigPolicy {_checks} checks passed.");
+    }
+}

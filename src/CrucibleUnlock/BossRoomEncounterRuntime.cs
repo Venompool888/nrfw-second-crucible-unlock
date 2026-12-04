@@ -298,6 +298,7 @@ namespace CrucibleUnlock
 
             NpcSpawnerData.DestroyAllMinions(frame, spawner);
             *(EntityRef*)(spawnerPtr + _offsetNpcSpawnerMainNpcEntity) = default;
+            *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) = spawnerNpcGuid;
             *(int*)(spawnerPtr + _offsetNpcSpawnerState) = BossRoomEncounterPolicy.BossSpawnerNativeSpawnedState;
             *(long*)(spawnerPtr + _offsetNpcSpawnerSpawningTime) = 0;
 
@@ -315,11 +316,12 @@ namespace CrucibleUnlock
                 }
             }
 
+            var finalPositions = new FPVector3[count];
             for (int i = 0; i < count; ++i)
             {
                 var placement = spec.Members[i];
                 if (placement.UseCustomPosition)
-                    PositionMember(frame, spawned[i], placement.XRaw, placement.YRaw, placement.ZRaw, placement.FacingRaw);
+                    finalPositions[i] = PositionMember(frame, spawned[i], placement.XRaw, placement.YRaw, placement.ZRaw, placement.FacingRaw);
                 try { frame.Signals.OnNpcSpawned(spawned[i]); } catch (Exception) { }
                 try { frame.Events.NpcSpawned(spawned[i]); } catch (Exception) { }
                 if (spawnUnavailable)
@@ -344,6 +346,13 @@ namespace CrucibleUnlock
             {
                 if (i > 0) sb.Append(',');
                 sb.Append(spawned[i].Raw);
+                if (spec.Members[i].UseCustomPosition)
+                {
+                    var pos = finalPositions[i];
+                    sb.Append(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "@({0:0.00},{1:0.00},{2:0.00})",
+                        pos.X.RawValue / 65536.0, pos.Y.RawValue / 65536.0, pos.Z.RawValue / 65536.0));
+                }
             }
             sb.Append(']');
             ReportSpawn(frame, sb.ToString());
@@ -352,18 +361,30 @@ namespace CrucibleUnlock
             return true;
         }
 
-        private static unsafe void PositionMember(Frame frame, EntityRef entity, long xRaw, long yRaw, long zRaw, long facingRaw)
+        private static unsafe FPVector3 PositionMember(Frame frame, EntityRef entity, long xRaw, long yRaw, long zRaw, long facingRaw)
         {
-            int transformIndex = Volatile.Read(ref _transformIndex);
-            if (transformIndex <= 0 || !Exists(frame, entity) || !frame.Has(entity, transformIndex)) return;
             var desired = new FPVector3 { X = FP.FromRaw(xRaw), Y = FP.FromRaw(yRaw), Z = FP.FromRaw(zRaw) };
-            FPVector3 snapped = desired;
-            try { snapped = SpawningAPI.SnapPositionToGround(frame, desired); }
+            int transformIndex = Volatile.Read(ref _transformIndex);
+            if (transformIndex <= 0 || !Exists(frame, entity) || !frame.Has(entity, transformIndex)) return desired;
+            var highProbe = new FPVector3 { X = desired.X, Y = FP.FromRaw(yRaw + BossRoomEncounterPolicy.GroundSnapHighLiftRaw), Z = desired.Z };
+            FPVector3 highSnapped = highProbe;
+            try { highSnapped = SpawningAPI.SnapPositionToGround(frame, highProbe); }
             catch (Exception) { }
+            var lowProbe = new FPVector3 { X = desired.X, Y = FP.FromRaw(yRaw + BossRoomEncounterPolicy.GroundSnapLowLiftRaw), Z = desired.Z };
+            FPVector3 lowSnapped = lowProbe;
+            if (highSnapped.Y.RawValue >= highProbe.Y.RawValue)
+            {
+                try { lowSnapped = SpawningAPI.SnapPositionToGround(frame, lowProbe); }
+                catch (Exception) { }
+            }
+            int stage = BossRoomEncounterPolicy.SelectGroundSnapStage(
+                highProbe.Y.RawValue, highSnapped.Y.RawValue, lowProbe.Y.RawValue, lowSnapped.Y.RawValue);
+            FPVector3 snapped = stage == 1 ? highSnapped : (stage == 2 ? lowSnapped : desired);
             var transform = (TransformComponent*)frame.GetPointer(entity, transformIndex);
-            if (transform == null) return;
+            if (transform == null) return snapped;
             transform->Position = snapped;
             transform->Rotation = FP.FromRaw(facingRaw);
+            return snapped;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -207,12 +207,14 @@ namespace CrucibleUnlock
                     try
                     {
                         FourthKeepersRuntime.Install();
+                        KeepersBossConfigRepair.InstallSimulationAndHud();
                         FourthTrialRuntime.KeepersRouteProbe = FourthKeepersRuntime.PrepareGame;
                     }
                     catch (Exception keepersError)
                     {
                         FourthTrialRuntime.KeepersRouteProbe = null;
                         FourthKeepersRuntime.StopWithoutNativeReads();
+                        KeepersBossConfigRepair.StopWithoutNativeReads();
                         LoggerInstance.Error("[fourth-keepers] installation failed; fourth trial keeps the Broken Vow only route: " + keepersError);
                     }
                 }
@@ -225,6 +227,12 @@ namespace CrucibleUnlock
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
+                try { KeepersBossConfigRepair.InstallStandbyViewHooks(); }
+                catch (Exception standbyError)
+                {
+                    KeepersBossConfigRepair.StopStandbyViewHooksWithoutUnityReads();
+                    LoggerInstance.Warning("[keepers-boss] standby pose view hooks unavailable: " + standbyError);
+                }
                 // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
                 LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
                 BrokenVowGroundMark.Install();

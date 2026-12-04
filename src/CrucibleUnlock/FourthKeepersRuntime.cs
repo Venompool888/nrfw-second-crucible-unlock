@@ -74,12 +74,32 @@ namespace CrucibleUnlock
         private static readonly List<KeepersBossAiCoordinatorData> CreatedAssets = new List<KeepersBossAiCoordinatorData>();
         // Game scope fault counter (reset by PrepareGame). Stops further coordinator attempts.
         private static int _faults;
-        private static int _councilLogs, _guardLogs, _errorLogs, _diagLogs, _hudLogs;
+        private static int _councilLogs, _guardLogs, _errorLogs, _diagLogs;
         private static int _lastObservedPhase;
         private static long _lastDiagTimeRaw;
 
         internal static bool Installed => _enabled;
         internal static bool RouteActive => _enabled && _routeActive;
+        internal static long GreatSwordNpcGuid => _greatSwordNpcGuid;
+        internal static long SwordShieldNpcGuid => _swordShieldNpcGuid;
+
+        internal static bool IsCouncilMemberAlive(Frame frame, EntityRef entity) =>
+            _enabled && _routeActive && frame != null && IsAlive(frame, entity);
+
+        internal static bool IsKeeperStandingBy(Frame frame, EntityRef keeper) =>
+            _enabled && _routeActive && frame != null && IsAlive(frame, keeper) && IsKeeperDisabled(frame, keeper);
+
+        internal static bool TryGetActiveCouncil(Frame frame, out EntityRef first, out EntityRef second, out EntityRef third)
+        {
+            first = default;
+            second = default;
+            third = default;
+            if (!_enabled || !_routeActive || frame == null) return false;
+            long spawnerRaw = BossRoomEncounterRuntime.ActiveSpawnerHint;
+            if (spawnerRaw == 0) return false;
+            return TryReadBossRoomCouncil(frame, new EntityRef { Raw = unchecked((ulong)spawnerRaw) },
+                out first, out second, out third);
+        }
 
         internal static unsafe void Install()
         {
@@ -118,8 +138,7 @@ namespace CrucibleUnlock
                 nameof(WakePair), nameof(WakeOne), nameof(SetActive), nameof(IsKeeperDisabled), nameof(ReportDiagnostics),
                 nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
                 nameof(TryGreatSwordGrab), nameof(ReportMove), nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer),
-                nameof(HandleAfterBossHud), nameof(TryReadBossRoomCouncil),
-                nameof(HandleBeforeRuleUpdate), nameof(TryFormCouncil) })
+                nameof(TryReadBossRoomCouncil), nameof(HandleBeforeRuleUpdate), nameof(TryFormCouncil) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
                     .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).MethodHandle);
 
@@ -133,13 +152,10 @@ namespace CrucibleUnlock
 
                 TrialRepairLog.Patch(owner, typeof(InfiniteDungeonBossRushPlaylistRuleDirector), "UpdateActiveRun",
                     new[] { typeof(Frame) }, typeof(FourthKeepersRuntime), prefix: nameof(BeforeRuleUpdate));
-                TrialRepairLog.Patch(owner, typeof(BossStatsView), "UpdateHud",
-                    new[] { typeof(Frame), typeof(float), typeof(EntityRef) },
-                    typeof(FourthKeepersRuntime), postfix: nameof(AfterBossHud));
                 _harmony = owner;
                 _routeActive = false;
                 _enabled = true;
-                TrialRepairLog.Write("[fourth-keepers] installed BossRoomEncounterRuntime, UpdateKeepers, BossRush rule and HUD suppression hooks; chunk=" +
+                TrialRepairLog.Write("[fourth-keepers] installed BossRoomEncounterRuntime, UpdateKeepers and BossRush rule hooks; chunk=" +
                     FourthKeepersPolicy.BossChunkGuid + "; nugget=" + FourthKeepersPolicy.BossRoomNuggetGuid +
                     "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
             }
@@ -167,7 +183,7 @@ namespace CrucibleUnlock
             _routeActive = false;
             BossRoomEncounterRuntime.ResetGame();
             Volatile.Write(ref _faults, 0);
-            _councilLogs = 0; _guardLogs = 0; _errorLogs = 0; _diagLogs = 0; _hudLogs = 0;
+            _councilLogs = 0; _guardLogs = 0; _errorLogs = 0; _diagLogs = 0;
             _lastObservedPhase = 0;
             _lastDiagTimeRaw = 0;
             _phaseTwoStart = _lastGrab = -1;
@@ -385,34 +401,6 @@ namespace CrucibleUnlock
 
         private static unsafe bool HasCoordinator(Frame frame, EntityRef agent) =>
             WarrickCoordinatorLookup.TryGetComponent(frame, agent, out AiCoordinatorComponent* _);
-
-        // Suppress Darak's single-boss bottom HUD bar during the Floor 1 Keepers council fight only
-        // (view-thread hook; does not touch simulation state).
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void AfterBossHud(BossStatsView __instance, Frame __0) =>
-            HandleAfterBossHud(__instance, __0);
-
-        private static void HandleAfterBossHud(BossStatsView view, Frame frame)
-        {
-            if (!_enabled || !_routeActive || view == null || frame == null) return;
-            try
-            {
-                var strategy = view.m_currentViewStrategy;
-                if (strategy == null) return;
-                int zone = strategy.BossBattleZoneId;
-                long sourcePlaylist = InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value;
-                if (!FourthKeepersPolicy.ShouldSuppressBossHud(true, sourcePlaylist, zone)) return;
-                if (strategy.TryCast<NoBossHealthBarStrategy>() != null) return;
-                var coordinator = strategy.AiCoordinatorRef;
-                var replacement = new NoBossHealthBarStrategy();
-                view.ReleaseViewStrategy();
-                view.m_currentViewStrategy = replacement;
-                replacement.Initialize(view, zone, coordinator);
-                if (Volatile.Read(ref _hudLogs) < MaxLogs && Interlocked.Increment(ref _hudLogs) <= MaxLogs)
-                    TrialRepairLog.Write("[fourth-keepers] HUD_STRATEGY -> NoBoss; zone=" + zone);
-            }
-            catch (Exception) { }
-        }
 
         private static unsafe EntityRef CreateCoordinator(Frame frame, EntityRef first, EntityRef second, EntityRef third)
         {
@@ -657,7 +645,7 @@ namespace CrucibleUnlock
         private static unsafe string DescribeKeeper(Frame frame, EntityRef keeper)
         {
             string alive = "?", amount = "?", ignoreDamage = "?";
-            string combatTimestamp = "?", xz = "?", distance = "?";
+            string combatTimestamp = "?", xyz = "?", distance = "?";
             bool exists = false;
             try
             {
@@ -702,15 +690,15 @@ namespace CrucibleUnlock
                     {
                         const double scale = FourthKeepersPolicy.SimulationSecondRaw;
                         var position = transform.Position;
-                        double x = position.X.RawValue / scale, z = position.Z.RawValue / scale;
+                        double x = position.X.RawValue / scale, y = position.Y.RawValue / scale, z = position.Z.RawValue / scale;
                         double dx = x - FourthKeepersPolicy.ArenaCenterXRaw / scale, dz = z - FourthKeepersPolicy.ArenaCenterZRaw / scale;
-                        xz = FormattableString.Invariant($"({x:0.0},{z:0.0})");
+                        xyz = FormattableString.Invariant($"({x:0.0},{y:0.00},{z:0.0})");
                         distance = System.Math.Sqrt(dx * dx + dz * dz).ToString("0.0", CultureInfo.InvariantCulture);
                     }
                 }
                 catch (Exception) { }
             }
-            return $"{keeper.Raw}[alive={alive} m_amount={amount} IgnoreDamage={ignoreDamage} combatTimestamp={combatTimestamp} xz={xz} distance={distance}]";
+            return $"{keeper.Raw}[alive={alive} m_amount={amount} IgnoreDamage={ignoreDamage} combatTimestamp={combatTimestamp} xyz={xyz} distance={distance}]";
         }
 
         // Diagnostics only: verified frames, bounded per kind, never read by a decision.
@@ -730,6 +718,7 @@ namespace CrucibleUnlock
             _enabled = false;
             _routeActive = false;
             BossRoomEncounterRuntime.StopWithoutNativeReads();
+            KeepersBossConfigRepair.StopWithoutNativeReads();
         }
     }
 }

@@ -106,10 +106,10 @@ namespace CrucibleUnlock
         public const long FormationYRaw = ArenaCenterYRaw;
         public const long SwordShield1XRaw = -237010944L; // -3616.5
         public const long SwordShield1ZRaw = -99942400L;  // -1525.0
-        public const long SwordShield2XRaw = -237404160L; // -3622.5
-        public const long SwordShield2ZRaw = -99287040L;  // -1515.0
-        public const long GreatSwordXRaw = -236617728L;   // -3610.5
-        public const long GreatSwordZRaw = -99287040L;    // -1515.0
+        public const long SwordShield2XRaw = -237338624L; // -3621.5
+        public const long SwordShield2ZRaw = -99385344L;  // -1516.5
+        public const long GreatSwordXRaw = -236683264L;   // -3611.5
+        public const long GreatSwordZRaw = -99385344L;    // -1516.5
 
         public const string GreatSwordProfileKey = "keeper_greatsword";
         public const string SwordShieldProfileKey = "keeper_sword_shield_left";
@@ -121,7 +121,7 @@ namespace CrucibleUnlock
             DonorSpawnerNpcGuid = BossRoomSpawnerNpcGuid,
             DonorZoneGuid = BossRoomZoneGuid,
             WakeMode = BossRoomWakeMode.CoordinatorManaged,
-            HudMode = BossRoomHudMode.SuppressToNoBoss,
+            HudMode = BossRoomHudMode.KeepersDynamicMultiBar,
             Members = new[]
             {
                 new BossRoomMemberPlacement

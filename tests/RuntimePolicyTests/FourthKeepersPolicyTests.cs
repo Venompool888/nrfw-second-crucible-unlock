@@ -82,7 +82,8 @@ internal static class FourthKeepersPolicyTests
         Check(ArenaCenterYRaw == (long)Math.Round(55.33 * 65536), "boss room centre raw Y");
         Check(ArenaCenterZRaw == (long)Math.Round(-1522.0 * 65536), "boss room centre raw Z");
         Check(SwordShield1XRaw == ArenaCenterXRaw && SwordShield1ZRaw == (long)Math.Round(-1525.0 * 65536), "ss1 formation offset");
-        Check(SwordShield2XRaw == (long)Math.Round(-3622.5 * 65536) && GreatSwordXRaw == (long)Math.Round(-3610.5 * 65536), "ss2 and gs flank offsets");
+        Check(SwordShield2XRaw == (long)Math.Round(-3621.5 * 65536) && SwordShield2ZRaw == (long)Math.Round(-1516.5 * 65536) &&
+            GreatSwordXRaw == (long)Math.Round(-3611.5 * 65536) && GreatSwordZRaw == (long)Math.Round(-1516.5 * 65536), "ss2 and gs flank offsets");
 
         Check(!UseKeepersRoute(false, true, true), "not installed: classic route");
         Check(!UseKeepersRoute(true, false, true), "online: classic route");
@@ -99,7 +100,7 @@ internal static class FourthKeepersPolicyTests
         Check(DecideBossRoomSpawn(true, fourth, BossRoomSpawnerNpcGuid, false) == FourthKeeperSpawnDecision.Pass, "boss room spawner not ready: pass");
         Check(ShouldFormCouncilInBossRoom(true, BossBattleStatePending), "Pending state forms council");
         Check(!ShouldFormCouncilInBossRoom(true, 3) && !ShouldFormCouncilInBossRoom(false, BossBattleStatePending), "non-Pending or missing director waits");
-        Check(ShouldSuppressBossHud(true, fourth, BossRoomZoneGuid), "BossC keepers suppresses single-boss HUD");
+        Check(!ShouldSuppressBossHud(true, fourth, BossRoomZoneGuid), "BossC keepers uses KeepersDynamicMultiBar instead of SuppressToNoBoss");
         Check(!ShouldSuppressBossHud(true, fourth, 0) && !ShouldSuppressBossHud(false, fourth, BossRoomZoneGuid), "HUD suppression scoped to keepers BossC zone");
 
         foreach (int phase in new[] { 0, 1, 2, 3 })

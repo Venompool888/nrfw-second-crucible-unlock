@@ -66,6 +66,7 @@ internal static class Program
         FourthTrialPolicyTests.Run();
         BossRoomEncounterPolicyTests.Run();
         FourthKeepersPolicyTests.Run();
+        KeepersBossConfigPolicyTests.Run();
         EchoCapPolicyTests.Run();
         EnemyRestorationPolicyTests.Run();
         FloorShufflerPolicyTests.Run();

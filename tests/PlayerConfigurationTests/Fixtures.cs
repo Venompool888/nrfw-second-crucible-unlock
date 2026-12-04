@@ -212,6 +212,13 @@ namespace CrucibleUnlock
         public static bool PrepareGame(object frame) => false;
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-keepers-stop"); }
     }
+    internal static class KeepersBossConfigRepair
+    {
+        public static void InstallSimulationAndHud() { Boundary.Install("keepers-boss-sim"); }
+        public static void InstallStandbyViewHooks() { Boundary.Install("keepers-boss-view"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("keepers-boss-stop"); }
+        public static void StopStandbyViewHooksWithoutUnityReads() { Boundary.Install("keepers-boss-view-stop"); }
+    }
     internal static class FloorShufflerHeal
     {
         public static void Install()

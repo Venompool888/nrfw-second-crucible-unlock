@@ -16,6 +16,7 @@
     <Compile Include="..\..\src\CrucibleUnlock\FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\BossRoomEncounterPolicy.cs" Link="BossRoomEncounterPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\FourthKeepersPolicy.cs" Link="FourthKeepersPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\KeepersBossConfigPolicy.cs" Link="KeepersBossConfigPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\EchoCapPolicy.cs" Link="EchoCapPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationPolicies.cs" Link="EnemyRestorationPolicies.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\RitualBloodRouteData.cs" Link="RitualBloodRouteData.cs" />

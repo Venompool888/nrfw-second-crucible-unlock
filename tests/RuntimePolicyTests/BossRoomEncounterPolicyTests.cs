@@ -170,12 +170,41 @@ internal static class BossRoomEncounterPolicyTests
             BossRoomEncounterPolicy.BossBattleStatePending, hasReplacementSpawner: true, spec: spec),
             "replaced boss room at Pending does not trigger mismatch alert");
 
-        Check(BossRoomEncounterPolicy.ShouldSuppressBossHud(
-            true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomZoneGuid, spec),
-            "Keepers suppresses Darak single-boss HUD");
+        var suppressHudSpec = new BossRoomEncounterSpec
+        {
+            Id = "suppress-hud-test",
+            SourcePlaylistGuid = FourthTrialPolicy.PrivatePlaylistGuid,
+            DonorSpawnerNpcGuid = FourthKeepersPolicy.BossRoomSpawnerNpcGuid,
+            DonorZoneGuid = FourthKeepersPolicy.BossRoomZoneGuid,
+            WakeMode = BossRoomWakeMode.CoordinatorManaged,
+            HudMode = BossRoomHudMode.SuppressToNoBoss,
+            Members = spec.Members
+        };
+        Check(spec.HudMode == BossRoomHudMode.KeepersDynamicMultiBar,
+            "Keepers uses KeepersDynamicMultiBar HUD mode");
         Check(!BossRoomEncounterPolicy.ShouldSuppressBossHud(
-            true, FourthTrialPolicy.PrivatePlaylistGuid, 999999, spec),
+            true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomZoneGuid, spec),
+            "KeepersDynamicMultiBar does not suppress HUD to NoBoss");
+        Check(BossRoomEncounterPolicy.ShouldSuppressBossHud(
+            true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomZoneGuid, suppressHudSpec),
+            "SuppressToNoBoss suppresses donor single-boss HUD");
+        Check(!BossRoomEncounterPolicy.ShouldSuppressBossHud(
+            true, FourthTrialPolicy.PrivatePlaylistGuid, 999999, suppressHudSpec),
             "wrong zone does not suppress HUD");
+
+        // Two-stage ground snap selector (covers sloped BossC floors above desired.Y).
+        Check(BossRoomEncounterPolicy.SelectGroundSnapStage(
+            highProbeYRaw: 57L << 16, highSnappedYRaw: (55L << 16) + 32768L,
+            lowProbeYRaw: 55L << 16, lowSnappedYRaw: 55L << 16) == 1,
+            "two-stage ground snap picks high probe hit when floor rises above desired.Y");
+        Check(BossRoomEncounterPolicy.SelectGroundSnapStage(
+            highProbeYRaw: 57L << 16, highSnappedYRaw: 57L << 16,
+            lowProbeYRaw: 55L << 16, lowSnappedYRaw: 54L << 16) == 2,
+            "two-stage ground snap falls back to low probe when floor drops more than 2m below high probe");
+        Check(BossRoomEncounterPolicy.SelectGroundSnapStage(
+            highProbeYRaw: 57L << 16, highSnappedYRaw: 57L << 16,
+            lowProbeYRaw: 55L << 16, lowSnappedYRaw: 55L << 16) == 0,
+            "two-stage ground snap returns 0 fallback when both probes miss");
 
         Console.WriteLine("PASS: " + _checks + " boss-room encounter policy checks.");
     }
