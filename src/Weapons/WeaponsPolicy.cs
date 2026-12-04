@@ -69,7 +69,7 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.0-t083.3";
+        internal const string Version = "0.1.0-t123.3";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -319,10 +319,10 @@ namespace NRFWWeapons
                 CloneActionSelection: true,
                 ActionOverrides: new[]
                 {
-                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { ClonedNunchuckAttackA1, ClonedNunchuckAttackB1, ClonedNunchuckRollAttackA, ClonedNunchuckDoubleStrike }),
-                    new WeaponActionOverride(ActionTypeRunCombos, new[] { ClonedNunchuckRoll }),
-                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { ClonedNunchuckRoll }),
-                    new WeaponActionOverride(ActionTypeRollCombos, new[] { ClonedNunchuckRollAttackA }),
+                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { NunchuckAttackA1, NunchuckAttackB1, NunchuckRollAttackA, NunchuckDoubleStrike }),
+                    new WeaponActionOverride(ActionTypeRunCombos, new[] { NunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { NunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeRollCombos, new[] { NunchuckRollAttackA }),
                 },
                 PrefabGuidHex: "27889b5d7742360438c318910e8d74fa",
                 PrefabGuidData1: 0x3604774227889B5DUL,
@@ -351,10 +351,10 @@ namespace NRFWWeapons
                 CloneActionSelection: true,
                 ActionOverrides: new[]
                 {
-                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { ClonedNunchuckAttackA1, ClonedNunchuckAttackB1, ClonedNunchuckDoubleStrike, ClonedNunchuckWhirlwind }),
-                    new WeaponActionOverride(ActionTypeRunCombos, new[] { ClonedNunchuckRollAttackA }),
-                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { ClonedNunchuckRollAttackA }),
-                    new WeaponActionOverride(ActionTypeRollCombos, new[] { ClonedNunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { NunchuckAttackA1, NunchuckAttackB1, NunchuckDoubleStrike, NunchuckWhirlwind }),
+                    new WeaponActionOverride(ActionTypeRunCombos, new[] { NunchuckRollAttackA }),
+                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { NunchuckRollAttackA }),
+                    new WeaponActionOverride(ActionTypeRollCombos, new[] { NunchuckRoll }),
                 },
                 PrefabGuidHex: "27889b5d7742360438c318910e8d74fa",
                 PrefabGuidData1: 0x3604774227889B5DUL,
@@ -516,6 +516,9 @@ namespace NRFWWeapons
             new WeaponHookSpec(
                 "Il2CppMoon.Forsaken.HeroWeaponView", "OnUpdate", "Void",
                 new[] { "System.Single" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "CleanUp", "Void",
+                Array.Empty<string>(), IsDeferred: false),
         };
 
         // Shield runes whose QDB CompatibleClasses carry stray Bow(20)/Greatbow(21) flags (same QDB bug mitigated in NRFWArsenal).
@@ -630,6 +633,9 @@ namespace NRFWWeapons
             return hasBow;
         }
 
+        // Original shipped-but-unreleased ironwhipChainsView.prefab serialized WeaponData GUID.
+        internal const long OriginalIronwhipWeaponDataGuid = 4186359201360208948L;
+
         internal static bool IsNunchakuItemGuid(long itemGuid)
         {
             foreach (var w in Weapons)
@@ -639,6 +645,25 @@ namespace NRFWWeapons
             }
             return false;
         }
+
+        internal static bool IsNunchakuViewWeapon(long weaponGuid, string viewName)
+        {
+            if (weaponGuid == OriginalIronwhipWeaponDataGuid || IsNunchakuItemGuid(weaponGuid))
+                return true;
+            return !string.IsNullOrEmpty(viewName) &&
+                   viewName.IndexOf("ironwhipChains", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal static (int Startup, int Active, int Recovery) ComputeActionSegmentFrames(CustomActionTimelineSpec spec)
+        {
+            int startFrames = Math.Max(1, (int)Math.Round(spec.ActiveStartSeconds * 60.0));
+            int activeFrames = Math.Max(1, (int)Math.Round((spec.RecoveryStartSeconds - spec.ActiveStartSeconds) * 60.0));
+            int recoveryFrames = Math.Max(1, spec.FrameCount - startFrames - activeFrames);
+            return (startFrames, activeFrames, recoveryFrames);
+        }
+
+        internal static double ComputeInterruptibleByAllStartSeconds(CustomActionTimelineSpec spec) =>
+            Math.Min(spec.DurationSeconds, Math.Max(spec.MovementInterruptStartSeconds, spec.DurationSeconds - 0.10));
 
         internal static double ClampWhipAngle(double degrees) =>
             double.IsNaN(degrees) || double.IsInfinity(degrees)
