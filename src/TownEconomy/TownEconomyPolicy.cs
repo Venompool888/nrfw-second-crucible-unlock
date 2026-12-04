@@ -56,9 +56,17 @@ namespace TownEconomy
     );
 
     // Pure managed catalog, validation, and policy rules. Zero IL2CPP/Unity dependencies so unit tests compile it standalone.
+    internal sealed class RingDefinitions
+    {
+        private readonly Dictionary<long, long[]> _rows = new();
+        internal void Clear() => _rows.Clear();
+        internal void Add(long guid, List<long> validated) => _rows.Add(guid, validated.ToArray());
+        internal bool TryGet(long guid, out long[] validated) => _rows.TryGetValue(guid, out validated);
+    }
+
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.0-t057.1";
+        internal const string Version = "0.1.0-t074.3";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedMetadataSize = 31206504L;
@@ -245,7 +253,9 @@ namespace TownEconomy
                 HighTierStockTableGuids: new[] { 3779280177593190871L, 3752214545427482668L, 3203425181462960011L }),
         };
 
-        // ---- Module B1: 17 verified non-empty unreferenced enchantments (all absent from 4,475 StrippedAssetGuidsSet) ----
+        // ---- Module B1: 16 verified non-empty unreferenced enchantments (all absent from 4,475 StrippedAssetGuidsSet) ----
+        // Note: runStaminaCostRemoved (4126704300374748556) is referenced by vanilla Unique weapon bleedersDelight (Gold/Weapon),
+        // so it must NOT be moved to Purple/Pants or it triggers ValidateUniqueEnchantments failure on bleedersDelight.
         // Originally Golden (3) affixes are mapped to Purple (1) when enabled so SelectionSystem includes them in Plagued rolls.
         // EnchantableItemType bitmask: Weapon=2, Bow=4, Body=8, Helm=16, Pants=32, Gloves=64, Ring=128.
         internal static readonly UnreferencedEnchantSpec[] UnreferencedEnchantSpecs =
@@ -258,7 +268,6 @@ namespace TownEconomy
             new("buffSpecialDamageAfterSpecial",           2168856820286024763L, 4408815014207295403L, 3, 1, 2,  26214L),
             new("chanceStaggerDamageOnDamageDealt",        257520282465529409L,  4202983977113463414L, 3, 1, 2,  26214L),
             new("damageIncreasedAgainstBeasts",            847627933010866887L,  3391664161474993501L, 3, 1, 4,  26214L),
-            new("runStaminaCostRemoved",                   4126704300374748556L, 87467499153949119L,   3, 1, 32, 26214L),
             new("explodeOnDeath",                          3167872322749444873L, 3786020348683495318L, 1, 1, 6,  26214L),
             new("endlessClimbing",                         656328195722018974L,  4351697769291865809L, 0, 0, 96, 26214L), // Pants|Gloves
             new("spawnExplosionOnConsumeFood",             2915467168393128678L, 4444963025046238574L, 0, 0, 8,  19661L),
@@ -269,56 +278,60 @@ namespace TownEconomy
             new("spawnExplosionOnRuneAttack",              4432353918048495307L, 1852964186761455341L, 0, 0, 16, 19661L),
         };
 
-        // ---- Module B2: 8 vanilla real-GUID high-tier rings / medallions with lore-fitted real QDB enchantments ----
-        // Every enchantment GUID below has a verified non-empty ModifierData in QDB and is absent from StrippedAssetGuidsSet.
+        internal static bool CompleteDeathDefiance(List<long> accepted) => accepted.Contains(ResurrectionEnchant) && accepted.Contains(2109608512654201310L);
+        internal const long ResurrectionEnchant = 1661531910291572730L;
+        internal const long ResurrectionModifier = 4351266093128517520L;
+
+        // ---- Module B2: 8 vanilla real-GUID high-tier rings / medallions with Golden (Type=3) QDB enchantments ----
+        // Except for ResurrectionEnchant, these are shipped Type=3 (Golden), absent from StrippedAssetGuidsSet, non-empty ModifierData,
+        // and disjoint from UnreferencedEnchantSpecs so Module B1 never demotes its Type from 3 to 1.
         internal static readonly UnreleasedRingSpec[] UnreleasedRingSpecs =
         {
             new("brittleRing", 3169469747012599685L, 37, 450, 3, new[]
             {
-                3005086903943386227L, // damageDealtIncreased
-                1700378892026403354L, // criticalDamageIncreased
-                1225420521171645749L, // damageTakenIncreased
+                4352250772589094353L, // damageIncreasedAtFullHealth (Golden)
+                3975442481698060442L, // damageIncreasedAgainstLowHealth (Golden)
+                1478738670889393067L, // healthLossOnDamageDealt (Golden)
             }),
             new("deathDefianceRing", 2048977294794254632L, 37, 500, 3, new[]
             {
-                1661531910291572730L, // chanceToResurrectOnDeath (732B real death-triggered heal payload)
-                2109608512654201310L, // healingIncreased
+                ResurrectionEnchant,  // unreferenced event enchant; normalized to Gold/Ring before validation
+                2109608512654201310L, // healingIncreased (Golden, Ring)
             }),
             new("chloranthyRing", 4030552121549453804L, 49, 550, 3, new[]
             {
-                3221914730249180615L, // staminaRegenerationIncreased
-                701529010889474174L,  // maxStaminaIncreased (Ring)
-                4126704300374748556L, // runStaminaCostRemoved
+                4126704300374748556L, // runStaminaCostRemoved (Golden)
+                3523944895583576333L, // dodgeStaminaCost (Golden)
+                2382215682306832277L, // movementSpeedIncreased (Golden)
             }),
             new("ringOfTruth", 278481757417478823L, 49, 600, 3, new[]
             {
-                646682319474952629L,  // criticalChanceIncreased
-                2454015680303382151L, // coldDamageIncreasedAfterHeatDamageDealt
-                969459112879505525L,  // heatDamageIncreasedAfterColdDamageDealt
+                1780272192943354246L, // dealDamageOnParry (Golden)
+                2318817657582959080L, // staminaRefillOnParry (Golden)
+                678290240872653236L,  // gainFocusOnParry (Golden)
             }),
             new("cerimRing", 173035172883443704L, 61, 650, 3, new[]
             {
-                3247934734848497443L, // maxFocusIncreased
-                4577071161778875774L, // focusGainIncreased
-                2168856820286024763L, // buffSpecialDamageAfterSpecial
+                781525658515054458L,  // damageScalesWithCurrentFocus (Golden)
+                1704511597917194002L, // gainFocusOnDamageTaken (Golden)
+                2177891059001774888L, // gainStaminaOnFocusUse (Golden)
             }),
             new("fragileRebirthMedallion", 4373770882628519412L, 61, 621, 3, new[]
             {
-                534260940617735208L,  // rebirthMedallionEnchant (native Rebirth Medallion modifier)
-                1661531910291572730L, // chanceToResurrectOnDeath
-                3167872322749444873L, // explodeOnDeath
+                534260940617735208L,  // rebirthMedallionEnchant (Golden)
+                2473415399176050862L, // delayedHealing (Golden, Ring)
             }),
             new("permanentRebirthMedallion", 3294361336318856785L, 61, 725, 3, new[]
             {
-                534260940617735208L,  // rebirthMedallionEnchant
-                1661531910291572730L, // chanceToResurrectOnDeath
-                2109608512654201310L, // healingIncreased
+                534260940617735208L,  // rebirthMedallionEnchant (Golden)
+                2109608512654201310L, // healingIncreased (Golden, Ring)
+                1197761804335634687L, // maxHealthIncreased (Golden)
             }),
             new("onyxRing", 2315762371447110771L, 75, 800, 3, new[]
             {
-                4202524217464404668L, // lightningDamageOverrideAfterSprint
-                1287199466995654831L, // dealHeatDamageOnParry
-                257520282465529409L,  // chanceStaggerDamageOnDamageDealt
+                3898950236653383214L, // lightningDamageIncreased (Golden)
+                652244846934901916L,  // attackSpeedIncreasedAfterKill (Golden)
+                1314248457088770189L, // normalDamageIncreasedAfterChargedAttack (Golden)
             }),
         };
 
@@ -367,6 +380,18 @@ namespace TownEconomy
             long scaled = (long)Math.Round(baseRaw * (double)s);
             return Math.Clamp(scaled, 655L, 655360L); // [0.01, 10.0] in Quantum FP
         }
+
+        // Native ValidateUniqueEnchantments checks both rarity match and EnchantableItemType bitmask (Ring = 128).
+        internal static bool IsEnchantmentCompatibleWithUniqueRarity(int uniqueRarity, int enchantmentType) =>
+            uniqueRarity switch
+            {
+                1 => enchantmentType == 0,                           // Blue item <- Blue(0)
+                2 => enchantmentType == 1 || enchantmentType == 2,   // Purple item <- Purple(1) | PurpleTradeoff(2)
+                3 => enchantmentType == 3,                           // Gold item <- Golden(3)
+                _ => false,
+            };
+
+        internal static int EnsureRingItemTypeMask(int existingMask) => existingMask | 128;
 
         // Module C: ORCA / LocalAvoidanceSystem parameter clamping.
         internal const bool DefaultAvoidanceEnabled = false;

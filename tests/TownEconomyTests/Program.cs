@@ -57,7 +57,7 @@ internal static class Program
         Assert(ValidateUniqueAndUnstripped(TownEconomyPolicy.UnreleasedRingSpecs.Select(r => r.Guid).ToArray(), stripped),
             "all 8 ring GUIDs must be unique and unstripped");
         Assert(ValidateUniqueAndUnstripped(TownEconomyPolicy.UnreferencedEnchantSpecs.Select(e => e.Guid).ToArray(), stripped),
-            "all 17 unreferenced enchantment GUIDs must be unique and unstripped");
+            "all 16 unreferenced enchantment GUIDs must be unique and unstripped");
     }
 
     private static bool ValidateUniqueAndUnstripped(long[] guids, HashSet<long> stripped)
@@ -73,12 +73,25 @@ internal static class Program
     private static void TestRingCatalogAndNegativeCases()
     {
         var rings = TownEconomyPolicy.UnreleasedRingSpecs;
+        Assert(rings.Single(r => r.Key == "deathDefianceRing").EnchantmentGuids.SequenceEqual(new[] { 1661531910291572730L, 2109608512654201310L }), "death defiance restores rebirth and healing");
+        Assert(TownEconomyPolicy.Version == "0.1.0-t074.3", "ticket version");
+        Assert(!TownEconomyPolicy.CompleteDeathDefiance(new() { 1661531910291572730L }) &&
+            !TownEconomyPolicy.CompleteDeathDefiance(new() { 2109608512654201310L }) &&
+            TownEconomyPolicy.CompleteDeathDefiance(new() { 1661531910291572730L, 2109608512654201310L }), "neither half of death-defiance may stock alone");
+        var session = new RingDefinitions();
+        var accepted = new List<long> { 7 };
+        session.Add(1, accepted);
+        accepted.Add(8);
+        Assert(session.TryGet(1, out var row) && row.SequenceEqual(new long[] { 7 }) && !session.TryGet(2, out _), "only successfully defined rings and copied validated enchantments can stock");
+        session.Clear();
+        Assert(!session.TryGet(1, out _), "second world cannot stock a first-world ring");
         Assert(rings.Length == 8, "expected exactly 8 unreleased high-tier rings/medallions");
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var guids = new HashSet<long>();
 
         // Known empty-shell enchantment (resurrectUponDeathChance) must NEVER appear on any ring.
         const long EmptyShellEnchantGuid = 1373463934150670150L;
+        var unrefGuids = new HashSet<long>(TownEconomyPolicy.UnreferencedEnchantSpecs.Select(e => e.Guid));
 
         foreach (var r in rings)
         {
@@ -93,8 +106,23 @@ internal static class Program
                 Assert(eg > 0, r.Key + " enchantment GUID must be positive");
                 Assert(ringEnchs.Add(eg), r.Key + " has duplicate enchantment GUID " + eg);
                 Assert(eg != EmptyShellEnchantGuid, r.Key + " must not reference empty-shell resurrectUponDeathChance");
+                Assert(!unrefGuids.Contains(eg), r.Key + " enchantment " + eg + " must not collide with B1 UnreferencedEnchantSpecs");
             }
         }
+
+        // Rarity/Type compatibility and Ring bitmask helper tests (positive + negative cases).
+        Assert(TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(3, 3), "Gold accepts Golden(3)");
+        Assert(!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(3, 1), "Gold rejects Purple(1)");
+        Assert(!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(3, 0), "Gold rejects Blue(0)");
+        Assert(TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(2, 1), "Purple accepts Purple(1)");
+        Assert(TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(2, 2), "Purple accepts PurpleTradeoff(2)");
+        Assert(!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(2, 3), "Purple rejects Golden(3)");
+        Assert(TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(1, 0), "Blue accepts Blue(0)");
+        Assert(!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(1, 1), "Blue rejects Purple(1)");
+        Assert(!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(0, 0), "White(0) has no valid unique enchantments");
+        Assert(TownEconomyPolicy.EnsureRingItemTypeMask(0) == 128, "0 | Ring(128) == 128");
+        Assert(TownEconomyPolicy.EnsureRingItemTypeMask(2) == 130, "Weapon(2) | Ring(128) == 130");
+        Assert(TownEconomyPolicy.EnsureRingItemTypeMask(128) == 128, "Ring(128) | Ring(128) == 128");
 
         // Verify Eleanor stock tables cover L1..L4 with unique GUIDs, and static ring injection ONLY targets root L1
         // (never L2/L3/L4 inherited tables via AdditionalTables, preventing duplicate ring rows).
@@ -111,12 +139,13 @@ internal static class Program
     private static void TestUnreferencedEnchantmentsAndScaling()
     {
         var enchs = TownEconomyPolicy.UnreferencedEnchantSpecs;
-        Assert(enchs.Length == 17, "expected 17 verified unreferenced enchantments, got " + enchs.Length);
+        Assert(enchs.Length == 16, "expected 16 verified unreferenced enchantments, got " + enchs.Length);
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var guids = new HashSet<long>();
         var mods = new HashSet<long>();
 
-        // Known empty-shell stealth/dodge enchantments must NOT be included.
+        // Known empty-shell stealth/dodge enchantments AND vanilla-referenced runStaminaCostRemoved (bleedersDelight) must NOT be included.
+        const long BleedersDelightEnchantGuid = 4126704300374748556L;
         var emptyShells = new HashSet<long> { 1820951831923616568L, 700540898540210113L, 4229819790529041772L };
 
         foreach (var e in enchs)
@@ -124,6 +153,7 @@ internal static class Program
             Assert(keys.Add(e.Key), "duplicate enchantment key: " + e.Key);
             Assert(guids.Add(e.Guid), "duplicate enchantment GUID: " + e.Guid);
             Assert(mods.Add(e.ModifierGuid), "duplicate modifier GUID: " + e.ModifierGuid);
+            Assert(e.Guid != BleedersDelightEnchantGuid, "runStaminaCostRemoved is used by vanilla bleedersDelight and must not be remapped");
             Assert(!emptyShells.Contains(e.Guid), "empty-shell enchantment must not be enabled: " + e.Key);
             Assert(e.TargetType is 0 or 1, e.Key + " must map into Blue(0) or Purple(1) rollable pool");
             Assert(e.TargetItemTypeMask > 0 && e.TargetItemTypeMask != 128, e.Key + " must target a rollable gear slot (not Ring-only 128)");
