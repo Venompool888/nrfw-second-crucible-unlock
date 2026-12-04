@@ -1,3 +1,4 @@
+using Nrfw;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,6 +14,7 @@ namespace Necromancy
 {
     public sealed partial class NecromancyMod
     {
+        private static readonly ResolverViews Releases = new(e => BossError("resolver-release", e));
         private static RuntimeAssetResolutionContext _bossViewContext;
         private static BossSession _bossViewSession;
         private static readonly Dictionary<long, BossView> BossViews = new();
@@ -24,33 +26,25 @@ namespace Necromancy
             internal BossRune Rune;
             internal HeroRuneDataAsset Item;
             internal RaiseMinionActionDataAsset Action;
-            internal bool ItemListed, ActionListed;
+            internal readonly ViewOwnership Rows = new();
             internal LocalizedMessage NameMsg;
         }
 
-        private static void RetireBossViews(IntPtr currentResolver)
+        private static void RetireBossViews()
         {
-            foreach (var view in BossViews.Values) view.Rune.ViewReady = false;
-            if (_bossViewContext != null && _bossViewContext.Pointer == currentResolver)
+            foreach (var view in BossViews.Values)
             {
-                foreach (var view in BossViews.Values)
-                {
-                    try { RemoveBossView(_bossViewContext, view); }
-                    catch (Exception e) { BossError("VIEW remove", e); }
-                }
+                view.Rune.ViewReady = false;
+                QueueRelease(view);
             }
-            try { RemoveBossCodexView(_bossViewContext != null && _bossViewContext.Pointer == currentResolver ? _bossViewContext : null); }
-            catch (Exception e) { BossError("codex VIEW remove", e); }
+            if (_bossCodexView != null) RemoveBossCodexView();
+            Write("resolver retire views=" + BossViews.Count + " allAssets=0");
             BossViews.Clear();
             BossViewFailures.Clear();
-            _bossOrderCount = 0;
-            _bossNameCount = 0;
-            _bossNameWaitLogged = false;
-            _bossCodexViewFailed = false;
-            _bossCodexWaitLogged = false;
+            _bossOrderCount = _bossNameCount = 0;
+            _bossNameWaitLogged = _bossCodexViewFailed = _bossCodexWaitLogged = _bossViewWaitLogged = false;
             _bossViewContext = null;
             _bossViewSession = null;
-            _bossViewWaitLogged = false;
         }
 
         private static void PumpBossViews()
@@ -58,12 +52,19 @@ namespace Necromancy
             try
             {
                 var session = _bossSession;
+                var live = Releases.LiveStorage();
+                Releases.Drain();
+                if (!live.HasValue) return;
+                if (session != null && session.Storage != live.Value) session = null;
                 if (session == null && _bossViewSession == null) return;
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
                 var manager = Il2CppMoon.Forsaken.Core.ResourceManager;
                 if (_bossViewSession != null && (session != _bossViewSession || resolver?.Pointer != _bossViewContext?.Pointer ||
                     manager?.Pointer != _bossViewSession.Manager))
-                    RetireBossViews(resolver?.Pointer ?? IntPtr.Zero);
+                {
+                    RetireBossViews();
+                    Releases.Drain();
+                }
                 if (session == null || (session.Runes.Count == 0 && session.Codex == null)) return;
                 var ctx = manager?.Pointer == session.Manager ? _bossViewContext ?? resolver?.TryCast<RuntimeAssetResolutionContext>() : null;
                 if (ctx == null || ctx.m_assetByGuid == null || ctx.m_loadedWrappers == null || ctx.m_allAssets == null)
@@ -75,6 +76,7 @@ namespace Necromancy
                     }
                     return;
                 }
+                if (_bossSession != session) return;
                 _bossViewSession = session;
                 _bossViewContext = ctx;
                 EnsureBossItemOrder();
@@ -102,17 +104,15 @@ namespace Necromancy
                             var view = new BossView { Rune = rune };
                             try
                             {
-                                RegisterBossView(ctx, view, item, action);
-                                BossViews.Add(id, view);
-                                rune.ViewReady = true;
+                                if (!Releases.CanInsert(ctx, BossGuid(id)) || !Releases.CanInsert(ctx, BossGuid(rune.Rule.ActionGuid))) continue;
+                                if (!RegisterBossView(session, ctx, view, item, action)) return;
                                 Write(BossLabel(rune.Rule) + " VIEW READY item/action TryFindWrapperImpl verified");
                             }
                             catch (Exception e)
                             {
                                 BossViewFailures.Add(id);
                                 Write(BossLabel(rune.Rule) + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
-                                try { RemoveBossView(ctx, view); }
-                                catch (Exception cleanup) { BossError("VIEW rollback", cleanup); }
+                                QueueRelease(view);
                             }
                         }
                     }
@@ -215,16 +215,13 @@ namespace Necromancy
             }
         }
 
-        private static void RegisterBossView(RuntimeAssetResolutionContext ctx, BossView view, HeroRuneDataAsset item, RaiseMinionActionDataAsset action)
+        private static bool RegisterBossView(BossSession session, RuntimeAssetResolutionContext ctx, BossView view, HeroRuneDataAsset item, RaiseMinionActionDataAsset action)
         {
             if (item == null || item.AssetGuid.Value != NecromancyPolicy.RaiseMinionRune || action == null || action.AssetGuid.Value != RaiseMinionActionGuid)
                 throw new InvalidOperationException("shipped wrapper type/GUID mismatch");
             var rune = view.Rune;
             var i = BossGuid(rune.Rule.ItemGuid);
             var a = BossGuid(rune.Rule.ActionGuid);
-            foreach (var guid in new[] { i, a })
-                if (ctx.m_assetByGuid.ContainsKey(guid) || ctx.m_loadedWrappers.ContainsKey(guid) || ctx.m_wrappersBeingLoaded?.ContainsKey(guid) == true)
-                    throw new InvalidOperationException("resolver GUID collision " + BossId(guid.Value));
             view.Item = UnityObject.Instantiate(item);
             view.Action = UnityObject.Instantiate(action);
             if (view.Item == null || view.Action == null) throw new InvalidOperationException("wrapper clone failed");
@@ -233,16 +230,19 @@ namespace Necromancy
             view.Item.hideFlags = HideFlags.DontSave;
             view.Action.hideFlags = HideFlags.DontSave;
             ApplyBossIcon(view);
-            ctx.m_assetByGuid.Add(i, rune.Item);
-            ctx.m_assetByGuid.Add(a, rune.Action);
-            ctx.m_loadedWrappers.Add(i, view.Item);
-            ctx.m_loadedWrappers.Add(a, view.Action);
-            ctx.m_allAssets.Add(rune.Item);
-            view.ItemListed = true;
-            ctx.m_allAssets.Add(rune.Action);
-            view.ActionListed = true;
+            if (_bossSession != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
+            {
+                UnityObject.Destroy(view.Item); view.Item = null;
+                UnityObject.Destroy(view.Action); view.Action = null;
+                return false;
+            }
+            ResolverViews.Insert(view.Rows, ctx, i, rune.Item, view.Item);
+            ResolverViews.Insert(view.Rows, ctx, a, rune.Action, view.Action);
             VerifyBossWrapper(ctx, i, view.Item, rune.Item);
             VerifyBossWrapper(ctx, a, view.Action, rune.Action);
+            BossViews.Add(rune.Rule.ItemGuid, view);
+            rune.ViewReady = true;
+            return true;
         }
 
         private static void VerifyBossWrapper(RuntimeAssetResolutionContext ctx, AssetGuid guid, AssetBase wrapper, AssetObject asset)
@@ -252,22 +252,12 @@ namespace Necromancy
                 throw new InvalidOperationException("wrapper readback failed " + BossId(guid.Value));
         }
 
-        private static void RemoveBossView(RuntimeAssetResolutionContext ctx, BossView view)
+        private static void QueueRelease(BossView view) => Releases.Retire(view.Rows, () =>
         {
-            RemoveBossWrapper(ctx, view.Rune.Item, view.Item, view.ItemListed);
-            RemoveBossWrapper(ctx, view.Rune.Action, view.Action, view.ActionListed);
-            if (view.NameMsg != null) { UnityObject.Destroy(view.NameMsg); view.NameMsg = null; }
-        }
-
-        private static void RemoveBossWrapper(RuntimeAssetResolutionContext ctx, AssetObject data, AssetBase wrapper, bool listed)
-        {
-            if (wrapper == null) return;
-            var guid = data.Guid;
-            if (ctx.m_loadedWrappers.TryGetValue(guid, out var old) && old?.Pointer == wrapper.Pointer) ctx.m_loadedWrappers.Remove(guid);
-            if (ctx.m_assetByGuid.TryGetValue(guid, out var asset) && asset?.Pointer == data.Pointer) ctx.m_assetByGuid.Remove(guid);
-            if (listed) ctx.m_allAssets.Remove(data);
-            UnityObject.Destroy(wrapper);
-        }
+            if (view.Item != null) UnityObject.Destroy(view.Item);
+            if (view.Action != null) UnityObject.Destroy(view.Action);
+            if (view.NameMsg != null) UnityObject.Destroy(view.NameMsg);
+        });
 
 #if BOSS_RUNE_PNG
         private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> BossIcons = new();

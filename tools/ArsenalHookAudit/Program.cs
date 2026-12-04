@@ -204,6 +204,8 @@ string costHelperArr = Arrays + "Il2CppReferenceArray`1<Il2Cpp.HeroActionCostHel
 RequireCall(Q + "HeroItemData", "set_ThomasApproved", "Void", false, "System.Boolean");
 RequireCall(Q + "HeroItemData", "set_CanBeDropped", "Void", false, "System.Boolean");
 RequireCall(Q + "HeroItemData", "set_CanBeSold", "Void", false, "System.Boolean");
+RequireCall(Q + "HeroItemData", "get_DropLevel", "System.Int32", false);
+RequireCall(Q + "HeroItemData", "set_DropLevel", "Void", false, "System.Int32");
 RequireCall(Q + "HeroItemData", "get_ItemType", Q + "ItemType", false);
 RequireCall(Q + "HeroRuneData", "set_CompatibleClasses", "Void", false, weaponClassesArr);
 RequireCall(Q + "RuneData", "set_CompatibleClasses", "Void", false, weaponClassesArr);

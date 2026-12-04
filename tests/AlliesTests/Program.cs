@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Allies;
+using Nrfw;
 
 namespace AlliesTests
 {
@@ -32,6 +34,7 @@ namespace AlliesTests
             TestFormationRingCoordinates();
             TestComboKeyEdgeDetector();
             TestSessionSafetyAndLanding();
+            TestNativeDetourCoordinator();
 
             Console.WriteLine($"AlliesTests: {_passed} passed, {_failed} failed.");
             return _failed == 0 ? 0 : 1;
@@ -219,6 +222,199 @@ namespace AlliesTests
             Check(AlliesPolicy.IsSafeLandingHeight(heroY - 2L * AlliesPolicy.FpOne, heroY), "landing within -2m is safe");
             Check(!AlliesPolicy.IsSafeLandingHeight(heroY - 4L * AlliesPolicy.FpOne, heroY), "counterexample: landing 4m below hero rejected");
             Check(!AlliesPolicy.IsSafeLandingHeight(heroY + 4L * AlliesPolicy.FpOne, heroY), "counterexample: landing 4m above hero rejected");
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void FakeResolveNative(IntPtr frame, IntPtr damage, IntPtr response, IntPtr method);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate byte FakeResolveFilter(IntPtr frame, IntPtr damage, IntPtr response, IntPtr method);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void FakeProjectileNative(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+            IntPtr hitPosition, IntPtr hitNormal, IntPtr method);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate byte FakeProjectileFilter(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+            IntPtr hitPosition, IntPtr hitNormal, IntPtr method);
+
+        private static void TestNativeDetourCoordinator()
+        {
+            const string regKey = "NRFW.Test.NativeDetourCoordinator.v1";
+            var resolveTarget = new IntPtr(0x12345000L);
+            var impactTarget = new IntPtr(0x12346000L);
+
+            var trace = new List<string>();
+            int blockMode = 0; // 0 = pass-through, 1 = filterA blocks, 2 = filterB blocks
+
+            FakeResolveNative origResolve = (f, d, r, m) => trace.Add($"origResolve({f},{d},{r},{m})");
+            FakeResolveFilter filterA = (f, d, r, m) =>
+            {
+                trace.Add("filterA");
+                return (byte)(blockMode == 1 ? 1 : 0);
+            };
+            FakeResolveFilter filterB = (f, d, r, m) =>
+            {
+                trace.Add("filterB");
+                return (byte)(blockMode == 2 ? 1 : 0);
+            };
+
+            IntPtr origResolvePtr = Marshal.GetFunctionPointerForDelegate(origResolve);
+            IntPtr filterAPtr = Marshal.GetFunctionPointerForDelegate(filterA);
+            IntPtr filterBPtr = Marshal.GetFunctionPointerForDelegate(filterB);
+
+            int primaryInstalls = 0;
+            int primaryDetaches = 0;
+            IntPtr[][] primaryBox = null;
+
+            // 1. First plugin acquires -> installs single primary hook.
+            var acqA = NativeDetourCoordinator.Acquire(
+                resolveTarget,
+                filterAPtr,
+                _ => false,
+                box =>
+                {
+                    primaryInstalls++;
+                    primaryBox = box;
+                    return (origResolvePtr, () => primaryDetaches++);
+                },
+                regKey);
+
+            Check(acqA.Kind == NativeDetourCoordinator.AcquireKind.InstalledPrimary, "first acquire installs primary hook");
+            Check(acqA.Trampoline == origResolvePtr, "first acquire returns original trampoline");
+            Check(primaryInstalls == 1 && primaryDetaches == 0, "exactly 1 native attach on primary acquire");
+
+            // 2. Second plugin acquires on SAME target RVA -> joins shared slot, zero second native attach!
+            int secondInstalls = 0;
+            var acqB = NativeDetourCoordinator.Acquire(
+                resolveTarget,
+                filterBPtr,
+                _ => true, // simulates prologue already patched by first plugin's Dobby hook
+                box =>
+                {
+                    secondInstalls++;
+                    return (new IntPtr(0x9999), () => { });
+                },
+                regKey);
+
+            Check(acqB.Kind == NativeDetourCoordinator.AcquireKind.JoinedExisting, "second acquire joins existing slot instead of double-hooking");
+            Check(acqB.Trampoline == origResolvePtr, "second acquire receives primary trampoline");
+            Check(secondInstalls == 0 && primaryInstalls == 1, "second acquire never calls installPrimary");
+
+            // Duplicate acquire with same fnPtr is idempotent and does not duplicate filter dispatch.
+            var acqBDup = NativeDetourCoordinator.Acquire(
+                resolveTarget, filterBPtr, _ => true, _ => (IntPtr.Zero, null), regKey);
+            Check(acqBDup.Kind == NativeDetourCoordinator.AcquireKind.JoinedExisting, "duplicate acquire joins cleanly");
+
+            // 3. Pass-through dispatch (e.g., training dummy attack against player): A -> B -> origResolve once.
+            blockMode = 0;
+            trace.Clear();
+            NativeDetourCoordinator.DispatchResolveDamage(
+                primaryBox, acqA.Trampoline, new IntPtr(10), new IntPtr(20), new IntPtr(30), new IntPtr(40));
+            Check(string.Join("|", trace) == "filterA|filterB|origResolve(10,20,30,40)",
+                "pass-through invokes A, B, and single original trampoline without recursion");
+
+            // 4. Short-circuit by filter A skips filter B and original trampoline.
+            blockMode = 1;
+            trace.Clear();
+            NativeDetourCoordinator.DispatchResolveDamage(
+                primaryBox, acqA.Trampoline, new IntPtr(1), new IntPtr(2), new IntPtr(3), new IntPtr(4));
+            Check(string.Join("|", trace) == "filterA", "filter A block short-circuits B and original");
+
+            // 5. Short-circuit by filter B runs A, stops at B, skips original.
+            blockMode = 2;
+            trace.Clear();
+            NativeDetourCoordinator.DispatchResolveDamage(
+                primaryBox, acqA.Trampoline, new IntPtr(1), new IntPtr(2), new IntPtr(3), new IntPtr(4));
+            Check(string.Join("|", trace) == "filterA|filterB", "filter B block runs A then stops before original");
+
+            // 6. Primary plugin unloads while secondary stays active -> shared hook MUST stay attached!
+            var relA = NativeDetourCoordinator.Release(resolveTarget, filterAPtr, regKey);
+            Check(relA == NativeDetourCoordinator.ReleaseKind.RemovedKeptShared, "primary release keeps native hook attached for secondary");
+            Check(primaryDetaches == 0, "detach callback not invoked while secondary handler remains");
+
+            blockMode = 0;
+            trace.Clear();
+            NativeDetourCoordinator.DispatchResolveDamage(
+                primaryBox, acqA.Trampoline, new IntPtr(5), new IntPtr(6), new IntPtr(7), new IntPtr(8));
+            Check(string.Join("|", trace) == "filterB|origResolve(5,6,7,8)", "remaining secondary handler and trampoline keep running after primary release");
+
+            // Idempotent re-release of A returns NotRegistered without disturbing B.
+            Check(NativeDetourCoordinator.Release(resolveTarget, filterAPtr, regKey) == NativeDetourCoordinator.ReleaseKind.NotRegistered,
+                "re-release of already removed handler returns NotRegistered");
+            Check(primaryDetaches == 0, "idempotent release does not detach active secondary");
+
+            // 7. Last plugin unloads -> invokes detach callback and clears registry slot.
+            var relB = NativeDetourCoordinator.Release(resolveTarget, filterBPtr, regKey);
+            Check(relB == NativeDetourCoordinator.ReleaseKind.RemovedAndDetached, "last release detaches primary native hook");
+            Check(primaryDetaches == 1, "detach callback invoked exactly once on last release");
+            Check(NativeDetourCoordinator.Release(resolveTarget, filterBPtr, regKey) == NativeDetourCoordinator.ReleaseKind.NotFound,
+                "release after final detach returns NotFound");
+
+            // 8. Reverse load order (B first, then A) works symmetrically and rejects external pre-patched prologues.
+            var extBlocked = NativeDetourCoordinator.Acquire(
+                impactTarget,
+                filterAPtr,
+                _ => true,
+                _ => (origResolvePtr, null),
+                regKey);
+            Check(extBlocked.Kind == NativeDetourCoordinator.AcquireKind.Failed,
+                "counterexample: refuse attach when uncoordinated external detour already patched target prologue");
+
+            // 9. Projectile impact dispatch passes all 7 Windows x64 parameters cleanly.
+            var pTrace = new List<string>();
+            FakeProjectileNative origImpact = (s, f, p, r, hp, hn, m) =>
+                pTrace.Add($"origImpact({s},{f},{p},{r},{hp},{hn},{m})");
+            FakeProjectileFilter pFilterB = (s, f, p, r, hp, hn, m) =>
+            {
+                pTrace.Add("pFilterB");
+                return 0;
+            };
+            FakeProjectileFilter pFilterA = (s, f, p, r, hp, hn, m) =>
+            {
+                pTrace.Add($"pFilterA({p}->{r})");
+                return (byte)(p == 999UL ? 1 : 0);
+            };
+            IntPtr origImpactPtr = Marshal.GetFunctionPointerForDelegate(origImpact);
+            IntPtr pFilterBPtr = Marshal.GetFunctionPointerForDelegate(pFilterB);
+            IntPtr pFilterAPtr = Marshal.GetFunctionPointerForDelegate(pFilterA);
+
+            IntPtr[][] impactBox = null;
+            int impactDetaches = 0;
+            var impB = NativeDetourCoordinator.Acquire(
+                impactTarget, pFilterBPtr, _ => false,
+                box => { impactBox = box; return (origImpactPtr, () => impactDetaches++); },
+                regKey);
+            var impA = NativeDetourCoordinator.Acquire(
+                impactTarget, pFilterAPtr, _ => true,
+                _ => (IntPtr.Zero, null),
+                regKey);
+            Check(impB.Kind == NativeDetourCoordinator.AcquireKind.InstalledPrimary &&
+                  impA.Kind == NativeDetourCoordinator.AcquireKind.JoinedExisting,
+                "projectile reverse order (B then A) shares single native hook");
+
+            NativeDetourCoordinator.DispatchProjectileImpact(
+                impactBox, impB.Trampoline, new IntPtr(11), new IntPtr(22), 100UL, 200UL, new IntPtr(33), new IntPtr(44), new IntPtr(55));
+            Check(string.Join("|", pTrace) == "pFilterB|pFilterA(100->200)|origImpact(11,22,100,200,33,44,55)",
+                "projectile pass-through forwards all 7 x64 ABI args to both filters and original trampoline");
+
+            pTrace.Clear();
+            NativeDetourCoordinator.DispatchProjectileImpact(
+                impactBox, impB.Trampoline, new IntPtr(11), new IntPtr(22), 999UL, 200UL, new IntPtr(33), new IntPtr(44), new IntPtr(55));
+            Check(string.Join("|", pTrace) == "pFilterB|pFilterA(999->200)",
+                "projectile block short-circuits before original trampoline");
+
+            Check(NativeDetourCoordinator.Release(impactTarget, pFilterAPtr, regKey) == NativeDetourCoordinator.ReleaseKind.RemovedKeptShared &&
+                  NativeDetourCoordinator.Release(impactTarget, pFilterBPtr, regKey) == NativeDetourCoordinator.ReleaseKind.RemovedAndDetached &&
+                  impactDetaches == 1,
+                "projectile release cleans up shared slot after both unload");
+
+            GC.KeepAlive(origResolve);
+            GC.KeepAlive(filterA);
+            GC.KeepAlive(filterB);
+            GC.KeepAlive(origImpact);
+            GC.KeepAlive(pFilterA);
+            GC.KeepAlive(pFilterB);
         }
     }
 }
