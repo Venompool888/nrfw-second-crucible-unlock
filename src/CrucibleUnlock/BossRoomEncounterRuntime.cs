@@ -98,7 +98,7 @@ namespace CrucibleUnlock
 
             TrialRepairLog.Patch(owner, typeof(BossEnemySpawnerOverride), "OnUpdateEntityInstance",
                 new[] { typeof(Frame), typeof(FP), typeof(EntityRef) },
-                typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeBossSpawnerUpdate), returnType: typeof(bool));
+                typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeBossSpawnerUpdate));
             TrialRepairLog.Patch(owner, typeof(NpcSpawnerData), "TrySpawnEntityForSpawner",
                 new[] { typeof(Frame), typeof(EntityRef), typeof(NpcSpawnerData.SpawnFlags), typeof(EntityRef).MakeByRefType() },
                 typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeStaticTrySpawn), returnType: typeof(bool));

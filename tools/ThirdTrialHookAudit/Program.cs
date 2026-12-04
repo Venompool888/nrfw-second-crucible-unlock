@@ -144,6 +144,92 @@ foreach(var hook in hooks) {
  if(sig.ReturnType!="Void" && !(hook.Prefix && sig.ReturnType=="System.Boolean"))throw new Exception("Bad callback return type");
  Console.WriteLine("PASS: "+hook.Type+"."+hook.Method+" / "+hook.Callback);
 }
+int patchCallSites=0;
+foreach(var th in plugin.TypeDefinitions) {
+ string callerType=provider.GetTypeFromDefinition(plugin,th,0);
+ foreach(var mh in plugin.GetTypeDefinition(th).GetMethods()) {
+  var mdef=plugin.GetMethodDefinition(mh);
+  if(mdef.RelativeVirtualAddress==0)continue;
+  string caller=callerType+"."+plugin.GetString(mdef.Name);
+  var code=Decode(mh);
+  for(int k=0;k<code.Count;k++) {
+   if(code[k].Op.OperandType!=OperandType.InlineMethod)continue;
+   if(MethodName(MetadataTokens.EntityHandle(code[k].Token))!="CrucibleUnlock.TrialRepairLog.Patch")continue;
+   ++patchCallSites;
+   int p=k-1;
+   while(p>=0 && code[p].Op==OpCodes.Nop)--p;
+   if(p<0 || !code[p].Op.Name.StartsWith("ldc.i4",StringComparison.Ordinal))
+    throw new Exception("Unrecognized priority IL at TrialRepairLog.Patch in "+caller);
+   --p;
+   bool dynamicReturn=false;
+   string expectedReturn;
+   if(p>=0 && code[p].Op==OpCodes.Ldnull) {
+    expectedReturn="Void";
+    --p;
+   } else if(p>=1 && code[p].Op.OperandType==OperandType.InlineMethod &&
+             MethodName(MetadataTokens.EntityHandle(code[p].Token))=="System.Type.GetTypeFromHandle" &&
+             code[p-1].Op==OpCodes.Ldtoken) {
+    expectedReturn=TypeTokenName(code[p-1].Token);
+    if(expectedReturn=="System.Void")expectedReturn="Void";
+    p-=2;
+   } else if(p>=0 && code[p].Op.OperandType==OperandType.InlineMethod &&
+             MethodName(MetadataTokens.EntityHandle(code[p].Token)).EndsWith(".get_ReturnType",StringComparison.Ordinal)) {
+    dynamicReturn=true;
+    expectedReturn="";
+   } else {
+    throw new Exception("Unrecognized returnType IL at TrialRepairLog.Patch in "+caller);
+   }
+   if(dynamicReturn)continue;
+   string ReadStringOrNull(ref int idx) {
+    while(idx>=0 && code[idx].Op==OpCodes.Nop)--idx;
+    if(idx>=0 && code[idx].Op==OpCodes.Ldnull){--idx;return null;}
+    if(idx>=0 && code[idx].Op==OpCodes.Ldstr){string s=plugin.GetUserString(MetadataTokens.UserStringHandle(code[idx].Token));--idx;return s;}
+    return "?";
+   }
+   string postfixArg=ReadStringOrNull(ref p);
+   string prefixArg=ReadStringOrNull(ref p);
+   string patchType=null;
+   if(p>=1 && code[p].Op.OperandType==OperandType.InlineMethod &&
+      MethodName(MetadataTokens.EntityHandle(code[p].Token))=="System.Type.GetTypeFromHandle" &&
+      code[p-1].Op==OpCodes.Ldtoken) {
+    patchType=TypeTokenName(code[p-1].Token);
+    p-=2;
+   }
+   string targetMethod=null,targetType=null;
+   for(int q=p;q>=Math.Max(0,k-45);q--) {
+    if(code[q].Op==OpCodes.Ldstr && targetMethod==null) {
+     targetMethod=plugin.GetUserString(MetadataTokens.UserStringHandle(code[q].Token));
+     int r=q-1;
+     if(r>=1 && code[r].Op.OperandType==OperandType.InlineMethod &&
+        MethodName(MetadataTokens.EntityHandle(code[r].Token))=="System.Type.GetTypeFromHandle" &&
+        code[r-1].Op==OpCodes.Ldtoken) {
+      targetType=TypeTokenName(code[r-1].Token);
+     }
+     break;
+    }
+   }
+   if(targetType!=null && targetMethod!=null) {
+    string sigPrefix=targetType+"::"+targetMethod+"(";
+    var matchingTypeDefs=definitions.Keys.Where(d=>d.StartsWith(sigPrefix,StringComparison.Ordinal)).ToList();
+    if(matchingTypeDefs.Count==0)
+     throw new Exception($"TrialRepairLog.Patch target missing in generated assemblies ({caller}): {targetType}.{targetMethod}");
+    if(!matchingTypeDefs.Any(d=>d.EndsWith(")->"+expectedReturn,StringComparison.Ordinal)))
+     throw new Exception($"TrialRepairLog.Patch returnType mismatch in {caller}: {targetType}.{targetMethod} passed returnType={expectedReturn}, actual generated overload(s): {string.Join(", ",matchingTypeDefs)}");
+   }
+   if(patchType!=null && patchType.StartsWith("CrucibleUnlock.",StringComparison.Ordinal)) {
+    string shortType=patchType.Substring("CrucibleUnlock.".Length);
+    foreach(string cb in new[]{prefixArg,postfixArg}.Where(x=>!string.IsNullOrEmpty(x) && x!="?")) {
+     var matched=hooks.Where(h=>h.CallbackType==shortType && h.Callback==cb).ToList();
+     foreach(var h in matched) {
+      if(h.Return!=expectedReturn)
+       throw new Exception($"TrialRepairLog.Patch vs hook Spec return mismatch in {caller}: {shortType}.{cb} passed returnType={expectedReturn}, hook Spec expects {h.Return}");
+     }
+    }
+   }
+  }
+ }
+}
+Console.WriteLine($"PASS: {patchCallSites} TrialRepairLog.Patch call sites verified against target returnType and hook specs.");
 var resources=plugin.ManifestResources.Select(h=>plugin.GetString(plugin.GetManifestResource(h).Name)).ToHashSet();
 foreach(string resource in new[]{"NRFW.ThirdTrial.Rooms.json","NRFW.EnemyRestoration.Bindings.json","NRFW.ThirdBowlBlood.layout.json"})
  if(!resources.Contains(resource))throw new Exception("Missing embedded resource "+resource);
@@ -651,6 +737,15 @@ List<(int Offset,OpCode Op,int Token)> Decode(MethodDefinitionHandle method) {
   i+=size;
  }
  return result;
+}
+string TypeTokenName(int token) {
+ var h=MetadataTokens.EntityHandle(token);
+ return h.Kind switch {
+  HandleKind.TypeDefinition=>provider.GetTypeFromDefinition(plugin,(TypeDefinitionHandle)h,0),
+  HandleKind.TypeReference=>provider.GetTypeFromReference(plugin,(TypeReferenceHandle)h,0),
+  HandleKind.TypeSpecification=>provider.GetTypeFromSpecification(plugin,null,(TypeSpecificationHandle)h,0),
+  _=>throw new Exception("Unexpected token kind for type: "+h.Kind)
+ };
 }
 string FieldName(int token) {
  var h=MetadataTokens.EntityHandle(token);
