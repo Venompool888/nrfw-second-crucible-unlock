@@ -206,6 +206,43 @@ internal static class BossRoomEncounterPolicyTests
             lowProbeYRaw: 55L << 16, lowSnappedYRaw: 55L << 16) == 0,
             "two-stage ground snap returns 0 fallback when both probes miss");
 
+        // Native AllAssociatedEnemiesHaveDied ignores alive MinionsList members without MinionComponent.IsMainBossProxy.
+        Check(BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(
+            routeActive: true, sourcePlaylist: FourthTrialPolicy.PrivatePlaylistGuid,
+            zoneGuid: FourthKeepersPolicy.BossRoomZoneGuid,
+            nativeAllDead: true, livingPresentMembers: 2, spec: spec),
+            "keeps boss battle alive when MainNpc dies while Phase-2 MinionsList pair still lives");
+        Check(BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(
+            routeActive: true, sourcePlaylist: FourthTrialPolicy.PrivatePlaylistGuid,
+            zoneGuid: FourthKeepersPolicy.BossRoomZoneGuid,
+            nativeAllDead: true, livingPresentMembers: 1, spec: spec),
+            "keeps boss battle alive while final MinionsList keeper still lives");
+        Check(!BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(
+            routeActive: true, sourcePlaylist: FourthTrialPolicy.PrivatePlaylistGuid,
+            zoneGuid: FourthKeepersPolicy.BossRoomZoneGuid,
+            nativeAllDead: true, livingPresentMembers: 0, spec: spec),
+            "allows boss battle Defeated transition once all replacement members are dead");
+        Check(!BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(
+            routeActive: true, sourcePlaylist: FourthTrialPolicy.PrivatePlaylistGuid,
+            zoneGuid: FourthKeepersPolicy.BossRoomZoneGuid,
+            nativeAllDead: false, livingPresentMembers: 2, spec: spec),
+            "leaves native result untouched when AllAssociatedEnemiesHaveDied already returns false");
+        Check(!BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(
+            routeActive: false, sourcePlaylist: FourthTrialPolicy.PrivatePlaylistGuid,
+            zoneGuid: FourthKeepersPolicy.BossRoomZoneGuid,
+            nativeAllDead: true, livingPresentMembers: 2, spec: spec),
+            "route inactive does not override boss death check");
+        Check(!BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(
+            routeActive: true, sourcePlaylist: 999999L,
+            zoneGuid: FourthKeepersPolicy.BossRoomZoneGuid,
+            nativeAllDead: true, livingPresentMembers: 2, spec: spec),
+            "wrong playlist does not override boss death check");
+        Check(!BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(
+            routeActive: true, sourcePlaylist: FourthTrialPolicy.PrivatePlaylistGuid,
+            zoneGuid: 123456,
+            nativeAllDead: true, livingPresentMembers: 2, spec: spec),
+            "wrong zone does not override boss death check");
+
         Console.WriteLine("PASS: " + _checks + " boss-room encounter policy checks.");
     }
 }

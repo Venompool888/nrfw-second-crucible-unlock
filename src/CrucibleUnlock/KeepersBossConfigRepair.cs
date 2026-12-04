@@ -35,6 +35,7 @@ namespace CrucibleUnlock
         private static int _statLogs;
         private static int _hudLogs;
         private static int _lastLoggedHudCount = -1;
+        private static int _lastLoggedViewCount = -1;
         private static readonly HashSet<ulong> LoggedStatEntities = new HashSet<ulong>();
 
         // View-thread state only (standby animator freeze/restore). Never read by simulation decisions.
@@ -86,6 +87,7 @@ namespace CrucibleUnlock
                 _statLogs = 0;
                 _hudLogs = 0;
                 _lastLoggedHudCount = -1;
+                _lastLoggedViewCount = -1;
                 LoggedStatEntities.Clear();
                 _enabled = true;
                 TrialRepairLog.Write("[keepers-boss] installed scoped Boss stats, IsBoss, finisher immunity, overhead bar suppression and dynamic multi-bar HUD hooks");
@@ -319,7 +321,7 @@ namespace CrucibleUnlock
                 if (activeCount >= 2) validBosses.Add(a1);
                 if (activeCount >= 3) validBosses.Add(a2);
 
-                if (frame.IsVerified && activeCount != Volatile.Read(ref _lastLoggedHudCount) &&
+                if (activeCount != Volatile.Read(ref _lastLoggedHudCount) &&
                     Volatile.Read(ref _hudLogs) < MaxLogs && Interlocked.Increment(ref _hudLogs) <= MaxLogs)
                 {
                     Volatile.Write(ref _lastLoggedHudCount, activeCount);
@@ -346,9 +348,10 @@ namespace CrucibleUnlock
                     InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid)
                     return;
 
-                if (strategy.TryCast<MultipleHealthBarsForMultipleBossesStrategy>() == null)
+                var multi = strategy.TryCast<MultipleHealthBarsForMultipleBossesStrategy>();
+                if (multi == null)
                 {
-                    var multi = new MultipleHealthBarsForMultipleBossesStrategy
+                    multi = new MultipleHealthBarsForMultipleBossesStrategy
                     {
                         CountAliveOnly = true,
                         IgnoreDisabled = true
@@ -356,6 +359,7 @@ namespace CrucibleUnlock
                     view.ReleaseViewStrategy();
                     view.m_currentViewStrategy = multi;
                     Volatile.Write(ref _lastLoggedHudCount, -1);
+                    Volatile.Write(ref _lastLoggedViewCount, -1);
                     multi.Initialize(view, FourthKeepersPolicy.BossRoomZoneGuid, default);
                     if (Volatile.Read(ref _hudLogs) < MaxLogs && Interlocked.Increment(ref _hudLogs) <= MaxLogs)
                         TrialRepairLog.Write("[keepers-boss] HUD_STRATEGY -> MultipleHealthBarsForMultipleBossesStrategy; zone=" +
@@ -383,6 +387,18 @@ namespace CrucibleUnlock
                     string resolved = KeepersBossConfigPolicy.ResolveKeeperBossName(isGreatSword, original, cultureName);
                     if (!string.Equals(original, resolved, StringComparison.Ordinal))
                         label.text = resolved;
+                }
+
+                if (activeCount != Volatile.Read(ref _lastLoggedViewCount) &&
+                    Volatile.Read(ref _hudLogs) < MaxLogs && Interlocked.Increment(ref _hudLogs) <= MaxLogs)
+                {
+                    Volatile.Write(ref _lastLoggedViewCount, activeCount);
+                    int tracked = multi.m_entityMaxHps != null ? multi.m_entityMaxHps.Count : -1;
+                    bool g0 = groups.Count > 0 && groups[0] != null && groups[0].gameObject != null && groups[0].gameObject.activeSelf;
+                    bool g1 = groups.Count > 1 && groups[1] != null && groups[1].gameObject != null && groups[1].gameObject.activeSelf;
+                    TrialRepairLog.Write("[keepers-boss] HUD_VIEW active=" + activeCount +
+                        "; groups=" + groups.Count + "; tracked=" + tracked +
+                        "; groupActive=[" + g0 + "," + g1 + "]");
                 }
             }
             catch (Exception e) { SimError("view-hud", e); }

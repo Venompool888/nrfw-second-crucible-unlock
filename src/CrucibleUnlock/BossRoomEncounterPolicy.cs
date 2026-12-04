@@ -186,5 +186,20 @@ namespace CrucibleUnlock
             sourcePlaylist == spec.SourcePlaylistGuid &&
             zoneGuid == spec.DonorZoneGuid &&
             spec.HudMode == BossRoomHudMode.SuppressToNoBoss;
+
+        // Native BossBattleDirector.AllAssociatedEnemiesHaveDied (059FEBC0) ignores alive MinionsList
+        // members unless they carry MinionComponent.IsMainBossProxy, while Crucible UpdateCheckFloorClear
+        // (05C99D54) skips any entity carrying MinionComponent. Keep the boss battle alive until every
+        // present replacement member in MainNpc + MinionsList has died.
+        public static bool ShouldKeepBossBattleAlive(
+            bool routeActive,
+            long sourcePlaylist,
+            int zoneGuid,
+            bool nativeAllDead,
+            int livingPresentMembers,
+            BossRoomEncounterSpec spec) =>
+            routeActive && nativeAllDead && livingPresentMembers > 0 && spec != null &&
+            sourcePlaylist == spec.SourcePlaylistGuid &&
+            zoneGuid == spec.DonorZoneGuid;
     }
 }

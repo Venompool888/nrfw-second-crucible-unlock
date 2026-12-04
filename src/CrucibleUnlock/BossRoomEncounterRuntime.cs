@@ -24,6 +24,8 @@ namespace CrucibleUnlock
         private const int ExpectedNpcContainerEntityOffset = 8;
         private const int OffsetQListStride = 8;
         private const int OffsetQListItems = 12;
+        private const int OffsetHealthFlag = 0x04;
+        private const int OffsetHealthAmount = 0x10;
         private const int MaxLogs = 40;
 
         private static volatile bool _enabled;
@@ -32,6 +34,7 @@ namespace CrucibleUnlock
 
         private static int _npcSpawnerIndex = -1;
         private static int _transformIndex = -1;
+        private static int _healthIndex = -1;
         private static int _offsetNpcSpawnerPayloadDifficultyOffset = -1;
         private static int _offsetNpcSpawnerState = -1;
         private static int _offsetNpcSpawnerSpawned = -1;
@@ -50,6 +53,8 @@ namespace CrucibleUnlock
         private static int _errorLogs;
         private static int _mismatchLogs;
         private static int _mismatchReported;
+        private static int _keepAliveLogs;
+        private static int _lastKeepAliveLiving = -1;
 
         internal static bool Installed => _enabled;
         internal static bool RouteActive => _enabled && _routeActive;
@@ -77,14 +82,21 @@ namespace CrucibleUnlock
             _offsetNpcSpawnerNpcGuid = ResolveNativeFieldOffset(spawnerClass, "NpcGuid");
             _offsetNpcSpawnerMainNpcEntity = ResolveNativeFieldOffset(spawnerClass, "MainNpc") + ExpectedNpcContainerEntityOffset;
 
+            IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
+            if (ResolveNativeFieldOffset(healthClass, "m_amount") != OffsetHealthAmount)
+                throw new InvalidOperationException("HealthComponent.m_amount layout differs from the verified build.");
+
             _npcSpawnerIndex = -1;
             _transformIndex = -1;
+            _healthIndex = -1;
 
             foreach (string method in new[]
             {
                 nameof(HandleBeforeBossSpawnerUpdate),
                 nameof(HandleBeforeStaticTrySpawn),
                 nameof(HandleAfterBossEnterPending),
+                nameof(HandleAfterAllAssociatedEnemiesDied),
+                nameof(IsEntityAlive),
                 nameof(TrySpawnReplacementGroup),
                 nameof(PositionMember),
                 nameof(TryReadReplacementGroup),
@@ -107,11 +119,14 @@ namespace CrucibleUnlock
             TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "OnEnterPending",
                 new[] { typeof(Frame) },
                 typeof(BossRoomEncounterRuntime), postfix: nameof(AfterBossEnterPending));
+            TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "AllAssociatedEnemiesHaveDied",
+                new[] { typeof(Frame) },
+                typeof(BossRoomEncounterRuntime), postfix: nameof(AfterAllAssociatedEnemiesDied), returnType: typeof(bool));
 
             _routeActive = false;
             _activeSpecs = null;
             _enabled = true;
-            TrialRepairLog.Write("[boss-room] installed BossEnemySpawnerOverride.OnUpdateEntityInstance, NpcSpawnerData.TrySpawnEntityForSpawner and BossBattleDirector.OnEnterPending hooks");
+            TrialRepairLog.Write("[boss-room] installed BossEnemySpawnerOverride.OnUpdateEntityInstance, NpcSpawnerData.TrySpawnEntityForSpawner, BossBattleDirector.OnEnterPending and AllAssociatedEnemiesHaveDied hooks");
         }
 
         private const System.Reflection.BindingFlags BindingFlagsAccess =
@@ -137,6 +152,8 @@ namespace CrucibleUnlock
             _errorLogs = 0;
             _mismatchLogs = 0;
             Volatile.Write(ref _mismatchReported, 0);
+            _keepAliveLogs = 0;
+            Volatile.Write(ref _lastKeepAliveLiving, -1);
         }
 
         internal static void PrepareGame(Frame frame, BossRoomEncounterSpec[] specs)
@@ -151,6 +168,10 @@ namespace CrucibleUnlock
             int transformIndex = ComponentTypeId.GetComponentIndex("TransformComponent");
             if (transformIndex <= 0) throw new InvalidOperationException("TransformComponent index unavailable.");
             Volatile.Write(ref _transformIndex, transformIndex);
+
+            int healthIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
+            if (healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
+            Volatile.Write(ref _healthIndex, healthIndex);
 
             for (int s = 0; s < specs.Length; ++s)
             {
@@ -432,6 +453,60 @@ namespace CrucibleUnlock
             {
                 ReportError(frame, "ERROR on BossBattleDirector.OnEnterPending: " + error);
             }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AfterAllAssociatedEnemiesDied(BossBattleDirector __instance, Frame __0, ref bool __result) =>
+            HandleAfterAllAssociatedEnemiesDied(__instance, __0, ref __result);
+
+        private static void HandleAfterAllAssociatedEnemiesDied(BossBattleDirector director, Frame frame, ref bool result)
+        {
+            if (!_enabled || !_routeActive || !result || director == null || frame == null) return;
+            var specs = _activeSpecs;
+            if (specs == null || specs.Length == 0) return;
+            try
+            {
+                long source = InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value;
+                int zone = director.ZoneGuid;
+                var spec = BossRoomEncounterPolicy.FindSpecByZone(specs, source, zone);
+                if (spec == null) return;
+
+                long spawnerRaw = Volatile.Read(ref _activeSpawnerHint);
+                if (spawnerRaw == 0) return;
+                if (!TryReadPresentSpawnerEntities(frame, new EntityRef { Raw = unchecked((ulong)spawnerRaw) },
+                    spec.DonorSpawnerNpcGuid, out var m0, out var m1, out var m2, out var m3, out int presentCount))
+                    return;
+
+                int living = 0;
+                for (int i = 0; i < presentCount; ++i)
+                {
+                    EntityRef candidate = i == 0 ? m0 : (i == 1 ? m1 : (i == 2 ? m2 : m3));
+                    if (IsEntityAlive(frame, candidate)) living++;
+                }
+
+                if (!BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(true, source, zone, result, living, spec))
+                    return;
+
+                result = false;
+                if (frame.IsVerified && living != Volatile.Read(ref _lastKeepAliveLiving) &&
+                    Volatile.Read(ref _keepAliveLogs) < MaxLogs && Interlocked.Increment(ref _keepAliveLogs) <= MaxLogs)
+                {
+                    Volatile.Write(ref _lastKeepAliveLiving, living);
+                    TrialRepairLog.Write($"[boss-room] KEEP_BATTLE_ALIVE id={spec.Id} zone={zone} living={living}; frame={frame.Number}");
+                }
+            }
+            catch (Exception error)
+            {
+                ReportError(frame, "ERROR on BossBattleDirector.AllAssociatedEnemiesHaveDied: " + error);
+            }
+        }
+
+        private static unsafe bool IsEntityAlive(Frame frame, EntityRef entity)
+        {
+            int healthIndex = Volatile.Read(ref _healthIndex);
+            if (healthIndex <= 0 || !Exists(frame, entity) || !frame.Has(entity, healthIndex)) return false;
+            byte* health = (byte*)frame.GetPointer(entity, healthIndex);
+            return health != null && (*(uint*)(health + OffsetHealthFlag) > 0 || *(long*)(health + OffsetHealthAmount) > 0);
         }
 
         internal static void ReportUnreplacedIfNeeded(Frame frame, BossRoomEncounterSpec spec, bool hasReplacement)
