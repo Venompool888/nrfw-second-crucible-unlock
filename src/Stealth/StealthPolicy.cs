@@ -12,7 +12,7 @@ namespace Stealth
     // Zero game/Unity/IL2CPP references so offline unit tests and PE metadata audit compile this file directly.
     internal static class StealthPolicy
     {
-        internal const string Version = "0.1.0-t128.2";
+        internal const string Version = "0.1.0";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;

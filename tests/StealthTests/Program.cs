@@ -328,7 +328,7 @@ internal static class Program
 
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0-t128.2", StealthPolicy.Version);
+            Equal("0.1.0", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
             Equal(20, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();

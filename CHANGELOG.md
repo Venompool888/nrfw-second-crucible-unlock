@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Stealth 0.1.0 — 2026-12-05 (excavation line)
+
+- T-128 (PR #234): Fixed `spectre` (`669495641523879933`) invisibility movement lock and missing transparency visuals. Decoupled persistent stealth from Action Layer 1 (`InvisibilityActionData.Update` handoff, `HasFinished` completion to release `MovementSystem`/`GroundMovementData`, `PerformCleanup` handoff bypass, `EndOfFrameSystem.Update` verified Focus drain + `HeroComponentFlags` attack break + damage/death break + `ActionData.CanExecute` / `InvisibilityActionData.Execute` toggle-off even below 50 Focus), added `EntityViewTracker.TryGetByEntityRef` fallback + unconditional `DitheredAlpha` child renderer refresh & swap sync on `HeroView`, and fixed `_visualFallbackActive` throttling leak with an 8-frame native-event grace window. Verified in `0.1.0-t128.1` playtest (`7/7` casts/deactivations, `105–117` faded renderers, zero errors).
+
 ## NRFW Arsenal 0.1.1 / Town Economy 0.1.1 / PvP Arena 0.1.0-t053.3 — 2026-12-05 (excavation line)
 
 - `NRFWPvpArena` (`0.1.0-t053.3`): Replaced IL2CPP-unsafe `Frame._globals` / `Frame._simulationConfig` field reads in `PvpArenaFfaModule.TickFfaModule` and `PvpArenaRoundModule.ApplySimulationArenaConfig` with `Frame.GameComponent` and `Frame.SimulationConfig`, eliminating the 8x startup `sim-tick ERROR NullReferenceException` burst on verified simulation frames.
