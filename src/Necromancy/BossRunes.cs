@@ -182,6 +182,7 @@ namespace Necromancy
         private sealed class BossSession
         {
             internal IntPtr Storage, Manager;
+            internal bool StockWritten;
             internal readonly Dictionary<long, BossRune> Runes = new();
             internal BossCodexState Codex;
             internal ChestCodex ChestCodex;
@@ -310,7 +311,7 @@ namespace Necromancy
                 try { RegisterBossCodex(__0, storage, session); }
                 catch (Exception e) { Write("codex SIM NOT READY: " + e.GetType().Name + ": " + e.Message); }
                 _bossSession = session;
-                if (_bossShop) StockEleanor(__0, session, CoopShopRows(__0));
+                // Restock only after confirmation for this storage.
             }
             catch (Exception e) { BossError("content init", e); }
         }
@@ -355,7 +356,7 @@ namespace Necromancy
                             },
                             Conditions = always,
                         };
-                    table.Items = items;
+                    Nrfw.FrameWriteGate.PublishStock(table, items, kept.Count);
                     var back = table.Items;
                     if (back == null || back.Length != kept.Count + ready.Length ||
                         (ready.Length > 0 && back[back.Length - 1].Item.ItemData.Id.Value != ready[ready.Length - 1]))
@@ -633,6 +634,8 @@ namespace Necromancy
                 var session = BossSessionFor(f);
                 if (session == null) return;
                 LogBossSpawns(f, session);
+                if (!Nrfw.FrameWriteGate.Allows(f)) return;
+                if (_bossShop && !session.StockWritten) { StockEleanor(f, session, CoopShopRows(f)); session.StockWritten = true; }
                 TickChestCodex(f, session);
                 // T-032: the rest is decided by the local hero (bag, character name, the moment it entered the world). In a
                 // session with other peers none of them would make the same writes; Eleanor still restocks from her tables.
