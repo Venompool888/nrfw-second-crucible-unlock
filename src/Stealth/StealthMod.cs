@@ -62,12 +62,18 @@ namespace Stealth
                 Patch(typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) }, nameof(AfterInitializeContent));
                 if (_invisibilityEnabled)
                 {
+                    Patch(typeof(ActionData), "CanExecute", new[] { typeof(Frame), typeof(EntityRef) }, nameof(BeforeActionDataCanExecute), typeof(bool));
+                    Patch(typeof(InvisibilityActionData), "Execute", new[] { typeof(Frame), typeof(EntityRef) }, nameof(BeforeInvisibilityActionExecute), typeof(bool));
                     Patch(typeof(InvisibilityActionData), "Execute", new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterInvisibilityActionExecute), typeof(bool));
+                    Patch(typeof(InvisibilityActionData), "Update", new[] { typeof(Frame), typeof(EntityRef), typeof(FP) }, nameof(AfterInvisibilityActionUpdate));
+                    Patch(typeof(InvisibilityActionData), "HasFinished", new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterInvisibilityHasFinished), typeof(bool));
+                    Patch(typeof(InvisibilityActionData), "PerformCleanup", new[] { typeof(Frame), typeof(EntityRef), typeof(bool) }, nameof(BeforeInvisibilityPerformCleanup));
                     Patch(typeof(InvisibilitySystem), "OnDamageResolved", new[] { typeof(Frame), typeof(Damage), typeof(DamageResponse) }, nameof(AfterInvisibilityDamageResolved));
                     Patch(typeof(InvisibilitySystem), "OnPlayerDied", new[] { typeof(Frame), typeof(EntityRef), typeof(Damage), typeof(DamageResponse), typeof(int) }, nameof(AfterInvisibilityPlayerDied));
                     Patch(typeof(HeroView), "OnEnable", Type.EmptyTypes, nameof(AfterHeroViewOnEnable));
                     Patch(typeof(HeroView), "OnBoundToEntity", new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterHeroViewBoundToEntity));
                     Patch(typeof(InvisibilityVisualEffect), "OnInvisibilityActivated", new[] { typeof(EventInvisibilityActivated) }, nameof(BeforeInvisibilityActivated));
+                    Patch(typeof(InvisibilityVisualEffect), "OnInvisibilityDeactivated", new[] { typeof(EventInvisibilityDeactivated) }, nameof(AfterInvisibilityDeactivated));
                     Patch(typeof(TimelineActionView), "OnStartView", Type.EmptyTypes, nameof(BeforeTimelineStartView));
                     Patch(typeof(TimelineActionView), "OnUpdateView", new[] { typeof(float) }, nameof(BeforeTimelineUpdateView));
                 }

@@ -12,7 +12,7 @@ namespace Stealth
     // Zero game/Unity/IL2CPP references so offline unit tests and PE metadata audit compile this file directly.
     internal static class StealthPolicy
     {
-        internal const string Version = "0.1.0-t097.1";
+        internal const string Version = "0.1.0-t097.2";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;
@@ -78,6 +78,81 @@ namespace Stealth
 
         internal static bool ShouldAwardSpectre(bool requested, bool verified, bool heroValid, int ownedCount) =>
             requested && verified && heroValid && ownedCount == 0;
+
+        internal const float DefaultInvisibilityAlpha = 0.3f;
+        internal const float DefaultFadeInDuration = 0.3f;
+        internal const float DefaultFadeOutDuration = 0.2f;
+        internal const int VisualFallbackGraceFrames = 8; // ~130 ms @ 60 FPS so native Quantum events resolve first
+
+        // Il2CppQuantum.HeroComponentFlags exact attack bits (public 22928553):
+        internal const int HeroFlagExecutingWeaponSpecial = 0x04;
+        internal const int HeroFlagExecutingWeaponAttack = 0x08;
+        internal const int HeroFlagExecutingWeaponChargeAttack = 0x10;
+        internal const int HeroFlagExecutingRunAttack = 0x20;
+        internal const int HeroAttackBreakMask =
+            HeroFlagExecutingWeaponSpecial |
+            HeroFlagExecutingWeaponAttack |
+            HeroFlagExecutingWeaponChargeAttack |
+            HeroFlagExecutingRunAttack;
+
+        // Il2CppQuantum.DamagePayloadResponseType.Taken = 2
+        internal const int DamageResponseTaken = 2;
+
+        internal static bool ShouldBeginPersistentInvisibility(bool currentlyInvisible, bool alreadyPersistent) =>
+            currentlyInvisible && !alreadyPersistent;
+
+        internal static bool ShouldFinishLayerForPersistent(bool isPersistent) => isPersistent;
+
+        internal static bool ShouldSkipCleanupForHandoff(bool isPersistent, bool handoffActive) =>
+            isPersistent && handoffActive;
+
+        internal static bool CanToggleOffPersistent(long timeInvisibleRaw, long minimumDurationRaw) =>
+            timeInvisibleRaw >= Math.Max(0L, minimumDurationRaw);
+
+        internal static long ComputeFocusDrainRaw(long drainPerSecondRaw, long deltaTimeRaw)
+        {
+            if (drainPerSecondRaw <= 0 || deltaTimeRaw <= 0) return 0L;
+            long hi = (drainPerSecondRaw >> 16) * deltaTimeRaw;
+            long lo = ((drainPerSecondRaw & 0xFFFFL) * deltaTimeRaw) >> 16;
+            return hi + lo;
+        }
+
+        internal static bool HasEnoughFocusForDrain(long currentFocusRaw, long drainRaw, bool infiniteEnabled) =>
+            infiniteEnabled || drainRaw <= 0 || currentFocusRaw >= drainRaw;
+
+        internal static bool ShouldBreakOnDamage(
+            bool breakOnDamage,
+            int responseType,
+            long amountTakenRaw,
+            long poiseTakenRaw,
+            long staggerTakenRaw) =>
+            breakOnDamage &&
+            responseType == DamageResponseTaken &&
+            (amountTakenRaw > 0 || poiseTakenRaw > 0 || staggerTakenRaw > 0);
+
+        internal static bool ShouldBreakOnAttack(
+            bool breakOnAttack,
+            int heroFlags,
+            long timeInvisibleRaw,
+            long minimumDurationRaw) =>
+            breakOnAttack &&
+            timeInvisibleRaw >= Math.Max(0L, minimumDurationRaw) &&
+            (heroFlags & HeroAttackBreakMask) != 0;
+
+        internal static bool IsExcludedVisualRendererType(string typeName) =>
+            string.IsNullOrEmpty(typeName) ||
+            string.Equals(typeName, "ParticleSystemRenderer", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(typeName, "TrailRenderer", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(typeName, "LineRenderer", StringComparison.OrdinalIgnoreCase) ||
+            typeName.IndexOf("VFX", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            typeName.IndexOf("Decal", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        internal static bool ShouldApplyVisualFallback(bool wantInvisible, bool effectIsInvisible) =>
+            wantInvisible != effectIsInvisible;
+
+        internal static bool ShouldTriggerVisualFallback(bool wantInvisible, bool effectIsInvisible, int mismatchFrames) =>
+            ShouldApplyVisualFallback(wantInvisible, effectIsInvisible) &&
+            mismatchFrames >= VisualFallbackGraceFrames;
 
         internal static bool ShouldGuardEmptyTimeline(bool isInvisibilityActionView, bool hasTimeline, bool hasEffectiveTimeline) =>
             isInvisibilityActionView && !hasTimeline && !hasEffectiveTimeline;
@@ -347,8 +422,16 @@ namespace Stealth
                 new[] { "Il2CppQuantum.Frame" }, "Void"),
             ("Il2CppQuantum.InitializeContentSystem", "OnInit",
                 new[] { "Il2CppQuantum.Frame" }, "Void"),
+            ("Il2CppQuantum.ActionData", "CanExecute",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
             ("Il2CppQuantum.InvisibilityActionData", "Execute",
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
+            ("Il2CppQuantum.InvisibilityActionData", "Update",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppPhoton.Deterministic.FP" }, "Void"),
+            ("Il2CppQuantum.InvisibilityActionData", "HasFinished",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
+            ("Il2CppQuantum.InvisibilityActionData", "PerformCleanup",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "System.Boolean" }, "Void"),
             ("Il2CppQuantum.InvisibilitySystem", "OnDamageResolved",
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.Damage", "Il2CppQuantum.DamageResponse" }, "Void"),
             ("Il2CppQuantum.InvisibilitySystem", "OnPlayerDied",
@@ -361,6 +444,8 @@ namespace Stealth
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Void"),
             ("Il2CppMoon.Forsaken.InvisibilityVisualEffect", "OnInvisibilityActivated",
                 new[] { "Il2CppQuantum.EventInvisibilityActivated" }, "Void"),
+            ("Il2CppMoon.Forsaken.InvisibilityVisualEffect", "OnInvisibilityDeactivated",
+                new[] { "Il2CppQuantum.EventInvisibilityDeactivated" }, "Void"),
             ("Il2CppMoon.Forsaken.TimelineActionView", "OnStartView",
                 Array.Empty<string>(), "Void"),
             ("Il2CppMoon.Forsaken.TimelineActionView", "OnUpdateView",

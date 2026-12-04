@@ -1,5 +1,28 @@
 # Version history
 
+## NRFW Stealth 0.1.0 — 2026-12-05 (excavation line)
+
+- T-128 (PR #234): Fixed `spectre` (`669495641523879933`) invisibility movement lock and missing transparency visuals. Decoupled persistent stealth from Action Layer 1 (`InvisibilityActionData.Update` handoff, `HasFinished` completion to release `MovementSystem`/`GroundMovementData`, `PerformCleanup` handoff bypass, `EndOfFrameSystem.Update` verified Focus drain + `HeroComponentFlags` attack break + damage/death break + `ActionData.CanExecute` / `InvisibilityActionData.Execute` toggle-off even below 50 Focus), added `EntityViewTracker.TryGetByEntityRef` fallback + unconditional `DitheredAlpha` child renderer refresh & swap sync on `HeroView`, and fixed `_visualFallbackActive` throttling leak with an 8-frame native-event grace window. Verified in `0.1.0-t128.1` playtest (`7/7` casts/deactivations, `105–117` faded renderers, zero errors).
+
+## NRFW Arsenal 0.1.1 / Town Economy 0.1.1 / PvP Arena 0.1.0-t053.3 — 2026-12-05 (excavation line)
+
+- `NRFWPvpArena` (`0.1.0-t053.3`): Replaced IL2CPP-unsafe `Frame._globals` / `Frame._simulationConfig` field reads in `PvpArenaFfaModule.TickFfaModule` and `PvpArenaRoundModule.ApplySimulationArenaConfig` with `Frame.GameComponent` and `Frame.SimulationConfig`, eliminating the 8x startup `sim-tick ERROR NullReferenceException` burst on verified simulation frames.
+- `NRFWArsenal` (`0.1.1`) & `NRFWTownEconomy` (`0.1.1`): Clamped restored `HeroItemData.DropLevel` to the maximum supported vanilla Tier-3 upgrade cap (`21`, matching public `22928553`'s 16-entry `ItemUpgradeTemplateData.UpgradeLevels`) during initialization so restored high-tier equipment and rings do not spawn at Level 17–30 and trigger Fillmore upgrade-cost errors or `VendorItemUpgradeScreenV2` `ArgumentOutOfRangeException`.
+
+## NRFW Allies 0.1.0 / Necromancy 0.26.6 — 2026-12-04 (excavation line)
+
+- T-080 (PR #142): Fixed `STATUS_STACK_OVERFLOW` (`0xc00000fd`) crash on dummy/enemy combat hits caused by `NRFWAllies` and `NRFWNecromancy` independently installing Dobby `NativeHook<T>` trampolines on identical RVAs (`DamageResolverSystem.ResolveDamage` `0x5C0C170` and `ProjectileData.OnCollisionWithDamageReceiver` `0x5B522A0`). Added `src/Shared/NativeDetourCoordinator.cs` to install one shared primary Dobby detour per RVA and multiplex managed filter pointers with keep-alive on primary plugin detach.
+
+## NRFW Weapons 0.1.0 — 2026-12-04 (excavation line)
+
+- T-074 (PR #159): Switched action selection map writes to `SelectionMapWriter` / `SelectionSlotPolicy` (eliminating `EnumMap.set_Item` boxing overflow), adopted shared `ViewOwnership` / `ResolverViews` / `Releases` / `ArmamentPublication` / `FrameWriteGate` lifecycle guards cleanly without mutating `m_allAssets`, and deferred Fillmore offline stocking until confirmed offline play.
+- T-083 (PR #140): Fixed nunchaku palm grip offset (`+0.49m`), wrist whip baseline, 4-hit combos and dual-hand collider windows (`NunchakuColliderGuid`), fixed crossbow rune compatibility storage iteration while excluding 11 mis-tagged shield runes, repaired `BackstabClass` assignment, and embedded custom 256x256 folded nunchaku and crossbow PNG icons rendered from public `22928553` models (`tools/WeaponIcons/render_nunchaku_icons.py`).
+- T-123 (PR #231): Added runtime nunchaku mesh splitting (`nunchuckA_MDL` into grip + 9 chain links + far handle) and 11-node Verlet soft-chain bending (`NunchakuChainPolicy`, `NunchakuSoftChain`, `enable_nunchaku_soft_chain`), time-coherent incremental parallel transport, segment-to-segment grip-capsule anti-clipping, `HeroWeaponView.IsSheated` calm hang handling, `LinksRoot` non-unit/mirrored scale compensation, `IsNunchakuViewWeapon` matching native `ironwhipChainsView` (`4186359201360208948`), and in-place native `MeleeAttackData` timeline/section/`RmCurve`/left-hand collider repair.
+
+## NRFW Excavation Mode 0.1.1 / Necromancy 0.26.5 / Exotics 0.1.0 / Farming 0.1.0 / Town Economy 0.1.0 — 2026-12-04 (excavation line)
+
+- T-074 (PR #159): Shared `SelectionMapWriter` / `ViewOwnership` / `ResolverViews` / `ArmamentPublication` / `FrameWriteGate` runtime hardening across `Exotics`, `Farming`, `Necromancy`, and `TownEconomy` (zero `m_allAssets` borrowing across world transitions, Death Defiance rebirth+healing ring validation, and offline write gating); `ExcavationMode` resolution-scaled version strip, `ViewConsumers` codex/research view population, and continuous store/offline health monitoring.
+
 ## NRFW Arsenal 0.1.0 — 2026-12-03 (excavation line)
 
 - T-084 (PR #139): Repaired unbaked 100-frame stub timelines, interrupt/recovery gates, `RootMotion` (`RmCurve`), and multi-segment left-hand shield weapon colliders (`LeftHandWeaponSocket` + `weaponColliderImpact`) for all 4 Greatshield runes (`shield_pushBack`, `shield_shieldRush`, `shield_specialMultiHit`, `shield_specialMultiHitThreeHit`); review fix removed `ActionSegment.DurationTime` truncation (preventing 1-frame shortening on 9/10 segments) and added per-action error isolation and null guards.

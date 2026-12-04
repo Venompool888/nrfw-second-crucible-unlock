@@ -128,6 +128,7 @@ namespace Stealth
                 Success("end-of-frame");
                 if (!_invisibilityEnabled) return;
                 Run("enable-invisibility", __0, EnsureInvisibilitySystemEnabled);
+                Run("invis-persistent-tick", __0, UpdatePersistentInvisibility);
                 if (StealthPolicy.ProbeDue(_contentStarted, _ready, _probeAttempts, ref _probeWait)) Run("spectre-probe", __0, Probe);
                 if (!Active("local-context")) { Drop(request, "disabled"); return; }
                 site = "local-context";
@@ -183,6 +184,7 @@ namespace Stealth
                 if (_enabled)
                 {
                     CaptureHero();
+                    if (_invisibilityEnabled) EnsureHeroVisualEffectFromTracker();
                     string receipt = Volatile.Read(ref _grantReceipt);
                     if (receipt != null && Active("save-receipt"))
                     {

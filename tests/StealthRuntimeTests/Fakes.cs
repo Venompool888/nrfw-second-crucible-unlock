@@ -3,6 +3,11 @@ using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
+namespace UnityEngine
+{
+    public class Component : Il2CppObjectBase { }
+    public class Renderer : Component { }
+}
 namespace MelonLoader
 {
     public abstract class MelonMod { public virtual void OnUpdate() { } }
@@ -35,7 +40,7 @@ namespace Il2CppInterop.Runtime.InteropTypes.Arrays
     }
 }
 namespace Il2CppInterop.Runtime { public static class Il2CppType { public static Type Of<T>() => typeof(T); } }
-namespace Il2CppPhoton.Deterministic { public struct FP { public long RawValue; } }
+namespace Il2CppPhoton.Deterministic { public struct FP { public long RawValue; } public struct FPVector3 { public FP X, Y, Z; } }
 namespace Il2CppMoon.TheLoop
 {
     public class ViewFrame
@@ -52,10 +57,28 @@ namespace Il2CppMoon.TheLoop
 }
 namespace Il2CppMoon.Forsaken
 {
-    public class GameObject { public string name; public Il2CppObjectBase GetComponent(Type t) => null; public Il2CppObjectBase AddComponent(Type t) => null; }
+    public class GameObject
+    {
+        public string name = "";
+        public Il2CppObjectBase GetComponent(Type t) => null;
+        public Il2CppObjectBase AddComponent(Type t) => null;
+        public Il2CppReferenceArray<UnityEngine.Component> GetComponentsInChildren(Type t, bool includeInactive) => new(0);
+    }
     public class EntityView : Il2CppObjectBase { public GameObject gameObject = new(); }
     public class HeroView : EntityView { }
-    public class InvisibilityVisualEffect : EntityView { public bool enabled; public EntityView m_entityView; public List<object> m_renderers; public void RefreshRenderers() { } }
+    public class InvisibilityVisualEffect : EntityView
+    {
+        public bool enabled, m_isInvisible;
+        public float m_currentAlpha = 1f;
+        public EntityView m_entityView;
+        public List<UnityEngine.Renderer> m_renderers = new();
+        public void RefreshRenderers() { }
+        public void SetInvisible(bool invisible, float alpha, float fade) { m_isInvisible = invisible; m_currentAlpha = alpha; }
+        public void ApplyAlphaToRenderers(float alpha) { m_currentAlpha = alpha; }
+    }
+    public static class EntityViewTracker { public static bool TryGetByEntityRef(EntityRef e, out EntityView view) { view = null; return false; } }
+    public enum ShaderPropertyIdFloat { DitheredAlpha }
+    public static class ShaderApi { public static bool HasProperty(UnityEngine.Renderer r, ShaderPropertyIdFloat p) => true; }
     public class TimelineActionView : Il2CppObjectBase { public object Timeline, EffectiveTimeline, m_runningTimeline; }
     public class InvisibilityActionView : TimelineActionView { }
     public static class Core { public static Il2Cpp.RuntimeAssetResolutionContext AssetCtx = new(); }
@@ -76,6 +99,9 @@ namespace Il2CppQuantum
         public EntityRef GetPlayerHero(PlayerRef p) => new() { Raw = CurrentHero };
         public EntityRef GetPlayerController(PlayerRef p) => new() { Raw = 17 };
         public int Character = 1; public string Name = "测试角色 A"; public IntPtr Controller;
+        public FP DeltaTime = new() { RawValue = 1092 };
+        public FrameEvents Events = new();
+        public class FrameEvents { public EventInvisibilityDeactivated InvisibilityDeactivated(EntityRef e, AssetGuid g, FPVector3 p) => new(); }
         public bool Has(EntityRef e, int idx) => Controller != IntPtr.Zero;
         public unsafe void* GetPointer(EntityRef e, int idx) => Controller.ToPointer();
     }
@@ -90,7 +116,30 @@ namespace Il2CppQuantum
     public class SystemBase : Il2CppObjectBase { public SystemBase[] _children; public bool Enabled; public bool IsEnabledInHierarchy(Frame f) => Enabled; public void Enable(Frame f) => Enabled = true; }
     public class InvisibilitySystem : SystemBase { }
     public class Damage { public bool ThrowHit; public EntityRef HitEntity => ThrowHit ? throw new InvalidOperationException("HitEntity") : default; }
-    public class DamageResponse { } public class EventInvisibilityActivated { } public class InvisibilityActionData : AssetObject { }
+    public enum DamagePayloadResponseType { Taken = 2 }
+    public class DamageResponse { public DamagePayloadResponseType Type; public FP AmountTaken, PoiseDamageTaken, StaggerTaken; }
+    public class EventInvisibilityActivated { public EntityRef Entity; }
+    public class EventInvisibilityDeactivated { public EntityRef Entity; }
+    public class ActionData : AssetObject { }
+    public class InvisibilityActionData : ActionData
+    {
+        public FP FocusDrainPerSecond, MinimumDuration;
+        public bool BreakOnDamage, BreakOnAttack;
+        public bool IsCurrentlyInvisible(Frame f, EntityRef e) => false;
+        public void SetInvisible(Frame f, EntityRef e, bool invisible) { }
+    }
+    public struct AiTargetableComponent { public static bool IsInvisible(Frame f, EntityRef e) => false; }
+    [Flags] public enum HeroComponentFlags { None = 0 }
+    public struct HeroComponent { public HeroComponentFlags Flags; }
+    public struct PayloadProxyGroup { }
+    public static class PayloadProxyAPI { public static PayloadProxyGroup GetEmpty() => default; }
+    public struct FocusComponent
+    {
+        public bool InfiniteEnabled;
+        public FP Amount;
+        public FP Drain(Frame f, PayloadProxyGroup p, EntityRef e, FP amount) => amount;
+    }
+    public struct Transform3D { public FPVector3 Position; }
     public struct AssetRefHeroItemData { public AssetGuid Id; } public struct AssetRefActionData { public AssetGuid Id; }
     public class HeroRuneData : AssetObject { public bool CanBeDropped, IsUtility = true; public AssetRefActionData[] Actions; }
     public class Slot { public Dictionary<long,int> m_lookup = new(); }
