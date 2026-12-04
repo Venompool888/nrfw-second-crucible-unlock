@@ -15,6 +15,7 @@
     <Compile Include="../Shared/FrameWriteGate.cs" />
     <Compile Include="../Shared/ViewOwnership.cs" />
     <Compile Include="../Shared/ResolverViews.cs" />
+    <Compile Include="../Shared/NativeDetourCoordinator.cs" Link="NativeDetourCoordinator.cs" />
     <Reference Include="UnityEngine.ImageConversionModule" Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')"><HintPath>../../vendor/generated/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>
