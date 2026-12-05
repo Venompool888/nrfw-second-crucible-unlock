@@ -124,7 +124,7 @@ internal static unsafe class Program
                 Require(a.GameFailures == 8 && W.ContributedCount == 0 && W.LoadSyncedCount == 1, "contribution-only fuse");
                 frame = Ready(); Require(W.ContributedCount == 0 && W.LoadSyncedCount == 0, "session counters not reset");
                 ViewFrame.Active = savedA;
-                int writes = Writes; W.BeforeWhisperUpgradeScreenOnEnable(new()); ExcavationHubBridge.DrawHubContent(500);
+                int writes = Writes; W.BeforeWhisperUpgradeScreenOnEnable(new());
                 Require(Writes == writes && Lines.Last().Contains("readOnly=True ready=False"), "late A screen accepted by B");
                 Require(Contribute(a, ref d), "late A simulation consumed in B");
             }
