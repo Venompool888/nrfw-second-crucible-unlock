@@ -3,13 +3,15 @@
     <AssemblyName>NRFWExcavationMode</AssemblyName>
     <RootNamespace>ExcavationMode</RootNamespace>
     <Version>0.1.1</Version>
-    <InformationalVersion>0.1.1</InformationalVersion>
+    <InformationalVersion>0.1.1-t135.1</InformationalVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="NrfwLine" Value="excavation" />
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Compile Include="../Shared/UguiReflectionGuard.cs" Link="UguiReflectionGuard.cs" />
+    <Compile Include="../Shared/UguiCanvasHelper.cs" Link="UguiCanvasHelper.cs" />
     <Compile Include="../Classes/PublicBuildGate.cs" Link="PublicBuildGate.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -24,6 +26,6 @@
     <Reference Include="Il2Cppmoon.common"><HintPath>$(VendorGeneratedDir)/Il2Cppmoon.common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cppmoon.quantum.forsaken"><HintPath>$(VendorGeneratedDir)/Il2Cppmoon.quantum.forsaken.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(VendorGeneratedDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(VendorGeneratedDir)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>$(VendorGeneratedDir)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>
