@@ -6,13 +6,17 @@ namespace Stealth
 {
     internal enum StealthCoopMode { Auto, On, Off }
 
+    internal enum WallSneakMode { Undetected, Always, Manual }
+
+    internal enum WallTapAction { None, QueueTap, StartTapNow }
+
     internal enum RiposteWeaponArchetype { OneHanded, TwoHandedHeavy, DualOrLight }
 
     // Pure managed policy, mappings, and hook contract table.
     // Zero game/Unity/IL2CPP references so offline unit tests and PE metadata audit compile this file directly.
     internal static class StealthPolicy
     {
-        internal const string Version = "0.1.0";
+        internal const string Version = "0.1.0-t130.2";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;
@@ -161,6 +165,100 @@ namespace Stealth
         // Quantum.PluginInstanceDebugFlags exact bit values (public 22928553):
         internal const int DebugFlagAutoSneaking = 0x01;
         internal const int DebugFlagSidling = 0x40;
+
+        internal const long HeroSneakingDataGuid = 1866402249250121529L;
+        internal const long HeroDataGuid = 2936491775581036762L;
+        internal const long HeroSneakingPluginGuid = 225097690872680681L;
+        internal const int HeroFlagSelfInCombat = 0x4000;
+        internal const int SneakingInstanceDataMinSize = 0x88;
+        internal const int CharacterControllerWallCollisionsOffset = 0xB8;
+
+        // MeshTriangleFlags bitmask (public 22928553):
+        internal const int MeshTriangleFlagDamageSurface = 0x02;
+        internal const int MeshTriangleFlagNotSneakable = 0x20;
+        internal const int MeshTriangleFlagWallClimbable = 0x40;
+
+        // Relaxed wall-sneak geometry & sticky Q48.16 FP thresholds:
+        internal const long RelaxedMinWallHeightRaw = 55706L;    // 0.85m (vanilla 1.4m = 91750)
+        internal const long RelaxedMaxWallDistanceRaw = 49152L;  // 0.75m (vanilla 0.5m = 32768)
+        internal const long RelaxedWallMinWidthRaw = 22938L;     // 0.35m (vanilla 1.0m = 65536)
+        internal const long RelaxedEnterStickyDelayRaw = 7864L;  // 0.12s (vanilla 0.3s = 19660)
+        internal const long RelaxedEnterStickyAngleRaw = 4587520L; // 70 deg (vanilla 45 deg = 2949120)
+        internal const long RelaxedStartDelayRaw = 3277L;        // 0.05s (vanilla 0.1s = 6552)
+        internal const long RelaxedStartAngleRaw = 4587520L;     // 70 deg (vanilla 50 deg = 3276800)
+        internal const long RelaxedMinWallAngleCosineRaw = 9830L; // 0.15 (vanilla 0.3 = 19660)
+
+        internal static int SanitizeWallSurfaceFlags(int surfaceFlags, bool relaxedWallsEnabled) =>
+            relaxedWallsEnabled ? (surfaceFlags & ~MeshTriangleFlagNotSneakable) : surfaceFlags;
+
+        internal static long SelectWallParamRaw(long vanillaRaw, long relaxedRaw, bool relaxedWallsEnabled) =>
+            relaxedWallsEnabled ? relaxedRaw : vanillaRaw;
+
+        internal const int SneakingStateStarting = 0;
+        internal const int SneakingStateIdle = 1;
+        internal const int SneakingStateMovingLeft = 2;
+        internal const int SneakingStateMovingRight = 3;
+        internal const int SneakingStateTap = 4;
+        internal const int SneakingStateExiting = 5;
+
+        internal const string DefaultWallSneakMode = "undetected";
+
+        internal static WallSneakMode ParseWallSneakMode(string text, bool legacyAutoSneaking = false)
+        {
+            switch ((text ?? "").Trim().ToLowerInvariant())
+            {
+                case "always": case "on": case "auto": return WallSneakMode.Always;
+                case "manual": case "off": case "interact": return WallSneakMode.Manual;
+                case "undetected": case "stealth": case "native": return WallSneakMode.Undetected;
+                default: return legacyAutoSneaking ? WallSneakMode.Always : WallSneakMode.Undetected;
+            }
+        }
+
+        internal static string WallSneakModeText(WallSneakMode mode) => mode switch
+        {
+            WallSneakMode.Always => "always",
+            WallSneakMode.Manual => "manual",
+            _ => "undetected",
+        };
+
+        // Determines whether AutoSneaking (0x01) should be active this frame.
+        // Mid-sidle we preserve the current AutoSneaking bit so sticky enter/exit hysteresis never jitters.
+        internal static bool ShouldEnableAutoSneaking(
+            WallSneakMode mode,
+            bool sidlingEnabled,
+            int heroFlags,
+            int attackersCount,
+            bool isInvisible,
+            bool hasLockedTarget,
+            bool currentlySidling,
+            bool currentAutoSneaking)
+        {
+            if (!sidlingEnabled) return false;
+            if (currentlySidling) return currentAutoSneaking;
+            switch (mode)
+            {
+                case WallSneakMode.Always: return true;
+                case WallSneakMode.Manual: return false;
+                default:
+                    bool detected = (heroFlags & HeroFlagSelfInCombat) != 0 || attackersCount > 0;
+                    return (!detected || isInvisible) && !hasLockedTarget;
+            }
+        }
+
+        // Captures Attack (X) press every simulation tick while sidling:
+        //   - Idle / MovingLeft / MovingRight -> transition directly to Tap (4)
+        //   - Starting -> queue WantsTap so Update transitions to Tap once entry finishes
+        internal static WallTapAction ShouldTriggerWallTap(bool sidlingEnabled, bool attackWasPressed, int sneakingState)
+        {
+            if (!sidlingEnabled || !attackWasPressed) return WallTapAction.None;
+            if (sneakingState == SneakingStateIdle ||
+                sneakingState == SneakingStateMovingLeft ||
+                sneakingState == SneakingStateMovingRight)
+                return WallTapAction.StartTapNow;
+            if (sneakingState == SneakingStateStarting)
+                return WallTapAction.QueueTap;
+            return WallTapAction.None;
+        }
 
         // Applies Sidling / AutoSneaking flag bits while preserving every other debug/control bit.
         internal static int ApplySneakingDebugFlags(int currentFlags, bool enableSidling, bool enableAutoSneaking)
@@ -415,6 +513,10 @@ namespace Stealth
             // Module B Sidling flags + wall-tap diagnostics + AI GroupAlertRadius
             ("Il2CppQuantum.PlayerControllerData", "OnUpdateEntityInstance",
                 new[] { "Il2CppQuantum.Frame", "Il2CppPhoton.Deterministic.FP", "Il2CppQuantum.EntityRef" }, "Void"),
+            ("Il2CppQuantum.SneakingData", "Execute",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
+            ("Il2CppQuantum.SneakingData", "OnPlayerControllerUpdate",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef", "Il2CppQuantum.Input*", "Il2CppPhoton.Deterministic.FP" }, "Void"),
             ("Il2CppQuantum.AINoiseSystem", "OnSneakingWallTapPerformed",
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Void"),
             ("Il2CppQuantum.AiControllerData", "CreateBehaviorTree",
