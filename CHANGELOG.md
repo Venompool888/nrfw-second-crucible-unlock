@@ -1,5 +1,9 @@
 # Version history
 
+## Crucible Unlock 0.11.10 — 2026-12-05
+
+- T-119: When the read-only build guard rejects an unsupported game installation (wrong Steam Build ID, missing `appmanifest_1371980.acf`, or mismatched `GameAssembly.dll` / `global-metadata.dat` size), `ModMain` now logs a single bilingual notice explaining the required build, detected state, disabled mod status, and README reference instead of dumping an exception stack trace, and turns the enabled corner version label red (`NRFW 公开版 <version> · 版本不符，已停用`). Guard criteria and constants are unchanged. `PlayerConfigurationTests` 37/37 passed; not play-tested yet.
+
 ## Crucible Unlock 0.11.9 — 2026-12-03
 
 - T-086: The public-line version badge (bottom left) is drawn with a persistent uGUI overlay instead of IMGUI `OnGUI`, which threw `NotSupportedException` on the first frame in this game build and never showed. A failure at any step is logged once (`[version-label] failed step=…`) and the badge is removed instead of retrying every frame. Play-tested 2026-12-03 (`[version-label] shown`, no badge errors).
