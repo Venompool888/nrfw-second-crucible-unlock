@@ -47,7 +47,9 @@ internal static class RoomReusePolicyTests
         Check(RoomReusePolicy.SelectEntry(true, false, source, 2, rooms) == -1, "inactive run unchanged");
         Check(RoomReusePolicy.SelectEntry(true, true, source + 1, 2, rooms) == -1, "other playlists unchanged");
         Check(RoomReusePolicy.SelectEntry(true, true, FourthTrialPolicy.PrivatePlaylistGuid, 1, new long[] { entrance, bossC, reward }) == -1,
-            "fourth-trial private playlist keeps native streaming");
+            "fourth-trial private playlist with unique chunks keeps native streaming");
+        Check(RoomReusePolicy.SelectEntry(true, true, FourthTrialPolicy.PrivatePlaylistGuid, 2, new long[] { entrance, bossC, bossC, reward }) == 2,
+            "fourth-trial floor 2 reuses BossC chunk when shared with floor 1");
         Check(RoomReusePolicy.SelectEntry(true, true, source, 2, new long[] { 10, 0, 0 }) == -1, "missing chunks rejected");
         Check(RoomReusePolicy.SelectEntry(true, true, source, 2, null) == -1, "missing playlist rejected");
         Check(RoomReusePolicy.SelectEntry(true, true, source, 3, new long[] { 10, 20, 30, 40 }) == -1, "all-unique playlist untouched");

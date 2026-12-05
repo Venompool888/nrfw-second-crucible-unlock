@@ -19,7 +19,7 @@ namespace CrucibleUnlock
         // behind the checkpoint, whose own chunk differs (T-048).
         public static int SelectEntry(bool verified, bool active, long playlist, int index, long[] chunks)
         {
-            if (!verified || !active || playlist != TrialRepairPolicy.PlaylistGuid || chunks == null ||
+            if (!verified || !active || !FourthTrialPolicy.IsBossRushPlaylist(playlist) || chunks == null ||
                 index <= 0 || index >= chunks.Length) return -1;
             long selectedChunk = chunks[index];
             if (selectedChunk == 0) return -1;
