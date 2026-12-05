@@ -34,6 +34,8 @@ namespace Stealth
         // Preferences
         private static bool _invisibilityEnabled = true;
         private static bool _spectreInShop = true;
+        private static float _fadeInDuration = StealthPolicy.DefaultSmoothFadeInDuration;
+        private static bool _castAudioEnabled = true;
         private static bool _sidlingEnabled = true;
         private static bool _autoSneakingEnabled;
         private static WallSneakMode _wallSneakMode = WallSneakMode.Undetected;
@@ -73,6 +75,11 @@ namespace Stealth
                 description: "Module A: register missing InvisibilitySystem, attach InvisibilityVisualEffect to HeroView, and guard empty InvisibilityActionView timelines.").Value;
             _spectreInShop = category.CreateEntry("spectre_in_shop", true,
                 description: "Module A: add the spectre utility rune to Eleanor's restock tables and top up her existing shelves in offline sessions.").Value;
+            float rawFadeInDuration = category.CreateEntry("invis_fade_in_duration", StealthPolicy.DefaultSmoothFadeInDuration,
+                description: "Module A: smooth fade-in duration (seconds, 0.15-1.50) from opaque to translucent invisibility.").Value;
+            _fadeInDuration = StealthPolicy.ClampFadeInDuration(rawFadeInDuration);
+            _castAudioEnabled = category.CreateEntry("invis_cast_audio_enabled", true,
+                description: "Module A: play matched Wwise cast/whoosh/blink audio cues when casting spectre.").Value;
             _grantCharacterEntry = category.CreateEntry("grant_character", StealthPolicy.DefaultGrantCharacter,
                 description: "Module A: optional character name (case-insensitive) to grant 1 spectre utility rune once in offline sessions. Empty = disabled.");
             _grantedCharactersEntry = category.CreateEntry("granted_characters", "",
@@ -101,6 +108,8 @@ namespace Stealth
             Write("startup version=" + StealthPolicy.Version + " branch=" + ReadAssemblyMeta("GitBranch") +
                   " commit=" + ReadAssemblyMeta("GitCommit") +
                   " modules=[invis=" + _invisibilityEnabled + " shop=" + _spectreInShop +
+                  " fadeIn=" + _fadeInDuration.ToString("0.##", CultureInfo.InvariantCulture) + "s" +
+                  " audio=" + _castAudioEnabled +
                   " sidling=" + _sidlingEnabled + " wallSneakMode=" + StealthPolicy.WallSneakModeText(_wallSneakMode) +
                   " relaxedWalls=" + _relaxedWallSneakEnabled +
                   " alertR=" + _groupAlertRadiusMeters.ToString("0.##", CultureInfo.InvariantCulture) + "m" +
@@ -155,6 +164,8 @@ namespace Stealth
                         new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterHeroViewBoundToEntity));
                     PatchPrefix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityActivated",
                         new[] { typeof(EventInvisibilityActivated) }, nameof(BeforeInvisibilityActivated));
+                    PatchPostfix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityActivated",
+                        new[] { typeof(EventInvisibilityActivated) }, nameof(AfterInvisibilityActivated));
                     PatchPostfix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityDeactivated",
                         new[] { typeof(EventInvisibilityDeactivated) }, nameof(AfterInvisibilityDeactivated));
                     PatchPrefix(harmony, typeof(TimelineActionView), "OnStartView",
@@ -206,7 +217,11 @@ namespace Stealth
             if (_enabled)
             {
                 CaptureHero();
-                if (_invisibilityEnabled) EnsureHeroVisualEffectFromTracker();
+                if (_invisibilityEnabled)
+                {
+                    EnsureHeroVisualEffectFromTracker();
+                    UpdateSpectreCastAudioAndFade();
+                }
             }
             if (_grantDone && _grantedCharactersEntry != null && _grantRequested)
             {
