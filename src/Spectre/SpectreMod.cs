@@ -41,6 +41,8 @@ namespace Spectre
         // Preferences
         private static bool _invisibilityEnabled = true;
         private static bool _spectreInShop = true;
+        private static float _fadeInDuration = SpectrePolicy.DefaultSmoothFadeInDuration;
+        private static bool _castAudioEnabled = true;
         private static SpectreCoopMode _coopMode = SpectreCoopMode.Auto;
 
         // Per-session state
@@ -60,6 +62,11 @@ namespace Spectre
                 description: "Register missing InvisibilitySystem, enable persistent invisibility movement handoff (offline), attach InvisibilityVisualEffect to HeroView, and guard empty InvisibilityActionView timelines.").Value;
             _spectreInShop = category.CreateEntry("spectre_in_shop", true,
                 description: "Add the spectre utility rune to Eleanor's restock tables and top up her existing shelves in offline sessions.").Value;
+            float rawFadeInDuration = category.CreateEntry("invis_fade_in_duration", SpectrePolicy.DefaultSmoothFadeInDuration,
+                description: "Presentation only: smooth fade-in duration (seconds, 0.15-1.50) from opaque to translucent invisibility.").Value;
+            _fadeInDuration = SpectrePolicy.ClampFadeInDuration(rawFadeInDuration);
+            _castAudioEnabled = category.CreateEntry("invis_cast_audio_enabled", true,
+                description: "Presentation only: play matched Wwise cast/whoosh/blink audio cues when casting spectre.").Value;
             string coopText = category.CreateEntry("coop_sync", SpectrePolicy.DefaultCoopMode,
                 description: "Co-op safety mode: auto = skip shop restock/shelf top-up in online sessions; on = always safe; off = never safe.").Value;
             _coopMode = SpectrePolicy.ParseCoopMode(coopText);
@@ -67,6 +74,8 @@ namespace Spectre
             Write("startup version=" + NrfwPluginVersion.Value + " branch=" + ReadAssemblyMeta("GitBranch") +
                   " commit=" + ReadAssemblyMeta("GitCommit") +
                   " modules=[invis=" + _invisibilityEnabled + " shop=" + _spectreInShop +
+                  " fadeIn=" + _fadeInDuration.ToString("0.##", CultureInfo.InvariantCulture) + "s" +
+                  " audio=" + _castAudioEnabled +
                   " coop=" + SpectrePolicy.CoopModeText(_coopMode) + "]");
 
             try
@@ -119,6 +128,8 @@ namespace Spectre
                         new[] { typeof(Frame), typeof(EntityRef) }, nameof(AfterHeroViewBoundToEntity));
                     PatchPrefix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityActivated",
                         new[] { typeof(EventInvisibilityActivated) }, nameof(BeforeInvisibilityActivated));
+                    PatchPostfix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityActivated",
+                        new[] { typeof(EventInvisibilityActivated) }, nameof(AfterInvisibilityActivated));
                     PatchPostfix(harmony, typeof(InvisibilityVisualEffect), "OnInvisibilityDeactivated",
                         new[] { typeof(EventInvisibilityDeactivated) }, nameof(AfterInvisibilityDeactivated));
                     PatchPrefix(harmony, typeof(TimelineActionView), "OnStartView",
@@ -175,7 +186,11 @@ namespace Spectre
             if (_enabled)
             {
                 CaptureHero();
-                if (_invisibilityEnabled && !_visualDisabled) EnsureHeroVisualEffectFromTracker();
+                if (_invisibilityEnabled && !_visualDisabled)
+                {
+                    EnsureHeroVisualEffectFromTracker();
+                    UpdateSpectreCastAudioAndFade();
+                }
             }
             Flush();
         }
