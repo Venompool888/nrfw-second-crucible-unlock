@@ -59,6 +59,8 @@ var checkedEnums = new[]
     (Type: F + "CompendiumCategory", Field: "Tutorials", Value: WorldExtrasPolicy.CompendiumCategoryTutorials),
     (Type: F + "CompendiumCategory", Field: "Characters", Value: WorldExtrasPolicy.CompendiumCategoryCharacters),
     (Type: F + "CompendiumCategory", Field: "Bestiary", Value: WorldExtrasPolicy.CompendiumCategoryBestiary),
+    (Type: F + "CompendiumItemCategory", Field: "Rune", Value: 6),
+    (Type: F + "CompendiumItemCategory", Field: "UtilityRune", Value: 9),
     (Type: F + "CompendiumCategory", Field: "Items", Value: WorldExtrasPolicy.CompendiumCategoryItems),
     (Type: F + "CompendiumCategory", Field: "Archives", Value: WorldExtrasPolicy.CompendiumCategoryArchives),
 };
@@ -129,7 +131,7 @@ void Check(bool ok, string label)
 }
 
 // 1. Audit every Harmony hook target declared in WorldExtrasPolicy.Hooks
-Check(WorldExtrasPolicy.Hooks.Length == 6, "6 declared Harmony hooks in WorldExtrasPolicy");
+Check(WorldExtrasPolicy.Hooks.Length == 8, "8 declared Harmony hooks in WorldExtrasPolicy");
 foreach (var h in WorldExtrasPolicy.Hooks)
 {
     int matches = methods.Count(m =>
@@ -157,6 +159,13 @@ foreach (var e in checkedEnums)
 // 4. Audit every game API call used by WhisperUpgradesModule and ItemCompendiumModule
 var apiCalls = new (string Type, string Name, string Return, bool Static, string[] Args)[]
 {
+    (SimCfg, "set_WhisperUpgrades", "Void", false, new[] { WhisperCfg }),
+    (WhisperCfg, ".ctor", "Void", false, Array.Empty<string>()),
+    (WhisperCfg, "set_RestEffects", "Void", false, new[] { Collections + "List`1<" + WhisperRest + ">" }),
+    (WhisperCfg, "get_GlobalItemValueMultiplier", FP, false, Array.Empty<string>()),
+    (WhisperCfg, "set_GlobalItemValueMultiplier", "Void", false, new[] { FP }),
+    ("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "get_Pointer", "System.IntPtr", false, Array.Empty<string>()),
     (SimCfg, "get_WhisperUpgrades", WhisperCfg, false, Array.Empty<string>()),
     (WhisperCfg, "get_ItemValueExpPerLevel", Arrays + "Il2CppStructArray`1<" + FP + ">", false, Array.Empty<string>()),
     (WhisperCfg, "set_ItemValueExpPerLevel", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + FP + ">" }),
@@ -187,6 +196,32 @@ var apiCalls = new (string Type, string Name, string Return, bool Static, string
     (F + "WhisperUpgradeScreen+WhisperFeatureLocalizations+WhisperFeatureLocalizationEntry", "get_FeatureFlag", Q + "WhisperFeatureUpgrades", false, Array.Empty<string>()),
     (F + "WhisperUpgradeScreen+WhisperFeatureLocalizations+WhisperFeatureLocalizationEntry", "get_Localization", F + "LocalizedMessage", false, Array.Empty<string>()),
     (F + "WhisperUpgradeScreen+WhisperFeatureLocalizations+WhisperFeatureLocalizationEntry", "get_Icon", "UnityEngine.Sprite", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionController`2", "get_CollectionViewData",
+        F + "CompendiumCollectionController`2+CompendiumCollectionViewDataMap<!0,!1>", false, Array.Empty<string>()),
+    (Collections + "Dictionary`2", "ContainsKey", "System.Boolean", false, new[] { "!0" }),
+    (Collections + "Dictionary`2", "get_Item", "!1", false, new[] { "!0" }),
+    (Collections + "Dictionary`2", "Remove", "System.Boolean", false, new[] { "!0" }),
+    (F + "CompendiumCollectionViewData", "get_Title", F + "LocalizedMessage", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionViewData", "get_Description", F + "LocalizedMessage", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionViewData", "get_ExecuteEntryButtonLabel", F + "LocalizedMessage", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionViewData", "get_Icon", "UnityEngine.Sprite", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionViewData", "get_Background", "UnityEngine.Sprite", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionViewData", "get_SortOrder", "System.Int32", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionViewData", "get_Layout", F + "CollectionLayout", false, Array.Empty<string>()),
+    (F + "CompendiumCollectionViewData", "get_LayoutFlags", F + "CollectionLayoutFlags", false, Array.Empty<string>()),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_class_is_valuetype", "System.Boolean", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_object_get_class", "System.IntPtr", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_class_instance_size", "System.Int32", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "GetIl2CppField", "System.IntPtr", true, new[] { "System.IntPtr", "System.String" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_field_get_offset", "System.UInt32", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_object_unbox", "System.IntPtr", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_class_get_parent", "System.IntPtr", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_class_get_method_from_name", "System.IntPtr", true, new[] { "System.IntPtr", "System.String", "System.Int32" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_method_get_name", "System.IntPtr", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_method_get_param_count", "System.UInt32", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.IL2CPP", "il2cpp_runtime_invoke", "System.IntPtr", true, new[] { "System.IntPtr", "System.IntPtr", "Void**", "System.IntPtr&" }),
+    ("Il2CppInterop.Runtime.Il2CppException", "RaiseExceptionIfNecessary", "Void", true, new[] { "System.IntPtr" }),
+    ("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "TryCast", "!!0", false, Array.Empty<string>()),
     (F + "CompendiumCategoryButton", "get_Category", F + "CompendiumCategory", false, Array.Empty<string>()),
     (F + "CompendiumCategoryButton", "get_CollectionController", F + "CompendiumCollectionControllerBase", false, Array.Empty<string>()),
     (F + "CompendiumScreen", "get_CategoriesContainer", F + "CompendiumCategoriesContainer", false, Array.Empty<string>()),
@@ -279,17 +314,25 @@ if (File.Exists(pluginPath))
     int scannedInterop = 0;
     var foundStubs = new List<string>();
     var unresolvedInterop = new List<string>();
+    var bannedDictStructWrites = new List<string>();
     foreach (var mrh in pr.MemberReferences)
     {
         var mr = pr.GetMemberReference(mrh);
         if (mr.GetKind() != MemberReferenceKind.Method) continue;
-        string targetType = ResolveMemberParent(pr, sigProvider, mr.Parent, out string scopeAsm, out bool isGenericParent);
+        string targetType = ResolveMemberParent(pr, sigProvider, mr.Parent, out string scopeAsm, out bool isGenericParent, out string fullGenericType);
         if (targetType == null || scopeAsm == null) continue;
         if (!scopeAsm.StartsWith("UnityEngine", StringComparison.Ordinal) &&
             !scopeAsm.StartsWith("Unity.", StringComparison.Ordinal) &&
             !scopeAsm.StartsWith("Il2Cpp", StringComparison.Ordinal))
             continue;
         string mName = pr.GetString(mr.Name);
+        if (targetType == Collections + "Dictionary`2" &&
+            fullGenericType != null &&
+            fullGenericType.Contains("CompendiumCollectionViewData", StringComparison.Ordinal) &&
+            mName is "Add" or "set_Item" or "TryAdd" or "TryInsert")
+        {
+            bannedDictStructWrites.Add($"{fullGenericType}.{mName}");
+        }
         var sg = mr.DecodeMethodSignature(sigProvider, null);
         string argSig = string.Join(",", sg.ParameterTypes);
         bool? stubState = LookupStub(interopStubs, interopBases, targetType, mName, sg.ReturnType, argSig, isGenericParent);
@@ -308,7 +351,7 @@ if (File.Exists(pluginPath))
         if (ms.Method.Kind != HandleKind.MemberReference) continue;
         var mr = pr.GetMemberReference((MemberReferenceHandle)ms.Method);
         string callee = pr.GetString(mr.Name);
-        string parent = ResolveMemberParent(pr, sigProvider, mr.Parent, out _, out _) ?? "";
+        string parent = ResolveMemberParent(pr, sigProvider, mr.Parent, out _, out _, out _) ?? "";
         if ((parent == Q + "EntityRefExtensions" && callee is "Has" or "Get" or "GetData") ||
             ((parent == Q + "Frame" || parent == "Il2CppQuantum.Core.FrameBase") &&
              callee is "Has" or "Get" or "TryGet" or "TryGetPointer" or "GetComponentIterator" or "FindAsset"))
@@ -325,6 +368,8 @@ if (File.Exists(pluginPath))
         (foundStubs.Count > 0 ? ": " + string.Join("; ", foundStubs) : ""));
     Check(bannedGenerics.Count == 0, "zero banned generic EntityRefExtensions/Frame calls" +
         (bannedGenerics.Count > 0 ? ": " + string.Join("; ", bannedGenerics) : ""));
+    Check(bannedDictStructWrites.Count == 0, "zero proxy Dictionary<K, CompendiumCollectionViewData> Add/set_Item writes" +
+        (bannedDictStructWrites.Count > 0 ? ": " + string.Join("; ", bannedDictStructWrites) : ""));
 }
 
 Console.WriteLine(failures == 0
@@ -352,9 +397,9 @@ static string ResolveAssemblyScope(MetadataReader r, EntityHandle scope)
         scope = r.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
     return scope.Kind == HandleKind.AssemblyReference ? r.GetString(r.GetAssemblyReference((AssemblyReferenceHandle)scope).Name) : null;
 }
-static string ResolveMemberParent(MetadataReader r, SigNames p, EntityHandle parent, out string scopeAsm, out bool isGenericParent)
+static string ResolveMemberParent(MetadataReader r, SigNames p, EntityHandle parent, out string scopeAsm, out bool isGenericParent, out string fullGenericType)
 {
-    scopeAsm = null; isGenericParent = false;
+    scopeAsm = null; isGenericParent = false; fullGenericType = null;
     if (parent.Kind == HandleKind.TypeReference)
     {
         var tr = r.GetTypeReference((TypeReferenceHandle)parent);
@@ -365,6 +410,7 @@ static string ResolveMemberParent(MetadataReader r, SigNames p, EntityHandle par
     {
         isGenericParent = true;
         string full = p.GetTypeFromSpecification(r, null, (TypeSpecificationHandle)parent, 0);
+        fullGenericType = full;
         string baseName = StripGenericArgs(full);
         foreach (var trh in r.TypeReferences)
             if (p.GetTypeFromReference(r, trh, 0) == baseName)
