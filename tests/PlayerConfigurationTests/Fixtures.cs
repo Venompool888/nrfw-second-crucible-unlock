@@ -87,6 +87,7 @@ namespace CrucibleUnlock
             UnsupportedBuild = null;
             Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false;
             RejectHeal = false; RejectGate = false; RejectRitualView = false; RejectGround = false; RejectPhase2 = false;
+            FourthTrialRuntime.KeepersRouteProbe = null;
             ConfiguredWeaponClass = -1;
         }
         public static void Install(string name) { Calls.Add(name); }
@@ -202,10 +203,24 @@ namespace CrucibleUnlock
     }
     internal static class FourthTrialRuntime
     {
+        public static Func<object, bool> KeepersRouteProbe;
         public static object ResolveReadyPlaylist(object frame) => null;
         public static void Install() { Boundary.Install("fourth-runtime"); }
         public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
+    }
+    internal static class FourthKeepersRuntime
+    {
+        public static void Install() { Boundary.Install("fourth-keepers"); }
+        public static bool PrepareGame(object frame) => false;
+        public static void StopWithoutNativeReads() { Boundary.Install("fourth-keepers-stop"); }
+    }
+    internal static class KeepersBossConfigRepair
+    {
+        public static void InstallSimulationAndHud() { Boundary.Install("keepers-boss-sim"); }
+        public static void InstallStandbyViewHooks() { Boundary.Install("keepers-boss-view"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("keepers-boss-stop"); }
+        public static void StopStandbyViewHooksWithoutUnityReads() { Boundary.Install("keepers-boss-view-stop"); }
     }
     internal static class FloorShufflerHeal
     {
