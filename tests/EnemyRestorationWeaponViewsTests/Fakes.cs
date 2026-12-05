@@ -55,7 +55,8 @@ namespace Il2CppQuantum
     {
         private AssetGuid guid; private string path;public int Writes;
         public AssetGuid Guid {get=>guid;set{guid=value;++Writes;}}
-        public string Path {get=>path;set{path=value;++Writes;}}
+        public int PathReads;
+        public string Path {get{++PathReads;return path;}set{path=value;++Writes;}}
     }
     public class EnemyWeaponData:AssetObject {public static int Created;public EnemyWeaponData(){++Created;}}
     public interface IAssetResolutionContext {AssetObject FindAsset(AssetGuid guid);}

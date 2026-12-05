@@ -266,7 +266,7 @@ if(!rootChecks.Contains("UnityEngine.GameObject.GetComponent") ||
 Console.WriteLine("PASS: enemy prefab roots validate native EntityView and HumanoidEnemyView through non-generic Unity GetComponent.");
 var weaponEnsure = PluginMethod("CrucibleUnlock.EnemyRestorationWeaponViews", "Ensure");
 var weaponSignature = plugin.GetMethodDefinition(weaponEnsure).DecodeSignature(provider,(object)null);
-if (!weaponSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"EnemyWeaponData[]"}) ||
+if (!weaponSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"EnemyWeaponData[]","System.Boolean"}) ||
     !Calls(pump).Contains("CrucibleUnlock.EnemyRestorationWeaponViews.Ensure"))
  throw new Exception("Main-thread pump does not require canonical private weapon wrappers before readiness.");
 var weaponType=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock.EnemyRestorationWeaponViews");
@@ -283,7 +283,7 @@ Console.WriteLine("PASS: private weapon wrappers require canonical simulation da
 // are abstract in IL2CPP global-metadata.dat even though Il2CppInterop strips abstract on proxies).
 var actionEnsure = PluginMethod("CrucibleUnlock.EnemyRestorationActionViews", "Ensure");
 var actionSignature = plugin.GetMethodDefinition(actionEnsure).DecodeSignature(provider,(object)null);
-if (!actionSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"ActionData[]"}) ||
+if (!actionSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"ActionData[]","System.Boolean"}) ||
     !Calls(pump).Contains("CrucibleUnlock.EnemyRestorationActionViews.Ensure"))
  throw new Exception("Main-thread pump does not require canonical repaired action wrappers before readiness.");
 var actionViewType=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock.EnemyRestorationActionViews");

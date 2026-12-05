@@ -6,6 +6,7 @@ internal static class RepairPolicy
     internal const long Action = 3675416429875070644;
     internal const long Armament = 3819488842592029946;
     internal const string CastGuid = "7e06a949-58fc-4ca8-96c1-2d007370f212";
+    internal static bool LogShot(int sequence) => sequence is > 0 and <= 256;
     internal static bool CanMute(long action, long armament, bool local, int record, string? guid, float start, float end) =>
         action == Action && armament == Armament && local && record == 2099 && guid == CastGuid &&
         float.IsFinite(start) && float.IsFinite(end) && Math.Abs(start-.1f) < .0001f && Math.Abs(end-1.0333334f) < .0001f;

@@ -269,11 +269,11 @@ internal static class Program
         Run("T-032 features: nothing that reads the local player or state outside the frame survives safe mode", () =>
         {
             var all = (CoopFeature[])Enum.GetValues(typeof(CoopFeature));
-            Equal(15, all.Length);
+            Equal(18, all.Length);
             foreach (var feature in all)
             {
-                Assert(!CoopSyncPolicy.Allows(feature, true), feature + " must be off in safe mode");
-                Assert(CoopSyncPolicy.Allows(feature, false), feature + " must stay on offline");
+                Assert(!CoopSyncPolicy.Allows(feature, true, offline: false), feature + " must be off online in safe mode");
+                Assert(CoopSyncPolicy.Allows(feature, false, offline: true), feature + " must stay on offline");
             }
         });
         Run("T-032 shop rows: left out only when the session is known to be online, or with coop_sync = on", () =>
@@ -297,14 +297,32 @@ internal static class Program
                         Equal(NecromancyPolicy.ShouldHoldStuckTeleport(following, withinRange, near, long.MaxValue, 0, 0, null),
                               CoopSyncPolicy.HoldsStuck(following, withinRange, near));
         });
-        Run("T-032 pick: cycle needs a counter outside the frame, so it becomes the (minion, time) hash", () =>
+        Run("T-106 rise simulation needs a confirmed offline game regardless of safe mode", () =>
         {
-            Equal(ReactionPick.Random, CoopSyncPolicy.StatelessPick(ReactionPick.Cycle));
-            Equal(ReactionPick.Random, CoopSyncPolicy.StatelessPick(ReactionPick.Random));
-            Equal(ReactionPick.First, CoopSyncPolicy.StatelessPick(ReactionPick.First));
-            // Whatever the cycle counter says, two peers with different counters pick the same index.
-            var pick = CoopSyncPolicy.StatelessPick(ReactionPick.Cycle);
-            Equal(GestureReactions.PickIndex(pick, 3, 77, 123456, 0), GestureReactions.PickIndex(pick, 3, 77, 123456, 5));
+            foreach (bool safe in new[] { false, true })
+                foreach (bool? offline in new bool?[] { false, null, true })
+                    Equal(offline == true, CoopSyncPolicy.Allows(CoopFeature.GroundRiseSim, safe, offline));
+        });
+        Run("T-106 forced gesture reactions never use peer-local cooldowns in safe mode", () =>
+        {
+            foreach (bool? offline in new bool?[] { false, null, true })
+                foreach (bool safe in new[] { false, true })
+                    Equal(!safe, CoopSyncPolicy.Allows(CoopFeature.GestureReaction, safe, offline));
+        });
+        Run("T-118 summon replacement follows the co-op safety decision", () =>
+        {
+            foreach (var (mode, offline, allow) in new (CoopSyncMode, bool?, bool)[]
+            {
+                (CoopSyncMode.Auto, true, true), (CoopSyncMode.Auto, false, false), (CoopSyncMode.Auto, null, false),
+                (CoopSyncMode.On, true, false), (CoopSyncMode.Off, false, true),
+            })
+                Equal(allow, CoopSyncPolicy.Allows(CoopFeature.SummonNpcReplacement, CoopSyncPolicy.Safe(mode, offline), offline));
+        });
+        Run("T-106 config digest distinguishes each rise setting", () =>
+        {
+            ulong Digest(bool enabled, bool pause, float seconds) => CoopSyncPolicy.Digest(CoopSyncPolicy.RiseSettings(enabled, pause, seconds));
+            ulong baseline = Digest(true, true, 1f);
+            Assert(baseline != Digest(false, true, 1f) && baseline != Digest(true, false, 1f) && baseline != Digest(true, true, 1.01f), "rise settings missing from digest");
         });
         Run("T-032 fingerprint: order of iteration does not matter, any changed value does", () =>
         {

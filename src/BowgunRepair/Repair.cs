@@ -33,6 +33,7 @@ public sealed class Repair : MelonMod
     private static ulong _heroRaw;
     private static long _startupAt, _cleanupAt;
     private static int _errors, _sequence;
+    private static (ulong Hero, ulong Item, IntPtr View, bool Loaded, bool TargetPending, bool AnyPending) _startupFields;
     private static string _startupState;
     private static bool _enabled;
 
@@ -87,9 +88,7 @@ public sealed class Repair : MelonMod
             // restore a live timeline merely because audio arming is disabled.
             SweepSaved();
             if (!_enabled) return;
-            var vf = ViewFrame.Active;
-            if (vf == null || vf.IsDisposed || vf.Players.Item2 == null ||
-                !vf.Players.Item2.TryGetBoundHeroEntity(out EntityRef local) || !local.IsValid)
+            if (!TryGetLocalHero(out var local) || !local.IsValid)
             { ClearBinding(); return; }
             if (_hero == null || !_hero.IsBoundToEntity || _heroRaw != local.Raw)
             {
@@ -100,7 +99,7 @@ public sealed class Repair : MelonMod
                 _heroRaw = local.Raw;
                 Log("HERO entity=" + local.Raw);
             }
-            WatchAction();
+            WatchAction(local);
             long now = Environment.TickCount64;
             if (now < _startupAt) return;
             _startupAt = now+250;
@@ -124,10 +123,16 @@ public sealed class Repair : MelonMod
         bool targetPending = _hero.HasPendingInstantiationRequest(guid);
         bool anyPending = _hero.HasAnyPendingInstantiationRequest();
         bool shooting = _hero.CurrentActionLayerActionView?.QuantumAsset?.AssetGuid.Value == RepairPolicy.Action;
-        string state = "hero="+local.Raw+"; item="+item.Raw+"; itemView="+itemView.Pointer+
-            "; loaded="+loaded+"; targetPending="+targetPending+"; anyPending="+anyPending;
-        if (state != _startupState) { _startupState = state; Log("STARTUP_STATE "+state); }
-        if (!Startup.Decide(now,local.Raw,item.Raw,itemView.Pointer.ToInt64(),loaded,targetPending,anyPending,shooting)) return;
+        var fields = (Hero: local.Raw, Item: item.Raw, View: itemView.Pointer, Loaded: loaded, TargetPending: targetPending, AnyPending: anyPending);
+        if (_startupState == null || fields != _startupFields)
+        {
+            _startupFields = fields;
+            _startupState = "hero="+fields.Hero+"; item="+fields.Item+"; itemView="+fields.View+
+                "; loaded="+fields.Loaded+"; targetPending="+fields.TargetPending+"; anyPending="+fields.AnyPending;
+            Log("STARTUP_STATE "+_startupState);
+        }
+        if (!Startup.Decide(now,fields.Hero,fields.Item,fields.View.ToInt64(),loaded,targetPending,anyPending,shooting)) return;
+        string state = _startupState;
         // Native implementation cancels item-specific requests before enumerating
         // the full list. Preserve every dependency; never pass a target-only list.
         var source = _hero.GetTempListOfItemActions(frame,item);
@@ -158,9 +163,7 @@ public sealed class Repair : MelonMod
             if (!_enabled || __1 == null) return;
             if (__0.QuantumAsset?.AssetGuid.Value != RepairPolicy.Action) return;
             var hero = __1.TryCast<HeroView>();
-            var vf = ViewFrame.Active;
-            if (hero == null || !hero.IsBoundToEntity || vf == null || vf.IsDisposed || vf.Players.Item2 == null ||
-                !vf.Players.Item2.TryGetBoundHeroEntity(out EntityRef local) || local.Raw != hero.EntityRef.Raw) return;
+            if (hero == null || !hero.IsBoundToEntity || !TryGetLocalHero(out var local) || local.Raw != hero.EntityRef.Raw) return;
             var frame = hero.PredictedFrame;
             if (frame == null) return;
             var item = EquipmentAPI.GetEquippedOffhand(frame,local);
@@ -206,6 +209,8 @@ public sealed class Repair : MelonMod
                 var empty = EventReference.Empty;
                 if (empty == null || empty.m_shortId != 0 || empty.Guid.ToString() != Guid.Empty.ToString())
                     throw new InvalidOperationException("Empty sound reference must be a non-null invalid event");
+                // Snapshot pre-existing projectiles regardless of owner: only the release callback
+                // can prove ownership, and a pooled/prepared view may not expose it when we arm.
                 var excluded = new List<ulong>();
                 foreach (var projectile in UnityEngine.Object.FindObjectsOfType<ProjectileView>())
                     if (projectile != null && projectile.IsBoundToEntity) excluded.Add(projectile.EntityRef.Raw);
@@ -231,7 +236,7 @@ public sealed class Repair : MelonMod
                 // Establish the same binding here so discovery cannot cancel it.
                 _hero = hero; _heroRaw = local.Raw;
                 _active = shot;
-                Log("ARMED shot="+shot.Sequence+"; hero="+local.Raw+"; item="+item.Raw+"; view="+__0.Pointer+
+                if (RepairPolicy.LogShot(shot.Sequence)) Log("ARMED shot="+shot.Sequence+"; hero="+local.Raw+"; item="+item.Raw+"; view="+__0.Pointer+
                     "; sound="+sound.Pointer+"; start="+begin.TimeOffset+"; endRelative="+end.TimeOffset+"; existingExcluded="+excluded.Count+
                     "; raise="+NativeAudioPolicy.RaiseGuid+"; fire="+NativeAudioPolicy.FireGuid+"; weaponHost="+host.Pointer);
                 return;
@@ -250,18 +255,25 @@ public sealed class Repair : MelonMod
         }
     }
 
-    private static void WatchAction()
+    private static bool TryGetLocalHero(out EntityRef local)
+    {
+        local = default;
+        var vf = ViewFrame.Active;
+        if (vf == null || vf.IsDisposed) return false;
+        var players = vf.Players.Item2;
+        return players != null && players.TryGetBoundHeroEntity(out local);
+    }
+
+    private static void WatchAction(EntityRef local)
     {
         var shot = _active;
         if (shot == null || shot.Fired) return;
-        if (!HasCurrentBinding(shot)) CancelActive("action/equipment ended or rebound");
+        if (!HasCurrentBinding(shot, local)) CancelActive("action/equipment ended or rebound");
     }
 
-    private static bool HasCurrentBinding(Shot shot)
+    private static bool HasCurrentBinding(Shot shot, EntityRef local)
     {
-        var vf = ViewFrame.Active;
-        if (_hero == null || !_hero.IsBoundToEntity || vf == null || vf.IsDisposed || vf.Players.Item2 == null ||
-            !vf.Players.Item2.TryGetBoundHeroEntity(out EntityRef local) || local.Raw != _hero.EntityRef.Raw) return false;
+        if (_hero == null || !_hero.IsBoundToEntity || local.Raw != _hero.EntityRef.Raw) return false;
         var current = _hero.CurrentActionLayerActionView;
         if (current == null || current.m_playback == null) return false;
         var frame = _hero.PredictedFrame;
@@ -300,7 +312,7 @@ public sealed class Repair : MelonMod
         if (shot == null || shot.Fired || _hero == null) return;
         try
         {
-            if (!HasCurrentBinding(shot))
+            if (!TryGetLocalHero(out var local) || !HasCurrentBinding(shot, local))
             { CancelActive("action/equipment changed before native release"); return; }
             if (shot.Sound == null || shot.Sound.Event?.Pointer != shot.Empty.Pointer)
             { CancelActive("cast event ownership changed"); return; }
@@ -320,7 +332,8 @@ public sealed class Repair : MelonMod
             // or current simulated State can miss arrows stopped in this frame.
             if (!shot.Release.Claim(entity,owner,weapon,true)) return;
             shot.Fired = true; // Claim before calling audio; never retry a possible successful post.
-            long observed = Stopwatch.GetTimestamp();
+            bool logShot = RepairPolicy.LogShot(shot.Sequence);
+            long observed = logShot ? Stopwatch.GetTimestamp() : 0;
             var host = shot.Sound.EffectiveSoundHost;
             if (host == null || !host.IsActive || host.Pointer != shot.HostPointer)
                 throw new InvalidOperationException("Released shot sound host unavailable or changed");
@@ -333,12 +346,15 @@ public sealed class Repair : MelonMod
             }
             uint playing = shot.Sound.m_playingId;
             if (playing == 0) throw new InvalidOperationException("Cast event returned an invalid playing ID");
-            long posted = Stopwatch.GetTimestamp();
-            Log("FIRED shot="+shot.Sequence+"; entity="+entity+"; owner="+owner+"; weapon="+weapon+
-                "; event="+NativeAudioPolicy.FireGuid+"; playingId="+playing+"; sound="+shot.Sound.Pointer+
-                "; view="+shot.View.Pointer+"; actionTime="+shot.View.ActionViewTime+"; frame="+UnityEngine.Time.frameCount+
-                "; releaseObservedTick="+observed+"; postedTick="+posted+"; frequency="+Stopwatch.Frequency+
-                "; postCallMs="+(posted-observed)*1000.0/Stopwatch.Frequency+"; source=native release callback; soundHandle="+shot.Sound.m_soundHandle.IsValid);
+            if (logShot)
+            {
+                long posted = Stopwatch.GetTimestamp();
+                Log("FIRED shot="+shot.Sequence+"; entity="+entity+"; owner="+owner+"; weapon="+weapon+
+                    "; event="+NativeAudioPolicy.FireGuid+"; playingId="+playing+"; sound="+shot.Sound.Pointer+
+                    "; view="+shot.View.Pointer+"; actionTime="+shot.View.ActionViewTime+"; frame="+UnityEngine.Time.frameCount+
+                    "; releaseObservedTick="+observed+"; postedTick="+posted+"; frequency="+Stopwatch.Frequency+
+                    "; postCallMs="+(posted-observed)*1000.0/Stopwatch.Frequency+"; source=native release callback; soundHandle="+shot.Sound.m_soundHandle.IsValid);
+            }
             return;
         }
         catch (Exception e) { Error("native release sound",e); }
@@ -371,7 +387,7 @@ public sealed class Repair : MelonMod
         var shot = _active; _active = null;
         if (shot == null) return;
         shot.Release.Cancel();
-        if (!shot.Fired) Log("CANCELLED shot="+shot.Sequence+"; reason="+reason);
+        if (!shot.Fired && RepairPolicy.LogShot(shot.Sequence)) Log("CANCELLED shot="+shot.Sequence+"; reason="+reason);
         // A still-live cancelled view stays muted until return/reuse. Restoring
         // too early could let a later natural timeline start fire an orphan sound.
     }
@@ -406,7 +422,7 @@ public sealed class Repair : MelonMod
             if (!ownerAlive) { field.Forget(); continue; }
             try
             {
-                if (field.Restore()) Log("RESTORE_CONFLICT shot="+sequence+"; foreign field preserved");
+                if (field.Restore() && RepairPolicy.LogShot(sequence)) Log("RESTORE_CONFLICT shot="+sequence+"; foreign field preserved");
             }
             catch (Exception e) { Error("field restore",e); }
         }
@@ -424,7 +440,7 @@ public sealed class Repair : MelonMod
                 {
                     if (_active == shot) CancelActive("view destroyed");
                     Saved.Remove(shot.ViewPointer);
-                    Log("CLEANED shot="+shot.Sequence+"; reason=view destroyed; savedRemaining="+Saved.Count);
+                    if (RepairPolicy.LogShot(shot.Sequence)) Log("CLEANED shot="+shot.Sequence+"; reason=view destroyed; savedRemaining="+Saved.Count);
                     continue;
                 }
                 bool current = shot.HeroView != null && shot.HeroView.IsBoundToEntity &&
@@ -433,7 +449,7 @@ public sealed class Repair : MelonMod
                 bool playing = playback != null && !playback.IsDisposed && playback.IsTimelinePlayingOrPaused();
                 if (!RestorePolicy.CanRestore(false,current,playing)) continue;
                 if (_active == shot) CancelActive("inactive timeline cleanup");
-                if (Restore(shot)) Log("CLEANED shot="+shot.Sequence+"; reason=inactive timeline; savedRemaining="+Saved.Count);
+                if (Restore(shot) && RepairPolicy.LogShot(shot.Sequence)) Log("CLEANED shot="+shot.Sequence+"; reason=inactive timeline; savedRemaining="+Saved.Count);
             }
             catch (Exception e) { Error("saved view cleanup",e); }
         }

@@ -64,6 +64,15 @@ internal static class Program
         Check(EnemyWeaponData.Created==created,"bridge creates zero simulation weapons");
         Check(f.Ensure() && PoolingSystem.Active.Loads==8,"idempotent registration and resource handles");
         f.Weapons=(EnemyWeaponData[])f.Weapons.Clone();Check(f.Ensure(),"array clone same pointers accepted");
+        Check(EnemyRestorationWeaponViews.Ensure(f.Ctx, f.Catalog, f.Weapons, publishedSnapshot: true), "published weapon snapshot cached");
+        int beforeHit = f.Weapons[1].PathReads;
+        Check(EnemyRestorationWeaponViews.Ensure(f.Ctx, f.Catalog, f.Weapons, publishedSnapshot: true) &&
+            f.Weapons[1].PathReads == beforeHit + 1, "published weapon hit validates ownership without rebuilding the canonical table");
+        var changedWeapons = (EnemyWeaponData[])f.Weapons.Clone();
+        changedWeapons[1] = null;
+        Throws(() => EnemyRestorationWeaponViews.Ensure(f.Ctx, f.Catalog, changedWeapons, publishedSnapshot: true), "changed weapon snapshot revalidated");
+        f.Ctx.m_loadedWrappers.Remove(f.Weapons[1].Guid);
+        Throws(() => EnemyRestorationWeaponViews.Ensure(f.Ctx, f.Catalog, f.Weapons, publishedSnapshot: true), "cached weapon still checks live ownership");
         foreach(string failure in new[]{"null","length","missing","extra","guid","path","pointer","duplicatePointer","index","sourceType","sourceGuid","zeroPrefab","unpooled","root","warmRoot","childOnly","loadKey","assetFailure","assetCollision","wrapperCollision","pendingCollision","listGuid","listPath","dictionaryPostAdd","wrapperPostAdd","listPostAdd","globalResolve"})
         {
             f=new Fixture();var p=f.Catalog.Profiles[1];var guid=f.Weapons[1].Guid;var pool=PoolingSystem.Active;
