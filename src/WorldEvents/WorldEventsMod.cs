@@ -78,15 +78,31 @@ namespace WorldEvents
 
         public override void OnUpdate()
         {
-            if (!_active) return;
-            _panel?.PollHotkey();
-            WorldEventsRuntime.PumpMainThread();
+            try
+            {
+                if (!_active) return;
+                WorldEventsRuntime.PumpMainThread();
+                var hotkey = WorldEventsRuntime.Guard(WorldEventsRuntime.Site.Hotkey);
+                if (!hotkey.Disabled)
+                {
+                    try { _panel?.PollHotkey(); hotkey.Success(); }
+                    catch (Exception e) { WorldEventsRuntime.Failed(WorldEventsRuntime.Site.Hotkey, e); }
+                }
+                var save = WorldEventsRuntime.Guard(WorldEventsRuntime.Site.Update);
+                if (!save.Disabled && WorldEventsRuntime.TakePreferenceSave()) { SaveRuntimeConfigToPreferences(); save.Success(); }
+            }
+            catch (Exception e) { WorldEventsRuntime.Failed(WorldEventsRuntime.Site.Update, e); }
         }
 
         public override void OnGUI()
         {
-            if (!_active) return;
-            _panel?.OnGUI();
+            try
+            {
+                var guard = WorldEventsRuntime.Guard(WorldEventsRuntime.Site.Gui);
+                if (!_active || guard.Disabled) return;
+                _panel?.OnGUI(); guard.Success();
+            }
+            catch (Exception e) { WorldEventsRuntime.Failed(WorldEventsRuntime.Site.Gui, e); }
         }
 
         public override void OnDeinitializeMelon()

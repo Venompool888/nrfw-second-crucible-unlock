@@ -147,8 +147,8 @@ Check(unstripHits == 0, $"0 throwing unstripping stub references across {referen
 Check(nativeEmptyHits == 0, "0 compiled-out native empty ret stub references");
 Check(hashApiHits == 0, "0 forbidden local file hash API references");
 
-// 3. Audit all 10 Harmony hooks (target uniqueness, non-stub, callback signature ABI, NoInlining).
-Check(WorldEventsPolicy.Hooks.Length == 10, "10 Harmony hooks declared in WorldEventsPolicy.Hooks");
+// 3. Audit all Harmony hooks (target uniqueness, non-stub, callback signature ABI, NoInlining).
+Check(WorldEventsPolicy.Hooks.Length == 11, "11 Harmony hooks declared in WorldEventsPolicy.Hooks");
 foreach (var h in WorldEventsPolicy.Hooks)
 {
     var matches = methods.Where(m =>
@@ -176,6 +176,8 @@ foreach (var h in WorldEventsPolicy.Hooks)
 
     var cbDef = plugin.GetMethodDefinition(cbHandles[0]);
     var cbSig = cbDef.DecodeSignature(provider, null);
+    var body = pluginPe.GetMethodBody(cbDef.RelativeVirtualAddress);
+    Check(body.ExceptionRegions.Any(region => region.Kind == ExceptionRegionKind.Catch && region.TryOffset == 0), $"entry catch starts at IL_0000: {h.Callback}");
     bool noInlining = (cbDef.ImplAttributes & MethodImplAttributes.NoInlining) != 0;
     Check(noInlining, $"callback has NoInlining: {h.Callback}");
     bool retOk = cbSig.ReturnType == "Void" || (h.IsPrefix && cbSig.ReturnType == "System.Boolean");
@@ -211,6 +213,7 @@ const string Q = "Il2CppQuantum.";
 const string FP = "Il2CppPhoton.Deterministic.FP";
 var expectedLayouts = new[]
 {
+    (Q + "EntityRef", "Raw", "System.UInt64", 0),
     (Q + "GameData", "Flags", Q + "MoonGameFlags", 0x08),
     (Q + "GameData", "TimeOfDayType", Q + "TimeOfDay", 0x14),
     (Q + "GameData", "Weather", Q + "WeatherType", 0x18),
@@ -273,11 +276,17 @@ var requiredApis = new[]
     (Q + "StreamingAPI", "GetNodeContainingEntity", Q + "StreamingGraph.RuntimeStreamingNode", true, new[] { Q + "Frame", Q + "EntityRef", Q + "StreamingNodeKind" }),
     (Q + "AmbienceStateAPI", "ForceEvaluateAmbienceState", "Void", true, new[] { Q + "Frame", Q + "StreamingGraph.RuntimeStreamingNode" }),
     (Q + "AssetRefTimeOfDayPresetData", "Get", Q + "TimeOfDayPresetData", false, new[] { Q + "IAssetResolutionContext" }),
+    ("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase", "get_Pointer", "System.IntPtr", false, Array.Empty<string>()),
+    (Q + "Frame", "get__globals", Q + "_globals_*", false, Array.Empty<string>()),
+    (Q + "RuntimeConfigUserData", "get_RealmDifficultyOverride", Q + "RealmDifficulty", false, Array.Empty<string>()),
     (Q + "Frame", "get_GameComponent", Q + "GameData*", false, Array.Empty<string>()),
     (Q + "Frame", "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
     (Q + "Frame", "get_SimulationConfig", Q + "SimulationConfig", false, Array.Empty<string>()),
     (Q + "Frame", "get_RuntimeConfig", Q + "RuntimeConfig", false, Array.Empty<string>()),
     (Q + "Frame", "get_Signals", Q + "Frame+FrameSignals", false, Array.Empty<string>()),
+    (Q + "QuantumGame", "get_Frames", Q + "QuantumGame+FramesContainer", false, Array.Empty<string>()),
+    (Q + "QuantumGame+FramesContainer", "get_Verified", Q + "Frame", false, Array.Empty<string>()),
     (Q + "Frame", "GetPlayerHero", Q + "EntityRef", false, new[] { Q + "PlayerRef" }),
     (Q + "Frame+FrameSignals", "TimeOfDayTypeChanged", "Void", false, new[] { Q + "TimeOfDay", Q + "TimeOfDay" }),
     (Q + "Frame+FrameSignals", "WeatherTypeChanged", "Void", false, new[] { Q + "WeatherType", Q + "WeatherType" }),
@@ -291,9 +300,12 @@ var requiredApis = new[]
     ("Il2CppMoon.Forsaken.Events.EventCalendarService", "get_ActiveDatabase", "Il2CppMoon.Forsaken.Events.EventCalendarDatabase", true, Array.Empty<string>()),
     ("Il2Cppframeworks.weather.WeatherManager", "UpdateWeatherParameters", "Void", false, Array.Empty<string>()),
 };
+foreach (string field in new[] { "WindStrength", "Fogginess", "Precipitation", "CloudCover", "Thunderness", "Plagued", "Temperature" })
+    Check(methods.Any(m => m.Type.EndsWith(".WeatherSnapshot") && m.Method == "get_" + field && m.Return == "System.Single" && !m.IsUnstripStub && !m.IsNativeEmptyStub), "weather baseline getter: " + field);
 foreach (var (type, name, ret, isStatic, argsArr) in requiredApis)
 {
     var found = methods.Where(m => m.Type == type && m.Method == name && m.Return == ret && m.Static == isStatic && m.Args.SequenceEqual(argsArr)).ToList();
+    if (found.Count == 0) Console.WriteLine("  available: " + string.Join(", ", methods.Where(m => m.Method == name).Select(m => m.Type + " -> " + m.Return).Take(8)));
     Check(found.Count == 1 && !found[0].IsUnstripStub && !found[0].IsNativeEmptyStub, $"API verified live: {type}.{name}({string.Join(", ", argsArr)}) -> {ret}");
 }
 
@@ -311,8 +323,8 @@ Check(focusCalls.Contains("WorldEvents.WorldEventsPanel.GetForegroundWindow") &&
     "WorldEventsPanel uses Win32 GetForegroundWindow + GetWindowThreadProcessId focus gate");
 
 var installCalls = GetCalledMethods(pluginPe, plugin, provider, "WorldEvents.WorldEventsRuntime", "Install");
-Check(installCalls.Count(c => c == "WorldEvents.WorldEventsRuntime.Patch") == 9,
-    "WorldEventsRuntime.Install invokes Patch 9 times (covering all 10 prefix/postfix hooks)");
+Check(installCalls.Count(c => c == "WorldEvents.WorldEventsRuntime.Patch") == 10,
+    "WorldEventsRuntime.Install invokes Patch 10 times (covering all 11 prefix/postfix hooks)");
 
 string asmNameActual = plugin.GetString(plugin.GetAssemblyDefinition().Name);
 Check(asmNameActual == "NRFWWorldEvents", $"assembly name is NRFWWorldEvents (actual={asmNameActual})");
