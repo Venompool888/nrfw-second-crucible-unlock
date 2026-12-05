@@ -1,5 +1,10 @@
 # Version history
 
+## NRFW Echo Combo 0.1.0 — 2026-12-05
+
+- **T-026** ([PR #214](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/214)): Initial public release of standalone offline plugin `NRFWEchoCombo.dll` adding studio-exported (`schemaVersion: 1`) custom AI blink combos for hostile Echo Knight encounters (`npcEchoKnightBoss` / `npcEchoKnightBossPlagueSystem`), with strict `Frame.Game.IsOffline == true` / `MinionExclusion` / per-entity error isolation / queued field-restoration guards and `teleportSourceView` / `teleportTargetView` Addressables blink VFX.
+- **T-026**: Play-tested on `0.1.0-combo.20261205-2` (`UserData/NRFWEchoCombo.log`, offline Echo Knight combat 23:29–23:41): 4 triggers (3 complete `START -> BLINK_OUT (aiPaused=True ai=pawn.controller=9223372127049091286) -> BLINK_IN (hasTarget=True navSnapped=True) -> FOLLOWUP (executingNow=True) -> END reason=done` cycles with `blink-vfx` OUT/IN and AI recovery + 1 clean `opener interrupted`), 0 errors.
+
 ## Crucible Unlock 0.12.1 — 2026-12-05
 
 - **T-063** ([PR #171](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/171)): Deduplicate cloned `ActionView` instances by `AssetGuid` in `EnemyRestorationKeeperWeaponViews.TryEquip` (preferring `thrust`, removing duplicates like `scissorAttack`) before native pool instantiation without touching shared prefabs.
