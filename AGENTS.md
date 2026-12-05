@@ -39,7 +39,7 @@
    ```powershell
    gh issue list --repo Venompool888/nrfw-second-crucible-unlock --state all --limit 1000 --json title --jq '.[].title' | Select-String 'T-\d{3}' -AllMatches | ForEach-Object { $_.Matches.Value } | Sort-Object | Select-Object -Last 1
    ```
-2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/` 和流程文档）。加标签 `line:public` / `line:excavation` / `line:tooling` 和 `待审批`，登记所属主干的 `BOARD.md`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。
+2. **建单**：issue 加工单文件 `docs/tickets/T-xxx.md`，必须写「线」：public / excavation / tooling（tooling = 只改 `main` 上的 `tools/` 和流程文档）。加归属线标签和唯一阶段标签 `待审批`。public、tooling 工单放 `main`，excavation 工单放 `excavation`，移植工单放目标线。`BOARD.md` 是 GitHub 实时筛选入口，不逐单手改。
 3. **审批**：维护者，或维护者授权的协调会话批准，依据写进工单进度记录。批准前不动工（开发中新发现的 bug 除外）。
 4. **开 worktree**（在主检出里执行）：
    ```powershell
@@ -55,7 +55,7 @@
 5. **开发**：提交小而完整，信息以工单号开头 `T-xxx: …`。测试版版本号 `<本线版本>-tNNN.r`，不占纯 `X.Y.Z`。只同步本线主干。
 6. **测试**：第 1 层每次改动都跑（构建 + 纯逻辑测试 + PE 元数据审计）；第 2 层合入前跑（见上表）。第 3 层是维护者试玩加日志。
 7. **审查与 PR**：至少一次独立审查；隐私扫描；`git push -u origin <分支>`；`gh pr create --base <本线主干>`，正文写 `Refs #n`（不写 `Closes`）、测试结果、风险、试玩验收点。工单改「待合入」。
-8. **合入**：满足下方清单后 `gh pr merge <n> --merge`。随后在本线主干定纯 `X.Y.Z`、写本线 CHANGELOG，工单与看板改「已合入·待试玩验证」，issue 加 `待试玩验证`。再拉取最新主干：public / tooling 在主检出里 `git pull --ff-only`；excavation 在 `excavation` 的 worktree 里 `git pull --ff-only`。
+8. **合入**：满足下方清单后 `gh pr merge <n> --merge`。随后在本线主干定纯 `X.Y.Z`、写本线 CHANGELOG，工单补合入记录，issue 阶段改为 `待试玩验证`。再拉取最新主干：public / tooling 在主检出里 `git pull --ff-only`；excavation 在 `excavation` 的 worktree 里 `git pull --ff-only`。需要本机缓存时从主检出运行 `./tools/sync-ticket-snapshot.ps1`（默认只写本机缓存），不手改看板行。
 9. **试玩核对**：见下方「试玩后核对」。通过就关单，没通过写进度记录。
 
 ## 安装与状态（在主检出里用 PowerShell 7 执行）
@@ -82,10 +82,12 @@
 - 第 1 层和第 2 层通过。
 - 至少一次独立审查（另一个模型，或多角度审查加反驳复核），没有未处理的高、中严重度问题。
 - PR 写了 `Refs #n`、测试结果、风险、试玩验收点；隐私扫描通过。
-- 合入后立即定版本、写 CHANGELOG、更新工单和看板、issue 加 `待试玩验证`，再拉取最新主干（public / tooling 在主检出，excavation 在 `excavation` 的 worktree，都用 `git pull --ff-only`）。
+- 合入后立即定版本、写 CHANGELOG、更新工单和 issue 阶段标签 `待试玩验证`，再拉取最新主干（public / tooling 在主检出，excavation 在 `excavation` 的 worktree，都用 `git pull --ff-only`）。
 - **不合入**：会动源存档、会自动启动游戏、违反只读铁律的改动；维护者明确「暂缓」的工单。
 
 ## 试玩后核对
+
+联网时先从主检出运行 `./tools/sync-ticket-snapshot.ps1` 更新本机两线缓存，再按下面原流程扫描；离线时直接扫描，并用 `playtest-ticket-check.ps1 -Offline` 核对，查看输出的 as-of（`updatedUtc`）判断时效。无网不阻断扫描，不另建定时任务。
 
 ```powershell
 ./tools/nrfw-playtest-scan.ps1                # 只读：找出游戏已退出、尚未分析的试玩会话
@@ -98,7 +100,7 @@
 
 1. 先从这次日志的横幅确认实际加载的线、版本和提交，不看游戏目录里现在装的文件。
 2. 用 `playtest-ticket-check.ps1` 找出这次包含的待验证工单，逐条按工单「试玩验收」判据核对，同时看相关异常。
-3. 全部通过：issue 标签改 `已验证` 并关单，工单和看板同步更新。部分覆盖或有问题：不关单，在进度记录写清确认了哪些、还差哪些，必要时开 bug 单。
+3. 全部通过：issue 阶段标签改 `已验证` 并关单，工单补核对记录；实时看板随 GitHub 更新。部分覆盖或有问题：不关单，在进度记录写清确认了哪些、还差哪些，必要时开 bug 单。
 4. 只启动到菜单、没进游戏的会话只记录，不验证工单。
 5. 分析完用 `nrfw-status.ps1 -MarkPlaytested` 释放槽，再 `-Ack` 这条会话。
 6. 不自行回退已合入的主干，启动即崩溃这类明确回归除外（回退也要记录）。需要维护者决定的事写进报告并在通知里点明。
@@ -125,7 +127,7 @@
 | 文档 | 内容 |
 |---|---|
 | [docs/DEVELOPMENT-PROCESS.md](docs/DEVELOPMENT-PROCESS.md) | 完整流程：两线规则、工单、分支与版本、测试分层、安装测试、合入、试玩核对、发布 |
-| [docs/tickets/README.md](docs/tickets/README.md)、[BOARD.md](docs/tickets/BOARD.md) | 工单写法与本线看板 |
+| [docs/tickets/README.md](docs/tickets/README.md)、[BOARD.md](docs/tickets/BOARD.md) | 工单写法与本线 GitHub 实时筛选入口 |
 | [BUILD.md](BUILD.md) | 构建、本机线路配置、挖掘副本、安装与回滚 |
 | `docs/EXCAVATION-BRANCH.md`（仅 `excavation` 主干） | 挖掘线模块、热键、存档安全、本地验证命令 |
 | [CHANGELOG.md](CHANGELOG.md) | 本线版本记录 |

@@ -33,6 +33,26 @@ namespace WorldExtrasTests
             TestAdvanceLevelAndExp();
             TestMinimumLevelSyncForExistingSaves();
             TestCompendiumActivationGuard();
+            Check(WorldExtrasPolicy.ShouldCopyRuneView(true, false), "Missing UtilityRune view gets a Rune template");
+            Check(!WorldExtrasPolicy.ShouldCopyRuneView(true, true), "Existing UtilityRune view is never replaced");
+            Check(!WorldExtrasPolicy.ShouldCopyRuneView(false, false), "Missing Rune template does not create an empty view");
+            Check(WorldExtrasPolicy.CanWrite(true, true), "Verified offline is eligible");
+            Check(!WorldExtrasPolicy.CanWrite(true, null), "Unknown game never authorizes a write");
+            Check(!WorldExtrasPolicy.CanWrite(true, false), "Online never authorizes a write");
+            Check(!WorldExtrasPolicy.CanWrite(false, true), "Predicted offline frame cannot write");
+            Check(WorldExtrasPolicy.ShouldInspectItems(3, true), "Inspect Items even if already active");
+            Check(!WorldExtrasPolicy.ShouldInspectItems(2, true) && !WorldExtrasPolicy.ShouldInspectItems(3, false), "No foreign view or absent controller");
+            var budget = new FailureBudget();
+            var lines = new List<string>();
+            var error = new InvalidOperationException("injected");
+            for (int i = 0; i < 7; i++) budget.Fail(lines.Add, "test", error);
+            budget.Success();
+            budget.Fail(lines.Add, "test", error);
+            Check(!budget.Disabled && lines.Count == 1, "Success breaks streak without resetting diagnostic quota");
+            for (int i = 0; i < 1800; i++) budget.Fail(lines.Add, "test", error);
+            Check(budget.Disabled && lines.Count == 2 && lines[1].Contains("DISABLED failures=15 suppressed=14"), "Only consecutive faults trip, with exact summary");
+            budget.Success();
+            Check(budget.Disabled && !new FailureBudget().Disabled, "Disabled site latches until session replacement");
             TestHookContractsAndVersion();
 
             Console.WriteLine($"WorldExtrasTests: {_passed} passed, {_failed} failed.");
@@ -314,9 +334,9 @@ namespace WorldExtrasTests
 
         private static void TestHookContractsAndVersion()
         {
-            Check(WorldExtrasPolicy.Version == "0.1.0-t045.1", "Ticket branch version format is 0.1.0-t045.1");
+            Check(WorldExtrasPolicy.Version == "0.1.0", "Release version is 0.1.0");
             Check(WorldExtrasPolicy.ExpectedSteamBuildId == "22928553", "Targets public build 22928553");
-            Check(WorldExtrasPolicy.Hooks.Length == 6, "Exactly 6 declared Harmony hook contracts");
+            Check(WorldExtrasPolicy.Hooks.Length == 8, "Exactly 8 declared Harmony hook contracts");
             var unique = new HashSet<string>(
                 WorldExtrasPolicy.Hooks.Select(h => $"{h.Type}.{h.Method}({string.Join(",", h.Args)})"));
             Check(unique.Count == WorldExtrasPolicy.Hooks.Length, "All declared hooks have unique signatures");
