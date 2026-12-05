@@ -118,13 +118,23 @@ namespace NRFWExotics
                     new[] { typeof(Frame) }, nameof(BeforeContentInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(InitializeContentSystem), "OnInit",
                     new[] { typeof(Frame) }, nameof(AfterContentInit), typeof(void));
+                PatchPostfix(_simHarmony, typeof(ArmamentSystem), "OnInit",
+                    new[] { typeof(Frame) }, nameof(AfterArmamentSystemInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroPlagueWhipView), "OnUpdate",
+                    new[] { typeof(float) }, nameof(BeforeHeroPlagueWhipOnUpdate), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.ActionView), "RegisterToParentOwner",
+                    Type.EmptyTypes, nameof(BeforeJawGutterReflect), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.ActionView), "OnInstantiatedFromPool",
+                    Type.EmptyTypes, nameof(BeforeJawGutterReflect), typeof(void));
+                PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.QuantumLocalInputSource), "UpdateRInputQuantumInput",
+                    new[] { typeof(Frame) }, nameof(AfterLocalInput), typeof(void));
 
                 Releases.Bind("Exotics", PumpExoticsViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in PipeViews.Values) if (v.Pipe.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (3 targets / 4 patches)");
+                Write("sim hooks installed (8 targets / 9 patches)");
             }
             catch (Exception e)
             {

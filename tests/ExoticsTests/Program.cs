@@ -45,6 +45,9 @@ internal static class Program
         TestVendorBucketingAndToggles();
         TestOrbCompatibilityAndTextOverrides();
         TestFixedPointBounds();
+        TestHealAuraRuneCollisionGuard();
+        TestJawGutterAndPlagueWhipRound2();
+        TestActionReferenceRepair();
 
         Console.WriteLine(_failed == 0
             ? $"ALL PASS (ExoticsTests: {_passed}/{_passed})"
@@ -52,17 +55,35 @@ internal static class Program
         return _failed == 0 ? 0 : 1;
     }
 
+    private static void TestActionReferenceRepair()
+    {
+        const long tentacle = 3335164190140140999, spear = 3555732802435110832, dart = 4089414164339768698;
+        var missing = new HashSet<long> { tentacle, spear };
+        bool Exists(long guid) => !missing.Contains(guid);
+        const long other = 3970910828868079020;
+        Check(ExoticsPolicy.IceDartProjectileGuid == dart, "spear donor matches the shipped iceDart event");
+        long[] mixed = { dart, tentacle, dart, spear, other };
+        Check(mixed.Where(id => ExoticsPolicy.ResolveTarget(id, Exists) != 0).SequenceEqual(new[] { dart, dart, other }),
+            "remove only missing spawn targets; preserve survivors and order");
+        Check(ExoticsPolicy.ResolveTarget(spear, Exists, dart) == dart, "replace missing spear target with existing dart");
+        Check(ExoticsPolicy.ResolveTarget(spear, Exists, tentacle) == 0, "reject a dangling replacement");
+        Check(ExoticsPolicy.ResolveTarget(dart, Exists, tentacle) == dart, "do not overwrite an existing target");
+        missing.Remove(tentacle);
+        Check(ExoticsPolicy.ResolveTarget(tentacle, Exists) == tentacle, "restored target is not blacklisted by name or GUID");
+        Check(ExoticsPolicy.ResolveTarget(0, Exists) == 0, "unset spawn target is not an asset");
+    }
+
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.0", "version == 0.1.0");
+        Check(ExoticsPolicy.Version == "0.1.0-t082.4", "version == 0.1.0-t082.4");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 5, "5 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 10, "10 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
@@ -166,15 +187,23 @@ internal static class Program
             ("frostOrbSkillAirSpear", ExoticsPolicy.FrostOrbSkillAirSpearGuid),
             ("plagueWhip", ExoticsPolicy.PlagueWhipItemGuid),
             ("curvedSwords.actions", ExoticsPolicy.CurvedSwordsActionsGuid),
+            ("wakizashis.actions", ExoticsPolicy.WakizashisActionsGuid),
             ("bloodRustedSword", ExoticsPolicy.BloodRustedSwordItemGuid),
             ("bloodRustedSword.armament", ExoticsPolicy.BloodRustedSwordArmamentGuid),
+            ("plagueSweep", ExoticsPolicy.PlagueSweepActionGuid),
             ("plagueWhirl", ExoticsPolicy.PlagueWhirlActionGuid),
+            ("plagueStrike", ExoticsPolicy.PlagueStrikeActionGuid),
             ("plagueThrow", ExoticsPolicy.PlagueThrowActionGuid),
             ("plagueRetch", ExoticsPolicy.PlagueRetchActionGuid),
+            ("recoilStrike", ExoticsPolicy.RecoilStrikeActionGuid),
+            ("clawCollider", ExoticsPolicy.ClawColliderDataGuid),
+            ("lightShieldBlockData", ExoticsPolicy.LightShieldBlockDataGuid),
             ("iceDart.rune", ExoticsPolicy.IceDartRuneGuid),
             ("iceDart.action", ExoticsPolicy.IceDartActionGuid),
+            ("iceDart.projectile", ExoticsPolicy.IceDartProjectileGuid),
             ("icebolt.rune", ExoticsPolicy.IceboltRuneGuid),
             ("smallShieldParry", ExoticsPolicy.SmallShieldParryActionGuid),
+            ("oneHandSharedParry", ExoticsPolicy.OneHandSharedParryActionGuid),
             ("tomeOfHealing", ExoticsPolicy.TomeOfHealingItemGuid),
             ("tomeOfHealing.actions", ExoticsPolicy.TomeOfHealingActionsGuid),
             ("tomeOfHealing.armament", ExoticsPolicy.TomeOfHealingArmamentGuid),
@@ -183,6 +212,7 @@ internal static class Program
             ("channel", ExoticsPolicy.ChannelActionGuid),
             ("focusHalo", ExoticsPolicy.FocusHaloActionGuid),
             ("healAura", ExoticsPolicy.HealAuraActionGuid),
+            ("healAura.rune", ExoticsPolicy.HealAuraRuneGuid),
             ("heatEnchantment", ExoticsPolicy.HeatEnchantmentActionGuid),
             ("damageSurge", ExoticsPolicy.DamageSurgeActionGuid),
             ("blink", ExoticsPolicy.BlinkActionGuid),
@@ -192,6 +222,8 @@ internal static class Program
             ("placeTrap.action", ExoticsPolicy.PlaceTrapDonorActionGuid),
             ("placeTrap.qanim", ExoticsPolicy.PlaceTrapQanimGuid),
         };
+        foreach (var g in ExoticsPolicy.HealAuraPlaceholderRuneGuids)
+            allShippedQdbGuids.Add(("healAura.placeholder." + g, g));
         foreach (var s in ExoticsPolicy.PrototypeSpells)
         {
             allShippedQdbGuids.Add((s.Key + ".rune", s.RuneItemGuid));
@@ -230,27 +262,32 @@ internal static class Program
 
         var (w1, w2) = ExoticsPolicy.ParseUnityPrefabGuid(ExoticsPolicy.PlagueWhipPrefabHex);
         Check(w1 == ExoticsPolicy.PlagueWhipPrefabData1 && w2 == ExoticsPolicy.PlagueWhipPrefabData2,
-            "SerializableGuid matches hex32 for heroPlagueWhipView.prefab");
+            "SerializableGuid matches hex32 for whipAView.prefab");
 
         // Negative tests for ParseUnityPrefabGuid
         CheckThrows<ArgumentException>(() => ExoticsPolicy.ParseUnityPrefabGuid(""), "empty prefab GUID rejected");
         CheckThrows<ArgumentException>(() => ExoticsPolicy.ParseUnityPrefabGuid("abcd"), "short prefab GUID rejected");
         CheckThrows<FormatException>(() => ExoticsPolicy.ParseUnityPrefabGuid("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), "non-hex prefab GUID rejected");
 
-        // Verify 4 constructed Pipes use 4 distinct real prefabs and include smoke + parry + bilingual names
+        // Verify 4 constructed Pipes use 4 distinct real prefabs + 4 distinct icon resource names and include smoke + parry + bilingual names
         var usedPrefabs = new HashSet<string>(StringComparer.Ordinal);
+        var usedIcons = new HashSet<string>(StringComparer.Ordinal);
         foreach (var pipe in ExoticsPolicy.CustomPipes)
         {
             Check(prefabMap.TryGetValue(pipe.PrefabKey, out var pf) && pf.GuidHex == pipe.PrefabGuidHex &&
                   pf.Data1 == pipe.PrefabGuidData1 && pf.Data2 == pipe.PrefabGuidData2,
                 $"pipe {pipe.Key} binds cataloged prefab {pipe.PrefabKey}");
             Check(usedPrefabs.Add(pipe.PrefabKey), $"pipe {pipe.Key} uses unique 3D prefab");
+            Check(!string.IsNullOrWhiteSpace(pipe.IconResourceName) && usedIcons.Add(pipe.IconResourceName),
+                $"pipe {pipe.Key} binds unique embedded PNG icon");
             Check(pipe.SpecialActionGuids.Length >= 2, $"pipe {pipe.Key} has >= 2 specials");
             Check(pipe.SpecialActionGuids.Contains(ExoticsPolicy.PipeSmokeActionGuid), $"pipe {pipe.Key} includes native smoke action");
             Check(pipe.ParryActionGuid == ExoticsPolicy.SmallShieldParryActionGuid, $"pipe {pipe.Key} binds parry action");
             Check(!string.IsNullOrWhiteSpace(pipe.NameZh) && !string.IsNullOrWhiteSpace(pipe.NameEn), $"pipe {pipe.Key} bilingual names");
             Check(!string.IsNullOrWhiteSpace(pipe.DescZh) && !string.IsNullOrWhiteSpace(pipe.DescEn), $"pipe {pipe.Key} bilingual descriptions");
         }
+        Check(!string.IsNullOrWhiteSpace(ExoticsPolicy.PlagueWhipIconResourceName) &&
+              usedIcons.Add(ExoticsPolicy.PlagueWhipIconResourceName), "plagueWhip icon resource unique");
     }
 
     private static void TestPrototypeSpellSpecsAndNegatives()
@@ -340,8 +377,9 @@ internal static class Program
               pEn == "Stolen Wisdom Pipe", "pipe En name resolves");
         Check(ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.PrototypeSpells[0].RuneItemGuid, zhCfg, out string sZh, out _, out bool sAlways) &&
               sZh == "烈焰延迟爆裂" && sAlways, "prototype spell Zh name resolves with AlwaysOverride=true");
-        Check(ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.JawGutterItemGuid, zhCfg, out string jZh, out _, out bool jAlways) &&
-              jZh == "下颌钩" && !jAlways, "shipped jawGutter fallback text has AlwaysOverride=false");
+        Check(ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.JawGutterItemGuid, zhCfg, out string jZh, out string jDescZh, out bool jAlways) &&
+              jZh == "下颌钩" && jAlways && jDescZh.Contains("LB", StringComparison.Ordinal),
+            "jawGutter Zh text explains LB tap/hold controls with AlwaysOverride=true");
         Check(!ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.PrototypeSpells[0].RuneItemGuid, zhCfg with { EnablePrototypeSpells = false }, out _, out _, out _),
             "disabled prototype spells module suppresses text override");
         Check(!ExoticsPolicy.TryGetTextOverride(123456789L, zhCfg, out _, out _, out _), "unknown GUID returns false");
@@ -364,5 +402,59 @@ internal static class Program
         Check(ExoticsPolicy.ShouldCopyDonorList(0, 2), "copies donor list when target is empty and donor is non-empty");
         Check(!ExoticsPolicy.ShouldCopyDonorList(1, 2), "preserves non-empty target Segments/Actors");
         Check(!ExoticsPolicy.ShouldCopyDonorList(0, 0), "skips empty donor list");
+    }
+
+    private static void TestHealAuraRuneCollisionGuard()
+    {
+        Check(ExoticsPolicy.HealAuraPlaceholderRuneGuids.Length == 4, "4 known colliding HealAura placeholder runes registered");
+        Check(!ExoticsPolicy.HealAuraPlaceholderRuneGuids.Contains(ExoticsPolicy.HealAuraRuneGuid),
+            "released healAura rune excluded from placeholder strip list");
+
+        foreach (long g in ExoticsPolicy.HealAuraPlaceholderRuneGuids)
+        {
+            Check(ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(g, new[] { ExoticsPolicy.HealAuraActionGuid }),
+                $"strips HealAura action from placeholder rune {g}");
+            Check(!ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(g, new[] { ExoticsPolicy.PipeSmokeActionGuid }),
+                $"does not strip unrelated action on placeholder rune {g}");
+            Check(!ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(g, Array.Empty<long>()),
+                $"skips already empty placeholder rune {g}");
+        }
+
+        Check(!ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(ExoticsPolicy.HealAuraRuneGuid,
+            new[] { ExoticsPolicy.HealAuraActionGuid }), "preserves HealAura action on released healAura rune");
+    }
+
+    private static void TestJawGutterAndPlagueWhipRound2()
+    {
+        Check(ExoticsPolicy.DamageSchoolPhysical == 9, "DamageSchoolPhysical == 9");
+        Check(ExoticsPolicy.DamageVisualSlashLight == 2, "DamageVisualSlashLight == 2");
+        Check(ExoticsPolicy.CoiledDawnArmamentGuid == 1839859190086992184L, "CoiledDawnArmamentGuid matches wakizashis QDB");
+        Check(ExoticsPolicy.KatarAttackA1ActionGuid == 2784590112023155752L, "KatarAttackA1ActionGuid matches QDB");
+        Check(ExoticsPolicy.KatarAttackD1ActionGuid == 3394767443495230959L, "KatarAttackD1ActionGuid matches QDB");
+        Check(ExoticsPolicy.InputModifierOffhandAttack1 == 2048, "InputModifierOffhandAttack1 == 2048");
+
+        Check(ExoticsPolicy.IsJawGutterViewObjectName("jawGutterView(Clone)"), "detects jawGutterView(Clone)");
+        Check(ExoticsPolicy.IsJawGutterViewObjectName("jawGutterView"), "detects jawGutterView");
+        Check(!ExoticsPolicy.IsJawGutterViewObjectName("whipAView(Clone)"), "ignores whipAView");
+        Check(!ExoticsPolicy.IsJawGutterViewObjectName(null), "ignores null view name");
+
+        Check(ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: 90, otherActionPressed: false),
+            "triggers tap-LB on quick release with jawGutter equipped");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: true, elapsedHoldMs: 90, otherActionPressed: false),
+            "does not trigger while LB is still held");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: ExoticsPolicy.JawGutterTapMaxHoldMs + 1, otherActionPressed: false),
+            "does not trigger after long hold-LB block");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: 90, otherActionPressed: true),
+            "does not trigger if face/modifier action was pressed during LB hold");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.JawGutterArmamentGuid, gameplay: false, lbDown: false, elapsedHoldMs: 90, otherActionPressed: false),
+            "does not trigger outside gameplay");
+        Check(!ExoticsPolicy.ShouldTriggerJawGutterTap(ExoticsPolicy.BloodRustedSwordArmamentGuid, gameplay: true, lbDown: false, elapsedHoldMs: 90, otherActionPressed: false),
+            "does not trigger for unrelated armaments");
+
+        int routed = ExoticsPolicy.JawGutterTapModifiers(0x20000 | 0x04);
+        Check((routed & ExoticsPolicy.InputModifierOffhandAttack1) == ExoticsPolicy.InputModifierOffhandAttack1,
+            "JawGutterTapModifiers sets OffhandAttack1 bit");
+        Check((routed & (0x20000 | 0x04)) == 0,
+            "JawGutterTapModifiers clears conflicting modifier flags");
     }
 }
