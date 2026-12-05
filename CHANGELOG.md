@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Spectre 0.1.1 — 2026-12-05
+
+- **T-137** ([PR #253](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/253)): Port `T-134` spectre cast polish to the public line: switch active `spectreAction` to `specialBuff` animation with `1.05s` `ActivationDelay`, play `Combat` bank Wwise audio cues (`3929189440u`, `4212704829u`, `1918038552u`) with cleanup cancellation, and drive a `0.38s` smooth ease-out fade-in with online-safe `m_fadeSpeed` restoration.
+
 ## Crucible Unlock 0.12.0 — 2026-12-05
 
 - T-089: Adds the Keepers council three-Boss fight (`BossBattleType = 110`, 2 sword-shield + 1 greatsword) as Floor 1 of the Fourth Crucible in **offline worlds** (`Keepers council boss room -> Broken Vow -> native reward`, PR #149), while keeping online worlds on the classic single-floor `Broken Vow -> reward` route (`route=classic`). Introduces the general `BossRoomEncounterPolicy` / `BossRoomEncounterRuntime` replacement layer on `infiniteDungeonBossC` (`BossEnemySpawnerOverride.OnUpdateEntityInstance` + `NpcSpawnerData` fallback with two-stage sloped-floor ground snap, `AfterAllAssociatedEnemiesDied` `KEEP_BATTLE_ALIVE`, and same-room reuse into Floor 2 Broken Vow).
