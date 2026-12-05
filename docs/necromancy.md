@@ -47,6 +47,7 @@ Launch once, quit, then edit the existing `[NRFWNecromancy]` section in `UserDat
 | `granted_boss_runes` | `""` | Comma-separated `character:@codex-chest`, `character:@codex` or `character:@tome` entries | Records Codex and Boss tome grants; remove an entry to retry. Old loose-rune entries are ignored. | No |
 | `minion_lifetime_seconds` | `600` | Integer, ≥0 seconds | Sets when minions expire; `0` means no time limit. | No |
 | `minion_team` | `"players_noff"` | `players_noff` / `native` | Moves minions on the player team to its no-friendly-fire counterpart, or leaves their team unchanged. | Yes |
+| `minion_spawned_allies` | `true` | `true` / `false` | Entities a raised minion's own attacks spawn (Broken Vow's shield) join the minion's team. Missing nav data on them is repaired either way, and one with no nav source is removed instead of crashing the game. | Yes |
 | `minion_teleport_distance_multiplier` | `3` | Positive number, capped at 50; ≤0 keeps stock | Multiplies the stock 20 m pull-back distance; the default gives 60 m. | Yes |
 | `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / positive NPC asset GUID | Changes the Raise Minion summon, not Revive or Boss runes. | No (since 0.27.2) |
 | `minion_max_active` | `1` | Integer `0`–`5` | Limits active Raise Minion summons only when the summon is replaced; `0` keeps the stock limit of 5. | No (since 0.27.2) |

@@ -173,7 +173,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 37, "37 hooks including T-031 view disable and T-064 duplicate ActionView guard");
+Check(NecromancyPolicy.Hooks.Length == 38, "38 hooks including T-031 view disable, T-064 duplicate ActionView guard and T-139 spawned-minion repair");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
