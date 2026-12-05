@@ -104,8 +104,8 @@ namespace PvpArena
             {
                 InstallHooks(_harmony);
                 _enabled = true;
-                Write("installed " + PvpArenaPolicy.Hooks.Length + " hooks; press Ctrl+F10 to toggle overlay");
-                LoggerInstance.Msg("[NRFWPvpArena] v" + PvpArenaPolicy.Version + " ready (" + branch + "@" + commit + "). Press Ctrl+F10 for panel.");
+                Write("installed " + PvpArenaPolicy.Hooks.Length + " hooks");
+                LoggerInstance.Msg("[NRFWPvpArena] v" + PvpArenaPolicy.Version + " ready (" + branch + "@" + commit + ").");
             }
             catch (Exception ex)
             {
@@ -121,7 +121,6 @@ namespace PvpArena
 
         public override void OnDeinitializeMelon()
         {
-            _overlayVisible = false;
             ResetFfaStateOnShutdown();
             if (_harmony != null)
             {
@@ -137,15 +136,7 @@ namespace PvpArena
         {
             if (!_enabled) return;
             CaptureLocalHero();
-            if (!ExcavationHubBridge.HubControlled)
-                PollOverlayHotkey();
             FlushLogs();
-        }
-
-        public override void OnGUI()
-        {
-            if (!_enabled || ExcavationHubBridge.HubControlled) return;
-            DrawOverlay();
         }
 
         private static void InitPreferences()
