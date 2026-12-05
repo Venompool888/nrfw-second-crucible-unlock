@@ -17,7 +17,7 @@
 | 工单 | 模块简介 | 插件 DLL | 版本号 | 入口 / 配置 | 对应单测 / PE 审计 |
 |---|---|---|---|---|---|
 | [T-045](tickets/T-045.md) | 世界系统补完（低语台多级升级 + 隐藏物品图鉴） | `NRFWWorldExtras.dll` | `0.1.0` | 配置文件 | `WorldExtrasTests` / `WorldExtrasHookAudit` |
-| [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.2` | 符文商人与战斗触发 | `StealthTests` / `StealthHookAudit` |
+| [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.3` | 符文商人与战斗触发 | `StealthTests` / `StealthHookAudit` |
 | [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展 | `NRFWArsenal.dll` | `0.1.2` | 城镇商人商店 | `ArsenalTests` / `ArsenalHookAudit` |
 | [T-049](tickets/T-049.md) | 三大未实装武器大类复原（双节棍 / 双手重弩 / 太刀） | `NRFWWeapons.dll` | `0.1.1` | 城镇商人商店 | `WeaponsTests` / `WeaponsHookAudit` |
 | [T-050](tickets/T-050.md) | 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 第五试炼 BossHorde） | `CrucibleUnlock.dll`（扩展核心插件） | `0.11.0-t050.1` | 试炼祭坛 | `CrucibleExpansionTests` / `CrucibleExpansionHookAudit` |
