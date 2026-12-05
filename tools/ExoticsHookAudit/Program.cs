@@ -125,7 +125,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 5, "5 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 6, "6 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -172,6 +172,8 @@ var expectedLayouts = new[]
 {
     (AssetGuidType, "Value", "System.Int64", 0x0),
     (Entity, "Raw", "System.UInt64", 0x0),
+    (Q + "AssetRefEntityData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefProjectileData", "Id", AssetGuidType, 0x0),
     (FP, "RawValue", "System.Int64", 0x0),
     (Q + "ItemType", "WeaponType", Q + "WeaponType", 0x1C),
     ("Il2CppMoon.SerializableGuid", "m_data1", "System.UInt64", 0x0),
@@ -196,8 +198,23 @@ foreach (var (t, f, ft, off) in expectedLayouts)
         $"layout {t}.{f} ({ft}) @ 0x{off:X}");
 
 // 4. Audit critical runtime IL2CPP API calls used by NRFWExotics
+const string Spawns = Collections + "List`1<" + Q + "ActionSpawnEntityEvent>";
+const string Shots = Collections + "List`1<" + Q + "ActionProjectileEvent>";
 var expectedCalls = new[]
 {
+    (Collections + "List`1", ".ctor", "Void", false, Array.Empty<string>()),
+    (Collections + "List`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    (Collections + "List`1", "get_Item", "!0", false, new[] { "System.Int32" }),
+    (Collections + "List`1", "Add", "Void", false, new[] { "!0" }),
+    (Q + "ActionData", "get_TimelineData", Q + "TimelineActionData", false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "get_SpawnEntityEvents", Spawns, false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "set_SpawnEntityEvents", "Void", false, new[] { Spawns }),
+    (Q + "ActionSpawnEntityEvent", "get_entityToSpawn", Q + "AssetRefEntityData", false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "get_ProjectileEvents", Shots, false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "set_ProjectileEvents", "Void", false, new[] { Shots }),
+    (Q + "ActionProjectileEvent", "get_OverrideProjectile", Q + "AssetRefProjectileData", false, Array.Empty<string>()),
+    (Q + "RangedAttackData", "get_ProjectileData", Q + "AssetRefProjectileData", false, Array.Empty<string>()),
+    (Q + "RangedAttackData", "set_ProjectileData", "Void", false, new[] { Q + "AssetRefProjectileData" }),
     (Q + "Core.FrameBase", "AddAsset", "Void", false, new[] { Asset, AssetGuidType }),
     (Frame, "get_Game", Q + "MoonQuantumGame", false, Array.Empty<string>()),
     (Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false, Array.Empty<string>()),
@@ -330,7 +347,7 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 6, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 6 (4 sim + 2 text across 5 hook targets)");
+    Check(patchHelperCalls == 7, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 7 (5 sim + 2 text across 6 hook targets)");
 
     // IL unstripping-stub scanner with negative self-check
     Check(interopStubs.TryGetValue(("UnityEngine.Transform", "SetParent", "Void", "UnityEngine.Transform,System.Boolean"), out bool knownStub) && knownStub,

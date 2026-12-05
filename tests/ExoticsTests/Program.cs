@@ -55,14 +55,18 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.0", "version == 0.1.0");
+        OwnedNameRegression.Run(Check);
+        Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, false, true, true), "second unsafe hook action blocks sale");
+        Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.PlagueWhipItemGuid, true, true, false), "unpublished armament blocks whip only");
+        Check(ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, true, false, false), "independent repaired hook allowed");
+        Check(ExoticsPolicy.Version == "0.1.0-t111.3", "version == 0.1.0-t111.3");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 5, "5 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 6, "6 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 

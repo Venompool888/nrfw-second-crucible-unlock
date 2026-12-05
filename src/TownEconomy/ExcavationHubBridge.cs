@@ -29,8 +29,7 @@ namespace TownEconomy
             if (string.IsNullOrEmpty(actionId)) return false;
             if (actionId == "toggle_avoidance")
             {
-                TownEconomyMod.SetAvoidancePrefNextSession(!TownEconomyMod.AvoidancePrefEnabled);
-                return true;
+                return TownEconomyMod.SetAvoidancePrefNextSession(!TownEconomyMod.AvoidancePrefEnabled);
             }
             return false;
         }

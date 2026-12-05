@@ -44,8 +44,14 @@ internal static class Program
     private static int Main()
     {
         ResolverRegression.Run(Check);
+        OwnedNameRegression.Run(Check);
+        WeaponsMod.CheckHands(Check);
+        int samples = 0;
+        Check(Enumerable.Range(0, 3600).Count(_ => WeaponsPolicy.LogGrantResult(false, ref samples)) == 3 && samples == 3,
+            "continuous refusal saturates per-item log budget");
+        Check(WeaponsPolicy.LogGrantResult(true, ref samples), "confirmed delivery after suppression still logged");
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.1", "version follows 0.1.1 release convention");
+        Check(WeaponsPolicy.Version == "0.1.1-t111.4", "version follows 0.1.1-t111.4 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");

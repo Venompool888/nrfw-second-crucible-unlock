@@ -37,10 +37,13 @@ namespace NRFWExotics
             internal bool PlagueWhipArmamentViewMapped;
             internal bool StockWritten;
             internal bool ShelvesDone;
-            internal bool PipeShelvesDone;
+            internal bool JawReady, SpearReady, ArmamentsChecked;
+            internal int Cooldown, HeroFaults, ViewFaults;
+            internal long HeroRaw;
+            internal readonly HashSet<long> Tables = new();
+            internal readonly Nrfw.ShopDelivery Delivery = new();
             internal int HeroFrames;
             internal bool ViewContextWaitLogged;
-            internal bool CoopSkipLogged;
         }
 
         private sealed class RegisteredPipe
@@ -53,10 +56,13 @@ namespace NRFWExotics
             internal bool ArmamentViewMapped;
         }
 
+        private static IntPtr _jawStorage, _spearStorage;
+
         private static void ResetSession()
         {
             Nrfw.FrameWriteGate.RetireStock(Write);
             _session = null;
+            _jawStorage = _spearStorage = IntPtr.Zero;
             SelectionBlockedItems.Clear();
             PrefixStorages.Clear();
             PostfixStorages.Clear();
@@ -83,8 +89,29 @@ namespace NRFWExotics
 
                 if (_config.EnableExoticWeapons)
                 {
-                    PatchJawGutterPrefix(__0);
-                    PatchFrigidSkullPrefix(__0);
+                    try
+                    {
+                        HookSpawnRepair.Apply(Asset<ActionData>(__0, ExoticsPolicy.JawGutterSkill1Guid)?.TimelineData,
+                            Asset<ActionData>(__0, ExoticsPolicy.JawGutterSkill2Guid)?.TimelineData, id => Asset<EntityData>(__0, id) != null, Write);
+                        PatchJawGutterPrefix(__0);
+                        _jawStorage = storage.Pointer;
+                    }
+                    catch (Exception e)
+                    {
+                        ReportError("jawGutter NOT READY", e);
+                        QuarantineActions(__0, "jawGutter", ExoticsPolicy.JawGutterActionsGuid, ExoticsPolicy.JawGutterItemGuid, ExoticsPolicy.PlagueRetchActionGuid);
+                    }
+                    try
+                    {
+                        RepairSpearProjectile(__0);
+                        PatchFrigidSkullPrefix(__0);
+                        _spearStorage = storage.Pointer;
+                    }
+                    catch (Exception e)
+                    {
+                        ReportError("frigidSkull NOT READY", e);
+                        QuarantineActions(__0, "frigidSkull", ExoticsPolicy.FrigidSkullActionsGuid, ExoticsPolicy.FrigidSkullItemGuid, ExoticsPolicy.IceDartActionGuid);
+                    }
                     PatchPlagueWhipPrefix(__0);
                 }
                 if (_config.EnableSnapTrap)
@@ -122,12 +149,11 @@ namespace NRFWExotics
                     return;
                 }
 
-                var session = new ExoticsSession { Storage = storage.Pointer, Manager = manager.Pointer };
+                var session = new ExoticsSession { Storage = storage.Pointer, Manager = manager.Pointer,
+                    JawReady = storage.Pointer == _jawStorage, SpearReady = storage.Pointer == _spearStorage };
 
                 if (_config.EnableExoticWeapons)
                 {
-                    VerifyShippedOffhandArmament(__0, "jawGutter", ExoticsPolicy.JawGutterItemGuid, ExoticsPolicy.JawGutterArmamentGuid);
-                    VerifyShippedOffhandArmament(__0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid, ExoticsPolicy.FrigidSkullArmamentGuid);
                     EnsureOrbFrostRuneCompatibility(__0, storage);
                     session.PlagueWhipArmamentReady = TryRegisterPlagueWhipArmament(__0, storage);
                 }
@@ -195,10 +221,48 @@ namespace NRFWExotics
 
         // ---- Module A1: Jaw Gutter (991199166842806880) ---------------------------------------
 
+        private static void QuarantineActions(Frame f, string name, long map, long item, long donor)
+        {
+            try
+            {
+                // A different plan must not reuse cached arrays from a healthy world.
+                if (ShippedSelectionPatches.TryGetValue(map, out var state)) state.Written.Clear();
+                bool ok = ApplyShippedSelectionPatch(f, name + "-fallback", map, item, new[] {
+                    (ArmamentActionType.NormalCombos, new[] { donor }), (ArmamentActionType.Specials, new[] { donor }) });
+                Write(name + " quarantine sale=False fallback=" + ok);
+            }
+            catch (Exception e) { ReportError(name + "-fallback", e); }
+            finally
+            {
+                if (ShippedSelectionPatches.TryGetValue(map, out var state)) state.Written.Clear();
+                SelectionBlockedItems.Add(item);
+            }
+        }
+
+        private static void RepairSpearProjectile(Frame f)
+        {
+            const long dart = 4089414164339768698L;
+            var spear = Asset<RangedAttackData>(f, ExoticsPolicy.FrostOrbSkillAirSpearGuid);
+            var donor = Asset<ActionData>(f, ExoticsPolicy.IceDartActionGuid)?.TimelineData?.ProjectileEvents;
+            if (spear?.TimelineData == null || donor?.Count != 1 || donor[0]?.OverrideProjectile.Id.Value != dart || Asset<ProjectileData>(f, dart) == null)
+                throw new InvalidOperationException("ice dart donor mismatch");
+            var old = spear.ProjectileData;
+            var timeline = spear.TimelineData;
+            var events = timeline.ProjectileEvents;
+            try
+            {
+                spear.ProjectileData = new AssetRefProjectileData { Id = MakeGuid(dart) };
+                timeline.ProjectileEvents = donor;
+                if (spear.ProjectileData.Id.Value != dart || timeline.ProjectileEvents?.Pointer != donor.Pointer)
+                    throw new InvalidOperationException("spear projectile readback");
+            }
+            catch { timeline.ProjectileEvents = events; spear.ProjectileData = old; throw; }
+        }
+
         private static void PatchJawGutterPrefix(Frame f)
         {
             var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.JawGutterItemGuid);
-            if (weapon == null) { Write("WARN missing jawGutter WeaponStaticData"); return; }
+            if (weapon == null) throw new InvalidOperationException("missing jawGutter WeaponStaticData");
 
             // T-074: the shipped selection asset is patched first, with snapshot/verify/rollback. If it cannot be patched
             // the item stays exactly as shipped (not approved, not stocked) and the world still loads.
@@ -231,7 +295,7 @@ namespace NRFWExotics
         private static void PatchFrigidSkullPrefix(Frame f)
         {
             var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.FrigidSkullItemGuid);
-            if (weapon == null) { Write("WARN missing frigidSkull WeaponStaticData"); return; }
+            if (weapon == null) throw new InvalidOperationException("missing frigidSkull WeaponStaticData");
 
             if (!ApplyShippedSelectionPatch(f, "frigidSkull", ExoticsPolicy.FrigidSkullActionsGuid, ExoticsPolicy.FrigidSkullItemGuid, new[]
                 {
@@ -304,19 +368,33 @@ namespace NRFWExotics
             }
         }
 
-        private static void VerifyShippedOffhandArmament(Frame f, string label, long itemGuid, long expectedArmGuid)
+        private static void AfterArmamentInit(Frame __0)
+        {
+            try
+            {
+                var session = SessionFor(__0);
+                if (!_enabled || session == null || !_config.EnableExoticWeapons) return;
+                session.JawReady &= VerifyShippedOffhandArmament(__0, "jawGutter", ExoticsPolicy.JawGutterItemGuid, ExoticsPolicy.JawGutterArmamentGuid);
+                session.SpearReady &= VerifyShippedOffhandArmament(__0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid, ExoticsPolicy.FrigidSkullArmamentGuid);
+                session.ArmamentsChecked = true;
+                Write($"sale readiness jaw={session.JawReady} spear={session.SpearReady} whip={session.PlagueWhipArmamentReady}");
+            }
+            catch (Exception e) { ReportError("armament-init", e); }
+        }
+
+        private static bool VerifyShippedOffhandArmament(Frame f, string label, long itemGuid, long expectedArmGuid)
         {
             if (SelectionBlockedItems.Contains(itemGuid))
             {
                 Write("module-A " + label + " NOT PATCHED this process (selection guard); armament left vanilla");
-                return;
+                return false;
             }
             var armSys = f.ArmamentSystem;
-            if (armSys == null) return;
+            if (armSys == null) return false;
             if (!armSys.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = MakeGuid(itemGuid) }, out var armRef) || armRef.IsDefault)
             {
                 Write("WARN " + label + " TryGetArmamentRef missing for " + itemGuid);
-                return;
+                return false;
             }
             var arm = armRef.Get(f);
             var ctx = f.Cast<IAssetResolutionContext>();
@@ -324,6 +402,7 @@ namespace NRFWExotics
             int parries = arm?.GetCombo(ctx, ArmamentActionType.Parries)?.Length ?? 0;
             Write("module-A " + label + " VERIFIED arm=" + (arm?.Id.Value ?? 0) +
                   " (expected=" + expectedArmGuid + ") specials=" + specials + " parries=" + parries);
+            return arm?.Id.Value == expectedArmGuid && specials > 0 && parries > 0;
         }
 
         // ---- Module A3: Plague Whip (2232192930848503959) -------------------------------------
@@ -358,8 +437,12 @@ namespace NRFWExotics
                 if (armamentSystem.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = whipGuid }, out var existingRef) &&
                     !existingRef.IsDefault)
                 {
-                    Write("module-A plagueWhip already has RuntimeArmament; keeping existing");
-                    return true;
+                    var arm = existingRef.Get(f);
+                    var resolver = f.Cast<IAssetResolutionContext>();
+                    bool usable = arm != null && (arm.GetCombo(resolver, ArmamentActionType.NormalCombos)?.Length ?? 0) > 0 &&
+                        (arm.GetCombo(resolver, ArmamentActionType.Specials)?.Length ?? 0) > 0;
+                    Write("module-A plagueWhip existing armament usable=" + usable);
+                    return usable;
                 }
 
                 var armGuid = MakeGuid(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid);

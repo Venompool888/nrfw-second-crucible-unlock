@@ -23,7 +23,11 @@ namespace NRFWWeapons
             internal IntPtr Manager;
             internal readonly Dictionary<long, RegisteredWeapon> Weapons = new();
             internal readonly Dictionary<long, AssetObject> SupportingAssets = new();
-            internal int HeroFrames;
+            internal int HeroFrames, Cooldown, HeroFaults, ViewFaults;
+            internal long HeroRaw;
+            internal bool ShopDone;
+            internal readonly Nrfw.ShopDelivery Delivery = new();
+            internal readonly HashSet<long> Tables = new();
             internal bool ReadLogged;
             internal bool ViewContextWaitLogged;
             internal bool CoopSkipLogged, StockWritten;
@@ -39,6 +43,8 @@ namespace NRFWWeapons
             internal bool ArmamentViewMapped;
             internal bool ShelfChecked;
             internal bool GrantChecked;
+            internal int GrantFailureSamples;
+            internal EntityRef PendingGrant;
         }
 
         private static void ResetSession()

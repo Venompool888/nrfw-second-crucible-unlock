@@ -125,8 +125,20 @@ namespace NRFWWeapons
         private static void DisposeHandState(NunchakuHandState hand)
         {
             if (hand == null) return;
-            hand.SoftChain?.Dispose();
-            hand.SoftChain = null;
+            try
+            {
+                if (hand.Rig != null)
+                {
+                    if (hand.Rig.localPosition == hand.LastAppliedPos) hand.Rig.localPosition = hand.OriginalLocalPos;
+                    if (hand.Rig.localRotation == hand.LastAppliedRot) hand.Rig.localRotation = hand.OriginalLocalRot;
+                }
+            }
+            finally
+            {
+                hand.Rig = null;
+                hand.SoftChain?.Dispose();
+                hand.SoftChain = null;
+            }
         }
 
         private static void DisposeViewWhipState(NunchakuViewWhipState state)
