@@ -9,6 +9,10 @@
   <ItemGroup>
     <Compile Include="..\..\src\TownEconomy\TownEconomyPolicy.cs" Link="TownEconomyPolicy.cs" />
     <Compile Include="..\..\src\TownEconomy\RingLocalizationCatalog.cs" Link="RingLocalizationCatalog.cs" />
+    <Compile Include="..\..\src\TownEconomy\RuneIconCatalog.cs" Link="RuneIconCatalog.cs" />
+    <EmbeddedResource Include="..\..\src\TownEconomy\Icons\Runes\*.png">
+      <LogicalName>TownEconomy.Icons.Runes.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <None Include="stripped_guids_22928553.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -66,7 +66,7 @@ namespace TownEconomy
 
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.1-t085.2";
+        internal const string Version = "0.1.2-t085.3";
         internal const int MaxSupportedDropLevel = 21;
 
         internal static int ClampSupportedDropLevel(int dropLevel) =>
