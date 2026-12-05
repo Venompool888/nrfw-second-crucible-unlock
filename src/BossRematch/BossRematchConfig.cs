@@ -10,7 +10,9 @@ namespace BossRematch
         private readonly Dictionary<string, MelonPreferences_Entry<bool>> _bossRematchEntries =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<BossMoveGroup, MelonPreferences_Entry<bool>> _moveGroupEntries = new();
-        private volatile string[] _enabledBossKeysCache = Array.Empty<string>();
+        internal sealed record Settings(bool Auto, int Cooldown, IReadOnlyCollection<string> Keys, int Groups, bool Grabs);
+        private volatile Settings _current;
+        internal Settings Current => _current;
 
         public MelonPreferences_Entry<bool> AutoRematchAll { get; }
         public MelonPreferences_Entry<int> RematchCooldownSeconds { get; }
@@ -47,7 +49,7 @@ namespace BossRematch
                     BossRematchPolicy.MoveGroupPreferenceKey(group),
                     true,
                     "删减招式恢复：" + BossRematchPolicy.MoveGroupDisplayName(group),
-                    "在 InitializeContentSystem.OnInit 注入经完整度审计的删减 Boss 招式（修改后重进世界生效）。");
+                    "在 InitializeContentSystem.OnInit 注入经完整度审计的删减 Boss 招式（修改后重启游戏生效）。");
             }
 
             EnableEnemyGrabs = _category.CreateEntry(
@@ -77,6 +79,7 @@ namespace BossRematch
             if (AutoRematchAll.Value != value)
             {
                 AutoRematchAll.Value = value;
+                RebuildEnabledBossKeysCache();
                 MelonPreferences.Save();
             }
         }
@@ -89,6 +92,7 @@ namespace BossRematch
             if (_moveGroupEntries.TryGetValue(group, out var entry) && entry.Value != value)
             {
                 entry.Value = value;
+                RebuildEnabledBossKeysCache();
                 MelonPreferences.Save();
             }
         }
@@ -98,18 +102,21 @@ namespace BossRematch
             if (EnableEnemyGrabs.Value != value)
             {
                 EnableEnemyGrabs.Value = value;
+                RebuildEnabledBossKeysCache();
                 MelonPreferences.Save();
             }
         }
 
-        public IReadOnlyCollection<string> SnapshotEnabledBossKeys() => _enabledBossKeysCache;
+        public IReadOnlyCollection<string> SnapshotEnabledBossKeys() => _current.Keys;
 
         private void RebuildEnabledBossKeysCache()
         {
             var enabled = new List<string>();
             foreach (var kv in _bossRematchEntries)
                 if (kv.Value.Value) enabled.Add(kv.Key);
-            _enabledBossKeysCache = enabled.Count == 0 ? Array.Empty<string>() : enabled.ToArray();
+            int groups = 0;
+            foreach (var kv in _moveGroupEntries) if (kv.Value.Value) groups |= 1 << (int)kv.Key;
+            _current = new(AutoRematchAll.Value, RematchCooldownSeconds.Value, enabled.AsReadOnly(), groups, EnableEnemyGrabs.Value);
         }
     }
 }

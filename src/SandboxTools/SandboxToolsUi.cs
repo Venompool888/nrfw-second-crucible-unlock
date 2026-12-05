@@ -58,6 +58,8 @@ namespace SandboxTools
             EnsureStandaloneCjkFont();
 
             // Keep panel inside current screen bounds.
+            _windowRect.width = MathF.Min(380f, Screen.width);
+            _windowRect.height = MathF.Min(520f, Screen.height);
             float maxX = MathF.Max(0f, Screen.width - _windowRect.width);
             float maxY = MathF.Max(0f, Screen.height - _windowRect.height);
             _windowRect.x = System.Math.Clamp(_windowRect.x, 0f, maxX);
@@ -83,6 +85,7 @@ namespace SandboxTools
 
         internal static void DrawHubContentInternal(bool isEmbedded)
         {
+            if (isEmbedded) _lastEmbeddedFrame = Time.frameCount;
             // Top tab bar
             GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
             if (GUILayout.Button(_activeTab == SandboxTab.CinemaAndCamera ? "[录片/镜头]" : "录片/镜头", Array.Empty<GUILayoutOption>()))
@@ -209,8 +212,10 @@ namespace SandboxTools
             GUILayout.Label("── 训练木桩场 & 隐藏调试商人（不写存档）──", Array.Empty<GUILayoutOption>());
             GUILayout.Label("当前追踪生成体：" + _trackedSpawnCountSnapshot + " / " + _settings.MaxActiveSpawns, Array.Empty<GUILayoutOption>());
 
-            for (int i = 0; i < SandboxToolsPolicy.NpcPresets.Length; i++)
+            var safe = _presetSafe;
+            for (int i = 0; safe != null && i < SandboxToolsPolicy.NpcPresets.Length; i++)
             {
+                if (!safe[i]) continue;
                 SandboxNpcPreset preset = SandboxToolsPolicy.NpcPresets[i];
                 if (GUILayout.Button("前方生成：" + preset.DisplayName + " (" + preset.AssetName + ")", Array.Empty<GUILayoutOption>()))
                 {

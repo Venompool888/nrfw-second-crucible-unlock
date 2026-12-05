@@ -15,6 +15,7 @@ using Il2CppQuantum;
 using MelonLoader;
 using MelonLoader.Utils;
 using UnityEngine;
+using Time = UnityEngine.Time;
 
 [assembly: MelonInfo(typeof(SandboxTools.SandboxToolsMod), "NRFW Sandbox & Cinema Tools", SandboxTools.SandboxToolsPolicy.Version, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
@@ -33,7 +34,7 @@ namespace SandboxTools
 
         private static SandboxToolsMod _self;
         private static HarmonyLib.Harmony _harmony;
-        private static SandboxSettings _settings;
+        private static volatile SandboxSettings _settings;
 
         private static readonly KeyEdgeDetector PanelKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
         private static readonly KeyEdgeDetector PhotoKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
@@ -42,17 +43,21 @@ namespace SandboxTools
         private static bool _enabled;
         private static string _baseDirectory = "";
         private static string _logPath = "";
-        private static int _runtimeErrors;
+        private static long _viewGeneration = -1;
+        private static int _lastEmbeddedFrame = -100;
+        private static volatile bool PositionVisible;
+        private static float _savedTimeScale;
 
         // Module A runtime state (main thread)
         private static bool _panelOpen;
         private static bool _cleanPhotoActive;
-        private static bool _hasSavedUiPreset;
-        private static FootagePreset _savedUiPreset;
+        private static PhotoFlags _photoFlags;
         private static bool _hasSavedQualityPreset;
         private static FootagePreset _savedQualityPreset;
         private static FootageQualityPresetKind _activeQualityPreset = FootageQualityPresetKind.Original;
         private static bool _debugCameraTracked;
+        private static PlayerCamera _ownedCamera;
+        private static PlayerCameraMode _previousCameraMode;
         private static float _requestedTimeScale = SandboxToolsPolicy.DefaultTimeScale;
         private static bool _timeScaleOverrideActive;
         private static volatile string _statusBanner = "就绪（按 F10 开关面板 / F11 纯净拍照）";
@@ -154,19 +159,8 @@ namespace SandboxTools
             try
             {
                 ResetTimeScaleSafe("deinitialize");
-                if (_cleanPhotoActive)
-                {
-                    SetCleanPhotoMode(false, "deinitialize");
-                }
-                if (_debugCameraTracked)
-                {
-                    PlayerCamera cam = FindLocalPlayerCamera();
-                    if (cam != null && cam.Mode == PlayerCameraMode.Debug)
-                    {
-                        cam.SetCameraMode(PlayerCameraMode.Gameplay);
-                    }
-                    _debugCameraTracked = false;
-                }
+                RestoreFootage("deinitialize");
+                RestoreCamera();
             }
             catch (Exception e)
             {
@@ -186,51 +180,67 @@ namespace SandboxTools
 
         public override void OnUpdate()
         {
-            if (!_enabled || !_settings.Enabled) return;
-
             try
             {
-                CaptureHeroMainThread();
+                if (!_enabled || !_settings.Enabled || Nrfw.HookFaults.Disabled(nameof(OnUpdate))) return;
+                var actor = _actor;
+                var view = ViewFrame.Active;
+                bool inWorld = view != null && !view.IsDisposed;
+                if (_viewGeneration != actor.Generation || !inWorld)
+                {
+                    ResetTimeScaleSafe("session-ended");
+                    RestoreFootage("session-ended");
+                    RestoreCamera();
+                    _viewGeneration = actor.Generation;
+                }
+                PositionVisible = SandboxToolsPolicy.ToolVisible(ExcavationHubBridge.HubControlled, _panelOpen, Time.frameCount, _lastEmbeddedFrame);
 
-                bool focused = Application.isFocused;
+                PollToolKeys(inWorld);
+                MonitorTimeScale();
+                Nrfw.HookFaults.Success(nameof(OnUpdate));
+            }
+            catch (Exception e)
+            {
+                RecordRuntimeError(nameof(OnUpdate), e);
+                ResetTimeScaleSafe("update-fault");
+                RestoreFootage("update-fault");
+            }
+            finally { FlushLogs(); }
+        }
+
+        private static void PollToolKeys(bool inWorld)
+        {
+            try
+            {
+                if (Nrfw.HookFaults.Disabled(nameof(PollToolKeys))) return;
+                bool focused = Application.isFocused && GUIUtility.keyboardControl == 0;
                 long nowMs = Environment.TickCount64;
                 bool anyModifier =
                     ((GetAsyncKeyState(VkControl) & 0x8000) != 0) ||
                     ((GetAsyncKeyState(VkMenuAlt) & 0x8000) != 0) ||
                     ((GetAsyncKeyState(VkShift) & 0x8000) != 0);
 
-                if (!ExcavationHubBridge.HubControlled)
-                {
-                    bool panelDown = !anyModifier && (GetAsyncKeyState(_settings.PanelVirtualKey) & 0x8000) != 0;
-                    if (PanelKeyEdge.Update(panelDown, focused, nowMs))
-                    {
-                        TogglePanel();
-                    }
-                }
+                bool panelDown = (GetAsyncKeyState(_settings.PanelVirtualKey) & 0x8000) != 0;
+                if (PanelKeyEdge.Update(panelDown, focused && !ExcavationHubBridge.HubControlled && !anyModifier, nowMs)) TogglePanel();
 
-                bool photoDown = !anyModifier && (GetAsyncKeyState(_settings.PhotoVirtualKey) & 0x8000) != 0;
-                if (PhotoKeyEdge.Update(photoDown, focused, nowMs))
+                bool photoDown = (GetAsyncKeyState(_settings.PhotoVirtualKey) & 0x8000) != 0;
+                if (PhotoKeyEdge.Update(photoDown, focused && !anyModifier && inWorld, nowMs))
                 {
                     SetCleanPhotoMode(!_cleanPhotoActive, "hotkey");
                 }
 
-                UpdateTimeScaleSafety();
+                Nrfw.HookFaults.Success(nameof(PollToolKeys));
             }
-            catch (Exception e)
-            {
-                RecordRuntimeError("OnUpdate", e);
-            }
-
-            FlushLogs();
+            catch (Exception e) { RecordRuntimeError(nameof(PollToolKeys), e); }
         }
 
         public override void OnGUI()
         {
-            if (!_enabled || !_settings.Enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _cleanPhotoActive) return;
-
             try
             {
+                if (!_enabled || !_settings.Enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _cleanPhotoActive || Nrfw.HookFaults.Disabled(nameof(OnGUI))) return;
                 DrawSandboxWindow();
+                Nrfw.HookFaults.Success(nameof(OnGUI));
             }
             catch (Exception e)
             {
@@ -272,6 +282,7 @@ namespace SandboxTools
                 "Il2CppQuantum.CommandProcessingSystem" => typeof(CommandProcessingSystem),
                 "Il2CppQuantum.EndOfFrameSystem" => typeof(EndOfFrameSystem),
                 "Il2CppQuantum.SystemSetup" => typeof(SystemSetup),
+                "Il2CppQuantum.MoonQuantumGame" => typeof(MoonQuantumGame),
                 "Il2CppMoon.Forsaken.PlayerCamera" => typeof(PlayerCamera),
                 _ => throw new InvalidOperationException("Unsupported hook target type: " + spec.Type),
             };
@@ -350,25 +361,24 @@ namespace SandboxTools
             Log("panel toggled: open=" + _panelOpen);
         }
 
-        private static void SetCleanPhotoMode(bool enable, string source)
+        private static void RestoreFootage(string reason)
+        {
+            if (_photoFlags != null) SetCleanPhotoMode(false, reason);
+            if (_hasSavedQualityPreset) ApplyFootageQualityPreset(FootageQualityPresetKind.Original);
+        }
+
+        private static bool SetCleanPhotoMode(bool enable, string source)
         {
             try
             {
-                if (enable && !_hasSavedUiPreset)
+                if (enable)
                 {
-                    _savedUiPreset = FootageRecordingAPI.GetCurrentPreset();
-                    _hasSavedUiPreset = true;
+                    if (Nrfw.HookFaults.Disabled(nameof(OnUpdate))) return false;
+                    if (_photoFlags != null) return _cleanPhotoActive;
+                    _photoFlags = new PhotoFlags(MoonRenderPipeline.currentAsset);
+                    _photoFlags.Hide();
                 }
-
-                FootagePreset preset = enable ? FootageRecordingAPI.GetCurrentPreset() : (_hasSavedUiPreset ? _savedUiPreset : FootageRecordingAPI.GetCurrentPreset());
-                preset.DisableGameUI = enable;
-                preset.DisableDebugUI = enable;
-
-                FootageRecordingAPI.SetGameUI(preset);
-                FootageRecordingAPI.SetDebugUI(ref preset);
-                FootageRecordingAPI.SetWatermarkEnabled(!enable);
-                FootageRecordingAPI.SetShowRevision(!enable);
-                FootageRecordingAPI.SetShowServerRegion(!enable);
+                else { _photoFlags?.Restore(); _photoFlags = null; }
 
                 _cleanPhotoActive = enable;
                 if (enable)
@@ -378,11 +388,14 @@ namespace SandboxTools
 
                 SetStatus(enable ? "纯净拍照模式：已开启（按 F11 恢复 UI）" : "纯净拍照模式：已恢复原版 UI");
                 Log("clean-photo " + (enable ? "ON" : "OFF") + " (source=" + source + ")");
+                return true;
             }
             catch (Exception e)
             {
                 RecordRuntimeError("SetCleanPhotoMode", e);
+                if (enable && _photoFlags != null) SetCleanPhotoMode(false, "rollback");
                 SetStatus("纯净拍照切换失败：" + e.Message);
+                return false;
             }
         }
 
@@ -390,9 +403,13 @@ namespace SandboxTools
         {
             try
             {
+                if (kind != FootageQualityPresetKind.Original && Nrfw.HookFaults.Disabled(nameof(OnUpdate))) return;
                 if (!_hasSavedQualityPreset)
                 {
                     _savedQualityPreset = FootageRecordingAPI.GetCurrentPreset();
+                    if (kind == FootageQualityPresetKind.Original) return;
+                    _savedQualityPreset.Width = Screen.width;
+                    _savedQualityPreset.Height = Screen.height;
                     _hasSavedQualityPreset = true;
                 }
 
@@ -408,7 +425,10 @@ namespace SandboxTools
                 target.DisableGameUI = _cleanPhotoActive;
                 target.DisableDebugUI = _cleanPhotoActive;
 
-                FootageRecordingAPI.SetPreset(target);
+                var flags = new PhotoFlags(MoonRenderPipeline.currentAsset);
+                try { FootageRecordingAPI.SetPreset(target); }
+                finally { flags.Restore(all: true); }
+                if (kind == FootageQualityPresetKind.Original) _hasSavedQualityPreset = false;
                 _activeQualityPreset = kind;
 
                 SetStatus("画质录片预设已应用：" + kind);
@@ -419,6 +439,14 @@ namespace SandboxTools
                 RecordRuntimeError("ApplyFootageQualityPreset", e);
                 SetStatus("画质预设应用失败：" + e.Message);
             }
+        }
+
+        private static void RestoreCamera()
+        {
+            if (_debugCameraTracked && _ownedCamera != null && _ownedCamera.Mode == PlayerCameraMode.Debug)
+                _ownedCamera.SetCameraMode(_previousCameraMode);
+            _debugCameraTracked = false;
+            _ownedCamera = null;
         }
 
         private static void ToggleOfficialDebugCamera()
@@ -434,8 +462,8 @@ namespace SandboxTools
 
                 if (camera.Mode == PlayerCameraMode.Debug)
                 {
-                    camera.SetCameraMode(PlayerCameraMode.Gameplay);
-                    _debugCameraTracked = false;
+                    if (_debugCameraTracked) RestoreCamera();
+                    else camera.SetCameraMode(PlayerCameraMode.Gameplay);
                     SetStatus("已切回常规视角（Gameplay）");
                     Log("camera switched: Debug -> Gameplay");
                 }
@@ -448,6 +476,8 @@ namespace SandboxTools
                         return;
                     }
 
+                    _previousCameraMode = camera.Mode;
+                    _ownedCamera = camera;
                     camera.SetCameraMode(PlayerCameraMode.Debug);
                     _debugCameraTracked = camera.Mode == PlayerCameraMode.Debug;
                     SetStatus(_debugCameraTracked ? "已切入官方自由视角（Debug = 3）" : "自由视角切换未生效（当前=" + camera.Mode + "）");
@@ -458,65 +488,6 @@ namespace SandboxTools
             {
                 RecordRuntimeError("ToggleOfficialDebugCamera", e);
                 SetStatus("切换官方自由视角失败：" + e.Message);
-            }
-        }
-
-        private static void SetRequestedTimeScale(float value)
-        {
-            float clamped = SandboxToolsPolicy.ClampTimeScale(value);
-            _requestedTimeScale = clamped;
-            if (MathF.Abs(clamped - SandboxToolsPolicy.DefaultTimeScale) < 0.005f)
-            {
-                ResetTimeScaleSafe("user-reset");
-            }
-            else
-            {
-                _timeScaleOverrideActive = true;
-                UnityEngine.Time.timeScale = clamped;
-                SetStatus("时间缩放：" + clamped.ToString("0.00", CultureInfo.InvariantCulture) + "x");
-            }
-        }
-
-        private static void UpdateTimeScaleSafety()
-        {
-            if (!_timeScaleOverrideActive) return;
-
-            PlayerCamera camera = FindLocalPlayerCamera();
-            bool menuOpen = IsAnyMenuOpen(camera);
-            bool overlayBlocking = camera != null && camera.m_playerControllerView != null && camera.m_playerControllerView.OverlayBlockingInput;
-            bool inCinematic = camera != null && camera.CinematicWeight > 0.01f;
-
-            TimeScaleEvaluation eval = SandboxToolsPolicy.EvaluateTimeScale(
-                _requestedTimeScale,
-                _panelOpen || ExcavationHubBridge.HubControlled,
-                menuOpen,
-                overlayBlocking,
-                inCinematic);
-
-            if (eval.AutoReset)
-            {
-                ResetTimeScaleSafe(eval.Reason);
-                return;
-            }
-
-            if (MathF.Abs(UnityEngine.Time.timeScale - eval.EffectiveScale) > 0.002f)
-            {
-                UnityEngine.Time.timeScale = eval.EffectiveScale;
-            }
-        }
-
-        private static void ResetTimeScaleSafe(string reason)
-        {
-            if (_timeScaleOverrideActive || MathF.Abs(_requestedTimeScale - SandboxToolsPolicy.DefaultTimeScale) > 0.001f)
-            {
-                _requestedTimeScale = SandboxToolsPolicy.DefaultTimeScale;
-                _timeScaleOverrideActive = false;
-                try
-                {
-                    UnityEngine.Time.timeScale = SandboxToolsPolicy.DefaultTimeScale;
-                }
-                catch { }
-                Log("timeScale reset to 1.0 (reason=" + reason + ")");
             }
         }
 
@@ -563,13 +534,11 @@ namespace SandboxTools
 
         private static void AfterSetCameraMode(PlayerCamera __instance, PlayerCameraMode __0)
         {
-            if (!_enabled || __instance == null) return;
             try
             {
-                if (__instance.IsLocalPlayerCamera)
-                {
-                    _debugCameraTracked = __instance.Mode == PlayerCameraMode.Debug;
-                }
+                if (!_enabled || __instance == null || Nrfw.HookFaults.Disabled(nameof(AfterSetCameraMode))) return;
+                if (_debugCameraTracked && __instance.IsLocalPlayerCamera && __instance.Mode != PlayerCameraMode.Debug) _debugCameraTracked = false;
+                Nrfw.HookFaults.Success(nameof(AfterSetCameraMode));
             }
             catch (Exception e)
             {
@@ -650,27 +619,23 @@ namespace SandboxTools
             string cmd = actionId.Trim().ToLowerInvariant();
             if (cmd == "return_sacrament")
             {
-                EnqueueTeleportSpot(SandboxToolsPolicy.GetSafeReturnSpot());
-                return true;
+                return EnqueueTeleportSpot(SandboxToolsPolicy.GetSafeReturnSpot());
             }
             if (cmd == "return_origin")
             {
-                EnqueueTeleportOrigin();
-                return true;
+                return EnqueueTeleportOrigin();
             }
             if (cmd == "teleport" && !string.IsNullOrWhiteSpace(arg))
             {
                 if (SandboxToolsPolicy.TryFindSpot(arg.Trim(), out ScenicSpotDefinition spot))
                 {
-                    EnqueueTeleportSpot(spot);
-                    return true;
+                    return EnqueueTeleportSpot(spot);
                 }
                 return false;
             }
             if (cmd == "clean_photo")
             {
-                SetCleanPhotoMode(!_cleanPhotoActive, "hub");
-                return true;
+                return SetCleanPhotoMode(!_cleanPhotoActive, "hub");
             }
             return false;
         }
@@ -703,31 +668,24 @@ namespace SandboxTools
         private static void Log(string message)
         {
             string stamped = "[" + DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "] [INFO] " + message;
-            PendingLogLines.Enqueue(stamped);
-            _self?.LoggerInstance.Msg(message);
+            if (PendingLogLines.Count < 512) PendingLogLines.Enqueue(stamped);
         }
 
         private static void Warn(string message)
         {
             string stamped = "[" + DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "] [WARN] " + message;
-            PendingLogLines.Enqueue(stamped);
-            _self?.LoggerInstance.Warning(message);
+            if (PendingLogLines.Count < 512) PendingLogLines.Enqueue(stamped);
         }
 
         private static void Error(string message)
         {
             string stamped = "[" + DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "] [ERROR] " + message;
             PendingLogLines.Enqueue(stamped);
-            _self?.LoggerInstance.Error(message);
         }
 
         private static void RecordRuntimeError(string stage, Exception e)
         {
-            int count = Interlocked.Increment(ref _runtimeErrors);
-            if (count <= 10)
-            {
-                Error(stage + " failed: " + e.GetType().Name + ": " + e.Message);
-            }
+            Nrfw.HookFaults.Fail(stage, e, Error);
         }
 
         private static void FlushLogs()

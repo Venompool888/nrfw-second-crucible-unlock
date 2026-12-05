@@ -21,6 +21,7 @@ string pluginPath = args[1];
 var provider = new SignatureNameProvider();
 
 var methods = new List<(string Assembly, string Type, string Method, string Return, string[] Args, bool IsStatic)>();
+var fieldLayouts = new HashSet<(string Type, string Field, string FieldType, int Offset)>();
 var enumValues = new Dictionary<(string Assembly, string Type, string Field), int>();
 
 string[] inspectedAssemblies =
@@ -29,6 +30,7 @@ string[] inspectedAssemblies =
     "Il2Cppmoon.quantum.forsaken",
     "Il2CppQuantum.Deterministic",
     "Il2CppQuantum.Engine",
+    "Il2Cppmscorlib",
     "UnityEngine.CoreModule",
     "UnityEngine.IMGUIModule",
 };
@@ -48,6 +50,8 @@ foreach (string assembly in inspectedAssemblies)
         foreach (var fh in type.GetFields())
         {
             var field = reader.GetFieldDefinition(fh);
+            if (field.GetOffset() >= 0)
+                fieldLayouts.Add((typeName, reader.GetString(field.Name), field.DecodeSignature(provider, null), field.GetOffset()));
             var defaultValue = field.GetDefaultValue();
             if (!defaultValue.IsNil)
             {
@@ -141,6 +145,44 @@ foreach (var dep in SandboxToolsHookPlan.Dependencies)
         count == 1,
         $"dependency {dep.Type}.{dep.Method}({string.Join(", ", dep.Parameters)}) -> {dep.ReturnType} [static={dep.IsStatic}] unique (count={count})");
 }
+
+int startRuntimeChecks = checks;
+void RuntimeCall(string asm, string type, string name, string ret, bool stat, params string[] p) =>
+    Check(CountMethod(asm, type, name, ret, p, stat) == 1, $"session call {type}.{name}");
+const string View = "Il2Cpp__forsaken", Det = "Il2CppQuantum.Deterministic", Eng = "Il2CppQuantum.Engine";
+const string Stream = "Il2CppPhoton.Deterministic.BitStream", Interface = "Il2CppPhoton.Deterministic.IBitStream";
+const string Bytes = "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<System.Byte>", Serializer = "Il2CppQuantum.FrameSerializer";
+const string Mode = "Il2CppPhoton.Deterministic.DeterministicFrameSerializeMode";
+RuntimeCall(View, "Il2Cpp.MoonRenderPipeline", "get_currentAsset", "Il2Cpp.MoonRenderPipelineAsset", true);
+foreach (var flag in new[] { "UIEnabled", "DebugUIEnabled", "DamageVignetteEnabled", "WatermarkEnabled", "ShowRevision", "ShowServerRegion" })
+{
+    RuntimeCall(View, "Il2Cpp.MoonRenderPipelineAsset", "get_" + flag, "System.Boolean", false);
+    RuntimeCall(View, "Il2Cpp.MoonRenderPipelineAsset", "set_" + flag, "Void", false, "System.Boolean");
+}
+RuntimeCall("UnityEngine.IMGUIModule", "UnityEngine.GUIUtility", "get_keyboardControl", "System.Int32", true);
+RuntimeCall("UnityEngine.CoreModule", "UnityEngine.Time", "get_frameCount", "System.Int32", true);
+RuntimeCall(Det, Stream, "get_Data", Bytes, false);
+RuntimeCall(Det, Stream, ".ctor", "Void", false, Bytes, "System.Int32", "System.Int32");
+foreach (string n in new[]{"Capacity", "Offset"}) RuntimeCall(Det, Stream, "get_" + n, "System.Int32", false);
+foreach (string n in new[]{"Reading", "Overflowing", "Done"}) RuntimeCall(Det, Stream, "get_" + n, "System.Boolean", false);
+RuntimeCall(Det, Stream, "set_Reading", "Void", false, "System.Boolean");
+RuntimeCall(Eng, Serializer, ".ctor", "Void", false, Mode, "Il2CppQuantum.Core.FrameBase", Interface);
+RuntimeCall(Eng, Serializer, "get_Stream", Interface, false);
+RuntimeCall(Eng, Serializer, "get_Mode", Mode, false);
+RuntimeCall(Eng, Serializer, "get_InputMode", "System.Boolean", false);
+RuntimeCall(Eng, Serializer, "set_InputMode", "Void", false, "System.Boolean");
+RuntimeCall(Det, "Il2CppQuantum.PlayerRef", "op_Implicit", "Il2CppQuantum.PlayerRef", true, "System.Int32");
+Check(checks - startRuntimeChecks == 29 && SandboxToolsHookPlan.Hooks.Length == 5, "complete Round 2 native contracts");
+
+int beforePreflight = checks;
+ActionPreflightContracts.Require(true, (type, name, ret, parameters) =>
+{
+    string formatted = System.Text.RegularExpressions.Regex.Replace(ret, @"`\d+<", "<").Replace(",", ", ");
+    Check(methods.Count(m => !m.IsStatic && m.Type == type && m.Method == name && m.Return == formatted && m.Args.SequenceEqual(parameters)) == 1,
+        $"preflight call {type}.{name} -> {ret}");
+}, (type, name, ft, offset) => Check(fieldLayouts.Contains((type, name, ft, offset)), $"preflight field {type}.{name} @ {offset}"));
+
+Check(checks - beforePreflight == 53, "complete spawn preflight contract registry");
 
 // 5. Audit the built NRFWSandboxTools.dll PE metadata without loading it.
 using (var pluginStream = File.OpenRead(pluginPath))
