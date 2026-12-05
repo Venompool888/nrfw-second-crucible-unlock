@@ -16,6 +16,13 @@ internal static class BrokenVowBossPolicyTests
                 throw new Exception("Broken Vow scope mismatch for playlist " + playlist);
         }
 
+        var view = new BrokenVowBossPolicy.ErrorBudget();
+        var simulation = new BrokenVowBossPolicy.ErrorBudget();
+        view.Record(); view.Record();
+        if (view.Exhausted) throw new Exception("HUD must tolerate two errors");
+        view.Record();
+        if (!view.Exhausted || simulation.Exhausted) throw new Exception("HUD errors must stop only HUD hooks");
+
         if (BrokenVowBossPolicy.ScaleHealthRaw(100L * 65536) != 175L * 65536 ||
             BrokenVowBossPolicy.ScaleHealthRaw(0) != 0 ||
             BrokenVowBossPolicy.ScaleHealthRaw(long.MaxValue) != long.MaxValue)
