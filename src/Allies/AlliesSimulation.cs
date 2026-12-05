@@ -26,13 +26,13 @@ namespace Allies
         {
             public readonly CommandKind Kind;
             public readonly string Key;
-            public readonly bool Flag;
+            public readonly CommandOwner Owner;
 
-            public AlliesCommand(CommandKind kind, string key = null, bool flag = false)
+            public AlliesCommand(CommandKind kind, string key, CommandOwner owner)
             {
                 Kind = kind;
                 Key = key;
-                Flag = flag;
+                Owner = owner;
             }
         }
 
@@ -48,26 +48,34 @@ namespace Allies
 
         internal sealed class UiSnapshot
         {
-            public bool BuildGuardOk;
-            public bool SessionKnown;
-            public bool IsOffline;
-            public bool HeroBound;
-            public int ActiveAllies;
-            public int MaxAllies;
-            public int ActivePets;
-            public bool EnemyBrawlEnabled;
-            public int ConvertedEnemyCount;
-            public string ActiveAllySummary;
-            public string ActivePetName;
-            public string LastStatus;
+            internal CommandOwner Owner { get; init; }
+            public bool BuildGuardOk { get; init; }
+            public bool SessionKnown { get; init; }
+            public bool IsOffline { get; init; }
+            public bool HeroBound { get; init; }
+            public int ActiveAllies { get; init; }
+            public int MaxAllies { get; init; }
+            public int ActivePets { get; init; }
+            public bool EnemyBrawlEnabled { get; init; }
+            public int ConvertedEnemyCount { get; init; }
+            public string ActiveAllySummary { get; init; }
+            public string ActivePetName { get; init; }
+            public string LastStatus { get; init; }
         }
 
         private static readonly ConcurrentQueue<AlliesCommand> CommandQueue = new();
         private static readonly ConcurrentDictionary<ulong, byte> TrackedSet = new();
         private static readonly List<TrackedCompanion> ActiveAlliesList = new();
         private static readonly List<TrackedCompanion> ActivePetsList = new();
+        // At the 30-frame cadence this budgets at most 512 existence checks per simulated second.
+        private const int MaxConvertedEnemies = 256;
+        private const int BrawlLogSamples = 3;
+        private static int _brawlPruneLogs, _brawlCapLogs;
         private static readonly HashSet<ulong> ConvertedEnemySet = new();
         private static readonly List<EntityRef> BrawlCandidates = new();
+        private static readonly BrawlIndex BrawlPositions = new(AlliesPolicy.DefaultEnemyBrawlAggroRange);
+        private static readonly HashSet<ulong> PendingRemoval = new();
+        private static int _cleanupDelay;
         private static Il2CppSystem.Collections.Generic.List<EntityRef> _entityScanBuffer;
 
         private static volatile bool _hasTrackedCompanions;
@@ -99,8 +107,27 @@ namespace Allies
 
         internal static bool IsTrackedCompanion(ulong raw) => raw != 0 && TrackedSet.ContainsKey(raw);
 
-        private static void EnqueueCommand(CommandKind kind, string key = null, bool flag = false)
-            => CommandQueue.Enqueue(new AlliesCommand(kind, key, flag));
+        private static bool EnqueueCommand(CommandKind kind, string key = null, UiSnapshot snapshot = null)
+        {
+            var snap = snapshot ?? _uiSnapshot;
+            lock (SessionGate)
+            {
+                if (!_enabled || !snap.Owner.Allows(new(_session, _heroRaw), snap.HeroBound, snap.IsOffline) || CommandQueue.Count >= 32)
+                {
+                    Write("request dropped kind=" + kind + " session=" + snap.Owner.Session + " current=" + _session + " depth=" + CommandQueue.Count);
+                    return false;
+                }
+                CommandQueue.Enqueue(new AlliesCommand(kind, key, snap.Owner));
+                return true;
+            }
+        }
+
+        private static void DropRequests(string reason)
+        {
+            int count = 0;
+            while (CommandQueue.TryDequeue(out _)) count++;
+            if (count != 0) Write("requests dropped reason=" + reason + " session=" + _session + " count=" + count);
+        }
 
         private static void SetStatus(string message)
         {
@@ -110,85 +137,139 @@ namespace Allies
 
         private static void ResetSimulationSession()
         {
+            if (_stopping && (!TrackedSet.IsEmpty || ConvertedEnemySet.Count != 0))
+                Write("cleanup world retired session=" + _session + " unconfirmedOwned=" + TrackedSet.Count + " unconfirmedConverted=" + ConvertedEnemySet.Count);
+            ++_session;
+            _worldReady = true;
             _sessionState = 0;
+            _heroRaw = 0;
+            _componentIndicesResolved = 0;
+            _heroIdx = _teamIdx = _transformIdx = _navTrackerIdx = _pathFollowingIdx = _damageResolverIdx = _healthIdx = _npcIdx = _pawnIdx = _projectileIdx = _cascadeIdx = -1;
+            _healthOffsetValid = false;
+            _healthAmountOffset = -1;
+            _entityScanBuffer = null;
+            _damageBlockLogs = _areAlliesLogs = _cleanupDelay = 0;
+            PendingRemoval.Clear();
+            Faults.Reset();
             _hasTrackedCompanions = false;
             TrackedSet.Clear();
             ActiveAlliesList.Clear();
             ActivePetsList.Clear();
             ConvertedEnemySet.Clear();
+            _brawlPruneLogs = _brawlCapLogs = 0;
             BrawlCandidates.Clear();
-            _lastBrawlScanFrame = 0;
+            BrawlPositions.Clear();
+            _lastBrawlScanFrame = -30;
             _lastFollowTickFrame = 0;
             _navRebindLogs = 0;
             _teleportLogs = 0;
             _serializationBlockLogs = 0;
-            while (CommandQueue.TryDequeue(out _)) { }
+            DropRequests("new-session");
             _lastStatus = "世界已切换，待命";
             PublishUiSnapshot(false, false);
         }
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
-            if (!_enabled || __result == null) return;
-            ResetSimulationSession();
-            Write("new simulation session started; total systems=" + __result.Length);
+            try
+            {
+                lock (SessionGate)
+                {
+                    bool retired = _stopping && (!TrackedSet.IsEmpty || ConvertedEnemySet.Count != 0);
+                    ResetSimulationSession();
+                    FinishStopIfClean(retired);
+                    Write("new simulation session=" + _session);
+                }
+            }
+            catch (Exception e) { Error("new-session", e); }
         }
 
         // Prevent any plugin-spawned companion or pet from being serialized into world saves.
         private static void AfterDoesSupportSerialization(EntityRef __1, ref bool __result)
         {
-            if (!__result || !_hasTrackedCompanions) return;
-            if (!IsTrackedCompanion(__1.Raw)) return;
-            __result = false;
-            if (Interlocked.Increment(ref _serializationBlockLogs) <= 20)
-                Write("blocked serialization (DoesSupportSerialization) entity=" + __1.Raw);
+            try
+            {
+                if (!__result || !IsTrackedCompanion(__1.Raw)) return;
+                __result = false;
+                if (Interlocked.Increment(ref _serializationBlockLogs) <= 20) Write("blocked serialization (DoesSupportSerialization) entity=" + __1.Raw);
+            }
+            catch (Exception e) { __result = false; Error("support-serialization", e); }
         }
 
         private static bool BeforePreSerialize(EntityRef __2, ref BaseEcsPersistentData __4, ref bool __result)
         {
-            if (!_hasTrackedCompanions || !IsTrackedCompanion(__2.Raw))
-                return true;
-            __4 = null;
-            __result = false;
-            if (Interlocked.Increment(ref _serializationBlockLogs) <= 20)
-                Write("blocked serialization (PreSerialize) entity=" + __2.Raw);
-            return false;
+            try
+            {
+                if (!IsTrackedCompanion(__2.Raw)) return true;
+                __4 = null;
+                __result = false;
+                if (Interlocked.Increment(ref _serializationBlockLogs) <= 20) Write("blocked serialization (PreSerialize) entity=" + __2.Raw);
+                return false;
+            }
+            catch (Exception e) { __4 = null; __result = false; Error("pre-serialize", e); return false; }
         }
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
-                if (_componentIndicesResolved == 0) ResolveComponentIndices();
-
-                bool? offline = DetectOfflineSession(__0);
-                bool canWrite = AlliesPolicy.ShouldAllowWriteOperations(_buildGuardPassed, offline);
-                EntityRef hero = ResolveLocalHero(__0);
-
-                if (canWrite && hero.IsValid)
-                {
-                    DrainCommands(__0, hero);
-                    if (_hasTrackedCompanions)
-                        TickCompanions(__0, hero);
-                    TickEnemyBrawl(__0, hero);
-                }
-                else
-                {
-                    // Drain queued commands with clear feedback when in online/unsafe mode.
-                    while (CommandQueue.TryDequeue(out _))
-                        SetStatus(!_buildGuardPassed
-                            ? "版本门控未通过，已禁用写入"
-                            : "联机/非离线会话：安全模式已禁用写入");
-                }
-
-                if ((__0.Number & 7) == 0)
-                    PublishUiSnapshot(offline == true, hero.IsValid);
+                lock (SessionGate) TickVerified(__0);
             }
             catch (Exception e)
             {
-                Error("end-of-frame", e);
+                lock (SessionGate)
+                {
+                    _heroRaw = 0;
+                    DropRequests("frame-error");
+                    if (_uiSnapshot.HeroBound) PublishUiSnapshot(false, false);
+                    Error("end-of-frame", e);
+                }
             }
+        }
+
+        private static void TickVerified(Frame f)
+        {
+            if ((!_enabled && !_stopping) || !_worldReady) return;
+            bool cleanup = _stopping || Faults.Disabled("end-of-frame");
+            if (cleanup && TrackedSet.IsEmpty && ConvertedEnemySet.Count == 0) { FinishStopIfClean(); return; }
+            if (cleanup && _cleanupDelay-- > 0) return;
+            if (cleanup) _cleanupDelay = 59;
+            if (f == null || !f.IsVerified) { DropRequests("unverified"); return; }
+            bool? offline = f.Game?.IsOffline;
+            _sessionState = offline.HasValue ? (offline.Value ? 1 : 2) : 0;
+            bool writable = AlliesPolicy.ShouldAllowWriteOperations(_buildGuardPassed, offline);
+            if (writable && cleanup)
+            {
+                foreach (ulong raw in TrackedSet.Keys) Retire(f, raw);
+                RestoreConvertedEnemies(f);
+                FinishStopIfClean();
+                return;
+            }
+            if (writable && _componentIndicesResolved == 0) ResolveComponentIndices();
+            var hero = writable && _componentIndicesResolved == 1 && !cleanup ? ResolveLocalHero(f) : default;
+            _heroRaw = hero.Raw;
+            bool dirty = _uiSnapshot.Owner != new CommandOwner(_session, hero.Raw) || _uiSnapshot.SessionKnown != offline.HasValue || _uiSnapshot.IsOffline != (offline == true);
+            if (writable && PendingRemoval.Count > 0 && f.Number % 60 == 0) RetryRemoval(f);
+            if (writable && hero.IsValid)
+            {
+                if (!CommandQueue.IsEmpty) { DrainCommands(f, hero); dirty = true; }
+                if (_hasTrackedCompanions && !Faults.Disabled("follow"))
+                    try { TickCompanions(f, hero); Faults.Success("follow"); } catch (Exception e) { Error("follow", e); }
+                if (Faults.Disabled("brawl"))
+                {
+                    if (ConvertedEnemySet.Count > 0 && f.Number % 60 == 0) RestoreConvertedEnemies(f);
+                }
+                else if ((_enemyFriendlyFireEnabled || ConvertedEnemySet.Count > 0) && f.Number - _lastBrawlScanFrame >= 30)
+                {
+                    _lastBrawlScanFrame = f.Number;
+                    try { TickEnemyBrawl(f, hero); Faults.Success("brawl"); } catch (Exception e) { Error("brawl", e); }
+                }
+            }
+            else DropRequests("unsafe-or-no-hero");
+            if (dirty || _uiSnapshot.ActiveAllies != ActiveAlliesList.Count || _uiSnapshot.ActivePets != ActivePetsList.Count ||
+                _uiSnapshot.ConvertedEnemyCount != ConvertedEnemySet.Count || _uiSnapshot.LastStatus != _lastStatus || _uiSnapshot.MaxAllies != _maxAllies)
+                PublishUiSnapshot(offline == true, hero.IsValid);
+            Faults.Success("end-of-frame");
         }
 
         private static void ResolveComponentIndices()
@@ -233,7 +314,7 @@ namespace Allies
                     Write("health m_amount offset resolve failed: " + ex.GetType().Name + ": " + ex.Message);
                 }
 
-                _componentIndicesResolved = (_teamIdx > 0 && _transformIdx > 0) ? 1 : -1;
+                _componentIndicesResolved = (_heroIdx > 0 && _teamIdx > 0 && _transformIdx > 0) ? 1 : -1;
                 Write(FormattableString.Invariant(
                     $"component indices hero={_heroIdx} team={_teamIdx} transform={_transformIdx} nav={_navTrackerIdx} path={_pathFollowingIdx} dmg={_damageResolverIdx} hp={_healthIdx} hpOffValid={_healthOffsetValid} npc={_npcIdx} pawn={_pawnIdx}"));
             }
@@ -244,60 +325,17 @@ namespace Allies
             }
         }
 
-        private static bool? DetectOfflineSession(Frame f)
-        {
-            int state = _sessionState;
-            if (state != 0) return state == 1;
-
-            bool? offline = null;
-            try
-            {
-                var game = f.Game;
-                if (game != null) offline = game.IsOffline;
-            }
-            catch (Exception) { }
-
-            if (offline == null)
-            {
-                try { offline = f.IsAuthoritativeVerified; }
-                catch (Exception) { }
-            }
-
-            if (offline.HasValue)
-            {
-                _sessionState = offline.Value ? 1 : 2;
-                Write("session safety offline=" + offline.Value + " frame=" + f.Number + " version=" + AlliesPolicy.Version);
-            }
-
-            return offline;
-        }
-
         private static EntityRef ResolveLocalHero(Frame f)
         {
-            ulong raw = unchecked((ulong)Interlocked.Read(ref _heroRaw));
-            if (raw != 0)
-            {
-                var bound = new EntityRef { Raw = raw };
-                if (bound.IsValid && EntityRefExtensions.ExistsAndNotPendingDestruction(bound, f))
-                    return bound;
-            }
-
-            try
-            {
-                var first = f.GetPlayerHero(0);
-                if (first.IsValid && EntityRefExtensions.ExistsAndNotPendingDestruction(first, f))
-                    return first;
-            }
-            catch (Exception) { }
-
-            return default;
+            var hero = f.GetPlayerHero(0);
+            return IsHeroEntity(f, hero) && EntityRefExtensions.ExistsAndNotPendingDestruction(hero, f) ? hero : default;
         }
 
         private static bool IsHeroEntity(Frame f, EntityRef entity)
         {
             if (!entity.IsValid) return false;
             if (_heroIdx > 0) return f.Has(entity, _heroIdx);
-            return entity.Raw == unchecked((ulong)Interlocked.Read(ref _heroRaw));
+            return false;
         }
 
         private static unsafe TransformComponent* GetTransformPtr(Frame f, EntityRef entity)
@@ -328,6 +366,26 @@ namespace Allies
             while (processed < 8 && CommandQueue.TryDequeue(out var cmd))
             {
                 processed++;
+                if (!cmd.Owner.Allows(new(_session, hero.Raw), f.IsVerified, f.Game?.IsOffline == true))
+                {
+                    Write("request dropped kind=" + cmd.Kind + " issued=" + cmd.Owner + " current=" + new CommandOwner(_session, hero.Raw));
+                    continue;
+                }
+                string stage = CommandStages[(int)cmd.Kind];
+                if (Faults.Disabled(stage)) { Write("request dropped DISABLED " + stage); continue; }
+                try
+                {
+                    ExecuteCommand(f, hero, cmd);
+                    Faults.Success(stage);
+                }
+                catch (Exception e) { Error(stage, e); }
+            }
+        }
+
+        private static readonly string[] CommandStages = Enum.GetNames<CommandKind>();
+
+        private static void ExecuteCommand(Frame f, EntityRef hero, AlliesCommand cmd)
+        {
                 switch (cmd.Kind)
                 {
                     case CommandKind.SpawnAlly:
@@ -349,18 +407,12 @@ namespace Allies
                         HandleApplyPetBuff(f, hero);
                         break;
                     case CommandKind.SetEnemyBrawl:
-                        _enemyFriendlyFireEnabled = cmd.Flag;
-                        if (_enemyFriendlyFireEntry != null)
-                        {
-                            _enemyFriendlyFireEntry.Value = cmd.Flag;
-                            Interlocked.Exchange(ref _prefsDirty, 1);
-                        }
-                        if (!cmd.Flag) RestoreConvertedEnemies(f);
-                        SetStatus(cmd.Flag ? "怪群互殴已开启（单机实验）" : "怪群互殴已关闭并恢复敌方阵营");
+                        _settings = _settings with { Brawl = !_enemyFriendlyFireEnabled };
+                        Interlocked.Exchange(ref _prefsDirty, 1);
+                        if (!_enemyFriendlyFireEnabled) RestoreConvertedEnemies(f);
+                        SetStatus(_enemyFriendlyFireEnabled ? "怪群互殴已开启（单机实验）" : "怪群互殴已关闭，待恢复=" + ConvertedEnemySet.Count);
                         break;
                 }
-            }
-            PublishUiSnapshot(true, hero.IsValid);
         }
 
         private static unsafe void HandleSpawnAlly(Frame f, EntityRef hero, string key)
@@ -388,15 +440,13 @@ namespace Allies
             int slotIndex = ActiveAlliesList.Count;
             int totalSlots = Math.Max(1, ActiveAlliesList.Count + 1);
             FPVector3 spawnPos = ComputeSafeSlotPosition(f, heroTransform, slotIndex, totalSlots, _formationRadius, isPet: false);
-            EntityRef spawned = SpawnNpcInternal(f, def.NpcGuid, spawnPos, heroTransform->Rotation, invincible: false);
+            EntityRef spawned = SpawnNpcInternal(f, hero, def.NpcGuid, spawnPos, heroTransform->Rotation, invincible: false);
             if (!spawned.IsValid)
             {
                 SetStatus("召唤失败: " + def.DisplayName);
                 return;
             }
 
-            TrackedSet[spawned.Raw] = 1;
-            _hasTrackedCompanions = true;
             ActiveAlliesList.Add(new TrackedCompanion
             {
                 EntityRaw = spawned.Raw,
@@ -404,7 +454,6 @@ namespace Allies
                 DisplayName = def.DisplayName,
                 NpcGuid = def.NpcGuid,
                 IsPet = false,
-                LastPathFrame = f.Number,
             });
             SetStatus("已召唤 " + def.DisplayName + " (" + ActiveAlliesList.Count + "/" + _maxAllies + ")");
         }
@@ -413,11 +462,9 @@ namespace Allies
         {
             PruneDead(f, ActivePetsList);
             if (!AlliesPolicy.TryFindPetByKey(key, out var def))
-                def = AlliesPolicy.PetDogs[0];
-
-            // Replace existing pet cleanly when already at pet cap so switching dog breeds is one click.
+            { SetStatus("未知犬种: " + key); return; }
             if (!AlliesPolicy.CanSpawnMorePets(ActivePetsList.Count, _maxPets))
-                HandleDismissList(f, ActivePetsList, null);
+            { SetStatus("请先解散当前宠物并等待销毁确认"); return; }
 
             var heroTransform = GetTransformPtr(f, hero);
             if (heroTransform == null)
@@ -427,15 +474,13 @@ namespace Allies
             }
 
             FPVector3 spawnPos = ComputeSafeSlotPosition(f, heroTransform, 0, 1, AlliesPolicy.DefaultPetFormationRadius, isPet: true);
-            EntityRef spawned = SpawnNpcInternal(f, def.NpcGuid, spawnPos, heroTransform->Rotation, invincible: true);
+            EntityRef spawned = SpawnNpcInternal(f, hero, def.NpcGuid, spawnPos, heroTransform->Rotation, invincible: true);
             if (!spawned.IsValid)
             {
                 SetStatus("宠物召唤失败: " + def.DisplayName);
                 return;
             }
 
-            TrackedSet[spawned.Raw] = 2;
-            _hasTrackedCompanions = true;
             ActivePetsList.Add(new TrackedCompanion
             {
                 EntityRaw = spawned.Raw,
@@ -443,65 +488,99 @@ namespace Allies
                 DisplayName = def.DisplayName,
                 NpcGuid = def.NpcGuid,
                 IsPet = true,
-                LastPathFrame = f.Number,
             });
             SetStatus("已召唤随行宠物 " + def.DisplayName);
         }
 
-        private static unsafe EntityRef SpawnNpcInternal(Frame f, long npcGuid, FPVector3 position, FP rotation, bool invincible)
+        private static unsafe EntityRef SpawnNpcInternal(Frame f, EntityRef hero, long npcGuid, FPVector3 position, FP rotation, bool invincible)
         {
-            EntityRef integrationGroup = IntegrationAPI.GetRootIntegrationGroup(f);
+            if (!_damageProtectionActive || PendingRemoval.Count > 0)
+            {
+                Write("spawn rejected protection=" + _damageProtectionActive + " pendingRemoval=" + PendingRemoval.Count);
+                return default;
+            }
+            EntityRef integrationGroup = StreamingAPI.FindScopeEntityForChunkContainingEntity(f, hero);
+            if (!Live(f, integrationGroup)) integrationGroup = IntegrationAPI.GetRootIntegrationGroup(f);
+            if (!Live(f, integrationGroup) || !HasSpawnPrototype(f, npcGuid))
+            {
+                Write("spawn rejected session=" + _session + " npc=" + npcGuid + " scope=" + integrationGroup.Raw);
+                return default;
+            }
             var npcRef = new AssetRefNpcData { Id = new AssetGuid { Value = npcGuid } };
             EntityRef entity = SpawningAPI.SpawnEntity(f, npcRef, position, rotation, integrationGroup, EnemyDifficulty.Normal);
             if (!entity.IsValid) return default;
 
-            // Unify team to teamDataPlayersNoFF (1448319240138723968) to disable team friendly fire natively.
-            if (_teamIdx > 0 && f.Has(entity, _teamIdx))
+            TrackedSet[entity.Raw] = invincible ? (byte)2 : (byte)1;
+            _hasTrackedCompanions = true;
+            try
             {
-                var team = (TeamComponent*)f.GetPointer(entity, _teamIdx);
-                if (team != null)
-                    team->Data = new AssetRefTeamData { Id = new AssetGuid { Value = AlliesPolicy.TeamDataPlayersNoFF } };
+                var team = Live(f, entity) && f.Has(entity, _teamIdx) ? (TeamComponent*)f.GetPointer(entity, _teamIdx) : null;
+                if (team == null) throw new InvalidOperationException("missing companion team");
+                team->Data = new AssetRefTeamData { Id = new AssetGuid { Value = AlliesPolicy.TeamDataPlayersNoFF } };
+                EnsureNavDynamicSearch(f, entity);
+                if (invincible)
+                {
+                    var dmg = _damageResolverIdx > 0 && f.Has(entity, _damageResolverIdx) ? (DamageResolverComponent*)f.GetPointer(entity, _damageResolverIdx) : null;
+                    if (dmg == null) throw new InvalidOperationException("missing pet damage resolver");
+                    dmg->IgnoreDamage.Value = 1;
+                }
+                var t = GetTransformPtr(f, entity);
+                if (t == null) throw new InvalidOperationException("missing companion transform");
+                t->SetHasDiscontinuousMovement();
+                Write("spawned npc=" + npcGuid + " entity=" + entity.Raw + " scope=" + integrationGroup.Raw);
+                return entity;
             }
-
-            // Enable dynamic navmesh search so companions keep walking after changing regions.
-            EnsureNavDynamicSearch(f, entity);
-
-            // Make pet dogs immune to damage so they stay safe beside the player.
-            if (invincible && _damageResolverIdx > 0 && f.Has(entity, _damageResolverIdx))
+            catch
             {
-                var dmg = (DamageResolverComponent*)f.GetPointer(entity, _damageResolverIdx);
-                if (dmg != null) dmg->IgnoreDamage.Value = 1;
+                Retire(f, entity.Raw);
+                throw;
             }
-
-            var t = GetTransformPtr(f, entity);
-            if (t != null) t->SetHasDiscontinuousMovement();
-
-            Write("spawned npc=" + npcGuid + " entity=" + entity.Raw + " invincible=" + invincible);
-            return entity;
         }
 
         private static void HandleDismissList(Frame f, List<TrackedCompanion> list, string statusMessage)
         {
-            int removed = 0;
-            for (int i = list.Count - 1; i >= 0; i--)
+            for (int i = list.Count - 1; i >= 0; i--) Retire(f, list[i].EntityRaw);
+            if (statusMessage != null) SetStatus(list.Count == 0 ? statusMessage : "解散待确认 remaining=" + list.Count);
+        }
+
+        private static bool HasSpawnPrototype(Frame f, long id)
+        {
+            var storage = f.InstanceDataStorage;
+            var npcs = storage?.m_storageNpcData;
+            var hosts = storage?.m_storageEntityData;
+            if (npcs?.m_lookup == null || npcs.m_storage == null || hosts?.m_lookup == null || hosts.m_storage == null ||
+                !npcs.m_lookup.TryGetValue(id, out int i) || i <= 0 || i > npcs.m_storage.Count) return false;
+            var npc = npcs.m_storage[i - 1];
+            if (npc == null || npc.Guid.Value != id) return false;
+            long host = npc.EntityDataAssetRef.Id.Value;
+            return host != 0 && hosts.m_lookup.TryGetValue(host, out int j) && j > 0 && j <= hosts.m_storage.Count &&
+                hosts.m_storage[j - 1]?.Guid.Value == host;
+        }
+
+        private static bool Live(Frame f, EntityRef entity) => entity.IsValid && EntityRefExtensions.ExistsAndNotPendingDestruction(entity, f);
+
+        private static bool Retire(Frame f, ulong raw)
+        {
+            PendingRemoval.Add(raw);
+            try
             {
-                var item = list[i];
-                TrackedSet.TryRemove(item.EntityRaw, out _);
-                var entity = new EntityRef { Raw = item.EntityRaw };
-                if (entity.IsValid && EntityRefExtensions.ExistsAndNotPendingDestruction(entity, f))
-                {
-                    try
-                    {
-                        f.Destroy(entity);
-                        removed++;
-                    }
-                    catch (Exception e) { Error("dismiss-destroy", e); }
-                }
+                var entity = new EntityRef { Raw = raw };
+                if (Live(f, entity)) f.Destroy(entity);
+                if (f.Exists(entity)) return false; // Pending is not gone; keep both save guards.
+                ActiveAlliesList.RemoveAll(a => a.EntityRaw == raw);
+                ActivePetsList.RemoveAll(a => a.EntityRaw == raw);
+                PendingRemoval.Remove(raw);
+                TrackedSet.TryRemove(raw, out _);
+                _hasTrackedCompanions = !TrackedSet.IsEmpty;
+                Faults.Success("dismiss-destroy");
+                return true;
             }
-            list.Clear();
-            _hasTrackedCompanions = ActiveAlliesList.Count > 0 || ActivePetsList.Count > 0;
-            if (!string.IsNullOrEmpty(statusMessage))
-                SetStatus(statusMessage + " (" + removed + ")");
+            catch (Exception e) { Error("dismiss-destroy", e); return false; }
+        }
+
+        private static void RetryRemoval(Frame f)
+        {
+            foreach (ulong raw in new List<ulong>(PendingRemoval)) Retire(f, raw);
         }
 
         private static unsafe void HandleRecallAll(Frame f, EntityRef hero)
@@ -515,12 +594,14 @@ namespace Allies
             for (int i = 0; i < ActiveAlliesList.Count; i++)
             {
                 var entity = new EntityRef { Raw = ActiveAlliesList[i].EntityRaw };
+                if (PendingRemoval.Contains(entity.Raw)) continue;
                 var target = ComputeSafeSlotPosition(f, heroTransform, i, ActiveAlliesList.Count, _formationRadius, isPet: false);
                 if (TeleportEntitySafe(f, entity, target)) moved++;
             }
             for (int i = 0; i < ActivePetsList.Count; i++)
             {
                 var entity = new EntityRef { Raw = ActivePetsList[i].EntityRaw };
+                if (PendingRemoval.Contains(entity.Raw)) continue;
                 var target = ComputeSafeSlotPosition(f, heroTransform, i, ActivePetsList.Count, AlliesPolicy.DefaultPetFormationRadius, isPet: true);
                 if (TeleportEntitySafe(f, entity, target)) moved++;
             }
@@ -566,6 +647,7 @@ namespace Allies
             {
                 var item = list[i];
                 var entity = new EntityRef { Raw = item.EntityRaw };
+                if (PendingRemoval.Contains(item.EntityRaw)) continue;
                 EnsureNavDynamicSearch(f, entity);
 
                 var compTransform = GetTransformPtr(f, entity);
@@ -680,20 +762,11 @@ namespace Allies
 
         private static void PruneDead(Frame f, List<TrackedCompanion> list)
         {
-            bool changed = false;
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 var entity = new EntityRef { Raw = list[i].EntityRaw };
-                if (!IsEntityAlive(f, entity))
-                {
-                    TrackedSet.TryRemove(list[i].EntityRaw, out _);
-                    Write("companion retired/dead key=" + list[i].Key + " entity=" + list[i].EntityRaw);
-                    list.RemoveAt(i);
-                    changed = true;
-                }
+                if (!PendingRemoval.Contains(entity.Raw) && !IsEntityAlive(f, entity)) Retire(f, entity.Raw);
             }
-            if (changed)
-                _hasTrackedCompanions = ActiveAlliesList.Count > 0 || ActivePetsList.Count > 0;
         }
 
         // Module C: Experimental enemy-vs-enemy friendly-fire brawl using official teamDataEnemiesFriendlyFire.
@@ -705,9 +778,12 @@ namespace Allies
                 return;
             }
 
-            if (f.Number - _lastBrawlScanFrame < 30) return;
-            _lastBrawlScanFrame = f.Number;
-
+            int removed = ConvertedEnemySet.RemoveWhere(raw => !f.Exists(new EntityRef { Raw = raw }));
+            if (removed > 0 && _brawlPruneLogs < BrawlLogSamples)
+            {
+                _brawlPruneLogs++;
+                Write($"brawl prune session={_session} removed={removed} retained={ConvertedEnemySet.Count} cap={MaxConvertedEnemies}");
+            }
             if (_teamIdx <= 0 || _npcIdx <= 0) return;
             var heroTransform = GetTransformPtr(f, hero);
             if (heroTransform == null) return;
@@ -717,9 +793,11 @@ namespace Allies
             f.GetAllEntityRefs(_entityScanBuffer);
 
             BrawlCandidates.Clear();
+            BrawlPositions.Clear();
             double radiusSq = (double)AlliesPolicy.DefaultEnemyBrawlRadius * AlliesPolicy.DefaultEnemyBrawlRadius;
             var hPos = heroTransform->RawPosition;
 
+            int deferred = 0;
             int total = _entityScanBuffer.Count;
             for (int i = 0; i < total; i++)
             {
@@ -740,67 +818,60 @@ namespace Allies
 
                 if (AlliesPolicy.ShouldConvertEnemyToFriendlyFire(true, true, false, false, teamGuid))
                 {
-                    team->Data = new AssetRefTeamData { Id = new AssetGuid { Value = AlliesPolicy.TeamDataEnemiesFriendlyFire } };
+                    if (ConvertedEnemySet.Count >= MaxConvertedEnemies && !ConvertedEnemySet.Contains(entity.Raw))
+                    {
+                        deferred++;
+                        continue;
+                    }
                     ConvertedEnemySet.Add(entity.Raw);
+                    team->Data = new AssetRefTeamData { Id = new AssetGuid { Value = AlliesPolicy.TeamDataEnemiesFriendlyFire } };
                 }
 
                 if (team->Data.Id.Value == AlliesPolicy.TeamDataEnemiesFriendlyFire)
+                {
                     BrawlCandidates.Add(entity);
+                    BrawlPositions.Add(dx, dz);
+                }
+            }
+
+            if (ConvertedEnemySet.Count == MaxConvertedEnemies && _brawlCapLogs < BrawlLogSamples)
+            {
+                _brawlCapLogs++;
+                Write($"brawl cap session={_session} tracked={ConvertedEnemySet.Count} cap={MaxConvertedEnemies} deferred={deferred}");
             }
 
             // Nudge idle brawl-enabled enemies within range to pick a neighboring enemy target.
-            double aggroSq = (double)AlliesPolicy.DefaultEnemyBrawlAggroRange * AlliesPolicy.DefaultEnemyBrawlAggroRange;
             for (int i = 0; i < BrawlCandidates.Count; i++)
             {
                 var a = BrawlCandidates[i];
                 AiControllerComponent* ai = null;
                 if (!AiUtils.TryGetAiControllerComponentFromPawn(f, a, out ai) || ai == null || ai->HasAttackTarget(f))
                     continue;
-                var ta = GetTransformPtr(f, a);
-                if (ta == null) continue;
 
-                EntityRef nearest = default;
-                double bestSq = aggroSq;
-                for (int j = 0; j < BrawlCandidates.Count; j++)
-                {
-                    if (i == j) continue;
-                    var b = BrawlCandidates[j];
-                    var tb = GetTransformPtr(f, b);
-                    if (tb == null) continue;
-                    double dx = (ta->RawPosition.X.RawValue - tb->RawPosition.X.RawValue) / 65536.0;
-                    double dz = (ta->RawPosition.Z.RawValue - tb->RawPosition.Z.RawValue) / 65536.0;
-                    double dSq = dx * dx + dz * dz;
-                    if (dSq < bestSq)
-                    {
-                        bestSq = dSq;
-                        nearest = b;
-                    }
-                }
-
-                if (nearest.IsValid)
-                    ai->SetAttackTarget(f, nearest);
+                int nearest = BrawlPositions.Nearest(i);
+                if (nearest >= 0) ai->SetAttackTarget(f, BrawlCandidates[nearest]);
             }
         }
 
         private static unsafe void RestoreConvertedEnemies(Frame f)
         {
-            if (_teamIdx <= 0 || ConvertedEnemySet.Count == 0)
+            if (_teamIdx <= 0 || ConvertedEnemySet.Count == 0) return;
+            foreach (ulong raw in new List<ulong>(ConvertedEnemySet))
             {
-                ConvertedEnemySet.Clear();
-                return;
+                try
+                {
+                    var entity = new EntityRef { Raw = raw };
+                    if (!f.Exists(entity)) { ConvertedEnemySet.Remove(raw); continue; }
+                    if (!Live(f, entity) || !f.Has(entity, _teamIdx)) continue;
+                    var team = (TeamComponent*)f.GetPointer(entity, _teamIdx);
+                    if (team == null) continue;
+                    if (AlliesPolicy.ShouldRestoreEnemyFromFriendlyFire(false, true, team->Data.Id.Value))
+                        team->Data = new AssetRefTeamData { Id = new AssetGuid { Value = AlliesPolicy.TeamDataEnemies } };
+                    if (team->Data.Id.Value != AlliesPolicy.TeamDataEnemiesFriendlyFire) ConvertedEnemySet.Remove(raw);
+                    Faults.Success("restore-team");
+                }
+                catch (Exception e) { Error("restore-team", e); }
             }
-
-            foreach (ulong raw in ConvertedEnemySet)
-            {
-                var entity = new EntityRef { Raw = raw };
-                if (!entity.IsValid || !EntityRefExtensions.ExistsAndNotPendingDestruction(entity, f) || !f.Has(entity, _teamIdx))
-                    continue;
-                var team = (TeamComponent*)f.GetPointer(entity, _teamIdx);
-                if (team == null) continue;
-                if (AlliesPolicy.ShouldRestoreEnemyFromFriendlyFire(false, true, team->Data.Id.Value))
-                    team->Data = new AssetRefTeamData { Id = new AssetGuid { Value = AlliesPolicy.TeamDataEnemies } };
-            }
-            ConvertedEnemySet.Clear();
         }
 
         private static void PublishUiSnapshot(bool isOffline, bool heroBound)
@@ -812,6 +883,7 @@ namespace Allies
 
             _uiSnapshot = new UiSnapshot
             {
+                Owner = new(_session, heroBound ? _heroRaw : 0),
                 BuildGuardOk = _buildGuardPassed,
                 SessionKnown = _sessionState != 0,
                 IsOffline = isOffline,

@@ -17,6 +17,12 @@
 
 ## 测试中（0）
 
+## 待合入（1）
+
+| 工单 | GitHub | 线 | 模块 | 标题 |
+|---|---|---|---|---|
+| [T-102](T-102.md) | [#172](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/172) | excavation | Allies / Shared | 佣兵生命周期与进程期伤害转发 |
+
 ## 搁置（1）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 代码 |

@@ -1,8 +1,6 @@
 using System;
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using MelonLoader;
 using UnityEngine;
 
@@ -29,45 +27,6 @@ namespace Allies
         private static bool _showPrologueCrew;
         private static int _selectedPetIndex;
         private static uint _currentProcessId;
-        private static bool _cjkFontChecked;
-        private static object _cjkFontObject;
-
-        private static void EnsureStandaloneCjkFont()
-        {
-            if (!_cjkFontChecked)
-            {
-                _cjkFontChecked = true;
-                try
-                {
-                    var fontType = Type.GetType("UnityEngine.Font, UnityEngine.TextRenderingModule", false);
-                    var createMethod = fontType?.GetMethod(
-                        "CreateDynamicFontFromOSFont",
-                        BindingFlags.Public | BindingFlags.Static,
-                        null,
-                        new[] { typeof(Il2CppStringArray), typeof(int) },
-                        null);
-                    if (createMethod != null)
-                    {
-                        var names = new Il2CppStringArray(new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "Segoe UI" });
-                        _cjkFontObject = createMethod.Invoke(null, new object[] { names, 14 });
-                        if (_cjkFontObject is UnityEngine.Object uo)
-                            uo.hideFlags = HideFlags.DontSave;
-                    }
-                }
-                catch { }
-            }
-
-            if (_cjkFontObject != null && GUI.skin != null)
-            {
-                try
-                {
-                    var fontProp = typeof(GUISkin).GetProperty("font", BindingFlags.Public | BindingFlags.Instance);
-                    if (fontProp != null && !ReferenceEquals(fontProp.GetValue(GUI.skin), _cjkFontObject))
-                        fontProp.SetValue(GUI.skin, _cjkFontObject);
-                }
-                catch { }
-            }
-        }
 
         private static bool IsGameWindowFocused()
         {
@@ -110,8 +69,8 @@ namespace Allies
         {
             if (ExcavationHubBridge.HubControlled || !_panelVisible) return;
 
-            EnsureStandaloneCjkFont();
             UiSnapshot snap = _uiSnapshot;
+            void EnqueueCommand(CommandKind kind, string key = null) => AlliesMod.EnqueueCommand(kind, key, snap);
             const float x = 18f;
             const float y = 18f;
             const float width = 340f;
@@ -214,7 +173,7 @@ namespace Allies
 
             string brawlLabel = snap.EnemyBrawlEnabled ? "怪群互殴: [已开启] 点击关闭" : "怪群互殴: [已关闭] 点击开启";
             if (GUI.Button(new Rect(x + pad, cy, innerW, 26f), brawlLabel))
-                EnqueueCommand(CommandKind.SetEnemyBrawl, flag: !snap.EnemyBrawlEnabled);
+                EnqueueCommand(CommandKind.SetEnemyBrawl);
             cy += 32f;
 
             // Footer status
@@ -231,26 +190,19 @@ namespace Allies
             {
                 case "spawn_ally":
                     if (string.IsNullOrEmpty(arg)) return false;
-                    EnqueueCommand(CommandKind.SpawnAlly, arg);
-                    return true;
+                    return EnqueueCommand(CommandKind.SpawnAlly, arg);
                 case "dismiss_allies":
-                    EnqueueCommand(CommandKind.DismissAllAllies);
-                    return true;
+                    return EnqueueCommand(CommandKind.DismissAllAllies);
                 case "recall_squad":
-                    EnqueueCommand(CommandKind.RecallSquad);
-                    return true;
+                    return EnqueueCommand(CommandKind.RecallSquad);
                 case "spawn_pet":
-                    EnqueueCommand(CommandKind.SpawnPet, string.IsNullOrEmpty(arg) ? AlliesPolicy.PetDogs[_selectedPetIndex % AlliesPolicy.PetDogs.Length].Key : arg);
-                    return true;
+                    return EnqueueCommand(CommandKind.SpawnPet, string.IsNullOrEmpty(arg) ? AlliesPolicy.PetDogs[_selectedPetIndex % AlliesPolicy.PetDogs.Length].Key : arg);
                 case "dismiss_pets":
-                    EnqueueCommand(CommandKind.DismissPets);
-                    return true;
+                    return EnqueueCommand(CommandKind.DismissPets);
                 case "pet_buff":
-                    EnqueueCommand(CommandKind.ApplyPetBuff);
-                    return true;
+                    return EnqueueCommand(CommandKind.ApplyPetBuff);
                 case "toggle_brawl":
-                    EnqueueCommand(CommandKind.SetEnemyBrawl, flag: !_uiSnapshot.EnemyBrawlEnabled);
-                    return true;
+                    return EnqueueCommand(CommandKind.SetEnemyBrawl);
                 default:
                     return false;
             }
@@ -266,6 +218,7 @@ namespace Allies
             }
 
             UiSnapshot snap = _uiSnapshot;
+            void EnqueueCommand(CommandKind kind, string key = null) => AlliesMod.EnqueueCommand(kind, key, snap);
             string modeBadge = !snap.BuildGuardOk
                 ? "版本不匹配(已禁用)"
                 : !snap.SessionKnown
@@ -339,7 +292,7 @@ namespace Allies
             GUILayout.Label("C. 怪群互殴 (单机实验 | 受影响敌人数: " + snap.ConvertedEnemyCount + ")");
             string brawlLabel = snap.EnemyBrawlEnabled ? "怪群互殴: [已开启] 点击关闭并恢复敌方阵营" : "怪群互殴: [已关闭] 点击开启";
             if (GUILayout.Button(brawlLabel))
-                EnqueueCommand(CommandKind.SetEnemyBrawl, flag: !snap.EnemyBrawlEnabled);
+                EnqueueCommand(CommandKind.SetEnemyBrawl);
 
             GUILayout.Space(4f);
             GUILayout.Label("提示: " + snap.LastStatus);
@@ -347,7 +300,7 @@ namespace Allies
 
         private static void AdjustMaxAllies(int delta)
         {
-            _maxAllies = AlliesPolicy.ClampMaxAllies(_maxAllies + delta);
+            lock (SessionGate) _settings = _settings with { MaxAllies = AlliesPolicy.ClampMaxAllies(_maxAllies + delta) };
             if (_maxAlliesEntry != null)
             {
                 _maxAlliesEntry.Value = _maxAllies;
