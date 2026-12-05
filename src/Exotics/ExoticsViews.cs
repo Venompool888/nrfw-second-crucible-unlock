@@ -1,3 +1,4 @@
+using Nrfw;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,6 +17,7 @@ namespace NRFWExotics
 {
     public sealed partial class ExoticsMod
     {
+        private static readonly ResolverViews Releases = new(e => ReportError("resolver-release", e));
         private static RuntimeAssetResolutionContext _viewContext;
         private static ExoticsSession _viewSession;
         private static readonly Dictionary<long, PipeViewRecord> PipeViews = new();
@@ -43,48 +45,23 @@ namespace NRFWExotics
             internal RegisteredPipe Pipe;
             internal WeaponStaticDataAsset Wrapper;
             internal LocalizedMessage NameMsg;
-            internal bool ItemListed;
+            internal readonly ViewOwnership Rows = new();
         }
 
-        private static void RetirePipeViews(IntPtr currentResolver)
+        private static void RetirePipeViews()
         {
             foreach (var rec in PipeViews.Values)
             {
-                if (rec.Pipe != null)
-                {
-                    rec.Pipe.ViewReady = false;
-                    rec.Pipe.ArmamentViewMapped = false;
-                }
-                try
-                {
-                    if (_viewContext != null && _viewContext.Pointer == currentResolver)
-                        RemoveWrapper(_viewContext, rec.Pipe?.Item, rec.Wrapper, rec.ItemListed);
-                    else if (rec.Wrapper != null)
-                        UnityObject.Destroy(rec.Wrapper);
-                }
-                catch (Exception e) { ReportError("pipe-view-retire", e); }
-
-                try { if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg); }
-                catch (Exception e) { ReportError("pipe-namemsg-destroy", e); }
-
-                try
-                {
-                    var viewFrame = ViewFrame.Active;
-                    var lookup = viewFrame != null && !viewFrame.IsDisposed ? viewFrame.ArmamentViews.Item1?.ViewsLookup : null;
-                    if (rec.Pipe != null)
-                        lookup?.Remove(new AssetRefArmamentData { Id = MakeGuid(rec.Pipe.Spec.ArmamentGuid) });
-                }
-                catch (Exception e) { ReportError("pipe-armview-remove", e); }
+                rec.Pipe.ViewReady = false;
+                rec.Pipe.ArmamentViewMapped = false;
+                QueueRelease(rec);
             }
-
-            try
+            Write("resolver retire views=" + PipeViews.Count + " allAssets=0");
+            if (_viewSession != null)
             {
-                var viewFrame = ViewFrame.Active;
-                var lookup = viewFrame != null && !viewFrame.IsDisposed ? viewFrame.ArmamentViews.Item1?.ViewsLookup : null;
-                lookup?.Remove(new AssetRefArmamentData { Id = MakeGuid(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid) });
+                Releases.Retire(_viewSession.WhipViewRows, () => { });
+                _viewSession.PlagueWhipArmamentViewMapped = false;
             }
-            catch { }
-
             PipeViews.Clear();
             PipeViewFailures.Clear();
             _pipeTemplateWaitLogged = false;
@@ -94,11 +71,21 @@ namespace NRFWExotics
             _viewSession = null;
         }
 
+        private static void QueueRelease(PipeViewRecord rec) => Releases.Retire(rec.Rows, () =>
+        {
+            if (rec.Wrapper != null) UnityObject.Destroy(rec.Wrapper);
+            if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
+        });
+
         private static void PumpExoticsViews()
         {
             try
             {
                 var session = _session;
+                var live = Releases.LiveStorage();
+                Releases.Drain();
+                if (!live.HasValue) return;
+                if (session != null && session.Storage != live.Value) session = null;
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
                 var manager = Il2CppMoon.Forsaken.Core.ResourceManager;
 
@@ -106,13 +93,15 @@ namespace NRFWExotics
                     resolver?.Pointer != _viewContext?.Pointer ||
                     manager?.Pointer != _viewSession.Manager))
                 {
-                    RetirePipeViews(resolver?.Pointer ?? IntPtr.Zero);
+                    RetirePipeViews();
+                    Releases.Drain();
                 }
 
                 var ctx = resolver?.TryCast<RuntimeAssetResolutionContext>();
                 if (session != null && manager?.Pointer == session.Manager &&
                     ctx != null && ctx.m_assetByGuid != null && ctx.m_loadedWrappers != null && ctx.m_allAssets != null)
                 {
+                    if (_session != session) return;
                     _viewSession = session;
                     _viewContext = ctx;
 
@@ -121,22 +110,22 @@ namespace NRFWExotics
                         if (!reg.ViewReady && !PipeViewFailures.Contains(reg.Spec.ItemGuid))
                         {
                             if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer) return;
-                            TryRegisterPipeView(ctx, reg);
+                            TryRegisterPipeView(ctx, reg, session);
                         }
                         if (reg.ViewReady && !reg.ArmamentViewMapped)
                         {
                             TryMapArmamentView(reg.Spec.ArmamentGuid, ExoticsPolicy.TomeOfHealingArmamentGuid, reg.Spec.Key,
-                                () => reg.ArmamentViewMapped = true);
+                                PipeViews[reg.Spec.ItemGuid].Rows, () => reg.ArmamentViewMapped = true);
                         }
                     }
 
                     if (session.PlagueWhipArmamentReady && !session.PlagueWhipArmamentViewMapped)
                     {
                         if (!TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.CoiledDawnArmamentGuid,
-                                "plagueWhip(coiledDawn)", () => session.PlagueWhipArmamentViewMapped = true))
+                                "plagueWhip(coiledDawn)", session.WhipViewRows, () => session.PlagueWhipArmamentViewMapped = true))
                         {
                             TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
-                                "plagueWhip(fallback)", () => session.PlagueWhipArmamentViewMapped = true);
+                                "plagueWhip(fallback)", session.WhipViewRows, () => session.PlagueWhipArmamentViewMapped = true);
                         }
                     }
                 }
@@ -156,7 +145,7 @@ namespace NRFWExotics
             }
         }
 
-        private static void TryRegisterPipeView(RuntimeAssetResolutionContext ctx, RegisteredPipe reg)
+        private static void TryRegisterPipeView(RuntimeAssetResolutionContext ctx, RegisteredPipe reg, ExoticsSession session)
         {
             var spec = reg.Spec;
             var templateGuid = MakeGuid(ExoticsPolicy.TomeOfHealingItemGuid);
@@ -172,7 +161,7 @@ namespace NRFWExotics
 
             WeaponStaticDataAsset cloned = null;
             LocalizedMessage nameMsg = null;
-            bool listed = false;
+            var rec = new PipeViewRecord { Pipe = reg };
             try
             {
                 var templateWrapper = templateBase?.TryCast<WeaponStaticDataAsset>();
@@ -180,11 +169,8 @@ namespace NRFWExotics
                     throw new InvalidOperationException("tomeOfHealing template wrapper type/GUID mismatch");
 
                 var itemGuid = MakeGuid(spec.ItemGuid);
-                if (ctx.m_assetByGuid.ContainsKey(itemGuid) || ctx.m_loadedWrappers.ContainsKey(itemGuid) ||
-                    ctx.m_wrappersBeingLoaded?.ContainsKey(itemGuid) == true)
-                    throw new InvalidOperationException("resolver GUID collision " + HexId(spec.ItemGuid));
-
-                cloned = UnityObject.Instantiate(templateWrapper);
+                if (!Releases.CanInsert(ctx, itemGuid)) return;
+                rec.Wrapper = cloned = UnityObject.Instantiate(templateWrapper);
                 if (cloned == null) throw new InvalidOperationException("pipe WeaponStaticDataAsset clone failed");
                 cloned.AssetGuid = itemGuid;
                 cloned.hideFlags = HideFlags.DontSave;
@@ -198,13 +184,17 @@ namespace NRFWExotics
 
                 bool iconApplied = ApplyEmbeddedIcon(cloned, spec.ItemGuid, spec.IconResourceName, "pipe " + spec.Key);
 
-                nameMsg = CloneLocalizedMessage(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name", spec.NameZh, spec.NameEn);
+                rec.NameMsg = nameMsg = CloneLocalizedMessage(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name", spec.NameZh, spec.NameEn);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
 
-                ctx.m_assetByGuid.Add(itemGuid, reg.Item);
-                ctx.m_loadedWrappers.Add(itemGuid, cloned);
-                ctx.m_allAssets.Add(reg.Item);
-                listed = true;
+                if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
+                {
+                    UnityObject.Destroy(cloned);
+                    if (nameMsg != null) UnityObject.Destroy(nameMsg);
+                    return;
+                }
+
+                ResolverViews.Insert(rec.Rows, ctx, itemGuid, reg.Item, cloned);
 
                 if (!ctx.TryFindWrapperImpl(itemGuid, out var found, false) || found?.Pointer != cloned.Pointer ||
                     found.AssetGuid.Value != itemGuid.Value ||
@@ -212,13 +202,7 @@ namespace NRFWExotics
                     found.AssetObject?.Pointer != reg.Item.Pointer)
                     throw new InvalidOperationException("pipe wrapper readback verification failed");
 
-                PipeViews[spec.ItemGuid] = new PipeViewRecord
-                {
-                    Pipe = reg,
-                    Wrapper = cloned,
-                    NameMsg = nameMsg,
-                    ItemListed = true,
-                };
+                PipeViews[spec.ItemGuid] = rec;
                 reg.ViewReady = true;
                 Write("pipe " + spec.Key + " VIEW READY prefab=" + (_config.UseCustomPipePrefabs ? spec.PrefabKey : "template") +
                       " icon=" + iconApplied);
@@ -227,12 +211,11 @@ namespace NRFWExotics
             {
                 PipeViewFailures.Add(spec.ItemGuid);
                 Write("pipe " + spec.Key + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
-                try { RemoveWrapper(ctx, reg.Item, cloned, listed); } catch { }
-                try { if (nameMsg != null) UnityObject.Destroy(nameMsg); } catch { }
+                QueueRelease(rec);
             }
         }
 
-        private static bool TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, Action onMapped)
+        private static bool TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, ViewOwnership rows, Action onMapped)
         {
             var viewFrame = ViewFrame.Active;
             if (viewFrame == null || viewFrame.IsDisposed) return false;
@@ -244,7 +227,9 @@ namespace NRFWExotics
 
             var targetRef = new AssetRefArmamentData { Id = MakeGuid(targetArmGuid) };
             if (!viewsLookup.ContainsKey(targetRef))
-                viewsLookup.Add(targetRef, templateView);
+                rows.Insert(() => viewsLookup.Add(targetRef, templateView),
+                    () => viewsLookup.TryGetValue(targetRef, out var current) && current?.Pointer == templateView.Pointer,
+                    () => viewsLookup.Remove(targetRef));
 
             onMapped();
             Write(label + " ARMAMENT-VIEW mapped");
@@ -449,21 +434,6 @@ namespace NRFWExotics
                 _orderFailed = true;
                 Write("item sort order FAILED: " + e.GetType().Name + ": " + e.Message);
             }
-        }
-
-        private static void RemoveWrapper(RuntimeAssetResolutionContext ctx, AssetObject data, AssetBase wrapper, bool listed)
-        {
-            if (wrapper == null) return;
-            if (ctx != null && data != null)
-            {
-                var guid = data.Guid;
-                if (ctx.m_loadedWrappers.TryGetValue(guid, out var old) && old?.Pointer == wrapper.Pointer)
-                    ctx.m_loadedWrappers.Remove(guid);
-                if (ctx.m_assetByGuid.TryGetValue(guid, out var asset) && asset?.Pointer == data.Pointer)
-                    ctx.m_assetByGuid.Remove(guid);
-                if (listed) ctx.m_allAssets.Remove(data);
-            }
-            UnityObject.Destroy(wrapper);
         }
 
         private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)

@@ -23,6 +23,7 @@ internal static class Program
 
     private static int Main()
     {
+        Check(FarmingPolicy.Version == "0.1.0", "release version");
         TestSeedAndCropCatalog();
         TestStrippedExclusion();
         TestToolMappingsAndPrefabGuids();

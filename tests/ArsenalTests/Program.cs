@@ -28,13 +28,14 @@ internal static class Program
         TestHookContracts();
         TestBucklerCatalogSpecs();
         TestBucklerStorageRegistrationPolicy();
+        TestDropLevelClamping();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.0", "plugin version matches 0.1.0");
+        Check(ArsenalCatalog.Version == "0.1.1", "plugin version matches 0.1.1");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
@@ -406,5 +407,18 @@ internal static class Program
                                                           h.Return == "Il2CppQuantum.ProjectileData" && h.Args.Length == 3 &&
                                                           h.Args[2] == "Il2CppQuantum.ActionProjectileEvent"),
             "GetProjectileData guard hook contract declared");
+    }
+
+    private static void TestDropLevelClamping()
+    {
+        Check(ArsenalPolicy.ClampSupportedDropLevel(0) == 0, "DropLevel 0 preserved");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(1) == 1, "DropLevel 1 preserved");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(11) == 11, "DropLevel 11 preserved");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(21) == 21, "DropLevel 21 preserved");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(25) == 21, "DropLevel 25 clamped to 21");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(31) == 21, "DropLevel 31 clamped to 21");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(41) == 21, "DropLevel 41 clamped to 21");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(61) == 21, "DropLevel 61 clamped to 21");
+        Check(ArsenalPolicy.ClampSupportedDropLevel(75) == 21, "DropLevel 75 clamped to 21");
     }
 }
