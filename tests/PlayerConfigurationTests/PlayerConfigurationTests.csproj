@@ -13,6 +13,7 @@
     <Compile Include="../../src/CrucibleUnlock/ModMain.cs" Link="ModMain.cs" />
     <Compile Include="../../src/CrucibleUnlock/ModMain.VersionLabel.cs" Link="ModMain.VersionLabel.cs" />
     <Compile Include="../../src/CrucibleUnlock/VersionLabel.cs" Link="VersionLabel.cs" />
+    <Compile Include="../../src/CrucibleUnlock/BuildGuardResult.cs" Link="BuildGuardResult.cs" />
     <Compile Include="../../src/CrucibleUnlock/BossTraceDropApi.cs" Link="BossTraceDropApi.cs" />
     <Compile Include="../../src/CrucibleUnlock/ReflectionPlan.cs" Link="ReflectionPlan.cs" />
     <Compile Include="../../src/CrucibleUnlock/UnlockRunner.cs" Link="UnlockRunner.cs" />
