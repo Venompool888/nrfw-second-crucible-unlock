@@ -7,8 +7,10 @@ using PatchOwner = HarmonyLib.Harmony;
 
 namespace CrucibleUnlock
 {
-    // Registers a private BossRush playlist for the Fourth Trial statue:
-    // Entry 0 = Broken Vow (executionerBossFight), Entry 1 = Native Reward Room.
+    // Registers a private BossRush playlist for the Fourth Trial statue.
+    // Classic route: Entry 0 = Broken Vow (executionerBossFight), Entry 1 = Native Reward Room.
+    // T-089 Keepers route (offline games only, chosen per game in OnInit):
+    // Entry 0 = Keepers council boss room (BossC + darakBossFight), Entry 1 = Broken Vow (BossC + executionerBossFight), Entry 2 = Native Reward Room.
     // T-043: readiness is decided from the CURRENT Frame's content only. Online, the
     // private playlist in a Frame is a rebuilt copy (equal content, new native object),
     // so object identity and InstanceDataStorage pointers are never consulted.
@@ -24,8 +26,18 @@ namespace CrucibleUnlock
         private static string _onlineCopyFailure;
         // GC root for the playlists this game created. Never read by readiness.
         private static readonly List<InfiniteDungeonPlaylist> CreatedPlaylists = new List<InfiniteDungeonPlaylist>();
-        private static readonly TrialPlaylistSpec Spec = TrialReadinessSpecs.FourthPlaylist();
-        private static readonly TrialDependency[] Dependencies = TrialReadinessSpecs.FourthStaticDependencies();
+        private static readonly TrialPlaylistSpec ClassicSpec = TrialReadinessSpecs.FourthPlaylist();
+        private static readonly TrialDependency[] ClassicDependencies = TrialReadinessSpecs.FourthStaticDependencies();
+        private static readonly TrialPlaylistSpec KeepersSpec = TrialReadinessSpecs.FourthKeepersPlaylist();
+        private static readonly TrialDependency[] KeepersDependencies = TrialReadinessSpecs.FourthKeepersStaticDependencies();
+        // Game scope, like _options: chosen by each InitializeContentSystem.OnInit before the
+        // first frame of the game. Never written by a simulation callback.
+        private static volatile bool _keepersRoute;
+        // T-089: decides the route of one game from its fresh Frame (set once at startup).
+        // Null or false keeps the classic one-floor route.
+        internal static Func<Frame, bool> KeepersRouteProbe;
+        private static TrialPlaylistSpec Spec => _keepersRoute ? KeepersSpec : ClassicSpec;
+        private static TrialDependency[] Dependencies => _keepersRoute ? KeepersDependencies : ClassicDependencies;
         private static readonly TrialReadinessCache Cache = new TrialReadinessCache();
         private static readonly TrialReadinessLogGate LogGate = new TrialReadinessLogGate();
 
@@ -37,9 +49,12 @@ namespace CrucibleUnlock
             var owner = new PatchOwner("NRFW.CrucibleUnlock.FourthTrialRuntime");
             try
             {
+                // T-089: Priority.Low (200) runs this postfix after ThirdTrialRuntime.AfterInit whatever the
+                // patch order, because the Keepers route needs this game's restored enemy assets.
                 TrialRepairLog.Patch(owner, typeof(InitializeContentSystem), "OnInit",
-                    new[] { typeof(Frame) }, typeof(FourthTrialRuntime), postfix: nameof(AfterInit));
+                    new[] { typeof(Frame) }, typeof(FourthTrialRuntime), postfix: nameof(AfterInit), priority: 200);
                 _initialized = false;
+                _keepersRoute = false;
                 Volatile.Write(ref _options, TrialContentOptions.Strict);
                 Volatile.Write(ref _onlineCopyFailure, null);
                 Cache.Clear();
@@ -67,6 +82,7 @@ namespace CrucibleUnlock
             LogGate.Reset();
             try
             {
+                _keepersRoute = ProbeKeepersRoute(__0);
                 EnsurePlaylist(__0);
                 var check = OnlineCopyCheck(__0);
                 var options = check.Ok ? check.Options : TrialContentOptions.Strict;
@@ -78,7 +94,9 @@ namespace CrucibleUnlock
                 Volatile.Write(ref _onlineCopyFailure, check.Ok ? null : check.Field ?? "unknown");
                 _initialized = true;
                 if (check.Ok)
-                    TrialRepairLog.Write("[fourth-trial] SIMULATION READY: Broken Vow 1-boss direct BossRush + native reward; source=" +
+                    TrialRepairLog.Write("[fourth-trial] SIMULATION READY: " + (_keepersRoute
+                        ? "Keepers council boss room + Broken Vow 2-floor BossRush + native reward"
+                        : "Broken Vow 1-boss direct BossRush + native reward") + "; source=" +
                         FourthTrialPolicy.PrivatePlaylistGuid + "; readiness=Frame content; digest=" + local.Digest +
                         "; predicate=" + options.Name);
                 else
@@ -91,8 +109,22 @@ namespace CrucibleUnlock
             }
         }
 
+        // The probe registers the Keepers assets of this game. Any failure means the classic route.
+        private static bool ProbeKeepersRoute(Frame f)
+        {
+            var probe = KeepersRouteProbe;
+            if (probe == null) return false;
+            try { return probe(f); }
+            catch (Exception error)
+            {
+                TrialRepairLog.Write("[fourth-trial] Keepers route probe failed; classic route for this game: " + error);
+                return false;
+            }
+        }
+
         private static void EnsurePlaylist(Frame f)
         {
+            bool keepers = _keepersRoute;
             var found = f.DynamicAssetDB.FindAsset(new AssetGuid { Value = FourthTrialPolicy.PrivatePlaylistGuid });
             if (found != null)
             {
@@ -130,6 +162,28 @@ namespace CrucibleUnlock
             nuggets[0] = new AssetRefNuggetData { Id = new AssetGuid { Value = FourthTrialPolicy.ExecutionerNuggetGuid } };
 
             var entries = new Il2CppSystem.Collections.Generic.List<InfiniteDungeonPlaylistEntry>();
+            if (keepers)
+            {
+                // T-089 floor 1: Crucible boss room (BossC) with darakBossFight nugget.
+                RequireAsset<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.BossFloorGuid);
+                long[] bossNuggetGuids = FourthKeepersPolicy.EntryNuggetGuids;
+                var bossNuggets = new Il2CppStructArray<AssetRefNuggetData>(bossNuggetGuids.Length);
+                for (int i = 0; i < bossNuggetGuids.Length; ++i)
+                {
+                    RequireAsset<NuggetData>(f, bossNuggetGuids[i]);
+                    bossNuggets[i] = new AssetRefNuggetData { Id = new AssetGuid { Value = bossNuggetGuids[i] } };
+                }
+                entries.Add(new InfiniteDungeonPlaylistEntry
+                {
+                    RandomizedFromType = false,
+                    FloorType = (InfiniteDungeonFloorType)FourthKeepersPolicy.BossRoomFloorType,
+                    SpecificFloor = new AssetRefInfiniteDungeonFloorData
+                    {
+                        Id = new AssetGuid { Value = FourthKeepersPolicy.BossFloorGuid }
+                    },
+                    Nuggets = bossNuggets
+                });
+            }
             entries.Add(new InfiniteDungeonPlaylistEntry
             {
                 RandomizedFromType = false,
@@ -146,7 +200,7 @@ namespace CrucibleUnlock
             copy.PlaylistType = (InfiniteDungeonPlaylistType)2; // BossRush
             copy.SpawnPoint = new AssetRefWorldSpawnPointData { Id = new AssetGuid { Value = FourthTrialPolicy.SpawnPointGuid } };
             copy.RespiteRoomRange = default;
-            copy.Path = FourthTrialPolicy.Path;
+            copy.Path = keepers ? FourthKeepersPolicy.Path : FourthTrialPolicy.Path;
             copy.Guid = new AssetGuid { Value = FourthTrialPolicy.PrivatePlaylistGuid };
             if (!MatchesPlaylist(copy))
                 throw new InvalidOperationException("Prepared fourth trial private playlist mismatch.");
@@ -246,7 +300,8 @@ namespace CrucibleUnlock
             if (result.IsSealed)
                 text = "SEALED: fourth-trial module unavailable on this peer for this game (not installed, or this game's OnInit failed); offering fails closed";
             else if (result.State == TrialFrameReadiness.Ready)
-                text = "READY (content) private Broken Vow BossRush matches by content; digest=" + result.Digest +
+                text = "READY (content) private " + (_keepersRoute ? "Keepers + Broken Vow" : "Broken Vow") +
+                    " BossRush matches by content; digest=" + result.Digest +
                     "; predicate=" + result.Options.Name;
             else if (result.State == TrialFrameReadiness.Absent)
                 text = "WAIT (absent) private fourth-trial playlist is not in this Frame; offering fails closed";

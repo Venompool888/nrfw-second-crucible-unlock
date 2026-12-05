@@ -160,6 +160,7 @@ internal static class Program
    f.Owner.m_actionViewMap=map;EnemyRestorationReactionViews.Release(f.Owner);Check(f.Owner.Registered==null && UO.Destroyed==destroyed+1,"map restoration cleanup succeeds");
   }
   BlockedTests();
+  BlinkTests();
   {
    // T-041: Action-level rapier/knife/halberd parry & blocked GUIDs resolve to canonical templates,
    // and equipped PrivateWeaponGuid is recognized for BlockedGuid reactions.
@@ -187,6 +188,61 @@ internal static class Program
    EnemyRestorationReactionViews.Release(f.Owner);
   }
   Console.WriteLine("EnemyRestorationReactionViews pure orchestration tests: "+checks+" passed.");
+ }
+ private static readonly AssetGuid Blink=new AssetGuid{Value=3343704259559081122L};
+ private static ActionView RepairBlink(Fixture f)=>EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=Blink},f.Catalog);
+ private static TimelineActionView AddBlink(Fixture f)
+ {
+  var go=new GameObject("blinkDodgeLeft");
+  var view=new TimelineActionView{gameObject=go,Timeline=new MoonTimeline(),MainAnimatorRef=f.Template.MainAnimatorRef};go.Component=view;
+  f.Ctx.BlinkSource=view.QuantumAsset=new AnimatedActionDataAsset{AssetGuid=Blink,View=view};
+  foreach(var item in new Component[]{new ForsakenAnimationPlayer{Animator=f.Template.MainAnimatorRef,Animation=new ClipAnimation{name="inquisitionSwordShieldBlinkDodgeLeft",AnimatorDefinition=f.Owner.CharacterAnimator.Definition}},new QuantumActionSectionAnimator(),new QuantumActionSectionAnimator(),new WwiseVoiceAnimator{MoonCharacterView=new MoonReference<CharacterView>(new HumanoidEnemyView())}})
+  {
+   item.gameObject=new GameObject();item.transform.SetParent(go.transform,false,false);
+   view.Timeline.EntityRecords.Add(new TimelineRecord{TimelineItem=item});
+  }
+  return view;
+ }
+ private static void BlinkTests()
+ {
+  foreach(var key in new[]{"keeper_greatsword","keeper_sword_shield_left","inquisitor_double_daggers"})
+  {
+   var f=new Fixture(key);var source=AddBlink(f);Check(f.Ensure(),"blink source ready");f.Owner.MainWeaponView=null;
+   int clones=UO.Instantiated;EnemyRestorationOwnerScope.Allowed=false;
+   Check(RepairBlink(f)==null&&UO.Instantiated==clones,"blink requires current private owner proof");EnemyRestorationOwnerScope.Allowed=true;
+   var copy=(TimelineActionView)RepairBlink(f);
+   if(key=="inquisitor_double_daggers"){Check(copy==null&&clones==UO.Instantiated,"non-keeper cannot clone blink");continue;}
+   Check(copy!=null&&f.Owner.m_actionViewMap[Blink]==copy&&copy.transform.parent.gameObject.name=="NRFW_PrivateKeeperBlink","private blink registered: "+key);
+   Check(((ForsakenAnimationPlayer)copy.Timeline.EntityRecords[0].TimelineItem).Animator.SafeResolve(null)==f.Owner.CharacterAnimator,"blink targets keeper animator");
+   Check(((WwiseVoiceAnimator)copy.Timeline.EntityRecords[3].TimelineItem).MoonCharacterView.SafeResolve(null)==f.Owner&&((WwiseVoiceAnimator)source.Timeline.EntityRecords[3].TimelineItem).MoonCharacterView.SafeResolve(null)!=f.Owner,"voice targets only the cloned track's owner");
+   Check(RepairBlink(f)==copy,"repeat blink returns own copy");EnemyRestorationReactionViews.Release(f.Owner);
+   Check(copy.Returned&&!f.Owner.m_actionViewMap.ContainsKey(Blink),"blink cleanup removes owned map entry");
+  }
+  foreach(var fault in new[]{"missing","wrongSection","wrongName"})
+  {
+   var f=new Fixture();if(fault!="missing"){var v=AddBlink(f);if(fault=="wrongName")v.gameObject.name="other";else v.Timeline.EntityRecords[1]=v.Timeline.EntityRecords[3];}
+   Check(f.Ensure()&&f.Ensure()&&RepairBlink(f)==null&&f.Repair()!=null&&RepairBlocked(f)!=null,"optional blink isolated: "+fault);
+   EnemyRestorationReactionViews.Release(f.Owner);
+  }
+  // A wrapper that exists but fails validation is permanent for its context (one line per context);
+  // a wrapper that is not loaded yet is retried, and logged only once per process.
+  Check(TrialRepairLog.Lines.FindAll(s=>s.Contains("KEEPER BLINK unavailable")).Count==2,"invalid blink source logged once per context");
+  Check(TrialRepairLog.Lines.FindAll(s=>s.Contains("KEEPER BLINK source not loaded yet")).Count==1,"missing blink source logged once");
+  {
+   // 2026-12-03 playtest: the keeper view (and the blink wrapper) loads after parry/blocked are ready.
+   var f=new Fixture();Check(f.Ensure()&&RepairBlink(f)==null,"blink missing at first Ensure");
+   AddBlink(f);Check(f.Ensure()&&RepairBlink(f)==null,"blink retry is rate-limited");
+   System.Threading.Thread.Sleep(2100);
+   Check(f.Ensure()&&RepairBlink(f)!=null,"late-loaded blink source is picked up by the retry");
+   Check(TrialRepairLog.Lines.Exists(s=>s.Contains("KEEPER BLINK SOURCE READY")),"late blink source logged as ready");
+   EnemyRestorationReactionViews.Release(f.Owner);
+  }
+  foreach(var foreign in new[]{null,new ActionView()})
+  {
+   var f=new Fixture();AddBlink(f);Check(f.Ensure(),"blink collision fixture ready");int clones=UO.Instantiated;f.Owner.m_actionViewMap[Blink]=foreign;
+   Throws(()=>RepairBlink(f),"occupied blink GUID");EnemyRestorationReactionViews.Release(f.Owner);
+   Check(f.Owner.m_actionViewMap[Blink]==foreign&&UO.Instantiated==clones,"occupied blink GUID not registered or removed");
+  }
  }
  private static readonly AssetGuid Blocked=new AssetGuid{Value=1496781608746759672L};
  private static ActionView RepairBlocked(Fixture f)=>EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=Blocked},f.Catalog);
