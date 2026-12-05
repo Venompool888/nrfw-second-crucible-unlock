@@ -54,7 +54,8 @@ internal static class Program
 
     private static void TestVersionAndCounts()
     {
-        Check(ExoticsPolicy.Version == "0.1.0-t059.1", "version == 0.1.0-t059.1");
+        ResolverRegression.Run(Check);
+        Check(ExoticsPolicy.Version == "0.1.0", "version == 0.1.0");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");

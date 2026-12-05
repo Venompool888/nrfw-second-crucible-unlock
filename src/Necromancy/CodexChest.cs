@@ -34,12 +34,13 @@ namespace Necromancy
 
         private static void AfterContainerInteract(LinkedContainerData __instance, Frame __0, EntityRef __1, EntityRef __2)
         {
-            if (!_enabled || !_bossEnabled || !_codexChest || __instance == null || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || !_bossEnabled || !_codexChest || __instance == null || __0 == null || !__0.IsVerified) return;
                 var session = BossSessionFor(__0);
                 if (session?.Codex == null || session.ChestCodex != null) return;
                 if (!__1.IsValid || __1.Raw != unchecked((ulong)Interlocked.Read(ref _heroRaw))) return;
+                if (!Nrfw.FrameWriteGate.Allows(__0)) return;
                 if (CoopSkips(__0, CoopFeature.ChestCodex, "Codex in the fourth trial reward chest (decided by the local character and grant record)")) return;
                 PlaceChestCodex(__0, __instance, __1, __2, session);
             }
