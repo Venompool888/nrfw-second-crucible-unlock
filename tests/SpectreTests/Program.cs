@@ -101,14 +101,61 @@ internal static class Program
             Assert(!SpectrePolicy.ShouldTriggerVisualFallback(false, false, SpectrePolicy.VisualFallbackGraceFrames + 5), "matched OFF state never triggers fallback");
         });
 
-        Run("empty timeline guard only blocks InvisibilityActionView when both timelines are null", () =>
+        Run("empty timeline guard only blocks non-QBridge InvisibilityActionView when both timelines are null", () =>
         {
-            Assert(SpectrePolicy.ShouldGuardEmptyTimeline(true, false, false), "empty InvisibilityActionView guarded");
+            Assert(SpectrePolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, false, false), "empty non-QBridge InvisibilityActionView guarded");
             // Counterexamples:
-            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(false, false, false), "other TimelineActionView untouched");
-            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(true, true, false), "non-null Timeline runs normally");
-            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(true, false, true), "non-null EffectiveTimeline runs normally");
-            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(true, true, true), "both timelines present runs normally");
+            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(true, useAsQAction: true, false, false), "QBridge InvisibilityActionView must NOT be blocked so specialBuff plays");
+            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(false, useAsQAction: false, false, false), "other TimelineActionView untouched");
+            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, true, false), "non-null Timeline runs normally");
+            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, false, true), "non-null EffectiveTimeline runs normally");
+            Assert(!SpectrePolicy.ShouldGuardEmptyTimeline(true, useAsQAction: true, true, true), "both timelines present runs normally");
+        });
+
+        Run("spectre cast delay, Wwise events, cast whoosh timing and smooth fade-in curve", () =>
+        {
+            // ActivationDelay must exceed 50-frame Startup (54613 raw) so full raise + body sweep finishes before invisibility activates.
+            Assert(SpectrePolicy.SpectreCastActivationDelayRaw > 54613L, "cast delay covers Startup raise");
+            Assert(SpectrePolicy.SpectreCastActivationDelayRaw > 32768L, "cast delay extended beyond vanilla 0.5s");
+            Assert(SpectrePolicy.SpectreCastActivationDelayRaw <= 76458L, "cast delay fits within specialBuff 1.167s window");
+
+            // Wwise Combat bank event IDs must be non-zero and distinct.
+            var eventIds = new[]
+            {
+                SpectrePolicy.WwiseEventMagicHealStart,
+                SpectrePolicy.WwiseEventArmSweepWhoosh,
+                SpectrePolicy.WwiseEventMagicBlink,
+            };
+            Assert(eventIds.All(id => id != 0u), "all Wwise event IDs non-zero");
+            Equal(3, eventIds.Distinct().Count());
+
+            // Whoosh timing + counterexamples
+            Assert(SpectrePolicy.ShouldPlayCastWhoosh(true, false, false, false, SpectrePolicy.SpectreWhooshDelaySeconds), "whoosh fires at 0.683s");
+            Assert(!SpectrePolicy.ShouldPlayCastWhoosh(true, false, false, false, 0.682f), "before 0.683s does not fire");
+            Assert(!SpectrePolicy.ShouldPlayCastWhoosh(false, false, false, false, 1.0f), "inactive cast does not fire");
+            Assert(!SpectrePolicy.ShouldPlayCastWhoosh(true, true, false, false, 1.0f), "cancelled cast never fires late whoosh");
+            Assert(!SpectrePolicy.ShouldPlayCastWhoosh(true, false, true, false, 1.0f), "already-played whoosh never fires twice");
+            Assert(!SpectrePolicy.ShouldPlayCastWhoosh(true, false, false, true, 1.0f), "already-invisible never fires cast whoosh");
+
+            // Smooth fade-in duration clamping
+            Equal(SpectrePolicy.DefaultSmoothFadeInDuration, SpectrePolicy.ClampFadeInDuration(float.NaN));
+            Equal(SpectrePolicy.MinSmoothFadeInDuration, SpectrePolicy.ClampFadeInDuration(0.01f));
+            Equal(SpectrePolicy.MinSmoothFadeInDuration, SpectrePolicy.ClampFadeInDuration(float.NegativeInfinity));
+            Equal(SpectrePolicy.MaxSmoothFadeInDuration, SpectrePolicy.ClampFadeInDuration(5.0f));
+            Equal(SpectrePolicy.MaxSmoothFadeInDuration, SpectrePolicy.ClampFadeInDuration(float.PositiveInfinity));
+            Equal(0.38f, SpectrePolicy.ClampFadeInDuration(0.38f));
+
+            // Smooth ease-out alpha sweep from 1.0 -> 0.3 (never snaps in 1 frame)
+            Equal(1.0f, SpectrePolicy.EvaluateFadeInAlpha(0.0f, 0.38f, 1.0f, 0.3f));
+            Equal(1.0f, SpectrePolicy.EvaluateFadeInAlpha(-0.05f, 0.38f, 1.0f, 0.3f));
+            float a1 = SpectrePolicy.EvaluateFadeInAlpha(0.05f, 0.38f, 1.0f, 0.3f);
+            float a2 = SpectrePolicy.EvaluateFadeInAlpha(0.10f, 0.38f, 1.0f, 0.3f);
+            float a3 = SpectrePolicy.EvaluateFadeInAlpha(0.20f, 0.38f, 1.0f, 0.3f);
+            float a4 = SpectrePolicy.EvaluateFadeInAlpha(0.30f, 0.38f, 1.0f, 0.3f);
+            Assert(a1 < 1.0f && a1 > a2 && a2 > a3 && a3 > a4 && a4 > 0.3f, "strictly monotonic smooth fade-in curve");
+            Equal(0.3f, SpectrePolicy.EvaluateFadeInAlpha(0.38f, 0.38f, 1.0f, 0.3f));
+            Equal(0.3f, SpectrePolicy.EvaluateFadeInAlpha(1.0f, 0.38f, 1.0f, 0.3f));
+            Assert(SpectrePolicy.EvaluateFadeInAlpha(0.05f, 0.0f, 1.0f, 0.3f) > 0.3f, "zero duration clamps to MinSmoothFadeInDuration instead of instant snap");
         });
 
         Run("co-op determinism gates and per-activity Eleanor shelf delivery", () =>
