@@ -64,36 +64,39 @@ namespace CrucibleUnlock
         internal int BadgeCreates, BadgeUpdates, BadgeDestroys;
         internal bool RejectBadgeFont;
         internal (string, bool) BadgeValue;
-        internal void SetBadgeValue(string text, bool mixed) => (_versionLabelText, _versionLabelMixed) = (text, mixed);
+        internal void SetBadgeValue(string text, bool red) => (_versionLabelText, _versionLabelRed) = (text, red);
         private void CreateVersionLabel(ref string step)
         {
             BadgeCreates++;
             step = "font";
             if (RejectBadgeFont) throw new NotSupportedException("fixture font unavailable");
         }
-        private void ApplyVersionLabel(string text, bool mixed) { BadgeUpdates++; BadgeValue = (text, mixed); }
+        private void ApplyVersionLabel(string text, bool red) { BadgeUpdates++; BadgeValue = (text, red); }
         private void DestroyVersionLabel() => BadgeDestroys++;
     }
 
     internal static class Boundary
     {
         public static readonly List<string> Calls = new List<string>();
+        public static BuildGuardResult? UnsupportedBuild;
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectHeal, RejectGate;
         public static bool RejectRitualView, RejectGround, RejectPhase2;
         public static int ConfiguredWeaponClass;
         public static void Reset()
         {
+            UnsupportedBuild = null;
             Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false;
             RejectHeal = false; RejectGate = false; RejectRitualView = false; RejectGround = false; RejectPhase2 = false;
             ConfiguredWeaponClass = -1;
         }
         public static void Install(string name) { Calls.Add(name); }
     }
-    internal static class BuildGuard
+    internal static partial class BuildGuard
     {
         public static void Verify(string path, Action<string> log)
         {
             Boundary.Calls.Add("verify-build");
+            if (Boundary.UnsupportedBuild is BuildGuardResult result) throw new UnsupportedBuildException(result);
             if (Boundary.RejectBuild) throw new InvalidOperationException("fixture build mismatch");
         }
     }
