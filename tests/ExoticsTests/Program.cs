@@ -45,6 +45,8 @@ internal static class Program
         TestVendorBucketingAndToggles();
         TestOrbCompatibilityAndTextOverrides();
         TestFixedPointBounds();
+        TestPlagueWhipRestorationPolicy();
+        TestPlagueWhipPhysicsSolver();
 
         Console.WriteLine(_failed == 0
             ? $"ALL PASS (ExoticsTests: {_passed}/{_passed})"
@@ -55,14 +57,14 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.0", "version == 0.1.0");
+        Check(ExoticsPolicy.Version == "0.1.0-t138.1", "version == 0.1.0-t138.1");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 5, "5 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 10, "10 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
@@ -92,6 +94,7 @@ internal static class Program
             ExoticsPolicy.PlagueWhipRuntimeArmamentGuid,
             ExoticsPolicy.PlagueWhipRuntimeSelectionSeedId,
             ExoticsPolicy.PlagueWhipRuntimeActionSelectionGuid,
+            ExoticsPolicy.PlagueWhipRuntimeColliderGuid,
         };
         foreach (long g in plagueWhipRuntimeGuids)
         {
@@ -166,9 +169,15 @@ internal static class Program
             ("frostOrbSkillAirSpear", ExoticsPolicy.FrostOrbSkillAirSpearGuid),
             ("plagueWhip", ExoticsPolicy.PlagueWhipItemGuid),
             ("curvedSwords.actions", ExoticsPolicy.CurvedSwordsActionsGuid),
+            ("wakizashis.actions", ExoticsPolicy.WakizashisActionsGuid),
             ("bloodRustedSword", ExoticsPolicy.BloodRustedSwordItemGuid),
             ("bloodRustedSword.armament", ExoticsPolicy.BloodRustedSwordArmamentGuid),
+            ("coiledDawn.armament", ExoticsPolicy.CoiledDawnArmamentGuid),
+            ("coiledDawn.collider", ExoticsPolicy.CoiledDawnColliderDataGuid),
+            ("weaponColliderBlade", ExoticsPolicy.WeaponColliderBladeIdGuid),
+            ("plagueSweep", ExoticsPolicy.PlagueSweepActionGuid),
             ("plagueWhirl", ExoticsPolicy.PlagueWhirlActionGuid),
+            ("plagueStrike", ExoticsPolicy.PlagueStrikeActionGuid),
             ("plagueThrow", ExoticsPolicy.PlagueThrowActionGuid),
             ("plagueRetch", ExoticsPolicy.PlagueRetchActionGuid),
             ("iceDart.rune", ExoticsPolicy.IceDartRuneGuid),
@@ -192,6 +201,10 @@ internal static class Program
             ("placeTrap.action", ExoticsPolicy.PlaceTrapDonorActionGuid),
             ("placeTrap.qanim", ExoticsPolicy.PlaceTrapQanimGuid),
         };
+        foreach (long g in ExoticsPolicy.WhipExtraPlagueRuneGuids)
+            allShippedQdbGuids.Add(($"whipExtraPlagueRune.{g}", g));
+        foreach (long g in ExoticsPolicy.RiposteFinisherConfigGuids)
+            allShippedQdbGuids.Add(($"riposteFinisher.{g}", g));
         foreach (var s in ExoticsPolicy.PrototypeSpells)
         {
             allShippedQdbGuids.Add((s.Key + ".rune", s.RuneItemGuid));
@@ -230,7 +243,7 @@ internal static class Program
 
         var (w1, w2) = ExoticsPolicy.ParseUnityPrefabGuid(ExoticsPolicy.PlagueWhipPrefabHex);
         Check(w1 == ExoticsPolicy.PlagueWhipPrefabData1 && w2 == ExoticsPolicy.PlagueWhipPrefabData2,
-            "SerializableGuid matches hex32 for heroPlagueWhipView.prefab");
+            "SerializableGuid matches hex32 for whipAView.prefab");
 
         // Negative tests for ParseUnityPrefabGuid
         CheckThrows<ArgumentException>(() => ExoticsPolicy.ParseUnityPrefabGuid(""), "empty prefab GUID rejected");
@@ -364,5 +377,170 @@ internal static class Program
         Check(ExoticsPolicy.ShouldCopyDonorList(0, 2), "copies donor list when target is empty and donor is non-empty");
         Check(!ExoticsPolicy.ShouldCopyDonorList(1, 2), "preserves non-empty target Segments/Actors");
         Check(!ExoticsPolicy.ShouldCopyDonorList(0, 0), "skips empty donor list");
+    }
+
+    private static void TestPlagueWhipRestorationPolicy()
+    {
+        // Elemental trait DropLevel gate + physical SFX parity
+        Check(ExoticsPolicy.PlagueWhipMinDropLevel >= 4, "PlagueWhipMinDropLevel >= 4 unlocks elemental override traits (counterexample: DropLevel=1)");
+        Check(ExoticsPolicy.DamageSchoolPhysical == 9, "PlagueWhip uses DamageSchool.Physical (9)");
+        Check(ExoticsPolicy.DamageVisualSlashLight == 2, "PlagueWhip uses DamageVisualType.SlashLight (2)");
+        Check(ExoticsPolicy.MovesetKatana == 6, "PlagueWhip uses MovesetLabel.Katana (6)");
+
+        // View matching + negative counterexample
+        Check(ExoticsPolicy.IsPlagueWhipView(ExoticsPolicy.PlagueWhipItemGuid, "other"), "matches PlagueWhipItemGuid");
+        Check(ExoticsPolicy.IsPlagueWhipView(ExoticsPolicy.PlagueWhipOriginalPrefabWeaponDataGuid, "other"), "matches shipped whipAView WeaponData GUID");
+        Check(ExoticsPolicy.IsPlagueWhipView(123456L, "whipAView(Clone)"), "matches whipAView(Clone) object name");
+        Check(!ExoticsPolicy.IsPlagueWhipView(ExoticsPolicy.JawGutterItemGuid, "jawGutterView(Clone)"), "rejects unrelated jawGutter view");
+
+        // Blade collider scaling vs plunge preservation
+        Check(ExoticsPolicy.ShouldScaleWhipBladeCollider(ExoticsPolicy.WeaponColliderBladeIdGuid), "scales weaponColliderBlade");
+        Check(!ExoticsPolicy.ShouldScaleWhipBladeCollider(225468939059587698L), "preserves weaponColliderPlunge unscaled");
+        Check(ExoticsPolicy.PlagueWhipBladeExtentY >= 1.0 && ExoticsPolicy.PlagueWhipBladeOffsetY >= 1.0, "whip blade collider covers > 2m reach");
+
+        // Rune compatibility & riposte finisher guards (positive + idempotent negative)
+        Check(ExoticsPolicy.ShouldAddWhipRuneCompatibility(new[] { 7, 6, 2, 25 }), "adds Whip(33) to 1H plague rune missing 33");
+        Check(!ExoticsPolicy.ShouldAddWhipRuneCompatibility(new[] { 7, 6, 33 }), "skips rune already compatible with Whip(33)");
+        Check(!ExoticsPolicy.ShouldAddWhipRuneCompatibility(Array.Empty<int>()), "skips empty rune CompatibleClasses");
+
+        Check(ExoticsPolicy.ShouldAddWhipRiposteFinisher(new[] { 0, 1, 2, 17, 14 }), "adds Whip(33) to riposte config containing StraightSword(1)");
+        Check(!ExoticsPolicy.ShouldAddWhipRiposteFinisher(new[] { 0, 1, 33 }), "skips riposte config already containing Whip(33)");
+        Check(!ExoticsPolicy.ShouldAddWhipRiposteFinisher(new[] { 14, 17 }), "skips riposte config missing StraightSword(1) donor");
+
+        // Text override checks (AlwaysOverride=true for updated Plague Whip description)
+        var zhCfg = new ExoticsConfig(UseEnglishText: false);
+        Check(ExoticsPolicy.TryGetTextOverride(ExoticsPolicy.PlagueWhipItemGuid, zhCfg, out string wZh, out string wDesc, out bool wAlways) &&
+              wZh == "瘟疫之鞭" && wDesc.Contains("32") && wAlways, "plagueWhip Zh text override reflects 32-bone whip");
+        Check(ExoticsPolicy.ComputeWhipEnchantmentLocalCenterY(1.2f) > 0.5f, "enchantment center Y scales with distal length");
+        Check(ExoticsPolicy.ComputeWhipEnchantmentScaleY(1.2f, 0.2f) >= 1.3f, "enchantment scale Y scales with distal length");
+    }
+
+    private static WhipMat4[] BuildSyntheticWhipBindPoses()
+    {
+        var bps = new WhipMat4[PlagueWhipPhysicsPolicy.ExpectedBoneCount];
+        for (int i = 0; i < PlagueWhipPhysicsPolicy.CordBoneCount; ++i)
+        {
+            float py = 0.1585f + i * 0.09925f;
+            bps[i] = new WhipMat4(
+                1f, 0f, 0f, 0f,
+                0f, 1f, 0f, -py,
+                0f, 0f, 1f, 0f,
+                0f, 0f, 0f, 1f);
+        }
+        // Handle bone 31 rotated by -90 deg in XY (X=(0,-1,0), Y=(1,0,0), Z=(0,0,1)) at origin
+        bps[PlagueWhipPhysicsPolicy.HandleBoneIndex] = new WhipMat4(
+            0f, -1f, 0f, 0f,
+            1f, 0f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, 0f, 0f, 1f);
+        return bps;
+    }
+
+    private static void TestPlagueWhipPhysicsSolver()
+    {
+        var validBps = BuildSyntheticWhipBindPoses();
+        Check(PlagueWhipPhysicsPolicy.TryParseBindPoseBones(validBps, out WhipRigSpec spec, out string parseErr) &&
+              spec != null && parseErr == null, "parses 32-bone whipA_MDL bindPoses");
+        Check(spec.RestPositions.Length == 32 && spec.SegmentLengths.Length == 31, "WhipRigSpec has 32 bones and 31 segments");
+        Check(spec.TotalCordLength > 2.9f && spec.TotalCordLength < 3.4f, "total cord length matches ~3.1m whipA_MDL");
+
+        // Negative counterexamples for bindPose parser
+        Check(!PlagueWhipPhysicsPolicy.TryParseBindPoseBones(validBps.Take(16).ToArray(), out _, out _),
+            "rejects bindPose array with != 32 bones");
+        var badMono = (WhipMat4[])validBps.Clone();
+        badMono[5] = badMono[2];
+        Check(!PlagueWhipPhysicsPolicy.TryParseBindPoseBones(badMono, out _, out _),
+            "rejects non-monotonic cord bone Y");
+
+        // Idle gravity drape & ground floor clamp (must NOT remain a vertical 3.25m stick above hand)
+        var solver = new WhipPhysicsSolver(spec);
+        var rigPos = new WhipVec3(0f, 1.2f, 0f);
+        var rigRot = WhipQuat.Identity;
+        solver.Reset(rigPos, rigRot, 1f, isSheathed: false);
+        for (int f = 0; f < 90; ++f)
+            solver.Step(rigPos, rigRot, 1f / 60f, 1f, isSheathed: false);
+
+        float minFloor = rigPos.Y + spec.RestPositions[0].Y - PlagueWhipPhysicsPolicy.GroundDropOffset - 0.02f;
+        bool allAboveFloor = true;
+        for (int i = 0; i < solver.NodePos.Length; ++i)
+        {
+            if (solver.NodePos[i].Y < minFloor) allAboveFloor = false;
+        }
+        Check(allAboveFloor, "idle whip respects ground floor clearance without sinking underground");
+        Check(solver.TipWorldPos.Y < rigPos.Y + 0.8f, "idle whip drapes downward instead of staying a 3.25m vertical pole");
+        Check(WhipVec3.Distance(solver.BoneWorldPos[31], rigPos) < 0.05f, "handle bone 31 stays locked in hand");
+
+        // High-speed swing lash unfurling + trailing lag
+        for (int f = 0; f < 25; ++f)
+        {
+            float angle = f * 0.14f;
+            var swingPos = new WhipVec3(MathF.Sin(angle) * 0.8f, 1.2f, MathF.Cos(angle) * 0.8f);
+            var swingRot = WhipQuat.FromAxisAngle(WhipVec3.Up, angle) * WhipQuat.FromAxisAngle(WhipVec3.Right, 1.1f);
+            solver.Step(swingPos, swingRot, 1f / 60f, 1f, isSheathed: false);
+        }
+        bool allFiniteSwing = solver.TipWorldPos.IsFinite && solver.BoneWorldRot[30].IsFinite;
+        Check(allFiniteSwing, "high-speed swing remains finite across all 32 bones");
+        float maxSegErr = 0f;
+        for (int i = 0; i < spec.SegmentLengths.Length; ++i)
+            maxSegErr = MathF.Max(maxSegErr, MathF.Abs(WhipVec3.Distance(solver.NodePos[i], solver.NodePos[i + 1]) - spec.SegmentLengths[i]));
+        Check(maxSegErr < 0.02f, $"all 31 segment distance constraints hold under swing (maxErr={maxSegErr:F4})");
+
+        // 360-degree spin: time-coherent parallel transport prevents single-frame twist flips
+        solver.Reset(rigPos, WhipQuat.FromAxisAngle(WhipVec3.Forward, 0.8f), 1f, isSheathed: false);
+        for (int f = 0; f < 10; ++f)
+            solver.Step(rigPos, WhipQuat.FromAxisAngle(WhipVec3.Forward, 0.8f), 1f / 60f, 1f, isSheathed: false);
+        float maxTwistJump = 0f;
+        int twistFlipsOver45 = 0;
+        var prevBoneRots = new WhipQuat[PlagueWhipPhysicsPolicy.CordBoneCount];
+        var prevBoneDirs = new WhipVec3[PlagueWhipPhysicsPolicy.CordBoneCount];
+        for (int i = 0; i < PlagueWhipPhysicsPolicy.CordBoneCount; ++i)
+        {
+            prevBoneRots[i] = solver.BoneWorldRot[i];
+            prevBoneDirs[i] = prevBoneRots[i].Rotate(WhipVec3.Up).Normalized;
+        }
+        for (int f = 0; f < 45; ++f)
+        {
+            float a = f * (MathF.PI * 2f / 45f);
+            var spinRot = WhipQuat.FromAxisAngle(WhipVec3.Up, a) * WhipQuat.FromAxisAngle(WhipVec3.Forward, 0.8f);
+            solver.Step(rigPos, spinRot, 1f / 60f, 1f, isSheathed: false);
+            for (int i = 0; i < PlagueWhipPhysicsPolicy.CordBoneCount; ++i)
+            {
+                WhipQuat curRot = solver.BoneWorldRot[i];
+                WhipVec3 curDir = curRot.Rotate(WhipVec3.Up).Normalized;
+                WhipQuat transported = (WhipQuat.FromToRotation(prevBoneDirs[i], curDir) * prevBoneRots[i]).Normalized;
+                float cosTwist = Math.Clamp(WhipVec3.Dot(transported.Rotate(WhipVec3.Right), curRot.Rotate(WhipVec3.Right)), -1f, 1f);
+                float twistDeg = MathF.Acos(cosTwist) * (180f / MathF.PI);
+                if (twistDeg > maxTwistJump) maxTwistJump = twistDeg;
+                if (twistDeg > 45f) ++twistFlipsOver45;
+                prevBoneRots[i] = curRot;
+                prevBoneDirs[i] = curDir;
+            }
+        }
+        Check(twistFlipsOver45 == 0 && maxTwistJump <= 15f,
+            $"360-deg spin parallel transport has zero twist flips (maxTwist={maxTwistJump:F2}deg, flips={twistFlipsOver45})");
+        WhipVec3 expectedTip = solver.BoneWorldPos[30] + solver.BoneWorldRot[30].Rotate(WhipVec3.Up) * spec.SegmentLengths[30];
+        Check(WhipVec3.Distance(expectedTip, solver.TipWorldPos) < 1e-3f,
+            "TipWorldPos aligns with Bone30 + Bone30Rot*Up*segLen30");
+
+        // Sheathed compact coil
+        solver.Reset(rigPos, rigRot, 1f, isSheathed: true);
+        for (int f = 0; f < 30; ++f)
+            solver.Step(rigPos, rigRot, 1f / 60f, 1f, isSheathed: true);
+        float maxSheathDist = 0f;
+        for (int i = 0; i < solver.NodePos.Length; ++i)
+            maxSheathDist = MathF.Max(maxSheathDist, WhipVec3.Distance(solver.NodePos[i], rigPos));
+        Check(maxSheathDist < 0.70f, $"sheathed whip coils compactly near handle (maxDist={maxSheathDist:F2}m)");
+
+        // NaN / zero dt / teleport / mirror scale compensation
+        solver.Step(new WhipVec3(float.NaN, 0f, 0f), rigRot, float.NaN, 1f, isSheathed: false);
+        solver.Step(rigPos, rigRot, 0f, 1f, isSheathed: false);
+        solver.Step(new WhipVec3(500f, 2f, 500f), rigRot, 1f / 60f, 1f, isSheathed: false);
+        Check(solver.TipWorldPos.IsFinite && WhipVec3.Distance(solver.TipWorldPos, new WhipVec3(500f, 2f, 500f)) < 4f,
+            "recovers cleanly from NaN, zero dt, and teleport");
+
+        float uScale = PlagueWhipPhysicsPolicy.ComputeUniformWhipScale(-1.2f, 1.2f, 1.2f);
+        WhipVec3 comp = PlagueWhipPhysicsPolicy.ComputeCompensatingLocalScale(uScale, -1.2f, 1.2f, 1.2f);
+        Check(MathF.Abs(uScale - 1.2f) < 1e-4f && MathF.Abs(comp.X + 1f) < 1e-4f && MathF.Abs(comp.Y - 1f) < 1e-4f,
+            "mirror negative lossyScale compensated cleanly");
     }
 }

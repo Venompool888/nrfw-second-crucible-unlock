@@ -26,7 +26,8 @@ namespace NRFWExotics
         bool EnablePrototypeSpells = true,
         bool EnableVendorStocking = true,
         bool UseCustomPipePrefabs = true,
-        bool UseEnglishText = false);
+        bool UseEnglishText = false,
+        bool EnablePlagueWhipSoftPhysics = true);
 
     internal sealed record ExoticHookSpec(string Type, string Method, string Return, string[] Args, bool IsDeferred);
 
@@ -101,7 +102,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.0";
+        internal const string Version = "0.1.0-t138.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -118,6 +119,8 @@ namespace NRFWExotics
             unchecked((long)((GuidSubspaceBase + (ulong)PlagueWhipRuntimeSlot * 0x10UL + 4UL) | 0x8000000000000000UL));
         internal static long PlagueWhipRuntimeActionSelectionGuid =>
             unchecked((long)((GuidSubspaceBase + (ulong)PlagueWhipRuntimeSlot * 0x10UL + 5UL) | 0xC000000000000000UL));
+        internal static long PlagueWhipRuntimeColliderGuid =>
+            unchecked((long)((GuidSubspaceBase + (ulong)PlagueWhipRuntimeSlot * 0x10UL + 6UL) | 0xC000000000000000UL));
 
         internal const double MenuHookDelaySeconds = 0.0;
         internal const int ShelfSettleFrames = 90;
@@ -129,6 +132,7 @@ namespace NRFWExotics
         internal const int HandTypeOneHandedMelee = 1;
         internal const int HandTypeOffHandWeapon = 4;
 
+        internal const int WeaponClassStraightSword = 1;
         internal const int WeaponClassOrb = 31;
         internal const int WeaponClassWhip = 33;
         internal const int WeaponClassPipe = 36;
@@ -141,6 +145,9 @@ namespace NRFWExotics
 
         internal const int DamageSchoolCold = 5;
         internal const int DamageSchoolPlague = 7;
+        internal const int DamageSchoolPhysical = 9;
+
+        internal const int DamageVisualSlashLight = 2;
 
         internal const int AttrStrength = 4;
         internal const int AttrDexterity = 8;
@@ -166,6 +173,13 @@ namespace NRFWExotics
 
         internal const int MovesetOrb = 8;
         internal const int MovesetCurvedSword = 5;
+        internal const int MovesetKatana = 6;
+
+        internal const int PlagueWhipMinDropLevel = 4;
+        internal const double PlagueWhipBladeExtentX = 0.12;
+        internal const double PlagueWhipBladeExtentY = 1.05;
+        internal const double PlagueWhipBladeExtentZ = 0.10;
+        internal const double PlagueWhipBladeOffsetY = 1.05;
 
         // ---- Infrastructure QDB GUIDs (public 22928553) ---------------------------------------
         internal const long BalanceConfigGuid = 2143217352858790467L;
@@ -185,21 +199,46 @@ namespace NRFWExotics
         internal const long FrostOrbSkillAirSpearGuid = 857502569468727509L;
 
         internal const long PlagueWhipItemGuid = 2232192930848503959L;
-        internal const string PlagueWhipPrefabHex = "98ab01d4d72cb2b44a564a2c67bca022";
-        internal const ulong PlagueWhipPrefabData1 = 0xB2B4D72C98AB01D4UL;
-        internal const ulong PlagueWhipPrefabData2 = 0x22A0BC672C4A564AUL;
+        internal const long PlagueWhipOriginalPrefabWeaponDataGuid = 1142470683248150510L;
+        // Assets/armaments/root/oneHanded/whips/whipA/whipAView.prefab (real HeroWeaponView + 32-bone rigged whipA_MDL; heroPlagueWhipView has mesh=NONE)
+        internal const string PlagueWhipPrefabHex = "c1aeb66e0db27cf41904f2f7d43647e5";
+        internal const ulong PlagueWhipPrefabData1 = 0x7CF40DB2C1AEB66EUL;
+        internal const ulong PlagueWhipPrefabData2 = 0xE54736D4F7F20419UL;
+        internal const string PlagueWhipIconResourceName = "NRFWExotics.Icons.plague_whip.png";
 
         // Verified shipped donors for Module A
         internal const long CurvedSwordsActionsGuid = 182269162239210215L;
+        internal const long WakizashisActionsGuid = 1915619474133158127L;
         internal const long BloodRustedSwordItemGuid = 231897934933291761L;
         internal const long BloodRustedSwordArmamentGuid = 2186038249459830461L;
+        internal const long CoiledDawnArmamentGuid = 1839859190086992184L;
+        internal const long CoiledDawnColliderDataGuid = 4043064614827093459L;
+        internal const long WeaponColliderBladeIdGuid = 4388869135888560572L;
+        internal const long PlagueSweepActionGuid = 4213524548969913111L;
         internal const long PlagueWhirlActionGuid = 2622455281510889382L;
+        internal const long PlagueStrikeActionGuid = 573465965040642173L;
         internal const long PlagueThrowActionGuid = 4447621910083601852L;
         internal const long PlagueRetchActionGuid = 2100057459034896516L;
         internal const long IceDartRuneGuid = 2355168337068596188L;
         internal const long IceDartActionGuid = 87656094926508299L;
         internal const long IceboltRuneGuid = 3649368061764522275L;
         internal const long SmallShieldParryActionGuid = 2429117898545971080L;
+
+        // 1H plague runes missing WeaponClass.Whip(33) in QDB (plagueThrow already includes 33).
+        internal static readonly long[] WhipExtraPlagueRuneGuids =
+        {
+            2505170993073346572L, // plagueWhirl
+            1448350270845819527L, // plagueStrike
+            2215298957383522801L, // plagueSwirl
+            1107339288305693906L, // plagueDash
+        };
+
+        // Shipped riposte finisher configs missing WeaponClass.Whip(33).
+        internal static readonly long[] RiposteFinisherConfigGuids =
+        {
+            1329251254093988863L, // humanoidRiposteFinisherConfig
+            2304334566342820840L, // bruiserRiposteFinisherConfig
+        };
 
         // ---- Module B: Shipped Pipe template, smoke action, utility actions & all 8 3D Prefabs -
         internal const long TomeOfHealingItemGuid = 3937520191132810478L;
@@ -374,10 +413,10 @@ namespace NRFWExotics
                 "寒冰头骨", "Frigid Skull",
                 "凝结霜寒魔力的副手法球，可施放寒冰气矛与冰镖。",
                 "A frostbound offhand orb projecting glacial air spears and ice darts."),
-            new(PlagueWhipItemGuid, "plagueWhip", ExoticsModule.ExoticWeapons, false,
+            new(PlagueWhipItemGuid, "plagueWhip", ExoticsModule.ExoticWeapons, true,
                 "瘟疫之鞭", "Plague Whip",
-                "沾染腐疫的异域长鞭，兼具连绵近战斩击与疫毒旋风特技。",
-                "A blighted whip combining agile melee slashes with plague whirlwind specials."),
+                "沾染腐疫的柔韧长鞭，拥有 32 骨软鞭物理甩动、远距挥斩连段与疫毒横扫／瘟疫旋风／瘟疫重击特技。",
+                "A blighted flexible whip with 32-bone lash physics, sweeping melee combos, and Plague Sweep, Whirl, and Strike specials."),
             new(SnapTrapItemGuid, "snapTrap", ExoticsModule.SnapTrap, false,
                 "捕兽夹", "Snap Trap",
                 "部署在脚下的机械捕兽夹，敌人踩中时触发夹击造成重创。",
@@ -465,8 +504,23 @@ namespace NRFWExotics
                 "Il2CppQuantum.InitializeContentSystem", "OnInit", "Void",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
             new ExoticHookSpec(
+                "Il2CppQuantum.ArmamentSystem", "OnInit", "Void",
+                new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
+            new ExoticHookSpec(
                 "Il2CppQuantum.EndOfFrameSystem", "Update", "Void",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "OnEquip", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "OnUpdate", "Void",
+                new[] { "System.Single" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "CleanUp", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "LateUpdateTick", "Void",
+                Array.Empty<string>(), IsDeferred: false),
             new ExoticHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
                 Array.Empty<string>(), IsDeferred: true),
@@ -646,5 +700,42 @@ namespace NRFWExotics
             }
             return hasMagic;
         }
+
+        internal static bool IsPlagueWhipView(long weaponDataGuid, string viewName) =>
+            weaponDataGuid == PlagueWhipItemGuid ||
+            weaponDataGuid == PlagueWhipOriginalPrefabWeaponDataGuid ||
+            (!string.IsNullOrEmpty(viewName) && viewName.IndexOf("whipAView", StringComparison.OrdinalIgnoreCase) >= 0);
+
+        internal static bool ShouldAddWhipRuneCompatibility(IReadOnlyList<int> compatibleClasses)
+        {
+            if (compatibleClasses == null || compatibleClasses.Count == 0) return false;
+            for (int i = 0; i < compatibleClasses.Count; ++i)
+            {
+                if (compatibleClasses[i] == WeaponClassWhip) return false;
+            }
+            return true;
+        }
+
+        internal static bool ShouldAddWhipRiposteFinisher(IReadOnlyList<int> finisherClasses)
+        {
+            if (finisherClasses == null || finisherClasses.Count == 0) return false;
+            bool hasSword = false;
+            for (int i = 0; i < finisherClasses.Count; ++i)
+            {
+                int c = finisherClasses[i];
+                if (c == WeaponClassWhip) return false;
+                if (c == WeaponClassStraightSword) hasSword = true;
+            }
+            return hasSword;
+        }
+
+        internal static bool ShouldScaleWhipBladeCollider(long colliderIdGuid) =>
+            colliderIdGuid == WeaponColliderBladeIdGuid;
+
+        internal static float ComputeWhipEnchantmentLocalCenterY(float segmentLength) =>
+            segmentLength * 0.5f;
+
+        internal static float ComputeWhipEnchantmentScaleY(float segmentLength, float verticalOffset) =>
+            MathF.Max(0.25f, segmentLength + verticalOffset);
     }
 }

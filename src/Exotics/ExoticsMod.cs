@@ -8,6 +8,8 @@ using System.Threading;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken;
+using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
 using MelonLoader;
@@ -63,6 +65,8 @@ namespace NRFWExotics
                 description: "Inject enabled items into Sacrament vendor root tables (Fillmore, Markos, Eleanor) and top up existing offline shelves.").Value;
             bool useCustomPipePrefabs = category.CreateEntry("use_custom_pipe_prefabs", true,
                 description: "Bind real shipped 3D pipe view prefabs (stolenWisdom, calabashPipe, goldenEmber, rangersPipe). False falls back to Tome template visual.").Value;
+            bool enablePlagueWhipSoftPhysics = category.CreateEntry("enable_plague_whip_soft_physics", true,
+                description: "Drive Plague Whip's 32-bone GPU SkinnedMeshRenderer with flexible lash physics.").Value;
             string language = category.CreateEntry("text_language", "zh",
                 description: "Localized item name/description language: zh or en.").Value;
             bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -74,12 +78,13 @@ namespace NRFWExotics
                 EnablePrototypeSpells: masterEnabled && enablePrototypeSpells,
                 EnableVendorStocking: masterEnabled && enableVendorStocking,
                 UseCustomPipePrefabs: useCustomPipePrefabs,
-                UseEnglishText: useEnglish);
+                UseEnglishText: useEnglish,
+                EnablePlagueWhipSoftPhysics: masterEnabled && enableExoticWeapons && enablePlagueWhipSoftPhysics);
 
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + ExoticsPolicy.Version + " branch=" + branch + " commit=" + commit +
-                  " modules: exoticWeapons=" + _config.EnableExoticWeapons +
+                  " modules: exoticWeapons=" + _config.EnableExoticWeapons + "(whipPhysics=" + _config.EnablePlagueWhipSoftPhysics + ")" +
                   " pipes=" + _config.EnableOffhandPipes + "(prefabs=" + _config.UseCustomPipePrefabs + ")" +
                   " snapTrap=" + _config.EnableSnapTrap +
                   " protoSpells=" + _config.EnablePrototypeSpells +
@@ -118,13 +123,23 @@ namespace NRFWExotics
                     new[] { typeof(Frame) }, nameof(BeforeContentInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(InitializeContentSystem), "OnInit",
                     new[] { typeof(Frame) }, nameof(AfterContentInit), typeof(void));
+                PatchPostfix(_simHarmony, typeof(ArmamentSystem), "OnInit",
+                    new[] { typeof(Frame) }, nameof(AfterArmamentSystemInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
+                PatchPostfix(_simHarmony, typeof(HeroWeaponView), "OnEquip",
+                    Type.EmptyTypes, nameof(AfterHeroWeaponViewEquip), typeof(void));
+                PatchPostfix(_simHarmony, typeof(HeroWeaponView), "OnUpdate",
+                    new[] { typeof(float) }, nameof(AfterHeroWeaponViewUpdate), typeof(void));
+                PatchPrefix(_simHarmony, typeof(HeroWeaponView), "CleanUp",
+                    Type.EmptyTypes, nameof(BeforeHeroWeaponViewCleanUp), typeof(void));
+                PatchPostfix(_simHarmony, typeof(WeaponEnchantmentEffect), "LateUpdateTick",
+                    Type.EmptyTypes, nameof(AfterWeaponEnchantmentLateUpdate), typeof(void));
 
                 Releases.Bind("Exotics", PumpExoticsViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in PipeViews.Values) if (v.Pipe.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (3 targets / 4 patches)");
+                Write("sim hooks installed (8 targets / 9 patches)");
             }
             catch (Exception e)
             {
@@ -141,6 +156,7 @@ namespace NRFWExotics
         {
             _enabled = false;
             RetirePipeViews();
+            DisposeEmbeddedIcons();
             Releases.Finish();
             try { _textHarmony?.UnpatchSelf(); } catch { }
             try { _simHarmony?.UnpatchSelf(); } catch { }
