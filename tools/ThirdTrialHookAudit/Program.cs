@@ -10,6 +10,7 @@ var hooks=new[] {
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","UnbindFromEntity","Void",Array.Empty<string>(),"BrokenVowGroundMark","BeforeUnbind",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"InitializeContentSystem","OnInit","Void",new[]{Q+"Frame"},"ThirdTrialRuntime","AfterInit",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Playmode.InitializeQuantumAssetDatabase","InitializeResourceManager","Void",new[]{"Il2CppMoon.TheLoop.ViewFrame"},"EnemyRestorationRuntime","BeforeResourceManagerReset",true),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Playmode.InitializeQuantumAssetDatabase","InitializeResourceManager","Void",new[]{"Il2CppMoon.TheLoop.ViewFrame"},"EnemyRestorationRuntime","AfterResourceManagerReset",false),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"QuestAPI","IsQuestStepComplete","System.Boolean",new[]{Q+"Frame",Q+"AssetRefGameQuestStepData"},"ThirdTrialEntry","QuestPrefix",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"QuantumConditionQuestStepState","ConditionPassedInternal","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"ThirdTrialEntry","ConditionPrefix",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonDirector","SelectNextPlaylist",Q+"InfiniteDungeonPlaylist",new[]{Q+"Frame"},"ThirdTrialEntry","AfterSelectNextPlaylist",false),
@@ -282,7 +283,7 @@ if(!rootChecks.Contains("UnityEngine.GameObject.GetComponent") ||
 Console.WriteLine("PASS: enemy prefab roots validate native EntityView and HumanoidEnemyView through non-generic Unity GetComponent.");
 var weaponEnsure = PluginMethod("CrucibleUnlock.EnemyRestorationWeaponViews", "Ensure");
 var weaponSignature = plugin.GetMethodDefinition(weaponEnsure).DecodeSignature(provider,(object)null);
-if (!weaponSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"EnemyWeaponData[]"}) ||
+if (!weaponSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"EnemyWeaponData[]","System.Boolean"}) ||
     !Calls(pump).Contains("CrucibleUnlock.EnemyRestorationWeaponViews.Ensure"))
  throw new Exception("Main-thread pump does not require canonical private weapon wrappers before readiness.");
 var weaponType=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock.EnemyRestorationWeaponViews");
@@ -299,7 +300,7 @@ Console.WriteLine("PASS: private weapon wrappers require canonical simulation da
 // are abstract in IL2CPP global-metadata.dat even though Il2CppInterop strips abstract on proxies).
 var actionEnsure = PluginMethod("CrucibleUnlock.EnemyRestorationActionViews", "Ensure");
 var actionSignature = plugin.GetMethodDefinition(actionEnsure).DecodeSignature(provider,(object)null);
-if (!actionSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"ActionData[]"}) ||
+if (!actionSignature.ParameterTypes.SequenceEqual(new[]{"Il2Cpp.RuntimeAssetResolutionContext","CrucibleUnlock.EnemyRestorationCatalog",Q+"ActionData[]","System.Boolean"}) ||
     !Calls(pump).Contains("CrucibleUnlock.EnemyRestorationActionViews.Ensure"))
  throw new Exception("Main-thread pump does not require canonical repaired action wrappers before readiness.");
 var actionViewType=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock.EnemyRestorationActionViews");
@@ -647,7 +648,7 @@ if(latches.Count+sealCalls.Count!=0)throw new Exception("T-043 latch audit faile
 // T-043 review (views): Unity view failures and resets stay on the view side. No static written
 // by the view pump/reset closure may be read by a simulation decision or by OnInit registration
 // (otherwise a view failure on one peer would close a later game's trial or skip its storage).
-var viewRoots=new (string Type,string Method)[]{("EnemyRestorationRuntime","PumpCurrentViews"),("EnemyRestorationRuntime","BeforeResourceManagerReset")};
+var viewRoots=new (string Type,string Method)[]{("EnemyRestorationRuntime","PumpCurrentViews"),("EnemyRestorationRuntime","BeforeResourceManagerReset"),("EnemyRestorationRuntime","AfterResourceManagerReset")};
 var viewVisited=Closure(viewRoots);
 var viewAccess=StaticAccess(viewVisited);
 var initRoots=simulationRoots.Concat(new[]{("ThirdTrialRuntime","AfterInit"),("FourthTrialRuntime","AfterInit"),("EnemyRestorationRuntime","EnsureSimulationAssets")}).ToArray();

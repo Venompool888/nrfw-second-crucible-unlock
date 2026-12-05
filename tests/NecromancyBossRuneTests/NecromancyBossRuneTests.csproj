@@ -11,6 +11,7 @@
     <Compile Include="../../src/Necromancy/BossRunePolicy.cs" Link="BossRunePolicy.cs" />
     <Compile Include="../../src/Necromancy/BossEntrancePolicy.cs" Link="BossEntrancePolicy.cs" />
     <Compile Include="../../src/Necromancy/MinionGroundRisePolicy.cs" Link="MinionGroundRisePolicy.cs" />
+    <Compile Include="../../src/Necromancy/NecromancyIntervalGate.cs" Link="NecromancyIntervalGate.cs" />
     <!-- T-030: the fourth trial playlist GUID is checked against CrucibleUnlock's own constant. -->
     <Compile Include="../../src/CrucibleUnlock/FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
     <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />

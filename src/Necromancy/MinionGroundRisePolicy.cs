@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Necromancy
 {
@@ -22,6 +23,17 @@ namespace Necromancy
         // Reverses heroEnterCrucibleRunTeleportActionData position.Y curve: -5.0 m in 2.9833336 s with endSlope=-4.377766.
         internal const double CrucibleNormalizedEndSlope = 2.61206;
         internal const long SimTimeoutRaw = 10L << 16;
+
+        internal static void ClearActiveVisuals<TRise, TPool>(Dictionary<ulong, TRise> rises, List<TPool> pools,
+            Action<TRise> undoOffset, Action<TPool> destroyPool)
+        {
+            foreach (var rise in rises.Values)
+                try { undoOffset(rise); } catch { }
+            rises.Clear();
+            foreach (var pool in pools)
+                try { destroyPool(pool); } catch { }
+            pools.Clear();
+        }
 
         internal static MinionRiseVfxMode ParseVfxMode(string text)
         {

@@ -225,8 +225,12 @@ static class Program
         TrialRepairLog.ResetResourceManager(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Actual reset hook clears readiness synchronously");
         Check(EnemyRestorationKeeperWeaponViews.Stops == 1 && EnemyRestorationReactionViews.Stops == 1 && EnemyRestorationActionViews.Stops == 1 && EnemyRestorationActionViewBridge.Stops == 1,
             "R10/T-077: resolver reset withdraws animation/action helpers without retaining retired context");
-        Check(EnemyRestorationAudioDiagnostics.Stops == 1 && EnemyRestorationWeaponAudioRepair.Stops == 1 && EnemyRestorationFireVfx.Stops == 1,
-            "R13/T-038: resolver reset clears audio/vfx helpers without native reads");
+        Check(EnemyRestorationAudioDiagnostics.Stops == 1 && EnemyRestorationWeaponAudioRepair.Stops == 1 && EnemyRestorationFireVfx.Resets == 1,
+            "T-108: resolver reset requests live VFX cleanup, not the shutdown-only managed clear");
+        var snapshots = (System.Collections.IDictionary)typeof(EnemyRestorationRuntime)
+            .GetField("ViewSnapshots", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Check(snapshots.Count == 1 && snapshots.Contains(simulation.Context.ResourceManager.Pointer),
+            "T-108: reset drops retired snapshots but preserves an already published incoming snapshot");
         EnemyRestorationViews.LutReady = false;
         var second = Context(); LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, second), "Resolver swap reads new Core.AssetCtx and waits for LUT");
@@ -305,20 +309,37 @@ static class Program
         LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "Explicit shutdown also performs no Unity reads");
         Check(EnemyRestorationKeeperWeaponViews.Stops == 2 && EnemyRestorationReactionViews.Stops == 2 && EnemyRestorationActionViews.Stops == 2 && EnemyRestorationActionViewBridge.Stops == 2,
             "R10/T-077: shutdown withdraws helper readiness without native teardown reads");
-        Check(EnemyRestorationAudioDiagnostics.Stops == 2 && EnemyRestorationWeaponAudioRepair.Stops == 2 && EnemyRestorationFireVfx.Stops == 2,
+        Check(EnemyRestorationAudioDiagnostics.Stops == 2 && EnemyRestorationWeaponAudioRepair.Stops == 2 &&
+            EnemyRestorationFireVfx.Stops == 2 && EnemyRestorationFireVfx.Resets == 1,
             "R13/T-038: shutdown clears audio/vfx helpers without native reads");
         FakeRuntime.Reads.Forbidden = false;
 
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);
-        Core.ResourceManager=nextSimulation.Context.ResourceManager;
-        Use(nextContext); Check(Publish(nextSimulation,true),"Fresh Install can republish after managed snapshot shutdown cleanup"); LoaderUpdate();
-        Check(EnemyRestorationRuntime.CurrentViewsReady, "Independent shutdown fixture starts enabled and ready");
+        TrialRepairLog.ResetResourceManager();
+        var recovery = Simulation(); Context(); Publish(recovery); LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady, "T-108: a new manager recovers view readiness after a failure");
+        EnemyRestorationViews.ThrowEnsure = true;
+        for (int i = 0; i < 2; ++i)
+        {
+            LoaderUpdate();
+            Check(!EnemyRestorationRuntime.CurrentViewsReady, "T-108: an attempt that fails remains unready");
+            TrialRepairLog.ResetResourceManager();
+            recovery = Simulation(); Context(); Publish(recovery);
+        }
+        EnemyRestorationViews.ThrowEnsure = false;
+        calls = EnemyRestorationViews.Calls;
+        LoaderUpdate();
+        Check(EnemyRestorationViews.Calls == calls && !EnemyRestorationRuntime.CurrentViewsReady,
+            "T-108: three failed view attempts exhaust the process budget even across reset/reinstall");
+        Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS DISABLED")) == 3,
+            "T-108: view error logs are bounded by the process budget");
         reads = FakeRuntime.Reads.Unity;
         EnemyRestorationRuntime.StopWithoutUnityReads();
         FakeRuntime.Reads.Forbidden = true; LoaderUpdate();
         Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady,
             "Shutdown from enabled state performs no Unity reads");
         FakeRuntime.Reads.Forbidden = false;
+        typeof(EnemyRestorationRuntime).GetField("_viewFailures", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, 0);
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook:true);
         var standalone=new Frame(); Core.ResourceManager=standalone.Context.ResourceManager;
         var standaloneContext=Context();

@@ -92,9 +92,9 @@ namespace Necromancy
         {
             _damageProtectionActive = false;
             try { _projectileImpactHook?.Detach(); }
-            catch (Exception e) { Error("minion-projectile-detach", e); }
+            catch (Exception e) { Write("minion-projectile-detach ERROR " + e.Message); }
             try { _resolveDamageHook?.Detach(); }
-            catch (Exception e) { Error("minion-resolve-detach", e); }
+            catch (Exception e) { Write("minion-resolve-detach ERROR " + e.Message); }
         }
 
         private static unsafe void CheckDamageLayouts()
