@@ -155,7 +155,11 @@ namespace TownEconomy
             Flush();
         }
 
-        public override void OnDeinitializeMelon() => Flush();
+        public override void OnDeinitializeMelon()
+        {
+            ResetRuneIconOverrides();
+            Flush();
+        }
 
         private static void Patch(
             HarmonyLib.Harmony harmony,

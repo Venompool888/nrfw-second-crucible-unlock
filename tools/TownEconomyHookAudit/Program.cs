@@ -198,6 +198,8 @@ CheckMethod(unityCore, "UnityEngine.Texture2D", ".ctor", "System.Void",
 CheckMethod(unityCore, "UnityEngine.Sprite", "Create", "UnityEngine.Sprite",
     new[] { "UnityEngine.Texture2D", "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single" }, isStatic: true);
 CheckProperty(unityCore, "UnityEngine.Object", "hideFlags", "UnityEngine.HideFlags", true, true);
+CheckMethod(unityCore, "UnityEngine.Object", "Destroy", "System.Void",
+    new[] { "UnityEngine.Object" }, isStatic: true);
 
 // 6. Audit the built NRFWTownEconomy.dll PE metadata itself
 if (plugin.AssemblyName != "NRFWTownEconomy")
@@ -255,7 +257,6 @@ static int ScanForUnstrippingStubs(string pluginPath, string genDir)
         "Il2Cpp__moonCoreCommon.dll",
         "UnityEngine.CoreModule.dll",
         "UnityEngine.ImageConversionModule.dll",
-        "UnityEngine.IMGUIModule.dll",
     };
 
     var stubMethods = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);

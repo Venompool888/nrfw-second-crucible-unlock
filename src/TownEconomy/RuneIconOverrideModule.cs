@@ -6,6 +6,7 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.Forsaken;
 using Il2CppQuantum;
 using UnityEngine;
+using UnityObject = UnityEngine.Object;
 
 namespace TownEconomy
 {
@@ -13,9 +14,16 @@ namespace TownEconomy
     {
         private const int RuneIconRetryIntervalUpdates = 60;
 
+        private sealed record OwnedRuneIconBinding(
+            HeroItemDataAsset Wrapper,
+            Sprite OriginalIcon,
+            Sprite OriginalTexture,
+            Sprite OwnedSprite);
+
         private static readonly Dictionary<long, Sprite> CachedRuneSprites = new();
         private static readonly List<Texture2D> CachedRuneTextures = new();
         private static readonly HashSet<long> AppliedRuneIconGuids = new();
+        private static readonly Dictionary<long, OwnedRuneIconBinding> OwnedRuneIconBindings = new();
 
         private static bool _spritesLoaded;
         private static bool _runeIconsFailed;
@@ -36,6 +44,7 @@ namespace TownEconomy
 
                 if (ctx.Pointer != _runeIconsLastCtx)
                 {
+                    RestoreAppliedRuneIcons();
                     _runeIconsLastCtx = ctx.Pointer;
                     AppliedRuneIconGuids.Clear();
                     _runeIconRetryCooldown = 0;
@@ -69,6 +78,15 @@ namespace TownEconomy
                     var itemAsset = wrapperBase.TryCast<HeroItemDataAsset>();
                     if (itemAsset == null)
                         continue;
+
+                    if (!OwnedRuneIconBindings.ContainsKey(spec.RuneGuid))
+                    {
+                        OwnedRuneIconBindings[spec.RuneGuid] = new OwnedRuneIconBinding(
+                            itemAsset,
+                            itemAsset.ItemIcon,
+                            itemAsset.ItemTexture,
+                            sprite);
+                    }
 
                     itemAsset.ItemIcon = sprite;
                     itemAsset.ItemTexture = sprite;
@@ -127,6 +145,60 @@ namespace TownEconomy
 
             _spritesLoaded = true;
             Write("rune-icons loaded " + CachedRuneSprites.Count + " embedded sprites");
+        }
+
+        private static void RestoreAppliedRuneIcons()
+        {
+            foreach (var binding in OwnedRuneIconBindings.Values)
+            {
+                try
+                {
+                    if (binding.Wrapper == null || binding.OwnedSprite == null)
+                        continue;
+                    if (binding.Wrapper.ItemIcon == binding.OwnedSprite)
+                        binding.Wrapper.ItemIcon = binding.OriginalIcon;
+                    if (binding.Wrapper.ItemTexture == binding.OwnedSprite)
+                        binding.Wrapper.ItemTexture = binding.OriginalTexture;
+                }
+                catch (Exception e)
+                {
+                    LogError("rune-icons-restore", e);
+                }
+            }
+            OwnedRuneIconBindings.Clear();
+        }
+
+        private static void ResetRuneIconOverrides()
+        {
+            try
+            {
+                RestoreAppliedRuneIcons();
+                AppliedRuneIconGuids.Clear();
+
+                foreach (var sprite in CachedRuneSprites.Values)
+                {
+                    if (sprite != null)
+                        UnityObject.Destroy(sprite);
+                }
+                CachedRuneSprites.Clear();
+
+                foreach (var texture in CachedRuneTextures)
+                {
+                    if (texture != null)
+                        UnityObject.Destroy(texture);
+                }
+                CachedRuneTextures.Clear();
+
+                _spritesLoaded = false;
+                _runeIconsFailed = false;
+                _runeIconsLastCtx = IntPtr.Zero;
+                _runeIconRetryCooldown = 0;
+                _runeIconsAppliedCount = 0;
+            }
+            catch (Exception e)
+            {
+                LogError("rune-icons-reset", e);
+            }
         }
     }
 }
