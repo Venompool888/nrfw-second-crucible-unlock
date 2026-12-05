@@ -28,11 +28,9 @@ namespace WorldEvents
         private MelonPreferences_Entry<bool> _disableHitReactions;
         private MelonPreferences_Entry<bool> _allowNegativeStamina;
 
-        private WorldEventsPanel _panel;
         private bool _active;
         internal static WorldEventsMod Instance { get; private set; }
         internal bool IsActive => _active;
-        internal WorldEventsPanel Panel => _panel;
 
         public override void OnInitializeMelon()
         {
@@ -71,22 +69,14 @@ namespace WorldEvents
                 return;
             }
 
-            _panel = new WorldEventsPanel(initial.PanelOpenOnStart, SaveRuntimeConfigToPreferences);
             _active = true;
-            LoggerInstance.Msg("[world-events] ready; press Ctrl+F9 in-game to toggle World Director panel (all defaults vanilla-safe)");
+            LoggerInstance.Msg("[world-events] ready (all defaults vanilla-safe)");
         }
 
         public override void OnUpdate()
         {
             if (!_active) return;
-            _panel?.PollHotkey();
             WorldEventsRuntime.PumpMainThread();
-        }
-
-        public override void OnGUI()
-        {
-            if (!_active) return;
-            _panel?.OnGUI();
         }
 
         public override void OnDeinitializeMelon()
