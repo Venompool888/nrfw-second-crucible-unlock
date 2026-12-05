@@ -349,7 +349,10 @@ namespace Arsenal
                     state.LegStartTimeRaw = curTimeRaw;
                     state.LegStartX = curX;
                     state.LegStartZ = curZ;
-                    ApplyHpAwareStrike(projData, 0, 0, 0, initialTarget.CurrentHp, initialTarget.MaxHp, heroMaxHp, CandidateBuffer.Count, false);
+                    double initDist = System.Math.Sqrt(
+                        (initialTarget.X - curX) * (initialTarget.X - curX) +
+                        (initialTarget.Z - curZ) * (initialTarget.Z - curZ));
+                    ApplyHpAwareStrike(projData, 0, 0, 0, initialTarget.CurrentHp, initialTarget.MaxHp, heroMaxHp, CandidateBuffer.Count, false, initDist);
                 }
 
                 if (state.TargetEntityRaw != 0 &&
@@ -358,9 +361,15 @@ namespace Arsenal
                     double cx = chasePos.X.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
                     double cy = chasePos.Y.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
                     double cz = chasePos.Z.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                    double travelDist = System.Math.Sqrt(
+                        (curX - state.LegStartX) * (curX - state.LegStartX) +
+                        (curZ - state.LegStartZ) * (curZ - state.LegStartZ));
+                    double assistSpeed = System.Math.Max(
+                        ArsenalBucklerCatalog.RicochetMinSpeed,
+                        ArsenalBucklerPolicy.ComputeOutboundSpeed(travelDist, stateTimeSec, ArsenalBucklerCatalog.BoomerangTurnStartSeconds));
                     ArsenalBucklerPolicy.ComputeHomingVelocity(
                         curX, curY, curZ, cx, cy, cz,
-                        ArsenalBucklerCatalog.RicochetOutboundAssistSpeed,
+                        assistSpeed,
                         out double avx, out double avy, out double avz);
                     SetProjectileVelocity(proj, avx, avy, avz);
                     return true;
@@ -401,11 +410,15 @@ namespace Arsenal
                     state.LegStartZ = curZ;
                     state.EnteredTargetProximity = false;
                     state.ProximityEnterTimeRaw = 0;
+                    double repDist = System.Math.Sqrt(
+                        (replacement.X - curX) * (replacement.X - curX) +
+                        (replacement.Z - curZ) * (replacement.Z - curZ));
                     ApplyHpAwareStrike(projData, state.BounceCount, repOrder, repHits,
-                        replacement.CurrentHp, replacement.MaxHp, heroMaxHp, CandidateBuffer.Count, false);
+                        replacement.CurrentHp, replacement.MaxHp, heroMaxHp, CandidateBuffer.Count, false, repDist);
+                    double repSpeed = ArsenalBucklerPolicy.ComputeRicochetSpeed(state.BounceCount, repDist);
                     ArsenalBucklerPolicy.ComputeHomingVelocity(
                         curX, curY, curZ, replacement.X, replacement.Y, replacement.Z,
-                        ArsenalBucklerCatalog.RicochetSpeed, out double rvx, out double rvy, out double rvz);
+                        repSpeed, out double rvx, out double rvy, out double rvz);
                     SetProjectileVelocity(proj, rvx, rvy, rvz);
                     return true;
                 }
@@ -440,9 +453,13 @@ namespace Arsenal
                 state.EnteredTargetProximity = true;
                 state.ProximityEnterTimeRaw = curTimeRaw;
             }
+            double legDist = System.Math.Sqrt(
+                (tx - state.LegStartX) * (tx - state.LegStartX) +
+                (tz - state.LegStartZ) * (tz - state.LegStartZ));
+            double curRicochetSpeed = ArsenalBucklerPolicy.ComputeRicochetSpeed(state.BounceCount, legDist);
             ArsenalBucklerPolicy.ComputeHomingVelocity(
                 curX, curY, curZ, tx, ty, tz,
-                ArsenalBucklerCatalog.RicochetSpeed,
+                curRicochetSpeed,
                 out double hvx, out double hvy, out double hvz);
             SetProjectileVelocity(proj, hvx, hvy, hvz);
             return true;
@@ -468,11 +485,15 @@ namespace Arsenal
                 int nextHits = state.HitCountByEntity.TryGetValue(next.EntityRaw, out int hc) ? hc : 0;
                 int nextOrder = state.UniqueOrderByEntity.TryGetValue(next.EntityRaw, out int uo) ? uo : state.UniqueEnemiesHit;
                 BeginRicochetLeg(state, proj, curTimeRaw, next.EntityRaw, curX, curZ, nextHits > 0);
+                double hopDist = System.Math.Sqrt(
+                    (next.X - curX) * (next.X - curX) +
+                    (next.Z - curZ) * (next.Z - curZ));
                 ApplyHpAwareStrike(projData, state.BounceCount, nextOrder, nextHits,
-                    next.CurrentHp, next.MaxHp, heroMaxHp, CandidateBuffer.Count, false);
+                    next.CurrentHp, next.MaxHp, heroMaxHp, CandidateBuffer.Count, false, hopDist);
+                double hopSpeed = ArsenalBucklerPolicy.ComputeRicochetSpeed(state.BounceCount, hopDist);
                 ArsenalBucklerPolicy.ComputeHomingVelocity(
                     curX, curY, curZ, next.X, next.Y, next.Z,
-                    ArsenalBucklerCatalog.RicochetSpeed,
+                    hopSpeed,
                     out double vx, out double vy, out double vz);
                 SetProjectileVelocity(proj, vx, vy, vz);
                 return true;
@@ -659,7 +680,8 @@ namespace Arsenal
             double targetMaxHp,
             double heroMaxHp,
             int packSize,
-            bool isReturnLeg)
+            bool isReturnLeg,
+            double hitDistanceMeters = 3.0)
         {
             var strikes = projData?.StrikeDamageData;
             if (strikes == null || strikes.Length == 0) return;
@@ -667,7 +689,7 @@ namespace Arsenal
             ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(
                 bounceIndex, targetUniqueOrder, targetHitCount,
                 targetCurrentHp, targetMaxHp, heroMaxHp, packSize, isReturnLeg,
-                out double dmgMod, out double poise);
+                hitDistanceMeters, out double dmgMod, out double poise);
 
             var d0 = strikes[0];
             d0.DamageCompoundingPercentageModifier = FP.FromRaw((long)System.Math.Round(dmgMod * ArsenalBucklerCatalog.RawFpOne));

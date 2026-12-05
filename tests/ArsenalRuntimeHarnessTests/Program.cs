@@ -198,7 +198,7 @@ public static class Program
         w.F.Live.Add(1); w.F.Live.Add(99);
         w.F.Projectile = &p; w.F.Transform = &projTf; w.F.OwnerTransform = &ownerTf;
         p.StateTime.RawValue = (long)System.Math.Round(0.20 * 65536.0);
-        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 0 && p.Velocity.Z.RawValue > 0 && p.Velocity.Z.RawValue < 25L * 65536L,
+        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 0 && p.Velocity.Z.RawValue > 15L * 65536L && p.Velocity.Z.RawValue < 42L * 65536L,
             "outbound phase decelerates cleanly");
         p.StateTime.RawValue = (long)System.Math.Round(0.43 * 65536.0);
         Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 1 && System.Math.Abs(p.Velocity.X.RawValue) > 4L * 65536L,

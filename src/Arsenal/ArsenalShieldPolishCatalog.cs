@@ -679,7 +679,12 @@ namespace Arsenal
                 IsBoomerangProjectile: true,
                 ProjectileReleaseFrame: 38,
                 Colliders: Array.Empty<ShieldColliderSpec>(),
-                TimeScales: Array.Empty<ShieldTimeScaleSpec>(),
+                TimeScales: new[]
+                {
+                    new ShieldTimeScaleSpec(0, 18, 0.78, EasingLinear, 0, EasingInOutQuad, 4),
+                    new ShieldTimeScaleSpec(19, 44, 1.55, EasingInOutQuad, 5, EasingInOutQuad, 5),
+                    new ShieldTimeScaleSpec(56, 85, 1.25, EasingInOutQuad, 5, EasingLinear, 0),
+                },
                 SteeringWindows: new[]
                 {
                     new ShieldCurveWindowSpec(CurveIdRotateToTargetMultiplier, 0, 38, 1.0, 3, 3),

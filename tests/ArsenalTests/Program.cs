@@ -39,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.1-t131.5", "plugin version matches 0.1.1-t131.5");
+        Check(ArsenalCatalog.Version == "0.1.1-t131.6", "plugin version matches 0.1.1-t131.6");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
@@ -561,6 +561,11 @@ internal static class Program
         var medThrow = ArsenalShieldPolishCatalog.ByActionGuid[1926435650713038136L];
         Check(medThrow.Colliders.Length == 4 && medThrow.ViewCues.Length == 4,
             "shield_shieldThrow covers close swipe + outbound flight + return flight + catch whirl (4 colliders & 4 view cues)");
+        var lightThrow = ArsenalShieldPolishCatalog.ByActionGuid[1509863855119400446L];
+        Check(lightThrow.TimeScales.Length == 3 &&
+              lightThrow.TimeScales[0].BaseLine < 1.0 &&
+              lightThrow.TimeScales[1].BaseLine > 1.3,
+            "shield_throw has 3 TimeScaleRegions: slow back-turn coil (<1.0x) into fast whip-snap release (>1.3x)");
 
         // Assert zero PlayerCameraShake / OnStartPlayback references in ArsenalShieldFeedback.cs code lines
         string feedbackPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../src/Arsenal/ArsenalShieldFeedback.cs"));
@@ -593,30 +598,38 @@ internal static class Program
 
     private static void TestSmoothBoomerangTrajectory()
     {
-        // Outbound deceleration along +Z: speed must ease down from 19.0 toward 5.5
+        // High-speed outbound launch (42 m/s) with combined distance & time decay toward 16 m/s.
         ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.0, false, 0.42, 0, 1, 0, 0, 1, 0, 0, 1, 1.35,
             out double vx0, out _, out double vz0, out bool catch0);
-        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.30, false, 0.42, 0, 1, 4.5, 0, 1, 0, 0, 1, 1.35,
+        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.18, false, 0.42, 0, 1, 4.5, 0, 1, 0, 0, 1, 1.35,
             out double vx1, out _, out double vz1, out bool catch1);
-        Check(!catch0 && !catch1 && Math.Abs(vx0) < 1e-6 && vz0 > vz1 && vz1 > 5.0,
-            $"boomerang outbound decelerates smoothly (t=0 vz={vz0:F2} -> t=0.30 vz={vz1:F2})");
+        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.28, false, 0.42, 0, 1, 9.0, 0, 1, 0, 0, 1, 1.35,
+            out _, out _, out double vz2, out bool catch2);
+        Check(!catch0 && !catch1 && !catch2 && Math.Abs(vx0) < 1e-6 &&
+              vz0 >= 40.0 && vz1 > 15.0 && vz1 < vz0 && vz2 < vz1,
+            $"boomerang outbound launches fast and decays by distance (t=0 vz={vz0:F2} -> d=4.5 vz={vz1:F2} -> d=9.0 vz={vz2:F2})");
 
         // Negative control at apex U-turn (t=0.42): velocity MUST curve laterally, NOT collinear 180-deg snap!
         ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.42, true, 0.42, 0, 1, 5.5, 0, 1, 0, 0, 1, 1.35,
             out double vxApex, out _, out double vzApex, out bool catchApex);
-        Check(!catchApex && Math.Abs(vxApex) > 4.0,
+        Check(!catchApex && Math.Abs(vxApex) > 5.0,
             $"negative control: apex U-turn curves laterally (vx={vxApex:F2}, vz={vzApex:F2}), not abrupt 180 snap");
 
         // Homing return acceleration & catch termination
         ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.75, true, 0.42, 1.0, 1, 4.0, 0, 1, 0, 0, 1, 1.35,
             out double vxRet, out _, out double vzRet, out bool catchFar);
         double retSpeed = Math.Sqrt(vxRet * vxRet + vzRet * vzRet);
-        Check(!catchFar && vzRet < 0 && retSpeed > 15.0,
-            $"boomerang return accelerates toward owner (speed={retSpeed:F2}, vz={vzRet:F2})");
+        Check(!catchFar && vzRet < 0 && retSpeed > 25.0,
+            $"boomerang return accelerates crisply toward owner (speed={retSpeed:F2}, vz={vzRet:F2})");
 
         ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.95, true, 0.42, 0.4, 1, 0.8, 0, 1, 0, 0, 1, 1.35,
             out _, out _, out _, out bool catchNear);
         Check(catchNear, "boomerang catches cleanly inside 1.35m catch radius");
+
+        double spd0 = ArsenalBucklerPolicy.ComputeRicochetSpeed(1, 3.0);
+        double spdFar = ArsenalBucklerPolicy.ComputeRicochetSpeed(5, 10.0);
+        Check(spd0 >= 34.0 && spdFar >= ArsenalBucklerCatalog.RicochetMinSpeed && spd0 > spdFar,
+            $"ricochet speed starts brisk ({spd0:F2} m/s) and respects fast floor ({spdFar:F2} >= {ArsenalBucklerCatalog.RicochetMinSpeed:F1})");
     }
 
     private static void TestCaptainAmericaRicochetPolicy()
@@ -694,18 +707,33 @@ internal static class Program
         const double heroMaxHp = 150.0;
 
         // 1. Anti-one-shot protection on Boss / Giant Elite (sizeRatio = 6.0, 1.0x baseline)
-        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 900.0, 900.0, heroMaxHp, 1, false, out double bossFullMod, out _);
-        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(1, 0, 1, 270.0, 900.0, heroMaxHp, 1, false, out double bossLowMod, out _);
+        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 900.0, 900.0, heroMaxHp, 1, false, 3.0, out double bossFullMod, out _);
+        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(1, 0, 1, 270.0, 900.0, heroMaxHp, 1, false, 3.0, out double bossLowMod, out _);
         double bossFullScale = 1.0 + bossFullMod;
         double bossLowScale = 1.0 + bossLowMod;
         Check(bossFullScale <= 0.65 && bossLowScale <= 0.65,
             $"anti-one-shot boss cap enforced (full={bossFullScale:F3}, low={bossLowScale:F3} <= 0.65)");
 
-        // 2. Single regular mob: strong chunk without infinite chase
-        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, out double singleMod, out _);
-        Check(1.0 + singleMod >= 1.00, $"single regular mob opener is punchy ({1.0 + singleMod:F3})");
+        // 2. Single regular mob opener (2.5m close range) + strong initial throw distance falloff (2m > 6m > 10m)
+        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 2.0, out double closeMod, out _);
+        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 6.0, out double midMod, out _);
+        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 10.0, out double farMod, out _);
+        double sClose = 1.0 + closeMod, sMid = 1.0 + midMod, sFar = 1.0 + farMod;
+        Check(sClose >= 1.00 && sClose > sMid && sMid > sFar && sFar <= 0.70,
+            $"distance falloff attenuates long throws strongly (2m={sClose:F3} > 6m={sMid:F3} > 10m={sFar:F3})");
 
-        // 3. Full 3-regular-mob pack simulation (A, B, C at 200 HP each, base hit = 120 on 1.0x baseline)
+        // 3. Monotonic per-bounce decay across bounces 0..4
+        double[] bounceScales = new double[5];
+        for (int b = 0; b < 5; ++b)
+        {
+            ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(b, 0, 0, 200.0, 200.0, heroMaxHp, 3, false, 3.0, out double bMod, out _);
+            bounceScales[b] = 1.0 + bMod;
+        }
+        Check(bounceScales[0] > bounceScales[1] && bounceScales[1] > bounceScales[2] &&
+              bounceScales[2] > bounceScales[3] && bounceScales[3] > bounceScales[4],
+            $"per-bounce decay decreases monotonically ({bounceScales[0]:F2} > {bounceScales[1]:F2} > {bounceScales[2]:F2} > {bounceScales[3]:F2} > {bounceScales[4]:F2})");
+
+        // 4. Full 3-regular-mob pack simulation with real hop distances (A, B, C at 200 HP each, base hit = 130)
         // Simulate 4 bounces: A -> B -> C -> A -> B -> return
         var hp = new Dictionary<ulong, double> { [1] = 200.0, [2] = 200.0, [3] = 200.0 };
         var hits = new Dictionary<ulong, int> { [1] = 0, [2] = 0, [3] = 0 };
@@ -719,14 +747,15 @@ internal static class Program
         int uniqueCount = 0;
         ulong curTarget = 1;
         double curX = 0.0, curZ = 4.0;
+        double hopDist = 4.0;
 
         for (int step = 0; step <= ArsenalBucklerCatalog.RicochetMaxBounces; ++step)
         {
             if (!order.ContainsKey(curTarget)) order[curTarget] = uniqueCount++;
             int hc = hits[curTarget];
             ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(
-                step, order[curTarget], hc, hp[curTarget], 200.0, heroMaxHp, 3, false, out double mod, out _);
-            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 120.0 * (1.0 + mod));
+                step, order[curTarget], hc, hp[curTarget], 200.0, heroMaxHp, 3, false, hopDist, out double mod, out _);
+            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 130.0 * (1.0 + mod));
             hits[curTarget] = hc + 1;
 
             if (step == ArsenalBucklerCatalog.RicochetMaxBounces) break;
@@ -738,6 +767,7 @@ internal static class Program
                 ArsenalBucklerCatalog.RicochetMaxOwnerRadius,
                 out var next, hits, ArsenalBucklerCatalog.RicochetMaxHitsPerEntity, heroMaxHp);
             if (!hasNext) break;
+            hopDist = System.Math.Sqrt((next.X - curX) * (next.X - curX) + (next.Z - curZ) * (next.Z - curZ));
             curTarget = next.EntityRaw;
             curX = next.X;
             curZ = next.Z;
@@ -746,8 +776,8 @@ internal static class Program
         int killed = hp.Values.Count(v => v <= 0.0);
         double thirdRatio = hp[3] / 200.0;
         bool hitsBounded = hits.Values.All(h => h >= 1 && h <= 3);
-        Check(killed == 2 && thirdRatio >= 0.20 && thirdRatio <= 0.60 && hitsBounded,
-            $"3-mob pack kills 2 ({killed}/3), leaves 3rd around 1/3-1/2 HP ({thirdRatio:P0}), hits/enemy in 1..3");
+        Check(killed == 2 && thirdRatio >= 0.20 && thirdRatio <= 0.65 && hitsBounded,
+            $"3-mob pack kills 2 ({killed}/3), leaves 3rd around 1/3-2/3 HP ({thirdRatio:P0}), hits/enemy in 1..3");
     }
 
     private static void TestShieldFeedbackTracker()

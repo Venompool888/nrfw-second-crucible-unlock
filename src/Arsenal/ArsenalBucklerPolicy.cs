@@ -56,6 +56,32 @@ namespace Arsenal
 
         internal static string ReadinessLabel(bool ready) => ready ? "SIM READY" : "DEGRADED";
 
+        internal static double ComputeOutboundSpeed(double travelDistanceMeters, double stateTimeSec, double turnStartSec)
+        {
+            double dNorm = System.Math.Clamp(travelDistanceMeters / ArsenalBucklerCatalog.BoomerangOutboundDecayMeters, 0.0, 1.0);
+            double tNorm = turnStartSec > 1e-4 ? System.Math.Clamp(stateTimeSec / turnStartSec, 0.0, 1.0) : 1.0;
+            double decay = System.Math.Max(dNorm, tNorm * tNorm);
+            return ArsenalBucklerCatalog.BoomerangOutboundStartSpeed -
+                (ArsenalBucklerCatalog.BoomerangOutboundStartSpeed - ArsenalBucklerCatalog.BoomerangOutboundEndSpeed) * System.Math.Pow(decay, 0.85);
+        }
+
+        internal static double ComputeRicochetSpeed(int bounceIndex, double legDistanceMeters)
+        {
+            int b = System.Math.Max(0, bounceIndex);
+            double raw = ArsenalBucklerCatalog.RicochetSpeed
+                - b * ArsenalBucklerCatalog.RicochetBounceSpeedStep
+                - System.Math.Max(0.0, legDistanceMeters - 3.5) * ArsenalBucklerCatalog.RicochetDistanceSpeedDrag;
+            return System.Math.Clamp(raw, ArsenalBucklerCatalog.RicochetMinSpeed, ArsenalBucklerCatalog.RicochetSpeed);
+        }
+
+        internal static double ComputeDistanceDamageFactor(double distanceMeters, int bounceIndex)
+        {
+            double excess = System.Math.Max(0.0, distanceMeters - 2.5);
+            if (bounceIndex <= 0)
+                return System.Math.Clamp(1.0 / (1.0 + excess * 0.14), 0.45, 1.0);
+            return System.Math.Clamp(1.0 / (1.0 + excess * 0.07), 0.62, 1.0);
+        }
+
         /// <summary>
         /// Computes smooth boomerang velocity across outbound deceleration, lateral U-turn arc,
         /// and accelerating homing return. Pure managed so both Quantum sim and unit tests share
@@ -110,10 +136,9 @@ namespace Arsenal
 
             if (!returning && stateTimeSec < turnStart)
             {
-                // Phase 1: Outbound ease-out deceleration (19.0 -> 5.5 m/s).
-                double u = turnStart > 1e-4 ? System.Math.Clamp(stateTimeSec / turnStart, 0.0, 1.0) : 1.0;
-                double speed = ArsenalBucklerCatalog.BoomerangOutboundStartSpeed -
-                    (ArsenalBucklerCatalog.BoomerangOutboundStartSpeed - ArsenalBucklerCatalog.BoomerangOutboundEndSpeed) * (u * u);
+                // Phase 1: High-velocity outbound with combined distance & time deceleration.
+                double travelDist = System.Math.Sqrt(dx * dx + dz * dz);
+                double speed = ComputeOutboundSpeed(travelDist, stateTimeSec, turnStart);
                 vx = dirX * speed;
                 vy = 0.0;
                 vz = dirZ * speed;
@@ -391,6 +416,28 @@ namespace Arsenal
             out double damageCompoundingMod,
             out double basePoiseOffset)
         {
+            ComputeHpAwareRicochetStrike(
+                bounceIndex, targetUniqueOrder, targetHitCount,
+                targetCurrentHp, targetMaxHp, heroMaxHp, packSize, isReturnLeg,
+                3.0, out damageCompoundingMod, out basePoiseOffset);
+        }
+
+        internal static void ComputeHpAwareRicochetStrike(
+            int bounceIndex,
+            int targetUniqueOrder,
+            int targetHitCount,
+            double targetCurrentHp,
+            double targetMaxHp,
+            double heroMaxHp,
+            int packSize,
+            bool isReturnLeg,
+            double hitDistanceMeters,
+            out double damageCompoundingMod,
+            out double basePoiseOffset)
+        {
+            double bounceDecay = System.Math.Max(0.45, System.Math.Pow(0.84, System.Math.Max(0, bounceIndex)));
+            double distFactor = ComputeDistanceDamageFactor(hitDistanceMeters, bounceIndex);
+
             double scale;
             if (targetMaxHp > 0.0)
             {
@@ -400,37 +447,37 @@ namespace Arsenal
 
                 if (sizeRatio >= 2.2)
                 {
-                    // Elite/Boss anti-one-shot cap: steady chunky hits on 1.0x baseline without "一刀 999".
-                    double eliteCap = System.Math.Clamp(0.80 / System.Math.Pow(sizeRatio / 2.2, 0.35), 0.45, 0.80);
-                    scale = isReturnLeg ? System.Math.Min(eliteCap, 0.55) : eliteCap;
+                    // Elite/Boss anti-one-shot cap: steady chunky hits on 1.0x baseline with bounce & distance decay.
+                    double eliteCap = System.Math.Clamp(0.82 / System.Math.Pow(sizeRatio / 2.2, 0.35), 0.45, 0.82);
+                    scale = (isReturnLeg ? System.Math.Min(eliteCap, 0.55) : eliteCap) * bounceDecay * distFactor;
                 }
                 else if (isReturnLeg)
                 {
-                    scale = packSize <= 1 ? 0.85 : 0.55;
+                    scale = (packSize <= 1 ? 0.85 : 0.55) * System.Math.Max(0.60, bounceDecay);
                 }
                 else if (targetHitCount >= 1 && hpRatio <= 0.65)
                 {
                     // Follow-up hit finishes off already-weakened regular mobs cleanly.
-                    scale = 1.25;
+                    scale = 1.48 * bounceDecay * distFactor;
                 }
                 else if (hpRatio >= 0.80)
                 {
-                    // Opener against full-HP regular mobs: strong chunk on A/B, moderated on 3rd+ C.
-                    scale = targetUniqueOrder < 2 ? 1.05 : 0.85;
+                    // Opener against full-HP regular mobs: punchy close hit with strong distance/bounce attenuation.
+                    scale = (targetUniqueOrder < 2 ? 1.25 : 1.10) * bounceDecay * distFactor;
                 }
                 else
                 {
-                    scale = targetUniqueOrder < 2 ? 0.95 : 0.75;
+                    scale = (targetUniqueOrder < 2 ? 1.15 : 0.95) * bounceDecay * distFactor;
                 }
             }
             else
             {
                 scale = isReturnLeg
-                    ? (packSize <= 1 ? 0.85 : 0.55)
-                    : System.Math.Clamp(0.95 / (1.0 + System.Math.Max(0, bounceIndex) * 0.12), 0.50, 1.05);
+                    ? (packSize <= 1 ? 0.85 : 0.55) * System.Math.Max(0.60, bounceDecay)
+                    : 1.15 * bounceDecay * distFactor;
             }
 
-            scale = System.Math.Clamp(scale, 0.40, 1.35);
+            scale = System.Math.Clamp(scale, 0.30, 1.35);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBasePoiseOffset * (scale / ArsenalBucklerCatalog.RicochetBaseDamageScale),

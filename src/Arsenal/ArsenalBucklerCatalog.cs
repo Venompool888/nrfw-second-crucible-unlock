@@ -64,19 +64,20 @@ namespace Arsenal
 
         // Boomerang flight & Captain America ricochet tuning (shield_throw / 轻盾投掷).
         internal const int ThrowReleaseFrame = 38;
-        internal const double BoomerangOutboundSpeed = 23.0;
-        internal const double BoomerangOutboundStartSpeed = 23.0;
-        internal const double BoomerangOutboundEndSpeed = 9.0;
+        internal const double BoomerangOutboundSpeed = 42.0;
+        internal const double BoomerangOutboundStartSpeed = 42.0;
+        internal const double BoomerangOutboundEndSpeed = 16.0;
+        internal const double BoomerangOutboundDecayMeters = 10.5;
         internal const double BoomerangTurnStartSeconds = 0.34;
         internal const double BoomerangTurnEndSeconds = 0.52;
-        internal const double BoomerangLateralArcSpeed = 7.5;
-        internal const double BoomerangReturnStartSpeed = 16.0;
-        internal const double BoomerangReturnSpeed = 26.0;
+        internal const double BoomerangLateralArcSpeed = 10.5;
+        internal const double BoomerangReturnStartSpeed = 28.0;
+        internal const double BoomerangReturnSpeed = 40.0;
         internal const double BoomerangOutboundSeconds = 0.42;
         internal const double BoomerangMaxSeconds = 3.2;
         internal const double BoomerangLifetimeSeconds = 3.5;
         internal const double BoomerangCatchRadius = 1.35;
-        internal const float BoomerangSpinDegPerSec = 1400.0f;
+        internal const float BoomerangSpinDegPerSec = 1800.0f;
 
         internal const int RicochetMaxBounces = 4;
         internal const int RicochetMaxHitsPerEntity = 2;
@@ -84,8 +85,11 @@ namespace Arsenal
         internal const double RicochetMaxOwnerRadius = 16.0;
         internal const double RicochetOutboundAssistRadius = 9.5;
         internal const double RicochetOutboundAssistMinDot = 0.866; // cos(30 deg) forward cone
-        internal const double RicochetOutboundAssistSpeed = 23.0;
-        internal const double RicochetSpeed = 26.0;
+        internal const double RicochetOutboundAssistSpeed = 38.0;
+        internal const double RicochetSpeed = 38.0;
+        internal const double RicochetMinSpeed = 26.0;
+        internal const double RicochetBounceSpeedStep = 3.0;
+        internal const double RicochetDistanceSpeedDrag = 0.55;
         internal const double RicochetHitPassRadius = 1.25;
         internal const double RicochetHitCoreRadius = 0.45;
         internal const double RicochetPassAlongMeters = 0.30;
