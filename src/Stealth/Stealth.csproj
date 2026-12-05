@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWStealth</AssemblyName>
     <RootNamespace>Stealth</RootNamespace>
-    <Version>0.1.1-t134.1</Version>
-    <InformationalVersion>0.1.1-t134.1</InformationalVersion>
+    <Version>0.1.2</Version>
+    <InformationalVersion>0.1.2</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
