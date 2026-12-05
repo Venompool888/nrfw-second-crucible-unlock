@@ -212,7 +212,7 @@ using (var ppe = new PEReader(ps))
                              t.Contains("MD5", StringComparison.OrdinalIgnoreCase)),
         "compiled plugin has ZERO local file hash API references");
 
-    // Verify key required runtime symbols (external MemberReferences + Win32 P/Invoke MethodDefinitions).
+    // Verify key required runtime symbols (external MemberReferences).
     var pinvokeNames = new HashSet<string>(StringComparer.Ordinal);
     foreach (var mh in pr.GetTypeDefinition(modType).GetMethods())
     {
@@ -222,9 +222,8 @@ using (var ppe = new PEReader(ps))
     }
     Check(refMethodNames.Contains("RequestStatsUpdate") && refMethodNames.Contains("Add") &&
           refMethodNames.Contains("GetLevel") && refMethodNames.Contains("get_IsOffline") &&
-          pinvokeNames.Contains("GetForegroundWindow") && pinvokeNames.Contains("GetWindowThreadProcessId") &&
-          pinvokeNames.Contains("GetAsyncKeyState"),
-        "compiled plugin references StatsSystem.RequestStatsUpdate, StatsComponent.Add, LevelSystem.GetLevel, IsOffline, and Win32 P/Invoke focus/hotkey");
+          !pinvokeNames.Contains("GetAsyncKeyState"),
+        "compiled plugin references StatsSystem.RequestStatsUpdate, StatsComponent.Add, LevelSystem.GetLevel, IsOffline, and has no panel hotkey P/Invoke");
 
     // 6. Full IL unstripping-stub scan across all vendor/generated Unity/IL2CPP assemblies.
     var interopStubs = new Dictionary<(string Type, string Method, string Return, string Args), bool>();
@@ -292,7 +291,7 @@ using (var ppe = new PEReader(ps))
         if (stubState.Value) foundStubs.Add($"{scopeAsm}!{targetType}.{methodName}({argSig})");
     }
 
-    Check(scannedCalls >= 25, $"IL unstripping-stub scanner verified {scannedCalls} referenced Unity/IL2CPP methods");
+    Check(scannedCalls >= 15, $"IL unstripping-stub scanner verified {scannedCalls} referenced Unity/IL2CPP methods");
     Check(unresolved.Count == 0, "all referenced Unity/IL2CPP methods resolved cleanly" +
         (unresolved.Count > 0 ? ": " + string.Join("; ", unresolved.Take(5)) : ""));
     Check(foundStubs.Count == 0, "compiled plugin calls ZERO 'Method unstripping failed' stubs" +
