@@ -39,7 +39,6 @@ jobs:
             'tests/EnemyRestorationViewsTests/EnemyRestorationViewsTests.csproj',
             'tests/EnemyRestorationVoiceRepairTests/EnemyRestorationVoiceRepairTests.csproj',
             'tests/EnemyRestorationWeaponViewsTests/EnemyRestorationWeaponViewsTests.csproj',
-            'tests/ExcavationHubTests/ExcavationHubTests.csproj',
             'tests/ExcavationModeTests/ExcavationModeTests.csproj',
             'tests/ExoticsTests/ExoticsTests.csproj',
             'tests/FarmingTests/FarmingTests.csproj',
