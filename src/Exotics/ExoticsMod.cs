@@ -67,6 +67,10 @@ namespace NRFWExotics
                 description: "Bind real shipped 3D pipe view prefabs (stolenWisdom, calabashPipe, goldenEmber, rangersPipe). False falls back to Tome template visual.").Value;
             bool enablePlagueWhipSoftPhysics = category.CreateEntry("enable_plague_whip_soft_physics", true,
                 description: "Drive Plague Whip's 32-bone GPU SkinnedMeshRenderer with flexible lash physics.").Value;
+            bool enablePlagueWhipInnatePlagueVfx = category.CreateEntry("enable_plague_whip_innate_plague_vfx", true,
+                description: "Render Plague Whip's innate plague aura/particles along the whip cord (overridden by elemental oils/enchants).").Value;
+            bool enablePlagueWhipTipBonus = category.CreateEntry("enable_plague_whip_tip_bonus", true,
+                description: "Scale Plague Whip melee damage higher toward the whip tip (0.90x close up to 1.55x at the distal tip).").Value;
             string language = category.CreateEntry("text_language", "zh",
                 description: "Localized item name/description language: zh or en.").Value;
             bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -79,12 +83,17 @@ namespace NRFWExotics
                 EnableVendorStocking: masterEnabled && enableVendorStocking,
                 UseCustomPipePrefabs: useCustomPipePrefabs,
                 UseEnglishText: useEnglish,
-                EnablePlagueWhipSoftPhysics: masterEnabled && enableExoticWeapons && enablePlagueWhipSoftPhysics);
+                EnablePlagueWhipSoftPhysics: masterEnabled && enableExoticWeapons && enablePlagueWhipSoftPhysics,
+                EnablePlagueWhipInnatePlagueVfx: masterEnabled && enableExoticWeapons && enablePlagueWhipInnatePlagueVfx,
+                EnablePlagueWhipTipBonus: masterEnabled && enableExoticWeapons && enablePlagueWhipTipBonus);
 
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + ExoticsPolicy.Version + " branch=" + branch + " commit=" + commit +
-                  " modules: exoticWeapons=" + _config.EnableExoticWeapons + "(whipPhysics=" + _config.EnablePlagueWhipSoftPhysics + ")" +
+                  " modules: exoticWeapons=" + _config.EnableExoticWeapons +
+                  "(whipPhysics=" + _config.EnablePlagueWhipSoftPhysics +
+                  ",whipPlagueVfx=" + _config.EnablePlagueWhipInnatePlagueVfx +
+                  ",whipTipBonus=" + _config.EnablePlagueWhipTipBonus + ")" +
                   " pipes=" + _config.EnableOffhandPipes + "(prefabs=" + _config.UseCustomPipePrefabs + ")" +
                   " snapTrap=" + _config.EnableSnapTrap +
                   " protoSpells=" + _config.EnablePrototypeSpells +
@@ -135,11 +144,16 @@ namespace NRFWExotics
                     Type.EmptyTypes, nameof(BeforeHeroWeaponViewCleanUp), typeof(void));
                 PatchPostfix(_simHarmony, typeof(WeaponEnchantmentEffect), "LateUpdateTick",
                     Type.EmptyTypes, nameof(AfterWeaponEnchantmentLateUpdate), typeof(void));
+                PatchPostfix(_simHarmony, typeof(WeaponEnchantments), "GetActiveDamageSchool",
+                    new[] { typeof(Frame) }, nameof(AfterWeaponEnchantmentsGetActiveDamageSchool), typeof(DamageSchool));
+
+                if (_config.EnableExoticWeapons && _config.EnablePlagueWhipTipBonus)
+                    InstallPlagueWhipDamageHook();
 
                 Releases.Bind("Exotics", PumpExoticsViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in PipeViews.Values) if (v.Pipe.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (8 targets / 9 patches)");
+                Write("sim hooks installed (9 targets / 10 patches)");
             }
             catch (Exception e)
             {
@@ -155,6 +169,7 @@ namespace NRFWExotics
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            StopPlagueWhipDamageHook();
             RetirePipeViews();
             DisposeEmbeddedIcons();
             Releases.Finish();

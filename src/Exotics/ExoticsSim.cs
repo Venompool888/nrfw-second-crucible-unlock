@@ -371,7 +371,7 @@ namespace NRFWExotics
             itemType.WeaponType = (WeaponType)ExoticsPolicy.WeaponTypeWhip;
             weapon.ItemType = itemType;
             weapon.HandType = (HandType)ExoticsPolicy.HandTypeOneHandedMelee;
-            weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolPhysical;
+            weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolPlague;
             weapon.DefaultDamageVisualType = (DamageVisualType)ExoticsPolicy.DamageVisualSlashLight;
             weapon.BaseAttributes = (AttributeMask)ExoticsPolicy.AttrDexterity;
             if (weapon.DropLevel < ExoticsPolicy.PlagueWhipMinDropLevel)
@@ -383,7 +383,7 @@ namespace NRFWExotics
             EnsureWhipRiposteFinishers(f);
 
             Write("module-A plagueWhip prefix patched class=33 wtype=36 hand=1 dropLvl=" + weapon.DropLevel +
-                  " school=Physical visual=SlashLight");
+                  " school=Plague visual=SlashLight");
         }
 
         private static void EnsureWhipRiposteFinishers(Frame f)
@@ -1024,6 +1024,23 @@ namespace NRFWExotics
             copy.Path = path;
             copy.Guid = default;
             return copy;
+        }
+
+        private static int _itemCompIdx = -1;
+        private static int _transform3DCompIdx = -1;
+
+        private static unsafe T* TryGetCompPtr<T>(Frame f, EntityRef entity, ref int cachedIdx, string name) where T : unmanaged
+        {
+            if (f == null || !entity.IsValid) return null;
+            int idx = cachedIdx;
+            if (idx <= 0)
+            {
+                idx = ComponentTypeId.GetComponentIndex(name);
+                if (idx <= 0) return null;
+                cachedIdx = idx;
+            }
+            if (!f.Has(entity, idx)) return null;
+            return (T*)f.GetPointer(entity, idx);
         }
 
         private static CommodityData CloneCommodityData(AssetGuid guid, CommodityData source, int baseItemValue) => new()

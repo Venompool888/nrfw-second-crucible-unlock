@@ -23,6 +23,8 @@ namespace NRFWExotics
         private static int _whipRigFaults;
         private static bool _whipRigBreakerLogged;
         private static bool _whipViewMatchedLogged;
+        private static bool _whipInnatePlagueLogged;
+        private static bool _whipEnchantAttachLogged;
 
         private sealed class CachedWhipMeshSet
         {
@@ -133,6 +135,8 @@ namespace NRFWExotics
             WhipRigByView.Clear();
             WhipRigByOriginalRenderer.Clear();
             _whipViewMatchedLogged = false;
+            _whipInnatePlagueLogged = false;
+            _whipEnchantAttachLogged = false;
 
             if (clearMeshCache)
             {
@@ -168,6 +172,13 @@ namespace NRFWExotics
             view.WeaponData = new AssetRefWeaponStaticData { Id = MakeGuid(ExoticsPolicy.PlagueWhipItemGuid) };
         }
 
+        private static bool TryReadIsSheathed(HeroWeaponView view)
+        {
+            if (view == null) return false;
+            try { return view.IsSheated; }
+            catch { return false; }
+        }
+
         private static void AfterHeroWeaponViewEquip(HeroWeaponView __instance)
         {
             try
@@ -184,7 +195,7 @@ namespace NRFWExotics
                     return;
 
                 Transform root = ResolveWhipHandRoot(__instance);
-                var state = TryAttachPlagueWhipRig(root, __instance.IsSheated);
+                var state = TryAttachPlagueWhipRig(root, TryReadIsSheathed(__instance));
                 if (state != null)
                     WhipRigByView[__instance.Pointer] = state;
             }
@@ -212,7 +223,7 @@ namespace NRFWExotics
 
                 Transform root = ResolveWhipHandRoot(__instance);
                 IntPtr rootPtr = root != null ? root.Pointer : IntPtr.Zero;
-                bool isSheathed = __instance.IsSheated;
+                bool isSheathed = TryReadIsSheathed(__instance);
 
                 if (!WhipRigByView.TryGetValue(__instance.Pointer, out var state) || state == null || !state.IsAlive ||
                     (state.Root != null ? state.Root.Pointer : IntPtr.Zero) != rootPtr)
@@ -342,8 +353,8 @@ namespace NRFWExotics
         private static UnityMesh BuildWhipParticleEmitMesh(string meshName)
         {
             var mesh = new UnityMesh { hideFlags = HideFlags.DontSave, name = meshName };
-            const float r = 0.025f;
-            const float halfH = 0.55f;
+            const float r = 0.032f;
+            const float halfH = 0.90f;
             var verts = new Il2CppStructArray<Vector3>(8);
             verts[0] = new Vector3(-r, -halfH, -r);
             verts[1] = new Vector3(r, -halfH, -r);
@@ -564,18 +575,60 @@ namespace NRFWExotics
                 state.HeatTrailEnd.localPosition = tipLocal;
         }
 
+        private static unsafe void AfterWeaponEnchantmentsGetActiveDamageSchool(
+            WeaponEnchantments __instance, Frame __0, ref DamageSchool __result)
+        {
+            try
+            {
+                if (!_enabled || !_config.EnableExoticWeapons || !_config.EnablePlagueWhipInnatePlagueVfx ||
+                    __instance == null || __0 == null)
+                    return;
+
+                if (!ExoticsPolicy.ShouldApplyInnatePlagueVisual((int)__result))
+                    return;
+
+                var item = TryGetCompPtr<ItemComponent>(__0, __instance.m_itemRef, ref _itemCompIdx, "ItemComponent");
+                if (item != null && item->Data.Id.Value == ExoticsPolicy.PlagueWhipItemGuid)
+                {
+                    __result = (DamageSchool)ExoticsPolicy.DamageSchoolPlague;
+                    if (!_whipInnatePlagueLogged)
+                    {
+                        _whipInnatePlagueLogged = true;
+                        Write("plagueWhip innate plague visual activated");
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                RecordWhipRigFault("innate-plague-school", e);
+            }
+        }
+
         private static void AfterWeaponEnchantmentLateUpdate(WeaponEnchantmentEffect __instance)
         {
             try
             {
                 if (!_enabled || !_config.EnableExoticWeapons || __instance == null || !__instance.m_isAttached) return;
                 var melee = __instance.m_meleeEffects;
-                var wr = melee?.WeaponRenderer;
-                if (wr == null) return;
-                if (!WhipRigByOriginalRenderer.TryGetValue(wr.Pointer, out var state) || state == null || !state.IsAlive)
+                if (melee == null) return;
+
+                PlagueWhipRigState state = null;
+                var wr = melee.WeaponRenderer;
+                if (wr != null)
+                    WhipRigByOriginalRenderer.TryGetValue(wr.Pointer, out state);
+                if (state == null && melee.m_heroWeaponView != null)
+                    WhipRigByView.TryGetValue(melee.m_heroWeaponView.Pointer, out state);
+                if (state == null || !state.IsAlive)
                     return;
 
                 SyncWhipPropertyBlock(state);
+                if (!_whipEnchantAttachLogged)
+                {
+                    _whipEnchantAttachLogged = true;
+                    Write("plagueWhip enchant attached school=" + (int)__instance.DamageSchool +
+                          " elements=" + (__instance.Elements?.Length ?? 0) +
+                          " mpb=" + state.HadPropertyBlock);
+                }
 
                 Transform anchorTf = state.BoneTransforms[PlagueWhipPhysicsPolicy.EnchantAnchorBoneIndex];
                 if (anchorTf == null) return;

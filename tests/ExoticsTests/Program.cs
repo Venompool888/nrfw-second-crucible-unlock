@@ -57,14 +57,14 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.0-t138.1", "version == 0.1.0-t138.1");
+        Check(ExoticsPolicy.Version == "0.1.0-t138.2", "version == 0.1.0-t138.2");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 10, "10 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 11, "11 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
@@ -381,11 +381,43 @@ internal static class Program
 
     private static void TestPlagueWhipRestorationPolicy()
     {
-        // Elemental trait DropLevel gate + physical SFX parity
+        // Elemental trait DropLevel gate, innate plague VFX, and tip-bonus policies
         Check(ExoticsPolicy.PlagueWhipMinDropLevel >= 4, "PlagueWhipMinDropLevel >= 4 unlocks elemental override traits (counterexample: DropLevel=1)");
-        Check(ExoticsPolicy.DamageSchoolPhysical == 9, "PlagueWhip uses DamageSchool.Physical (9)");
+        Check(ExoticsPolicy.DamageSchoolPlague == 7, "PlagueWhip uses DamageSchool.Plague (7)");
+        Check(ExoticsPolicy.DamageSchoolPhysical == 9, "Physical school id preserved (9)");
         Check(ExoticsPolicy.DamageVisualSlashLight == 2, "PlagueWhip uses DamageVisualType.SlashLight (2)");
         Check(ExoticsPolicy.MovesetKatana == 6, "PlagueWhip uses MovesetLabel.Katana (6)");
+
+        Check(ExoticsPolicy.ShouldApplyInnatePlagueVisual(0), "innate plague VFX applies to DamageSchool.None(0)");
+        Check(ExoticsPolicy.ShouldApplyInnatePlagueVisual(ExoticsPolicy.DamageSchoolPhysical), "innate plague VFX applies to DamageSchool.Physical(9)");
+        Check(!ExoticsPolicy.ShouldApplyInnatePlagueVisual(4), "innate plague VFX yields to Heat(4) enchant/oil");
+        Check(!ExoticsPolicy.ShouldApplyInnatePlagueVisual(ExoticsPolicy.DamageSchoolCold), "innate plague VFX yields to Cold(5) enchant/oil");
+        Check(!ExoticsPolicy.ShouldApplyInnatePlagueVisual(6), "innate plague VFX yields to Electric(6) enchant/oil");
+        Check(!ExoticsPolicy.ShouldApplyInnatePlagueVisual(ExoticsPolicy.DamageSchoolPlague), "innate plague VFX skips redundant Plague(7) override");
+
+        // Whip-tip sweet-spot multiplier (0.90x close -> 1.55x near distal tip)
+        Check(MathF.Abs(ExoticsPolicy.ComputePlagueWhipTipMultiplier(0.40f) - ExoticsPolicy.PlagueWhipTipMinMult) < 1e-4f, "tip mult clamps at min below 0.90m");
+        Check(MathF.Abs(ExoticsPolicy.ComputePlagueWhipTipMultiplier(0.90f) - 0.90f) < 1e-4f, "tip mult == 0.90x at 0.90m");
+        Check(MathF.Abs(ExoticsPolicy.ComputePlagueWhipTipMultiplier(1.60f) - 1.225f) < 1e-4f, "tip mult == 1.225x at 1.60m midpoint");
+        Check(MathF.Abs(ExoticsPolicy.ComputePlagueWhipTipMultiplier(2.30f) - 1.55f) < 1e-4f, "tip mult == 1.55x at 2.30m");
+        Check(MathF.Abs(ExoticsPolicy.ComputePlagueWhipTipMultiplier(3.50f) - ExoticsPolicy.PlagueWhipTipMaxMult) < 1e-4f, "tip mult clamps at 1.55x above 2.30m");
+        Check(MathF.Abs(ExoticsPolicy.ComputePlagueWhipTipMultiplier(float.NaN) - 1.0f) < 1e-4f, "tip mult returns 1.0x on NaN");
+        Check(MathF.Abs(ExoticsPolicy.ComputePlagueWhipTipMultiplier(-0.5f) - 1.0f) < 1e-4f, "tip mult returns 1.0x on negative dist");
+
+        Check(ExoticsPolicy.ScaleFpDamageRaw(100L << 16, 1.55f) == (155L << 16), "scales 100.0 FP damage by 1.55x");
+        Check(ExoticsPolicy.ScaleFpDamageRaw(100L << 16, 0.90f) == (90L << 16), "scales 100.0 FP damage by 0.90x");
+        Check(ExoticsPolicy.ScaleFpDamageRaw(0L, 1.55f) == 0L, "leaves zero damage unchanged");
+        Check(ExoticsPolicy.ScaleFpDamageRaw(-(10L << 16), 1.55f) == -(10L << 16), "leaves non-positive damage unchanged");
+        Check(ExoticsPolicy.ScaleFpDamageRaw(1L << 16, 0.50f) >= (1L << 16), "clamps positive scaled damage to >= 1.0 FP");
+
+        Check(ExoticsPolicy.ShouldApplyWhipTipBonus(2, true, ExoticsPolicy.PlagueWhipItemGuid, true, false), "applies tip bonus to valid melee Plague Whip hit");
+        Check(!ExoticsPolicy.ShouldApplyWhipTipBonus(2, false, ExoticsPolicy.PlagueWhipItemGuid, true, false), "skips hit missing Weapon proxy");
+        Check(!ExoticsPolicy.ShouldApplyWhipTipBonus(2, true, ExoticsPolicy.BloodRustedSwordItemGuid, true, false), "skips non-whip melee weapon");
+        Check(!ExoticsPolicy.ShouldApplyWhipTipBonus(2, true, ExoticsPolicy.PlagueWhipItemGuid, false, false), "skips hit missing Hero proxy");
+        Check(!ExoticsPolicy.ShouldApplyWhipTipBonus(2, true, ExoticsPolicy.PlagueWhipItemGuid, true, true), "skips Projectile/Cascade DoT hit");
+        Check(!ExoticsPolicy.ShouldApplyWhipTipBonus(ExoticsPolicy.DamageFlagContinuous, true, ExoticsPolicy.PlagueWhipItemGuid, true, false), "skips Continuous DoT flag");
+        Check(!ExoticsPolicy.ShouldApplyWhipTipBonus(ExoticsPolicy.DamageFlagRangedAction, true, ExoticsPolicy.PlagueWhipItemGuid, true, false), "skips RangedAction flag");
+        Check(!ExoticsPolicy.ShouldApplyWhipTipBonus(ExoticsPolicy.DamageFlagBackstab, true, ExoticsPolicy.PlagueWhipItemGuid, true, false), "skips Backstab flag");
 
         // View matching + negative counterexample
         Check(ExoticsPolicy.IsPlagueWhipView(ExoticsPolicy.PlagueWhipItemGuid, "other"), "matches PlagueWhipItemGuid");
@@ -530,6 +562,24 @@ internal static class Program
         for (int i = 0; i < solver.NodePos.Length; ++i)
             maxSheathDist = MathF.Max(maxSheathDist, WhipVec3.Distance(solver.NodePos[i], rigPos));
         Check(maxSheathDist < 0.70f, $"sheathed whip coils compactly near handle (maxDist={maxSheathDist:F2}m)");
+
+        // Walk 1 step then stop: heavier weighted whip settles cleanly without bouncing endlessly
+        solver.Reset(rigPos, rigRot, 1f, isSheathed: false);
+        for (int f = 0; f < 45; ++f)
+            solver.Step(rigPos, rigRot, 1f / 60f, 1f, isSheathed: false);
+        for (int f = 0; f < 20; ++f)
+        {
+            float s = (f + 1) / 20f;
+            var walkPos = new WhipVec3(rigPos.X + 0.65f * s, rigPos.Y, rigPos.Z + 0.45f * s);
+            solver.Step(walkPos, rigRot, 1f / 60f, 1f, isSheathed: false);
+        }
+        var stopPos = new WhipVec3(rigPos.X + 0.65f, rigPos.Y, rigPos.Z + 0.45f);
+        for (int f = 0; f < 45; ++f)
+            solver.Step(stopPos, rigRot, 1f / 60f, 1f, isSheathed: false);
+        WhipVec3 tipBefore = solver.TipWorldPos;
+        solver.Step(stopPos, rigRot, 1f / 60f, 1f, isSheathed: false);
+        float settleStepDelta = WhipVec3.Distance(tipBefore, solver.TipWorldPos);
+        Check(settleStepDelta < 0.005f, $"weighted whip settles rapidly after stopping (stepDelta={settleStepDelta:F5}m)");
 
         // NaN / zero dt / teleport / mirror scale compensation
         solver.Step(new WhipVec3(float.NaN, 0f, 0f), rigRot, float.NaN, 1f, isSheathed: false);

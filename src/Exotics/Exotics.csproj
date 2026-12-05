@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWExotics</AssemblyName>
     <RootNamespace>NRFWExotics</RootNamespace>
-    <Version>0.1.0-t138.1</Version>
-    <InformationalVersion>0.1.0-t138.1</InformationalVersion>
+    <Version>0.1.0-t138.2</Version>
+    <InformationalVersion>0.1.0-t138.2</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -25,6 +25,7 @@
     <Compile Include="../Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
     <Compile Include="../Shared/SelectionSlotPolicy.cs" Link="SelectionSlotPolicy.cs" />
     <Compile Include="../Shared/SelectionMapWriter.cs" Link="SelectionMapWriter.cs" />
+    <Compile Include="../Shared/NativeDetourCoordinator.cs" Link="NativeDetourCoordinator.cs" />
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime"><HintPath>../../vendor/generated/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>

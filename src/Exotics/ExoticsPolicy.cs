@@ -27,7 +27,9 @@ namespace NRFWExotics
         bool EnableVendorStocking = true,
         bool UseCustomPipePrefabs = true,
         bool UseEnglishText = false,
-        bool EnablePlagueWhipSoftPhysics = true);
+        bool EnablePlagueWhipSoftPhysics = true,
+        bool EnablePlagueWhipInnatePlagueVfx = true,
+        bool EnablePlagueWhipTipBonus = true);
 
     internal sealed record ExoticHookSpec(string Type, string Method, string Return, string[] Args, bool IsDeferred);
 
@@ -102,7 +104,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.0-t138.1";
+        internal const string Version = "0.1.0-t138.2";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -180,6 +182,19 @@ namespace NRFWExotics
         internal const double PlagueWhipBladeExtentY = 1.05;
         internal const double PlagueWhipBladeExtentZ = 0.10;
         internal const double PlagueWhipBladeOffsetY = 1.05;
+
+        // Verified public 22928553 native RVAs & DamageFlags bits (shared via NativeDetourCoordinator).
+        internal const int ResolveDamageRva = 0x5C0C170;
+        internal const int TryGetProxyOfTypeRva = 0x5DCB8C0;
+        internal const int DamageFlagContinuous = 1;
+        internal const int DamageFlagRangedAction = 131072;
+        internal const int DamageFlagBackstab = 524288;
+
+        // Whip-tip sweet-spot scaling: close hits deal 0.90x, distal whip-tip hits scale up to 1.55x.
+        internal const float PlagueWhipTipMinDist = 0.90f;
+        internal const float PlagueWhipTipMaxDist = 2.30f;
+        internal const float PlagueWhipTipMinMult = 0.90f;
+        internal const float PlagueWhipTipMaxMult = 1.55f;
 
         // ---- Infrastructure QDB GUIDs (public 22928553) ---------------------------------------
         internal const long BalanceConfigGuid = 2143217352858790467L;
@@ -415,8 +430,8 @@ namespace NRFWExotics
                 "A frostbound offhand orb projecting glacial air spears and ice darts."),
             new(PlagueWhipItemGuid, "plagueWhip", ExoticsModule.ExoticWeapons, true,
                 "瘟疫之鞭", "Plague Whip",
-                "沾染腐疫的柔韧长鞭，拥有 32 骨软鞭物理甩动、远距挥斩连段与疫毒横扫／瘟疫旋风／瘟疫重击特技。",
-                "A blighted flexible whip with 32-bone lash physics, sweeping melee combos, and Plague Sweep, Whirl, and Strike specials."),
+                "天生萦绕腐疫的长鞭（32 骨物理甩动），攻击中越接近鞭梢末端伤害越高（最高 1.55 倍），自带远距挥斩连段与疫毒横扫／瘟疫旋风／瘟疫重击特技。",
+                "A blighted whip wreathed in innate plague with 32-bone weighted lash physics; deals up to 1.55x damage near the whip tip, featuring sweeping combos and Plague Sweep/Whirl/Strike specials."),
             new(SnapTrapItemGuid, "snapTrap", ExoticsModule.SnapTrap, false,
                 "捕兽夹", "Snap Trap",
                 "部署在脚下的机械捕兽夹，敌人踩中时触发夹击造成重创。",
@@ -521,6 +536,9 @@ namespace NRFWExotics
             new ExoticHookSpec(
                 "Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "LateUpdateTick", "Void",
                 Array.Empty<string>(), IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2Cpp.WeaponEnchantments", "GetActiveDamageSchool", "Il2CppQuantum.DamageSchool",
+                new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
             new ExoticHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
                 Array.Empty<string>(), IsDeferred: true),
@@ -737,5 +755,46 @@ namespace NRFWExotics
 
         internal static float ComputeWhipEnchantmentScaleY(float segmentLength, float verticalOffset) =>
             MathF.Max(0.25f, segmentLength + verticalOffset);
+
+        internal static bool ShouldApplyInnatePlagueVisual(int currentDamageSchool) =>
+            currentDamageSchool == 0 || currentDamageSchool == DamageSchoolPhysical;
+
+        internal static float ComputePlagueWhipTipMultiplier(float distanceMeters)
+        {
+            if (!float.IsFinite(distanceMeters) || distanceMeters < 0f)
+                return 1.0f;
+            float span = PlagueWhipTipMaxDist - PlagueWhipTipMinDist;
+            if (span <= 1e-4f)
+                return 1.0f;
+            float t = Math.Clamp((distanceMeters - PlagueWhipTipMinDist) / span, 0f, 1f);
+            return PlagueWhipTipMinMult + (PlagueWhipTipMaxMult - PlagueWhipTipMinMult) * t;
+        }
+
+        internal static long ScaleFpDamageRaw(long rawAmount, float multiplier)
+        {
+            if (rawAmount <= 0L || !float.IsFinite(multiplier) || multiplier <= 0f)
+                return rawAmount;
+            double scaled = Math.Round(rawAmount * (double)multiplier);
+            const long minRaw = 1L << 16;
+            const long maxRaw = (long)int.MaxValue << 16;
+            if (!double.IsFinite(scaled))
+                return rawAmount;
+            if (scaled < minRaw) return minRaw;
+            if (scaled > maxRaw) return maxRaw;
+            return (long)scaled;
+        }
+
+        internal static bool ShouldApplyWhipTipBonus(
+            int damageFlags,
+            bool hasWeaponProxy,
+            long weaponGuid,
+            bool hasHeroProxy,
+            bool isProjectileOrCascade)
+        {
+            if (!hasWeaponProxy || weaponGuid != PlagueWhipItemGuid || !hasHeroProxy || isProjectileOrCascade)
+                return false;
+            const int excludedFlags = DamageFlagContinuous | DamageFlagRangedAction | DamageFlagBackstab;
+            return (damageFlags & excludedFlags) == 0;
+        }
     }
 }

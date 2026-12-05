@@ -127,7 +127,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 10, "10 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 11, "11 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -151,6 +151,9 @@ var expectedEnums = new[]
     (Q + "DamageSchool", "Cold", ExoticsPolicy.DamageSchoolCold),
     (Q + "DamageSchool", "Plague", ExoticsPolicy.DamageSchoolPlague),
     (Q + "DamageSchool", "Physical", ExoticsPolicy.DamageSchoolPhysical),
+    (Q + "DamageFlags", "Continuous", ExoticsPolicy.DamageFlagContinuous),
+    (Q + "DamageFlags", "RangedAction", ExoticsPolicy.DamageFlagRangedAction),
+    (Q + "DamageFlags", "Backstab", ExoticsPolicy.DamageFlagBackstab),
     (Q + "DamageVisualType", "SlashLight", ExoticsPolicy.DamageVisualSlashLight),
     ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "Katana", ExoticsPolicy.MovesetKatana),
     ("Il2CppMoon.OffsetSpace", "Local", 1),
@@ -200,6 +203,13 @@ var expectedLayouts = new[]
     ("UnityEngine.Matrix4x4", "m00", "System.Single", 0x0),
     (Q + "AssetRefActionData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefArmamentActionSelectionData", "Id", AssetGuidType, 0x0),
+    (Q + "Damage", "Flags", Q + "DamageFlags", 0x8),
+    (Q + "Damage", "HitEntity", Entity, 0x28),
+    (Q + "Damage", "Amount", FP, 0x30),
+    (Q + "Damage", "HitPosition", "Il2CppPhoton.Deterministic.FPVector3", 0xA0),
+    (Q + "Damage", "Proxy", Q + "PayloadProxyGroup", 0xB8),
+    (Q + "Transform3D", "Position", "Il2CppPhoton.Deterministic.FPVector3", 0x0),
+    (Q + "ItemComponent", "Data", Q + "AssetRefHeroItemData", 0x18),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
@@ -303,6 +313,12 @@ var expectedCalls = new[]
     ("UnityEngine.ParticleSystem+ShapeModule", "set_mesh", "Void", false, new[] { "UnityEngine.Mesh" }),
     ("UnityEngine.ImageConversion", "LoadImage", "System.Boolean", true, new[] { "UnityEngine.Texture2D", Arrays + "Il2CppStructArray`1<System.Byte>", "System.Boolean" }),
     ("UnityEngine.Sprite", "Create", "UnityEngine.Sprite", true, new[] { "UnityEngine.Texture2D", "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single" }),
+    ("Il2Cpp.WeaponEnchantments", "get_m_itemRef", Entity, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_m_heroWeaponView", "Il2CppMoon.Forsaken.HeroWeaponView", false, Array.Empty<string>()),
+    (Q + "DamageResolverSystem", "ResolveDamage", "Void", true, new[] { Frame, Q + "Damage&", Q + "DamageResponse&" }),
+    (Q + "PayloadProxyGroup", "TryGetProxyOfType", "System.Boolean", false, new[] { Q + "ProxyTypeFlags", Entity + "&" }),
+    (Q + "ComponentTypeId", "GetComponentIndex", "System.Int32", true, new[] { "System.String" }),
+    (Q + "Core.FrameBase", "Has", "System.Boolean", false, new[] { Entity, "System.Int32" }),
 };
 foreach (var (t, m, ret, st, par) in expectedCalls)
     Check(methods.Count(x => x.Type == t && x.Method == m && x.Return == ret && x.Static == st && x.Args.SequenceEqual(par)) == 1,
@@ -381,7 +397,7 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 11, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 11 (9 sim + 2 text across 10 hook targets)");
+    Check(patchHelperCalls == 12, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 12 (10 sim + 2 text across 11 hook targets)");
 
     var manifestResources = pr.ManifestResources.Select(mrh => pr.GetString(pr.GetManifestResource(mrh).Name)).ToHashSet(StringComparer.Ordinal);
     Check(manifestResources.Contains(ExoticsPolicy.PlagueWhipIconResourceName),

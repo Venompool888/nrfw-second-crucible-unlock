@@ -235,7 +235,7 @@ namespace NRFWExotics
 
         internal const int TrailStartBoneIndex = 14;
         internal const int TrailEndBoneIndex = 30;
-        internal const int EnchantAnchorBoneIndex = 20;
+        internal const int EnchantAnchorBoneIndex = 17;
 
         internal const int MaxWhipRigFaults = 3;
         internal const int ConstraintIterations = 8;
@@ -246,10 +246,17 @@ namespace NRFWExotics
         internal const float MaxClampedFrameDt = 0.5f;
         internal const float TeleportThreshold = 6.0f;
 
-        internal const float GravityY = -9.81f;
+        internal const float GravityY = -22.0f;
         internal const float GroundDropOffset = 0.92f;
-        internal const float GroundContactHorizontalDrag = 0.85f;
-        internal const float MaxSegmentBendDeg = 34.0f;
+        internal const float GroundContactHorizontalDrag = 0.93f;
+        internal const float MaxSegmentBendDeg = 26.0f;
+        internal const float IdleDampingRoot = 0.84f;
+        internal const float IdleDampingTip = 0.87f;
+        internal const float LashDampingRoot = 0.92f;
+        internal const float LashDampingTip = 0.945f;
+        internal const float FloorSettleBlend = 0.65f;
+        internal const float IdleSleepSpeedThreshold = 0.18f;
+        internal const float IdleSleepBlend = 0.45f;
         internal const float SheathDamping = 0.72f;
         internal const float TwistFollowBlend = 0.16f;
         internal const float MaxTwistDegPerStep = 10.0f;
@@ -527,10 +534,9 @@ namespace NRFWExotics
             float worldScale)
         {
             float dtSq = dt * dt;
-            float gravScale = (1f - 0.55f * lashDrive) * worldScale;
+            float gravScale = (1f - 0.50f * lashDrive) * worldScale;
             WhipVec3 grav = new(0f, PlagueWhipPhysicsPolicy.GravityY * gravScale, 0f);
-            float lashAccelMag = lashDrive * 24.0f * worldScale;
-            WhipVec3 outwardBias = rigRot.Rotate(WhipVec3.Forward).Normalized * (0.45f * worldScale);
+            float lashAccelMag = lashDrive * 22.0f * worldScale;
 
             NodePos[0] = anchor0;
             _prevNodePos[0] = anchor0;
@@ -540,7 +546,12 @@ namespace NRFWExotics
             for (int i = 1; i < _nodeCount; ++i)
             {
                 float t = i / (float)(_nodeCount - 1);
-                float damping = 0.955f + 0.030f * t;
+                float idleDamp = PlagueWhipPhysicsPolicy.IdleDampingRoot +
+                                 (PlagueWhipPhysicsPolicy.IdleDampingTip - PlagueWhipPhysicsPolicy.IdleDampingRoot) * t;
+                float lashDamp = PlagueWhipPhysicsPolicy.LashDampingRoot +
+                                 (PlagueWhipPhysicsPolicy.LashDampingTip - PlagueWhipPhysicsPolicy.LashDampingRoot) * t;
+                float damping = idleDamp + (lashDamp - idleDamp) * lashDrive;
+
                 WhipVec3 vel = (NodePos[i] - _prevNodePos[i]) * damping;
                 float velLen = vel.Length;
                 if (velLen > maxDisp && velLen > 1e-6f)
@@ -548,13 +559,31 @@ namespace NRFWExotics
                 _prevNodePos[i] = NodePos[i];
 
                 WhipVec3 accel = grav + handleAxis * (lashAccelMag * (0.35f + 0.65f * t));
-                if (lashDrive < 0.08f)
-                    accel += outwardBias * (1.2f * MathF.Sin(t * MathF.PI));
-
                 NodePos[i] = NodePos[i] + vel + accel * dtSq;
             }
 
             SolveDistanceAndCapsule(rigPos, rigRot, anchor0, worldScale, applyGroundFloor: true, applyBendLimit: true);
+            ApplyFloorAndIdleSettling(anchor0, worldScale, lashDrive, dt);
+        }
+
+        private void ApplyFloorAndIdleSettling(WhipVec3 anchor0, float worldScale, float lashDrive, float dt)
+        {
+            float minFloorY = anchor0.Y - PlagueWhipPhysicsPolicy.GroundDropOffset * worldScale;
+            float floorEps = 1e-3f * worldScale;
+            float sleepDist = PlagueWhipPhysicsPolicy.IdleSleepSpeedThreshold * worldScale * dt;
+
+            for (int i = 1; i < _nodeCount; ++i)
+            {
+                if (NodePos[i].Y <= minFloorY + floorEps)
+                {
+                    var zeroYPrev = new WhipVec3(_prevNodePos[i].X, NodePos[i].Y, _prevNodePos[i].Z);
+                    _prevNodePos[i] = WhipVec3.Lerp(zeroYPrev, NodePos[i], PlagueWhipPhysicsPolicy.FloorSettleBlend);
+                }
+                else if (lashDrive < 0.02f && WhipVec3.Distance(NodePos[i], _prevNodePos[i]) < sleepDist)
+                {
+                    _prevNodePos[i] = WhipVec3.Lerp(_prevNodePos[i], NodePos[i], PlagueWhipPhysicsPolicy.IdleSleepBlend);
+                }
+            }
         }
 
         private void ApplyStaticAnchorAndConstraints(WhipVec3 rigPos, WhipQuat rigRot, WhipVec3 anchor0, float worldScale, bool isSheathed)
@@ -608,6 +637,10 @@ namespace NRFWExotics
                 {
                     for (int i = 1; i < _nodeCount - 1; ++i)
                     {
+                        // Ground reaction supports segments resting on the floor so bend stiffness never fights the floor plane.
+                        if (applyGroundFloor && NodePos[i].Y <= minFloorY + 0.02f * worldScale)
+                            continue;
+
                         WhipVec3 prevDir = (NodePos[i] - NodePos[i - 1]).Normalized;
                         WhipVec3 nextVec = NodePos[i + 1] - NodePos[i];
                         float nextLen = nextVec.Length;
@@ -628,7 +661,12 @@ namespace NRFWExotics
                             float fixAngle = maxAngle - curAngle;
                             WhipVec3 clampedDir = WhipQuat.FromAxisAngle(axis, fixAngle).Rotate(nextDir).Normalized;
                             float targetLen = _spec.SegmentLengths[i] * worldScale;
-                            NodePos[i + 1] = NodePos[i] + clampedDir * targetLen;
+                            WhipVec3 bent = NodePos[i] + clampedDir * targetLen;
+                            if (applyGroundFloor && bent.Y < minFloorY)
+                            {
+                                bent = new WhipVec3(bent.X, minFloorY, bent.Z);
+                            }
+                            NodePos[i + 1] = bent;
                         }
                     }
                 }
@@ -695,7 +733,7 @@ namespace NRFWExotics
                 if (segDir.LengthSquared <= 1e-6f)
                     segDir = WhipVec3.Down;
 
-                if (applyBendLimit && i >= 1)
+                if (applyBendLimit && i >= 1 && (!applyGroundFloor || NodePos[i].Y > minFloorY + 0.02f * worldScale))
                 {
                     WhipVec3 prevDir = (NodePos[i] - NodePos[i - 1]).Normalized;
                     if (prevDir.LengthSquared > 1e-6f)
