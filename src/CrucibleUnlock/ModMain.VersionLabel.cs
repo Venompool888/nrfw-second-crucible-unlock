@@ -5,14 +5,14 @@ namespace CrucibleUnlock;
 public partial class ModMain
 {
     private string _versionLabelCachedText;
-    private bool _versionLabelCachedMixed;
+    private bool _versionLabelCachedRed;
     private bool _versionLabelFailed;
 
     private void UpdateVersionLabel()
     {
         var text = _versionLabelText;
-        var mixed = _versionLabelMixed;
-        if (_versionLabelFailed || text == null || (text == _versionLabelCachedText && mixed == _versionLabelCachedMixed)) return;
+        var red = _versionLabelRed;
+        if (_versionLabelFailed || text == null || (text == _versionLabelCachedText && red == _versionLabelCachedRed)) return;
 
         bool first = _versionLabelCachedText == null;
         string step = "canvas";
@@ -20,9 +20,9 @@ public partial class ModMain
         {
             if (first) CreateVersionLabel(ref step);
             step = "text.update";
-            ApplyVersionLabel(text, mixed);
+            ApplyVersionLabel(text, red);
             _versionLabelCachedText = text;
-            _versionLabelCachedMixed = mixed;
+            _versionLabelCachedRed = red;
             if (first) LoggerInstance.Msg($"[version-label] shown text={text}");
         }
         catch (Exception ex)
