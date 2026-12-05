@@ -118,6 +118,29 @@ internal static class TrialFrameReadinessPolicyTests
         Check(TrialFrameReadinessPolicy.DecideExisting(TrialFrameReadiness.Ready) == TrialExistingAssetDecision.Accept, "content-equal -> accept");
         Check(TrialFrameReadinessPolicy.DecideExisting(TrialFrameReadiness.Foreign) == TrialExistingAssetDecision.Collision, "content-different -> collision");
 
+        var keepersSpec = TrialReadinessSpecs.FourthKeepersPlaylist();
+        var classicSpec = TrialReadinessSpecs.FourthPlaylist();
+        Check(classicSpec.Entries.Length == 2 && classicSpec.Path == FourthTrialPolicy.Path,
+            "classic fourth spec keeps its two entries and path");
+        Check(keepersSpec.Entries.Length == 3 && keepersSpec.Path == FourthKeepersPolicy.Path && keepersSpec.Guid == classicSpec.Guid,
+            "Keepers spec adds one entry and has its own path but keeps the private playlist GUID");
+        var keepersArena = keepersSpec.Entries[0];
+        Check(!keepersArena.RandomizedFromType && keepersArena.CheckFloorAndNuggets &&
+              keepersArena.FloorType == FourthKeepersPolicy.BossRoomFloorType &&
+              keepersArena.SpecificFloor == FourthKeepersPolicy.BossFloorGuid && keepersArena.Nuggets.SequenceEqual(new[]
+              {
+                  FourthKeepersPolicy.BossRoomNuggetGuid
+              }), "Keepers entry 0 is BossC with the Darak boss fight nugget");
+        var brokenVow = keepersSpec.Entries[1];
+        var classicBoss = classicSpec.Entries[0];
+        Check(brokenVow.RandomizedFromType == classicBoss.RandomizedFromType && brokenVow.FloorType == classicBoss.FloorType &&
+              brokenVow.CheckFloorAndNuggets == classicBoss.CheckFloorAndNuggets && brokenVow.SpecificFloor == classicBoss.SpecificFloor &&
+              brokenVow.Nuggets.SequenceEqual(classicBoss.Nuggets), "Keepers entry 1 matches classic entry 0");
+        var keepersReward = keepersSpec.Entries[2];
+        Check(keepersReward.RandomizedFromType && keepersReward.FloorType == 4 && !keepersReward.CheckFloorAndNuggets,
+            "Keepers entry 2 is the native randomized reward");
+        Check(TrialReadinessSpecs.FourthKeepersStaticDependencies().Length == 4, "Keepers static dependencies");
+
         // Third trial: real embedded catalogs, seven arenas + reward, fourteen profiles.
         var rooms = ThirdTrialCatalog.LoadEmbedded();
         var catalog = EnemyRestorationCatalog.Load();

@@ -47,6 +47,7 @@ jobs:
             'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj',
             'tests/RitualTemplateDiscoveryTests/RitualTemplateDiscoveryTests.csproj',
             'tests/RuntimePolicyTests/RuntimePolicyTests.csproj',
+            'tests/SpectreTests/SpectreTests.csproj',
             'tests/ThirdTrialEntryTests/ThirdTrialEntryTests.csproj',
             'tests/ThirdTrialHudRepairTests/ThirdTrialHudRepairTests.csproj',
             'tests/ThirdTrialNativeStorageTests/ThirdTrialNativeStorageTests.csproj',
