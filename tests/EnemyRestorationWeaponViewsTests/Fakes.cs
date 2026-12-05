@@ -34,11 +34,23 @@ public class FakeList<T> : FakeNative
 namespace UnityEngine
 {
     public enum HideFlags {DontSave}
-    public class Object:FakeNative {public string name;public HideFlags hideFlags;public static int Destroyed; public static void Destroy(Object value) {++Destroyed;}}
-    public class Component:Object {}
+    public class Object:FakeNative {
+        public bool NativeDestroyed;
+        public static bool operator ==(Object a,Object b) => ReferenceEquals(a,b) || (a is null && b.NativeDestroyed) || (b is null && a.NativeDestroyed);
+        public static bool operator !=(Object a,Object b) => !(a==b);
+        public override bool Equals(object other) => ReferenceEquals(this, other);
+        public override int GetHashCode() => base.GetHashCode();
+        public string name;public HideFlags hideFlags;public static int Destroyed; public static GameObject Instantiate(GameObject source, Transform parent, bool world) => new GameObject(); public static void Destroy(Object value) {++Destroyed;}}
+    public class Component:Object { public Transform transform; }
+    public class Transform:Component { public GameObject gameObject; public Vector3 localScale,localPosition; public Quaternion localRotation; public int childCount; public Transform GetChild(int i)=>throw new IndexOutOfRangeException(); }
+    public class ParticleSystem:Component { public void Play(bool children) {} public void Stop(bool children) {} }
+    public struct Quaternion { public static Quaternion identity => default; }
+    public struct Vector3 { public Vector3(float x,float y,float z) {} }
     public class GameObject:Object
     {
         public Component Component,Child;
+        public Transform transform; public bool activeSelf; public void SetActive(bool value) => activeSelf=value;
+        public Component[] GetComponents(Il2CppSystem.Type type)=>Array.Empty<Component>();
         public Component GetComponent(Type type)=>type.IsInstanceOfType(Component)?Component:null;
     }
     public class ScriptableObject:Object
@@ -46,6 +58,22 @@ namespace UnityEngine
         public static int Created;
         public static T CreateInstance<T>() where T:ScriptableObject,new() {++Created;return new T();}
     }
+}
+namespace Il2CppSystem { public class Type { public static implicit operator Type(System.Type t)=>new Type(); } }
+namespace Il2CppMoon.Forsaken
+{
+    public class EntityView:UnityEngine.Component {}
+    public class HumanoidEnemyView:EntityView { public bool IsBoundToEntity; public ActionView CurrentActionLayerActionView; }
+    public class ActionView { public Il2Cpp.AssetBase QuantumAsset; public float ActionViewTime; }
+    public class SingleInstanceCascadeView {} public class ReactiveForceAnimator {}
+}
+namespace Il2CppMoon.Timeline { public class MoonTimeline {} }
+namespace Il2CppMoon.Wwise { public class SoundHost {} public class WwiseSoundAnimator {} }
+namespace CrucibleUnlock
+{
+    internal static class EnemyRestorationRuntime { internal static bool CurrentViewsReady => true; }
+    internal static class EnemyRestorationOwnerScope { internal static bool TryGetProfile(Il2CppMoon.Forsaken.HumanoidEnemyView owner, EnemyRestorationCatalog catalog, out EnemyRestorationProfile profile) { profile = null; return false; } }
+    internal static class TrialRepairLog { internal static void Write(string message) {} }
 }
 namespace Il2CppInterop.Runtime {public static class Il2CppType {public static Type Of<T>()=>typeof(T);}}
 namespace Il2CppQuantum
@@ -83,6 +111,7 @@ namespace Il2CppMoon.Pooling
 }
 namespace Il2Cpp
 {
+    public class EnemyItemDataBaseAsset:AssetBase {}
     public class EnemyWeaponView:UnityEngine.Component {}
     public class AssetBase:UnityEngine.ScriptableObject
     {

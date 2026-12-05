@@ -213,6 +213,19 @@ internal static class Program
    int destroyed=UO.Destroyed;Throws(()=>EnemyRestorationReactionViews.Release(f.Owner),"both reaction cleanup failure");Check(UO.Destroyed==destroyed&&f.Owner.m_actionViewMap.Count==2,"both uncertain map copies retained");
    f.Owner.FailUnregister=f.Owner.FailGuidUnregister=false;EnemyRestorationReactionViews.Release(f.Owner);Check(UO.Destroyed==destroyed+2&&f.Owner.m_actionViewMap.Count==0,"both cleanup records independently retry");
   }
+  var copies = (System.Collections.IDictionary)typeof(EnemyRestorationReactionViews).GetField("Copies", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+  var other = new EntityView();
+  int initial = copies.Count;
+  for (int i = 0; i < 1000; i++)
+  {
+   var f = new Fixture(); f.Ensure(); f.Repair(); f.Owner.FailUnregister = f.Owner.FailGuidUnregister = true;
+   Throws(() => EnemyRestorationReactionViews.Release(f.Owner), "last callback cannot detach");
+   EnemyRestorationReactionViews.Release(other);
+   Check(copies.Count == initial + 1, "live uncertain reaction retained");
+   UO.LastClone.NativeDestroyed = f.Owner.NativeDestroyed = true;
+   EnemyRestorationReactionViews.Release(other);
+   Check(copies.Count == initial, "another owner sweeps destroyed reaction");
+  }
   foreach(var fault in new[]{"companionResolve","hostResolve","repeatCompanion","repeatHost"})
   {
    var f=new Fixture();Check(f.Ensure(),"weapon-audio exact binding fixture ready "+fault);

@@ -131,6 +131,65 @@ internal static class Program
             }
             Throws(()=>f.Ensure(),"owned mutation refuses READY: "+mutation);
         }
+        EnemyRestorationWeaponViews.Retire();
+        for (int generation = 0; generation < 100; generation++)
+        {
+            f = new Fixture(); var pool = PoolingSystem.Active;
+            int releases = UnityEngine.AddressableAssets.Addressables.Releases;
+            pool.Done = false;
+            Check(!f.Ensure() && !f.Ensure() && pool.Loads == 1, "pending is single flight");
+            if (generation % 3 == 0) { pool.Done = true; Check(f.Ensure(), "pending completed"); }
+            if (generation % 3 == 1)
+            {
+                pool.Done = true; pool.m_prefabs[0].Asset = null;
+                Throws(() => f.Ensure(), "null op releases"); Throws(() => f.Ensure(), "failed slot latched");
+                Check(pool.Loads == 1 && UnityEngine.AddressableAssets.Addressables.Releases == releases + 1, "failed op not retried");
+            }
+            int destroyed = UnityEngine.Object.Destroyed;
+            var count = EnemyRestorationWeaponViews.Retire(); EnemyRestorationWeaponViews.Retire();
+            Check(UnityEngine.Object.Destroyed == destroyed + (generation % 3 == 0 ? 8 : 0) &&
+                UnityEngine.AddressableAssets.Addressables.Releases - releases == pool.Loads, "complete/failed/pending acquisitions balanced");
+            f.Empty("retired three resolver tables empty");
+        }
+        f = new Fixture();
+        var firePool = PoolingSystem.Active;
+        firePool.m_prefabs[0].Prefab = new PooledPrefabRef { Guid = new SerializableGuid {
+            m_data1 = EnemyRestorationFireVfxPolicy.FireCascadePrefabData1, m_data2 = EnemyRestorationFireVfxPolicy.FireCascadePrefabData2 } };
+        for (int i = 0; i < 100; i++)
+        {
+            int released = UnityEngine.AddressableAssets.Addressables.Releases, loaded = firePool.Loads;
+            firePool.Done = false;
+            Check(!EnemyRestorationFireVfx.Ensure(f.Ctx), "pending fire template");
+            firePool.m_prefabs[0].Asset = i % 3 == 1 ? null : new GameObject();
+            if (i % 3 != 0)
+            {
+                firePool.Done = true;
+                if (i % 3 == 1) Throws(() => EnemyRestorationFireVfx.Ensure(f.Ctx), "failed fire load released");
+                Check(EnemyRestorationFireVfx.Ensure(f.Ctx) == (i % 3 == 2), "failed latched or ready");
+            }
+            EnemyRestorationFireVfx.StopWithoutUnityReads(); EnemyRestorationFireVfx.StopWithoutUnityReads();
+            Check(UnityEngine.AddressableAssets.Addressables.Releases == released + (i % 3 == 1 ? 1 : 0), "reset defers owned fire handle");
+            EnemyRestorationFireVfx.Retire(); EnemyRestorationFireVfx.Retire();
+            Check(firePool.Loads == loaded + 1 && UnityEngine.AddressableAssets.Addressables.Releases == released + 1, "same fire key, exactly one release");
+        }
+        firePool.Done = true; firePool.m_prefabs[0].Asset = new GameObject();
+        Check(EnemyRestorationFireVfx.Ensure(f.Ctx), "fire template ready for delayed destroy");
+        var vfx = typeof(EnemyRestorationFireVfx);
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.NonPublic;
+        var tracker = vfx.GetNestedType("TrackedActor", fields);
+        var actor = Activator.CreateInstance(tracker, true);
+        var root = new GameObject();
+        tracker.GetField("VfxRoot", fields | System.Reflection.BindingFlags.Instance).SetValue(actor, root);
+        var actors = (System.Collections.IDictionary)vfx.GetField("Actors", fields | System.Reflection.BindingFlags.Static).GetValue(null);
+        actors.Add((IntPtr)1, actor);
+        int before = UnityEngine.AddressableAssets.Addressables.Releases;
+        EnemyRestorationFireVfx.Retire();
+        Check(!EnemyRestorationFireVfx.Ensure(f.Ctx) && UnityEngine.AddressableAssets.Addressables.Releases == before,
+            "scheduled Destroy not yet complete: old template held, new load blocked");
+        root.NativeDestroyed = true; EnemyRestorationFireVfx.DrainRetired();
+        Check(UnityEngine.AddressableAssets.Addressables.Releases == before + 1 && EnemyRestorationFireVfx.Ensure(f.Ctx),
+            "confirmed Unity destruction releases old template and opens next generation");
+        EnemyRestorationFireVfx.Retire();
         Console.WriteLine("EnemyRestorationWeaponViews pure orchestration tests: "+checks+" passed.");
     }
 }

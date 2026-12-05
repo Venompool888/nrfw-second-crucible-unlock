@@ -14,6 +14,8 @@ namespace CrucibleUnlock
         private static PatchOwner _harmony;
         private static volatile bool _enabled;
         private static int _errors;
+        private static readonly DiagnosticBudget Skip = new("leap-skip", TrialRepairLog.Write),
+            Keep = new("leap-keep", TrialRepairLog.Write), Applied = new("leap-applied", TrialRepairLog.Write);
 
         internal static unsafe void Install(Action<string> log, Action<string> error)
         {
@@ -46,27 +48,27 @@ namespace CrucibleUnlock
                 // Apply to verified AND predicted frames, including rollback/replay.
                 if (!WarrickCoordinatorLookup.TryGetGuid(__0, __1, out long coordinatorGuid) ||
                     coordinatorGuid != WarrickPhase2TargetPolicy.CoordinatorGuid)
-                { Record("SKIP coordinator", __0, __1); return; }
+                { if (__0.IsVerified && Skip.Take()) Record("SKIP coordinator", __0, __1); return; }
                 if (!__0.TryGet<TransformComponent>(__1, out var transform))
-                { Record("SKIP transform", __0, __1); return; }
+                { if (__0.IsVerified && Skip.Take()) Record("SKIP transform", __0, __1); return; }
 
                 // Native Execute has initialized TargetPosition at +0x58. Resolve this
                 // action's allocation for this entity before changing only its target.
                 var instance = __instance.GetOwnInstanceData<LeapAttackInstanceData>(__0, __1);
-                if (instance == null) { Record("SKIP instance", __0, __1); return; }
+                if (instance == null) { if (__0.IsVerified && Skip.Take()) Record("SKIP instance", __0, __1); return; }
                 var before = instance->TargetPosition;
                 var position = transform.Position;
                 if (!WarrickPhase2TargetPolicy.ShouldRepair(__instance.Guid.Value, coordinatorGuid,
                     (bool)instance->TargetPositionDirectly, before.X.RawValue, before.Y.RawValue, before.Z.RawValue,
                     position.X.RawValue, position.Y.RawValue, position.Z.RawValue))
-                { Record("KEEP target=" + Describe(before) + "; position=" + Describe(position), __0, __1); return; }
+                { if (__0.IsVerified && Keep.Take()) Record("KEEP target=" + Describe(before) + "; position=" + Describe(position), __0, __1); return; }
 
                 // Same target as native zoneBound=false: this entity's current simulation
                 // position. The native leap/taunt/camera sequence continues normally.
                 instance->TargetPosition = position;
                 var after = instance->TargetPosition;
                 if (!Same(after, position)) throw new InvalidOperationException("Entity target readback mismatch.");
-                Record("APPLIED original=" + Describe(before) + "; target=" + Describe(after) + "; readback=true", __0, __1);
+                if (__0.IsVerified && Applied.Take()) Record("APPLIED original=" + Describe(before) + "; target=" + Describe(after) + "; readback=true", __0, __1);
             }
             catch (Exception ex)
             {

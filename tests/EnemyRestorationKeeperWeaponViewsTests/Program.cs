@@ -92,6 +92,21 @@ Check(firstClone.Weapon.UnequipCalls == 2 && firstClone.Weapon.RegisteredActions
     UnityEngine.Object.Destroyed.Contains(firstClone) && PendingCount() == 0,
     "Owner release retries native Unequip, unregisters remaining views and destroys clone");
 
+for (int i = 0; i < 1000; i++)
+{
+    var (item, _, clone) = Prepare(throwFirstUnequip: true);
+    var owner = new HumanoidEnemyView { ThrowDuringEquip = true };
+    EnemyRestorationKeeperWeaponViews.TryEquip(owner, item, true, catalog);
+    owner.m_actionViewMap[new AssetGuid { Value = attacks[0] }] = foreign;
+    EnemyRestorationKeeperWeaponViews.Release(owner);
+    EnemyRestorationKeeperWeaponViews.Release(firstOwner);
+    Check(PendingCount() == 1, "live uncertain clone retained");
+    owner.NativeDestroyed = clone.NativeDestroyed = true;
+    EnemyRestorationKeeperWeaponViews.Release(firstOwner);
+    Check(PendingCount() == 0 && owner.m_actionViewMap[new AssetGuid { Value = attacks[0] }] == foreign,
+        "dead owner swept without touching foreign map");
+}
+
 var (secondItem, _, secondClone) = Prepare(throwFirstUnequip: false);
 var secondOwner = new HumanoidEnemyView { ThrowAfterHandAssignment = true };
 Check(EnemyRestorationKeeperWeaponViews.TryEquip(secondOwner, secondItem, true, catalog),

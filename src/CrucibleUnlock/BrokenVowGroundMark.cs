@@ -67,8 +67,12 @@ namespace CrucibleUnlock
 
         private static void BeforeUnbind(EntityView __instance)
         {
-            for (int i = Marks.Count - 1; i >= 0; i--)
-                if (Marks[i]._view.Pointer == __instance.Pointer) Remove(i);
+            try
+            {
+                for (int i = Marks.Count - 1; i >= 0; i--)
+                    if (Marks[i]._view.Pointer == __instance.Pointer) Remove(i);
+            }
+            catch (Exception error) { Report(error); }
         }
 
         internal static void Tick()

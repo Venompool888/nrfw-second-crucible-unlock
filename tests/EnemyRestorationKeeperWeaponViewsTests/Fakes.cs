@@ -13,6 +13,11 @@ namespace UnityEngine
 {
     public class Object
     {
+        public bool NativeDestroyed;
+        public static bool operator ==(Object a, Object b) => ReferenceEquals(a, b) || (a is null && b.NativeDestroyed) || (b is null && a.NativeDestroyed);
+        public static bool operator !=(Object a, Object b) => !(a == b);
+        public override bool Equals(object obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => base.GetHashCode();
         private static long _next;
         public IntPtr Pointer { get; } = new IntPtr(System.Threading.Interlocked.Increment(ref _next));
         public static readonly List<GameObject> Destroyed = new();

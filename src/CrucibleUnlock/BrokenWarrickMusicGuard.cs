@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using Il2CppMoon.Forsaken;
@@ -13,7 +12,8 @@ namespace CrucibleUnlock
         private static PatchOwner _harmony;
         private static volatile bool _enabled;
         private static Action<string> _log, _error;
-        private static readonly HashSet<string> Seen = new HashSet<string>();
+        private static readonly DiagnosticBudget Kept = new("music-keep", TrialRepairLog.Write),
+            Skipped = new("music-skip", TrialRepairLog.Write), Errors = new("music-error", TrialRepairLog.Write);
 
         public static void Install(Action<string> log, Action<string> error)
         {
@@ -26,7 +26,6 @@ namespace CrucibleUnlock
             if (prior != null) foreach (var owner in prior.Owners)
                 if (owner == OwnerId) throw new InvalidOperationException("Music guard owner already exists.");
             _log = log; _error = error; _enabled = false;
-            lock (Seen) Seen.Clear();
             var harmony = new PatchOwner(OwnerId);
             try
             {
@@ -104,7 +103,7 @@ namespace CrucibleUnlock
                     __instance.m_currentBattleTimeline = null;
                     __instance.m_currentBattleTimelineIndex = -1;
                 }
-                if (FirstReport(key)) SafeLog(_log,
+                if ((skip ? Skipped : Kept).Take(key)) SafeLog(_log,
                     "[warrick-music] candidate=" + key + " phase=" + __0 + " name=" + candidate.TimelineName +
                     " scene=" + (candidate.Scene ?? "<unavailable>") + " guidMatch=" + candidate.GuidMatches +
                     " records=" + candidate.RecordCount + " ids=" + candidate.FirstId + "," + candidate.SecondId +
@@ -119,13 +118,12 @@ namespace CrucibleUnlock
             }
             catch (Exception e)
             {
-                if (FirstReport((key ?? __instance.Pointer.ToString("X") + "/" + __0) + "/error"))
+                if (Errors.Take((key ?? __instance.Pointer.ToString("X") + "/" + __0) + "/error"))
                     SafeLog(_error, "[warrick-music] read/cleanup failed; original runs: " + e.GetType().Name + ": " + e.Message);
                 return true;
             }
         }
 
-        private static bool FirstReport(string key) { lock (Seen) return Seen.Add(key); }
         private static void SafeLog(Action<string> callback, string message) { try { callback?.Invoke(message); } catch { } }
         public static void Dispose()
         {

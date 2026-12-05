@@ -101,6 +101,7 @@ namespace Il2CppQuantum
     class Frame { public DynamicAssetDatabase DynamicAssetDB = new(); public FakeContext Context = new(); public InstanceDataStorage InstanceDataStorage = new(); }
     class InitializeContentSystem { public void OnInit(Frame frame) { } }
 }
+namespace Il2CppMoon.Pooling { class PoolingSystem { public static PoolingSystem Active => null; public IntPtr Pointer => IntPtr.Zero; } }
 namespace CrucibleUnlock
 {
     static class BuildGuard
@@ -162,6 +163,8 @@ namespace CrucibleUnlock
     }
     static class EnemyRestorationFireVfx
     {
+        public static void DrainRetired() { }
+        public static int Retire() => 0;
         public static bool Ready = true;
         public static bool ThrowEnsure;
         public static int EnsureCalls, PumpCalls, ErrorReports, Stops;
@@ -177,6 +180,7 @@ namespace CrucibleUnlock
     }
     static class EnemyRestorationWeaponViews
     {
+        public static (int Wrappers, int Loads) Retire() => (0, 0);
         public static bool Ready;
         public static int Calls;
         public static EnemyWeaponData[] LastWeapons;
@@ -197,6 +201,7 @@ namespace CrucibleUnlock
     }
     static class EnemyRestorationViews
     {
+        public static (int Wrappers, int Loads) Retire() => (0, 0);
         public static bool LutReady;
         public static bool ThrowEnsure;
         public static int Calls;

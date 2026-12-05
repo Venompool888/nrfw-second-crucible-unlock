@@ -15,7 +15,7 @@ namespace CrucibleUnlock
     // fixes broken AI conditions/weights, adds Phase 2 roar, and enforces shield-kill permanence.
     internal static class BrokenVowCompleteRepair
     {
-        private static readonly HashSet<IntPtr> AppliedPointers = new HashSet<IntPtr>();
+        // No pointer ledger: inspect the actual result, including after a partial setter failure.
         private static bool _enabled;
         private static int _errors;
 
@@ -42,9 +42,9 @@ namespace CrucibleUnlock
                 bool execAiSet = ApplyExecutionerAi(__0, serializer);
                 bool shieldAiSet = ApplyShieldAi(__0, serializer);
 
-                if (bossSet || dirSet || execAiSet || shieldAiSet)
                 {
-                    TrialRepairLog.Write("[broken-vow-complete] APPLIED: IsBoss=" + bossSet +
+                    string status = bossSet && dirSet && execAiSet && shieldAiSet ? "VERIFIED" : "INCOMPLETE; retry next init";
+                    TrialRepairLog.Write("[broken-vow-complete] " + status + "; IsBoss=" + bossSet +
                         "; directorArenaAndEvent=" + dirSet +
                         "; execAI=" + execAiSet +
                         "; shieldAI=" + shieldAiSet);
@@ -54,56 +54,52 @@ namespace CrucibleUnlock
             {
                 if (++_errors <= 3)
                     TrialRepairLog.Write("[broken-vow-complete] ERROR " + error.GetType().Name + ": " + error.Message);
-                if (_errors >= 3)
-                {
-                    _enabled = false;
-                    TrialRepairLog.Write("[broken-vow-complete] disabled after errors; restart required");
-                }
+
             }
         }
 
         private static bool ApplyEntityBossFlag(Frame frame)
         {
             var data = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.EntityDataGuid })?.TryCast<NpcEntityData>();
-            if (data == null || !AppliedPointers.Add(data.Pointer)) return false;
-            data.IsBoss = true;
-            return true;
+            if (data == null) return false;
+            return AssetWritePolicy.Ensure(() => data.IsBoss, () => data.IsBoss = true);
         }
 
         private static bool ApplyDirectorPolygonAndEvent(Frame frame)
         {
             var rm = frame.Context.ResourceManager;
             var exec = rm.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.DirectorStrategyGuid })?.TryCast<BossBattleDirectorStrategyData>();
-            if (exec == null || !AppliedPointers.Add(exec.Pointer)) return false;
+            if (exec == null) return false;
 
             var warrick = rm.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.WarrickDirectorStrategyGuid })?.TryCast<BossBattleDirectorStrategyData>();
             var pts = warrick?.EmbeddedShape?.PolygonPoints;
-            if (exec.EmbeddedShape != null && pts != null && pts.Length > 0)
-            {
-                var copy = new Il2CppStructArray<FPVector2>(pts.Length);
-                for (int i = 0; i < pts.Length; i++) copy[i] = pts[i];
-                exec.EmbeddedShape.PolygonPoints = copy;
-            }
-
             var bossRush = rm.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.BossRushExecutionerDirectorStrategyGuid })?.TryCast<BossBattleDirectorStrategyData>();
             var links = bossRush?.OnKilledWorldEventFlagDataLinks;
-            if ((exec.OnKilledWorldEventFlagDataLinks == null || exec.OnKilledWorldEventFlagDataLinks.Count == 0) &&
-                links != null && links.Count > 0)
+            if (exec.EmbeddedShape == null || pts == null || pts.Length == 0 || links == null || links.Count == 0) return false;
+            var target = exec.OnKilledWorldEventFlagDataLinks;
+            if (target == null || target.Count == 0)
             {
-                var target = exec.OnKilledWorldEventFlagDataLinks ?? new Il2CppSystem.Collections.Generic.List<QuantumConditionIsWorldEventSet>();
+                target = new Il2CppSystem.Collections.Generic.List<QuantumConditionIsWorldEventSet>();
                 for (int i = 0; i < links.Count; i++) target.Add(links[i]);
-                exec.OnKilledWorldEventFlagDataLinks = target;
             }
-            return true;
+            if (target.Count != links.Count) return false;
+            for (int i = 0; i < links.Count; ++i) if (target[i]?.Pointer != links[i]?.Pointer || links[i] == null) return false;
+            var copy = new Il2CppStructArray<FPVector2>(pts.Length);
+            for (int i = 0; i < pts.Length; ++i) copy[i] = pts[i];
+            exec.EmbeddedShape.PolygonPoints = copy;
+            exec.OnKilledWorldEventFlagDataLinks = target;
+            return exec.EmbeddedShape.PolygonPoints?.Pointer == copy.Pointer && exec.OnKilledWorldEventFlagDataLinks?.Pointer == target.Pointer;
         }
 
         private static bool ApplyExecutionerAi(Frame frame, IAssetSerializer serializer)
         {
-            var ai = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.ControllerGuid })?.TryCast<GenericBossAiControllerData>();
-            if (ai == null || !AppliedPointers.Add(ai.Pointer)) return false;
-
+            var live = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.ControllerGuid })?.TryCast<GenericBossAiControllerData>();
+            if (live == null) return false;
+            if (ExecutionerReady(live)) return true;
+            var ai = CloneController(serializer, live);
             var groups = ai.ActionList?.ActionGroups;
-            if (groups == null || groups.Length < 4) return false;
+            if (groups == null || groups.Length < 4 || ai.RangedRetaliationConfig == null) return false;
+            for (int i = 0; i < 4; ++i) if (groups[i]?.Actions == null) return false;
 
             var scratch = CloneController(serializer, ai);
             var scratchPool = CollectScratchActions(scratch);
@@ -210,17 +206,41 @@ namespace CrucibleUnlock
                 SetGroupActions(groups, 3, AppendActions(g3, phase2Roar));
             }
 
+            if (!ExecutionerReady(ai)) throw new InvalidOperationException("Executioner staging readback failed");
+            if (!AssetWritePolicy.Ensure(() => RetaliationReady(live), () => live.RangedRetaliationConfig = ai.RangedRetaliationConfig))
+                throw new InvalidOperationException("Executioner retaliation readback failed");
+            return AssetWritePolicy.Ensure(() => ExecutionerReady(live), () => live.ActionList = ai.ActionList);
+        }
+
+        private static bool RetaliationReady(GenericBossAiControllerData ai) => ai.RangedRetaliationConfig != null &&
+            ai.RangedRetaliationConfig.Enabled && ai.RangedRetaliationConfig.MinRangedHits == BrokenVowCompletePolicy.RangedRetaliationMinHits &&
+            ai.RangedRetaliationConfig.MaxDistance.RawValue == BrokenVowCompletePolicy.RangedRetaliationMaxDistRaw;
+
+        private static bool EndsWith(Il2CppReferenceArray<ActionSelection> actions, params long[] guids)
+        {
+            if (actions == null || actions.Length < guids.Length) return false;
+            for (int i = 0; i < guids.Length; ++i)
+                if (actions[actions.Length - guids.Length + i]?.Data.Id.Value != guids[i]) return false;
             return true;
+        }
+
+        private static bool ExecutionerReady(GenericBossAiControllerData ai)
+        {
+            var g = ai.ActionList?.ActionGroups;
+            return RetaliationReady(ai) && g != null && g.Length >= 4 &&
+                EndsWith(g[1].Actions, BrokenVowCompletePolicy.LongRunAttackGuid, BrokenVowCompletePolicy.DelayedAttackGuid, BrokenVowCompletePolicy.SpinAttackForwardGuid) &&
+                EndsWith(g[2].Actions, BrokenVowCompletePolicy.TwoHandSwordComboGuid, BrokenVowCompletePolicy.TeleportCloseGuid, BrokenVowCompletePolicy.LongRunAttackGuid, BrokenVowCompletePolicy.SpinAttackForwardGuid, BrokenVowCompletePolicy.DelayedAttackGuid) &&
+                EndsWith(g[3].Actions, BrokenVowCompletePolicy.Phase2TauntGuid);
         }
 
         private static bool ApplyShieldAi(Frame frame, IAssetSerializer serializer)
         {
             var shieldAi = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.ShieldControllerGuid })?.TryCast<GenericBossAiControllerData>();
-            if (shieldAi == null || !AppliedPointers.Add(shieldAi.Pointer)) return false;
-
+            if (shieldAi == null) return false;
             var groups = shieldAi.ActionList?.ActionGroups;
             if (groups == null || groups.Length < 1 || groups[0].Actions == null) return false;
 
+            if (EndsWith(groups[0].Actions, BrokenVowCompletePolicy.ShieldLeftAttackGuid, BrokenVowCompletePolicy.ShieldRightAttackGuid)) return true;
             var scratch = CloneController(serializer, shieldAi);
             var scratchActions = scratch.ActionList?.ActionGroups?[0].Actions;
             if (scratchActions == null || scratchActions.Length < 2)
@@ -228,8 +248,9 @@ namespace CrucibleUnlock
 
             var leftSwipe = BuildShieldSwipe(scratchActions[0], "Shield Left Swipe", BrokenVowCompletePolicy.ShieldLeftAttackGuid);
             var rightSwipe = BuildShieldSwipe(scratchActions[1], "Shield Right Swipe", BrokenVowCompletePolicy.ShieldRightAttackGuid);
-            SetGroupActions(groups, 0, AppendActions(groups[0].Actions, leftSwipe, rightSwipe));
-            return true;
+            var complete = AppendActions(groups[0].Actions, leftSwipe, rightSwipe);
+            SetGroupActions(groups, 0, complete);
+            return groups[0].Actions?.Pointer == complete.Pointer && EndsWith(groups[0].Actions, BrokenVowCompletePolicy.ShieldLeftAttackGuid, BrokenVowCompletePolicy.ShieldRightAttackGuid);
         }
 
         private static GenericBossAiControllerData CloneController(IAssetSerializer serializer, GenericBossAiControllerData source)

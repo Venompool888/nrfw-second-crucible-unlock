@@ -22,9 +22,11 @@ namespace CrucibleUnlock
         private static string _pendingError;
         private static int _errorRecorded;
         private static int _reportedStates;
-        private static int _clearedWavesInFloor;
+        private static readonly FifthWaveProgress Waves = new();
+        private static int _waveLogs;
+        internal static void ResetProgress() { Waves.Start(0); _waveLogs = _reportedStates = _errorRecorded = 0; }
 
-        internal static bool Enabled => _enabled;
+        internal static bool Enabled => _enabled && CrucibleExpansionRuntime.Enabled;
 
         internal static void Install(
             Func<Frame, InfiniteDungeonPlaylist> resolveReadyPlaylist,
@@ -42,7 +44,7 @@ namespace CrucibleUnlock
             _pendingError = null;
             _errorRecorded = 0;
             _reportedStates = 0;
-            _clearedWavesInFloor = 0;
+            ResetProgress();
             _enabled = false;
 
             var harmony = new PatchOwner(OwnerId);
@@ -62,7 +64,7 @@ namespace CrucibleUnlock
                     postfix: nameof(AfterHordeFloorStarted));
                 TrialRepairLog.Patch(harmony, typeof(InfiniteDungeonHordePlaylistRuleDirector), "OnWaveSpawnCleared",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(int), typeof(QBoolean) }, typeof(FifthTrialEntry),
-                    postfix: nameof(AfterHordeWaveCleared));
+                    prefix: nameof(BeforeHordeWaveCleared), postfix: nameof(AfterHordeWaveCleared));
                 TrialRepairLog.Patch(harmony, typeof(BossBattleDirectorStrategyData), "IsBossAlreadyDefeated",
                     new[] { typeof(Frame) }, typeof(FifthTrialEntry),
                     postfix: nameof(AfterIsBossAlreadyDefeated), returnType: typeof(bool));
@@ -87,7 +89,7 @@ namespace CrucibleUnlock
 
         private static InfiniteDungeonPlaylist ResolveReady(Frame frame)
         {
-            if (!_enabled || frame == null) return null;
+            if (!Enabled || frame == null) return null;
             var playlist = _resolveReadyPlaylist(frame);
             if (playlist == null)
             {
@@ -102,9 +104,10 @@ namespace CrucibleUnlock
 
         private static bool QuestPrefix(Frame __0, AssetRefGameQuestStepData __1, ref bool __result)
         {
-            if (!_installed || __1.Id.Value != TargetStepGuid) return true;
+            if (!_installed || !Enabled) return true;
             try
             {
+                if (__1.Id.Value != TargetStepGuid) return true;
                 __result = ResolveReady(__0) != null;
                 return false;
             }
@@ -118,7 +121,7 @@ namespace CrucibleUnlock
 
         private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, Frame __0, ref bool __result)
         {
-            if (!_installed || __instance == null) return true;
+            if (!_installed || !Enabled || __instance == null) return true;
             bool matched = false;
             bool invert = false;
             try
@@ -140,7 +143,7 @@ namespace CrucibleUnlock
 
         private static void AfterSelectNextPlaylist(Frame __0, ref InfiniteDungeonPlaylist __result)
         {
-            if (!_installed || __0 == null) return;
+            if (!_installed || !Enabled || __0 == null) return;
             bool matched = false;
             try
             {
@@ -161,45 +164,50 @@ namespace CrucibleUnlock
 
         private static void AfterHordeFloorStarted(InfiniteDungeonHordePlaylistRuleDirector __instance, Frame __0, int __1)
         {
-            if (!_enabled || __instance == null || __0 == null || !__0.IsVerified) return;
+            if (!Enabled) return;
             try
             {
-                if (!__instance.IsDirectorActive(__0)) return;
+                if (__0 == null || !__0.IsVerified || __instance == null || !__instance.IsDirectorActive(__0)) return;
                 long source = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
-                if (!FifthTrialPolicy.IsBossHordePlaylist(source)) return;
-                _clearedWavesInFloor = 0;
+                Waves.Start(0);
+                if (!FifthTrialPolicy.IsBossHordePlaylist(source) || ResolveReady(__0) == null) return;
+                Waves.Start(TrialSession.For(__0)?.Generation ?? 0, InfiniteDungeonAPI.StateEntity(__0).Raw, InfiniteDungeonAPI.GetRunStartTime(__0).RawValue);
                 TrialRepairLog.Write("[fifth-trial] FLOOR_STARTED index=" + __1 + "; playlist=" + source +
                     "; ruleDirector=" + __instance.StrategyData.Id.Value + "; expectedBosses=" + FifthTrialPolicy.ExpectedBossCount);
             }
             catch (Exception error) { RecordError(error); }
         }
 
-        private static void AfterHordeWaveCleared(
+        private static bool BeforeHordeWaveCleared(
             InfiniteDungeonHordePlaylistRuleDirector __instance,
             Frame __0,
             EntityRef __1,
             int __2,
-            QBoolean __3)
+            QBoolean __3, out bool __state)
         {
-            if (!_enabled || __instance == null || __0 == null || !__0.IsVerified) return;
+            __state = false;
+            if (!Enabled) return true;
+            bool targeted = false;
             try
             {
-                if (!__instance.IsDirectorActive(__0)) return;
-                long source = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
-                if (!FifthTrialPolicy.IsBossHordePlaylist(source)) return;
+                if (__0 == null || __instance == null || !__instance.IsDirectorActive(__0) ||
+                    !FifthTrialPolicy.IsBossHordePlaylist(InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value)) return true;
+                targeted = true;
+                if (!__0.IsVerified || __instance.StrategyData.Id.Value != FifthTrialPolicy.RuleDirectorStrategyGuid || ResolveReady(__0) == null) return false;
+                long generation = TrialSession.For(__0)?.Generation ?? 0;
+                __state = Waves.Observe(__0, generation, __1, __2, (bool)__3);
+                if (++_waveLogs <= 64) TrialRepairLog.Write("[fifth-trial] WAVE_CLEARED generation=" + generation + "; spawner=" + __1.Raw + "; index=" + __2 + "; final=" + (bool)__3 + "; verifiedFinish=" + __state);
+                return !(bool)__3 || __state;
+            }
+            catch (Exception error) { RecordError(error); return !targeted; }
+        }
 
-                int cleared = Interlocked.Increment(ref _clearedWavesInFloor);
-                bool finalWave = (bool)__3;
-                bool finished = InfiniteDungeonAPI.IsCurrentRoomFinished(__0);
-                TrialRepairLog.Write("[fifth-trial] WAVE_CLEARED spawner=" + __1.Raw + "; waveIndex=" + __2 +
-                    "; clearedCount=" + cleared + "; isFinalWave=" + finalWave + "; roomFinished=" + finished);
-
-                if (FifthTrialPolicy.ShouldMarkBossHordeFloorFinished(
-                    __0.IsVerified, true, source, cleared, FifthTrialPolicy.ExpectedBossCount, finished))
-                {
-                    InfiniteDungeonAPI.FinishCurrentRoom(__0);
-                    TrialRepairLog.Write("[fifth-trial] FALLBACK_ROOM_FINISHED cleared=" + cleared + "/" + FifthTrialPolicy.ExpectedBossCount);
-                }
+        private static void AfterHordeWaveCleared(Frame __0, bool __state)
+        {
+            if (!Enabled || !__state) return;
+            try
+            {
+                if (!InfiniteDungeonAPI.IsCurrentRoomFinished(__0)) InfiniteDungeonAPI.FinishCurrentRoom(__0);
             }
             catch (Exception error) { RecordError(error); }
         }
@@ -208,12 +216,12 @@ namespace CrucibleUnlock
         // from blocking repeatable Fifth Trial BossHorde runs without touching player save flags.
         private static void AfterIsBossAlreadyDefeated(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
-            if (!_enabled || !__result || __instance == null || __0 == null) return;
+            if (!Enabled || !__result || __instance == null || __0 == null) return;
             try
             {
                 bool inRun = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);
                 long source = inRun ? InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value : 0L;
-                if (FifthTrialPolicy.ShouldBypassDefeatedCheck(_enabled, inRun, source, __instance.Guid.Value))
+                if (FifthTrialPolicy.ShouldBypassDefeatedCheck(_enabled, inRun, source, __instance.Guid.Value) && ResolveReady(__0) != null)
                 {
                     __result = false;
                     ReportState(8, "BYPASSED world-event defeated flag for repeatable BossHorde strategy=" + __instance.Guid.Value);
@@ -224,10 +232,10 @@ namespace CrucibleUnlock
 
         private static void AfterActivateWaveBasedBoss(BossBattleDirector __instance, Frame __0, BossBattleDirectorStrategyData __1)
         {
-            if (!_enabled || __instance == null || __0 == null || __1 == null || !__0.IsVerified) return;
+            if (!Enabled) return;
             try
             {
-                if (!InfiniteDungeonAPI.IsCrucibleRunInProgress(__0)) return;
+                if (__instance == null || __0 == null || __1 == null || !__0.IsVerified || !InfiniteDungeonAPI.IsCrucibleRunInProgress(__0)) return;
                 long source = InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value;
                 if (!FifthTrialPolicy.IsBossHordePlaylist(source)) return;
                 if (!FifthTrialPolicy.TryGetBossDirector(__1.Guid.Value, out var spec)) return;
@@ -235,7 +243,7 @@ namespace CrucibleUnlock
                 var state = __instance.GetBattleState(__0);
                 if (BossBattleDirector.IsActiveState(state) || state == BossBattleState.Pending)
                 {
-                    TrialRepairLog.Write("[fifth-trial] BOSS_WAVE_ACTIVE boss=" + spec.Name +
+                    if (++_waveLogs <= 64) TrialRepairLog.Write("[fifth-trial] BOSS_WAVE_ACTIVE boss=" + spec.Name +
                         "; wave=" + spec.WaveIndex + "; strategy=" + spec.StrategyGuid +
                         "; zone=" + spec.ZoneGuid + "; bossType=" + spec.BossBattleType +
                         "; state=" + state);
@@ -257,9 +265,8 @@ namespace CrucibleUnlock
 
         private static void RecordError(Exception error)
         {
-            _enabled = false;
             if (Interlocked.CompareExchange(ref _errorRecorded, 1, 0) == 0)
-                Interlocked.Exchange(ref _pendingError, "[fifth-entry] unavailable after read error; fifth route sealed until shutdown: " +
+                Interlocked.Exchange(ref _pendingError, "[fifth-entry] current read failed closed: " +
                     error.GetType().Name + ": " + error.Message);
         }
 

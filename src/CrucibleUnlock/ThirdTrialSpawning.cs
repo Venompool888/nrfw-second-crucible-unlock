@@ -19,6 +19,7 @@ namespace CrucibleUnlock
         private static long _reportedProfiles;
         private static long _reportedResults;
         private static int _reportedLogError;
+        private static int _reportedBlocks;
         private static volatile bool _componentLayoutVerified;
 
         internal static void Install(Action<string> log, Action<string> error)
@@ -41,6 +42,7 @@ namespace CrucibleUnlock
                 _reportedProfiles = 0;
                 _reportedResults = 0;
                 _reportedLogError = 0;
+                _reportedBlocks = 0;
                 _enabled = true;
                 log("[third-spawn] native DynamicNpcSpawnerData.Spawn hook installed; 7 dual-enemy arena layers scoped (14 profiles)");
             }
@@ -77,19 +79,19 @@ namespace CrucibleUnlock
                 bool hasGroup = __0.Has<IntegrationGroupComponent>(__1);
                 bool hasIdentity = __0.Has<IdentityComponent>(__1);
                 if (!hasNpcSpawner || !hasGroup || !hasIdentity)
-                    return Block(ref __result, "new NPC spawner components missing; npc=" + hasNpcSpawner +
+                    return Block(__0, ref __result, "new NPC spawner components missing; npc=" + hasNpcSpawner +
                         "; integration=" + hasGroup + "; identity=" + hasIdentity);
                 phase = "component-layout";
                 VerifyComponentLayout();
                 phase = "identity-scope";
                 origin = ReadIdentityScope(__0, __1);
                 if (origin.Raw == 0 || origin.Raw == __1.Raw)
-                    return Block(ref __result, "new NPC spawner identity has invalid source scope");
+                    return Block(__0, ref __result, "new NPC spawner identity has invalid source scope");
                 phase = "source-components";
                 bool hasSourceSpawner = __0.Has<DynamicSpawnerComponent>(origin);
                 bool hasSourceGroup = __0.Has<IntegrationGroupComponent>(origin);
                 if (!hasSourceSpawner || !hasSourceGroup)
-                    return Block(ref __result, "source spawner components missing; dynamic=" + hasSourceSpawner +
+                    return Block(__0, ref __result, "source spawner components missing; dynamic=" + hasSourceSpawner +
                         "; integration=" + hasSourceGroup);
                 phase = "integration-groups";
                 var group = ReadIntegrationGroup(__0, __1);
@@ -98,10 +100,10 @@ namespace CrucibleUnlock
                     "; sourceIndex=" + sourceGroup.StreamingNodeDataIndex.m_index;
                 var owner = group.StreamingNodeDataIndex.Get(__0);
                 var sourceOwner = sourceGroup.StreamingNodeDataIndex.Get(__0);
-                if (owner == null || sourceOwner == null) return Block(ref __result, "integration streaming node missing");
+                if (owner == null || sourceOwner == null) return Block(__0, ref __result, "integration streaming node missing");
                 if (group.IntegrationId != sourceGroup.IntegrationId || owner.Id.Value != sourceOwner.Id.Value ||
                     owner.Entity.Raw != sourceOwner.Entity.Raw)
-                    return Block(ref __result, "new/source spawner integration ownership mismatch");
+                    return Block(__0, ref __result, "new/source spawner integration ownership mismatch");
 
                 // RuntimeStreamingNodeRef is the source of ownership even while the
                 // next room is preloaded and GetCurrentFloor still names this room.
@@ -114,7 +116,7 @@ namespace CrucibleUnlock
                     if (node.Kind == StreamingNodeKind.Bucket) bucket = node;
                     if (node.Kind == StreamingNodeKind.Nugget) nugget = node;
                 }
-                if (chunk == null) return Block(ref __result, "spawner chunk ancestry missing");
+                if (chunk == null) return Block(__0, ref __result, "spawner chunk ancestry missing");
                 ThirdTrialStage stage = null;
                 int stageIndex = -1;
                 for (int i = 0; i < _catalog.Stages.Length; i++)
@@ -124,7 +126,7 @@ namespace CrucibleUnlock
                 // occur in its ancestry, require the manifest identities too.
                 if ((bucket != null && bucket.Id.Value != stage.BucketGuid) ||
                     (nugget != null && nugget.Id.Value != stage.NuggetGuid))
-                    return Block(ref __result, "selected arena spawned from unexpected content: bucket=" +
+                    return Block(__0, ref __result, "selected arena spawned from unexpected content: bucket=" +
                         (bucket?.Id.Value ?? 0) + "; nugget=" + (nugget?.Id.Value ?? 0));
 
                 phase = "source-component";
@@ -149,16 +151,16 @@ namespace CrucibleUnlock
                     spawnerGuid, stage.SpawnerGuids, entryMatches);
                 if (decision == ThirdTrialSpawnDecision.Pass) return true;
                 if (decision == ThirdTrialSpawnDecision.Block)
-                    return Block(ref __result, "combat spawner scope mismatch; chunk=" + stage.ChunkGuid +
+                    return Block(__0, ref __result, "combat spawner scope mismatch; chunk=" + stage.ChunkGuid +
                         "; nugget=" + stage.NuggetGuid + "; spawner=" + spawnerGuid +
                         "; integration=" + group.IntegrationId + "; mappedOwner=" + integrationMapsToOwner +
                         "; generatedEntry=" + entryMatches);
                 string profileKey = stage.ResolveProfileKey(spawnerGuid);
                 int profileIndex = FindProfileIndex(profileKey);
                 phase = "restored-readiness; profile=" + profileKey;
-                if (profileIndex < 0 || profileIndex >= 32 || !ThirdTrialRuntime.IsFrameReady(__0) ||
+                if (profileIndex < 0 || profileIndex >= 32 ||
                     !ThirdTrialRuntime.TryGetNpc(__0, profileKey, out var replacement))
-                    return Block(ref __result, "restored NPC not ready for " + profileKey);
+                    return Block(__0, ref __result, "restored NPC not ready for " + profileKey);
                 __2 = replacement;
                 try
                 {
@@ -175,7 +177,7 @@ namespace CrucibleUnlock
             catch (Exception exception)
             {
                 if (!privateSource) return true;
-                return Block(ref __result, "native spawn scope error: phase=" + phase + "; new=" + __1.Raw +
+                return Block(__0, ref __result, "native spawn scope error: phase=" + phase + "; new=" + __1.Raw +
                     "; source=" + origin.Raw + "; " + exception);
             }
         }
@@ -288,10 +290,23 @@ namespace CrucibleUnlock
             return matches == 1;
         }
 
-        private static bool Block(ref EntityRef result, string reason)
+        // T-043 error rule (TrialErrorPolicy): this spawn is blocked (the original NPC never
+        // spawns) and nothing else changes; there is no seal. A sticky seal in a process
+        // static is not in the Frame or its snapshots, so a late joiner would never see it.
+        // The private run's progress freeze is derived from the Frame instead
+        // (ThirdTrialRuntime.BeforeRuleUpdate: private source and not Ready). Verified
+        // frames only are logged, bounded.
+        private static bool Block(Frame frame, ref EntityRef result, string reason)
         {
             result = default;
-            try { ThirdTrialRuntime.Fail("[third-spawn] blocked source NPC: " + reason); }
+            try
+            {
+                bool verified = frame != null && frame.IsVerified;
+                if (TrialErrorPolicy.ShouldReport(verified, Volatile.Read(ref _reportedBlocks)) &&
+                    Interlocked.Increment(ref _reportedBlocks) <= TrialErrorPolicy.MaxVerifiedReports)
+                    TrialRepairLog.Write("[third-spawn] BLOCKED source NPC on verified frame " + frame.Number + ": " + reason +
+                        "; this spawn only, no seal. A Frame-content cause blocks it on every peer; a cause local to this peer MAY DESYNC");
+            }
             catch { } // A diagnostic failure must not invoke the original NPC Spawn.
             return false;
         }
