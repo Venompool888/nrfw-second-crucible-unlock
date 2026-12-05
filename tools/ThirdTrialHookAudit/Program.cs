@@ -17,6 +17,25 @@ var hooks=new[] {
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonRoguelitePlaylistRuleDirector","UpdateActiveRun","Void",new[]{Q+"Frame"},"ThirdTrialRuntime","BeforeRuleUpdate",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"DynamicNpcSpawnerData","Spawn",Q+"EntityRef",new[]{Q+"Frame",Q+"EntityRef",Q+"AssetRefNpcData","Il2CppPhoton.Deterministic.FPVector3","Il2CppPhoton.Deterministic.FP",Q+"EnemyDifficulty","System.Int64","System.String"},"ThirdTrialSpawning","BeforeSpawn",true),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"DynamicNpcSpawnerData","Spawn",Q+"EntityRef",new[]{Q+"Frame",Q+"EntityRef",Q+"AssetRefNpcData","Il2CppPhoton.Deterministic.FPVector3","Il2CppPhoton.Deterministic.FP",Q+"EnemyDifficulty","System.Int64","System.String"},"ThirdTrialSpawning","AfterSpawn",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossEnemySpawnerOverride","OnUpdateEntityInstance","Void",new[]{Q+"Frame","Il2CppPhoton.Deterministic.FP",Q+"EntityRef"},"BossRoomEncounterRuntime","BeforeBossSpawnerUpdate",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"NpcSpawnerData","TrySpawnEntityForSpawner","System.Boolean",new[]{Q+"Frame",Q+"EntityRef",Q+"NpcSpawnerData+SpawnFlags",Q+"EntityRef&"},"BossRoomEncounterRuntime","BeforeStaticTrySpawn",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossBattleDirector","OnEnterPending","Void",new[]{Q+"Frame"},"BossRoomEncounterRuntime","AfterBossEnterPending",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossBattleDirector","AllAssociatedEnemiesHaveDied","System.Boolean",new[]{Q+"Frame"},"BossRoomEncounterRuntime","AfterAllAssociatedEnemiesDied",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"StatsComponent","GetStat","Il2CppPhoton.Deterministic.FP",new[]{Q+"Frame",Q+"EntityRef",Q+"StatType",Q+"StatModification"},"KeepersBossConfigRepair","AfterGetStat",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"NpcAPI","IsBoss","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"KeepersBossConfigRepair","AfterIsBoss",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"FinisherPairedActionData","CharacterAllowsFinisher","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"KeepersBossConfigRepair","AfterCharacterAllowsFinisher",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"FinisherPairedActionData","RequiresStaggerForBackstab","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"KeepersBossConfigRepair","AfterRequiresStaggerForBackstab",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"NpcEntityData","ShouldShowHealthBar","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"KeepersBossConfigRepair","AfterOverheadHealth",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"GenericNpcEntityData","ShouldShowHealthBar","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"KeepersBossConfigRepair","AfterOverheadHealth",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossBattleAPI","GetValidBossesInZone","Void",new[]{Q+"Frame","System.Int32","Il2CppSystem.Collections.Generic.List`1<"+Q+"EntityRef>"},"KeepersBossConfigRepair","AfterGetValidBossesInZone",false),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.BossStatsView","UpdateHud","Void",new[]{Q+"Frame","System.Single",Q+"EntityRef"},"KeepersBossConfigRepair","AfterUpdateHud",false),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.HumanoidEnemyView","OnUpdateCharacterView","Void",new[]{"Il2CppMoon.TheLoop.ViewFrame",Q+"Frame",Q+"EntityRef","System.Single"},"KeepersBossConfigRepair","AfterUpdateCharacterView",false),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.HumanoidEnemyView","OnReturnedToPool","Void",Array.Empty<string>(),"KeepersBossConfigRepair","BeforeHumanoidReturned",true),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","OnUnboundFromEntity","Void",Array.Empty<string>(),"KeepersBossConfigRepair","BeforeCharacterUnbound",true),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","OnDestroy","Void",Array.Empty<string>(),"KeepersBossConfigRepair","BeforeEntityDestroyed",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"AiCoordinatorSystem","UpdateKeepers","Void",new[]{Q+"Frame",Q+"AiCoordinatorComponent*"},"FourthKeepersRuntime","BeforeUpdateKeepers",true),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"AiCoordinatorSystem","UpdateKeepers","Void",new[]{Q+"Frame",Q+"AiCoordinatorComponent*"},"FourthKeepersRuntime","AfterUpdateKeepers",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"InfiniteDungeonBossRushPlaylistRuleDirector","UpdateActiveRun","Void",new[]{Q+"Frame"},"FourthKeepersRuntime","BeforeRuleUpdate",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.HumanoidEnemyView","OnItemAssetResolved","Void",new[]{"Il2Cpp.EnemyItemDataBaseAsset","System.Boolean"},"EnemyRestorationActionHooks","BeforeItemAssetResolved",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.EntityView","GetActionView","Il2CppMoon.Forsaken.ActionView",new[]{Q+"ActionData","System.Boolean&"},"EnemyRestorationActionHooks","AfterGetActionView",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.HumanoidEnemyView","OnReturnedToPool","Void",Array.Empty<string>(),"EnemyRestorationActionHooks","BeforeHumanoidReturned",true),
@@ -127,6 +146,8 @@ foreach(var hook in hooks) {
   string name=plugin.GetString(parameter.Name),actual=sig.ParameterTypes[parameter.SequenceNumber-1],expected;
   if(name=="__instance")expected=hook.Type;
   else if(name=="__result")expected=hook.Return+"&";
+  else if(name=="__state" && (hook.Callback=="BeforeUpdateKeepers" || hook.Callback=="AfterUpdateKeepers"))
+    expected=hook.Prefix?"System.Int32&":"System.Int32";
   else if(name.StartsWith("__") && int.TryParse(name.Substring(2),out int i) && i<hook.Args.Length) {
     expected=hook.Args[i];
     if(hook.Callback=="BeforeSpawn" && name=="__2")expected+="&";
@@ -136,6 +157,92 @@ foreach(var hook in hooks) {
  if(sig.ReturnType!="Void" && !(hook.Prefix && sig.ReturnType=="System.Boolean"))throw new Exception("Bad callback return type");
  Console.WriteLine("PASS: "+hook.Type+"."+hook.Method+" / "+hook.Callback);
 }
+int patchCallSites=0;
+foreach(var th in plugin.TypeDefinitions) {
+ string callerType=provider.GetTypeFromDefinition(plugin,th,0);
+ foreach(var mh in plugin.GetTypeDefinition(th).GetMethods()) {
+  var mdef=plugin.GetMethodDefinition(mh);
+  if(mdef.RelativeVirtualAddress==0)continue;
+  string caller=callerType+"."+plugin.GetString(mdef.Name);
+  var code=Decode(mh);
+  for(int k=0;k<code.Count;k++) {
+   if(code[k].Op.OperandType!=OperandType.InlineMethod)continue;
+   if(MethodName(MetadataTokens.EntityHandle(code[k].Token))!="CrucibleUnlock.TrialRepairLog.Patch")continue;
+   ++patchCallSites;
+   int p=k-1;
+   while(p>=0 && code[p].Op==OpCodes.Nop)--p;
+   if(p<0 || !code[p].Op.Name.StartsWith("ldc.i4",StringComparison.Ordinal))
+    throw new Exception("Unrecognized priority IL at TrialRepairLog.Patch in "+caller);
+   --p;
+   bool dynamicReturn=false;
+   string expectedReturn;
+   if(p>=0 && code[p].Op==OpCodes.Ldnull) {
+    expectedReturn="Void";
+    --p;
+   } else if(p>=1 && code[p].Op.OperandType==OperandType.InlineMethod &&
+             MethodName(MetadataTokens.EntityHandle(code[p].Token))=="System.Type.GetTypeFromHandle" &&
+             code[p-1].Op==OpCodes.Ldtoken) {
+    expectedReturn=TypeTokenName(code[p-1].Token);
+    if(expectedReturn=="System.Void")expectedReturn="Void";
+    p-=2;
+   } else if(p>=0 && code[p].Op.OperandType==OperandType.InlineMethod &&
+             MethodName(MetadataTokens.EntityHandle(code[p].Token)).EndsWith(".get_ReturnType",StringComparison.Ordinal)) {
+    dynamicReturn=true;
+    expectedReturn="";
+   } else {
+    throw new Exception("Unrecognized returnType IL at TrialRepairLog.Patch in "+caller);
+   }
+   if(dynamicReturn)continue;
+   string ReadStringOrNull(ref int idx) {
+    while(idx>=0 && code[idx].Op==OpCodes.Nop)--idx;
+    if(idx>=0 && code[idx].Op==OpCodes.Ldnull){--idx;return null;}
+    if(idx>=0 && code[idx].Op==OpCodes.Ldstr){string s=plugin.GetUserString(MetadataTokens.UserStringHandle(code[idx].Token));--idx;return s;}
+    return "?";
+   }
+   string postfixArg=ReadStringOrNull(ref p);
+   string prefixArg=ReadStringOrNull(ref p);
+   string patchType=null;
+   if(p>=1 && code[p].Op.OperandType==OperandType.InlineMethod &&
+      MethodName(MetadataTokens.EntityHandle(code[p].Token))=="System.Type.GetTypeFromHandle" &&
+      code[p-1].Op==OpCodes.Ldtoken) {
+    patchType=TypeTokenName(code[p-1].Token);
+    p-=2;
+   }
+   string targetMethod=null,targetType=null;
+   for(int q=p;q>=Math.Max(0,k-45);q--) {
+    if(code[q].Op==OpCodes.Ldstr && targetMethod==null) {
+     targetMethod=plugin.GetUserString(MetadataTokens.UserStringHandle(code[q].Token));
+     int r=q-1;
+     if(r>=1 && code[r].Op.OperandType==OperandType.InlineMethod &&
+        MethodName(MetadataTokens.EntityHandle(code[r].Token))=="System.Type.GetTypeFromHandle" &&
+        code[r-1].Op==OpCodes.Ldtoken) {
+      targetType=TypeTokenName(code[r-1].Token);
+     }
+     break;
+    }
+   }
+   if(targetType!=null && targetMethod!=null) {
+    string sigPrefix=targetType+"::"+targetMethod+"(";
+    var matchingTypeDefs=definitions.Keys.Where(d=>d.StartsWith(sigPrefix,StringComparison.Ordinal)).ToList();
+    if(matchingTypeDefs.Count==0)
+     throw new Exception($"TrialRepairLog.Patch target missing in generated assemblies ({caller}): {targetType}.{targetMethod}");
+    if(!matchingTypeDefs.Any(d=>d.EndsWith(")->"+expectedReturn,StringComparison.Ordinal)))
+     throw new Exception($"TrialRepairLog.Patch returnType mismatch in {caller}: {targetType}.{targetMethod} passed returnType={expectedReturn}, actual generated overload(s): {string.Join(", ",matchingTypeDefs)}");
+   }
+   if(patchType!=null && patchType.StartsWith("CrucibleUnlock.",StringComparison.Ordinal)) {
+    string shortType=patchType.Substring("CrucibleUnlock.".Length);
+    foreach(string cb in new[]{prefixArg,postfixArg}.Where(x=>!string.IsNullOrEmpty(x) && x!="?")) {
+     var matched=hooks.Where(h=>h.CallbackType==shortType && h.Callback==cb).ToList();
+     foreach(var h in matched) {
+      if(h.Return!=expectedReturn)
+       throw new Exception($"TrialRepairLog.Patch vs hook Spec return mismatch in {caller}: {shortType}.{cb} passed returnType={expectedReturn}, hook Spec expects {h.Return}");
+     }
+    }
+   }
+  }
+ }
+}
+Console.WriteLine($"PASS: {patchCallSites} TrialRepairLog.Patch call sites verified against target returnType and hook specs.");
 var resources=plugin.ManifestResources.Select(h=>plugin.GetString(plugin.GetManifestResource(h).Name)).ToHashSet();
 foreach(string resource in new[]{"NRFW.ThirdTrial.Rooms.json","NRFW.EnemyRestoration.Bindings.json","NRFW.ThirdBowlBlood.layout.json"})
  if(!resources.Contains(resource))throw new Exception("Missing embedded resource "+resource);
@@ -274,6 +381,64 @@ if(Calls(PluginMethod("CrucibleUnlock.ThirdTrialSpawning","GeneratedEntryMatches
  .Any(c=>c.Contains("QListPtr") && (c.EndsWith(".op_Equality") || c.EndsWith(".op_Inequality"))))
  throw new Exception("Generated entry null guard invokes native QListPtr equality with a null object.");
 Console.WriteLine("PASS: spawner reads four component pointers through official EntityRefExtensions.Get; no boxed Frame.Get component reads or raw-pointer object wrappers.");
+// T-089 (2026-12-03 playtest: access violation in the runtime on the first Keepers diagnostic line,
+// which no try/catch can stop): the Keepers code reads native components only through
+// ComponentTypeId index + Frame.GetPointer. No managed generic over a component struct
+// (Frame.TryGet<T>, Frame.Get<T>, EntityRefExtensions.Has<T>/Get<T>) may be compiled into it.
+// Frame.TryGet<TransformComponent> is the one form already proven in play (Warrick phase-2 repair).
+// Allowed: the forms already proven in play (round-1 spawner proof and layout reads, Warrick transform).
+var keeperGenericAllowed=new HashSet<string>(StringComparer.Ordinal){
+ "System.Runtime.InteropServices.Marshal.OffsetOf<"+Q+"AiControllerComponent>",
+ "System.Runtime.InteropServices.Marshal.OffsetOf<"+Q+"AiCoordinatorComponent>"};
+var keeperCalls=plugin.TypeDefinitions
+ .Where(t=>{string tn=provider.GetTypeFromDefinition(plugin,t,0);return tn.StartsWith("CrucibleUnlock.FourthKeepersRuntime",StringComparison.Ordinal)||tn.StartsWith("CrucibleUnlock.BossRoomEncounterRuntime",StringComparison.Ordinal);})
+ .SelectMany(t=>plugin.GetTypeDefinition(t).GetMethods())
+ .Where(h=>plugin.GetMethodDefinition(h).RelativeVirtualAddress!=0).SelectMany(Calls).Distinct().ToList();
+var keeperGenericReads=keeperCalls
+ .Where(c=>c.Contains("Component>",StringComparison.Ordinal) && !c.EndsWith("<"+Q+"TransformComponent>",StringComparison.Ordinal) && !keeperGenericAllowed.Contains(c))
+ .OrderBy(c=>c,StringComparer.Ordinal).ToList();
+// Character/Health/spawner components are projected as Il2CppSystem.ValueType wrapper classes. Calling a
+// property on one through a T* (p->X) reads the native header as an object reference: a FailFast in
+// the runtime (the 2026-12-03 crash). Only real ExplicitLayout component structs may expose members here.
+var keeperRealStructs=new HashSet<string>(StringComparer.Ordinal){"AiCoordinatorComponent","AiControllerComponent",
+ "ActionComponent","DamageResolverComponent","PawnComponent","TransformComponent"};
+var keeperWrapperMembers=keeperCalls
+ .Select(c=>System.Text.RegularExpressions.Regex.Match(c,@"^Il2CppQuantum\.(\w+Component)\.(get|set)_\w+$"))
+ .Where(m=>m.Success && !keeperRealStructs.Contains(m.Groups[1].Value)).Select(m=>m.Value)
+ .OrderBy(c=>c,StringComparer.Ordinal).ToList();
+foreach(var c in keeperGenericReads)Console.WriteLine("FAIL: T-089 Keepers code uses a managed generic over a native component: "+c);
+foreach(var c in keeperWrapperMembers)Console.WriteLine("FAIL: T-089 Keepers code calls a member of a wrapper-class component (pointer dereference crashes the runtime): "+c);
+if(keeperGenericReads.Count+keeperWrapperMembers.Count!=0)
+ throw new Exception("T-089 Keepers component audit failed: "+keeperGenericReads.Count+" generic read(s), "+keeperWrapperMembers.Count+" wrapper member call(s).");
+Console.WriteLine("PASS: T-089 Keepers code reads native components through the index path or proven forms only, and touches no member of a wrapper-class component.");
+string fightStateKey=Q+"BossBattleDirector::SetAvailableForFightStateOnEnemy("+Q+"Frame,"+Q+"EntityRef,System.Boolean)->Void";
+if(!definitions.TryGetValue(fightStateKey,out int fightStateDefs)||fightStateDefs!=1)
+ throw new Exception("T-089 native fight-state API missing or ambiguous in generated assemblies: "+fightStateKey);
+if(!keeperCalls.Contains(Q+"BossBattleDirector.SetAvailableForFightStateOnEnemy"))
+ throw new Exception("T-089 Keepers code does not call BossBattleDirector.SetAvailableForFightStateOnEnemy.");
+if(!Calls(PluginMethod("CrucibleUnlock.FourthKeepersRuntime","AfterUpdateKeepers")).Contains("CrucibleUnlock.FourthKeepersRuntime.HandlePhaseTwoWake"))
+ throw new Exception("T-089 AfterUpdateKeepers does not re-enable phase-2 keepers fight state on transition.");
+Console.WriteLine("PASS: T-089 Keepers fight-state wake-up uses BossBattleDirector.SetAvailableForFightStateOnEnemy (single generated definition, non-stub) and runs on phase 1 -> 2 in AfterUpdateKeepers.");
+foreach(var bossRoomApi in new[]{
+ Q+"BossEnemySpawnerOverride::get_SpawnAsReadyForCombat()->System.Boolean",
+ Q+"AttachmentAPI+NpcData::GetNpcInstanceData("+Q+"Frame,"+Q+"EntityRef)->"+Q+"NpcInstanceData",
+ Q+"ConditionCollection::ConditionPassed("+Q+"Frame,"+Q+"EntityRef)->System.Boolean",
+ Q+"BossBattleDirector::OnEnterPending("+Q+"Frame)->Void",
+ Q+"BossBattleDirector::AllAssociatedEnemiesHaveDied("+Q+"Frame)->System.Boolean",
+ Q+"SpawningAPI::SpawnEntity("+Q+"Frame,"+Q+"EntityRef,"+Q+"AssetRefNpcData,"+Q+"EnemyDifficulty,System.Boolean)->"+Q+"EntityRef",
+ Q+"SpawningAPI::SnapPositionToGround("+Q+"Frame,Il2CppPhoton.Deterministic.FPVector3)->Il2CppPhoton.Deterministic.FPVector3",
+ Q+"NpcSpawnerData::DestroyAllMinions("+Q+"Frame,"+Q+"EntityRef)->Void",
+ Q+"BossBattleAPI::TryGetBossBattle("+Q+"Frame,System.Int32,"+Q+"BossBattleDirector&)->System.Boolean",
+ Q+"StatsSystemUtility::IsInvincible("+Q+"Frame,"+Q+"EntityRef)->System.Boolean"
+}) {
+ if(!definitions.TryGetValue(bossRoomApi,out int apiDefs)||apiDefs!=1)
+  throw new Exception("T-089 Boss Room native API missing or ambiguous in generated assemblies: "+bossRoomApi);
+}
+if(!hooks.Any(h=>h.Type==Q+"BossEnemySpawnerOverride"&&h.Method=="OnUpdateEntityInstance"&&h.CallbackType=="BossRoomEncounterRuntime"&&h.Callback=="BeforeBossSpawnerUpdate"))
+ throw new Exception("BossRoomEncounterRuntime must hook BossEnemySpawnerOverride.OnUpdateEntityInstance.");
+if(keeperCalls.Any(c=>c.StartsWith(Q+"Core.FrameBase.ResolveList<",StringComparison.Ordinal)))
+ throw new Exception("T-089 Keepers code calls generic FrameBase.ResolveList<T> instead of non-generic ResolveList(Ptr).");
+Console.WriteLine("PASS: T-089 Keepers & generalized Boss Room native APIs + BossEnemySpawnerOverride hook verified; no generic ResolveList<T> call exists.");
 Console.WriteLine("PASS: generated entry null guard does not call native QListPtr equality.");
 var startupCalls=Calls(PluginMethod("CrucibleUnlock.ModMain","OnLateInitializeMelon"));
 int entryInstall=startupCalls.IndexOf("CrucibleUnlock.ThirdTrialEntry.Install");
@@ -357,6 +522,7 @@ if(!Calls(PluginMethod("CrucibleUnlock.FloorShufflerHeal","Heal")).Contains("Cru
 Console.WriteLine("PASS: T-042 heal/gate installs sit outside the upstream install try block; simulation entry guards are written only by Install/Stop (no per-call latch); heal uses TryHeal.");
 var userStrings=new List<string>();
 for(var us=MetadataTokens.UserStringHandle(1);!us.IsNil;us=plugin.GetNextHandle(us))userStrings.Add(plugin.GetUserString(us));
+if(userStrings.Contains("g__SetActive"))throw new Exception("T-089: plugin still references the incomplete native g__SetActive helper instead of BossBattleDirector.SetAvailableForFightStateOnEnemy.");
 foreach(string forbidden in new[]{"FinishGenerating","UpdateShufflesAfterRun","ReadNextToAppendToPlaylist","TryRemoveChunk","UpdateGenerating"})
  if(userStrings.Contains(forbidden))throw new Exception("T-042: plugin names throwing native shuffler code as a hook target: "+forbidden);
 if(!userStrings.Contains("SelectNextPlaylist") || !userStrings.Contains("Execute") || !userStrings.Contains("ShowInteractionHint"))
@@ -371,6 +537,8 @@ var simulationRoots=new (string Type,string Method)[]{
  ("ThirdTrialEntry","QuestPrefix"),("ThirdTrialEntry","ConditionPrefix"),("ThirdTrialEntry","AfterSelectNextPlaylist"),
  ("FourthTrialEntry","QuestPrefix"),("FourthTrialEntry","ConditionPrefix"),("FourthTrialEntry","AfterSelectNextPlaylist"),
  ("ThirdTrialRuntime","BeforeRuleUpdate"),("ThirdTrialSpawning","BeforeSpawn"),
+ ("BossRoomEncounterRuntime","BeforeBossSpawnerUpdate"),("BossRoomEncounterRuntime","BeforeStaticTrySpawn"),("BossRoomEncounterRuntime","AfterBossEnterPending"),
+ ("FourthKeepersRuntime","BeforeUpdateKeepers"),("FourthKeepersRuntime","AfterUpdateKeepers"),("FourthKeepersRuntime","BeforeRuleUpdate"),
  ("ThirdTrialRuntime","IsFrameReady"),("FourthTrialRuntime","IsFrameReady"),
  ("ThirdTrialRuntime","ResolveReadyPlaylist"),("FourthTrialRuntime","ResolveReadyPlaylist"),
  ("ThirdTrialRuntime","TryGetNpc"),("EnemyRestorationRuntime","TryGetNpc")};
@@ -433,10 +601,27 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
  "CrucibleUnlock.FourthTrialEntry._reportedStates","CrucibleUnlock.FourthTrialEntry._reportedErrors",
  "CrucibleUnlock.ThirdTrialSpawning._reportedProfiles","CrucibleUnlock.ThirdTrialSpawning._reportedResults",
  "CrucibleUnlock.ThirdTrialSpawning._reportedLogError","CrucibleUnlock.ThirdTrialSpawning._reportedBlocks",
- "CrucibleUnlock.ThirdTrialSpawning._componentLayoutVerified"};
+ "CrucibleUnlock.ThirdTrialSpawning._componentLayoutVerified",
+ "CrucibleUnlock.BossRoomEncounterRuntime._spawnLogs","CrucibleUnlock.BossRoomEncounterRuntime._errorLogs",
+ "CrucibleUnlock.BossRoomEncounterRuntime._mismatchLogs","CrucibleUnlock.BossRoomEncounterRuntime._mismatchReported",
+ "CrucibleUnlock.FourthKeepersRuntime._councilLogs",
+ "CrucibleUnlock.FourthKeepersRuntime._guardLogs","CrucibleUnlock.FourthKeepersRuntime._errorLogs",
+ "CrucibleUnlock.FourthKeepersRuntime._diagLogs","CrucibleUnlock.FourthKeepersRuntime._lastDiagTimeRaw",
+ "CrucibleUnlock.FourthKeepersRuntime._moveLogs","CrucibleUnlock.FourthKeepersRuntime._grabLogs",
+ "CrucibleUnlock.FourthKeepersRuntime._activeGrabOutcomeLogged",
+ "CrucibleUnlock.FourthKeepersRuntime._ss2Action","CrucibleUnlock.FourthKeepersRuntime._gsAction",
+ "CrucibleUnlock.FourthKeepersRuntime._lastObservedPhase","CrucibleUnlock.FourthKeepersRuntime._hudLogs"};
+// T-089: the Keepers floor exists in offline games only (FourthKeepersPolicy.UseKeepersRoute), where
+// no peer or late joiner can disagree. This counter is not an answer about the Frame: after a failed
+// native coordinator create or a guard fault it stops further attempts in that game, so a failing
+// native call cannot repeat every tick and feed the exception watchdog. Enabling the Keepers route
+// online requires removing this exemption first.
+// The phase-two grab clocks and failure limit are likewise reset for each offline game.
+var offlineRouteOnly=new HashSet<string>(StringComparer.Ordinal){"CrucibleUnlock.FourthKeepersRuntime._faults",
+ "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._activeGrabDirectorRaw","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
 bool IsLogSink(string field)=>field.StartsWith("CrucibleUnlock.TrialRepairLog.",StringComparison.Ordinal);
 var decisionAccess=StaticAccess(simulationVisited);
-var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
+var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!offlineRouteOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
 var sealCalls=simulationReferences.Where(c=>c.StartsWith("CrucibleUnlock.",StringComparison.Ordinal)&&
  (c.EndsWith(".Fail",StringComparison.Ordinal)||c.EndsWith(".FailInit",StringComparison.Ordinal)||c.EndsWith(".FailViews",StringComparison.Ordinal)||c.Contains(".StopWithout",StringComparison.Ordinal)))
  .OrderBy(c=>c,StringComparer.Ordinal).ToList();
@@ -568,6 +753,15 @@ List<(int Offset,OpCode Op,int Token)> Decode(MethodDefinitionHandle method) {
   i+=size;
  }
  return result;
+}
+string TypeTokenName(int token) {
+ var h=MetadataTokens.EntityHandle(token);
+ return h.Kind switch {
+  HandleKind.TypeDefinition=>provider.GetTypeFromDefinition(plugin,(TypeDefinitionHandle)h,0),
+  HandleKind.TypeReference=>provider.GetTypeFromReference(plugin,(TypeReferenceHandle)h,0),
+  HandleKind.TypeSpecification=>provider.GetTypeFromSpecification(plugin,null,(TypeSpecificationHandle)h,0),
+  _=>throw new Exception("Unexpected token kind for type: "+h.Kind)
+ };
 }
 string FieldName(int token) {
  var h=MetadataTokens.EntityHandle(token);
