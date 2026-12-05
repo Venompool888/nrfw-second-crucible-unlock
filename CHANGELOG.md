@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Excavation Mode 0.1.3 — 2026-12-05 (excavation line)
+
+- T-127 (PR #232): Permanently removed `NRFWThirdPerson` (`src/ThirdPerson`, `tests/ThirdPersonTests`, `tools/ThirdPersonHookAudit`, `docs/tickets/T-044.md`, and `PlayerCameraMode.ThirdPerson` references in `SandboxTools`), removed `"NRFW Third Person Camera"` from `NRFWExcavationMode` (`0.1.3`) overlay gating, and updated `verify-excavation.ps1`, `.github/workflows/ci.yml`, `NRFWMods.sln`, and `docs/EXCAVATION-BRANCH.md` to 19 plugins (3 core + mode + 15 overlays) while keeping free camera (`F8` reserved), `Farming` (`F9`), and `SandboxTools` clean photo (`F11`).
+
 ## NRFW Arsenal 0.1.2 — 2026-12-05 (excavation line)
 
 - T-131 (PR #240): Polished all 11 shield runes in `NRFWArsenal` (`0.1.2`). Unified `BoneId=1006` (`LeftHandShieldSocket`), removed `ActionSegment.DurationTime` truncation, trimmed `shield_charge` dead frames (`220f`), rebuilt `TimeScaleRegions` and `RotateToTargetMultiplier` tracking curves across Greatshield (4), Medium Shield (5), and Light Shield (2) runes, fixed `DamageSchool.Physical (9)` / `CrushHeavy` / `CrushLight`, `HasBlock` / `PowerArmour` / `Invincibility` / `InAir` flags, replaced invalid `WeaponColliderImpact2m` with player-supported `WeaponColliderImpactGuid`, patched `WeaponStaticData.WeaponCollider` across all 35 shields, added `seismicCrushCascadeData` shockwaves + bounded `0.14s` `PlayerCameraShake` / Wwise impact feedback, and upgraded `shield_throw` with smooth boomerang curves (`180°` face-up spin) and multi-target ricochet (`enable_buckler_ricochet`, pass-through guard, dynamic multipliers). Verified with `ArsenalTests`, `ArsenalRuntimeHarnessTests` (`26/26`), `ArsenalHookAudit`, and `ExcavationIcfAudit`.
