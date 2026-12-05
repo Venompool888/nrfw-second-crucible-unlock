@@ -31,6 +31,8 @@ namespace Arsenal
             internal bool HasLegOrigin;
             internal bool PendingDamageIdBump;
             internal bool PassTwoArmed;
+            internal bool WeaponBound;
+            internal bool HasMainhandWeapon;
             internal double OutboundDirX;
             internal double OutboundDirZ;
             internal double LegStartX;
@@ -144,6 +146,7 @@ namespace Arsenal
 
                 if (!__0.IsVerified || __0.Game?.IsOffline != true) return true;
                 state = GetOrCreateSimState(__0, __1.Raw);
+                EnsureMainhandWeaponBound(__0, proj, state);
                 if (!state.HasOutboundDir)
                 {
                     double vx0 = proj->Velocity.X.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
@@ -193,7 +196,7 @@ namespace Arsenal
                 if (!state.Returning && !state.Ricocheting && curTimeRaw >= state.TurnTimeRaw)
                 {
                     TransitionToReturn(state, proj, curTimeRaw, curX, curZ);
-                    ApplyHpAwareStrike(__instance, state.BounceCount + 1, state.UniqueEnemiesHit, 0, 0.0, 0.0, heroMaxHp, CandidateBuffer.Count, true);
+                    ApplyHpAwareStrike(__instance, state.BounceCount + 1, state.UniqueEnemiesHit, 0, 0.0, 0.0, heroMaxHp, CandidateBuffer.Count, true, 3.0, !state.HasMainhandWeapon);
                 }
 
                 if (!TryGetEntityChestPosition(__0, proj->InstigatorRef, out var targetPos))
@@ -220,7 +223,7 @@ namespace Arsenal
                     state.HasLegOrigin = true;
                     state.LegStartX = curX;
                     state.LegStartZ = curZ;
-                    ApplyHpAwareStrike(__instance, 0, 0, 0, 0.0, 0.0, heroMaxHp, 1, false);
+                    ApplyHpAwareStrike(__instance, 0, 0, 0, 0.0, 0.0, heroMaxHp, 1, false, 3.0, !state.HasMainhandWeapon);
                 }
 
                 if (RicochetEnabled && !state.Returning &&
@@ -352,7 +355,7 @@ namespace Arsenal
                     double initDist = System.Math.Sqrt(
                         (initialTarget.X - curX) * (initialTarget.X - curX) +
                         (initialTarget.Z - curZ) * (initialTarget.Z - curZ));
-                    ApplyHpAwareStrike(projData, 0, 0, 0, initialTarget.CurrentHp, initialTarget.MaxHp, heroMaxHp, CandidateBuffer.Count, false, initDist);
+                    ApplyHpAwareStrike(projData, 0, 0, 0, initialTarget.CurrentHp, initialTarget.MaxHp, heroMaxHp, CandidateBuffer.Count, false, initDist, !state.HasMainhandWeapon);
                 }
 
                 if (state.TargetEntityRaw != 0 &&
@@ -414,7 +417,7 @@ namespace Arsenal
                         (replacement.X - curX) * (replacement.X - curX) +
                         (replacement.Z - curZ) * (replacement.Z - curZ));
                     ApplyHpAwareStrike(projData, state.BounceCount, repOrder, repHits,
-                        replacement.CurrentHp, replacement.MaxHp, heroMaxHp, CandidateBuffer.Count, false, repDist);
+                        replacement.CurrentHp, replacement.MaxHp, heroMaxHp, CandidateBuffer.Count, false, repDist, !state.HasMainhandWeapon);
                     double repSpeed = ArsenalBucklerPolicy.ComputeRicochetSpeed(state.BounceCount, repDist);
                     ArsenalBucklerPolicy.ComputeHomingVelocity(
                         curX, curY, curZ, replacement.X, replacement.Y, replacement.Z,
@@ -424,7 +427,7 @@ namespace Arsenal
                 }
 
                 TransitionToReturn(state, proj, curTimeRaw, curX, curZ);
-                ApplyHpAwareStrike(projData, state.BounceCount + 1, state.UniqueEnemiesHit, 0, 0.0, 0.0, heroMaxHp, CandidateBuffer.Count, true);
+                ApplyHpAwareStrike(projData, state.BounceCount + 1, state.UniqueEnemiesHit, 0, 0.0, 0.0, heroMaxHp, CandidateBuffer.Count, true, 3.0, !state.HasMainhandWeapon);
                 return false;
             }
 
@@ -489,7 +492,7 @@ namespace Arsenal
                     (next.X - curX) * (next.X - curX) +
                     (next.Z - curZ) * (next.Z - curZ));
                 ApplyHpAwareStrike(projData, state.BounceCount, nextOrder, nextHits,
-                    next.CurrentHp, next.MaxHp, heroMaxHp, CandidateBuffer.Count, false, hopDist);
+                    next.CurrentHp, next.MaxHp, heroMaxHp, CandidateBuffer.Count, false, hopDist, !state.HasMainhandWeapon);
                 double hopSpeed = ArsenalBucklerPolicy.ComputeRicochetSpeed(state.BounceCount, hopDist);
                 ArsenalBucklerPolicy.ComputeHomingVelocity(
                     curX, curY, curZ, next.X, next.Y, next.Z,
@@ -500,7 +503,7 @@ namespace Arsenal
             }
 
             TransitionToReturn(state, proj, curTimeRaw, curX, curZ);
-            ApplyHpAwareStrike(projData, state.BounceCount + 1, state.UniqueEnemiesHit, 0, 0.0, 0.0, heroMaxHp, CandidateBuffer.Count, true);
+            ApplyHpAwareStrike(projData, state.BounceCount + 1, state.UniqueEnemiesHit, 0, 0.0, 0.0, heroMaxHp, CandidateBuffer.Count, true, 3.0, !state.HasMainhandWeapon);
             return false;
         }
 
@@ -671,6 +674,23 @@ namespace Arsenal
             }
         }
 
+        private static void EnsureMainhandWeaponBound(Frame f, ProjectileComponent* proj, BoomerangSimState state)
+        {
+            if (state.WeaponBound) return;
+            proj->DamageFlags &= ~DamageFlags.IgnoreEntityBaseDamage;
+            var mainhand = EquipmentAPI.GetEquippedMainhand(f, proj->InstigatorRef);
+            if (mainhand.IsValid)
+            {
+                proj->FiringWeaponData = mainhand;
+                state.HasMainhandWeapon = true;
+            }
+            else
+            {
+                state.HasMainhandWeapon = false;
+            }
+            state.WeaponBound = true;
+        }
+
         private static void ApplyHpAwareStrike(
             ProjectileData projData,
             int bounceIndex,
@@ -681,7 +701,8 @@ namespace Arsenal
             double heroMaxHp,
             int packSize,
             bool isReturnLeg,
-            double hitDistanceMeters = 3.0)
+            double hitDistanceMeters = 3.0,
+            bool useUnarmedFallback = false)
         {
             var strikes = projData?.StrikeDamageData;
             if (strikes == null || strikes.Length == 0) return;
@@ -692,6 +713,9 @@ namespace Arsenal
                 hitDistanceMeters, out double dmgMod, out double poise);
 
             var d0 = strikes[0];
+            d0.BaseDamage = useUnarmedFallback
+                ? FP.FromRaw((long)System.Math.Round(ArsenalBucklerCatalog.RicochetUnarmedFallbackBaseDamage * ArsenalBucklerCatalog.RawFpOne))
+                : FP._0;
             d0.DamageCompoundingPercentageModifier = FP.FromRaw((long)System.Math.Round(dmgMod * ArsenalBucklerCatalog.RawFpOne));
             d0.BasePoiseOffset = FP.FromRaw((long)System.Math.Round(poise * ArsenalBucklerCatalog.RawFpOne));
             strikes[0] = d0;
@@ -770,6 +794,8 @@ namespace Arsenal
             state.ClearanceEntityRaw = 0;
             state.PendingDamageIdBump = false;
             state.PassTwoArmed = false;
+            state.WeaponBound = false;
+            state.HasMainhandWeapon = false;
             state.EnteredTargetProximity = false;
             state.HasLegOrigin = false;
             state.LegStartTimeRaw = 0;

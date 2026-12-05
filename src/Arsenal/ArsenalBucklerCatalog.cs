@@ -99,6 +99,7 @@ namespace Arsenal
         internal const double RicochetMinLegSeconds = 0.05;
         internal const double RicochetMaxLegSeconds = 0.70;
         internal const double RicochetBaseDamageScale = 0.55;
+        internal const double RicochetUnarmedFallbackBaseDamage = 25.0;
         internal const double RicochetBasePoiseOffset = 12.0;
 
         // NPC center-mass aim height (0.78m avoids overshooting short/crouching/staggered enemies).

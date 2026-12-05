@@ -127,6 +127,7 @@ public static class Program
         Run("captain america two-enemy pinball ricochet and return", CaptainAmericaTwoEnemyPinball);
         Run("captain america three-enemy spread + friendly npc ignored", CaptainAmericaThreeEnemySpreadAndAllyFilter);
         Run("captain america single-enemy hits once then arcs back cleanly", CaptainAmericaSingleEnemyReturn);
+        Run("buckler throw rebinds FiringWeaponData to mainhand weapon and falls back cleanly when unarmed", BucklerMainhandWeaponBindingAndUnarmedFallback);
         Run("text hook exceptions and context recovery", M.TestPresentation);
         Run("owner teardown and active flight cleanup twice", M.TestUnload);
         Console.WriteLine($"ArsenalRuntimeHarnessTests: {passed}/{passed+failed} scenarios passed, {failed} failed");
@@ -353,6 +354,48 @@ public static class Program
         }
         Check(p.DamageId == 1 && caught,
             $"single enemy triggers return DamageId=1 (actual={p.DamageId}) without chasing same target twice");
+    }
+    private static unsafe void BucklerMainhandWeaponBindingAndUnarmedFallback()
+    {
+        var armed = new World(); armed.Init();
+        armed.F.MainhandByHero[99] = new() { Raw = 777 };
+        ProjectileComponent pArmed = new()
+        {
+            DamageFlags = DamageFlags.None | DamageFlags.IgnoreEntityBaseDamage,
+            State = ProjectileState.Released,
+            FiringWeaponData = new() { Raw = 555 },
+            InstigatorRef = new() { Raw = 99 },
+            Velocity = new() { Z = new() { RawValue = 18L * 65536L } },
+        };
+        TransformComponent ownerTf = default;
+        TransformComponent projTf = new() { RawPosition = new() { Y = new() { RawValue = 65536L }, Z = new() { RawValue = 65536L } } };
+        armed.F.Live.Add(1); armed.F.Live.Add(99);
+        armed.F.Projectile = &pArmed; armed.F.Transform = &projTf; armed.F.OwnerTransform = &ownerTf;
+        pArmed.StateTime.RawValue = 1092;
+        Check(B.Update(armed.Clone, armed.F, 1) &&
+              pArmed.FiringWeaponData.Raw == 777 &&
+              (pArmed.DamageFlags & DamageFlags.IgnoreEntityBaseDamage) == 0 &&
+              armed.Clone.StrikeDamageData[0].BaseDamage.RawValue == 0,
+            "armed buckler throw rebinds FiringWeaponData to mainhand, clears IgnoreEntityBaseDamage, and keeps BaseDamage=0");
+
+        var unarmed = new World(); unarmed.Init();
+        ProjectileComponent pUnarmed = new()
+        {
+            DamageFlags = DamageFlags.None | DamageFlags.IgnoreEntityBaseDamage,
+            State = ProjectileState.Released,
+            FiringWeaponData = new() { Raw = 555 },
+            InstigatorRef = new() { Raw = 99 },
+            Velocity = new() { Z = new() { RawValue = 18L * 65536L } },
+        };
+        unarmed.F.Live.Add(1); unarmed.F.Live.Add(99);
+        unarmed.F.Projectile = &pUnarmed; unarmed.F.Transform = &projTf; unarmed.F.OwnerTransform = &ownerTf;
+        pUnarmed.StateTime.RawValue = 1092;
+        long expectedFallback = (long)System.Math.Round(RicochetUnarmedFallbackBaseDamage * RawFpOne);
+        Check(B.Update(unarmed.Clone, unarmed.F, 1) &&
+              pUnarmed.FiringWeaponData.Raw == 555 &&
+              (pUnarmed.DamageFlags & DamageFlags.IgnoreEntityBaseDamage) == 0 &&
+              unarmed.Clone.StrikeDamageData[0].BaseDamage.RawValue == expectedFallback,
+            "unarmed buckler throw preserves FiringWeaponData and applies fallback BaseDamage");
     }
     private static unsafe void RetiredStop()
     {
