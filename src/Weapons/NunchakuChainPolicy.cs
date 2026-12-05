@@ -89,6 +89,24 @@ namespace NRFWWeapons
         }
     }
 
+    internal readonly struct ChainColor32
+    {
+        internal static readonly ChainColor32 White = new(255, 255, 255, 255);
+
+        internal readonly byte R;
+        internal readonly byte G;
+        internal readonly byte B;
+        internal readonly byte A;
+
+        internal ChainColor32(byte r, byte g, byte b, byte a)
+        {
+            R = r;
+            G = g;
+            B = b;
+            A = a;
+        }
+    }
+
     internal readonly struct ChainQuat
     {
         internal readonly float X;
@@ -234,6 +252,7 @@ namespace NRFWWeapons
         internal ChainVec3[] Normals { get; init; } = Array.Empty<ChainVec3>();
         internal ChainVec4[] Tangents { get; init; } = Array.Empty<ChainVec4>();
         internal ChainVec2[] UVs { get; init; } = Array.Empty<ChainVec2>();
+        internal ChainColor32[] Colors { get; init; } = Array.Empty<ChainColor32>();
         internal int[] Triangles { get; init; } = Array.Empty<int>();
         internal float PivotOffsetY { get; init; }
         internal float RestCenterY { get; init; }
@@ -273,7 +292,8 @@ namespace NRFWWeapons
             ChainVec3[] normals,
             ChainVec4[] tangents,
             ChainVec2[] uvs,
-            int[] triangles)
+            int[] triangles,
+            ChainColor32[] colors = null)
         {
             if (vertices == null || vertices.Length == 0 || triangles == null || triangles.Length < 3)
                 return Fail("empty mesh");
@@ -377,6 +397,7 @@ namespace NRFWWeapons
             bool hasNormals = normals != null && normals.Length == vCount;
             bool hasTangents = tangents != null && tangents.Length == vCount;
             bool hasUvs = uvs != null && uvs.Length == vCount;
+            bool hasColors = colors != null && colors.Length == vCount;
 
             NunchakuPartMeshData BuildPart(IReadOnlyList<ComponentBucket> parts, float pivotOffsetY, float restCenterY)
             {
@@ -385,6 +406,7 @@ namespace NRFWWeapons
                 var outNormals = hasNormals ? new List<ChainVec3>() : null;
                 var outTangents = hasTangents ? new List<ChainVec4>() : null;
                 var outUvs = hasUvs ? new List<ChainVec2>() : null;
+                var outColors = new List<ChainColor32>();
                 var outTris = new List<int>();
 
                 foreach (var bucket in parts)
@@ -400,6 +422,7 @@ namespace NRFWWeapons
                             if (outNormals != null) outNormals.Add(normals[idx]);
                             if (outTangents != null) outTangents.Add(tangents[idx]);
                             if (outUvs != null) outUvs.Add(uvs[idx]);
+                            outColors.Add(hasColors ? colors[idx] : ChainColor32.White);
                         }
                         outTris.Add(mapped);
                     }
@@ -411,6 +434,7 @@ namespace NRFWWeapons
                     Normals = outNormals?.ToArray() ?? Array.Empty<ChainVec3>(),
                     Tangents = outTangents?.ToArray() ?? Array.Empty<ChainVec4>(),
                     UVs = outUvs?.ToArray() ?? Array.Empty<ChainVec2>(),
+                    Colors = outColors.ToArray(),
                     Triangles = outTris.ToArray(),
                     PivotOffsetY = pivotOffsetY,
                     RestCenterY = restCenterY,
