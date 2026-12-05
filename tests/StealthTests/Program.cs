@@ -44,14 +44,61 @@ internal static class Program
             Assert(!StealthPolicy.ShouldAwardSpectre(true, true, true, 1), "already owned rejected");
         });
 
-        Run("empty timeline guard only blocks InvisibilityActionView when both timelines are null", () =>
+        Run("empty timeline guard only blocks non-QBridge InvisibilityActionView when both timelines are null", () =>
         {
-            Assert(StealthPolicy.ShouldGuardEmptyTimeline(true, false, false), "empty InvisibilityActionView guarded");
+            Assert(StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, false, false), "empty non-QBridge InvisibilityActionView guarded");
             // Counterexamples:
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(false, false, false), "other TimelineActionView untouched");
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, true, false), "non-null Timeline runs normally");
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, false, true), "non-null EffectiveTimeline runs normally");
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, true, true), "both timelines present runs normally");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: true, false, false), "QBridge InvisibilityActionView must NOT be blocked so specialBuff plays");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(false, useAsQAction: false, false, false), "other TimelineActionView untouched");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, true, false), "non-null Timeline runs normally");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, false, true), "non-null EffectiveTimeline runs normally");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: true, true, true), "both timelines present runs normally");
+        });
+
+        Run("spectre cast delay, Wwise events, cast whoosh timing and smooth fade-in curve", () =>
+        {
+            // ActivationDelay must exceed 50-frame Startup (54613 raw) so full raise + body sweep finishes before invisibility activates.
+            Assert(StealthPolicy.SpectreCastActivationDelayRaw > 54613L, "cast delay covers Startup raise");
+            Assert(StealthPolicy.SpectreCastActivationDelayRaw > 32768L, "cast delay extended beyond vanilla 0.5s");
+            Assert(StealthPolicy.SpectreCastActivationDelayRaw <= 76458L, "cast delay fits within specialBuff 1.167s window");
+
+            // Wwise Combat bank event IDs must be non-zero and distinct.
+            var eventIds = new[]
+            {
+                StealthPolicy.WwiseEventMagicHealStart,
+                StealthPolicy.WwiseEventArmSweepWhoosh,
+                StealthPolicy.WwiseEventMagicBlink,
+            };
+            Assert(eventIds.All(id => id != 0u), "all Wwise event IDs non-zero");
+            Equal(3, eventIds.Distinct().Count());
+
+            // Whoosh timing + counterexamples
+            Assert(StealthPolicy.ShouldPlayCastWhoosh(true, false, false, false, StealthPolicy.SpectreWhooshDelaySeconds), "whoosh fires at 0.683s");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, false, false, false, 0.682f), "before 0.683s does not fire");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(false, false, false, false, 1.0f), "inactive cast does not fire");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, true, false, false, 1.0f), "cancelled cast never fires late whoosh");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, false, true, false, 1.0f), "already-played whoosh never fires twice");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, false, false, true, 1.0f), "already-invisible never fires cast whoosh");
+
+            // Smooth fade-in duration clamping
+            Equal(StealthPolicy.DefaultSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(float.NaN));
+            Equal(StealthPolicy.MinSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(0.01f));
+            Equal(StealthPolicy.MinSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(float.NegativeInfinity));
+            Equal(StealthPolicy.MaxSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(5.0f));
+            Equal(StealthPolicy.MaxSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(float.PositiveInfinity));
+            Equal(0.38f, StealthPolicy.ClampFadeInDuration(0.38f));
+
+            // Smooth ease-out alpha sweep from 1.0 -> 0.3 (never snaps in 1 frame)
+            Equal(1.0f, StealthPolicy.EvaluateFadeInAlpha(0.0f, 0.38f, 1.0f, 0.3f));
+            Equal(1.0f, StealthPolicy.EvaluateFadeInAlpha(-0.05f, 0.38f, 1.0f, 0.3f));
+            float a1 = StealthPolicy.EvaluateFadeInAlpha(0.05f, 0.38f, 1.0f, 0.3f);
+            float a2 = StealthPolicy.EvaluateFadeInAlpha(0.10f, 0.38f, 1.0f, 0.3f);
+            float a3 = StealthPolicy.EvaluateFadeInAlpha(0.20f, 0.38f, 1.0f, 0.3f);
+            float a4 = StealthPolicy.EvaluateFadeInAlpha(0.30f, 0.38f, 1.0f, 0.3f);
+            Assert(a1 < 1.0f && a1 > a2 && a2 > a3 && a3 > a4 && a4 > 0.3f, "strictly monotonic smooth fade-in curve");
+            Equal(0.3f, StealthPolicy.EvaluateFadeInAlpha(0.38f, 0.38f, 1.0f, 0.3f));
+            Equal(0.3f, StealthPolicy.EvaluateFadeInAlpha(1.0f, 0.38f, 1.0f, 0.3f));
+            Assert(StealthPolicy.EvaluateFadeInAlpha(0.05f, 0.0f, 1.0f, 0.3f) > 0.3f, "zero duration clamps to MinSmoothFadeInDuration instead of instant snap");
         });
 
         // ---- Module B: Sidling / AutoSneaking debug flags + GroupAlertRadius --------------------
@@ -444,7 +491,7 @@ internal static class Program
 
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.1", StealthPolicy.Version);
+            Equal("0.1.1-t134.1", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
             Equal(22, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();
