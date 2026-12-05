@@ -7,6 +7,7 @@ namespace Arsenal
     internal sealed record ArsenalConfig(
         bool EnableShieldRunes = true,
         bool ShieldRunesAnyShield = false,
+        bool EnableBucklerRicochet = true,
         bool EnableShieldRuneRebalance = true,
         bool EnableShieldShockwave = true,
         bool EnableShieldViewFeedback = true,

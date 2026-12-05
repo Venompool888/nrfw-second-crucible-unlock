@@ -31,6 +31,7 @@ internal static class Program
         TestDropLevelClamping();
         TestAll11ShieldRunePolishSpecs();
         TestSmoothBoomerangTrajectory();
+        TestCaptainAmericaRicochetPolicy();
         TestShieldFeedbackTracker();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
@@ -38,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.1-t131.1", "plugin version matches 0.1.1-t131.1");
+        Check(ArsenalCatalog.Version == "0.1.1-t131.2", "plugin version matches 0.1.1-t131.2");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
@@ -359,7 +360,7 @@ internal static class Program
         {
             ["shield_throw"] = (1509863855119400446L, 3125558718138188711L, 86, true, 0, Array.Empty<long>()),
             ["shield_shieldSmash"] = (2391823368467527496L, 3170606150051423253L, 148, false, 1, new[] { 382900681479956968L }),
-            ["shield_shieldThrow"] = (1926435650713038136L, 770339442684570008L, 344, false, 3, new[] { 382900681479956968L, 2839166351341991137L, 2839166351341991137L }),
+            ["shield_shieldThrow"] = (1926435650713038136L, 770339442684570008L, 344, false, 4, new[] { 382900681479956968L, 382900681479956968L, 382900681479956968L, 382900681479956968L }),
         };
 
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -475,6 +476,8 @@ internal static class Program
             for (int i = 0; i < s.Colliders.Length; ++i)
             {
                 var c = s.Colliders[i];
+                Check(c.ColliderGuid == ArsenalCatalog.WeaponColliderImpactGuid,
+                    $"polish {s.Key} collider[{i}] uses player-shield WeaponColliderImpactGuid (not enemy-only Impact2m)");
                 Check(c.SubDamageId == i && c.StartFrame >= s.ActiveStartFrame && c.EndFrame <= s.RecoveryStartFrame &&
                       c.StartFrame < c.EndFrame && c.StartFrame >= prevEnd,
                     $"polish {s.Key} collider[{i}] [{c.StartFrame},{c.EndFrame}] SubDamageId={c.SubDamageId} ordered");
@@ -533,10 +536,13 @@ internal static class Program
         Check(threeHit.Colliders.Length == 3 && threeHit.TimeScales.Length >= 3 && threeHit.SteeringWindows.Length == 3 &&
               threeHit.Shockwave != null && threeHit.ViewCues.Length == 3,
             "shield_specialMultiHitThreeHit has 3-hit steering, hold compression, finisher shockwave & 3 view cues");
+        var medThrow = ArsenalShieldPolishCatalog.ByActionGuid[1926435650713038136L];
+        Check(medThrow.Colliders.Length == 4 && medThrow.ViewCues.Length == 4,
+            "shield_shieldThrow covers close swipe + outbound flight + return flight + catch whirl (4 colliders & 4 view cues)");
 
         var cfgDefaults = new ArsenalConfig();
-        Check(cfgDefaults.EnableShieldRuneRebalance && cfgDefaults.EnableShieldShockwave && cfgDefaults.EnableShieldViewFeedback,
-            "T-131 config toggles default true");
+        Check(cfgDefaults.EnableBucklerRicochet && cfgDefaults.EnableShieldRuneRebalance && cfgDefaults.EnableShieldShockwave && cfgDefaults.EnableShieldViewFeedback,
+            "T-131 config toggles (including enable_buckler_ricochet) default true");
     }
 
     private static void TestSmoothBoomerangTrajectory()
@@ -565,6 +571,59 @@ internal static class Program
         ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.95, true, 0.42, 0.4, 1, 0.8, 0, 1, 0, 0, 1, 1.35,
             out _, out _, out _, out bool catchNear);
         Check(catchNear, "boomerang catches cleanly inside 1.35m catch radius");
+    }
+
+    private static void TestCaptainAmericaRicochetPolicy()
+    {
+        var candidates = new List<RicochetCandidate>
+        {
+            new(201, 0, 1, 5),   // directly ahead
+            new(202, 4, 1, 5),   // right of A
+            new(203, 4, 1, 9),   // deeper right
+            new(204, 0, 1, -6),  // behind hero (should NOT be selected for initial forward snap)
+            new(205, 0, 1, 25),  // beyond 16m maxOwnerRadius
+        };
+
+        bool gotFwd = ArsenalBucklerPolicy.SelectInitialForwardTarget(
+            0, 1, 0.5, 0, 1, 0, 0, candidates,
+            ArsenalBucklerCatalog.RicochetOutboundAssistRadius,
+            ArsenalBucklerCatalog.RicochetMaxOwnerRadius,
+            ArsenalBucklerCatalog.RicochetOutboundAssistMinDot, out var first);
+        Check(gotFwd && first.EntityRaw == 201, "initial forward cone selects enemy ahead (201), ignores behind/distant");
+
+        // Multi-enemy spread: visits unhit enemies 202 and 203 before ever repeating 201
+        var hitSet = new HashSet<ulong> { 201 };
+        bool gotSecond = ArsenalBucklerPolicy.SelectNextRicochetTarget(
+            0, 1, 5, 0, 0, 201, hitSet, candidates,
+            ArsenalBucklerCatalog.RicochetSearchRadius,
+            ArsenalBucklerCatalog.RicochetMaxOwnerRadius, out var second);
+        Check(gotSecond && second.EntityRaw == 202, "first ricochet picks nearest fresh enemy (202)");
+
+        hitSet.Add(202);
+        bool gotThird = ArsenalBucklerPolicy.SelectNextRicochetTarget(
+            4, 1, 5, 0, 0, 202, hitSet, candidates,
+            ArsenalBucklerCatalog.RicochetSearchRadius,
+            ArsenalBucklerCatalog.RicochetMaxOwnerRadius, out var third);
+        Check(gotThird && third.EntityRaw == 203, "second ricochet picks remaining fresh enemy (203), never out-of-range 205");
+
+        // Two-enemy ping-pong once all nearby targets have been tagged once
+        var twoOnly = new List<RicochetCandidate> { new(201, 0, 1, 5), new(202, 4, 1, 5) };
+        var bothHit = new HashSet<ulong> { 201, 202 };
+        bool pingPong = ArsenalBucklerPolicy.SelectNextRicochetTarget(
+            4, 1, 5, 0, 0, 202, bothHit, twoOnly, 10.0, 16.0, out var backToA);
+        Check(pingPong && backToA.EntityRaw == 201, "two enemies already tagged -> ping-pongs back from B to A");
+
+        // Single-enemy -> no secondary bounce target, returns false so boomerang comes back
+        var singleOnly = new List<RicochetCandidate> { new(201, 0, 1, 5) };
+        bool noneLeft = ArsenalBucklerPolicy.SelectNextRicochetTarget(
+            0, 1, 5, 0, 0, 201, singleOnly.Select(c => c.EntityRaw).ToHashSet(), singleOnly, 10.0, 16.0, out _);
+        Check(!noneLeft, "single enemy -> no secondary ricochet target (returns cleanly to hand)");
+
+        // Pass-through detection requires minLegSec first and triggers at core or closest-approach cross
+        bool early = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 4.9, 0, 0, 23.5, 0, 1, 5, 0.01, true, 0.80, 1.25, 0.04, out _);
+        bool core = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 4.6, 0, 0, 23.5, 0, 1, 5, 0.05, true, 0.80, 1.25, 0.04, out _);
+        bool passed = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 5.9, 0, 0, 23.5, 0, 1, 5, 0.06, true, 0.80, 1.25, 0.04, out _);
+        Check(!early && core && passed, "pass-through respects minLegSec and detects both core overlap & fly-by");
     }
 
     private static void TestShieldFeedbackTracker()

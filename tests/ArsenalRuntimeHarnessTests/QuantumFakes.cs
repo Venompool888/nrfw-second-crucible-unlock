@@ -96,8 +96,13 @@ namespace Il2CppQuantum
     }
     internal struct ProjectileComponent { public int DamageId; public ProjectileState State; public FP StateTime; public EntityRef InstigatorRef; public FPVector3 Velocity; }
     internal struct TransformComponent { public FPVector3 RawPosition; }
-    internal static class ComponentTypeId { public static int GetComponentIndex(string name) => name == "TransformComponent" ? 2 : 1; }
+    internal static class ComponentTypeId { public static int GetComponentIndex(string name) => name == "TransformComponent" ? 2 : name == "NpcComponent" ? 3 : 1; }
     internal static class EntityRefExtensions { public static bool ExistsAndNotPendingDestruction(EntityRef e, Frame f) => f.Live.Contains(e.Raw); }
+    internal static class AiUtils
+    {
+        public static bool ExistsAlive(Frame f, EntityRef e) => f.Live.Contains(e.Raw);
+        public static bool AreEnemies(Frame f, EntityRef a, EntityRef b) => f.Hostiles.Contains(b.Raw);
+    }
     internal class Game { public bool Offline = true, Fail; public bool IsOffline => Fail ? throw new Exception("offline getter") : Offline; }
     internal unsafe partial class Frame
     {
@@ -109,10 +114,23 @@ namespace Il2CppQuantum
         public Game Game = new();
         public void AddAsset(AssetObject a, AssetGuid id) { a.Guid = id; DynamicAssetDB.ById.Add(id.Value, a); }
         public HashSet<ulong> Live = new();
+        public HashSet<ulong> Npcs = new();
+        public HashSet<ulong> Hostiles = new();
+        public Dictionary<ulong, IntPtr> EntityTransforms = new();
+        public void GetAllEntityRefs(Il2CppSystem.Collections.Generic.List<EntityRef> output)
+        {
+            output.Clear();
+            foreach (var r in Live) output.Add(new EntityRef { Raw = r });
+        }
         // Only point at test-owned stack locals during a simulation test.
         public ProjectileComponent* Projectile; public TransformComponent* Transform; public TransformComponent* OwnerTransform;
-        public bool Has(EntityRef e, int idx) => Live.Contains(e.Raw);
-        public void* GetPointer(EntityRef e, int idx) => idx == 1 ? (void*)Projectile : (e.Raw == 99 && OwnerTransform != null ? (void*)OwnerTransform : Transform);
+        public bool Has(EntityRef e, int idx) => Live.Contains(e.Raw) && (idx != 3 || Npcs.Contains(e.Raw));
+        public void* GetPointer(EntityRef e, int idx)
+        {
+            if (idx == 1) return (void*)Projectile;
+            if (EntityTransforms.TryGetValue(e.Raw, out var ptr)) return (void*)ptr;
+            return e.Raw == 99 && OwnerTransform != null ? (void*)OwnerTransform : Transform;
+        }
     }
     internal class ActionData : AssetObject { public TimelineActionData TimelineData = new(); }
     internal class TimelineActionData { public Il2CppSystem.Collections.Generic.List<ActionProjectileEvent> ProjectileEvents = new(); }

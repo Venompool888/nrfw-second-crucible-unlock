@@ -414,6 +414,12 @@ RequireCall("Il2Cpp.WwiseWeaponCompanion", "PlayBlockerImpactSound", "Void", fal
 RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "set_Strength", "Void", false, "System.Single");
 RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "SetCurrentShakeTime", "Void", false, "System.Single");
 RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "OnStartPlayback", "Void", false);
+RequireCall(Q + "ActionData", "set_UseProceduralInterrupts", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionData", "set_UseProceduralRTTMForPlayer", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionData", "set_UseProceduralAttackSections", "Void", false, "System.Boolean");
+RequireCall(Q + "Core.FrameBase", "GetAllEntityRefs", "Void", false, Collections + "List`1<" + Entity + ">");
+RequireCall(Q + "AiUtils", "ExistsAlive", "System.Boolean", true, Frame, Entity);
+RequireCall(Q + "AiUtils", "AreEnemies", "System.Boolean", true, Frame, Entity, Entity);
 
 // 5. Audit compiled plugin PE metadata (read-only)
 Check(File.Exists(pluginDll), "built plugin DLL exists: " + Path.GetFileName(pluginDll));

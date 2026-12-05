@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Arsenal
 {
     internal enum BucklerRegistrationAction
@@ -8,6 +10,22 @@ namespace Arsenal
         Add,
         // Clone already registered for this storage (re-run of OnInit): only read it back.
         Reuse,
+    }
+
+    internal readonly struct RicochetCandidate
+    {
+        internal readonly ulong EntityRaw;
+        internal readonly double X;
+        internal readonly double Y;
+        internal readonly double Z;
+
+        internal RicochetCandidate(ulong entityRaw, double x, double y, double z)
+        {
+            EntityRaw = entityRaw;
+            X = x;
+            Y = y;
+            Z = z;
+        }
     }
 
     /// <summary>
@@ -127,13 +145,208 @@ namespace Arsenal
                 return;
             }
 
-            // Phase 3: Accelerating homing return (12.0 -> 22.0 m/s).
+            // Phase 3: Accelerating homing return (12.0 -> 24.0 m/s).
             double ramp = System.Math.Clamp((stateTimeSec - turnEnd) / 0.35, 0.0, 1.0);
             double finalSpeed = ArsenalBucklerCatalog.BoomerangReturnStartSpeed +
                 (ArsenalBucklerCatalog.BoomerangReturnSpeed - ArsenalBucklerCatalog.BoomerangReturnStartSpeed) * ramp;
             vx = toTargetX * finalSpeed;
             vy = toTargetY * finalSpeed;
             vz = toTargetZ * finalSpeed;
+        }
+
+        internal static bool SelectInitialForwardTarget(
+            double curX, double curY, double curZ,
+            double dirX, double dirZ,
+            double ownerX, double ownerZ,
+            IReadOnlyList<RicochetCandidate> candidates,
+            double searchRadius,
+            double maxOwnerRadius,
+            double minDot,
+            out RicochetCandidate target)
+        {
+            target = default;
+            if (candidates == null || candidates.Count == 0) return false;
+            double dirLen = System.Math.Sqrt(dirX * dirX + dirZ * dirZ);
+            if (dirLen < 1e-4) return false;
+            double ndx = dirX / dirLen;
+            double ndz = dirZ / dirLen;
+
+            double maxSearchSq = searchRadius * searchRadius;
+            double maxOwnerSq = maxOwnerRadius * maxOwnerRadius;
+            double bestDistSq = double.MaxValue;
+            bool found = false;
+
+            for (int i = 0; i < candidates.Count; ++i)
+            {
+                var c = candidates[i];
+                if (c.EntityRaw == 0) continue;
+
+                double ox = c.X - ownerX;
+                double oz = c.Z - ownerZ;
+                if (ox * ox + oz * oz > maxOwnerSq) continue;
+
+                double dx = c.X - curX;
+                double dy = c.Y - curY;
+                double dz = c.Z - curZ;
+                double distSq = dx * dx + dy * dy + dz * dz;
+                if (distSq > maxSearchSq || distSq > bestDistSq) continue;
+
+                double hSq = dx * dx + dz * dz;
+                if (hSq > 1e-6)
+                {
+                    double dot = (dx * ndx + dz * ndz) / System.Math.Sqrt(hSq);
+                    if (dot < minDot) continue;
+                }
+
+                bestDistSq = distSq;
+                target = c;
+                found = true;
+            }
+            return found;
+        }
+
+        internal static bool FindImmediateContactCandidate(
+            double curX, double curY, double curZ,
+            IReadOnlyList<RicochetCandidate> candidates,
+            double contactRadius,
+            ulong excludeEntityRaw,
+            out RicochetCandidate hit)
+        {
+            hit = default;
+            if (candidates == null || candidates.Count == 0) return false;
+            double maxSq = contactRadius * contactRadius;
+            double bestSq = double.MaxValue;
+            bool found = false;
+
+            for (int i = 0; i < candidates.Count; ++i)
+            {
+                var c = candidates[i];
+                if (c.EntityRaw == 0 || c.EntityRaw == excludeEntityRaw) continue;
+                double dx = c.X - curX;
+                double dy = c.Y - curY;
+                double dz = c.Z - curZ;
+                double dSq = dx * dx + dy * dy + dz * dz;
+                if (dSq <= maxSq && dSq < bestSq)
+                {
+                    bestSq = dSq;
+                    hit = c;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        internal static bool SelectNextRicochetTarget(
+            double curX, double curY, double curZ,
+            double ownerX, double ownerZ,
+            ulong lastHitEntityRaw,
+            ISet<ulong> hitEntities,
+            IReadOnlyList<RicochetCandidate> candidates,
+            double searchRadius,
+            double maxOwnerRadius,
+            out RicochetCandidate next)
+        {
+            next = default;
+            if (candidates == null || candidates.Count == 0) return false;
+
+            double maxSearchSq = searchRadius * searchRadius;
+            double maxOwnerSq = maxOwnerRadius * maxOwnerRadius;
+
+            bool foundFresh = false;
+            double bestFreshSq = double.MaxValue;
+            RicochetCandidate bestFresh = default;
+
+            bool foundRepeat = false;
+            double bestRepeatSq = double.MaxValue;
+            RicochetCandidate bestRepeat = default;
+
+            for (int i = 0; i < candidates.Count; ++i)
+            {
+                var c = candidates[i];
+                if (c.EntityRaw == 0 || c.EntityRaw == lastHitEntityRaw) continue;
+
+                double ox = c.X - ownerX;
+                double oz = c.Z - ownerZ;
+                if (ox * ox + oz * oz > maxOwnerSq) continue;
+
+                double dx = c.X - curX;
+                double dy = c.Y - curY;
+                double dz = c.Z - curZ;
+                double distSq = dx * dx + dy * dy + dz * dz;
+                if (distSq > maxSearchSq) continue;
+
+                bool alreadyHit = hitEntities != null && hitEntities.Contains(c.EntityRaw);
+                if (!alreadyHit)
+                {
+                    if (distSq < bestFreshSq)
+                    {
+                        bestFreshSq = distSq;
+                        bestFresh = c;
+                        foundFresh = true;
+                    }
+                }
+                else if (distSq < bestRepeatSq)
+                {
+                    bestRepeatSq = distSq;
+                    bestRepeat = c;
+                    foundRepeat = true;
+                }
+            }
+
+            if (foundFresh)
+            {
+                next = bestFresh;
+                return true;
+            }
+            if (foundRepeat)
+            {
+                next = bestRepeat;
+                return true;
+            }
+            return false;
+        }
+
+        internal static bool HasPassedThroughTarget(
+            double curX, double curY, double curZ,
+            double vx, double vy, double vz,
+            double tgtX, double tgtY, double tgtZ,
+            double elapsedLegSec,
+            bool enteredProximity,
+            double coreRadius,
+            double passRadius,
+            double minLegSec,
+            out bool nowInProximity)
+        {
+            double dx = tgtX - curX;
+            double dy = tgtY - curY;
+            double dz = tgtZ - curZ;
+            double distSq = dx * dx + dy * dy + dz * dz;
+
+            nowInProximity = enteredProximity || distSq <= passRadius * passRadius;
+            if (elapsedLegSec < minLegSec) return false;
+            if (distSq <= coreRadius * coreRadius) return true;
+            return enteredProximity && (vx * dx + vy * dy + vz * dz) <= 0.0;
+        }
+
+        internal static void ComputeHomingVelocity(
+            double curX, double curY, double curZ,
+            double tgtX, double tgtY, double tgtZ,
+            double speed,
+            out double vx, out double vy, out double vz)
+        {
+            double dx = tgtX - curX;
+            double dy = tgtY - curY;
+            double dz = tgtZ - curZ;
+            double dist = System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist <= 1e-5)
+            {
+                vx = vy = vz = 0.0;
+                return;
+            }
+            double scale = speed / dist;
+            vx = dx * scale;
+            vy = dy * scale;
+            vz = dz * scale;
         }
     }
 }

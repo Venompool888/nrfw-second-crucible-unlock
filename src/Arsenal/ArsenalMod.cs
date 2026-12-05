@@ -55,6 +55,9 @@ namespace Arsenal
                 description: "Enable 11 shield-exclusive runes on matching shields (blocks bows) and stock them at Eleanor.").Value;
             ArsenalBucklerRepair.BoomerangEnabled = category.CreateEntry("enable_buckler_boomerang", true,
                 description: "Light-shield throw launches the spinning boomerang projectile (T-087). False: the throw plays as animation only.").Value;
+            bool enableBucklerRicochet = category.CreateEntry("enable_buckler_ricochet", true,
+                description: "Enable Captain America multi-enemy ricochet chain on light-shield throw (T-131).").Value;
+            ArsenalBucklerRepair.RicochetEnabled = enableBucklerRicochet;
             bool shieldRunesAnyShield = category.CreateEntry("shield_runes_any_shield", false,
                 description: "False: match Light/Medium/Great shield tier strictly. True: allow any shield rune on any shield.").Value;
             bool enableShieldRuneRebalance = category.CreateEntry("enable_shield_rune_rebalance", true,
@@ -85,6 +88,7 @@ namespace Arsenal
             _config = new ArsenalConfig(
                 EnableShieldRunes: enableShieldRunes,
                 ShieldRunesAnyShield: shieldRunesAnyShield,
+                EnableBucklerRicochet: enableBucklerRicochet,
                 EnableShieldRuneRebalance: enableShieldRuneRebalance,
                 EnableShieldShockwave: enableShieldShockwave,
                 EnableShieldViewFeedback: enableShieldViewFeedback,

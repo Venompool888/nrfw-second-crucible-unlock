@@ -108,12 +108,18 @@ namespace Arsenal
             if (spec.IsBoomerangProjectile)
                 td.ProjectileEvents?.Clear();
 
+            action.UseProceduralInterrupts = false;
+            action.UseProceduralRTTMForPlayer = false;
+            action.UseProceduralAttackSections = false;
+
             ApplyDamageAndMechanics(action, spec, config);
 
+            string cidTag = spec.Colliders != null && spec.Colliders.Length > 0 ? " cid=impact" : " cid=proj";
             ArsenalMod.WriteLog("polished shield action=" + spec.Key +
                                 " frames=" + spec.TotalFrames +
                                 " segs=" + segments[0].FrameCount + "+" + segments[1].FrameCount + "+" + segments[2].FrameCount +
                                 " bone=" + spec.BoneId +
+                                cidTag +
                                 " cols=" + colliderCount +
                                 " ts=" + tsCount +
                                 " curves=" + curveCount +

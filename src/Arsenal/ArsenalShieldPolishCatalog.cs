@@ -159,7 +159,7 @@ namespace Arsenal
                 Colliders: new[]
                 {
                     new ShieldColliderSpec(29, 36, 0, WeaponColliderImpactGuid, true, 0.35, 1.5, 2.0, false, AttackDirectionThrust),
-                    new ShieldColliderSpec(91, 104, 1, WeaponColliderImpact2mGuid, true, 0.85, 3.0, 3.2, true, AttackDirectionOmnidirectional),
+                    new ShieldColliderSpec(91, 104, 1, WeaponColliderImpactGuid, true, 0.85, 3.0, 3.2, true, AttackDirectionOmnidirectional),
                 },
                 TimeScales: new[]
                 {
@@ -211,7 +211,7 @@ namespace Arsenal
                 Colliders: new[]
                 {
                     new ShieldColliderSpec(50, 114, 0, WeaponColliderImpactGuid, true, 0.30, 1.5, 1.8, false, AttackDirectionThrust),
-                    new ShieldColliderSpec(115, 131, 1, WeaponColliderImpact2mGuid, true, 0.90, 3.0, 3.0, true, AttackDirectionThrust),
+                    new ShieldColliderSpec(115, 131, 1, WeaponColliderImpactGuid, true, 0.90, 3.0, 3.0, true, AttackDirectionThrust),
                 },
                 TimeScales: new[]
                 {
@@ -262,7 +262,7 @@ namespace Arsenal
                 Colliders: new[]
                 {
                     new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, 0.40, 1.5, 1.5, false, AttackDirectionOverhead),
-                    new ShieldColliderSpec(85, 95, 1, WeaponColliderImpact2mGuid, true, 0.75, 2.5, 2.2, true, AttackDirectionOverhead),
+                    new ShieldColliderSpec(85, 95, 1, WeaponColliderImpactGuid, true, 0.75, 2.5, 2.2, true, AttackDirectionOverhead),
                 },
                 TimeScales: new[]
                 {
@@ -314,9 +314,9 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, 0.30, 1.5, 1.4, false, AttackDirectionOverhead),
-                    new ShieldColliderSpec(84, 94, 1, WeaponColliderImpact2mGuid, true, 0.55, 2.0, 1.8, false, AttackDirectionOverhead),
-                    new ShieldColliderSpec(136, 158, 2, WeaponColliderImpact2mGuid, true, 0.85, 3.0, 2.8, true, AttackDirectionRight),
+                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, 0.35, 1.5, 1.4, false, AttackDirectionOverhead),
+                    new ShieldColliderSpec(82, 96, 1, WeaponColliderImpactGuid, true, 0.60, 2.0, 1.8, false, AttackDirectionOverhead),
+                    new ShieldColliderSpec(136, 158, 2, WeaponColliderImpactGuid, true, 0.90, 3.0, 2.8, true, AttackDirectionRight),
                 },
                 TimeScales: new[]
                 {
@@ -526,7 +526,7 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(44, 58, 0, WeaponColliderImpact2mGuid, true, 0.75, 2.5, 2.4, true, AttackDirectionOverhead),
+                    new ShieldColliderSpec(44, 58, 0, WeaponColliderImpactGuid, true, 0.75, 2.5, 2.4, true, AttackDirectionOverhead),
                 },
                 TimeScales: new[]
                 {
@@ -579,8 +579,9 @@ namespace Arsenal
                 Colliders: new[]
                 {
                     new ShieldColliderSpec(42, 73, 0, WeaponColliderImpactGuid, true, 0.25, 1.0, 1.2, false, AttackDirectionLeft),
-                    new ShieldColliderSpec(112, 172, 1, WeaponColliderImpact2mGuid, true, 0.45, 1.5, 1.6, false, AttackDirectionRight),
-                    new ShieldColliderSpec(173, 274, 2, WeaponColliderImpact2mGuid, true, 0.45, 1.5, 1.8, false, AttackDirectionLeft),
+                    new ShieldColliderSpec(110, 173, 1, WeaponColliderImpactGuid, true, 0.55, 1.8, 1.8, false, AttackDirectionRight),
+                    new ShieldColliderSpec(174, 218, 2, WeaponColliderImpactGuid, true, 0.55, 1.8, 1.8, false, AttackDirectionLeft),
+                    new ShieldColliderSpec(219, 274, 3, WeaponColliderImpactGuid, true, 0.65, 2.2, 2.2, false, AttackDirectionRight),
                 },
                 TimeScales: new[]
                 {
@@ -597,8 +598,9 @@ namespace Arsenal
                 ViewCues: new[]
                 {
                     new ShieldViewCueSpec(53, 0.45f, true),
-                    new ShieldViewCueSpec(116, 0.55f, true),
-                    new ShieldViewCueSpec(195, 0.50f, true),
+                    new ShieldViewCueSpec(120, 0.55f, true),
+                    new ShieldViewCueSpec(190, 0.55f, true),
+                    new ShieldViewCueSpec(240, 0.60f, true),
                 }),
 
             // ---- Light shields (2) -------------------------------------------------------------
