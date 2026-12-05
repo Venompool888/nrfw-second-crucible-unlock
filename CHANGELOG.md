@@ -1,5 +1,10 @@
 # Version history
 
+## NRFW Spectre 0.1.0 — 2026-12-05
+
+- T-132: Ports the shipped-but-unreleased `spectre` utility rune (`3603178977604993781` / action `669495641523879933`) from the excavation line as standalone plugin `NRFWSpectre.dll` (PR #242). Registers and enables missing `InvisibilitySystem`, adds an offline-only (`Frame.Game.IsOffline == true`) persistent invisibility handoff freeing Action Layer 1 movement/sprint with fixed-point focus drain (`5/s`) and toggle-off/attack/damage/depletion/death breaks, dynamically attaches `InvisibilityVisualEffect` with `DitheredAlpha` renderer sync and empty `InvisibilityActionView` timeline guards, and stocks `spectre` in Eleanor's L1/L4/L5/L6 restock tables and offline L1–L6 shelves alongside `NRFWNecromancy`'s 21 Boss runes. Co-op note: online sessions require matching plugin versions; persistent handoff and live shelf top-ups run offline only (`coop_sync` default `auto`).
+- T-132: `SpectreTests` 6/6, `SpectreHookAudit` 116/116 (0 unstripping stubs), and `verify-local.ps1` passed. Play-tested on `0.1.0-combo.20261205-1` (`1873713`, offline): build guard passed, `InvisibilitySystem` registered/enabled, Eleanor L1/L4/L5/L6 tables (`preserved=21 spectre=1`) and L1–L6 shelves (`added spectre count=1`) stocked without conflicting with Necromancy Boss runes, and casting/empty-timeline guard/handoff/`InvisibilityVisualEffect`/manual `toggle-off` (`1.17s`) completed with 0 errors and clean exit; attack/damage/depletion break and online `coop=auto` remain to be covered in follow-up playtesting.
+
 ## Crucible Unlock 0.11.10 — 2026-12-05
 
 - T-119: When the read-only build guard rejects an unsupported game installation (wrong Steam Build ID, missing `appmanifest_1371980.acf`, or mismatched `GameAssembly.dll` / `global-metadata.dat` size), `ModMain` now logs a single bilingual notice explaining the required build, detected state, disabled mod status, and README reference instead of dumping an exception stack trace, and turns the enabled corner version label red (`NRFW 公开版 <version> · 版本不符，已停用`). Guard criteria and constants are unchanged. `PlayerConfigurationTests` 37/37 passed; not play-tested yet.
