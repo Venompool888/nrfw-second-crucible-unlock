@@ -227,6 +227,47 @@ boss.dust_rate = 7
 
         internal static string ProfileName(bool isBossAction, bool isReviveAction) => isBossAction ? "boss" : isReviveAction ? "revive" : "raise";
 
+        // T-048: native GibSystem.Init snapshots SkeletonRoot.GetComponentsInChildren<Transform>() into
+        // m_allBones the first time the character is hit, which includes VFX clones parented to bones.
+        // GibSystem.MarkWound throws NullReferenceException at the first destroyed Transform, on every
+        // later melee hit. Returns the m_allBones indices to drop, highest first so RemoveAt is safe:
+        // entries owned by the clones about to be destroyed, and entries Unity has already destroyed.
+        // T-095 round 2: a VFX clone may be destroyed only after its Transforms were removed from every
+        // GibSystem.m_allBones; if that removal failed, the clone must stay alive (deactivated) instead.
+        internal static bool MayDestroyVfxAfterGibForget(bool forgotten) => forgotten;
+
+        // T-095 round 3: Object.Destroy only takes effect at the end of the frame. While a doomed clone
+        // still hangs on a bone, a first hit later in the same frame runs GibSystem.Init and snapshots its
+        // Transforms, which are dead one frame later. So a clone is moved off the skeleton (onto the
+        // inactive staging host) before Destroy; if that move failed it stays alive and inactive instead.
+        internal static bool MayDestroyVfxClone(bool forgotten, bool detached) => forgotten && detached;
+
+        // T-095 round 4: a parked clone is retried (gib forget + detach) with growing gaps instead of piling
+        // up on a pooled skeleton for good. After MaxParkedVfxAttempts it is left parked (alive, inactive,
+        // still safe) and no longer tracked; at most MaxParkedVfx clones are tracked at once.
+        internal const int MaxParkedVfx = 256;
+        internal const int MaxParkedVfxAttempts = 8;
+        internal enum ParkedVfxAction { Destroy, Retry, GiveUp }
+
+        internal static int ParkedVfxRetryFrames(int attempts) => 30 << System.Math.Clamp(attempts, 0, 5);
+
+        internal static ParkedVfxAction ParkedVfxNext(bool forgotten, bool detached, int attempts) =>
+            MayDestroyVfxClone(forgotten, detached) ? ParkedVfxAction.Destroy
+            : attempts >= MaxParkedVfxAttempts ? ParkedVfxAction.GiveUp
+            : ParkedVfxAction.Retry;
+
+        internal static List<int> GibBoneRemovals(IReadOnlyList<(IntPtr Pointer, bool Alive)> bones, ISet<IntPtr> owned)
+        {
+            var removals = new List<int>();
+            if (bones == null) return removals;
+            for (int i = bones.Count - 1; i >= 0; --i)
+            {
+                var (pointer, alive) = bones[i];
+                if (!alive || pointer == IntPtr.Zero || (owned != null && owned.Contains(pointer))) removals.Add(i);
+            }
+            return removals;
+        }
+
         // Reciprocal normalization of a bone's lossyScale axis so emitter shapes stay consistent across
         // 0.01 cm rigs, 2x Boss rigs, and mirrored negative bones.
         internal static float NormalizeBoneScale(float boneLossyScale, float boost)
