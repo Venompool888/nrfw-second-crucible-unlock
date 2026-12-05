@@ -9,6 +9,7 @@ using System.Threading;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
 using MelonLoader;
@@ -140,11 +141,13 @@ namespace NRFWWeapons
                     new[] { typeof(float) }, nameof(AfterWeaponViewUpdate), typeof(void));
                 PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "CleanUp",
                     Type.EmptyTypes, nameof(BeforeWeaponViewCleanUp), typeof(void));
+                PatchPostfix(_simHarmony, typeof(WeaponEnchantmentEffect), "LateUpdateTick",
+                    Type.EmptyTypes, nameof(AfterWeaponEnchantmentLateUpdate), typeof(void));
 
                 Releases.Bind("Weapons", PumpWeaponViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in WeaponViews.Values) if (v.Weapon.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (7/7); active weapons=" + _activeSpecs.Length +
+                Write("sim hooks installed (8/8); active weapons=" + _activeSpecs.Length +
                       " [" + string.Join(", ", _activeSpecs.Select(s => s.Key)) + "]");
             }
             catch (Exception e)
