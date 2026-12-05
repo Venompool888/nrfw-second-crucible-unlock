@@ -38,18 +38,24 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyLookTests/NecromancyLookTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyProfileTests/NecromancyProfileTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/SpectreTests/SpectreTests.csproj'),'-c','Release')
+    $echoProject = Join-Path $base 'src/EchoCombo/EchoCombo.csproj'
+    RunSdk @('build',$echoProject,'-c','Release','-v','minimal')
+    RunSdk @('run','--project',(Join-Path $base 'tests/EchoComboTests/EchoComboTests.csproj'),'-c','Release')
+    $echo = Join-Path $base 'src/EchoCombo/bin/Release/NRFWEchoCombo.dll'
+    $echoVersion = ([xml](Get-Content -LiteralPath $echoProject -Raw)).Project.PropertyGroup.Version
     $core = Join-Path $base 'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll'
     $audio = Join-Path $base 'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll'
     $necromancy = Join-Path $base 'src/Necromancy/bin/Release/NRFWNecromancy.dll'
     $spectre = Join-Path $base 'src/Spectre/bin/Release/NRFWSpectre.dll'
-    $peArgs = @($core,$necromancy,$audio,$spectre)
+    $peArgs = @($core,$necromancy,$audio,$spectre,$echo)
     if (!$hasGit) { $peArgs = @('--no-git') + $peArgs }
     RunSdk (@('run','--project',(Join-Path $base 'tests/NrfwBuildInfoTests/NrfwBuildInfoTests.csproj'),'-c','Release','--') + $peArgs)
     if ($hasGit) { & (Join-Path $base 'tests/PlaytestTicketCheckTests/Run.ps1') }
     RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
     RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
     RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
+    RunSdk @('run','--project',(Join-Path $base 'tools/EchoComboHookAudit/EchoComboHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$echo,$echoVersion)
     RunSdk @('run','--project',(Join-Path $base 'tools/SpectreHookAudit/SpectreHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$spectre)
-    if ($hasGit) { 'PASS: 4 plugin builds, 1 tool build, 9 managed test suites (including build metadata), 9 PowerShell regression suites, and 4 hook/IL metadata audits (no hash enforcement).' }
+    if ($hasGit) { 'PASS: 5 plugin builds, 1 tool build, 10 managed test suites (including build metadata), 9 PowerShell regression suites, and 5 hook/IL metadata audits (no hash enforcement).' }
     else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 2 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }

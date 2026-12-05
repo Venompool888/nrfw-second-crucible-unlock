@@ -176,10 +176,12 @@ exit /b %errorlevel%'
     Put "$public/Mods/Other.dll" 'third-party placeholder'
     Put "$public/UserData/MelonPreferences.cfg" 'preinstall'
     Put "$public/UserData/DemoCoreSettings.json" '{}'
+    Put "$public/UserData/NRFWEchoCombos.json" '{"schemaVersion":1}'
     Put "$public/$assetDir/game.bin" 'game asset'
     Put "$public/version.dll" 'loader v1'
     Fixture "$root/first/DemoCore.dll" DemoCore public main '1.0.0'
     Fixture "$root/first/DemoOld.dll" DemoOld public main '1.0.0'
+    Fixture "$root/first/NRFWEchoCombo.dll" EchoCombo public main '0.1.0-t026.6' 'false' $commit 'NRFW research'
     Fixture "$root/second/DemoCore.dll" DemoCore '' main '2.0.0'
     Fixture "$root/dig/DemoDig.dll" DemoDig excavation excavation '1.1.0' 'false' $digCommit
     Fixture "$root/legacy-dig/LegacyDig.dll" LegacyDig '' 't/T-047-dig' '1.1.0' 'false' $digCommit
@@ -333,13 +335,17 @@ Assert ($baselineText -match 'Extra NRFW DLLs:(?:[^\n]|\n    )*?NRFWEchoCombo\.d
     Assert ((@(Get-ChildItem -LiteralPath $parent -File -Force).Name -join ';') -eq $beforeFiles) 'installation leaves game parent untouched'
     Assert ((Get-ChildItem "$env:LOCALAPPDATA/NRFW/locks" -File).Count -eq 2) 'per-game locks live in LocalAppData'
     foreach ($legacy in 'DemoCore.dll', 'CrucibleUnlock.dll', 'NRFWEchoCombo.dll', 'RenamedBowgun.dll') {
-        Assert ((Test-Path "$first/Mods/$legacy") -and ($legacy -eq 'DemoCore.dll' -or -not (Test-Path "$public/Mods/$legacy"))) "first install archives legacy $legacy"
+        Assert ((Test-Path "$first/Mods/$legacy") -and ($legacy -in 'DemoCore.dll', 'NRFWEchoCombo.dll' -or -not (Test-Path "$public/Mods/$legacy"))) "first install archives legacy $legacy"
     }
     Assert ((Test-Path "$public/Mods/NRFWTrainer.dll") -and -not (Test-Path "$first/Mods/NRFWTrainer.dll")) 'NRFW prefix alone does not retire third-party DLL'
     $state = Read-NrfwState $public
-    Assert ($state.line -eq 'public' -and $state.current.dlls.Count -eq 2 -and $state.current.ref -eq 'main') 'first install state round trip'
+    Assert ($state.line -eq 'public' -and $state.current.dlls.Count -eq 3 -and $state.current.ref -eq 'main') 'first install state round trip'
     Assert ($state.current.dlls[0].version -eq '1.0.0' -and $state.current.dlls[0].commit -eq $commit -and $state.current.dirty -eq $false) 'PE plugin metadata persisted'
+    $echo = Read-NrfwDll (Get-Item -LiteralPath "$public/Mods/NRFWEchoCombo.dll")
+    $recordedEcho = $state.current.dlls | Where-Object file -EQ NRFWEchoCombo.dll
+    Assert ($echo.version -eq '0.1.0-t026.6' -and $recordedEcho.version -eq $echo.version -and $recordedEcho.line -eq 'public' -and $recordedEcho.commit -eq $commit) 'EchoCombo replacement and metadata recorded in public install'
     Assert ((Test-Path "$first/UserData/DemoCoreSettings.json") -and (Test-Path "$first/MelonLoader/Latest.log")) 'settings and logs backed up'
+    Assert ((Get-Content -LiteralPath "$first/UserData/NRFWEchoCombos.json" -Raw) -ceq '{"schemaVersion":1}' -and (Get-Content -LiteralPath "$public/UserData/NRFWEchoCombos.json" -Raw) -ceq '{"schemaVersion":1}') 'EchoCombo configuration backed up without changing it'
     Reject { & $install -Line public -ArtifactsDir "$root/second" -Session b -LinesConfig $config } 'session a.*public'
     Assert ((Read-NrfwState $public).current.session -eq 'a') 'rejected install changes nothing'
     # Include the occupied slot's actual state bytes, not just its owner or timestamp.

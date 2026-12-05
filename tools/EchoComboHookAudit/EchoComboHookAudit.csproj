@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/EchoCombo/EchoComboPolicy.cs" Link="EchoComboPolicy.cs" />
+    <Compile Include="../../src/Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+  </ItemGroup>
+</Project>

@@ -5,13 +5,13 @@ Current main retains the `0.9.17` player defaults and includes the user-approved
 ## Local requirements
 
 - Windows x64, PowerShell 7, .NET 6 SDK, a locally owned Steam copy of No Rest for the Wicked Build 22928553, and MelonLoader 0.7.3.
-- Generated IL2CPP assemblies under `vendor/generated/` and MelonLoader/0Harmony references under `vendor/refs/`. `setup-local-refs.ps1` copies references for all three plugin projects (`CrucibleUnlock`, `BowgunRepair`, and `Necromancy`), including the generated Wwise API reference and the optional `UnityEngine.ImageConversionModule.dll` used by `NRFWNecromancy` for Boss rune PNG icons (`BOSS_RUNE_PNG`).
+- Generated IL2CPP assemblies under `vendor/generated/` and MelonLoader/0Harmony references under `vendor/refs/`. `setup-local-refs.ps1` copies references for all four plugin projects (`CrucibleUnlock`, `BowgunRepair`, `Necromancy`, and `EchoCombo`), including the generated Wwise API reference and the optional `UnityEngine.ImageConversionModule.dll` used by `NRFWNecromancy` for Boss rune PNG icons (`BOSS_RUNE_PNG`).
 - Matching `*.rgba.gz` assets for both bowls are included under `src/CrucibleUnlock/Assets/SecondBowlBlood/` and `src/CrucibleUnlock/Assets/ThirdBowlBlood/`.
 
 ## Solution and shared build settings
 
 - `Directory.Build.props` centralizes common MSBuild settings across `src/`, `tests/`, and `tools/` (`TargetFramework=net6.0`, `PlatformTarget=x64`, `LangVersion=latest`, `AppendTargetFrameworkToOutputPath=false`, `DebugType=none`, and `VendorDir`/`VendorGeneratedDir`/`VendorRefsDir`), while preserving per-project settings such as `BOSS_RUNE_PNG` in `Necromancy.csproj` and `ImplicitUsings` / `Nullable` options.
-- `NRFWMods.sln` includes all 33 projects in the repository (3 plugins under `src/`, 25 pure-managed test suites under `tests/`, and 5 offline audit tools under `tools/`).
+- `NRFWMods.sln` includes 36 projects (4 plugins under `src/`, 26 pure-managed test suites under `tests/`, and 6 offline audit tools under `tools/`).
 
 With the game closed, copy the required references from your own installation and build:
 
@@ -22,9 +22,9 @@ With the game closed, copy the required references from your own installation an
 
 Adjust `-GameRoot` to your actual installation. `setup-local-refs.ps1` only reads the game installation and copies selected references into this repository's ignored `vendor/` directory. Do not substitute arbitrary game versions: the runtime build guard is intentionally exact.
 
-`verify-local.ps1` auto-detects `./.dotnet/dotnet.exe` when `-Dotnet` is omitted (falling back to `dotnet` on `PATH`). It builds all three plugins (`CrucibleUnlock`, `BowgunRepair`, `Necromancy`), runs the PowerShell install-pipeline tests in temporary fake game directories, runs eight managed suites including a build-identity PE audit, runs the PowerShell playtest checker regression, and runs three hook/IL metadata audits (`BowgunHookAudit`, `BowgunInputMetadataGate`, `NecromancyHookAudit`). Pure tests use managed fixtures; metadata tools inspect PE/IL without loading game assemblies. Pass `-Dotnet 'C:/path/to/dotnet.exe'` to select a specific .NET 6 executable.
+`verify-local.ps1` auto-detects `./.dotnet/dotnet.exe` when `-Dotnet` is omitted (falling back to `dotnet` on `PATH`). It builds all four plugins, runs the PowerShell regressions (including install tests in temporary fake game directories), runs nine managed suites including `EchoComboTests` and a build-identity PE audit, and runs four hook/IL metadata audits (`BowgunHookAudit`, `BowgunInputMetadataGate`, `NecromancyHookAudit`, `EchoComboHookAudit`). Pure tests use managed fixtures; metadata tools inspect PE/IL without loading game assemblies. Pass `-Dotnet 'C:/path/to/dotnet.exe'` to select a specific .NET 6 executable.
 
-For CI without game files, `.github/workflows/ci.yml` runs all 25 pure-managed test projects and the PowerShell playtest checker regression under `tests/` (none of which reference `vendor/`) on push to `main` and pull requests.
+For CI without game files, `.github/workflows/ci.yml` runs 26 pure-managed test projects and the PowerShell playtest checker regression under `tests/` (none of which reference `vendor/`) on push to `main` and pull requests.
 
 For the complete R17 offline gate, use:
 
@@ -43,6 +43,7 @@ dotnet build NRFWMods.sln -c Release
 dotnet build src/CrucibleUnlock/CrucibleUnlock.csproj -c Release
 dotnet build src/BowgunRepair/BowgunRepair.csproj -c Release
 dotnet build src/Necromancy/Necromancy.csproj -c Release
+dotnet build src/EchoCombo/EchoCombo.csproj -c Release
 ```
 
 These build and verification commands do not install into a real game or launch it. Runtime coverage and limits are recorded in `CHANGELOG.md` and the version-specific `release-manifest.json`; static checks do not establish PS hardware support or audible onset.
@@ -77,7 +78,7 @@ The excavation save root defaults to `<copy library>/DataStore`, next to `steama
 
 The installer atomically writes `config_overrides.csv` and `UserData/NRFWExcavationMode.json` only in the excavation copy. Rollback restores or removes each file according to the backup record; older records without this information preserve existing files and warn. Public installs refuse either file in the target or a shared `config_overrides.csv` in LocalLow. Status reports isolation as ready only with a valid CSV, matching plugin JSON and a seed marker, plus a post-install log that confirms ready/offline for the copy and reports a datastore at or under the configured root. CSV-only status is not runtime confirmation.
 
-`-Source` selects the matching checked-out Git worktree. The installer builds its plugin projects under `src/` in Release and takes only their own DLLs from `bin/Release/`. The public set is `CrucibleUnlock.dll`, `NRFWBowgunAudioSync.dll` and `NRFWNecromancy.dll`; excavation also includes its branch-specific plugin projects. Set up the build references in the source worktree first. Alternatively, `-ArtifactsDir` supplies **the whole set** in a flat directory; `-Source` can be inferred if the DLLs agree on `GitBranch`. A resolvable artifact `GitCommit` takes precedence over a moved branch for ticket and ancestry checks. Tracked changes and untracked build inputs (including `src/` and project/MSBuild files) require `-AllowDirty`; untracked backups do not. Without `GitDirty`, a prebuilt DLL's dirty status may be unknown.
+`-Source` selects the matching checked-out Git worktree. The installer builds its plugin projects under `src/` in Release and takes only their own DLLs from `bin/Release/`. The base public set is `CrucibleUnlock.dll`, `NRFWBowgunAudioSync.dll` and `NRFWNecromancy.dll`. A public source containing T-026 automatically includes `NRFWEchoCombo.dll`; excavation likewise includes its own branch-specific plugin projects. Set up the build references in the source worktree first. Alternatively, `-ArtifactsDir` supplies **the whole set** in a flat directory; `-Source` can be inferred if the DLLs agree on `GitBranch`. A resolvable artifact `GitCommit` takes precedence over a moved branch for ticket and ancestry checks. Tracked changes and untracked build inputs (including `src/` and project/MSBuild files) require `-AllowDirty`; untracked backups do not. Without `GitDirty`, a prebuilt DLL's dirty status may be unknown.
 
 Use your own unique `-Session` for every work session (for example, your Claude session ID); replace the placeholder above, do not reuse it or another session's ID. The same requirement applies to `rollback.ps1`. `-Html` writes to `%LOCALAPPDATA%\NRFW\nrfw-status.html` unless you specify a different report path. Do not overwrite another session's unplayed slot without coordination (see [development process §4](docs/DEVELOPMENT-PROCESS.md#4-安装测试版)). Mark only a post-install log with matching plugin identities and gameplay evidence. The script prints the backup path and generates `rollback.ps1` there; both rollback forms restore the backed-up DLLs and captured settings and record a new state. Logs are kept as evidence, not restored over live logs. No script launches the game.
 
