@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Survival/SurvivalPolicy.cs;../../src/Survival/SurvivalRuntime.cs;../../src/Survival/SurvivalSimulation.cs;../../src/Survival/SurvivalHud.cs" />
+  </ItemGroup>
+</Project>

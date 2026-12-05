@@ -69,52 +69,47 @@ namespace Survival
         };
     }
 
-    public sealed class SurvivalSettings
+    public sealed record SurvivalSettings
     {
         // Safety iron law: MUST default to false so installing NRFWSurvival.dll
         // never silently converts a player's main save into hardcore survival mode.
-        public bool Enabled { get; set; } = false;
-        public string SurvivalRealmName { get; set; } = string.Empty;
+        public bool Enabled { get; init; }
+        public string SurvivalRealmName { get; init; } = string.Empty;
 
-        public bool EnableHunger { get; set; } = SurvivalBaseline.ActivateHungerSystem;
-        public bool EnableStarvationDamage { get; set; } = true;
-        public float MaxHunger { get; set; } = SurvivalBaseline.MaxHungerCapacity;
-        public float HungerDecayPerSecond { get; set; } = SurvivalBaseline.HungerDecayRate;
-        public float StarvationThreshold { get; set; } = SurvivalBaseline.StarvationThreshold;
-        public float StarvationDamagePerSecond { get; set; } = SurvivalBaseline.StarvationDamageRate;
-        public float CombatHungerMultiplier { get; set; } = SurvivalBaseline.CombatHungerMultiplier;
-        public float MovementHungerMultiplier { get; set; } = SurvivalBaseline.MovementHungerMultiplier;
-        public float RestingHungerMultiplier { get; set; } = SurvivalBaseline.RestingHungerMultiplier;
-        public float RespawnHungerRefillFraction { get; set; } = SurvivalBaseline.RespawnHungerRefillFraction;
+        public bool EnableHunger { get; init; } = SurvivalBaseline.ActivateHungerSystem;
+        public bool EnableStarvationDamage { get; init; } = true;
+        public float MaxHunger { get; init; } = SurvivalBaseline.MaxHungerCapacity;
+        public float HungerDecayPerSecond { get; init; } = SurvivalBaseline.HungerDecayRate;
+        public float StarvationThreshold { get; init; } = SurvivalBaseline.StarvationThreshold;
+        public float StarvationDamagePerSecond { get; init; } = SurvivalBaseline.StarvationDamageRate;
+        public float CombatHungerMultiplier { get; init; } = SurvivalBaseline.CombatHungerMultiplier;
+        public float MovementHungerMultiplier { get; init; } = SurvivalBaseline.MovementHungerMultiplier;
+        public float RestingHungerMultiplier { get; init; } = SurvivalBaseline.RestingHungerMultiplier;
+        public float RespawnHungerRefillFraction { get; init; } = SurvivalBaseline.RespawnHungerRefillFraction;
 
-        public bool ActivateTimeOfDayImmediately { get; set; } = SurvivalBaseline.ActivateTimeOfDayImmediately;
-        public float StartTimeOfDay { get; set; } = SurvivalBaseline.StartTimeOfDay;
-
-        public bool EnablePermadeath { get; set; } = SurvivalBaseline.EnablePermadeath;
-        public bool EnableLimitedRespawn { get; set; } = SurvivalBaseline.EnableLimitedRespawn;
-        public int MaxRespawnAttempts { get; set; } = SurvivalBaseline.MaxRespawnAttempts;
-        public bool DropInventoryOnDeath { get; set; } = SurvivalBaseline.DropInventoryOnDeath;
-        public bool OneChanceDeathBag { get; set; } = SurvivalBaseline.OneChanceDeathBag;
-
-        public bool DisableWhispers { get; set; } = SurvivalBaseline.DisableWhispers;
-        public bool DisablePreplacedBonfires { get; set; } = SurvivalBaseline.DisablePreplacedBonfires;
-        public bool AutoOpenStoryTimelines { get; set; } = SurvivalBaseline.AutoOpenStoryTimelines;
-        public float PlacementPrecision { get; set; } = SurvivalBaseline.SurvivalPlacementPrecision;
-
-        public bool EnableDangerProgression { get; set; } = SurvivalBaseline.ProgressAdjustDanger;
-        public int DangerUpdateSeconds { get; set; } = SurvivalBaseline.ProgressUpdateSeconds;
-        public int DangerFullRampMinutes { get; set; } = SurvivalBaseline.ProgressFullRampMinutes;
-        public int DangerMaxBump { get; set; } = SurvivalBaseline.ProgressMaxDangerBump;
-
-        public bool EnableFactionProgression { get; set; } = SurvivalBaseline.FactionProgressionEnabled;
-        public int FactionRotationMinutes { get; set; } = SurvivalBaseline.FactionRotationMinutes;
-        public bool FactionRotateOnlyWhenFogged { get; set; } = SurvivalBaseline.FactionRotateOnlyWhenFogged;
-        public bool DisableSafeHavens { get; set; } = SurvivalBaseline.DisableSafeHavensInSurvival;
-        public bool EnableQuestProgression { get; set; } = SurvivalBaseline.EnableQuestStateProgression;
-
-        public bool QuantumDebugLogs { get; set; } = SurvivalBaseline.QuantumDebugLogs;
-        public bool ShowHud { get; set; } = true;
-        public int HudToggleVk { get; set; } = SurvivalPolicy.DefaultHudToggleVk;
+        public bool ActivateTimeOfDayImmediately { get; init; } = SurvivalBaseline.ActivateTimeOfDayImmediately;
+        public float StartTimeOfDay { get; init; } = SurvivalBaseline.StartTimeOfDay;
+        public bool EnablePermadeath { get; init; } = SurvivalBaseline.EnablePermadeath;
+        public bool EnableLimitedRespawn { get; init; } = SurvivalBaseline.EnableLimitedRespawn;
+        public int MaxRespawnAttempts { get; init; } = SurvivalBaseline.MaxRespawnAttempts;
+        public bool DropInventoryOnDeath { get; init; } = SurvivalBaseline.DropInventoryOnDeath;
+        public bool OneChanceDeathBag { get; init; } = SurvivalBaseline.OneChanceDeathBag;
+        public bool DisableWhispers { get; init; } = SurvivalBaseline.DisableWhispers;
+        public bool DisablePreplacedBonfires { get; init; } = SurvivalBaseline.DisablePreplacedBonfires;
+        public bool AutoOpenStoryTimelines { get; init; } = SurvivalBaseline.AutoOpenStoryTimelines;
+        public float PlacementPrecision { get; init; } = SurvivalBaseline.SurvivalPlacementPrecision;
+        public bool EnableDangerProgression { get; init; } = SurvivalBaseline.ProgressAdjustDanger;
+        public int DangerUpdateSeconds { get; init; } = SurvivalBaseline.ProgressUpdateSeconds;
+        public int DangerFullRampMinutes { get; init; } = SurvivalBaseline.ProgressFullRampMinutes;
+        public int DangerMaxBump { get; init; } = SurvivalBaseline.ProgressMaxDangerBump;
+        public bool EnableFactionProgression { get; init; } = SurvivalBaseline.FactionProgressionEnabled;
+        public int FactionRotationMinutes { get; init; } = SurvivalBaseline.FactionRotationMinutes;
+        public bool FactionRotateOnlyWhenFogged { get; init; } = SurvivalBaseline.FactionRotateOnlyWhenFogged;
+        public bool DisableSafeHavens { get; init; } = SurvivalBaseline.DisableSafeHavensInSurvival;
+        public bool EnableQuestProgression { get; init; } = SurvivalBaseline.EnableQuestStateProgression;
+        public bool QuantumDebugLogs { get; init; } = SurvivalBaseline.QuantumDebugLogs;
+        public bool ShowHud { get; init; } = true;
+        public int HudToggleVk { get; init; } = SurvivalPolicy.DefaultHudToggleVk;
 
         public float EffectiveHungerDecayPerSecond => EnableHunger ? HungerDecayPerSecond : 0f;
         public float EffectiveStarvationDamagePerSecond => (EnableHunger && EnableStarvationDamage) ? StarvationDamagePerSecond : 0f;
@@ -241,12 +236,45 @@ namespace Survival
             return triggered;
         }
 
-        public void Reset() => _wasDown = false;
+        private bool _armed;
+        public bool StepBare(bool eligible, bool down)
+        {
+            if (!eligible) _armed = false;
+            else if (!down) _armed = true;
+            return Step(eligible && _armed, down);
+        }
+        public void Reset() { _wasDown = _armed = false; }
+    }
+
+    internal sealed class SurvivalFaultBudget
+    {
+        private int _consecutive, _suppressed;
+        private bool _reported;
+        private long _next;
+        public bool Disabled { get; private set; }
+        public void Success() => _consecutive = 0;
+        public string Failure(string site, Exception e, long now, int limit)
+        {
+            if (Disabled) return null;
+            Disabled = ++_consecutive >= limit;
+            string line = null;
+            if (!_reported) { _reported = true; _next = now + 10000; line = $"ERROR [{site}] {e}"; }
+            else if (++_suppressed > 0 && (Disabled || now >= _next))
+            { line = $"ERROR [{site}] suppressed={_suppressed}"; _suppressed = 0; _next = now + 10000; }
+            return Disabled ? line + $" DISABLED [{site}] consecutive={_consecutive}" : line;
+        }
     }
 
     public static class SurvivalPolicy
     {
-        public const string Version = "0.1.0-t051.2";
+        public const string Version = "0.1.0-t098.1";
+        public static bool SavePreferences(Action applyAndSave, Action restore, Action<Exception> report)
+        {
+            try { applyAndSave(); return true; }
+            catch (Exception e) { report(e); restore(); return false; }
+        }
+        public static bool ShouldShowHud(bool active, bool visible, bool bound) => active && visible && bound;
+        public static bool MatchesRequest(long issued, long current, long hero, long bound) => issued == current && hero != 0 && hero == bound;
         public const string PublicBuildId = "22928553";
         public const int DefaultHudToggleVk = 0x75; // VK_F6
 
