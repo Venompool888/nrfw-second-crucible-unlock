@@ -89,6 +89,7 @@ namespace Necromancy
             if (_enabled) InstallMinionFriendlyFire();
             if (_enabled) InstallRaisedMinionDamageProtection();
             if (_enabled) InstallMinionLifecycle(category);
+            if (_enabled) InstallSpawnedMinionAllies(category);
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
             if (_enabled) InstallMinionGroundRise(category);

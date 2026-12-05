@@ -293,6 +293,29 @@ internal static class Program
             Equal(1f, NecromancyPolicy.ClampAssistCooldown(0));
         });
 
+        Run("T-139 entities spawned by a raised minion join its team and get nav data", () =>
+        {
+            const long P = NecromancyPolicy.TeamPlayersNoFF, E = NecromancyPolicy.TeamEnemies;
+            var team = NecromancyPolicy.SpawnedMinionFix.Team;
+            var nav = NecromancyPolicy.SpawnedMinionFix.Nav;
+            var kill = NecromancyPolicy.SpawnedMinionFix.Kill;
+            var none = NecromancyPolicy.SpawnedMinionFix.None;
+            // Broken Vow minion's shield: enemy team, no nav data, creator has both.
+            Equal(team | nav, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, E, true, false));
+            // Shield that already got nav data at spawn only changes team.
+            Equal(team, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, E, true, true));
+            // Config off keeps the team but still repairs the crash cause.
+            Equal(nav, NecromancyPolicy.PlanSpawnedMinion(true, false, false, P, E, true, false));
+            // No nav source anywhere: remove it instead of throwing every tick.
+            Equal(team | kill, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, E, false, false));
+            // Vanilla boss spawning its own shield, or a raised minion spawned through the raise action: untouched.
+            Equal(none, NecromancyPolicy.PlanSpawnedMinion(false, false, true, E, E, true, false));
+            Equal(none, NecromancyPolicy.PlanSpawnedMinion(true, true, true, P, E, true, false));
+            // Same team and nav already present, or creator team unknown.
+            Equal(none, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, P, true, true));
+            Equal(none, NecromancyPolicy.PlanSpawnedMinion(true, false, true, 0, E, true, true));
+        });
+
         Console.WriteLine(_tests - _failures + "/" + _tests + " passed");
         return _failures == 0 ? 0 : 1;
     }
