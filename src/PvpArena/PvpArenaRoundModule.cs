@@ -13,21 +13,18 @@ namespace PvpArena
         // Module C: Round-Based Arena, Matchmaking Bypass, Arena Master Armor Vendor Injection, NPC Summon & Local Test Match.
         private static volatile bool _arenaOverrideEnabled = true;
         private static volatile bool _arenaDirty = true;
-        private static volatile bool _arenaResetRequested;
+        private static Action _restoreArena;
+        private static MatchmakingPVPDirectorStrategyData _ownedStrategy;
         private static volatile bool _unlockArenaMasterArmor = true;
         private static volatile bool _armorStockDirty = true;
-        private static volatile bool _vendorRestockRequested;
-        private static volatile bool _summonArenaMasterRequested;
-        private static volatile bool _despawnArenaMasterRequested;
-        private static volatile bool _startLocalArenaRequested;
-        private static volatile bool _abortLocalArenaRequested;
+        private static volatile ArenaConfigValues _arenaUi = ArenaConfigValues.Defaults;
 
         private static ArenaConfigValues _arenaConfig = ArenaConfigValues.Defaults;
         private static ArenaVendorTarget _armorVendorTarget = ArenaVendorTarget.Both;
         private static float _npcSummonDistance = PvpArenaPolicy.DefaultNpcSummonDistance;
 
         private static bool _arenaVanillaCaptured;
-        private static ArenaConfigValues _arenaVanillaSnapshot = ArenaConfigValues.Defaults;
+        private static volatile ArenaConfigValues _arenaVanillaSnapshot = ArenaConfigValues.Defaults;
 
         private static readonly HashSet<long> LoggedBypassStrategies = new();
         private static int _injectedStockTableCount;
@@ -38,14 +35,14 @@ namespace PvpArena
 
         internal static bool ArenaOverrideEnabled
         {
-            get => _arenaOverrideEnabled;
-            set { _arenaOverrideEnabled = value; _arenaDirty = true; }
+            get => PrefArenaOverrideEnabled.Value;
+            set { PrefArenaOverrideEnabled.Value = value; UpdateArenaConfig(_arenaUi); }
         }
 
-        internal static ArenaConfigValues ArenaConfig => _arenaConfig;
-        internal static bool UnlockArenaMasterArmor => _unlockArenaMasterArmor;
-        internal static ArenaVendorTarget ArmorVendorTarget => _armorVendorTarget;
-        internal static float NpcSummonDistance => _npcSummonDistance;
+        internal static ArenaConfigValues ArenaConfig => _arenaUi;
+        internal static bool UnlockArenaMasterArmor => PrefUnlockArenaMasterArmor.Value;
+        internal static ArenaVendorTarget ArmorVendorTarget => PvpArenaPolicy.ParseVendorTarget(PrefArmorVendorTarget.Value);
+        internal static float NpcSummonDistance => PrefNpcSummonDistance.Value;
         internal static int InjectedStockTableCount => _injectedStockTableCount;
         internal static ulong SpawnedArenaMasterEntityRaw => _spawnedArenaMasterEntityRaw;
         internal static int LocalTestMatchIndex => _localTestMatchIndex;
@@ -54,7 +51,7 @@ namespace PvpArena
         internal static void SyncArenaConfigFromPrefs()
         {
             _arenaOverrideEnabled = PrefArenaOverrideEnabled?.Value ?? true;
-            _arenaConfig = new ArenaConfigValues(
+            _arenaUi = _arenaConfig = new ArenaConfigValues(
                 bypassMatchmakingCheck: PrefBypassMatchmakingCheck?.Value ?? true,
                 onlyRequireOneReadyRematch: PrefOnlyRequireOneReadyRematch?.Value ?? true,
                 timeToStartFirstRound: PrefArenaFirstRoundSeconds?.Value ?? PvpArenaPolicy.DefaultArenaFirstRoundSeconds,
@@ -74,8 +71,9 @@ namespace PvpArena
 
         internal static void UpdateArenaConfig(ArenaConfigValues next)
         {
-            _arenaConfig = next;
-            if (PrefArenaOverrideEnabled != null) PrefArenaOverrideEnabled.Value = _arenaOverrideEnabled;
+            _arenaUi = next;
+            bool enabled = ArenaOverrideEnabled;
+            Submit(Slot.Arena, "arena-config", _ => { _arenaConfig = next; _arenaOverrideEnabled = enabled; _arenaDirty = true; });
             if (PrefBypassMatchmakingCheck != null) PrefBypassMatchmakingCheck.Value = next.BypassMatchmakingCheck;
             if (PrefOnlyRequireOneReadyRematch != null) PrefOnlyRequireOneReadyRematch.Value = next.OnlyRequireOneReadyRematch;
             if (PrefArenaFirstRoundSeconds != null) PrefArenaFirstRoundSeconds.Value = next.TimeToStartFirstRound;
@@ -86,38 +84,37 @@ namespace PvpArena
             if (PrefArenaRoundWinsNeeded != null) PrefArenaRoundWinsNeeded.Value = next.RoundWinsNeeded;
             if (PrefArenaMinPlayers != null) PrefArenaMinPlayers.Value = next.MinPlayersRequired;
             if (PrefArenaTeamDeathmatch != null) PrefArenaTeamDeathmatch.Value = next.TeamDeathmatch;
-            _arenaDirty = true;
         }
 
         internal static void UpdateArmorVendorSettings(bool unlock, ArenaVendorTarget target, float summonDistance)
         {
-            _unlockArenaMasterArmor = unlock;
-            _armorVendorTarget = target;
-            _npcSummonDistance = PvpArenaPolicy.ClampNpcSummonDistance(summonDistance);
+            float distance = PvpArenaPolicy.ClampNpcSummonDistance(summonDistance);
+            Submit(Slot.Armor, "armor-config", _ =>
+            {
+                RestoreArmor();
+                _unlockArenaMasterArmor = unlock; _armorVendorTarget = target;
+                _npcSummonDistance = distance; _armorStockDirty = unlock;
+            });
             if (PrefUnlockArenaMasterArmor != null) PrefUnlockArenaMasterArmor.Value = unlock;
             if (PrefArmorVendorTarget != null) PrefArmorVendorTarget.Value = target.ToString();
-            if (PrefNpcSummonDistance != null) PrefNpcSummonDistance.Value = _npcSummonDistance;
-            if (unlock) _armorStockDirty = true;
+            if (PrefNpcSummonDistance != null) PrefNpcSummonDistance.Value = distance;
         }
 
-        internal static void RequestArenaResetToVanilla() => _arenaResetRequested = true;
-        internal static void RequestVendorRestock() => _vendorRestockRequested = true;
-        internal static void RequestSummonArenaMasterNpc() => _summonArenaMasterRequested = true;
-        internal static void RequestDespawnArenaMasterNpc() => _despawnArenaMasterRequested = true;
-        internal static void RequestStartLocalArenaMatch() => _startLocalArenaRequested = true;
-        internal static void RequestAbortLocalArenaMatch() => _abortLocalArenaRequested = true;
+        internal static void RequestArenaResetToVanilla() { PrefArenaOverrideEnabled.Value = false; UpdateArenaConfig(_arenaVanillaSnapshot); }
+        internal static void RequestVendorRestock() => Submit(Slot.Restock, "restock", TriggerSacramentVendorRestock);
+        internal static void RequestSummonArenaMasterNpc() => Submit(Slot.Master, "summon", SummonArenaMasterNpc);
+        internal static void RequestDespawnArenaMasterNpc() => Submit(Slot.Master, "clear", DespawnArenaMasterNpc);
+        internal static void RequestStartLocalArenaMatch() => Submit(Slot.Match, "start", StartLocalTestArenaMatch);
+        internal static void RequestAbortLocalArenaMatch() => Submit(Slot.Match, "abort", AbortLocalTestArenaMatch);
 
         private static void ResetArenaStateOnReload()
         {
             _arenaVanillaCaptured = false;
             _arenaDirty = true;
-            _arenaResetRequested = false;
+            _arenaVanillaSnapshot = ArenaConfigValues.Defaults;
             _armorStockDirty = _unlockArenaMasterArmor;
-            _vendorRestockRequested = false;
-            _summonArenaMasterRequested = false;
-            _despawnArenaMasterRequested = false;
-            _startLocalArenaRequested = false;
-            _abortLocalArenaRequested = false;
+            _ownedStrategy = null;
+            _transformCompIdx = -1;
             _spawnedArenaMasterEntityRaw = 0;
             _localTestArenaDirector = null;
             _localTestMatchIndex = -1;
@@ -128,7 +125,7 @@ namespace PvpArena
 
         private static void TickArenaModule(Frame f)
         {
-            if (_arenaDirty || _arenaResetRequested)
+            if (_arenaDirty)
                 ApplySimulationArenaConfig(f);
 
             if (_unlockArenaMasterArmor && _armorStockDirty)
@@ -137,45 +134,34 @@ namespace PvpArena
                 EnsureArenaMasterArmorStocked(f, "frame-init");
             }
 
-            if (_vendorRestockRequested)
-            {
-                _vendorRestockRequested = false;
-                TriggerSacramentVendorRestock(f);
-            }
-
-            if (_despawnArenaMasterRequested)
-            {
-                _despawnArenaMasterRequested = false;
-                DespawnArenaMasterNpc(f);
-            }
-            else if (_summonArenaMasterRequested)
-            {
-                _summonArenaMasterRequested = false;
-                SummonArenaMasterNpc(f);
-            }
-
-            if (_abortLocalArenaRequested)
-            {
-                _abortLocalArenaRequested = false;
-                AbortLocalTestArenaMatch(f);
-            }
-            else if (_startLocalArenaRequested)
-            {
-                _startLocalArenaRequested = false;
-                StartLocalTestArenaMatch(f);
-            }
 
             TickLocalTestArenaDirector(f);
         }
 
         private static void ApplySimulationArenaConfig(Frame f)
         {
-            var simConfig = f.SimulationConfig;
-            var arena = simConfig?.Arena;
-            if (arena == null) return;
+            if (!_arenaOverrideEnabled)
+            {
+                Release(ref _restoreArena); RestoreStrategies(); _arenaVanillaCaptured = false; _arenaDirty = false; return;
+            }
+            bool waiting = false;
+            SimulationConfig.ArenaConfig arena;
+            try
+            {
+                arena = f.SimulationConfig?.Arena;
+                if (arena == null) { waiting = true; return; }
+            }
+            finally
+            {
+                if (!waiting) _arenaDirty = false;
+            }
 
             if (!_arenaVanillaCaptured)
             {
+                var first = arena.TimeToStartFirstRound; var sub = arena.TimeToStartSubsequentRound;
+                var restart = arena.TimeToStartRestart; var end = arena.TimeToStartEnd; var leave = arena.TimeToAutoLeave;
+                _restoreArena = () => { arena.TimeToStartFirstRound = first; arena.TimeToStartSubsequentRound = sub;
+                    arena.TimeToStartRestart = restart; arena.TimeToStartEnd = end; arena.TimeToAutoLeave = leave; };
                 _arenaVanillaSnapshot = new ArenaConfigValues(
                     bypassMatchmakingCheck: false,
                     onlyRequireOneReadyRematch: false,
@@ -198,22 +184,10 @@ namespace PvpArena
                       "; teams=" + teamCount);
             }
 
-            if (_arenaResetRequested)
-            {
-                _arenaResetRequested = false;
-                _arenaDirty = false;
-                UpdateArenaConfig(_arenaVanillaSnapshot);
-                _arenaDirty = false;
-                WriteArenaConfig(arena, _arenaVanillaSnapshot, "reset-vanilla");
-                return;
-            }
-
-            _arenaDirty = false;
-            var cfg = _arenaOverrideEnabled ? _arenaConfig : _arenaVanillaSnapshot;
-            WriteArenaConfig(arena, cfg, _arenaOverrideEnabled ? "override" : "vanilla");
+            WriteArenaConfig(arena, _arenaConfig, "override");
 
             // Also keep dynamic local test strategy synchronized if already registered.
-            var dynamicStrategy = FindAsset<MatchmakingPVPDirectorStrategyData>(f, PvpArenaPolicy.LocalTestMatchmakingStrategyGuid);
+            var dynamicStrategy = _ownedStrategy;
             if (dynamicStrategy != null)
                 ApplyMatchmakingStrategyFields(dynamicStrategy, _arenaConfig);
         }
@@ -238,25 +212,26 @@ namespace PvpArena
         {
             if (!_unlockArenaMasterArmor || f == null) return;
 
-            int unlockedItems = 0;
+            var unlockedItems = new List<long>();
             foreach (long itemGuid in PvpArenaPolicy.ArenaMasterArmorPieceGuids)
             {
                 var item = FindAsset<HeroItemData>(f, itemGuid);
                 if (item == null)
                 {
-                    Write("[arena-armor] item GUID=" + itemGuid + " not resolved in QDB (trigger=" + trigger + ")");
+                    if (AllowEvent("missing-armor-" + itemGuid)) Write("[arena-armor] item GUID=" + itemGuid + " not resolved in QDB (trigger=" + trigger + ")");
                     continue;
                 }
 
+                RememberItem(itemGuid, item);
                 item.ThomasApproved = true;
                 item.CanBeSold = true;
                 item.CanBeDropped = true;
                 if (item.BaseItemValue <= 0)
                     item.BaseItemValue = PvpArenaPolicy.FallbackArmorBaseItemValue;
-                unlockedItems++;
+                unlockedItems.Add(itemGuid);
             }
 
-            if (unlockedItems == 0)
+            if (unlockedItems.Count == 0)
             {
                 _arenaLastStatus = "armor assets missing in QDB";
                 return;
@@ -266,7 +241,7 @@ namespace PvpArena
             if (!TryResolveUnconditionalStockConditions(f, out unconditionalConditions, out string condError))
             {
                 _arenaLastStatus = "armor stock skipped: " + condError;
-                Write("[arena-armor] skipped stock injection (trigger=" + trigger + "): " + condError);
+                if (AllowEvent(nameof(TryResolveUnconditionalStockConditions))) Write("[arena-armor] skipped stock injection (trigger=" + trigger + "): " + condError);
                 return;
             }
 
@@ -283,7 +258,7 @@ namespace PvpArena
                 int existingLen = existing != null ? existing.Length : 0;
                 var toAdd = new List<long>();
 
-                foreach (long pieceGuid in PvpArenaPolicy.ArenaMasterArmorPieceGuids)
+                foreach (long pieceGuid in unlockedItems)
                 {
                     bool alreadyPresent = false;
                     for (int i = 0; i < existingLen; i++)
@@ -329,6 +304,7 @@ namespace PvpArena
                     addedEntries++;
                 }
 
+                RememberRows(table, expanded, existingLen);
                 table.Items = expanded;
                 touchedTables++;
             }
@@ -395,15 +371,16 @@ namespace PvpArena
             {
                 var dir = directors[i].Get(f);
                 var vendorDir = dir != null ? dir.TryCast<VendorInventoryRestockDirector>() : null;
-                if (vendorDir == null) continue;
+                if (vendorDir == null || SiteDisabled(nameof(TriggerSacramentVendorRestock))) continue;
                 try
                 {
                     vendorDir.TryRestockVendor(f);
                     restocked++;
+                    SiteSuccess(nameof(TriggerSacramentVendorRestock));
                 }
                 catch (Exception ex)
                 {
-                    Write("[arena-armor] TryRestockVendor error: " + ex.GetType().Name + ": " + ex.Message);
+                    HookFailed(nameof(TriggerSacramentVendorRestock), ex);
                 }
             }
 
@@ -430,6 +407,7 @@ namespace PvpArena
 
         private static unsafe void SummonArenaMasterNpc(Frame f)
         {
+            if (_spawnedArenaMasterEntityRaw != 0 && EntityRefExtensions.Exists(new EntityRef { Raw = _spawnedArenaMasterEntityRaw }, f)) return;
             var hero = GetLocalHeroRef();
             if (_transformCompIdx <= 0)
                 _transformCompIdx = ComponentTypeId.GetComponentIndex("TransformComponent");
@@ -512,7 +490,6 @@ namespace PvpArena
             }
 
             var entity = new EntityRef { Raw = _spawnedArenaMasterEntityRaw };
-            _spawnedArenaMasterEntityRaw = 0;
             if (EntityRefExtensions.Exists(entity, f))
             {
                 EntityRefExtensions.Destroy(entity, f);
@@ -524,15 +501,17 @@ namespace PvpArena
                 _arenaLastStatus = "spawned Arena Master already gone";
                 Write("[arena-npc] spawned Arena Master entity=" + entity.Raw + " no longer exists");
             }
+            _spawnedArenaMasterEntityRaw = 0;
         }
 
         private static void StartLocalTestArenaMatch(Frame f)
         {
             var strategyGuid = new AssetGuid { Value = PvpArenaPolicy.LocalTestMatchmakingStrategyGuid };
-            var strategy = FindAsset<MatchmakingPVPDirectorStrategyData>(f, PvpArenaPolicy.LocalTestMatchmakingStrategyGuid);
+            if (_localTestMatchIndex >= 0) return;
+            var strategy = _ownedStrategy;
             if (strategy == null)
             {
-                if (f.DynamicAssetDB.FindAsset(strategyGuid) != null)
+                if (f.DynamicAssetDB.FindAsset(strategyGuid) != null || f.Context.ResourceManager.GetAsset(strategyGuid) != null)
                 {
                     _arenaLastStatus = "dynamic strategy GUID collision";
                     Write("[arena-test] GUID collision on " + strategyGuid.Value);
@@ -548,6 +527,7 @@ namespace PvpArena
                     Type = _arenaConfig.TeamDeathmatch ? ArenaType.TeamDeathmatch : ArenaType.Deathmatch
                 };
                 f.AddAsset(strategy, strategyGuid);
+                _ownedStrategy = strategy;
                 Write("[arena-test] registered dynamic MatchmakingPVPDirectorStrategyData guid=" + strategyGuid.Value +
                       "; bypassMM=" + strategy.BypassMatchmakingCheck +
                       "; minPlayers=" + strategy.MinPlayersRequiredForMatch +
@@ -577,11 +557,6 @@ namespace PvpArena
 
             _localTestArenaDirector ??= new MatchmakingPVPDirector(new AssetRefMatchmakingPVPDirectorStrategyData { Id = strategyGuid });
             _localTestArenaDirector.InitializeState(f);
-
-            if (_localTestArenaDirector.HasActiveMatch(f) && _localTestMatchIndex >= 0)
-            {
-                try { _localTestArenaDirector.AbortMatch(f, _localTestMatchIndex); } catch { }
-            }
 
             int matchIndex = _localTestArenaDirector.StartMatch(f, involved);
             _localTestMatchIndex = matchIndex;
@@ -616,7 +591,8 @@ namespace PvpArena
             }
             catch (Exception ex)
             {
-                Write("[arena-test] AbortMatch error: " + ex.GetType().Name + ": " + ex.Message);
+                HookFailed(nameof(AbortLocalTestArenaMatch), ex);
+                return;
             }
 
             _localTestMatchIndex = -1;
@@ -625,7 +601,7 @@ namespace PvpArena
 
         private static void TickLocalTestArenaDirector(Frame f)
         {
-            if (_localTestArenaDirector == null || _localTestMatchIndex < 0) return;
+            if (_localTestArenaDirector == null || _localTestMatchIndex < 0 || SiteDisabled(nameof(TickLocalTestArenaDirector))) return;
             try
             {
                 if (!_localTestArenaDirector.HasActiveMatch(f))
@@ -636,10 +612,11 @@ namespace PvpArena
                     return;
                 }
                 _localTestArenaDirector.Update(f);
+                SiteSuccess(nameof(TickLocalTestArenaDirector));
             }
             catch (Exception ex)
             {
-                Write("[arena-test] Update error (stopping local director): " + ex.GetType().Name + ": " + ex.Message);
+                HookFailed(nameof(TickLocalTestArenaDirector), ex);
                 _localTestMatchIndex = -1;
                 _arenaLastStatus = "local arena stopped on error";
             }
@@ -665,35 +642,54 @@ namespace PvpArena
 
         private static void BeforeTryRestockVendor(VendorInventoryRestockDirector __instance, Frame __0)
         {
-            if (!_enabled || !_unlockArenaMasterArmor || __0 == null || !__0.IsVerified) return;
-            EnsureArenaMasterArmorStocked(__0, "vendor-restock-hook");
+            try
+            {
+                if (!_enabled || ArenaTick.Disabled || SiteDisabled(nameof(BeforeTryRestockVendor))) return;
+                if (_unlockArenaMasterArmor && Writable(__0)) EnsureArenaMasterArmorStocked(__0, "vendor-restock-hook");
+                SiteSuccess(nameof(BeforeTryRestockVendor));
+            }
+            catch (Exception ex) { HookFailed(nameof(BeforeTryRestockVendor), ex); }
         }
 
         private static void BeforeMatchmakingUpdateNoActiveMatch(MatchmakingPVPDirector __instance, Frame __0)
         {
-            if (!_enabled || !_arenaOverrideEnabled || __instance == null || __0 == null) return;
-            var strategy = FindAsset<MatchmakingPVPDirectorStrategyData>(__0, __instance.MatchmakingStrategy.Id.Value);
-            if (strategy == null) return;
+            try
+            {
+                if (!_enabled || ArenaTick.Disabled || SiteDisabled(nameof(BeforeMatchmakingUpdateNoActiveMatch))) return;
+                UpdateMatchmaking(__instance, __0);
+                SiteSuccess(nameof(BeforeMatchmakingUpdateNoActiveMatch));
+            }
+            catch (Exception ex) { HookFailed(nameof(BeforeMatchmakingUpdateNoActiveMatch), ex); }
+        }
+
+        private static void UpdateMatchmaking(MatchmakingPVPDirector __instance, Frame __0)
+        {
+            if (!_arenaOverrideEnabled || __instance == null || !Writable(__0)) return;
+            long guid = __instance.MatchmakingStrategy.Id.Value;
+            var strategy = FindAsset<MatchmakingPVPDirectorStrategyData>(__0, guid);
+            if (strategy == null || (guid == PvpArenaPolicy.LocalTestMatchmakingStrategyGuid && strategy != _ownedStrategy)) return;
+            RememberStrategy(strategy);
             if (strategy.BypassMatchmakingCheck != _arenaConfig.BypassMatchmakingCheck)
                 strategy.BypassMatchmakingCheck = _arenaConfig.BypassMatchmakingCheck;
             if (strategy.OnlyRequireOneReadyRematch != _arenaConfig.OnlyRequireOneReadyRematch)
                 strategy.OnlyRequireOneReadyRematch = _arenaConfig.OnlyRequireOneReadyRematch;
-
-            long guid = strategy.Guid.Value;
-            if (__0.IsVerified && LoggedBypassStrategies.Add(guid))
-            {
+            if (LoggedBypassStrategies.Add(guid))
                 Write("[arena] MatchmakingPVPDirector unlocked strategy guid=" + guid +
                       "; BypassMatchmakingCheck=" + strategy.BypassMatchmakingCheck +
                       "; OnlyRequireOneReadyRematch=" + strategy.OnlyRequireOneReadyRematch);
-            }
         }
 
         private static void AfterMatchmakingResultsEnter(MatchmakingArenaResultsScreen __instance)
         {
-            if (!_enabled) return;
-            bool allowRematch = __instance != null && __instance.AllowRematch;
-            _arenaLastStatus = "ResultsScreen entered (allowRematch=" + allowRematch + ")";
-            Write("[arena-ui] MatchmakingArenaResultsScreen.OnEnterState allowRematch=" + allowRematch);
+            try
+            {
+                if (!_enabled || SiteDisabled(nameof(AfterMatchmakingResultsEnter))) return;
+                bool allowRematch = __instance != null && __instance.AllowRematch;
+                _arenaLastStatus = "ResultsScreen entered (allowRematch=" + allowRematch + ")";
+                if (AllowEvent(nameof(AfterMatchmakingResultsEnter))) Write("[arena-ui] " + _arenaLastStatus);
+                SiteSuccess(nameof(AfterMatchmakingResultsEnter));
+            }
+            catch (Exception ex) { HookFailed(nameof(AfterMatchmakingResultsEnter), ex); }
         }
     }
 }

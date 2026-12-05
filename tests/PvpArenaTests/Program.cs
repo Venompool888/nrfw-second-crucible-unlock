@@ -32,9 +32,88 @@ internal static class Program
         TestHotkeyChordDetector();
         TestManifestBuildGuard();
         TestHookTableIntegrity();
+        TestSimFailurePolicy();
+        TestIntentOwnership();
+        TestDuelHudLogs();
+        Assert(PvpArenaPolicy.Version == "0.1.0-t091.4", "T-091 plugin version");
 
         Console.WriteLine($"PvpArenaTests summary: passed={_passed}, failed={_failed}");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void TestDuelHudLogs()
+    {
+        var visible = new DuelHudLogPolicy();
+        var teams = new DuelHudLogPolicy();
+        int lines = 0;
+        for (int tick = 0; tick < 60 * 3600; ++tick)
+        {
+            if (visible.Observe(false, DuelModePreset.Vanilla, 0) != 0) ++lines;
+            if (teams.Observe(false, DuelModePreset.Vanilla) != 0) ++lines;
+        }
+        Assert(lines == 2, "one hour of identical False callbacks logs only the first state per site");
+        Assert(visible.Observe(true, DuelModePreset.Vanilla, 0) == 2 &&
+               visible.Observe(true, DuelModePreset.OneVOne, 0) == 3 &&
+               visible.Observe(true, DuelModePreset.OneVOne, 1) == 4, "value, preset and slots each report a transition");
+        int last = 4;
+        for (int i = 0; i < 1000; ++i)
+        {
+            int n = visible.Observe(i % 2 != 0, DuelModePreset.OneVOne, 1);
+            if (n != 0) { if (n != ++last) throw new Exception("non-sequential HUD budget"); }
+        }
+        Assert(last == DuelHudLogPolicy.Limit && teams.Observe(true, DuelModePreset.Vanilla) == 2,
+            "alternation cannot exceed cap or exhaust other site's budget");
+    }
+
+    private static void TestSimFailurePolicy()
+    {
+        var policy = new SimFailurePolicy();
+        var first = policy.Failure(0);
+        Assert(first.Log && first.Full && first.Suppressed == 0, "first failure includes stack, even at time zero");
+        Assert(!policy.Failure(1).Log, "second failure suppressed");
+        policy.Success();
+        Assert(!policy.Failure(9999).Log, "success does not reopen rate window");
+        var next = policy.Failure(10000);
+        Assert(next.Log && !next.Full && next.Suppressed == 2, "window boundary reports suppressed count, not stack");
+        for (int i = 3; i <= 29; ++i) policy.Failure(10001);
+        Assert(!policy.Disabled, "29 consecutive failures do not trip breaker despite earlier failures");
+        var trip = policy.Failure(10002);
+        Assert(trip.Log && policy.Disabled && trip.Suppressed == 27, "30th consecutive failure always reports disable and remaining suppressions");
+        policy.Success();
+        Assert(policy.Disabled && !policy.Failure(30000).Log, "disable latched; no repeat disable line");
+        var hook = new SimFailurePolicy();
+        for (int i = 0; i < 40; ++i) hook.Failure(0, allowDisable: false);
+        var summary = hook.Failure(10000, allowDisable: false);
+        Assert(!hook.Disabled && summary.Log && !summary.Full && summary.Suppressed == 39, "hook remains visible beyond old cap, independent of disabled module");
+        policy.Reset();
+        Assert(!policy.Disabled && policy.Failure(30001).Full, "new session starts with fresh stack and breaker");
+    }
+
+    private static void TestIntentOwnership()
+    {
+        var a = new FrameOwner(1, 42);
+        Assert(a.Accepts(new FrameOwner(1, 42)), "matching generation and hero accepted");
+        Assert(!a.Accepts(new FrameOwner(2, 42)), "same raw across sessions rejected");
+        Assert(!a.Accepts(new FrameOwner(1, 23)), "same session cannot target replacement hero");
+        Assert(!new FrameOwner(1, 0).Accepts(new(1, 0)) && !new FrameOwner(0, 42).Accepts(new(0, 42)), "no session/hero is not an identity");
+        var slot = new IntentSlot<string>();
+        foreach (var pair in new[] { ("start", "abort"), ("abort", "start"), ("start", "start") })
+        {
+            slot.Submit(a, pair.Item1, pair.Item1); slot.Submit(a, pair.Item2, pair.Item2);
+            Assert(slot.Take().Value == pair.Item2 && slot.Take() == null, $"{pair} last intent consumed once");
+        }
+        var configs = new IntentSlot<DuelConfigValues>();
+        var first = DuelConfigValues.VanillaDefaults;
+        var next = new DuelConfigValues(false, false, 32, 3, 2, 69, DuelModePreset.OneVOne, 2);
+        configs.Submit(a, "apply", first);
+        using var gate = new System.Threading.Barrier(2);
+        var worker = System.Threading.Tasks.Task.Run(() =>
+        {
+            var taken = configs.Take(); gate.SignalAndWait(); gate.SignalAndWait();
+            return taken.Value == first && taken.Value.DuelRadius == PvpArenaPolicy.DefaultDuelRadius;
+        });
+        gate.SignalAndWait(); configs.Submit(a, "reset", next); gate.SignalAndWait();
+        Assert(worker.Result && configs.Take().Value == next && configs.Take() == null, "reset during consumption survives; complete immutable snapshots on both sides");
     }
 
     private static void TestDuelClamping()
@@ -186,6 +265,7 @@ internal static class Program
         Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: true, f10Down: true), "Ctrl+Shift+F10 must NOT trigger");
         detector.Update(true, false, false, false, false);
         Assert(!detector.Update(appFocused: false, ctrlDown: true, altDown: false, shiftDown: false, f10Down: true), "unfocused Ctrl+F10 must NOT trigger");
+        Assert(!detector.Update(true, true, false, false, true), "refocus with held F10 must not open panel");
         Assert(!detector.Update(appFocused: true, ctrlDown: true, altDown: false, shiftDown: false, f10Down: false), "Ctrl alone must NOT trigger");
 
         // Positive rising edge: Ctrl+F10 fires once
@@ -218,7 +298,7 @@ internal static class Program
 
     private static void TestHookTableIntegrity()
     {
-        Assert(PvpArenaPolicy.Hooks.Length == 13, "expected 13 registered Harmony hooks");
+        Assert(PvpArenaPolicy.Hooks.Length == 14, "expected 14 registered Harmony hooks");
         var seen = new HashSet<string>();
         bool allValid = true;
         bool hasCreateSystems = false;
