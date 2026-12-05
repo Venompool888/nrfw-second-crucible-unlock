@@ -57,7 +57,7 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.0-t138.2", "version == 0.1.0-t138.2");
+        Check(ExoticsPolicy.Version == "0.1.0-t138.3", "version == 0.1.0-t138.3");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
@@ -592,5 +592,60 @@ internal static class Program
         WhipVec3 comp = PlagueWhipPhysicsPolicy.ComputeCompensatingLocalScale(uScale, -1.2f, 1.2f, 1.2f);
         Check(MathF.Abs(uScale - 1.2f) < 1e-4f && MathF.Abs(comp.X + 1f) < 1e-4f && MathF.Abs(comp.Y - 1f) < 1e-4f,
             "mirror negative lossyScale compensated cleanly");
+
+        // Action-state classification & attack-only lashDrive unit checks
+        Check(PlagueWhipPhysicsPolicy.ClassifyActionState(true, true, 5f, 10f, 10f) == WhipActionState.Sheathed, "sheathed overrides all motion states");
+        Check(PlagueWhipPhysicsPolicy.ClassifyActionState(false, true, 0f, 0f, 0f) == WhipActionState.Attacking, "active attack flag enters Attacking");
+        Check(PlagueWhipPhysicsPolicy.ClassifyActionState(false, false, 3.5f, 1.5f, 2.5f) == WhipActionState.Walking, "3.5m/s hero walk with normal arm swing classifies as Walking");
+        Check(PlagueWhipPhysicsPolicy.ClassifyActionState(false, false, 5.2f, 2.0f, 3.0f) == WhipActionState.Running, "5.2m/s hero sprint classifies as Running");
+        Check(PlagueWhipPhysicsPolicy.ClassifyActionState(false, false, 0.1f, 0.2f, 0.2f) == WhipActionState.Idle, "stationary hero classifies as Idle");
+        Check(PlagueWhipPhysicsPolicy.ClassifyActionState(false, false, 3.0f, 6.5f, 9.5f) == WhipActionState.Attacking, "high relHandSpeed+angSpeed fallback classifies as Attacking");
+        Check(PlagueWhipPhysicsPolicy.ComputeAttackLashDrive(WhipActionState.Idle, 8f, 10f) == 0f, "Idle yields 0 lashDrive");
+        Check(PlagueWhipPhysicsPolicy.ComputeAttackLashDrive(WhipActionState.Walking, 8f, 10f) == 0f, "Walking yields 0 lashDrive");
+        Check(PlagueWhipPhysicsPolicy.ComputeAttackLashDrive(WhipActionState.Running, 8f, 10f) == 0f, "Running yields 0 lashDrive");
+        Check(PlagueWhipPhysicsPolicy.ComputeAttackLashDrive(WhipActionState.Attacking, 5f, 6f) > 0.25f, "Attacking yields active lashDrive > 0.25");
+
+        // Walking with strong 2.5Hz arm-swing vertical & angular bobbing: grounded floor + zero walking lashDrive stops crazy tail jumping
+        var walkSolver = new WhipPhysicsSolver(spec);
+        var startHero = new WhipVec3(0f, 0f, 0f);
+        var initCtx = new WhipMotionContext(startHero, true, PlagueWhipPhysicsPolicy.FloorYOffsetFromFeet, true, false);
+        walkSolver.Reset(new WhipVec3(0.25f, 1.15f, 0f), WhipQuat.Identity, 1f, false, initCtx);
+
+        float maxWalkTipRelYAfterUnfurl = 0f;
+        float maxSteadyWalkRelY = 0f;
+        float maxSteadyWalkVertStep = 0f;
+        float prevTipY = walkSolver.TipWorldPos.Y;
+        for (int f = 0; f < 120; ++f)
+        {
+            float tSec = (f + 1) / 60f;
+            float stride = MathF.Sin(tSec * MathF.PI * 2f * 2.5f);
+            var hPos = new WhipVec3(tSec * 3.5f, 0f, 0f);
+            var handPos = new WhipVec3(hPos.X + 0.25f + 0.18f * stride, 1.15f + 0.16f * stride, 0.08f * MathF.Cos(tSec * MathF.PI * 5f));
+            var handRot = WhipQuat.FromAxisAngle(WhipVec3.Right, 0.49f * stride) * WhipQuat.FromAxisAngle(WhipVec3.Forward, 0.20f * stride);
+            var walkCtx = new WhipMotionContext(hPos, true, hPos.Y + PlagueWhipPhysicsPolicy.FloorYOffsetFromFeet, true, false);
+            walkSolver.Step(handPos, handRot, 1f / 60f, 1f, false, walkCtx);
+
+            float dy = MathF.Abs(walkSolver.TipWorldPos.Y - prevTipY);
+            if (f >= 30 && walkSolver.LastTelemetry.TipRelY > maxWalkTipRelYAfterUnfurl)
+                maxWalkTipRelYAfterUnfurl = walkSolver.LastTelemetry.TipRelY;
+            if (f >= 60)
+            {
+                if (walkSolver.LastTelemetry.TipRelY > maxSteadyWalkRelY)
+                    maxSteadyWalkRelY = walkSolver.LastTelemetry.TipRelY;
+                if (dy > maxSteadyWalkVertStep)
+                    maxSteadyWalkVertStep = dy;
+            }
+            prevTipY = walkSolver.TipWorldPos.Y;
+        }
+        Check(walkSolver.CurrentState == WhipActionState.Walking, $"walk sim detects Walking (actual={walkSolver.CurrentState})");
+        Check(walkSolver.LastTelemetry.LashDrive == 0f, "walk sim keeps lashDrive == 0");
+        Check(maxWalkTipRelYAfterUnfurl < 0.35f && maxSteadyWalkRelY < 0.05f && maxSteadyWalkVertStep < 0.01f && walkSolver.WalkBounceCount == 0,
+            $"walking whip tail stays calm without crazy jumping (unfurlRelY={maxWalkTipRelYAfterUnfurl:F3}m, steadyRelY={maxSteadyWalkRelY:F3}m, steadyVertStep={maxSteadyWalkVertStep:F4}m, bounces={walkSolver.WalkBounceCount})");
+
+        // Attacking state engages lashDrive > 0.25
+        var atkCtx = new WhipMotionContext(new WhipVec3(7.5f, 0f, 0f), true, PlagueWhipPhysicsPolicy.FloorYOffsetFromFeet, true, true);
+        walkSolver.Step(new WhipVec3(7.9f, 1.35f, 0.6f), WhipQuat.FromAxisAngle(WhipVec3.Right, 1.2f), 1f / 60f, 1f, false, atkCtx);
+        Check(walkSolver.CurrentState == WhipActionState.Attacking && walkSolver.LastTelemetry.LashDrive >= 0.25f,
+            $"attack engages Attacking state & lashDrive (state={walkSolver.CurrentState}, lash={walkSolver.LastTelemetry.LashDrive:F2})");
     }
 }

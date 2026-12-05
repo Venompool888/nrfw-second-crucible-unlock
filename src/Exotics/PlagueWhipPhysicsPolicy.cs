@@ -217,6 +217,86 @@ namespace NRFWExotics
             float.IsFinite(M30) && float.IsFinite(M31) && float.IsFinite(M32) && float.IsFinite(M33);
     }
 
+    internal enum WhipActionState
+    {
+        Sheathed = 0,
+        Idle = 1,
+        Walking = 2,
+        Running = 3,
+        Attacking = 4,
+    }
+
+    internal readonly struct WhipMotionContext
+    {
+        internal readonly WhipVec3 HeroPos;
+        internal readonly bool HasHeroPos;
+        internal readonly float FloorY;
+        internal readonly bool HasFloorY;
+        internal readonly bool IsAttackActive;
+
+        internal WhipMotionContext(WhipVec3 heroPos, bool hasHeroPos, float floorY, bool hasFloorY, bool isAttackActive)
+        {
+            HeroPos = heroPos;
+            HasHeroPos = hasHeroPos;
+            FloorY = floorY;
+            HasFloorY = hasFloorY;
+            IsAttackActive = isAttackActive;
+        }
+    }
+
+    internal readonly struct WhipTelemetryFrame
+    {
+        internal readonly WhipActionState State;
+        internal readonly float HeroSpeedXZ;
+        internal readonly float RelHandSpeed;
+        internal readonly float HandAngSpeed;
+        internal readonly bool AttackActive;
+        internal readonly WhipVec3 HeroPos;
+        internal readonly WhipVec3 HandPos;
+        internal readonly float FloorY;
+        internal readonly WhipVec3 TipPos;
+        internal readonly float TipRelY;
+        internal readonly float TipStepDelta;
+        internal readonly float TipVelY;
+        internal readonly int GroundedNodes;
+        internal readonly float LashDrive;
+        internal readonly bool BounceSpike;
+
+        internal WhipTelemetryFrame(
+            WhipActionState state,
+            float heroSpeedXZ,
+            float relHandSpeed,
+            float handAngSpeed,
+            bool attackActive,
+            WhipVec3 heroPos,
+            WhipVec3 handPos,
+            float floorY,
+            WhipVec3 tipPos,
+            float tipRelY,
+            float tipStepDelta,
+            float tipVelY,
+            int groundedNodes,
+            float lashDrive,
+            bool bounceSpike)
+        {
+            State = state;
+            HeroSpeedXZ = heroSpeedXZ;
+            RelHandSpeed = relHandSpeed;
+            HandAngSpeed = handAngSpeed;
+            AttackActive = attackActive;
+            HeroPos = heroPos;
+            HandPos = handPos;
+            FloorY = floorY;
+            TipPos = tipPos;
+            TipRelY = tipRelY;
+            TipStepDelta = tipStepDelta;
+            TipVelY = tipVelY;
+            GroundedNodes = groundedNodes;
+            LashDrive = lashDrive;
+            BounceSpike = bounceSpike;
+        }
+    }
+
     internal sealed class WhipRigSpec
     {
         internal WhipVec3[] RestPositions { get; init; } = Array.Empty<WhipVec3>();
@@ -248,13 +328,18 @@ namespace NRFWExotics
 
         internal const float GravityY = -22.0f;
         internal const float GroundDropOffset = 0.92f;
+        internal const float FloorYOffsetFromFeet = 0.04f;
+        internal const float PelvisToFeetOffset = 0.90f;
         internal const float GroundContactHorizontalDrag = 0.93f;
-        internal const float MaxSegmentBendDeg = 26.0f;
-        internal const float IdleDampingRoot = 0.84f;
-        internal const float IdleDampingTip = 0.87f;
+        internal const float MaxSegmentBendDeg = 32.0f;
+        internal const float AirBendRelaxation = 0.35f;
+        internal const float IdleDampingRoot = 0.86f;
+        internal const float IdleDampingTip = 0.89f;
         internal const float LashDampingRoot = 0.92f;
         internal const float LashDampingTip = 0.945f;
-        internal const float FloorSettleBlend = 0.65f;
+        internal const float WalkUpwardVelDamp = 0.55f;
+        internal const float WalkTrailDragScale = 0.35f;
+        internal const float FloorSettleBlend = 0.78f;
         internal const float IdleSleepSpeedThreshold = 0.18f;
         internal const float IdleSleepBlend = 0.45f;
         internal const float SheathDamping = 0.72f;
@@ -264,6 +349,33 @@ namespace NRFWExotics
         internal const float HandleCapsuleMinY = -0.26f;
         internal const float HandleCapsuleMaxY = 0.16f;
         internal const float HandleCapsuleRadius = 0.065f;
+
+        internal static WhipActionState ClassifyActionState(
+            bool isSheathed,
+            bool isAttackActive,
+            float heroSpeedXZ,
+            float relHandSpeed,
+            float handAngSpeed)
+        {
+            if (isSheathed)
+                return WhipActionState.Sheathed;
+            if (isAttackActive || (relHandSpeed > 6.0f && handAngSpeed > 9.0f))
+                return WhipActionState.Attacking;
+            if (heroSpeedXZ >= 4.2f)
+                return WhipActionState.Running;
+            if (heroSpeedXZ >= 0.30f)
+                return WhipActionState.Walking;
+            return WhipActionState.Idle;
+        }
+
+        internal static float ComputeAttackLashDrive(WhipActionState state, float relHandSpeed, float handAngSpeed)
+        {
+            if (state != WhipActionState.Attacking)
+                return 0f;
+            float speedTerm = MathF.Max(0f, relHandSpeed - 2.0f) / 7.5f;
+            float angTerm = MathF.Max(0f, handAngSpeed - 3.5f) / 10.0f;
+            return Math.Clamp(0.25f + speedTerm + angTerm, 0.25f, 1.0f);
+        }
 
         internal static float ComputeUniformWhipScale(float scaleX, float scaleY, float scaleZ)
         {
@@ -379,10 +491,20 @@ namespace NRFWExotics
         internal readonly WhipVec3[] BoneWorldPos = new WhipVec3[PlagueWhipPhysicsPolicy.ExpectedBoneCount];
         internal readonly WhipQuat[] BoneWorldRot = new WhipQuat[PlagueWhipPhysicsPolicy.ExpectedBoneCount];
         internal WhipVec3 TipWorldPos { get; private set; }
+        internal WhipActionState CurrentState { get; private set; } = WhipActionState.Idle;
+        internal WhipTelemetryFrame LastTelemetry { get; private set; }
+        internal int WalkBounceCount { get; private set; }
 
         private WhipVec3 _prevRigPos;
         private WhipQuat _prevRigRot = WhipQuat.Identity;
         private WhipVec3 _prevAnchor0;
+        private WhipVec3 _prevHeroPos;
+        private bool _hasPrevHeroPos;
+        private float _smoothedFloorY;
+        private bool _hasSmoothedFloorY;
+        private WhipVec3 _prevTipPos;
+        private float _prevTipVelY;
+        private bool _hasPrevTip;
         private bool _initialized;
 
         internal WhipPhysicsSolver(WhipRigSpec spec)
@@ -402,13 +524,19 @@ namespace NRFWExotics
             _cosMaxBend = MathF.Cos(maxRad);
         }
 
-        internal void Reset(WhipVec3 rigPos, WhipQuat rigRot, float worldScale, bool isSheathed)
+        internal void Reset(WhipVec3 rigPos, WhipQuat rigRot, float worldScale, bool isSheathed, WhipMotionContext ctx = default)
         {
             WhipVec3 safePos = rigPos.IsFinite ? rigPos : WhipVec3.Zero;
             WhipQuat safeRot = rigRot.IsFinite ? rigRot.Normalized : WhipQuat.Identity;
             float safeScale = float.IsFinite(worldScale) && worldScale > 1e-4f ? worldScale : 1f;
 
             WhipVec3 anchor0 = safePos + safeRot.Rotate(_spec.RestPositions[0]) * safeScale;
+            float minFloorY = ctx.HasFloorY && float.IsFinite(ctx.FloorY)
+                ? ctx.FloorY
+                : anchor0.Y - PlagueWhipPhysicsPolicy.GroundDropOffset * safeScale;
+            _smoothedFloorY = minFloorY;
+            _hasSmoothedFloorY = true;
+
             if (isSheathed)
             {
                 for (int i = 0; i < _nodeCount; ++i)
@@ -425,7 +553,6 @@ namespace NRFWExotics
                 WhipVec3 sideBias = safeRot.Rotate(WhipVec3.Forward).Normalized;
                 NodePos[0] = anchor0;
                 _prevNodePos[0] = anchor0;
-                float minFloorY = anchor0.Y - PlagueWhipPhysicsPolicy.GroundDropOffset * safeScale;
 
                 for (int i = 1; i < _nodeCount; ++i)
                 {
@@ -444,12 +571,26 @@ namespace NRFWExotics
             _prevRigPos = safePos;
             _prevRigRot = safeRot;
             _prevAnchor0 = anchor0;
+            _hasPrevHeroPos = ctx.HasHeroPos && ctx.HeroPos.IsFinite;
+            _prevHeroPos = _hasPrevHeroPos ? ctx.HeroPos : default;
             _initialized = true;
+            CurrentState = isSheathed ? WhipActionState.Sheathed : WhipActionState.Idle;
             ResetFrameOrientationCache(safeRot);
             ComputeOutputs(safePos, safeRot, safeScale, resetTransport: true);
+            _prevTipPos = TipWorldPos;
+            _prevTipVelY = 0f;
+            _hasPrevTip = true;
+            LastTelemetry = new WhipTelemetryFrame(
+                CurrentState, 0f, 0f, 0f, ctx.IsAttackActive,
+                _hasPrevHeroPos ? ctx.HeroPos : safePos, anchor0, minFloorY,
+                TipWorldPos, TipWorldPos.Y - minFloorY, 0f, 0f,
+                CountGroundedNodes(minFloorY, safeScale), 0f, false);
         }
 
-        internal void Step(WhipVec3 rigPos, WhipQuat rigRot, float dt, float worldScale, bool isSheathed)
+        internal void Step(WhipVec3 rigPos, WhipQuat rigRot, float dt, float worldScale, bool isSheathed) =>
+            Step(rigPos, rigRot, dt, worldScale, isSheathed, default);
+
+        internal void Step(WhipVec3 rigPos, WhipQuat rigRot, float dt, float worldScale, bool isSheathed, WhipMotionContext ctx)
         {
             if (!rigPos.IsFinite || !rigRot.IsFinite || !float.IsFinite(worldScale) || worldScale <= 1e-4f)
                 return;
@@ -457,14 +598,33 @@ namespace NRFWExotics
             WhipQuat safeRot = rigRot.Normalized;
             if (!_initialized)
             {
-                Reset(rigPos, safeRot, worldScale, isSheathed);
+                Reset(rigPos, safeRot, worldScale, isSheathed, ctx);
                 return;
             }
 
             WhipVec3 anchor0 = rigPos + safeRot.Rotate(_spec.RestPositions[0]) * worldScale;
+            if (ctx.HasFloorY && float.IsFinite(ctx.FloorY))
+            {
+                float alpha = !float.IsFinite(dt) || dt <= PlagueWhipPhysicsPolicy.MinStepDt
+                    ? 1f
+                    : 1f - MathF.Exp(-12.0f * Math.Min(dt, PlagueWhipPhysicsPolicy.MaxClampedFrameDt));
+                _smoothedFloorY = _hasSmoothedFloorY ? _smoothedFloorY + (ctx.FloorY - _smoothedFloorY) * alpha : ctx.FloorY;
+                _hasSmoothedFloorY = true;
+            }
+            else
+            {
+                float rawHandFloor = anchor0.Y - PlagueWhipPhysicsPolicy.GroundDropOffset * worldScale;
+                float alpha = !float.IsFinite(dt) || dt <= PlagueWhipPhysicsPolicy.MinStepDt
+                    ? 0f
+                    : 1f - MathF.Exp(-1.5f * Math.Min(dt, PlagueWhipPhysicsPolicy.MaxClampedFrameDt));
+                _smoothedFloorY = _hasSmoothedFloorY ? _smoothedFloorY + (rawHandFloor - _smoothedFloorY) * alpha : rawHandFloor;
+                _hasSmoothedFloorY = true;
+            }
+            float minFloorY = _smoothedFloorY;
+
             if (!float.IsFinite(dt) || dt <= PlagueWhipPhysicsPolicy.MinStepDt)
             {
-                ApplyStaticAnchorAndConstraints(rigPos, safeRot, anchor0, worldScale, isSheathed);
+                ApplyStaticAnchorAndConstraints(rigPos, safeRot, anchor0, worldScale, isSheathed, minFloorY);
                 ComputeOutputs(rigPos, safeRot, worldScale, resetTransport: false);
                 return;
             }
@@ -472,18 +632,46 @@ namespace NRFWExotics
             float jump = WhipVec3.Distance(anchor0, _prevAnchor0);
             if (jump > PlagueWhipPhysicsPolicy.TeleportThreshold * worldScale || dt > PlagueWhipPhysicsPolicy.MaxClampedFrameDt)
             {
-                Reset(rigPos, safeRot, worldScale, isSheathed);
+                Reset(rigPos, safeRot, worldScale, isSheathed, ctx);
                 return;
             }
 
             float clampedDt = Math.Min(dt, PlagueWhipPhysicsPolicy.MaxClampedFrameDt);
-            if (isSheathed)
+            WhipVec3 heroVel = default;
+            float heroSpeedXZ = 0f;
+            float relHandSpeed = jump / clampedDt;
+            if (ctx.HasHeroPos && ctx.HeroPos.IsFinite)
             {
-                StepSheathed(rigPos, safeRot, anchor0, clampedDt, worldScale);
+                if (_hasPrevHeroPos)
+                {
+                    WhipVec3 hDelta = ctx.HeroPos - _prevHeroPos;
+                    heroVel = hDelta / clampedDt;
+                    heroSpeedXZ = MathF.Sqrt(heroVel.X * heroVel.X + heroVel.Z * heroVel.Z);
+                    relHandSpeed = ((anchor0 - _prevAnchor0) - hDelta).Length / clampedDt;
+                }
+                _prevHeroPos = ctx.HeroPos;
+                _hasPrevHeroPos = true;
+            }
+            else
+            {
+                _hasPrevHeroPos = false;
+            }
+
+            float qDot = MathF.Abs(safeRot.X * _prevRigRot.X + safeRot.Y * _prevRigRot.Y + safeRot.Z * _prevRigRot.Z + safeRot.W * _prevRigRot.W);
+            float handAngSpeed = (2f * MathF.Acos(Math.Clamp(qDot, 0f, 1f))) / clampedDt;
+
+            WhipActionState state = PlagueWhipPhysicsPolicy.ClassifyActionState(
+                isSheathed, ctx.IsAttackActive, heroSpeedXZ, relHandSpeed, handAngSpeed);
+            CurrentState = state;
+
+            if (state == WhipActionState.Sheathed)
+            {
+                StepSheathed(rigPos, safeRot, anchor0, clampedDt, worldScale, minFloorY);
                 _prevRigPos = rigPos;
                 _prevRigRot = safeRot;
                 _prevAnchor0 = anchor0;
                 ComputeOutputs(rigPos, safeRot, worldScale, resetTransport: false);
+                RecordTelemetry(state, heroSpeedXZ, relHandSpeed, handAngSpeed, ctx, anchor0, minFloorY, clampedDt, worldScale, 0f);
                 return;
             }
 
@@ -492,23 +680,78 @@ namespace NRFWExotics
 
             WhipVec3 handleAxis = safeRot.Rotate(WhipVec3.Up).Normalized;
             if (handleAxis.LengthSquared <= 1e-6f) handleAxis = WhipVec3.Up;
-            float handSpeed = jump / clampedDt;
-            float lashDrive = Math.Clamp((handSpeed - 2.5f) / 8.0f, 0f, 1f);
+            float lashDrive = PlagueWhipPhysicsPolicy.ComputeAttackLashDrive(state, relHandSpeed, handAngSpeed);
 
             for (int s = 0; s < subSteps; ++s)
             {
                 float subT = (s + 1) / (float)subSteps;
                 WhipVec3 subAnchor = WhipVec3.Lerp(_prevAnchor0, anchor0, subT);
-                StepUnsheathedSubStep(rigPos, safeRot, subAnchor, handleAxis, lashDrive, subDt, worldScale);
+                StepUnsheathedSubStep(rigPos, safeRot, subAnchor, handleAxis, lashDrive, state, heroVel, heroSpeedXZ, minFloorY, subDt, worldScale);
             }
 
             _prevRigPos = rigPos;
             _prevRigRot = safeRot;
             _prevAnchor0 = anchor0;
             ComputeOutputs(rigPos, safeRot, worldScale, resetTransport: false);
+            RecordTelemetry(state, heroSpeedXZ, relHandSpeed, handAngSpeed, ctx, anchor0, minFloorY, clampedDt, worldScale, lashDrive);
         }
 
-        private void StepSheathed(WhipVec3 rigPos, WhipQuat rigRot, WhipVec3 anchor0, float dt, float worldScale)
+        private int CountGroundedNodes(float minFloorY, float worldScale)
+        {
+            float eps = 0.025f * worldScale;
+            int count = 0;
+            for (int i = 1; i < _nodeCount; ++i)
+            {
+                if (NodePos[i].Y <= minFloorY + eps)
+                    ++count;
+            }
+            return count;
+        }
+
+        private void RecordTelemetry(
+            WhipActionState state,
+            float heroSpeedXZ,
+            float relHandSpeed,
+            float handAngSpeed,
+            WhipMotionContext ctx,
+            WhipVec3 anchor0,
+            float minFloorY,
+            float dt,
+            float worldScale,
+            float lashDrive)
+        {
+            WhipVec3 tip = TipWorldPos;
+            float stepDelta = _hasPrevTip ? WhipVec3.Distance(tip, _prevTipPos) : 0f;
+            float tipVelY = _hasPrevTip && dt > 1e-5f ? (tip.Y - _prevTipPos.Y) / dt : 0f;
+            bool nonAttack = state is WhipActionState.Idle or WhipActionState.Walking or WhipActionState.Running;
+            bool signFlipBounce = nonAttack && _hasPrevTip && _prevTipVelY < -0.45f && tipVelY > 0.45f;
+            if (signFlipBounce)
+                ++WalkBounceCount;
+            bool spike = nonAttack && (stepDelta > 0.08f * worldScale || signFlipBounce);
+
+            _prevTipPos = tip;
+            _prevTipVelY = tipVelY;
+            _hasPrevTip = true;
+
+            LastTelemetry = new WhipTelemetryFrame(
+                state,
+                heroSpeedXZ,
+                relHandSpeed,
+                handAngSpeed,
+                ctx.IsAttackActive,
+                ctx.HasHeroPos ? ctx.HeroPos : _prevRigPos,
+                anchor0,
+                minFloorY,
+                tip,
+                tip.Y - minFloorY,
+                stepDelta,
+                tipVelY,
+                CountGroundedNodes(minFloorY, worldScale),
+                lashDrive,
+                spike);
+        }
+
+        private void StepSheathed(WhipVec3 rigPos, WhipQuat rigRot, WhipVec3 anchor0, float dt, float worldScale, float minFloorY)
         {
             WhipQuat deltaRot = rigRot * WhipQuat.Inverse(_prevRigRot);
             float relax = 1f - MathF.Exp(-14.0f * dt);
@@ -521,7 +764,7 @@ namespace NRFWExotics
                 NodePos[i] = next;
                 _prevNodePos[i] = next;
             }
-            SolveDistanceAndCapsule(rigPos, rigRot, anchor0, worldScale, applyGroundFloor: false, applyBendLimit: false);
+            SolveDistanceAndCapsule(rigPos, rigRot, anchor0, worldScale, applyGroundFloor: false, applyBendLimit: false, minFloorY);
         }
 
         private void StepUnsheathedSubStep(
@@ -530,6 +773,10 @@ namespace NRFWExotics
             WhipVec3 anchor0,
             WhipVec3 handleAxis,
             float lashDrive,
+            WhipActionState state,
+            WhipVec3 heroVel,
+            float heroSpeedXZ,
+            float minFloorY,
             float dt,
             float worldScale)
         {
@@ -537,11 +784,24 @@ namespace NRFWExotics
             float gravScale = (1f - 0.50f * lashDrive) * worldScale;
             WhipVec3 grav = new(0f, PlagueWhipPhysicsPolicy.GravityY * gravScale, 0f);
             float lashAccelMag = lashDrive * 22.0f * worldScale;
+            bool nonAttack = state != WhipActionState.Attacking;
+            WhipVec3 trailDir = default;
+            float trailMag = 0f;
+            if (nonAttack && heroSpeedXZ >= 0.30f)
+            {
+                var dirXZ = new WhipVec3(-heroVel.X, 0f, -heroVel.Z).Normalized;
+                if (dirXZ.LengthSquared > 1e-6f)
+                {
+                    trailDir = dirXZ;
+                    trailMag = MathF.Min(heroSpeedXZ, 6.0f) * PlagueWhipPhysicsPolicy.WalkTrailDragScale * worldScale;
+                }
+            }
 
             NodePos[0] = anchor0;
             _prevNodePos[0] = anchor0;
 
             float maxDisp = 28.0f * worldScale * dt;
+            float groundEps = 0.03f * worldScale;
 
             for (int i = 1; i < _nodeCount; ++i)
             {
@@ -553,22 +813,27 @@ namespace NRFWExotics
                 float damping = idleDamp + (lashDamp - idleDamp) * lashDrive;
 
                 WhipVec3 vel = (NodePos[i] - _prevNodePos[i]) * damping;
+                if (nonAttack && t > 0.20f && vel.Y > 0f)
+                    vel = new WhipVec3(vel.X, vel.Y * PlagueWhipPhysicsPolicy.WalkUpwardVelDamp, vel.Z);
+
                 float velLen = vel.Length;
                 if (velLen > maxDisp && velLen > 1e-6f)
                     vel = vel * (maxDisp / velLen);
                 _prevNodePos[i] = NodePos[i];
 
                 WhipVec3 accel = grav + handleAxis * (lashAccelMag * (0.35f + 0.65f * t));
+                if (trailMag > 0f && NodePos[i].Y > minFloorY + groundEps)
+                    accel += trailDir * (trailMag * t);
+
                 NodePos[i] = NodePos[i] + vel + accel * dtSq;
             }
 
-            SolveDistanceAndCapsule(rigPos, rigRot, anchor0, worldScale, applyGroundFloor: true, applyBendLimit: true);
-            ApplyFloorAndIdleSettling(anchor0, worldScale, lashDrive, dt);
+            SolveDistanceAndCapsule(rigPos, rigRot, anchor0, worldScale, applyGroundFloor: true, applyBendLimit: !nonAttack, minFloorY);
+            ApplyFloorAndIdleSettling(minFloorY, worldScale, lashDrive, dt);
         }
 
-        private void ApplyFloorAndIdleSettling(WhipVec3 anchor0, float worldScale, float lashDrive, float dt)
+        private void ApplyFloorAndIdleSettling(float minFloorY, float worldScale, float lashDrive, float dt)
         {
-            float minFloorY = anchor0.Y - PlagueWhipPhysicsPolicy.GroundDropOffset * worldScale;
             float floorEps = 1e-3f * worldScale;
             float sleepDist = PlagueWhipPhysicsPolicy.IdleSleepSpeedThreshold * worldScale * dt;
 
@@ -586,11 +851,12 @@ namespace NRFWExotics
             }
         }
 
-        private void ApplyStaticAnchorAndConstraints(WhipVec3 rigPos, WhipQuat rigRot, WhipVec3 anchor0, float worldScale, bool isSheathed)
+        private void ApplyStaticAnchorAndConstraints(
+            WhipVec3 rigPos, WhipQuat rigRot, WhipVec3 anchor0, float worldScale, bool isSheathed, float minFloorY)
         {
             NodePos[0] = anchor0;
             _prevNodePos[0] = anchor0;
-            SolveDistanceAndCapsule(rigPos, rigRot, anchor0, worldScale, applyGroundFloor: !isSheathed, applyBendLimit: !isSheathed);
+            SolveDistanceAndCapsule(rigPos, rigRot, anchor0, worldScale, applyGroundFloor: !isSheathed, applyBendLimit: !isSheathed, minFloorY);
         }
 
         private void SolveDistanceAndCapsule(
@@ -599,9 +865,9 @@ namespace NRFWExotics
             WhipVec3 anchor0,
             float worldScale,
             bool applyGroundFloor,
-            bool applyBendLimit)
+            bool applyBendLimit,
+            float minFloorY)
         {
-            float minFloorY = anchor0.Y - PlagueWhipPhysicsPolicy.GroundDropOffset * worldScale;
             WhipQuat invRigRot = WhipQuat.Inverse(rigRot);
 
             for (int iter = 0; iter < PlagueWhipPhysicsPolicy.ConstraintIterations; ++iter)
@@ -635,10 +901,11 @@ namespace NRFWExotics
 
                 if (applyBendLimit)
                 {
+                    float bendClearY = minFloorY + 0.05f * worldScale;
                     for (int i = 1; i < _nodeCount - 1; ++i)
                     {
-                        // Ground reaction supports segments resting on the floor so bend stiffness never fights the floor plane.
-                        if (applyGroundFloor && NodePos[i].Y <= minFloorY + 0.02f * worldScale)
+                        // Ground reaction supports segments near or on the floor so bend stiffness never kicks a floor fold upward.
+                        if (applyGroundFloor && (NodePos[i].Y <= bendClearY || NodePos[i + 1].Y <= bendClearY))
                             continue;
 
                         WhipVec3 prevDir = (NodePos[i] - NodePos[i - 1]).Normalized;
@@ -658,14 +925,12 @@ namespace NRFWExotics
                             if (axis.LengthSquared <= 1e-6f)
                                 axis = WhipVec3.Forward;
 
-                            float fixAngle = maxAngle - curAngle;
+                            float fixAngle = (maxAngle - curAngle) * PlagueWhipPhysicsPolicy.AirBendRelaxation;
                             WhipVec3 clampedDir = WhipQuat.FromAxisAngle(axis, fixAngle).Rotate(nextDir).Normalized;
                             float targetLen = _spec.SegmentLengths[i] * worldScale;
                             WhipVec3 bent = NodePos[i] + clampedDir * targetLen;
                             if (applyGroundFloor && bent.Y < minFloorY)
-                            {
                                 bent = new WhipVec3(bent.X, minFloorY, bent.Z);
-                            }
                             NodePos[i + 1] = bent;
                         }
                     }
@@ -709,7 +974,7 @@ namespace NRFWExotics
                 }
             }
 
-            EnforceExactLengths(rigRot, anchor0, worldScale, minFloorY, applyGroundFloor, applyBendLimit);
+            EnforceExactLengths(rigRot, anchor0, worldScale, minFloorY, applyGroundFloor);
         }
 
         private void EnforceExactLengths(
@@ -717,8 +982,7 @@ namespace NRFWExotics
             WhipVec3 anchor0,
             float worldScale,
             float minFloorY,
-            bool applyGroundFloor,
-            bool applyBendLimit)
+            bool applyGroundFloor)
         {
             NodePos[0] = anchor0;
             WhipVec3 fallbackDir = rigRot.Rotate(WhipVec3.Forward).Normalized;
@@ -732,26 +996,6 @@ namespace NRFWExotics
                     segDir = i == 0 ? WhipVec3.Down : (NodePos[i] - NodePos[i - 1]).Normalized;
                 if (segDir.LengthSquared <= 1e-6f)
                     segDir = WhipVec3.Down;
-
-                if (applyBendLimit && i >= 1 && (!applyGroundFloor || NodePos[i].Y > minFloorY + 0.02f * worldScale))
-                {
-                    WhipVec3 prevDir = (NodePos[i] - NodePos[i - 1]).Normalized;
-                    if (prevDir.LengthSquared > 1e-6f)
-                    {
-                        float dot = Math.Clamp(WhipVec3.Dot(prevDir, segDir), -1f, 1f);
-                        if (dot < _cosMaxBend)
-                        {
-                            float curAngle = MathF.Acos(dot);
-                            float maxAngle = PlagueWhipPhysicsPolicy.MaxSegmentBendDeg * (MathF.PI / 180f);
-                            WhipVec3 axis = WhipVec3.Cross(prevDir, segDir).Normalized;
-                            if (axis.LengthSquared <= 1e-6f)
-                                axis = WhipVec3.Cross(prevDir, WhipVec3.Right).Normalized;
-                            if (axis.LengthSquared <= 1e-6f)
-                                axis = WhipVec3.Forward;
-                            segDir = WhipQuat.FromAxisAngle(axis, maxAngle - curAngle).Rotate(segDir).Normalized;
-                        }
-                    }
-                }
 
                 WhipVec3 cand = NodePos[i] + segDir * targetLen;
                 if (applyGroundFloor && cand.Y < minFloorY)

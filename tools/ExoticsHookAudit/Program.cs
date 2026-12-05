@@ -319,6 +319,13 @@ var expectedCalls = new[]
     (Q + "PayloadProxyGroup", "TryGetProxyOfType", "System.Boolean", false, new[] { Q + "ProxyTypeFlags", Entity + "&" }),
     (Q + "ComponentTypeId", "GetComponentIndex", "System.Int32", true, new[] { "System.String" }),
     (Q + "Core.FrameBase", "Has", "System.Boolean", false, new[] { Entity, "System.Int32" }),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_HeroPelvisJoint", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_PredictedFrame", Frame, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_VerifiedFrame", Frame, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_OwnerEntity", Entity, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_MeleeEffects", "Il2CppMoon.Forsaken.Effects.MeleeEffects", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_AttackActive", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_CollisionActive", "System.Boolean", false, Array.Empty<string>()),
 };
 foreach (var (t, m, ret, st, par) in expectedCalls)
     Check(methods.Count(x => x.Type == t && x.Method == m && x.Return == ret && x.Static == st && x.Args.SequenceEqual(par)) == 1,

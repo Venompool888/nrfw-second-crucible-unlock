@@ -71,6 +71,8 @@ namespace NRFWExotics
                 description: "Render Plague Whip's innate plague aura/particles along the whip cord (overridden by elemental oils/enchants).").Value;
             bool enablePlagueWhipTipBonus = category.CreateEntry("enable_plague_whip_tip_bonus", true,
                 description: "Scale Plague Whip melee damage higher toward the whip tip (0.90x close up to 1.55x at the distal tip).").Value;
+            bool enablePlagueWhipTelemetry = category.CreateEntry("enable_plague_whip_telemetry", true,
+                description: "Record bounded whip-tail motion & hero action-state diagnostics to UserData/NRFWExotics_WhipTrace.log.").Value;
             string language = category.CreateEntry("text_language", "zh",
                 description: "Localized item name/description language: zh or en.").Value;
             bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -85,7 +87,8 @@ namespace NRFWExotics
                 UseEnglishText: useEnglish,
                 EnablePlagueWhipSoftPhysics: masterEnabled && enableExoticWeapons && enablePlagueWhipSoftPhysics,
                 EnablePlagueWhipInnatePlagueVfx: masterEnabled && enableExoticWeapons && enablePlagueWhipInnatePlagueVfx,
-                EnablePlagueWhipTipBonus: masterEnabled && enableExoticWeapons && enablePlagueWhipTipBonus);
+                EnablePlagueWhipTipBonus: masterEnabled && enableExoticWeapons && enablePlagueWhipTipBonus,
+                EnablePlagueWhipTelemetry: masterEnabled && enableExoticWeapons && enablePlagueWhipTelemetry);
 
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
@@ -93,7 +96,8 @@ namespace NRFWExotics
                   " modules: exoticWeapons=" + _config.EnableExoticWeapons +
                   "(whipPhysics=" + _config.EnablePlagueWhipSoftPhysics +
                   ",whipPlagueVfx=" + _config.EnablePlagueWhipInnatePlagueVfx +
-                  ",whipTipBonus=" + _config.EnablePlagueWhipTipBonus + ")" +
+                  ",whipTipBonus=" + _config.EnablePlagueWhipTipBonus +
+                  ",whipTrace=" + _config.EnablePlagueWhipTelemetry + ")" +
                   " pipes=" + _config.EnableOffhandPipes + "(prefabs=" + _config.UseCustomPipePrefabs + ")" +
                   " snapTrap=" + _config.EnableSnapTrap +
                   " protoSpells=" + _config.EnablePrototypeSpells +
@@ -318,6 +322,7 @@ namespace NRFWExotics
 
         private static void Flush()
         {
+            FlushWhipTrace();
             if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
             try
             {

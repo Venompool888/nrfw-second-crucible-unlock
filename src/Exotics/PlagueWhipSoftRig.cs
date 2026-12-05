@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using Il2Cpp;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -16,15 +19,30 @@ namespace NRFWExotics
     public sealed partial class ExoticsMod
     {
         private const string WhipSoftRigContainerName = "NRFW_PlagueWhipSoftRig";
+        private const int MaxWhipTraceLines = 1500;
+        private const int MaxWhipSummaryLogs = 20;
         private static readonly Dictionary<IntPtr, CachedWhipMeshSet> WhipMeshCache = new();
         private static readonly HashSet<IntPtr> UnsupportedWhipMeshes = new();
         private static readonly Dictionary<IntPtr, PlagueWhipRigState> WhipRigByView = new();
         private static readonly Dictionary<IntPtr, PlagueWhipRigState> WhipRigByOriginalRenderer = new();
+        private static readonly ConcurrentQueue<string> PendingWhipTrace = new();
         private static int _whipRigFaults;
         private static bool _whipRigBreakerLogged;
         private static bool _whipViewMatchedLogged;
         private static bool _whipInnatePlagueLogged;
         private static bool _whipEnchantAttachLogged;
+        private static string _whipTracePath;
+        private static bool _whipTraceHeaderWritten;
+        private static int _whipTraceLinesWritten;
+        private static long _lastTraceSampleTick;
+        private static long _lastSummaryTick;
+        private static WhipActionState _lastTracedState = (WhipActionState)(-1);
+        private static int _summaryCount;
+        private static int _winSamples;
+        private static int _winAtkSamples;
+        private static float _winWalkMaxStep;
+        private static float _winWalkMaxRelY;
+        private static WhipActionState _winLastState = WhipActionState.Idle;
 
         private sealed class CachedWhipMeshSet
         {
@@ -179,6 +197,143 @@ namespace NRFWExotics
             catch { return false; }
         }
 
+        private static unsafe WhipMotionContext ResolveWhipMotionContext(HeroWeaponView view, Transform root)
+        {
+            if (view == null) return default;
+
+            bool isAttackActive = false;
+            try
+            {
+                var melee = view.MeleeEffects;
+                if (melee != null)
+                    isAttackActive = melee.AttackActive || melee.CollisionActive;
+            }
+            catch { }
+
+            float worldScale = 1f;
+            try
+            {
+                Vector3 ls = root != null ? root.lossyScale : view.transform.lossyScale;
+                worldScale = PlagueWhipPhysicsPolicy.ComputeUniformWhipScale(ls.x, ls.y, ls.z);
+            }
+            catch { }
+
+            try
+            {
+                EntityRef owner = view.OwnerEntity;
+                Frame frame = view.PredictedFrame ?? view.VerifiedFrame;
+                if (owner.IsValid && frame != null)
+                {
+                    var tf = TryGetCompPtr<Transform3D>(frame, owner, ref _transform3DCompIdx, "Transform3D");
+                    if (tf != null)
+                    {
+                        const float fpToFloat = 1.0f / 65536.0f;
+                        var heroPos = new WhipVec3(
+                            tf->Position.X.RawValue * fpToFloat,
+                            tf->Position.Y.RawValue * fpToFloat,
+                            tf->Position.Z.RawValue * fpToFloat);
+                        if (heroPos.IsFinite)
+                        {
+                            float floorY = heroPos.Y + PlagueWhipPhysicsPolicy.FloorYOffsetFromFeet * worldScale;
+                            return new WhipMotionContext(heroPos, true, floorY, true, isAttackActive);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                Transform pelvis = view.HeroPelvisJoint;
+                if (pelvis != null)
+                {
+                    Vector3 p = pelvis.position;
+                    var heroPos = new WhipVec3(p.x, p.y - PlagueWhipPhysicsPolicy.PelvisToFeetOffset * worldScale, p.z);
+                    if (heroPos.IsFinite)
+                    {
+                        float floorY = heroPos.Y + PlagueWhipPhysicsPolicy.FloorYOffsetFromFeet * worldScale;
+                        return new WhipMotionContext(heroPos, true, floorY, true, isAttackActive);
+                    }
+                }
+            }
+            catch { }
+
+            return new WhipMotionContext(default, false, 0f, false, isAttackActive);
+        }
+
+        private static void RecordWhipTelemetry(WhipPhysicsSolver solver)
+        {
+            if (!_config.EnablePlagueWhipTelemetry || solver == null) return;
+
+            var tel = solver.LastTelemetry;
+            long now = Stopwatch.GetTimestamp();
+            long freq = Stopwatch.Frequency;
+            if (_lastSummaryTick == 0) _lastSummaryTick = now;
+
+            ++_winSamples;
+            _winLastState = tel.State;
+            if (tel.State == WhipActionState.Attacking)
+            {
+                ++_winAtkSamples;
+            }
+            else if (tel.State is WhipActionState.Idle or WhipActionState.Walking or WhipActionState.Running)
+            {
+                if (tel.TipStepDelta > _winWalkMaxStep) _winWalkMaxStep = tel.TipStepDelta;
+                if (tel.TipRelY > _winWalkMaxRelY) _winWalkMaxRelY = tel.TipRelY;
+            }
+
+            bool stateChanged = tel.State != _lastTracedState;
+            double sampleElapsed = freq > 0 ? (now - _lastTraceSampleTick) / (double)freq : 0.1;
+            if (_whipTraceLinesWritten < MaxWhipTraceLines && (stateChanged || tel.BounceSpike || sampleElapsed >= 0.10))
+            {
+                _lastTracedState = tel.State;
+                _lastTraceSampleTick = now;
+                ++_whipTraceLinesWritten;
+                PendingWhipTrace.Enqueue(
+                    $"{DateTime.UtcNow:HH:mm:ss.fff}\t{tel.State}\thSpd={tel.HeroSpeedXZ:F2}\trSpd={tel.RelHandSpeed:F2}\taSpd={tel.HandAngSpeed:F2}\tatk={(tel.AttackActive ? 1 : 0)}\tlash={tel.LashDrive:F2}\tfloorY={tel.FloorY:F3}\thandY={tel.HandPos.Y:F3}\ttipY={tel.TipPos.Y:F3}\trelY={tel.TipRelY:F3}\tstep={tel.TipStepDelta:F4}\tvelY={tel.TipVelY:F2}\tgrd={tel.GroundedNodes}\tspike={(tel.BounceSpike ? 1 : 0)}");
+            }
+
+            double winElapsed = freq > 0 ? (now - _lastSummaryTick) / (double)freq : 0.0;
+            if (winElapsed >= 10.0 && _winSamples > 0 && _summaryCount < MaxWhipSummaryLogs)
+            {
+                _lastSummaryTick = now;
+                ++_summaryCount;
+                Write(
+                    $"plagueWhip telemetry window=10s state={_winLastState} samples={_winSamples} walkMaxStep={_winWalkMaxStep:F4}m walkMaxRelY={_winWalkMaxRelY:F3}m walkBounces={solver.WalkBounceCount} atkSamples={_winAtkSamples}");
+                _winSamples = 0;
+                _winAtkSamples = 0;
+                _winWalkMaxStep = 0f;
+                _winWalkMaxRelY = 0f;
+            }
+        }
+
+        private static void FlushWhipTrace()
+        {
+            if (PendingWhipTrace.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
+            try
+            {
+                if (string.IsNullOrEmpty(_whipTracePath))
+                {
+                    string dir = Path.GetDirectoryName(_logPath);
+                    if (string.IsNullOrEmpty(dir)) return;
+                    _whipTracePath = Path.Combine(dir, "NRFWExotics_WhipTrace.log");
+                }
+
+                var batch = new List<string>();
+                if (!_whipTraceHeaderWritten)
+                {
+                    _whipTraceHeaderWritten = true;
+                    batch.Add($"# NRFWExotics {ExoticsPolicy.Version} WhipTrace started {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}");
+                    batch.Add("# utcTime\tstate\thSpd\trSpd\taSpd\tatk\tlash\tfloorY\thandY\ttipY\trelY\tstep\tvelY\tgrd\tspike");
+                }
+                while (PendingWhipTrace.TryDequeue(out string line))
+                    batch.Add(line);
+                if (batch.Count > 0)
+                    File.AppendAllLines(_whipTracePath, batch);
+            }
+            catch { }
+        }
+
         private static void AfterHeroWeaponViewEquip(HeroWeaponView __instance)
         {
             try
@@ -195,7 +350,8 @@ namespace NRFWExotics
                     return;
 
                 Transform root = ResolveWhipHandRoot(__instance);
-                var state = TryAttachPlagueWhipRig(root, TryReadIsSheathed(__instance));
+                WhipMotionContext ctx = ResolveWhipMotionContext(__instance, root);
+                var state = TryAttachPlagueWhipRig(root, TryReadIsSheathed(__instance), ctx);
                 if (state != null)
                     WhipRigByView[__instance.Pointer] = state;
             }
@@ -224,19 +380,20 @@ namespace NRFWExotics
                 Transform root = ResolveWhipHandRoot(__instance);
                 IntPtr rootPtr = root != null ? root.Pointer : IntPtr.Zero;
                 bool isSheathed = TryReadIsSheathed(__instance);
+                WhipMotionContext ctx = ResolveWhipMotionContext(__instance, root);
 
                 if (!WhipRigByView.TryGetValue(__instance.Pointer, out var state) || state == null || !state.IsAlive ||
                     (state.Root != null ? state.Root.Pointer : IntPtr.Zero) != rootPtr)
                 {
                     state?.Dispose();
                     WhipRigByView.Remove(__instance.Pointer);
-                    state = TryAttachPlagueWhipRig(root, isSheathed);
+                    state = TryAttachPlagueWhipRig(root, isSheathed, ctx);
                     if (state != null)
                         WhipRigByView[__instance.Pointer] = state;
                     return;
                 }
 
-                UpdatePlagueWhipRig(state, __0, isSheathed);
+                UpdatePlagueWhipRig(state, __0, isSheathed, ctx);
             }
             catch (Exception e)
             {
@@ -385,7 +542,7 @@ namespace NRFWExotics
             return mesh;
         }
 
-        private static PlagueWhipRigState TryAttachPlagueWhipRig(Transform root, bool isSheathed)
+        private static PlagueWhipRigState TryAttachPlagueWhipRig(Transform root, bool isSheathed, WhipMotionContext ctx)
         {
             if (root == null || _whipRigFaults >= PlagueWhipPhysicsPolicy.MaxWhipRigFaults)
                 return null;
@@ -476,7 +633,7 @@ namespace NRFWExotics
                     smr.renderingLayerMaskExt = srcRenderer.renderingLayerMaskExt;
 
                     var solver = new WhipPhysicsSolver(meshSet.Spec);
-                    solver.Reset(rigPos, rigRot, worldScale, isSheathed);
+                    solver.Reset(rigPos, rigRot, worldScale, isSheathed, ctx);
 
                     var trailStart = root.Find("trailStart");
                     var trailEnd = root.Find("trailEnd");
@@ -532,7 +689,7 @@ namespace NRFWExotics
             }
         }
 
-        private static void UpdatePlagueWhipRig(PlagueWhipRigState state, float dt, bool isSheathed)
+        private static void UpdatePlagueWhipRig(PlagueWhipRigState state, float dt, bool isSheathed, WhipMotionContext ctx)
         {
             if (state == null || !state.IsAlive || state.Rig == null) return;
             try
@@ -542,10 +699,11 @@ namespace NRFWExotics
 
                 ResolveWhipRigPose(state.Rig, out WhipVec3 rigPos, out WhipQuat rigRot, out float worldScale, out WhipVec3 compScale);
                 state.LinksRoot.localScale = ToUnityVec3(compScale);
-                state.Solver.Step(rigPos, rigRot, dt, worldScale, isSheathed);
+                state.Solver.Step(rigPos, rigRot, dt, worldScale, isSheathed, ctx);
                 ApplyWhipBoneTransforms(state.Rig, state);
                 SyncWhipPropertyBlock(state);
                 SyncWhipTrailLocators(state);
+                RecordWhipTelemetry(state.Solver);
             }
             catch (Exception e)
             {

@@ -29,7 +29,8 @@ namespace NRFWExotics
         bool UseEnglishText = false,
         bool EnablePlagueWhipSoftPhysics = true,
         bool EnablePlagueWhipInnatePlagueVfx = true,
-        bool EnablePlagueWhipTipBonus = true);
+        bool EnablePlagueWhipTipBonus = true,
+        bool EnablePlagueWhipTelemetry = true);
 
     internal sealed record ExoticHookSpec(string Type, string Method, string Return, string[] Args, bool IsDeferred);
 
@@ -104,7 +105,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.0-t138.2";
+        internal const string Version = "0.1.0-t138.3";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
