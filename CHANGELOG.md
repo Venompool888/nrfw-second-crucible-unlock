@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Stealth 0.1.3 — 2026-12-05 (excavation line)
+
+- T-136 (PR #251): Fixed the 8x lateral movement slowdown (`~0.1875 m/s` vs native `1.5 m/s`) and 8-frame stutter during auto-sticky wall-sneaking (`AutoSneaking = 0x01`) in `NRFWStealth` (`0.1.3`). While `MovingLeft (2)` / `MovingRight (3)` is active with `SneakSurface.valid` and `AutoSneaking`, `AfterSneakingOnPlayerControllerUpdate` now invokes `StealthPolicy.TryProjectHeroOntoSneakSurface` (after preserving `X` wall-tap handling) to re-project `TransformComponent.RawPosition.XZ` onto the cached wall plane and update `SneakSurface.point.XZ` (guarded by unit-length normal and `<= 1.5 m` drift bounds, zero new Harmony hooks, zero extra raycasts). Verified with `StealthTests` (`17/17`), `StealthHookAudit` (`212/212`), `ExcavationIcfAudit` (`failures=0`), and clean L3 playtest (`26-12-5_22-46-27.log`, 0 errors).
+
 ## NRFW Excavation Mode 0.1.3 — 2026-12-05 (excavation line)
 
 - T-127 (PR #232): Permanently removed `NRFWThirdPerson` (`src/ThirdPerson`, `tests/ThirdPersonTests`, `tools/ThirdPersonHookAudit`, `docs/tickets/T-044.md`, and `PlayerCameraMode.ThirdPerson` references in `SandboxTools`), removed `"NRFW Third Person Camera"` from `NRFWExcavationMode` (`0.1.3`) overlay gating, and updated `verify-excavation.ps1`, `.github/workflows/ci.yml`, `NRFWMods.sln`, and `docs/EXCAVATION-BRANCH.md` to 19 plugins (3 core + mode + 15 overlays) while keeping free camera (`F8` reserved), `Farming` (`F9`), and `SandboxTools` clean photo (`F11`).
