@@ -292,6 +292,9 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_raiseActionGuid", "Void", false, new[] { Guid }),
     ("Il2CppMoon.Forsaken.RaisedMinionVisualEffect", "set_m_tintColor", "Void", false, new[] { Color }),
     ("Il2CppMoon.TheLoop.ViewFrame", "GetQtnVerified", Frame, false, Array.Empty<string>()),
+    // T-120: per-entity view lookup replaces the scene-wide scan on the normal path.
+    ("Il2CppMoon.Forsaken.EntityViewTracker", "TryGetByEntityRef", "System.Boolean", true,
+        new[] { Entity, "Il2CppMoon.Forsaken.EntityView&" }),
     ("Il2CppMoon.Forsaken.EntityView", "get_IsBoundToEntity", "System.Boolean", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.EntityView", "get_IsBoundToEntityInPredictedFrame", "System.Boolean", false, Array.Empty<string>()),
     ("Il2CppMoon.Forsaken.EntityView", "get_PredictedFrame", Frame, false, Array.Empty<string>()),
