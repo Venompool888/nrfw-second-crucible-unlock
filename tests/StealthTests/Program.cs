@@ -489,9 +489,123 @@ internal static class Program
             Assert(StealthPolicy.RelaxedMinWallAngleCosineRaw > 0 && StealthPolicy.RelaxedMinWallAngleCosineRaw < 19660L, "wall cosine relaxed below 0.3");
         });
 
+        Run("auto-sticky sidling surface anchor projection fixes 8-frame stall", () =>
+        {
+            // 1. 8-frame continuous sidle regression: wall along X-axis at Z=0, normal=(0, +1), WallDistance=0.15m (9830).
+            // QuerySneakingSurface is throttled and leaves SneakSurface.point frozen at (0, 0) for 7 frames.
+            const long stepPerFrame = 1638L; // ~0.025m/frame (1.5 m/s @ 60Hz)
+            const long wallDist = 9830L;     // 0.15m
+            const long unitOne = 65536L;     // 1.0
+            long pointX = 0L;
+            long pointZ = 0L;
+            long totalAdvance = 0L;
+
+            for (int frame = 0; frame < 8; frame++)
+            {
+                long heroX = pointX + stepPerFrame;
+                long heroZ = wallDist;
+                Assert(StealthPolicy.TryProjectHeroOntoSneakSurface(
+                    inAutoStickyMode: true,
+                    surfaceValid: true,
+                    sneakingState: StealthPolicy.SneakingStateMovingRight,
+                    heroXRaw: heroX,
+                    heroZRaw: heroZ,
+                    pointXRaw: pointX,
+                    pointZRaw: pointZ,
+                    normalXRaw: 0L,
+                    normalZRaw: unitOne,
+                    out long projX,
+                    out long projZ), $"frame {frame} must project SneakSurface.point forward");
+
+                Equal(heroX, projX);
+                Equal(0L, projZ);
+                totalAdvance += projX - pointX;
+                pointX = projX;
+                pointZ = projZ;
+            }
+            Equal(8L * stepPerFrame, totalAdvance);
+
+            // 2. Diagonal 45-degree wall: normal=(0.7071, 0.7071) -> tangent=(0.7071, -0.7071).
+            // Hero at P0 + 0.15m * N + 0.10m * T should project onto P0 + 0.10m * T within < 0.0001m (<= 2 FP units).
+            const long diag = 46341L;      // 1/sqrt(2) in Q48.16
+            const long lateral = 6554L;    // 0.10m
+            long p0X = 655360L;            // 10.0m
+            long p0Z = -327680L;           // -5.0m
+            long diagHeroX = p0X + StealthPolicy.FpMulRaw(wallDist, diag) + StealthPolicy.FpMulRaw(lateral, diag);
+            long diagHeroZ = p0Z + StealthPolicy.FpMulRaw(wallDist, diag) - StealthPolicy.FpMulRaw(lateral, diag);
+            Assert(StealthPolicy.TryProjectHeroOntoSneakSurface(
+                inAutoStickyMode: true,
+                surfaceValid: true,
+                sneakingState: StealthPolicy.SneakingStateMovingLeft,
+                heroXRaw: diagHeroX,
+                heroZRaw: diagHeroZ,
+                pointXRaw: p0X,
+                pointZRaw: p0Z,
+                normalXRaw: diag,
+                normalZRaw: diag,
+                out long diagProjX,
+                out long diagProjZ), "diagonal wall projection succeeds");
+            long expectedDiagX = p0X + StealthPolicy.FpMulRaw(lateral, diag);
+            long expectedDiagZ = p0Z - StealthPolicy.FpMulRaw(lateral, diag);
+            Assert(Math.Abs(diagProjX - expectedDiagX) <= 2, $"diag projX {diagProjX} close to {expectedDiagX}");
+            Assert(Math.Abs(diagProjZ - expectedDiagZ) <= 2, $"diag projZ {diagProjZ} close to {expectedDiagZ}");
+
+            // 3. Idempotent when hero is already directly in front of SneakSurface.point
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                inAutoStickyMode: true,
+                surfaceValid: true,
+                sneakingState: StealthPolicy.SneakingStateMovingRight,
+                heroXRaw: 0L,
+                heroZRaw: wallDist,
+                pointXRaw: 0L,
+                pointZRaw: 0L,
+                normalXRaw: 0L,
+                normalZRaw: unitOne,
+                out long idleX,
+                out long idleZ), "no-op when already projected");
+            Equal(0L, idleX);
+            Equal(0L, idleZ);
+
+            // 4. Counterexamples: manual mode, invalid surface, non-moving states, degenerate normals, excessive drift
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                false, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                "manual mode untouched");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, false, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                "invalid surface untouched");
+            foreach (int nonMovingState in new[]
+            {
+                StealthPolicy.SneakingStateStarting,
+                StealthPolicy.SneakingStateIdle,
+                StealthPolicy.SneakingStateTap,
+                StealthPolicy.SneakingStateExiting,
+                99,
+            })
+            {
+                Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                    true, true, nonMovingState, stepPerFrame, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                    $"state {nonMovingState} untouched");
+            }
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 0L, 0L, out _, out _),
+                "zero normal rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 2L * unitOne, 0L, out _, out _),
+                "oversized normal rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 13107L, 13107L, out _, out _),
+                "sub-unit normal rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, 2L * unitOne, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                "excessive component drift rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, 80000L, 80000L, 0L, 0L, 0L, unitOne, out _, out _),
+                "excessive squared distance drift rejected");
+        });
+
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.2", StealthPolicy.Version);
+            Equal("0.1.2-t136.1", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
             Equal(22, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();

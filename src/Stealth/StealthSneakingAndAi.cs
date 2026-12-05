@@ -18,11 +18,13 @@ namespace Stealth
         private static int _notSneakableClearLogs;
         private static int _wallTapInputLogs;
         private static int _wallTapLogs;
+        private static int _sidlingAnchorSyncLogs;
         private static int _aiAlertPatchedCount;
         private static int _playerControllerCompIdx = -1;
         private static int _aiTargetableCompIdx = -1;
         private static int _actionCompIdx = -1;
         private static int _charControllerCompIdx = -1;
+        private static int _transformCompIdx = -1;
         private static bool _wallTuningSaved;
         private static bool _wallTuningLastApplied;
         private static long _origMinWallHeight;
@@ -59,6 +61,7 @@ namespace Stealth
             _notSneakableClearLogs = 0;
             _wallTapInputLogs = 0;
             _wallTapLogs = 0;
+            _sidlingAnchorSyncLogs = 0;
             _aiAlertPatchedCount = 0;
             _wallTuningSaved = false;
             _wallTuningLastApplied = false;
@@ -247,32 +250,85 @@ namespace Stealth
             if (!_enabled || !_sidlingEnabled || __0 == null || __3 == null || !__2.IsValid) return;
             try
             {
-                bool attackPressed = __3->Attack._frameDown > 0 && __3->Attack._frameDown == __3->Attack._frameCurrent;
-                if (!attackPressed) return;
-
                 long expectedGuid = __instance?.Guid.Value ?? StealthPolicy.HeroSneakingDataGuid;
                 var inst = TryGetLayer1SneakingInstance(__0, __2, expectedGuid);
                 if (inst == null) return;
 
-                int state = (int)inst->State;
-                var action = StealthPolicy.ShouldTriggerWallTap(_sidlingEnabled, attackPressed, state);
-                if (action == WallTapAction.StartTapNow)
+                bool attackPressed = __3->Attack._frameDown > 0 && __3->Attack._frameDown == __3->Attack._frameCurrent;
+                if (attackPressed)
                 {
-                    inst->State = SneakingState.Tap;
-                    inst->WantsTap = default;
-                    inst->StateTime = default;
-                    inst->DesiredMovementSpeed = default;
-                    if (__0.IsVerified && Interlocked.Increment(ref _wallTapInputLogs) <= 25)
-                        Write("wall-tap triggered (X) entity=" + __2.Raw + " fromState=" + state);
+                    int state = (int)inst->State;
+                    var action = StealthPolicy.ShouldTriggerWallTap(_sidlingEnabled, attackPressed, state);
+                    if (action == WallTapAction.StartTapNow)
+                    {
+                        inst->State = SneakingState.Tap;
+                        inst->WantsTap = default;
+                        inst->StateTime = default;
+                        inst->DesiredMovementSpeed = default;
+                        if (__0.IsVerified && Interlocked.Increment(ref _wallTapInputLogs) <= 25)
+                            Write("wall-tap triggered (X) entity=" + __2.Raw + " fromState=" + state);
+                        return;
+                    }
+                    if (action == WallTapAction.QueueTap)
+                    {
+                        inst->WantsTap = new QBoolean { Value = 1 };
+                        if (__0.IsVerified && Interlocked.Increment(ref _wallTapInputLogs) <= 25)
+                            Write("wall-tap queued (X) entity=" + __2.Raw + " fromState=" + state);
+                    }
                 }
-                else if (action == WallTapAction.QueueTap)
-                {
-                    inst->WantsTap = new QBoolean { Value = 1 };
-                    if (__0.IsVerified && Interlocked.Increment(ref _wallTapInputLogs) <= 25)
-                        Write("wall-tap queued (X) entity=" + __2.Raw + " fromState=" + state);
-                }
+
+                SyncAutoStickySneakSurfaceAnchor(__0, __1, __2, inst);
             }
             catch (Exception e) { Error("sneaking-wall-tap", e); }
+        }
+
+        private static unsafe void SyncAutoStickySneakSurfaceAnchor(
+            Frame f,
+            EntityRef controller,
+            EntityRef hero,
+            SneakingInstanceData* inst)
+        {
+            int state = (int)inst->State;
+            if (state != StealthPolicy.SneakingStateMovingLeft &&
+                state != StealthPolicy.SneakingStateMovingRight)
+                return;
+            if (!controller.IsValid) return;
+
+            var pcc = TryGetCompPtr<PlayerControllerComponent>(f, controller, ref _playerControllerCompIdx, "PlayerControllerComponent");
+            if (pcc == null) return;
+
+            bool inAutoSticky = ((int)pcc->PluginInstanceData.DebugFlags & StealthPolicy.DebugFlagAutoSneaking) != 0;
+            bool surfaceValid = pcc->PluginInstanceData.Sneaking.SneakSurface.valid.Value > 0;
+            if (!inAutoSticky || !surfaceValid) return;
+
+            var tc = TryGetCompPtr<TransformComponent>(f, hero, ref _transformCompIdx, "TransformComponent");
+            if (tc == null) return;
+
+            long heroX = tc->RawPosition.X.RawValue;
+            long heroZ = tc->RawPosition.Z.RawValue;
+            long pointX = pcc->PluginInstanceData.Sneaking.SneakSurface.point.X.RawValue;
+            long pointZ = pcc->PluginInstanceData.Sneaking.SneakSurface.point.Z.RawValue;
+            long normalX = pcc->PluginInstanceData.Sneaking.SneakSurface.normal.X.RawValue;
+            long normalZ = pcc->PluginInstanceData.Sneaking.SneakSurface.normal.Z.RawValue;
+
+            if (!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                    inAutoSticky,
+                    surfaceValid,
+                    state,
+                    heroX,
+                    heroZ,
+                    pointX,
+                    pointZ,
+                    normalX,
+                    normalZ,
+                    out long projX,
+                    out long projZ))
+                return;
+
+            pcc->PluginInstanceData.Sneaking.SneakSurface.point.X = new FP { RawValue = projX };
+            pcc->PluginInstanceData.Sneaking.SneakSurface.point.Z = new FP { RawValue = projZ };
+            if (f.IsVerified && Interlocked.Increment(ref _sidlingAnchorSyncLogs) <= 12)
+                Write("sidling surface anchor synced entity=" + hero.Raw + " state=" + state);
         }
 
         private static void AfterWallTapPerformed(Frame __0, EntityRef __1)
