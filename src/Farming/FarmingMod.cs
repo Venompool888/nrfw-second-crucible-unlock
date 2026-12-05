@@ -171,6 +171,8 @@ namespace Farming
                 PatchPrefix(_simHarmony, typeof(FarmableGroundData), "OnUpdateEntityInstance",
                     new[] { typeof(Frame), typeof(Il2CppPhoton.Deterministic.FP), typeof(EntityRef) },
                     nameof(BeforeFarmableGroundUpdate));
+                Releases.Bind("Farming", PumpToolViews, () => _session == _toolViewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _toolViewContext,
+                    visit => { foreach (var v in ToolViews.Values) if (v.Tool.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
                 Write("simulation hooks installed (4/4); deferred text hooks will install at main menu");
             }
@@ -186,6 +188,8 @@ namespace Farming
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            RetireToolViews();
+            Releases.Finish();
             RetirePlotViews();
             Flush();
         }
@@ -270,6 +274,7 @@ namespace Farming
             _worldSimSeen = true;
             _offlineState = 0;
             _onlineSkipLogged = false;
+            Nrfw.FrameWriteGate.RetireStock(Write);
             _session = null;
             InitializedStorages.Clear();
             Interlocked.Exchange(ref _hubPlotReceipt, null)?.Invoke("拒绝：世界已切换");
@@ -292,20 +297,20 @@ namespace Farming
                 RegisterCustomTools(__0, storage, session);
                 _session = session;
 
-                bool? offline = QueryOffline(__0);
-                bool addShopRows = _shopEnabled && (!_singleplayerOnly || offline == true);
-                if (_shopEnabled) StockGrinnichTables(__0, session, addShopRows);
+                // Defer all stock writes until confirmation for this storage.
             }
             catch (Exception e) { Error("content-init", e); }
         }
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || __0 == null || !__0.IsVerified) return;
                 var session = SessionFor(__0);
                 if (session == null) return;
+                if (!Nrfw.FrameWriteGate.Allows(__0)) return;
+                if (_shopEnabled && !session.StockWritten) { StockGrinnichTables(__0, session, true); session.StockWritten = true; }
                 bool? offline = DecideOffline(__0);
                 if (_singleplayerOnly && offline != true)
                 {
@@ -354,18 +359,15 @@ namespace Farming
                 var game = f?.Game;
                 if (game != null) return game.IsOffline;
             }
-            catch { }
-            try { return f?.IsAuthoritativeVerified; }
-            catch { return null; }
+            catch (Exception e) { Error("offline-read", e); }
+            return null;
         }
 
         private static bool? DecideOffline(Frame f)
         {
             int state = _offlineState;
-            if (state == 1) return true;
-            if (state == 2) return false;
             bool? offline = QueryOffline(f);
-            if (offline.HasValue)
+            if (offline.HasValue && state != (offline.Value ? 1 : 2))
             {
                 _offlineState = offline.Value ? 1 : 2;
                 Write("session mode offline=" + offline.Value + " frame=" + f.Number);

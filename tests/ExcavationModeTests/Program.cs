@@ -128,13 +128,66 @@ monitor = new ExcavationRuntimeChecks();
 Check(monitor.Check(1000, true, store, store, true, false).State == "ready" &&
     monitor.Check(3000, true, store, store, false, false).State == "failed", "going online fails after ready");
 monitor = new ExcavationRuntimeChecks();
-for (int i = 1; i <= 4; i++) Check(!monitor.RecordException(), "ignore consecutive exception " + i);
-monitor.Check(1000, false, store, null, null, false);
-for (int i = 1; i <= 4; i++) Check(!monitor.RecordException(), "success reset exception streak: " + i);
-Check(monitor.RecordException(), "fail after five consecutive exceptions");
+for (int i = 1; i <= 4; i++) Check(!monitor.RecordException(i * 2000L), "ignore consecutive exception " + i);
+monitor.Check(9000, false, store, null, null, false);
+for (int i = 1; i <= 4; i++) Check(!monitor.RecordException(10000 + i * 2000L), "success reset exception streak: " + i);
+Check(monitor.RecordException(20000), "fail after five consecutive exceptions at the 2000 ms ready cadence (T-068 rule unchanged)");
+monitor = new ExcavationRuntimeChecks();
+for (int i = 1; i <= 5; i++) Check(!monitor.RecordException(i * 250L), "250 ms pending cadence: five exceptions in 1.25 s do not fail: " + i);
+Check(monitor.RecordException(8250), "pending cadence: still fails once the streak spans 8 s");
+
+monitor = new ExcavationRuntimeChecks();
+for (int i = 0; i < 4; ++i) monitor.RecordException(i);
+monitor.Check(4, true, store, store, true, false);
+Check(!monitor.RecordException(5) && !monitor.RecordException(9005), "8 seconds but only two exceptions after success");
+
+// T-074: a throwing session read means offline=unknown and never counts toward the exception rule.
+monitor = new ExcavationRuntimeChecks();
+for (int i = 0; i < 50; i++)
+{
+    bool? read = monitor.ReadOffline(() => throw new NullReferenceException("ViewFrame+0x320"), out var readError);
+    Check(read == null && readError is NullReferenceException, "session read exception -> offline=null: " + i);
+}
+for (int i = 1; i <= 4; i++) Check(!monitor.RecordException(i * 2000L), "session-read throws did not advance the streak: " + i);
+Check(monitor.RecordException(10000), "a genuine store-check exception still counts");
+Check(monitor.ReadOffline(() => true, out var okError) == true && okError == null, "session read passes value through");
+Check(monitor.ReadOffline(null, out _) == null, "no view -> offline=null");
+
+Check(!ExcavationModePolicy.RecheckStore(250,2000,store,store) && ExcavationModePolicy.RecheckStore(2000,2000,store,store) &&
+    ExcavationModePolicy.RecheckStore(250,2000,store + "/other",store), "filesystem cache expires at 2s or on path change");
+// T-074: poll cadence.
+Check(ExcavationModePolicy.PollIntervalMs("pending") == 250, "pending polls every 250 ms");
+Check(ExcavationModePolicy.PollIntervalMs("ready") == 2000, "ready polls every 2000 ms");
+Check(ExcavationModePolicy.PollIntervalMs("failed") == 0, "failed is not polled");
+Check(ExcavationModePolicy.PollIntervalMs(null) == 0, "unknown state is not polled");
+
+// T-074: version label layout.
+const string labelText = "NRFW 挖掘版 0.1.1 · abc1234 · 离线 ? · 独立存档 ?";
+var l1080 = ExcavationModePolicy.ComputeLabelLayout(1920, 1080, labelText);
+Check(l1080.Scale == 1f && l1080.FontSize == 13 && l1080.Height == 22f, "1920x1080: scale 1, font 13, strip 22");
+Check(l1080.Y + l1080.Height <= 1080 && l1080.X >= 0 && l1080.X + l1080.Width <= 1920, "1920x1080: strip inside the screen");
+var l4k = ExcavationModePolicy.ComputeLabelLayout(3840, 2160, labelText);
+Check(l4k.Scale == 2f && l4k.FontSize == 26 && l4k.Height == 44f, "3840x2160: scale 2, font 26, strip 44");
+Check(l4k.Y + l4k.Height <= 2160 && l4k.X + l4k.Width <= 3840 && l4k.Width > l1080.Width, "3840x2160: strip inside the screen and wider");
+var tiny = ExcavationModePolicy.ComputeLabelLayout(200, 150, labelText);
+Check(tiny.Scale == 1f && tiny.Width <= 180f && tiny.X >= 0 && tiny.Y >= 0, "tiny window: width clamps to Screen.width-20");
+var huge = ExcavationModePolicy.ComputeLabelLayout(15360, 8640, labelText);
+Check(huge.Scale == 3f && huge.FontSize == 39, "scale clamps at 3");
+Check(ExcavationModePolicy.EstimateTextWidth("ab\r\n", 10) == ExcavationModePolicy.EstimateTextWidth("ab", 10), "newlines add no width");
+Check(ExcavationModePolicy.EstimateTextWidth(null, 10) == 0f, "null text has no width");
 
 var domain = AppDomain.CurrentDomain;
-object savedState = domain.GetData(ExcavationModeGate.StateKey);
+object initialMode = domain.GetData(ExcavationModeGate.StateKey);
+domain.SetData(ExcavationModeGate.StateKey, "pending");
+ExcavationModeGate.PublishPermission("pending", true, true, (IntPtr)7, (IntPtr)8);
+Check(!ExcavationModeGate.IsConfirmedOfflineSession((IntPtr)7,(IntPtr)8,true), "pending cannot authorize writes");
+ExcavationModeGate.PublishPermission("ready", true, true, (IntPtr)7, (IntPtr)8);
+Check(!ExcavationModeGate.IsConfirmedOfflineSession((IntPtr)7,(IntPtr)8,true), "unpublished ready state cannot authorize writes");
+domain.SetData(ExcavationModeGate.StateKey, "ready");
+Check(ExcavationModeGate.IsConfirmedOfflineSession((IntPtr)7,(IntPtr)8,true) && !ExcavationModeGate.IsConfirmedOfflineSession((IntPtr)7,(IntPtr)9,true) && !ExcavationModeGate.IsConfirmedOfflineSession((IntPtr)7,(IntPtr)8,false), "ready proof bound to game, storage and live offline bit");
+ExcavationModeGate.PublishPermission("ready", true, false, (IntPtr)7, (IntPtr)8);
+Check(!ExcavationModeGate.IsConfirmedOfflineSession((IntPtr)7,(IntPtr)8,true), "store mismatch revokes");
+object savedState = initialMode;
 try
 {
     foreach (var row in new (object State, bool Allowed)[]
@@ -154,6 +207,11 @@ finally { domain.SetData(ExcavationModeGate.StateKey, savedState); }
     string plugin = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "../../../../src/ExcavationMode/bin/Release/NRFWExcavationMode.dll");
     using var pe = new PEReader(File.OpenRead(plugin));
     var reader = pe.GetMetadataReader();
+    var calls = new System.Collections.Generic.HashSet<string>();
+    foreach (var h in reader.MemberReferences) calls.Add(reader.GetString(reader.GetMemberReference(h).Name));
+    foreach (string call in new[] { "SessionHasManualDestructionInProgress", "GetItemCategory", "GetOrAddCollection", "FromItem", "AddEntry", "get_m_heroItemDataAssets", "get_m_toolItemViews", "set_m_leftHandItem", "set_m_rightHandItem" })
+        Check(calls.Contains(call), "mode consumer PE contract: " + call);
+    Check(!calls.Contains("get_m_allAssets"), "mode UI does not borrow or mutate the static QDB list");
     bool tagged = false, versioned = false;
     foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
     {
@@ -162,10 +220,11 @@ finally { domain.SetData(ExcavationModeGate.StateKey, savedState); }
         var parent = reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent;
         if (parent.Kind != HandleKind.TypeReference) continue;
         var type = reader.GetTypeReference((TypeReferenceHandle)parent);
-        if (reader.StringComparer.Equals(type.Name, "AssemblyInformationalVersionAttribute"))
+        if (reader.StringComparer.Equals(type.Name, "MelonInfoAttribute"))
         {
-            var version = reader.GetBlobReader(attribute.Value);
-            versioned = version.ReadUInt16() == 1 && version.ReadSerializedString() == "0.1.0-t101.1";
+            var info = reader.GetBlobReader(attribute.Value);
+            info.ReadUInt16(); info.ReadSerializedString(); info.ReadSerializedString();
+            versioned = info.ReadSerializedString() == "0.1.1-t101.2";
         }
         if (!reader.StringComparer.Equals(type.Namespace, "System.Reflection") ||
             !reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;
