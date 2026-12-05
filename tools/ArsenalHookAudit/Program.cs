@@ -72,6 +72,10 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "EntityDataId", "InternalId", "System.Int64", 0x00),
     (Q + "AssetRefEntityViewData", "Id", Guid, 0x00),
     (Q + "AssetRefWeaponColliderData", "Id", Guid, 0x00),
+    (Q + "DamageResponse", "Type", Q + "DamagePayloadResponseType", 0x08),
+    (Q + "DamageResponse", "AmountTaken", FP, 0x28),
+    (Q + "DamageResponse", "PoiseDamageTaken", FP, 0x38),
+    (Q + "Damage", "Flags", Q + "DamageFlags", 0x08),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -212,7 +216,7 @@ foreach (var h in ArsenalPolicy.Hooks)
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
 }
 
-Check(ArsenalBucklerCatalog.BucklerHooks.Length == 14, "14 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
+Check(ArsenalBucklerCatalog.BucklerHooks.Length == 15, "15 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
 foreach (var h in ArsenalBucklerCatalog.BucklerHooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -351,6 +355,9 @@ RequireCall("Il2CppMoon.Forsaken.HeroShieldView", "get_Shield", "UnityEngine.Gam
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_IsReleased", "System.Boolean", false);
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_PhysicalModel", "UnityEngine.GameObject", false);
 RequireCall(Q + "EquipmentAPI", "GetEquippedMainhand", Entity, true, Frame, Entity);
+RequireCall(Q + "EventDamageResolved", "get_HitEntity", Entity, false);
+RequireCall(Q + "EventDamageResolved", "get_Damage", Q + "Damage", false);
+RequireCall(Q + "EventDamageResolved", "get_Response", Q + "DamageResponse", false);
 
 // T-087 Round 3: register the clone in InstanceDataStorageSystem (OnInit postfix) + GetProjectileData guard
 string storageOfEntityData = Q + "InstanceDataStorageSystem+Storage`1<" + Q + "EntityData>";

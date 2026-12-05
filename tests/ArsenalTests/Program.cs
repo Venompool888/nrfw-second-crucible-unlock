@@ -39,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.2-t131.8", "plugin version matches 0.1.2-t131.8");
+        Check(ArsenalCatalog.Version == "0.1.2-t131.9", "plugin version matches 0.1.2-t131.9");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
@@ -338,7 +338,7 @@ internal static class Program
         Check(ArsenalPolicy.Hooks.Length == 8, "8 Harmony hook contracts declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "CreateSystems") == 1, "session boundary declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
-        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 14, "14 buckler/boomerang Harmony hook contracts declared (13 + TimelineActionView.OnStartView)");
+        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 15, "15 buckler/boomerang Harmony hook contracts declared (14 + CharacterViewEffects.OnDamageResolved)");
     }
 
     private static void TestBucklerCatalogSpecs()
@@ -699,55 +699,62 @@ internal static class Program
         double scaleFast = 1.0 + modFastClose;
         double scaleSlow = 1.0 + modSlowFar;
         double scaleLate = 1.0 + modLate;
-        Check(scaleFast > scaleSlow && scaleFast > scaleLate && scaleFast <= 0.78 && scaleFast >= 0.16,
+        Check(scaleFast > scaleSlow && scaleFast > scaleLate &&
+              scaleFast <= BucklerTuning.Default.MaxScale && scaleFast >= BucklerTuning.Default.MinScale,
             $"dynamic ricochet damage scales cleanly (fastClose={scaleFast:F3} > slowFar={scaleSlow:F3}, lateDecay={scaleLate:F3})");
-        Check(poiseFastClose >= 6.0 && poiseFastClose <= 18.0 && poiseFastClose > poiseSlowFar,
+        Check(poiseFastClose >= 6.0 && poiseFastClose <= 22.0 && poiseFastClose > poiseSlowFar,
             $"dynamic ricochet poise visibly builds stagger (fastClose={poiseFastClose:F2} > slowFar={poiseSlowFar:F2})");
 
         TestHpAwareRicochetAlgorithm();
+        TestBucklerLiveTuningConfig();
     }
 
     private static void TestHpAwareRicochetAlgorithm()
     {
         const double heroMaxHp = 150.0;
+        ArsenalBucklerTuning.ResetToDefault();
+        Check(ArsenalBucklerCatalog.RicochetMaxBounces == 7 && BucklerTuning.Default.MaxBounces == 7,
+            "default max ricochet bounces upgraded to 7");
 
-        // 1. Anti-one-shot protection on Boss / Giant Elite (sizeRatio = 6.0, 25-Focus scale)
-        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 900.0, 900.0, heroMaxHp, 1, false, 3.0, out double bossFullMod, out _);
+        // 1. Boss / Giant Elite (sizeRatio = 6.0): Fire-Throw-tier (~0.85x..1.05x) instead of severe suppression
+        ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 900.0, 900.0, heroMaxHp, 1, false, 2.0, out double bossFullMod, out _);
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(1, 0, 1, 270.0, 900.0, heroMaxHp, 1, false, 3.0, out double bossLowMod, out _);
         double bossFullScale = 1.0 + bossFullMod;
         double bossLowScale = 1.0 + bossLowMod;
-        Check(bossFullScale <= 0.35 && bossLowScale <= 0.35,
-            $"anti-one-shot boss cap enforced (full={bossFullScale:F3}, low={bossLowScale:F3} <= 0.35)");
+        Check(bossFullScale >= 0.70 && bossFullScale <= 1.05 && bossLowScale < bossFullScale,
+            $"boss scale benchmarked cleanly without over-nerf (full={bossFullScale:F3}, b1={bossLowScale:F3})");
 
-        // 2. Single regular mob opener (2.0m close range) + strong initial throw distance falloff (2m > 6m > 10m)
+        // 2. Single regular mob opener (2.0m close range ~1.20x Fire-Throw tier) + distance falloff (2m > 6m > 10m)
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 2.0, out double closeMod, out _);
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 6.0, out double midMod, out _);
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 10.0, out double farMod, out _);
         double sClose = 1.0 + closeMod, sMid = 1.0 + midMod, sFar = 1.0 + farMod;
-        Check(sClose >= 0.65 && sClose > sMid && sMid > sFar && sFar <= 0.42,
-            $"distance falloff attenuates long throws strongly (2m={sClose:F3} > 6m={sMid:F3} > 10m={sFar:F3})");
+        Check(sClose >= 1.15 && sClose <= 1.35 && sClose > sMid && sMid > sFar && sFar >= 0.55,
+            $"Fire-Throw opener & distance falloff cleanly calibrated (2m={sClose:F3} > 6m={sMid:F3} > 10m={sFar:F3})");
 
-        // 3. Monotonic per-bounce decay across bounces 0..4
-        double[] bounceScales = new double[5];
-        for (int b = 0; b < 5; ++b)
+        // 3. Monotonic per-bounce decay across bounces 0..7
+        double[] bounceScales = new double[8];
+        for (int b = 0; b < 8; ++b)
         {
-            ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(b, 0, 0, 200.0, 200.0, heroMaxHp, 3, false, 3.0, out double bMod, out _);
+            ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(b, 0, 0, 200.0, 200.0, heroMaxHp, 4, false, 3.0, out double bMod, out _);
             bounceScales[b] = 1.0 + bMod;
         }
-        Check(bounceScales[0] > bounceScales[1] && bounceScales[1] > bounceScales[2] &&
-              bounceScales[2] > bounceScales[3] && bounceScales[3] > bounceScales[4],
-            $"per-bounce decay decreases monotonically ({bounceScales[0]:F2} > {bounceScales[1]:F2} > {bounceScales[2]:F2} > {bounceScales[3]:F2} > {bounceScales[4]:F2})");
+        bool monotonic = true;
+        for (int b = 1; b < 8; ++b)
+            if (bounceScales[b] >= bounceScales[b - 1]) monotonic = false;
+        Check(monotonic && bounceScales[7] >= BucklerTuning.Default.MinScale,
+            $"per-bounce decay decreases cleanly 0..7 ({bounceScales[0]:F2} -> {bounceScales[3]:F2} -> {bounceScales[7]:F2})");
 
-        // 4. Full 3-regular-mob pack simulation with real hop distances (A, B, C at 200 HP each, base hit = 250)
-        // Simulate 4 bounces: A -> B -> C -> A -> B -> return
-        var hp = new Dictionary<ulong, double> { [1] = 200.0, [2] = 200.0, [3] = 200.0 };
-        var hits = new Dictionary<ulong, int> { [1] = 0, [2] = 0, [3] = 0 };
+        // 4. Full 4-regular-mob pack simulation with 7 max bounces (A, B, C, D at 320 HP each, base hit = 200)
+        var hp = new Dictionary<ulong, double> { [1] = 320.0, [2] = 320.0, [3] = 320.0, [4] = 320.0 };
+        var hits = new Dictionary<ulong, int> { [1] = 0, [2] = 0, [3] = 0, [4] = 0 };
         var order = new Dictionary<ulong, int>();
         var pos = new Dictionary<ulong, (double X, double Z)>
         {
             [1] = (0.0, 4.0),
             [2] = (3.5, 4.5),
             [3] = (-2.5, 6.5),
+            [4] = (1.5, 8.0),
         };
         int uniqueCount = 0;
         ulong curTarget = 1;
@@ -759,13 +766,13 @@ internal static class Program
             if (!order.ContainsKey(curTarget)) order[curTarget] = uniqueCount++;
             int hc = hits[curTarget];
             ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(
-                step, order[curTarget], hc, hp[curTarget], 200.0, heroMaxHp, 3, false, hopDist, out double mod, out _);
-            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 250.0 * (1.0 + mod));
+                step, order[curTarget], hc, hp[curTarget], 320.0, heroMaxHp, 4, false, hopDist, out double mod, out _);
+            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 200.0 * (1.0 + mod));
             hits[curTarget] = hc + 1;
 
             if (step == ArsenalBucklerCatalog.RicochetMaxBounces) break;
 
-            var cands = pos.Select(kv => new RicochetCandidate(kv.Key, kv.Value.X, 0.78, kv.Value.Z, hp[kv.Key], 200.0)).ToList();
+            var cands = pos.Select(kv => new RicochetCandidate(kv.Key, kv.Value.X, 0.78, kv.Value.Z, hp[kv.Key], 320.0)).ToList();
             bool hasNext = ArsenalBucklerPolicy.SelectNextRicochetTarget(
                 curX, 0.78, curZ, 0.0, 0.0, curTarget, null, cands,
                 ArsenalBucklerCatalog.RicochetSearchRadius,
@@ -779,10 +786,38 @@ internal static class Program
         }
 
         int killed = hp.Values.Count(v => v <= 0.0);
-        double thirdRatio = hp[3] / 200.0;
-        bool hitsBounded = hits.Values.All(h => h >= 1 && h <= 3);
-        Check(killed == 2 && thirdRatio >= 0.20 && thirdRatio <= 0.65 && hitsBounded,
-            $"3-mob pack kills 2 ({killed}/3), leaves 3rd around 1/3-2/3 HP ({thirdRatio:P0}), hits/enemy in 1..3");
+        Check(hits.Values.Sum() == 8 && killed >= 1 && hits.Values.All(h => h == 2),
+            $"7-bounce 4-mob chain lands 8 hits (2 each, {killed}/4 finished cleanly)");
+    }
+
+    private static void TestBucklerLiveTuningConfig()
+    {
+        try
+        {
+            var clamped = BucklerTuning.FromJson("{\"maxBounces\":99,\"maxHitsPerEntity\":0,\"openerScale\":-5.0,\"bossScale\":1.75}");
+            Check(clamped.MaxBounces == 15 && clamped.MaxHitsPerEntity == 1 &&
+                  clamped.OpenerScale == 0.30 && clamped.BossScale == 1.75,
+                "BucklerTuning.FromJson clamps out-of-range inputs and applies valid overrides");
+
+            var badJson = BucklerTuning.FromJson("{ not valid json");
+            Check(badJson.MaxBounces == BucklerTuning.Default.MaxBounces &&
+                  badJson.OpenerScale == BucklerTuning.Default.OpenerScale,
+                "invalid JSON safely falls back to defaults");
+
+            string roundTrip = clamped.ToJson();
+            var reloaded = BucklerTuning.FromJson(roundTrip);
+            Check(reloaded.MaxBounces == 15 && reloaded.BossScale == 1.75,
+                "BucklerTuning ToJson/FromJson round-trips cleanly");
+
+            ArsenalBucklerTuning.Apply(new BucklerTuning { OpenerScale = 1.60, MaxScale = 2.00 });
+            ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, 150.0, 1, false, 2.0, out double boostedMod, out _);
+            Check(1.0 + boostedMod >= 1.55,
+                $"live tuning update immediately changes strike multiplier (actual={(1.0 + boostedMod):F3})");
+        }
+        finally
+        {
+            ArsenalBucklerTuning.ResetToDefault();
+        }
     }
 
     private static void TestShieldFeedbackTracker()
