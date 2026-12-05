@@ -33,6 +33,8 @@ namespace NRFWWeapons
         private static bool _crossbowBowRunes;
         private static bool _useCustomPrefabs;
         private static bool _nunchakuSoftChain = true;
+        private static bool _enableNunchakuFireThrowRune = true;
+        private static bool _stockEleanorRunes = true;
         private static float _damageScale = WeaponsPolicy.DefaultDamageScale;
         private static CustomWeaponSpec[] _activeSpecs = Array.Empty<CustomWeaponSpec>();
         private static readonly Dictionary<long, CustomWeaponSpec> ActiveSpecsByItemGuid = new();
@@ -81,6 +83,10 @@ namespace NRFWWeapons
                 description: "Bind shipped-but-unreleased 3D weapon prefabs (ironwhipChains, crossbowA, crossbowTestC, grassCutter, obsidianHowl). False falls back to template visuals.").Value;
             _nunchakuSoftChain = category.CreateEntry("enable_nunchaku_soft_chain", true,
                 description: "Enable runtime mesh splitting and physics chain bending for nunchaku weapons.").Value;
+            _enableNunchakuFireThrowRune = category.CreateEntry("enable_nunchaku_fire_throw_rune", true,
+                description: "Enable Nunchaku-exclusive Blazing Twin-Throw rune (T-133: throws and catches BOTH blazing nunchaku).").Value;
+            _stockEleanorRunes = category.CreateEntry("stock_eleanor_runes", true,
+                description: "Stock enabled custom weapon runes (Blazing Twin-Throw) at Eleanor's Sacrament rune shop.").Value;
             float rawScale = category.CreateEntry("damage_scale", WeaponsPolicy.DefaultDamageScale,
                 description: "Global damage scaling multiplier for NRFWWeapons (clamped to 0.5 .. 2.0).").Value;
             _damageScale = WeaponsPolicy.ClampDamageScale(rawScale);
@@ -97,7 +103,8 @@ namespace NRFWWeapons
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + WeaponsPolicy.Version + " branch=" + branch + " commit=" + commit +
                   " damage_scale=" + _damageScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) +
-                  " custom_prefabs=" + _useCustomPrefabs + " soft_chain=" + _nunchakuSoftChain);
+                  " custom_prefabs=" + _useCustomPrefabs + " soft_chain=" + _nunchakuSoftChain +
+                  " dual_throw_rune=" + _enableNunchakuFireThrowRune + " stock_eleanor=" + _stockEleanorRunes);
             Write("UNINSTALL NOTICE: custom-GUID weapons live in your save while carried/equipped; unequip & discard them or back up your save before uninstalling NRFWWeapons.");
 
             try
@@ -143,12 +150,19 @@ namespace NRFWWeapons
                     Type.EmptyTypes, nameof(BeforeWeaponViewCleanUp), typeof(void));
                 PatchPostfix(_simHarmony, typeof(WeaponEnchantmentEffect), "LateUpdateTick",
                     Type.EmptyTypes, nameof(AfterWeaponEnchantmentLateUpdate), typeof(void));
+                InstallDualThrowSimHooks(_simHarmony);
 
                 Releases.Bind("Weapons", PumpWeaponViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
-                    visit => { foreach (var v in WeaponViews.Values) if (v.Weapon.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
+                    visit =>
+                    {
+                        foreach (var v in WeaponViews.Values)
+                            if (v.Weapon.ViewReady) visit(v.Wrapper, v.Rows.Insert);
+                        VisitDualThrowViews(visit);
+                    });
                 _enabled = true;
-                Write("sim hooks installed (8/8); active weapons=" + _activeSpecs.Length +
-                      " [" + string.Join(", ", _activeSpecs.Select(s => s.Key)) + "]");
+                Write("sim hooks installed (17/17); active weapons=" + _activeSpecs.Length +
+                      " [" + string.Join(", ", _activeSpecs.Select(s => s.Key)) + "]" +
+                      " dualThrowRune=" + _enableNunchakuFireThrowRune);
             }
             catch (Exception e)
             {
@@ -164,6 +178,7 @@ namespace NRFWWeapons
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            try { ResetDualThrowRuntimeState(); } catch { }
             try { DisposeAllNunchakuSoftChains(clearMeshCache: true); } catch { }
             RetireWeaponViews();
             Releases.Finish();
@@ -185,6 +200,12 @@ namespace NRFWWeapons
             PumpWeaponViews();
             SaveGrantsIfDirty();
             Flush();
+        }
+
+        public override void OnLateUpdate()
+        {
+            if (!_enabled) return;
+            LateUpdateDualThrowChoreography();
         }
 
         // Installs HeroItemDataAsset.GetName/GetDescription on the very first OnUpdate frame (after all plugins'
@@ -252,6 +273,7 @@ namespace NRFWWeapons
             try
             {
                 if (!_enabled || __0 == null || !__0.IsVerified) return;
+                TickDualThrowQuarantine(__0);
                 TickShopAndGrants(__0);
             }
             catch (Exception e)

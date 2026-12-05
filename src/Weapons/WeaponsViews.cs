@@ -59,6 +59,9 @@ namespace NRFWWeapons
             internal bool HasPrevPos;
             internal float PitchDeg;
             internal float RollDeg;
+            internal bool HiddenForThrow;
+            internal bool HadThrowGlow;
+            internal MeshRenderer RigidRenderer;
             internal NunchakuSoftChainRig SoftChain;
         }
 
@@ -85,6 +88,8 @@ namespace NRFWWeapons
                     if (sup.Wrapper != null) UnityObject.Destroy(sup.Wrapper);
                 });
             }
+
+            RetireDualThrowViews();
 
             Write("resolver retire views=" + WeaponViews.Count + " allAssets=0");
             WeaponViews.Clear();
@@ -126,7 +131,7 @@ namespace NRFWWeapons
                     Releases.Drain();
                 }
 
-                if (session == null || session.Weapons.Count == 0) return;
+                if (session == null || (session.Weapons.Count == 0 && session.DualThrowRune == null)) return;
 
                 var ctx = manager?.Pointer == session.Manager
                     ? _viewContext ?? resolver?.TryCast<RuntimeAssetResolutionContext>()
@@ -160,6 +165,7 @@ namespace NRFWWeapons
                 }
 
                 PumpNunchakuActionWrappers(ctx, session);
+                PumpDualThrowViews(ctx, session);
                 EnsureItemSortOrder();
             }
             catch (Exception e)
@@ -346,11 +352,12 @@ namespace NRFWWeapons
         // preventing KeyNotFoundException in Fillmore's shop and player bag sorters.
         private static void EnsureItemSortOrder()
         {
-            if (_orderFailed || WeaponViews.Count == 0) return;
+            int totalReady = WeaponViews.Count + (_dualThrowView != null ? 1 : 0);
+            if (_orderFailed || totalReady == 0) return;
             try
             {
                 var map = InventoryHelper.s_hierarchicalItemTypeMap;
-                if (map == null || (map.Pointer == _orderMapPtr && WeaponViews.Count == _orderRegisteredCount)) return;
+                if (map == null || (map.Pointer == _orderMapPtr && totalReady == _orderRegisteredCount)) return;
 
                 int added = 0;
                 foreach (var rec in WeaponViews.Values)
@@ -364,10 +371,22 @@ namespace NRFWWeapons
                     ++added;
                 }
 
+                if (_dualThrowView != null)
+                {
+                    var runeKey = new AssetRefHeroItemData { Id = MakeGuid(NunchakuDualThrowPolicy.RuneItemGuid) };
+                    if (!map.ContainsKey(runeKey))
+                    {
+                        var tmplRuneKey = new AssetRefHeroItemData { Id = MakeGuid(NunchakuDualThrowPolicy.TemplateFireThrowRuneGuid) };
+                        int runeOrder = map.TryGetValue(tmplRuneKey, out int rOrder) ? rOrder : map.Count;
+                        map[runeKey] = runeOrder;
+                        ++added;
+                    }
+                }
+
                 _orderMapPtr = map.Pointer;
-                _orderRegisteredCount = WeaponViews.Count;
+                _orderRegisteredCount = totalReady;
                 if (added > 0)
-                    Write("item sort order registered: added=" + added + " total=" + WeaponViews.Count + " mapEntries=" + map.Count);
+                    Write("item sort order registered: added=" + added + " total=" + totalReady + " mapEntries=" + map.Count);
             }
             catch (Exception e)
             {
@@ -389,6 +408,11 @@ namespace NRFWWeapons
         {
             try
             {
+                if (__instance != null && __instance.AssetGuid.Value == NunchakuDualThrowPolicy.RuneItemGuid)
+                {
+                    __result = _englishText ? NunchakuDualThrowPolicy.RuneNameEn : NunchakuDualThrowPolicy.RuneNameZh;
+                    return;
+                }
                 var spec = FindTextSpec(__instance);
                 if (spec != null) __result = _englishText ? spec.NameEn : spec.NameZh;
             }
@@ -399,6 +423,11 @@ namespace NRFWWeapons
         {
             try
             {
+                if (__instance != null && __instance.AssetGuid.Value == NunchakuDualThrowPolicy.RuneItemGuid)
+                {
+                    __result = _englishText ? NunchakuDualThrowPolicy.RuneDescEn : NunchakuDualThrowPolicy.RuneDescZh;
+                    return;
+                }
                 var spec = FindTextSpec(__instance);
                 if (spec != null) __result = _englishText ? spec.DescEn : spec.DescZh;
             }
@@ -463,6 +492,7 @@ namespace NRFWWeapons
             try
             {
                 if (__instance == null) return;
+                UnregisterDualThrowHeroWeaponView(__instance);
                 if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
                     DisposeViewWhipState(oldState);
             }
@@ -508,6 +538,7 @@ namespace NRFWWeapons
                     Right = right,
                     Left = left,
                 };
+                RegisterDualThrowHeroWeaponView(__instance);
                 SyncNunchakuMeleeEffectsBlunt(__instance, NunchakuWhipStates[__instance.Pointer]);
             }
             catch (Exception e)
@@ -523,6 +554,7 @@ namespace NRFWWeapons
                 if (!_enabled || __instance == null) return;
                 if (!IsNunchakuView(__instance))
                 {
+                    UnregisterDualThrowHeroWeaponView(__instance);
                     if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
                         DisposeViewWhipState(oldState);
                     return;
@@ -566,6 +598,8 @@ namespace NRFWWeapons
                 bool isSheathed = __instance.IsSheated;
                 UpdateNunchakuHandWhip(state.Right, __0, isSheathed);
                 UpdateNunchakuHandWhip(state.Left, __0, isSheathed);
+                RegisterDualThrowHeroWeaponView(__instance);
+                SyncDualThrowHandVisibility(__instance, state);
                 if (!state.BluntSynced) SyncNunchakuMeleeEffectsBlunt(__instance, state);
             }
             catch (Exception e)
@@ -642,6 +676,7 @@ namespace NRFWWeapons
             var surfStart = root.Find("surfaceCollisionStart");
             if (surfStart != null) surfStart.localPosition = new Vector3(0f, 0.25f, 0f);
 
+            var rigidRenderer = rig.gameObject.GetComponent(Il2CppInterop.Runtime.Il2CppType.Of<MeshRenderer>())?.TryCast<MeshRenderer>();
             NunchakuSoftChainRig softChain = TryAttachSoftChainRig(rig, rigName);
             if (softChain != null && softChain.IsAlive)
             {
@@ -670,6 +705,7 @@ namespace NRFWWeapons
                 HeatTrailEnd = heatTrailEnd,
                 PrevWorldPos = root.position,
                 HasPrevPos = true,
+                RigidRenderer = rigidRenderer,
                 SoftChain = softChain,
             };
         }

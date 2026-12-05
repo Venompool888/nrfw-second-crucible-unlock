@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Weapons/WeaponsPolicy.cs" Link="WeaponsPolicy.cs" />
+    <Compile Include="../../src/Weapons/NunchakuChainPolicy.cs" Link="NunchakuChainPolicy.cs" />
+    <Compile Include="../../src/Weapons/NunchakuDualThrowPolicy.cs" Link="NunchakuDualThrowPolicy.cs" />
   </ItemGroup>
 </Project>

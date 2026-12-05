@@ -12,7 +12,14 @@ namespace NRFWWeapons
             var session = _session;
             int simCount = session?.Weapons.Count ?? 0;
             int viewCount = WeaponViews.Count;
-            return $"已启用 {_activeSpecs.Length} 把武器 | 模拟就绪 {simCount} | 视图就绪 {viewCount} | 伤害倍率 {_damageScale.ToString("0.##", CultureInfo.InvariantCulture)}x";
+            string runeTag = !_enableNunchakuFireThrowRune
+                ? "关闭"
+                : session?.DualThrowRune is { ViewReady: true }
+                    ? "就绪"
+                    : session?.DualThrowRune != null
+                        ? "等待视图"
+                        : "待进世界";
+            return $"已启用 {_activeSpecs.Length} 把武器 | 模拟就绪 {simCount} | 视图就绪 {viewCount} | 烈火双掷 {runeTag} | 伤害倍率 {_damageScale.ToString("0.##", CultureInfo.InvariantCulture)}x";
         }
 
         internal static void DrawHubPanel(float contentWidth)
@@ -35,10 +42,17 @@ namespace NRFWWeapons
             }
             GUILayout.Space(6f);
 
-            GUILayout.Label("<b>■ 符文适配与注意事项</b>", opts);
+            GUILayout.Label("<b>■ 专属自研符文与适配说明</b>", opts);
+            string dualThrowStatus = !_enableNunchakuFireThrowRune
+                ? "[配置关闭]"
+                : session?.DualThrowRune is { ViewReady: true }
+                    ? "[已就绪 · 艾琳诺商店可购]"
+                    : session?.DualThrowRune != null
+                        ? "[等待视图]"
+                        : "[待进世界]";
+            GUILayout.Label($"  • <b>{NunchakuDualThrowPolicy.RuneNameZh} ({NunchakuDualThrowPolicy.RuneNameEn})</b> {dualThrowStatus} — 双节棍专属（T-133）：{NunchakuDualThrowPolicy.RuneDescZh}", opts);
             GUILayout.Label("  • 双手重弩已扩展兼容艾琳诺商店的弓/长弓类符文（enable_crossbow_bow_runes=" + (_crossbowBowRunes ? "开" : "关") + "）。", opts);
-            GUILayout.Label("  • 2D 背包图标暂沿用对应模板武器图标（双匕/短弓/弯刀），装备后手持显示独立 3D 模型。", opts);
-            GUILayout.Label("<color=#F2B84B>⚠ 存档安全提示：本插件 6 把武器使用自定义 DynamicExplicit GUID (0xC00054303439xxxx)。卸载 NRFWWeapons.dll 前，请务必先卸下并丢弃这 6 把武器，或提前备份存档。</color>", opts);
+            GUILayout.Label("<color=#F2B84B>⚠ 存档安全提示：本插件 6 把武器及双节棍专属符文使用自定义 DynamicExplicit GUID (0xC00054303439xxxx)。卸载 NRFWWeapons.dll 前，请务必先卸下并丢弃自定义武器与符文，或提前备份存档。</color>", opts);
         }
     }
 

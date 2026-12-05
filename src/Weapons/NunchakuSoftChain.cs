@@ -62,6 +62,7 @@ namespace NRFWWeapons
             internal float FarHandleLength;
             internal MaterialPropertyBlock SharedMpb;
             internal bool HadPropertyBlock;
+            internal bool HiddenForThrow;
             internal Transform[] LinkTransforms = Array.Empty<Transform>();
             internal Transform FarHandleTransform;
             internal NunchakuChainSolver Solver;
@@ -517,6 +518,69 @@ namespace NRFWWeapons
             return tf;
         }
 
+        private static void SetSoftChainRenderersEnabled(NunchakuSoftChainRig rig, bool enabled)
+        {
+            if (rig == null) return;
+            rig.HiddenForThrow = !enabled;
+            if (rig.OriginalRenderer != null && rig.OriginalRenderer.enabled)
+                rig.OriginalRenderer.enabled = false;
+            if (rig.GripRenderer != null && rig.GripRenderer.enabled != enabled)
+                rig.GripRenderer.enabled = enabled;
+            if (rig.LinkRenderers != null)
+            {
+                for (int i = 0; i < rig.LinkRenderers.Length; ++i)
+                {
+                    var lr = rig.LinkRenderers[i];
+                    if (lr != null && lr.enabled != enabled) lr.enabled = enabled;
+                }
+            }
+            if (rig.FarHandleRenderer != null && rig.FarHandleRenderer.enabled != enabled)
+                rig.FarHandleRenderer.enabled = enabled;
+        }
+
+        private static void SetHandThrowHidden(NunchakuHandState hand, bool hidden)
+        {
+            if (hand == null) return;
+            if (hand.HiddenForThrow == hidden &&
+                (hand.SoftChain == null || hand.SoftChain.HiddenForThrow == hidden))
+                return;
+
+            hand.HiddenForThrow = hidden;
+            if (hand.SoftChain != null && hand.SoftChain.IsAlive)
+            {
+                SetSoftChainRenderersEnabled(hand.SoftChain, !hidden);
+            }
+            else if (hand.RigidRenderer != null)
+            {
+                hand.RigidRenderer.enabled = !hidden;
+            }
+        }
+
+        private static void ApplyHandThrowGlow(NunchakuHandState hand, MaterialPropertyBlock glowBlock)
+        {
+            if (hand == null) return;
+            if (glowBlock != null)
+            {
+                hand.HadThrowGlow = true;
+                if (hand.SoftChain != null && hand.SoftChain.IsAlive)
+                    ApplyPropertyBlockToParts(hand.SoftChain, glowBlock);
+                else if (hand.RigidRenderer != null)
+                    hand.RigidRenderer.SetPropertyBlock(glowBlock);
+            }
+            else if (hand.HadThrowGlow)
+            {
+                hand.HadThrowGlow = false;
+                if (hand.SoftChain != null && hand.SoftChain.IsAlive)
+                {
+                    hand.SoftChain.HadPropertyBlock = true;
+                    SyncSoftChainPropertyBlock(hand.SoftChain);
+                }
+                else if (hand.RigidRenderer != null)
+                {
+                    hand.RigidRenderer.SetPropertyBlock(null);
+                }
+            }
+        }
         private static void SyncSoftChainPropertyBlock(NunchakuSoftChainRig rig)
         {
             if (rig == null || rig.OriginalRenderer == null) return;
@@ -655,6 +719,8 @@ namespace NRFWWeapons
 
                 if (hand.SoftChain.OriginalRenderer != null && hand.SoftChain.OriginalRenderer.enabled)
                     hand.SoftChain.OriginalRenderer.enabled = false;
+                if (hand.HiddenForThrow != hand.SoftChain.HiddenForThrow)
+                    SetSoftChainRenderersEnabled(hand.SoftChain, !hand.HiddenForThrow);
 
                 ResolveSolverRigPose(hand.Rig, out ChainVec3 rigPos, out ChainQuat rigRot, out float worldScale, out ChainVec3 compScale);
                 hand.SoftChain.LinksRoot.localScale = ToUnityVec3(compScale);

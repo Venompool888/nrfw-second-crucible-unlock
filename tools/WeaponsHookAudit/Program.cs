@@ -25,6 +25,8 @@ string[] assemblies =
     "Il2Cppmoon.quantum.forsaken",
     "Il2Cppmoon.common",
     "Il2Cpp__forsaken",
+    "Il2Cpp__animation",
+    "Il2Cpp__timeline",
     "Il2Cpp__moonCore",
     "Il2Cpp__moonCoreCommon",
     "Il2Cpp__moonType",
@@ -95,7 +97,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated game assemblies
-Check(WeaponsPolicy.Hooks.Length == 10, "10 Harmony hooks declared in WeaponsPolicy.Hooks");
+Check(WeaponsPolicy.Hooks.Length == 19, "19 Harmony hooks declared in WeaponsPolicy.Hooks");
 foreach (var h in WeaponsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -146,6 +148,13 @@ var expectedEnums = new[]
     (Q + "QuantumActionSectionId", "InterruptibleByAction", WeaponsPolicy.ActionSectionInterruptibleByAction),
     (Q + "QuantumActionSectionId", "InterruptibleByNextAttack", WeaponsPolicy.ActionSectionInterruptibleByNextAttack),
     (Q + "QuantumActionSectionId", "AllowActionQueueing", WeaponsPolicy.ActionSectionAllowActionQueueing),
+    (Q + "DamageSchool", "Heat", NunchakuDualThrowPolicy.DamageSchoolHeat),
+    (Q + "DamageVisualType", "Fire", NunchakuDualThrowPolicy.DamageVisualTypeFire),
+    (Q + "ProjectileMode", "Linear", NunchakuDualThrowPolicy.ProjectileModeLinear),
+    (Q + "ProjectileCollisionResponseType", "Pierce", NunchakuDualThrowPolicy.ProjectileResponsePierce),
+    (Q + "ProjectileCollisionResponseType", "Stop", NunchakuDualThrowPolicy.ProjectileResponseStop),
+    ("UnityEngine.LightType", "Point", 2),
+    ("UnityEngine.LightShadows", "None", 0),
 };
 foreach (var (t, f, val) in expectedEnums)
     Check(fields.TryGetValue((t, f), out var info) && info.EnumInt == val, $"enum {t}.{f} == {val}");
@@ -182,6 +191,17 @@ var expectedLayouts = new[]
     (Q + "AssetRefArmamentFilterData", "Id", AssetGuidType, 0x0),
     (Q + "DamageBalanceData", "DamageSchool", Q + "DamageSchool", 0x40),
     (Q + "DamageBalanceData", "VisualType", Q + "DamageVisualType", 0x4C),
+    (Q + "EntityDataId", "InternalId", "System.Int64", 0x0),
+    (Q + "AssetRefProjectileData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefHeroRuneData", "Id", AssetGuidType, 0x0),
+    (Q + "ProjectileComponent", "DamageId", "System.Int32", 0x0C),
+    (Q + "ProjectileComponent", "State", Q + "ProjectileState", 0x14),
+    (Q + "ProjectileComponent", "Data", Q + "AssetRefProjectileData", 0x20),
+    (Q + "ProjectileComponent", "InstigatorRef", Entity, 0x30),
+    (Q + "ProjectileComponent", "StateTime", FP, 0x60),
+    (Q + "ProjectileComponent", "Velocity", "Il2CppPhoton.Deterministic.FPVector3", 0xB0),
+    (Q + "TransformComponent", "RawPosition", "Il2CppPhoton.Deterministic.FPVector3", 0x08),
+    (Q + "ActionComponent", "CurrentExecutionRequestId", Q + "ActionComponent+_CurrentExecutionRequestId_e__FixedBuffer", 0x14),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
@@ -361,6 +381,30 @@ var expectedCalls = new[]
     ("Il2Cpp.HeroItemDataAsset", "set_ItemIcon", "Void", false, new[] { "UnityEngine.Sprite" }),
     ("Il2Cpp.HeroItemDataAsset", "set_ItemTexture", "Void", false, new[] { "UnityEngine.Sprite" }),
     ("Il2Cpp.WeaponStaticDataAsset", "set_Moveset", "Void", false, new[] { "Il2Cpp.WeaponStaticDataAsset+MovesetLabel" }),
+    ("Il2Cpp.MeleeAttackDataBaseAsset", "set_Icon", "Void", false, new[] { "UnityEngine.Sprite" }),
+    (Storage, "Add", Q + "RuneDataRef", false, new[] { Q + "RuneData" }),
+    (Storage, "Add", Q + "EntityDataRef", false, new[] { Q + "EntityData" }),
+    (Storage, "Resolve", Q + "EntityDataRef", false, new[] { Q + "EntityDataId" }),
+    (Q + "RunesAPI", "GetRune", Q + "RuneDataRef", true, new[] { Frame, Q + "AssetRefHeroItemData" }),
+    (Q + "ProjectileData", "StopProjectile", "Void", false, new[] { Frame, Entity, Q + "ProjectileStopReason", "Il2CppPhoton.Deterministic.FPVector3", "Il2CppPhoton.Deterministic.FPVector3" }),
+    (Q + "TransformComponent", "get_Forward", "Il2CppPhoton.Deterministic.FPVector3", false, Array.Empty<string>()),
+    (Q + "ActionComponent", "get_ActionLayerData", Q + "AssetRefActionData", false, Array.Empty<string>()),
+    (Q + "ActionComponent", "GetData", Q + "ActionData", false, new[] { Frame, "System.Int32" }),
+    ("Il2CppMoon.MoonAnimator", "GetActiveAnimation", "Il2CppMoon.IActiveAnimation", false, new[] { "Il2CppMoon.IAnimation" }),
+    ("Il2CppMoon.Forsaken.PlayerCameraShake", "set_Strength", "Void", false, new[] { "System.Single" }),
+    ("Il2CppMoon.Forsaken.PlayerCameraShake", "SetCurrentShakeTime", "Void", false, new[] { "System.Single" }),
+    ("Il2CppMoon.Forsaken.PlayerCameraShake", "OnStartPlayback", "Void", false, Array.Empty<string>()),
+    ("UnityEngine.Light", "set_type", "Void", false, new[] { "UnityEngine.LightType" }),
+    ("UnityEngine.Light", "set_shadows", "Void", false, new[] { "UnityEngine.LightShadows" }),
+    ("UnityEngine.Light", "set_color", "Void", false, new[] { "UnityEngine.Color" }),
+    ("UnityEngine.Light", "set_range", "Void", false, new[] { "System.Single" }),
+    ("UnityEngine.Light", "set_intensity", "Void", false, new[] { "System.Single" }),
+    ("UnityEngine.MaterialPropertyBlock", "Clear", "Void", false, Array.Empty<string>()),
+    ("UnityEngine.MaterialPropertyBlock", "SetColor", "Void", false, new[] { "System.Int32", "UnityEngine.Color" }),
+    ("UnityEngine.Shader", "PropertyToID", "System.Int32", true, new[] { "System.String" }),
+    ("UnityEngine.Shader", "Find", "UnityEngine.Shader", true, new[] { "System.String" }),
+    ("UnityEngine.Mesh", "MarkDynamic", "Void", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "Clear", "Void", false, Array.Empty<string>()),
 };
 foreach (var (t, m, ret, st, par) in expectedCalls)
     Check(methods.Count(x => x.Type == t && x.Method == m && x.Return == ret && x.Static == st && x.Args.SequenceEqual(par)) == 1,
@@ -389,6 +433,8 @@ using (var ppe = new PEReader(ps))
         if (!string.IsNullOrEmpty(iconRes))
             Check(manifestResources.Contains(iconRes), $"embedded icon resource present: {iconRes}");
     }
+    Check(manifestResources.Contains(NunchakuDualThrowPolicy.RuneIconResourceName),
+        $"embedded rune icon resource present: {NunchakuDualThrowPolicy.RuneIconResourceName}");
 
     // Verify no un-audited [HarmonyPatch] custom attributes exist in the plugin
     int harmonyAttrCount = 0;
@@ -418,7 +464,7 @@ using (var ppe = new PEReader(ps))
         {
             var md = pr.GetMethodDefinition(mh);
             string mn = pr.GetString(md.Name);
-            if (mn is not ("OnInitializeMelon" or "TryInstallDeferredTextHooks")) continue;
+            if (mn is not ("OnInitializeMelon" or "InstallDualThrowSimHooks" or "TryInstallDeferredTextHooks")) continue;
             if (md.RelativeVirtualAddress == 0) continue;
             var body = ppe.GetMethodBody(md.RelativeVirtualAddress);
             var il = body.GetILBytes();

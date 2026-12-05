@@ -23,10 +23,11 @@ namespace NRFWWeapons
             internal IntPtr Manager;
             internal readonly Dictionary<long, RegisteredWeapon> Weapons = new();
             internal readonly Dictionary<long, AssetObject> SupportingAssets = new();
+            internal RegisteredDualThrowRune DualThrowRune;
             internal int HeroFrames;
             internal bool ReadLogged;
             internal bool ViewContextWaitLogged;
-            internal bool CoopSkipLogged, StockWritten;
+            internal bool CoopSkipLogged, StockWritten, EleanorStockWritten;
         }
 
         private sealed class RegisteredWeapon
@@ -44,6 +45,7 @@ namespace NRFWWeapons
         private static void ResetSession()
         {
             Nrfw.FrameWriteGate.RetireStock(Write);
+            ResetDualThrowSession();
             _session = null;
             InitializedStorages.Clear();
             _readWithoutSessionLogs = 0;
@@ -84,6 +86,8 @@ namespace NRFWWeapons
                     nunchakuColliderRef = EnsureNunchakuColliderData(__0, session);
                     EnsureNunchakuActionTimelines(__0);
                     EnsureNunchakuRiposteFinishers(__0);
+                    if (_enableNunchakuFireThrowRune)
+                        TryRegisterNunchakuDualThrowRune(__0, storage, session);
                 }
 
                 foreach (var spec in _activeSpecs)
@@ -102,6 +106,7 @@ namespace NRFWWeapons
                 _session = session;
                 // Stock is deferred until the mode confirms this world's verified storage.
                 Write("content init done: registered=" + session.Weapons.Count + "/" + _activeSpecs.Length +
+                      " dualThrowRune=" + (session.DualThrowRune != null) +
                       " offline=" + IsOfflineFrame(__0));
             }
             catch (Exception e)
@@ -907,6 +912,24 @@ namespace NRFWWeapons
                         }
                     }
                     states.Add(spec.Key + "=" + HexId(spec.ItemGuid) + ":" + state);
+                }
+                if (_enableNunchakuFireThrowRune)
+                {
+                    string runeState = "not-ready";
+                    if (session?.DualThrowRune != null)
+                    {
+                        runeState = session.DualThrowRune.ViewReady ? "sim+view-ready" : "sim-ready";
+                        try
+                        {
+                            VerifyDualThrowRuneInFrame(__0, session.DualThrowRune);
+                            runeState += "(rune=ok)";
+                        }
+                        catch (Exception e)
+                        {
+                            runeState += "(" + e.Message + ")";
+                        }
+                    }
+                    states.Add(NunchakuDualThrowPolicy.RuneKey + "=" + HexId(NunchakuDualThrowPolicy.RuneItemGuid) + ":" + runeState);
                 }
                 Write("weapons READ frame=" + __0.Pointer + " storage=" + __0.InstanceDataStorage?.Pointer + "; " + string.Join(", ", states));
             }

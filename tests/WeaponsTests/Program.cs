@@ -45,7 +45,7 @@ internal static class Program
     {
         ResolverRegression.Run(Check);
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.1", "version follows 0.1.1 release convention");
+        Check(WeaponsPolicy.Version == "0.1.1-t133.1", "version follows 0.1.1-t133.1 branch convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -186,7 +186,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 10, "10 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 19, "19 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");
@@ -318,6 +318,9 @@ internal static class Program
 
         // 13. T-123 soft-chain mesh splitter, vertex colors32 propagation, Verlet chain solver, and lifecycle/circuit breaker
         RunSoftChainTests();
+
+        // 14. T-133 Nunchaku Blazing Twin-Throw rune (GUIDs, twin crossing boomerang kinematics, 11-part flying pose, dual-arm choreography, fire-ribbon mesh)
+        RunDualThrowTests(allCustomGuids, necromancyGuids);
 
         // 13. BuildGuard negative tests (using temp fake Steam tree)
         CheckThrows<InvalidOperationException>(() => WeaponsBuildGuard.Verify("", null), "BuildGuard rejects empty mods path");
@@ -652,5 +655,291 @@ internal static class Program
         tracker.RecordFault();
         Check(tracker.IsTripped && tracker.ActiveRigCount == 0 && !tracker.AttachRig(103, 202),
             "breaker trips at 3 faults, clears active rigs, and blocks re-attach");
+    }
+
+    private static void RunDualThrowTests(HashSet<long> allCustomGuids, HashSet<long> necromancyGuids)
+    {
+        // 14a. GUID uniqueness & disjointness across QDB, custom weapons, colliders, Necromancy, and Arsenal buckler
+        const long arsenalBucklerProjGuid = unchecked((long)(0x0000543038370101UL | 0xC000000000000000UL));
+        var t083ClonedActionGuids = new HashSet<long>
+        {
+            WeaponsPolicy.ClonedNunchuckAttackA1,
+            WeaponsPolicy.ClonedNunchuckAttackB1,
+            WeaponsPolicy.ClonedNunchuckRollAttackA,
+            WeaponsPolicy.ClonedNunchuckDoubleStrike,
+            WeaponsPolicy.ClonedNunchuckWhirlwind,
+            WeaponsPolicy.ClonedNunchuckRoll,
+        };
+
+        Check(NunchakuDualThrowPolicy.AllManagedGuids.Length == 5, "5 managed custom GUIDs in NunchakuDualThrowPolicy");
+        foreach (long g in NunchakuDualThrowPolicy.AllManagedGuids)
+        {
+            Check(g < 0, "dual-throw GUID uses negative high-bit DynamicExplicit subspace: 0x" + g.ToString("X16"));
+            Check(allCustomGuids.Add(g), "dual-throw GUID disjoint from all custom weapons & colliders: 0x" + g.ToString("X16"));
+            Check(!necromancyGuids.Contains(g), "dual-throw GUID disjoint from Necromancy: 0x" + g.ToString("X16"));
+            Check(!t083ClonedActionGuids.Contains(g), "dual-throw GUID disjoint from T-083 action GUIDs: 0x" + g.ToString("X16"));
+            Check(g != arsenalBucklerProjGuid, "dual-throw GUID disjoint from Arsenal buckler projectile GUID");
+        }
+
+        Check(NunchakuDualThrowPolicy.TemplateFireThrowRuneGuid > 0 &&
+              NunchakuDualThrowPolicy.TemplateFireThrowActionGuid > 0 &&
+              NunchakuDualThrowPolicy.BaseMartialBodyAnimGuid > 0 &&
+              NunchakuDualThrowPolicy.ThrowAxeProjectileTemplateGuid > 0 &&
+              NunchakuDualThrowPolicy.ThrowAxeViewDataGuid > 0 &&
+              NunchakuDualThrowPolicy.TomeOfHealingGuid > 0,
+            "all shipped template GUIDs in NunchakuDualThrowPolicy are positive QDB GUIDs");
+
+        Check(NunchakuDualThrowPolicy.EleanorStockTables.Length == 4 &&
+              NunchakuDualThrowPolicy.EleanorStockTables.All(t => t.TableGuid > 0) &&
+              NunchakuDualThrowPolicy.EleanorStockTables.Select(t => t.TableGuid).Distinct().Count() == 4,
+            "4 distinct positive Eleanor rune stock tables");
+        Check(NunchakuDualThrowPolicy.EleanorRestockActivities.Length == 6 &&
+              NunchakuDualThrowPolicy.EleanorRestockActivities.All(a => a.ActivityGuid > 0) &&
+              NunchakuDualThrowPolicy.EleanorRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 6,
+            "6 distinct positive Eleanor restock activities");
+
+        Check(NunchakuDualThrowPolicy.StartupFrames + NunchakuDualThrowPolicy.ActiveFrames + NunchakuDualThrowPolicy.RecoveryFrames ==
+              NunchakuDualThrowPolicy.TotalFrames,
+            "dual-throw Startup + Active + Recovery frames sum to TotalFrames (108)");
+        Check(NunchakuDualThrowPolicy.WindupGuardStartFrame < NunchakuDualThrowPolicy.WindupGuardEndFrame &&
+              NunchakuDualThrowPolicy.WindupGuardEndFrame < NunchakuDualThrowPolicy.RightReleaseFrame &&
+              NunchakuDualThrowPolicy.RightReleaseFrame < NunchakuDualThrowPolicy.LeftReleaseFrame &&
+              NunchakuDualThrowPolicy.LeftReleaseFrame < NunchakuDualThrowPolicy.QueueWindowFrame &&
+              NunchakuDualThrowPolicy.QueueWindowFrame < NunchakuDualThrowPolicy.InterruptActionFrame &&
+              NunchakuDualThrowPolicy.InterruptActionFrame < NunchakuDualThrowPolicy.InterruptMoveFrame &&
+              NunchakuDualThrowPolicy.InterruptMoveFrame < NunchakuDualThrowPolicy.InterruptAllFrame &&
+              NunchakuDualThrowPolicy.InterruptAllFrame < NunchakuDualThrowPolicy.TotalFrames,
+            "dual-throw timeline frame milestones strictly monotonic");
+        Check(NunchakuDualThrowPolicy.FocusCostRaw == 50L * 65536L, "dual-throw Focus cost is 50 Focus");
+
+        Check(NunchakuDualThrowPolicy.IsDualThrowProjectileGuid(NunchakuDualThrowPolicy.RightProjectileGuid) &&
+              NunchakuDualThrowPolicy.IsDualThrowProjectileGuid(NunchakuDualThrowPolicy.LeftProjectileGuid) &&
+              !NunchakuDualThrowPolicy.IsDualThrowProjectileGuid(NunchakuDualThrowPolicy.ThrowAxeProjectileTemplateGuid) &&
+              !NunchakuDualThrowPolicy.IsDualThrowProjectileGuid(0L),
+            "IsDualThrowProjectileGuid matches only Right/Left dual-throw projectile GUIDs");
+        Check(NunchakuDualThrowPolicy.GetProjectileSideSign(NunchakuDualThrowPolicy.RightProjectileGuid) == +1 &&
+              NunchakuDualThrowPolicy.GetProjectileSideSign(NunchakuDualThrowPolicy.LeftProjectileGuid) == -1,
+            "GetProjectileSideSign maps Right->+1 and Left->-1");
+
+        // Registration & guard decision positive + negative cases
+        Check(NunchakuDualThrowPolicy.DecideProjectileRegistration(false, false) == DualThrowRegistrationDecision.Fail &&
+              NunchakuDualThrowPolicy.DecideProjectileRegistration(false, true) == DualThrowRegistrationDecision.Fail,
+            "DecideProjectileRegistration fails closed when native EntityData export missing");
+        Check(NunchakuDualThrowPolicy.DecideProjectileRegistration(true, false) == DualThrowRegistrationDecision.Add &&
+              NunchakuDualThrowPolicy.DecideProjectileRegistration(true, true) == DualThrowRegistrationDecision.Reuse,
+            "DecideProjectileRegistration selects Add vs Reuse accurately");
+        Check(NunchakuDualThrowPolicy.IsValidStorageIndex(1, 5) && NunchakuDualThrowPolicy.IsValidStorageIndex(5, 5) &&
+              !NunchakuDualThrowPolicy.IsValidStorageIndex(0, 5) && !NunchakuDualThrowPolicy.IsValidStorageIndex(6, 5) &&
+              !NunchakuDualThrowPolicy.IsValidStorageIndex(1, 0),
+            "IsValidStorageIndex enforces 1-based storage bounds");
+        Check(!NunchakuDualThrowPolicy.NeedsProjectileFallback(true, true) &&
+              NunchakuDualThrowPolicy.NeedsProjectileFallback(false, true) &&
+              NunchakuDualThrowPolicy.NeedsProjectileFallback(true, false) &&
+              NunchakuDualThrowPolicy.NeedsProjectileFallback(false, false),
+            "NeedsProjectileFallback triggers on any storage or pointer mismatch");
+
+        // 14b. Twin crossing boomerang kinematics: simultaneous 60Hz integration of BOTH nunchucks!
+        NunchakuDualThrowPolicy.ComputeOwnerHandTarget(0, 0, 0, 0, 1, +1, out double rHandX, out double rHandY, out double rHandZ);
+        NunchakuDualThrowPolicy.ComputeOwnerHandTarget(0, 0, 0, 0, 1, -1, out double lHandX, out double lHandY, out double lHandZ);
+        Check(Math.Abs(rHandX - NunchakuDualThrowPolicy.HandSocketLateralOffset) < 1e-6 &&
+              Math.Abs(lHandX + NunchakuDualThrowPolicy.HandSocketLateralOffset) < 1e-6 &&
+              Math.Abs(rHandY - NunchakuDualThrowPolicy.HandSocketHeightOffset) < 1e-6 &&
+              Math.Abs(rHandZ) < 1e-6 && Math.Abs(lHandZ) < 1e-6,
+            "ComputeOwnerHandTarget places Right (+X) and Left (-X) sockets symmetrically around forward +Z");
+
+        double rx = rHandX, ry = rHandY, rz = 0.30;
+        double lx = lHandX, ly = lHandY, lz = 0.30;
+        bool rRet = false, lRet = false;
+        bool rCaught = false, lCaught = false;
+        double rCatchTime = -1, lCatchTime = -1;
+        double maxRightOutX = rx, minRightCrossX = rx;
+        double minLeftOutX = lx, maxLeftCrossX = lx;
+        double maxRightZ = rz, maxLeftZ = lz;
+        double maxMirrorAsymmetry = 0.0;
+
+        const double dt = 1.0 / 60.0;
+        for (int step = 0; step < 120 && (!rCaught || !lCaught); ++step)
+        {
+            double t = step * dt;
+            if (!rRet && t >= NunchakuDualThrowPolicy.OutboundTurnSeconds) rRet = true;
+            if (!lRet && t >= NunchakuDualThrowPolicy.OutboundTurnSeconds) lRet = true;
+
+            if (!rCaught)
+            {
+                NunchakuDualThrowPolicy.ComputeTwinBoomerangVelocity(
+                    t, rRet, NunchakuDualThrowPolicy.OutboundTurnSeconds,
+                    rx, ry, rz, rHandX, rHandY, rHandZ, 0.0, 1.0, +1, NunchakuDualThrowPolicy.CatchRadius,
+                    out double rvx, out double rvy, out double rvz, out rCaught);
+                if (rCaught) rCatchTime = t;
+                else { rx += rvx * dt; ry += rvy * dt; rz += rvz * dt; }
+                if (rx > maxRightOutX) maxRightOutX = rx;
+                if (rx < minRightCrossX) minRightCrossX = rx;
+                if (rz > maxRightZ) maxRightZ = rz;
+            }
+            if (!lCaught)
+            {
+                NunchakuDualThrowPolicy.ComputeTwinBoomerangVelocity(
+                    t, lRet, NunchakuDualThrowPolicy.OutboundTurnSeconds,
+                    lx, ly, lz, lHandX, lHandY, lHandZ, 0.0, 1.0, -1, NunchakuDualThrowPolicy.CatchRadius,
+                    out double lvx, out double lvy, out double lvz, out lCaught);
+                if (lCaught) lCatchTime = t;
+                else { lx += lvx * dt; ly += lvy * dt; lz += lvz * dt; }
+                if (lx < minLeftOutX) minLeftOutX = lx;
+                if (lx > maxLeftCrossX) maxLeftCrossX = lx;
+                if (lz > maxLeftZ) maxLeftZ = lz;
+            }
+            if (!rCaught && !lCaught)
+            {
+                double asym = Math.Abs(rx + lx) + Math.Abs(ry - ly) + Math.Abs(rz - lz);
+                if (asym > maxMirrorAsymmetry) maxMirrorAsymmetry = asym;
+            }
+        }
+
+        Check(rCaught && lCaught, $"both Right ({rCatchTime:F3}s) and Left ({lCatchTime:F3}s) blazing nunchucks return and catch cleanly");
+        Check(rCatchTime > 0.70 && rCatchTime < NunchakuDualThrowPolicy.MaxFlightSeconds &&
+              Math.Abs(rCatchTime - lCatchTime) < 1e-6,
+            $"twin flight duration ({rCatchTime:F3}s) within [0.70s, {NunchakuDualThrowPolicy.MaxFlightSeconds:F2}s] and symmetric");
+        Check(maxMirrorAsymmetry < 1e-6, $"Left/Right trajectories maintain exact mirror symmetry ({maxMirrorAsymmetry:E2})");
+        Check(maxRightOutX > 0.65 && minLeftOutX < -0.65,
+            $"both sticks sweep wide outward first (R maxX={maxRightOutX:F2}m, L minX={minLeftOutX:F2}m)");
+        Check(minRightCrossX < -0.15 && maxLeftCrossX > 0.15,
+            $"both sticks cross through centerline onto opposite flanks (R minX={minRightCrossX:F2}m, L maxX={maxLeftCrossX:F2}m)");
+        Check(maxRightZ > 6.5 && maxRightZ < 10.5 && maxLeftZ > 6.5 && maxLeftZ < 10.5,
+            $"forward reach hits mid-range sweet spot (maxZ={maxRightZ:F2}m)");
+
+        // Moving & turning player homing test + early wall-bounce return test
+        {
+            double wx = 0.26, wy = 1.04, wz = 0.30;
+            bool wCaught = false;
+            double wallTurnSec = 0.18; // hits wall early at 0.18s!
+            for (int step = 0; step < 105 && !wCaught; ++step)
+            {
+                double t = step * dt;
+                bool wRet = t >= wallTurnSec;
+                double ownerX = t * 4.5; // player strafing fast at 4.5 m/s!
+                double angle = t * 1.2;
+                NunchakuDualThrowPolicy.ComputeOwnerHandTarget(
+                    ownerX, 0.0, -t * 1.5, Math.Sin(angle), Math.Cos(angle), +1,
+                    out double hx, out double hy, out double hz);
+                NunchakuDualThrowPolicy.ComputeTwinBoomerangVelocity(
+                    t, wRet, wallTurnSec, wx, wy, wz, hx, hy, hz, 0.0, 1.0, +1, NunchakuDualThrowPolicy.CatchRadius,
+                    out double vx, out double vy, out double vz, out wCaught);
+                if (!wCaught) { wx += vx * dt; wy += vy * dt; wz += vz * dt; }
+            }
+            Check(wCaught, "wall-bounced nunchuck tracks moving/rotating owner and catches cleanly");
+        }
+
+        // Non-finite & degenerate input safety
+        NunchakuDualThrowPolicy.ComputeTwinBoomerangVelocity(
+            double.NaN, false, double.NaN, 0, 1, 2, 0, 1, 0, 0, 0, +1, double.NaN,
+            out double nanVx, out double nanVy, out double nanVz, out bool nanCatch);
+        Check(double.IsFinite(nanVx) && double.IsFinite(nanVy) && double.IsFinite(nanVz) && !nanCatch,
+            "ComputeTwinBoomerangVelocity handles NaN time/turn/catchRadius and zero launchDir safely");
+
+        // 14c. Airborne 11-part centrifugal flying nunchuck pose solver
+        var poseR = new FlyingNunchuckPoseOutput(9);
+        var poseL = new FlyingNunchuckPoseOutput(9);
+        Check(MathF.Abs(NunchakuDualThrowPolicy.EvaluateApexTurnFlexFactor(0.45f, 0.45f) - 1f) < 1e-5f &&
+              NunchakuDualThrowPolicy.EvaluateApexTurnFlexFactor(0.05f, 0.45f) == 0f &&
+              NunchakuDualThrowPolicy.EvaluateApexTurnFlexFactor(float.NaN, 0.45f) == 0f,
+            "EvaluateApexTurnFlexFactor peaks at apex and vanishes outside window / on NaN");
+
+        NunchakuDualThrowPolicy.ComputeFlyingNunchuckPose(45f, +1, 0f, -0.245f, -0.723f, 0.245f, 0.48f, poseR);
+        NunchakuDualThrowPolicy.ComputeFlyingNunchuckPose(45f, -1, 1f, -0.245f, -0.723f, 0.245f, 0.48f, poseL);
+        Check(MathF.Abs(poseR.HalfSpreadAngleDeg - NunchakuDualThrowPolicy.StraightHalfSpreadDeg) < 1e-4f &&
+              MathF.Abs(poseL.HalfSpreadAngleDeg - NunchakuDualThrowPolicy.ApexTurnHalfSpreadDeg) < 1e-4f,
+            "flying nunchuck V-spread dynamically contracts from 75 deg (straight) to 52 deg (apex whip)");
+        Check(poseR.GripLocalPos.IsFinite && poseR.FarLocalPos.IsFinite &&
+              poseR.GripLocalRot.IsFinite && poseR.FarLocalRot.IsFinite &&
+              poseR.LinkLocalPos.All(p => p.IsFinite) && poseR.LinkLocalRot.All(q => q.IsFinite),
+            "all 11 flying nunchuck part transforms (Grip + 9 Links + FarHandle) are finite");
+        Check(ChainVec3.Distance(poseR.TipALocalPos, poseR.TipBLocalPos) > 0.85f,
+            $"centrifugal V-spread separates outer baton tips ({ChainVec3.Distance(poseR.TipALocalPos, poseR.TipBLocalPos):F3}m > 0.85m)");
+        Check(ChainVec3.Distance(poseR.TipALocalPos, poseL.TipALocalPos) > 0.15f,
+            "Right (+1) and Left (-1) flying nunchucks bank and spin in opposite directions");
+
+        // 14d. C1 dual-arm + torso martial choreography continuity & phases
+        Check(NunchakuDualThrowPolicy.EvaluateChoreography(-0.1f, 1.8f, false, false, -1f, -1f).BlendWeight == 0f &&
+              NunchakuDualThrowPolicy.EvaluateChoreography(1.8f, 1.8f, false, false, -1f, -1f).BlendWeight == 0f &&
+              NunchakuDualThrowPolicy.EvaluateChoreography(float.NaN, 1.8f, false, false, -1f, -1f).BlendWeight == 0f,
+            "choreography returns zero weight outside [0, dur) and on NaN");
+
+        var windupPose = NunchakuDualThrowPolicy.EvaluateChoreography(0.26f, 1.8f, false, false, -1f, -1f);
+        var hurlPose = NunchakuDualThrowPolicy.EvaluateChoreography(0.45f, 1.8f, true, true, -1f, -1f);
+        Check(windupPose.Spine3.PitchX < -2.0f && hurlPose.Spine3.PitchX > 4.0f,
+            "torso coils backward during windup and snaps forward during twin release");
+        Check(windupPose.RightUpperArm.YawY < -20f && hurlPose.RightUpperArm.YawY > 20f &&
+              windupPose.LeftUpperArm.YawY > 20f && hurlPose.LeftUpperArm.YawY < -20f,
+            "BOTH Left and Right arms cross inward across chest on windup and whip outward symmetrically on release");
+        Check(windupPose.HandGlowIntensity > 0.5f && hurlPose.HandGlowIntensity == 0f,
+            "in-hand ember glow lights up during windup and turns off while both sticks are airborne");
+        Check(NunchakuDualThrowPolicy.EvaluateCatchRecoil(0.05f) > 0.25f &&
+              NunchakuDualThrowPolicy.EvaluateCatchRecoil(-1f) == 0f &&
+              NunchakuDualThrowPolicy.EvaluateCatchRecoil(0.30f) == 0f,
+            "catch wrist recoil impulse peaks cleanly after catch and damps to zero");
+
+        // Verify C1 smoothness across 1800 1ms steps (no snap jumps!)
+        float maxStepDeltaDeg = 0f;
+        var prevPose = NunchakuDualThrowPolicy.EvaluateChoreography(0f, 1.8f, false, false, -1f, -1f);
+        static float MaxJointStep(EulerDelta a, EulerDelta b) =>
+            MathF.Max(MathF.Abs(a.PitchX - b.PitchX), MathF.Max(MathF.Abs(a.YawY - b.YawY), MathF.Abs(a.RollZ - b.RollZ)));
+        for (int ms = 1; ms < 1800; ++ms)
+        {
+            float sec = ms * 0.001f;
+            var curPose = NunchakuDualThrowPolicy.EvaluateChoreography(sec, 1.8f, sec > 0.34f && sec < 1.15f, sec > 0.38f && sec < 1.18f, -1f, -1f);
+            float stepMax = 0f;
+            stepMax = MathF.Max(stepMax, MaxJointStep(prevPose.Spine3, curPose.Spine3));
+            stepMax = MathF.Max(stepMax, MaxJointStep(prevPose.RightUpperArm, curPose.RightUpperArm));
+            stepMax = MathF.Max(stepMax, MaxJointStep(prevPose.RightForearm, curPose.RightForearm));
+            stepMax = MathF.Max(stepMax, MaxJointStep(prevPose.RightHand, curPose.RightHand));
+            stepMax = MathF.Max(stepMax, MaxJointStep(prevPose.LeftUpperArm, curPose.LeftUpperArm));
+            stepMax = MathF.Max(stepMax, MaxJointStep(prevPose.LeftForearm, curPose.LeftForearm));
+            stepMax = MathF.Max(stepMax, MaxJointStep(prevPose.LeftHand, curPose.LeftHand));
+            if (stepMax > maxStepDeltaDeg) maxStepDeltaDeg = stepMax;
+            prevPose = curPose;
+        }
+        Check(maxStepDeltaDeg < 2.5f, $"choreography is C1 smooth across 1800 1ms samples (maxDelta={maxStepDeltaDeg:F3} deg/ms)");
+
+        // 14e. Double-sided fire-ribbon ring buffer & mesh generator
+        var ring = new FireRibbonTrailRing(16);
+        var geo = new FireRibbonGeometryData();
+        Span<RibbonSamplePoint> buf = stackalloc RibbonSamplePoint[16];
+        ring.PushSample(new ChainVec3(float.NaN, 0f, 0f), ChainVec3.Up, 1.0f);
+        Check(ring.Count == 0, "FireRibbonTrailRing ignores NaN sample positions");
+
+        for (int i = 0; i < 12; ++i)
+        {
+            float ang = i * 0.35f;
+            var pos = new ChainVec3(MathF.Cos(ang) * 0.55f, 1.1f, i * 0.32f + MathF.Sin(ang) * 0.55f);
+            ring.PushSample(pos, ChainVec3.Up, 1.0f + i * 0.016f);
+        }
+        // Micro-step (< minDistance) updates newest point in place rather than adding a zero-length quad
+        ring.PushSample(new ChainVec3(MathF.Cos(11 * 0.35f) * 0.55f + 0.005f, 1.1f, 11 * 0.32f + MathF.Sin(11 * 0.35f) * 0.55f),
+            ChainVec3.Up, 1.0f + 11.5f * 0.016f);
+        int activeN = ring.CopyActiveNewestFirst(buf, 1.0f + 11.5f * 0.016f, NunchakuDualThrowPolicy.DefaultRibbonLifetimeSec);
+        Check(activeN == 12, $"FireRibbonTrailRing retains all 12 recent samples and merges micro-steps ({activeN})");
+
+        NunchakuDualThrowPolicy.BuildFireRibbonGeometry(
+            buf.Slice(0, activeN), new ChainVec3(0f, 1.1f, 1.5f),
+            1.0f + 11 * 0.016f, NunchakuDualThrowPolicy.DefaultRibbonLifetimeSec,
+            NunchakuDualThrowPolicy.DefaultRibbonHeadHalfWidth, NunchakuDualThrowPolicy.DefaultRibbonTailHalfWidth,
+            geo);
+        Check(geo.ActiveVertexCount == 2 * activeN && geo.ActiveIndexCount == 12 * (activeN - 1),
+            $"double-sided fire ribbon emits {geo.ActiveVertexCount} verts and {geo.ActiveIndexCount} indices");
+        Check(geo.Triangles.Take(geo.ActiveIndexCount).All(idx => idx >= 0 && idx < geo.ActiveVertexCount),
+            "all fire-ribbon triangle indices are within active vertex bounds");
+        Check(geo.Colors[0].A > 230 && geo.Colors[geo.ActiveVertexCount - 1].A == 0,
+            $"fire-ribbon vertex alpha fades smoothly from head ({geo.Colors[0].A}) to tail ({geo.Colors[geo.ActiveVertexCount - 1].A})");
+        float headWidth = ChainVec3.Distance(geo.Vertices[0], geo.Vertices[1]);
+        float tailWidth = ChainVec3.Distance(geo.Vertices[geo.ActiveVertexCount - 2], geo.Vertices[geo.ActiveVertexCount - 1]);
+        Check(headWidth > tailWidth * 4.0f, $"fire-ribbon tapers from head ({headWidth:F3}m) to tail ({tailWidth:F3}m)");
+
+        // Expiry & <2 sample negative cases
+        int expiredN = ring.CopyActiveNewestFirst(buf, 5.0f, NunchakuDualThrowPolicy.DefaultRibbonLifetimeSec);
+        Check(expiredN == 0, "expired fire-ribbon samples are pruned cleanly");
+        NunchakuDualThrowPolicy.BuildFireRibbonGeometry(
+            ReadOnlySpan<RibbonSamplePoint>.Empty, ChainVec3.Zero, 5.0f, 0.24f, 0.13f, 0.02f, geo);
+        Check(geo.ActiveVertexCount == 0 && geo.ActiveIndexCount == 0,
+            "BuildFireRibbonGeometry clears active counts when < 2 samples remain");
     }
 }

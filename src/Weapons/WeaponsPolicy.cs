@@ -69,7 +69,7 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.1";
+        internal const string Version = "0.1.1-t133.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -538,6 +538,33 @@ namespace NRFWWeapons
                 Array.Empty<string>(), IsDeferred: false),
             new WeaponHookSpec(
                 "Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "LateUpdateTick", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppQuantum.ProjectileData", "UpdateReleasedProjectile", "Void",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppPhoton.Deterministic.FP" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppQuantum.ProjectileData", "ShouldMissileStop", "System.Boolean",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppQuantum.ActionData", "GetProjectileData", "Il2CppQuantum.ProjectileData",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.ActionProjectileEvent" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.ProjectileView", "OnBoundToEntity", "Void",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.ProjectileView", "OnProjectileReleased", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.ProjectileView", "OnUpdate", "Void",
+                new[] { "Il2CppMoon.TheLoop.ViewFrame", "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "System.Single" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.ProjectileView", "OnProjectileStopped", "Void",
+                new[] { "Il2CppQuantum.ProjectileStopData" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.ProjectileView", "OnUnboundFromEntity", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.ProjectileView", "OnReturnedToPool", "Void",
                 Array.Empty<string>(), IsDeferred: false),
         };
 
