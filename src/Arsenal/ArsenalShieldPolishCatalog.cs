@@ -158,8 +158,8 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(29, 36, 0, WeaponColliderImpactGuid, true, 0.35, 1.5, 2.0, false, AttackDirectionThrust),
-                    new ShieldColliderSpec(91, 104, 1, WeaponColliderImpactGuid, true, 0.85, 3.0, 3.2, true, AttackDirectionOmnidirectional),
+                    new ShieldColliderSpec(29, 36, 0, WeaponColliderImpactGuid, true, -0.25, 1.5, 2.0, false, AttackDirectionThrust),
+                    new ShieldColliderSpec(91, 104, 1, WeaponColliderImpactGuid, true, 0.25, 3.0, 3.2, true, AttackDirectionOmnidirectional),
                 },
                 TimeScales: new[]
                 {
@@ -210,8 +210,8 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(50, 114, 0, WeaponColliderImpactGuid, true, 0.30, 1.5, 1.8, false, AttackDirectionThrust),
-                    new ShieldColliderSpec(115, 131, 1, WeaponColliderImpactGuid, true, 0.90, 3.0, 3.0, true, AttackDirectionThrust),
+                    new ShieldColliderSpec(50, 114, 0, WeaponColliderImpactGuid, true, -0.30, 1.5, 1.8, false, AttackDirectionThrust),
+                    new ShieldColliderSpec(115, 131, 1, WeaponColliderImpactGuid, true, 0.25, 3.0, 3.0, true, AttackDirectionThrust),
                 },
                 TimeScales: new[]
                 {
@@ -262,8 +262,8 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, 0.40, 1.5, 1.5, false, AttackDirectionOverhead),
-                    new ShieldColliderSpec(85, 95, 1, WeaponColliderImpactGuid, true, 0.75, 2.5, 2.2, true, AttackDirectionOverhead),
+                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, -0.35, 1.5, 1.5, false, AttackDirectionOverhead),
+                    new ShieldColliderSpec(85, 95, 1, WeaponColliderImpactGuid, true, -0.05, 2.5, 2.2, true, AttackDirectionOverhead),
                 },
                 TimeScales: new[]
                 {
@@ -315,9 +315,9 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, 0.35, 8.0, 1.4, false, AttackDirectionOverhead),
-                    new ShieldColliderSpec(82, 96, 1, WeaponColliderImpactGuid, true, 0.60, 14.0, 2.0, true, AttackDirectionOverhead),
-                    new ShieldColliderSpec(136, 158, 2, WeaponColliderImpactGuid, true, 0.90, 16.0, 2.8, true, AttackDirectionRight),
+                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, -0.40, 8.0, 1.4, false, AttackDirectionOverhead),
+                    new ShieldColliderSpec(82, 96, 1, WeaponColliderImpactGuid, true, -0.25, 14.0, 2.0, true, AttackDirectionOverhead),
+                    new ShieldColliderSpec(136, 158, 2, WeaponColliderImpactGuid, true, 0.05, 16.0, 2.8, true, AttackDirectionRight),
                 },
                 TimeScales: new[]
                 {
@@ -374,8 +374,8 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(60, 124, 0, WeaponColliderImpactGuid, true, 0.35, 10.0, 2.4, true, AttackDirectionThrust),
-                    new ShieldColliderSpec(125, 184, 1, WeaponColliderImpactGuid, true, 0.65, 14.0, 2.8, true, AttackDirectionThrust),
+                    new ShieldColliderSpec(60, 124, 0, WeaponColliderImpactGuid, true, -0.30, 10.0, 2.4, true, AttackDirectionThrust),
+                    new ShieldColliderSpec(125, 184, 1, WeaponColliderImpactGuid, true, 0.00, 14.0, 2.8, true, AttackDirectionThrust),
                 },
                 TimeScales: new[]
                 {
@@ -426,8 +426,8 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(38, 79, 0, WeaponColliderImpactGuid, true, 0.25, 6.0, 1.6, false, AttackDirectionThrust),
-                    new ShieldColliderSpec(80, 100, 1, WeaponColliderImpactGuid, true, 0.65, 12.0, 2.6, true, AttackDirectionOverhead),
+                    new ShieldColliderSpec(38, 79, 0, WeaponColliderImpactGuid, true, -0.35, 6.0, 1.6, false, AttackDirectionThrust),
+                    new ShieldColliderSpec(80, 100, 1, WeaponColliderImpactGuid, true, 0.00, 12.0, 2.6, true, AttackDirectionOverhead),
                 },
                 TimeScales: new[]
                 {
@@ -478,7 +478,7 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(62, 87, 0, WeaponColliderImpactGuid, true, 0.75, 2.0, 2.2, false, AttackDirectionRight),
+                    new ShieldColliderSpec(62, 87, 0, WeaponColliderImpactGuid, true, 0.45, 2.0, 2.2, false, AttackDirectionRight),
                 },
                 TimeScales: new[]
                 {
@@ -528,7 +528,7 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(44, 58, 0, WeaponColliderImpactGuid, true, 0.75, 2.5, 2.4, true, AttackDirectionOverhead),
+                    new ShieldColliderSpec(44, 58, 0, WeaponColliderImpactGuid, true, 0.25, 2.5, 2.4, true, AttackDirectionOverhead),
                 },
                 TimeScales: new[]
                 {
@@ -580,10 +580,10 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(42, 73, 0, WeaponColliderImpactGuid, true, 0.25, 6.0, 1.4, false, AttackDirectionLeft),
-                    new ShieldColliderSpec(110, 173, 1, WeaponColliderImpactGuid, true, 0.55, 10.0, 1.8, false, AttackDirectionRight),
-                    new ShieldColliderSpec(174, 218, 2, WeaponColliderImpactGuid, true, 0.55, 10.0, 1.8, false, AttackDirectionLeft),
-                    new ShieldColliderSpec(219, 274, 3, WeaponColliderImpactGuid, true, 0.65, 12.0, 2.2, false, AttackDirectionRight),
+                    new ShieldColliderSpec(42, 73, 0, WeaponColliderImpactGuid, true, -0.55, 6.0, 1.4, false, AttackDirectionLeft),
+                    new ShieldColliderSpec(110, 173, 1, WeaponColliderImpactGuid, true, -0.45, 10.0, 1.8, false, AttackDirectionRight),
+                    new ShieldColliderSpec(174, 218, 2, WeaponColliderImpactGuid, true, -0.45, 10.0, 1.8, false, AttackDirectionLeft),
+                    new ShieldColliderSpec(219, 274, 3, WeaponColliderImpactGuid, true, -0.30, 12.0, 2.2, false, AttackDirectionRight),
                 },
                 TimeScales: new[]
                 {
@@ -634,7 +634,7 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(52, 74, 0, WeaponColliderImpactGuid, true, 0.60, 2.5, 2.0, false, AttackDirectionThrust),
+                    new ShieldColliderSpec(52, 74, 0, WeaponColliderImpactGuid, true, 0.15, 2.5, 2.0, false, AttackDirectionThrust),
                 },
                 TimeScales: new[]
                 {

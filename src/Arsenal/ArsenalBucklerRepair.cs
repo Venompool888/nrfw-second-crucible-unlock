@@ -105,6 +105,12 @@ namespace Arsenal
 
         static partial void OnResetFeedback() => ArsenalShieldFeedback.Reset();
 
+        static partial void SanitizeClonePayloads(ProjectileData clone)
+        {
+            clone.ExplodeOnHit = default;
+            clone.Payloads = new PayloadData();
+        }
+
         static partial void ResolveHealthFieldOffsets(ref int amountOffset, ref int maxAmountOffset, ref bool offsetsValid)
         {
             amountOffset = -1;

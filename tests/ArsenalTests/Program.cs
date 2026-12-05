@@ -39,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.1-t131.6", "plugin version matches 0.1.1-t131.6");
+        Check(ArsenalCatalog.Version == "0.1.1-t131.7", "plugin version matches 0.1.1-t131.7");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
@@ -486,9 +486,14 @@ internal static class Program
                 Check(c.SubDamageId == i && c.StartFrame >= s.ActiveStartFrame && c.EndFrame <= s.RecoveryStartFrame &&
                       c.StartFrame < c.EndFrame && c.StartFrame >= prevEnd,
                     $"polish {s.Key} collider[{i}] [{c.StartFrame},{c.EndFrame}] SubDamageId={c.SubDamageId} ordered");
-                Check(c.DamageCompoundingMod > 0 && c.DamageCompoundingMod <= 1.0 && c.BasePoiseOffset > 0 && c.KickbackMulti > 0,
+                Check(c.DamageCompoundingMod >= -0.70 && c.DamageCompoundingMod <= 0.60 && c.BasePoiseOffset > 0 && c.KickbackMulti > 0,
                     $"polish {s.Key} collider[{i}] balanced strike multipliers");
                 prevEnd = c.EndFrame;
+            }
+            if (s.Colliders.Length > 0)
+            {
+                double totalMult = s.Colliders.Sum(c => 1.0 + c.DamageCompoundingMod);
+                Check(totalMult <= 2.50, $"polish {s.Key} total melee damage multiplier {totalMult:F2}x <= 2.50x");
             }
 
             foreach (var ts in s.TimeScales)
@@ -694,7 +699,7 @@ internal static class Program
         double scaleFast = 1.0 + modFastClose;
         double scaleSlow = 1.0 + modSlowFar;
         double scaleLate = 1.0 + modLate;
-        Check(scaleFast > scaleSlow && scaleFast > scaleLate && scaleFast <= 1.35 && scaleFast >= 0.40,
+        Check(scaleFast > scaleSlow && scaleFast > scaleLate && scaleFast <= 0.78 && scaleFast >= 0.16,
             $"dynamic ricochet damage scales cleanly (fastClose={scaleFast:F3} > slowFar={scaleSlow:F3}, lateDecay={scaleLate:F3})");
         Check(poiseFastClose >= 6.0 && poiseFastClose <= 18.0 && poiseFastClose > poiseSlowFar,
             $"dynamic ricochet poise visibly builds stagger (fastClose={poiseFastClose:F2} > slowFar={poiseSlowFar:F2})");
@@ -706,20 +711,20 @@ internal static class Program
     {
         const double heroMaxHp = 150.0;
 
-        // 1. Anti-one-shot protection on Boss / Giant Elite (sizeRatio = 6.0, 1.0x baseline)
+        // 1. Anti-one-shot protection on Boss / Giant Elite (sizeRatio = 6.0, 25-Focus scale)
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 900.0, 900.0, heroMaxHp, 1, false, 3.0, out double bossFullMod, out _);
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(1, 0, 1, 270.0, 900.0, heroMaxHp, 1, false, 3.0, out double bossLowMod, out _);
         double bossFullScale = 1.0 + bossFullMod;
         double bossLowScale = 1.0 + bossLowMod;
-        Check(bossFullScale <= 0.65 && bossLowScale <= 0.65,
-            $"anti-one-shot boss cap enforced (full={bossFullScale:F3}, low={bossLowScale:F3} <= 0.65)");
+        Check(bossFullScale <= 0.35 && bossLowScale <= 0.35,
+            $"anti-one-shot boss cap enforced (full={bossFullScale:F3}, low={bossLowScale:F3} <= 0.35)");
 
-        // 2. Single regular mob opener (2.5m close range) + strong initial throw distance falloff (2m > 6m > 10m)
+        // 2. Single regular mob opener (2.0m close range) + strong initial throw distance falloff (2m > 6m > 10m)
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 2.0, out double closeMod, out _);
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 6.0, out double midMod, out _);
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, 10.0, out double farMod, out _);
         double sClose = 1.0 + closeMod, sMid = 1.0 + midMod, sFar = 1.0 + farMod;
-        Check(sClose >= 1.00 && sClose > sMid && sMid > sFar && sFar <= 0.70,
+        Check(sClose >= 0.65 && sClose > sMid && sMid > sFar && sFar <= 0.42,
             $"distance falloff attenuates long throws strongly (2m={sClose:F3} > 6m={sMid:F3} > 10m={sFar:F3})");
 
         // 3. Monotonic per-bounce decay across bounces 0..4
@@ -733,7 +738,7 @@ internal static class Program
               bounceScales[2] > bounceScales[3] && bounceScales[3] > bounceScales[4],
             $"per-bounce decay decreases monotonically ({bounceScales[0]:F2} > {bounceScales[1]:F2} > {bounceScales[2]:F2} > {bounceScales[3]:F2} > {bounceScales[4]:F2})");
 
-        // 4. Full 3-regular-mob pack simulation with real hop distances (A, B, C at 200 HP each, base hit = 130)
+        // 4. Full 3-regular-mob pack simulation with real hop distances (A, B, C at 200 HP each, base hit = 250)
         // Simulate 4 bounces: A -> B -> C -> A -> B -> return
         var hp = new Dictionary<ulong, double> { [1] = 200.0, [2] = 200.0, [3] = 200.0 };
         var hits = new Dictionary<ulong, int> { [1] = 0, [2] = 0, [3] = 0 };
@@ -755,7 +760,7 @@ internal static class Program
             int hc = hits[curTarget];
             ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(
                 step, order[curTarget], hc, hp[curTarget], 200.0, heroMaxHp, 3, false, hopDist, out double mod, out _);
-            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 130.0 * (1.0 + mod));
+            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 250.0 * (1.0 + mod));
             hits[curTarget] = hc + 1;
 
             if (step == ArsenalBucklerCatalog.RicochetMaxBounces) break;

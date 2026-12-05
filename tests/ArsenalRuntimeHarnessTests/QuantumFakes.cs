@@ -83,7 +83,7 @@ namespace Il2CppQuantum
     internal struct ProjectileCollisionResponse { public ProjectileCollisionResponseType ResponseType; }
     internal enum DamageSchool { None = 0, Physical = 9 }
     internal enum DamageVisualType { None = 0, CrushLight = 4, CrushHeavy = 5 }
-    internal struct Strike { public FP BasePoiseOffset, KickbackMulti, DamageCompoundingPercentageModifier; public DamageSchool DamageSchool; public DamageVisualType VisualType; }
+    internal struct Strike { public FP BaseDamage, DamagePercentageModifier, BasePoiseOffset, KickbackMulti, DamageCompoundingPercentageModifier; public DamageSchool DamageSchool; public DamageVisualType VisualType; }
     internal class ProjectileData : EntityData
     {
         public AssetRefProjectileData ViewData;

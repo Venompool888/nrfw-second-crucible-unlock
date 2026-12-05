@@ -435,7 +435,7 @@ namespace Arsenal
             out double damageCompoundingMod,
             out double basePoiseOffset)
         {
-            double bounceDecay = System.Math.Max(0.45, System.Math.Pow(0.84, System.Math.Max(0, bounceIndex)));
+            double bounceDecay = System.Math.Max(0.32, System.Math.Pow(0.78, System.Math.Max(0, bounceIndex)));
             double distFactor = ComputeDistanceDamageFactor(hitDistanceMeters, bounceIndex);
 
             double scale;
@@ -447,41 +447,41 @@ namespace Arsenal
 
                 if (sizeRatio >= 2.2)
                 {
-                    // Elite/Boss anti-one-shot cap: steady chunky hits on 1.0x baseline with bounce & distance decay.
-                    double eliteCap = System.Math.Clamp(0.82 / System.Math.Pow(sizeRatio / 2.2, 0.35), 0.45, 0.82);
-                    scale = (isReturnLeg ? System.Math.Min(eliteCap, 0.55) : eliteCap) * bounceDecay * distFactor;
+                    // Elite/Boss anti-one-shot cap: steady chunky hits for 25-Focus skill without burst spikes.
+                    double eliteCap = System.Math.Clamp(0.38 / System.Math.Pow(sizeRatio / 2.2, 0.35), 0.20, 0.38);
+                    scale = (isReturnLeg ? System.Math.Min(eliteCap, 0.24) : eliteCap) * bounceDecay * distFactor;
                 }
                 else if (isReturnLeg)
                 {
-                    scale = (packSize <= 1 ? 0.85 : 0.55) * System.Math.Max(0.60, bounceDecay);
+                    scale = (packSize <= 1 ? 0.38 : 0.24) * System.Math.Max(0.55, bounceDecay);
                 }
                 else if (targetHitCount >= 1 && hpRatio <= 0.65)
                 {
                     // Follow-up hit finishes off already-weakened regular mobs cleanly.
-                    scale = 1.48 * bounceDecay * distFactor;
+                    scale = 0.85 * bounceDecay * distFactor;
                 }
                 else if (hpRatio >= 0.80)
                 {
-                    // Opener against full-HP regular mobs: punchy close hit with strong distance/bounce attenuation.
-                    scale = (targetUniqueOrder < 2 ? 1.25 : 1.10) * bounceDecay * distFactor;
+                    // Opener against full-HP regular mobs calibrated for 25 Focus with distance & bounce decay.
+                    scale = (targetUniqueOrder < 2 ? 0.72 : 0.60) * bounceDecay * distFactor;
                 }
                 else
                 {
-                    scale = (targetUniqueOrder < 2 ? 1.15 : 0.95) * bounceDecay * distFactor;
+                    scale = (targetUniqueOrder < 2 ? 0.66 : 0.54) * bounceDecay * distFactor;
                 }
             }
             else
             {
                 scale = isReturnLeg
-                    ? (packSize <= 1 ? 0.85 : 0.55) * System.Math.Max(0.60, bounceDecay)
-                    : 1.15 * bounceDecay * distFactor;
+                    ? (packSize <= 1 ? 0.38 : 0.24) * System.Math.Max(0.55, bounceDecay)
+                    : 0.68 * bounceDecay * distFactor;
             }
 
-            scale = System.Math.Clamp(scale, 0.30, 1.35);
+            scale = System.Math.Clamp(scale, 0.16, 0.78);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBasePoiseOffset * (scale / ArsenalBucklerCatalog.RicochetBaseDamageScale),
-                6.0, 20.0);
+                5.0, 18.0);
         }
 
         internal static void ComputeDynamicRicochetStrike(
@@ -501,7 +501,7 @@ namespace Arsenal
 
             double scale = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBaseDamageScale * bounceDecay * freqBonus * distFactor * speedFactor,
-                0.40, 1.35);
+                0.16, 0.78);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBasePoiseOffset * freqBonus * distFactor * (1.0 / (1.0 + b * 0.10)),

@@ -168,6 +168,8 @@ namespace Arsenal
             catch (Exception e) { ReportError("buckler-guard", e); }
         }
 
+        static partial void SanitizeClonePayloads(ProjectileData clone);
+
         private static bool EnsureBucklerProjectileRegistered(Frame f)
         {
             var dyn = f.DynamicAssetDB;
@@ -219,6 +221,7 @@ namespace Arsenal
             clone.Allow3DRotation = false;
             clone.AlignToVelocity = false;
             clone.ExplodeOnExpiration = false;
+            SanitizeClonePayloads(clone);
             clone.BreaksBlock = true;
             clone.HitResponse = new ProjectileCollisionResponse
             {
@@ -233,6 +236,8 @@ namespace Arsenal
             if (strikes != null && strikes.Length > 0)
             {
                 var d0 = strikes[0];
+                d0.BaseDamage = FP._0;
+                d0.DamagePercentageModifier = FP._0;
                 d0.BasePoiseOffset = FP.FromRaw((long)Math.Round(ArsenalBucklerCatalog.RicochetBasePoiseOffset * ArsenalBucklerCatalog.RawFpOne));
                 d0.KickbackMulti = FP.FromRaw(78643L); // 1.2x kickback
                 d0.DamageCompoundingPercentageModifier = FP.FromRaw((long)Math.Round((ArsenalBucklerCatalog.RicochetBaseDamageScale - 1.0) * ArsenalBucklerCatalog.RawFpOne));
