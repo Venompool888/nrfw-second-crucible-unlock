@@ -15,13 +15,6 @@ namespace Farming
 {
     public sealed partial class FarmingMod
     {
-        private sealed class CustomToolState
-        {
-            internal CustomToolSpec Spec;
-            internal ToolItemData Asset;
-            internal volatile bool ViewReady;
-        }
-
         private sealed class CustomToolViewState
         {
             internal CustomToolState Tool;
@@ -30,39 +23,15 @@ namespace Farming
             internal readonly ViewOwnership Rows = new();
         }
 
-        private sealed class FarmingSession
-        {
-            internal IntPtr Storage, Manager;
-            internal readonly Dictionary<long, CustomToolState> Tools = new();
-            internal readonly Dictionary<ulong, SpawnedPlotRecord> Plots = new();
-            internal int HeroFrames;
-            internal bool ShelvesToppedUp, StockWritten;
-            internal bool StarterGrantAttempted;
-            internal bool WaterFillInitialized;
-            internal bool ViewWaitLogged;
-            internal int NextPlotSequence;
-
-            internal bool ToolsViewReady
-            {
-                get
-                {
-                    if (Tools.Count < FarmingPolicy.CustomTools.Length) return false;
-                    foreach (var t in Tools.Values)
-                        if (!t.ViewReady) return false;
-                    return true;
-                }
-            }
-        }
-
-        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e));
+        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e), () => Blocked("view-storage"), e => Error("view-storage", e));
         private static RuntimeAssetResolutionContext _toolViewContext;
         private static FarmingSession _toolViewSession;
         private static readonly Dictionary<long, CustomToolViewState> ToolViews = new();
         private static readonly HashSet<long> ToolViewFailures = new();
         private static bool _toolTemplateWaitLogged;
-        private static IntPtr _itemOrderMap;
         private static int _itemOrderCount;
         private static bool _itemOrderFailed;
+        private static FarmSortRows _sortRows = new();
 
         private static void RegisterCustomTools(Frame f, InstanceDataStorageSystem storage, FarmingSession session)
         {
@@ -157,7 +126,8 @@ namespace Farming
             toolAsset.MaxItemsInStack = 1;
             toolAsset.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
 
-            f.AddAsset(toolAsset, itemGuid);
+            using var tx = new ArmamentPublication(Write);
+            tx.Publish(f, toolAsset, itemGuid);
             if (f.DynamicAssetDB.FindAsset(itemGuid)?.Pointer != toolAsset.Pointer ||
                 toolAsset.Guid.Value != itemGuid.Value ||
                 toolAsset.UseAction.Id.Value != spec.UseActionGuid)
@@ -178,10 +148,16 @@ namespace Farming
             var equipData = new EquipmentData { Guid = itemGuid, EquipType = templateEquip.EquipType };
             var attachments = new ItemAttachments { Guid = itemGuid, OldItemId = oldItemRef };
 
+            tx.BeforeRow(storage.m_storageItemData, itemDataGuid.Value, itemData);
             attachments.ItemData = storage.Add(itemData);
+            tx.BeforeRow(storage.m_storageCommodityData, itemGuid.Value, commodity);
             attachments.CommodityData = storage.Add(commodity);
+            tx.BeforeRow(storage.m_storageEquipmentData, itemGuid.Value, equipData);
             attachments.EquipmentData = storage.Add(equipData);
+            tx.BeforeRow(storage.m_storageItemAttachments, itemGuid.Value, attachments);
             var attached = storage.Add(attachments).Get(f);
+            if (attachments.ItemData.Get(f)?.Pointer != itemData.Pointer || attachments.CommodityData.Get(f)?.Pointer != commodity.Pointer || attachments.EquipmentData.Get(f)?.Pointer != equipData.Pointer)
+                throw new InvalidOperationException("tool dependency readback failed for " + spec.Key);
 
             if (attached == null || attached.Pointer != attachments.Pointer ||
                 storage.Resolve(new ItemAttachmentsId { InternalId = itemGuid.Value }).Get(f)?.Pointer != attachments.Pointer)
@@ -191,7 +167,9 @@ namespace Farming
             Write("tool " + spec.Key + " SIM READY guid=0x" + spec.ItemGuid.ToString("X16") +
                   " action=" + spec.UseActionGuid + " farmToolType=" + resolvedToolType +
                   " isWateringCan=" + spec.IsWateringCan);
-            return new CustomToolState { Spec = spec, Asset = toolAsset };
+            var ready = new CustomToolState { Spec = spec, Asset = toolAsset };
+            tx.Commit();
+            return ready;
         }
 
         private static void CopyToolBaseFields(GenericToolItemData src, WateringCanToolItemData dst)
@@ -257,7 +235,10 @@ namespace Farming
             _toolViewContext = null;
             _toolViewSession = null;
             _toolTemplateWaitLogged = false;
+            Releases.Retire(_sortRows.Rows, () => { });
+            _sortRows = new FarmSortRows();
             _itemOrderCount = 0;
+            _itemOrderFailed = false;
         }
 
         private static void QueueRelease(CustomToolViewState v) => Releases.Retire(v.Rows, () =>
@@ -270,6 +251,7 @@ namespace Farming
         {
             try
             {
+                if (!_enabled || Blocked("pump-tool-views")) return;
                 var session = _session;
                 var live = Releases.LiveStorage();
                 Releases.Drain();
@@ -283,7 +265,6 @@ namespace Farming
                     manager?.Pointer != _toolViewSession.Manager))
                 {
                     RetireToolViews();
-                    RetirePlotViews();
                 }
 
                 if (session == null || session.Tools.Count == 0) return;
@@ -358,6 +339,7 @@ namespace Farming
             {
                 var wcWrapper = ScriptableObject.CreateInstance<WateringCanToolItemDataAsset>();
                 if (wcWrapper == null) throw new InvalidOperationException("CreateInstance<WateringCanToolItemDataAsset> failed");
+                viewState.Wrapper = wcWrapper;
                 wcWrapper.ItemIcon = shovelTemplate.ItemIcon;
                 wcWrapper.ItemTexture = shovelTemplate.ItemTexture;
                 wcWrapper.ItemIconRef = shovelTemplate.ItemIconRef;
@@ -373,6 +355,7 @@ namespace Farming
                 wrapper = hoeWrapper;
             }
 
+            viewState.Wrapper = wrapper;
             wrapper.AssetGuid = guid;
             wrapper.hideFlags = HideFlags.DontSave;
             string displayName = _useEnglish ? spec.NameEn : spec.NameZh;
@@ -389,6 +372,7 @@ namespace Farming
                 var msg = UnityObject.Instantiate(shovelTemplate.ItemNameMsg);
                 if (msg != null)
                 {
+                    viewState.NameMsg = msg;
                     msg.hideFlags = HideFlags.DontSave;
                     msg.Id = "nrfw.farming." + spec.Key + ".Name";
                     msg.English = spec.NameEn;
@@ -437,7 +421,9 @@ namespace Farming
                 int ready = ToolViews.Count;
                 if (ready == 0) return;
                 var map = InventoryHelper.s_hierarchicalItemTypeMap;
-                if (map == null || (map.Pointer == _itemOrderMap && ready == _itemOrderCount)) return;
+                if (map == null || (map.Pointer == _sortRows.Map && ready == _itemOrderCount)) return;
+                int retired = map.Pointer == _sortRows.Map ? 0 : _sortRows.Rows.Count;
+                _sortRows.Select(map.Pointer, e => Error("sort-release", e));
 
                 var shovelKey = new AssetRefHeroItemData { Id = MakeGuid(FarmingPolicy.CopperShovelTemplateGuid) };
                 int toolOrder = map.TryGetValue(shovelKey, out int o) ? o : map.Count;
@@ -446,7 +432,11 @@ namespace Farming
                 foreach (long id in ToolViews.Keys)
                 {
                     var key = new AssetRefHeroItemData { Id = MakeGuid(id) };
-                    if (!map.ContainsKey(key)) { map[key] = toolOrder; ++added; }
+                    if (!map.ContainsKey(key))
+                    {
+                        _sortRows.Rows.Insert(() => map.Add(key, toolOrder), () => map.TryGetValue(key, out int v) && v == toolOrder, () => map.Remove(key));
+                        ++added;
+                    }
                 }
 
                 // Also ensure all 11 shipped native seeds have valid sort entries.
@@ -459,12 +449,15 @@ namespace Farming
                 foreach (var seed in FarmingPolicy.Seeds)
                 {
                     var key = new AssetRefHeroItemData { Id = MakeGuid(seed.SeedGuid) };
-                    if (!map.ContainsKey(key)) { map[key] = seedOrder; ++added; }
+                    if (!map.ContainsKey(key))
+                    {
+                        _sortRows.Rows.Insert(() => map.Add(key, seedOrder), () => map.TryGetValue(key, out int v) && v == seedOrder, () => map.Remove(key));
+                        ++added;
+                    }
                 }
 
-                _itemOrderMap = map.Pointer;
                 _itemOrderCount = ready;
-                Write("item sort order ensured: added=" + added + " entries=" + map.Count);
+                Write("item sort order ensured: added=" + added + " entries=" + map.Count + " oldRowsReleased=" + retired);
             }
             catch (Exception e)
             {
@@ -477,12 +470,12 @@ namespace Farming
         // while keeping native water drain & refill-from-well/water-source behavior intact afterwards.
         private static unsafe void EnsureInitialWaterFill(Frame f, EntityRef hero, FarmingSession session)
         {
-            if (session.WaterFillInitialized) return;
+            if (session.WaterFillInitialized || session.WaterDelay-- > 0 || Blocked("water-fill")) return;
+            session.WaterDelay = 59;
             try
             {
                 var wcKey = new AssetRefHeroItemData { Id = MakeGuid(FarmingPolicy.WateringCanItemGuid) };
                 if (InventoryAPI.GetItemMatchingCount(f, hero, wcKey, true) <= 0) return;
-                session.WaterFillInitialized = true;
                 var toolComp = TryGetCompPtr<HeroToolComponent>(f, hero, ref _heroToolCompIdx, "HeroToolComponent");
                 if (toolComp == null) return;
                 if (toolComp->WateringCanWaterFillPercentage.RawValue <= 0)
@@ -490,22 +483,10 @@ namespace Farming
                     toolComp->WateringCanWaterFillPercentage.RawValue = FarmingPolicy.FullWaterLevelRaw;
                     Write("initialized watering can fill to 100% for hero=" + hero.Raw);
                 }
+                session.WaterFillInitialized = true;
             }
             catch (Exception e) { Error("water-fill", e); }
         }
 
-        private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
-        {
-            if (!_enabled || __instance == null) return;
-            var spec = FarmingPolicy.FindCustomTool(__instance.AssetGuid.Value);
-            if (spec != null) __result = _useEnglish ? spec.NameEn : spec.NameZh;
-        }
-
-        private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
-        {
-            if (!_enabled || __instance == null) return;
-            var spec = FarmingPolicy.FindCustomTool(__instance.AssetGuid.Value);
-            if (spec != null) __result = _useEnglish ? spec.DescEn : spec.DescZh;
-        }
     }
 }

@@ -25,7 +25,7 @@ namespace Farming
 
         public static bool TryExecuteAction(string actionId, string arg)
         {
-            if (string.IsNullOrEmpty(actionId)) return false;
+            if (!FarmingMod.IsEnabled || string.IsNullOrEmpty(actionId)) return false;
             return actionId switch
             {
                 "spawn_plot" => FarmingMod.RequestSpawnPlotFromHub(),
@@ -48,7 +48,7 @@ namespace Farming
             GUILayout.Label("【家园农耕与种植】 " + FarmingPolicy.Version);
             if (!FarmingMod.IsEnabled)
             {
-                GUILayout.Label("状态: 插件未启用（详见 UserData/NRFWFarming.log）");
+                GUILayout.Label("状态: 农耕玩法未启用（关闭玩法时保留旧物品定义；详见 UserData/NRFWFarming.log）");
                 return;
             }
 
@@ -92,7 +92,7 @@ namespace Farming
             GUILayout.Space(8f);
             GUILayout.Label("商店入口: 圣城杂货商【格林尼奇】L1-L6 全档已上架农用锄头、农用水壶及全部 11 种原版种子。");
             GUILayout.Label("作物说明: 公测 22928553 内置 3 种完整 3D 作物（土豆、南瓜、西红柿）；其余 8 种原版种子在原版数据中共用西红柿生长表现。");
-            GUILayout.Label("安全提示: 动态农田不写入世界存档。11 种种子/作物均为原版 GUID；但自定义锄头与水壶使用私有 GUID，卸载本插件前请先丢弃工具或备份角色存档。");
+            GUILayout.Label("安全提示: 动态农田不写入世界存档。11 种种子/作物均为原版 GUID；但自定义锄头与水壶使用私有 GUID，货架、仓库也可能引用它们。停用玩法可保留插件并关闭 enabled；卸载前请成对备份角色和世界。");
         }
     }
 }

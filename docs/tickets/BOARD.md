@@ -17,6 +17,12 @@
 
 ## 测试中（0）
 
+## 待合入
+
+| 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 |
+|---|---|---|---|---|---|
+| [T-109](T-109.md) | [#193](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/193) | fix | P1 | Farming | 地块事务、视图回收与跨会话写入保护（依赖 T-074） |
+
 ## 搁置（1）
 
 | 工单 | GitHub | 类型 | 优先级 | 模块 | 标题 | 代码 |

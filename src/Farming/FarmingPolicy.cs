@@ -48,7 +48,7 @@ namespace Farming
     // Zero game-assembly references so unit tests and PE hook audits compile this file standalone.
     internal static class FarmingPolicy
     {
-        internal const string Version = "0.1.0";
+        internal const string Version = "0.1.0-t109.3";
         internal const string SteamBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;
@@ -263,11 +263,11 @@ namespace Farming
             return tiles;
         }
 
-        internal static bool CanSpawnPlotNow(bool singleplayerOnly, bool? isOffline, bool inCrucible, bool inCombat, bool hasHero)
+        internal static bool CanSpawnPlotNow(bool singleplayerOnly, bool? isOffline, bool? inCrucible, bool? inCombat, bool hasHero)
         {
             if (!hasHero) return false;
             if (singleplayerOnly && isOffline != true) return false;
-            if (inCrucible || inCombat) return false;
+            if (inCrucible != false || inCombat != false) return false;
             return true;
         }
 
@@ -346,6 +346,27 @@ namespace Farming
             new("Il2Cpp.HeroItemDataAsset", "GetDescription", "System.String", Array.Empty<string>()),
         };
 
+        // Additional readback / rollback APIs used by the T-109 production paths.
+        internal static readonly (string Type, string Name, string Result, bool Static, string[] Args)[] RuntimeCalls =
+        {
+            ("Frame", "Destroy", "DestroyResult", false, new[]{"EntityRef"}),
+            ("Core.FrameBase", "Exists", "System.Boolean", false, new[]{"EntityRef"}),
+            ("AiUtils", "ExistsAlive", "System.Boolean", true, new[]{"Frame", "EntityRef"}),
+            ("EntityRefExtensions", "ExistsAndNotPendingDestruction", "System.Boolean", true, new[]{"EntityRef", "Frame"}),
+            ("LinkedEntityInstanceDataRef", "Get", "LinkedEntityInstanceData", false, new[]{"Frame"}),
+            ("InstanceDataStorageSystem", "get_m_storageLinkedEntityInstanceData", "InstanceDataStorageSystem+Storage`1<Il2CppQuantum.LinkedEntityInstanceData>", false, Array.Empty<string>()),
+            ("InstanceDataStorageSystem", "get_m_storageEntityData", "InstanceDataStorageSystem+Storage`1<Il2CppQuantum.EntityData>", false, Array.Empty<string>()),
+            ("InstanceDataStorageSystem+Storage`1", "get_m_storage", "Il2CppSystem.Collections.Generic.List`1<!0>", false, Array.Empty<string>()),
+            ("Il2CppSystem.Collections.Generic.List`1", "RemoveAt", "System.Void", false, new[]{"System.Int32"}),
+            ("Il2CppSystem.Collections.Generic.Dictionary`2", "Add", "System.Void", false, new[]{"!0", "!1"}),
+            ("Il2CppSystem.Collections.Generic.Dictionary`2", "Remove", "System.Boolean", false, new[]{"!0"}),
+            ("DynamicAssetDB", "DisposeAsset", "System.Boolean", false, new[]{"AssetGuid"}),
+            ("ItemDataRef", "Get", "ItemData", false, new[]{"Frame"}),
+            ("CommodityDataRef", "Get", "CommodityData", false, new[]{"Frame"}),
+            ("EquipmentDataRef", "Get", "EquipmentData", false, new[]{"Frame"}),
+            ("RewardVendorTableData", "get_AdditionalTables", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<Il2CppQuantum.AssetRefRewardVendorTableData>", false, Array.Empty<string>()),
+        };
+
         // Native struct field offsets verified by tools/FarmingHookAudit.
         internal static readonly LayoutFieldSpec[] LayoutFields =
         {
@@ -361,6 +382,7 @@ namespace Farming
             new("Il2CppQuantum.HeroToolComponent", "FarmingModeActive", "Il2CppQuantum.QBoolean", 0x04),
             new("Il2CppQuantum.HeroToolComponent", "ActiveToolInteractable", "Il2CppQuantum.EntityRef", 0x08),
             new("Il2CppQuantum.HeroToolComponent", "WateringCanWaterFillPercentage", "Il2CppPhoton.Deterministic.FP", 0x10),
+            new("Il2CppQuantum.AssetRefRewardVendorTableData", "Id", "Il2CppQuantum.AssetGuid", 0x00),
             new("Il2CppQuantum.LinkedEntityComponent", "DataIndex", "Il2CppQuantum.LinkedEntityInstanceDataRef", 0x00),
             new("Il2CppQuantum.LinkedEntityComponent", "Id", "System.Int64", 0x08),
             new("Il2CppQuantum.InteractableComponent", "IsInteractable", "Il2CppQuantum.QBoolean", 0x00),
