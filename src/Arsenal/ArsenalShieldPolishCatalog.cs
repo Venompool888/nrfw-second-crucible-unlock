@@ -163,8 +163,8 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(44, 86, 1.35, EasingInOutQuad, 6, EasingInOutQuad, 6),
-                    new ShieldTimeScaleSpec(132, 190, 1.25, EasingInOutQuad, 6, EasingLinear, 0),
+                    new ShieldTimeScaleSpec(44, 86, 1.22, EasingInOutQuad, 6, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(132, 190, 1.40, EasingInOutQuad, 6, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -178,8 +178,8 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(30, 0.45f, true),
-                    new ShieldViewCueSpec(96, 0.85f, true),
+                    new ShieldViewCueSpec(29, 0.0f, true),
+                    new ShieldViewCueSpec(92, 0.0f, true),
                 }),
 
             new(
@@ -215,7 +215,8 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(0, 38, 1.25, EasingLinear, 0, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(0, 38, 1.18, EasingLinear, 0, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(140, 189, 1.35, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -229,8 +230,8 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(52, 0.35f, true),
-                    new ShieldViewCueSpec(122, 0.90f, true),
+                    new ShieldViewCueSpec(51, 0.0f, true),
+                    new ShieldViewCueSpec(116, 0.0f, true),
                 }),
 
             new(
@@ -266,9 +267,9 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(0, 38, 1.25, EasingLinear, 0, EasingInOutQuad, 6),
-                    new ShieldTimeScaleSpec(56, 82, 1.65, EasingInOutQuad, 5, EasingInOutQuad, 5),
-                    new ShieldTimeScaleSpec(106, 140, 1.25, EasingInOutQuad, 5, EasingLinear, 0),
+                    new ShieldTimeScaleSpec(0, 38, 1.18, EasingLinear, 0, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(56, 82, 1.32, EasingInOutQuad, 5, EasingInOutQuad, 5),
+                    new ShieldTimeScaleSpec(106, 140, 1.45, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -279,11 +280,11 @@ namespace Arsenal
                 {
                     new ShieldExtraSectionSpec(SectionImmunitySturdy, 36, 96),
                 },
-                Shockwave: new ShieldShockwaveSpec(90, 102, 1.0),
+                Shockwave: new ShieldShockwaveSpec(84, 96, 1.0),
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(48, 0.50f, true),
-                    new ShieldViewCueSpec(90, 0.95f, true),
+                    new ShieldViewCueSpec(45, 0.0f, true),
+                    new ShieldViewCueSpec(85, 0.0f, true),
                 }),
 
             new(
@@ -320,10 +321,10 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(0, 38, 1.25, EasingLinear, 0, EasingInOutQuad, 6),
-                    new ShieldTimeScaleSpec(56, 82, 1.65, EasingInOutQuad, 5, EasingInOutQuad, 5),
-                    new ShieldTimeScaleSpec(96, 132, 1.50, EasingInOutQuad, 6, EasingInOutQuad, 6),
-                    new ShieldTimeScaleSpec(166, 207, 1.25, EasingInOutQuad, 5, EasingLinear, 0),
+                    new ShieldTimeScaleSpec(0, 38, 1.18, EasingLinear, 0, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(56, 82, 1.32, EasingInOutQuad, 5, EasingInOutQuad, 5),
+                    new ShieldTimeScaleSpec(96, 132, 1.30, EasingInOutQuad, 6, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(166, 207, 1.45, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -335,12 +336,12 @@ namespace Arsenal
                 {
                     new ShieldExtraSectionSpec(SectionImmunitySturdy, 36, 158),
                 },
-                Shockwave: new ShieldShockwaveSpec(90, 102, 1.1),
+                Shockwave: new ShieldShockwaveSpec(83, 95, 1.1),
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(48, 0.45f, true),
-                    new ShieldViewCueSpec(89, 0.75f, true),
-                    new ShieldViewCueSpec(145, 1.00f, true),
+                    new ShieldViewCueSpec(45, 0.0f, true),
+                    new ShieldViewCueSpec(83, 0.0f, true),
+                    new ShieldViewCueSpec(138, 0.0f, true),
                 }),
 
             // ---- Medium shields (5) ------------------------------------------------------------
@@ -378,7 +379,8 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(0, 52, 1.35, EasingLinear, 0, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(0, 52, 1.20, EasingLinear, 0, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(190, 219, 1.35, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -392,8 +394,8 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(66, 0.45f, true),
-                    new ShieldViewCueSpec(130, 0.65f, true),
+                    new ShieldViewCueSpec(61, 0.0f, true),
+                    new ShieldViewCueSpec(126, 0.0f, true),
                 }),
 
             new(
@@ -429,8 +431,8 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(0, 32, 1.25, EasingLinear, 0, EasingInOutQuad, 5),
-                    new ShieldTimeScaleSpec(112, 161, 1.30, EasingInOutQuad, 5, EasingLinear, 0),
+                    new ShieldTimeScaleSpec(0, 32, 1.18, EasingLinear, 0, EasingInOutQuad, 5),
+                    new ShieldTimeScaleSpec(112, 161, 1.40, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -444,8 +446,8 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(84, 0.55f, true),
-                    new ShieldViewCueSpec(93, 0.60f, true),
+                    new ShieldViewCueSpec(40, 0.0f, true),
+                    new ShieldViewCueSpec(81, 0.0f, true),
                 }),
 
             new(
@@ -495,7 +497,7 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(72, 0.65f, true),
+                    new ShieldViewCueSpec(64, 0.0f, true),
                 }),
 
             new(
@@ -530,8 +532,8 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(58, 104, 1.60, EasingInOutQuad, 6, EasingInOutQuad, 6),
-                    new ShieldTimeScaleSpec(105, 148, 1.25, EasingInOutQuad, 5, EasingLinear, 0),
+                    new ShieldTimeScaleSpec(60, 104, 1.45, EasingInOutQuad, 6, EasingInOutQuad, 6),
+                    new ShieldTimeScaleSpec(105, 148, 1.35, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -544,10 +546,10 @@ namespace Arsenal
                     new ShieldExtraSectionSpec(SectionInAir, 8, 50),
                     new ShieldExtraSectionSpec(SectionImmunitySturdy, 8, 58),
                 },
-                Shockwave: new ShieldShockwaveSpec(52, 64, 0.7),
+                Shockwave: new ShieldShockwaveSpec(46, 58, 0.7),
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(52, 0.95f, true),
+                    new ShieldViewCueSpec(46, 0.0f, true),
                 }),
 
             new(
@@ -585,7 +587,7 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(0, 36, 1.30, EasingLinear, 0, EasingInOutQuad, 5),
+                    new ShieldTimeScaleSpec(0, 36, 1.20, EasingLinear, 0, EasingInOutQuad, 5),
                     new ShieldTimeScaleSpec(282, 343, 1.45, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
@@ -597,10 +599,10 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(53, 0.45f, true),
-                    new ShieldViewCueSpec(120, 0.55f, true),
-                    new ShieldViewCueSpec(190, 0.55f, true),
-                    new ShieldViewCueSpec(240, 0.60f, true),
+                    new ShieldViewCueSpec(44, 0.0f, true),
+                    new ShieldViewCueSpec(112, 0.0f, true),
+                    new ShieldViewCueSpec(176, 0.0f, true),
+                    new ShieldViewCueSpec(222, 0.0f, true),
                 }),
 
             // ---- Light shields (2) -------------------------------------------------------------
@@ -636,8 +638,8 @@ namespace Arsenal
                 },
                 TimeScales: new[]
                 {
-                    new ShieldTimeScaleSpec(0, 44, 1.35, EasingLinear, 0, EasingInOutQuad, 5),
-                    new ShieldTimeScaleSpec(86, 147, 1.30, EasingInOutQuad, 5, EasingLinear, 0),
+                    new ShieldTimeScaleSpec(0, 44, 1.22, EasingLinear, 0, EasingInOutQuad, 5),
+                    new ShieldTimeScaleSpec(86, 147, 1.38, EasingInOutQuad, 5, EasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -647,7 +649,7 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(58, 0.55f, true),
+                    new ShieldViewCueSpec(53, 0.0f, true),
                 }),
 
             new(
@@ -686,7 +688,7 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(38, 0.35f, true),
+                    new ShieldViewCueSpec(38, 0.0f, true),
                 }),
         };
 
@@ -747,6 +749,73 @@ namespace Arsenal
             }
             keys.Add((totalFrames, samples[totalFrames]));
             return keys;
+        }
+
+        private static double ApplyEasing(int easing, double t)
+        {
+            double c = Math.Clamp(t, 0.0, 1.0);
+            if (easing == EasingInOutQuad)
+                return c < 0.5 ? 2.0 * c * c : 1.0 - Math.Pow(-2.0 * c + 2.0, 2.0) * 0.5;
+            return c;
+        }
+
+        /// <summary>
+        /// Evaluates the effective timeline speed multiplier at a given 60 FPS frame index,
+        /// accounting for QuantumTimeScaleRegion EaseIn/EaseOut ramps.
+        /// </summary>
+        internal static double EvaluateTimeScaleAtFrame(ShieldTimeScaleSpec[] regions, double frame)
+        {
+            if (regions == null || regions.Length == 0) return 1.0;
+
+            double active = 1.0;
+            foreach (var ts in regions)
+            {
+                if (frame < ts.StartFrame || frame > ts.EndFrame || ts.EndFrame <= ts.StartFrame)
+                    continue;
+
+                double factor = 1.0;
+                if (ts.EaseInFrames > 0 && frame < ts.StartFrame + ts.EaseInFrames)
+                    factor = ApplyEasing(ts.EaseIn, (frame - ts.StartFrame) / ts.EaseInFrames);
+                else if (ts.EaseOutFrames > 0 && frame > ts.EndFrame - ts.EaseOutFrames)
+                    factor = ApplyEasing(ts.EaseOut, (ts.EndFrame - frame) / ts.EaseOutFrames);
+
+                double regionScale = 1.0 + (ts.BaseLine - 1.0) * factor;
+                if (Math.Abs(regionScale - 1.0) > Math.Abs(active - 1.0))
+                    active = regionScale;
+            }
+            return Math.Max(0.25, active);
+        }
+
+        /// <summary>
+        /// Integrates actual wall-clock duration across [fromFrame, toFrame] under piecewise
+        /// TimeScaleRegions at deterministic sub-frame resolution.
+        /// </summary>
+        internal static double ComputeScaledRealSeconds(ShieldTimeScaleSpec[] regions, double fromFrame, double toFrame)
+        {
+            if (toFrame <= fromFrame) return 0.0;
+            const double stepFrames = 0.25;
+            double totalSeconds = 0.0;
+            for (double f = fromFrame; f < toFrame; f += stepFrames)
+            {
+                double next = Math.Min(toFrame, f + stepFrames);
+                double df = next - f;
+                double scale = EvaluateTimeScaleAtFrame(regions, f + df * 0.5);
+                totalSeconds += (df / ArsenalCatalog.ActionFrameRate) / scale;
+            }
+            return totalSeconds;
+        }
+
+        /// <summary>
+        /// Computes pitch-neutral Wwise seek offset (ms) compensating for any wall-clock lead
+        /// accumulated by TimeScaleRegions between clipStartFrame and impactFrame without altering pitch.
+        /// </summary>
+        internal static int ComputePitchNeutralAudioSeekMs(ShieldTimeScaleSpec[] regions, double clipStartFrame, double impactFrame)
+        {
+            if (impactFrame <= clipStartFrame) return 0;
+            double rawSec = (impactFrame - clipStartFrame) / ArsenalCatalog.ActionFrameRate;
+            double realSec = ComputeScaledRealSeconds(regions, clipStartFrame, impactFrame);
+            double driftMs = (rawSec - realSec) * 1000.0;
+            return (int)Math.Clamp(Math.Round(driftMs), 0.0, 260.0);
         }
     }
 

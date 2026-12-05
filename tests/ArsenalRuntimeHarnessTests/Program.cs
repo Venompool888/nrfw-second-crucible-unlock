@@ -28,9 +28,15 @@ namespace Arsenal
         private static void PatchBleedEnchantments(Frame f) { }
         private static void SyncPlugAndPlayRuneData(Frame f) { }
     }
-    internal static partial class ArsenalBucklerRepair
+    internal static unsafe partial class ArsenalBucklerRepair
     {
         internal static void Connect() => _log = M.Logs.Add;
+        static partial void ResolveHealthFieldOffsets(ref int amountOffset, ref int maxAmountOffset, ref bool offsetsValid)
+        {
+            amountOffset = ArsenalBucklerCatalog.HealthAmountOffset;
+            maxAmountOffset = ArsenalBucklerCatalog.HealthMaxAmountOffset;
+            offsetsValid = true;
+        }
         internal static void CloneForPrefix(Frame f) { if (BoomerangEnabled) EnsureBucklerProjectileRegistered(f); }
         internal static object Publication => _ready;
         internal static ProjectileData Guard(Frame f, ActionProjectileEvent evt, ProjectileData native)
@@ -247,9 +253,9 @@ public static class Program
             projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
             projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
         }
-        // Expect 5 ricochet bounces + 1 return transition = DamageId == 6 before catch, and dynamic strike updates
-        Check(maxDmgId == 6 && returnedToCatch && seenMods.Count >= 3 && initialMod < 0,
-            $"two enemies trigger full 5-bounce pinball (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
+        // Expect 2 hits per enemy on A/B (DamageId reaches 4 on return) + deferred DamageId bump & bounded strikes.
+        Check(maxDmgId == 4 && returnedToCatch && seenMods.Count >= 2 && initialMod < 0,
+            $"two enemies trigger bounded ricochet (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
     }
     private static unsafe void CaptainAmericaThreeEnemySpreadAndAllyFilter()
     {
@@ -279,11 +285,30 @@ public static class Program
         w.F.EntityTransforms[301] = (IntPtr)(&ally);
 
         const double dt = 1.0 / 60.0;
+        byte* hpOwner = stackalloc byte[0x50];
+        byte* hpA = stackalloc byte[0x50];
+        byte* hpB = stackalloc byte[0x50];
+        byte* hpC = stackalloc byte[0x50];
+        *(long*)(hpOwner + ArsenalBucklerCatalog.HealthAmountOffset) = 150L * 65536L;
+        *(long*)(hpOwner + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 150L * 65536L;
+        *(long*)(hpA + ArsenalBucklerCatalog.HealthAmountOffset) = 200L * 65536L;
+        *(long*)(hpA + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 200L * 65536L;
+        *(long*)(hpB + ArsenalBucklerCatalog.HealthAmountOffset) = 200L * 65536L;
+        *(long*)(hpB + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 200L * 65536L;
+        *(long*)(hpC + ArsenalBucklerCatalog.HealthAmountOffset) = 200L * 65536L;
+        *(long*)(hpC + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 200L * 65536L;
+        w.F.EntityHealths[99] = (IntPtr)hpOwner;
+        w.F.EntityHealths[201] = (IntPtr)hpA;
+        w.F.EntityHealths[202] = (IntPtr)hpB;
+        w.F.EntityHealths[203] = (IntPtr)hpC;
+
         bool nearA = false, nearB = false, nearC = false, nearAlly = false, caught = false;
-        for (int tick = 0; tick < 200; ++tick)
+        var dmgMods = new HashSet<long>();
+        for (int tick = 0; tick < 220; ++tick)
         {
             p.StateTime.RawValue = (long)System.Math.Round(tick * dt * 65536.0);
             if (!B.Update(w.Clone, w.F, 1)) { caught = w.Clone.Stops == 1; break; }
+            dmgMods.Add(w.Clone.StrikeDamageData[0].DamageCompoundingPercentageModifier.RawValue);
             projTf.RawPosition.X.RawValue += (long)System.Math.Round(p.Velocity.X.RawValue * dt);
             projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
             projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
@@ -294,8 +319,8 @@ public static class Program
             if ((px + 3.0) * (px + 3.0) + (pz - 7.5) * (pz - 7.5) < 1.0) nearC = true;
             if ((px + 1.8) * (px + 1.8) + (pz - 4.0) * (pz - 4.0) < 0.7) nearAlly = true;
         }
-        Check(nearA && nearB && nearC && !nearAlly && caught,
-            $"three-enemy spread visits A/B/C ({nearA},{nearB},{nearC}), skips ally (!{nearAlly}), catches ({caught})");
+        Check(nearA && nearB && nearC && !nearAlly && caught && dmgMods.Count >= 2,
+            $"three-enemy spread visits A/B/C ({nearA},{nearB},{nearC}), skips ally (!{nearAlly}), HP-scales ({dmgMods.Count} tiers), catches ({caught})");
     }
     private static unsafe void CaptainAmericaSingleEnemyReturn()
     {

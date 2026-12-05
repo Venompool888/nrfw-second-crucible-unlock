@@ -18,13 +18,17 @@ namespace Arsenal
         internal readonly double X;
         internal readonly double Y;
         internal readonly double Z;
+        internal readonly double CurrentHp;
+        internal readonly double MaxHp;
 
-        internal RicochetCandidate(ulong entityRaw, double x, double y, double z)
+        internal RicochetCandidate(ulong entityRaw, double x, double y, double z, double currentHp = 0.0, double maxHp = 0.0)
         {
             EntityRaw = entityRaw;
             X = x;
             Y = y;
             Z = z;
+            CurrentHp = currentHp;
+            MaxHp = maxHp;
         }
     }
 
@@ -246,7 +250,10 @@ namespace Arsenal
             IReadOnlyList<RicochetCandidate> candidates,
             double searchRadius,
             double maxOwnerRadius,
-            out RicochetCandidate next)
+            out RicochetCandidate next,
+            IReadOnlyDictionary<ulong, int> hitCounts = null,
+            int maxHitsPerEntity = ArsenalBucklerCatalog.RicochetMaxHitsPerEntity,
+            double heroMaxHp = 0.0)
         {
             next = default;
             if (candidates == null || candidates.Count == 0) return false;
@@ -258,14 +265,27 @@ namespace Arsenal
             double bestFreshSq = double.MaxValue;
             RicochetCandidate bestFresh = default;
 
-            bool foundRepeat = false;
-            double bestRepeatSq = double.MaxValue;
-            RicochetCandidate bestRepeat = default;
+            bool foundWoundedRepeat = false;
+            double bestWoundedRatio = double.MaxValue;
+            double bestWoundedDistSq = double.MaxValue;
+            RicochetCandidate bestWoundedRepeat = default;
+
+            bool foundOtherRepeat = false;
+            double bestOtherRepeatSq = double.MaxValue;
+            RicochetCandidate bestOtherRepeat = default;
 
             for (int i = 0; i < candidates.Count; ++i)
             {
                 var c = candidates[i];
                 if (c.EntityRaw == 0 || c.EntityRaw == lastHitEntityRaw) continue;
+
+                int hits = 0;
+                if (hitCounts != null && hitCounts.TryGetValue(c.EntityRaw, out int hc))
+                    hits = hc;
+                else if (hitEntities != null && hitEntities.Contains(c.EntityRaw))
+                    hits = 1;
+
+                if (hits >= maxHitsPerEntity) continue;
 
                 double ox = c.X - ownerX;
                 double oz = c.Z - ownerZ;
@@ -277,8 +297,7 @@ namespace Arsenal
                 double distSq = dx * dx + dy * dy + dz * dz;
                 if (distSq > maxSearchSq) continue;
 
-                bool alreadyHit = hitEntities != null && hitEntities.Contains(c.EntityRaw);
-                if (!alreadyHit)
+                if (hits == 0)
                 {
                     if (distSq < bestFreshSq)
                     {
@@ -286,12 +305,28 @@ namespace Arsenal
                         bestFresh = c;
                         foundFresh = true;
                     }
+                    continue;
                 }
-                else if (distSq < bestRepeatSq)
+
+                bool hasHp = c.MaxHp > 0.0;
+                double sizeRatio = (hasHp && heroMaxHp > 0.0) ? (c.MaxHp / System.Math.Max(heroMaxHp, 100.0)) : 1.0;
+                double hpRatio = hasHp ? System.Math.Clamp(c.CurrentHp / c.MaxHp, 0.0, 1.0) : 1.0;
+                if (hasHp && sizeRatio < 2.2 && hpRatio <= 0.65)
                 {
-                    bestRepeatSq = distSq;
-                    bestRepeat = c;
-                    foundRepeat = true;
+                    if (hpRatio < bestWoundedRatio - 0.02 ||
+                        (System.Math.Abs(hpRatio - bestWoundedRatio) <= 0.02 && distSq < bestWoundedDistSq))
+                    {
+                        bestWoundedRatio = hpRatio;
+                        bestWoundedDistSq = distSq;
+                        bestWoundedRepeat = c;
+                        foundWoundedRepeat = true;
+                    }
+                }
+                else if (distSq < bestOtherRepeatSq)
+                {
+                    bestOtherRepeatSq = distSq;
+                    bestOtherRepeat = c;
+                    foundOtherRepeat = true;
                 }
             }
 
@@ -300,9 +335,14 @@ namespace Arsenal
                 next = bestFresh;
                 return true;
             }
-            if (foundRepeat)
+            if (foundWoundedRepeat)
             {
-                next = bestRepeat;
+                next = bestWoundedRepeat;
+                return true;
+            }
+            if (foundOtherRepeat)
+            {
+                next = bestOtherRepeat;
                 return true;
             }
             return false;
@@ -317,7 +357,8 @@ namespace Arsenal
             double coreRadius,
             double passRadius,
             double minLegSec,
-            out bool nowInProximity)
+            out bool nowInProximity,
+            double elapsedInProximitySec = 0.0)
         {
             double dx = tgtX - curX;
             double dy = tgtY - curY;
@@ -326,9 +367,74 @@ namespace Arsenal
 
             nowInProximity = enteredProximity || distSq <= passRadius * passRadius;
             if (elapsedLegSec < minLegSec || !nowInProximity) return false;
+
+            // Never redirect before crossing target center in XZ so native CheckHitsByRaycast sweeps through first.
+            double dot = vx * dx + vz * dz;
+            if (dot > 0.0) return false;
+
+            double hSpeedSq = vx * vx + vz * vz;
+            double pastAlong = hSpeedSq > 1e-6 ? (-dot / System.Math.Sqrt(hSpeedSq)) : 0.0;
+            if (pastAlong >= ArsenalBucklerCatalog.RicochetPassAlongMeters) return true;
             if (distSq <= coreRadius * coreRadius) return true;
-            // Require horizontal crossing (vx*dx + vz*dz <= 0) so native CheckHitsByRaycast sweeps through before redirect.
-            return (vx * dx + vz * dz) <= 0.0;
+            return elapsedInProximitySec >= ArsenalBucklerCatalog.RicochetProximityStaleSeconds;
+        }
+
+        internal static void ComputeHpAwareRicochetStrike(
+            int bounceIndex,
+            int targetUniqueOrder,
+            int targetHitCount,
+            double targetCurrentHp,
+            double targetMaxHp,
+            double heroMaxHp,
+            int packSize,
+            bool isReturnLeg,
+            out double damageCompoundingMod,
+            out double basePoiseOffset)
+        {
+            double scale;
+            if (targetMaxHp > 0.0)
+            {
+                double denom = heroMaxHp > 0.0 ? System.Math.Max(heroMaxHp, 100.0) : 100.0;
+                double sizeRatio = heroMaxHp > 0.0 ? (targetMaxHp / denom) : 1.0;
+                double hpRatio = System.Math.Clamp(targetCurrentHp / targetMaxHp, 0.0, 1.0);
+
+                if (sizeRatio >= 2.2)
+                {
+                    // Elite/Boss anti-one-shot cap: steady chunky hits without "一刀 999".
+                    double eliteCap = System.Math.Clamp(0.42 / System.Math.Pow(sizeRatio / 2.2, 0.35), 0.22, 0.42);
+                    scale = isReturnLeg ? System.Math.Min(eliteCap, 0.26) : eliteCap;
+                }
+                else if (isReturnLeg)
+                {
+                    scale = packSize <= 1 ? 0.38 : 0.28;
+                }
+                else if (targetHitCount >= 1 && hpRatio <= 0.65)
+                {
+                    // Follow-up hit finishes off already-weakened regular mobs cleanly.
+                    scale = 0.68;
+                }
+                else if (hpRatio >= 0.80)
+                {
+                    // Opener against full-HP regular mobs: strong chunk on A/B, moderated on 3rd+ C.
+                    scale = targetUniqueOrder < 2 ? 0.56 : 0.46;
+                }
+                else
+                {
+                    scale = targetUniqueOrder < 2 ? 0.52 : 0.40;
+                }
+            }
+            else
+            {
+                scale = isReturnLeg
+                    ? (packSize <= 1 ? 0.38 : 0.28)
+                    : System.Math.Clamp(0.48 / (1.0 + System.Math.Max(0, bounceIndex) * 0.14), 0.24, 0.52);
+            }
+
+            scale = System.Math.Clamp(scale, 0.20, 0.72);
+            damageCompoundingMod = scale - 1.0;
+            basePoiseOffset = System.Math.Clamp(
+                ArsenalBucklerCatalog.RicochetBasePoiseOffset * (scale / 0.45),
+                6.0, 18.0);
         }
 
         internal static void ComputeDynamicRicochetStrike(
@@ -348,11 +454,11 @@ namespace Arsenal
 
             double scale = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBaseDamageScale * bounceDecay * freqBonus * distFactor * speedFactor,
-                0.18, 0.90);
+                0.20, 0.72);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBasePoiseOffset * freqBonus * distFactor * (1.0 / (1.0 + b * 0.10)),
-                6.0, 20.0);
+                6.0, 18.0);
         }
 
         internal static void ComputeHomingVelocity(

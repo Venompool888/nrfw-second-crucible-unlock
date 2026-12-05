@@ -101,6 +101,38 @@ namespace Arsenal
 
         static partial void OnResetFeedback() => ArsenalShieldFeedback.Reset();
 
+        static partial void ResolveHealthFieldOffsets(ref int amountOffset, ref int maxAmountOffset, ref bool offsetsValid)
+        {
+            amountOffset = -1;
+            maxAmountOffset = -1;
+            offsetsValid = false;
+            try
+            {
+                IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
+                if (healthClass == IntPtr.Zero) return;
+                IntPtr fAmount = IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_amount");
+                IntPtr fMaxAmount = IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_maxAmount");
+                if (fAmount == IntPtr.Zero || fMaxAmount == IntPtr.Zero) return;
+                int amtOff = checked((int)IL2CPP.il2cpp_field_get_offset(fAmount)) - 2 * IntPtr.Size;
+                int maxOff = checked((int)IL2CPP.il2cpp_field_get_offset(fMaxAmount)) - 2 * IntPtr.Size;
+                if (amtOff == ArsenalBucklerCatalog.HealthAmountOffset &&
+                    maxOff == ArsenalBucklerCatalog.HealthMaxAmountOffset)
+                {
+                    amountOffset = amtOff;
+                    maxAmountOffset = maxOff;
+                    offsetsValid = true;
+                }
+                else
+                {
+                    _log("WARN buckler health offset mismatch amt=0x" + amtOff.ToString("X") + " max=0x" + maxOff.ToString("X"));
+                }
+            }
+            catch (Exception e)
+            {
+                _log("WARN buckler health offset probe failed: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
         // ---- Equipped Shield & Projectile View Hooks ------------------------------------------
 
         private static void AfterHeroShieldOnEquip(HeroShieldView __instance)

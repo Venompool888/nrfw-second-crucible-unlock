@@ -64,33 +64,43 @@ namespace Arsenal
 
         // Boomerang flight & Captain America ricochet tuning (shield_throw / 轻盾投掷).
         internal const int ThrowReleaseFrame = 38;
-        internal const double BoomerangOutboundSpeed = 24.0;
-        internal const double BoomerangOutboundStartSpeed = 25.0;
+        internal const double BoomerangOutboundSpeed = 23.0;
+        internal const double BoomerangOutboundStartSpeed = 23.0;
         internal const double BoomerangOutboundEndSpeed = 9.0;
         internal const double BoomerangTurnStartSeconds = 0.34;
         internal const double BoomerangTurnEndSeconds = 0.52;
         internal const double BoomerangLateralArcSpeed = 7.5;
         internal const double BoomerangReturnStartSpeed = 16.0;
-        internal const double BoomerangReturnSpeed = 28.0;
+        internal const double BoomerangReturnSpeed = 26.0;
         internal const double BoomerangOutboundSeconds = 0.42;
         internal const double BoomerangMaxSeconds = 3.2;
         internal const double BoomerangLifetimeSeconds = 3.5;
         internal const double BoomerangCatchRadius = 1.35;
         internal const float BoomerangSpinDegPerSec = 1400.0f;
 
-        internal const int RicochetMaxBounces = 5;
+        internal const int RicochetMaxBounces = 4;
+        internal const int RicochetMaxHitsPerEntity = 2;
         internal const double RicochetSearchRadius = 10.0;
         internal const double RicochetMaxOwnerRadius = 16.0;
         internal const double RicochetOutboundAssistRadius = 9.5;
         internal const double RicochetOutboundAssistMinDot = 0.866; // cos(30 deg) forward cone
-        internal const double RicochetOutboundAssistSpeed = 25.0;
-        internal const double RicochetSpeed = 30.0;
-        internal const double RicochetHitPassRadius = 1.35;
-        internal const double RicochetHitCoreRadius = 0.25;
+        internal const double RicochetOutboundAssistSpeed = 23.0;
+        internal const double RicochetSpeed = 26.0;
+        internal const double RicochetHitPassRadius = 1.25;
+        internal const double RicochetHitCoreRadius = 0.45;
+        internal const double RicochetPassAlongMeters = 0.30;
+        internal const double RicochetProximityStaleSeconds = 0.08;
+        internal const double RicochetDamageIdClearanceRadius = 1.15;
+        internal const double RicochetDamageIdFallbackSeconds = 0.12;
         internal const double RicochetMinLegSeconds = 0.05;
         internal const double RicochetMaxLegSeconds = 0.70;
-        internal const double RicochetBaseDamageScale = 0.42;
+        internal const double RicochetBaseDamageScale = 0.46;
         internal const double RicochetBasePoiseOffset = 12.0;
+
+        // NPC center-mass aim height (0.78m avoids overshooting short/crouching/staggered enemies).
+        internal const double EnemyAimHeightMeters = 0.78;
+        internal const int HealthAmountOffset = 0x10;
+        internal const int HealthMaxAmountOffset = 0x40;
 
         internal static long FrameToRawFP(int frame) =>
             (frame * RawFpOne + TargetFramerate / 2) / TargetFramerate;

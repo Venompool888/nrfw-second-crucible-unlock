@@ -96,7 +96,7 @@ namespace Il2CppQuantum
     }
     internal struct ProjectileComponent { public int DamageId; public ProjectileState State; public FP StateTime; public EntityRef InstigatorRef; public FPVector3 Velocity; }
     internal struct TransformComponent { public FPVector3 RawPosition; }
-    internal static class ComponentTypeId { public static int GetComponentIndex(string name) => name == "TransformComponent" ? 2 : name == "NpcComponent" ? 3 : 1; }
+    internal static class ComponentTypeId { public static int GetComponentIndex(string name) => name == "TransformComponent" ? 2 : name == "NpcComponent" ? 3 : name == "HealthComponent" ? 4 : 1; }
     internal static class EntityRefExtensions { public static bool ExistsAndNotPendingDestruction(EntityRef e, Frame f) => f.Live.Contains(e.Raw); }
     internal static class AiUtils
     {
@@ -117,6 +117,7 @@ namespace Il2CppQuantum
         public HashSet<ulong> Npcs = new();
         public HashSet<ulong> Hostiles = new();
         public Dictionary<ulong, IntPtr> EntityTransforms = new();
+        public Dictionary<ulong, IntPtr> EntityHealths = new();
         public void GetAllEntityRefs(Il2CppSystem.Collections.Generic.List<EntityRef> output)
         {
             output.Clear();
@@ -124,10 +125,13 @@ namespace Il2CppQuantum
         }
         // Only point at test-owned stack locals during a simulation test.
         public ProjectileComponent* Projectile; public TransformComponent* Transform; public TransformComponent* OwnerTransform;
-        public bool Has(EntityRef e, int idx) => Live.Contains(e.Raw) && (idx != 3 || Npcs.Contains(e.Raw));
+        public bool Has(EntityRef e, int idx) => Live.Contains(e.Raw) &&
+            (idx != 3 || Npcs.Contains(e.Raw)) &&
+            (idx != 4 || EntityHealths.ContainsKey(e.Raw));
         public void* GetPointer(EntityRef e, int idx)
         {
             if (idx == 1) return (void*)Projectile;
+            if (idx == 4) return EntityHealths.TryGetValue(e.Raw, out var hpPtr) ? (void*)hpPtr : null;
             if (EntityTransforms.TryGetValue(e.Raw, out var ptr)) return (void*)ptr;
             return e.Raw == 99 && OwnerTransform != null ? (void*)OwnerTransform : Transform;
         }
