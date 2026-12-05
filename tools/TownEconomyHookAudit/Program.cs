@@ -16,15 +16,24 @@ string pluginDll = args[1];
 string quantumDll = Path.Combine(generatedDir, "Il2Cppmoon.quantum.forsaken.dll");
 string engineDll = Path.Combine(generatedDir, "Il2CppQuantum.Engine.dll");
 string detDll = Path.Combine(generatedDir, "Il2CppQuantum.Deterministic.dll");
+string forsakenDll = Path.Combine(generatedDir, "Il2Cpp__forsaken.dll");
+string unityCoreDll = Path.Combine(generatedDir, "UnityEngine.CoreModule.dll");
+string imageConvDll = Path.Combine(generatedDir, "UnityEngine.ImageConversionModule.dll");
 
 if (!File.Exists(quantumDll)) throw new FileNotFoundException("Missing game assembly", quantumDll);
 if (!File.Exists(engineDll)) throw new FileNotFoundException("Missing Quantum engine assembly", engineDll);
 if (!File.Exists(detDll)) throw new FileNotFoundException("Missing deterministic assembly", detDll);
+if (!File.Exists(forsakenDll)) throw new FileNotFoundException("Missing forsaken assembly", forsakenDll);
+if (!File.Exists(unityCoreDll)) throw new FileNotFoundException("Missing UnityEngine.CoreModule assembly", unityCoreDll);
+if (!File.Exists(imageConvDll)) throw new FileNotFoundException("Missing UnityEngine.ImageConversionModule assembly", imageConvDll);
 if (!File.Exists(pluginDll)) throw new FileNotFoundException("Missing built plugin DLL", pluginDll);
 
 var quantum = PeIndex.Load(quantumDll);
 var engine = PeIndex.Load(engineDll);
 var det = PeIndex.Load(detDll);
+var forsaken = PeIndex.Load(forsakenDll);
+var unityCore = PeIndex.Load(unityCoreDll);
+var imageConv = PeIndex.Load(imageConvDll);
 var plugin = PeIndex.Load(pluginDll);
 
 int checks = 0;
@@ -176,6 +185,22 @@ CheckFieldOffset(engine, Q + "AssetGuid", "Value", "System.Int64", 0x00);
 CheckFieldOffset(engine, Q + "EntityRef", "Raw", "System.UInt64", 0x00);
 CheckFieldOffset(det, "Il2CppPhoton.Deterministic.FP", "RawValue", "System.Int64", 0x00);
 
+// 5b. Audit T-088 RuneIconOverrideModule runtime APIs & embedded resources
+CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemIcon", "UnityEngine.Sprite", true, true);
+CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemTexture", "UnityEngine.Sprite", true, true);
+CheckProperty(forsaken, "Il2CppMoon.Forsaken.Core", "AssetCtx", "Il2Cpp.IAssetWrapperResolver", true, false);
+CheckMethod(forsaken, "Il2Cpp.RuntimeAssetResolutionContext", "TryFindWrapperImpl", "System.Boolean",
+    new[] { Q + "AssetGuid", "ref Il2Cpp.AssetBase", "System.Boolean" }, isStatic: false);
+CheckMethod(imageConv, "UnityEngine.ImageConversion", "LoadImage", "System.Boolean",
+    new[] { "UnityEngine.Texture2D", Arr + "Il2CppStructArray`1<System.Byte>", "System.Boolean" }, isStatic: true);
+CheckMethod(unityCore, "UnityEngine.Texture2D", ".ctor", "System.Void",
+    new[] { "System.Int32", "System.Int32" }, isStatic: false);
+CheckMethod(unityCore, "UnityEngine.Sprite", "Create", "UnityEngine.Sprite",
+    new[] { "UnityEngine.Texture2D", "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single" }, isStatic: true);
+CheckProperty(unityCore, "UnityEngine.Object", "hideFlags", "UnityEngine.HideFlags", true, true);
+CheckMethod(unityCore, "UnityEngine.Object", "Destroy", "System.Void",
+    new[] { "UnityEngine.Object" }, isStatic: true);
+
 // 6. Audit the built NRFWTownEconomy.dll PE metadata itself
 if (plugin.AssemblyName != "NRFWTownEconomy")
     throw new InvalidOperationException("Unexpected AssemblyName: " + plugin.AssemblyName);
@@ -183,6 +208,12 @@ if (plugin.AssemblyName != "NRFWTownEconomy")
 if (!plugin.HasAssemblyAttribute("MelonInfoAttribute") || !plugin.HasAssemblyAttribute("MelonGameAttribute"))
     throw new InvalidOperationException("Missing MelonInfoAttribute or MelonGameAttribute in NRFWTownEconomy.dll");
 ++checks;
+foreach (var spec in TownEconomy.RuneIconCatalog.AllSpecs)
+{
+    if (!plugin.HasManifestResource(spec.ResourceName))
+        throw new InvalidOperationException("Missing embedded PNG resource in NRFWTownEconomy.dll: " + spec.ResourceName);
+    ++checks;
+}
 
 CheckMethod(plugin, "TownEconomy.TownEconomyMod", "AfterCreateSystems", "System.Void",
     new[] { Q + "RuntimeConfig", Q + "SimulationConfig", "ref " + Arr + "Il2CppReferenceArray`1<" + Q + "SystemBase>" }, isStatic: true);
@@ -225,7 +256,7 @@ static int ScanForUnstrippingStubs(string pluginPath, string genDir)
         "Il2Cpp__moonCore.dll",
         "Il2Cpp__moonCoreCommon.dll",
         "UnityEngine.CoreModule.dll",
-        "UnityEngine.IMGUIModule.dll",
+        "UnityEngine.ImageConversionModule.dll",
     };
 
     var stubMethods = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
@@ -312,6 +343,7 @@ sealed class PeIndex
     private readonly Dictionary<string, Dictionary<string, int>> _enums = new(StringComparer.Ordinal);
     private readonly HashSet<string> _asmAttrs = new(StringComparer.Ordinal);
     private readonly HashSet<string> _typeRefs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _manifestResources = new(StringComparer.Ordinal);
 
     public static PeIndex Load(string path)
     {
@@ -321,6 +353,9 @@ sealed class PeIndex
         var mr = pe.GetMetadataReader();
         idx.AssemblyName = mr.GetString(mr.GetAssemblyDefinition().Name);
         var sp = new SigProvider(mr);
+
+        foreach (var rsrcHandle in mr.ManifestResources)
+            idx._manifestResources.Add(mr.GetString(mr.GetManifestResource(rsrcHandle).Name));
 
         foreach (var tr in mr.TypeReferences)
             idx._typeRefs.Add(mr.GetString(mr.GetTypeReference(tr).Name));
@@ -408,6 +443,7 @@ sealed class PeIndex
 
     public bool HasAssemblyAttribute(string attrName) => _asmAttrs.Contains(attrName);
     public bool ReferencesType(string typeName) => _typeRefs.Contains(typeName);
+    public bool HasManifestResource(string resourceName) => _manifestResources.Contains(resourceName);
 
     internal static string GetFullTypeName(MetadataReader mr, TypeDefinitionHandle th)
     {

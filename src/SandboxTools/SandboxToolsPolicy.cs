@@ -240,7 +240,6 @@ namespace SandboxTools
         public const int CameraModeDefault = 0;
         public const int CameraModeGameplay = 1;
         public const int CameraModeDebug = 3;
-        public const int CameraModeThirdPerson = 4;
 
         public const long NpcDummyBaseGuid = 981614317746264357L;
         public const long NpcDummyUnarmedGuid = 3919907443379130908L;
