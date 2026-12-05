@@ -5,6 +5,7 @@ using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
+using Nrfw;
 
 namespace NRFWExotics
 {
@@ -14,13 +15,27 @@ namespace NRFWExotics
         private static readonly HashSet<IntPtr> PostfixStorages = new();
         private static volatile ExoticsSession _session;
 
+        // Keep the proxy alive: identical GUIDs do not imply identical selection maps.
+        private static readonly Dictionary<long, ShippedSelectionPatch> ShippedSelectionPatches = new();
+        private static readonly HashSet<long> SelectionBlockedItems = new();
+
+        private sealed class ShippedSelectionPatch
+        {
+            internal ArmamentActionSelectionSetNew Map;
+            internal SelectionMapWriter.SlotSnapshot[] Vanilla;
+            internal readonly Dictionary<int, Il2CppReferenceArray<ActionAndOverride>> Written = new();
+            internal bool Disabled;
+        }
+
         private sealed class ExoticsSession
         {
             internal IntPtr Storage;
             internal IntPtr Manager;
             internal readonly Dictionary<long, RegisteredPipe> Pipes = new();
+            internal readonly ViewOwnership WhipViewRows = new();
             internal bool PlagueWhipArmamentReady;
             internal bool PlagueWhipArmamentViewMapped;
+            internal bool StockWritten;
             internal bool ShelvesDone;
             internal bool PipeShelvesDone;
             internal int HeroFrames;
@@ -40,7 +55,9 @@ namespace NRFWExotics
 
         private static void ResetSession()
         {
+            Nrfw.FrameWriteGate.RetireStock(Write);
             _session = null;
+            SelectionBlockedItems.Clear();
             PrefixStorages.Clear();
             PostfixStorages.Clear();
         }
@@ -96,6 +113,15 @@ namespace NRFWExotics
                 var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("ResourceManager missing");
                 if (!PostfixStorages.Add(storage.Pointer)) return;
 
+                // T-074: when the game's own InitializeContentSystem.Initialize failed, no armaments or item rows exist.
+                // Registering items or stocking vendors on that frame only adds noise and half-built state.
+                string upstream = ContentInitProblem(__0, storage);
+                if (upstream != null)
+                {
+                    Write("content init FAILED upstream; skipping postfix (" + upstream + ")");
+                    return;
+                }
+
                 var session = new ExoticsSession { Storage = storage.Pointer, Manager = manager.Pointer };
 
                 if (_config.EnableExoticWeapons)
@@ -124,8 +150,7 @@ namespace NRFWExotics
 
                 _session = session;
 
-                if (_config.EnableVendorStocking)
-                    StockAllVendorTables(__0, session, IsOfflineFrame(__0));
+                // Static stock is rebuilt on the first verified frame with a confirmed datastore.
 
                 Write("content init done: pipes=" + session.Pipes.Count + "/" + (_config.EnableOffhandPipes ? ExoticsPolicy.CustomPipes.Length : 0) +
                       " plagueWhipArm=" + session.PlagueWhipArmamentReady + " offline=" + IsOfflineFrame(__0));
@@ -175,6 +200,19 @@ namespace NRFWExotics
             var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.JawGutterItemGuid);
             if (weapon == null) { Write("WARN missing jawGutter WeaponStaticData"); return; }
 
+            // T-074: the shipped selection asset is patched first, with snapshot/verify/rollback. If it cannot be patched
+            // the item stays exactly as shipped (not approved, not stocked) and the world still loads.
+            if (!ApplyShippedSelectionPatch(f, "jawGutter", ExoticsPolicy.JawGutterActionsGuid, ExoticsPolicy.JawGutterItemGuid, new[]
+                {
+                    (ArmamentActionType.Specials, new[] { ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.JawGutterSkill1Guid }),
+                    (ArmamentActionType.NormalCombos, new[] { ExoticsPolicy.JawGutterSkill2Guid }),
+                    (ArmamentActionType.Parries, new[] { ExoticsPolicy.SmallShieldParryActionGuid }),
+                }))
+            {
+                Write("module-A jawGutter SKIPPED: shipped action selection left vanilla");
+                return;
+            }
+
             weapon.ThomasApproved = true;
             weapon.CanBeDropped = true;
             weapon.CanBeSold = true;
@@ -185,17 +223,7 @@ namespace NRFWExotics
             bool anim2 = RepairEmptyActionAnimations(f, ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.PlagueRetchActionGuid,
                 ExoticsPolicy.ActionArchetypeCombo, "jawGutter_skill2");
 
-            var actions = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.JawGutterActionsGuid);
-            if (actions?.SelectionData != null)
-            {
-                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Specials,
-                    new[] { ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.JawGutterSkill1Guid }, "jawGutter.Specials");
-                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.NormalCombos,
-                    new[] { ExoticsPolicy.JawGutterSkill2Guid }, "jawGutter.NormalCombos");
-                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Parries,
-                    new[] { ExoticsPolicy.SmallShieldParryActionGuid }, "jawGutter.Parries");
-            }
-            Write("module-A jawGutter patched anim1=" + anim1 + " anim2=" + anim2 + " actions=" + (actions != null));
+            Write("module-A jawGutter patched anim1=" + anim1 + " anim2=" + anim2 + " actions=True");
         }
 
         // ---- Module A2: Frigid Skull (1861471745139984486) ------------------------------------
@@ -204,6 +232,16 @@ namespace NRFWExotics
         {
             var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.FrigidSkullItemGuid);
             if (weapon == null) { Write("WARN missing frigidSkull WeaponStaticData"); return; }
+
+            if (!ApplyShippedSelectionPatch(f, "frigidSkull", ExoticsPolicy.FrigidSkullActionsGuid, ExoticsPolicy.FrigidSkullItemGuid, new[]
+                {
+                    (ArmamentActionType.Specials, new[] { ExoticsPolicy.FrostOrbSkillAirSpearGuid, ExoticsPolicy.IceDartActionGuid }),
+                    (ArmamentActionType.Parries, new[] { ExoticsPolicy.SmallShieldParryActionGuid }),
+                }))
+            {
+                Write("module-A frigidSkull SKIPPED: shipped action selection left vanilla");
+                return;
+            }
 
             weapon.ThomasApproved = true;
             weapon.CanBeDropped = true;
@@ -227,15 +265,7 @@ namespace NRFWExotics
                 }
             }
 
-            var actions = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.FrigidSkullActionsGuid);
-            if (actions?.SelectionData != null)
-            {
-                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Specials,
-                    new[] { ExoticsPolicy.FrostOrbSkillAirSpearGuid, ExoticsPolicy.IceDartActionGuid }, "frigidSkull.Specials");
-                SetSelectionEntry(f, actions.SelectionData, ArmamentActionType.Parries,
-                    new[] { ExoticsPolicy.SmallShieldParryActionGuid }, "frigidSkull.Parries");
-            }
-            Write("module-A frigidSkull patched anim=" + animOk + " energyToFocus=" + costFixed + " actions=" + (actions != null));
+            Write("module-A frigidSkull patched anim=" + animOk + " energyToFocus=" + costFixed + " actions=True");
         }
 
         private static void EnsureOrbFrostRuneCompatibility(Frame f, InstanceDataStorageSystem storage)
@@ -276,6 +306,11 @@ namespace NRFWExotics
 
         private static void VerifyShippedOffhandArmament(Frame f, string label, long itemGuid, long expectedArmGuid)
         {
+            if (SelectionBlockedItems.Contains(itemGuid))
+            {
+                Write("module-A " + label + " NOT PATCHED this process (selection guard); armament left vanilla");
+                return;
+            }
             var armSys = f.ArmamentSystem;
             if (armSys == null) return;
             if (!armSys.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = MakeGuid(itemGuid) }, out var armRef) || armRef.IsDefault)
@@ -341,7 +376,10 @@ namespace NRFWExotics
                 var customSelection = CloneAsset(f, baseSelection, "NRFW/Exotics/plagueWhip/Actions");
                 SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Specials,
                     new[] { ExoticsPolicy.PlagueWhirlActionGuid, ExoticsPolicy.PlagueThrowActionGuid }, "plagueWhip.Specials");
-                f.AddAsset(customSelection, selectionGuid);
+                // T-074: a clone with a bad slot must never enter DynamicAssetDB.
+                SelectionMapWriter.Validate(customSelection.SelectionData, "plagueWhip.actions");
+                using var publication = new ArmamentPublication(Write);
+                publication.Publish(f, customSelection, selectionGuid);
 
                 var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
                 weaponsList.Add(new AssetRefWeaponStaticData { Id = whipGuid });
@@ -356,8 +394,11 @@ namespace NRFWExotics
                 if (normalCount == 0 || specialCount == 0)
                     throw new InvalidOperationException("plagueWhip combos empty normal=" + normalCount + " specials=" + specialCount);
 
-                storage.Add(whipArmament);
-                AppendRuntimeArmament(f, armamentSystem, whipArmament, whipGuid);
+                publication.BeforeRow(storage.m_storageRuntimeArmament, armGuid.Value, whipArmament);
+                if (storage.Add(whipArmament).Get(f)?.Pointer != whipArmament.Pointer)
+                    throw new InvalidOperationException("whip armament readback failed");
+                AppendRuntimeArmament(f, armamentSystem, whipArmament, whipGuid, publication);
+                publication.Commit();
 
                 Write("module-A plagueWhip ARMAMENT READY item=" + ExoticsPolicy.PlagueWhipItemGuid +
                       " arm=" + HexId(armGuid.Value) + " normal=" + normalCount + " specials=" + specialCount);
@@ -426,18 +467,26 @@ namespace NRFWExotics
             cloned.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
             cloned.RequiredLearnedRecipe = default;
 
-            f.AddAsset(cloned, itemGuid);
-            if (f.DynamicAssetDB.FindAsset(itemGuid)?.Pointer != cloned.Pointer || cloned.Guid.Value != itemGuid.Value)
-                throw new InvalidOperationException("pipe WeaponStaticData AddAsset readback failed");
-
+            // T-074: build and validate the cloned selection before anything is added to DynamicAssetDB, so a selection that
+            // cannot be written leaves no half-registered pipe behind.
             var baseSelection = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.TomeOfHealingActionsGuid)
                 ?? throw new InvalidOperationException("tomeOfHealing.actions missing");
             var customSelection = CloneAsset(f, baseSelection, "NRFW/Exotics/Pipes/" + spec.Key + "/Actions");
             SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Specials, spec.SpecialActionGuids, spec.Key + ".Specials");
             SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Parries, new[] { spec.ParryActionGuid }, spec.Key + ".Parries");
-            f.AddAsset(customSelection, selectionGuid);
-            if (f.DynamicAssetDB.FindAsset(selectionGuid)?.Pointer != customSelection.Pointer)
-                throw new InvalidOperationException("pipe ActionSelectionData AddAsset readback failed");
+            SelectionMapWriter.Validate(customSelection.SelectionData, spec.Key + ".actions");
+
+            using var publication = new ArmamentPublication(Write);
+            publication.Publish(f, cloned, itemGuid);
+            publication.Publish(f, customSelection, selectionGuid);
+
+            var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
+            weaponsList.Add(new AssetRefWeaponStaticData { Id = itemGuid });
+            var serialized = AllocateSerializedArmament(armGuid, selectionGuid, origArmament.WeaponCollider, weaponsList);
+            long seedId = spec.SelectionSeedId;
+            var pipeArmament = new RuntimeArmament(f, serialized, origArmament.Parent, ref seedId);
+            int specialsCount = pipeArmament.GetCombo(f.Cast<IAssetResolutionContext>(), ArmamentActionType.Specials)?.Length ?? 0;
+            if (specialsCount == 0) throw new InvalidOperationException("pipe RuntimeArmament Specials resolved empty");
 
             var oldItem = new AssetRefHeroItemData { Id = itemGuid };
             var weaponData = new WeaponData { Guid = itemGuid, Class = (WeaponClass)ExoticsPolicy.WeaponClassPipe };
@@ -446,28 +495,25 @@ namespace NRFWExotics
             var commodity = CloneCommodityData(itemGuid, origCommodity, spec.BaseItemValue);
             var attachments = new ItemAttachments { Guid = itemGuid, OldItemId = oldItem };
 
+            publication.BeforeRow(storage.m_storageWeaponData, itemGuid.Value, weaponData);
             attachments.WeaponData = storage.Add(weaponData);
+            publication.BeforeRow(storage.m_storageEquipmentData, itemGuid.Value, equipData);
             attachments.EquipmentData = storage.Add(equipData);
+            publication.BeforeRow(storage.m_storageItemData, itemDataGuid.Value, itemData);
             attachments.ItemData = storage.Add(itemData);
+            publication.BeforeRow(storage.m_storageCommodityData, itemGuid.Value, commodity);
             attachments.CommodityData = storage.Add(commodity);
+            publication.BeforeRow(storage.m_storageItemAttachments, itemGuid.Value, attachments);
             var attached = storage.Add(attachments).Get(f);
             if (attached?.Pointer != attachments.Pointer ||
                 storage.Resolve(new ItemAttachmentsId { InternalId = itemGuid.Value }).Get(f)?.Pointer != attachments.Pointer)
                 throw new InvalidOperationException("pipe ItemAttachments Add readback failed");
 
-            var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
-            weaponsList.Add(new AssetRefWeaponStaticData { Id = itemGuid });
-            var serialized = AllocateSerializedArmament(armGuid, selectionGuid, origArmament.WeaponCollider, weaponsList);
-            long seedId = spec.SelectionSeedId;
-            var pipeArmament = new RuntimeArmament(f, serialized, origArmament.Parent, ref seedId);
-
-            var ctx = f.Cast<IAssetResolutionContext>();
-            int specialsCount = pipeArmament.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
-            if (specialsCount == 0)
-                throw new InvalidOperationException("pipe RuntimeArmament Specials resolved empty");
-
-            storage.Add(pipeArmament);
-            AppendRuntimeArmament(f, armamentSystem, pipeArmament, itemGuid);
+            publication.BeforeRow(storage.m_storageRuntimeArmament, armGuid.Value, pipeArmament);
+            if (storage.Add(pipeArmament).Get(f)?.Pointer != pipeArmament.Pointer)
+                throw new InvalidOperationException("pipe RuntimeArmament storage readback failed");
+            AppendRuntimeArmament(f, armamentSystem, pipeArmament, itemGuid, publication);
+            publication.Commit();
 
             Write("module-B pipe " + spec.Key + " SIM READY I=" + HexId(spec.ItemGuid) +
                   " arm=" + HexId(spec.ArmamentGuid) + " specials=" + specialsCount + " prefab=" + spec.PrefabKey);
@@ -627,9 +673,17 @@ namespace NRFWExotics
             return true;
         }
 
+        // T-074: every selection slot write goes through SelectionMapWriter (manual native set_Item + read-back). The generated
+        // EnumMap indexer setter must never be used for this map: it stores the boxed object's class pointer in the slot.
         private static void SetSelectionEntry(Frame f, ArmamentActionSelectionSetNew map, ArmamentActionType actionType, long[] actionGuids, string label)
         {
             if (map == null || actionGuids == null || actionGuids.Length == 0) return;
+            var actions = BuildSelectionActions(f, map, actionGuids, label);
+            SelectionMapWriter.Set(map, actionType, actions, label, actionGuids.Length);
+        }
+
+        private static Il2CppReferenceArray<ActionAndOverride> BuildSelectionActions(Frame f, ArmamentActionSelectionSetNew map, long[] actionGuids, string label)
+        {
             var refs = new Il2CppStructArray<AssetRefActionData>(actionGuids.Length);
             for (int i = 0; i < actionGuids.Length; ++i)
             {
@@ -637,15 +691,83 @@ namespace NRFWExotics
                     throw new InvalidOperationException("missing ActionData " + actionGuids[i] + " for " + label);
                 refs[i] = new AssetRefActionData { Id = MakeGuid(actionGuids[i]) };
             }
+            return SelectionMapWriter.NewActions(map, refs, actionGuids.Length, label);
+        }
 
-            var entryPtr = IL2CPP.il2cpp_object_new(Il2CppClassPointerStore<ActionSelectionData2>.NativeClassPtr);
-            if (entryPtr == IntPtr.Zero)
-                throw new InvalidOperationException("ActionSelectionData2 allocation failed for " + label);
-            var entry = new ActionSelectionData2(entryPtr)
+        // Patches a SHIPPED ArmamentActionSelectionData in place. The game's own BuildArmaments reads this asset, so a bad
+        // slot here kills world load for every item (#118). Snapshot per native map; restore only attempted keys.
+        private static bool ApplyShippedSelectionPatch(Frame f, string label, long assetGuid, long itemGuid,
+            (ArmamentActionType Key, long[] Actions)[] plan)
+        {
+            var map = Asset<ArmamentActionSelectionData>(f, assetGuid)?.SelectionData;
+            if (map == null)
             {
-                Actions = ActionAndOverride.New(refs),
-            };
-            map[actionType] = entry;
+                SelectionBlockedItems.Add(itemGuid);
+                Write("ERROR[selection-guard] " + label + " asset=" + assetGuid + " SelectionData missing; item left unpatched");
+                return false;
+            }
+
+            if (!ShippedSelectionPatches.TryGetValue(assetGuid, out var state) || !SelectionSlotPolicy.SameMap(state.Map.Pointer, map.Pointer))
+                ShippedSelectionPatches[assetGuid] = state = new ShippedSelectionPatch { Map = map };
+            if (state.Disabled) { SelectionBlockedItems.Add(itemGuid); return false; }
+            var attempted = new List<int>();
+            string failingKey = "-";
+            try
+            {
+                state.Vanilla ??= SelectionMapWriter.Snapshot(map, label);
+                int wrote = 0;
+                foreach (var (key, guids) in plan)
+                {
+                    failingKey = key.ToString();
+                    if (!state.Written.TryGetValue((int)key, out var actions))
+                        actions = BuildSelectionActions(f, map, guids, label + "." + key);
+                    // Idempotent across sessions: the slot may already hold the array written earlier in this process.
+                    if (map.ContainsKey(key) && SelectionMapWriter.ReadActionsPointer(map, key) == actions.Pointer)
+                    {
+                        state.Written[(int)key] = actions;
+                        continue;
+                    }
+                    attempted.Add((int)key);
+                    SelectionMapWriter.Set(map, key, actions, label + "." + key, guids.Length);
+                    state.Written[(int)key] = actions;
+                    ++wrote;
+                }
+                failingKey = "validate";
+                int present = SelectionMapWriter.Validate(map, label + ".actions");
+                SelectionBlockedItems.Remove(itemGuid);
+                Write("selection-guard " + label + " OK asset=" + assetGuid + " keys=" + present + " wrote=" + wrote +
+                      (wrote == 0 ? " (already patched in this process)" : "") + " " + SelectionMapWriter.Describe());
+                return true;
+            }
+            catch (Exception e)
+            {
+                state.Disabled = true;
+                SelectionBlockedItems.Add(itemGuid);
+                bool restored = state.Vanilla == null || SelectionMapWriter.Restore(map, state.Vanilla, attempted, label, Write);
+                Write("ERROR[selection-guard] " + label + " asset=" + assetGuid + " key=" + failingKey + " " +
+                      e.GetType().Name + ": " + e.Message + " -> " +
+                      (state.Vanilla == null ? "nothing written" : restored ? "vanilla slots restored" : "RESTORE INCOMPLETE") +
+                      "; " + label + " disabled for this map");
+                return false;
+            }
+        }
+
+        // Null when the game's own content init produced what the postfix builds on.
+        private static string ContentInitProblem(Frame f, InstanceDataStorageSystem storage)
+        {
+            try
+            {
+                var armaments = f.ArmamentSystem?.Armaments;
+                if (armaments == null || armaments.Length == 0) return "ArmamentSystem.Armaments empty";
+                var attachments = storage.m_storageItemAttachments?.m_lookup;
+                if (attachments == null || !attachments.ContainsKey(ExoticsPolicy.TomeOfHealingItemGuid))
+                    return "ItemAttachments table has no template row";
+                return null;
+            }
+            catch (Exception e)
+            {
+                return e.GetType().Name + ": " + e.Message;
+            }
         }
 
         private static RuntimeArmament FindRuntimeArmament(Il2CppReferenceArray<RuntimeArmament> armaments, long armamentGuid)
@@ -679,12 +801,19 @@ namespace NRFWExotics
             };
         }
 
-        private static void AppendRuntimeArmament(Frame f, ArmamentSystem armamentSystem, RuntimeArmament armament, AssetGuid weaponGuid)
+        private static void AppendRuntimeArmament(Frame f, ArmamentSystem armamentSystem, RuntimeArmament armament, AssetGuid weaponGuid, ArmamentPublication publication)
         {
             var existing = armamentSystem.Armaments;
             var grown = new Il2CppReferenceArray<RuntimeArmament>(existing.Length + 1);
             for (int i = 0; i < existing.Length; ++i) grown[i] = existing[i];
             grown[existing.Length] = armament;
+            bool rebuild = armamentSystem.m_weaponToArmamentRef?.Count > 0;
+            publication.Undo(() =>
+            {
+                if (armamentSystem.Armaments?.Pointer != grown.Pointer) return;
+                armamentSystem.Armaments = existing;
+                if (rebuild) armamentSystem.RebuildWeaponToArmamentLookup(f);
+            });
             armamentSystem.Armaments = grown;
 
             if (armamentSystem.m_weaponToArmamentRef?.Count > 0)

@@ -9,6 +9,7 @@ using System.Threading;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
 using MelonLoader;
@@ -31,6 +32,7 @@ namespace NRFWWeapons
         private static bool _stockFillmore;
         private static bool _crossbowBowRunes;
         private static bool _useCustomPrefabs;
+        private static bool _nunchakuSoftChain = true;
         private static float _damageScale = WeaponsPolicy.DefaultDamageScale;
         private static CustomWeaponSpec[] _activeSpecs = Array.Empty<CustomWeaponSpec>();
         private static readonly Dictionary<long, CustomWeaponSpec> ActiveSpecsByItemGuid = new();
@@ -77,6 +79,8 @@ namespace NRFWWeapons
                 description: "Allow Crossbows (WeaponClass=30) to socket shipped Bow/Greatbow runes at Eleanor's shop.").Value;
             _useCustomPrefabs = category.CreateEntry("use_custom_prefabs", true,
                 description: "Bind shipped-but-unreleased 3D weapon prefabs (ironwhipChains, crossbowA, crossbowTestC, grassCutter, obsidianHowl). False falls back to template visuals.").Value;
+            _nunchakuSoftChain = category.CreateEntry("enable_nunchaku_soft_chain", true,
+                description: "Enable runtime mesh splitting and physics chain bending for nunchaku weapons.").Value;
             float rawScale = category.CreateEntry("damage_scale", WeaponsPolicy.DefaultDamageScale,
                 description: "Global damage scaling multiplier for NRFWWeapons (clamped to 0.5 .. 2.0).").Value;
             _damageScale = WeaponsPolicy.ClampDamageScale(rawScale);
@@ -93,7 +97,7 @@ namespace NRFWWeapons
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + WeaponsPolicy.Version + " branch=" + branch + " commit=" + commit +
                   " damage_scale=" + _damageScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) +
-                  " custom_prefabs=" + _useCustomPrefabs);
+                  " custom_prefabs=" + _useCustomPrefabs + " soft_chain=" + _nunchakuSoftChain);
             Write("UNINSTALL NOTICE: custom-GUID weapons live in your save while carried/equipped; unequip & discard them or back up your save before uninstalling NRFWWeapons.");
 
             try
@@ -131,9 +135,19 @@ namespace NRFWWeapons
                 PatchPrefix(_simHarmony, typeof(PlayerSerialization), "LoadHeroFromPlayerSerializedData",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(CharacterContents) },
                     nameof(BeforeHeroLoad), typeof(bool));
+                PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "OnEquip",
+                    Array.Empty<Type>(), nameof(AfterWeaponViewEquip), typeof(void));
+                PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "OnUpdate",
+                    new[] { typeof(float) }, nameof(AfterWeaponViewUpdate), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroWeaponView), "CleanUp",
+                    Type.EmptyTypes, nameof(BeforeWeaponViewCleanUp), typeof(void));
+                PatchPostfix(_simHarmony, typeof(WeaponEnchantmentEffect), "LateUpdateTick",
+                    Type.EmptyTypes, nameof(AfterWeaponEnchantmentLateUpdate), typeof(void));
 
+                Releases.Bind("Weapons", PumpWeaponViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
+                    visit => { foreach (var v in WeaponViews.Values) if (v.Weapon.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (4/4); active weapons=" + _activeSpecs.Length +
+                Write("sim hooks installed (8/8); active weapons=" + _activeSpecs.Length +
                       " [" + string.Join(", ", _activeSpecs.Select(s => s.Key)) + "]");
             }
             catch (Exception e)
@@ -149,9 +163,12 @@ namespace NRFWWeapons
 
         public override void OnDeinitializeMelon()
         {
+            _enabled = false;
+            try { DisposeAllNunchakuSoftChains(clearMeshCache: true); } catch { }
+            RetireWeaponViews();
+            Releases.Finish();
             try { _textHarmony?.UnpatchSelf(); } catch { }
             try { _simHarmony?.UnpatchSelf(); } catch { }
-            _enabled = false;
             Flush();
         }
 
@@ -232,9 +249,9 @@ namespace NRFWWeapons
 
         private static void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {
+                if (!_enabled || __0 == null || !__0.IsVerified) return;
                 TickShopAndGrants(__0);
             }
             catch (Exception e)
@@ -287,8 +304,8 @@ namespace NRFWWeapons
 
         private static bool IsOfflineFrame(Frame f)
         {
-            try { return f?.Game != null && f.Game.IsOffline; }
-            catch { return false; }
+            try { return f?.Game?.IsOffline == true; }
+            catch (Exception e) { ReportError("offline-read", e); return false; }
         }
 
         private static string ReadAssemblyMeta(string key)

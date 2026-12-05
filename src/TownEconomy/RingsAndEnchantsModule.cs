@@ -51,10 +51,13 @@ namespace TownEconomy
             Write("enchants summary: enabled=" + applied + "/" + TownEconomyPolicy.UnreferencedEnchantSpecs.Length + " skipped=" + skipped);
         }
 
+        private static readonly RingDefinitions DefinedRings = new();
+
         // Module B2: Restore the 8 vanilla real-GUID high-tier rings/medallions with verified real QDB enchantments.
         private static void ApplyUnreleasedRingsDefinitions(Frame f)
         {
             int applied = 0, skipped = 0;
+            DefinedRings.Clear();
             foreach (var spec in TownEconomyPolicy.UnreleasedRingSpecs)
             {
                 try
@@ -71,18 +74,41 @@ namespace TownEconomy
                     foreach (long eg in spec.EnchantmentGuids)
                     {
                         var ench = FindAsset<EnchantmentData>(f, eg);
-                        if (ench != null && ench.ModifierDataRef.Id.Value != 0)
-                            validEnchGuids.Add(eg);
+                        if (ench == null || ench.ModifierDataRef.Id.Value == 0)
+                            continue;
+                        if (eg == TownEconomyPolicy.ResurrectionEnchant)
+                        {
+                            if (ench.ModifierDataRef.Id.Value != TownEconomyPolicy.ResurrectionModifier ||
+                                FindAsset<AssetObject>(f, TownEconomyPolicy.ResurrectionModifier) == null) continue;
+                            ench.DropFrequency = default;
+                            if (ench.DropFrequency.RawValue != 0) continue;
+                            ench.Type = (EnchantmentType)3;
+                            ench.ItemType = (EnchantableItemType)128;
+                        }
+                        if (!TownEconomyPolicy.IsEnchantmentCompatibleWithUniqueRarity(spec.UniqueRarity, (int)ench.Type))
+                        {
+                            Write("rings SKIP incompatible enchant " + eg + " on " + spec.Key
+                                + " (rarity=" + spec.UniqueRarity + ", type=" + (int)ench.Type + ")");
+                            continue;
+                        }
+                        int targetMask = TownEconomyPolicy.EnsureRingItemTypeMask((int)ench.ItemType);
+                        if ((int)ench.ItemType != targetMask)
+                            ench.ItemType = (EnchantableItemType)targetMask;
+                        validEnchGuids.Add(eg);
                     }
-                    if (validEnchGuids.Count == 0)
+                    if (validEnchGuids.Count == 0 || (spec.Key == "deathDefianceRing" &&
+                        !TownEconomyPolicy.CompleteDeathDefiance(validEnchGuids)))
                     {
                         ++skipped;
-                        Write("rings SKIP " + spec.Key + ": 0 resolvable enchantments");
+                        Write("rings SKIP " + spec.Key + ": required enchantments unavailable");
                         continue;
                     }
 
                     ring.CanBeDropped = true;
                     ring.ThomasApproved = true;
+                    int clampedDropLevel = TownEconomyPolicy.ClampSupportedDropLevel(ring.DropLevel);
+                    if (clampedDropLevel != ring.DropLevel)
+                        ring.DropLevel = clampedDropLevel;
                     if (ring.BaseItemValue < spec.MinBaseItemValue)
                         ring.BaseItemValue = spec.MinBaseItemValue;
 
@@ -106,6 +132,7 @@ namespace TownEconomy
                     }
                     unique.UniqueEnchantments = list;
                     ring.UniqueItemConfig = unique;
+                    DefinedRings.Add(spec.Guid, validEnchGuids);
                     ++applied;
                 }
                 catch (Exception e)
@@ -125,7 +152,7 @@ namespace TownEconomy
             var ringGuids = new List<long>(TownEconomyPolicy.UnreleasedRingSpecs.Length);
             foreach (var spec in TownEconomyPolicy.UnreleasedRingSpecs) ringGuids.Add(spec.Guid);
             var targetTables = new HashSet<long>(TownEconomyPolicy.ResolveRingInjectionStockTables(_enableVendorTier4));
-            InjectItemsIntoVendorRootTables(f, "rings eleanor", TownEconomyPolicy.EleanorStockLevels, targetTables, ringGuids, ItemRarity.Gold);
+            InjectItemsIntoVendorRootTables(f, "rings eleanor", TownEconomyPolicy.EleanorStockLevels, targetTables, ringGuids, ItemRarity.Gold, requireDefinedRing: true);
         }
 
         // Add the 3 unreferenced Home Alchemy Table blueprints (Apprentice/Adept/Grandmaster) to Markos root tables.
@@ -134,7 +161,7 @@ namespace TownEconomy
             var bpGuids = new List<long>(TownEconomyPolicy.AlchemyTableBlueprints.Length);
             foreach (var spec in TownEconomyPolicy.AlchemyTableBlueprints) bpGuids.Add(spec.BlueprintGuid);
             var targetTables = new HashSet<long>(TownEconomyPolicy.ResolveMarkosBlueprintInjectionTables(_enableVendorTier4));
-            int ready = InjectItemsIntoVendorRootTables(f, "alchemy markos", TownEconomyPolicy.MarkosStockLevels, targetTables, bpGuids, ItemRarity.White);
+            int ready = InjectItemsIntoVendorRootTables(f, "alchemy markos", TownEconomyPolicy.MarkosStockLevels, targetTables, bpGuids, ItemRarity.White, requireDefinedRing: false);
             _alchemyBlueprintsAppliedCount = ready;
             Write("alchemy blueprints summary: ready=" + ready + "/" + TownEconomyPolicy.AlchemyTableBlueprints.Length);
         }
@@ -145,7 +172,8 @@ namespace TownEconomy
             (int Level, long TableGuid, long RestockActivityGuid)[] levels,
             HashSet<long> targetTables,
             List<long> candidateGuids,
-            ItemRarity rarity)
+            ItemRarity rarity,
+            bool requireDefinedRing)
         {
             ConditionCollection always;
             try { always = CopyUnconditionalStockConditions(f); }
@@ -155,10 +183,10 @@ namespace TownEconomy
             var readyGuids = new List<long>(candidateGuids.Count);
             foreach (long g in candidateGuids)
             {
-                if (FindAsset<HeroItemData>(f, g) != null)
+                if (requireDefinedRing ? DefinedRings.TryGet(g, out _) : FindAsset<HeroItemData>(f, g) != null)
                     readyGuids.Add(g);
                 else
-                    Write(logPrefix + " SKIP missing HeroItemData guid=" + g);
+                    Write(logPrefix + " SKIP missing item/definition guid=" + g);
             }
             if (readyGuids.Count == 0) return 0;
 
@@ -214,7 +242,7 @@ namespace TownEconomy
                             Conditions = always,
                         };
                     }
-                    table.Items = next;
+                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
                     Write(logPrefix + " L" + level + " root table=" + tableGuid + " kept=" + kept.Count + " added=" + readyGuids.Count
                         + (removed > 0 ? " replaced=" + removed : ""));
                 }
@@ -232,7 +260,7 @@ namespace TownEconomy
             var items = new List<(string Key, long Guid, ItemRarity Rarity, long[] EnchantmentGuids)>(TownEconomyPolicy.UnreleasedRingSpecs.Length);
             foreach (var spec in TownEconomyPolicy.UnreleasedRingSpecs)
                 items.Add((spec.Key, spec.Guid, ItemRarity.Gold, spec.EnchantmentGuids));
-            TopUpVendorLiveShelves(f, "rings eleanor", TownEconomyPolicy.EleanorStockLevels, items);
+            TopUpVendorLiveShelves(f, "rings eleanor", TownEconomyPolicy.EleanorStockLevels, items, requireDefinedRing: true);
         }
 
         // Solo-only first-frame top-up for Markos's L1-L6 shelves so existing saves see all 3 Alchemy Table blueprints immediately.
@@ -241,14 +269,15 @@ namespace TownEconomy
             var items = new List<(string Key, long Guid, ItemRarity Rarity, long[] EnchantmentGuids)>(TownEconomyPolicy.AlchemyTableBlueprints.Length);
             foreach (var spec in TownEconomyPolicy.AlchemyTableBlueprints)
                 items.Add((spec.Key, spec.BlueprintGuid, ItemRarity.White, null));
-            TopUpVendorLiveShelves(f, "alchemy markos", TownEconomyPolicy.MarkosStockLevels, items);
+            TopUpVendorLiveShelves(f, "alchemy markos", TownEconomyPolicy.MarkosStockLevels, items, requireDefinedRing: false);
         }
 
         private static void TopUpVendorLiveShelves(
             Frame f,
             string logPrefix,
             (int Level, long TableGuid, long RestockActivityGuid)[] levels,
-            IReadOnlyList<(string Key, long Guid, ItemRarity Rarity, long[] EnchantmentGuids)> items)
+            IReadOnlyList<(string Key, long Guid, ItemRarity Rarity, long[] EnchantmentGuids)> items,
+            bool requireDefinedRing)
         {
             var storage = f.InstanceDataStorage;
             var lookup = storage?.m_storageRuntimeActivity?.m_lookup;
@@ -273,6 +302,11 @@ namespace TownEconomy
                     {
                         try
                         {
+                            long[] resolvedEnchants = enchantGuids;
+                            if (requireDefinedRing)
+                            {
+                                if (!DefinedRings.TryGet(guid, out resolvedEnchants)) continue;
+                            }
                             var itemData = FindAsset<HeroItemData>(f, guid);
                             if (itemData == null) { ++failed; continue; }
 
@@ -287,9 +321,9 @@ namespace TownEconomy
                             if (entity.IsValid)
                             {
                                 // Fallback guard: ensure unique enchantments are populated even if Create skipped them.
-                                if (enchantGuids != null && enchantGuids.Length > 0 && EnchantmentsAPI.GetEnchantmentCount(f, entity) == 0)
+                                if (resolvedEnchants != null && resolvedEnchants.Length > 0 && EnchantmentsAPI.GetEnchantmentCount(f, entity) == 0)
                                 {
-                                    foreach (long eg in enchantGuids)
+                                    foreach (long eg in resolvedEnchants)
                                         EnchantmentsAPI.AddEnchantment(f, entity, new AssetRefEnchantmentData { Id = new AssetGuid { Value = eg } });
                                 }
                                 InventoryAPI.TransferCount(f, shelf, entity, 1, NewInventoryItemSource.Loot, true, false, false);

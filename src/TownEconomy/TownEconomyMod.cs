@@ -173,6 +173,8 @@ namespace TownEconomy
 
         private static void ResetSessionState()
         {
+            Nrfw.FrameWriteGate.RetireStock(Write);
+            DefinedRings.Clear();
             _sessionSoloState = 0;
             _sessionContentApplied = 0;
             _sessionSelectionApplied = 0;
@@ -187,9 +189,9 @@ namespace TownEconomy
 
         private static bool IsSessionAllowed(Frame f, string context)
         {
+            if (!Nrfw.FrameWriteGate.Allows(f)) return false;
             if (!_soloOnlyGuard) return true;
             int state = _sessionSoloState;
-            if (state != 0) return state == 1;
 
             bool? offline = null;
             try
@@ -197,17 +199,12 @@ namespace TownEconomy
                 var game = f?.Game;
                 if (game != null) offline = game.IsOffline;
             }
-            catch (Exception) { }
-            if (offline == null && f != null)
-            {
-                try { if (f.IsVerified) offline = f.IsAuthoritativeVerified; }
-                catch (Exception) { }
-            }
+            catch (Exception e) { LogError("offline-read", e); }
 
             if (offline == null) return false;
             bool allowed = TownEconomyPolicy.AllowsSoloSessionMutation(offline, !_soloOnlyGuard);
             _sessionSoloState = allowed ? 1 : 2;
-            Write("session gate (" + context + "): offline=" + offline.Value + " allowed=" + allowed);
+            if (state != _sessionSoloState) Write("session gate (" + context + "): offline=" + offline.Value + " allowed=" + allowed);
             return allowed;
         }
 
@@ -378,8 +375,8 @@ namespace TownEconomy
                 bool wantAlchemyTopup = _enableAlchemyTables;
                 if (!wantRingTopup && !wantAlchemyTopup) { _sessionShelfTopupDone = 1; return; }
                 if (++_sessionVerifiedFrames < 30) return;
-                if (Interlocked.Exchange(ref _sessionShelfTopupDone, 1) != 0) return;
                 if (!IsSessionAllowed(__0, "EndOfFrame.ShelfTopup")) return;
+                if (Interlocked.Exchange(ref _sessionShelfTopupDone, 1) != 0) return;
                 if (wantRingTopup) TopUpEleanorRingShelves(__0);
                 if (wantAlchemyTopup) TopUpMarkosAlchemyShelves(__0);
             }
