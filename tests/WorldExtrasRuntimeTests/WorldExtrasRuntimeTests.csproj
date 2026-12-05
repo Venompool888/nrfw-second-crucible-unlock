@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/WorldExtras/WorldExtrasMod.cs;../../src/WorldExtras/WorldExtrasPolicy.cs;../../src/WorldExtras/WhisperUpgradesModule.cs;../../src/WorldExtras/ItemCompendiumModule.cs" Link="Production/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
