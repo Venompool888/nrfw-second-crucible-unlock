@@ -136,25 +136,45 @@ Check(EnemyRestorationKeeperWeaponViews.TryEquip(fifthOwner, fifthItem, true, ca
     TrialRepairLog.Messages.Count(x => x.Contains("keeper weapon view equipped")) == successBefore,
     "Missing native ActionView mapping is detected without destroying transferred ownership");
 
-// The shipped keeper root contains two different Thrust ActionViews with one
-// GUID. Native registration has one dictionary winner; both belong to this clone.
-foreach (bool firstWins in new[] { false, true })
+// The shipped keeper root contains two different ActionViews with one GUID
+// (thrust and scissorAttack). Deduplicate before native Equip so m_actionViewMap
+// never throws ArgumentException, preferring "thrust" regardless of order.
+foreach (bool duplicateBeforeThrust in new[] { false, true })
 {
     var (duplicateItem, _, duplicateClone) = Prepare(throwFirstUnequip: false);
+    var thrustGo = new GameObject("thrust");
+    thrustGo.transform.SetParent(duplicateClone.transform, false, false);
+    var thrustView = duplicateClone.Weapon.m_actionViews[3];
+    thrustView.transform = thrustGo.transform;
+
+    var scissorGo = new GameObject("scissorAttack");
+    scissorGo.transform.SetParent(duplicateClone.transform, false, false);
     var duplicate = new ActionView
     {
-        QuantumAsset = Core.AssetCtx.Wrappers[attacks[3]], transform = duplicateClone.transform
+        QuantumAsset = Core.AssetCtx.Wrappers[attacks[3]],
+        transform = scissorGo.transform
     };
-    duplicateClone.Weapon.m_actionViews.Add(duplicate);
-    var duplicateOwner = new HumanoidEnemyView { KeepFirstRegistration = firstWins };
+    if (duplicateBeforeThrust)
+        duplicateClone.Weapon.m_actionViews.Insert(3, duplicate);
+    else
+        duplicateClone.Weapon.m_actionViews.Add(duplicate);
+    duplicateClone.Children = duplicateClone.Weapon.m_actionViews.ToArray();
+
+    var duplicateOwner = new HumanoidEnemyView { KeepFirstRegistration = true };
     successBefore = TrialRepairLog.Messages.Count(x => x.Contains("keeper weapon view equipped"));
+    int logsBefore = TrialRepairLog.Messages.Count;
     Check(EnemyRestorationKeeperWeaponViews.TryEquip(duplicateOwner, duplicateItem, true, catalog) &&
         TrialRepairLog.Messages.Count(x => x.Contains("keeper weapon view equipped")) == successBefore + 1,
-        "Shipped duplicate Thrust accepts either native clone-owned winner: first=" + firstWins);
+        "Duplicate ActionView is pruned before native Equip without throwing: beforeThrust=" + duplicateBeforeThrust);
     duplicateOwner.m_actionViewMap.TryGetValue(new AssetGuid { Value = attacks[3] }, out var winner);
-    Check(winner?.Pointer == (firstWins ? duplicateClone.Weapon.m_actionViews[3].Pointer : duplicate.Pointer) &&
-        duplicateOwner.MainWeaponView?.Pointer == duplicateClone.Weapon.Pointer && duplicateClone.activeSelf,
-        "Verification preserves native registration choice and equipped clone: first=" + firstWins);
+    Check(winner?.Pointer == thrustView.Pointer &&
+        duplicateClone.Weapon.m_actionViews.Count == attacks.Length &&
+        !duplicateClone.Weapon.m_actionViews.Contains(duplicate) &&
+        scissorGo.transform.parent == null && !scissorGo.activeSelf &&
+        UnityEngine.Object.Destroyed.Contains(scissorGo) &&
+        duplicateOwner.MainWeaponView?.Pointer == duplicateClone.Weapon.Pointer && duplicateClone.activeSelf &&
+        TrialRepairLog.Messages.Skip(logsBefore).Any(x => x.Contains("dedupedActions=1")),
+        "Deduplication keeps thrust, detaches/deactivates/destroys scissorAttack cleanly: beforeThrust=" + duplicateBeforeThrust);
 
     var verify = typeof(EnemyRestorationKeeperWeaponViews).GetMethod("VerifyEquippedActionViews",
         BindingFlags.NonPublic | BindingFlags.Static);
@@ -169,16 +189,18 @@ foreach (bool firstWins in new[] { false, true })
 }
 
 var (duplicatePartialItem, _, duplicatePartialClone) = Prepare(throwFirstUnequip: false);
+var partialDupGo = new GameObject("scissorAttack");
+partialDupGo.transform.SetParent(duplicatePartialClone.transform, false, false);
 duplicatePartialClone.Weapon.m_actionViews.Add(new ActionView
 {
-    QuantumAsset = Core.AssetCtx.Wrappers[attacks[3]], transform = duplicatePartialClone.transform
+    QuantumAsset = Core.AssetCtx.Wrappers[attacks[3]], transform = partialDupGo.transform
 });
 var duplicatePartialOwner = new HumanoidEnemyView { ThrowDuringEquip = true };
 Check(EnemyRestorationKeeperWeaponViews.TryEquip(duplicatePartialOwner, duplicatePartialItem, true, catalog),
-    "Partial native Equip with shipped duplicate remains scoped and intercepted");
+    "Partial native Equip after duplicate pruning remains scoped and intercepted");
 Check(duplicatePartialClone.Weapon.UnequipCalls == 1 && duplicatePartialOwner.m_actionViewMap.Count == 0 &&
     UnityEngine.Object.Destroyed.Contains(duplicatePartialClone) && PendingCount() == 0,
-    "Clone-owned duplicate winner permits native rollback without false foreign-pointer failure");
+    "Deduplicated clone rollback cleans up cleanly on native failure");
 
 var (parentFailureItem, _, parentFailureClone) = Prepare(throwFirstUnequip: false);
 parentFailureClone.transform.ThrowDuringSetParent = true;

@@ -18,7 +18,7 @@ namespace CrucibleUnlock
     internal static class EnemyRestorationWeaponAudioRepair
     {
         private const int MaxNodesPerWeapon = 4096;
-        private static readonly HashSet<IntPtr> RepairedWeapons = new HashSet<IntPtr>();
+        private static readonly EnemyRestorationWeaponAudioRepairPolicy.Attempts WeaponAttempts = new EnemyRestorationWeaponAudioRepairPolicy.Attempts();
         private static readonly HashSet<string> LoggedProfiles = new HashSet<string>(StringComparer.Ordinal);
         private static int _reportedError;
 
@@ -46,12 +46,16 @@ namespace CrucibleUnlock
                 cloneWeapon.WeaponData.Id.Value != profile.WeaponGuid)
                 return;
 
-            if (!RepairedWeapons.Add(cloneWeapon.Pointer)) return;
+            WeaponAttempts.Run(cloneWeapon.Pointer, () => RepairSoundHosts(clone, cloneWeapon, profile.Key));
+        }
+
+        private static bool RepairSoundHosts(GameObject clone, EnemyWeaponView cloneWeapon, string profileKey)
+        {
             var soundHost = cloneWeapon.AudioCompanion?.WeaponSoundHost;
-            if (ReferenceEquals(soundHost, null) || soundHost.Pointer == IntPtr.Zero) return;
+            if (ReferenceEquals(soundHost, null) || soundHost.Pointer == IntPtr.Zero) return false;
 
             var animators = CollectSoundAnimators(clone);
-            if (animators.Count == 0) return;
+            if (animators.Count == 0) return false;
 
             MoonReference<SoundHost> templateRef = null;
             var missing = new List<WwiseSoundAnimator>();
@@ -68,8 +72,6 @@ namespace CrucibleUnlock
                 missing.Add(anim);
             }
 
-            if (missing.Count == 0) return;
-
             int repaired = 0;
             for (int i = 0; i < missing.Count; ++i)
             {
@@ -84,10 +86,11 @@ namespace CrucibleUnlock
                 ++repaired;
             }
 
-            if (repaired > 0 && LoggedProfiles.Add(profile.Key))
+            if (repaired > 0 && LoggedProfiles.Add(profileKey))
                 TrialRepairLog.Write("[enemy-audio] repaired null MoonSoundHost count=" + repaired +
-                    "/" + missing.Count + "; profile=" + profile.Key + "; host=" +
+                    "/" + missing.Count + "; profile=" + profileKey + "; host=" +
                     "0x" + soundHost.Pointer.ToInt64().ToString("X"));
+            return repaired == missing.Count;
         }
 
         private static List<WwiseSoundAnimator> CollectSoundAnimators(GameObject root)
@@ -122,7 +125,7 @@ namespace CrucibleUnlock
 
         internal static void StopWithoutUnityReads()
         {
-            RepairedWeapons.Clear();
+            WeaponAttempts.Clear();
             LoggedProfiles.Clear();
             Interlocked.Exchange(ref _reportedError, 0);
         }

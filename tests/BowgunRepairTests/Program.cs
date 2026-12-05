@@ -3,6 +3,8 @@ using BowgunRepair;
 int checks = 0, failures = 0;
 void Check(bool value, string label) { ++checks; if (!value) { ++failures; Console.WriteLine("FAIL " + label); } }
 
+Check(RepairPolicy.LogShot(1) && RepairPolicy.LogShot(256) && !RepairPolicy.LogShot(257), "complete per-shot diagnostics capped at 256 shots");
+
 // Reproduce the recorded startup: unrelated pending work never clears, but the
 // missing bowgun action itself has no request. The old global guard blocks forever.
 var startup = new StartupPolicy();

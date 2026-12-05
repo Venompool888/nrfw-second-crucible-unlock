@@ -33,11 +33,26 @@ namespace CrucibleUnlock
 
         private static readonly Dictionary<IntPtr, Owner> Owners = new Dictionary<IntPtr, Owner>();
 
-        public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] canonicalActions)
+        private sealed record Validated(IntPtr Context, EnemyRestorationCatalog Catalog, EnemyRestorationProfile[] Profiles, ActionData[] Actions);
+        private static volatile Validated _validated;
+
+        public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] canonicalActions,
+            bool publishedSnapshot = false)
         {
             if (ctx == null) throw new ArgumentNullException(nameof(ctx));
             if (catalog?.Profiles == null || catalog.Profiles.Length == 0 || canonicalActions == null)
                 throw new InvalidOperationException("Canonical enemy repaired action snapshot is incomplete.");
+            var pointer = ctx.Pointer;
+            var generation = _validated;
+            if (publishedSnapshot && generation != null && generation.Context == pointer && ReferenceEquals(generation.Catalog, catalog) &&
+                ReferenceEquals(generation.Profiles, catalog.Profiles) && ReferenceEquals(generation.Actions, canonicalActions) &&
+                Owners.TryGetValue(pointer, out var cached))
+            {
+                // The manager publishes immutable canonical arrays. Native cache contents can still change in place.
+                ValidateOwned(ctx, catalog.Profiles.Length, null, cached);
+                return true;
+            }
+            _validated = default;
             RequireCaches(ctx);
             int totalRepairs = 0;
             for (int i = 0; i < catalog.Profiles.Length; ++i)
@@ -86,6 +101,7 @@ namespace CrucibleUnlock
             if (Owners.TryGetValue(ctx.Pointer, out var owner))
             {
                 ValidateOwned(ctx, catalog.Profiles.Length, expected, owner);
+                if (publishedSnapshot) _validated = new(pointer, catalog, catalog.Profiles, canonicalActions);
                 return true;
             }
             for (int i = 0; i < expected.Count; ++i)
@@ -134,7 +150,8 @@ namespace CrucibleUnlock
                     Entries = expected
                 };
                 ValidateOwned(ctx, catalog.Profiles.Length, expected, owner);
-                Owners.Add(ctx.Pointer, owner);
+                Owners.Add(pointer, owner);
+                if (publishedSnapshot) _validated = new(pointer, catalog, catalog.Profiles, canonicalActions);
                 return true;
             }
             catch (Exception error)
@@ -150,7 +167,7 @@ namespace CrucibleUnlock
         // Strong context ownership stays retained in Owners (matching EnemyRestorationViews
         // and EnemyRestorationWeaponViews) to prevent retired native pointer reuse and keep
         // repeated Ensure calls on the same resolver idempotent without native teardown reads.
-        public static void StopWithoutUnityReads() { }
+        public static void StopWithoutUnityReads() => _validated = default;
 
         private static ActionDataAsset CreateWrapper(ActionData data, string path)
         {
@@ -183,24 +200,31 @@ namespace CrucibleUnlock
 
         private static void ValidateOwned(RuntimeAssetResolutionContext ctx, int count, List<Entry> expected, Owner owner)
         {
-            RequireCaches(ctx);
-            if (owner.Context.Pointer != ctx.Pointer || owner.Assets != ctx.m_assetByGuid.Pointer ||
-                owner.Wrappers != ctx.m_loadedWrappers.Pointer || owner.List != ctx.m_allAssets.Pointer ||
-                owner.ProfileCount != count || owner.Entries.Count != expected.Count)
+            var assets = ctx.m_assetByGuid;
+            var wrappers = ctx.m_loadedWrappers;
+            var list = ctx.m_allAssets;
+            if (assets == null || wrappers == null || list == null)
+                throw new InvalidOperationException("Enemy repaired action resolver caches are unavailable.");
+            if (owner.Context.Pointer != ctx.Pointer || owner.Assets != assets.Pointer ||
+                owner.Wrappers != wrappers.Pointer || owner.List != list.Pointer ||
+                owner.ProfileCount != count || expected != null && owner.Entries.Count != expected.Count)
                 throw new InvalidOperationException("Enemy repaired action context/catalog changed after registration.");
-            for (int i = 0; i < expected.Count; ++i)
+            int listCount = list.Count;
+            for (int i = 0; i < owner.Entries.Count; ++i)
             {
                 var e = owner.Entries[i];
-                var p = expected[i];
-                if (e.RepairIndex != p.RepairIndex || e.Key != p.Key || e.Guid != p.Guid ||
-                    e.Path != p.Path || e.SourceGuid != p.SourceGuid || e.Data.Pointer != p.Data.Pointer)
-                    throw new InvalidOperationException("Enemy repaired action canonical snapshot changed after registration.");
+                if (expected != null)
+                {
+                    var p = expected[i];
+                    if (e.RepairIndex != p.RepairIndex || e.Key != p.Key || e.Guid != p.Guid ||
+                        e.Path != p.Path || e.SourceGuid != p.SourceGuid || e.Data.Pointer != p.Data.Pointer)
+                        throw new InvalidOperationException("Enemy repaired action canonical snapshot changed after registration.");
+                }
                 ValidateEntry(e);
                 var guid = new AssetGuid { Value = e.Guid };
-                if (!ctx.m_assetByGuid.TryGetValue(guid, out var data) || data?.Pointer != e.Data.Pointer ||
-                    !ctx.m_loadedWrappers.TryGetValue(guid, out var wrapper) || wrapper?.Pointer != e.Wrapper.Pointer ||
-                    e.ListIndex < 0 || e.ListIndex >= ctx.m_allAssets.Count ||
-                    ctx.m_allAssets[e.ListIndex]?.Pointer != e.Data.Pointer)
+                if (!assets.TryGetValue(guid, out var data) || data?.Pointer != e.Data.Pointer ||
+                    !wrappers.TryGetValue(guid, out var wrapper) || wrapper?.Pointer != e.Wrapper.Pointer ||
+                    e.ListIndex < 0 || e.ListIndex >= listCount || list[e.ListIndex]?.Pointer != e.Data.Pointer)
                     throw new InvalidOperationException("Enemy repaired action registration ownership was lost: " + e.Path);
                 if (e.Wrapper.AssetObject?.Pointer != e.Data.Pointer)
                     throw new InvalidOperationException("Enemy repaired action resolver identity changed: " + e.Path);
