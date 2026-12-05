@@ -7,9 +7,9 @@ namespace Arsenal
 {
     /// <summary>
     /// Synchronized audio feedback for all 11 shield runes (T-131): re-times placeholder
-    /// MoonTimeline sound/shake tracks on TimelineActionView.OnStartView to match accelerated
-    /// Bone 1006 frames under TimeScaleRegions, and triggers pitch-preserving impact feedback
-    /// from HeroShieldView.OnUpdate using TimelineActionView.CurrentPlaybackTime.
+    /// MoonTimeline sound/shake tracks on TimelineActionView.OnStartView in Quantum timeline
+    /// seconds to match Bone 1006 frames under TimeScaleRegions, and triggers pitch-preserving
+    /// impact feedback from HeroShieldView.OnUpdate using null-safe m_runningTimeline.CurrentTime.
     /// </summary>
     internal static class ArsenalShieldFeedback
     {
@@ -129,9 +129,9 @@ namespace Arsenal
                     TrackersByShieldView[shieldView.Pointer] = tracker;
                 }
 
-                var timelineView = actionView.TryCast<TimelineActionView>();
-                float playbackTime = timelineView != null ? (float)timelineView.CurrentPlaybackTime : actionView.ActionViewTime;
-                tracker.Advance(actionView.Pointer, actionGuid, playbackTime, PendingCues, timelineView != null);
+                var runningTimeline = actionView.TryCast<TimelineActionView>()?.m_runningTimeline;
+                float playbackTime = runningTimeline != null ? runningTimeline.CurrentTime : actionView.ActionViewTime;
+                tracker.Advance(actionView.Pointer, actionGuid, playbackTime, PendingCues);
                 if (PendingCues.Count == 0) return;
 
                 var audio = shieldView.AudioCompanion;

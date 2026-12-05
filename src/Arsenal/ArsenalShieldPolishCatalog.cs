@@ -819,9 +819,10 @@ namespace Arsenal
         }
 
         /// <summary>
-        /// Computes wall-clock MoonTimeline TimeOffset retiming targets from Bone 1006 impact cues
-        /// and active TimeScaleRegions so Wwise weapon swings and character shout tracks fire in sync
-        /// with the accelerated animation, while unused placeholder records are pushed past action end.
+        /// Computes Quantum timeline-second TimeOffset retiming targets from Bone 1006 impact cues
+        /// and local TimeScaleRegions (since TimelineActionView.OnUpdateView drives m_runningTimeline
+        /// directly in Quantum frame/60 seconds), compensating local speed-up so Wwise weapon
+        /// whooshes lead by 120ms real wall-clock time while unused placeholder records sit past TotalFrames.
         /// </summary>
         internal static void ComputeTimelineAudioRetiming(
             ShieldRunePolishSpec spec,
@@ -837,19 +838,21 @@ namespace Arsenal
                 return;
             }
 
-            double scaledDuration = ComputeScaledRealSeconds(spec.TimeScales, 0.0, spec.TotalFrames);
-            muteAfterSeconds = (float)Math.Max(6.0, Math.Round(scaledDuration + 5.0, 2));
+            double rawTimelineDuration = spec.TotalFrames / (double)ArsenalCatalog.ActionFrameRate;
+            muteAfterSeconds = (float)Math.Max(8.0, Math.Round(rawTimelineDuration + 4.0, 2));
 
             var cues = spec.ViewCues ?? Array.Empty<ShieldViewCueSpec>();
             weaponSwingStartSeconds = new float[cues.Length];
             for (int i = 0; i < cues.Length; ++i)
             {
-                double impactSec = ComputeScaledRealSeconds(spec.TimeScales, 0.0, cues[i].Frame);
-                weaponSwingStartSeconds[i] = (float)Math.Max(0.02, Math.Round(impactSec - 0.12, 3));
+                double impactTimelineSec = cues[i].Frame / (double)ArsenalCatalog.ActionFrameRate;
+                double localScale = EvaluateTimeScaleAtFrame(spec.TimeScales, Math.Max(0.0, cues[i].Frame - 4.0));
+                double leadTimelineSec = 0.12 * localScale;
+                weaponSwingStartSeconds[i] = (float)Math.Max(0.02, Math.Round(impactTimelineSec - leadTimelineSec, 3));
             }
 
             voiceShoutStartSeconds = cues.Length > 0
-                ? (float)Math.Max(0.02, Math.Round(weaponSwingStartSeconds[0] - 0.04, 3))
+                ? (float)Math.Max(0.02, Math.Round(weaponSwingStartSeconds[0] - 0.05, 3))
                 : 0.05f;
         }
     }
@@ -878,8 +881,7 @@ namespace Arsenal
             IntPtr viewPtr,
             long actionGuid,
             float actionViewTime,
-            List<int> triggeredCueIndices,
-            bool useScaledCueTime = false)
+            List<int> triggeredCueIndices)
         {
             triggeredCueIndices.Clear();
             if (viewPtr == IntPtr.Zero ||
@@ -903,9 +905,7 @@ namespace Arsenal
             {
                 int bit = 1 << i;
                 if ((_firedMask & bit) != 0) continue;
-                float cueSec = useScaledCueTime
-                    ? (float)ArsenalShieldPolishCatalog.ComputeScaledRealSeconds(spec.TimeScales, 0.0, spec.ViewCues[i].Frame)
-                    : spec.ViewCues[i].Frame / (float)ArsenalCatalog.ActionFrameRate;
+                float cueSec = spec.ViewCues[i].Frame / (float)ArsenalCatalog.ActionFrameRate;
                 if (actionViewTime >= cueSec)
                 {
                     _firedMask |= bit;

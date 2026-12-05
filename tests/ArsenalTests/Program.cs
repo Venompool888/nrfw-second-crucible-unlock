@@ -785,14 +785,19 @@ internal static class Program
         tracker.Advance(viewB, threeHitGuid, 0.78f, cues);
         Check(cues.Count == 1 && cues[0] == 0, "new ActionView instance fires hit 1 cleanly");
 
-        // Scaled TimelineActionView playback time tracks accelerated TimeScaleRegions (hit 2 fires before unscaled 1.483s)
-        var scaledTracker = new ShieldFeedbackTracker();
+        // Verify Quantum timeline-second retiming compensates local TimeScaleRegions without double-scaling
         var threeHitSpec = ArsenalShieldPolishCatalog.ByActionGuid[threeHitGuid];
         ArsenalShieldPolishCatalog.ComputeTimelineAudioRetiming(threeHitSpec, out var swings, out float voiceSec, out float muteSec);
-        Check(swings.Length == 3 && swings[0] < swings[1] && swings[1] < swings[2] && voiceSec > 0.0f && voiceSec <= swings[0] && muteSec >= 6.0f,
-            "ComputeTimelineAudioRetiming aligns 3 swings + voice shout before impacts under TimeScaleRegions");
-        scaledTracker.Advance(viewA, threeHitGuid, 1.32f, cues, useScaledCueTime: true);
-        Check(cues.Count == 2 && cues[0] == 0 && cues[1] == 1,
-            "scaled playback clock catches accelerated f89 ground slam before unscaled 1.483s");
+        bool strictlyIncreasingAndBeforeCues = swings.Length == 3 &&
+            swings[0] < swings[1] && swings[1] < swings[2] &&
+            swings[0] < threeHitSpec.ViewCues[0].Frame / 60.0f &&
+            swings[1] < threeHitSpec.ViewCues[1].Frame / 60.0f &&
+            swings[2] < threeHitSpec.ViewCues[2].Frame / 60.0f;
+        double f89Lead = (threeHitSpec.ViewCues[1].Frame / 60.0) - swings[1];
+        double expectedScale = ArsenalShieldPolishCatalog.EvaluateTimeScaleAtFrame(threeHitSpec.TimeScales, threeHitSpec.ViewCues[1].Frame - 4.0);
+        Check(strictlyIncreasingAndBeforeCues && voiceSec > 0.0f && voiceSec <= swings[0] &&
+              muteSec >= threeHitSpec.TotalFrames / 60.0f + 3.0f &&
+              f89Lead >= 0.12 * expectedScale - 0.002,
+            $"ComputeTimelineAudioRetiming aligns 3 swings + voice shout in Quantum frame/60s (f89Lead={f89Lead:F3}s, localScale={expectedScale:F2})");
     }
 }
