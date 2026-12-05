@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using CrucibleUnlock;
 using MelonLoader;
+using Nrfw;
 
 internal static class Program
 {
@@ -13,7 +14,7 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "ritual-animator", "ritual-view", "broken-vow-ground",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "fourth-keepers", "keepers-boss-sim", "ritual-animator", "ritual-view", "keepers-boss-view", "broken-vow-ground",
         "floor-shuffler-heal", "offering-gate",
     };
 
@@ -24,6 +25,9 @@ internal static class Program
             var mod = Initialize();
             mod.OnLateInitializeMelon();
             AssertRuntime(mod, 300);
+            var normalText = mod.LoggerInstance.Messages.Single(m => m.StartsWith("[version-label] enabled text="));
+            mod.OnUpdate();
+            Equal((normalText["[version-label] enabled text=".Length..], false), mod.BadgeValue);
         });
         Run("only the version label and boss trace quantity are exposed to player preferences", () =>
         {
@@ -108,6 +112,56 @@ internal static class Program
             Assert(mod.LoggerInstance.Errors.Any(message => message.Contains("fixture build mismatch")), "build failure not reported");
             mod.OnLateUpdate();
             Assert(!Boundary.Calls.Contains("phase2-tick"), "phase2 repair activated after guard rejection");
+        });
+        Run("supported build and file sizes pass", () =>
+        {
+            var result = BuildGuard.Evaluate("\"buildid\"\t\"22928553\"", () => 217805824, () => 31206504);
+            Equal(new BuildGuardResult(BuildGuardStatus.Ok, "22928553"), result);
+        });
+        foreach (var test in new[]
+        {
+            (Manifest: "\"buildid\" \"22928554\"", AssemblySize: (long?)null, MetadataSize: (long?)null,
+                Status: BuildGuardStatus.WrongBuild, Found: "22928554", File: (string)null,
+                Zh: "检测到 Build 22928554", En: "detected Build 22928554"),
+            (Manifest: "\"buildid\" \"unknown\"", AssemblySize: (long?)null, MetadataSize: (long?)null,
+                Status: BuildGuardStatus.WrongBuild, Found: (string)null, File: (string)null,
+                Zh: "未能读取 Build 号", En: "could not read the Build ID"),
+            (Manifest: (string)null, AssemblySize: (long?)null, MetadataSize: (long?)null,
+                Status: BuildGuardStatus.ManifestMissing, Found: (string)null, File: (string)null,
+                Zh: "找不到 appmanifest_1371980.acf", En: "appmanifest_1371980.acf is missing"),
+            (Manifest: "\"buildid\" \"22928553\"", AssemblySize: (long?)217805823, MetadataSize: (long?)null,
+                Status: BuildGuardStatus.FileSizeMismatch, Found: "22928553", File: "GameAssembly.dll",
+                Zh: "检测到 Build 22928553，但 GameAssembly.dll 大小不符", En: "detected Build 22928553, but GameAssembly.dll has an unexpected size"),
+            (Manifest: "\"buildid\" \"22928553\"", AssemblySize: (long?)217805824, MetadataSize: (long?)31206505,
+                Status: BuildGuardStatus.FileSizeMismatch, Found: "22928553", File: "global-metadata.dat",
+                Zh: "检测到 Build 22928553，但 global-metadata.dat 大小不符", En: "detected Build 22928553, but global-metadata.dat has an unexpected size"),
+        })
+            Run("unsupported build notice: " + test.Zh, () =>
+            {
+                var result = BuildGuard.Evaluate(test.Manifest, () => test.AssemblySize.Value, () => test.MetadataSize.Value);
+                Equal(new BuildGuardResult(test.Status, test.Found, test.File), result);
+                Boundary.UnsupportedBuild = result;
+                var mod = Initialize();
+                mod.OnUpdate();
+                mod.OnLateInitializeMelon();
+                var error = mod.LoggerInstance.Errors.Single();
+                Equal($"[build-guard] 需要 Steam Build 22928553；{test.Zh}。本 mod 已停用，游戏照常运行。支持的版本见 README。 | " +
+                    $"Requires Steam Build 22928553; {test.En}. This mod is disabled; the game will continue to run normally. See README for supported versions.", error);
+                Assert(Boundary.Calls.Contains("verify-build") && !Boundary.Calls.Contains("music-guard"), "guard did not block hook installation");
+                mod.OnUpdate();
+                Equal(($"NRFW 公开版 {NrfwPluginVersion.Value} · 版本不符，已停用", true), mod.BadgeValue);
+                Equal(1, mod.BadgeCreates);
+                Equal(2, mod.BadgeUpdates);
+            });
+        Run("unsupported build notice respects disabled badge preference", () =>
+        {
+            MelonPreferences.Existing["show_version_label"] = false;
+            Boundary.UnsupportedBuild = new BuildGuardResult(BuildGuardStatus.ManifestMissing);
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            mod.OnUpdate();
+            Equal(0, mod.BadgeCreates);
+            Equal(1, mod.LoggerInstance.Errors.Count);
         });
         Run("runtime installation failure rolls back music guard and skips later repairs", () =>
         {

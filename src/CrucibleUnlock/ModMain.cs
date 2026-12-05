@@ -102,7 +102,7 @@ namespace CrucibleUnlock
         private bool _runtimeActive;
         private bool _phase2RepairActive;
         private string _versionLabelText;
-        private bool _versionLabelMixed;
+        private bool _versionLabelRed;
 
         public override void OnInitializeMelon()
         {
@@ -110,7 +110,7 @@ namespace CrucibleUnlock
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
             if (category.CreateEntry("show_version_label", true, "显示版本角标", "重启生效").Value)
             {
-                _versionLabelMixed = build.Mixed;
+                _versionLabelRed = build.Mixed;
                 _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, build.Commit, build.Dirty, build.Line, build.Mixed);
                 LoggerInstance.Msg($"[version-label] enabled text={_versionLabelText}");
             }
@@ -130,7 +130,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("guard_broken_warrick_music = True（内置）");
             LoggerInstance.Msg("trace_boss_motion = False（内置）");
             LoggerInstance.Msg("third_trial = True（内置；7房双怪搭配，14种恢复敌人；沿用正式版固定修复）");
-            LoggerInstance.Msg("fourth_trial = True（直通背誓人 BossRush 测试入口，T-027）；broken_vow_complete = True");
+            LoggerInstance.Msg("fourth_trial = True（背誓人 BossRush，T-027；离线世界第 1 层加守誓者三人议会，T-089）；broken_vow_complete = True");
             LoggerInstance.Msg("third/fourth online = 按当前帧内容判定就绪（T-043）；联机时所有玩家须装同版本 Crucible Unlock 与 Necromancy");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
@@ -203,6 +203,20 @@ namespace CrucibleUnlock
                     FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
                         message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                     FourthTrialRuntime.Install();
+                    // T-089: the Keepers floor is optional. Its failure leaves the classic one-floor route.
+                    try
+                    {
+                        FourthKeepersRuntime.Install();
+                        KeepersBossConfigRepair.InstallSimulationAndHud();
+                        FourthTrialRuntime.KeepersRouteProbe = FourthKeepersRuntime.PrepareGame;
+                    }
+                    catch (Exception keepersError)
+                    {
+                        FourthTrialRuntime.KeepersRouteProbe = null;
+                        FourthKeepersRuntime.StopWithoutNativeReads();
+                        KeepersBossConfigRepair.StopWithoutNativeReads();
+                        LoggerInstance.Error("[fourth-keepers] installation failed; fourth trial keeps the Broken Vow only route: " + keepersError);
+                    }
                 }
                 catch (Exception fourthError)
                 {
@@ -213,10 +227,25 @@ namespace CrucibleUnlock
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
+                try { KeepersBossConfigRepair.InstallStandbyViewHooks(); }
+                catch (Exception standbyError)
+                {
+                    KeepersBossConfigRepair.StopStandbyViewHooksWithoutUnityReads();
+                    LoggerInstance.Warning("[keepers-boss] standby pose view hooks unavailable: " + standbyError);
+                }
                 // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
                 LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
                 BrokenVowGroundMark.Install();
                 LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
+            }
+            catch (UnsupportedBuildException error)
+            {
+                LoggerInstance.Error(error.Message);
+                if (_versionLabelText != null)
+                {
+                    _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, null, false, "public", false, unsupportedBuild: true);
+                    _versionLabelRed = true;
+                }
             }
             catch (Exception error)
             {

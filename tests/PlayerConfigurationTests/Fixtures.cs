@@ -64,36 +64,40 @@ namespace CrucibleUnlock
         internal int BadgeCreates, BadgeUpdates, BadgeDestroys;
         internal bool RejectBadgeFont;
         internal (string, bool) BadgeValue;
-        internal void SetBadgeValue(string text, bool mixed) => (_versionLabelText, _versionLabelMixed) = (text, mixed);
+        internal void SetBadgeValue(string text, bool red) => (_versionLabelText, _versionLabelRed) = (text, red);
         private void CreateVersionLabel(ref string step)
         {
             BadgeCreates++;
             step = "font";
             if (RejectBadgeFont) throw new NotSupportedException("fixture font unavailable");
         }
-        private void ApplyVersionLabel(string text, bool mixed) { BadgeUpdates++; BadgeValue = (text, mixed); }
+        private void ApplyVersionLabel(string text, bool red) { BadgeUpdates++; BadgeValue = (text, red); }
         private void DestroyVersionLabel() => BadgeDestroys++;
     }
 
     internal static class Boundary
     {
         public static readonly List<string> Calls = new List<string>();
+        public static BuildGuardResult? UnsupportedBuild;
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectHeal, RejectGate;
         public static bool RejectRitualView, RejectGround, RejectPhase2;
         public static int ConfiguredWeaponClass;
         public static void Reset()
         {
+            UnsupportedBuild = null;
             Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false;
             RejectHeal = false; RejectGate = false; RejectRitualView = false; RejectGround = false; RejectPhase2 = false;
+            FourthTrialRuntime.KeepersRouteProbe = null;
             ConfiguredWeaponClass = -1;
         }
         public static void Install(string name) { Calls.Add(name); }
     }
-    internal static class BuildGuard
+    internal static partial class BuildGuard
     {
         public static void Verify(string path, Action<string> log)
         {
             Boundary.Calls.Add("verify-build");
+            if (Boundary.UnsupportedBuild is BuildGuardResult result) throw new UnsupportedBuildException(result);
             if (Boundary.RejectBuild) throw new InvalidOperationException("fixture build mismatch");
         }
     }
@@ -199,10 +203,24 @@ namespace CrucibleUnlock
     }
     internal static class FourthTrialRuntime
     {
+        public static Func<object, bool> KeepersRouteProbe;
         public static object ResolveReadyPlaylist(object frame) => null;
         public static void Install() { Boundary.Install("fourth-runtime"); }
         public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
+    }
+    internal static class FourthKeepersRuntime
+    {
+        public static void Install() { Boundary.Install("fourth-keepers"); }
+        public static bool PrepareGame(object frame) => false;
+        public static void StopWithoutNativeReads() { Boundary.Install("fourth-keepers-stop"); }
+    }
+    internal static class KeepersBossConfigRepair
+    {
+        public static void InstallSimulationAndHud() { Boundary.Install("keepers-boss-sim"); }
+        public static void InstallStandbyViewHooks() { Boundary.Install("keepers-boss-view"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("keepers-boss-stop"); }
+        public static void StopStandbyViewHooksWithoutUnityReads() { Boundary.Install("keepers-boss-view-stop"); }
     }
     internal static class FloorShufflerHeal
     {

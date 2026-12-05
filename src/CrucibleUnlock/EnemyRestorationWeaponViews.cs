@@ -166,7 +166,7 @@ namespace CrucibleUnlock
         }
         private static void VerifyRoot(GameObject root, string key)
         {
-            if (root == null || !HasWeaponView(root))
+            if (root == null || root.GetComponent(Il2CppType.Of<EnemyWeaponView>())?.TryCast<EnemyWeaponView>() == null)
                 throw new InvalidOperationException("Enemy weapon pooled root lacks EnemyWeaponView: " + key);
         }
         private static bool HasWeaponView(GameObject root) =>
