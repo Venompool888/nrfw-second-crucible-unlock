@@ -84,6 +84,8 @@ string[] assemblies =
     "Il2Cppmoon.quantum.forsaken",
     "Il2Cpp__forsaken",
     "Il2Cpp__timeline",
+    "Il2Cpp__wwise",
+    "Il2CppAK.Wwise.Unity.API",
     "Il2CppQuantum.Engine",
     "Il2CppQuantum.Deterministic",
     "Il2CppInterop.Runtime",
@@ -232,6 +234,8 @@ CheckCall(Frame, "get_DeltaTime", FP, false);
 CheckCall(Q + "InvisibilityActionData", "IsCurrentlyInvisible", "System.Boolean", false, Frame, Entity);
 CheckCall(Q + "InvisibilityActionData", "SetInvisible", "Void", false, Frame, Entity, "System.Boolean");
 CheckCall(Q + "InvisibilityActionData", "get_FocusDrainPerSecond", FP, false);
+CheckCall(Q + "InvisibilityActionData", "get_ActivationDelay", FP, false);
+CheckCall(Q + "InvisibilityActionData", "set_ActivationDelay", "Void", false, FP);
 CheckCall(Q + "InvisibilityActionData", "get_MinimumDuration", FP, false);
 CheckCall(Q + "InvisibilityActionData", "get_BreakOnDamage", "System.Boolean", false);
 CheckCall(Q + "InvisibilityActionData", "get_BreakOnAttack", "System.Boolean", false);
@@ -249,15 +253,27 @@ CheckCall(InvisEffect, "set_m_entityView", "Void", false, "Il2CppMoon.Forsaken.E
 CheckCall(InvisEffect, "get_m_renderers", Collections + "List`1<UnityEngine.Renderer>", false);
 CheckCall(InvisEffect, "get_m_isInvisible", "System.Boolean", false);
 CheckCall(InvisEffect, "get_m_currentAlpha", "System.Single", false);
+CheckCall(InvisEffect, "set_m_currentAlpha", "Void", false, "System.Single");
+CheckCall(InvisEffect, "set_m_targetAlpha", "Void", false, "System.Single");
+CheckCall(InvisEffect, "set_m_fadeSpeed", "Void", false, "System.Single");
 CheckCall(InvisEffect, "RefreshRenderers", "Void", false);
 CheckCall(InvisEffect, "SetInvisible", "Void", false, "System.Boolean", "System.Single", "System.Single");
 CheckCall(InvisEffect, "ApplyAlphaToRenderers", "Void", false, "System.Single");
 CheckCall("Il2CppMoon.Forsaken.EntityViewTracker", "TryGetByEntityRef", "System.Boolean", true, Entity, "Il2CppMoon.Forsaken.EntityView&");
 CheckCall("Il2CppMoon.Forsaken.ShaderApi", "HasProperty", "System.Boolean", true, "UnityEngine.Renderer", "Il2CppMoon.Forsaken.ShaderPropertyIdFloat");
 CheckCall("UnityEngine.GameObject", "GetComponentsInChildren", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<UnityEngine.Component>", false, "Il2CppSystem.Type", "System.Boolean");
+CheckCall("UnityEngine.GameObject", "GetComponentInChildren", "UnityEngine.Component", false, "Il2CppSystem.Type", "System.Boolean");
 CheckCall(TimelineView, "get_Timeline", "Il2CppMoon.Timeline.MoonTimeline", false);
 CheckCall(TimelineView, "get_EffectiveTimeline", "Il2CppMoon.Timeline.MoonTimeline", false);
 CheckCall(TimelineView, "get_m_runningTimeline", "Il2CppMoon.Timeline.MoonTimeline", false);
+CheckCall("Il2CppMoon.Forsaken.ActionView", "get_UseAsQAction", "System.Boolean", false);
+CheckCall("Il2CppMoon.Forsaken.ActionView", "get_OwningEntityView", "Il2CppMoon.Forsaken.EntityView", false);
+CheckCall("Il2CppMoon.Forsaken.EntityView", "get_PrimarySoundHost", "Il2CppMoon.Wwise.SoundHost", false);
+CheckCall("Il2CppMoon.Wwise.SoundHost", "get_IsActive", "System.Boolean", false);
+CheckCall("Il2CppMoon.Wwise.SoundHost", "get_Id", "System.UInt64", false);
+CheckCall("Il2CppMoon.Wwise.SoundHost", "get_GameObject", "System.UInt64", false);
+CheckCall("Il2Cpp.AkSoundEngine", "PostEvent", "System.UInt32", true, "System.UInt32", "System.UInt64");
+CheckCall("UnityEngine.Time", "get_deltaTime", "System.Single", true);
 Check(bases.TryGetValue("Il2CppMoon.Forsaken.InvisibilityActionView", out var iavBase) && iavBase == TimelineView,
     "InvisibilityActionView derives from TimelineActionView");
 CheckCall("UnityEngine.GameObject", "GetComponent", "UnityEngine.Component", false, "Il2CppSystem.Type");
@@ -359,7 +375,7 @@ if (File.Exists(pluginPath))
         "AfterInvisibilityActionUpdate", "AfterInvisibilityHasFinished", "BeforeInvisibilityPerformCleanup",
         "AfterInvisibilityDamageResolved", "AfterInvisibilityPlayerDied",
         "AfterHeroViewOnEnable", "AfterHeroViewBoundToEntity",
-        "BeforeInvisibilityActivated", "AfterInvisibilityDeactivated",
+        "BeforeInvisibilityActivated", "AfterInvisibilityActivated", "AfterInvisibilityDeactivated",
         "BeforeTimelineStartView", "BeforeTimelineUpdateView",
         "BeforePlayerControllerUpdate", "AfterSneakingExecute", "AfterSneakingOnPlayerControllerUpdate",
         "AfterWallTapPerformed", "BeforeAiCreateBehaviorTree",
