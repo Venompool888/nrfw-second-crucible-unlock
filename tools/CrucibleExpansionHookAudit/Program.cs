@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -19,6 +20,7 @@ const string Q = "Il2CppQuantum.";
 
 var hooks = new[]
 {
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonDirector", "SelectNextPlaylist", Q + "InfiniteDungeonPlaylist", new[] { Q + "Frame" }, "FloorShufflerHeal", "AfterSelectNextPlaylist", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }, "CrucibleExpansionRuntime", "AfterInit", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "QuestAPI", "IsQuestStepComplete", "System.Boolean", new[] { Q + "Frame", Q + "AssetRefGameQuestStepData" }, "FifthTrialEntry", "QuestPrefix", true),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "QuantumConditionQuestStepState", "ConditionPassedInternal", "System.Boolean", new[] { Q + "Frame", Q + "EntityRef" }, "FifthTrialEntry", "ConditionPrefix", true),
@@ -35,6 +37,33 @@ var plugin = pluginPe.GetMetadataReader();
 
 // 1. Throwing interop stub scan across all referenced generated assemblies.
 var stubs = new HashSet<string>();
+var required = new Dictionary<string, int>();
+void RequireCall(string type, string method, string result, params string[] args) =>
+    required.Add(Q + type + "::" + method + "(" + string.Join(",", args) + ")->" + result, 0);
+RequireCall("InfiniteDungeonAPI", "GetFloorShuffler", Q + "FloorTypeShuffler*", Q + "Frame");
+RequireCall("InfiniteDungeonAPI", "GetState", Q + "InfiniteDungeonStateComponent*", Q + "Frame");
+RequireCall("Core.FrameBase", "ResolveList", Q + "Collections.QListInternal*", Q + "Ptr");
+RequireCall("InfiniteDungeonPlaylist", "get_Entries", "Il2CppSystem.Collections.Generic.List`1<" + Q + "InfiniteDungeonPlaylistEntry>");
+RequireCall("InfiniteDungeonPlaylist", "get_RespiteRoomRange", Q + "MIntVector2");
+RequireCall("InfiniteDungeonPlaylistEntry", "get_SpecificFloor", Q + "AssetRefInfiniteDungeonFloorData");
+RequireCall("InfiniteDungeonPlaylistEntry", "get_RandomizedFromType", "System.Boolean");
+RequireCall("InfiniteDungeonPlaylistEntry", "get_FloorType", Q + "InfiniteDungeonFloorType");
+RequireCall("InfiniteDungeonFloorData", "get_FloorType", Q + "InfiniteDungeonFloorType");
+RequireCall("DynamicAssetDB", "FindAsset", Q + "AssetObject", Q + "AssetGuid");
+RequireCall("IResourceManager", "GetAsset", Q + "AssetObject", Q + "AssetGuid");
+var referenced = new HashSet<string>();
+var callTypes = required.Keys.Select(k => k.Split("::")[0]).ToHashSet();
+// For boxed interop proxies only the native field handle is emitted. VerifyLayout checks
+// those offsets against native metadata at installation; blittable fields also have PE offsets.
+var checkedFields = new (string Type, string Field, int Offset)[] {
+    ("FloorTypeShuffler", "FloorTypeShuffles", 0), ("FloorTypeShufflerEntry", "FloorType", 0),
+    ("FloorTypeShufflerEntry", "ShuffledList", 4), ("ShuffledFloorTypeList", "FloorType", 0),
+    ("ShuffledFloorTypeList", "ReadIndex", 4), ("ShuffledFloorTypeList", "ShuffledFloors", 8),
+    ("Collections.QListInternal", "_count", 0), ("Collections.QListInternal", "_items", 4),
+    ("Collections.QBuffer", "Length", 0), ("Collections.QBuffer", "Stride", 4), ("Collections.QBuffer", "Ptr", 8), ("Ptr", "Offset", 0)
+};
+var fieldTypes = checkedFields.ToLookup(f => Q + f.Type);
+int fieldCount = 0;
 int inspectedDependencies = 0;
 foreach (var reference in plugin.AssemblyReferences)
 {
@@ -46,9 +75,27 @@ foreach (var reference in plugin.AssemblyReferences)
     ++inspectedDependencies;
     foreach (var th in dep.TypeDefinitions)
     {
+        // All shuffler contracts are top-level types. Do not resolve declaring types for
+        // unrelated generated nested proxies (some carry no NestedClass row).
+        var td = dep.GetTypeDefinition(th);
+        var typeName = td.IsNested ? "" : provider.GetTypeFromDefinition(dep, th, 0);
+        foreach (var expected in fieldTypes[typeName])
+        {
+            var fields = dep.GetTypeDefinition(th).GetFields().Select(dep.GetFieldDefinition).ToArray();
+            if (!fields.Any(f => dep.GetString(f.Name) == "NativeFieldInfoPtr_" + expected.Field) ||
+                fields.Any(f => dep.GetString(f.Name) == expected.Field && f.GetOffset() != expected.Offset))
+                throw new Exception("Shuffler layout mismatch: " + typeName + "." + expected.Field);
+            ++fieldCount;
+        }
         foreach (var mh in dep.GetTypeDefinition(th).GetMethods())
         {
             var m = dep.GetMethodDefinition(mh);
+            if (callTypes.Contains(typeName))
+            {
+                var s = m.DecodeSignature(provider, (object)null);
+                string key = typeName + "::" + dep.GetString(m.Name) + "(" + string.Join(",", s.ParameterTypes) + ")->" + s.ReturnType;
+                if (required.ContainsKey(key)) ++required[key];
+            }
             if (m.RelativeVirtualAddress == 0) continue;
             var il = depPe.GetMethodBody(m.RelativeVirtualAddress).GetILBytes();
             if (il.Length < 5 || il[0] != 0x72 || (BitConverter.ToInt32(il, 1) & unchecked((int)0xff000000)) != 0x70000000) continue;
@@ -67,6 +114,7 @@ foreach (var mh in plugin.MemberReferences)
     if (m.GetKind() != MemberReferenceKind.Method || m.Parent.Kind != HandleKind.TypeReference) continue;
     var sig = m.DecodeMethodSignature(provider, (object)null);
     var key = provider.GetTypeFromReference(plugin, (TypeReferenceHandle)m.Parent, 0) + "::" + plugin.GetString(m.Name) + "(" + string.Join(",", sig.ParameterTypes) + ")";
+    referenced.Add(key + "->" + sig.ReturnType);
     if (stubs.Contains(key))
     {
         ++stubFailures;
@@ -76,7 +124,13 @@ foreach (var mh in plugin.MemberReferences)
 if (stubFailures != 0) return 1;
 Console.WriteLine($"PASS: throwing interop stub references=0; generated dependencies inspected={inspectedDependencies}; PE metadata only.");
 
-// 2. Verify all 8 T-050 Harmony hook targets and callback parameter/return ABIs.
+foreach (var (key, count) in required)
+    if (count != 1 || !referenced.Contains(key)) throw new Exception("Missing or ambiguous shuffler call: " + key);
+if (fieldCount != checkedFields.Length) throw new Exception("Missing shuffler field owner");
+Console.WriteLine($"PASS: {required.Count} shuffler native calls and {fieldCount} layout fields verified.");
+
+// 2. Verify expansion and shuffler Harmony targets and callback ABIs.
+if (hooks.Length != 9) throw new Exception("Expected 8 expansion callbacks and the shuffler postfix.");
 foreach (var hook in hooks)
 {
     using var file = File.OpenRead(Path.Combine(generatedDir, hook.Assembly + ".dll"));
@@ -137,7 +191,41 @@ using (var qPe = new PEReader(qFile))
     Console.WriteLine("PASS: ArenaF1.FloorType, BoonData.Weight, AiCoordinatorSystem.UpdateKeepers, and all 13 KeepersBossAiCoordinatorData getters/setters verified.");
 }
 
-Console.WriteLine($"PASS: {hooks.Length} T-050 expansion callbacks verified on native targets; PE metadata only.");
+// Check the compiled installation boundary (including the fifth-route remap), not just source order.
+var opcodes = typeof(OpCodes).GetFields().Where(f => f.FieldType == typeof(OpCode))
+    .Select(f => (OpCode)f.GetValue(null)).ToDictionary(op => unchecked((ushort)op.Value));
+MethodDefinitionHandle Method(string owner, string name) => plugin.GetTypeDefinition(plugin.TypeDefinitions.Single(t =>
+    provider.GetTypeFromDefinition(plugin, t, 0) == "CrucibleUnlock." + owner)).GetMethods().Single(m => plugin.GetString(plugin.GetMethodDefinition(m).Name) == name);
+MethodBodyBlock Body(MethodDefinitionHandle m) => pluginPe.GetMethodBody(plugin.GetMethodDefinition(m).RelativeVirtualAddress);
+IEnumerable<(int Offset, OpCode Op, int Token)> Instructions(MethodDefinitionHandle m)
+{
+    var il = Body(m).GetILBytes();
+    for (int i = 0; i < il.Length;)
+    {
+        int start = i; ushort code = il[i++];
+        if (code == 0xfe) code = (ushort)(0xfe00 | il[i++]);
+        var op = opcodes[code];
+        int size = op.OperandType switch {
+            OperandType.InlineNone => 0, OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+            OperandType.InlineVar => 2, OperandType.InlineI8 or OperandType.InlineR => 8,
+            OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, i), _ => 4 };
+        yield return (start, op, size == 4 ? BitConverter.ToInt32(il, i) : 0);
+        i += size;
+    }
+}
+var startup = Method("ModMain", "OnLateInitializeMelon");
+int Site(string owner) => Instructions(startup).Single(i => i.Op == OpCodes.Call && i.Token == MetadataTokens.GetToken(Method(owner, "Install"))).Offset;
+bool Inside(ExceptionRegion r, int offset) => r.TryOffset <= offset && offset < r.TryOffset + r.TryLength;
+int heal = Site("FloorShufflerHeal"), ground = Site("BrokenVowGroundMark");
+var scopes = Body(startup).ExceptionRegions.Where(r => Inside(r, heal)).ToArray();
+if (heal <= ground || heal <= Site("FifthTrialEntry") || scopes.Any(r => Inside(r, ground)) ||
+    !scopes.Any(r => r.Kind == ExceptionRegionKind.Catch)) throw new Exception("Shuffler install is not last and independently protected.");
+var callbackHandle = Method("FloorShufflerHeal", "AfterSelectNextPlaylist");
+var guards = Instructions(callbackHandle).Where(i => i.Op == OpCodes.Ldsfld).Select(i => i.Token).ToHashSet();
+var helper = plugin.GetTypeDefinition(plugin.GetMethodDefinition(callbackHandle).GetDeclaringType());
+if (guards.Count == 0 || helper.GetMethods().Where(m => plugin.GetString(plugin.GetMethodDefinition(m).Name) is not ("Install" or "StopWithoutNativeReads"))
+    .SelectMany(Instructions).Any(i => i.Op == OpCodes.Stsfld && guards.Contains(i.Token))) throw new Exception("Shuffler guard missing or latched during play.");
+Console.WriteLine($"PASS: {hooks.Length} expansion/shuffler callbacks; independent shuffler install after fifth remap and no per-call latch; PE metadata only.");
 return 0;
 
 void RequireMethod(MetadataReader reader, string fullType, string methodName)
