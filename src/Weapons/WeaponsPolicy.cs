@@ -69,7 +69,7 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.0-t111.3";
+        internal const string Version = "0.1.1-t111.4";
         internal const int GrantFailureSampleLimit = 3; // First refusal plus two retries distinguish a persistent failure.
         internal static bool LogGrantResult(bool added, ref int failureSamples)
         {
