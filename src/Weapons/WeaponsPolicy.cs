@@ -114,12 +114,29 @@ namespace NRFWWeapons
         internal const int ActionTypePlungeAttacks = 6;
         internal const int ActionTypeParries = 7;
 
-        // Native WeaponClass / WeaponType / HandType / MovesetLabel / AttributeMask integer values.
+        // Public 22928553 QDB native Nunchaku ArmamentFilter, FinisherWeaponConfig (Riposte) & DropLevel threshold.
+        internal const int MinElementalTraitDropLevel = 4; // QDB elemental traits (fire/ice/lightning/plagueDamageOverride) require DropLevel >= 4.
+        internal const long OfficialWorldLutGuid = 8265928748392077239L;
+        internal const long NunchucksArmamentFilterGuid = 232652584756839709L;
+        internal const long HumanoidRiposteFinisherConfigGuid = 1329251254093988863L;
+        internal const long BruiserRiposteFinisherConfigGuid = 2304334566342820840L;
+        internal static readonly long[] RiposteFinisherConfigGuids =
+        {
+            HumanoidRiposteFinisherConfigGuid,
+            BruiserRiposteFinisherConfigGuid,
+        };
+
+        // Native WeaponClass / WeaponType / HandType / MovesetLabel / AttributeMask / DamageVisualType integer values.
+        internal const int WeaponClassDoubleDagger = 17;
         internal const int WeaponClassBow = 20;
         internal const int WeaponClassGreatbow = 21;
         internal const int WeaponClassCrossbow = 30;
         internal const int WeaponClassNunchaku = 32;
         internal const int WeaponClassKatana = 34;
+
+        internal const int DamageVisualTypePierce = 1;
+        internal const int DamageVisualTypeSlashLight = 2;
+        internal const int DamageVisualTypeCrushLight = 4;
 
         internal const int WeaponTypeDoubleDagger = 30;
         internal const int WeaponTypeGreatBow = 26;
@@ -309,7 +326,7 @@ namespace NRFWWeapons
                 HandType: HandTypeTwoHandedMelee,
                 MovesetLabel: MovesetHandToHand,
                 BaseAttributes: AttrStrengthDexterity,
-                DropLevel: 1,
+                DropLevel: MinElementalTraitDropLevel,
                 BaseItemValue: 115,
                 DamageMultiplier: 1.00,
                 StaminaMultiplier: 0.90,
@@ -519,6 +536,9 @@ namespace NRFWWeapons
             new WeaponHookSpec(
                 "Il2CppMoon.Forsaken.HeroWeaponView", "CleanUp", "Void",
                 Array.Empty<string>(), IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "LateUpdateTick", "Void",
+                Array.Empty<string>(), IsDeferred: false),
         };
 
         // Shield runes whose QDB CompatibleClasses carry stray Bow(20)/Greatbow(21) flags (same QDB bug mitigated in NRFWArsenal).
@@ -674,5 +694,37 @@ namespace NRFWWeapons
             spec != null && (spec.Family == WeaponFamily.Nunchaku || spec.Family == WeaponFamily.Crossbow)
                 ? "NRFWWeapons.Icons." + spec.Key + ".png"
                 : null;
+
+        internal static bool IsEligibleForElementalTraits(CustomWeaponSpec spec) =>
+            spec != null && spec.DropLevel >= MinElementalTraitDropLevel;
+
+        internal static int ResolveDefaultDamageVisualType(CustomWeaponSpec spec) =>
+            spec?.Family == WeaponFamily.Nunchaku ? DamageVisualTypeCrushLight : 0;
+
+        internal static bool ShouldAddNunchakuRiposteFinisher(IReadOnlyList<int> existingClasses)
+        {
+            if (existingClasses == null || existingClasses.Count == 0) return false;
+            bool hasDoubleDagger = false;
+            for (int i = 0; i < existingClasses.Count; ++i)
+            {
+                int c = existingClasses[i];
+                if (c == WeaponClassNunchaku) return false;
+                if (c == WeaponClassDoubleDagger) hasDoubleDagger = true;
+            }
+            return hasDoubleDagger;
+        }
+
+        internal static float ComputeNunchakuEnchantmentLocalCenterY(float farHandleLength)
+        {
+            float safeLen = float.IsFinite(farHandleLength) && farHandleLength > 0.15f ? farHandleLength : 0.48f;
+            return safeLen * 0.5f;
+        }
+
+        internal static float ComputeNunchakuEnchantmentScaleY(float farHandleLength, float verticalSizeOffset)
+        {
+            float safeLen = float.IsFinite(farHandleLength) && farHandleLength > 0.15f ? farHandleLength : 0.48f;
+            float safeOff = float.IsFinite(verticalSizeOffset) ? verticalSizeOffset : 0f;
+            return MathF.Max(0.10f, safeLen + safeOff);
+        }
     }
 }
