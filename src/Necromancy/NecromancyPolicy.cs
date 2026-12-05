@@ -237,12 +237,8 @@ namespace Necromancy
         // Released Heal rune (治疗), used as a known-good reference when logging the runtime rune table.
         internal const long ReleasedHealRune = 4384702748080131279;
 
-        // One-shot loose award (all HeroItemData; none in StrippedAssetGuidsSet). The tome is awarded separately,
-        // already carrying RunedTome in its slots.
-        internal static readonly long[] Items = { RaiseMinionRune, ReviveRune, HealMinionsRune };
-        internal static readonly string[] ItemKeys = { "raiseMinion", "revive", "healMinions" };
         internal static readonly long[] RunedTome = { RaiseMinionRune, ReviveRune, HealMinionsRune };
-        internal static readonly string[] RuneKeys = ItemKeys;
+        internal static readonly string[] RuneKeys = { "raiseMinion", "revive", "healMinions" };
 
         // Character that receives the one-shot items (save name, compared case-insensitively). Empty = any.
         internal const string DefaultTargetCharacter = "";   // empty = grant nothing until a character is configured
