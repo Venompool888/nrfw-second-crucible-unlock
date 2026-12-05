@@ -368,7 +368,8 @@ namespace Necromancy
         {
             if (!creatorRaised || spawnedRaised) return SpawnedMinionFix.None;
             var fix = SpawnedMinionFix.None;
-            if (joinTeam && creatorTeam != 0 && spawnedTeam != creatorTeam) fix |= SpawnedMinionFix.Team;
+            // Team 0 = no TeamComponent (or no team asset): nothing to write to.
+            if (joinTeam && creatorTeam != 0 && spawnedTeam != 0 && spawnedTeam != creatorTeam) fix |= SpawnedMinionFix.Team;
             // Nothing adds the component later (NavMeshTrackerSystem only reads it), so without a source the spawn is
             // removed rather than left to throw until the game quits.
             if (!spawnedHasNav) fix |= creatorHasNav ? SpawnedMinionFix.Nav : SpawnedMinionFix.Kill;

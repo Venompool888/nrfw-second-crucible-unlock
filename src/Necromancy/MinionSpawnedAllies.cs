@@ -50,44 +50,64 @@ namespace Necromancy
                 var fix = NecromancyPolicy.PlanSpawnedMinion(creatorRaised, spawnedRaised, _spawnedAlliesTeam,
                     creatorTeam, spawnedTeam, creatorNav, spawnedNav);
                 if (fix == NecromancyPolicy.SpawnedMinionFix.None) return;
+                bool verified = __0.IsVerified;
+                string npc = verified ? MinionNpcText(__0, __2) : null;   // read before a possible kill
 
                 string navResult = "";
+                bool kill = (fix & NecromancyPolicy.SpawnedMinionFix.Kill) != 0;
                 if ((fix & NecromancyPolicy.SpawnedMinionFix.Nav) != 0)
                 {
-                    if (_useNavComponentIndex < 0 && !_bossNavFailed) ResolveNavComponentIndices(__0, __1);
-                    if (_useNavComponentIndex > 0 && !_bossNavFailed)
-                    {
-                        // Copy the value first: Set can grow the component buffer and move the creator's copy.
-                        int navIndex = *(int*)__0.GetPointer(__1, _useNavComponentIndex);
-                        __0.Set(__2, _useNavComponentIndex, &navIndex);
-                        bool ok = EntityRefExtensions.Has<UseNavDataComponent>(__2, __0);
-                        navResult = " nav=" + navIndex + (ok ? " copied" : " copy-FAILED");
-                        if (!ok) fix |= NecromancyPolicy.SpawnedMinionFix.Kill;
-                    }
-                    else
-                    {
-                        navResult = " nav=index-unavailable";
-                        fix |= NecromancyPolicy.SpawnedMinionFix.Kill;
-                    }
+                    // Any failure here must still end in the kill below, or the entity throws every tick again.
+                    try { navResult = CopyNavData(__0, __1, __2, out bool ok); kill |= !ok; }
+                    catch (Exception e) { navResult = " nav=copy-ERROR " + e.GetType().Name; kill = true; }
                 }
 
-                if ((fix & NecromancyPolicy.SpawnedMinionFix.Kill) != 0)
+                string applied;
+                if (kill)
                 {
                     // Same path as minion lifetime expiry; the creator's entity data sees an ordinary death.
                     DamageAPI.Kill(__0, __2, default, default, PoiseLevel.None, true, DamageFlags.None, DamageVisualType.None);
+                    applied = "KILLED";
                 }
-                else if ((fix & NecromancyPolicy.SpawnedMinionFix.Team) != 0)
+                else
                 {
-                    var t = EntityRefExtensions.Get<TeamComponent>(__2, __0);
-                    t->Data = new AssetRefTeamData { Id = new AssetGuid { Value = creatorTeam } };
+                    applied = (fix & NecromancyPolicy.SpawnedMinionFix.Nav) != 0 ? "nav" : "";
+                    if ((fix & NecromancyPolicy.SpawnedMinionFix.Team) != 0)
+                    {
+                        var t = EntityRefExtensions.Get<TeamComponent>(__2, __0);
+                        if (t != null)
+                        {
+                            t->Data = new AssetRefTeamData { Id = new AssetGuid { Value = creatorTeam } };
+                            applied += (applied.Length > 0 ? "+" : "") + "team";
+                        }
+                    }
                 }
 
-                if (__0.IsVerified && Interlocked.Increment(ref _spawnedLogs) <= 100)
-                    Write("spawned-minion " + fix + " entity=" + NecromancyPolicy.EntityLabel(__2.Raw) + " creator=" + NecromancyPolicy.EntityLabel(__1.Raw) +
-                          " team " + NecromancyPolicy.TeamName(spawnedTeam) + "->" + NecromancyPolicy.TeamName(ReadTeam(__0, __2)) +
-                          " creatorNav=" + creatorNav + " spawnedNav=" + spawnedNav + navResult + " npc=" + MinionNpcText(__0, __2));
+                if (verified && Interlocked.Increment(ref _spawnedLogs) <= 100)
+                    Write("spawned-minion " + applied + " entity=" + NecromancyPolicy.EntityLabel(__2.Raw) + " creator=" + NecromancyPolicy.EntityLabel(__1.Raw) +
+                          " team " + NecromancyPolicy.TeamName(spawnedTeam) + (kill ? "" : "->" + NecromancyPolicy.TeamName(ReadTeam(__0, __2))) +
+                          " creatorNav=" + creatorNav + " spawnedNav=" + spawnedNav + navResult + " npc=" + npc);
             }
             catch (Exception e) { Error("spawned-minion", e); }
+        }
+
+        // Own index lookup, independent of the process-local boss-nav failure flag, so every peer takes the same
+        // decision from the frame alone. The index is checked against the generic Has<UseNavDataComponent> on the
+        // creator (proven in play) before it is used.
+        private static int _spawnedNavIndex = -1;
+
+        private static unsafe string CopyNavData(Frame f, EntityRef creator, EntityRef spawned, out bool ok)
+        {
+            ok = false;
+            if (_spawnedNavIndex < 0) _spawnedNavIndex = ComponentTypeId.GetComponentIndex("UseNavDataComponent");
+            int idx = _spawnedNavIndex;
+            if (idx <= 0 || !f.Has(creator, idx) || f.Has(spawned, idx) != EntityRefExtensions.Has<UseNavDataComponent>(spawned, f))
+                return " nav=index-mismatch(" + idx + ")";
+            // Copy the value first: Set can grow the component buffer and move the creator's copy.
+            int navIndex = *(int*)f.GetPointer(creator, idx);
+            f.Set(spawned, idx, &navIndex);
+            ok = EntityRefExtensions.Has<UseNavDataComponent>(spawned, f);
+            return " nav=" + navIndex + (ok ? " copied" : " copy-FAILED");
         }
     }
 }

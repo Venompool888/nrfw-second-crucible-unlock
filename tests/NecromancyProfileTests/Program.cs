@@ -314,6 +314,9 @@ internal static class Program
             // Same team and nav already present, or creator team unknown.
             Equal(none, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, P, true, true));
             Equal(none, NecromancyPolicy.PlanSpawnedMinion(true, false, true, 0, E, true, true));
+            // Spawned entity without a TeamComponent: no team write, nav repair still applies.
+            Equal(none, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, 0, true, true));
+            Equal(nav, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, 0, true, false));
         });
 
         Console.WriteLine(_tests - _failures + "/" + _tests + " passed");
