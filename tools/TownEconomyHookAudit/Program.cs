@@ -185,9 +185,24 @@ CheckFieldOffset(engine, Q + "AssetGuid", "Value", "System.Int64", 0x00);
 CheckFieldOffset(engine, Q + "EntityRef", "Raw", "System.UInt64", 0x00);
 CheckFieldOffset(det, "Il2CppPhoton.Deterministic.FP", "RawValue", "System.Int64", 0x00);
 
-// 5b. Audit T-088 RuneIconOverrideModule runtime APIs & embedded resources
+// 5b. Audit T-088 / T-140 RuneIconOverrideModule runtime APIs & embedded resources
 CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemIcon", "UnityEngine.Sprite", true, true);
 CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemTexture", "UnityEngine.Sprite", true, true);
+foreach (string actionAssetType in new[]
+{
+    "Il2Cpp.MeleeAttackDataBaseAsset",
+    "Il2Cpp.RangedAttackDataAsset",
+    "Il2Cpp.ChargedMagicActionDataAsset",
+    "Il2Cpp.AnimatedActionDataCommonAsset",
+    "Il2Cpp.StartLoopEndActionDataAsset",
+    "Il2Cpp.BowAttackDataAsset",
+    "Il2Cpp.BowMultishotAttackDataAsset",
+    "Il2Cpp.ParryActionDataAsset",
+    "Il2Cpp.ReturnSpellActionDataAsset",
+})
+{
+    CheckProperty(forsaken, actionAssetType, "Icon", "UnityEngine.Sprite", true, true);
+}
 CheckProperty(forsaken, "Il2CppMoon.Forsaken.Core", "AssetCtx", "Il2Cpp.IAssetWrapperResolver", true, false);
 CheckMethod(forsaken, "Il2Cpp.RuntimeAssetResolutionContext", "TryFindWrapperImpl", "System.Boolean",
     new[] { Q + "AssetGuid", "ref Il2Cpp.AssetBase", "System.Boolean" }, isStatic: false);
