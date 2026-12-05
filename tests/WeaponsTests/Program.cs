@@ -45,7 +45,7 @@ internal static class Program
     {
         ResolverRegression.Run(Check);
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.0", "version follows 0.1.0 release convention");
+        Check(WeaponsPolicy.Version == "0.1.1", "version follows 0.1.1 release convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");
@@ -186,7 +186,7 @@ internal static class Program
         Check(WeaponsPolicy.FillmoreRestockActivities.Length == 7, "7 Fillmore restock activities");
         Check(WeaponsPolicy.FillmoreRestockActivities.Select(a => a.ActivityGuid).Distinct().Count() == 7, "Fillmore activities unique");
         Check(WeaponsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks");
-        Check(WeaponsPolicy.Hooks.Length == 9, "9 audited Harmony hooks declared");
+        Check(WeaponsPolicy.Hooks.Length == 10, "10 audited Harmony hooks declared");
 
         // 6. Clamping & scaling (with negative/bad inputs)
         Check(WeaponsPolicy.ClampDamageScale(1.0f) == 1.0f, "damage scale normal");
@@ -270,7 +270,53 @@ internal static class Program
         }
         Check(iconNames.Count == 4, "4 distinct embedded PNG icons declared for Nunchaku + Crossbow");
 
-        // 12. T-123 soft-chain mesh splitter, Verlet chain solver, and lifecycle/circuit breaker
+        // 12. Nunchaku native parity (elemental trait DropLevel, blunt DamageVisualType, Riposte finishers, native filter)
+        Check(WeaponsPolicy.NunchucksArmamentFilterGuid > 0, "native nunchucks filter GUID positive");
+        Check(WeaponsPolicy.RiposteFinisherConfigGuids.Length == 2 &&
+              WeaponsPolicy.RiposteFinisherConfigGuids.All(g => g > 0) &&
+              WeaponsPolicy.RiposteFinisherConfigGuids.Distinct().Count() == 2,
+            "2 distinct positive Riposte finisher config GUIDs tracked");
+        foreach (var w in WeaponsPolicy.Weapons)
+        {
+            if (w.Family == WeaponFamily.Nunchaku)
+            {
+                Check(w.DropLevel >= WeaponsPolicy.MinElementalTraitDropLevel && WeaponsPolicy.IsEligibleForElementalTraits(w),
+                    $"Nunchaku {w.Key} DropLevel={w.DropLevel} >= {WeaponsPolicy.MinElementalTraitDropLevel} for elemental override traits");
+                Check(WeaponsPolicy.ResolveDefaultDamageVisualType(w) == WeaponsPolicy.DamageVisualTypeCrushLight,
+                    $"Nunchaku {w.Key} uses CrushLight damage visual type");
+            }
+            else
+            {
+                Check(WeaponsPolicy.ResolveDefaultDamageVisualType(w) == 0,
+                    $"Non-nunchaku {w.Key} preserves template damage visual type");
+            }
+        }
+        var lowDropCounterexample = WeaponsPolicy.Weapons.Single(w => w.Key == "nunchaku_ironwhip") with { DropLevel = 1 };
+        Check(!WeaponsPolicy.IsEligibleForElementalTraits(lowDropCounterexample),
+            "DropLevel=1 counterexample is rejected by elemental trait DropLevel gate");
+        Check(!WeaponsPolicy.IsEligibleForElementalTraits(null), "null spec is rejected by elemental trait check");
+
+        Check(WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(new[] { 0, 1, 2, 4, 3, 5, 17, 14 }),
+            "Riposte config containing DoubleDagger(17) without Nunchaku(32) adds Nunchaku");
+        Check(!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(new[] { 0, 1, 17, 32 }),
+            "Riposte config already containing Nunchaku(32) is idempotently skipped");
+        Check(!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(new[] { 0, 1, 2 }),
+            "Riposte config without DoubleDagger(17) is skipped");
+        Check(!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(Array.Empty<int>()), "empty finisher list skipped");
+        Check(!WeaponsPolicy.ShouldAddNunchakuRiposteFinisher(null), "null finisher list skipped");
+        Check(WeaponsPolicy.OfficialWorldLutGuid > 0, "OfficialWorldLutGuid positive");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentLocalCenterY(0.48f) - 0.24f) < 1e-5f,
+            "ComputeNunchakuEnchantmentLocalCenterY halves baton length");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentLocalCenterY(0.05f) - 0.24f) < 1e-5f &&
+              MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentLocalCenterY(float.NaN) - 0.24f) < 1e-5f,
+            "ComputeNunchakuEnchantmentLocalCenterY clamps tiny/NaN baton lengths");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentScaleY(0.48f, 0.20f) - 0.68f) < 1e-5f,
+            "ComputeNunchakuEnchantmentScaleY adds positive vertical offset");
+        Check(MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentScaleY(0.48f, -0.45f) - 0.10f) < 1e-5f &&
+              MathF.Abs(WeaponsPolicy.ComputeNunchakuEnchantmentScaleY(float.NaN, float.NaN) - 0.48f) < 1e-5f,
+            "ComputeNunchakuEnchantmentScaleY enforces floor and NaN fallback");
+
+        // 13. T-123 soft-chain mesh splitter, vertex colors32 propagation, Verlet chain solver, and lifecycle/circuit breaker
         RunSoftChainTests();
 
         // 13. BuildGuard negative tests (using temp fake Steam tree)
@@ -302,9 +348,10 @@ internal static class Program
         var norms = new List<ChainVec3>();
         var tangs = new List<ChainVec4>();
         var uvs = new List<ChainVec2>();
+        var colors = new List<ChainColor32>();
         var tris = new List<int>();
 
-        void AddConnectedBox(float minY, float maxY)
+        void AddConnectedBox(float minY, float maxY, byte rTag = 255)
         {
             int b = verts.Count;
             verts.Add(new ChainVec3(-0.02f, minY, -0.02f));
@@ -316,27 +363,42 @@ internal static class Program
                 norms.Add(ChainVec3.Forward);
                 tangs.Add(new ChainVec4(1f, 0f, 0f, 1f));
                 uvs.Add(new ChainVec2(0.1f * k, 0.2f));
+                colors.Add(new ChainColor32(rTag, (byte)(50 + k), 200, 255));
             }
             tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
             tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
         }
 
         // Gripped handle + small clevis pieces inside [-0.26, -0.215] (span < 0.05 -> grouped with grip)
-        AddConnectedBox(-0.72f, -0.24f);
-        AddConnectedBox(-0.25f, -0.22f);
+        AddConnectedBox(-0.72f, -0.24f, 11);
+        AddConnectedBox(-0.25f, -0.22f, 12);
         // 9 chain links inside [-0.26, +0.26] with span 0.071 > 0.05
         float[] linkCenters = { -0.218f, -0.169f, -0.113f, -0.058f, -0.006f, 0.044f, 0.100f, 0.155f, 0.210f };
-        foreach (float c in linkCenters)
-            AddConnectedBox(c - 0.0355f, c + 0.0355f);
+        for (int li = 0; li < linkCenters.Length; ++li)
+            AddConnectedBox(linkCenters[li] - 0.0355f, linkCenters[li] + 0.0355f, (byte)(20 + li));
         // Far handle + small clevis pieces inside [+0.215, +0.257]
-        AddConnectedBox(0.22f, 0.25f);
-        AddConnectedBox(0.24f, 0.72f);
+        AddConnectedBox(0.22f, 0.25f, 99);
+        AddConnectedBox(0.24f, 0.72f, 99);
 
-        var split = NunchakuMeshSplitter.Split(verts.ToArray(), norms.ToArray(), tangs.ToArray(), uvs.ToArray(), tris.ToArray());
+        var split = NunchakuMeshSplitter.Split(verts.ToArray(), norms.ToArray(), tangs.ToArray(), uvs.ToArray(), tris.ToArray(), colors.ToArray());
         Check(split.Success, "synthetic nunchaku mesh splits cleanly");
         Check(split.LinkParts.Length == 9, "splitter extracts 9 chain link components");
         Check(split.TotalOutputTriangles == split.TotalInputTriangles && split.TotalOutputTriangles == 26,
             "splitter preserves all 26 input triangles");
+        Check(split.GripPart.Colors.Length == split.GripPart.Vertices.Length && split.GripPart.Colors.All(c => (c.R == 11 || c.R == 12) && c.B == 200),
+            "splitter preserves explicit vertex colors on grip handle");
+        Check(split.FarHandlePart.Colors.Length == split.FarHandlePart.Vertices.Length && split.FarHandlePart.Colors.All(c => c.R == 99 && c.A == 255),
+            "splitter preserves explicit vertex colors on far handle");
+        for (int li = 0; li < split.LinkParts.Length; ++li)
+            Check(split.LinkParts[li].Colors.Length == split.LinkParts[li].Vertices.Length && split.LinkParts[li].Colors.All(c => c.R == (byte)(20 + li)),
+                $"link {li} preserves explicit vertex colors");
+
+        var splitDefaultColor = NunchakuMeshSplitter.Split(verts.ToArray(), norms.ToArray(), tangs.ToArray(), uvs.ToArray(), tris.ToArray());
+        Check(splitDefaultColor.Success &&
+              splitDefaultColor.GripPart.Colors.All(c => c.R == 255 && c.G == 255 && c.B == 255 && c.A == 255) &&
+              splitDefaultColor.FarHandlePart.Colors.All(c => c.R == 255 && c.G == 255 && c.B == 255 && c.A == 255) &&
+              splitDefaultColor.LinkParts.All(lp => lp.Colors.All(c => c.R == 255 && c.A == 255)),
+            "splitter fills white ChainColor32.White when source colors32 is absent");
         Check(Math.Abs(split.GripPart.PivotOffsetY) < 1e-6f, "grip pivot offset is 0");
         Check(Math.Abs(split.FarHandlePart.PivotOffsetY - NunchakuChainPolicy.FarHandleAnchorY) < 1e-6f,
             "far handle pivot offset matches FarHandleAnchorY");
