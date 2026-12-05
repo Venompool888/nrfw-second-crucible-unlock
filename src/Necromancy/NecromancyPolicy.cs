@@ -237,12 +237,8 @@ namespace Necromancy
         // Released Heal rune (治疗), used as a known-good reference when logging the runtime rune table.
         internal const long ReleasedHealRune = 4384702748080131279;
 
-        // One-shot loose award (all HeroItemData; none in StrippedAssetGuidsSet). The tome is awarded separately,
-        // already carrying RunedTome in its slots.
-        internal static readonly long[] Items = { RaiseMinionRune, ReviveRune, HealMinionsRune };
-        internal static readonly string[] ItemKeys = { "raiseMinion", "revive", "healMinions" };
         internal static readonly long[] RunedTome = { RaiseMinionRune, ReviveRune, HealMinionsRune };
-        internal static readonly string[] RuneKeys = ItemKeys;
+        internal static readonly string[] RuneKeys = { "raiseMinion", "revive", "healMinions" };
 
         // Character that receives the one-shot items (save name, compared case-insensitively). Empty = any.
         internal const string DefaultTargetCharacter = "";   // empty = grant nothing until a character is configured
@@ -320,7 +316,12 @@ namespace Necromancy
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
             // T-030: the fourth trial's final reward chest gets the Codex once its loot is generated.
             ("Il2CppQuantum.LinkedContainerData", "Interact", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" }, "Il2CppQuantum.ActionData"),
+            // T-064: multiple boss-summon runes on the Codex clone raiseMinionView with the shipped raiseMinion GUID.
+            ("Il2CppMoon.Forsaken.EntityView", "RegisterActionView", new[] { "Il2CppMoon.Forsaken.ActionView" }, "Void"),
+            ("Il2CppMoon.Forsaken.HeroItemView", "RegisterActionView", new[] { "Il2CppMoon.Forsaken.ActionView" }, "Void"),
         };
+
+        internal static bool IsDuplicateRaiseMinionAction(long actionGuid) => actionGuid == RaiseMinionAction;
 
         // Names of required systems absent from the created tree, in RequiredSystems order.
         internal static string[] Missing(System.Collections.Generic.ICollection<string> present)
@@ -455,15 +456,16 @@ namespace Necromancy
 
         // An action in progress doubles the wait instead of vetoing it: a wind-up should not be cut short, but a Boss
         // that keeps an idle action on the layer must not be stuck forever either.
-        internal static bool BossIdleShouldFollow(bool following, double ownerDist, double followStart, double stillSeconds,
+        internal static bool BossIdleShouldFollow(bool following, double ownerDist, double restDistance, double stillSeconds,
             double limitSeconds, bool actionBusy, long now, long? lastHit) =>
-            limitSeconds > 0 && !following && ownerDist > followStart &&
+            limitSeconds > 0 && !following && ownerDist > restDistance + 1.0 &&
             stillSeconds >= (actionBusy ? limitSeconds * 2 : limitSeconds) &&
             (lastHit == null || now - lastHit.Value > (long)(BossIdleHitGraceSeconds * 65536));
 
-        // "arrived" / "hit" / "timeout" ends the override; null keeps it.
-        internal static string BossIdleFollowEnd(double ownerDist, double followStop, double elapsedSeconds, bool hitSinceStart) =>
-            hitSinceStart ? "hit" : ownerDist <= followStop + 1.0 ? "arrived" : elapsedSeconds >= BossIdleFollowMaxSeconds ? "timeout" : null;
+        internal static string BossIdleFollowEnd(double ownerDist, double restDistance, bool hasFollowed, bool following,
+            double elapsedSeconds, bool hitSinceStart) =>
+            hitSinceStart ? "hit" : ownerDist <= restDistance ? "arrived" : hasFollowed && !following ? "stopped" :
+            elapsedSeconds >= BossIdleFollowMaxSeconds ? "timeout" : null;
 
         // Hold range: horizontal distance within the teleport distance and |dy| within maxDy (maxDy <= 0 = no limit).
         internal static bool InHoldRange(double horiz, double dy, double maxDist, double maxDy) =>

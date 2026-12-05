@@ -24,8 +24,11 @@ namespace Necromancy
         Grants,               // local character name against the local grant record
         ChestCodex,           // local hero opening the chest, local grant record
         ShopRows,             // not a fork risk: unsold stock is saved with the world, and an online world lives on the game's servers
-        LocalHeroGate,        // gesture reactions / entrance pose limited to the local hero
+        LocalHeroGate,        // entrance pose limited to the local hero
         AssetPointerIdentity, // dynamic assets compared by object identity (replaced by a snapshot on a late joiner)
+        GroundRiseSim,        // restoring immunity and AI needs the local rise record
+        GestureReaction,      // LastReaction cooldown and ReactionCycle
+        SummonNpcReplacement, // minion_npc depends on the local resource manager loading the requested asset
     }
 
     internal static class CoopSyncPolicy
@@ -61,15 +64,16 @@ namespace Necromancy
         // Before the first verified frame of a session has been seen.
         internal static bool SafeWhileUndecided(CoopSyncMode mode) => mode != CoopSyncMode.Off;
 
-        // No feature in the list survives safe mode; each one is either switched off or replaced by a stateless form.
-        internal static bool Allows(CoopFeature feature, bool safe) => !safe;
+        // Ground rise keys off the actual world, including when coop_sync is forced on or off.
+        internal static bool Allows(CoopFeature feature, bool safe, bool? offline = null) =>
+            feature == CoopFeature.GroundRiseSim ? offline == true : !safe;
+
+        internal static string RiseSettings(bool enabled, bool pauseAi, float duration) =>
+            FormattableString.Invariant($"{enabled}|{pauseAi}|{duration:R}");
 
         // Stateless stuck-teleport hold: always next to the owner; inside the pull-back range only while the minion
         // is not following (it has a target). A following minion that is stuck gets the shipped 3 s teleport.
         internal static bool HoldsStuck(bool following, bool withinRange, bool near) => near || (withinRange && !following);
-
-        // cycle needs a per-(minion, rule) counter kept outside the frame; random is a hash of (minion, sim time).
-        internal static ReactionPick StatelessPick(ReactionPick pick) => pick == ReactionPick.Cycle ? ReactionPick.Random : pick;
 
         internal static bool FingerprintDue(int frameNumber, int interval) => interval > 0 && frameNumber > 0 && frameNumber % interval == 0;
 

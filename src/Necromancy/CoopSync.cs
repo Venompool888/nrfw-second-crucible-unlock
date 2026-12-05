@@ -111,7 +111,10 @@ namespace Necromancy
         // True when the feature must not run in this session; the first skip of each feature is logged.
         private static bool CoopSkips(Frame f, CoopFeature feature, string what)
         {
-            if (CoopSyncPolicy.Allows(feature, CoopSafe(f))) return false;
+            bool? offline = null;
+            if (feature == CoopFeature.GroundRiseSim)
+                try { offline = f.Game?.IsOffline; } catch (Exception) { }
+            if (CoopSyncPolicy.Allows(feature, CoopSafe(f), offline)) return false;
             int bit = 1 << (int)feature;
             while (true)
             {
@@ -133,7 +136,8 @@ namespace Necromancy
                 .Append(_stuckTeleportInCombat).Append('|').Append(_heightTeleportInRange).Append('|')
                 .Append(_stuckHoldNearRadius.ToString("R", inv)).Append('|').Append(_heightHoldMaxDy.ToString("R", inv)).Append('|')
                 .Append(_bossEnabled).Append('|').Append(_bossAnyWeapon).Append('|').Append(_bossShop).Append('|')
-                .Append(_bossEntranceEnabled).Append('|').Append(_bossNavDynamic).Append('|').Append(_roarEnabled).Append('|').Append(_minionNavDynamic);
+                .Append(_bossEntranceEnabled).Append('|').Append(_bossNavDynamic).Append('|').Append(_roarEnabled).Append('|').Append(_minionNavDynamic)
+                .Append('|').Append(CoopSyncPolicy.RiseSettings(_riseEnabled, _risePauseAi, _riseDurationSeconds));
 
             var runes = new StringBuilder();
             int runeCount = 0;
@@ -165,11 +169,6 @@ namespace Necromancy
                    " reactions=" + CoopSyncPolicy.Digest(reactions.ToString()).ToString("X16", inv) + "(" + reactionCount + ")";
         }
 
-        // Stateless profile name for reaction rules: the one TryApplyMinionProfile would pick, computed from the NPC
-        // asset instead of read from the plugin's per-minion table.
-        private static string CoopProfileName(NpcData npc) =>
-            NecromancyPolicy.SelectMinionProfile(npc?.Guid.Value, npc == null ? null : (int?)npc.EnemyType, TierProfiles, _npcProfiles).Name;
-
         // RaisedMinionSystem.Update prefix in safe mode. Every decision reads the frame only; the one-Update overrides
         // go through FollowStartRestore like the offline holds. Runs on predicted frames too: nothing is remembered.
         private static unsafe void CoopRaisedUpdate(Frame f, bool verified)
@@ -186,6 +185,8 @@ namespace Necromancy
                 foreach (var pair in f.GetComponentIterator<RaisedMinionComponent>())
                     if (pair.Entity.IsValid) minions.Add(pair.Entity);
                 if (minions.Count == 0) return;
+                // Preserve deterministic write/restore order. Nav's first candidate can also trip the
+                // session-wide failure gate, which changes whether subsequent candidates are written.
                 minions.Sort(static (a, b) => a.Raw.CompareTo(b.Raw));
                 foreach (var minion in minions)
                 {

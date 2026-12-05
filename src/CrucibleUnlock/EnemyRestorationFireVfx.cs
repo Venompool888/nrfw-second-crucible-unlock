@@ -42,7 +42,7 @@ namespace CrucibleUnlock
             var pool = PoolingSystem.Active;
             if (pool == null || pool.m_prefabs == null) return false;
             if (_context != null && (_context.Pointer != ctx.Pointer || _pool?.Pointer != pool.Pointer))
-                StopWithoutUnityReads();
+                Reset();
 
             if (_templateRoot != null && _templateRoot.Pointer != IntPtr.Zero) return true;
 
@@ -267,6 +267,12 @@ namespace CrucibleUnlock
                 actor.VfxRoot = null;
             }
             actor.Particles = null;
+        }
+
+        internal static void Reset()
+        {
+            foreach (var actor in Actors.Values) DestroyVisualClone(actor);
+            StopWithoutUnityReads();
         }
 
         internal static void StopWithoutUnityReads()

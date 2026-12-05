@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using Il2CppInterop.Runtime;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.TheLoop;
@@ -67,9 +68,12 @@ namespace Necromancy
         private static readonly ConcurrentDictionary<ulong, PendingVisualRise> PendingVisualRises = new();
         private static readonly Dictionary<ulong, ActiveVisualRise> ActiveVisualRises = new();
         private static readonly List<ActiveMeltPool> ActiveMeltPools = new();
+        private static NecromancyIntervalGate _riseScanGate;
+        private static long _riseUpdateFrame;
 
         private static GameObject _meltTemplate;
         private static volatile bool _riseVisualResetPending;
+        private static int _riseVisualsStopped;
         private static bool _risePropIdsReady;
         private static int _idRiseAlpha, _idRiseAlbedoTint, _idRiseEmissionColor, _idRiseEmissiveColor, _idRiseTintColor, _idRiseColor;
 
@@ -95,7 +99,7 @@ namespace Necromancy
                 description: "Seconds for a newly summoned minion to rise from underground (0.3..4.0).").Value;
             _riseDurationSeconds = MinionGroundRisePolicy.ClampDuration(rawDuration);
             _risePauseAi = category.CreateEntry("minion_rise_pause_ai", MinionGroundRisePolicy.DefaultPauseAi,
-                description: "Pause minion AI and grant damage immunity during the ground-emergence window (deterministic in co-op).").Value;
+                description: "Pause minion AI and grant damage immunity during the ground-emergence window (offline only).").Value;
             string rawVfx = category.CreateEntry("minion_rise_vfx", MinionGroundRisePolicy.DefaultVfxModeText,
                 description: "Ground melt pool VFX/sound on summon: ghost (spectral purple/blue), original (Crucible red/black), or off.").Value;
             _riseVfxMode = MinionGroundRisePolicy.ParseVfxMode(rawVfx);
@@ -107,22 +111,26 @@ namespace Necromancy
         {
             while (PendingSimRises.TryDequeue(out _)) { }
             ActiveSimRises.Clear();
+            _riseImmunityFailed = false;
+            _riseAiPauseFailed = false;
             PendingVisualRises.Clear();
             _riseVisualResetPending = true;
+        }
+
+        private static void StopGroundRiseVisuals()
+        {
+            if (Interlocked.Exchange(ref _riseVisualsStopped, 1) != 0) return;
+            PendingVisualRises.Clear();
+            if (Environment.CurrentManagedThreadId == _mainThreadId) ResetMinionGroundRiseVisuals();
+            else _riseVisualResetPending = true;
         }
 
         private static void ResetMinionGroundRiseVisuals()
         {
             _riseVisualResetPending = false;
-            foreach (var active in ActiveVisualRises.Values)
-            {
-                try { UndoRiseOffset(active); }
-                catch { }
-            }
-            ActiveVisualRises.Clear();
-            for (int i = ActiveMeltPools.Count - 1; i >= 0; --i)
-                DestroyMeltPool(ActiveMeltPools[i]);
-            ActiveMeltPools.Clear();
+            _riseSoundFailed = false;
+            _riseScanGate = default;
+            MinionGroundRisePolicy.ClearActiveVisuals(ActiveVisualRises, ActiveMeltPools, UndoRiseOffset, DestroyMeltPool);
             _meltTemplate = null;
             _riseTemplateLogged = false;
             _riseTemplateMissingLogged = false;
@@ -149,8 +157,10 @@ namespace Necromancy
             }
             if (!ActiveSimRises.ContainsKey(entity.Raw))
                 PendingSimRises.Enqueue((entity.Raw, actionGuid));
+            if (!_enabled || _visualsDisabled) return;
             var spawnPos = new Vector3(pos.X.RawValue / 65536f, pos.Y.RawValue / 65536f, pos.Z.RawValue / 65536f);
             PendingVisualRises.TryAdd(entity.Raw, new PendingVisualRise(actionGuid, spawnPos, Environment.TickCount64));
+            if (!_enabled || _visualsDisabled) PendingVisualRises.TryRemove(entity.Raw, out _); // Cutoff can race the enqueue.
         }
 
         private static bool IsMinionGroundRising(ulong entity)
@@ -165,7 +175,18 @@ namespace Necromancy
 
         private static unsafe void TickMinionGroundRiseSim(Frame f)
         {
-            if (!_enabled || !_riseEnabled || f == null) return;
+            if (!_riseEnabled || f == null || (PendingSimRises.IsEmpty && ActiveSimRises.Count == 0)) return;
+            if (CoopSkips(f, CoopFeature.GroundRiseSim, "ground rise is visual only outside offline games"))
+            {
+                while (PendingSimRises.TryDequeue(out _)) { }
+                return;
+            }
+            if (!_enabled)
+            {
+                while (PendingSimRises.TryDequeue(out _)) { }
+                RestoreActiveSimRises(f);
+                return;
+            }
             try
             {
                 long now = f.TimeSinceStart.RawValue;
@@ -261,10 +282,16 @@ namespace Necromancy
             catch (Exception e)
             {
                 Write("rise sim DISABLED " + e.GetType().Name + ": " + e.Message);
-                foreach (var active in ActiveSimRises.Values)
-                    try { RestoreSimRise(f, active); } catch { }
-                ActiveSimRises.Clear();
+                RestoreActiveSimRises(f);
             }
+        }
+
+        private static void RestoreActiveSimRises(Frame f)
+        {
+            foreach (var active in ActiveSimRises.Values)
+                try { RestoreSimRise(f, active); }
+                catch (Exception e) { Write("rise sim restore ERROR entity=" + active.Entity.Raw + " " + e.Message); }
+            ActiveSimRises.Clear();
         }
 
         private static unsafe void RestoreSimRise(Frame f, ActiveSimRise active)
@@ -285,8 +312,8 @@ namespace Necromancy
                     var host = active.AiHost;
                     var ai = host.IsValid && f.Has(host, _entranceAiIndex)
                         ? (AiControllerComponent*)f.GetPointer(host, _entranceAiIndex) : null;
-                    if (ai == null) ai = FindEntranceAi(f, entity, out _, out _);
                     if (ai != null) ai->IsDisabled = active.AiDisabled.Value;
+                    else Write("rise sim restore SKIP AI entity=" + entity.Raw + " original controller missing on host=" + host.Raw);
                 }
             }
         }
@@ -294,7 +321,7 @@ namespace Necromancy
         private static void NotifyBoundRiseView(EntityView view, ulong raw)
         {
             if (!_riseEnabled || view == null || raw == 0) return;
-            if (PendingVisualRises.ContainsKey(raw))
+            if (PendingVisualRises.ContainsKey(raw) && IsActiveMinionView(view, raw))
                 TryStartVisualRise(view, raw);
         }
 
@@ -302,15 +329,21 @@ namespace Necromancy
         {
             if (!_enabled || !_riseEnabled) return;
             if (_riseVisualResetPending) ResetMinionGroundRiseVisuals();
+            ++_riseUpdateFrame;
             if (!PendingVisualRises.IsEmpty)
             {
                 long nowMs = Environment.TickCount64;
+                bool expiring = false;
                 foreach (var pair in PendingVisualRises)
                 {
-                    if (nowMs - pair.Value.CreatedMs > 3000)
-                        PendingVisualRises.TryRemove(pair.Key, out _);
+                    if (TryGetTrackedMinionView(pair.Key, out var view))
+                        TryStartVisualRise(view, pair.Key);
+                    else if (nowMs - pair.Value.CreatedMs > 2500)
+                        expiring = true;
                 }
-                if (!PendingVisualRises.IsEmpty)
+                // Throttled fallback scan; forced once a request nears its 3 s timeout so a view that became
+                // active between throttled scans still starts its rise instead of silently expiring.
+                if (!PendingVisualRises.IsEmpty && (expiring || _riseScanGate.TryTake(_riseUpdateFrame, 5)))
                 {
                     var views = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<EntityView>());
                     if (views != null)
@@ -325,14 +358,17 @@ namespace Necromancy
                         }
                     }
                 }
+                foreach (var pair in PendingVisualRises)
+                    if (nowMs - pair.Value.CreatedMs > 3000)
+                        PendingVisualRises.TryRemove(pair);
             }
             PumpMeltPools();
         }
 
         private static void TryStartVisualRise(EntityView view, ulong raw)
         {
-            if (!PendingVisualRises.TryRemove(raw, out var pending)) return;
-            if (view == null || !view.gameObject.activeInHierarchy || ActiveVisualRises.ContainsKey(raw)) return;
+            // All callers supply a live view for raw; an inactive binding must not consume the pending rise.
+            if (!_enabled || _visualsDisabled || !PendingVisualRises.TryRemove(raw, out var pending) || ActiveVisualRises.ContainsKey(raw)) return;
             try
             {
                 double height = MeasureMinionHeight(view);
@@ -359,7 +395,7 @@ namespace Necromancy
                     Write(FormattableString.Invariant(
                         $"rise visual START entity={raw} go={view.gameObject.name} height={height:0.##}m depth={depth:0.##}m duration={_riseDurationSeconds:0.##}s vfx={(hasVfx ? MinionGroundRisePolicy.VfxModeText(_riseVfxMode) : "off")} sound={hasSound}"));
             }
-            catch (Exception e) { Error("rise-visual-start", e); }
+            catch (Exception e) { VisualError("rise-visual-start", e); }
         }
 
         private static double MeasureMinionHeight(EntityView view)
@@ -641,7 +677,7 @@ namespace Necromancy
                 DestroyMeltPool(pool);
                 if (clone != null && pool.Root == null)
                     try { UnityEngine.Object.Destroy(clone); } catch { }
-                Error("rise-melt-spawn", e);
+                VisualError("rise-melt-spawn", e);
                 return (false, false);
             }
         }

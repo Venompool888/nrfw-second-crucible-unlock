@@ -298,6 +298,16 @@ internal static class Program
         PoolingSystem.Active.Done = true;
         Check(Ensure(waiting, cat), "official asset load completes without spawning");
         Check(PoolingSystem.Active.Loads == 2, "one asynchronous source-root load per distinct pool root retained");
+        var loads = (System.Collections.IDictionary)typeof(EnemyRestorationViews)
+            .GetField("RootLoads", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Check(loads.Count > 2, "source root loads retained for multiple contexts before reset");
+        typeof(EnemyRestorationViews).GetMethod("KeepContext", BindingFlags.Static | BindingFlags.NonPublic)?.Invoke(null, new object[] { waiting.Pointer });
+        Check(loads.Count == 2, "T-108: reset drops only retired managed root load references");
+        var owned = (System.Collections.IDictionary)typeof(EnemyRestorationViews)
+            .GetField("Owned", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Check(owned.Count == 1 && owned.Contains(waiting.Pointer), "T-108: reset keeps the reused resolver's ownership record only");
+        Check(ready.m_loadedWrappers.Count == 2, "T-108: reset does not touch retired resolver's native caches");
+        Check(Ensure(waiting, cat), "T-108: reused resolver and caches still validate after reset");
         var wrong = Context(); cat = Catalog();
         wrong.Sources[501].ViewPrefabRef = new PooledPrefabRef { Guid = new SerializableGuid { m_data1 = 30 } };
         Throws(() => Ensure(wrong, cat), "template GUID root mismatch refused");
@@ -399,6 +409,25 @@ internal static class Program
         PoolingSystem.Active.m_prefabs[1].RootInstance.Component = new GenericNpcEntityView();
         Check(Ensure(ctx, catalog), "generic profile also accepts empty ViewConfigs array");
     }
+    private static void SharedListShiftChecks()
+    {
+        var catalog = Catalog();
+        var ctx = Context();
+        var bossAsset = new EntityViewData { Guid = new AssetGuid { Value = 100 }, Path = "boss/rune" };
+        ctx.m_allAssets.Add(bossAsset);
+        Check(Ensure(ctx, catalog), "enemy views register after another plugin's asset");
+        ctx.m_allAssets.RemoveAt(0); // Retiring the earlier asset shifts both cached indices.
+        Check(Ensure(ctx, catalog), "enemy view ownership survives an earlier asset's removal");
+        ctx.m_allAssets.IndexReads = 0;
+        Check(Ensure(ctx, catalog) && ctx.m_allAssets.IndexReads == 2, "repaired indices use only the fast path next time");
+
+        var data = ctx.CanonicalViews[0];
+        var foreign = new EntityViewData { Guid = data.Guid, Path = data.Path };
+        ctx.m_allAssets[0] = foreign;
+        Throws(() => Ensure(ctx, catalog), "same GUID/path in the list does not replace the missing owned pointer");
+        Check(ctx.m_allAssets[0].Pointer == foreign.Pointer && ctx.m_assetByGuid[data.Guid].Pointer == data.Pointer,
+            "missing owned list entry leaves resolver caches unchanged");
+    }
     private static void Main()
     {
         var catalog = Catalog();
@@ -412,6 +441,7 @@ internal static class Program
         CostumeChecks();
         CanonicalChecks();
         FallbackChecks();
+        SharedListShiftChecks();
 
         ctx = Context();
         Check(Ensure(ctx, catalog), "register ready");
@@ -520,7 +550,8 @@ public sealed class FakeList<T> : FakeNative
     private readonly List<T> items = new List<T>();
     public int ThrowAfterAdd;
     public int Count => items.Count;
-    public T this[int index] { get => items[index]; set => items[index] = value; }
+    public int IndexReads;
+    public T this[int index] { get { ++IndexReads; return items[index]; } set => items[index] = value; }
     public void RemoveAt(int index) => items.RemoveAt(index);
     public void Add(T value)
     {

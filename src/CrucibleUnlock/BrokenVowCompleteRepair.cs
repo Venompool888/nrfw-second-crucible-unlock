@@ -65,8 +65,9 @@ namespace CrucibleUnlock
         private static bool ApplyEntityBossFlag(Frame frame)
         {
             var data = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.EntityDataGuid })?.TryCast<NpcEntityData>();
-            if (data == null || !AppliedPointers.Add(data.Pointer)) return false;
+            if (data == null || AppliedPointers.Contains(data.Pointer)) return false;
             data.IsBoss = true;
+            AppliedPointers.Add(data.Pointer);
             return true;
         }
 
@@ -74,37 +75,46 @@ namespace CrucibleUnlock
         {
             var rm = frame.Context.ResourceManager;
             var exec = rm.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.DirectorStrategyGuid })?.TryCast<BossBattleDirectorStrategyData>();
-            if (exec == null || !AppliedPointers.Add(exec.Pointer)) return false;
+            if (exec == null || AppliedPointers.Contains(exec.Pointer)) return false;
 
             var warrick = rm.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.WarrickDirectorStrategyGuid })?.TryCast<BossBattleDirectorStrategyData>();
             var pts = warrick?.EmbeddedShape?.PolygonPoints;
-            if (exec.EmbeddedShape != null && pts != null && pts.Length > 0)
+            var shape = exec.EmbeddedShape;
+            var originalPoints = shape?.PolygonPoints;
+            Il2CppStructArray<FPVector2> copy = null;
+            if (shape != null && pts != null && pts.Length > 0)
             {
-                var copy = new Il2CppStructArray<FPVector2>(pts.Length);
+                copy = new Il2CppStructArray<FPVector2>(pts.Length);
                 for (int i = 0; i < pts.Length; i++) copy[i] = pts[i];
-                exec.EmbeddedShape.PolygonPoints = copy;
             }
 
             var bossRush = rm.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.BossRushExecutionerDirectorStrategyGuid })?.TryCast<BossBattleDirectorStrategyData>();
             var links = bossRush?.OnKilledWorldEventFlagDataLinks;
-            if ((exec.OnKilledWorldEventFlagDataLinks == null || exec.OnKilledWorldEventFlagDataLinks.Count == 0) &&
-                links != null && links.Count > 0)
+            var originalLinks = exec.OnKilledWorldEventFlagDataLinks;
+            Il2CppSystem.Collections.Generic.List<QuantumConditionIsWorldEventSet> target = null;
+            if ((originalLinks == null || originalLinks.Count == 0) && links != null && links.Count > 0)
             {
-                var target = exec.OnKilledWorldEventFlagDataLinks ?? new Il2CppSystem.Collections.Generic.List<QuantumConditionIsWorldEventSet>();
+                target = new Il2CppSystem.Collections.Generic.List<QuantumConditionIsWorldEventSet>();
                 for (int i = 0; i < links.Count; i++) target.Add(links[i]);
-                exec.OnKilledWorldEventFlagDataLinks = target;
             }
+            if (copy == null && target == null) return false;
+            var edits = new List<(Action Apply, Action Undo)>();
+            if (copy != null) edits.Add((() => shape.PolygonPoints = copy, () => shape.PolygonPoints = originalPoints));
+            if (target != null) edits.Add((() => exec.OnKilledWorldEventFlagDataLinks = target,
+                () => exec.OnKilledWorldEventFlagDataLinks = originalLinks));
+            BrokenVowCompletePolicy.Commit(edits);
+            AppliedPointers.Add(exec.Pointer);
             return true;
         }
 
         private static bool ApplyExecutionerAi(Frame frame, IAssetSerializer serializer)
         {
             var ai = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.ControllerGuid })?.TryCast<GenericBossAiControllerData>();
-            if (ai == null || !AppliedPointers.Add(ai.Pointer)) return false;
+            if (ai == null || AppliedPointers.Contains(ai.Pointer)) return false;
 
             var groups = ai.ActionList?.ActionGroups;
             if (groups == null || groups.Length < 4) return false;
-
+            var edits = new List<(Action Apply, Action Undo)>();
             var scratch = CloneController(serializer, ai);
             var scratchPool = CollectScratchActions(scratch);
             var usedScratch = new HashSet<IntPtr>();
@@ -126,11 +136,16 @@ namespace CrucibleUnlock
             }
 
             // 1. Enable RangedRetaliationConfig.
-            if (ai.RangedRetaliationConfig != null)
+            var config = ai.RangedRetaliationConfig;
+            if (config != null)
             {
-                ai.RangedRetaliationConfig.Enabled = true;
-                ai.RangedRetaliationConfig.MinRangedHits = BrokenVowCompletePolicy.RangedRetaliationMinHits;
-                ai.RangedRetaliationConfig.MaxDistance = FP.FromRaw(BrokenVowCompletePolicy.RangedRetaliationMaxDistRaw);
+                bool enabled = config.Enabled;
+                int minHits = config.MinRangedHits;
+                var distance = config.MaxDistance;
+                var newDistance = FP.FromRaw(BrokenVowCompletePolicy.RangedRetaliationMaxDistRaw);
+                edits.Add((() => config.Enabled = true, () => config.Enabled = enabled));
+                edits.Add((() => config.MinRangedHits = BrokenVowCompletePolicy.RangedRetaliationMinHits, () => config.MinRangedHits = minHits));
+                edits.Add((() => config.MaxDistance = newDistance, () => config.MaxDistance = distance));
             }
 
             // 2. Group 0 (Teleport Attacks): tag If player far for RangedRetaliation & fix healing punish weight.
@@ -142,14 +157,19 @@ namespace CrucibleUnlock
                     var act = g0[i];
                     if (act == null) continue;
                     string name = act.DebugParams?.Name;
-                    if (name == "If player far" && act.SelectionParams?.Cooldown != null)
+                    var selection = act.SelectionParams;
+                    var cooldown = selection?.Cooldown;
+                    if (name == "If player far" && cooldown != null)
                     {
-                        act.SelectionParams.Cooldown.Flags |= (CooldownFlags)BrokenVowCompletePolicy.CooldownFlagRangedRetaliation;
+                        var flags = cooldown.Flags;
+                        edits.Add((() => cooldown.Flags = flags | (CooldownFlags)BrokenVowCompletePolicy.CooldownFlagRangedRetaliation,
+                            () => cooldown.Flags = flags));
                     }
-                    else if (HasCondition(act.SelectionParams?.Conditions, BrokenVowCompletePolicy.CondTargetPlayerIsHealing) &&
-                             act.SelectionParams != null)
+                    else if (HasCondition(selection?.Conditions, BrokenVowCompletePolicy.CondTargetPlayerIsHealing))
                     {
-                        act.SelectionParams.BaseWeight = FP.FromRaw(BrokenVowCompletePolicy.HealingPunishWeightRaw);
+                        var weight = selection.BaseWeight;
+                        var newWeight = FP.FromRaw(BrokenVowCompletePolicy.HealingPunishWeightRaw);
+                        edits.Add((() => selection.BaseWeight = newWeight, () => selection.BaseWeight = weight));
                     }
                 }
             }
@@ -166,13 +186,17 @@ namespace CrucibleUnlock
                     if (combos == null || combos.Length < 2) continue;
                     var fastBash = combos[1];
                     if (fastBash != null && fastBash.Action.Id.Value == BrokenVowCompletePolicy.RetimedShieldAttackBFastGuid)
-                        fastBash.Conditions = RemoveCondition(fastBash.Conditions, BrokenVowCompletePolicy.CondHealthFrac);
+                    {
+                        var conditions = fastBash.Conditions;
+                        var filtered = RemoveCondition(conditions, BrokenVowCompletePolicy.CondHealthFrac);
+                        edits.Add((() => fastBash.Conditions = filtered, () => fastBash.Conditions = conditions));
+                    }
                 }
 
                 var longRun = BuildLongRunAttack(NextTemplate(0));
                 var delayedAoe = BuildDelayedAoeAttack(NextTemplate(1));
                 var spinForward = BuildSpinForwardAttack(NextTemplate(0));
-                SetGroupActions(groups, 1, AppendActions(g1, longRun, delayedAoe, spinForward));
+                StageGroupActions(edits, groups, 1, g1, AppendActions(g1, longRun, delayedAoe, spinForward));
             }
 
             // 4. Group 2 (Without Shield Combat): fix Phase 2 collapse + enforce ShieldAlive on Shield Attach + add gap closers.
@@ -183,14 +207,20 @@ namespace CrucibleUnlock
                 {
                     var act = g2[i];
                     if (act == null) continue;
-                    if (act.Data.Id.Value == BrokenVowCompletePolicy.RetimedSwordComboAttackGuid && act.SelectionParams != null)
+                    var selection = act.SelectionParams;
+                    if (selection == null) continue;
+                    var conditions = selection.Conditions;
+                    if (act.Data.Id.Value == BrokenVowCompletePolicy.RetimedSwordComboAttackGuid)
                     {
-                        act.SelectionParams.Conditions = RemoveCondition(act.SelectionParams.Conditions, BrokenVowCompletePolicy.CondHealthFrac);
+                        var filtered = RemoveCondition(conditions, BrokenVowCompletePolicy.CondHealthFrac);
+                        edits.Add((() => selection.Conditions = filtered, () => selection.Conditions = conditions));
                     }
-                    else if (act.Data.Id.Value == BrokenVowCompletePolicy.ShieldAttachGuid && act.SelectionParams != null)
+                    else if (act.Data.Id.Value == BrokenVowCompletePolicy.ShieldAttachGuid && conditions != null)
                     {
-                        UpdateShieldStateCondition(act.SelectionParams.Conditions,
-                            BrokenVowCompletePolicy.PackShieldState(BrokenVowCompletePolicy.ShieldStateDetachedAlive));
+                        var copy = new Il2CppStructArray<ConditionData>(conditions.Length);
+                        for (int j = 0; j < conditions.Length; j++) copy[j] = conditions[j];
+                        UpdateShieldStateCondition(copy, BrokenVowCompletePolicy.PackShieldState(BrokenVowCompletePolicy.ShieldStateDetachedAlive));
+                        edits.Add((() => selection.Conditions = copy, () => selection.Conditions = conditions));
                     }
                 }
 
@@ -199,7 +229,7 @@ namespace CrucibleUnlock
                 var wsLongRun = BuildLongRunAttack(NextTemplate(0));
                 var wsSpinForward = BuildSpinForwardAttack(NextTemplate(0));
                 var wsDelayedAoe = BuildDelayedAoeAttack(NextTemplate(1));
-                SetGroupActions(groups, 2, AppendActions(g2, phase2TwoHand, wsTeleportClose, wsLongRun, wsSpinForward, wsDelayedAoe));
+                StageGroupActions(edits, groups, 2, g2, AppendActions(g2, phase2TwoHand, wsTeleportClose, wsLongRun, wsSpinForward, wsDelayedAoe));
             }
 
             // 5. Group 3 (Dodge Teleport - active with or without shield): add one-time Phase 2 Transition Roar.
@@ -207,16 +237,18 @@ namespace CrucibleUnlock
             if (g3 != null)
             {
                 var phase2Roar = BuildPhase2TransitionRoar(NextTemplate(0));
-                SetGroupActions(groups, 3, AppendActions(g3, phase2Roar));
+                StageGroupActions(edits, groups, 3, g3, AppendActions(g3, phase2Roar));
             }
 
+            BrokenVowCompletePolicy.Commit(edits);
+            AppliedPointers.Add(ai.Pointer);
             return true;
         }
 
         private static bool ApplyShieldAi(Frame frame, IAssetSerializer serializer)
         {
             var shieldAi = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.ShieldControllerGuid })?.TryCast<GenericBossAiControllerData>();
-            if (shieldAi == null || !AppliedPointers.Add(shieldAi.Pointer)) return false;
+            if (shieldAi == null || AppliedPointers.Contains(shieldAi.Pointer)) return false;
 
             var groups = shieldAi.ActionList?.ActionGroups;
             if (groups == null || groups.Length < 1 || groups[0].Actions == null) return false;
@@ -229,6 +261,7 @@ namespace CrucibleUnlock
             var leftSwipe = BuildShieldSwipe(scratchActions[0], "Shield Left Swipe", BrokenVowCompletePolicy.ShieldLeftAttackGuid);
             var rightSwipe = BuildShieldSwipe(scratchActions[1], "Shield Right Swipe", BrokenVowCompletePolicy.ShieldRightAttackGuid);
             SetGroupActions(groups, 0, AppendActions(groups[0].Actions, leftSwipe, rightSwipe));
+            AppliedPointers.Add(shieldAi.Pointer);
             return true;
         }
 
@@ -491,6 +524,13 @@ namespace CrucibleUnlock
                 IL2CPP.il2cpp_gc_wbarrier_set_field(merged.Pointer, target, additions[j].Pointer);
             }
             return merged;
+        }
+
+        private static void StageGroupActions(List<(Action Apply, Action Undo)> edits,
+            Il2CppReferenceArray<ActionSelectionGroup> groups, int index,
+            Il2CppReferenceArray<ActionSelection> original, Il2CppReferenceArray<ActionSelection> replacement)
+        {
+            edits.Add((() => SetGroupActions(groups, index, replacement), () => SetGroupActions(groups, index, original)));
         }
 
         private static void SetGroupActions(Il2CppReferenceArray<ActionSelectionGroup> groups,

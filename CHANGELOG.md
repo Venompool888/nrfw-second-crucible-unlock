@@ -1,5 +1,31 @@
 # Version history
 
+## Crucible Unlock 0.12.1 — 2026-12-05
+
+- **T-063** ([PR #171](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/171)): Deduplicate cloned `ActionView` instances by `AssetGuid` in `EnemyRestorationKeeperWeaponViews.TryEquip` (preferring `thrust`, removing duplicates like `scissorAttack`) before native pool instantiation without touching shared prefabs.
+- **T-108** ([PR #196](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/196)): Harden Third Trial spawning (`IntegrationGroup` non-arena passthrough), view failure world-reset recovery (`3`-error cap), old snapshot/`RootLoads` cleanup, fire-VFX active clone cleanup, 3-attempt weapon audio repair tracking, and transactional `BrokenVowCompleteRepair` rollback (plus removing legacy SHA-256 checks in `check_t038_bindings.py`).
+- **T-115** ([PR #213](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/213)): Improve co-op mid-join determinism (`2000 -> 16` echo cap restoration on frame start, separated Broken Vow HUD/sim error counters, offering trigger retry on world init, and clearing stale fourth-trial handles).
+- **T-112** ([PR #206](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/206)): Bind strengthened bowgun `LB`/keyboard block routes to verified offline frame/hero/weapon/offhand state (`+0..+30` frame query window), self-heal skipped `PlayerEquipmentHUD` suppression state, isolate observer error counters, and log `[bowgun-lb] ONLINE_SKIP_INPUT` once per session online.
+- **T-118** ([PR #217](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/217)): Re-lookup `EnemyRestorationViews` native asset pointers when `NRFWNecromancy` retires entries from shared `m_allAssets` across world switches.
+- **T-120** ([PR #223](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/223)): Cache canonical `EnemyRestorationActionViews`/`EnemyRestorationWeaponViews` checks per resolver and resource snapshot generation while preserving live native ownership checks.
+
+## NRFW Necromancy 0.27.2 — 2026-12-05
+
+- **T-064** ([PR #169](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/169)): Skip duplicate `raiseMinion` `RegisterActionView` calls in `EntityView` and `HeroItemView` when multiple Boss summon runes are slotted in the Codex.
+- **T-106** ([PR #204](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/204)): Harden co-op determinism and runtime isolation (`Frame.Game.IsOffline` gates for ground-rise sim & safe-mode reactions, separated `VisualError` budget with main-thread cleanup, AI restoration on recorded controller entities, safe `GibSystem` cleanup deactivation, world-switch state reset, Codex-slot-only `grant_character`, and updated docs).
+- **T-118** ([PR #217](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/217)): Round-2 runtime hardening (cache only successful `minion_npc` swaps + online safe-mode skip, reset per-world feature/sort latches on world switch, preserve safe `m_allAssets` retirement, and clear `BossTargetSuppressed` on disable).
+- **T-120** ([PR #223](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/223)): Hot-path optimization (`EntityViewTracker.TryGetByEntityRef` with throttled 5-frame / 2.5s forced fallback scans, 500ms batched file logging, pre-budgeted roster formatting, preserving deterministic `Raw`-sorted safe-mode iteration).
+- **T-022** ([PR #215](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/215)): Derive Boss minion `IDLE-FOLLOW` trigger/end bounds from `RestDistance` (`FormationRadius`/spacing ring + `FollowStopDistance`) `+ 1m` with `IsFollowing` tracking, and add `pathStatus`/`pathPoints` to `FOLLOW-TELEPORT` logs.
+
+## Bowgun Audio Sync 0.3.5 — 2026-12-05
+
+- **T-112** ([PR #206](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/206)): Align keyboard block input routing (`BlockInputRouting`) with offline frame gating and one-time `[bowgun-lb] ONLINE_SKIP_INPUT` logging.
+- **T-120** ([PR #223](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/223)): Reuse per-frame local hero lookup, format `STARTUP_STATE` only on state changes, and cap per-shot `ARMED`/`FIRED` diagnostics at 256 shots.
+
+## NRFW Spectre 0.1.1 — 2026-12-05
+
+- **T-137** ([PR #253](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/253)): Port `T-134` spectre cast polish to the public line: switch active `spectreAction` to `specialBuff` animation with `1.05s` `ActivationDelay`, play `Combat` bank Wwise audio cues (`3929189440u`, `4212704829u`, `1918038552u`) with cleanup cancellation, and drive a `0.38s` smooth ease-out fade-in with online-safe `m_fadeSpeed` restoration.
+
 ## Crucible Unlock 0.12.0 — 2026-12-05
 
 - T-089: Adds the Keepers council three-Boss fight (`BossBattleType = 110`, 2 sword-shield + 1 greatsword) as Floor 1 of the Fourth Crucible in **offline worlds** (`Keepers council boss room -> Broken Vow -> native reward`, PR #149), while keeping online worlds on the classic single-floor `Broken Vow -> reward` route (`route=classic`). Introduces the general `BossRoomEncounterPolicy` / `BossRoomEncounterRuntime` replacement layer on `infiniteDungeonBossC` (`BossEnemySpawnerOverride.OnUpdateEntityInstance` + `NpcSpawnerData` fallback with two-stage sloped-floor ground snap, `AfterAllAssociatedEnemiesDied` `KEEP_BATTLE_ALIVE`, and same-room reuse into Floor 2 Broken Vow).
