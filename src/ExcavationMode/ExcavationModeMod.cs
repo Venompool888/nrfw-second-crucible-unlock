@@ -14,7 +14,7 @@ using Nrfw.Ui;
 using UnityEngine;
 using UnityEngine.UI;
 
-[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.2", "NRFW research")]
+[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.3", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 [assembly: MelonPriority(-1000)]
@@ -28,7 +28,7 @@ public sealed partial class ExcavationModeMod : MelonMod
     {
         "NRFW Allies", "NRFW Arsenal", "NRFW Boss Rematch", "NRFW Bounties & Willem", "NRFW Classes", "NRFW Exotics",
         "NRFW Farming", "NRFW PvP Arena", "NRFW Sandbox & Cinema Tools", "NRFW Stealth", "NRFW Survival Mode",
-        "NRFW Third Person Camera", "NRFW Town Economy", "NRFW Weapons", "NRFW World Events Director", "NRFW World Extras"
+        "NRFW Town Economy", "NRFW Weapons", "NRFW World Events Director", "NRFW World Extras"
     };
 
     private static string _expectedStore;

@@ -34,6 +34,8 @@ namespace Arsenal
             ResetViewState();
         }
 
+        static partial void OnResetFeedback();
+
         internal static void ResetViewState()
         {
             foreach (var ptr in new List<IntPtr>(ActiveBoomerangViews.Keys))
@@ -46,6 +48,7 @@ namespace Arsenal
             ActiveFlyingCountByOwner.Clear();
             HiddenDeadlineByOwner.Clear();
             ActiveBoomerangViews.Clear();
+            OnResetFeedback();
         }
 
         private static void CleanupBoomerangVisual(IntPtr ptr)
