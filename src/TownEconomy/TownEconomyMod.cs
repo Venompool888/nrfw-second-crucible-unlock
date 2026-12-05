@@ -398,6 +398,7 @@ namespace TownEconomy
         internal static int EnchantsAppliedCount => _enchantsAppliedCount;
         internal static int RingsAppliedCount => _ringsAppliedCount;
         internal static int RuneIconsAppliedCount => _runeIconsAppliedCount;
+        internal static int RuneActionIconsAppliedCount => _runeActionIconsAppliedCount;
         internal static bool AvoidancePrefEnabled => _avoidanceEnabledEntry?.Value ?? _avoidance.Enabled;
         internal static bool AvoidanceActiveThisSession => _avoidance.Enabled;
         internal static int SessionSoloState => _sessionSoloState;
