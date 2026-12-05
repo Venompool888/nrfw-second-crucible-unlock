@@ -58,6 +58,15 @@ namespace CrucibleUnlock
                         TrialRepairLog.Write("[boss-traces] ONLINE_SKIP: keeping native boss trace amount");
                     return;
                 }
+                bool isKeepersBoss = KeepersBossConfigRepair.IsKeepersBossEntity(__0, __1);
+                bool hasOtherLiving = isKeepersBoss && KeepersBossConfigRepair.HasOtherLivingCouncilMember(__0, __1);
+                if (!KeepersBossConfigPolicy.ShouldDropCouncilBossTraces(isKeepersBoss, hasOtherLiving))
+                {
+                    __result = default;
+                    if (__0.IsVerified)
+                        TrialRepairLog.Write("[boss-traces] KEEPERS_DEFER victim=" + __1.Raw + "; other council member alive; traces deferred to final keeper");
+                    return;
+                }
                 int amount = BossTraceDropApi.Amount;
                 long original = __result.RawValue;
                 // Keep the original calculation/RNG consumption. Change only its return value,
