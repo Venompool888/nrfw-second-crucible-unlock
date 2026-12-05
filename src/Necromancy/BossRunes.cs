@@ -28,6 +28,7 @@ namespace Necromancy
         private static string _bossTomeCharacter = "";
         private static HarmonyLib.Harmony _bossHarmony;
         private static bool _bossTextHooked;
+        private static int _dupRaiseActionViewLogs;
 
         // Late hooks (Boss names, Codex parry, rune screen) are installed once, from the main thread, while the game
         // sits in the main menu: after other mods' startup JIT work (view classes patched at launch crashed 0.18.0/0.18.1)
@@ -81,7 +82,56 @@ namespace Necromancy
                 Write("codex parry hook installed (deferred)");
             }
             catch (Exception e) { Write("codex parry hook FAILED " + e.GetType().Name + ": " + e.Message); }
+            try
+            {
+                PatchPrefix(_bossHarmony, typeof(Il2CppMoon.Forsaken.EntityView), "RegisterActionView", new[] { typeof(ActionView) }, nameof(BeforeEntityRegisterActionView), typeof(void));
+                Write("codex duplicate raiseMinion EntityView guard installed (deferred)");
+            }
+            catch (Exception e) { Write("codex duplicate raiseMinion EntityView guard FAILED " + e.GetType().Name + ": " + e.Message); }
+            try
+            {
+                PatchPrefix(_bossHarmony, typeof(HeroItemView), "RegisterActionView", new[] { typeof(ActionView) }, nameof(BeforeHeroItemRegisterActionView), typeof(void));
+                Write("codex duplicate raiseMinion HeroItemView guard installed (deferred)");
+            }
+            catch (Exception e) { Write("codex duplicate raiseMinion HeroItemView guard FAILED " + e.GetType().Name + ": " + e.Message); }
             InstallRuneScreenHooks();
+        }
+
+        private static bool BeforeEntityRegisterActionView(Il2CppMoon.Forsaken.EntityView __instance, ActionView __0)
+        {
+            try
+            {
+                if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
+                long guid = __0.QuantumAsset?.AssetGuid.Value ?? 0;
+                if (!NecromancyPolicy.IsDuplicateRaiseMinionAction(guid)) return true;
+                var map = __instance.m_actionViewMap;
+                if (map != null && map.TryGetValue(BossGuid(guid), out var existing) && existing != null && existing.Pointer != IntPtr.Zero)
+                {
+                    if (Interlocked.Increment(ref _dupRaiseActionViewLogs) <= 5)
+                        Write("codex skipped duplicate EntityView.RegisterActionView for raiseMinion");
+                    return false;
+                }
+            }
+            catch (Exception e) { BossError("entity register actionView", e); }
+            return true;
+        }
+
+        private static bool BeforeHeroItemRegisterActionView(HeroItemView __instance, ActionView __0)
+        {
+            try
+            {
+                if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
+                var asset = __0.QuantumAsset;
+                if (asset == null || !NecromancyPolicy.IsDuplicateRaiseMinionAction(asset.AssetGuid.Value)) return true;
+                if (__instance.HasActionView(asset))
+                {
+                    if (Interlocked.Increment(ref _dupRaiseActionViewLogs) <= 5)
+                        Write("codex skipped duplicate HeroItemView.RegisterActionView for raiseMinion");
+                    return false;
+                }
+            }
+            catch (Exception e) { BossError("heroItem register actionView", e); }
+            return true;
         }
 
         // ---- Eleanor's rune screen (T-025 round 2) --------------------------------------------

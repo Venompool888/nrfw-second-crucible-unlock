@@ -316,7 +316,12 @@ namespace Necromancy
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "System.Boolean"),
             // T-030: the fourth trial's final reward chest gets the Codex once its loot is generated.
             ("Il2CppQuantum.LinkedContainerData", "Interact", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef" }, "Il2CppQuantum.ActionData"),
+            // T-064: multiple boss-summon runes on the Codex clone raiseMinionView with the shipped raiseMinion GUID.
+            ("Il2CppMoon.Forsaken.EntityView", "RegisterActionView", new[] { "Il2CppMoon.Forsaken.ActionView" }, "Void"),
+            ("Il2CppMoon.Forsaken.HeroItemView", "RegisterActionView", new[] { "Il2CppMoon.Forsaken.ActionView" }, "Void"),
         };
+
+        internal static bool IsDuplicateRaiseMinionAction(long actionGuid) => actionGuid == RaiseMinionAction;
 
         // Names of required systems absent from the created tree, in RequiredSystems order.
         internal static string[] Missing(System.Collections.Generic.ICollection<string> present)
