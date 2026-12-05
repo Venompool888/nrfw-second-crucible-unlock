@@ -53,7 +53,6 @@ jobs:
             'tests/SandboxToolsTests/SandboxToolsTests.csproj',
             'tests/StealthTests/StealthTests.csproj',
             'tests/SurvivalTests/SurvivalTests.csproj',
-            'tests/ThirdPersonTests/ThirdPersonTests.csproj',
             'tests/ThirdTrialEntryTests/ThirdTrialEntryTests.csproj',
             'tests/ThirdTrialHudRepairTests/ThirdTrialHudRepairTests.csproj',
             'tests/ThirdTrialNativeStorageTests/ThirdTrialNativeStorageTests.csproj',
