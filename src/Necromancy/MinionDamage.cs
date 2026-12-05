@@ -52,7 +52,7 @@ namespace Necromancy
         private static volatile bool _damageProtectionActive;
         private static int _damageProtectionLogs;
 
-        private static readonly ConcurrentDictionary<(IntPtr Context, ulong Entity), ulong> RaisedDamageOwners = new();
+        private static readonly RaisedOwnerCache RaisedDamageOwners = new();
         private static readonly ConcurrentDictionary<ulong, long> MinionLastDamage = new();
 
         private static unsafe void InstallRaisedMinionDamageProtection()
@@ -281,15 +281,15 @@ namespace Necromancy
 
         private static void RememberRaisedDamageSource(Frame frame, EntityRef minion)
         {
-            if (!_damageProtectionActive) return;
+            if (!_damageProtectionActive || CoopSafeNow) return;
             try
             {
                 var context = frame.Context;
                 if (context == null) return;
                 var key = (context.Pointer, minion.Raw);
-                if (RaisedDamageOwners.ContainsKey(key)) return;
+                if (RaisedDamageOwners.Lookup(key, out _)) return;
                 var actor = ClassifyDamageActor(frame, minion);
-                if (actor.RaisedByPlayer) RaisedDamageOwners.TryAdd(key, actor.RaisedOwner);
+                if (actor.RaisedByPlayer) RaisedDamageOwners.Remember(key, actor.RaisedOwner);
             }
             catch (Exception e) { Error("remember-raised-source", e); }
         }
@@ -314,7 +314,7 @@ namespace Necromancy
             if (!CoopSafeNow && (isRaised || useRetiredSource && !EntityRefExtensions.ExistsAndNotPendingDestruction(entity, frame)))
             {
                 var context = frame.Context;
-                if (context != null && RaisedDamageOwners.TryGetValue((context.Pointer, entity.Raw), out ulong owner) &&
+                if (context != null && RaisedDamageOwners.Lookup((context.Pointer, entity.Raw), out ulong owner) &&
                     (!isRaised || owner == currentOwner))
                     return new DamageActor(entity, false, owner);
             }

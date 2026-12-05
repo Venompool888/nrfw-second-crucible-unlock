@@ -19,7 +19,7 @@ namespace Necromancy
             try
             {
                 // This writes the same simulation fields in predicted and verified frames of a local game.
-                if (frame.Game?.IsOffline != true || !EntityRefExtensions.Has<RaisedMinionComponent>(minion, frame))
+                if (!Nrfw.FrameWriteGate.Allows(frame) || !EntityRefExtensions.Has<RaisedMinionComponent>(minion, frame))
                     return "native";
                 var component = EntityRefExtensions.Get<RaisedMinionComponent>(minion, frame);
                 var transform = GetSimTransform(frame, minion);
