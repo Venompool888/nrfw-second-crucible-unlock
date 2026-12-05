@@ -209,7 +209,7 @@ foreach (var h in ArsenalPolicy.Hooks)
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
 }
 
-Check(ArsenalBucklerCatalog.BucklerHooks.Length == 13, "13 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
+Check(ArsenalBucklerCatalog.BucklerHooks.Length == 14, "14 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
 foreach (var h in ArsenalBucklerCatalog.BucklerHooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));

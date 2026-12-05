@@ -30,6 +30,7 @@ namespace Arsenal
             internal bool EnteredTargetProximity;
             internal bool HasLegOrigin;
             internal bool PendingDamageIdBump;
+            internal bool PassTwoArmed;
             internal double OutboundDirX;
             internal double OutboundDirZ;
             internal double LegStartX;
@@ -389,6 +390,11 @@ namespace Arsenal
                 {
                     int repHits = state.HitCountByEntity.TryGetValue(replacement.EntityRaw, out int rhc) ? rhc : 0;
                     int repOrder = state.UniqueOrderByEntity.TryGetValue(replacement.EntityRaw, out int ruo) ? ruo : state.UniqueEnemiesHit;
+                    if (repHits > 0 && !state.PassTwoArmed)
+                    {
+                        state.PassTwoArmed = true;
+                        ArmDamageIdBump(state, proj, curTimeRaw, curX, curZ);
+                    }
                     state.TargetEntityRaw = replacement.EntityRaw;
                     state.LegStartTimeRaw = curTimeRaw;
                     state.LegStartX = curX;
@@ -461,7 +467,7 @@ namespace Arsenal
             {
                 int nextHits = state.HitCountByEntity.TryGetValue(next.EntityRaw, out int hc) ? hc : 0;
                 int nextOrder = state.UniqueOrderByEntity.TryGetValue(next.EntityRaw, out int uo) ? uo : state.UniqueEnemiesHit;
-                BeginRicochetLeg(state, proj, curTimeRaw, next.EntityRaw, curX, curZ);
+                BeginRicochetLeg(state, proj, curTimeRaw, next.EntityRaw, curX, curZ, nextHits > 0);
                 ApplyHpAwareStrike(projData, state.BounceCount, nextOrder, nextHits,
                     next.CurrentHp, next.MaxHp, heroMaxHp, CandidateBuffer.Count, false);
                 ArsenalBucklerPolicy.ComputeHomingVelocity(
@@ -605,6 +611,8 @@ namespace Arsenal
         {
             if (targetRaw == 0) return;
             state.LastHitEntityRaw = targetRaw;
+            if (state.PendingDamageIdBump)
+                state.ClearanceEntityRaw = targetRaw;
             state.HitEntities.Add(targetRaw);
             state.HitCountByEntity[targetRaw] = state.HitCountByEntity.TryGetValue(targetRaw, out int cnt) ? cnt + 1 : 1;
             if (!state.UniqueOrderByEntity.ContainsKey(targetRaw))
@@ -667,17 +675,8 @@ namespace Arsenal
             strikes[0] = d0;
         }
 
-        private static void BeginRicochetLeg(BoomerangSimState state, ProjectileComponent* proj, long curTimeRaw, ulong nextTargetRaw, double curX, double curZ)
+        private static void ArmDamageIdBump(BoomerangSimState state, ProjectileComponent* proj, long curTimeRaw, double curX, double curZ)
         {
-            state.Ricocheting = true;
-            state.BounceCount += 1;
-            state.TargetEntityRaw = nextTargetRaw;
-            state.LegStartTimeRaw = curTimeRaw;
-            state.LegStartX = curX;
-            state.LegStartZ = curZ;
-            state.EnteredTargetProximity = false;
-            state.ProximityEnterTimeRaw = 0;
-
             if (state.LastHitEntityRaw != 0)
             {
                 state.PendingDamageIdBump = true;
@@ -690,6 +689,33 @@ namespace Arsenal
             {
                 proj->DamageId += 1;
                 state.PendingDamageIdBump = false;
+            }
+        }
+
+        private static void BeginRicochetLeg(
+            BoomerangSimState state,
+            ProjectileComponent* proj,
+            long curTimeRaw,
+            ulong nextTargetRaw,
+            double curX,
+            double curZ,
+            bool isRevisit = false)
+        {
+            state.Ricocheting = true;
+            state.BounceCount += 1;
+            state.TargetEntityRaw = nextTargetRaw;
+            state.LegStartTimeRaw = curTimeRaw;
+            state.LegStartX = curX;
+            state.LegStartZ = curZ;
+            state.EnteredTargetProximity = false;
+            state.ProximityEnterTimeRaw = 0;
+
+            // Keep DamageId shared across Pass-1 fresh enemies so clustered mobs do not trigger
+            // a mid-pack bump into the next fresh enemy; only bump once upon entering Pass 2.
+            if (isRevisit && !state.PassTwoArmed)
+            {
+                state.PassTwoArmed = true;
+                ArmDamageIdBump(state, proj, curTimeRaw, curX, curZ);
             }
         }
 
@@ -703,18 +729,12 @@ namespace Arsenal
             if (curTimeRaw < state.TurnTimeRaw)
                 state.TurnTimeRaw = curTimeRaw;
 
-            if (state.LastHitEntityRaw != 0)
+            // Solo-target throws bump once for the return catch; multi-enemy runs that already armed
+            // Pass 2 must not bump a 3rd time on return.
+            if (!state.PassTwoArmed && (state.UniqueEnemiesHit <= 1 || state.BounceCount > 0))
             {
-                state.PendingDamageIdBump = true;
-                state.ClearanceEntityRaw = state.LastHitEntityRaw;
-                state.ClearanceOriginX = curX;
-                state.ClearanceOriginZ = curZ;
-                state.ClearanceStartTimeRaw = curTimeRaw;
-            }
-            else
-            {
-                proj->DamageId += 1;
-                state.PendingDamageIdBump = false;
+                state.PassTwoArmed = true;
+                ArmDamageIdBump(state, proj, curTimeRaw, curX, curZ);
             }
         }
 
@@ -727,6 +747,7 @@ namespace Arsenal
             state.LastHitEntityRaw = 0;
             state.ClearanceEntityRaw = 0;
             state.PendingDamageIdBump = false;
+            state.PassTwoArmed = false;
             state.EnteredTargetProximity = false;
             state.HasLegOrigin = false;
             state.LegStartTimeRaw = 0;

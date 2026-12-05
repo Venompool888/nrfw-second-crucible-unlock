@@ -86,6 +86,10 @@ namespace Arsenal
                 new[] { typeof(Frame), typeof(EntityRef), typeof(ActionProjectileEvent) }, typeof(ProjectileData),
                 null, nameof(AfterGetProjectileData));
 
+            PatchMethod(harmony, typeof(TimelineActionView), "OnStartView",
+                Type.EmptyTypes, typeof(void),
+                nameof(BeforeTimelineActionViewOnStartView), null);
+
             _hooksInstalled = true;
             _log("buckler-boomerang hooks installed=" + ArsenalBucklerCatalog.BucklerHooks.Length);
         }
@@ -134,6 +138,12 @@ namespace Arsenal
         }
 
         // ---- Equipped Shield & Projectile View Hooks ------------------------------------------
+
+        private static void BeforeTimelineActionViewOnStartView(TimelineActionView __instance)
+        {
+            try { ArsenalShieldFeedback.PrepareTimeline(__instance); }
+            catch (Exception e) { ReportError("shield-timeline", e); }
+        }
 
         private static void AfterHeroShieldOnEquip(HeroShieldView __instance)
         {

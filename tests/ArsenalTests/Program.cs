@@ -39,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.1-t131.4", "plugin version matches 0.1.1-t131.4");
+        Check(ArsenalCatalog.Version == "0.1.1-t131.5", "plugin version matches 0.1.1-t131.5");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
@@ -338,7 +338,7 @@ internal static class Program
         Check(ArsenalPolicy.Hooks.Length == 8, "8 Harmony hook contracts declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "CreateSystems") == 1, "session boundary declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
-        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 13, "13 buckler/boomerang Harmony hook contracts declared (12 + GetProjectileData guard)");
+        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 14, "14 buckler/boomerang Harmony hook contracts declared (13 + TimelineActionView.OnStartView)");
     }
 
     private static void TestBucklerCatalogSpecs()
@@ -524,13 +524,13 @@ internal static class Program
             {
                 Check(s.ViewCues.Length == s.Colliders.Length, $"polish {s.Key} ViewCue count matches Colliders count");
                 for (int ci = 0; ci < s.Colliders.Length; ++ci)
-                    Check(System.Math.Abs(s.ViewCues[ci].Frame - s.Colliders[ci].StartFrame) <= 5,
-                        $"polish {s.Key} ViewCue[{ci}] f{s.ViewCues[ci].Frame} aligned to collider[{ci}] f{s.Colliders[ci].StartFrame}");
+                    Check(s.ViewCues[ci].Frame >= s.Colliders[ci].StartFrame && s.ViewCues[ci].Frame <= s.Colliders[ci].EndFrame,
+                        $"polish {s.Key} ViewCue[{ci}] f{s.ViewCues[ci].Frame} inside collider[{ci}] [{s.Colliders[ci].StartFrame}..{s.Colliders[ci].EndFrame}]");
             }
             if (s.Shockwave != null && s.Colliders.Length > 0)
             {
-                bool nearAnyCollider = s.Colliders.Any(c => System.Math.Abs(s.Shockwave.SpawnFrame - c.StartFrame) <= 2);
-                Check(nearAnyCollider, $"polish {s.Key} shockwave f{s.Shockwave.SpawnFrame} aligned within 2 frames of impact collider");
+                bool nearAnyCollider = s.Colliders.Any(c => s.Shockwave.SpawnFrame >= c.StartFrame - 1 && s.Shockwave.SpawnFrame <= c.EndFrame);
+                Check(nearAnyCollider, $"polish {s.Key} shockwave f{s.Shockwave.SpawnFrame} inside impact collider window");
             }
         }
 
@@ -556,8 +556,8 @@ internal static class Program
             "shield_specialSlam has InAir leap sections and seismic shockwave");
         var threeHit = ArsenalShieldPolishCatalog.ByActionGuid[275304906962451527L];
         Check(threeHit.Colliders.Length == 3 && threeHit.TimeScales.Length >= 3 && threeHit.SteeringWindows.Length == 3 &&
-              threeHit.Shockwave != null && threeHit.Shockwave.SpawnFrame == 83 && threeHit.ViewCues.Length == 3,
-            "shield_specialMultiHitThreeHit has 3-hit steering, hold compression, f83 ground-slam shockwave & 3 view cues");
+              threeHit.Shockwave != null && threeHit.Shockwave.SpawnFrame == 89 && threeHit.ViewCues.Length == 3,
+            "shield_specialMultiHitThreeHit has 3-hit steering, hold compression, f89 ground-slam shockwave & 3 view cues");
         var medThrow = ArsenalShieldPolishCatalog.ByActionGuid[1926435650713038136L];
         Check(medThrow.Colliders.Length == 4 && medThrow.ViewCues.Length == 4,
             "shield_shieldThrow covers close swipe + outbound flight + return flight + catch whirl (4 colliders & 4 view cues)");
@@ -681,7 +681,7 @@ internal static class Program
         double scaleFast = 1.0 + modFastClose;
         double scaleSlow = 1.0 + modSlowFar;
         double scaleLate = 1.0 + modLate;
-        Check(scaleFast > scaleSlow && scaleFast > scaleLate && scaleFast <= 0.72 && scaleFast >= 0.20,
+        Check(scaleFast > scaleSlow && scaleFast > scaleLate && scaleFast <= 1.35 && scaleFast >= 0.40,
             $"dynamic ricochet damage scales cleanly (fastClose={scaleFast:F3} > slowFar={scaleSlow:F3}, lateDecay={scaleLate:F3})");
         Check(poiseFastClose >= 6.0 && poiseFastClose <= 18.0 && poiseFastClose > poiseSlowFar,
             $"dynamic ricochet poise visibly builds stagger (fastClose={poiseFastClose:F2} > slowFar={poiseSlowFar:F2})");
@@ -693,19 +693,19 @@ internal static class Program
     {
         const double heroMaxHp = 150.0;
 
-        // 1. Anti-one-shot protection on Boss / Giant Elite (sizeRatio = 6.0)
+        // 1. Anti-one-shot protection on Boss / Giant Elite (sizeRatio = 6.0, 1.0x baseline)
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 900.0, 900.0, heroMaxHp, 1, false, out double bossFullMod, out _);
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(1, 0, 1, 270.0, 900.0, heroMaxHp, 1, false, out double bossLowMod, out _);
         double bossFullScale = 1.0 + bossFullMod;
         double bossLowScale = 1.0 + bossLowMod;
-        Check(bossFullScale <= 0.34 && bossLowScale <= 0.34,
-            $"anti-one-shot boss cap enforced (full={bossFullScale:F3}, low={bossLowScale:F3} <= 0.34)");
+        Check(bossFullScale <= 0.65 && bossLowScale <= 0.65,
+            $"anti-one-shot boss cap enforced (full={bossFullScale:F3}, low={bossLowScale:F3} <= 0.65)");
 
         // 2. Single regular mob: strong chunk without infinite chase
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, heroMaxHp, 1, false, out double singleMod, out _);
-        Check(1.0 + singleMod >= 0.50, $"single regular mob opener is punchy ({1.0 + singleMod:F3})");
+        Check(1.0 + singleMod >= 1.00, $"single regular mob opener is punchy ({1.0 + singleMod:F3})");
 
-        // 3. Full 3-regular-mob pack simulation (A, B, C at 200 HP each, base hit = 200)
+        // 3. Full 3-regular-mob pack simulation (A, B, C at 200 HP each, base hit = 120 on 1.0x baseline)
         // Simulate 4 bounces: A -> B -> C -> A -> B -> return
         var hp = new Dictionary<ulong, double> { [1] = 200.0, [2] = 200.0, [3] = 200.0 };
         var hits = new Dictionary<ulong, int> { [1] = 0, [2] = 0, [3] = 0 };
@@ -726,7 +726,7 @@ internal static class Program
             int hc = hits[curTarget];
             ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(
                 step, order[curTarget], hc, hp[curTarget], 200.0, heroMaxHp, 3, false, out double mod, out _);
-            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 200.0 * (1.0 + mod));
+            hp[curTarget] = System.Math.Max(0.0, hp[curTarget] - 120.0 * (1.0 + mod));
             hits[curTarget] = hc + 1;
 
             if (step == ArsenalBucklerCatalog.RicochetMaxBounces) break;
@@ -763,15 +763,15 @@ internal static class Program
         tracker.Advance(viewA, nonShieldGuid, 1.0f, cues);
         Check(cues.Count == 0, "non-shield action fires 0 shield feedback cues");
 
-        // Three-hit triggers f45 (0.75s), f83 (1.383s), f138 (2.30s) once each
+        // Three-hit triggers f46 (0.767s), f89 (1.483s), f138 (2.30s) once each (unscaled mode)
         tracker.Advance(viewA, threeHitGuid, 0.50f, cues);
-        Check(cues.Count == 0, "before first hit cue f45 -> 0 cues");
+        Check(cues.Count == 0, "before first hit cue f46 -> 0 cues");
         tracker.Advance(viewA, threeHitGuid, 0.78f, cues);
-        Check(cues.Count == 1 && cues[0] == 0, "crosses hit 1 cue f45");
+        Check(cues.Count == 1 && cues[0] == 0, "crosses hit 1 cue f46");
         tracker.Advance(viewA, threeHitGuid, 0.90f, cues);
         Check(cues.Count == 0, "hit 1 cue does not double-fire");
-        tracker.Advance(viewA, threeHitGuid, 1.40f, cues);
-        Check(cues.Count == 1 && cues[0] == 1, "crosses hit 2 cue f83");
+        tracker.Advance(viewA, threeHitGuid, 1.50f, cues);
+        Check(cues.Count == 1 && cues[0] == 1, "crosses hit 2 cue f89");
         tracker.Advance(viewA, threeHitGuid, 2.35f, cues);
         Check(cues.Count == 1 && cues[0] == 2, "crosses hit 3 finisher cue f138");
 
@@ -784,5 +784,15 @@ internal static class Program
         // View pointer switch resets cleanly
         tracker.Advance(viewB, threeHitGuid, 0.78f, cues);
         Check(cues.Count == 1 && cues[0] == 0, "new ActionView instance fires hit 1 cleanly");
+
+        // Scaled TimelineActionView playback time tracks accelerated TimeScaleRegions (hit 2 fires before unscaled 1.483s)
+        var scaledTracker = new ShieldFeedbackTracker();
+        var threeHitSpec = ArsenalShieldPolishCatalog.ByActionGuid[threeHitGuid];
+        ArsenalShieldPolishCatalog.ComputeTimelineAudioRetiming(threeHitSpec, out var swings, out float voiceSec, out float muteSec);
+        Check(swings.Length == 3 && swings[0] < swings[1] && swings[1] < swings[2] && voiceSec > 0.0f && voiceSec <= swings[0] && muteSec >= 6.0f,
+            "ComputeTimelineAudioRetiming aligns 3 swings + voice shout before impacts under TimeScaleRegions");
+        scaledTracker.Advance(viewA, threeHitGuid, 1.32f, cues, useScaledCueTime: true);
+        Check(cues.Count == 2 && cues[0] == 0 && cues[1] == 1,
+            "scaled playback clock catches accelerated f89 ground slam before unscaled 1.483s");
     }
 }

@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
 using Il2CppMoon.Forsaken;
+using Il2CppMoon.Timeline;
 
 namespace Arsenal
 {
     /// <summary>
-    /// Impact audio feedback for all 11 shield runes (T-131), piggybacking cleanly
-    /// on the existing HeroShieldView.OnUpdate hook (zero new Harmony hooks on ActionView).
-    /// handles bounded hit-confirm shake &amp; rumble without duplicating active shake registrations).
+    /// Synchronized audio feedback for all 11 shield runes (T-131): re-times placeholder
+    /// MoonTimeline sound/shake tracks on TimelineActionView.OnStartView to match accelerated
+    /// Bone 1006 frames under TimeScaleRegions, and triggers pitch-preserving impact feedback
+    /// from HeroShieldView.OnUpdate using TimelineActionView.CurrentPlaybackTime.
     /// </summary>
     internal static class ArsenalShieldFeedback
     {
@@ -26,6 +28,74 @@ namespace Arsenal
         {
             if (shieldViewPtr != IntPtr.Zero)
                 TrackersByShieldView.Remove(shieldViewPtr);
+        }
+
+        internal static void PrepareTimeline(TimelineActionView timelineView)
+        {
+            if (!Enabled || timelineView == null || timelineView.Pointer == IntPtr.Zero) return;
+            long actionGuid = timelineView.QuantumAsset?.AssetGuid.Value ?? 0L;
+            if (!ArsenalShieldPolishCatalog.ByActionGuid.TryGetValue(actionGuid, out var spec)) return;
+
+            var timeline = timelineView.EffectiveTimeline ?? timelineView.Timeline ?? timelineView.GetComponent<MoonTimeline>();
+            var records = timeline?.EntityRecords;
+            if (records == null) return;
+
+            ArsenalShieldPolishCatalog.ComputeTimelineAudioRetiming(
+                spec, out float[] weaponSwings, out float voiceShoutSec, out float muteAfterSec);
+
+            int weaponIdx = 0;
+            int voiceIdx = 0;
+            int foleyIdx = 0;
+            int count = records.Count;
+            for (int i = 0; i < count; ++i)
+            {
+                var record = records[i];
+                var start = record?.StartConstraint;
+                var item = record?.TimelineItem;
+                if (start == null || item == null) continue;
+
+                float targetOffset;
+                bool matched = false;
+                if (item.TryCast<WwiseQBridgeWeaponAnimator>() != null)
+                {
+                    targetOffset = weaponIdx < weaponSwings.Length ? weaponSwings[weaponIdx] : muteAfterSec;
+                    ++weaponIdx;
+                    matched = true;
+                }
+                else if (item.TryCast<WwiseVoiceAnimator>() != null)
+                {
+                    targetOffset = voiceIdx == 0 ? voiceShoutSec : muteAfterSec;
+                    ++voiceIdx;
+                    matched = true;
+                }
+                else if (item.TryCast<WwiseFoleyAnimator>() != null)
+                {
+                    targetOffset = foleyIdx == 0 ? 0.04f : muteAfterSec;
+                    ++foleyIdx;
+                    matched = true;
+                }
+                else if (item.TryCast<WwiseFootstepAnimator>() != null)
+                {
+                    targetOffset = muteAfterSec;
+                    matched = true;
+                }
+                else if ((item.TryCast<Il2CppSystem.Object>()?.GetIl2CppType()?.Name ?? string.Empty).EndsWith("CameraShake", StringComparison.Ordinal))
+                {
+                    targetOffset = muteAfterSec;
+                    matched = true;
+                }
+                else
+                {
+                    targetOffset = 0.0f;
+                }
+
+                if (!matched) continue;
+
+                start.TimeOffset = targetOffset;
+                var end = record.EndConstraint;
+                if (end != null && end.ConstrainedTo.Value == -1)
+                    end.TimeOffset = targetOffset + 0.35f;
+            }
         }
 
         internal static void Tick(HeroShieldView shieldView)
@@ -59,7 +129,9 @@ namespace Arsenal
                     TrackersByShieldView[shieldView.Pointer] = tracker;
                 }
 
-                tracker.Advance(actionView.Pointer, actionGuid, actionView.ActionViewTime, PendingCues);
+                var timelineView = actionView.TryCast<TimelineActionView>();
+                float playbackTime = timelineView != null ? (float)timelineView.CurrentPlaybackTime : actionView.ActionViewTime;
+                tracker.Advance(actionView.Pointer, actionGuid, playbackTime, PendingCues, timelineView != null);
                 if (PendingCues.Count == 0) return;
 
                 var audio = shieldView.AudioCompanion;

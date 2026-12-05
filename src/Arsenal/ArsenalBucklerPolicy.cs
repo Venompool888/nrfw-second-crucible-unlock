@@ -400,41 +400,41 @@ namespace Arsenal
 
                 if (sizeRatio >= 2.2)
                 {
-                    // Elite/Boss anti-one-shot cap: steady chunky hits without "一刀 999".
-                    double eliteCap = System.Math.Clamp(0.42 / System.Math.Pow(sizeRatio / 2.2, 0.35), 0.22, 0.42);
-                    scale = isReturnLeg ? System.Math.Min(eliteCap, 0.26) : eliteCap;
+                    // Elite/Boss anti-one-shot cap: steady chunky hits on 1.0x baseline without "一刀 999".
+                    double eliteCap = System.Math.Clamp(0.80 / System.Math.Pow(sizeRatio / 2.2, 0.35), 0.45, 0.80);
+                    scale = isReturnLeg ? System.Math.Min(eliteCap, 0.55) : eliteCap;
                 }
                 else if (isReturnLeg)
                 {
-                    scale = packSize <= 1 ? 0.38 : 0.28;
+                    scale = packSize <= 1 ? 0.85 : 0.55;
                 }
                 else if (targetHitCount >= 1 && hpRatio <= 0.65)
                 {
                     // Follow-up hit finishes off already-weakened regular mobs cleanly.
-                    scale = 0.68;
+                    scale = 1.25;
                 }
                 else if (hpRatio >= 0.80)
                 {
                     // Opener against full-HP regular mobs: strong chunk on A/B, moderated on 3rd+ C.
-                    scale = targetUniqueOrder < 2 ? 0.56 : 0.46;
+                    scale = targetUniqueOrder < 2 ? 1.05 : 0.85;
                 }
                 else
                 {
-                    scale = targetUniqueOrder < 2 ? 0.52 : 0.40;
+                    scale = targetUniqueOrder < 2 ? 0.95 : 0.75;
                 }
             }
             else
             {
                 scale = isReturnLeg
-                    ? (packSize <= 1 ? 0.38 : 0.28)
-                    : System.Math.Clamp(0.48 / (1.0 + System.Math.Max(0, bounceIndex) * 0.14), 0.24, 0.52);
+                    ? (packSize <= 1 ? 0.85 : 0.55)
+                    : System.Math.Clamp(0.95 / (1.0 + System.Math.Max(0, bounceIndex) * 0.12), 0.50, 1.05);
             }
 
-            scale = System.Math.Clamp(scale, 0.20, 0.72);
+            scale = System.Math.Clamp(scale, 0.40, 1.35);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
-                ArsenalBucklerCatalog.RicochetBasePoiseOffset * (scale / 0.45),
-                6.0, 18.0);
+                ArsenalBucklerCatalog.RicochetBasePoiseOffset * (scale / ArsenalBucklerCatalog.RicochetBaseDamageScale),
+                6.0, 20.0);
         }
 
         internal static void ComputeDynamicRicochetStrike(
@@ -454,7 +454,7 @@ namespace Arsenal
 
             double scale = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBaseDamageScale * bounceDecay * freqBonus * distFactor * speedFactor,
-                0.20, 0.72);
+                0.40, 1.35);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
                 ArsenalBucklerCatalog.RicochetBasePoiseOffset * freqBonus * distFactor * (1.0 / (1.0 + b * 0.10)),

@@ -253,9 +253,9 @@ public static class Program
             projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
             projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
         }
-        // Expect 2 hits per enemy on A/B (DamageId reaches 4 on return) + deferred DamageId bump & bounded strikes.
-        Check(maxDmgId == 4 && returnedToCatch && seenMods.Count >= 2 && initialMod < 0,
-            $"two enemies trigger bounded ricochet (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
+        // Expect Pass-1 fresh hits share DamageId=0 and Pass-2 revisit bumps once to DamageId=1 (no return 3rd bump).
+        Check(maxDmgId == 1 && returnedToCatch && seenMods.Count >= 2 && initialMod < 0,
+            $"two enemies trigger per-pass ricochet (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
     }
     private static unsafe void CaptainAmericaThreeEnemySpreadAndAllyFilter()
     {

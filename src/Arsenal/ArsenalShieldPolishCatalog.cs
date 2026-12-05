@@ -178,8 +178,8 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(29, 0.0f, true),
-                    new ShieldViewCueSpec(92, 0.0f, true),
+                    new ShieldViewCueSpec(30, 0.0f, true),
+                    new ShieldViewCueSpec(99, 0.0f, true),
                 }),
 
             new(
@@ -230,7 +230,7 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(51, 0.0f, true),
+                    new ShieldViewCueSpec(54, 0.0f, true),
                     new ShieldViewCueSpec(116, 0.0f, true),
                 }),
 
@@ -280,11 +280,11 @@ namespace Arsenal
                 {
                     new ShieldExtraSectionSpec(SectionImmunitySturdy, 36, 96),
                 },
-                Shockwave: new ShieldShockwaveSpec(84, 96, 1.0),
+                Shockwave: new ShieldShockwaveSpec(89, 101, 1.0),
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(45, 0.0f, true),
-                    new ShieldViewCueSpec(85, 0.0f, true),
+                    new ShieldViewCueSpec(46, 0.0f, true),
+                    new ShieldViewCueSpec(89, 0.0f, true),
                 }),
 
             new(
@@ -336,11 +336,11 @@ namespace Arsenal
                 {
                     new ShieldExtraSectionSpec(SectionImmunitySturdy, 36, 158),
                 },
-                Shockwave: new ShieldShockwaveSpec(83, 95, 1.1),
+                Shockwave: new ShieldShockwaveSpec(89, 101, 1.1),
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(45, 0.0f, true),
-                    new ShieldViewCueSpec(83, 0.0f, true),
+                    new ShieldViewCueSpec(46, 0.0f, true),
+                    new ShieldViewCueSpec(89, 0.0f, true),
                     new ShieldViewCueSpec(138, 0.0f, true),
                 }),
 
@@ -394,8 +394,8 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(61, 0.0f, true),
-                    new ShieldViewCueSpec(126, 0.0f, true),
+                    new ShieldViewCueSpec(62, 0.0f, true),
+                    new ShieldViewCueSpec(134, 0.0f, true),
                 }),
 
             new(
@@ -447,7 +447,7 @@ namespace Arsenal
                 ViewCues: new[]
                 {
                     new ShieldViewCueSpec(40, 0.0f, true),
-                    new ShieldViewCueSpec(81, 0.0f, true),
+                    new ShieldViewCueSpec(82, 0.0f, true),
                 }),
 
             new(
@@ -497,7 +497,7 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(64, 0.0f, true),
+                    new ShieldViewCueSpec(72, 0.0f, true),
                 }),
 
             new(
@@ -546,10 +546,10 @@ namespace Arsenal
                     new ShieldExtraSectionSpec(SectionInAir, 8, 50),
                     new ShieldExtraSectionSpec(SectionImmunitySturdy, 8, 58),
                 },
-                Shockwave: new ShieldShockwaveSpec(46, 58, 0.7),
+                Shockwave: new ShieldShockwaveSpec(51, 63, 0.7),
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(46, 0.0f, true),
+                    new ShieldViewCueSpec(52, 0.0f, true),
                 }),
 
             new(
@@ -599,10 +599,10 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(44, 0.0f, true),
-                    new ShieldViewCueSpec(112, 0.0f, true),
-                    new ShieldViewCueSpec(176, 0.0f, true),
-                    new ShieldViewCueSpec(222, 0.0f, true),
+                    new ShieldViewCueSpec(53, 0.0f, true),
+                    new ShieldViewCueSpec(120, 0.0f, true),
+                    new ShieldViewCueSpec(190, 0.0f, true),
+                    new ShieldViewCueSpec(240, 0.0f, true),
                 }),
 
             // ---- Light shields (2) -------------------------------------------------------------
@@ -649,7 +649,7 @@ namespace Arsenal
                 Shockwave: null,
                 ViewCues: new[]
                 {
-                    new ShieldViewCueSpec(53, 0.0f, true),
+                    new ShieldViewCueSpec(58, 0.0f, true),
                 }),
 
             new(
@@ -817,6 +817,41 @@ namespace Arsenal
             double driftMs = (rawSec - realSec) * 1000.0;
             return (int)Math.Clamp(Math.Round(driftMs), 0.0, 260.0);
         }
+
+        /// <summary>
+        /// Computes wall-clock MoonTimeline TimeOffset retiming targets from Bone 1006 impact cues
+        /// and active TimeScaleRegions so Wwise weapon swings and character shout tracks fire in sync
+        /// with the accelerated animation, while unused placeholder records are pushed past action end.
+        /// </summary>
+        internal static void ComputeTimelineAudioRetiming(
+            ShieldRunePolishSpec spec,
+            out float[] weaponSwingStartSeconds,
+            out float voiceShoutStartSeconds,
+            out float muteAfterSeconds)
+        {
+            if (spec == null)
+            {
+                weaponSwingStartSeconds = Array.Empty<float>();
+                voiceShoutStartSeconds = 0.05f;
+                muteAfterSeconds = 12.0f;
+                return;
+            }
+
+            double scaledDuration = ComputeScaledRealSeconds(spec.TimeScales, 0.0, spec.TotalFrames);
+            muteAfterSeconds = (float)Math.Max(6.0, Math.Round(scaledDuration + 5.0, 2));
+
+            var cues = spec.ViewCues ?? Array.Empty<ShieldViewCueSpec>();
+            weaponSwingStartSeconds = new float[cues.Length];
+            for (int i = 0; i < cues.Length; ++i)
+            {
+                double impactSec = ComputeScaledRealSeconds(spec.TimeScales, 0.0, cues[i].Frame);
+                weaponSwingStartSeconds[i] = (float)Math.Max(0.02, Math.Round(impactSec - 0.12, 3));
+            }
+
+            voiceShoutStartSeconds = cues.Length > 0
+                ? (float)Math.Max(0.02, Math.Round(weaponSwingStartSeconds[0] - 0.04, 3))
+                : 0.05f;
+        }
     }
 
     /// <summary>
@@ -843,7 +878,8 @@ namespace Arsenal
             IntPtr viewPtr,
             long actionGuid,
             float actionViewTime,
-            List<int> triggeredCueIndices)
+            List<int> triggeredCueIndices,
+            bool useScaledCueTime = false)
         {
             triggeredCueIndices.Clear();
             if (viewPtr == IntPtr.Zero ||
@@ -867,7 +903,9 @@ namespace Arsenal
             {
                 int bit = 1 << i;
                 if ((_firedMask & bit) != 0) continue;
-                float cueSec = spec.ViewCues[i].Frame / (float)ArsenalCatalog.ActionFrameRate;
+                float cueSec = useScaledCueTime
+                    ? (float)ArsenalShieldPolishCatalog.ComputeScaledRealSeconds(spec.TimeScales, 0.0, spec.ViewCues[i].Frame)
+                    : spec.ViewCues[i].Frame / (float)ArsenalCatalog.ActionFrameRate;
                 if (actionViewTime >= cueSec)
                 {
                     _firedMask |= bit;

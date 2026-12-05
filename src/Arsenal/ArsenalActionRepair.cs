@@ -436,6 +436,13 @@ namespace Arsenal
                     d.KnockDown = lead.KnockDown;
                     d.AttackDirection = (AttackDirection)lead.AttackDirection;
                 }
+                else if (config.EnableShieldRuneRebalance && spec.IsBoomerangProjectile)
+                {
+                    // Clear vanilla ActionData compounding (+3.0 = 4.0x!) so boomerang ricochet scaling computes from true 1.0x.
+                    d.DamageCompoundingPercentageModifier = FP._0;
+                    d.BasePoiseOffset = FP._0;
+                    d.KickbackMulti = FP._1;
+                }
                 dc.Damage = d;
             }
 

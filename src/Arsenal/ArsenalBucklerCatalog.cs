@@ -94,7 +94,7 @@ namespace Arsenal
         internal const double RicochetDamageIdFallbackSeconds = 0.12;
         internal const double RicochetMinLegSeconds = 0.05;
         internal const double RicochetMaxLegSeconds = 0.70;
-        internal const double RicochetBaseDamageScale = 0.46;
+        internal const double RicochetBaseDamageScale = 0.85;
         internal const double RicochetBasePoiseOffset = 12.0;
 
         // NPC center-mass aim height (0.78m avoids overshooting short/crouching/staggered enemies).
@@ -198,6 +198,8 @@ namespace Arsenal
             new(F + "ProjectileView", "OnReturnedToPool", "Void", Array.Empty<string>()),
             // T-087 Round 3: last-resort guard for an unregistered clone (ActionData::GetProjectileData, RVA 05B8EE80).
             new(Q + "ActionData", "GetProjectileData", Q + "ProjectileData", new[] { Q + "Frame", Q + "EntityRef", Q + "ActionProjectileEvent" }),
+            // T-131 Round 5: re-time 22-record MoonTimeline audio/shake entries on start to match Bone 1006 / shockwave cues.
+            new(F + "TimelineActionView", "OnStartView", "Void", Array.Empty<string>()),
         };
     }
 }
