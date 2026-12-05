@@ -42,22 +42,34 @@ namespace AlliesTests
 
         private static void TestGuidsUniqueAndNonZero()
         {
+            Check(AlliesPolicy.Version == "0.1.0-t073.2", "AlliesPolicy.Version == 0.1.0-t073.2");
             Check(AlliesPolicy.CombatAllies.Length == 9, "9 verified combat allies defined");
             Check(AlliesPolicy.CombatAllies.Count(a => a.IsPrimaryPanelSlot) == 6, "6 primary panel combat allies");
             Check(AlliesPolicy.CombatAllies.Count(a => !a.IsPrimaryPanelSlot) == 3, "3 prologue combat crew allies");
             Check(AlliesPolicy.CombatAllies.Count(a => a.OriginalTeamGuid == AlliesPolicy.TeamDataPlayers) == 6, "6 allies originate in teamDataPlayers");
             Check(AlliesPolicy.CombatAllies.Count(a => a.OriginalTeamGuid == AlliesPolicy.TeamDataPlayersNoFF) == 3, "3 allies originate in teamDataPlayersNoFF");
             Check(AlliesPolicy.PetDogs.Length == 5, "5 pet dog variants defined");
+            Check(AlliesPolicy.PetInteractions.Length == 4, "4 pet interaction actions defined");
             Check(AlliesPolicy.TeamGuids.Length == 6, "6 team GUIDs registered");
 
             var allGuids = new List<long>();
             foreach (var g in AlliesPolicy.TeamGuids) allGuids.Add(g);
             foreach (var a in AlliesPolicy.CombatAllies) allGuids.Add(a.NpcGuid);
             foreach (var p in AlliesPolicy.PetDogs) allGuids.Add(p.NpcGuid);
+            foreach (var act in AlliesPolicy.PetInteractions) allGuids.Add(act.ActionGuid);
             allGuids.Add(AlliesPolicy.DogPetFollowingController);
             allGuids.Add(AlliesPolicy.LaraFollowingController);
             allGuids.Add(AlliesPolicy.PetDogStatusModifierA);
             allGuids.Add(AlliesPolicy.PetDogInteractionData);
+            allGuids.Add(AlliesPolicy.NpcSantaGuid);
+
+            Check(AlliesPolicy.ResolvePetInteractionActionGuid(PetInteractionKind.KennelIn) == 1742406893802305024L, "KennelIn GUID exact");
+            Check(AlliesPolicy.ResolvePetInteractionActionGuid(PetInteractionKind.KennelLoop) == 163167433081725797L, "KennelLoop GUID exact");
+            Check(AlliesPolicy.ResolvePetInteractionActionGuid(PetInteractionKind.GrabPlayer) == 2043186905576293308L, "GrabPlayer GUID exact");
+            Check(AlliesPolicy.ResolvePetInteractionActionGuid(PetInteractionKind.AttentionSeeking) == 1226439831564804602L, "AttentionSeeking GUID exact");
+            Check(AlliesPolicy.ResolvePetInteractionActionGuid((PetInteractionKind)999) == 0L, "counterexample: invalid PetInteractionKind returns 0");
+            Check(AlliesPolicy.TryFindPetInteractionByKey("grab_player", out var grab) && grab.ActionGuid == 2043186905576293308L, "TryFindPetInteractionByKey resolves grab_player");
+            Check(!AlliesPolicy.TryFindPetInteractionByKey("unknown_action", out _), "counterexample: unknown interaction key rejected");
 
             Check(allGuids.All(g => g > 0), "all registered ally, pet, team, and buff GUIDs are strictly positive");
             Check(allGuids.Distinct().Count() == allGuids.Count, "all registered GUIDs are globally unique (0 collisions)");

@@ -19,6 +19,9 @@ namespace Allies
             SpawnPet,
             DismissPets,
             ApplyPetBuff,
+            TriggerPetInteraction,
+            SpawnSanta,
+            DismissSanta,
             SetEnemyBrawl,
         }
 
@@ -55,6 +58,7 @@ namespace Allies
             public int ActiveAllies;
             public int MaxAllies;
             public int ActivePets;
+            public int ActiveSantaCount;
             public bool EnemyBrawlEnabled;
             public int ConvertedEnemyCount;
             public string ActiveAllySummary;
@@ -66,6 +70,7 @@ namespace Allies
         private static readonly ConcurrentDictionary<ulong, byte> TrackedSet = new();
         private static readonly List<TrackedCompanion> ActiveAlliesList = new();
         private static readonly List<TrackedCompanion> ActivePetsList = new();
+        private static readonly List<TrackedCompanion> ActiveSantaList = new();
         private static readonly HashSet<ulong> ConvertedEnemySet = new();
         private static readonly List<EntityRef> BrawlCandidates = new();
         private static Il2CppSystem.Collections.Generic.List<EntityRef> _entityScanBuffer;
@@ -88,6 +93,7 @@ namespace Allies
         private static int _pawnIdx = -1;
         private static int _projectileIdx = -1;
         private static int _cascadeIdx = -1;
+        private static int _actionIdx = -1;
         private static int _healthAmountOffset = -1;
         private static bool _healthOffsetValid;
 
@@ -98,6 +104,9 @@ namespace Allies
         private static int _serializationBlockLogs;
 
         internal static bool IsTrackedCompanion(ulong raw) => raw != 0 && TrackedSet.ContainsKey(raw);
+
+        private static bool HasAnyTrackedCompanions() =>
+            ActiveAlliesList.Count > 0 || ActivePetsList.Count > 0 || ActiveSantaList.Count > 0;
 
         private static void EnqueueCommand(CommandKind kind, string key = null, bool flag = false)
             => CommandQueue.Enqueue(new AlliesCommand(kind, key, flag));
@@ -115,6 +124,7 @@ namespace Allies
             TrackedSet.Clear();
             ActiveAlliesList.Clear();
             ActivePetsList.Clear();
+            ActiveSantaList.Clear();
             ConvertedEnemySet.Clear();
             BrawlCandidates.Clear();
             _lastBrawlScanFrame = 0;
@@ -206,6 +216,7 @@ namespace Allies
                 _pawnIdx = ComponentTypeId.GetComponentIndex("PawnComponent");
                 _projectileIdx = ComponentTypeId.GetComponentIndex("ProjectileComponent");
                 _cascadeIdx = ComponentTypeId.GetComponentIndex("CascadeInstanceComponent");
+                _actionIdx = ComponentTypeId.GetComponentIndex("ActionComponent");
                 _healthAmountOffset = -1;
                 _healthOffsetValid = false;
                 try
@@ -347,6 +358,15 @@ namespace Allies
                         break;
                     case CommandKind.ApplyPetBuff:
                         HandleApplyPetBuff(f, hero);
+                        break;
+                    case CommandKind.TriggerPetInteraction:
+                        HandleTriggerPetInteraction(f, cmd.Key);
+                        break;
+                    case CommandKind.SpawnSanta:
+                        HandleSpawnSanta(f, hero);
+                        break;
+                    case CommandKind.DismissSanta:
+                        HandleDismissList(f, ActiveSantaList, "已遣散隐藏 NPC：圣诞老人");
                         break;
                     case CommandKind.SetEnemyBrawl:
                         _enemyFriendlyFireEnabled = cmd.Flag;
@@ -499,7 +519,7 @@ namespace Allies
                 }
             }
             list.Clear();
-            _hasTrackedCompanions = ActiveAlliesList.Count > 0 || ActivePetsList.Count > 0;
+            _hasTrackedCompanions = HasAnyTrackedCompanions();
             if (!string.IsNullOrEmpty(statusMessage))
                 SetStatus(statusMessage + " (" + removed + ")");
         }
@@ -539,10 +559,100 @@ namespace Allies
                 SetStatus("已请求撸狗增益（未返回新实例，可能已生效）");
         }
 
+        private static unsafe void HandleTriggerPetInteraction(Frame f, string key)
+        {
+            PruneDead(f, ActivePetsList);
+            if (ActivePetsList.Count == 0)
+            {
+                SetStatus("请先召唤宠物狗（如卡斯帕）后再触发狗窝/拉扯互动");
+                return;
+            }
+            if (_actionIdx <= 0)
+            {
+                SetStatus("ActionComponent 索引未就绪，无法触发互动");
+                return;
+            }
+            if (!AlliesPolicy.TryFindPetInteractionByKey(key, out var spec))
+            {
+                SetStatus("未知宠物互动动作: " + key);
+                return;
+            }
+
+            ActionData action = null;
+            try
+            {
+                action = f.Context?.ResourceManager?.GetAsset(new AssetGuid { Value = spec.ActionGuid })?.TryCast<ActionData>();
+            }
+            catch (Exception e) { Error("pet-action-lookup", e); }
+
+            if (action == null)
+            {
+                SetStatus("未加载互动 ActionData: " + spec.ActionGuid);
+                return;
+            }
+
+            int executed = 0;
+            for (int i = 0; i < ActivePetsList.Count; ++i)
+            {
+                var pet = new EntityRef { Raw = ActivePetsList[i].EntityRaw };
+                if (!EntityRefExtensions.ExistsAndNotPendingDestruction(pet, f) || !f.Has(pet, _actionIdx))
+                    continue;
+                try
+                {
+                    var actions = (ActionComponent*)f.GetPointer(pet, _actionIdx);
+                    if (actions != null)
+                    {
+                        actions->Execute(f, action, null, false, default, ActionComponent.ActionLayer, false, true, default);
+                        executed++;
+                    }
+                }
+                catch (Exception e) { Error("pet-action-exec", e); }
+            }
+            SetStatus(executed > 0
+                ? "已触发宠物动作「" + spec.DisplayName + "」(" + executed + ")"
+                : "宠物实体暂不支持动作「" + spec.DisplayName + "」");
+        }
+
+        private static unsafe void HandleSpawnSanta(Frame f, EntityRef hero)
+        {
+            PruneDead(f, ActiveSantaList);
+            if (ActiveSantaList.Count > 0)
+                HandleDismissList(f, ActiveSantaList, null);
+
+            var heroTransform = GetTransformPtr(f, hero);
+            if (heroTransform == null)
+            {
+                SetStatus("无法读取主角坐标");
+                return;
+            }
+
+            FPVector3 spawnPos = ComputeSafeSlotPosition(f, heroTransform, 0, 1, AlliesPolicy.DefaultPetFormationRadius, isPet: true);
+            EntityRef spawned = SpawnNpcInternal(f, AlliesPolicy.NpcSantaGuid, spawnPos, heroTransform->Rotation, invincible: true);
+            if (!spawned.IsValid)
+            {
+                SetStatus("召唤圣诞老人失败");
+                return;
+            }
+
+            TrackedSet[spawned.Raw] = 3;
+            _hasTrackedCompanions = true;
+            ActiveSantaList.Add(new TrackedCompanion
+            {
+                EntityRaw = spawned.Raw,
+                Key = "npc_santa",
+                DisplayName = "圣诞老人",
+                NpcGuid = AlliesPolicy.NpcSantaGuid,
+                IsPet = false,
+                LastPathFrame = f.Number,
+            });
+            SetStatus("已召唤隐藏彩蛋 NPC：圣诞老人（禁止写入存档）");
+        }
+
         private static unsafe void TickCompanions(Frame f, EntityRef hero)
         {
             PruneDead(f, ActiveAlliesList);
             PruneDead(f, ActivePetsList);
+            PruneDead(f, ActiveSantaList);
             if (!_hasTrackedCompanions) return;
 
             var heroTransform = GetTransformPtr(f, hero);
@@ -693,7 +803,7 @@ namespace Allies
                 }
             }
             if (changed)
-                _hasTrackedCompanions = ActiveAlliesList.Count > 0 || ActivePetsList.Count > 0;
+                _hasTrackedCompanions = HasAnyTrackedCompanions();
         }
 
         // Module C: Experimental enemy-vs-enemy friendly-fire brawl using official teamDataEnemiesFriendlyFire.
@@ -819,6 +929,7 @@ namespace Allies
                 ActiveAllies = ActiveAlliesList.Count,
                 MaxAllies = _maxAllies,
                 ActivePets = ActivePetsList.Count,
+                ActiveSantaCount = ActiveSantaList.Count,
                 EnemyBrawlEnabled = _enemyFriendlyFireEnabled,
                 ConvertedEnemyCount = ConvertedEnemySet.Count,
                 ActiveAllySummary = allySummary,

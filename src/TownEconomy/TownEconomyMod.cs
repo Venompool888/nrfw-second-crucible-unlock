@@ -31,6 +31,7 @@ namespace TownEconomy
         private static float _enchantWeightScale = 1.0f;
         private static bool _enableUnreleasedRings = true;
         private static bool _stockRingsAtEleanor = true;
+        private static bool _enableAlchemyTables = true;
         private static bool _soloOnlyGuard = true;
         private static MelonPreferences_Entry<bool> _avoidanceEnabledEntry;
         private static AvoidanceSettings _avoidance = new(
@@ -50,6 +51,7 @@ namespace TownEconomy
         private static volatile int _tier4AppliedCount;
         private static volatile int _enchantsAppliedCount;
         private static volatile int _ringsAppliedCount;
+        private static volatile int _alchemyBlueprintsAppliedCount;
         private static int _sessionVerifiedFrames;
         private static int _runtimeErrors;
 
@@ -76,6 +78,8 @@ namespace TownEconomy
                 description: "Restore 8 vanilla real-GUID high-tier rings/medallions with lore-matched real QDB enchantments.").Value;
             _stockRingsAtEleanor = category.CreateEntry("stock_rings_at_eleanor", true,
                 description: "Stock all 8 restored rings in Eleanor's L1-L4 tables and top up her existing solo shelves.").Value;
+            _enableAlchemyTables = category.CreateEntry("enable_alchemy_tables", true,
+                description: "Stock the 3 unreferenced Home Alchemy Table blueprints (Apprentice/Adept/Grandmaster) at Markos and top up L1-L6 solo shelves.").Value;
             _soloOnlyGuard = category.CreateEntry("solo_only_guard", true,
                 description: "Only run live shelf mutations and experimental avoidance in offline/solo sessions (prevents co-op desync).").Value;
 
@@ -179,6 +183,7 @@ namespace TownEconomy
             _tier4AppliedCount = 0;
             _enchantsAppliedCount = 0;
             _ringsAppliedCount = 0;
+            _alchemyBlueprintsAppliedCount = 0;
             _sessionVerifiedFrames = 0;
         }
 
@@ -305,6 +310,8 @@ namespace TownEconomy
                 if (Interlocked.Exchange(ref _sessionTableStocked, 1) != 0) return;
                 if (_enableUnreleasedRings && _stockRingsAtEleanor)
                     StockRingsInEleanorTables(__0);
+                if (_enableAlchemyTables)
+                    StockAlchemyTablesAtMarkos(__0);
             }
             catch (Exception e)
             {
@@ -358,15 +365,20 @@ namespace TownEconomy
                     {
                         if (_enableUnreleasedRings && _stockRingsAtEleanor)
                             StockRingsInEleanorTables(__0);
+                        if (_enableAlchemyTables)
+                            StockAlchemyTablesAtMarkos(__0);
                     }
                 }
 
                 if (_sessionShelfTopupDone != 0) return;
-                if (!_enableUnreleasedRings || !_stockRingsAtEleanor) { _sessionShelfTopupDone = 1; return; }
+                bool wantRingTopup = _enableUnreleasedRings && _stockRingsAtEleanor;
+                bool wantAlchemyTopup = _enableAlchemyTables;
+                if (!wantRingTopup && !wantAlchemyTopup) { _sessionShelfTopupDone = 1; return; }
                 if (++_sessionVerifiedFrames < 30) return;
                 if (!IsSessionAllowed(__0, "EndOfFrame.ShelfTopup")) return;
                 if (Interlocked.Exchange(ref _sessionShelfTopupDone, 1) != 0) return;
-                TopUpEleanorRingShelves(__0);
+                if (wantRingTopup) TopUpEleanorRingShelves(__0);
+                if (wantAlchemyTopup) TopUpMarkosAlchemyShelves(__0);
             }
             catch (Exception e)
             {
@@ -382,9 +394,11 @@ namespace TownEconomy
         internal static float EnchantWeightScale => _enchantWeightScale;
         internal static bool EnableUnreleasedRings => _enableUnreleasedRings;
         internal static bool StockRingsAtEleanor => _stockRingsAtEleanor;
+        internal static bool EnableAlchemyTables => _enableAlchemyTables;
         internal static int Tier4AppliedCount => _tier4AppliedCount;
         internal static int EnchantsAppliedCount => _enchantsAppliedCount;
         internal static int RingsAppliedCount => _ringsAppliedCount;
+        internal static int AlchemyBlueprintsAppliedCount => _alchemyBlueprintsAppliedCount;
         internal static bool AvoidancePrefEnabled => _avoidanceEnabledEntry?.Value ?? _avoidance.Enabled;
         internal static bool AvoidanceActiveThisSession => _avoidance.Enabled;
         internal static int SessionSoloState => _sessionSoloState;

@@ -21,6 +21,7 @@ namespace TownEconomy
             return "商贩4级: " + TownEconomyMod.Tier4AppliedCount + "/10"
                 + " | 词条: " + TownEconomyMod.EnchantsAppliedCount + "/17"
                 + " | 戒指: " + TownEconomyMod.RingsAppliedCount + "/8"
+                + " | 炼金台: " + TownEconomyMod.AlchemyBlueprintsAppliedCount + "/3"
                 + " | ORCA避障: " + (TownEconomyMod.AvoidanceActiveThisSession ? "开" : "关");
         }
 
@@ -69,9 +70,14 @@ namespace TownEconomy
             GUILayout.Label("   开关: " + (TownEconomyMod.EnableUnreleasedRings ? "开启" : "关闭")
                 + " | 埃莉诺上架: " + (TownEconomyMod.StockRingsAtEleanor ? "开启" : "关闭")
                 + " | 本局生效: " + TownEconomyMod.RingsAppliedCount + "/" + TownEconomyPolicy.UnreleasedRingSpecs.Length);
+            GUILayout.Space(6f);
+
+            GUILayout.Label("4) 三档遗落家园炼金台图纸（学徒 / 熟练 / 宗师，马克奥斯上架 + L1-L6 自动补货）");
+            GUILayout.Label("   开关: " + (TownEconomyMod.EnableAlchemyTables ? "开启" : "关闭")
+                + " | 本局已上架: " + TownEconomyMod.AlchemyBlueprintsAppliedCount + "/" + TownEconomyPolicy.AlchemyTableBlueprints.Length);
             GUILayout.Space(8f);
 
-            GUILayout.Label("4) 实验功能：原生 ORCA/RVO AI 局部避障（默认关闭，仅单机）");
+            GUILayout.Label("5) 实验功能：原生 ORCA/RVO AI 局部避障（默认关闭，仅单机）");
             bool prefOn = TownEconomyMod.AvoidancePrefEnabled;
             GUILayout.Label("   本局状态: " + (TownEconomyMod.AvoidanceActiveThisSession ? "已启用" : "未启用")
                 + " | 下次进档偏好: " + (prefOn ? "开启" : "关闭"));

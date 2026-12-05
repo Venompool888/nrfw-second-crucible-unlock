@@ -115,7 +115,7 @@ namespace Allies
             const float x = 18f;
             const float y = 18f;
             const float width = 340f;
-            float height = _showPrologueCrew ? 476f : 446f;
+            float height = _showPrologueCrew ? 536f : 506f;
 
             GUI.Box(new Rect(x, y, width, height), "NRFW Allies v" + AlliesPolicy.Version + "  [Ctrl+F7]");
 
@@ -205,7 +205,22 @@ namespace Allies
                 EnqueueCommand(CommandKind.ApplyPetBuff);
             if (GUI.Button(new Rect(x + pad + colW + 6f, cy, colW, 24f), "解散宠物"))
                 EnqueueCommand(CommandKind.DismissPets);
-            cy += 30f;
+            cy += 28f;
+
+            float quadW = (innerW - 12f) * 0.25f;
+            for (int i = 0; i < AlliesPolicy.PetInteractions.Length; i++)
+            {
+                var spec = AlliesPolicy.PetInteractions[i];
+                if (GUI.Button(new Rect(x + pad + i * (quadW + 4f), cy, quadW, 22f), spec.DisplayName))
+                    EnqueueCommand(CommandKind.TriggerPetInteraction, spec.Key);
+            }
+            cy += 26f;
+
+            if (GUI.Button(new Rect(x + pad, cy, colW, 22f), "召唤圣诞老人 (" + snap.ActiveSantaCount + ")"))
+                EnqueueCommand(CommandKind.SpawnSanta);
+            if (GUI.Button(new Rect(x + pad + colW + 6f, cy, colW, 22f), "遣散圣诞老人"))
+                EnqueueCommand(CommandKind.DismissSanta);
+            cy += 28f;
 
             // --- Module C: Experimental Enemy Friendly-Fire Brawl ---
             GUI.Label(new Rect(x + pad, cy, innerW, 20f),
@@ -247,6 +262,16 @@ namespace Allies
                     return true;
                 case "pet_buff":
                     EnqueueCommand(CommandKind.ApplyPetBuff);
+                    return true;
+                case "pet_interact":
+                    if (string.IsNullOrEmpty(arg)) return false;
+                    EnqueueCommand(CommandKind.TriggerPetInteraction, arg);
+                    return true;
+                case "spawn_santa":
+                    EnqueueCommand(CommandKind.SpawnSanta);
+                    return true;
+                case "dismiss_santa":
+                    EnqueueCommand(CommandKind.DismissSanta);
                     return true;
                 case "toggle_brawl":
                     EnqueueCommand(CommandKind.SetEnemyBrawl, flag: !_uiSnapshot.EnemyBrawlEnabled);
@@ -333,6 +358,22 @@ namespace Allies
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("触发180s官方撸狗Buff")) EnqueueCommand(CommandKind.ApplyPetBuff);
             if (GUILayout.Button("解散宠物")) EnqueueCommand(CommandKind.DismissPets);
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < AlliesPolicy.PetInteractions.Length; i++)
+            {
+                var spec = AlliesPolicy.PetInteractions[i];
+                if (GUILayout.Button(spec.DisplayName))
+                    EnqueueCommand(CommandKind.TriggerPetInteraction, spec.Key);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("召唤圣诞老人彩蛋 (" + snap.ActiveSantaCount + ")"))
+                EnqueueCommand(CommandKind.SpawnSanta);
+            if (GUILayout.Button("遣散圣诞老人"))
+                EnqueueCommand(CommandKind.DismissSanta);
             GUILayout.EndHorizontal();
 
             GUILayout.Space(8f);

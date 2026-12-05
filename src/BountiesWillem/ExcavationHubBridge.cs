@@ -20,7 +20,7 @@ namespace BountiesWillem
             var comfort = HousingComfortRuntime.CurrentSnapshot;
             string huntText = !string.IsNullOrEmpty(hunt.ActiveHuntName)
                 ? hunt.ActiveHuntName + " " + hunt.DefeatedCount + "/" + hunt.TotalTargets
-                : "待命(4悬赏)";
+                : "待命(6悬赏)";
             string comfortText = comfort.NativeComfortAvailable
                 ? "舒适度 " + comfort.FinalComfortScore + " (" + comfort.CurrentGradeName + ")"
                 : "不在屋内";

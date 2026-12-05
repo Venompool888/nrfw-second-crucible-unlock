@@ -40,6 +40,30 @@ namespace Allies
         }
     }
 
+    public enum PetInteractionKind
+    {
+        KennelIn = 0,
+        KennelLoop = 1,
+        GrabPlayer = 2,
+        AttentionSeeking = 3,
+    }
+
+    public readonly struct PetInteractionSpec
+    {
+        public PetInteractionKind Kind { get; }
+        public string Key { get; }
+        public string DisplayName { get; }
+        public long ActionGuid { get; }
+
+        public PetInteractionSpec(PetInteractionKind kind, string key, string displayName, long actionGuid)
+        {
+            Kind = kind;
+            Key = key;
+            DisplayName = displayName;
+            ActionGuid = actionGuid;
+        }
+    }
+
     public readonly struct AlliesHookTarget
     {
         public string Type { get; }
@@ -78,7 +102,7 @@ namespace Allies
     // No MelonLoader, Unity, or IL2CPP dependencies so tests and hook audits can compile directly.
     public static class AlliesPolicy
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.1.0-t073.2";
         public const string ExpectedSteamBuildId = "22928553";
         public const long GameAssemblyExpectedSize = 217805824L;
         public const long GlobalMetadataExpectedSize = 31206504L;
@@ -119,6 +143,13 @@ namespace Allies
         public const long PetDogStatusModifierA = 174921762868256452L;
         public const long PetDogInteractionData = 880835929567032534L;
         public const int PetDogBuffDurationSeconds = 180;
+
+        // Verified T-073 Casper/Pet interaction ActionData & unused Santa easter-egg NPC (public 22928553, stripped=False).
+        public const long ActionPetKennelIn = 1742406893802305024L;          // KennelIn_PetAActionData
+        public const long ActionPetKennelLoop = 163167433081725797L;         // KennelLoop_PetAActionData
+        public const long ActionPetGrabPlayer = 2043186905576293308L;        // dogPetAActionData_GrabsPlayerInteraction
+        public const long ActionPetAttentionSeeking = 1226439831564804602L; // dogPetAActionData_AttentionSeeking
+        public const long NpcSantaGuid = 1319142097715390244L;               // npcSanta
 
         // Squad, pet, formation, and follow bounds.
         public const int DefaultMaxAllies = 3;
@@ -179,6 +210,41 @@ namespace Allies
             new PetDefinition("dog_d", "宠物狗 D", "npcDogPetD", NpcDogPetD),
             new PetDefinition("dog_casper", "卡斯帕", "npcDogPetC_Casper", NpcDogPetCasper),
         };
+
+        public static readonly PetInteractionSpec[] PetInteractions =
+        {
+            new PetInteractionSpec(PetInteractionKind.KennelIn, "kennel_in", "进狗窝", ActionPetKennelIn),
+            new PetInteractionSpec(PetInteractionKind.KennelLoop, "kennel_loop", "狗窝休憩", ActionPetKennelLoop),
+            new PetInteractionSpec(PetInteractionKind.GrabPlayer, "grab_player", "拉扯互动", ActionPetGrabPlayer),
+            new PetInteractionSpec(PetInteractionKind.AttentionSeeking, "attention", "求关注", ActionPetAttentionSeeking),
+        };
+
+        public static long ResolvePetInteractionActionGuid(PetInteractionKind kind) => kind switch
+        {
+            PetInteractionKind.KennelIn => ActionPetKennelIn,
+            PetInteractionKind.KennelLoop => ActionPetKennelLoop,
+            PetInteractionKind.GrabPlayer => ActionPetGrabPlayer,
+            PetInteractionKind.AttentionSeeking => ActionPetAttentionSeeking,
+            _ => 0L,
+        };
+
+        public static bool TryFindPetInteractionByKey(string key, out PetInteractionSpec spec)
+        {
+            if (!string.IsNullOrWhiteSpace(key))
+            {
+                string trimmed = key.Trim();
+                foreach (var entry in PetInteractions)
+                {
+                    if (string.Equals(entry.Key, trimmed, StringComparison.OrdinalIgnoreCase))
+                    {
+                        spec = entry;
+                        return true;
+                    }
+                }
+            }
+            spec = default;
+            return false;
+        }
 
         public static readonly AlliesHookTarget[] Hooks =
         {

@@ -136,7 +136,7 @@ namespace ExcavationHub
 
     public static class HubPolicy
     {
-        public const string Version = "0.1.0-excavation.1";
+        public const string Version = "0.1.0-t073.1";
         public const string CategoryId = "NRFWExcavationHub";
         public const string DefaultHotkeyName = "F2";
         public const int DefaultHotkeyVk = 0x71;

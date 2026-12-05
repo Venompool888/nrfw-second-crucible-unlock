@@ -55,15 +55,15 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.0", "version == 0.1.0");
+        Check(ExoticsPolicy.Version == "0.1.0-t073.2", "version == 0.1.0-t073.2");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
-        Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
+        Check(ExoticsPolicy.CustomPipes.Length == 8, "all 8 offhand Pipes defined (8/8 prefabs covered)");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
         Check(ExoticsPolicy.Hooks.Length == 5, "5 audited Harmony hook targets declared");
-        Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
+        Check(ExoticsPolicy.GetAllShoppableItems().Count == 15, "15 total shoppable items (3 exotic weapons + 8 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
     private static void TestGuidUniquenessAndZeroConflict()
@@ -292,7 +292,7 @@ internal static class Program
         var markosOffline = ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Markos, allOn, isOffline: true);
         var eleanorOffline = ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Eleanor, allOn, isOffline: true);
 
-        Check(fillmoreOffline.Count == 7, "Fillmore offline stocks 7 items (3 exotic weapons + 4 pipes)");
+        Check(fillmoreOffline.Count == 11, "Fillmore offline stocks 11 items (3 exotic weapons + 8 pipes)");
         Check(markosOffline.Count == 1 && markosOffline[0].ItemGuid == ExoticsPolicy.SnapTrapItemGuid && markosOffline[0].StackCount == 5,
             "Markos stocks snapTrap in stack of 5");
         Check(eleanorOffline.Count == 3, "Eleanor stocks 3 prototype spells");
@@ -306,8 +306,8 @@ internal static class Program
         Check(ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Fillmore, noPipes, isOffline: true).Count == 3,
             "disabling EnableOffhandPipes leaves only 3 exotic weapons at Fillmore");
         var noWeapons = allOn with { EnableExoticWeapons = false };
-        Check(ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Fillmore, noWeapons, isOffline: true).Count == 4,
-            "disabling EnableExoticWeapons leaves only 4 pipes at Fillmore");
+        Check(ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Fillmore, noWeapons, isOffline: true).Count == 8,
+            "disabling EnableExoticWeapons leaves only 8 pipes at Fillmore");
         var noTrap = allOn with { EnableSnapTrap = false };
         Check(ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Markos, noTrap, isOffline: true).Count == 0,
             "disabling EnableSnapTrap empties Markos bucket");
