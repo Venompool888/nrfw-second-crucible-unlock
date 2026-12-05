@@ -113,10 +113,10 @@ public partial class ModMain
         return font;
     }
 
-    private void ApplyVersionLabel(string text, bool mixed)
+    private void ApplyVersionLabel(string text, bool red)
     {
         _badgeText.text = text;
-        _badgeText.color = mixed ? new Color(1f, 0.35f, 0.35f) : Color.white;
+        _badgeText.color = red ? new Color(1f, 0.35f, 0.35f) : Color.white;
     }
 
     private void DestroyVersionLabel()
