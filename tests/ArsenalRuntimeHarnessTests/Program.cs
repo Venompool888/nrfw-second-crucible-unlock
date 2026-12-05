@@ -117,6 +117,7 @@ public static class Program
         Run("stop quarantine survives pressure and ends at next session", FailedStop);
         Run("dead quarantine retires without disabling younger flights", RetiredStop);
         Run("wall bounce before and after clock rewind", WallRewind);
+        Run("smooth boomerang arc and catch with live owner", BoomerangArcAndCatch);
         Run("text hook exceptions and context recovery", M.TestPresentation);
         Run("owner teardown and active flight cleanup twice", M.TestUnload);
         Console.WriteLine($"ArsenalRuntimeHarnessTests: {passed}/{passed+failed} scenarios passed, {failed} failed");
@@ -173,6 +174,33 @@ public static class Program
         p.StateTime.RawValue = 1500;
         Check(B.Update(w.Clone,w.F,1) && p.DamageId == 0, "without replayed collision old turn not reused");
         w.F.Game.Offline = false; Check(B.Wall(w.Clone,w.F,1) && p.DamageId == 0, "online ignores custom bounce");
+    }
+    private static unsafe void BoomerangArcAndCatch()
+    {
+        var w = new World(); w.Init();
+        ProjectileComponent p = new()
+        {
+            State = ProjectileState.Released,
+            InstigatorRef = new() { Raw = 99 },
+            Velocity = new() { X = default, Y = default, Z = new() { RawValue = 18L * 65536L } },
+        };
+        TransformComponent ownerTf = default;
+        TransformComponent projTf = new() { RawPosition = new() { X = default, Y = new() { RawValue = 65536L }, Z = new() { RawValue = (long)(5.5 * 65536.0) } } };
+        w.F.Live.Add(1); w.F.Live.Add(99);
+        w.F.Projectile = &p; w.F.Transform = &projTf; w.F.OwnerTransform = &ownerTf;
+        p.StateTime.RawValue = (long)System.Math.Round(0.20 * 65536.0);
+        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 0 && p.Velocity.Z.RawValue > 0 && p.Velocity.Z.RawValue < 18L * 65536L,
+            "outbound phase decelerates cleanly");
+        p.StateTime.RawValue = (long)System.Math.Round(0.43 * 65536.0);
+        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 1 && System.Math.Abs(p.Velocity.X.RawValue) > 4L * 65536L,
+            "apex curves laterally and increments DamageId");
+        p.StateTime.RawValue = (long)System.Math.Round(0.70 * 65536.0);
+        Check(B.Update(w.Clone, w.F, 1) && p.Velocity.Z.RawValue < 0,
+            "homing return steers back toward owner");
+        projTf.RawPosition = new() { X = default, Y = new() { RawValue = 65536L }, Z = new() { RawValue = 32768L } }; // 0.5m from owner
+        p.StateTime.RawValue = (long)System.Math.Round(0.85 * 65536.0);
+        Check(!B.Update(w.Clone, w.F, 1) && w.Clone.Stops == 1,
+            "entering catch radius stops projectile cleanly");
     }
     private static unsafe void RetiredStop()
     {

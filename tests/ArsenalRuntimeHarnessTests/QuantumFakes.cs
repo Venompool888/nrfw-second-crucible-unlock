@@ -81,7 +81,9 @@ namespace Il2CppQuantum
     internal enum ProjectileStopReason { Expired = 2 }
     internal enum ProjectileCollisionResponseType { Stop, Pierce }
     internal struct ProjectileCollisionResponse { public ProjectileCollisionResponseType ResponseType; }
-    internal struct Strike { public FP BasePoiseOffset, KickbackMulti, DamageCompoundingPercentageModifier; }
+    internal enum DamageSchool { None = 0, Physical = 9 }
+    internal enum DamageVisualType { None = 0, CrushLight = 4, CrushHeavy = 5 }
+    internal struct Strike { public FP BasePoiseOffset, KickbackMulti, DamageCompoundingPercentageModifier; public DamageSchool DamageSchool; public DamageVisualType VisualType; }
     internal class ProjectileData : EntityData
     {
         public AssetRefProjectileData ViewData;
@@ -108,9 +110,9 @@ namespace Il2CppQuantum
         public void AddAsset(AssetObject a, AssetGuid id) { a.Guid = id; DynamicAssetDB.ById.Add(id.Value, a); }
         public HashSet<ulong> Live = new();
         // Only point at test-owned stack locals during a simulation test.
-        public ProjectileComponent* Projectile; public TransformComponent* Transform;
+        public ProjectileComponent* Projectile; public TransformComponent* Transform; public TransformComponent* OwnerTransform;
         public bool Has(EntityRef e, int idx) => Live.Contains(e.Raw);
-        public void* GetPointer(EntityRef e, int idx) => idx == 1 ? (void*)Projectile : Transform;
+        public void* GetPointer(EntityRef e, int idx) => idx == 1 ? (void*)Projectile : (e.Raw == 99 && OwnerTransform != null ? (void*)OwnerTransform : Transform);
     }
     internal class ActionData : AssetObject { public TimelineActionData TimelineData = new(); }
     internal class TimelineActionData { public Il2CppSystem.Collections.Generic.List<ActionProjectileEvent> ProjectileEvents = new(); }

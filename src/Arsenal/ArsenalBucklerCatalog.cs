@@ -65,7 +65,13 @@ namespace Arsenal
         // Boomerang flight tuning (shield_throw / 轻盾投掷).
         internal const int ThrowReleaseFrame = 38;
         internal const double BoomerangOutboundSpeed = 18.0;
-        internal const double BoomerangReturnSpeed = 21.0;
+        internal const double BoomerangOutboundStartSpeed = 19.0;
+        internal const double BoomerangOutboundEndSpeed = 5.5;
+        internal const double BoomerangTurnStartSeconds = 0.34;
+        internal const double BoomerangTurnEndSeconds = 0.52;
+        internal const double BoomerangLateralArcSpeed = 6.5;
+        internal const double BoomerangReturnStartSpeed = 12.0;
+        internal const double BoomerangReturnSpeed = 22.0;
         internal const double BoomerangOutboundSeconds = 0.42;
         internal const double BoomerangMaxSeconds = 1.65;
         internal const double BoomerangLifetimeSeconds = 2.0;
@@ -121,27 +127,28 @@ namespace Arsenal
                     new BucklerColliderWindowSpec(52, 70, 0, WeaponColliderImpactGuid),
                 }),
 
-            // Medium shield: 盾击挥抛 — full 344f throw+boomerang animation, BoneId=1006 + weaponColliderImpact2m.
+            // Medium shield: 盾击挥抛 — full 344f throw+boomerang animation, BoneId=1006 + 3-hit colliders.
             new(
                 Key: "shield_shieldThrow",
                 ActionGuid: MediumShieldThrowActionGuid,
                 AnimationGuid: MediumShieldThrowAnimGuid,
                 TotalFrames: 344,
-                StartupFrames: 110,
-                ActiveFrames: 165,
-                RecoveryFrames: 69,
-                ActiveStartFrame: 110,
-                RecoveryStartFrame: 275,
-                InterruptActionFrame: 285,
-                InterruptAllFrame: 300,
-                QueueingStartFrame: 275,
+                StartupFrames: 42,
+                ActiveFrames: 236,
+                RecoveryFrames: 66,
+                ActiveStartFrame: 42,
+                RecoveryStartFrame: 278,
+                InterruptActionFrame: 280,
+                InterruptAllFrame: 296,
+                QueueingStartFrame: 270,
                 BoneId: CharacterBoneLeftHandShieldSocket,
                 AddBoomerangProjectile: false,
                 ProjectileReleaseFrame: 0,
                 ColliderWindows: new[]
                 {
-                    new BucklerColliderWindowSpec(112, 172, 0, WeaponColliderImpact2mGuid),
-                    new BucklerColliderWindowSpec(173, 274, 1, WeaponColliderImpact2mGuid),
+                    new BucklerColliderWindowSpec(42, 73, 0, WeaponColliderImpactGuid),
+                    new BucklerColliderWindowSpec(112, 172, 1, WeaponColliderImpact2mGuid),
+                    new BucklerColliderWindowSpec(173, 274, 2, WeaponColliderImpact2mGuid),
                 }),
         };
 

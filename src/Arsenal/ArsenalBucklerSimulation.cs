@@ -13,6 +13,9 @@ namespace Arsenal
         {
             internal bool Returning;
             internal bool Caught;
+            internal bool HasOutboundDir;
+            internal double OutboundDirX;
+            internal double OutboundDirZ;
             internal int StopFailures;
             internal long TurnTimeRaw;
             internal long LastStateTimeRaw;
@@ -74,6 +77,7 @@ namespace Arsenal
             Quarantine.Clear();
             SimStates.Clear();
             ResetRegistration();
+            OnResetFeedback();
         }
 
         // ---- Boomerang Simulation Hooks -------------------------------------------------------
@@ -106,6 +110,18 @@ namespace Arsenal
 
                 if (!__0.IsVerified || __0.Game?.IsOffline != true) return true;
                 state = GetOrCreateSimState(__0, __1.Raw);
+                if (!state.HasOutboundDir)
+                {
+                    double vx0 = proj->Velocity.X.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                    double vz0 = proj->Velocity.Z.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                    double len = System.Math.Sqrt(vx0 * vx0 + vz0 * vz0);
+                    if (len > 1e-4)
+                    {
+                        state.OutboundDirX = vx0 / len;
+                        state.OutboundDirZ = vz0 / len;
+                        state.HasOutboundDir = true;
+                    }
+                }
                 long curTimeRaw = proj->StateTime.RawValue;
                 if (curTimeRaw < state.LastStateTimeRaw)
                 {
@@ -138,22 +154,36 @@ namespace Arsenal
                     proj->DamageId += 1;
                 }
 
-                if (!state.Returning)
-                {
-                    proj->Velocity.Y = FP._0;
-                    return true;
-                }
-
                 if (!TryGetOwnerChestPosition(__0, proj->InstigatorRef, out var targetPos))
                 {
+                    if (!state.Returning)
+                    {
+                        proj->Velocity.Y = FP._0;
+                        return true;
+                    }
                     state.Caught = true;
                     stopAttempted = true;
                     __instance.StopProjectile(__0, __1, ProjectileStopReason.Expired, projTf->RawPosition, default);
                     return false;
                 }
 
-                if (ComputeReturnVelocity(projTf->RawPosition, targetPos, ArsenalBucklerCatalog.BoomerangReturnSpeed,
-                        ArsenalBucklerCatalog.BoomerangCatchRadius, out var retVel))
+                double stateTimeSec = curTimeRaw / (double)ArsenalBucklerCatalog.RawFpOne;
+                double turnTimeSec = state.TurnTimeRaw / (double)ArsenalBucklerCatalog.RawFpOne;
+                double curX = projTf->RawPosition.X.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                double curY = projTf->RawPosition.Y.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                double curZ = projTf->RawPosition.Z.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                double tgtX = targetPos.X.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                double tgtY = targetPos.Y.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+                double tgtZ = targetPos.Z.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
+
+                ArsenalBucklerPolicy.ComputeBoomerangVelocity(
+                    stateTimeSec, state.Returning, turnTimeSec,
+                    curX, curY, curZ, tgtX, tgtY, tgtZ,
+                    state.OutboundDirX, state.OutboundDirZ,
+                    ArsenalBucklerCatalog.BoomerangCatchRadius,
+                    out double vx, out double vy, out double vz, out bool shouldCatch);
+
+                if (shouldCatch)
                 {
                     state.Caught = true;
                     stopAttempted = true;
@@ -161,7 +191,12 @@ namespace Arsenal
                     return false;
                 }
 
-                proj->Velocity = retVel;
+                proj->Velocity = new FPVector3
+                {
+                    X = FP.FromRaw((long)System.Math.Round(vx * ArsenalBucklerCatalog.RawFpOne)),
+                    Y = FP.FromRaw((long)System.Math.Round(vy * ArsenalBucklerCatalog.RawFpOne)),
+                    Z = FP.FromRaw((long)System.Math.Round(vz * ArsenalBucklerCatalog.RawFpOne)),
+                };
             }
             catch (Exception e)
             {
@@ -220,7 +255,7 @@ namespace Arsenal
 
                 if (TryGetOwnerChestPosition(__0, proj->InstigatorRef, out var targetPos))
                 {
-                    if (ComputeReturnVelocity(projTf->RawPosition, targetPos, ArsenalBucklerCatalog.BoomerangReturnSpeed,
+                    if (ComputeReturnVelocity(projTf->RawPosition, targetPos, ArsenalBucklerCatalog.BoomerangReturnStartSpeed,
                             ArsenalBucklerCatalog.BoomerangCatchRadius, out var retVel))
                     {
                         state.Caught = true;

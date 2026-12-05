@@ -86,7 +86,7 @@ namespace Arsenal
     // Every GUID below exists in quantumDatabase.bin and has 0 overlap with StrippedAssetGuidsSet.
     internal static class ArsenalCatalog
     {
-        internal const string Version = "0.1.1";
+        internal const string Version = "0.1.1-t131.1";
         internal const string PluginName = "NRFW Arsenal";
         internal const string TargetBuildId = "22928553";
 
@@ -121,7 +121,10 @@ namespace Arsenal
         // Greatshield action timeline repair constants (verified against QDB + Quantum enums).
         internal const int ActionFrameRate = 60;
         internal const int CharacterBoneLeftHandWeaponSocket = 1003;
+        internal const int CharacterBoneLeftHandShieldSocket = 1006;
         internal const long WeaponColliderImpactGuid = 382900681479956968L;
+        internal const long WeaponColliderImpact2mGuid = 2839166351341991137L;
+        internal const long SeismicCrushCascadeGuid = 4114976018804110809L;
 
         internal static readonly ShieldActionTimelineSpec[] GreatshieldActionTimelines =
         {

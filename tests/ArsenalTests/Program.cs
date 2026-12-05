@@ -29,13 +29,16 @@ internal static class Program
         TestBucklerCatalogSpecs();
         TestBucklerStorageRegistrationPolicy();
         TestDropLevelClamping();
+        TestAll11ShieldRunePolishSpecs();
+        TestSmoothBoomerangTrajectory();
+        TestShieldFeedbackTracker();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.1", "plugin version matches 0.1.1");
+        Check(ArsenalCatalog.Version == "0.1.1-t131.1", "plugin version matches 0.1.1-t131.1");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
@@ -105,6 +108,13 @@ internal static class Program
         foreach (var r in ArsenalCatalog.ShieldRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
         foreach (var g in ArsenalCatalog.GreatshieldActionTimelines) allGuids.Add((g.Key + ".anim", g.AnimationGuid));
         allGuids.Add(("weaponColliderImpact", ArsenalCatalog.WeaponColliderImpactGuid));
+        allGuids.Add(("weaponColliderImpact2m", ArsenalCatalog.WeaponColliderImpact2mGuid));
+        allGuids.Add(("seismicCrushCascade", ArsenalCatalog.SeismicCrushCascadeGuid));
+        foreach (var p in ArsenalShieldPolishCatalog.All)
+        {
+            allGuids.Add((p.Key + ".polishAction", p.ActionGuid));
+            allGuids.Add((p.Key + ".polishAnim", p.AnimationGuid));
+        }
         foreach (var r in ArsenalCatalog.PlugAndPlayRunes) allGuids.Add((r.Key + ".action", r.ActionGuid));
         foreach (var e in ArsenalCatalog.BleedEnchantments) allGuids.Add((e.Key, e.EnchantmentGuid));
         allGuids.Add(("bleedInfusion", ArsenalCatalog.BleedInfusionModifierGuid));
@@ -333,18 +343,23 @@ internal static class Program
         Check(ArsenalBucklerCatalog.SecondsToRawFP(1.5) == 98304L, "1.5s == 98304 raw FP");
 
         Check(ArsenalBucklerCatalog.BoomerangOutboundSpeed > 0.0 &&
-              ArsenalBucklerCatalog.BoomerangReturnSpeed >= ArsenalBucklerCatalog.BoomerangOutboundSpeed,
-            "boomerang return speed >= outbound speed > 0");
-        Check(ArsenalBucklerCatalog.BoomerangOutboundSeconds > 0.0 &&
-              ArsenalBucklerCatalog.BoomerangOutboundSeconds < ArsenalBucklerCatalog.BoomerangMaxSeconds &&
+              ArsenalBucklerCatalog.BoomerangOutboundStartSpeed > ArsenalBucklerCatalog.BoomerangOutboundEndSpeed &&
+              ArsenalBucklerCatalog.BoomerangOutboundEndSpeed > 0.0 &&
+              ArsenalBucklerCatalog.BoomerangReturnSpeed > ArsenalBucklerCatalog.BoomerangReturnStartSpeed &&
+              ArsenalBucklerCatalog.BoomerangLateralArcSpeed > 0.0,
+            "boomerang speed curves ordered > 0");
+        Check(ArsenalBucklerCatalog.BoomerangTurnStartSeconds > 0.0 &&
+              ArsenalBucklerCatalog.BoomerangTurnStartSeconds < ArsenalBucklerCatalog.BoomerangOutboundSeconds &&
+              ArsenalBucklerCatalog.BoomerangOutboundSeconds < ArsenalBucklerCatalog.BoomerangTurnEndSeconds &&
+              ArsenalBucklerCatalog.BoomerangTurnEndSeconds < ArsenalBucklerCatalog.BoomerangMaxSeconds &&
               ArsenalBucklerCatalog.BoomerangMaxSeconds < ArsenalBucklerCatalog.BoomerangLifetimeSeconds,
-            "boomerang timing bounds outbound < max < lifetime");
+            "boomerang timing bounds turnStart < outbound < turnEnd < max < lifetime");
 
-        var expected = new Dictionary<string, (long ActionGuid, long AnimGuid, int TotalFrames, bool HasProj, int ColliderCount, long ColliderGuid)>
+        var expected = new Dictionary<string, (long ActionGuid, long AnimGuid, int TotalFrames, bool HasProj, int ColliderCount, long[] ColliderGuids)>
         {
-            ["shield_throw"] = (1509863855119400446L, 3125558718138188711L, 86, true, 0, 0L),
-            ["shield_shieldSmash"] = (2391823368467527496L, 3170606150051423253L, 148, false, 1, 382900681479956968L),
-            ["shield_shieldThrow"] = (1926435650713038136L, 770339442684570008L, 344, false, 2, 2839166351341991137L),
+            ["shield_throw"] = (1509863855119400446L, 3125558718138188711L, 86, true, 0, Array.Empty<long>()),
+            ["shield_shieldSmash"] = (2391823368467527496L, 3170606150051423253L, 148, false, 1, new[] { 382900681479956968L }),
+            ["shield_shieldThrow"] = (1926435650713038136L, 770339442684570008L, 344, false, 3, new[] { 382900681479956968L, 2839166351341991137L, 2839166351341991137L }),
         };
 
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -368,9 +383,10 @@ internal static class Program
             if (exp.HasProj)
                 Check(s.ProjectileReleaseFrame > 0 && s.ProjectileReleaseFrame < s.TotalFrames, $"projectile release frame inside action for {s.Key}");
             Check(s.ColliderWindows.Length == exp.ColliderCount, $"collider window count == {exp.ColliderCount} for {s.Key}");
-            foreach (var w in s.ColliderWindows)
+            for (int ci = 0; ci < s.ColliderWindows.Length; ++ci)
             {
-                Check(w.ColliderGuid == exp.ColliderGuid, $"shipped shield collider GUID for {s.Key}");
+                var w = s.ColliderWindows[ci];
+                Check(w.ColliderGuid == exp.ColliderGuids[ci], $"shipped shield collider[{ci}] GUID for {s.Key}");
                 Check(w.StartFrame >= s.ActiveStartFrame && w.EndFrame > w.StartFrame && w.EndFrame <= s.RecoveryStartFrame + 1,
                     $"collider window [{w.StartFrame}..{w.EndFrame}] valid for {s.Key}");
             }
@@ -420,5 +436,170 @@ internal static class Program
         Check(ArsenalPolicy.ClampSupportedDropLevel(41) == 21, "DropLevel 41 clamped to 21");
         Check(ArsenalPolicy.ClampSupportedDropLevel(61) == 21, "DropLevel 61 clamped to 21");
         Check(ArsenalPolicy.ClampSupportedDropLevel(75) == 21, "DropLevel 75 clamped to 21");
+    }
+
+    private static void TestAll11ShieldRunePolishSpecs()
+    {
+        var all = ArsenalShieldPolishCatalog.All;
+        Check(all.Length == 11 && ArsenalShieldPolishCatalog.ByActionGuid.Count == 11, "all 11 shield runes have unique polish specs");
+
+        var expectedActions = ArsenalCatalog.ShieldRunes.ToDictionary(r => r.Key, r => r.ActionGuid);
+        foreach (var s in all)
+        {
+            Check(expectedActions.TryGetValue(s.Key, out long expAction) && s.ActionGuid == expAction,
+                $"polish {s.Key} matches ShieldRunes ActionGuid");
+            Check(s.AnimationGuid > 0, $"polish {s.Key} has positive AnimationGuid");
+            Check(s.BoneId == ArsenalCatalog.CharacterBoneLeftHandShieldSocket,
+                $"polish {s.Key} binds LeftHandShieldSocket (1006), not 1000/1003");
+            Check(s.StartupFrames > 0 && s.ActiveFrames > 0 && s.RecoveryFrames > 0 &&
+                  s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames,
+                $"polish {s.Key} segments sum to TotalFrames={s.TotalFrames}");
+            Check(s.ActiveStartFrame == s.StartupFrames &&
+                  s.RecoveryStartFrame == s.StartupFrames + s.ActiveFrames &&
+                  s.InterruptActionFrame >= s.RecoveryStartFrame &&
+                  s.InterruptMoveFrame >= s.InterruptActionFrame &&
+                  s.InterruptAllFrame >= s.InterruptMoveFrame &&
+                  s.InterruptAllFrame < s.TotalFrames &&
+                  s.QueueingStartFrame >= s.ActiveStartFrame &&
+                  s.QueueingStartFrame < s.TotalFrames,
+                $"polish {s.Key} section & interrupt ordering valid");
+            Check(s.DamageSchool == ArsenalShieldPolishCatalog.DamageSchoolPhysical,
+                $"polish {s.Key} fixes DamageSchool to Physical (9), removing Plague (7)");
+            Check(s.VisualType == ArsenalShieldPolishCatalog.DamageVisualCrushLight ||
+                  s.VisualType == ArsenalShieldPolishCatalog.DamageVisualCrushHeavy,
+                $"polish {s.Key} uses CrushLight/CrushHeavy visual (not Plague 13 / SlashLight 2)");
+            Check(s.FocusCostRebalance is 25 or 50 or 75 or 100,
+                $"polish {s.Key} rebalance Focus cost tiered ({s.FocusCostRebalance})");
+
+            int prevEnd = 0;
+            for (int i = 0; i < s.Colliders.Length; ++i)
+            {
+                var c = s.Colliders[i];
+                Check(c.SubDamageId == i && c.StartFrame >= s.ActiveStartFrame && c.EndFrame <= s.RecoveryStartFrame &&
+                      c.StartFrame < c.EndFrame && c.StartFrame >= prevEnd,
+                    $"polish {s.Key} collider[{i}] [{c.StartFrame},{c.EndFrame}] SubDamageId={c.SubDamageId} ordered");
+                Check(c.DamageCompoundingMod > 0 && c.DamageCompoundingMod <= 1.0 && c.BasePoiseOffset > 0 && c.KickbackMulti > 0,
+                    $"polish {s.Key} collider[{i}] balanced strike multipliers");
+                prevEnd = c.EndFrame;
+            }
+
+            foreach (var ts in s.TimeScales)
+            {
+                Check(ts.StartFrame >= 0 && ts.EndFrame <= s.TotalFrames && ts.StartFrame < ts.EndFrame && ts.BaseLine > 0.5 && ts.BaseLine <= 2.0,
+                    $"polish {s.Key} TimeScale [{ts.StartFrame}..{ts.EndFrame}] x{ts.BaseLine} valid");
+            }
+
+            var curveKeys = ArsenalShieldPolishCatalog.BuildSteeringCurveKeys(s.SteeringWindows, s.TotalFrames);
+            Check(curveKeys.Count >= 2 && curveKeys[0].Frame == 0 && curveKeys[^1].Frame == s.TotalFrames,
+                $"polish {s.Key} steering curve spans [0..{s.TotalFrames}] ({curveKeys.Count} keys)");
+            Check(curveKeys.All(k => k.Value >= 0.0 && k.Value <= 1.0),
+                $"polish {s.Key} steering curve values in [0, 1]");
+
+            foreach (var ex in s.ExtraSections)
+                Check(ex.StartFrame >= 0 && ex.EndFrame <= s.TotalFrames && ex.StartFrame < ex.EndFrame,
+                    $"polish {s.Key} extra section {ex.SectionId} [{ex.StartFrame}..{ex.EndFrame}] valid");
+
+            if (s.Shockwave != null)
+                Check(s.Shockwave.SpawnFrame >= s.ActiveStartFrame && s.Shockwave.UnspawnFrame > s.Shockwave.SpawnFrame &&
+                      s.Shockwave.UnspawnFrame <= s.TotalFrames && s.Shockwave.ForwardOffsetMeters >= 0.0,
+                    $"polish {s.Key} shockwave [{s.Shockwave.SpawnFrame}..{s.Shockwave.UnspawnFrame}] valid");
+
+            int prevCue = -1;
+            Check(s.ViewCues.Length >= 1 && s.ViewCues.Length < 31, $"polish {s.Key} has >= 1 ViewCue");
+            foreach (var vc in s.ViewCues)
+            {
+                Check(vc.Frame > prevCue && vc.Frame < s.TotalFrames && vc.ShakeStrength > 0.0f && vc.ShakeStrength <= 1.5f,
+                    $"polish {s.Key} view cue f{vc.Frame} shake={vc.ShakeStrength} valid");
+                prevCue = vc.Frame;
+            }
+        }
+
+        // Targeted mechanism & trim checks
+        var charge = ArsenalShieldPolishCatalog.ByActionGuid[1104661929174562390L];
+        Check(charge.TotalFrames == 220 && charge.HasBlock && charge.BlockingItemSize == ArsenalShieldPolishCatalog.BlockingItemSizeMedium,
+            "shield_charge trimmed from 400f (2.17s dead freeze) to 220f with Medium HasBlock");
+        var rush = ArsenalShieldPolishCatalog.ByActionGuid[2419142986628841105L];
+        Check(rush.HasBlock && rush.BlockingItemSize == ArsenalShieldPolishCatalog.BlockingItemSizeGreat && rush.PowerArmour >= 1.0,
+            "shield_shieldRush has Great HasBlock + PowerArmour");
+        var dodge = ArsenalShieldPolishCatalog.ByActionGuid[2437118604898205902L];
+        Check(dodge.ExtraSections.Any(e => e.SectionId == ArsenalShieldPolishCatalog.SectionInvincibility) &&
+              dodge.ExtraSections.Any(e => e.SectionId == ArsenalShieldPolishCatalog.SectionDodging) &&
+              dodge.SteeringWindows.Length == 2,
+            "shield_specialDodge has Invincibility + Dodging backstep + counter-lunge steering");
+        var slam = ArsenalShieldPolishCatalog.ByActionGuid[3773702639468295871L];
+        Check(slam.Shockwave != null && slam.ExtraSections.Any(e => e.SectionId == ArsenalShieldPolishCatalog.SectionInAir),
+            "shield_specialSlam has InAir leap sections and seismic shockwave");
+        var threeHit = ArsenalShieldPolishCatalog.ByActionGuid[275304906962451527L];
+        Check(threeHit.Colliders.Length == 3 && threeHit.TimeScales.Length >= 3 && threeHit.SteeringWindows.Length == 3 &&
+              threeHit.Shockwave != null && threeHit.ViewCues.Length == 3,
+            "shield_specialMultiHitThreeHit has 3-hit steering, hold compression, finisher shockwave & 3 view cues");
+
+        var cfgDefaults = new ArsenalConfig();
+        Check(cfgDefaults.EnableShieldRuneRebalance && cfgDefaults.EnableShieldShockwave && cfgDefaults.EnableShieldViewFeedback,
+            "T-131 config toggles default true");
+    }
+
+    private static void TestSmoothBoomerangTrajectory()
+    {
+        // Outbound deceleration along +Z: speed must ease down from 19.0 toward 5.5
+        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.0, false, 0.42, 0, 1, 0, 0, 1, 0, 0, 1, 1.35,
+            out double vx0, out _, out double vz0, out bool catch0);
+        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.30, false, 0.42, 0, 1, 4.5, 0, 1, 0, 0, 1, 1.35,
+            out double vx1, out _, out double vz1, out bool catch1);
+        Check(!catch0 && !catch1 && Math.Abs(vx0) < 1e-6 && vz0 > vz1 && vz1 > 5.0,
+            $"boomerang outbound decelerates smoothly (t=0 vz={vz0:F2} -> t=0.30 vz={vz1:F2})");
+
+        // Negative control at apex U-turn (t=0.42): velocity MUST curve laterally, NOT collinear 180-deg snap!
+        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.42, true, 0.42, 0, 1, 5.5, 0, 1, 0, 0, 1, 1.35,
+            out double vxApex, out _, out double vzApex, out bool catchApex);
+        Check(!catchApex && Math.Abs(vxApex) > 4.0,
+            $"negative control: apex U-turn curves laterally (vx={vxApex:F2}, vz={vzApex:F2}), not abrupt 180 snap");
+
+        // Homing return acceleration & catch termination
+        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.75, true, 0.42, 1.0, 1, 4.0, 0, 1, 0, 0, 1, 1.35,
+            out double vxRet, out _, out double vzRet, out bool catchFar);
+        double retSpeed = Math.Sqrt(vxRet * vxRet + vzRet * vzRet);
+        Check(!catchFar && vzRet < 0 && retSpeed > 15.0,
+            $"boomerang return accelerates toward owner (speed={retSpeed:F2}, vz={vzRet:F2})");
+
+        ArsenalBucklerPolicy.ComputeBoomerangVelocity(0.95, true, 0.42, 0.4, 1, 0.8, 0, 1, 0, 0, 1, 1.35,
+            out _, out _, out _, out bool catchNear);
+        Check(catchNear, "boomerang catches cleanly inside 1.35m catch radius");
+    }
+
+    private static void TestShieldFeedbackTracker()
+    {
+        var tracker = new ShieldFeedbackTracker();
+        var cues = new List<int>();
+        long threeHitGuid = 275304906962451527L;
+        long nonShieldGuid = 2760015982029307480L; // doubleCrush
+        IntPtr viewA = new IntPtr(0x1001);
+        IntPtr viewB = new IntPtr(0x1002);
+
+        // Non-shield action fires 0 cues
+        tracker.Advance(viewA, nonShieldGuid, 1.0f, cues);
+        Check(cues.Count == 0, "non-shield action fires 0 shield feedback cues");
+
+        // Three-hit triggers f48 (0.80s), f89 (1.483s), f145 (2.417s) once each
+        tracker.Advance(viewA, threeHitGuid, 0.50f, cues);
+        Check(cues.Count == 0, "before first hit cue f48 -> 0 cues");
+        tracker.Advance(viewA, threeHitGuid, 0.82f, cues);
+        Check(cues.Count == 1 && cues[0] == 0, "crosses hit 1 cue f48");
+        tracker.Advance(viewA, threeHitGuid, 0.90f, cues);
+        Check(cues.Count == 0, "hit 1 cue does not double-fire");
+        tracker.Advance(viewA, threeHitGuid, 1.50f, cues);
+        Check(cues.Count == 1 && cues[0] == 1, "crosses hit 2 cue f89");
+        tracker.Advance(viewA, threeHitGuid, 2.45f, cues);
+        Check(cues.Count == 1 && cues[0] == 2, "crosses hit 3 finisher cue f145");
+
+        // Rewind/replay on same view resets fired mask
+        tracker.Advance(viewA, threeHitGuid, 0.10f, cues);
+        Check(cues.Count == 0, "rewind clears fired mask without firing");
+        tracker.Advance(viewA, threeHitGuid, 0.82f, cues);
+        Check(cues.Count == 1 && cues[0] == 0, "replayed hit 1 fires again cleanly");
+
+        // View pointer switch resets cleanly
+        tracker.Advance(viewB, threeHitGuid, 0.82f, cues);
+        Check(cues.Count == 1 && cues[0] == 0, "new ActionView instance fires hit 1 cleanly");
     }
 }

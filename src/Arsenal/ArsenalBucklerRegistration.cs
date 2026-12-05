@@ -236,6 +236,8 @@ namespace Arsenal
                 d0.BasePoiseOffset = FP._2;
                 d0.KickbackMulti = FP._1;
                 d0.DamageCompoundingPercentageModifier = FP.FromRaw(-19661L); // 0.7x of throw action's 4.0x
+                d0.DamageSchool = (DamageSchool)ArsenalShieldPolishCatalog.DamageSchoolPhysical;
+                d0.VisualType = (DamageVisualType)ArsenalShieldPolishCatalog.DamageVisualCrushLight;
                 strikes[0] = d0;
             }
 
