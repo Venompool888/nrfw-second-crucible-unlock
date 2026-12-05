@@ -1,3 +1,4 @@
+using Nrfw;
 using System;
 using System.Collections.Generic;
 using Il2Cpp;
@@ -26,7 +27,7 @@ namespace Farming
             internal CustomToolState Tool;
             internal ToolItemDataAsset Wrapper;
             internal LocalizedMessage NameMsg;
-            internal bool AssetListed;
+            internal readonly ViewOwnership Rows = new();
         }
 
         private sealed class FarmingSession
@@ -35,7 +36,7 @@ namespace Farming
             internal readonly Dictionary<long, CustomToolState> Tools = new();
             internal readonly Dictionary<ulong, SpawnedPlotRecord> Plots = new();
             internal int HeroFrames;
-            internal bool ShelvesToppedUp;
+            internal bool ShelvesToppedUp, StockWritten;
             internal bool StarterGrantAttempted;
             internal bool WaterFillInitialized;
             internal bool ViewWaitLogged;
@@ -53,6 +54,7 @@ namespace Farming
             }
         }
 
+        private static readonly ResolverViews Releases = new(e => Error("resolver-release", e));
         private static RuntimeAssetResolutionContext _toolViewContext;
         private static FarmingSession _toolViewSession;
         private static readonly Dictionary<long, CustomToolViewState> ToolViews = new();
@@ -242,17 +244,14 @@ namespace Farming
 
         // ---- Main thread: register tool Unity wrappers, 3D prefabs, localized names, and sort order ----
 
-        private static void RetireToolViews(IntPtr currentResolver)
+        private static void RetireToolViews()
         {
-            foreach (var v in ToolViews.Values) v.Tool.ViewReady = false;
-            if (_toolViewContext != null && _toolViewContext.Pointer == currentResolver)
+            foreach (var rec in ToolViews.Values)
             {
-                foreach (var v in ToolViews.Values)
-                {
-                    try { RemoveToolView(_toolViewContext, v); }
-                    catch (Exception e) { Error("retire-tool-view", e); }
-                }
+                rec.Tool.ViewReady = false;
+                QueueRelease(rec);
             }
+            Write("resolver retire views=" + ToolViews.Count + " allAssets=0");
             ToolViews.Clear();
             ToolViewFailures.Clear();
             _toolViewContext = null;
@@ -261,24 +260,21 @@ namespace Farming
             _itemOrderCount = 0;
         }
 
-        private static void RemoveToolView(RuntimeAssetResolutionContext ctx, CustomToolViewState view)
+        private static void QueueRelease(CustomToolViewState v) => Releases.Retire(v.Rows, () =>
         {
-            if (ctx != null && view?.Tool != null)
-            {
-                var guid = MakeGuid(view.Tool.Spec.ItemGuid);
-                ctx.m_assetByGuid?.Remove(guid);
-                ctx.m_loadedWrappers?.Remove(guid);
-                if (view.AssetListed && view.Tool.Asset != null) ctx.m_allAssets?.Remove(view.Tool.Asset);
-            }
-            if (view?.NameMsg != null) UnityObject.Destroy(view.NameMsg);
-            if (view?.Wrapper != null) UnityObject.Destroy(view.Wrapper);
-        }
+            if (v.NameMsg != null) UnityObject.Destroy(v.NameMsg);
+            if (v.Wrapper != null) UnityObject.Destroy(v.Wrapper);
+        });
 
         private static void PumpToolViews()
         {
             try
             {
                 var session = _session;
+                var live = Releases.LiveStorage();
+                Releases.Drain();
+                if (!live.HasValue) return;
+                if (session != null && session.Storage != live.Value) session = null;
                 if (session == null && _toolViewSession == null) return;
                 var resolver = Il2CppMoon.Forsaken.Core.AssetCtx;
                 var manager = Il2CppMoon.Forsaken.Core.ResourceManager;
@@ -286,7 +282,7 @@ namespace Farming
                     resolver?.Pointer != _toolViewContext?.Pointer ||
                     manager?.Pointer != _toolViewSession.Manager))
                 {
-                    RetireToolViews(resolver?.Pointer ?? IntPtr.Zero);
+                    RetireToolViews();
                     RetirePlotViews();
                 }
 
@@ -304,6 +300,7 @@ namespace Farming
                     return;
                 }
 
+                if (_session != session) return;
                 _toolViewSession = session;
                 _toolViewContext = ctx;
                 EnsureItemSortOrder();
@@ -327,19 +324,19 @@ namespace Farming
                 {
                     long id = tool.Spec.ItemGuid;
                     if (ToolViews.ContainsKey(id) || ToolViewFailures.Contains(id)) continue;
+                    if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer) return;
                     var viewState = new CustomToolViewState { Tool = tool };
                     try
                     {
-                        RegisterSingleToolView(ctx, viewState, shovelWrapper);
-                        ToolViews[id] = viewState;
-                        tool.ViewReady = true;
+                        if (!Releases.CanInsert(ctx, MakeGuid(id))) continue;
+                        if (!RegisterSingleToolView(ctx, viewState, shovelWrapper, session)) return;
                         Write("tool " + tool.Spec.Key + " VIEW READY prefab=" + tool.Spec.PrefabGuidHex);
                     }
                     catch (Exception e)
                     {
                         ToolViewFailures.Add(id);
                         Write("tool " + tool.Spec.Key + " VIEW FAILED: " + e.GetType().Name + ": " + e.Message);
-                        try { RemoveToolView(ctx, viewState); } catch { }
+                        QueueRelease(viewState);
                     }
                 }
                 EnsureItemSortOrder();
@@ -347,15 +344,14 @@ namespace Farming
             catch (Exception e) { Error("pump-tool-views", e); }
         }
 
-        private static void RegisterSingleToolView(
+        private static bool RegisterSingleToolView(
             RuntimeAssetResolutionContext ctx,
             CustomToolViewState viewState,
-            GenericToolItemDataAsset shovelTemplate)
+            GenericToolItemDataAsset shovelTemplate,
+            FarmingSession session)
         {
             var spec = viewState.Tool.Spec;
             var guid = MakeGuid(spec.ItemGuid);
-            if (ctx.m_assetByGuid.ContainsKey(guid) || ctx.m_loadedWrappers.ContainsKey(guid))
-                throw new InvalidOperationException("resolver GUID collision 0x" + spec.ItemGuid.ToString("X16"));
 
             ToolItemDataAsset wrapper;
             if (spec.IsWateringCan)
@@ -413,13 +409,22 @@ namespace Farming
             }
 
             viewState.Wrapper = wrapper;
-            ctx.m_assetByGuid.Add(guid, viewState.Tool.Asset);
-            ctx.m_loadedWrappers.Add(guid, wrapper);
-            ctx.m_allAssets.Add(viewState.Tool.Asset);
-            viewState.AssetListed = true;
+            if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
+            {
+                if (viewState.NameMsg != null) { UnityObject.Destroy(viewState.NameMsg); viewState.NameMsg = null; }
+                UnityObject.Destroy(wrapper);
+                viewState.Wrapper = null;
+                return false;
+            }
+
+            ResolverViews.Insert(viewState.Rows, ctx, guid, viewState.Tool.Asset, wrapper);
 
             if (!ctx.TryFindWrapperImpl(guid, out var found, false) || found?.Pointer != wrapper.Pointer)
                 throw new InvalidOperationException("TryFindWrapperImpl readback failed for " + spec.Key);
+
+            ToolViews[spec.ItemGuid] = viewState;
+            viewState.Tool.ViewReady = true;
+            return true;
         }
 
         // Ensures both custom tools AND all 11 native seeds exist in InventoryHelper.s_hierarchicalItemTypeMap

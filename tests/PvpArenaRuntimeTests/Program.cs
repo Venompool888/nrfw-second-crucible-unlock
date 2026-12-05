@@ -40,7 +40,7 @@ public sealed partial class PvpArenaMod : MelonLoader.MelonMod
         var duel=new DuelArenaDirectorStrategyData {DuelRadius=new(){RawValue=13}};
         db[PvpArenaPolicy.DuelArenaDirectorStrategyGuid]=duel;
         var vendor=new VendorInventoryRestockDirector(); f._DirectorSystem_k__BackingField.Directors.Add(new(){Value=vendor});
-        var timing=f._simulationConfig.Arena; timing.TimeToStartFirstRound.RawValue=17;
+        var timing=f.SimulationConfig.Arena; timing.TimeToStartFirstRound.RawValue=17;
         AfterCreateSystems(ref systems);
         f.FaultGlobals=true;
         for(int i=0;i<1800;i++)
@@ -50,7 +50,7 @@ public sealed partial class PvpArenaMod : MelonLoader.MelonMod
             if(i==29) Check(FfaTick.Disabled && !ArenaTick.Disabled && !DuelTick.Disabled,"30 consecutive FFA failures isolate only FFA");
             if(i==899) Check(f.GlobalsReads==30 && DuelAPI.Reads==30 && timing.TimeToStartFirstRound.RawValue!=17,"healthy arena and duel continue through 900 frames");
         }
-        Check(Logs.Count(s=>s.Contains("ffa ERROR"))==1 && Logs.Any(s=>s.Contains("at Il2CppQuantum.Frame.get__globals")) && Logs.Count(s=>s.Contains("DISABLED ffa") && s.Contains("suppressed 28"))==1,"one full getter stack, 28 suppressions and one trip");
+        Check(Logs.Count(s=>s.Contains("ffa ERROR"))==1 && Logs.Any(s=>s.Contains("at Il2CppQuantum.Frame.get_GameComponent")) && Logs.Count(s=>s.Contains("DISABLED ffa") && s.Contains("suppressed 28"))==1,"one full getter stack, 28 suppressions and one trip");
         Check(!FfaTick.Disabled && f.GlobalsReads==930 && DuelAPI.Reads==60 && Logs.Count<40,"next session recovers; bounded logs across 1800 frames");
         Check(vendor.Count==0 && Logs.Any(s=>s.Contains("rejected restock")),"session switch rejects action despite reused frame and hero");
         RequestVendorRestock(); f.Hero++; AfterEndOfFrame(f); Check(vendor.Count==0,"changed hero rejected"); f.Exists.Add(f.Hero);

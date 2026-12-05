@@ -80,10 +80,9 @@ namespace PvpArena
 
         private static unsafe void TickFfaModule(Frame f)
         {
-            // GameComponent requires initialized native globals. Never dereference the wrapper pointer.
-            if (f._globals == null) return;
             GameData* game = f.GameComponent;
             if (game == null) return;
+
             int currentFlags = (int)game->Flags;
             _observedGameFlags = currentFlags;
             if (!_ffaFlagsObserved)
@@ -188,12 +187,12 @@ namespace PvpArena
             _ffaLastStatus = "manual FFA disengaged";
         }
 
-        private static unsafe bool PvpBitSet(Frame f) => f._globals == null || f.GameComponent == null ||
+        private static unsafe bool PvpBitSet(Frame f) => f.GameComponent == null ||
             ((int)f.GameComponent->Flags & GameFlagToggleGuard.PvpBit) != 0;
 
         private static unsafe void ReleaseFrameState(Frame f)
         {
-            if (FfaFlagGuard.HasBaseline && f._globals != null && f.GameComponent != null)
+            if (FfaFlagGuard.HasBaseline && f.GameComponent != null)
             {
                 var game = f.GameComponent;
                 game->Flags = (MoonGameFlags)FfaFlagGuard.Restore((int)game->Flags);

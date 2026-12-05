@@ -148,7 +148,7 @@ namespace PvpArena
             SimulationConfig.ArenaConfig arena;
             try
             {
-                arena = f._simulationConfig?.Arena;
+                arena = f.SimulationConfig?.Arena;
                 if (arena == null) { waiting = true; return; }
             }
             finally

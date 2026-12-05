@@ -31,9 +31,9 @@ namespace Il2CppQuantum
         public bool IsVerified {get { VerifiedReads++; return FaultVerified ? throw new InvalidOperationException("verified fault") : Verified; }}
         public MoonQuantumGame Instance=new(); public MoonQuantumGame Game=>FaultGame ? throw new Exception("game fault") : Instance;
         public EntityRef GetPlayerHero(int _) => FaultHero ? throw new Exception("hero fault") : new(){Raw=Hero};
-        public GameData* Data; public GameData* _globals {get {GlobalsReads++; return FaultGlobals ? throw new NullReferenceException("globals fault") : Data;}} public GameData* GameComponent=>Data;
+        public GameData* Data; public GameData* GameComponent { get { GlobalsReads++; return FaultGlobals ? throw new NullReferenceException("globals fault") : Data; } }
         public TransformComponent* Transform; public bool Has(EntityRef e,int i)=>e.IsValid; public void* GetPointer(EntityRef e,int i)=>Transform;
-        public Context Context=new(); public Assets DynamicAssetDB=new(); public SimulationConfig _simulationConfig=new(); public DirectorSystem _DirectorSystem_k__BackingField=new();
+        public Context Context=new(); public Assets DynamicAssetDB=new(); public SimulationConfig SimulationConfig=new(); public DirectorSystem _DirectorSystem_k__BackingField=new();
         public void AddAsset(AssetObject a, AssetGuid g) { a.Guid=g; DynamicAssetDB.Add(g.Value,a); }
         public HashSet<ulong> Exists=new(); public int Spawns, Starts;
     }

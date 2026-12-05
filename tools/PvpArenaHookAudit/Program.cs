@@ -130,7 +130,7 @@ var requiredApis = new (string Type, string Method, string Return, bool IsStatic
     (Q + "HeroItemData", "get_CanBeSold", "System.Boolean", false, Array.Empty<string>()),
     (Q + "HeroItemData", "get_CanBeDropped", "System.Boolean", false, Array.Empty<string>()),
     (Frame, "get_GameComponent", Q + "GameData*", false, Array.Empty<string>()),
-    (Frame, "get__globals", Q + "_globals_*", false, Array.Empty<string>()),
+    (Frame, "get_SimulationConfig", Q + "SimulationConfig", false, Array.Empty<string>()),
     (Q + "GameData", "HasFlag", "System.Boolean", false, new[] { Q + "MoonGameFlags" }),
     (Q + "GameData", "SetFlag", "System.Void", false, new[] { Q + "MoonGameFlags", "System.Boolean" }),
     (Q + "SimulationConfig+ArenaConfig", "set_TimeToStartFirstRound", "System.Void", false, new[] { FP }),
