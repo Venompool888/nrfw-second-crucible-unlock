@@ -238,7 +238,6 @@ namespace SandboxTools
             new SandboxEnumExpectation("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.PlayerCameraMode", "Default", SandboxToolsPolicy.CameraModeDefault),
             new SandboxEnumExpectation("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.PlayerCameraMode", "Gameplay", SandboxToolsPolicy.CameraModeGameplay),
             new SandboxEnumExpectation("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.PlayerCameraMode", "Debug", SandboxToolsPolicy.CameraModeDebug),
-            new SandboxEnumExpectation("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.PlayerCameraMode", "ThirdPerson", SandboxToolsPolicy.CameraModeThirdPerson),
             new SandboxEnumExpectation("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.PlayerCommandIdentifier", "CheatPlayerCommand", SandboxToolsPolicy.PlayerCommandIdCheat),
             new SandboxEnumExpectation("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.PlayerCheat", "SpawnEnemy", SandboxToolsPolicy.PlayerCheatSpawnEnemy),
             new SandboxEnumExpectation("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.PlayerCheat", "DestroyEntity", SandboxToolsPolicy.PlayerCheatDestroyEntity),
