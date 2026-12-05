@@ -56,10 +56,20 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "AttackSections", "ActiveStartTime", FP, 0x00),
     (Q + "AttackSections", "RecoveryStartTime", FP, 0x08),
     (Q + "DamageBalanceData", "DamagePercentageModifier", FP, 0x08),
+    (Q + "DamageBalanceData", "DamageCompoundingPercentageModifier", FP, 0x10),
+    (Q + "DamageBalanceData", "BasePoiseOffset", FP, 0x20),
+    (Q + "DamageBalanceData", "KickbackMulti", FP, 0x38),
+    (Q + "DamageBalanceData", "DamageSchool", Q + "DamageSchool", 0x40),
+    (Q + "DamageBalanceData", "Parryable", Q + "ParryableMode", 0x44),
+    (Q + "DamageBalanceData", "KnockDown", "System.Boolean", 0x48),
+    (Q + "DamageBalanceData", "DestroyDestructible", "System.Boolean", 0x49),
+    (Q + "DamageBalanceData", "VisualType", Q + "DamageVisualType", 0x4C),
+    (Q + "DamageBalanceData", "AttackDirection", Q + "AttackDirection", 0x50),
     // T-087 Round 3: native EntityData storage registration
     (Q + "EntityDataRef", "m_index", "System.Int32", 0x00),
     (Q + "EntityDataId", "InternalId", "System.Int64", 0x00),
     (Q + "AssetRefEntityViewData", "Id", Guid, 0x00),
+    (Q + "AssetRefWeaponColliderData", "Id", Guid, 0x00),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -99,10 +109,34 @@ var checkedEnums = new (string Type, string Member, int Value)[]
     (Q + "CharacterBoneId", "LeftHandWeaponSocket", 1003),
     (Q + "CharacterBoneId", "LeftHandShieldSocket", 1006),
     (Q + "QuantumActionSectionId", "InterruptibleByAll", 2),
+    (Q + "QuantumActionSectionId", "InterruptibleByMovement", 3),
     (Q + "QuantumActionSectionId", "InterruptibleByAction", 4),
     (Q + "QuantumActionSectionId", "InterruptibleByNextAttack", 6),
+    (Q + "QuantumActionSectionId", "Invincibility", 7),
     (Q + "QuantumActionSectionId", "AllowActionQueueing", 10),
+    (Q + "QuantumActionSectionId", "LeapMovingUp", 28),
+    (Q + "QuantumActionSectionId", "LeapMovingDown", 29),
+    (Q + "QuantumActionSectionId", "Dodging", 31),
+    (Q + "QuantumActionSectionId", "InAir", 36),
+    (Q + "QuantumActionSectionId", "ImmunitySturdy", 45),
     (Q + "ActionType", "Everything", -1),
+    (Q + "QuantumFPCurveId", "RotateToTargetMultiplier", 3),
+    (Q + "DamageSchool", "Physical", 9),
+    (Q + "DamageVisualType", "CrushLight", 4),
+    (Q + "DamageVisualType", "CrushHeavy", 5),
+    (Q + "BlockingItemSizeType", "Small", 1),
+    (Q + "BlockingItemSizeType", "Medium", 2),
+    (Q + "BlockingItemSizeType", "Great", 4),
+    (Q + "ParryableMode", "Inherit", 0),
+    (Q + "ParryableMode", "ForceParryable", 1),
+    (Q + "ParryableMode", "ForceNonParryable", 2),
+    (Q + "AttackDirection", "Omnidirectional", 0),
+    (Q + "AttackDirection", "Thrust", 1),
+    (Q + "AttackDirection", "Left", 2),
+    (Q + "AttackDirection", "Right", 3),
+    (Q + "AttackDirection", "Overhead", 4),
+    (Q + "FPEasing", "Linear", 0),
+    (Q + "FPEasing", "InOutQuad", 6),
 };
 
 var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
@@ -113,6 +147,7 @@ string[] assemblies =
 {
     "Il2Cppmoon.quantum.forsaken",
     "Il2Cpp__forsaken",
+    "Il2Cpp__timeline",
     "Il2Cpp__moonCore",
     "Il2Cpp__moonCoreCommon",
     "Il2CppQuantum.Engine",
@@ -174,7 +209,7 @@ foreach (var h in ArsenalPolicy.Hooks)
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
 }
 
-Check(ArsenalBucklerCatalog.BucklerHooks.Length == 13, "13 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
+Check(ArsenalBucklerCatalog.BucklerHooks.Length == 14, "14 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
 foreach (var h in ArsenalBucklerCatalog.BucklerHooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -325,6 +360,71 @@ RequireCall(Q + "EntityDataWithViewData", "get_ViewData", Q + "AssetRefEntityVie
 RequireCall(Q + "ActionProjectileEvent", "get_OverrideProjectile", Q + "AssetRefProjectileData", false);
 RequireCall(Q + "ActionData", "GetProjectileData", Q + "ProjectileData", false, Frame, Entity, Q + "ActionProjectileEvent");
 
+// T-131: Shield rune polish calls (TimeScaleRegions, steering Curves, Shockwave spawns, HasBlock/PowerArmour, View feedback)
+RequireCall(Q + "TimelineActionData", "get_TimeScaleRegions", Collections + "List`1<" + Q + "QuantumTimeScaleRegion>", false);
+RequireCall(Q + "TimelineActionData", "get_Curves", Collections + "List`1<" + Q + "FPCurveSection>", false);
+RequireCall(Q + "TimelineActionData", "get_SpawnEntityEvents", Collections + "List`1<" + Q + "ActionSpawnEntityEvent>", false);
+RequireCall(Q + "QuantumTimeScaleRegion", ".ctor", "Void", false);
+RequireCall(Q + "QuantumTimeScaleRegion", "set_BaseLine", "Void", false, FP);
+RequireCall(Q + "QuantumTimeScaleRegion", "set_StartTime", "Void", false, FP);
+RequireCall(Q + "QuantumTimeScaleRegion", "set_EndTime", "Void", false, FP);
+RequireCall(Q + "QuantumTimeScaleRegion", "set_EaseIn", "Void", false, Q + "FPEasing");
+RequireCall(Q + "QuantumTimeScaleRegion", "set_EaseInDuration", "Void", false, FP);
+RequireCall(Q + "QuantumTimeScaleRegion", "set_EaseOut", "Void", false, Q + "FPEasing");
+RequireCall(Q + "QuantumTimeScaleRegion", "set_EaseOutDuration", "Void", false, FP);
+RequireCall(Q + "FPCurveSection", ".ctor", "Void", false);
+RequireCall(Q + "FPCurveSection", "set_Id", "Void", false, Q + "QuantumFPCurveId");
+RequireCall(Q + "FPCurveSection", "set_Start", "Void", false, FP);
+RequireCall(Q + "FPCurveSection", "set_End", "Void", false, FP);
+RequireCall(Q + "FPCurveSection", "set_WindowsStartTime", "Void", false, FP);
+RequireCall(Q + "FPCurveSection", "set_WindowEndTime", "Void", false, FP);
+RequireCall(Q + "FPCurveSection", "set_Curve", "Void", false, Q + "FPCurve");
+RequireCall(Q + "FPCurve", ".ctor", "Void", false);
+RequireCall(Q + "ActionSpawnEntityEvent", ".ctor", "Void", false);
+RequireCall(Q + "ActionSpawnEntityEvent", "set_WindowsStartTime", "Void", false, FP);
+RequireCall(Q + "ActionSpawnEntityEvent", "set_WindowEndTime", "Void", false, FP);
+RequireCall(Q + "ActionSpawnEntityEvent", "set_spawnTime", "Void", false, FP);
+RequireCall(Q + "ActionSpawnEntityEvent", "set_unspawnTime", "Void", false, FP);
+RequireCall(Q + "ActionSpawnEntityEvent", "set_fireAndForget", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionSpawnEntityEvent", "set_TerrainCheckHeight", "Void", false, "Il2CppPhoton.Deterministic.FPVector2");
+RequireCall(Q + "ActionSpawnEntityEvent", "set_SpawnInSafePosition", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionSpawnEntityEvent", "set_IgnoreTriggersForSafePosition", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionSpawnEntityEvent", "set_entityToSpawn", "Void", false, Q + "AssetRefEntityData");
+RequireCall(Q + "ActionSpawnEntityEvent", "set_SpawnParams", "Void", false, Q + "SpawnTransformParams");
+RequireCall(Q + "SpawnTransformParams", ".ctor", "Void", false);
+RequireCall(Q + "SpawnTransformParams", "set_BoneId", "Void", false, Q + "CharacterBoneId");
+RequireCall(Q + "SpawnTransformParams", "set_PosType", "Void", false, Q + "SpawnPositioningType");
+RequireCall(Q + "SpawnTransformParams", "set_OrientationType", "Void", false, Q + "SpawnOrientationType");
+RequireCall(Q + "SpawnTransformParams", "set_LocalPos", "Void", false, "Il2CppPhoton.Deterministic.FPVector3");
+RequireCall(Q + "SpawnTransformParams", "set_LocalRot", "Void", false, "Il2CppPhoton.Deterministic.FPQuaternion");
+RequireCall(Q + "MeleeAttackDataBase", "set_HasBlock", "Void", false, "System.Boolean");
+RequireCall(Q + "MeleeAttackDataBase", "set_BlockingItemSize", "Void", false, Q + "BlockingItemSizeType");
+RequireCall(Q + "MeleeAttackDataBase", "set_BlockHalfAngle", "Void", false, FP);
+RequireCall(Q + "ActionData", "set_PowerArmour", "Void", false, FP);
+RequireCall(Q + "ActionData", "get_DamageConfig", Q + "ActionDamageConfig", false);
+RequireCall(Q + "ActionDamageConfig", "set_BreaksBlock", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionDamageConfig", "set_Parryable", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionDamageConfig", "get_Damage", Q + "DamageBalanceData", false);
+RequireCall(Q + "ActionDamageConfig", "set_Damage", "Void", false, Q + "DamageBalanceData");
+RequireCall("Il2CppMoon.Forsaken.EntityView", "get_CurrentActionLayerActionView", "Il2CppMoon.Forsaken.ActionView", false);
+RequireCall("Il2CppMoon.Forsaken.ActionView", "get_ActionViewTime", "System.Single", false);
+RequireCall("Il2CppMoon.Forsaken.ActionView", "get_QuantumAsset", "Il2Cpp.ActionDataAsset", false);
+RequireCall("Il2Cpp.AssetBase", "get_AssetGuid", Guid, false);
+RequireCall("Il2CppMoon.Forsaken.HeroShieldView", "get_AudioCompanion", "Il2Cpp.WwiseWeaponCompanion", false);
+RequireCall("Il2Cpp.WwiseWeaponCompanion", "PlayBlockerImpactSound", "Void", false);
+RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "set_Strength", "Void", false, "System.Single");
+RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "SetCurrentShakeTime", "Void", false, "System.Single");
+RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "OnStartPlayback", "Void", false);
+RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "OnStopPlayback", "Void", false);
+RequireCall(Q + "WeaponStaticData", "get_WeaponCollider", Q + "AssetRefWeaponColliderData", false);
+RequireCall(Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, Q + "AssetRefWeaponColliderData");
+RequireCall(Q + "ActionData", "set_UseProceduralInterrupts", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionData", "set_UseProceduralRTTMForPlayer", "Void", false, "System.Boolean");
+RequireCall(Q + "ActionData", "set_UseProceduralAttackSections", "Void", false, "System.Boolean");
+RequireCall(Q + "Core.FrameBase", "GetAllEntityRefs", "Void", false, Collections + "List`1<" + Entity + ">");
+RequireCall(Q + "AiUtils", "ExistsAlive", "System.Boolean", true, Frame, Entity);
+RequireCall(Q + "AiUtils", "AreEnemies", "System.Boolean", true, Frame, Entity, Entity);
+
 // 5. Audit compiled plugin PE metadata (read-only)
 Check(File.Exists(pluginDll), "built plugin DLL exists: " + Path.GetFileName(pluginDll));
 if (File.Exists(pluginDll))
@@ -459,6 +559,9 @@ if (File.Exists(pluginDll))
         Q + "EntityDataRef.Get(" + Frame + ")",
     })
         Check(referencedCalls.Contains(needed), "plugin IL calls " + needed);
+
+    Check(!referencedCalls.Contains(Q + "Timeline.ActionSegment.set_DurationTime(" + FP + ")"),
+        "plugin IL never calls ActionSegment.set_DurationTime (avoids 1-frame truncation)");
 
     Check(scannedInterop >= 40, $"IL unstripping-stub scan checked {scannedInterop} Unity/IL2CPP methods");
     Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved" +

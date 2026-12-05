@@ -86,195 +86,70 @@ namespace Arsenal
                 new[] { typeof(Frame), typeof(EntityRef), typeof(ActionProjectileEvent) }, typeof(ProjectileData),
                 null, nameof(AfterGetProjectileData));
 
+            PatchMethod(harmony, typeof(TimelineActionView), "OnStartView",
+                Type.EmptyTypes, typeof(void),
+                nameof(BeforeTimelineActionViewOnStartView), null);
+
             _hooksInstalled = true;
             _log("buckler-boomerang hooks installed=" + ArsenalBucklerCatalog.BucklerHooks.Length);
         }
 
-        internal static void RepairBucklerAndThrowRunes(Frame f)
+        internal static void PrepareBoomerangClone(Frame f)
         {
             if (f == null) return;
-
             bool projReady = BoomerangEnabled && EnsureBucklerProjectileRegistered(f);
-            int fixedCount = 0;
-            foreach (var spec in ArsenalBucklerCatalog.ShieldActionFixes)
-            {
-                if (RepairShieldAction(f, spec, projReady))
-                    ++fixedCount;
-            }
             // projReady here only means "clone is in DynamicAssetDB"; native storage registration and the
             // final SIM READY / DEGRADED verdict come from EnsureSimulationReady in the OnInit postfix.
-            _log("buckler-throw repair cloneInDynamicDb=" + projReady +
-                 " actions=" + fixedCount + "/" + ArsenalBucklerCatalog.ShieldActionFixes.Length);
+            _log("buckler-throw cloneInDynamicDb=" + projReady);
         }
 
-        private static bool RepairShieldAction(Frame f, ShieldActionFixSpec spec, bool projReady)
+        static partial void OnResetFeedback() => ArsenalShieldFeedback.Reset();
+
+        static partial void SanitizeClonePayloads(ProjectileData clone)
         {
-            var action = ResolveAsset<ActionData>(f, spec.ActionGuid);
-            if (action == null)
-            {
-                _log("WARN missing ActionData for " + spec.Key + " guid=" + spec.ActionGuid);
-                return false;
-            }
-
-            var anim = ResolveAsset<QuantumAnimationData>(f, spec.AnimationGuid);
-            if (anim == null)
-            {
-                _log("WARN missing QuantumAnimationData for " + spec.Key + " guid=" + spec.AnimationGuid);
-                return false;
-            }
-
-            var td = action.TimelineData;
-            if (td == null)
-            {
-                _log("WARN null TimelineData on " + spec.Key);
-                return false;
-            }
-
-            int[] segFrames = { spec.StartupFrames, spec.ActiveFrames, spec.RecoveryFrames };
-            var segments = action.Segments;
-            if (segments == null || segments.Count < segFrames.Length)
-            {
-                _log("WARN unexpected Segments on " + spec.Key);
-                return false;
-            }
-            for (int i = 0; i < segFrames.Length; ++i)
-            {
-                var seg = segments[i];
-                seg.FrameCount = segFrames[i];
-                seg.RetimingFrames = 0;
-                seg.DurationTime = FrameFP(segFrames[i]);
-            }
-
-            if (action.Animations != null && action.Animations.Count > 0)
-                action.Animations[0].FrameCount = spec.TotalFrames;
-
-            FP totalDuration = FrameFP(spec.TotalFrames);
-            td.Duration = totalDuration;
-            if (td.StateInfos != null && td.StateInfos.Length > 0)
-                td.StateInfos[0].End = totalDuration;
-
-            td.AttackSections = new AttackSections
-            {
-                ActiveStartTime = FrameFP(spec.ActiveStartFrame),
-                RecoveryStartTime = FrameFP(spec.RecoveryStartFrame),
-            };
-
-            RebuildSections(td, spec, totalDuration);
-            int rmKeys = CopyCurveKeys(anim.RootMotion, td.RmCurve, totalDuration);
-
-            int colliderCount = RebuildWeaponColliders(td, anim, spec, totalDuration);
-            int projCount = 0;
-            // Round 3: never attach the boomerang event here. EnsureSimulationReady (OnInit postfix) attaches it
-            // only after the clone is verified in the native EntityData storage, so "event present" always
-            // implies "spawnable"; until then the throw is animation-only (the live-safe pre-T-087 state).
-            if (spec.AddBoomerangProjectile)
-                td.ProjectileEvents?.Clear();
-
-            _log("repaired " + spec.Key +
-                 " frames=" + spec.TotalFrames +
-                 " segs=" + spec.StartupFrames + "+" + spec.ActiveFrames + "+" + spec.RecoveryFrames +
-                 " colliders=" + colliderCount +
-                 " projEvents=" + projCount +
-                 " rmKeys=" + rmKeys);
-            return true;
+            clone.ExplodeOnHit = default;
+            clone.Payloads = new PayloadData();
         }
 
-        private static void RebuildSections(TimelineActionData td, ShieldActionFixSpec spec, FP totalDuration)
+        static partial void ResolveHealthFieldOffsets(ref int amountOffset, ref int maxAmountOffset, ref bool offsetsValid)
         {
-            var sections = td.Sections;
-            if (sections == null) return;
-            sections.Clear();
-            sections.Add(MakeSection(QuantumActionSectionId.InterruptibleByAction, FrameFP(spec.InterruptActionFrame), totalDuration));
-            sections.Add(MakeSection(QuantumActionSectionId.InterruptibleByNextAttack, FrameFP(spec.InterruptActionFrame), totalDuration));
-            sections.Add(MakeSection(QuantumActionSectionId.InterruptibleByAll, FrameFP(spec.InterruptAllFrame), totalDuration));
-            sections.Add(MakeSection(QuantumActionSectionId.AllowActionQueueing, FrameFP(spec.QueueingStartFrame), totalDuration));
-        }
-
-        private static ActionSection2 MakeSection(QuantumActionSectionId id, FP start, FP end) => new()
-        {
-            Id = id,
-            Start = start,
-            End = end,
-            WindowsStartTime = start,
-            WindowEndTime = end,
-            Mask = ActionType.Everything,
-        };
-
-        private static int CopyCurveKeys<T>(CurveKeyStorage<T> src, CurveKeyStorage<T> dst, FP totalDuration)
-            where T : new()
-        {
-            if (src == null || dst == null || src.Keys == null || src.Keys.Length == 0)
-                return 0;
-
-            var srcKeys = src.Keys;
-            int count = srcKeys.Length;
-            var converted = new Il2CppReferenceArray<CurveKeyValuePair<T>>(count + 1);
-            for (int i = 0; i < count; ++i)
+            amountOffset = -1;
+            maxAmountOffset = -1;
+            offsetsValid = false;
+            try
             {
-                converted[i] = new CurveKeyValuePair<T>
+                IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
+                if (healthClass == IntPtr.Zero) return;
+                IntPtr fAmount = IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_amount");
+                IntPtr fMaxAmount = IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_maxAmount");
+                if (fAmount == IntPtr.Zero || fMaxAmount == IntPtr.Zero) return;
+                int amtOff = checked((int)IL2CPP.il2cpp_field_get_offset(fAmount)) - 2 * IntPtr.Size;
+                int maxOff = checked((int)IL2CPP.il2cpp_field_get_offset(fMaxAmount)) - 2 * IntPtr.Size;
+                if (amtOff == ArsenalBucklerCatalog.HealthAmountOffset &&
+                    maxOff == ArsenalBucklerCatalog.HealthMaxAmountOffset)
                 {
-                    Time = FrameFP(i),
-                    Value = srcKeys[i].Value,
-                };
-            }
-            converted[count] = new CurveKeyValuePair<T>
-            {
-                Time = totalDuration,
-                Value = srcKeys[count - 1].Value,
-            };
-            dst.Keys = converted;
-            return converted.Length;
-        }
-
-        private static int RebuildWeaponColliders(
-            TimelineActionData td,
-            QuantumAnimationData anim,
-            ShieldActionFixSpec spec,
-            FP totalDuration)
-        {
-            var list = td.WeaponColliders;
-            if (list == null) return 0;
-
-            list.Clear();
-            if (spec.ColliderWindows == null || spec.ColliderWindows.Length == 0)
-                return 0;
-
-            var boneId = (CharacterBoneId)spec.BoneId;
-            bool hasBone = anim.GetBoneInfo(boneId, out var boneInfo) && boneInfo != null;
-            var srcPos = hasBone ? boneInfo.Positions : null;
-            var srcRot = hasBone ? boneInfo.Rotations : null;
-
-            foreach (var w in spec.ColliderWindows)
-            {
-                FP start = FrameFP(w.StartFrame);
-                FP end = FrameFP(w.EndFrame);
-                var posCurve = new FPVector3Curve();
-                CopyCurveKeys(srcPos, posCurve, totalDuration);
-                var rotCurve = new FPQuaternionCurve();
-                CopyCurveKeys(srcRot, rotCurve, totalDuration);
-
-                list.Add(new QuantumWeaponCollider
+                    amountOffset = amtOff;
+                    maxAmountOffset = maxOff;
+                    offsetsValid = true;
+                }
+                else
                 {
-                    BoneId = boneId,
-                    ColliderIdRef = new AssetRefWeaponColliderID { Id = MakeGuid(w.ColliderGuid) },
-                    StartTime = start,
-                    EndTime = end,
-                    WindowsStartTime = start,
-                    WindowEndTime = end,
-                    SubDamageId = w.SubDamageId,
-                    UseAlternateStrikeData = false,
-                    IsProjectile = false,
-                    IsOptional = false,
-                    PositionCurve = posCurve,
-                    RotationCurve = rotCurve,
-                    DirectionCurve = new FPVector3Curve(),
-                    StrikeData = new DamageBalanceData { DamagePercentageModifier = FP.FromRaw(-ArsenalBucklerCatalog.RawFpOne) },
-                });
+                    _log("WARN buckler health offset mismatch amt=0x" + amtOff.ToString("X") + " max=0x" + maxOff.ToString("X"));
+                }
             }
-            return list.Count;
+            catch (Exception e)
+            {
+                _log("WARN buckler health offset probe failed: " + e.GetType().Name + ": " + e.Message);
+            }
         }
 
         // ---- Equipped Shield & Projectile View Hooks ------------------------------------------
+
+        private static void BeforeTimelineActionViewOnStartView(TimelineActionView __instance)
+        {
+            try { ArsenalShieldFeedback.PrepareTimeline(__instance); }
+            catch (Exception e) { ReportError("shield-timeline", e); }
+        }
 
         private static void AfterHeroShieldOnEquip(HeroShieldView __instance)
         {
@@ -296,6 +171,7 @@ namespace Arsenal
                 }
                 if (__instance.Shield != null && !__instance.Shield.activeSelf)
                     __instance.Shield.SetActive(true);
+                ArsenalShieldFeedback.ClearShield(ptr);
             }
             catch (Exception e) { ReportError("shield-unequip", e); }
         }
@@ -306,6 +182,7 @@ namespace Arsenal
             {
                 if (__instance == null) return;
                 ulong ownerRaw = RegisterHeroShieldView(__instance);
+                ArsenalShieldFeedback.Tick(__instance);
                 if (ownerRaw == 0 || __instance.Shield == null) return;
 
                 if (HiddenDeadlineByOwner.TryGetValue(ownerRaw, out float deadline))
@@ -462,8 +339,8 @@ namespace Arsenal
             var bounds = primaryMesh.bounds;
             Vector3 sz = bounds.size;
             Quaternion flatAlign = sz.x <= sz.y && sz.x <= sz.z
-                ? Quaternion.Euler(0.0f, 0.0f, 90.0f)
-                : (sz.z <= sz.y && sz.z <= sz.x ? Quaternion.Euler(90.0f, 0.0f, 0.0f) : Quaternion.identity);
+                ? Quaternion.Euler(0.0f, 0.0f, -90.0f)
+                : (sz.z <= sz.y && sz.z <= sz.x ? Quaternion.Euler(-90.0f, 0.0f, 0.0f) : Quaternion.Euler(180.0f, 0.0f, 0.0f));
 
             var spinHost = new GameObject("NRFW_BoomerangShieldSpin");
             state.VisualHost = spinHost; // owned from creation so cleanup always destroys it
