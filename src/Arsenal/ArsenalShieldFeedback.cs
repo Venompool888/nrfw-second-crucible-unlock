@@ -12,13 +12,18 @@ namespace Arsenal
     internal static class ArsenalShieldFeedback
     {
         internal static volatile bool Enabled = true;
+        private const float ShakePulseDurationSeconds = 0.14f;
 
         private static readonly Dictionary<IntPtr, ShieldFeedbackTracker> TrackersByShieldView = new();
         private static readonly Dictionary<IntPtr, PlayerCameraShake> ShakeCacheByActionView = new();
         private static readonly List<int> PendingCues = new(4);
+        private static PlayerCameraShake _activeShake;
+        private static IntPtr _activeShakeViewPtr;
+        private static float _activeShakeStopTime;
 
         internal static void Reset()
         {
+            StopActiveShake();
             TrackersByShieldView.Clear();
             ShakeCacheByActionView.Clear();
             PendingCues.Clear();
@@ -26,20 +31,41 @@ namespace Arsenal
 
         internal static void ClearShield(IntPtr shieldViewPtr)
         {
+            StopActiveShake();
             if (shieldViewPtr != IntPtr.Zero)
                 TrackersByShieldView.Remove(shieldViewPtr);
         }
 
+        private static void StopActiveShake()
+        {
+            var active = _activeShake;
+            _activeShake = null;
+            _activeShakeViewPtr = IntPtr.Zero;
+            _activeShakeStopTime = 0.0f;
+            if (active == null) return;
+            try { active.OnStopPlayback(); }
+            catch { /* pooled/destroyed shake views already stop via OnDisable */ }
+        }
+
         internal static void Tick(HeroShieldView shieldView)
         {
+            // Always expire active shake before early returns so rumble never gets stuck after an action ends.
+            if (_activeShake != null && UnityEngine.Time.unscaledTime >= _activeShakeStopTime)
+                StopActiveShake();
+
             if (!Enabled || shieldView == null || shieldView.Pointer == IntPtr.Zero) return;
             try
             {
                 var heroView = shieldView.HeroView;
-                if (heroView == null) return;
+                if (heroView == null)
+                {
+                    StopActiveShake();
+                    return;
+                }
                 var actionView = heroView.CurrentActionLayerActionView;
                 if (actionView == null || actionView.Pointer == IntPtr.Zero)
                 {
+                    StopActiveShake();
                     if (TrackersByShieldView.TryGetValue(shieldView.Pointer, out var idleTracker))
                         idleTracker.Reset();
                     return;
@@ -48,10 +74,14 @@ namespace Arsenal
                 long actionGuid = actionView.QuantumAsset?.AssetGuid.Value ?? 0L;
                 if (!ArsenalShieldPolishCatalog.ByActionGuid.TryGetValue(actionGuid, out var spec))
                 {
+                    StopActiveShake();
                     if (TrackersByShieldView.TryGetValue(shieldView.Pointer, out var otherTracker))
                         otherTracker.Reset();
                     return;
                 }
+
+                if (_activeShake != null && actionView.Pointer != _activeShakeViewPtr)
+                    StopActiveShake();
 
                 if (!TrackersByShieldView.TryGetValue(shieldView.Pointer, out var tracker))
                 {
@@ -71,9 +101,13 @@ namespace Arsenal
                     var cue = spec.ViewCues[PendingCues[i]];
                     if (shake != null && cue.ShakeStrength > 0.0f)
                     {
-                        shake.Strength = cue.ShakeStrength;
+                        StopActiveShake();
+                        shake.Strength = System.Math.Min(cue.ShakeStrength, 0.85f);
                         shake.SetCurrentShakeTime(0.0f);
                         shake.OnStartPlayback();
+                        _activeShake = shake;
+                        _activeShakeViewPtr = actionView.Pointer;
+                        _activeShakeStopTime = UnityEngine.Time.unscaledTime + ShakePulseDurationSeconds;
                     }
                     if (cue.PlayImpactAudio && audio != null)
                         audio.PlayBlockerImpactSound();

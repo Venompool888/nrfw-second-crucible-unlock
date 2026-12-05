@@ -22,6 +22,8 @@ namespace Arsenal
             if (f == null) return;
             config ??= new ArsenalConfig();
 
+            PatchAllShieldWeaponColliders(f);
+
             int fixedCount = 0;
             foreach (var spec in ArsenalShieldPolishCatalog.All)
             {
@@ -39,6 +41,44 @@ namespace Arsenal
                                 " rebalance=" + config.EnableShieldRuneRebalance +
                                 " shockwave=" + config.EnableShieldShockwave +
                                 " viewFeedback=" + config.EnableShieldViewFeedback);
+        }
+
+        private static void PatchAllShieldWeaponColliders(Frame f)
+        {
+            var defaultRef = new AssetRefWeaponColliderData
+            {
+                Id = new AssetGuid { Value = ArsenalCatalog.ShieldDefaultWeaponColliderDataGuid },
+            };
+            int patched = 0, alreadySet = 0, missing = 0;
+            foreach (long guid in ArsenalCatalog.AllShieldWeaponStaticGuids)
+            {
+                try
+                {
+                    var ws = ResolveAsset<WeaponStaticData>(f, guid);
+                    if (ws == null)
+                    {
+                        ++missing;
+                        continue;
+                    }
+                    if (ws.WeaponCollider.Id.Value == 0L)
+                    {
+                        ws.WeaponCollider = defaultRef;
+                        ++patched;
+                    }
+                    else
+                    {
+                        ++alreadySet;
+                    }
+                }
+                catch (Exception e)
+                {
+                    ArsenalMod.WriteLog("WARN shield-weapon-collider error " + guid + ": " + e.GetType().Name + ": " + e.Message);
+                }
+            }
+            ArsenalMod.WriteLog("shield-weapon-colliders patched=" + patched +
+                                " alreadySet=" + alreadySet +
+                                " missing=" + missing +
+                                " total=" + ArsenalCatalog.AllShieldWeaponStaticGuids.Length);
         }
 
         private static bool RepairShieldAction(Frame f, ShieldRunePolishSpec spec, ArsenalConfig config)

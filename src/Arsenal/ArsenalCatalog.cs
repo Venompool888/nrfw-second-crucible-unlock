@@ -86,7 +86,7 @@ namespace Arsenal
     // Every GUID below exists in quantumDatabase.bin and has 0 overlap with StrippedAssetGuidsSet.
     internal static class ArsenalCatalog
     {
-        internal const string Version = "0.1.1-t131.2";
+        internal const string Version = "0.1.1-t131.3";
         internal const string PluginName = "NRFW Arsenal";
         internal const string TargetBuildId = "22928553";
 
@@ -125,6 +125,21 @@ namespace Arsenal
         internal const long WeaponColliderImpactGuid = 382900681479956968L;
         internal const long WeaponColliderImpact2mGuid = 2839166351341991137L;
         internal const long SeismicCrushCascadeGuid = 4114976018804110809L;
+        internal const long ShieldDefaultWeaponColliderDataGuid = 3633808733950953231L;
+
+        // All 35 shipped shield WeaponStaticData GUIDs (32/35 shipped with WeaponCollider=0 null).
+        internal static readonly long[] AllShieldWeaponStaticGuids =
+        {
+            262179132767830823L, 296920656543453729L, 586080465818570705L, 697874673324599069L,
+            716007893309524987L, 1003298344721033391L, 1137650830908815361L, 1157695849664966627L,
+            1299812619040857079L, 1352881806123255822L, 1427154195462893271L, 1446218637550633515L,
+            1632850062690958190L, 1900163309539848596L, 1965415874973144194L, 2115566134291842841L,
+            2183389373489760458L, 2367177880487800923L, 2369208980780302270L, 2557665143025044970L,
+            2567803373724069960L, 2680065657251126726L, 3000207142235992474L, 3226119047046775701L,
+            3241637952516798338L, 3610404380577629883L, 3687313682536072122L, 3827524238523909262L,
+            3928386462322281541L, 3932832076605574338L, 3948978609797778990L, 4111953650720264422L,
+            4122807307564987065L, 4281688511665377706L, 4482622850218053218L,
+        };
 
         internal static readonly ShieldActionTimelineSpec[] GreatshieldActionTimelines =
         {

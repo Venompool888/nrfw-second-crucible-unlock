@@ -233,9 +233,9 @@ namespace Arsenal
             if (strikes != null && strikes.Length > 0)
             {
                 var d0 = strikes[0];
-                d0.BasePoiseOffset = FP.FromRaw(163840L); // 2.5 poise damage per hit/ricochet
-                d0.KickbackMulti = FP.FromRaw(78643L);    // 1.2x kickback
-                d0.DamageCompoundingPercentageModifier = FP.FromRaw(-9830L); // 0.85x of throw action's 4.0x
+                d0.BasePoiseOffset = FP.FromRaw((long)Math.Round(ArsenalBucklerCatalog.RicochetBasePoiseOffset * ArsenalBucklerCatalog.RawFpOne));
+                d0.KickbackMulti = FP.FromRaw(78643L); // 1.2x kickback
+                d0.DamageCompoundingPercentageModifier = FP.FromRaw((long)Math.Round((ArsenalBucklerCatalog.RicochetBaseDamageScale - 1.0) * ArsenalBucklerCatalog.RawFpOne));
                 d0.DamageSchool = (DamageSchool)ArsenalShieldPolishCatalog.DamageSchoolPhysical;
                 d0.VisualType = (DamageVisualType)ArsenalShieldPolishCatalog.DamageVisualCrushLight;
                 strikes[0] = d0;

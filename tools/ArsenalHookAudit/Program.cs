@@ -69,6 +69,7 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "EntityDataRef", "m_index", "System.Int32", 0x00),
     (Q + "EntityDataId", "InternalId", "System.Int64", 0x00),
     (Q + "AssetRefEntityViewData", "Id", Guid, 0x00),
+    (Q + "AssetRefWeaponColliderData", "Id", Guid, 0x00),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -414,6 +415,9 @@ RequireCall("Il2Cpp.WwiseWeaponCompanion", "PlayBlockerImpactSound", "Void", fal
 RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "set_Strength", "Void", false, "System.Single");
 RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "SetCurrentShakeTime", "Void", false, "System.Single");
 RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "OnStartPlayback", "Void", false);
+RequireCall("Il2CppMoon.Forsaken.PlayerCameraShake", "OnStopPlayback", "Void", false);
+RequireCall(Q + "WeaponStaticData", "get_WeaponCollider", Q + "AssetRefWeaponColliderData", false);
+RequireCall(Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, Q + "AssetRefWeaponColliderData");
 RequireCall(Q + "ActionData", "set_UseProceduralInterrupts", "Void", false, "System.Boolean");
 RequireCall(Q + "ActionData", "set_UseProceduralRTTMForPlayer", "Void", false, "System.Boolean");
 RequireCall(Q + "ActionData", "set_UseProceduralAttackSections", "Void", false, "System.Boolean");

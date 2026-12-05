@@ -291,8 +291,8 @@ namespace Arsenal
             var bounds = primaryMesh.bounds;
             Vector3 sz = bounds.size;
             Quaternion flatAlign = sz.x <= sz.y && sz.x <= sz.z
-                ? Quaternion.Euler(0.0f, 0.0f, 90.0f)
-                : (sz.z <= sz.y && sz.z <= sz.x ? Quaternion.Euler(90.0f, 0.0f, 0.0f) : Quaternion.identity);
+                ? Quaternion.Euler(0.0f, 0.0f, -90.0f)
+                : (sz.z <= sz.y && sz.z <= sz.x ? Quaternion.Euler(-90.0f, 0.0f, 0.0f) : Quaternion.Euler(180.0f, 0.0f, 0.0f));
 
             var spinHost = new GameObject("NRFW_BoomerangShieldSpin");
             state.VisualHost = spinHost; // owned from creation so cleanup always destroys it

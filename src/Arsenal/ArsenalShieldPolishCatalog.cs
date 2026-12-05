@@ -314,9 +314,9 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, 0.35, 1.5, 1.4, false, AttackDirectionOverhead),
-                    new ShieldColliderSpec(82, 96, 1, WeaponColliderImpactGuid, true, 0.60, 2.0, 1.8, false, AttackDirectionOverhead),
-                    new ShieldColliderSpec(136, 158, 2, WeaponColliderImpactGuid, true, 0.90, 3.0, 2.8, true, AttackDirectionRight),
+                    new ShieldColliderSpec(44, 56, 0, WeaponColliderImpactGuid, true, 0.35, 8.0, 1.4, false, AttackDirectionOverhead),
+                    new ShieldColliderSpec(82, 96, 1, WeaponColliderImpactGuid, true, 0.60, 14.0, 2.0, true, AttackDirectionOverhead),
+                    new ShieldColliderSpec(136, 158, 2, WeaponColliderImpactGuid, true, 0.90, 16.0, 2.8, true, AttackDirectionRight),
                 },
                 TimeScales: new[]
                 {
@@ -335,7 +335,7 @@ namespace Arsenal
                 {
                     new ShieldExtraSectionSpec(SectionImmunitySturdy, 36, 158),
                 },
-                Shockwave: new ShieldShockwaveSpec(146, 158, 1.2),
+                Shockwave: new ShieldShockwaveSpec(90, 102, 1.1),
                 ViewCues: new[]
                 {
                     new ShieldViewCueSpec(48, 0.45f, true),
@@ -373,8 +373,8 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(60, 124, 0, WeaponColliderImpactGuid, true, 0.35, 1.5, 2.0, false, AttackDirectionThrust),
-                    new ShieldColliderSpec(125, 184, 1, WeaponColliderImpactGuid, true, 0.65, 2.0, 2.5, true, AttackDirectionThrust),
+                    new ShieldColliderSpec(60, 124, 0, WeaponColliderImpactGuid, true, 0.35, 10.0, 2.4, true, AttackDirectionThrust),
+                    new ShieldColliderSpec(125, 184, 1, WeaponColliderImpactGuid, true, 0.65, 14.0, 2.8, true, AttackDirectionThrust),
                 },
                 TimeScales: new[]
                 {
@@ -424,8 +424,8 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(38, 79, 0, WeaponColliderImpactGuid, true, 0.25, 1.0, 1.4, false, AttackDirectionThrust),
-                    new ShieldColliderSpec(80, 100, 1, WeaponColliderImpactGuid, true, 0.65, 2.0, 2.2, false, AttackDirectionOverhead),
+                    new ShieldColliderSpec(38, 79, 0, WeaponColliderImpactGuid, true, 0.25, 6.0, 1.6, false, AttackDirectionThrust),
+                    new ShieldColliderSpec(80, 100, 1, WeaponColliderImpactGuid, true, 0.65, 12.0, 2.6, true, AttackDirectionOverhead),
                 },
                 TimeScales: new[]
                 {
@@ -578,10 +578,10 @@ namespace Arsenal
                 ProjectileReleaseFrame: 0,
                 Colliders: new[]
                 {
-                    new ShieldColliderSpec(42, 73, 0, WeaponColliderImpactGuid, true, 0.25, 1.0, 1.2, false, AttackDirectionLeft),
-                    new ShieldColliderSpec(110, 173, 1, WeaponColliderImpactGuid, true, 0.55, 1.8, 1.8, false, AttackDirectionRight),
-                    new ShieldColliderSpec(174, 218, 2, WeaponColliderImpactGuid, true, 0.55, 1.8, 1.8, false, AttackDirectionLeft),
-                    new ShieldColliderSpec(219, 274, 3, WeaponColliderImpactGuid, true, 0.65, 2.2, 2.2, false, AttackDirectionRight),
+                    new ShieldColliderSpec(42, 73, 0, WeaponColliderImpactGuid, true, 0.25, 6.0, 1.4, false, AttackDirectionLeft),
+                    new ShieldColliderSpec(110, 173, 1, WeaponColliderImpactGuid, true, 0.55, 10.0, 1.8, false, AttackDirectionRight),
+                    new ShieldColliderSpec(174, 218, 2, WeaponColliderImpactGuid, true, 0.55, 10.0, 1.8, false, AttackDirectionLeft),
+                    new ShieldColliderSpec(219, 274, 3, WeaponColliderImpactGuid, true, 0.65, 12.0, 2.2, false, AttackDirectionRight),
                 },
                 TimeScales: new[]
                 {

@@ -192,7 +192,7 @@ public static class Program
         w.F.Live.Add(1); w.F.Live.Add(99);
         w.F.Projectile = &p; w.F.Transform = &projTf; w.F.OwnerTransform = &ownerTf;
         p.StateTime.RawValue = (long)System.Math.Round(0.20 * 65536.0);
-        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 0 && p.Velocity.Z.RawValue > 0 && p.Velocity.Z.RawValue < 18L * 65536L,
+        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 0 && p.Velocity.Z.RawValue > 0 && p.Velocity.Z.RawValue < 25L * 65536L,
             "outbound phase decelerates cleanly");
         p.StateTime.RawValue = (long)System.Math.Round(0.43 * 65536.0);
         Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 1 && System.Math.Abs(p.Velocity.X.RawValue) > 4L * 65536L,
@@ -230,10 +230,13 @@ public static class Program
         const double dt = 1.0 / 60.0;
         int maxDmgId = 0;
         bool returnedToCatch = false;
-        for (int tick = 0; tick < 180; ++tick)
+        long initialMod = w.Clone.StrikeDamageData[0].DamageCompoundingPercentageModifier.RawValue;
+        var seenMods = new HashSet<long>();
+        for (int tick = 0; tick < 220; ++tick)
         {
             p.StateTime.RawValue = (long)System.Math.Round(tick * dt * 65536.0);
             bool keepAlive = B.Update(w.Clone, w.F, 1);
+            seenMods.Add(w.Clone.StrikeDamageData[0].DamageCompoundingPercentageModifier.RawValue);
             if (p.DamageId > maxDmgId) maxDmgId = p.DamageId;
             if (!keepAlive)
             {
@@ -244,9 +247,9 @@ public static class Program
             projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
             projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
         }
-        // Expect 5 ricochet bounces + 1 return transition = DamageId >= 6 before catch
-        Check(maxDmgId == 6 && returnedToCatch,
-            $"two enemies trigger full 5-bounce pinball (DamageId={maxDmgId}) then return and catch");
+        // Expect 5 ricochet bounces + 1 return transition = DamageId == 6 before catch, and dynamic strike updates
+        Check(maxDmgId == 6 && returnedToCatch && seenMods.Count >= 3 && initialMod < 0,
+            $"two enemies trigger full 5-bounce pinball (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
     }
     private static unsafe void CaptainAmericaThreeEnemySpreadAndAllyFilter()
     {

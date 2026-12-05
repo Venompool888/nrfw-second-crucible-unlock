@@ -207,6 +207,7 @@ namespace Arsenal
 
         internal static bool FindImmediateContactCandidate(
             double curX, double curY, double curZ,
+            double vx, double vz,
             IReadOnlyList<RicochetCandidate> candidates,
             double contactRadius,
             ulong excludeEntityRaw,
@@ -226,7 +227,8 @@ namespace Arsenal
                 double dy = c.Y - curY;
                 double dz = c.Z - curZ;
                 double dSq = dx * dx + dy * dy + dz * dz;
-                if (dSq <= maxSq && dSq < bestSq)
+                // Only bounce after the projectile has swept past the target's center so native CheckHitsByRaycast hits first.
+                if (dSq <= maxSq && (vx * dx + vz * dz) <= 0.0 && dSq < bestSq)
                 {
                     bestSq = dSq;
                     hit = c;
@@ -323,9 +325,34 @@ namespace Arsenal
             double distSq = dx * dx + dy * dy + dz * dz;
 
             nowInProximity = enteredProximity || distSq <= passRadius * passRadius;
-            if (elapsedLegSec < minLegSec) return false;
+            if (elapsedLegSec < minLegSec || !nowInProximity) return false;
             if (distSq <= coreRadius * coreRadius) return true;
-            return enteredProximity && (vx * dx + vy * dy + vz * dz) <= 0.0;
+            // Require horizontal crossing (vx*dx + vz*dz <= 0) so native CheckHitsByRaycast sweeps through before redirect.
+            return (vx * dx + vz * dz) <= 0.0;
+        }
+
+        internal static void ComputeDynamicRicochetStrike(
+            int bounceIndex,
+            double legDistanceMeters,
+            double legDurationSec,
+            double speedMps,
+            out double damageCompoundingMod,
+            out double basePoiseOffset)
+        {
+            int b = System.Math.Max(0, bounceIndex);
+            double bounceDecay = 1.0 / (1.0 + b * 0.16);
+            double clampedDur = System.Math.Clamp(legDurationSec, 0.10, 0.70);
+            double freqBonus = b > 0 ? 1.0 + System.Math.Clamp(((1.0 / clampedDur) - 1.5) * 0.08, 0.0, 0.40) : 1.0;
+            double distFactor = System.Math.Clamp(1.0 / (1.0 + System.Math.Max(0.0, legDistanceMeters - 4.0) * 0.06), 0.55, 1.0);
+            double speedFactor = System.Math.Clamp(speedMps / 24.0, 0.85, 1.25);
+
+            double scale = System.Math.Clamp(
+                ArsenalBucklerCatalog.RicochetBaseDamageScale * bounceDecay * freqBonus * distFactor * speedFactor,
+                0.18, 0.90);
+            damageCompoundingMod = scale - 1.0;
+            basePoiseOffset = System.Math.Clamp(
+                ArsenalBucklerCatalog.RicochetBasePoiseOffset * freqBonus * distFactor * (1.0 / (1.0 + b * 0.10)),
+                6.0, 20.0);
         }
 
         internal static void ComputeHomingVelocity(

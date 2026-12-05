@@ -39,7 +39,12 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.1-t131.2", "plugin version matches 0.1.1-t131.2");
+        Check(ArsenalCatalog.Version == "0.1.1-t131.3", "plugin version matches 0.1.1-t131.3");
+        Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
+              ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
+              ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
+              ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(4122807307564987065L),
+            "all 35 shield WeaponStaticData GUIDs declared (including Maiden's Voyage & Glacial Greatshield)");
         Check(ArsenalCatalog.TargetBuildId == "22928553", "target build matches public/22928553");
         Check(ArsenalCatalog.ShieldRunes.Length == 11, "11 shield runes defined");
         Check(ArsenalCatalog.PlugAndPlayRunes.Length == 9, "9 plug-and-play runes defined");
@@ -519,8 +524,13 @@ internal static class Program
 
         // Targeted mechanism & trim checks
         var charge = ArsenalShieldPolishCatalog.ByActionGuid[1104661929174562390L];
-        Check(charge.TotalFrames == 220 && charge.HasBlock && charge.BlockingItemSize == ArsenalShieldPolishCatalog.BlockingItemSizeMedium,
-            "shield_charge trimmed from 400f (2.17s dead freeze) to 220f with Medium HasBlock");
+        Check(charge.TotalFrames == 220 && charge.HasBlock &&
+              charge.BlockingItemSize == ArsenalShieldPolishCatalog.BlockingItemSizeMedium &&
+              charge.Colliders.All(c => c.KnockDown),
+            "shield_charge trimmed to 220f with Medium HasBlock and KnockDown on both hits");
+        var dash = ArsenalShieldPolishCatalog.ByActionGuid[492988636708932084L];
+        Check(dash.Colliders[^1].KnockDown && dash.Colliders[^1].BasePoiseOffset >= 10.0,
+            "shield_specialDash finisher knocks down with strong poise damage");
         var rush = ArsenalShieldPolishCatalog.ByActionGuid[2419142986628841105L];
         Check(rush.HasBlock && rush.BlockingItemSize == ArsenalShieldPolishCatalog.BlockingItemSizeGreat && rush.PowerArmour >= 1.0,
             "shield_shieldRush has Great HasBlock + PowerArmour");
@@ -534,8 +544,8 @@ internal static class Program
             "shield_specialSlam has InAir leap sections and seismic shockwave");
         var threeHit = ArsenalShieldPolishCatalog.ByActionGuid[275304906962451527L];
         Check(threeHit.Colliders.Length == 3 && threeHit.TimeScales.Length >= 3 && threeHit.SteeringWindows.Length == 3 &&
-              threeHit.Shockwave != null && threeHit.ViewCues.Length == 3,
-            "shield_specialMultiHitThreeHit has 3-hit steering, hold compression, finisher shockwave & 3 view cues");
+              threeHit.Shockwave != null && threeHit.Shockwave.SpawnFrame == 90 && threeHit.ViewCues.Length == 3,
+            "shield_specialMultiHitThreeHit has 3-hit steering, hold compression, f90 ground-slam shockwave & 3 view cues");
         var medThrow = ArsenalShieldPolishCatalog.ByActionGuid[1926435650713038136L];
         Check(medThrow.Colliders.Length == 4 && medThrow.ViewCues.Length == 4,
             "shield_shieldThrow covers close swipe + outbound flight + return flight + catch whirl (4 colliders & 4 view cues)");
@@ -619,11 +629,26 @@ internal static class Program
             0, 1, 5, 0, 0, 201, singleOnly.Select(c => c.EntityRaw).ToHashSet(), singleOnly, 10.0, 16.0, out _);
         Check(!noneLeft, "single enemy -> no secondary ricochet target (returns cleanly to hand)");
 
-        // Pass-through detection requires minLegSec first and triggers at core or closest-approach cross
-        bool early = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 4.9, 0, 0, 23.5, 0, 1, 5, 0.01, true, 0.80, 1.25, 0.04, out _);
-        bool core = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 4.6, 0, 0, 23.5, 0, 1, 5, 0.05, true, 0.80, 1.25, 0.04, out _);
-        bool passed = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 5.9, 0, 0, 23.5, 0, 1, 5, 0.06, true, 0.80, 1.25, 0.04, out _);
-        Check(!early && core && passed, "pass-through respects minLegSec and detects both core overlap & fly-by");
+        // Negative control: approaching at 0.5m BEFORE crossing center (dot > 0) MUST NOT bounce early
+        // so native CheckHitsByRaycast gets to sweep through the target capsule first!
+        bool early = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 4.9, 0, 0, 25.0, 0, 1, 5, 0.01, true, 0.25, 1.35, 0.05, out _);
+        bool approaching = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 4.5, 0, 0, 25.0, 0, 1, 5, 0.08, true, 0.25, 1.35, 0.05, out _);
+        bool core = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 4.85, 0, 0, 25.0, 0, 1, 5, 0.08, true, 0.25, 1.35, 0.05, out _);
+        bool passed = ArsenalBucklerPolicy.HasPassedThroughTarget(0, 1, 5.4, 0, 0, 25.0, 0, 1, 5, 0.08, true, 0.25, 1.35, 0.05, out _);
+        Check(!early && !approaching && core && passed,
+            "negative control: pass-through never reverses while approaching (dot>0); triggers only at dead-center/post-crossing");
+
+        // Dynamic ricochet damage & poise curve tests
+        ArsenalBucklerPolicy.ComputeDynamicRicochetStrike(1, 3.0, 0.12, 30.0, out double modFastClose, out double poiseFastClose);
+        ArsenalBucklerPolicy.ComputeDynamicRicochetStrike(1, 9.5, 0.55, 22.0, out double modSlowFar, out double poiseSlowFar);
+        ArsenalBucklerPolicy.ComputeDynamicRicochetStrike(5, 3.0, 0.12, 30.0, out double modLate, out _);
+        double scaleFast = 1.0 + modFastClose;
+        double scaleSlow = 1.0 + modSlowFar;
+        double scaleLate = 1.0 + modLate;
+        Check(scaleFast > scaleSlow && scaleFast > scaleLate && scaleFast <= 0.90 && scaleFast >= 0.18,
+            $"dynamic ricochet damage scales cleanly (fastClose={scaleFast:F3} > slowFar={scaleSlow:F3}, lateDecay={scaleLate:F3})");
+        Check(poiseFastClose >= 6.0 && poiseFastClose <= 20.0 && poiseFastClose > poiseSlowFar,
+            $"dynamic ricochet poise visibly builds stagger (fastClose={poiseFastClose:F2} > slowFar={poiseSlowFar:F2})");
     }
 
     private static void TestShieldFeedbackTracker()

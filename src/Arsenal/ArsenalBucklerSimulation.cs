@@ -21,8 +21,11 @@ namespace Arsenal
             internal bool HasOutboundDir;
             internal bool Ricocheting;
             internal bool EnteredTargetProximity;
+            internal bool HasLegOrigin;
             internal double OutboundDirX;
             internal double OutboundDirZ;
+            internal double LegStartX;
+            internal double LegStartZ;
             internal int StopFailures;
             internal int BounceCount;
             internal long TurnTimeRaw;
@@ -164,7 +167,10 @@ namespace Arsenal
                 }
 
                 if (!state.Returning && !state.Ricocheting && curTimeRaw >= state.TurnTimeRaw)
+                {
                     TransitionToReturn(state, proj, curTimeRaw);
+                    ApplyDynamicStrike(__instance, state.BounceCount + 1, 4.0, 0.28, ArsenalBucklerCatalog.BoomerangReturnSpeed);
+                }
 
                 if (!TryGetEntityChestPosition(__0, proj->InstigatorRef, out var targetPos))
                 {
@@ -188,8 +194,16 @@ namespace Arsenal
                 double tgtY = targetPos.Y.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
                 double tgtZ = targetPos.Z.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
 
+                if (!state.HasLegOrigin)
+                {
+                    state.HasLegOrigin = true;
+                    state.LegStartX = curX;
+                    state.LegStartZ = curZ;
+                    ApplyDynamicStrike(__instance, 0, 0.0, 0.25, ArsenalBucklerCatalog.BoomerangOutboundStartSpeed);
+                }
+
                 if (RicochetEnabled && !state.Returning &&
-                    TryStepRicochet(__0, proj, state, curTimeRaw, stateTimeSec, curX, curY, curZ, tgtX, tgtZ))
+                    TryStepRicochet(__instance, __0, proj, state, curTimeRaw, stateTimeSec, curX, curY, curZ, tgtX, tgtZ))
                 {
                     return true;
                 }
@@ -232,6 +246,7 @@ namespace Arsenal
         }
 
         private static bool TryStepRicochet(
+            ProjectileData projData,
             Frame f,
             ProjectileComponent* proj,
             BoomerangSimState state,
@@ -255,7 +270,7 @@ namespace Arsenal
                     return false;
                 }
 
-                // Detect direct contact with locked target or any unhit enemy along the outbound path.
+                // Detect pass-through AFTER the shield sweeps across target center so native CheckHitsByRaycast hits first.
                 ulong hitRaw = 0;
                 if (state.TargetEntityRaw != 0 &&
                     TryGetEntityChestPosition(f, new EntityRef { Raw = state.TargetEntityRaw }, out var lockPos))
@@ -269,7 +284,7 @@ namespace Arsenal
                             elapsed, state.EnteredTargetProximity,
                             ArsenalBucklerCatalog.RicochetHitCoreRadius,
                             ArsenalBucklerCatalog.RicochetHitPassRadius,
-                            0.0, out bool nowProx))
+                            ArsenalBucklerCatalog.RicochetMinLegSeconds, out bool nowProx))
                     {
                         hitRaw = state.TargetEntityRaw;
                     }
@@ -280,7 +295,7 @@ namespace Arsenal
                 }
 
                 if (hitRaw == 0 && ArsenalBucklerPolicy.FindImmediateContactCandidate(
-                        curX, curY, curZ, CandidateBuffer, ArsenalBucklerCatalog.RicochetHitCoreRadius,
+                        curX, curY, curZ, curVx, curVz, CandidateBuffer, ArsenalBucklerCatalog.RicochetHitPassRadius,
                         state.LastHitEntityRaw, out var touched))
                 {
                     hitRaw = touched.EntityRaw;
@@ -290,7 +305,7 @@ namespace Arsenal
                 {
                     state.LastHitEntityRaw = hitRaw;
                     state.HitEntities.Add(hitRaw);
-                    if (ChainNextTargetOrReturn(proj, state, curTimeRaw, curX, curY, curZ, ownerX, ownerZ))
+                    if (ChainNextTargetOrReturn(projData, proj, state, curTimeRaw, curX, curY, curZ, ownerX, ownerZ))
                         return true;
                     return false; // transitioned to smooth boomerang return
                 }
@@ -306,6 +321,10 @@ namespace Arsenal
                     state.TargetEntityRaw = initialTarget.EntityRaw;
                     state.EnteredTargetProximity = false;
                     state.LegStartTimeRaw = curTimeRaw;
+                    state.LegStartX = curX;
+                    state.LegStartZ = curZ;
+                    double legDist = System.Math.Sqrt((initialTarget.X - curX) * (initialTarget.X - curX) + (initialTarget.Z - curZ) * (initialTarget.Z - curZ));
+                    ApplyDynamicStrike(projData, 0, legDist, 0.25, ArsenalBucklerCatalog.RicochetOutboundAssistSpeed);
                 }
 
                 if (state.TargetEntityRaw != 0 &&
@@ -345,6 +364,8 @@ namespace Arsenal
                 {
                     state.TargetEntityRaw = replacement.EntityRaw;
                     state.LegStartTimeRaw = curTimeRaw;
+                    state.LegStartX = curX;
+                    state.LegStartZ = curZ;
                     state.EnteredTargetProximity = false;
                     ArsenalBucklerPolicy.ComputeHomingVelocity(
                         curX, curY, curZ, replacement.X, replacement.Y, replacement.Z,
@@ -354,6 +375,7 @@ namespace Arsenal
                 }
 
                 TransitionToReturn(state, proj, curTimeRaw);
+                ApplyDynamicStrike(projData, state.BounceCount + 1, 4.0, System.Math.Max(0.15, legElapsed), ArsenalBucklerCatalog.BoomerangReturnSpeed);
                 return false;
             }
 
@@ -370,7 +392,7 @@ namespace Arsenal
                 state.LastHitEntityRaw = state.TargetEntityRaw;
                 state.HitEntities.Add(state.TargetEntityRaw);
                 GatherHostileNpcCandidates(f, proj->InstigatorRef, ownerX, ownerZ);
-                if (ChainNextTargetOrReturn(proj, state, curTimeRaw, curX, curY, curZ, ownerX, ownerZ))
+                if (ChainNextTargetOrReturn(projData, proj, state, curTimeRaw, curX, curY, curZ, ownerX, ownerZ))
                     return true;
                 return false;
             }
@@ -385,12 +407,14 @@ namespace Arsenal
         }
 
         private static bool ChainNextTargetOrReturn(
+            ProjectileData projData,
             ProjectileComponent* proj,
             BoomerangSimState state,
             long curTimeRaw,
             double curX, double curY, double curZ,
             double ownerX, double ownerZ)
         {
+            double legDur = System.Math.Max(0.10, (curTimeRaw - state.LegStartTimeRaw) / (double)ArsenalBucklerCatalog.RawFpOne);
             if (state.BounceCount < ArsenalBucklerCatalog.RicochetMaxBounces &&
                 ArsenalBucklerPolicy.SelectNextRicochetTarget(
                     curX, curY, curZ, ownerX, ownerZ,
@@ -398,7 +422,9 @@ namespace Arsenal
                     ArsenalBucklerCatalog.RicochetSearchRadius,
                     ArsenalBucklerCatalog.RicochetMaxOwnerRadius, out var next))
             {
-                BeginRicochetLeg(state, proj, curTimeRaw, next.EntityRaw);
+                double nextDist = System.Math.Sqrt((next.X - curX) * (next.X - curX) + (next.Z - curZ) * (next.Z - curZ));
+                BeginRicochetLeg(state, proj, curTimeRaw, next.EntityRaw, curX, curZ);
+                ApplyDynamicStrike(projData, state.BounceCount, nextDist, legDur, ArsenalBucklerCatalog.RicochetSpeed);
                 ArsenalBucklerPolicy.ComputeHomingVelocity(
                     curX, curY, curZ, next.X, next.Y, next.Z,
                     ArsenalBucklerCatalog.RicochetSpeed,
@@ -408,6 +434,7 @@ namespace Arsenal
             }
 
             TransitionToReturn(state, proj, curTimeRaw);
+            ApplyDynamicStrike(projData, state.BounceCount + 1, 4.0, legDur, ArsenalBucklerCatalog.BoomerangReturnSpeed);
             return false;
         }
 
@@ -452,7 +479,7 @@ namespace Arsenal
                     double ownerX = ownerChest.X.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
                     double ownerZ = ownerChest.Z.RawValue / (double)ArsenalBucklerCatalog.RawFpOne;
                     GatherHostileNpcCandidates(__0, proj->InstigatorRef, ownerX, ownerZ);
-                    if (ChainNextTargetOrReturn(proj, state, curTimeRaw, curX, curY, curZ, ownerX, ownerZ))
+                    if (ChainNextTargetOrReturn(__instance, proj, state, curTimeRaw, curX, curY, curZ, ownerX, ownerZ))
                     {
                         __result = false;
                         return;
@@ -460,6 +487,7 @@ namespace Arsenal
                 }
 
                 TransitionToReturn(state, proj, curTimeRaw);
+                ApplyDynamicStrike(__instance, state.BounceCount + 1, 4.0, 0.25, ArsenalBucklerCatalog.BoomerangReturnSpeed);
                 if (TryGetEntityChestPosition(__0, proj->InstigatorRef, out var targetPos))
                 {
                     if (ComputeReturnVelocity(projTf->RawPosition, targetPos, ArsenalBucklerCatalog.BoomerangReturnStartSpeed,
@@ -515,12 +543,29 @@ namespace Arsenal
             }
         }
 
-        private static void BeginRicochetLeg(BoomerangSimState state, ProjectileComponent* proj, long curTimeRaw, ulong nextTargetRaw)
+        private static void ApplyDynamicStrike(ProjectileData projData, int bounceIndex, double legDistanceMeters, double legDurationSec, double speedMps)
+        {
+            var strikes = projData?.StrikeDamageData;
+            if (strikes == null || strikes.Length == 0) return;
+
+            ArsenalBucklerPolicy.ComputeDynamicRicochetStrike(
+                bounceIndex, legDistanceMeters, legDurationSec, speedMps,
+                out double dmgMod, out double poise);
+
+            var d0 = strikes[0];
+            d0.DamageCompoundingPercentageModifier = FP.FromRaw((long)System.Math.Round(dmgMod * ArsenalBucklerCatalog.RawFpOne));
+            d0.BasePoiseOffset = FP.FromRaw((long)System.Math.Round(poise * ArsenalBucklerCatalog.RawFpOne));
+            strikes[0] = d0;
+        }
+
+        private static void BeginRicochetLeg(BoomerangSimState state, ProjectileComponent* proj, long curTimeRaw, ulong nextTargetRaw, double curX, double curZ)
         {
             state.Ricocheting = true;
             state.BounceCount += 1;
             state.TargetEntityRaw = nextTargetRaw;
             state.LegStartTimeRaw = curTimeRaw;
+            state.LegStartX = curX;
+            state.LegStartZ = curZ;
             state.EnteredTargetProximity = false;
             proj->DamageId += 1;
         }
@@ -543,6 +588,7 @@ namespace Arsenal
             state.TargetEntityRaw = 0;
             state.LastHitEntityRaw = 0;
             state.EnteredTargetProximity = false;
+            state.HasLegOrigin = false;
             state.LegStartTimeRaw = 0;
             state.HitEntities.Clear();
         }
