@@ -9,12 +9,14 @@ namespace BowgunRepair;
 // hooks and the tested gamepad path intact; fill only the missing keyboard path.
 internal static class BlockInputRouting
 {
-    private static FieldInfo _coreEnabled, _hero, _captureUntil, _modifiers, _hudScope;
+    private static FieldInfo _coreEnabled, _hero, _hudScope;
+    private static Action<Frame,EntityRef,EntityRef> _publishOffhandRoute;
+    private static Action _clearRoute;
     private static Func<int,int> _shotModifiers;
     private static Action<string> _log;
     private static HarmonyLib.Harmony _patches;
     private static bool _enabled;
-    private static int _errors, _routes;
+    private static int _errors, _routes, _onlineInputSkipLogged;
     private static bool _held;
 
     internal static bool Enabled => _enabled;
@@ -27,8 +29,9 @@ internal static class BlockInputRouting
             throw new InvalidOperationException("Inspected keyboard input ABI differs");
         _coreEnabled=Field(core,"_enabled",typeof(bool));
         _hero=Field(core,"_boundHeroRaw",typeof(long));
-        _captureUntil=Field(core,"_captureUntil",typeof(long));
-        _modifiers=Field(core,"_lastRoutedModifiers",typeof(int));
+        _publishOffhandRoute=Method(core,"PublishOffhandRoute",typeof(void),typeof(Frame),typeof(EntityRef),typeof(EntityRef))
+            .CreateDelegate<Action<Frame,EntityRef,EntityRef>>();
+        _clearRoute=Method(core,"ClearRoute",typeof(void)).CreateDelegate<Action>();
         _hudScope=Field(core,"_suppressHudBlock",typeof(bool));
         if (!_hudScope.IsDefined(typeof(ThreadStaticAttribute),false))
             throw new InvalidOperationException("Expected thread-scoped native HUD read guard");
@@ -73,6 +76,7 @@ internal static class BlockInputRouting
             var revised=__0.m_revisedInput;
             if (revised==null || revised.CurrentInputStyleDetected!=CurrentInputStyle.KeyboardAndMouse)
             { _held=false; return true; }
+            _clearRoute(); // This keyboard sample replaces the previous input, including menu/release.
             bool block=revised.GetButton(RevisedInputActions.Default_Block,true);
             if (!block) { _held=false; return false; }
             var input=__0.m_input;
@@ -87,19 +91,22 @@ internal static class BlockInputRouting
             bool local=hero.IsValid;
             var item=local ? EquipmentAPI.GetEquippedOffhand(__1,hero) : default;
             var armament=item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__1,item) : null;
-            if (!BlockInputPolicy.ShouldRoute(armament?.Id.Value ?? 0,gameplay,local && item.IsValid,block,ControlStyle.KeyboardMouse))
-            { _held=false; return false; }
+            bool? offline=__1.Game?.IsOffline;
+            long armamentId=armament?.Id.Value ?? 0;
+            if (!BlockInputPolicy.ShouldRoute(armamentId,gameplay,local && item.IsValid,block,ControlStyle.KeyboardMouse,offline))
+            {
+                _held=false;
+                if (offline==false && armamentId==RepairPolicy.Armament && Interlocked.Exchange(ref _onlineInputSkipLogged,1)==0)
+                    _log("[bowgun-lb] ONLINE_SKIP_INPUT: keeping native keyboard block");
+                return false; // Skip only the core CLR postfix, not native input polling.
+            }
             // Match the baseline's held bool -> native Button representation.
             // No synthetic key polling or extra key down/up events.
             input.Offhand=true;
             input.Attack=true;
             input.Modifiers=(InputModifier)_shotModifiers((int)input.Modifiers);
             __0.m_input=input;
-            _modifiers.SetValue(null,(int)input.Modifiers);
-            // The unchanged native special-combo callback reads this core CLR
-            // window. Publish modifiers first, then the active routing window.
-            System.Threading.Thread.MemoryBarrier();
-            _captureUntil.SetValue(null,Environment.TickCount64+2500);
+            _publishOffhandRoute(__1,hero,item);
             if (!_held && ++_routes<=24)
                 _log("INPUT_ROUTED style=KeyboardAndMouse; action=Default_Block; hero="+hero.Raw+"; item="+item.Raw+"; modifiers="+input.Modifiers);
             _held=true;

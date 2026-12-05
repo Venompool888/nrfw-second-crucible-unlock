@@ -3,6 +3,8 @@ using BowgunRepair;
 int checks = 0, failures = 0;
 void Check(bool value, string label) { ++checks; if (!value) { ++failures; Console.WriteLine("FAIL " + label); } }
 
+Check(RepairPolicy.LogShot(1) && RepairPolicy.LogShot(256) && !RepairPolicy.LogShot(257), "complete per-shot diagnostics capped at 256 shots");
+
 // Reproduce the recorded startup: unrelated pending work never clears, but the
 // missing bowgun action itself has no request. The old global guard blocks forever.
 var startup = new StartupPolicy();
@@ -126,13 +128,15 @@ try { componentSlot.Apply(); flagSlot.Apply(); } catch { }
 failSecond=false;
 flagSlot.Restore(); componentSlot.Restore();
 Check(published==0 && !offhand, "partial companion publish restores both fields before child destruction");
-Check(BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.KeyboardMouse), "keyboard native block action routes bowgun");
-Check(BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.Gamepad), "Xbox and PlayStation both use normalized gamepad block");
-Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.None), "no input style cannot route");
-Check(!BlockInputPolicy.ShouldRoute(123,true,true,true,ControlStyle.KeyboardMouse), "other offhand weapons keep native block behavior");
-Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,false,true,true,ControlStyle.KeyboardMouse), "locked cinematic/menu/gameplay does not route");
-Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,false,true,ControlStyle.KeyboardMouse), "unbound local hero/equipment does not route");
-Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,false,ControlStyle.KeyboardMouse), "releasing block does not synthesize another shot");
+Check(BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.KeyboardMouse,offline:true), "offline keyboard native block action routes bowgun");
+Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.KeyboardMouse,offline:false), "online keyboard block keeps native input");
+Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.KeyboardMouse,offline:null), "unknown game keeps native keyboard input");
+Check(BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.Gamepad,offline:true), "Xbox and PlayStation both use normalized gamepad block");
+Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,true,ControlStyle.None,offline:true), "no input style cannot route");
+Check(!BlockInputPolicy.ShouldRoute(123,true,true,true,ControlStyle.KeyboardMouse,offline:true), "other offhand weapons keep native block behavior");
+Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,false,true,true,ControlStyle.KeyboardMouse,offline:true), "locked cinematic/menu/gameplay does not route");
+Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,false,true,ControlStyle.KeyboardMouse,offline:true), "unbound local hero/equipment does not route");
+Check(!BlockInputPolicy.ShouldRoute(RepairPolicy.Armament,true,true,false,ControlStyle.KeyboardMouse,offline:true), "releasing block does not synthesize another shot");
 Check(BlockInputPolicy.ShouldHideHudBlock(true,true,true,ControlStyle.KeyboardMouse), "keyboard bowgun consumes HUD block overlay like gamepad");
 Check(BlockInputPolicy.ShouldHideHudBlock(true,true,true,ControlStyle.Gamepad), "existing controller HUD suppression remains eligible");
 Check(!BlockInputPolicy.ShouldHideHudBlock(false,true,true,ControlStyle.KeyboardMouse), "HUD outside local bowgun scope remains native");

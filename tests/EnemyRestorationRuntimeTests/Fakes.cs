@@ -36,6 +36,7 @@ namespace Il2Cpp
     {
         public readonly Dictionary<AssetGuid, AssetObject> m_assetByGuid = new();
         public readonly Dictionary<AssetGuid, FakeWrapper> m_loadedWrappers = new();
+        public FakeResourceManager ResourceManager { get; set; }
         public void Update() { } // Legacy R3 registration can resolve, but host never dispatches it.
     }
     sealed class FakeWrapper
@@ -72,7 +73,7 @@ namespace Il2CppMoon.Forsaken
 }
 namespace Il2CppMoon.TheLoop
 {
-    class ViewFrame { }
+    class ViewFrame { public Il2Cpp.IAssetWrapperResolver AssetCtx; }
     static class UpdateAsyncQuantumViewAssetLoading { public static void Tick(ViewFrame vf) { } }
 }
 namespace Il2CppMoon.Playmode
@@ -178,7 +179,7 @@ namespace CrucibleUnlock
     {
         public static bool Ready = true;
         public static bool ThrowEnsure;
-        public static int EnsureCalls, PumpCalls, ErrorReports, Stops;
+        public static int EnsureCalls, PumpCalls, ErrorReports, Stops, Resets;
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx)
         {
             FakeRuntime.Reads.Read(); ++EnsureCalls;
@@ -187,6 +188,7 @@ namespace CrucibleUnlock
         }
         public static void Pump() { ++PumpCalls; }
         public static void ReportError(Exception error) { ++ErrorReports; }
+        public static void Reset() { ++Stops; ++Resets; }
         public static void StopWithoutUnityReads() { ++Stops; }
     }
     static class EnemyRestorationActionViews
@@ -194,7 +196,7 @@ namespace CrucibleUnlock
         public static bool Ready = true;
         public static int Calls, Stops;
         public static ActionData[] LastActions;
-        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] actions)
+        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] actions, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastActions = actions;
             if (!Ready) return false;
@@ -220,7 +222,8 @@ namespace CrucibleUnlock
         public static bool Ready;
         public static int Calls;
         public static EnemyWeaponData[] LastWeapons;
-        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] weapons)
+        public static void StopWithoutUnityReads() { }
+        public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] weapons, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastWeapons = weapons;
             if (!Ready) return false;
@@ -242,6 +245,8 @@ namespace CrucibleUnlock
         public static int Calls;
         public static Il2Cpp.RuntimeAssetResolutionContext LastContext;
         public static EntityViewData[] LastViews;
+        public static void StopWithoutUnityReads() { LastContext = null; LastViews = null; }
+        public static void KeepContext(IntPtr ctx) { }
         // Legacy overload only exists so the frozen R4 source remains runnable.
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog)
             => Ensure(ctx, catalog, null);
@@ -277,11 +282,13 @@ namespace CrucibleUnlock
         }
         public static void ResetResourceManager()
         {
-            var hook = Hooks.Single(h => h.TargetType == typeof(Il2CppMoon.Playmode.InitializeQuantumAssetDatabase) &&
+            var hook = Hooks.Last(h => h.TargetType == typeof(Il2CppMoon.Playmode.InitializeQuantumAssetDatabase) &&
                 h.Method == "InitializeResourceManager" && h.Args.SequenceEqual(new[] { typeof(Il2CppMoon.TheLoop.ViewFrame) }));
-            if (hook.Prefix != null) Invoke(hook.Prefix, new Il2CppMoon.TheLoop.ViewFrame());
-            Il2CppMoon.Playmode.InitializeQuantumAssetDatabase.InitializeResourceManager(new());
-            if (hook.Postfix != null) Invoke(hook.Postfix, new Il2CppMoon.TheLoop.ViewFrame());
+            var vf = new Il2CppMoon.TheLoop.ViewFrame { AssetCtx = Il2CppMoon.Forsaken.Core.AssetCtx };
+            if (vf.AssetCtx is Il2Cpp.RuntimeAssetResolutionContext ctx) ctx.ResourceManager = Il2CppMoon.Forsaken.Core.ResourceManager;
+            if (hook.Prefix != null) Invoke(hook.Prefix, vf);
+            Il2CppMoon.Playmode.InitializeQuantumAssetDatabase.InitializeResourceManager(vf);
+            if (hook.Postfix != null) Invoke(hook.Postfix, vf);
         }
         static void Invoke(MethodInfo method, object argument)
         { method.Invoke(null, method.GetParameters().Length == 0 ? Array.Empty<object>() : new[] { argument }); }

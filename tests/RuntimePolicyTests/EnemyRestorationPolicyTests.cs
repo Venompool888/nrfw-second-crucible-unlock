@@ -24,6 +24,23 @@ internal static class EnemyRestorationPolicyTests
         Check(!EnemyRestorationWeaponAudioRepairPolicy.NeedsSoundHostRepair(""),
             "empty profile key ignored");
 
+        var attempts = new EnemyRestorationWeaponAudioRepairPolicy.Attempts();
+        var first = new IntPtr(1);
+        var second = new IntPtr(2);
+        int repairs = 0;
+        bool Repair(bool success) { ++repairs; return success; }
+        try { attempts.Run(first, () => throw new InvalidOperationException("repair failed")); }
+        catch (InvalidOperationException) { }
+        attempts.Run(first, () => Repair(false));
+        attempts.Run(first, () => Repair(true));
+        attempts.Run(first, () => Repair(true));
+        Check(repairs == 2, "failed/partial audio repair can retry, then success suppresses further work");
+        for (int i = 0; i < 4; ++i) attempts.Run(second, () => Repair(false));
+        Check(repairs == 5, "three failed audio attempts exhaust only that clone's budget");
+        attempts.Clear();
+        attempts.Run(second, () => Repair(true));
+        Check(repairs == 6, "audio attempt bookkeeping is cleared on world reset");
+
         long action = EnemyRestorationFireVfxPolicy.FlameThrowerActionGuid;
         Check(EnemyRestorationFireVfxPolicy.ShouldBeActive(action, 1.6f), "fire VFX active at window start");
         Check(EnemyRestorationFireVfxPolicy.ShouldBeActive(action, 4.0f), "fire VFX active mid-window");
