@@ -169,7 +169,7 @@ namespace CrucibleUnlock
     {
         internal sealed record Hook(Type TargetType,string Method,Type PatchType,string Prefix,string Postfix);
         internal static readonly List<Hook> Hooks=new();
-        internal static void Patch(HarmonyLib.Harmony owner,Type type,string name,Type[] args,Type patchType,string prefix=null,string postfix=null)
+        internal static void Patch(HarmonyLib.Harmony owner,Type type,string name,Type[] args,Type patchType,string prefix=null,string postfix=null,int priority=-1)
         {
             if(type.GetMethod(name,args)==null)throw new MissingMethodException(name);
             Hooks.Add(new Hook(type,name,patchType,prefix,postfix));
