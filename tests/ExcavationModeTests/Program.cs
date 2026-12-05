@@ -224,7 +224,7 @@ if (args.Length > 0)
         {
             var info = reader.GetBlobReader(attribute.Value);
             info.ReadUInt16(); info.ReadSerializedString(); info.ReadSerializedString();
-            versioned = info.ReadSerializedString() == "0.1.1-t135.1";
+            versioned = info.ReadSerializedString() == "0.1.2";
         }
         if (!reader.StringComparer.Equals(type.Namespace, "System.Reflection") ||
             !reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute")) continue;
