@@ -66,7 +66,11 @@ namespace TownEconomy
 
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.0-t111.1";
+        internal const string Version = "0.1.1-t111.3";
+        internal const int MaxSupportedDropLevel = 21;
+
+        internal static int ClampSupportedDropLevel(int dropLevel) =>
+            dropLevel > MaxSupportedDropLevel ? MaxSupportedDropLevel : dropLevel;
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedMetadataSize = 31206504L;

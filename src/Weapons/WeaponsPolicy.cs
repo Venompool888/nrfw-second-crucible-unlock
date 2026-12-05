@@ -15,6 +15,21 @@ namespace NRFWWeapons
 
     internal sealed record WeaponActionOverride(int ArmamentActionType, long[] ActionGuids);
 
+    internal sealed record CustomActionTimelineSpec(
+        long BaseActionGuid,
+        long ClonedActionGuid,
+        string PathSuffix,
+        int FrameCount,
+        double DurationSeconds,
+        double ActiveStartSeconds,
+        double RecoveryStartSeconds,
+        double ColliderStartSeconds,
+        double ColliderEndSeconds,
+        bool IncludeLeftHandCollider,
+        double QueueWindowStartSeconds,
+        double NextAttackWindowStartSeconds,
+        double MovementInterruptStartSeconds);
+
     internal sealed record CustomWeaponSpec(
         string Key,
         int Slot,
@@ -54,7 +69,7 @@ namespace NRFWWeapons
     // Pure managed policy and constants; zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class WeaponsPolicy
     {
-        internal const string Version = "0.1.0-t111.2";
+        internal const string Version = "0.1.0-t111.3";
         internal const int GrantFailureSampleLimit = 3; // First refusal plus two retries distinguish a persistent failure.
         internal static bool LogGrantResult(bool added, ref int failureSamples)
         {
@@ -84,6 +99,9 @@ namespace NRFWWeapons
         // Shipped weapon templates (public 22928553, ThomasApproved=true, verified in QDB).
         internal const long TemplateChippedDaggersGuid = 1029814847506162097L;
         internal const long TemplateChippedDaggersArmamentGuid = 3014248979129772201L;
+        internal const long TemplateChippedDaggersColliderGuid = 4300916674396351440L;
+        internal const long RightBladeColliderIdGuid = 4388869135888560572L;
+        internal const long LeftBladeColliderIdGuid = 2411375789850285290L;
         internal const long TemplateShortBowGuid = 4501034379633562415L;
         internal const long TemplateShortBowArmamentGuid = 580069477526558950L;
         internal const long TemplateDivineScimitarGuid = 4038138760236720226L;
@@ -104,12 +122,29 @@ namespace NRFWWeapons
         internal const int ActionTypePlungeAttacks = 6;
         internal const int ActionTypeParries = 7;
 
-        // Native WeaponClass / WeaponType / HandType / MovesetLabel / AttributeMask integer values.
+        // Public 22928553 QDB native Nunchaku ArmamentFilter, FinisherWeaponConfig (Riposte) & DropLevel threshold.
+        internal const int MinElementalTraitDropLevel = 4; // QDB elemental traits (fire/ice/lightning/plagueDamageOverride) require DropLevel >= 4.
+        internal const long OfficialWorldLutGuid = 8265928748392077239L;
+        internal const long NunchucksArmamentFilterGuid = 232652584756839709L;
+        internal const long HumanoidRiposteFinisherConfigGuid = 1329251254093988863L;
+        internal const long BruiserRiposteFinisherConfigGuid = 2304334566342820840L;
+        internal static readonly long[] RiposteFinisherConfigGuids =
+        {
+            HumanoidRiposteFinisherConfigGuid,
+            BruiserRiposteFinisherConfigGuid,
+        };
+
+        // Native WeaponClass / WeaponType / HandType / MovesetLabel / AttributeMask / DamageVisualType integer values.
+        internal const int WeaponClassDoubleDagger = 17;
         internal const int WeaponClassBow = 20;
         internal const int WeaponClassGreatbow = 21;
         internal const int WeaponClassCrossbow = 30;
         internal const int WeaponClassNunchaku = 32;
         internal const int WeaponClassKatana = 34;
+
+        internal const int DamageVisualTypePierce = 1;
+        internal const int DamageVisualTypeSlashLight = 2;
+        internal const int DamageVisualTypeCrushLight = 4;
 
         internal const int WeaponTypeDoubleDagger = 30;
         internal const int WeaponTypeGreatBow = 26;
@@ -139,6 +174,77 @@ namespace NRFWWeapons
         internal const long NunchuckRunAttackA = 1864856737950289261L;
         internal const long NunchuckWhirlwind = 447342414696793214L;
         internal const long NunchuckDoubleStrike = 1728973463402988267L;
+
+        // ---- T-083 Nunchaku cloned collider & repaired action timelines (DynamicExplicit, disjoint from QDB/weapon slots/Necromancy) ----
+        internal const long NunchakuColliderGuid = unchecked((long)(0x0000543034390100UL | 0xC000000000000000UL));
+        internal const long ClonedNunchuckAttackA1 = unchecked((long)(0x0000543034390101UL | 0xC000000000000000UL));
+        internal const long ClonedNunchuckAttackB1 = unchecked((long)(0x0000543034390102UL | 0xC000000000000000UL));
+        internal const long ClonedNunchuckRollAttackA = unchecked((long)(0x0000543034390103UL | 0xC000000000000000UL));
+        internal const long ClonedNunchuckDoubleStrike = unchecked((long)(0x0000543034390104UL | 0xC000000000000000UL));
+        internal const long ClonedNunchuckWhirlwind = unchecked((long)(0x0000543034390105UL | 0xC000000000000000UL));
+        internal const long ClonedNunchuckRoll = unchecked((long)(0x0000543034390106UL | 0xC000000000000000UL));
+
+        // Collider bounds matching outward-shifted ironwhipChainsView mesh (grip at Y=0, outer stick ends at Y=+1.22).
+        internal const double NunchakuColliderExtentX = 0.14;
+        internal const double NunchakuColliderExtentY = 0.72;
+        internal const double NunchakuColliderExtentZ = 0.14;
+        internal const double NunchakuColliderOffsetY = 0.48;
+
+        // View grip anchor & dynamic wrist-whip lag constants for static-mesh ironwhipChainsView.prefab.
+        internal const float NunchakuGripOffsetY = 0.49f;
+        internal const float NunchakuWhipMaxAngleDeg = 22.0f;
+        internal const float NunchakuWhipVelocityGain = 4.2f;
+        internal const float NunchakuWhipFollowRate = 18.0f;
+        internal const float NunchakuWhipReturnRate = 10.0f;
+
+        internal const int CharacterBoneRightHandSocket = 1000;
+        internal const int CharacterBoneLeftHandSocket = 1003;
+        internal const int ActionSectionInterruptibleByAll = 2;
+        internal const int ActionSectionInterruptibleByMovement = 3;
+        internal const int ActionSectionInterruptibleByAction = 4;
+        internal const int ActionSectionInterruptibleByNextAttack = 6;
+        internal const int ActionSectionAllowActionQueueing = 10;
+
+        // Timings derived directly from QDB .qanim FrameCount (60fps) and hand-bone peak swing telemetry.
+        internal static readonly CustomActionTimelineSpec[] NunchakuActionTimelines =
+        {
+            new CustomActionTimelineSpec(
+                NunchuckAttackA1, ClonedNunchuckAttackA1, "NunchakuAttackA1",
+                FrameCount: 32, DurationSeconds: 32.0 / 60.0,
+                ActiveStartSeconds: 0.1000, RecoveryStartSeconds: 0.4000,
+                ColliderStartSeconds: 0.1000, ColliderEndSeconds: 0.3667, IncludeLeftHandCollider: true,
+                QueueWindowStartSeconds: 0.1000, NextAttackWindowStartSeconds: 0.3500, MovementInterruptStartSeconds: 0.4333),
+            new CustomActionTimelineSpec(
+                NunchuckAttackB1, ClonedNunchuckAttackB1, "NunchakuAttackB1",
+                FrameCount: 36, DurationSeconds: 36.0 / 60.0,
+                ActiveStartSeconds: 0.0500, RecoveryStartSeconds: 0.2167,
+                ColliderStartSeconds: 0.0500, ColliderEndSeconds: 0.2167, IncludeLeftHandCollider: true,
+                QueueWindowStartSeconds: 0.0833, NextAttackWindowStartSeconds: 0.2000, MovementInterruptStartSeconds: 0.4000),
+            new CustomActionTimelineSpec(
+                NunchuckRollAttackA, ClonedNunchuckRollAttackA, "NunchakuRollAttackA",
+                FrameCount: 80, DurationSeconds: 80.0 / 60.0,
+                ActiveStartSeconds: 0.2833, RecoveryStartSeconds: 0.7167,
+                ColliderStartSeconds: 0.3000, ColliderEndSeconds: 0.7000, IncludeLeftHandCollider: true,
+                QueueWindowStartSeconds: 0.2000, NextAttackWindowStartSeconds: 0.6833, MovementInterruptStartSeconds: 0.8500),
+            new CustomActionTimelineSpec(
+                NunchuckDoubleStrike, ClonedNunchuckDoubleStrike, "NunchakuDoubleStrike",
+                FrameCount: 97, DurationSeconds: 97.0 / 60.0,
+                ActiveStartSeconds: 0.0833, RecoveryStartSeconds: 0.6833,
+                ColliderStartSeconds: 0.0833, ColliderEndSeconds: 0.6667, IncludeLeftHandCollider: true,
+                QueueWindowStartSeconds: 0.1500, NextAttackWindowStartSeconds: 0.6500, MovementInterruptStartSeconds: 0.9000),
+            new CustomActionTimelineSpec(
+                NunchuckWhirlwind, ClonedNunchuckWhirlwind, "NunchakuWhirlwind",
+                FrameCount: 100, DurationSeconds: 100.0 / 60.0,
+                ActiveStartSeconds: 0.2667, RecoveryStartSeconds: 0.8667,
+                ColliderStartSeconds: 0.2667, ColliderEndSeconds: 0.8500, IncludeLeftHandCollider: true,
+                QueueWindowStartSeconds: 0.2000, NextAttackWindowStartSeconds: 0.8333, MovementInterruptStartSeconds: 1.0500),
+            new CustomActionTimelineSpec(
+                NunchuckRoll, ClonedNunchuckRoll, "NunchakuRoll",
+                FrameCount: 90, DurationSeconds: 90.0 / 60.0,
+                ActiveStartSeconds: 0.1500, RecoveryStartSeconds: 0.8167,
+                ColliderStartSeconds: 0.1500, ColliderEndSeconds: 0.8000, IncludeLeftHandCollider: true,
+                QueueWindowStartSeconds: 0.1500, NextAttackWindowStartSeconds: 0.7833, MovementInterruptStartSeconds: 0.9500),
+        };
 
         internal static readonly long[] AllNunchakuActions =
         {
@@ -228,15 +334,21 @@ namespace NRFWWeapons
                 HandType: HandTypeTwoHandedMelee,
                 MovesetLabel: MovesetHandToHand,
                 BaseAttributes: AttrStrengthDexterity,
-                DropLevel: 1,
+                DropLevel: MinElementalTraitDropLevel,
                 BaseItemValue: 115,
                 DamageMultiplier: 1.00,
                 StaminaMultiplier: 0.90,
                 TemplateWeaponGuid: TemplateChippedDaggersGuid,
                 TemplateArmamentGuid: TemplateChippedDaggersArmamentGuid,
                 BaseActionSelectionGuid: NunchucksActionsGuid,
-                CloneActionSelection: false,
-                ActionOverrides: Array.Empty<WeaponActionOverride>(),
+                CloneActionSelection: true,
+                ActionOverrides: new[]
+                {
+                    new WeaponActionOverride(ActionTypeNormalCombos, new[] { NunchuckAttackA1, NunchuckAttackB1, NunchuckRollAttackA, NunchuckDoubleStrike }),
+                    new WeaponActionOverride(ActionTypeRunCombos, new[] { NunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { NunchuckRoll }),
+                    new WeaponActionOverride(ActionTypeRollCombos, new[] { NunchuckRollAttackA }),
+                },
                 PrefabGuidHex: "27889b5d7742360438c318910e8d74fa",
                 PrefabGuidData1: 0x3604774227889B5DUL,
                 PrefabGuidData2: 0xFA748D0E9118C338UL,
@@ -265,6 +377,8 @@ namespace NRFWWeapons
                 ActionOverrides: new[]
                 {
                     new WeaponActionOverride(ActionTypeNormalCombos, new[] { NunchuckAttackA1, NunchuckAttackB1, NunchuckDoubleStrike, NunchuckWhirlwind }),
+                    new WeaponActionOverride(ActionTypeRunCombos, new[] { NunchuckRollAttackA }),
+                    new WeaponActionOverride(ActionTypeQuickstepCombos, new[] { NunchuckRollAttackA }),
                     new WeaponActionOverride(ActionTypeRollCombos, new[] { NunchuckRoll }),
                 },
                 PrefabGuidHex: "27889b5d7742360438c318910e8d74fa",
@@ -415,14 +529,40 @@ namespace NRFWWeapons
             new WeaponHookSpec(
                 "Il2CppQuantum.PlayerSerialization", "LoadHeroFromPlayerSerializedData", "System.Boolean",
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.CharacterContents" }, IsDeferred: false),
-            new WeaponHookSpec("Il2CppMoon.Forsaken.HeroWeaponView", "CleanUp", "Void", Array.Empty<string>(), IsDeferred: false),
-            new WeaponHookSpec("Il2CppMoon.Forsaken.HeroWeaponView", "OnUpdate", "Void", new[] { "System.Single" }, IsDeferred: false),
             new WeaponHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
                 Array.Empty<string>(), IsDeferred: true),
             new WeaponHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetDescription", "System.String",
                 Array.Empty<string>(), IsDeferred: true),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "OnEquip", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "OnUpdate", "Void",
+                new[] { "System.Single" }, IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.HeroWeaponView", "CleanUp", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new WeaponHookSpec(
+                "Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "LateUpdateTick", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+        };
+
+        // Shield runes whose QDB CompatibleClasses carry stray Bow(20)/Greatbow(21) flags (same QDB bug mitigated in NRFWArsenal).
+        internal static readonly HashSet<long> KnownShieldRuneGuids = new()
+        {
+            4573976572552600279L, // pushBack
+            2038304841394432203L, // shieldRush
+            324987915660506834L,  // specialMultiHit
+            2250504576868932831L, // specialMultiHitThreeHit
+            756428970821212210L,  // shieldSmash
+            3434208283508554389L, // throw
+            181307658755416007L,  // charge
+            1932758997301941310L, // shieldThrow
+            3584137397152135416L, // specialDash
+            1436646249263465568L, // specialDodge
+            868539563352394587L,  // specialSlam
         };
 
         // Known Necromancy custom GUIDs (T-015/T-023) used by offline tests to prove zero collision.
@@ -504,8 +644,12 @@ namespace NRFWWeapons
             return (BitConverter.ToUInt64(bytes, 0), BitConverter.ToUInt64(bytes, 8));
         }
 
-        internal static bool ShouldAddCrossbowCompatibility(IReadOnlyList<int> compatibleClasses)
+        internal static bool IsShieldMisTaggedRune(long runeGuid) =>
+            runeGuid != 0L && KnownShieldRuneGuids.Contains(runeGuid);
+
+        internal static bool ShouldAddCrossbowCompatibility(IReadOnlyList<int> compatibleClasses, long runeGuid = 0L)
         {
+            if (IsShieldMisTaggedRune(runeGuid)) return false;
             if (compatibleClasses == null || compatibleClasses.Count == 0) return false;
             bool hasBow = false;
             for (int i = 0; i < compatibleClasses.Count; ++i)
@@ -515,6 +659,80 @@ namespace NRFWWeapons
                 if (c == WeaponClassBow || c == WeaponClassGreatbow) hasBow = true;
             }
             return hasBow;
+        }
+
+        // Original shipped-but-unreleased ironwhipChainsView.prefab serialized WeaponData GUID.
+        internal const long OriginalIronwhipWeaponDataGuid = 4186359201360208948L;
+
+        internal static bool IsNunchakuItemGuid(long itemGuid)
+        {
+            foreach (var w in Weapons)
+            {
+                if (w.Family == WeaponFamily.Nunchaku && w.ItemGuid == itemGuid)
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool IsNunchakuViewWeapon(long weaponGuid, string viewName)
+        {
+            if (weaponGuid == OriginalIronwhipWeaponDataGuid || IsNunchakuItemGuid(weaponGuid))
+                return true;
+            return !string.IsNullOrEmpty(viewName) &&
+                   viewName.IndexOf("ironwhipChains", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal static (int Startup, int Active, int Recovery) ComputeActionSegmentFrames(CustomActionTimelineSpec spec)
+        {
+            int startFrames = Math.Max(1, (int)Math.Round(spec.ActiveStartSeconds * 60.0));
+            int activeFrames = Math.Max(1, (int)Math.Round((spec.RecoveryStartSeconds - spec.ActiveStartSeconds) * 60.0));
+            int recoveryFrames = Math.Max(1, spec.FrameCount - startFrames - activeFrames);
+            return (startFrames, activeFrames, recoveryFrames);
+        }
+
+        internal static double ComputeInterruptibleByAllStartSeconds(CustomActionTimelineSpec spec) =>
+            Math.Min(spec.DurationSeconds, Math.Max(spec.MovementInterruptStartSeconds, spec.DurationSeconds - 0.10));
+
+        internal static double ClampWhipAngle(double degrees) =>
+            double.IsNaN(degrees) || double.IsInfinity(degrees)
+                ? 0.0
+                : Math.Clamp(degrees, -NunchakuWhipMaxAngleDeg, NunchakuWhipMaxAngleDeg);
+
+        internal static string GetEmbeddedIconResourceName(CustomWeaponSpec spec) =>
+            spec != null && (spec.Family == WeaponFamily.Nunchaku || spec.Family == WeaponFamily.Crossbow)
+                ? "NRFWWeapons.Icons." + spec.Key + ".png"
+                : null;
+
+        internal static bool IsEligibleForElementalTraits(CustomWeaponSpec spec) =>
+            spec != null && spec.DropLevel >= MinElementalTraitDropLevel;
+
+        internal static int ResolveDefaultDamageVisualType(CustomWeaponSpec spec) =>
+            spec?.Family == WeaponFamily.Nunchaku ? DamageVisualTypeCrushLight : 0;
+
+        internal static bool ShouldAddNunchakuRiposteFinisher(IReadOnlyList<int> existingClasses)
+        {
+            if (existingClasses == null || existingClasses.Count == 0) return false;
+            bool hasDoubleDagger = false;
+            for (int i = 0; i < existingClasses.Count; ++i)
+            {
+                int c = existingClasses[i];
+                if (c == WeaponClassNunchaku) return false;
+                if (c == WeaponClassDoubleDagger) hasDoubleDagger = true;
+            }
+            return hasDoubleDagger;
+        }
+
+        internal static float ComputeNunchakuEnchantmentLocalCenterY(float farHandleLength)
+        {
+            float safeLen = float.IsFinite(farHandleLength) && farHandleLength > 0.15f ? farHandleLength : 0.48f;
+            return safeLen * 0.5f;
+        }
+
+        internal static float ComputeNunchakuEnchantmentScaleY(float farHandleLength, float verticalSizeOffset)
+        {
+            float safeLen = float.IsFinite(farHandleLength) && farHandleLength > 0.15f ? farHandleLength : 0.48f;
+            float safeOff = float.IsFinite(verticalSizeOffset) ? verticalSizeOffset : 0f;
+            return MathF.Max(0.10f, safeLen + safeOff);
         }
     }
 }

@@ -59,7 +59,7 @@ internal static class Program
         Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, false, true, true), "second unsafe hook action blocks sale");
         Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.PlagueWhipItemGuid, true, true, false), "unpublished armament blocks whip only");
         Check(ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, true, false, false), "independent repaired hook allowed");
-        Check(ExoticsPolicy.Version == "0.1.0-t111.2", "version == 0.1.0-t111.2");
+        Check(ExoticsPolicy.Version == "0.1.0-t111.3", "version == 0.1.0-t111.3");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");

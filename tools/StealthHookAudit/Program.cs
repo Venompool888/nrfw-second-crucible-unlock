@@ -24,6 +24,10 @@ var types = new HashSet<string>();
 var weaponClasses = new Dictionary<string, int>();
 var debugFlags = new Dictionary<string, int>();
 var finisherTypes = new Dictionary<string, int>();
+var heroComponentFlags = new Dictionary<string, int>();
+var damageResponseTypes = new Dictionary<string, int>();
+var sneakingStates = new Dictionary<string, int>();
+var meshTriangleFlags = new Dictionary<string, int>();
 
 const string Q = "Il2CppQuantum.";
 const string Arrays = "Il2CppInterop.Runtime.InteropTypes.Arrays.";
@@ -37,7 +41,19 @@ const string Asset = Q + "AssetObject";
 var checkedFields = new[]
 {
     (Type: Q + "PlayerControllerComponent", Field: "PluginInstanceData", FieldType: Q + "PlayerControllerPluginInstanceData", Offset: 0xA0),
+    (Type: Q + "PlayerControllerComponent", Field: "Hero", FieldType: Entity, Offset: 0x38),
+    (Type: Q + "PlayerControllerComponent", Field: "LockedTargetInternal", FieldType: Entity, Offset: 0x40),
     (Type: Q + "PlayerControllerPluginInstanceData", Field: "DebugFlags", FieldType: Q + "PluginInstanceDebugFlags", Offset: 0x0C),
+    (Type: Q + "AiTargetableComponent", Field: "AttackersCount", FieldType: "System.Byte", Offset: 0x00),
+    (Type: Q + "ActionComponent", Field: "ActionInstanceDataAllocation", FieldType: Q + "ActionComponent+_ActionInstanceDataAllocation_e__FixedBuffer", Offset: 0x04),
+    (Type: Q + "ActionComponent", Field: "_ActionInstanceData_", FieldType: Q + "ActionComponent+__ActionInstanceData__e__FixedBuffer", Offset: 0x24),
+    (Type: Q + "Input", Field: "Attack", FieldType: Q + "Button", Offset: 0x28),
+    (Type: Q + "Button", Field: "_frameDown", FieldType: "System.Int32", Offset: 0x04),
+    (Type: Q + "Button", Field: "_frameCurrent", FieldType: "System.Int32", Offset: 0x08),
+    (Type: Q + "SneakingInstanceData", Field: "WantsTap", FieldType: Q + "QBoolean", Offset: 0x28),
+    (Type: Q + "SneakingInstanceData", Field: "State", FieldType: Q + "SneakingState", Offset: 0x2C),
+    (Type: Q + "SneakingInstanceData", Field: "DesiredMovementSpeed", FieldType: FP, Offset: 0x38),
+    (Type: Q + "SneakingInstanceData", Field: "StateTime", FieldType: FP, Offset: 0x58),
     (Type: Q + "Perception", Field: "GroupAlertRadius", FieldType: FP, Offset: 0x38),
     (Type: Q + "Perception", Field: "HearingRadius", FieldType: FP, Offset: 0x10),
     (Type: Q + "Perception", Field: "HearingRadiusLoud", FieldType: FP, Offset: 0x18),
@@ -49,6 +65,18 @@ var checkedFields = new[]
     (Type: Q + "AssetRefFinisherPairedActionData", Field: "Id", FieldType: Guid, Offset: 0x00),
     (Type: Q + "RuneDataRef", Field: "m_index", FieldType: "System.Int32", Offset: 0x00),
     (Type: Q + "RuntimeActivityId", Field: "InternalId", FieldType: "System.Int64", Offset: 0x00),
+    (Type: Q + "FocusComponent", Field: "m_amount", FieldType: FP, Offset: 0x08),
+    (Type: Q + "FocusComponent", Field: "m_infiniteEnabled", FieldType: Q + "QBoolean", Offset: 0x00),
+    (Type: Q + "HeroComponent", Field: "Flags", FieldType: Q + "HeroComponentFlags", Offset: 0x00),
+    (Type: Q + "CharacterControllerComponent", Field: "WallCollisionsCount", FieldType: "System.Int32", Offset: 0x18),
+    (Type: Q + "CharacterControllerComponent", Field: "_WallCollisions_", FieldType: Q + "CharacterControllerComponent+__WallCollisions__e__FixedBuffer", Offset: 0xB8),
+    (Type: Q + "CharacterControllerWallCollision", Field: "SurfaceFlags", FieldType: "System.Int32", Offset: 0x00),
+    (Type: Q + "Transform3D", Field: "Position", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x00),
+    (Type: Q + "Damage", Field: "HitEntity", FieldType: Entity, Offset: 0x28),
+    (Type: Q + "DamageResponse", Field: "Type", FieldType: Q + "DamagePayloadResponseType", Offset: 0x08),
+    (Type: Q + "DamageResponse", Field: "AmountTaken", FieldType: FP, Offset: 0x28),
+    (Type: Q + "DamageResponse", Field: "PoiseDamageTaken", FieldType: FP, Offset: 0x38),
+    (Type: Q + "DamageResponse", Field: "StaggerTaken", FieldType: FP, Offset: 0x40),
 }.ToLookup(f => f.Type);
 
 string[] assemblies =
@@ -91,11 +119,17 @@ foreach (string assembly in assemblies)
                 m.Attributes.HasFlag(MethodAttributes.Static)));
         }
 
-        if (tn == Q + "WeaponClass" || tn == Q + "PluginInstanceDebugFlags" || tn == Q + "FinisherType")
+        if (tn == Q + "WeaponClass" || tn == Q + "PluginInstanceDebugFlags" || tn == Q + "FinisherType" ||
+            tn == Q + "HeroComponentFlags" || tn == Q + "DamagePayloadResponseType" || tn == Q + "SneakingState" ||
+            tn == Q + "MeshTriangleFlags")
         {
             var targetDict = tn == Q + "WeaponClass" ? weaponClasses
                 : tn == Q + "PluginInstanceDebugFlags" ? debugFlags
-                : finisherTypes;
+                : tn == Q + "FinisherType" ? finisherTypes
+                : tn == Q + "HeroComponentFlags" ? heroComponentFlags
+                : tn == Q + "DamagePayloadResponseType" ? damageResponseTypes
+                : tn == Q + "SneakingState" ? sneakingStates
+                : meshTriangleFlags;
             foreach (var fh in td.GetFields())
             {
                 var field = r.GetFieldDefinition(fh);
@@ -105,6 +139,8 @@ foreach (string assembly in assemblies)
                     var constant = r.GetConstant(dv);
                     if (constant.TypeCode == ConstantTypeCode.Int32)
                         targetDict[r.GetString(field.Name)] = r.GetBlobReader(constant.Value).ReadInt32();
+                    else if (constant.TypeCode == ConstantTypeCode.Byte)
+                        targetDict[r.GetString(field.Name)] = r.GetBlobReader(constant.Value).ReadByte();
                 }
             }
         }
@@ -138,7 +174,7 @@ void CheckCall(string type, string name, string result, bool isStatic, params st
 }
 
 // 1. Audit all Harmony hook target signatures declared in StealthPolicy.Hooks
-Check(StealthPolicy.Hooks.Length == 15, "15 Harmony hooks registered in StealthPolicy.Hooks");
+Check(StealthPolicy.Hooks.Length == 22, "22 Harmony hooks registered in StealthPolicy.Hooks");
 foreach (var h in StealthPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -157,6 +193,29 @@ Check(debugFlags.TryGetValue("Sidling", out int sidlingVal) && sidlingVal == Ste
     $"PluginInstanceDebugFlags.Sidling == 0x{StealthPolicy.DebugFlagSidling:X}");
 Check(finisherTypes.TryGetValue("Riposte", out int riposteVal) && riposteVal == 2,
     "FinisherType.Riposte == 2");
+Check(heroComponentFlags.TryGetValue("ExecutingWeaponSpecial", out int fSpec) && fSpec == StealthPolicy.HeroFlagExecutingWeaponSpecial,
+    $"HeroComponentFlags.ExecutingWeaponSpecial == 0x{StealthPolicy.HeroFlagExecutingWeaponSpecial:X}");
+Check(heroComponentFlags.TryGetValue("ExecutingWeaponAttack", out int fAtk) && fAtk == StealthPolicy.HeroFlagExecutingWeaponAttack,
+    $"HeroComponentFlags.ExecutingWeaponAttack == 0x{StealthPolicy.HeroFlagExecutingWeaponAttack:X}");
+Check(heroComponentFlags.TryGetValue("ExecutingWeaponChargeAttack", out int fChg) && fChg == StealthPolicy.HeroFlagExecutingWeaponChargeAttack,
+    $"HeroComponentFlags.ExecutingWeaponChargeAttack == 0x{StealthPolicy.HeroFlagExecutingWeaponChargeAttack:X}");
+Check(heroComponentFlags.TryGetValue("ExecutingRunAttack", out int fRun) && fRun == StealthPolicy.HeroFlagExecutingRunAttack,
+    $"HeroComponentFlags.ExecutingRunAttack == 0x{StealthPolicy.HeroFlagExecutingRunAttack:X}");
+Check(heroComponentFlags.TryGetValue("SelfInCombat", out int fSelfCombat) && fSelfCombat == StealthPolicy.HeroFlagSelfInCombat,
+    $"HeroComponentFlags.SelfInCombat == 0x{StealthPolicy.HeroFlagSelfInCombat:X}");
+Check(sneakingStates.TryGetValue("Starting", out int sStart) && sStart == StealthPolicy.SneakingStateStarting &&
+      sneakingStates.TryGetValue("Idle", out int sIdle) && sIdle == StealthPolicy.SneakingStateIdle &&
+      sneakingStates.TryGetValue("MovingLeft", out int sLeft) && sLeft == StealthPolicy.SneakingStateMovingLeft &&
+      sneakingStates.TryGetValue("MovingRight", out int sRight) && sRight == StealthPolicy.SneakingStateMovingRight &&
+      sneakingStates.TryGetValue("Tap", out int sTap) && sTap == StealthPolicy.SneakingStateTap &&
+      sneakingStates.TryGetValue("Exiting", out int sExit) && sExit == StealthPolicy.SneakingStateExiting,
+    "SneakingState enum values match StealthPolicy (Starting=0..Exiting=5)");
+Check(damageResponseTypes.TryGetValue("Taken", out int dmgTaken) && dmgTaken == StealthPolicy.DamageResponseTaken,
+    $"DamagePayloadResponseType.Taken == {StealthPolicy.DamageResponseTaken}");
+Check(meshTriangleFlags.TryGetValue("DamageSurface", out int mtfDmg) && mtfDmg == StealthPolicy.MeshTriangleFlagDamageSurface &&
+      meshTriangleFlags.TryGetValue("NotSneakable", out int mtfNoSidle) && mtfNoSidle == StealthPolicy.MeshTriangleFlagNotSneakable &&
+      meshTriangleFlags.TryGetValue("WallClimbable", out int mtfClimb) && mtfClimb == StealthPolicy.MeshTriangleFlagWallClimbable,
+    "MeshTriangleFlags constants match StealthPolicy (DamageSurface=0x2, NotSneakable=0x20, WallClimbable=0x40)");
 
 var il2cppWeaponValues = weaponClasses.Values.ToHashSet();
 var policyAllWeapons = StealthPolicy.MeleeRiposteClassification.Select(x => x.WeaponClass)
@@ -169,13 +228,33 @@ CheckCall(Q + "InvisibilitySystem", ".ctor", "Void", false);
 CheckCall(Q + "SystemBase", "IsEnabledInHierarchy", "System.Boolean", false, Frame);
 CheckCall(Q + "SystemBase", "Enable", "Void", false, Frame);
 CheckCall(Q + "SystemBase", "get__children", Arrays + "Il2CppReferenceArray`1<" + Q + "SystemBase>", false);
+CheckCall(Frame, "get_DeltaTime", FP, false);
+CheckCall(Q + "InvisibilityActionData", "IsCurrentlyInvisible", "System.Boolean", false, Frame, Entity);
+CheckCall(Q + "InvisibilityActionData", "SetInvisible", "Void", false, Frame, Entity, "System.Boolean");
+CheckCall(Q + "InvisibilityActionData", "get_FocusDrainPerSecond", FP, false);
+CheckCall(Q + "InvisibilityActionData", "get_MinimumDuration", FP, false);
+CheckCall(Q + "InvisibilityActionData", "get_BreakOnDamage", "System.Boolean", false);
+CheckCall(Q + "InvisibilityActionData", "get_BreakOnAttack", "System.Boolean", false);
+CheckCall(Q + "AiTargetableComponent", "IsInvisible", "System.Boolean", true, Frame, Entity);
+CheckCall(Q + "FocusComponent", "get_Amount", FP, false);
+CheckCall(Q + "FocusComponent", "get_InfiniteEnabled", "System.Boolean", false);
+CheckCall(Q + "FocusComponent", "Drain", FP, false, Frame, Q + "PayloadProxyGroup", Entity, FP);
+CheckCall(Q + "PayloadProxyAPI", "GetEmpty", Q + "PayloadProxyGroup", true);
+CheckCall(Frame + "+FrameEvents", "InvisibilityDeactivated", Q + "EventInvisibilityDeactivated", false, Entity, Guid, "Il2CppPhoton.Deterministic.FPVector3");
 
 const string InvisEffect = "Il2CppMoon.Forsaken.InvisibilityVisualEffect";
 const string TimelineView = "Il2CppMoon.Forsaken.TimelineActionView";
 CheckCall(InvisEffect, "get_m_entityView", "Il2CppMoon.Forsaken.EntityView", false);
 CheckCall(InvisEffect, "set_m_entityView", "Void", false, "Il2CppMoon.Forsaken.EntityView");
 CheckCall(InvisEffect, "get_m_renderers", Collections + "List`1<UnityEngine.Renderer>", false);
+CheckCall(InvisEffect, "get_m_isInvisible", "System.Boolean", false);
+CheckCall(InvisEffect, "get_m_currentAlpha", "System.Single", false);
 CheckCall(InvisEffect, "RefreshRenderers", "Void", false);
+CheckCall(InvisEffect, "SetInvisible", "Void", false, "System.Boolean", "System.Single", "System.Single");
+CheckCall(InvisEffect, "ApplyAlphaToRenderers", "Void", false, "System.Single");
+CheckCall("Il2CppMoon.Forsaken.EntityViewTracker", "TryGetByEntityRef", "System.Boolean", true, Entity, "Il2CppMoon.Forsaken.EntityView&");
+CheckCall("Il2CppMoon.Forsaken.ShaderApi", "HasProperty", "System.Boolean", true, "UnityEngine.Renderer", "Il2CppMoon.Forsaken.ShaderPropertyIdFloat");
+CheckCall("UnityEngine.GameObject", "GetComponentsInChildren", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<UnityEngine.Component>", false, "Il2CppSystem.Type", "System.Boolean");
 CheckCall(TimelineView, "get_Timeline", "Il2CppMoon.Timeline.MoonTimeline", false);
 CheckCall(TimelineView, "get_EffectiveTimeline", "Il2CppMoon.Timeline.MoonTimeline", false);
 CheckCall(TimelineView, "get_m_runningTimeline", "Il2CppMoon.Timeline.MoonTimeline", false);
@@ -223,6 +302,27 @@ CheckCall(Q + "MoonQuantumGame", "get_IsOffline", "System.Boolean", false);
 CheckCall(Frame, "get_IsAuthoritativeVerified", "System.Boolean", false);
 CheckCall("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false);
 
+CheckCall(Q + "PlayerControllerComponent", "HasLockedTarget", "System.Boolean", false, Frame);
+CheckCall(Q + "ActionComponent", "GetData", Q + "ActionData", false, Frame, "System.Int32");
+CheckCall(Q + "Core.FrameBase", "get_Heap", Q + "Allocator.FrameHeap", false);
+CheckCall(Q + "Allocator.FrameHeap", "Void", "Void*", false, Q + "Ptr");
+CheckCall(Q + "HeroData", "get_SneakingMinWallHeight", FP, false);
+CheckCall(Q + "HeroData", "set_SneakingMinWallHeight", "Void", false, FP);
+CheckCall(Q + "HeroData", "get_SneakingMaxWallDistance", FP, false);
+CheckCall(Q + "HeroData", "set_SneakingMaxWallDistance", "Void", false, FP);
+CheckCall(Q + "HeroData", "get_SneakingWallMinWidth", FP, false);
+CheckCall(Q + "HeroData", "set_SneakingWallMinWidth", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_EnterStickyDelay", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_EnterStickyDelay", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_EnterStickyAngleThreshold", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_EnterStickyAngleThreshold", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_StartDelay", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_StartDelay", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_StartAngleThreshold", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_StartAngleThreshold", "Void", false, FP);
+CheckCall(Q + "SneakingData", "get_MinWallAngleCosine", FP, false);
+CheckCall(Q + "SneakingData", "set_MinWallAngleCosine", "Void", false, FP);
+
 // 5. Audit built NRFWStealth.dll PE metadata (no assembly load)
 Check(File.Exists(pluginPath), "built plugin exists: " + Path.GetFileName(pluginPath));
 if (File.Exists(pluginPath))
@@ -255,10 +355,14 @@ if (File.Exists(pluginPath))
     string[] expectedCallbacks =
     {
         "AfterCreateSystems", "AfterInitializeContent", "AfterEndOfFrame",
-        "AfterInvisibilityActionExecute", "AfterInvisibilityDamageResolved", "AfterInvisibilityPlayerDied",
-        "AfterHeroViewOnEnable", "AfterHeroViewBoundToEntity", "BeforeInvisibilityActivated",
+        "BeforeActionDataCanExecute", "BeforeInvisibilityActionExecute", "AfterInvisibilityActionExecute",
+        "AfterInvisibilityActionUpdate", "AfterInvisibilityHasFinished", "BeforeInvisibilityPerformCleanup",
+        "AfterInvisibilityDamageResolved", "AfterInvisibilityPlayerDied",
+        "AfterHeroViewOnEnable", "AfterHeroViewBoundToEntity",
+        "BeforeInvisibilityActivated", "AfterInvisibilityDeactivated",
         "BeforeTimelineStartView", "BeforeTimelineUpdateView",
-        "BeforePlayerControllerUpdate", "AfterWallTapPerformed", "BeforeAiCreateBehaviorTree",
+        "BeforePlayerControllerUpdate", "AfterSneakingExecute", "AfterSneakingOnPlayerControllerUpdate",
+        "AfterWallTapPerformed", "BeforeAiCreateBehaviorTree",
         "BeforeFinisherGetAction",
     };
     foreach (string cb in expectedCallbacks)

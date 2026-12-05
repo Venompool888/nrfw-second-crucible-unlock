@@ -243,11 +243,210 @@ internal static class Program
             Assert(d1 != d3, "digest changes when config changes");
         });
 
+        Run("persistent invisibility handoff, toggle-off gating and Focus drain arithmetic", () =>
+        {
+            Assert(StealthPolicy.ShouldBeginPersistentInvisibility(true, false), "first invisible tick triggers handoff");
+            Assert(!StealthPolicy.ShouldBeginPersistentInvisibility(false, false), "pending delay tick does not handoff");
+            Assert(!StealthPolicy.ShouldBeginPersistentInvisibility(true, true), "already persistent does not double-handoff");
+
+            Assert(StealthPolicy.ShouldFinishLayerForPersistent(true), "persistent entity frees Action Layer 1");
+            Assert(!StealthPolicy.ShouldFinishLayerForPersistent(false), "non-persistent action runs normally");
+
+            Assert(StealthPolicy.ShouldSkipCleanupForHandoff(true, true), "handoff skips Layer-1 Deactivate cleanup");
+            Assert(!StealthPolicy.ShouldSkipCleanupForHandoff(true, false), "subsequent cleanup is not skipped once handoff flag consumed");
+            Assert(!StealthPolicy.ShouldSkipCleanupForHandoff(false, true), "non-persistent entity runs cleanup");
+
+            long minDur = 16384L; // 0.25s in Q48.16 FP
+            Assert(!StealthPolicy.CanToggleOffPersistent(0L, minDur), "0s < 0.25s blocks immediate toggle-off");
+            Assert(!StealthPolicy.CanToggleOffPersistent(16383L, minDur), "just under 0.25s blocks toggle-off");
+            Assert(StealthPolicy.CanToggleOffPersistent(16384L, minDur), "exact 0.25s allows toggle-off");
+            Assert(StealthPolicy.CanToggleOffPersistent(65536L, minDur), "1.0s allows toggle-off");
+            Assert(StealthPolicy.CanToggleOffPersistent(0L, -100L), "negative minDuration treated as 0");
+
+            // 5.0 Focus/s over ~1/60s (~1092 raw) -> ~5460 raw/tick
+            long fivePerSec = 5L << 16;
+            long dt60Hz = 1092L;
+            Equal((5L * dt60Hz), StealthPolicy.ComputeFocusDrainRaw(fivePerSec, dt60Hz));
+            // Fractional drain (1.5 Focus/s * 0.5s = 0.75 -> 49152 raw)
+            long onePointFive = 98304L;
+            long halfSec = 32768L;
+            Equal(49152L, StealthPolicy.ComputeFocusDrainRaw(onePointFive, halfSec));
+            // Counterexamples for zero/negative
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(0L, dt60Hz));
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(-fivePerSec, dt60Hz));
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(fivePerSec, 0L));
+            Equal(0L, StealthPolicy.ComputeFocusDrainRaw(fivePerSec, -dt60Hz));
+
+            Assert(StealthPolicy.HasEnoughFocusForDrain(5460L, 5460L, false), "exact focus pays drain");
+            Assert(!StealthPolicy.HasEnoughFocusForDrain(5459L, 5460L, false), "insufficient focus depletes stealth");
+            Assert(StealthPolicy.HasEnoughFocusForDrain(0L, 5460L, true), "infinite focus sustains stealth at 0");
+            Assert(StealthPolicy.HasEnoughFocusForDrain(0L, 0L, false), "zero drain sustains stealth");
+        });
+
+        Run("break-on-damage, break-on-attack flags and visual renderer filtering", () =>
+        {
+            long minDur = 16384L;
+            Assert(StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 1L, 0L, 0L), "taken HP damage breaks");
+            Assert(StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 0L, 1L, 0L), "taken poise damage breaks");
+            Assert(StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 0L, 0L, 1L), "taken stagger breaks");
+            // Counterexamples:
+            Assert(!StealthPolicy.ShouldBreakOnDamage(false, StealthPolicy.DamageResponseTaken, 100L, 0L, 0L), "BreakOnDamage=false ignored");
+            Assert(!StealthPolicy.ShouldBreakOnDamage(true, 3 /*Blocked*/, 100L, 0L, 0L), "blocked hit ignored");
+            Assert(!StealthPolicy.ShouldBreakOnDamage(true, 5 /*Dodged*/, 100L, 0L, 0L), "dodged hit ignored");
+            Assert(!StealthPolicy.ShouldBreakOnDamage(true, StealthPolicy.DamageResponseTaken, 0L, 0L, 0L), "zero-effect hit ignored");
+
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponAttack, minDur, minDur), "light attack breaks");
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponSpecial, 65536L, minDur), "weapon special breaks");
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponChargeAttack, 65536L, minDur), "charge attack breaks");
+            Assert(StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingRunAttack, 65536L, minDur), "run attack breaks");
+            // Counterexamples:
+            Assert(!StealthPolicy.ShouldBreakOnAttack(false, StealthPolicy.HeroFlagExecutingWeaponAttack, 65536L, minDur), "BreakOnAttack=false ignored");
+            Assert(!StealthPolicy.ShouldBreakOnAttack(true, StealthPolicy.HeroFlagExecutingWeaponAttack, minDur - 1, minDur), "before minDuration ignored");
+            Assert(!StealthPolicy.ShouldBreakOnAttack(true, 0x02 | 0x80 | 0x4000, 65536L, minDur), "healing/utility/combat flags do not break");
+
+            Assert(StealthPolicy.IsExcludedVisualRendererType(null), "null type excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("ParticleSystemRenderer"), "particles excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("TrailRenderer"), "trails excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("LineRenderer"), "lines excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("VFXRenderer"), "VFX renderer excluded");
+            Assert(StealthPolicy.IsExcludedVisualRendererType("BloodDecalRenderer"), "decals excluded");
+            Assert(!StealthPolicy.IsExcludedVisualRendererType("SkinnedMeshRenderer"), "skinned armor/body kept");
+            Assert(!StealthPolicy.IsExcludedVisualRendererType("MeshRenderer"), "weapon mesh kept");
+
+            Assert(StealthPolicy.ShouldApplyVisualFallback(true, false), "sync ON when sim active and view false");
+            Assert(StealthPolicy.ShouldApplyVisualFallback(false, true), "sync OFF when sim inactive and view true");
+            Assert(!StealthPolicy.ShouldApplyVisualFallback(true, true), "no redundant ON sync");
+            Assert(!StealthPolicy.ShouldApplyVisualFallback(false, false), "no redundant OFF sync");
+
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(true, false, 0), "grace frame 0 defers to native Quantum event");
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(true, false, StealthPolicy.VisualFallbackGraceFrames - 1), "grace period suppresses double fade");
+            Assert(StealthPolicy.ShouldTriggerVisualFallback(true, false, StealthPolicy.VisualFallbackGraceFrames), "ON fallback fires after grace frames");
+            Assert(StealthPolicy.ShouldTriggerVisualFallback(false, true, StealthPolicy.VisualFallbackGraceFrames + 1), "OFF fallback fires after grace frames");
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(true, true, StealthPolicy.VisualFallbackGraceFrames + 5), "matched ON state never triggers fallback");
+            Assert(!StealthPolicy.ShouldTriggerVisualFallback(false, false, StealthPolicy.VisualFallbackGraceFrames + 5), "matched OFF state never triggers fallback");
+        });
+
+        Run("wall sneak undetected mode and 100%-responsive X wall-tap state transitions", () =>
+        {
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode(null));
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode(""));
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode("undetected"));
+            Equal(WallSneakMode.Undetected, StealthPolicy.ParseWallSneakMode("NATIVE"));
+            Equal(WallSneakMode.Always, StealthPolicy.ParseWallSneakMode("", legacyAutoSneaking: true));
+            Equal(WallSneakMode.Always, StealthPolicy.ParseWallSneakMode("always"));
+            Equal(WallSneakMode.Manual, StealthPolicy.ParseWallSneakMode("manual"));
+            Equal(WallSneakMode.Manual, StealthPolicy.ParseWallSneakMode("off", legacyAutoSneaking: true));
+
+            Equal("undetected", StealthPolicy.WallSneakModeText(WallSneakMode.Undetected));
+            Equal("always", StealthPolicy.WallSneakModeText(WallSneakMode.Always));
+            Equal("manual", StealthPolicy.WallSneakModeText(WallSneakMode.Manual));
+
+            // Undetected mode: auto-stick when not in combat, no attackers, not locked on
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: false),
+                "undetected + unlocked enables AutoSneaking");
+
+            // Spotted in combat or targeted by attackers -> disable AutoSneaking unless invisible
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: true),
+                "SelfInCombat disables AutoSneaking when visible");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 1,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: true),
+                "attackersCount > 0 disables AutoSneaking when visible");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: true, currentlySidling: false, currentAutoSneaking: true),
+                "locked target disables AutoSneaking");
+
+            // Invisible bypasses detection, unless locked on
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 2,
+                isInvisible: true, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: false),
+                "invisible + unlocked re-enables AutoSneaking even with combat/attackers");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: true, hasLockedTarget: true, currentlySidling: false, currentAutoSneaking: true),
+                "locked target blocks AutoSneaking even while invisible");
+
+            // Mid-sidle preserves current AutoSneaking bit to avoid sticky hysteresis jitter
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 1,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: true, currentAutoSneaking: true),
+                "mid-sidle preserves active AutoSneaking");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Undetected, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: false, hasLockedTarget: false, currentlySidling: true, currentAutoSneaking: false),
+                "mid-sidle preserves inactive AutoSneaking");
+
+            // Always / Manual / disabled sidling
+            Assert(StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Always, sidlingEnabled: true, heroFlags: StealthPolicy.HeroFlagSelfInCombat, attackersCount: 3,
+                isInvisible: false, hasLockedTarget: true, currentlySidling: false, currentAutoSneaking: false),
+                "always mode forces AutoSneaking");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Manual, sidlingEnabled: true, heroFlags: 0, attackersCount: 0,
+                isInvisible: true, hasLockedTarget: false, currentlySidling: false, currentAutoSneaking: true),
+                "manual mode keeps AutoSneaking off");
+            Assert(!StealthPolicy.ShouldEnableAutoSneaking(
+                WallSneakMode.Always, sidlingEnabled: false, heroFlags: 0, attackersCount: 0,
+                isInvisible: true, hasLockedTarget: false, currentlySidling: true, currentAutoSneaking: true),
+                "sidlingEnabled=false clears AutoSneaking even mid-sidle");
+
+            // Wall-tap (X / Attack) responsiveness across all SneakingState values
+            Equal(WallTapAction.QueueTap, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateStarting));
+            Equal(WallTapAction.StartTapNow, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateIdle));
+            Equal(WallTapAction.StartTapNow, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateMovingLeft));
+            Equal(WallTapAction.StartTapNow, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateMovingRight));
+            // Counterexamples: Tap, Exiting, unpressed, disabled, invalid state
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateTap));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, true, StealthPolicy.SneakingStateExiting));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, false, StealthPolicy.SneakingStateIdle));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(false, true, StealthPolicy.SneakingStateIdle));
+            Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, true, 99));
+        });
+
+        Run("wall sneak relaxed surface flags and parameter selection", () =>
+        {
+            const int allRelevant =
+                StealthPolicy.MeshTriangleFlagDamageSurface |
+                0x04 | // NotEdgeClimbable
+                StealthPolicy.MeshTriangleFlagNotSneakable |
+                StealthPolicy.MeshTriangleFlagWallClimbable |
+                0x80;  // FromInteractable
+
+            int relaxedCleared = StealthPolicy.SanitizeWallSurfaceFlags(allRelevant, relaxedWallsEnabled: true);
+            Equal(allRelevant & ~StealthPolicy.MeshTriangleFlagNotSneakable, relaxedCleared);
+            Assert((relaxedCleared & StealthPolicy.MeshTriangleFlagNotSneakable) == 0, "NotSneakable bit cleared");
+            Assert((relaxedCleared & StealthPolicy.MeshTriangleFlagWallClimbable) != 0, "WallClimbable preserved");
+            Assert((relaxedCleared & StealthPolicy.MeshTriangleFlagDamageSurface) != 0, "DamageSurface preserved");
+
+            // Counterexamples: relaxed=false preserves NotSneakable; pure WallClimbable stays intact
+            Equal(allRelevant, StealthPolicy.SanitizeWallSurfaceFlags(allRelevant, relaxedWallsEnabled: false));
+            Equal(StealthPolicy.MeshTriangleFlagWallClimbable,
+                StealthPolicy.SanitizeWallSurfaceFlags(StealthPolicy.MeshTriangleFlagWallClimbable, relaxedWallsEnabled: true));
+            Equal(0, StealthPolicy.SanitizeWallSurfaceFlags(StealthPolicy.MeshTriangleFlagNotSneakable, relaxedWallsEnabled: true));
+
+            // Parameter selection & bounds vs vanilla QDB baselines
+            Equal(StealthPolicy.RelaxedMinWallHeightRaw, StealthPolicy.SelectWallParamRaw(91750L, StealthPolicy.RelaxedMinWallHeightRaw, true));
+            Equal(91750L, StealthPolicy.SelectWallParamRaw(91750L, StealthPolicy.RelaxedMinWallHeightRaw, false));
+            Assert(StealthPolicy.RelaxedMinWallHeightRaw > 0 && StealthPolicy.RelaxedMinWallHeightRaw < 91750L, "height relaxed below 1.4m");
+            Assert(StealthPolicy.RelaxedWallMinWidthRaw > 0 && StealthPolicy.RelaxedWallMinWidthRaw < 65536L, "width relaxed below 1.0m");
+            Assert(StealthPolicy.RelaxedMaxWallDistanceRaw > 32768L, "max distance relaxed above 0.5m");
+            Assert(StealthPolicy.RelaxedEnterStickyDelayRaw > 0 && StealthPolicy.RelaxedEnterStickyDelayRaw < 19660L, "enter delay relaxed below 0.3s");
+            Assert(StealthPolicy.RelaxedEnterStickyAngleRaw > 2949120L, "enter angle relaxed above 45 deg");
+            Assert(StealthPolicy.RelaxedStartDelayRaw > 0 && StealthPolicy.RelaxedStartDelayRaw < 6552L, "start delay relaxed below 0.1s");
+            Assert(StealthPolicy.RelaxedStartAngleRaw > 3276800L, "start angle relaxed above 50 deg");
+            Assert(StealthPolicy.RelaxedMinWallAngleCosineRaw > 0 && StealthPolicy.RelaxedMinWallAngleCosineRaw < 19660L, "wall cosine relaxed below 0.3");
+        });
+
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0-t046.1", StealthPolicy.Version);
+            Equal("0.1.0-t130.2", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
-            Equal(15, StealthPolicy.Hooks.Length);
+            Equal(22, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();
             Equal(keys.Count, keys.Distinct().Count());
         });

@@ -17,5 +17,6 @@
     <Compile Include="../ShopDeliveryRuntimeTests/HandScenarios.cs" />
     <Compile Include="../../src/Weapons/WeaponsPolicy.cs" Link="WeaponsPolicy.cs" />
     <Compile Include="../../src/Weapons/WeaponsBuildGuard.cs" Link="WeaponsBuildGuard.cs" />
+    <Compile Include="../../src/Weapons/NunchakuChainPolicy.cs" Link="NunchakuChainPolicy.cs" />
   </ItemGroup>
 </Project>
