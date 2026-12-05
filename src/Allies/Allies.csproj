@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWAllies</AssemblyName>
     <RootNamespace>Allies</RootNamespace>
-    <Version>0.1.0-t102.2</Version>
-    <InformationalVersion>0.1.0-t102.2</InformationalVersion>
+    <Version>0.1.0-t102.3</Version>
+    <InformationalVersion>0.1.0-t102.3</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

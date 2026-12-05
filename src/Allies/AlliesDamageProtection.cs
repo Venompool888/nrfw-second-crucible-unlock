@@ -42,6 +42,8 @@ namespace Allies
         private static readonly IntPtr ProjectileImpactFilterPtr = Marshal.GetFunctionPointerForDelegate(ProjectileImpactFilter);
 
         private static readonly object AttachGate = new();
+        private static NativeHook<ResolveDamageNative> _resolveDamageHook;
+        private static NativeHook<ProjectileImpactNative> _projectileImpactHook;
         private static IntPtr[][] _resolveHandlersBox;
         private static IntPtr[][] _impactHandlersBox;
         private static IntPtr _resolveTrampoline;
@@ -102,6 +104,7 @@ namespace Allies
                         lock (AttachGate)
                         {
                             hook.Attach();
+                            _resolveDamageHook = hook;
                             Volatile.Write(ref _resolveTrampoline, hook.TrampolineHandle);
                         }
                         return (hook.TrampolineHandle, () => hook.Detach());
@@ -121,6 +124,7 @@ namespace Allies
                         lock (AttachGate)
                         {
                             hook.Attach();
+                            _projectileImpactHook = hook;
                             Volatile.Write(ref _impactTrampoline, hook.TrampolineHandle);
                         }
                         return (hook.TrampolineHandle, () => hook.Detach());

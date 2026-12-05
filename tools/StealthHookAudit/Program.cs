@@ -24,6 +24,8 @@ var types = new HashSet<string>();
 var weaponClasses = new Dictionary<string, int>();
 var debugFlags = new Dictionary<string, int>();
 var finisherTypes = new Dictionary<string, int>();
+var heroComponentFlags = new Dictionary<string, int>();
+var damageResponseTypes = new Dictionary<string, int>();
 
 const string Q = "Il2CppQuantum.";
 const string Arrays = "Il2CppInterop.Runtime.InteropTypes.Arrays.";
@@ -49,6 +51,15 @@ var checkedFields = new[]
     (Type: Q + "AssetRefFinisherPairedActionData", Field: "Id", FieldType: Guid, Offset: 0x00),
     (Type: Q + "RuneDataRef", Field: "m_index", FieldType: "System.Int32", Offset: 0x00),
     (Type: Q + "RuntimeActivityId", Field: "InternalId", FieldType: "System.Int64", Offset: 0x00),
+    (Type: Q + "FocusComponent", Field: "m_amount", FieldType: FP, Offset: 0x08),
+    (Type: Q + "FocusComponent", Field: "m_infiniteEnabled", FieldType: Q + "QBoolean", Offset: 0x00),
+    (Type: Q + "HeroComponent", Field: "Flags", FieldType: Q + "HeroComponentFlags", Offset: 0x00),
+    (Type: Q + "Transform3D", Field: "Position", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x00),
+    (Type: Q + "Damage", Field: "HitEntity", FieldType: Entity, Offset: 0x28),
+    (Type: Q + "DamageResponse", Field: "Type", FieldType: Q + "DamagePayloadResponseType", Offset: 0x08),
+    (Type: Q + "DamageResponse", Field: "AmountTaken", FieldType: FP, Offset: 0x28),
+    (Type: Q + "DamageResponse", Field: "PoiseDamageTaken", FieldType: FP, Offset: 0x38),
+    (Type: Q + "DamageResponse", Field: "StaggerTaken", FieldType: FP, Offset: 0x40),
 }.ToLookup(f => f.Type);
 
 string[] assemblies =
@@ -91,11 +102,14 @@ foreach (string assembly in assemblies)
                 m.Attributes.HasFlag(MethodAttributes.Static)));
         }
 
-        if (tn == Q + "WeaponClass" || tn == Q + "PluginInstanceDebugFlags" || tn == Q + "FinisherType")
+        if (tn == Q + "WeaponClass" || tn == Q + "PluginInstanceDebugFlags" || tn == Q + "FinisherType" ||
+            tn == Q + "HeroComponentFlags" || tn == Q + "DamagePayloadResponseType")
         {
             var targetDict = tn == Q + "WeaponClass" ? weaponClasses
                 : tn == Q + "PluginInstanceDebugFlags" ? debugFlags
-                : finisherTypes;
+                : tn == Q + "FinisherType" ? finisherTypes
+                : tn == Q + "HeroComponentFlags" ? heroComponentFlags
+                : damageResponseTypes;
             foreach (var fh in td.GetFields())
             {
                 var field = r.GetFieldDefinition(fh);
@@ -138,7 +152,7 @@ void CheckCall(string type, string name, string result, bool isStatic, params st
 }
 
 // 1. Audit all Harmony hook target signatures declared in StealthPolicy.Hooks
-Check(StealthPolicy.Hooks.Length == 15, "15 Harmony hooks registered in StealthPolicy.Hooks");
+Check(StealthPolicy.Hooks.Length == 20, "20 Harmony hooks registered in StealthPolicy.Hooks");
 foreach (var h in StealthPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -157,6 +171,16 @@ Check(debugFlags.TryGetValue("Sidling", out int sidlingVal) && sidlingVal == Ste
     $"PluginInstanceDebugFlags.Sidling == 0x{StealthPolicy.DebugFlagSidling:X}");
 Check(finisherTypes.TryGetValue("Riposte", out int riposteVal) && riposteVal == 2,
     "FinisherType.Riposte == 2");
+Check(heroComponentFlags.TryGetValue("ExecutingWeaponSpecial", out int fSpec) && fSpec == StealthPolicy.HeroFlagExecutingWeaponSpecial,
+    $"HeroComponentFlags.ExecutingWeaponSpecial == 0x{StealthPolicy.HeroFlagExecutingWeaponSpecial:X}");
+Check(heroComponentFlags.TryGetValue("ExecutingWeaponAttack", out int fAtk) && fAtk == StealthPolicy.HeroFlagExecutingWeaponAttack,
+    $"HeroComponentFlags.ExecutingWeaponAttack == 0x{StealthPolicy.HeroFlagExecutingWeaponAttack:X}");
+Check(heroComponentFlags.TryGetValue("ExecutingWeaponChargeAttack", out int fChg) && fChg == StealthPolicy.HeroFlagExecutingWeaponChargeAttack,
+    $"HeroComponentFlags.ExecutingWeaponChargeAttack == 0x{StealthPolicy.HeroFlagExecutingWeaponChargeAttack:X}");
+Check(heroComponentFlags.TryGetValue("ExecutingRunAttack", out int fRun) && fRun == StealthPolicy.HeroFlagExecutingRunAttack,
+    $"HeroComponentFlags.ExecutingRunAttack == 0x{StealthPolicy.HeroFlagExecutingRunAttack:X}");
+Check(damageResponseTypes.TryGetValue("Taken", out int dmgTaken) && dmgTaken == StealthPolicy.DamageResponseTaken,
+    $"DamagePayloadResponseType.Taken == {StealthPolicy.DamageResponseTaken}");
 
 var il2cppWeaponValues = weaponClasses.Values.ToHashSet();
 var policyAllWeapons = StealthPolicy.MeleeRiposteClassification.Select(x => x.WeaponClass)
@@ -169,13 +193,33 @@ CheckCall(Q + "InvisibilitySystem", ".ctor", "Void", false);
 CheckCall(Q + "SystemBase", "IsEnabledInHierarchy", "System.Boolean", false, Frame);
 CheckCall(Q + "SystemBase", "Enable", "Void", false, Frame);
 CheckCall(Q + "SystemBase", "get__children", Arrays + "Il2CppReferenceArray`1<" + Q + "SystemBase>", false);
+CheckCall(Frame, "get_DeltaTime", FP, false);
+CheckCall(Q + "InvisibilityActionData", "IsCurrentlyInvisible", "System.Boolean", false, Frame, Entity);
+CheckCall(Q + "InvisibilityActionData", "SetInvisible", "Void", false, Frame, Entity, "System.Boolean");
+CheckCall(Q + "InvisibilityActionData", "get_FocusDrainPerSecond", FP, false);
+CheckCall(Q + "InvisibilityActionData", "get_MinimumDuration", FP, false);
+CheckCall(Q + "InvisibilityActionData", "get_BreakOnDamage", "System.Boolean", false);
+CheckCall(Q + "InvisibilityActionData", "get_BreakOnAttack", "System.Boolean", false);
+CheckCall(Q + "AiTargetableComponent", "IsInvisible", "System.Boolean", true, Frame, Entity);
+CheckCall(Q + "FocusComponent", "get_Amount", FP, false);
+CheckCall(Q + "FocusComponent", "get_InfiniteEnabled", "System.Boolean", false);
+CheckCall(Q + "FocusComponent", "Drain", FP, false, Frame, Q + "PayloadProxyGroup", Entity, FP);
+CheckCall(Q + "PayloadProxyAPI", "GetEmpty", Q + "PayloadProxyGroup", true);
+CheckCall(Frame + "+FrameEvents", "InvisibilityDeactivated", Q + "EventInvisibilityDeactivated", false, Entity, Guid, "Il2CppPhoton.Deterministic.FPVector3");
 
 const string InvisEffect = "Il2CppMoon.Forsaken.InvisibilityVisualEffect";
 const string TimelineView = "Il2CppMoon.Forsaken.TimelineActionView";
 CheckCall(InvisEffect, "get_m_entityView", "Il2CppMoon.Forsaken.EntityView", false);
 CheckCall(InvisEffect, "set_m_entityView", "Void", false, "Il2CppMoon.Forsaken.EntityView");
 CheckCall(InvisEffect, "get_m_renderers", Collections + "List`1<UnityEngine.Renderer>", false);
+CheckCall(InvisEffect, "get_m_isInvisible", "System.Boolean", false);
+CheckCall(InvisEffect, "get_m_currentAlpha", "System.Single", false);
 CheckCall(InvisEffect, "RefreshRenderers", "Void", false);
+CheckCall(InvisEffect, "SetInvisible", "Void", false, "System.Boolean", "System.Single", "System.Single");
+CheckCall(InvisEffect, "ApplyAlphaToRenderers", "Void", false, "System.Single");
+CheckCall("Il2CppMoon.Forsaken.EntityViewTracker", "TryGetByEntityRef", "System.Boolean", true, Entity, "Il2CppMoon.Forsaken.EntityView&");
+CheckCall("Il2CppMoon.Forsaken.ShaderApi", "HasProperty", "System.Boolean", true, "UnityEngine.Renderer", "Il2CppMoon.Forsaken.ShaderPropertyIdFloat");
+CheckCall("UnityEngine.GameObject", "GetComponentsInChildren", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<UnityEngine.Component>", false, "Il2CppSystem.Type", "System.Boolean");
 CheckCall(TimelineView, "get_Timeline", "Il2CppMoon.Timeline.MoonTimeline", false);
 CheckCall(TimelineView, "get_EffectiveTimeline", "Il2CppMoon.Timeline.MoonTimeline", false);
 CheckCall(TimelineView, "get_m_runningTimeline", "Il2CppMoon.Timeline.MoonTimeline", false);
@@ -255,8 +299,11 @@ if (File.Exists(pluginPath))
     string[] expectedCallbacks =
     {
         "AfterCreateSystems", "AfterInitializeContent", "AfterEndOfFrame",
-        "AfterInvisibilityActionExecute", "AfterInvisibilityDamageResolved", "AfterInvisibilityPlayerDied",
-        "AfterHeroViewOnEnable", "AfterHeroViewBoundToEntity", "BeforeInvisibilityActivated",
+        "BeforeActionDataCanExecute", "BeforeInvisibilityActionExecute", "AfterInvisibilityActionExecute",
+        "AfterInvisibilityActionUpdate", "AfterInvisibilityHasFinished", "BeforeInvisibilityPerformCleanup",
+        "AfterInvisibilityDamageResolved", "AfterInvisibilityPlayerDied",
+        "AfterHeroViewOnEnable", "AfterHeroViewBoundToEntity",
+        "BeforeInvisibilityActivated", "AfterInvisibilityDeactivated",
         "BeforeTimelineStartView", "BeforeTimelineUpdateView",
         "BeforePlayerControllerUpdate", "AfterWallTapPerformed", "BeforeAiCreateBehaviorTree",
         "BeforeFinisherGetAction",

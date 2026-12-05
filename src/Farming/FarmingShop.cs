@@ -67,7 +67,7 @@ namespace Farming
                             Conditions = always,
                         };
                     }
-                    table.Items = next;
+                    Nrfw.FrameWriteGate.PublishStock(table, next, kept.Count);
                     Write("grinnich L" + level + " table=" + tableGuid + " shipped=" + kept.Count + " added=" + entriesToAdd.Count +
                           (removed > 0 ? " (replaced " + removed + ")" : ""));
                 }
