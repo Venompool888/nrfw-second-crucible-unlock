@@ -37,6 +37,7 @@ namespace Stealth
         private static bool _sidlingEnabled = true;
         private static bool _autoSneakingEnabled;
         private static WallSneakMode _wallSneakMode = WallSneakMode.Undetected;
+        private static bool _relaxedWallSneakEnabled = true;
         private static float _groupAlertRadiusMeters = StealthPolicy.DefaultGroupAlertRadiusMeters;
         private static bool _riposteAllMeleeEnabled = true;
         private static StealthCoopMode _coopMode = StealthCoopMode.Auto;
@@ -83,6 +84,8 @@ namespace Stealth
             string wallSneakModeText = category.CreateEntry("wall_sneak_mode", StealthPolicy.DefaultWallSneakMode,
                 description: "Module B: wall sneak auto-stick mode: undetected = auto-stick when undetected/invisible and not target-locked (native default); always = always auto-stick; manual = require Interact while pushing into a wall.").Value;
             _wallSneakMode = StealthPolicy.ParseWallSneakMode(wallSneakModeText, _autoSneakingEnabled);
+            _relaxedWallSneakEnabled = category.CreateEntry("wall_sneak_relaxed_walls", true,
+                description: "Module B: relax wall-sneak geometry & sticky thresholds (height 0.85m, width 0.35m, dist 0.75m, delay 0.12s, angle 70deg) and clear MeshTriangleFlags.NotSneakable (0x20) while still excluding WallClimbable/ladders/DamageSurface.").Value;
             float rawAlertRadius = category.CreateEntry("group_alert_radius_meters", StealthPolicy.DefaultGroupAlertRadiusMeters,
                 description: "Module B: GroupAlertRadius (meters, 0-30) applied to combat AI whose shipped value is 0. Set to 0 for vanilla.").Value;
             _groupAlertRadiusMeters = StealthPolicy.ClampGroupAlertRadius(rawAlertRadius);
@@ -99,6 +102,7 @@ namespace Stealth
                   " commit=" + ReadAssemblyMeta("GitCommit") +
                   " modules=[invis=" + _invisibilityEnabled + " shop=" + _spectreInShop +
                   " sidling=" + _sidlingEnabled + " wallSneakMode=" + StealthPolicy.WallSneakModeText(_wallSneakMode) +
+                  " relaxedWalls=" + _relaxedWallSneakEnabled +
                   " alertR=" + _groupAlertRadiusMeters.ToString("0.##", CultureInfo.InvariantCulture) + "m" +
                   " riposte=" + _riposteAllMeleeEnabled + " coop=" + StealthPolicy.CoopModeText(_coopMode) + "]" +
                   " grantRequested=" + _grantRequested);
@@ -230,6 +234,8 @@ namespace Stealth
             try
             {
                 if (_invisibilityEnabled) InitSpectreAndShop(__0);
+                if (_sidlingEnabled || _autoSneakingEnabled || _wallSneakMode != WallSneakMode.Manual)
+                    ApplyWallSneakSurfaceTuning(__0);
                 if (_groupAlertRadiusMeters > 0f) ScanLoadedAiPerception();
                 if (_riposteAllMeleeEnabled) ExpandAllRiposteConfigs(__0);
             }
@@ -363,6 +369,7 @@ namespace Stealth
               .Append(_invisibilityEnabled).Append('|')
               .Append(_sidlingEnabled).Append('|')
               .Append(StealthPolicy.WallSneakModeText(_wallSneakMode)).Append('|')
+              .Append(_relaxedWallSneakEnabled).Append('|')
               .Append(_groupAlertRadiusMeters.ToString("R", inv)).Append('|')
               .Append(_riposteAllMeleeEnabled);
             return StealthPolicy.Digest(sb.ToString());

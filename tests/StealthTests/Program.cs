@@ -408,9 +408,43 @@ internal static class Program
             Equal(WallTapAction.None, StealthPolicy.ShouldTriggerWallTap(true, true, 99));
         });
 
+        Run("wall sneak relaxed surface flags and parameter selection", () =>
+        {
+            const int allRelevant =
+                StealthPolicy.MeshTriangleFlagDamageSurface |
+                0x04 | // NotEdgeClimbable
+                StealthPolicy.MeshTriangleFlagNotSneakable |
+                StealthPolicy.MeshTriangleFlagWallClimbable |
+                0x80;  // FromInteractable
+
+            int relaxedCleared = StealthPolicy.SanitizeWallSurfaceFlags(allRelevant, relaxedWallsEnabled: true);
+            Equal(allRelevant & ~StealthPolicy.MeshTriangleFlagNotSneakable, relaxedCleared);
+            Assert((relaxedCleared & StealthPolicy.MeshTriangleFlagNotSneakable) == 0, "NotSneakable bit cleared");
+            Assert((relaxedCleared & StealthPolicy.MeshTriangleFlagWallClimbable) != 0, "WallClimbable preserved");
+            Assert((relaxedCleared & StealthPolicy.MeshTriangleFlagDamageSurface) != 0, "DamageSurface preserved");
+
+            // Counterexamples: relaxed=false preserves NotSneakable; pure WallClimbable stays intact
+            Equal(allRelevant, StealthPolicy.SanitizeWallSurfaceFlags(allRelevant, relaxedWallsEnabled: false));
+            Equal(StealthPolicy.MeshTriangleFlagWallClimbable,
+                StealthPolicy.SanitizeWallSurfaceFlags(StealthPolicy.MeshTriangleFlagWallClimbable, relaxedWallsEnabled: true));
+            Equal(0, StealthPolicy.SanitizeWallSurfaceFlags(StealthPolicy.MeshTriangleFlagNotSneakable, relaxedWallsEnabled: true));
+
+            // Parameter selection & bounds vs vanilla QDB baselines
+            Equal(StealthPolicy.RelaxedMinWallHeightRaw, StealthPolicy.SelectWallParamRaw(91750L, StealthPolicy.RelaxedMinWallHeightRaw, true));
+            Equal(91750L, StealthPolicy.SelectWallParamRaw(91750L, StealthPolicy.RelaxedMinWallHeightRaw, false));
+            Assert(StealthPolicy.RelaxedMinWallHeightRaw > 0 && StealthPolicy.RelaxedMinWallHeightRaw < 91750L, "height relaxed below 1.4m");
+            Assert(StealthPolicy.RelaxedWallMinWidthRaw > 0 && StealthPolicy.RelaxedWallMinWidthRaw < 65536L, "width relaxed below 1.0m");
+            Assert(StealthPolicy.RelaxedMaxWallDistanceRaw > 32768L, "max distance relaxed above 0.5m");
+            Assert(StealthPolicy.RelaxedEnterStickyDelayRaw > 0 && StealthPolicy.RelaxedEnterStickyDelayRaw < 19660L, "enter delay relaxed below 0.3s");
+            Assert(StealthPolicy.RelaxedEnterStickyAngleRaw > 2949120L, "enter angle relaxed above 45 deg");
+            Assert(StealthPolicy.RelaxedStartDelayRaw > 0 && StealthPolicy.RelaxedStartDelayRaw < 6552L, "start delay relaxed below 0.1s");
+            Assert(StealthPolicy.RelaxedStartAngleRaw > 3276800L, "start angle relaxed above 50 deg");
+            Assert(StealthPolicy.RelaxedMinWallAngleCosineRaw > 0 && StealthPolicy.RelaxedMinWallAngleCosineRaw < 19660L, "wall cosine relaxed below 0.3");
+        });
+
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.0-t130.1", StealthPolicy.Version);
+            Equal("0.1.0-t130.2", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
             Equal(22, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();

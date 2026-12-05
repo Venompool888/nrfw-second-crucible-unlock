@@ -27,6 +27,7 @@ var finisherTypes = new Dictionary<string, int>();
 var heroComponentFlags = new Dictionary<string, int>();
 var damageResponseTypes = new Dictionary<string, int>();
 var sneakingStates = new Dictionary<string, int>();
+var meshTriangleFlags = new Dictionary<string, int>();
 
 const string Q = "Il2CppQuantum.";
 const string Arrays = "Il2CppInterop.Runtime.InteropTypes.Arrays.";
@@ -67,6 +68,9 @@ var checkedFields = new[]
     (Type: Q + "FocusComponent", Field: "m_amount", FieldType: FP, Offset: 0x08),
     (Type: Q + "FocusComponent", Field: "m_infiniteEnabled", FieldType: Q + "QBoolean", Offset: 0x00),
     (Type: Q + "HeroComponent", Field: "Flags", FieldType: Q + "HeroComponentFlags", Offset: 0x00),
+    (Type: Q + "CharacterControllerComponent", Field: "WallCollisionsCount", FieldType: "System.Int32", Offset: 0x18),
+    (Type: Q + "CharacterControllerComponent", Field: "_WallCollisions_", FieldType: Q + "CharacterControllerComponent+__WallCollisions__e__FixedBuffer", Offset: 0xB8),
+    (Type: Q + "CharacterControllerWallCollision", Field: "SurfaceFlags", FieldType: "System.Int32", Offset: 0x00),
     (Type: Q + "Transform3D", Field: "Position", FieldType: "Il2CppPhoton.Deterministic.FPVector3", Offset: 0x00),
     (Type: Q + "Damage", Field: "HitEntity", FieldType: Entity, Offset: 0x28),
     (Type: Q + "DamageResponse", Field: "Type", FieldType: Q + "DamagePayloadResponseType", Offset: 0x08),
@@ -116,14 +120,16 @@ foreach (string assembly in assemblies)
         }
 
         if (tn == Q + "WeaponClass" || tn == Q + "PluginInstanceDebugFlags" || tn == Q + "FinisherType" ||
-            tn == Q + "HeroComponentFlags" || tn == Q + "DamagePayloadResponseType" || tn == Q + "SneakingState")
+            tn == Q + "HeroComponentFlags" || tn == Q + "DamagePayloadResponseType" || tn == Q + "SneakingState" ||
+            tn == Q + "MeshTriangleFlags")
         {
             var targetDict = tn == Q + "WeaponClass" ? weaponClasses
                 : tn == Q + "PluginInstanceDebugFlags" ? debugFlags
                 : tn == Q + "FinisherType" ? finisherTypes
                 : tn == Q + "HeroComponentFlags" ? heroComponentFlags
                 : tn == Q + "DamagePayloadResponseType" ? damageResponseTypes
-                : sneakingStates;
+                : tn == Q + "SneakingState" ? sneakingStates
+                : meshTriangleFlags;
             foreach (var fh in td.GetFields())
             {
                 var field = r.GetFieldDefinition(fh);
@@ -133,6 +139,8 @@ foreach (string assembly in assemblies)
                     var constant = r.GetConstant(dv);
                     if (constant.TypeCode == ConstantTypeCode.Int32)
                         targetDict[r.GetString(field.Name)] = r.GetBlobReader(constant.Value).ReadInt32();
+                    else if (constant.TypeCode == ConstantTypeCode.Byte)
+                        targetDict[r.GetString(field.Name)] = r.GetBlobReader(constant.Value).ReadByte();
                 }
             }
         }
@@ -204,6 +212,10 @@ Check(sneakingStates.TryGetValue("Starting", out int sStart) && sStart == Stealt
     "SneakingState enum values match StealthPolicy (Starting=0..Exiting=5)");
 Check(damageResponseTypes.TryGetValue("Taken", out int dmgTaken) && dmgTaken == StealthPolicy.DamageResponseTaken,
     $"DamagePayloadResponseType.Taken == {StealthPolicy.DamageResponseTaken}");
+Check(meshTriangleFlags.TryGetValue("DamageSurface", out int mtfDmg) && mtfDmg == StealthPolicy.MeshTriangleFlagDamageSurface &&
+      meshTriangleFlags.TryGetValue("NotSneakable", out int mtfNoSidle) && mtfNoSidle == StealthPolicy.MeshTriangleFlagNotSneakable &&
+      meshTriangleFlags.TryGetValue("WallClimbable", out int mtfClimb) && mtfClimb == StealthPolicy.MeshTriangleFlagWallClimbable,
+    "MeshTriangleFlags constants match StealthPolicy (DamageSurface=0x2, NotSneakable=0x20, WallClimbable=0x40)");
 
 var il2cppWeaponValues = weaponClasses.Values.ToHashSet();
 var policyAllWeapons = StealthPolicy.MeleeRiposteClassification.Select(x => x.WeaponClass)
@@ -294,6 +306,22 @@ CheckCall(Q + "PlayerControllerComponent", "HasLockedTarget", "System.Boolean", 
 CheckCall(Q + "ActionComponent", "GetData", Q + "ActionData", false, Frame, "System.Int32");
 CheckCall(Q + "Core.FrameBase", "get_Heap", Q + "Allocator.FrameHeap", false);
 CheckCall(Q + "Allocator.FrameHeap", "Void", "Void*", false, Q + "Ptr");
+CheckCall(Q + "HeroData", "get_SneakingMinWallHeight", FP, false);
+CheckCall(Q + "HeroData", "set_SneakingMinWallHeight", "Void", false, FP);
+CheckCall(Q + "HeroData", "get_SneakingMaxWallDistance", FP, false);
+CheckCall(Q + "HeroData", "set_SneakingMaxWallDistance", "Void", false, FP);
+CheckCall(Q + "HeroData", "get_SneakingWallMinWidth", FP, false);
+CheckCall(Q + "HeroData", "set_SneakingWallMinWidth", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_EnterStickyDelay", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_EnterStickyDelay", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_EnterStickyAngleThreshold", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_EnterStickyAngleThreshold", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_StartDelay", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_StartDelay", "Void", false, FP);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "get_StartAngleThreshold", FP, false);
+CheckCall(Q + "SneakingPlayerControllerPlugin", "set_StartAngleThreshold", "Void", false, FP);
+CheckCall(Q + "SneakingData", "get_MinWallAngleCosine", FP, false);
+CheckCall(Q + "SneakingData", "set_MinWallAngleCosine", "Void", false, FP);
 
 // 5. Audit built NRFWStealth.dll PE metadata (no assembly load)
 Check(File.Exists(pluginPath), "built plugin exists: " + Path.GetFileName(pluginPath));

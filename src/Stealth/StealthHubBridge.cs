@@ -18,7 +18,7 @@ namespace Stealth
                 WallSneakMode.Always => "贴墙:始终自动",
                 WallSneakMode.Manual => "贴墙:手动互动键",
                 _ => "贴墙:未发现自动",
-            };
+            } + (_sidlingEnabled ? (_relaxedWallSneakEnabled ? "(宽松墙面)" : "(原生墙面)") : "");
             string riposte = _riposteAllMeleeEnabled ? "29类处决开" : "处决关";
             return $"{invis} | {sidle} | 警觉半径 {_groupAlertRadiusMeters.ToString("0.#", CultureInfo.InvariantCulture)}m | {riposte}";
         }
@@ -63,6 +63,14 @@ namespace Stealth
                 _sidlingEnabled = nextSidling;
                 _hubBanner = "贴墙潜行 (Sidling) 已切换为：" + (_sidlingEnabled ? "开" : "关");
             }
+            bool nextRelaxed = GUILayout.Toggle(_relaxedWallSneakEnabled, " 放宽可贴墙面判定（支持矮墙/柱子/岩壁/斜靠，保留爬墙与梯子）", opts);
+            if (nextRelaxed != _relaxedWallSneakEnabled)
+            {
+                _relaxedWallSneakEnabled = nextRelaxed;
+                _hubBanner = _relaxedWallSneakEnabled
+                    ? "已切换为宽松墙面：支持高≥0.85m、宽≥0.35m、非攀爬的普通石墙/矮墙/柱子与 0.12s 快速斜靠"
+                    : "已还原为原生严格墙面（高≥1.4m、宽≥1.0m、0.3s 延迟）";
+            }
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal(opts);
@@ -93,7 +101,7 @@ namespace Stealth
             GUILayout.Space(6f);
 
             GUILayout.Label("<b>■ 原生操作指引</b>", opts);
-            GUILayout.Label("  • <b>贴墙潜行（默认即开）</b>：未进战未被发现（或隐身中）且未锁敌时，面向平整垂直墙面（高≥1.4m、非攀爬墙）持续推方向 <b>0.3 秒</b> 自动贴墙；进战后自动关闭防误触。背离墙面推方向即可脱离。", opts);
+            GUILayout.Label("  • <b>贴墙潜行（默认即开，已放宽全墙面）</b>：未进战未被发现（或隐身中）且未锁敌时，推向高≥0.85m、宽≥0.35m 的石墙/矮墙/柱子/岩壁约 <b>0.12 秒</b> 自动贴墙（攀爬崖壁与梯子保持原有交互）；进战后自动关闭防误触，背离墙面推方向即可脱离。", opts);
             GUILayout.Label("  • <b>X 键敲墙引怪</b>：贴墙静止或沿墙左右移动时按 <b>攻击键（手柄 X / 鼠标左键）</b>，立即敲墙并在 0.4 秒后发出 8 米声响吸引附近敌人前来查看。", opts);
             GUILayout.Label("  • <b>幽影隐身符文 (Spectre)</b>：埃莉诺商店购买或上方按钮领取，装入功能符文槽施放（隐身可自由移动、绕背 1.5 倍背刺，再按/攻击/受击破隐）。", opts);
             GUILayout.Label("  • <b>全 29 类近战招架处决 (Riposte)</b>：全近战武器弹反人形与壮汉敌人均可触发处决；战斗 AI 已启用 " + _groupAlertRadiusMeters.ToString("0.#", CultureInfo.InvariantCulture) + "m 群体听觉联防。", opts);

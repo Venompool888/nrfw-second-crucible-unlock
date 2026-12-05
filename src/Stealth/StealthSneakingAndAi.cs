@@ -15,12 +15,24 @@ namespace Stealth
     {
         private static int _sidlingApplyLogs;
         private static int _sidlingEnterLogs;
+        private static int _notSneakableClearLogs;
         private static int _wallTapInputLogs;
         private static int _wallTapLogs;
         private static int _aiAlertPatchedCount;
         private static int _playerControllerCompIdx = -1;
         private static int _aiTargetableCompIdx = -1;
         private static int _actionCompIdx = -1;
+        private static int _charControllerCompIdx = -1;
+        private static bool _wallTuningSaved;
+        private static bool _wallTuningLastApplied;
+        private static long _origMinWallHeight;
+        private static long _origMaxWallDist;
+        private static long _origMinWallWidth;
+        private static long _origEnterStickyDelay;
+        private static long _origEnterStickyAngle;
+        private static long _origStartDelay;
+        private static long _origStartAngle;
+        private static long _origMinWallCosine;
         private static readonly HashSet<long> CheckedAiControllers = new();
         private static readonly Dictionary<long, long> OriginalGroupAlertRaw = new();
 
@@ -44,13 +56,73 @@ namespace Stealth
         {
             _sidlingApplyLogs = 0;
             _sidlingEnterLogs = 0;
+            _notSneakableClearLogs = 0;
             _wallTapInputLogs = 0;
             _wallTapLogs = 0;
             _aiAlertPatchedCount = 0;
+            _wallTuningSaved = false;
+            _wallTuningLastApplied = false;
             CheckedAiControllers.Clear();
         }
 
         // ---- 1. Sidling (undetected auto-stick) & 100%-responsive X wall-tap -------------------
+
+        private static void ApplyWallSneakSurfaceTuning(Frame f)
+        {
+            if (f == null) return;
+            try
+            {
+                var heroData = Asset<HeroData>(f, StealthPolicy.HeroDataGuid);
+                var plugin = Asset<SneakingPlayerControllerPlugin>(f, StealthPolicy.HeroSneakingPluginGuid);
+                var sneakData = Asset<SneakingData>(f, StealthPolicy.HeroSneakingDataGuid);
+                if (heroData == null || plugin == null || sneakData == null) return;
+
+                if (!_wallTuningSaved)
+                {
+                    _origMinWallHeight = heroData.SneakingMinWallHeight.RawValue;
+                    _origMaxWallDist = heroData.SneakingMaxWallDistance.RawValue;
+                    _origMinWallWidth = heroData.SneakingWallMinWidth.RawValue;
+                    _origEnterStickyDelay = plugin.EnterStickyDelay.RawValue;
+                    _origEnterStickyAngle = plugin.EnterStickyAngleThreshold.RawValue;
+                    _origStartDelay = plugin.StartDelay.RawValue;
+                    _origStartAngle = plugin.StartAngleThreshold.RawValue;
+                    _origMinWallCosine = sneakData.MinWallAngleCosine.RawValue;
+                    _wallTuningSaved = true;
+                }
+                else if (_wallTuningLastApplied == _relaxedWallSneakEnabled)
+                {
+                    return;
+                }
+
+                bool relaxed = _relaxedWallSneakEnabled;
+                long hRaw = StealthPolicy.SelectWallParamRaw(_origMinWallHeight, StealthPolicy.RelaxedMinWallHeightRaw, relaxed);
+                long dRaw = StealthPolicy.SelectWallParamRaw(_origMaxWallDist, StealthPolicy.RelaxedMaxWallDistanceRaw, relaxed);
+                long wRaw = StealthPolicy.SelectWallParamRaw(_origMinWallWidth, StealthPolicy.RelaxedWallMinWidthRaw, relaxed);
+                long enterDelayRaw = StealthPolicy.SelectWallParamRaw(_origEnterStickyDelay, StealthPolicy.RelaxedEnterStickyDelayRaw, relaxed);
+                long enterAngleRaw = StealthPolicy.SelectWallParamRaw(_origEnterStickyAngle, StealthPolicy.RelaxedEnterStickyAngleRaw, relaxed);
+                long startDelayRaw = StealthPolicy.SelectWallParamRaw(_origStartDelay, StealthPolicy.RelaxedStartDelayRaw, relaxed);
+                long startAngleRaw = StealthPolicy.SelectWallParamRaw(_origStartAngle, StealthPolicy.RelaxedStartAngleRaw, relaxed);
+                long cosRaw = StealthPolicy.SelectWallParamRaw(_origMinWallCosine, StealthPolicy.RelaxedMinWallAngleCosineRaw, relaxed);
+
+                heroData.SneakingMinWallHeight = new FP { RawValue = hRaw };
+                heroData.SneakingMaxWallDistance = new FP { RawValue = dRaw };
+                heroData.SneakingWallMinWidth = new FP { RawValue = wRaw };
+                plugin.EnterStickyDelay = new FP { RawValue = enterDelayRaw };
+                plugin.EnterStickyAngleThreshold = new FP { RawValue = enterAngleRaw };
+                plugin.StartDelay = new FP { RawValue = startDelayRaw };
+                plugin.StartAngleThreshold = new FP { RawValue = startAngleRaw };
+                sneakData.MinWallAngleCosine = new FP { RawValue = cosRaw };
+
+                _wallTuningLastApplied = relaxed;
+                Write("wall-sneak surface tuning relaxed=" + relaxed +
+                      " minH=" + (hRaw / 65536.0).ToString("0.##", CultureInfo.InvariantCulture) + "m" +
+                      " minW=" + (wRaw / 65536.0).ToString("0.##", CultureInfo.InvariantCulture) + "m" +
+                      " maxD=" + (dRaw / 65536.0).ToString("0.##", CultureInfo.InvariantCulture) + "m" +
+                      " enterDelay=" + (enterDelayRaw / 65536.0).ToString("0.##", CultureInfo.InvariantCulture) + "s" +
+                      " enterAngle=" + (enterAngleRaw / 65536.0).ToString("0.#", CultureInfo.InvariantCulture) + "deg");
+            }
+            catch (Exception e) { Error("wall-sneak-tuning", e); }
+        }
 
         private static unsafe bool IsHeroSidling(Frame f, EntityRef hero, long expectedGuid = StealthPolicy.HeroSneakingDataGuid)
         {
@@ -86,6 +158,9 @@ namespace Stealth
             if (!_enabled || __0 == null || !__2.IsValid) return;
             try
             {
+                if (!_wallTuningSaved || _wallTuningLastApplied != _relaxedWallSneakEnabled)
+                    ApplyWallSneakSurfaceTuning(__0);
+
                 var pcc = TryGetCompPtr<PlayerControllerComponent>(__0, __2, ref _playerControllerCompIdx, "PlayerControllerComponent");
                 if (pcc == null) return;
 
@@ -97,6 +172,25 @@ namespace Stealth
                 bool currentlySidling = false;
                 if (hero.IsValid)
                 {
+                    if (_sidlingEnabled && _relaxedWallSneakEnabled)
+                    {
+                        var cc = TryGetCompPtr<CharacterControllerComponent>(__0, hero, ref _charControllerCompIdx, "CharacterControllerComponent");
+                        if (cc != null && cc->WallCollisionsCount > 0)
+                        {
+                            int* firstFlagsPtr = (int*)((byte*)cc + StealthPolicy.CharacterControllerWallCollisionsOffset);
+                            int rawFlags = *firstFlagsPtr;
+                            int cleaned = StealthPolicy.SanitizeWallSurfaceFlags(rawFlags, _relaxedWallSneakEnabled);
+                            if (cleaned != rawFlags)
+                            {
+                                *firstFlagsPtr = cleaned;
+                                if (__0.IsVerified && Interlocked.Increment(ref _notSneakableClearLogs) <= 20)
+                                    Write("wall-sneak cleared NotSneakable flag entity=" + hero.Raw +
+                                          " 0x" + rawFlags.ToString("X", CultureInfo.InvariantCulture) +
+                                          " -> 0x" + cleaned.ToString("X", CultureInfo.InvariantCulture));
+                            }
+                        }
+                    }
+
                     var hc = TryGetCompPtr<HeroComponent>(__0, hero, ref _heroCompIdx, "HeroComponent");
                     if (hc != null) heroFlags = (int)hc->Flags;
                     var at = TryGetCompPtr<AiTargetableComponent>(__0, hero, ref _aiTargetableCompIdx, "AiTargetableComponent");

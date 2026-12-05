@@ -16,7 +16,7 @@ namespace Stealth
     // Zero game/Unity/IL2CPP references so offline unit tests and PE metadata audit compile this file directly.
     internal static class StealthPolicy
     {
-        internal const string Version = "0.1.0-t130.1";
+        internal const string Version = "0.1.0-t130.2";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;
@@ -167,8 +167,32 @@ namespace Stealth
         internal const int DebugFlagSidling = 0x40;
 
         internal const long HeroSneakingDataGuid = 1866402249250121529L;
+        internal const long HeroDataGuid = 2936491775581036762L;
+        internal const long HeroSneakingPluginGuid = 225097690872680681L;
         internal const int HeroFlagSelfInCombat = 0x4000;
         internal const int SneakingInstanceDataMinSize = 0x88;
+        internal const int CharacterControllerWallCollisionsOffset = 0xB8;
+
+        // MeshTriangleFlags bitmask (public 22928553):
+        internal const int MeshTriangleFlagDamageSurface = 0x02;
+        internal const int MeshTriangleFlagNotSneakable = 0x20;
+        internal const int MeshTriangleFlagWallClimbable = 0x40;
+
+        // Relaxed wall-sneak geometry & sticky Q48.16 FP thresholds:
+        internal const long RelaxedMinWallHeightRaw = 55706L;    // 0.85m (vanilla 1.4m = 91750)
+        internal const long RelaxedMaxWallDistanceRaw = 49152L;  // 0.75m (vanilla 0.5m = 32768)
+        internal const long RelaxedWallMinWidthRaw = 22938L;     // 0.35m (vanilla 1.0m = 65536)
+        internal const long RelaxedEnterStickyDelayRaw = 7864L;  // 0.12s (vanilla 0.3s = 19660)
+        internal const long RelaxedEnterStickyAngleRaw = 4587520L; // 70 deg (vanilla 45 deg = 2949120)
+        internal const long RelaxedStartDelayRaw = 3277L;        // 0.05s (vanilla 0.1s = 6552)
+        internal const long RelaxedStartAngleRaw = 4587520L;     // 70 deg (vanilla 50 deg = 3276800)
+        internal const long RelaxedMinWallAngleCosineRaw = 9830L; // 0.15 (vanilla 0.3 = 19660)
+
+        internal static int SanitizeWallSurfaceFlags(int surfaceFlags, bool relaxedWallsEnabled) =>
+            relaxedWallsEnabled ? (surfaceFlags & ~MeshTriangleFlagNotSneakable) : surfaceFlags;
+
+        internal static long SelectWallParamRaw(long vanillaRaw, long relaxedRaw, bool relaxedWallsEnabled) =>
+            relaxedWallsEnabled ? relaxedRaw : vanillaRaw;
 
         internal const int SneakingStateStarting = 0;
         internal const int SneakingStateIdle = 1;
