@@ -47,7 +47,7 @@ namespace Necromancy
             }
             catch (Exception e)
             {
-                Error("look vfx request", e);
+                VisualError("look vfx request", e);
                 ++_vfxKeyIndex;
             }
         }
@@ -266,7 +266,7 @@ namespace Necromancy
                     if (m == null) continue;
                     try { UnityEngine.Object.Destroy(m); } catch { }
                 }
-                Error("look vfx attach", e);
+                VisualError("look vfx attach", e);
             }
         }
 
@@ -397,21 +397,26 @@ namespace Necromancy
         private static void CleanupMinionVfx(LookState state)
         {
             int clones = 0, mats = 0;
+            bool detached = true;
             try { ForgetVfxInGibSystems(state); }
-            catch (Exception e) { Error("look vfx gib forget", e); }
+            catch (Exception e) { detached = false; VisualError("look vfx gib forget", e); }
             foreach (var clone in state.VfxClones)
             {
                 if (clone == null) continue;
-                try { UnityEngine.Object.Destroy(clone); ++clones; }
-                catch (Exception e) { Error("look vfx destroy clone", e); }
+                try
+                {
+                    if (detached) { UnityEngine.Object.Destroy(clone); ++clones; }
+                    else clone.SetActive(false); // GibSystem may still hold the transforms.
+                }
+                catch (Exception e) { VisualError("look vfx retire clone", e); }
             }
             state.VfxClones.Clear();
 
             foreach (var mat in state.VfxMaterials)
             {
-                if (mat == null) continue;
+                if (!detached || mat == null) continue;
                 try { UnityEngine.Object.Destroy(mat); ++mats; }
-                catch (Exception e) { Error("look vfx destroy mat", e); }
+                catch (Exception e) { VisualError("look vfx destroy mat", e); }
             }
             state.VfxMaterials.Clear();
             state.VfxAttached = false;

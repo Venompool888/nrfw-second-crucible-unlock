@@ -5,6 +5,13 @@ namespace CrucibleUnlock
 {
     internal static class BrokenVowBossPolicy
     {
+        internal struct ErrorBudget
+        {
+            private int _count;
+            internal bool Exhausted => _count >= 3;
+            internal void Record() => ++_count;
+        }
+
         internal const long NpcGuid = 1859337488004007071L;
         internal const long EntityDataGuid = 1036483250223418352L;
         internal const long ControllerGuid = 663199988055217072L;

@@ -76,6 +76,15 @@ internal static class Program
         Check(f.Ensure(), "StopWithoutUnityReads preserves context ownership so same-context Ensure stays idempotent");
         f.Actions = (ActionData[])f.Actions.Clone();
         Check(f.Ensure(), "cloned array with identical pointers accepted");
+        Check(EnemyRestorationActionViews.Ensure(f.Ctx, f.Catalog, f.Actions, publishedSnapshot: true), "published action snapshot cached");
+        int beforeHit = f.Actions[0].PathReads;
+        Check(EnemyRestorationActionViews.Ensure(f.Ctx, f.Catalog, f.Actions, publishedSnapshot: true) &&
+            f.Actions[0].PathReads == beforeHit + 1, "published action hit validates ownership without rebuilding the canonical table");
+        var changedActions = (ActionData[])f.Actions.Clone();
+        changedActions[0] = null;
+        Throws(() => EnemyRestorationActionViews.Ensure(f.Ctx, f.Catalog, changedActions, publishedSnapshot: true), "changed action snapshot revalidated");
+        f.Ctx.m_loadedWrappers.Remove(f.Actions[0].Guid);
+        Throws(() => EnemyRestorationActionViews.Ensure(f.Ctx, f.Catalog, f.Actions, publishedSnapshot: true), "cached action still checks live ownership");
 
         // 1b. Concrete wrapper dispatch for RangedAttackData and AnimatedActionData
         var mixed = new Fixture();

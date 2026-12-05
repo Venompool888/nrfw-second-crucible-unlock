@@ -35,7 +35,7 @@ using var baseline=File.OpenRead(args[0]);
 using var baselinePe=new PEReader(baseline);
 var core=baselinePe.GetMetadataReader();
 var type=Find(core,"CrucibleUnlock.BowgunInputRepair");
-foreach (var (name,wanted) in new[]{("_enabled","Boolean"),("_boundHeroRaw","Int64"),("_captureUntil","Int64"),("_lastRoutedModifiers","Int32"),("_suppressHudBlock","Boolean")})
+foreach (var (name,wanted) in new[]{("_enabled","Boolean"),("_boundHeroRaw","Int64"),("_suppressHudBlock","Boolean")})
 {
     var field=core.GetFieldDefinition(type.GetFields().Single(h=>core.GetString(core.GetFieldDefinition(h).Name)==name));
     var b=core.GetBlobReader(field.Signature);
@@ -50,6 +50,8 @@ foreach (var (name,wanted) in new[]{("_enabled","Boolean"),("_boundHeroRaw","Int
     });
     Check(threadStatic,"HUD scope is thread static in the actual installed baseline");
 }
+Method(core,type,"PublishOffhandRoute","Void","Il2CppQuantum.Frame","Il2CppQuantum.EntityRef","Il2CppQuantum.EntityRef");
+Method(core,type,"ClearRoute","Void");
 Method(core,type,"AfterInput","Void","Il2CppMoon.Forsaken.QuantumLocalInputSource","Il2CppQuantum.Frame");
 Method(core,type,"AfterHudButton","Void","Il2CppMoon.Forsaken.RevisedInput","Int32","Boolean&");
 Method(core,Find(core,"CrucibleUnlock.BowgunInputPolicy"),"ShotModifiers","Int32","Int32");

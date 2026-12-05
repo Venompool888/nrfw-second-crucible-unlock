@@ -44,7 +44,9 @@ namespace Necromancy
             BossViews.Clear();
             BossViewFailures.Clear();
             _bossOrderCount = 0;
+            _bossOrderFailed = false;
             _bossNameCount = 0;
+            _bossNameFailed = false;
             _bossNameWaitLogged = false;
             _bossCodexViewFailed = false;
             _bossCodexWaitLogged = false;
