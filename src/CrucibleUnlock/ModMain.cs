@@ -102,7 +102,7 @@ namespace CrucibleUnlock
         private bool _runtimeActive;
         private bool _phase2RepairActive;
         private string _versionLabelText;
-        private bool _versionLabelMixed;
+        private bool _versionLabelRed;
 
         public override void OnInitializeMelon()
         {
@@ -110,7 +110,7 @@ namespace CrucibleUnlock
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
             if (category.CreateEntry("show_version_label", true, "显示版本角标", "重启生效").Value)
             {
-                _versionLabelMixed = build.Mixed;
+                _versionLabelRed = build.Mixed;
                 _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, build.Commit, build.Dirty, build.Line, build.Mixed);
                 LoggerInstance.Msg($"[version-label] enabled text={_versionLabelText}");
             }
@@ -237,6 +237,15 @@ namespace CrucibleUnlock
                 LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
                 BrokenVowGroundMark.Install();
                 LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
+            }
+            catch (UnsupportedBuildException error)
+            {
+                LoggerInstance.Error(error.Message);
+                if (_versionLabelText != null)
+                {
+                    _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, null, false, "public", false, unsupportedBuild: true);
+                    _versionLabelRed = true;
+                }
             }
             catch (Exception error)
             {
