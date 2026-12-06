@@ -40,7 +40,7 @@ namespace SandboxToolsTests
 
         private static void TestScenicCatalogAndBounds()
         {
-            Check(SandboxToolsPolicy.Version == "0.1.0-t073.1", "SandboxToolsPolicy.Version == 0.1.0-t073.1");
+            Check(SandboxToolsPolicy.Version == "0.1.0-t073.3", "SandboxToolsPolicy.Version == 0.1.0-t073.3");
             Check(SandboxToolsPolicy.ScenicSpots.Length >= 24, "scenic catalog contains core spots + 5 blockouts + 12 curated trailer spots");
 
             var seenIds = new HashSet<string>(StringComparer.Ordinal);

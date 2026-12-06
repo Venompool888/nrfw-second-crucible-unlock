@@ -32,6 +32,7 @@ namespace TownEconomy
         private static bool _enableUnreleasedRings = true;
         private static bool _stockRingsAtEleanor = true;
         private static bool _enableAlchemyTables = true;
+        private static bool _enableRuneIcons = true;
         private static bool _soloOnlyGuard = true;
         private static MelonPreferences_Entry<bool> _avoidanceEnabledEntry;
         private static AvoidanceSettings _avoidance = new(
@@ -80,6 +81,8 @@ namespace TownEconomy
                 description: "Stock all 8 restored rings in Eleanor's L1-L4 tables and top up her existing solo shelves.").Value;
             _enableAlchemyTables = category.CreateEntry("enable_alchemy_tables", true,
                 description: "Stock the 3 unreferenced Home Alchemy Table blueprints (Apprentice/Adept/Grandmaster) at Markos and top up L1-L6 solo shelves.").Value;
+            _enableRuneIcons = category.CreateEntry("enable_rune_icons", true,
+                description: "Replace shared placeholder icons on restored/unreleased shop runes with custom crisp rune icons.").Value;
             _soloOnlyGuard = category.CreateEntry("solo_only_guard", true,
                 description: "Only run live shelf mutations and experimental avoidance in offline/solo sessions (prevents co-op desync).").Value;
 
@@ -137,6 +140,7 @@ namespace TownEconomy
                     + "; vendor_tier4=" + _enableVendorTier4
                     + "; enchants=" + _enableUnreferencedEnchants + " (x" + _enchantWeightScale.ToString("0.##", CultureInfo.InvariantCulture) + ")"
                     + "; rings=" + _enableUnreleasedRings + " (shop=" + _stockRingsAtEleanor + ")"
+                    + "; rune_icons=" + _enableRuneIcons + " (" + RuneIconCatalog.AllSpecs.Length + ")"
                     + "; avoidance=" + _avoidance.Enabled + " (agents=" + _avoidance.MaxAgents + ", horizon=" + _avoidance.TimeHorizon.ToString("0.##", CultureInfo.InvariantCulture) + ")"
                     + "; solo_only=" + _soloOnlyGuard);
             }
@@ -149,9 +153,17 @@ namespace TownEconomy
             Flush();
         }
 
-        public override void OnUpdate() => Flush();
+        public override void OnUpdate()
+        {
+            EnsureRuneIconOverrides();
+            Flush();
+        }
 
-        public override void OnDeinitializeMelon() => Flush();
+        public override void OnDeinitializeMelon()
+        {
+            ResetRuneIconOverrides();
+            Flush();
+        }
 
         private static void Patch(
             HarmonyLib.Harmony harmony,
@@ -399,6 +411,8 @@ namespace TownEconomy
         internal static int EnchantsAppliedCount => _enchantsAppliedCount;
         internal static int RingsAppliedCount => _ringsAppliedCount;
         internal static int AlchemyBlueprintsAppliedCount => _alchemyBlueprintsAppliedCount;
+        internal static int RuneIconsAppliedCount => _runeIconsAppliedCount;
+        internal static int RuneActionIconsAppliedCount => _runeActionIconsAppliedCount;
         internal static bool AvoidancePrefEnabled => _avoidanceEnabledEntry?.Value ?? _avoidance.Enabled;
         internal static bool AvoidanceActiveThisSession => _avoidance.Enabled;
         internal static int SessionSoloState => _sessionSoloState;
