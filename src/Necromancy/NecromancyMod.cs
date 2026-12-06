@@ -1128,7 +1128,7 @@ namespace Necromancy
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
                     long effectiveActionGuid = actionGuid == GestureReactions.ExecutionerShieldDetachAction
-                        ? GestureReactions.ResolveExecutionerShieldAction(actionGuid, HasAliveChildMinion(__0, minion))
+                        ? GestureReactions.ResolveExecutionerShieldAction(actionGuid, IsExecutionerShieldDetached(__0, minion))
                         : actionGuid;
                     if (!resolved.TryGetValue(effectiveActionGuid, out var action)) resolved[effectiveActionGuid] = action = ResolveReactionAction(__0, effectiveActionGuid);
                     if (action == null) { seen.Add(who + "(action " + effectiveActionGuid + " unresolved)"); continue; }
