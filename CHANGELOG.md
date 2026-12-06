@@ -1,5 +1,29 @@
 # Version history
 
+## Crucible Unlock 0.12.2 — 2026-12-06
+
+- **T-143** ([PR #274](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/274)): Skip redundant `EnemyRestoration*` `Ensure` passes via per-context/manager/pool readiness signatures with a 5 s deep-check cadence, reset `_viewFailures` on `BeforeResourceManagerReset`, prune retired resolver contexts (`KeepContext`), and isolate `FireVfx.Reset()` in `try/catch`.
+- **T-144** ([PR #275](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/275)): Route `KeepersBossConfigRepair` `view-hud`/`overhead-health` errors to the shared `Interlocked.Increment`-guarded `ViewError` budget without disabling simulation, add `ObserversExhausted` short-circuiting to bowgun observer hooks, limit `EchoCapRepair` restoration to `Frame.IsVerified`, and install each module in `ModMain.OnLateInitializeMelon` independently.
+- **T-145** ([PR #293](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/293)): Gate 8 logging-only bowgun hooks behind `NRFW_BOWGUN_DIAGNOSTICS`, and add per-`(Frame.Pointer, Frame.Number)` target caches to `BrokenVowBossRepair` and `KeepersBossConfigRepair`.
+
+## NRFW Necromancy 0.27.3 — 2026-12-06
+
+- **T-139** ([PR #258](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/258)): Assign spawned minion entities (Broken Vow shield) to the creator minion's team and copy `UseNavDataComponent` (or `DamageAPI.Kill` if unresolvable) on `OnMinionSpawnedByAction`, add `BeforeExecutionerAttachShield` orphan-shield cleanup, and add `Salute` shield detach/attach toggling with `WithMissingDefaults` in-memory completion.
+- **T-142** ([PR #272](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/272)): Restore active Boss entrance overrides when simulation disables, isolate minion damage hooks to their own 5-strike `DamageError` budget, reset error counters and visual stop latches on world resets with main-thread cleanup (`visual restore source=world-reset/visual-cutoff`), and clear session/entrance state cleanly in `AfterCreateSystems` / `MinionGroundRise`.
+- **T-145** ([PR #293](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/293)): Fast-exit Necromancy frame/damage hooks via `FrameBase.ComponentCount` when zero raised minions exist, gate `ResolveNavDataAttachment` diagnostics behind `minion_nav_diagnostics`, throttle `FindObjectsOfType<EntityView>()` fallback scans (`1500 ms` visual / `1000 ms` rise), relax `MinionLook` polling with `ShaderNameCache` and cached property IDs, and guard `BossRunes`/`BossRuneViews` early exits.
+
+## Bowgun Audio Sync 0.3.6 — 2026-12-06
+
+- **T-145** ([PR #293](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/293)): Replace `FieldInfo.GetValue` boxing in `BlockInputRouting` with compiled field getters and check cheap toggles/hero/online skips before `EquipmentAPI`/`ArmamentAPI` queries.
+
+## NRFW Spectre 0.1.2 — 2026-12-06
+
+- **T-145** ([PR #293](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/293)): Compare native `Il2CppClass` pointers before managed `TryCast` in `SpectreInvisibility`, batch log writes (`500 ms` / `64` lines), and gate verbose runtime logging behind `diagnostics_enabled` (default `false`).
+
+## NRFW Echo Combo 0.1.1 — 2026-12-06
+
+- **T-146** ([PR #273](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/273)): Use `EntityViewTracker` + 30-frame throttled rescan in `SyncHiddenViews`, key `Restores` by native `IntPtr` with world-reset cleanup and `RestoreOwned` ownership checks, harden `positionMode` parsing and `ActionLayer` bounds checks, reset `Exhausted` VFX retries per world (cap 3), rotate `NRFWEchoCombo.log` at `2 MiB`, and default `log_all_echo_actions` to `false`.
+
 ## NRFW Echo Combo 0.1.0 — 2026-12-05
 
 - **T-026** ([PR #214](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/214)): Initial public release of standalone offline plugin `NRFWEchoCombo.dll` adding studio-exported (`schemaVersion: 1`) custom AI blink combos for hostile Echo Knight encounters (`npcEchoKnightBoss` / `npcEchoKnightBossPlagueSystem`), with strict `Frame.Game.IsOffline == true` / `MinionExclusion` / per-entity error isolation / queued field-restoration guards and `teleportSourceView` / `teleportTargetView` Addressables blink VFX.
