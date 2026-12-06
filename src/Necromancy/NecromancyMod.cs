@@ -1165,7 +1165,7 @@ namespace Necromancy
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
                     long effectiveActionGuid = actionGuid == GestureReactions.ExecutionerShieldDetachAction
-                        ? GestureReactions.ResolveExecutionerShieldAction(actionGuid, HasAliveChildMinion(__0, minion))
+                        ? GestureReactions.ResolveExecutionerShieldAction(actionGuid, IsExecutionerShieldDetached(__0, minion))
                         : actionGuid;
                     if (!resolved.TryGetValue(effectiveActionGuid, out var action)) resolved[effectiveActionGuid] = action = ResolveReactionAction(__0, effectiveActionGuid);
                     if (action == null) { seen.Add(who + "(action " + effectiveActionGuid + " unresolved)"); continue; }
@@ -2137,22 +2137,28 @@ namespace Necromancy
 
         // Register only; the profile is applied by RetryMinionProfiles in the next RaisedMinionSystem.Update, which has
         // the frame (no __instance: binding the FrameEvents interop struct instance in a Harmony patch is not proven).
+        private static void RegisterRaisedMinionTracking(EntityRef entity, AssetGuid raiseAction)
+        {
+            if (!_enabled || !entity.IsValid) return;
+            Minions[entity.Raw] = Environment.TickCount64;
+            if (_spacingEnabled || _assistEnabled ||
+                (!_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange)) ||
+                (_minionNavDynamic && !_bossNavFailed) ||
+                ((_bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed || _bossNavDynamic && !_bossNavFailed ||
+                  _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
+                 IsPrivateBossAction(raiseAction.Value)))
+                TeleportMinions.Add(entity.Raw);
+            if (!CoopSafeNow && !MinionProfiles.ContainsKey(entity.Raw))
+                PendingMinionProfiles.TryAdd(entity.Raw, _profileRetryTick + ProfileRetryFrames);
+        }
+
         private static void AfterMinionSpawned(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1, AssetGuid __2)
         {
             try
             {
                 FirstHit(ref _minionSpawnedHit, nameof(AfterMinionSpawned));
                 if (!_enabled || !__0.IsValid) return;
-                Minions[__0.Raw] = Environment.TickCount64;
-                if (_spacingEnabled || _assistEnabled ||
-                    (!_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange)) ||
-                    (_minionNavDynamic && !_bossNavFailed) ||
-                    ((_bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed || _bossNavDynamic && !_bossNavFailed ||
-                      _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
-                     IsPrivateBossAction(__2.Value)))
-                    TeleportMinions.Add(__0.Raw);
-                if (!CoopSafeNow && !MinionProfiles.ContainsKey(__0.Raw))
-                    PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
+                RegisterRaisedMinionTracking(__0, __2);
                 TrackBossSpawn(__0, __2);
                 TrackMinionGroundRiseSpawn(__0, __1, __2);
             }
