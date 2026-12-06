@@ -521,9 +521,10 @@ namespace CrucibleUnlock
 
         private static void ViewError(string stage, Exception error)
         {
-            if (++_viewErrors <= 3)
+            int count = Interlocked.Increment(ref _viewErrors);
+            if (count <= 3)
                 TrialRepairLog.Write("[keepers-boss] ERROR " + stage + ": " + error.GetType().Name + ": " + error.Message);
-            if (_viewErrors == 3)
+            if (count == 3)
             {
                 _viewHooksEnabled = false;
                 TrialRepairLog.Write("[keepers-boss] disabled standby pose, HUD bar and overhead bar view repairs after repeated view errors; simulation repair unaffected");
