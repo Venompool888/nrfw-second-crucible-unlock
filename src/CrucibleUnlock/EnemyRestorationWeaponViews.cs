@@ -39,13 +39,29 @@ namespace CrucibleUnlock
         }
         private static readonly Dictionary<IntPtr, Owner> Owners = new Dictionary<IntPtr, Owner>();
         // Independent Addressables references survive pool pruning. At most three
-        // distinct weapon roots per context/pool are retained until process exit.
+        // distinct weapon roots per context/pool are retained until the resolver is
+        // retired by a resource manager reset (KeepContext).
         private static readonly Dictionary<(IntPtr Context, IntPtr Pool, int Index), Load> Loads = new();
 
         private sealed record Validated(IntPtr Context, EnemyRestorationCatalog Catalog, EnemyRestorationProfile[] Profiles, EnemyWeaponData[] Weapons);
         private static volatile Validated _validated;
 
         public static void StopWithoutUnityReads() => _validated = default;
+
+        // T-143: called by the root module after a resource manager reset, like
+        // EnemyRestorationViews.KeepContext. Retired resolvers' ownership records and
+        // root loads are dropped (managed references only; no Unity read or destroy).
+        internal static void KeepContext(IntPtr context)
+        {
+            _validated = default;
+            Owners.TryGetValue(context, out var current);
+            Owners.Clear();
+            if (current != null) Owners.Add(context, current);
+            var retired = new List<(IntPtr Context, IntPtr Pool, int Index)>();
+            foreach (var key in Loads.Keys)
+                if (key.Context != context) retired.Add(key);
+            foreach (var key in retired) Loads.Remove(key);
+        }
 
         public static bool Ensure(RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] canonicalWeapons,
             bool publishedSnapshot = false)
