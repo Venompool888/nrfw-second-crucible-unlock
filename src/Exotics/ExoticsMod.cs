@@ -300,8 +300,12 @@ namespace NRFWExotics
 
         private static AssetGuid MakeGuid(long value) => new AssetGuid { Value = value };
         private static AssetRefHeroItemData ItemRef(long value) => new AssetRefHeroItemData { Id = MakeGuid(value) };
-        private static T Asset<T>(Frame f, long guid) where T : AssetObject =>
-            f.Context.ResourceManager.GetAsset(MakeGuid(guid))?.TryCast<T>();
+        private static T Asset<T>(Frame f, long guid) where T : AssetObject
+        {
+            var id = MakeGuid(guid);
+            return f.Context.ResourceManager.GetAsset(id)?.TryCast<T>()
+                ?? f.DynamicAssetDB?.FindAsset(id)?.TryCast<T>();
+        }
 
         private static string HexId(long value) => "0x" + unchecked((ulong)value).ToString("X16");
 

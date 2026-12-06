@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWExotics</AssemblyName>
     <RootNamespace>NRFWExotics</RootNamespace>
-    <Version>0.1.1-t153.2</Version>
-    <InformationalVersion>0.1.1-t153.2</InformationalVersion>
+    <Version>0.1.1-t153.3</Version>
+    <InformationalVersion>0.1.1-t153.3</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
