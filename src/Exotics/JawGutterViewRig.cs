@@ -18,6 +18,7 @@ namespace NRFWExotics
         private const int JawGutterRopePointCount = JawGutterRopeSegments + 1;
 
         private static readonly Dictionary<IntPtr, JawGutterRigState> JawGutterRigs = new();
+        private static readonly HashSet<IntPtr> NonJawGutterWhipViews = new();
         private static readonly Dictionary<long, ClipAnimation> JawGutterClipCache = new();
         private static IntPtr _jgClipResolverPtr;
         private static bool _jawGutterViewDisabled;
@@ -46,6 +47,7 @@ namespace NRFWExotics
             public Color DefaultStartColor;
             public Color DefaultEndColor;
 
+            public bool IsDrivingRig;
             public long ActiveActionGuid;
             public int ActiveRequestId;
             public long PlayingAnimGuid;
@@ -77,6 +79,7 @@ namespace NRFWExotics
         {
             if (view == null) return false;
             if (JawGutterRigs.ContainsKey(view.Pointer)) return true;
+            if (NonJawGutterWhipViews.Contains(view.Pointer)) return false;
             if (view.name != null && view.name.IndexOf("jawGutter", StringComparison.OrdinalIgnoreCase) >= 0)
                 return true;
             return FindChildRecursive(view.transform, "hookWeaponRig") != null;
@@ -84,12 +87,17 @@ namespace NRFWExotics
 
         private static void AfterHeroPlagueWhipViewEquip(HeroPlagueWhipView __instance)
         {
-            if (_jawGutterViewDisabled || __instance == null) return;
+            if (!_enabled || _jawGutterViewDisabled || __instance == null) return;
             try
             {
-                if (!IsJawGutterWhipView(__instance)) return;
-
                 var ptr = __instance.Pointer;
+                if (NonJawGutterWhipViews.Contains(ptr)) return;
+                if (!IsJawGutterWhipView(__instance))
+                {
+                    NonJawGutterWhipViews.Add(ptr);
+                    return;
+                }
+
                 var rig = new JawGutterRigState
                 {
                     ViewPtr = ptr,
@@ -146,10 +154,12 @@ namespace NRFWExotics
             if (__instance == null) return;
             try
             {
-                if (JawGutterRigs.TryGetValue(__instance.Pointer, out var rig))
+                var ptr = __instance.Pointer;
+                NonJawGutterWhipViews.Remove(ptr);
+                if (JawGutterRigs.TryGetValue(ptr, out var rig))
                 {
                     RestoreRigToRest(rig);
-                    JawGutterRigs.Remove(__instance.Pointer);
+                    JawGutterRigs.Remove(ptr);
                 }
             }
             catch (Exception ex)
@@ -160,22 +170,23 @@ namespace NRFWExotics
 
         private static void AfterHeroPlagueWhipViewUpdate(HeroPlagueWhipView __instance)
         {
-            if (_jawGutterViewDisabled || __instance == null || !_config.EnableJawGutterRestoration)
+            if (!_enabled || _jawGutterViewDisabled || __instance == null || !_config.EnableJawGutterRestoration)
                 return;
 
             try
             {
-                if (!JawGutterRigs.TryGetValue(__instance.Pointer, out var rig))
+                var ptr = __instance.Pointer;
+                if (!JawGutterRigs.TryGetValue(ptr, out var rig))
                 {
-                    if (!IsJawGutterWhipView(__instance)) return;
+                    if (NonJawGutterWhipViews.Contains(ptr)) return;
                     AfterHeroPlagueWhipViewEquip(__instance);
-                    if (!JawGutterRigs.TryGetValue(__instance.Pointer, out rig)) return;
+                    if (!JawGutterRigs.TryGetValue(ptr, out rig)) return;
                 }
 
                 var heroView = __instance.HeroView;
                 if (heroView == null || !heroView.IsBoundToEntity)
                 {
-                    RestoreRigToRest(rig);
+                    if (rig.IsDrivingRig) RestoreRigToRest(rig);
                     return;
                 }
 
@@ -183,16 +194,18 @@ namespace NRFWExotics
                 if (heroRaw == 0UL || !TryGetJawGutterVisualSnapshot(heroRaw, out JawGutterVisualSnapshot snap) ||
                     snap.Phase == HookshotPhase.Idle)
                 {
-                    RestoreRigToRest(rig);
+                    if (rig.IsDrivingRig) RestoreRigToRest(rig);
                     return;
                 }
 
                 if (snap.ActionGuid != JawGutterPolicy.HookshotActionGuid &&
                     snap.ActionGuid != JawGutterPolicy.ReflectActionGuid)
                 {
-                    RestoreRigToRest(rig);
+                    if (rig.IsDrivingRig) RestoreRigToRest(rig);
                     return;
                 }
+
+                rig.IsDrivingRig = true;
 
                 // 1. Play corresponding hook/spin animation clip on HeroView.Animator if not already active.
                 long desiredClipGuid = snap.ActionGuid == JawGutterPolicy.ReflectActionGuid
@@ -330,6 +343,7 @@ namespace NRFWExotics
         {
             if (rig == null) return;
 
+            rig.IsDrivingRig = false;
             var pb = rig.ActivePlayback;
             rig.ActivePlayback = null;
             rig.ActiveActionGuid = 0;
@@ -366,17 +380,21 @@ namespace NRFWExotics
             }
         }
 
-        internal static void DisposeAllJawGutterRigs()
+        internal static void DisposeAllJawGutterRigs(bool resetBreaker = true)
         {
             foreach (var rig in JawGutterRigs.Values)
             {
                 try { RestoreRigToRest(rig); } catch { }
             }
             JawGutterRigs.Clear();
+            NonJawGutterWhipViews.Clear();
             JawGutterClipCache.Clear();
             _jgClipResolverPtr = IntPtr.Zero;
-            _jawGutterViewDisabled = false;
-            _jawGutterViewErrors = 0;
+            if (resetBreaker)
+            {
+                _jawGutterViewDisabled = false;
+                _jawGutterViewErrors = 0;
+            }
         }
 
         private static void RecordJawGutterViewError(string stage, Exception ex)
@@ -384,7 +402,7 @@ namespace NRFWExotics
             if (++_jawGutterViewErrors >= 3)
             {
                 _jawGutterViewDisabled = true;
-                DisposeAllJawGutterRigs();
+                DisposeAllJawGutterRigs(resetBreaker: false);
                 Write("ERROR jawGutter view disabled at " + stage + " after 3 errors: " + ex.Message);
             }
             else

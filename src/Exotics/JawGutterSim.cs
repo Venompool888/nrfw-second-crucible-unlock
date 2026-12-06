@@ -124,6 +124,7 @@ namespace NRFWExotics
         {
             if (!_config.EnableJawGutterRestoration)
             {
+                SelectionBlockedItems.Add(ExoticsPolicy.JawGutterItemGuid);
                 Write("module-A jawGutter SKIPPED: disabled by config");
                 return;
             }
@@ -777,7 +778,7 @@ namespace NRFWExotics
                             (int)proj->State == JawGutterPolicy.ProjectileStateReleased)
                         {
                             var inst = proj->InstigatorRef;
-                            bool isHostile = !inst.IsValid || (inst.Raw != hero.Raw && AiUtils.AreEnemies(f, hero, inst));
+                            bool isHostile = !inst.IsValid || (inst.Raw != hero.Raw && (!f.Exists(inst) || AiUtils.AreEnemies(f, hero, inst)));
                             if (isHostile)
                             {
                                 double px = FromFP(pTf->RawPosition.X);

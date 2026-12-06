@@ -33,6 +33,8 @@ namespace NRFWExotics
         private static bool _jawGutterViewsPatched;
         private static ViewOwnership _jawGutterActionRows;
         private static readonly List<UnityObject> JawGutterOwnedViewObjects = new();
+        private static IntPtr _jawGutterTentacleTitleCtxPtr;
+        private static LocalizedMessage _jawGutterTentacleTitleMsg;
 
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
@@ -141,6 +143,8 @@ namespace NRFWExotics
                                 "plagueWhip(fallback)", session.WhipViewRows, () => session.PlagueWhipArmamentViewMapped = true);
                         }
                     }
+
+                    EnsureJawGutterActionViews(ctx);
                 }
                 else if (session != null && session.Pipes.Count > 0 && !session.ViewContextWaitLogged)
                 {
@@ -149,7 +153,6 @@ namespace NRFWExotics
                 }
 
                 EnsurePlagueWhipView(ctx);
-                EnsureJawGutterActionViews(ctx);
                 EnsureShippedNameMessages(ctx);
                 EnsureItemSortOrder();
             }
@@ -284,7 +287,7 @@ namespace NRFWExotics
 
         private static void EnsureJawGutterActionViews(RuntimeAssetResolutionContext ctx)
         {
-            if (ctx == null || !_config.EnableJawGutterRestoration) return;
+            if (ctx == null || ctx.m_assetByGuid == null || ctx.m_loadedWrappers == null || !_config.EnableJawGutterRestoration) return;
             if (_jawGutterActionViewsCtxPtr != ctx.Pointer)
             {
                 _jawGutterActionViewsCtxPtr = ctx.Pointer;
@@ -325,19 +328,24 @@ namespace NRFWExotics
                         JawGutterPolicy.SpinIconResourceName, "reflect", "链钩回旋", "Lasso Spin"))
                     ++inserted;
 
-                // Keep native uiIconSkillHookTentackle on JawGutterSkill2Guid; localize its display title cleanly.
+                // Keep native uiIconSkillHookTentackle on JawGutterSkill2Guid; localize its display title cleanly
+                // and keep the DontSave LocalizedMessage alive across retirements like ShippedPatchedNameMsgs.
+                bool patchedTentacleTitle = false;
+                if (_jawGutterTentacleTitleCtxPtr != ctx.Pointer || _jawGutterTentacleTitleMsg == null)
                 {
                     var title = _config.UseEnglishText ? "Tentacle Slam" : "触手重砸";
                     var msg = CloneLocalizedMessage(msgTpl, "nrfw.exotics.jawGutter.skill.tentacle", "触手重砸", "Tentacle Slam");
-                    JawGutterOwnedViewObjects.Add(msg);
+                    _jawGutterTentacleTitleMsg = msg;
+                    _jawGutterTentacleTitleCtxPtr = ctx.Pointer;
                     var info = actionWrapperTpl.Info;
                     info.LocalizedLegacyName = msg;
                     info.NameString = title;
                     actionWrapperTpl.Info = info;
+                    patchedTentacleTitle = true;
                 }
 
                 _jawGutterViewsPatched = true;
-                Write("module-A jawGutter VIEW actionWrappers=" + inserted + " tentacleTitle=True");
+                Write("module-A jawGutter VIEW actionWrappers=" + inserted + " tentacleTitle=" + patchedTentacleTitle);
             }
             catch (Exception e)
             {

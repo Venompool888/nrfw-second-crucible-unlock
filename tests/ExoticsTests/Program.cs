@@ -58,7 +58,7 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.1-t153.5", "version == 0.1.1-t153.5");
+        Check(ExoticsPolicy.Version == "0.1.1-t153.6", "version == 0.1.1-t153.6");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
@@ -737,5 +737,19 @@ internal static class Program
               JawGutterPolicy.FocusCostTentacle == 35 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostTentacle) == 35L * 65536L &&
               JawGutterPolicy.FocusCostReflect == 25 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostReflect) == 25L * 65536L,
             "all 3 JawGutter skills declare positive Focus costs (20/35/25)");
+
+        // Disabling EnableJawGutterRestoration while keeping EnableExoticWeapons excludes jawGutter from Fillmore vendor items.
+        var noJgCfg = new ExoticsConfig { EnableExoticWeapons = true, EnableJawGutterRestoration = false };
+        var fillmoreItems = ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Fillmore, noJgCfg, isOffline: true);
+        bool hasJg = false, hasSkull = false, hasWhip = false;
+        for (int i = 0; i < fillmoreItems.Count; ++i)
+        {
+            long guid = fillmoreItems[i].ItemGuid;
+            if (guid == ExoticsPolicy.JawGutterItemGuid) hasJg = true;
+            else if (guid == ExoticsPolicy.FrigidSkullItemGuid) hasSkull = true;
+            else if (guid == ExoticsPolicy.PlagueWhipItemGuid) hasWhip = true;
+        }
+        Check(!hasJg && hasSkull && hasWhip,
+            "EnableJawGutterRestoration=false excludes jawGutter from Fillmore vendor items while keeping other exotics");
     }
 }
