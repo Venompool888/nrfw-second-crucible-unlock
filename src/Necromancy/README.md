@@ -86,6 +86,6 @@
 
 ## 进阶文件
 
-- `UserData/NRFWNecromancyBossRunes.json` 是完整的 Boss 符文表，首次运行会生成。未改过的表含 21 枚；每种默认最多一只，可配置 `max_active`（`1`–`5`）。改完重启。**不要更改或复用已经进入存档的符文 `slot`**。可选图标包解压到 `UserData`，图片应位于 `UserData/NRFWNecromancyBossRunes/`；缺图时用原版图标。
+- `UserData/NRFWNecromancyBossRunes.json` 是完整的 Boss 符文表，首次运行会生成。未改过的表含 21 枚；每种默认最多一只，可配置 `max_active`（`1`–`5`）。改完重启。**不要更改或复用已经进入存档的符文 `slot`**。全套 21 枚 Boss 符文与死灵法典的 `512×512` 图标已内嵌在 `NRFWNecromancy.dll` 中，无需再解压图标包；如在 `UserData/NRFWNecromancyBossRunes/` 放入同名 PNG，会优先加载磁盘文件以供自定义替换。
 - `UserData/NRFWNecromancyReactions.json` 是表情反应表。已有文件时 `roar_gesture` 和 `roar_action` 不会覆盖它；先备份再移开文件，可按当前设置重新生成。非空的已有配置会在内存中自动补齐缺失的内置默认规则（例如背誓人「敬礼」放盾/装盾），除非写成 `"rules": []` 或手动覆盖同 NPC 与表情。
 - `UserData/NRFWNecromancyLook.cfg` 调整随从外观：`look = ghost`（默认）或 `stock`，`blood = off`（默认）或 `on`，`vfx = on`（默认）或 `off`，`refresh_seconds = 5`（默认，`0` 关闭定时重写）。
