@@ -80,6 +80,7 @@ namespace Survival
 
         public static readonly SurvivalHookSpec[] Hooks =
         {
+            new SurvivalHookSpec(ForsakenAssembly, "Il2Cppframeworks.session.Session", "DestroyAsync", "Void", new[] { "System.Boolean" }, false, null, "AfterSessionDestroy"),
             new SurvivalHookSpec(
                 ForsakenAssembly,
                 "Il2Cppframeworks.session.Session",
@@ -116,6 +117,8 @@ namespace Survival
                 isStatic: true,
                 prefix: null,
                 postfix: "AfterIsSurvivalModeActiveFrame"),
+            new SurvivalHookSpec(ForsakenAssembly, "Il2CppMoon.Forsaken.Survival.SurvivalModeConfig", "get_Instance",
+                "Il2CppMoon.Forsaken.Survival.SurvivalModeConfig", System.Array.Empty<string>(), true, null, "AfterGetSurvivalConfig"),
             new SurvivalHookSpec(
                 QuantumAssembly,
                 "Il2CppQuantum.EndOfFrameSystem",
@@ -157,6 +160,9 @@ namespace Survival
 
         public static readonly SurvivalApiMethodSpec[] RequiredApiMethods =
         {
+            new SurvivalApiMethodSpec(ForsakenAssembly, "Il2Cppframeworks.session.Session", "get_Game", "Il2CppQuantum.MoonQuantumGame", System.Array.Empty<string>(), false),
+            new SurvivalApiMethodSpec(ForsakenAssembly, "Il2CppMoon.TheLoop.ViewFrame", "GetQtn", "Il2CppQuantum.Frame", System.Array.Empty<string>(), false),
+            new SurvivalApiMethodSpec("UnityEngine.CoreModule", "UnityEngine.Object", "Instantiate", "UnityEngine.Object", new[]{"UnityEngine.Object"}, true),
             new SurvivalApiMethodSpec(
                 ForsakenAssembly,
                 "Il2CppMoon.Forsaken.Survival.SurvivalModeAPI",
