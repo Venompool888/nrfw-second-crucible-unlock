@@ -96,7 +96,7 @@ namespace BountiesWillem
     // unit tests and the offline PE metadata hook audit can compile this file standalone.
     internal static class BountiesWillemPolicy
     {
-        internal const string Version = "0.1.0-t061.1";
+        internal const string Version = "0.1.0-t073.4";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedGlobalMetadataBytes = 31206504L;
@@ -152,6 +152,8 @@ namespace BountiesWillem
         internal const long NpcRivenTwinsBountyGuid = 2590673275163081814L;
         internal const long NpcDuoBossBruiserGreatAxeGuid = 1413020988300688551L;
         internal const long NpcDuoBossBruiserGreatHammerGuid = 736523815811086453L;
+        internal const long NpcBruteFemaleLegacyGuid = 3849849111957931604L;
+        internal const long NpcTempEnemyCavesGuid = 2560689218566558532L;
 
         internal static readonly FirebombWeaponSpec[] UnusedFirebombWeapons =
         {
@@ -245,6 +247,42 @@ namespace BountiesWillem
                         EnemyTypeCode: 1,
                         HasNativeOffHand: false,
                         FirebombOffHandWeaponGuid: 2994312403203459819L)
+                }),
+            new BountyHuntSpec(
+                Key: "brute_female_legacy",
+                DisplayName: "沼泽巨妇原型（Brute Female）",
+                Subtitle: "早期保留的沼泽巨人 Boss 原型（俯冲猛砸 + 踢打横扫 + 疫毒飞溅）",
+                TierLabel: "遗留 Boss 原型",
+                BaseRewardCopper: 2500,
+                FirebombBonusCopper: 0,
+                Targets: new[]
+                {
+                    new BountyTargetSpec(
+                        AssetName: "DONT_USE_npcBruteFemale",
+                        NpcGuid: NpcBruteFemaleLegacyGuid,
+                        AiControllerGuid: 2406765753239997552L,
+                        ViewDataGuid: 0L,
+                        EnemyTypeCode: 1,
+                        HasNativeOffHand: false, // GenericBossAiControllerDataAsset (non-humanoid)
+                        FirebombOffHandWeaponGuid: 0L)
+                }),
+            new BountyHuntSpec(
+                Key: "cave_temp_hammer",
+                DisplayName: "洞穴战锤试作兵（Temp Cave Hammer）",
+                Subtitle: "无害未引用洞穴重锤人形敌人（可选装配巨汉火焰弹副手）",
+                TierLabel: "遗留人形原案",
+                BaseRewardCopper: 1200,
+                FirebombBonusCopper: 400,
+                Targets: new[]
+                {
+                    new BountyTargetSpec(
+                        AssetName: "npcTempEnemyCaves",
+                        NpcGuid: NpcTempEnemyCavesGuid,
+                        AiControllerGuid: 2196048538720297594L,
+                        ViewDataGuid: 2052555454811022408L,
+                        EnemyTypeCode: 0,
+                        HasNativeOffHand: false,
+                        FirebombOffHandWeaponGuid: 3406811614490465422L) // bruiserFirebombGreatHammerData
                 }),
         };
 

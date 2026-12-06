@@ -119,7 +119,7 @@ namespace NRFWExotics
                   " protoSpells=" + _config.EnablePrototypeSpells +
                   " shop=" + _config.EnableVendorStocking +
                   " lang=" + (useEnglish ? "en" : "zh"));
-            Write("UNINSTALL NOTICE: Module A (Jaw Gutter/Frigid Skull/Plague Whip) & Module C (Snap Trap/3 Prototype Spells) use shipped QDB GUIDs (safe to uninstall). Module B (4 Offhand Pipes) uses custom DynamicExplicit GUIDs (0xC00054303539xxxx): unequip & discard custom pipes or back up your save before uninstalling NRFWExotics or disabling enable_offhand_pipes.");
+            Write("UNINSTALL NOTICE: Module A (Jaw Gutter/Frigid Skull/Plague Whip) & Module C (Snap Trap/3 Prototype Spells) use shipped QDB GUIDs (safe to uninstall). Module B (8 Offhand Pipes) uses custom DynamicExplicit GUIDs (0xC00054303539xxxx): unequip & discard custom pipes or back up your save before uninstalling NRFWExotics or disabling enable_offhand_pipes.");
 
             try
             {

@@ -109,7 +109,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.2";
+        internal const string Version = "0.1.2-t073.4";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -287,7 +287,7 @@ namespace NRFWExotics
             new("stolenWisdom", "stolenWisdomView.prefab", "fbf6f78bafaccb741bda7493a592f8d5", 0xCB74AFACFBF6F78BUL, 0xD5F892A59374DA1BUL),
         };
 
-        // 4 practical offhand Pipes built via dynamic WeaponStaticData cloning (uninstall note required!)
+        // All 8 offhand Pipes built via dynamic WeaponStaticData cloning (uninstall note required!)
         internal static readonly CustomPipeSpec[] CustomPipes =
         {
             new CustomPipeSpec(
@@ -357,6 +357,74 @@ namespace NRFWExotics
                 NameEn: "Ranger's Gale Pipe",
                 DescZh: "轻巧便携的荒野斥候副手烟斗，内置闪现突进与伤害激涌，兼具高机动与爆发。",
                 DescEn: "A nimble scout's offhand pipe infused with Blink phase-step, Damage Surge, and Smoke Smash."),
+
+            new CustomPipeSpec(
+                Key: "pipe_churchwarden",
+                Slot: 4,
+                BaseAttributes: AttrIntelligence,
+                DropLevel: 21,
+                BaseItemValue: 185,
+                SpecialActionGuids: new[] { ChannelActionGuid, FocusHaloActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "churchwardenPipe",
+                PrefabGuidHex: "a569b502ea79b484caae21f4ec0d9ad0",
+                PrefabGuidData1: 0xB484EA79A569B502UL,
+                PrefabGuidData2: 0xD09A0DECF421AECAUL,
+                NameZh: "长柄教堂烟斗",
+                NameEn: "Churchwarden Pipe",
+                DescZh: "圣城修院款式的细长曲柄副手烟斗，适合深渊与高等级秘术循环，附带专注引导与光环。",
+                DescEn: "An elongated cloister offhand pipe channeling Focus recovery and Smoke Smash for high-tier casters."),
+
+            new CustomPipeSpec(
+                Key: "pipe_galewort",
+                Slot: 5,
+                BaseAttributes: AttrDexterity,
+                DropLevel: 21,
+                BaseItemValue: 190,
+                SpecialActionGuids: new[] { BlinkActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "galewortPipe",
+                PrefabGuidHex: "df78e175f6ed7574899b5194552c411a",
+                PrefabGuidData1: 0x7574F6EDDF78E175UL,
+                PrefabGuidData2: 0x1A412C5594519B89UL,
+                NameZh: "风草长烟斗",
+                NameEn: "Galewort Pipe",
+                DescZh: "填入风草香叶的高阶游侠副手烟斗，以闪现身法配合烟雾近身招架。",
+                DescEn: "An aromatic galewort offhand pipe pairing nimble Blink repositioning with Smoke Smash parries."),
+
+            new CustomPipeSpec(
+                Key: "pipe_haneen_rone",
+                Slot: 6,
+                BaseAttributes: AttrFaith,
+                DropLevel: 31,
+                BaseItemValue: 215,
+                SpecialActionGuids: new[] { HealAuraActionGuid, FocusHaloActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "haneenRone",
+                PrefabGuidHex: "fe1b706fc32f27f458bd7b815ae4a52b",
+                PrefabGuidData1: 0x27F4C32FFE1B706FUL,
+                PrefabGuidData2: 0x2BA5E45A817BBD58UL,
+                NameZh: "哈宁符文烟斗",
+                NameEn: "Haneen Rone Pipe",
+                DescZh: "刻有古礼印记的高阶祈祷烟斗，兼顾团队治疗灵光与专注恢复。",
+                DescEn: "An ancient ritual offhand pipe uniting Healing Aura, Focus Halo, and Smoke Smash."),
+
+            new CustomPipeSpec(
+                Key: "pipe_sloped_virid",
+                Slot: 7,
+                BaseAttributes: AttrStrengthFaith,
+                DropLevel: 31,
+                BaseItemValue: 225,
+                SpecialActionGuids: new[] { HeatEnchantmentActionGuid, DamageSurgeActionGuid, PipeSmokeActionGuid },
+                ParryActionGuid: SmallShieldParryActionGuid,
+                PrefabKey: "slopedViridPipe",
+                PrefabGuidHex: "3c836aadf37766b4daba424c060b0e15",
+                PrefabGuidData1: 0x66B4F3773C836AADUL,
+                PrefabGuidData2: 0x150E0B064C42BADAUL,
+                NameZh: "斜颈翠玉烟斗",
+                NameEn: "Sloped Virid Pipe",
+                DescZh: "翠岩雕琢的斜口高阶战斗烟斗，可催动炽焰附魔、伤害激涌并兼顾贴身招架。",
+                DescEn: "A jade-carved slanted battle pipe igniting Heat Enchantment, Damage Surge, and Smoke Smash."),
         };
 
         // ---- Module C: Snap Trap & 3 Prototype Spells -----------------------------------------

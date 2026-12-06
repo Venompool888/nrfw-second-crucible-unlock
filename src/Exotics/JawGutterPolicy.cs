@@ -31,7 +31,7 @@ namespace NRFWExotics
     internal static class JawGutterPolicy
     {
         // Reserved slots in ExoticsPolicy.GuidSubspaceBase (0x0000543035390000UL),
-        // disjoint from Pipes (slots 0..3) and PlagueWhipRuntimeSlot (10).
+        // disjoint from Pipes (slots 0..7) and PlagueWhipRuntimeSlot (10).
         internal const int HookshotActionSlot = 11;
         internal const int ReflectActionSlot = 12;
 

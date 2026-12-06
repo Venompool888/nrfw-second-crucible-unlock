@@ -11,6 +11,7 @@ namespace SandboxTools
         Unreleased = 1,
         Cutscene = 2,
         Blockout = 3,
+        Trailer = 4,
     }
 
     public enum FootageQualityPresetKind
@@ -208,7 +209,7 @@ namespace SandboxTools
 
     public static class SandboxToolsPolicy
     {
-        public const string Version = "0.1.1";
+        public const string Version = "0.1.1-t073.4";
         public const string CategoryId = "NRFWSandboxTools";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
@@ -425,6 +426,115 @@ namespace SandboxTools
                 hasChunkBounds: true,
                 minX: 1326.7f, minY: 12.2f, minZ: -1282.9f,
                 maxX: 1430.7f, maxY: 44.7f, maxZ: -1186.9f),
+
+            // ---- 12 curated official trailer / launcher / showcase camera viewpoints (QDB WorldSpawnPointDataAsset) ----
+            new ScenicSpotDefinition(
+                id: "trailer_ign_demo",
+                displayName: "官方演示·IGN 实机开场机位",
+                assetName: "ignDemoStart",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 1589395639991175053L,
+                chunkGuid: 0L,
+                x: 67.0f, y: 41.0f, z: 108.0f, rotation: -0.9100f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_outskirts_sacrament",
+                displayName: "预告片·圣礼城外郊引入",
+                assetName: "launcherOutskirtsSacramentIntro",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 4229567424162776867L,
+                chunkGuid: 0L,
+                x: 146.900f, y: 41.770f, z: 102.000f, rotation: -0.4455f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_darak_bridge",
+                displayName: "预告片·奥尔班荒野桥上达拉克",
+                assetName: "launcherOrbanGladesDarakAtTheBridge",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 4467406325998732980L,
+                chunkGuid: 0L,
+                x: 33.0f, y: 21.0f, z: 136.0f, rotation: 0.0f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_coast_sewers",
+                displayName: "预告片·海岸下水道过场机位",
+                assetName: "launcherCoastSewersIntroCinematic",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 3413702403141518873L,
+                chunkGuid: 0L,
+                x: 45.0f, y: 12.0f, z: 66.0f, rotation: 0.0f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_hills_hunting_party",
+                displayName: "预告片·丘陵遇袭狩猎小队",
+                assetName: "launcherHillsDestroyedHuntingPartyVignette",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 2811615022041736266L,
+                chunkGuid: 0L,
+                x: 169.500f, y: 65.680f, z: -91.150f, rotation: 0.0f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_hills_plague_bear",
+                displayName: "预告片·丘陵瘟疫巨熊前瞻",
+                assetName: "launcherHillsPlagueBearTeaser",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 3931710176422559174L,
+                chunkGuid: 0L,
+                x: 218.0f, y: 64.0f, z: -109.0f, rotation: 0.0f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_hills_secret_meeting",
+                displayName: "预告片·丘陵秘密集会点",
+                assetName: "launcherHillsSecretMeeting",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 3774676235089011795L,
+                chunkGuid: 0L,
+                x: 230.0f, y: 24.0f, z: -6.0f, rotation: 2.2060f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_marin_egg",
+                displayName: "预告片·马林林地不灭之卵",
+                assetName: "launcherMarinWoodsTheUnbreakableEgg",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 1525179920614626733L,
+                chunkGuid: 0L,
+                x: 232.0f, y: 85.0f, z: 372.0f, rotation: 0.0f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_sovann_circle",
+                displayName: "预告片·马林村索万石环",
+                assetName: "launcherMarinVillageSovannCircleCinematic",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 3270579968660242689L,
+                chunkGuid: 0L,
+                x: 255.0f, y: 58.0f, z: 541.0f, rotation: 0.0f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_mp_primus_fire",
+                displayName: "预告片·山口普里穆斯篝火坑",
+                assetName: "launcherMountainPassPrimusFirePit",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 2348571840568582533L,
+                chunkGuid: 0L,
+                x: 434.0f, y: 89.0f, z: 294.0f, rotation: 0.0f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_mp_breach",
+                displayName: "预告片·山口突破口过场",
+                assetName: "launcherMountainPassBreachCinematic",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 1602078263715651808L,
+                chunkGuid: 0L,
+                x: 519.0f, y: 117.0f, z: 425.0f, rotation: 0.7000f),
+
+            new ScenicSpotDefinition(
+                id: "trailer_sacrament_ellsworth",
+                displayName: "预告片·圣礼城艾尔斯沃思演讲",
+                assetName: "launcherSacramentEllsworthSpeechCinematic",
+                category: ScenicSpotCategory.Trailer,
+                spawnPointGuid: 4365539105954170327L,
+                chunkGuid: 0L,
+                x: 234.0f, y: 62.0f, z: 215.0f, rotation: 0.0f),
         };
 
         public static readonly SandboxNpcPreset[] NpcPresets =
