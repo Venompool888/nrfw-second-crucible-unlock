@@ -76,9 +76,20 @@ jobs:
           $ErrorActionPreference = 'Stop'
           git config --global user.name 'NRFW CI'
           git config --global user.email 'ci@users.noreply.github.com'
-          ./tests/NrfwInstall.Tests.ps1
-          ./tests/NrfwPlaytestScan.Tests.ps1
-          ./tests/NrfwTree.Tests.ps1
-          ./tests/NrfwTicketSnapshot.Tests.ps1
-          ./tests/TicketStatus.Tests.ps1
-          ./tests/NrfwWorkflowTools.Tests.ps1
+          # Each script throws on a failed assertion ($ErrorActionPreference = 'Stop').
+          # Reset the exit code between scripts so a native probe's leftover exit code
+          # is never reported as a test failure, and name the script that really failed (T-141).
+          $scripts = @(
+            './tests/NrfwInstall.Tests.ps1',
+            './tests/NrfwPlaytestScan.Tests.ps1',
+            './tests/NrfwTree.Tests.ps1',
+            './tests/NrfwTicketSnapshot.Tests.ps1',
+            './tests/TicketStatus.Tests.ps1',
+            './tests/NrfwWorkflowTools.Tests.ps1'
+          )
+          foreach ($script in $scripts) {
+            Write-Host "=== $script ==="
+            $global:LASTEXITCODE = 0
+            try { & $script } catch { throw "Test failed: $script ($($_.Exception.Message))" }
+          }
+          $global:LASTEXITCODE = 0
