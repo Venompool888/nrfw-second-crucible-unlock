@@ -590,6 +590,33 @@ internal static class Program
         Check(riseSkip >= 0 && riseOff > riseSkip && tickRise[riseSkip..riseOff].Contains("RestoreActiveSimRises(f);"),
             "T-142: an unreadable offline flag also ends the rises in progress");
 
+        string presence = MethodSource("MinionPresenceGate.cs", "bool FrameHasNoMinions(IntPtr frame, Frame wrapper)");
+        Check(Before(presence, "if (!_minionPresenceArmed || _minionPresenceFailed", "GetComponentIterator<RaisedMinionComponent>()") &&
+              !presence.Contains("Minions.") && !presence.Contains("RaisedDamageOwners") && presence.Contains("return false;"),
+            "T-145: the no-minion answer is read from the frame itself and any failure falls back to the full check");
+        Check(Before(MethodSource("NecromancyMod.cs", "bool BeforeEnemyRegen("), "FrameHasNoMinions(__0)", "Has<RaisedMinionComponent>(__1, __0)") &&
+              Before(MethodSource("NecromancyMod.cs", "void AfterAreAllies("), "if (FrameHasNoMinions(__0)) return;", "Has<RaisedMinionComponent>(__1, __0)"),
+            "T-145: regen and friendly-fire hooks skip their component checks only on frames without minions");
+        Check(MethodSource("NecromancyMod.cs", "void AfterEndOfFrame(").Contains("InvalidateMinionPresence();") &&
+              MethodSource("NecromancyMod.cs", "void AfterMinionSpawned(").Contains("InvalidateMinionPresence();") &&
+              MethodSource("NecromancyMod.cs", "void AfterCreateSystems(").Contains("InvalidateMinionPresence();") &&
+              MethodSource("NecromancyMod.cs", "void AfterCorpseUpdate(").Contains("InvalidateMinionPresence();") &&
+              MethodSource("NecromancyMod.cs", "void AfterRaisedUpdate(").Contains("InvalidateMinionPresence();"),
+            "T-145: the cached no-minion answer ends with each frame, each spawn and each new world");
+        Check(MethodSource("MinionDamage.cs", "void BeforeResolveRaisedDamage(").Contains("!NoRaisedDamageActors(frame)") &&
+              MethodSource("MinionDamage.cs", "void BeforeRaisedProjectileImpact(").Contains("!NoRaisedDamageActors(frame)"),
+            "T-145: both native damage hooks pass straight through when no raised actor can be involved");
+        string lifecycle = MethodSource("NecromancyMod.cs", "void InstallMinionLifecycle(");
+        Check(lifecycle.Contains("CreateEntry(\"minion_nav_probe_diagnostics\", false,") &&
+              Before(lifecycle, "if (navProbe)", "nameof(BeforeResolveNavData)") &&
+              Before(lifecycle, "nameof(AfterMinionSpawned)", "_minionPresenceArmed = true;"),
+            "T-145: the nav probe is installed only when its diagnostics switch is on; the gate arms in the lifecycle installer");
+        Check(MethodSource("NecromancyMod.cs", "void OnInitializeMelon(").Contains("CreateEntry(\"minion_follow_diagnostics\", false,"),
+            "T-145: follow diagnostics default to off");
+        Check(Before(MethodSource("NecromancyMod.cs", "void EnsureMinionVisuals("), "_missingViewScanGate.TryTake(now, MissingViewScanIntervalMs)", "FindObjectsOfType(") &&
+              Before(MethodSource("MinionGroundRise.cs", "void UpdateMinionGroundRiseVisuals("), "_riseScanGate.TryTake(nowMs, RiseScanIntervalMs)", "FindObjectsOfType("),
+            "T-145: the FindObjectsOfType fallbacks run on wall-clock intervals");
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
     }

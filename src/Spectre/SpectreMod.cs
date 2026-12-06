@@ -87,7 +87,7 @@ namespace Spectre
                 _enabled = false;
                 LoggerInstance.Warning("NRFW Spectre disabled (game build mismatch / 已停用，游戏版本不匹配): " + e.Message);
                 Write("DISABLED build guard failed: " + e.GetType().Name + ": " + e.Message);
-                Flush();
+                Flush(force: true);
                 return;
             }
 
@@ -150,13 +150,13 @@ namespace Spectre
                 LoggerInstance.Warning("NRFW Spectre hook install failed: " + e.GetType().Name + ": " + e.Message);
                 Write("DISABLED hook install failed: " + e.GetType().Name + ": " + e.Message);
             }
-            Flush();
+            Flush(force: true);
         }
 
         public override void OnApplicationQuit()
         {
             _quitting = true;
-            Flush();
+            Flush(force: true);
         }
 
         public override void OnDeinitializeMelon()
@@ -164,7 +164,7 @@ namespace Spectre
             if (_quitting)
             {
                 Write("lifetime=process-exit cleanup=managed-only");
-                Flush();
+                Flush(force: true);
                 return;
             }
             _enabled = false;
@@ -173,14 +173,14 @@ namespace Spectre
             _harmony = null;
             ResetSessionState();
             Write("lifetime=hot-unload cleanup=unpatched");
-            Flush();
+            Flush(force: true);
         }
 
         public override void OnUpdate()
         {
             if (_quitting)
             {
-                Flush();
+                Flush(force: true);
                 return;
             }
             if (_enabled)
@@ -424,9 +424,19 @@ namespace Spectre
                 PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
         }
 
-        private static void Flush()
+        // T-145: OnUpdate used to open and append to the log file on every frame that had a line queued.
+        // It now writes at most every 500 ms (as Necromancy does), or at once when 256 lines are waiting
+        // (below the 512-line queue cap) and on every lifecycle path (force).
+        private const int FileFlushIntervalMs = 500;
+        private const int FileFlushBacklog = 256;
+        private static long _nextFileFlush;
+
+        private static void Flush(bool force = false)
         {
             if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
+            long now = Environment.TickCount64;
+            if (!force && now < _nextFileFlush && PendingLogs.Count < FileFlushBacklog) return;
+            _nextFileFlush = now + FileFlushIntervalMs;
             var batch = new List<string>();
             while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
             if (batch.Count == 0) return;

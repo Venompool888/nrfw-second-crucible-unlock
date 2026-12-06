@@ -51,7 +51,8 @@ Launch once, quit, then edit the existing `[NRFWNecromancy]` section in `UserDat
 | `minion_teleport_distance_multiplier` | `3` | Positive number, capped at 50; ≤0 keeps stock | Multiplies the stock 20 m pull-back distance; the default gives 60 m. | Yes |
 | `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / positive NPC asset GUID | Changes the Raise Minion summon, not Revive or Boss runes. | No (since 0.27.2) |
 | `minion_max_active` | `1` | Integer `0`–`5` | Limits active Raise Minion summons only when the summon is replaced; `0` keeps the stock limit of 5. | No (since 0.27.2) |
-| `minion_follow_diagnostics` | `true` | `true` / `false` | Logs movement and follow state when minions are away from their owner. | Yes, log only |
+| `minion_follow_diagnostics` | `false` | `true` / `false` | Logs movement, follow state and sink samples when minions are away from their owner. An existing config entry keeps its value. | Yes, log only |
+| `minion_nav_probe_diagnostics` | `false` | `true` / `false` | Logs entities that reach the nav-data lookup without a nav component; log only, the path-search guard works either way. | Yes, log only |
 | `minion_sink_correction` | `true` | `true` / `false` | Lifts minions that sank into the floor; 0.27.1 adds deep-drop rescue, below. | No, offline only |
 | `minion_stuck_teleport_in_combat` | `false` | `true` / `false` | `true` uses stock stuck teleports; `false` enables stuck-teleport protection. | Yes, simpler rule |
 | `minion_stuck_hold_max_seconds` | `10` | Integer, ≥0 seconds | Caps the stuck hold outside the near radius; `0` removes the cap while not following but uses 10 seconds while following. | No |
