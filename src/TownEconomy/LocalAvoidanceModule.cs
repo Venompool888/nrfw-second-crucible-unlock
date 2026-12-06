@@ -1,8 +1,6 @@
 using System;
-using System.Globalization;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
-using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using Il2CppQuantum.Avoidance;
 
@@ -10,64 +8,57 @@ namespace TownEconomy
 {
     public sealed partial class TownEconomyMod
     {
-        // Module C: Experimental native ORCA/RVO local avoidance engine (default OFF).
-        // Registers Il2CppQuantum.Avoidance.LocalAvoidanceSystem in SystemSetup.CreateSystems postfix and configures SimulationConfig.Ai.
-        private static void ApplyLocalAvoidanceOnCreateSystems(SimulationConfig config, ref Il2CppReferenceArray<SystemBase> systems)
+        private static bool _nativeAvoidance, _avoidanceFault;
+        private static volatile bool _avoidanceActive;
+        private static LocalAvoidanceSystem _localSystem;
+
+        private static void SnapshotAvoidance(Il2CppReferenceArray<SystemBase> systems)
         {
-            if (!_avoidance.Enabled) return;
-            if (config == null || systems == null) return;
-
-            var ai = config.Ai;
-            if (ai == null)
+            _avoidance = _avoidance with { Enabled = AvoidancePrefEnabled };
+            _nativeAvoidance = false;
+            if (_avoidance.Enabled)
             {
-                Write("avoidance SKIP: SimulationConfig.Ai is null");
-                return;
+                var type = Il2CppType.Of<LocalAvoidanceSystem>();
+                for (int i = 0; i < systems.Length; i++)
+                    if (systems[i]?.GetIl2CppType().Equals(type) == true) { _nativeAvoidance = true; break; }
             }
-
-            ai.AvoidanceEnabled = true;
-            ai.AvoidanceMaxAgents = _avoidance.MaxAgents;
-            ai.AvoidanceMaxObstacles = _avoidance.MaxObstacles;
-            ai.AvoidanceUpdateInterval = _avoidance.UpdateInterval;
-
-            var horizon = ai.AvoidanceTimeHorizon;
-            horizon.RawValue = TownEconomyPolicy.FloatToFpRaw(_avoidance.TimeHorizon);
-            ai.AvoidanceTimeHorizon = horizon;
-
-            var boundScale = ai.AvoidanceBoundRadiusScale;
-            boundScale.RawValue = TownEconomyPolicy.FloatToFpRaw(_avoidance.BoundRadiusScale);
-            ai.AvoidanceBoundRadiusScale = boundScale;
-
-            var targetType = Il2CppType.Of<LocalAvoidanceSystem>();
-            for (int i = 0; i < systems.Length; ++i)
-            {
-                var existing = systems[i];
-                if (existing != null && existing.GetIl2CppType().Equals(targetType))
-                {
-                    Write("avoidance LocalAvoidanceSystem already present at index=" + i + "; AiConfig updated");
-                    return;
-                }
-            }
-
-            var instance = new LocalAvoidanceSystem();
-            var next = new Il2CppReferenceArray<SystemBase>(systems.Length + 1);
-            for (int i = 0; i < systems.Length; ++i) next[i] = systems[i];
-            next[systems.Length] = instance;
-            systems = next;
-
-            Write("avoidance registered LocalAvoidanceSystem at index=" + (systems.Length - 1)
-                + "; AvoidanceEnabled=true MaxAgents=" + _avoidance.MaxAgents
-                + " MaxObstacles=" + _avoidance.MaxObstacles
-                + " UpdateInterval=" + _avoidance.UpdateInterval
-                + " TimeHorizon=" + _avoidance.TimeHorizon.ToString("0.###", CultureInfo.InvariantCulture)
-                + " BoundRadiusScale=" + _avoidance.BoundRadiusScale.ToString("0.###", CultureInfo.InvariantCulture));
+            Write($"ORCA realm pref={_avoidance.Enabled} native={_nativeAvoidance} active=False");
         }
 
-        private static void DisableAvoidanceForOnlineSession(Frame f)
+        // CreateSystems has no Frame and cannot authorize an offline system-array mutation.
+        // Update (05F8E990) takes its inputs from the frame; never run a second copy of a native system.
+        private static void TickAvoidance(Frame f)
         {
-            if (!_avoidance.Enabled || f?.SimulationConfig?.Ai == null) return;
-            if (!f.SimulationConfig.Ai.AvoidanceEnabled) return;
-            f.SimulationConfig.Ai.AvoidanceEnabled = false;
-            Write("avoidance disabled in online session (solo_only_guard)");
+            if (!_avoidance.Enabled || _avoidanceFault || _nativeAvoidance) return;
+            try
+            {
+                if (!Nrfw.FrameWriteGate.Allows(f)) { _avoidanceActive = false; return; }
+                var ai = f.SimulationConfig?.Ai;
+                if (ai == null) return;
+                _localSystem ??= new LocalAvoidanceSystem();
+                var on = ai.AvoidanceEnabled;
+                var agents = ai.AvoidanceMaxAgents; var obstacles = ai.AvoidanceMaxObstacles;
+                var interval = ai.AvoidanceUpdateInterval;
+                var horizon = ai.AvoidanceTimeHorizon; var bound = ai.AvoidanceBoundRadiusScale;
+                try
+                {
+                    ai.AvoidanceMaxAgents = _avoidance.MaxAgents;
+                    ai.AvoidanceMaxObstacles = _avoidance.MaxObstacles;
+                    ai.AvoidanceUpdateInterval = _avoidance.UpdateInterval;
+                    var h = horizon; h.RawValue = TownEconomyPolicy.FloatToFpRaw(_avoidance.TimeHorizon); ai.AvoidanceTimeHorizon = h;
+                    var b = bound; b.RawValue = TownEconomyPolicy.FloatToFpRaw(_avoidance.BoundRadiusScale); ai.AvoidanceBoundRadiusScale = b;
+                    ai.AvoidanceEnabled = true;
+                    _localSystem.Update(f);
+                }
+                finally
+                {
+                    ai.AvoidanceEnabled = on; ai.AvoidanceBoundRadiusScale = bound; ai.AvoidanceTimeHorizon = horizon;
+                    ai.AvoidanceUpdateInterval = interval; ai.AvoidanceMaxObstacles = obstacles; ai.AvoidanceMaxAgents = agents;
+                }
+                if (!_avoidanceActive) Write("ORCA realm active=True frame=" + f.Number);
+                _avoidanceActive = true;
+            }
+            catch (Exception e) { _avoidanceActive = false; _avoidanceFault = true; LogError("ORCA fused", e); }
         }
     }
 }

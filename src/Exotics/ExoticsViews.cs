@@ -24,7 +24,9 @@ namespace NRFWExotics
         private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> EmbeddedIcons = new();
         private static bool _pipeTemplateWaitLogged;
 
-        private static IntPtr _nameMsgCtxPtr;
+        private static IReadOnlyList<TextOverrideSpec> _nameTargets = Array.Empty<TextOverrideSpec>();
+        private static readonly IReadOnlyList<ShopItemSpec> SortTargets = ExoticsPolicy.GetAllShoppableItems();
+        private static readonly List<(ViewOwnership Rows, LocalizedMessage Clone)> NameEdits = new();
         private static readonly Dictionary<long, LocalizedMessage> ShippedPatchedNameMsgs = new();
         private static bool _nameMsgFailed, _nameMsgWaitLogged;
         private static IntPtr _plagueWhipViewCtxPtr;
@@ -62,6 +64,10 @@ namespace NRFWExotics
                 Releases.Retire(_viewSession.WhipViewRows, () => { });
                 _viewSession.PlagueWhipArmamentViewMapped = false;
             }
+            foreach (var edit in NameEdits) Releases.Retire(edit.Rows, () => UnityObject.Destroy(edit.Clone));
+            NameEdits.Clear();
+            ShippedPatchedNameMsgs.Clear();
+            _nameMsgWaitLogged = _nameMsgFailed = _orderFailed = false;
             if (_jawGutterActionRows != null)
             {
                 var owned = JawGutterOwnedViewObjects.ToArray();
@@ -97,6 +103,7 @@ namespace NRFWExotics
             try
             {
                 var session = _session;
+                if (session?.ViewFaults >= 3) return;
                 var live = Releases.LiveStorage();
                 Releases.Drain();
                 if (!live.HasValue) return;
@@ -153,11 +160,15 @@ namespace NRFWExotics
                 }
 
                 EnsurePlagueWhipView(ctx);
-                EnsureShippedNameMessages(ctx);
-                EnsureItemSortOrder();
+                if (session != null && session == _viewSession && _viewContext == ctx)
+                {
+                    EnsureShippedNameMessages(ctx);
+                    EnsureItemSortOrder();
+                }
             }
             catch (Exception e)
             {
+                if (_session is { } faulted) ++faulted.ViewFaults;
                 ReportError("view-pump", e);
             }
         }
@@ -199,7 +210,8 @@ namespace NRFWExotics
                     cloned.PrefabRef = new PooledPrefabRef { Guid = prefabGuid };
                 }
 
-                rec.NameMsg = nameMsg = CloneLocalizedMessage(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name", spec.NameZh, spec.NameEn);
+                nameMsg = OwnedItemName.Clone(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name",
+                    _config.UseEnglishText ? spec.NameEn : spec.NameZh, spec.NameEn, msg => rec.NameMsg = msg);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
 
                 if (_session != session || Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
@@ -224,7 +236,7 @@ namespace NRFWExotics
             catch (Exception e)
             {
                 PipeViewFailures.Add(spec.ItemGuid);
-                Write("pipe " + spec.Key + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
+                Write("pipe " + spec.Key + " VIEW NOT READY nameOwned=" + (rec.NameMsg != null) + ": " + e.GetType().Name + ": " + e.Message);
                 QueueRelease(rec);
             }
         }
@@ -450,17 +462,8 @@ namespace NRFWExotics
 
         private static void EnsureShippedNameMessages(RuntimeAssetResolutionContext ctx)
         {
-            if (_nameMsgFailed || ctx == null || ctx.m_loadedWrappers == null) return;
-            var targets = ExoticsPolicy.GetEnabledNameMsgTargets(_config);
-            if (targets.Count == 0) return;
-
-            if (ctx.Pointer != _nameMsgCtxPtr)
-            {
-                _nameMsgCtxPtr = ctx.Pointer;
-                ShippedPatchedNameMsgs.Clear();
-                _nameMsgWaitLogged = false;
-            }
-            if (ShippedPatchedNameMsgs.Count >= targets.Count) return;
+            var targets = _nameTargets;
+            if (_nameMsgFailed || ShippedPatchedNameMsgs.Count >= targets.Count) return;
 
             try
             {
@@ -492,11 +495,14 @@ namespace NRFWExotics
                         continue;
                     }
 
-                    var msg = CloneLocalizedMessage(template, "nrfw.exotics." + target.Key + ".Name", target.NameZh, target.NameEn);
+                    var rows = new ViewOwnership();
+                    var msg = OwnedItemName.Clone(template, "nrfw.exotics." + target.Key + ".Name",
+                        _config.UseEnglishText ? target.NameEn : target.NameZh, target.NameEn, m => NameEdits.Add((rows, m)));
                     if (msg != null)
                     {
-                        wrapper.ItemNameMsg = msg;
-                        wrapper.name = _config.UseEnglishText ? target.NameEn : target.NameZh;
+                        var original = wrapper.ItemNameMsg;
+                        rows.Insert(() => wrapper.ItemNameMsg = msg, () => wrapper.ItemNameMsg?.Pointer == msg.Pointer,
+                            () => wrapper.ItemNameMsg = original);
                         ShippedPatchedNameMsgs[target.ItemGuid] = msg;
                         ++updated;
                     }
@@ -508,31 +514,8 @@ namespace NRFWExotics
             catch (Exception e)
             {
                 _nameMsgFailed = true;
-                Write("name-msg FAILED: " + e.GetType().Name + ": " + e.Message);
+                Write("name-msg FAILED owned=" + NameEdits.Count + " patched=" + ShippedPatchedNameMsgs.Count + ": " + e.GetType().Name + ": " + e.Message);
             }
-        }
-
-        private static LocalizedMessage CloneLocalizedMessage(LocalizedMessage template, string id, string nameZh, string nameEn)
-        {
-            if (template == null) return null;
-            var msg = UnityObject.Instantiate(template);
-            if (msg == null) throw new InvalidOperationException("LocalizedMessage clone failed");
-            msg.hideFlags = HideFlags.DontSave;
-            string zh = _config.UseEnglishText ? nameEn : nameZh;
-            msg.Id = id;
-            msg.English = nameEn;
-            msg.SimplifiedChinese = zh;
-            msg.TraditionalChinese = zh;
-            msg.French = nameEn;
-            msg.Italian = nameEn;
-            msg.German = nameEn;
-            msg.Spanish = nameEn;
-            msg.BrazilianPortuguese = nameEn;
-            msg.Korean = nameEn;
-            msg.Russian = nameEn;
-            msg.Japanese = nameEn;
-            msg.Polish = nameEn;
-            return msg;
         }
 
         private static void EnsureItemSortOrder()
@@ -541,7 +524,7 @@ namespace NRFWExotics
             try
             {
                 var map = InventoryHelper.s_hierarchicalItemTypeMap;
-                var all = ExoticsPolicy.GetAllShoppableItems();
+                var all = SortTargets;
                 if (map == null || (map.Pointer == _orderMapPtr && _orderRegisteredCount == all.Count)) return;
 
                 int tomeOrder = map.TryGetValue(ItemRef(ExoticsPolicy.TomeOfHealingItemGuid), out int tOrder) ? tOrder : map.Count;

@@ -32,6 +32,7 @@ namespace NRFWWeapons
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
         private static bool _nunchakuViewMatchedLogged;
+        private static int _handPoseFaults;
 
         private sealed class WeaponViewRecord
         {
@@ -60,6 +61,10 @@ namespace NRFWWeapons
             internal float PitchDeg;
             internal float RollDeg;
             internal NunchakuSoftChainRig SoftChain;
+            internal Vector3 OriginalLocalPos;
+            internal Quaternion OriginalLocalRot;
+            internal Vector3 LastAppliedPos;
+            internal Quaternion LastAppliedRot;
         }
 
         private sealed class NunchakuViewWhipState
@@ -71,6 +76,7 @@ namespace NRFWWeapons
 
         private static void RetireWeaponViews()
         {
+            _handPoseFaults = 0;
             foreach (var rec in WeaponViews.Values)
             {
                 rec.Weapon.ViewReady = false;
@@ -92,6 +98,7 @@ namespace NRFWWeapons
             WeaponViewFailures.Clear();
             SupportingWrapperFailures.Clear();
             TemplateWaitLogged.Clear();
+            _orderFailed = false;
             DisposeAllNunchakuSoftChains(clearMeshCache: true);
             _nunchakuViewMatchedLogged = false;
             _orderRegisteredCount = 0;
@@ -110,6 +117,7 @@ namespace NRFWWeapons
             try
             {
                 var session = _session;
+                if (session?.ViewFaults >= 3) return;
                 var live = Releases.LiveStorage();
                 Releases.Drain();
                 if (!live.HasValue) return;
@@ -164,6 +172,7 @@ namespace NRFWWeapons
             }
             catch (Exception e)
             {
+                if (_session is { } faulted) ++faulted.ViewFaults;
                 ReportError("view-pump", e);
             }
         }
@@ -203,7 +212,8 @@ namespace NRFWWeapons
                     cloned.PrefabRef = new PooledPrefabRef { Guid = prefabGuid };
                 }
 
-                rec.NameMsg = nameMsg = CloneWeaponNameMsg(templateWrapper, spec);
+                nameMsg = OwnedItemName.Clone(templateWrapper.ItemNameMsg, "nrfw.weapons." + spec.Key + ".Name",
+                    _englishText ? spec.NameEn : spec.NameZh, spec.NameEn, msg => rec.NameMsg = msg);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
                 TryApplyEmbeddedIcon(cloned, spec);
 
@@ -229,33 +239,9 @@ namespace NRFWWeapons
             catch (Exception e)
             {
                 WeaponViewFailures.Add(spec.ItemGuid);
-                Write("weapon " + spec.Key + " VIEW NOT READY: " + e.GetType().Name + ": " + e.Message);
+                Write("weapon " + spec.Key + " VIEW NOT READY nameOwned=" + (rec.NameMsg != null) + ": " + e.GetType().Name + ": " + e.Message);
                 QueueRelease(rec);
             }
-        }
-
-        private static LocalizedMessage CloneWeaponNameMsg(WeaponStaticDataAsset template, CustomWeaponSpec spec)
-        {
-            if (template.ItemNameMsg == null) return null;
-            var msg = UnityObject.Instantiate(template.ItemNameMsg);
-            if (msg == null) throw new InvalidOperationException("ItemNameMsg clone failed");
-            msg.hideFlags = HideFlags.DontSave;
-            string en = spec.NameEn;
-            string zh = _englishText ? en : spec.NameZh;
-            msg.Id = "nrfw.weapons." + spec.Key + ".Name";
-            msg.English = en;
-            msg.SimplifiedChinese = zh;
-            msg.TraditionalChinese = zh;
-            msg.French = en;
-            msg.Italian = en;
-            msg.German = en;
-            msg.Spanish = en;
-            msg.BrazilianPortuguese = en;
-            msg.Korean = en;
-            msg.Russian = en;
-            msg.Japanese = en;
-            msg.Polish = en;
-            return msg;
         }
 
         private static void TryMapArmamentView(RegisteredWeapon reg)
@@ -520,8 +506,9 @@ namespace NRFWWeapons
         {
             try
             {
-                if (!_enabled || __instance == null) return;
-                if (!IsNunchakuView(__instance))
+                if (!_enabled || _handPoseFaults >= 3 || __instance == null) return;
+                var session = _viewSession;
+                if (session == null || session != _session || !IsNunchakuView(__instance))
                 {
                     if (NunchakuWhipStates.Remove(__instance.Pointer, out var oldState))
                         DisposeViewWhipState(oldState);
@@ -570,6 +557,7 @@ namespace NRFWWeapons
             }
             catch (Exception e)
             {
+                ++_handPoseFaults;
                 ReportError("weapon-view-update", e);
             }
         }
@@ -621,8 +609,12 @@ namespace NRFWWeapons
             var rig = root.Find(rigName);
             if (rig == null) return null;
 
-            rig.localPosition = new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
-            rig.localRotation = Quaternion.identity;
+            Vector3 originalPos = rig.localPosition;
+            Quaternion originalRot = rig.localRotation;
+            Vector3 appliedPos = new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
+            Quaternion appliedRot = Quaternion.identity;
+            rig.localPosition = appliedPos;
+            rig.localRotation = appliedRot;
 
             if (!string.IsNullOrEmpty(blockHitName))
             {
@@ -671,6 +663,10 @@ namespace NRFWWeapons
                 PrevWorldPos = root.position,
                 HasPrevPos = true,
                 SoftChain = softChain,
+                OriginalLocalPos = originalPos,
+                OriginalLocalRot = originalRot,
+                LastAppliedPos = appliedPos,
+                LastAppliedRot = appliedRot,
             };
         }
 
@@ -694,8 +690,8 @@ namespace NRFWWeapons
                 hand.PitchDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.PitchDeg * (1f - calmBlend));
                 hand.RollDeg = (float)WeaponsPolicy.ClampWhipAngle(hand.RollDeg * (1f - calmBlend));
                 Quaternion calmRot = Quaternion.Euler(hand.PitchDeg, 0f, hand.RollDeg);
-                hand.Rig.localPosition = calmRot * new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
-                hand.Rig.localRotation = calmRot;
+                hand.Rig.localPosition = hand.LastAppliedPos = calmRot * new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
+                hand.Rig.localRotation = hand.LastAppliedRot = calmRot;
                 if (hand.TrailStart != null) hand.TrailStart.localPosition = calmRot * new Vector3(0f, 0.75f, 0f);
                 if (hand.TrailEnd != null) hand.TrailEnd.localPosition = calmRot * new Vector3(0f, 1.21f, 0f);
                 if (hand.HeatTrailEnd != null) hand.HeatTrailEnd.localPosition = calmRot * new Vector3(0f, 1.21f, 0f);
@@ -725,8 +721,8 @@ namespace NRFWWeapons
 
             // Pivot around hand palm (0,0,0) so gripped handle stays locked in palm while outer chain/baton whips.
             Quaternion rot = Quaternion.Euler(hand.PitchDeg, 0f, hand.RollDeg);
-            hand.Rig.localPosition = rot * new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
-            hand.Rig.localRotation = rot;
+            hand.Rig.localPosition = hand.LastAppliedPos = rot * new Vector3(0f, WeaponsPolicy.NunchakuGripOffsetY, 0f);
+            hand.Rig.localRotation = hand.LastAppliedRot = rot;
 
             if (hand.TrailStart != null) hand.TrailStart.localPosition = rot * new Vector3(0f, 0.75f, 0f);
             if (hand.TrailEnd != null) hand.TrailEnd.localPosition = rot * new Vector3(0f, 1.21f, 0f);
