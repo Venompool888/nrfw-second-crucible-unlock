@@ -17,20 +17,24 @@ internal static class Program
     private static int Main()
     {
         // ---- default table keeps T-012 ----
-        Run("default JSON: T-012's Warrick rule first, then T-024's Boss rules", () =>
+        Run("default JSON: T-012's Warrick rule first, then T-024's Boss rules and T-161's Broken Vow Salute", () =>
         {
             var t = Parse(GestureReactions.DefaultJson(Bestial, DelayedAoe));
             Equal(0, t.Errors.Length);
-            Equal(63, t.Rules.Length);   // Warrick 3 + Echo Knight 3 + 19 Bosses x 3
+            Equal(64, t.Rules.Length);   // Warrick 3 + Echo Knight 3 + 19 Bosses x 3 + Broken Vow Salute 1
             Equal(t.Rules.Length, t.Rules.Select(x => x.Name).Distinct().Count());
             foreach (long g in new[] { Bestial, Fisticuffs, 2294983198120055393L })
                 Equal(21, t.Rules.Count(x => x.Gesture == g));
+            Equal(1, t.Rules.Count(x => x.Gesture == GestureReactions.SaluteGesture));
             Assert(t.Rules.All(x => x.Actions.Length >= 1 && !x.Any && x.Tiers.Length == 0 && x.Npcs.Length >= 1), "every rule names NPCs and has a move");
             var echo = GestureReactions.Match(t, Fisticuffs, 790324362694538264, null, "Boss");
             Assert(echo != null && echo.Pick == ReactionPick.Cycle &&
                    echo.Actions.SequenceEqual(new[] { 2908228002438339425L, 2814110073010214213L, 2209306885487320688L }), "Echo Knight fisticuffs cycle from T-014 playtest");
             Equal(2653262915339319819L, GestureReactions.Match(t, 2294983198120055393, 790324362694538264, null, "Boss")?.Actions[0] ?? 0);
             Equal(2599707175916694820L, GestureReactions.Match(t, 2294983198120055393, Boss, null, "Boss")?.Actions[0] ?? 0);
+            Equal(GestureReactions.ExecutionerShieldDetachAction,
+                GestureReactions.Match(t, GestureReactions.SaluteGesture, GestureReactions.ExecutionerNpc, null, "Boss")?.Actions[0] ?? 0);
+            Assert(GestureReactions.Match(t, GestureReactions.SaluteGesture, Boss, null, "Boss") == null, "Warrick still ignores salute");
             Assert(GestureReactions.Match(t, Bestial, Wildling, null, "Normal") == null, "ordinary minions still have no rule");
             var r = t.Rules[0];
             Assert(r.Npcs.SequenceEqual(new[] { Boss, Giant }), "who should be both Warrick GUIDs");
@@ -61,8 +65,34 @@ internal static class Program
             Assert(GestureReactions.Match(t, Bestial, Wildling, null, "Boss") == null, "wildling with a boss tier still has no rule");
             Assert(GestureReactions.Match(t, Fisticuffs, Boss, null, "Boss")?.Actions.SequenceEqual(new[] { OverheadAoe }) == true, "fisticuffs");
             Assert(GestureReactions.Match(t, 0, Boss, null, "Boss") == null, "zero gesture");
-            Assert(GestureReactions.Match(t, 1098964258206622719, Boss, null, "Boss") == null, "salute has no rule");
-            Assert(t.HasGesture(Bestial) && t.HasGesture(Fisticuffs) && !t.HasGesture(1098964258206622719) && !t.HasGesture(0), "HasGesture");
+            Assert(GestureReactions.Match(t, GestureReactions.SaluteGesture, Boss, null, "Boss") == null, "salute has no rule for Warrick");
+            Assert(t.HasGesture(Bestial) && t.HasGesture(Fisticuffs) && t.HasGesture(GestureReactions.SaluteGesture) &&
+                   !t.HasGesture(3115933807331107955L) && !t.HasGesture(0), "HasGesture");
+        });
+        Run("T-161 Broken Vow shield toggle and missing-default supplementation", () =>
+        {
+            Equal(GestureReactions.ExecutionerShieldDetachAction,
+                GestureReactions.ResolveExecutionerShieldAction(GestureReactions.ExecutionerShieldDetachAction, false));
+            Equal(GestureReactions.ExecutionerShieldAttachAction,
+                GestureReactions.ResolveExecutionerShieldAction(GestureReactions.ExecutionerShieldDetachAction, true));
+            Equal(DelayedAoe, GestureReactions.ResolveExecutionerShieldAction(DelayedAoe, true));
+
+            var defaults = Parse(GestureReactions.DefaultJson(Bestial, DelayedAoe));
+            var empty = GestureReactions.WithMissingDefaults(Parse(@"{ ""rules"": [] }"), defaults, out string[] emptyAdded);
+            Equal(0, empty.Rules.Length);
+            Equal(0, emptyAdded.Length);
+
+            var legacy = Parse(@"{ ""rules"": [ { ""name"": ""warrick-bestial-power"", ""who"": [""2680182020363611965""], ""gesture"": ""2126111680215882670"", ""action"": ""4386907888524794362"" } ] }");
+            var merged = GestureReactions.WithMissingDefaults(legacy, defaults, out string[] added);
+            Equal(64, merged.Rules.Length);
+            Assert(added.Contains("executioner-salute-shield-detach"), "supplements salute rule for older files");
+            Equal(GestureReactions.ExecutionerShieldDetachAction,
+                GestureReactions.Match(merged, GestureReactions.SaluteGesture, GestureReactions.ExecutionerNpc, null, "Boss").Actions[0]);
+
+            var custom = Parse(@"{ ""rules"": [ { ""name"": ""custom-exec-salute"", ""who"": ""1859337488004007071"", ""gesture"": ""1098964258206622719"", ""action"": ""123"" } ] }");
+            var kept = GestureReactions.WithMissingDefaults(custom, defaults, out string[] keptAdded);
+            Equal(123L, GestureReactions.Match(kept, GestureReactions.SaluteGesture, GestureReactions.ExecutionerNpc, null, "Boss").Actions[0]);
+            Assert(!keptAdded.Contains("executioner-salute-shield-detach"), "custom rule for same NPC+gesture is not overridden");
         });
         Run("seed GUIDs come from roar_gesture/roar_action, keywords and junk fall back to T-012 defaults", () =>
         {

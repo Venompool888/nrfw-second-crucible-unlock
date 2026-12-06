@@ -94,8 +94,15 @@ namespace Il2CppQuantum
         public void StopProjectile(Frame f, EntityRef entity, ProjectileStopReason reason, FPVector3 pos, FPVector3 direction)
         { ++Stops; throw new InvalidOperationException("injected stop failure"); }
     }
-    internal struct ProjectileComponent { public int DamageId; public ProjectileState State; public FP StateTime; public EntityRef InstigatorRef; public FPVector3 Velocity; }
+    [Flags]
+    internal enum DamageFlags { None = 1024, IgnoreEntityBaseDamage = 0x100000 }
+    internal struct ProjectileComponent { public DamageFlags DamageFlags; public int DamageId; public ProjectileState State; public EntityRef FiringWeaponData; public FP StateTime; public EntityRef InstigatorRef; public FPVector3 Velocity; }
     internal struct TransformComponent { public FPVector3 RawPosition; }
+    internal static class EquipmentAPI
+    {
+        public static EntityRef GetEquippedMainhand(Frame f, EntityRef hero) =>
+            f != null && f.MainhandByHero.TryGetValue(hero.Raw, out var weapon) ? weapon : default;
+    }
     internal static class ComponentTypeId { public static int GetComponentIndex(string name) => name == "TransformComponent" ? 2 : name == "NpcComponent" ? 3 : name == "HealthComponent" ? 4 : 1; }
     internal static class EntityRefExtensions { public static bool ExistsAndNotPendingDestruction(EntityRef e, Frame f) => f.Live.Contains(e.Raw); }
     internal static class AiUtils
@@ -118,6 +125,7 @@ namespace Il2CppQuantum
         public HashSet<ulong> Hostiles = new();
         public Dictionary<ulong, IntPtr> EntityTransforms = new();
         public Dictionary<ulong, IntPtr> EntityHealths = new();
+        public Dictionary<ulong, EntityRef> MainhandByHero = new();
         public void GetAllEntityRefs(Il2CppSystem.Collections.Generic.List<EntityRef> output)
         {
             output.Clear();
