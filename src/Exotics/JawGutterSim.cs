@@ -317,91 +317,100 @@ namespace NRFWExotics
                 return false;
             }
 
-            var bytes = IAssetSerializerExtensions.AssetToByteArray(serializer, template);
-            var copies = IAssetSerializerExtensions.AssetsFromByteArray(serializer, bytes);
-            var copy = copies != null && copies.Length == 1 ? copies[0]?.TryCast<ActionData>() : null;
-            if (copy == null || copy.Pointer == template.Pointer)
+            try
             {
-                Write("WARN jawGutter clone failed for " + label);
+                var bytes = IAssetSerializerExtensions.AssetToByteArray(serializer, template);
+                var copies = IAssetSerializerExtensions.AssetsFromByteArray(serializer, bytes);
+                var copy = copies != null && copies.Length == 1 ? copies[0]?.TryCast<ActionData>() : null;
+                if (copy == null || copy.Pointer == template.Pointer)
+                {
+                    Write("WARN jawGutter clone failed for " + label);
+                    return false;
+                }
+
+                // DynamicAssetDB.AddAsset requires asset.Guid == default and assigns guid itself.
+                copy.Guid = default;
+                copy.Path = path;
+                copy.ActionType = ActionType.Melee | ActionType.Special;
+                copy.ActionArchetype = (ActionArchetype)ExoticsPolicy.ActionArchetypeBasic;
+                copy.CostType = ActionCostType.Special;
+
+                var tl = copy.TimelineData;
+                if (tl != null)
+                {
+                    tl.WeaponColliders?.Clear();
+                    tl.SpawnEntityEvents?.Clear();
+                    tl.SpawnMinionEvents?.Clear();
+                    tl.ProjectileEvents?.Clear();
+                    tl.SpecialEffectEvents?.Clear();
+
+                    double totalSec = (startFrames + activeFrames + recoveryFrames) / 60.0;
+                    FP totalFp = ToFP(totalSec);
+                    tl.Duration = totalFp;
+
+                    if (tl.Sections != null)
+                    {
+                        tl.Sections.Clear();
+                        tl.Sections.Add(MakeJawGutterSection(QuantumActionSectionId.AllowActionQueueing, ToFP(totalSec * 0.72), totalFp));
+                        tl.Sections.Add(MakeJawGutterSection(QuantumActionSectionId.InterruptibleByMovement, ToFP(totalSec * 0.80), totalFp));
+                        tl.Sections.Add(MakeJawGutterSection(QuantumActionSectionId.InterruptibleByAll, ToFP(totalSec * 0.88), totalFp));
+                    }
+                }
+
+                var segs = copy.Segments;
+                if (segs != null && segs.Count >= 3)
+                {
+                    // Do not assign seg.DurationTime: native setter truncates FrameCount.
+                    segs[0].FrameCount = startFrames; segs[0].RetimingFrames = 0;
+                    segs[1].FrameCount = activeFrames; segs[1].RetimingFrames = 0;
+                    segs[2].FrameCount = recoveryFrames; segs[2].RetimingFrames = 0;
+                }
+
+                if (copy.Animations != null && copy.Animations.Count > 0 && animGuid > 0)
+                {
+                    var animRef = new AssetRefQuantumAnimationData { Id = new AssetGuid(animGuid) };
+                    int totalFrames = startFrames + activeFrames + recoveryFrames;
+                    for (int i = 0; i < copy.Animations.Count; ++i)
+                    {
+                        var aa = copy.Animations[i];
+                        if (aa == null) continue;
+                        aa.Animation = animRef;
+                        aa.FrameCount = totalFrames;
+                    }
+                }
+
+                var dmgCfg = copy.DamageConfig;
+                if (dmgCfg != null)
+                {
+                    var d = dmgCfg.Damage;
+                    d.BaseDamage = ToFP(damageBase);
+                    d.DamagePercentageModifier = FP._1;
+                    d.BasePoiseOffset = ToFP(poiseBase);
+                    d.PoisePercentageModifier = FP._1;
+                    d.VisualType = (DamageVisualType)visualType;
+                    dmgCfg.Damage = d;
+                }
+
+                EnsureJawGutterActionFocusCost(copy, focusCost, label);
+
+                f.AddAsset(copy, guid);
+                if (f.DynamicAssetDB.FindAsset(guid)?.Pointer != copy.Pointer || copy.Guid.Value != guid.Value)
+                {
+                    Write("WARN jawGutter AddAsset readback failed for " + label);
+                    return false;
+                }
+
+                lock (JawGutterSync)
+                    JawGutterPublishedActions[actionGuidValue] = copy;
+
+                Write("jawGutter published " + label + " guid=" + actionGuidValue + " focus=" + focusCost);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Write("WARN jawGutter publish failed for " + label + ": " + ex.Message);
                 return false;
             }
-
-            copy.Guid = guid;
-            copy.Path = path;
-            copy.ActionType = ActionType.Melee | ActionType.Special;
-            copy.ActionArchetype = (ActionArchetype)ExoticsPolicy.ActionArchetypeBasic;
-            copy.CostType = ActionCostType.Special;
-
-            var tl = copy.TimelineData;
-            if (tl != null)
-            {
-                tl.WeaponColliders?.Clear();
-                tl.SpawnEntityEvents?.Clear();
-                tl.SpawnMinionEvents?.Clear();
-                tl.ProjectileEvents?.Clear();
-                tl.SpecialEffectEvents?.Clear();
-
-                double totalSec = (startFrames + activeFrames + recoveryFrames) / 60.0;
-                FP totalFp = ToFP(totalSec);
-                tl.Duration = totalFp;
-
-                if (tl.Sections != null)
-                {
-                    tl.Sections.Clear();
-                    tl.Sections.Add(MakeJawGutterSection(QuantumActionSectionId.AllowActionQueueing, ToFP(totalSec * 0.72), totalFp));
-                    tl.Sections.Add(MakeJawGutterSection(QuantumActionSectionId.InterruptibleByMovement, ToFP(totalSec * 0.80), totalFp));
-                    tl.Sections.Add(MakeJawGutterSection(QuantumActionSectionId.InterruptibleByAll, ToFP(totalSec * 0.88), totalFp));
-                }
-            }
-
-            var segs = copy.Segments;
-            if (segs != null && segs.Count >= 3)
-            {
-                // Do not assign seg.DurationTime: native setter truncates FrameCount.
-                segs[0].FrameCount = startFrames; segs[0].RetimingFrames = 0;
-                segs[1].FrameCount = activeFrames; segs[1].RetimingFrames = 0;
-                segs[2].FrameCount = recoveryFrames; segs[2].RetimingFrames = 0;
-            }
-
-            if (copy.Animations != null && copy.Animations.Count > 0 && animGuid > 0)
-            {
-                var animRef = new AssetRefQuantumAnimationData { Id = new AssetGuid(animGuid) };
-                int totalFrames = startFrames + activeFrames + recoveryFrames;
-                for (int i = 0; i < copy.Animations.Count; ++i)
-                {
-                    var aa = copy.Animations[i];
-                    if (aa == null) continue;
-                    aa.Animation = animRef;
-                    aa.FrameCount = totalFrames;
-                }
-            }
-
-            var dmgCfg = copy.DamageConfig;
-            if (dmgCfg != null)
-            {
-                var d = dmgCfg.Damage;
-                d.BaseDamage = ToFP(damageBase);
-                d.DamagePercentageModifier = FP._1;
-                d.BasePoiseOffset = ToFP(poiseBase);
-                d.PoisePercentageModifier = FP._1;
-                d.VisualType = (DamageVisualType)visualType;
-                dmgCfg.Damage = d;
-            }
-
-            EnsureJawGutterActionFocusCost(copy, focusCost, label);
-
-            f.AddAsset(copy, guid);
-            if (f.DynamicAssetDB.FindAsset(guid)?.Pointer != copy.Pointer)
-            {
-                Write("WARN jawGutter AddAsset readback failed for " + label);
-                return false;
-            }
-
-            lock (JawGutterSync)
-                JawGutterPublishedActions[actionGuidValue] = copy;
-
-            Write("jawGutter published " + label + " guid=" + actionGuidValue + " focus=" + focusCost);
-            return true;
         }
 
         private static ActionSection2 MakeJawGutterSection(QuantumActionSectionId id, FP start, FP end) => new()

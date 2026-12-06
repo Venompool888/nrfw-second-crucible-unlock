@@ -86,7 +86,8 @@ namespace NRFWExotics
 
                 if (_config.EnableExoticWeapons)
                 {
-                    PatchJawGutterPrefix(__0);
+                    try { PatchJawGutterPrefix(__0); }
+                    catch (Exception jgEx) { ReportError("jawGutter-prefix", jgEx); }
                     PatchFrigidSkullPrefix(__0);
                     PatchPlagueWhipPrefix(__0);
                 }
