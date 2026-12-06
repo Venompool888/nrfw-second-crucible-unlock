@@ -177,6 +177,11 @@ namespace CrucibleUnlock
                 {
                     LoggerInstance.Error("[bossrush-progress] installation failed; native floor progression only: " + progressionError);
                 }
+                try { CrucibleTeleportGuard.Install(); }
+                catch (Exception teleportGuardError)
+                {
+                    LoggerInstance.Error("[crucible-teleport-guard] installation failed; native teleport bounds handling only: " + teleportGuardError);
+                }
                 try { BossTraceDropRepair.Install(); }
                 catch (Exception traceError)
                 {
@@ -392,6 +397,7 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.StopWithoutUnityReads();
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
+            CrucibleTeleportGuard.StopWithoutNativeReads();
             FloorShufflerHeal.StopWithoutNativeReads();
             OfferingGate.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
