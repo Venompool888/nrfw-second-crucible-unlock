@@ -137,7 +137,8 @@ namespace Necromancy
                 .Append(_stuckHoldNearRadius.ToString("R", inv)).Append('|').Append(_heightHoldMaxDy.ToString("R", inv)).Append('|')
                 .Append(_bossEnabled).Append('|').Append(_bossAnyWeapon).Append('|').Append(_bossShop).Append('|')
                 .Append(_bossEntranceEnabled).Append('|').Append(_bossNavDynamic).Append('|').Append(_roarEnabled).Append('|').Append(_minionNavDynamic)
-                .Append('|').Append(CoopSyncPolicy.RiseSettings(_riseEnabled, _risePauseAi, _riseDurationSeconds));
+                .Append('|').Append(CoopSyncPolicy.RiseSettings(_riseEnabled, _risePauseAi, _riseDurationSeconds))
+                .Append('|').Append(_spawnedAlliesTeam);
 
             var runes = new StringBuilder();
             int runeCount = 0;
