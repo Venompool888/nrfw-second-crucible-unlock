@@ -16,7 +16,7 @@ namespace Stealth
     // Zero game/Unity/IL2CPP references so offline unit tests and PE metadata audit compile this file directly.
     internal static class StealthPolicy
     {
-        internal const string Version = "0.1.1";
+        internal const string Version = "0.1.3";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;
@@ -88,6 +88,18 @@ namespace Stealth
         internal const float DefaultFadeOutDuration = 0.2f;
         internal const int VisualFallbackGraceFrames = 8; // ~130 ms @ 60 FPS so native Quantum events resolve first
 
+        // T-134: Cast animation duration parity (specialBuff downward sweep finishes by frame 63 = 1.05s),
+        // Wwise Combat bank audio events, and smooth opacity fade-in curve.
+        internal const long SpectreCastActivationDelayRaw = 68813L; // 1.05s in Q48.16 FP
+        internal const uint WwiseEventMagicHealStart = 3929189440u;
+        internal const uint WwiseEventArmSweepWhoosh = 4212704829u;
+        internal const uint WwiseEventMagicBlink = 1918038552u;
+        internal const float SpectreWhooshDelaySeconds = 0.683f;
+        internal const float SpectreCastAudioTimeoutSeconds = 1.5f;
+        internal const float DefaultSmoothFadeInDuration = 0.38f;
+        internal const float MinSmoothFadeInDuration = 0.15f;
+        internal const float MaxSmoothFadeInDuration = 1.50f;
+
         // Il2CppQuantum.HeroComponentFlags exact attack bits (public 22928553):
         internal const int HeroFlagExecutingWeaponSpecial = 0x04;
         internal const int HeroFlagExecutingWeaponAttack = 0x08;
@@ -158,8 +170,34 @@ namespace Stealth
             ShouldApplyVisualFallback(wantInvisible, effectIsInvisible) &&
             mismatchFrames >= VisualFallbackGraceFrames;
 
-        internal static bool ShouldGuardEmptyTimeline(bool isInvisibilityActionView, bool hasTimeline, bool hasEffectiveTimeline) =>
-            isInvisibilityActionView && !hasTimeline && !hasEffectiveTimeline;
+        internal static bool ShouldGuardEmptyTimeline(bool isInvisibilityActionView, bool useAsQAction, bool hasTimeline, bool hasEffectiveTimeline) =>
+            isInvisibilityActionView && !useAsQAction && !hasTimeline && !hasEffectiveTimeline;
+
+        internal static float ClampFadeInDuration(float seconds)
+        {
+            if (float.IsNaN(seconds)) return DefaultSmoothFadeInDuration;
+            if (float.IsNegativeInfinity(seconds)) return MinSmoothFadeInDuration;
+            if (float.IsPositiveInfinity(seconds)) return MaxSmoothFadeInDuration;
+            return Math.Clamp(seconds, MinSmoothFadeInDuration, MaxSmoothFadeInDuration);
+        }
+
+        internal static float EvaluateFadeInAlpha(float elapsedSeconds, float durationSeconds, float startAlpha, float targetAlpha)
+        {
+            float duration = ClampFadeInDuration(durationSeconds);
+            if (elapsedSeconds <= 0f) return startAlpha;
+            if (elapsedSeconds >= duration) return targetAlpha;
+            float t = Math.Clamp(elapsedSeconds / duration, 0f, 1f);
+            float eased = 1f - (1f - t) * (1f - t);
+            return startAlpha + (targetAlpha - startAlpha) * eased;
+        }
+
+        internal static bool ShouldPlayCastWhoosh(
+            bool active,
+            bool cancelled,
+            bool alreadyPlayed,
+            bool isPersistentInvisible,
+            float elapsedSeconds) =>
+            active && !cancelled && !alreadyPlayed && !isPersistentInvisible && elapsedSeconds >= SpectreWhooshDelaySeconds;
 
         // ---- Module B: Sidling (wall sneak) + wall-tap + AI group alert radius -------------------
         // Quantum.PluginInstanceDebugFlags exact bit values (public 22928553):
@@ -258,6 +296,60 @@ namespace Stealth
             if (sneakingState == SneakingStateStarting)
                 return WallTapAction.QueueTap;
             return WallTapAction.None;
+        }
+
+        internal const long SidlingAnchorMaxComponentDriftRaw = 98304L;  // 1.5m
+        internal const long SidlingAnchorMaxDriftSqRaw = 147456L;         // 2.25m^2
+        internal const long SidlingAnchorMinNormalLenSqRaw = 32768L;      // 0.5
+        internal const long SidlingAnchorMaxNormalLenSqRaw = 98304L;      // 1.5
+        internal const long SidlingAnchorMaxNormalCompRaw = 131072L;      // 2.0
+
+        internal static long FpMulRaw(long a, long b) => (a * b + 0x8000L) >> 16;
+
+        // Projects the hero's current horizontal world position (heroX, heroZ) onto the cached
+        // SneakSurface plane (pointX/Z, normalX/Z) while actively sidling left/right in AutoSneaking mode.
+        // Eliminates the 7-of-8 frame stall caused by SneakingPlayerControllerPlugin.Update's 8-frame throttle
+        // without issuing extra raycasts or disturbing wall-normal smoothing.
+        internal static bool TryProjectHeroOntoSneakSurface(
+            bool inAutoStickyMode,
+            bool surfaceValid,
+            int sneakingState,
+            long heroXRaw,
+            long heroZRaw,
+            long pointXRaw,
+            long pointZRaw,
+            long normalXRaw,
+            long normalZRaw,
+            out long projectedXRaw,
+            out long projectedZRaw)
+        {
+            projectedXRaw = pointXRaw;
+            projectedZRaw = pointZRaw;
+            if (!inAutoStickyMode || !surfaceValid) return false;
+            if (sneakingState != SneakingStateMovingLeft && sneakingState != SneakingStateMovingRight) return false;
+
+            if (Math.Abs(normalXRaw) > SidlingAnchorMaxNormalCompRaw || Math.Abs(normalZRaw) > SidlingAnchorMaxNormalCompRaw)
+                return false;
+            long normSq = FpMulRaw(normalXRaw, normalXRaw) + FpMulRaw(normalZRaw, normalZRaw);
+            if (normSq < SidlingAnchorMinNormalLenSqRaw || normSq > SidlingAnchorMaxNormalLenSqRaw)
+                return false;
+
+            long dx = heroXRaw - pointXRaw;
+            long dz = heroZRaw - pointZRaw;
+            if (Math.Abs(dx) > SidlingAnchorMaxComponentDriftRaw || Math.Abs(dz) > SidlingAnchorMaxComponentDriftRaw)
+                return false;
+            long distSq = FpMulRaw(dx, dx) + FpMulRaw(dz, dz);
+            if (distSq > SidlingAnchorMaxDriftSqRaw)
+                return false;
+
+            long dotN = FpMulRaw(dx, normalXRaw) + FpMulRaw(dz, normalZRaw);
+            long nextX = heroXRaw - FpMulRaw(dotN, normalXRaw);
+            long nextZ = heroZRaw - FpMulRaw(dotN, normalZRaw);
+            if (nextX == pointXRaw && nextZ == pointZRaw) return false;
+
+            projectedXRaw = nextX;
+            projectedZRaw = nextZ;
+            return true;
         }
 
         // Applies Sidling / AutoSneaking flag bits while preserving every other debug/control bit.

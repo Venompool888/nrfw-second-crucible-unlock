@@ -17,7 +17,7 @@ foreach (bool keyed in new[] { true, false })
 Console.WriteLine("Diagnostic budgets: 2 streams x 100000 events passed.");
 var tests = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../.."));
 var pluginProject = System.Xml.Linq.XDocument.Load(Path.Combine(tests,"..","src","CrucibleUnlock","CrucibleUnlock.csproj"));
-if (pluginProject.Descendants("Version").Single().Value != "0.11.0-t105.2") throw new Exception("Wrong CrucibleUnlock version");
+if (pluginProject.Descendants("Version").Single().Value != "0.11.0-t105.3") throw new Exception("Wrong CrucibleUnlock version");
 foreach (var suite in new[] { "AudioDiagnostics", "Views", "WeaponViews", "KeeperWeaponViews", "ReactionViews", "Runtime" })
 {
     string name = "EnemyRestoration" + suite + "Tests";

@@ -189,7 +189,7 @@ static class Program
         ThirdTrialSpawning.Dispose();
         Frame.FreeAllBuffers();
         string source=args.Length>0?args[0]:"src/CrucibleUnlock/ThirdTrialSpawning.cs";
-        var report=new{source=Path.GetRelativePath(Environment.CurrentDirectory,source),version="0.11.0-t105.2",actual_source_compiled=true,
+        var report=new{source=Path.GetRelativePath(Environment.CurrentDirectory,source),version="0.11.0-t105.3",actual_source_compiled=true,
             managed_fakes_only=true,checks,passed=Failures.Count==0,failures=Failures,
             limitation="Real blittable buffers model native components; fake QListPtr equality throws on null operands like observed wrapper. Does not execute game pointer/equality methods or prove live R8 spawn/argument writeback; no game DLLs."};
         if(args.Length>1)File.WriteAllText(args[1],JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));

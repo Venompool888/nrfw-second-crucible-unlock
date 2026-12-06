@@ -44,14 +44,61 @@ internal static class Program
             Assert(!StealthPolicy.ShouldAwardSpectre(true, true, true, 1), "already owned rejected");
         });
 
-        Run("empty timeline guard only blocks InvisibilityActionView when both timelines are null", () =>
+        Run("empty timeline guard only blocks non-QBridge InvisibilityActionView when both timelines are null", () =>
         {
-            Assert(StealthPolicy.ShouldGuardEmptyTimeline(true, false, false), "empty InvisibilityActionView guarded");
+            Assert(StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, false, false), "empty non-QBridge InvisibilityActionView guarded");
             // Counterexamples:
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(false, false, false), "other TimelineActionView untouched");
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, true, false), "non-null Timeline runs normally");
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, false, true), "non-null EffectiveTimeline runs normally");
-            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, true, true), "both timelines present runs normally");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: true, false, false), "QBridge InvisibilityActionView must NOT be blocked so specialBuff plays");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(false, useAsQAction: false, false, false), "other TimelineActionView untouched");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, true, false), "non-null Timeline runs normally");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: false, false, true), "non-null EffectiveTimeline runs normally");
+            Assert(!StealthPolicy.ShouldGuardEmptyTimeline(true, useAsQAction: true, true, true), "both timelines present runs normally");
+        });
+
+        Run("spectre cast delay, Wwise events, cast whoosh timing and smooth fade-in curve", () =>
+        {
+            // ActivationDelay must exceed 50-frame Startup (54613 raw) so full raise + body sweep finishes before invisibility activates.
+            Assert(StealthPolicy.SpectreCastActivationDelayRaw > 54613L, "cast delay covers Startup raise");
+            Assert(StealthPolicy.SpectreCastActivationDelayRaw > 32768L, "cast delay extended beyond vanilla 0.5s");
+            Assert(StealthPolicy.SpectreCastActivationDelayRaw <= 76458L, "cast delay fits within specialBuff 1.167s window");
+
+            // Wwise Combat bank event IDs must be non-zero and distinct.
+            var eventIds = new[]
+            {
+                StealthPolicy.WwiseEventMagicHealStart,
+                StealthPolicy.WwiseEventArmSweepWhoosh,
+                StealthPolicy.WwiseEventMagicBlink,
+            };
+            Assert(eventIds.All(id => id != 0u), "all Wwise event IDs non-zero");
+            Equal(3, eventIds.Distinct().Count());
+
+            // Whoosh timing + counterexamples
+            Assert(StealthPolicy.ShouldPlayCastWhoosh(true, false, false, false, StealthPolicy.SpectreWhooshDelaySeconds), "whoosh fires at 0.683s");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, false, false, false, 0.682f), "before 0.683s does not fire");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(false, false, false, false, 1.0f), "inactive cast does not fire");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, true, false, false, 1.0f), "cancelled cast never fires late whoosh");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, false, true, false, 1.0f), "already-played whoosh never fires twice");
+            Assert(!StealthPolicy.ShouldPlayCastWhoosh(true, false, false, true, 1.0f), "already-invisible never fires cast whoosh");
+
+            // Smooth fade-in duration clamping
+            Equal(StealthPolicy.DefaultSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(float.NaN));
+            Equal(StealthPolicy.MinSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(0.01f));
+            Equal(StealthPolicy.MinSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(float.NegativeInfinity));
+            Equal(StealthPolicy.MaxSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(5.0f));
+            Equal(StealthPolicy.MaxSmoothFadeInDuration, StealthPolicy.ClampFadeInDuration(float.PositiveInfinity));
+            Equal(0.38f, StealthPolicy.ClampFadeInDuration(0.38f));
+
+            // Smooth ease-out alpha sweep from 1.0 -> 0.3 (never snaps in 1 frame)
+            Equal(1.0f, StealthPolicy.EvaluateFadeInAlpha(0.0f, 0.38f, 1.0f, 0.3f));
+            Equal(1.0f, StealthPolicy.EvaluateFadeInAlpha(-0.05f, 0.38f, 1.0f, 0.3f));
+            float a1 = StealthPolicy.EvaluateFadeInAlpha(0.05f, 0.38f, 1.0f, 0.3f);
+            float a2 = StealthPolicy.EvaluateFadeInAlpha(0.10f, 0.38f, 1.0f, 0.3f);
+            float a3 = StealthPolicy.EvaluateFadeInAlpha(0.20f, 0.38f, 1.0f, 0.3f);
+            float a4 = StealthPolicy.EvaluateFadeInAlpha(0.30f, 0.38f, 1.0f, 0.3f);
+            Assert(a1 < 1.0f && a1 > a2 && a2 > a3 && a3 > a4 && a4 > 0.3f, "strictly monotonic smooth fade-in curve");
+            Equal(0.3f, StealthPolicy.EvaluateFadeInAlpha(0.38f, 0.38f, 1.0f, 0.3f));
+            Equal(0.3f, StealthPolicy.EvaluateFadeInAlpha(1.0f, 0.38f, 1.0f, 0.3f));
+            Assert(StealthPolicy.EvaluateFadeInAlpha(0.05f, 0.0f, 1.0f, 0.3f) > 0.3f, "zero duration clamps to MinSmoothFadeInDuration instead of instant snap");
         });
 
         // ---- Module B: Sidling / AutoSneaking debug flags + GroupAlertRadius --------------------
@@ -442,9 +489,123 @@ internal static class Program
             Assert(StealthPolicy.RelaxedMinWallAngleCosineRaw > 0 && StealthPolicy.RelaxedMinWallAngleCosineRaw < 19660L, "wall cosine relaxed below 0.3");
         });
 
+        Run("auto-sticky sidling surface anchor projection fixes 8-frame stall", () =>
+        {
+            // 1. 8-frame continuous sidle regression: wall along X-axis at Z=0, normal=(0, +1), WallDistance=0.15m (9830).
+            // QuerySneakingSurface is throttled and leaves SneakSurface.point frozen at (0, 0) for 7 frames.
+            const long stepPerFrame = 1638L; // ~0.025m/frame (1.5 m/s @ 60Hz)
+            const long wallDist = 9830L;     // 0.15m
+            const long unitOne = 65536L;     // 1.0
+            long pointX = 0L;
+            long pointZ = 0L;
+            long totalAdvance = 0L;
+
+            for (int frame = 0; frame < 8; frame++)
+            {
+                long heroX = pointX + stepPerFrame;
+                long heroZ = wallDist;
+                Assert(StealthPolicy.TryProjectHeroOntoSneakSurface(
+                    inAutoStickyMode: true,
+                    surfaceValid: true,
+                    sneakingState: StealthPolicy.SneakingStateMovingRight,
+                    heroXRaw: heroX,
+                    heroZRaw: heroZ,
+                    pointXRaw: pointX,
+                    pointZRaw: pointZ,
+                    normalXRaw: 0L,
+                    normalZRaw: unitOne,
+                    out long projX,
+                    out long projZ), $"frame {frame} must project SneakSurface.point forward");
+
+                Equal(heroX, projX);
+                Equal(0L, projZ);
+                totalAdvance += projX - pointX;
+                pointX = projX;
+                pointZ = projZ;
+            }
+            Equal(8L * stepPerFrame, totalAdvance);
+
+            // 2. Diagonal 45-degree wall: normal=(0.7071, 0.7071) -> tangent=(0.7071, -0.7071).
+            // Hero at P0 + 0.15m * N + 0.10m * T should project onto P0 + 0.10m * T within < 0.0001m (<= 2 FP units).
+            const long diag = 46341L;      // 1/sqrt(2) in Q48.16
+            const long lateral = 6554L;    // 0.10m
+            long p0X = 655360L;            // 10.0m
+            long p0Z = -327680L;           // -5.0m
+            long diagHeroX = p0X + StealthPolicy.FpMulRaw(wallDist, diag) + StealthPolicy.FpMulRaw(lateral, diag);
+            long diagHeroZ = p0Z + StealthPolicy.FpMulRaw(wallDist, diag) - StealthPolicy.FpMulRaw(lateral, diag);
+            Assert(StealthPolicy.TryProjectHeroOntoSneakSurface(
+                inAutoStickyMode: true,
+                surfaceValid: true,
+                sneakingState: StealthPolicy.SneakingStateMovingLeft,
+                heroXRaw: diagHeroX,
+                heroZRaw: diagHeroZ,
+                pointXRaw: p0X,
+                pointZRaw: p0Z,
+                normalXRaw: diag,
+                normalZRaw: diag,
+                out long diagProjX,
+                out long diagProjZ), "diagonal wall projection succeeds");
+            long expectedDiagX = p0X + StealthPolicy.FpMulRaw(lateral, diag);
+            long expectedDiagZ = p0Z - StealthPolicy.FpMulRaw(lateral, diag);
+            Assert(Math.Abs(diagProjX - expectedDiagX) <= 2, $"diag projX {diagProjX} close to {expectedDiagX}");
+            Assert(Math.Abs(diagProjZ - expectedDiagZ) <= 2, $"diag projZ {diagProjZ} close to {expectedDiagZ}");
+
+            // 3. Idempotent when hero is already directly in front of SneakSurface.point
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                inAutoStickyMode: true,
+                surfaceValid: true,
+                sneakingState: StealthPolicy.SneakingStateMovingRight,
+                heroXRaw: 0L,
+                heroZRaw: wallDist,
+                pointXRaw: 0L,
+                pointZRaw: 0L,
+                normalXRaw: 0L,
+                normalZRaw: unitOne,
+                out long idleX,
+                out long idleZ), "no-op when already projected");
+            Equal(0L, idleX);
+            Equal(0L, idleZ);
+
+            // 4. Counterexamples: manual mode, invalid surface, non-moving states, degenerate normals, excessive drift
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                false, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                "manual mode untouched");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, false, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                "invalid surface untouched");
+            foreach (int nonMovingState in new[]
+            {
+                StealthPolicy.SneakingStateStarting,
+                StealthPolicy.SneakingStateIdle,
+                StealthPolicy.SneakingStateTap,
+                StealthPolicy.SneakingStateExiting,
+                99,
+            })
+            {
+                Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                    true, true, nonMovingState, stepPerFrame, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                    $"state {nonMovingState} untouched");
+            }
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 0L, 0L, out _, out _),
+                "zero normal rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 2L * unitOne, 0L, out _, out _),
+                "oversized normal rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, stepPerFrame, wallDist, 0L, 0L, 13107L, 13107L, out _, out _),
+                "sub-unit normal rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, 2L * unitOne, wallDist, 0L, 0L, 0L, unitOne, out _, out _),
+                "excessive component drift rejected");
+            Assert(!StealthPolicy.TryProjectHeroOntoSneakSurface(
+                true, true, StealthPolicy.SneakingStateMovingRight, 80000L, 80000L, 0L, 0L, 0L, unitOne, out _, out _),
+                "excessive squared distance drift rejected");
+        });
+
         Run("version and hook contract table sanity", () =>
         {
-            Equal("0.1.1", StealthPolicy.Version);
+            Equal("0.1.3", StealthPolicy.Version);
             Equal("22928553", StealthPolicy.TargetBuildId);
             Equal(22, StealthPolicy.Hooks.Length);
             var keys = StealthPolicy.Hooks.Select(h => h.Type + "." + h.Method + "(" + string.Join(",", h.Args) + ")").ToList();
