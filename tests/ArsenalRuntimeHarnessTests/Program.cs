@@ -28,9 +28,15 @@ namespace Arsenal
         private static void PatchBleedEnchantments(Frame f) { }
         private static void SyncPlugAndPlayRuneData(Frame f) { }
     }
-    internal static partial class ArsenalBucklerRepair
+    internal static unsafe partial class ArsenalBucklerRepair
     {
         internal static void Connect() => _log = M.Logs.Add;
+        static partial void ResolveHealthFieldOffsets(ref int amountOffset, ref int maxAmountOffset, ref bool offsetsValid)
+        {
+            amountOffset = ArsenalBucklerCatalog.HealthAmountOffset;
+            maxAmountOffset = ArsenalBucklerCatalog.HealthMaxAmountOffset;
+            offsetsValid = true;
+        }
         internal static void CloneForPrefix(Frame f) { if (BoomerangEnabled) EnsureBucklerProjectileRegistered(f); }
         internal static object Publication => _ready;
         internal static ProjectileData Guard(Frame f, ActionProjectileEvent evt, ProjectileData native)
@@ -117,6 +123,10 @@ public static class Program
         Run("stop quarantine survives pressure and ends at next session", FailedStop);
         Run("dead quarantine retires without disabling younger flights", RetiredStop);
         Run("wall bounce before and after clock rewind", WallRewind);
+        Run("smooth boomerang arc and catch with live owner", BoomerangArcAndCatch);
+        Run("captain america two-enemy pinball ricochet and return", CaptainAmericaTwoEnemyPinball);
+        Run("captain america three-enemy spread + friendly npc ignored", CaptainAmericaThreeEnemySpreadAndAllyFilter);
+        Run("captain america single-enemy hits once then arcs back cleanly", CaptainAmericaSingleEnemyReturn);
         Run("text hook exceptions and context recovery", M.TestPresentation);
         Run("owner teardown and active flight cleanup twice", M.TestUnload);
         Console.WriteLine($"ArsenalRuntimeHarnessTests: {passed}/{passed+failed} scenarios passed, {failed} failed");
@@ -173,6 +183,176 @@ public static class Program
         p.StateTime.RawValue = 1500;
         Check(B.Update(w.Clone,w.F,1) && p.DamageId == 0, "without replayed collision old turn not reused");
         w.F.Game.Offline = false; Check(B.Wall(w.Clone,w.F,1) && p.DamageId == 0, "online ignores custom bounce");
+    }
+    private static unsafe void BoomerangArcAndCatch()
+    {
+        var w = new World(); w.Init();
+        ProjectileComponent p = new()
+        {
+            State = ProjectileState.Released,
+            InstigatorRef = new() { Raw = 99 },
+            Velocity = new() { X = default, Y = default, Z = new() { RawValue = 18L * 65536L } },
+        };
+        TransformComponent ownerTf = default;
+        TransformComponent projTf = new() { RawPosition = new() { X = default, Y = new() { RawValue = 65536L }, Z = new() { RawValue = (long)(5.5 * 65536.0) } } };
+        w.F.Live.Add(1); w.F.Live.Add(99);
+        w.F.Projectile = &p; w.F.Transform = &projTf; w.F.OwnerTransform = &ownerTf;
+        p.StateTime.RawValue = (long)System.Math.Round(0.20 * 65536.0);
+        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 0 && p.Velocity.Z.RawValue > 15L * 65536L && p.Velocity.Z.RawValue < 42L * 65536L,
+            "outbound phase decelerates cleanly");
+        p.StateTime.RawValue = (long)System.Math.Round(0.43 * 65536.0);
+        Check(B.Update(w.Clone, w.F, 1) && p.DamageId == 1 && System.Math.Abs(p.Velocity.X.RawValue) > 4L * 65536L,
+            "apex curves laterally and increments DamageId");
+        p.StateTime.RawValue = (long)System.Math.Round(0.70 * 65536.0);
+        Check(B.Update(w.Clone, w.F, 1) && p.Velocity.Z.RawValue < 0,
+            "homing return steers back toward owner");
+        projTf.RawPosition = new() { X = default, Y = new() { RawValue = 65536L }, Z = new() { RawValue = 32768L } }; // 0.5m from owner
+        p.StateTime.RawValue = (long)System.Math.Round(0.85 * 65536.0);
+        Check(!B.Update(w.Clone, w.F, 1) && w.Clone.Stops == 1,
+            "entering catch radius stops projectile cleanly");
+    }
+    private static unsafe void CaptainAmericaTwoEnemyPinball()
+    {
+        var w = new World(); w.Init();
+        B.RicochetEnabled = true;
+        ProjectileComponent p = new()
+        {
+            State = ProjectileState.Released,
+            InstigatorRef = new() { Raw = 99 },
+            Velocity = new() { X = default, Y = default, Z = new() { RawValue = 18L * 65536L } },
+        };
+        TransformComponent ownerTf = default;
+        TransformComponent projTf = new() { RawPosition = new() { Y = new() { RawValue = 65536L }, Z = new() { RawValue = (long)(1.0 * 65536.0) } } };
+        TransformComponent enemyA = new() { RawPosition = new() { Z = new() { RawValue = (long)(5.0 * 65536.0) } } };
+        TransformComponent enemyB = new() { RawPosition = new() { X = new() { RawValue = (long)(4.0 * 65536.0) }, Z = new() { RawValue = (long)(5.0 * 65536.0) } } };
+
+        w.F.Live.Add(1); w.F.Live.Add(99); w.F.Live.Add(201); w.F.Live.Add(202);
+        w.F.Npcs.Add(201); w.F.Npcs.Add(202);
+        w.F.Hostiles.Add(201); w.F.Hostiles.Add(202);
+        w.F.Projectile = &p; w.F.Transform = &projTf; w.F.OwnerTransform = &ownerTf;
+        w.F.EntityTransforms[201] = (IntPtr)(&enemyA);
+        w.F.EntityTransforms[202] = (IntPtr)(&enemyB);
+
+        const double dt = 1.0 / 60.0;
+        int maxDmgId = 0;
+        bool returnedToCatch = false;
+        long initialMod = w.Clone.StrikeDamageData[0].DamageCompoundingPercentageModifier.RawValue;
+        var seenMods = new HashSet<long>();
+        for (int tick = 0; tick < 220; ++tick)
+        {
+            p.StateTime.RawValue = (long)System.Math.Round(tick * dt * 65536.0);
+            bool keepAlive = B.Update(w.Clone, w.F, 1);
+            seenMods.Add(w.Clone.StrikeDamageData[0].DamageCompoundingPercentageModifier.RawValue);
+            if (p.DamageId > maxDmgId) maxDmgId = p.DamageId;
+            if (!keepAlive)
+            {
+                returnedToCatch = w.Clone.Stops == 1;
+                break;
+            }
+            projTf.RawPosition.X.RawValue += (long)System.Math.Round(p.Velocity.X.RawValue * dt);
+            projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
+            projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
+        }
+        // Expect Pass-1 fresh hits share DamageId=0 and Pass-2 revisit bumps once to DamageId=1 (no return 3rd bump).
+        Check(maxDmgId == 1 && returnedToCatch && seenMods.Count >= 2 && initialMod < 0,
+            $"two enemies trigger per-pass ricochet (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
+    }
+    private static unsafe void CaptainAmericaThreeEnemySpreadAndAllyFilter()
+    {
+        var w = new World(); w.Init();
+        B.RicochetEnabled = true;
+        ProjectileComponent p = new()
+        {
+            State = ProjectileState.Released,
+            InstigatorRef = new() { Raw = 99 },
+            Velocity = new() { X = default, Y = default, Z = new() { RawValue = 18L * 65536L } },
+        };
+        TransformComponent ownerTf = default;
+        TransformComponent projTf = new() { RawPosition = new() { Y = new() { RawValue = 65536L }, Z = new() { RawValue = (long)(0.5 * 65536.0) } } };
+        TransformComponent enemyA = new() { RawPosition = new() { Z = new() { RawValue = (long)(4.0 * 65536.0) } } };
+        TransformComponent enemyB = new() { RawPosition = new() { X = new() { RawValue = (long)(3.5 * 65536.0) }, Z = new() { RawValue = (long)(5.0 * 65536.0) } } };
+        TransformComponent enemyC = new() { RawPosition = new() { X = new() { RawValue = (long)(-3.0 * 65536.0) }, Z = new() { RawValue = (long)(7.5 * 65536.0) } } };
+        // Friendly NPC stands 1.8m left of enemyA (closer to A than B's 3.64m!), off the A->B->C->owner path.
+        TransformComponent ally = new() { RawPosition = new() { X = new() { RawValue = (long)(-1.8 * 65536.0) }, Z = new() { RawValue = (long)(4.0 * 65536.0) } } };
+
+        foreach (ulong id in new ulong[] { 1, 99, 201, 202, 203, 301 }) w.F.Live.Add(id);
+        foreach (ulong id in new ulong[] { 201, 202, 203, 301 }) w.F.Npcs.Add(id);
+        foreach (ulong id in new ulong[] { 201, 202, 203 }) w.F.Hostiles.Add(id); // 301 is friendly NPC
+        w.F.Projectile = &p; w.F.Transform = &projTf; w.F.OwnerTransform = &ownerTf;
+        w.F.EntityTransforms[201] = (IntPtr)(&enemyA);
+        w.F.EntityTransforms[202] = (IntPtr)(&enemyB);
+        w.F.EntityTransforms[203] = (IntPtr)(&enemyC);
+        w.F.EntityTransforms[301] = (IntPtr)(&ally);
+
+        const double dt = 1.0 / 60.0;
+        byte* hpOwner = stackalloc byte[0x50];
+        byte* hpA = stackalloc byte[0x50];
+        byte* hpB = stackalloc byte[0x50];
+        byte* hpC = stackalloc byte[0x50];
+        *(long*)(hpOwner + ArsenalBucklerCatalog.HealthAmountOffset) = 150L * 65536L;
+        *(long*)(hpOwner + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 150L * 65536L;
+        *(long*)(hpA + ArsenalBucklerCatalog.HealthAmountOffset) = 200L * 65536L;
+        *(long*)(hpA + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 200L * 65536L;
+        *(long*)(hpB + ArsenalBucklerCatalog.HealthAmountOffset) = 200L * 65536L;
+        *(long*)(hpB + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 200L * 65536L;
+        *(long*)(hpC + ArsenalBucklerCatalog.HealthAmountOffset) = 200L * 65536L;
+        *(long*)(hpC + ArsenalBucklerCatalog.HealthMaxAmountOffset) = 200L * 65536L;
+        w.F.EntityHealths[99] = (IntPtr)hpOwner;
+        w.F.EntityHealths[201] = (IntPtr)hpA;
+        w.F.EntityHealths[202] = (IntPtr)hpB;
+        w.F.EntityHealths[203] = (IntPtr)hpC;
+
+        bool nearA = false, nearB = false, nearC = false, nearAlly = false, caught = false;
+        var dmgMods = new HashSet<long>();
+        for (int tick = 0; tick < 220; ++tick)
+        {
+            p.StateTime.RawValue = (long)System.Math.Round(tick * dt * 65536.0);
+            if (!B.Update(w.Clone, w.F, 1)) { caught = w.Clone.Stops == 1; break; }
+            dmgMods.Add(w.Clone.StrikeDamageData[0].DamageCompoundingPercentageModifier.RawValue);
+            projTf.RawPosition.X.RawValue += (long)System.Math.Round(p.Velocity.X.RawValue * dt);
+            projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
+            projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
+            double px = projTf.RawPosition.X.RawValue / 65536.0;
+            double pz = projTf.RawPosition.Z.RawValue / 65536.0;
+            if ((px - 0) * (px - 0) + (pz - 4.0) * (pz - 4.0) < 1.0) nearA = true;
+            if ((px - 3.5) * (px - 3.5) + (pz - 5.0) * (pz - 5.0) < 1.0) nearB = true;
+            if ((px + 3.0) * (px + 3.0) + (pz - 7.5) * (pz - 7.5) < 1.0) nearC = true;
+            if ((px + 1.8) * (px + 1.8) + (pz - 4.0) * (pz - 4.0) < 0.7) nearAlly = true;
+        }
+        Check(nearA && nearB && nearC && !nearAlly && caught && dmgMods.Count >= 2,
+            $"three-enemy spread visits A/B/C ({nearA},{nearB},{nearC}), skips ally (!{nearAlly}), HP-scales ({dmgMods.Count} tiers), catches ({caught})");
+    }
+    private static unsafe void CaptainAmericaSingleEnemyReturn()
+    {
+        var w = new World(); w.Init();
+        B.RicochetEnabled = true;
+        ProjectileComponent p = new()
+        {
+            State = ProjectileState.Released,
+            InstigatorRef = new() { Raw = 99 },
+            Velocity = new() { X = default, Y = default, Z = new() { RawValue = 18L * 65536L } },
+        };
+        TransformComponent ownerTf = default;
+        TransformComponent projTf = new() { RawPosition = new() { Y = new() { RawValue = 65536L }, Z = new() { RawValue = (long)(0.5 * 65536.0) } } };
+        TransformComponent enemyA = new() { RawPosition = new() { Z = new() { RawValue = (long)(4.5 * 65536.0) } } };
+
+        w.F.Live.Add(1); w.F.Live.Add(99); w.F.Live.Add(201);
+        w.F.Npcs.Add(201); w.F.Hostiles.Add(201);
+        w.F.Projectile = &p; w.F.Transform = &projTf; w.F.OwnerTransform = &ownerTf;
+        w.F.EntityTransforms[201] = (IntPtr)(&enemyA);
+
+        const double dt = 1.0 / 60.0;
+        bool caught = false;
+        for (int tick = 0; tick < 150; ++tick)
+        {
+            p.StateTime.RawValue = (long)System.Math.Round(tick * dt * 65536.0);
+            if (!B.Update(w.Clone, w.F, 1)) { caught = w.Clone.Stops == 1; break; }
+            projTf.RawPosition.X.RawValue += (long)System.Math.Round(p.Velocity.X.RawValue * dt);
+            projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
+            projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
+        }
+        Check(p.DamageId == 1 && caught,
+            $"single enemy triggers return DamageId=1 (actual={p.DamageId}) without chasing same target twice");
     }
     private static unsafe void RetiredStop()
     {

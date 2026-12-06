@@ -128,7 +128,6 @@ namespace Allies
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
             _enabled = false;
-            _panelVisible = false;
             StopDamageProtection();
             try { _harmony?.UnpatchSelf(); } catch (Exception) { }
             ResetSimulationSession();
@@ -141,19 +140,12 @@ namespace Allies
             if (_enabled)
             {
                 CaptureLocalHero();
-                PollPanelHotkey();
                 if (Interlocked.Exchange(ref _prefsDirty, 0) != 0)
                 {
                     try { MelonPreferences.Save(); } catch (Exception e) { Error("prefs-save", e); }
                 }
             }
             FlushLogs();
-        }
-
-        public override void OnGUI()
-        {
-            if (Nrfw.ProcessLifetime.IsQuitting) return;
-            if (_enabled) DrawAlliesPanel();
         }
 
         private static void CaptureLocalHero()

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(WorldExtras.WorldExtrasMod), "NRFW World Extras", WorldExtras.WorldExtrasPolicy.Version, "NRFW research")]
@@ -14,8 +15,12 @@ namespace WorldExtras
 {
     public sealed class WorldExtrasMod : MelonMod
     {
-        private static readonly Nrfw.PendingFileLog PendingLogs = new();
+        private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
+        private static int _queued, _dropped;
+        private static volatile FailureBudget _update = new();
+        internal static void ResetUpdateBudget() => _update = new();
+        private HarmonyLib.Harmony _lifecycleHarmony;
         private HarmonyLib.Harmony _whisperHarmony;
         private HarmonyLib.Harmony _compendiumHarmony;
         internal static bool WhisperHookActive { get; private set; }
@@ -24,12 +29,13 @@ namespace WorldExtras
         public override void OnApplicationQuit()
         {
             Nrfw.ProcessLifetime.BeginQuit();
-            Flush();
+            try { Flush(); } catch { }
         }
 
         public override void OnInitializeMelon()
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
+            if (_lifecycleHarmony != null) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -66,10 +72,23 @@ namespace WorldExtras
             {
                 Write("DISABLED build guard failed: " + e.GetType().Name + ": " + e.Message);
                 LoggerInstance.Warning("[NRFWWorldExtras] DISABLED: " + e.Message);
-                Flush();
+                OnUpdate();
                 return;
             }
 
+            if (enableWhisperUpgrades || enableItemCompendium)
+            {
+                _lifecycleHarmony = new HarmonyLib.Harmony("NRFW.WorldExtras.Session");
+                try { WhisperUpgradesModule.InstallLifecycle(_lifecycleHarmony, Write); }
+                catch (Exception e)
+                {
+                    _lifecycleHarmony.UnpatchSelf();
+                    _lifecycleHarmony = null;
+                    Write("DISABLED session lifecycle: " + e);
+                    OnUpdate();
+                    return;
+                }
+            }
             if (enableWhisperUpgrades)
             {
                 _whisperHarmony = new HarmonyLib.Harmony("NRFW.WorldExtras.WhisperUpgrades");
@@ -118,13 +137,18 @@ namespace WorldExtras
                 " (" + branch + "@" + commit + ")" +
                 " whisper=" + WhisperHookActive +
                 " compendium=" + CompendiumHookActive);
-            Flush();
+            OnUpdate();
         }
 
         public override void OnUpdate()
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
-            Flush();
+            try
+            {
+                if (_update.Disabled) return;
+                Flush();
+            }
+            catch (Exception e) { _update.Fail(message => LoggerInstance.Warning(message), "[WorldExtras] flush", e); }
         }
 
         public override void OnDeinitializeMelon()
@@ -132,15 +156,39 @@ namespace WorldExtras
             if (Nrfw.ProcessLifetime.IsQuitting) return;
             _whisperHarmony?.UnpatchSelf();
             _compendiumHarmony?.UnpatchSelf();
-            Flush();
+            _lifecycleHarmony?.UnpatchSelf();
+            _whisperHarmony = _compendiumHarmony = _lifecycleHarmony = null;
+            WhisperHookActive = CompendiumHookActive = false;
+            WhisperUpgradesModule.Reset(null, "deinitialize");
+            OnUpdate();
         }
 
         internal static void Write(string message)
         {
+            if (Interlocked.Increment(ref _queued) > 256)
+            {
+                Interlocked.Decrement(ref _queued);
+                Interlocked.Increment(ref _dropped);
+                return;
+            }
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + message);
         }
 
-        private static void Flush() => PendingLogs.Flush(_logPath);
+        private static void Flush()
+        {
+            if (string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty) return;
+            var sb = new StringBuilder();
+            for (int i = 0; i < 256 && PendingLogs.TryDequeue(out string line); ++i)
+            {
+                Interlocked.Decrement(ref _queued);
+                sb.AppendLine(line);
+            }
+            int dropped = Interlocked.Exchange(ref _dropped, 0);
+            if (dropped > 0) sb.AppendLine("[log] queue full; suppressed=" + dropped);
+            if (sb.Length == 0) return;
+            File.AppendAllText(_logPath, sb.ToString());
+            _update.Success();
+        }
 
         private static string ReadAssemblyMetadata(string key)
         {

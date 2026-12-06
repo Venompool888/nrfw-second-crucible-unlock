@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWClasses</AssemblyName>
     <RootNamespace>Classes</RootNamespace>
-    <Version>0.1.0-t116.2</Version>
-    <InformationalVersion>0.1.0-t116.2</InformationalVersion>
+    <Version>0.1.0-t116.3</Version>
+    <InformationalVersion>0.1.0-t116.3</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -27,7 +27,6 @@
     <Reference Include="Il2Cppmoon.quantum.forsaken"><HintPath>../../vendor/generated/Il2Cppmoon.quantum.forsaken.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__forsaken"><HintPath>../../vendor/generated/Il2Cpp__forsaken.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>../../vendor/generated/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <ItemGroup><Compile Include="../Shared/PendingFileLog.cs" /></ItemGroup>
 </Project>

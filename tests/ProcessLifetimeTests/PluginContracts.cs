@@ -18,11 +18,11 @@ internal static class PluginContracts
         // A null marker means this branch has no hot-unregister override.
         var contracts = new Dictionary<string, string> {
             ["Allies"]="StopDamageProtection", ["Arsenal"]="Flush", ["BossRematch"]="ResetSession",
-            ["BountiesWillem"]="ResetSession", ["BowgunRepair"]="SweepSaved", ["Classes"]="RestoreCursorIfOpen",
-            ["CrucibleUnlock"]=null, ["ExcavationHub"]="ReleaseAll", ["ExcavationMode"]="RevokePermission",
+            ["BountiesWillem"]="ResetSession", ["BowgunRepair"]="SweepSaved", ["Classes"]="UnpatchSelf",
+            ["CrucibleUnlock"]=null, ["ExcavationMode"]="RevokePermission",
             ["Exotics"]="RetirePipeViews", ["Farming"]="RetirePlotViews", ["Necromancy"]="StopRaisedMinionDamageProtection",
             ["PvpArena"]="ResetFfaStateOnShutdown", ["SandboxTools"]="ResetTimeScaleSafe", ["Stealth"]=null,
-            ["Survival"]="ResetHotkey", ["ThirdPerson"]="FindLocalPlayerCamera", ["TownEconomy"]="UnpatchSelf",
+            ["Survival"]="FlushLogs", ["TownEconomy"]="UnpatchSelf",
             ["Weapons"]="RetireWeaponViews", ["WorldEvents"]="Uninstall", ["WorldExtras"]="UnpatchSelf"
         };
         foreach (var (plugin, hotMarker) in contracts)

@@ -13,6 +13,7 @@ namespace NRFWExotics
     {
         private static readonly HashSet<IntPtr> PrefixStorages = new();
         private static readonly HashSet<IntPtr> PostfixStorages = new();
+        private static readonly HashSet<IntPtr> ArmamentPostStorages = new();
         private static volatile ExoticsSession _session;
 
         // Keep the proxy alive: identical GUIDs do not imply identical selection maps.
@@ -60,6 +61,7 @@ namespace NRFWExotics
             SelectionBlockedItems.Clear();
             PrefixStorages.Clear();
             PostfixStorages.Clear();
+            ArmamentPostStorages.Clear();
         }
 
         private static ExoticsSession SessionFor(Frame f)
@@ -128,9 +130,8 @@ namespace NRFWExotics
 
                 if (_config.EnableExoticWeapons)
                 {
-                    VerifyShippedOffhandArmament(__0, "jawGutter", ExoticsPolicy.JawGutterItemGuid, ExoticsPolicy.JawGutterArmamentGuid);
-                    VerifyShippedOffhandArmament(__0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid, ExoticsPolicy.FrigidSkullArmamentGuid);
                     EnsureOrbFrostRuneCompatibility(__0, storage);
+                    EnsureWhipPlagueRuneCompatibility(__0, storage);
                     session.PlagueWhipArmamentReady = TryRegisterPlagueWhipArmament(__0, storage);
                 }
 
@@ -160,6 +161,31 @@ namespace NRFWExotics
             catch (Exception e)
             {
                 ReportError("content-init-postfix", e);
+            }
+        }
+
+        // Runs after ArmamentSystem.OnInit finishes populating m_weaponToArmamentRef for shipped and dynamic weapons.
+        private static void AfterArmamentSystemInit(ArmamentSystem __instance, Frame __0)
+        {
+            if (!_enabled || __instance == null || __0 == null) return;
+            try
+            {
+                var storage = __0.InstanceDataStorage;
+                if (storage == null || !ArmamentPostStorages.Add(storage.Pointer)) return;
+
+                if (_config.EnableExoticWeapons)
+                {
+                    VerifyRegisteredArmament(__instance, __0, "jawGutter", ExoticsPolicy.JawGutterItemGuid,
+                        ExoticsPolicy.JawGutterArmamentGuid);
+                    VerifyRegisteredArmament(__instance, __0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid,
+                        ExoticsPolicy.FrigidSkullArmamentGuid);
+                    VerifyRegisteredArmament(__instance, __0, "plagueWhip", ExoticsPolicy.PlagueWhipItemGuid,
+                        ExoticsPolicy.PlagueWhipRuntimeArmamentGuid);
+                }
+            }
+            catch (Exception e)
+            {
+                ReportError("armament-init-postfix", e);
             }
         }
 
@@ -306,14 +332,14 @@ namespace NRFWExotics
             }
         }
 
-        private static void VerifyShippedOffhandArmament(Frame f, string label, long itemGuid, long expectedArmGuid)
+        private static void VerifyRegisteredArmament(ArmamentSystem armSys, Frame f, string label, long itemGuid, long expectedArmGuid)
         {
             if (SelectionBlockedItems.Contains(itemGuid))
             {
                 Write("module-A " + label + " NOT PATCHED this process (selection guard); armament left vanilla");
                 return;
             }
-            var armSys = f.ArmamentSystem;
+            armSys ??= f.ArmamentSystem;
             if (armSys == null) return;
             if (!armSys.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = MakeGuid(itemGuid) }, out var armRef) || armRef.IsDefault)
             {
@@ -322,10 +348,13 @@ namespace NRFWExotics
             }
             var arm = armRef.Get(f);
             var ctx = f.Cast<IAssetResolutionContext>();
+            int normal = arm?.GetCombo(ctx, ArmamentActionType.NormalCombos)?.Length ?? 0;
             int specials = arm?.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
             int parries = arm?.GetCombo(ctx, ArmamentActionType.Parries)?.Length ?? 0;
+            long colliderId = arm?.WeaponCollider.Id.Value ?? 0;
             Write("module-A " + label + " VERIFIED arm=" + (arm?.Id.Value ?? 0) +
-                  " (expected=" + expectedArmGuid + ") specials=" + specials + " parries=" + parries);
+                  " (expected=" + expectedArmGuid + ") normal=" + normal + " specials=" + specials +
+                  " parries=" + parries + " collider=" + HexId(colliderId));
         }
 
         // ---- Module A3: Plague Whip (2232192930848503959) -------------------------------------
@@ -339,14 +368,163 @@ namespace NRFWExotics
             weapon.CanBeDropped = true;
             weapon.CanBeSold = true;
             weapon.Class = (WeaponClass)ExoticsPolicy.WeaponClassWhip;
+            weapon.BackstabClass = (WeaponClass)ExoticsPolicy.WeaponClassWhip;
             var itemType = weapon.ItemType;
             itemType.WeaponType = (WeaponType)ExoticsPolicy.WeaponTypeWhip;
             weapon.ItemType = itemType;
             weapon.HandType = (HandType)ExoticsPolicy.HandTypeOneHandedMelee;
             weapon.DamageSchool = (DamageSchool)ExoticsPolicy.DamageSchoolPlague;
+            weapon.DefaultDamageVisualType = (DamageVisualType)ExoticsPolicy.DamageVisualSlashLight;
             weapon.BaseAttributes = (AttributeMask)ExoticsPolicy.AttrDexterity;
+            if (weapon.DropLevel < ExoticsPolicy.PlagueWhipMinDropLevel)
+                weapon.DropLevel = ExoticsPolicy.PlagueWhipMinDropLevel;
             weapon.AllowOffhandSpecials = true;
-            Write("module-A plagueWhip prefix patched class=33 wtype=36 hand=1 school=Plague");
+
+            var sweep = Asset<ActionData>(f, ExoticsPolicy.PlagueSweepActionGuid);
+            PatchActionFocusCost(sweep, 25, "plagueSweep");
+            EnsureWhipRiposteFinishers(f);
+
+            Write("module-A plagueWhip prefix patched class=33 wtype=36 hand=1 dropLvl=" + weapon.DropLevel +
+                  " school=Plague visual=SlashLight");
+        }
+
+        private static void EnsureWhipRiposteFinishers(Frame f)
+        {
+            try
+            {
+                int added = 0;
+                int already = 0;
+                foreach (long cfgGuid in ExoticsPolicy.RiposteFinisherConfigGuids)
+                {
+                    var cfg = Asset<FinisherWeaponConfig>(f, cfgGuid);
+                    var pairs = cfg?.FinisherPairs;
+                    if (pairs == null || pairs.Length == 0) continue;
+
+                    var classes = new int[pairs.Length];
+                    AssetRefFinisherPairedActionData swordAction = default;
+                    bool hasWhip = false;
+                    for (int i = 0; i < pairs.Length; ++i)
+                    {
+                        var pair = pairs[i];
+                        if (pair == null) continue;
+                        classes[i] = (int)pair.Class;
+                        if ((int)pair.Class == ExoticsPolicy.WeaponClassWhip)
+                            hasWhip = true;
+                        if ((int)pair.Class == ExoticsPolicy.WeaponClassStraightSword)
+                            swordAction = pair.PairedAction;
+                    }
+
+                    if (!ExoticsPolicy.ShouldAddWhipRiposteFinisher(classes) || swordAction.Id.Value == 0)
+                    {
+                        if (hasWhip) ++already;
+                        continue;
+                    }
+
+                    var grown = new Il2CppReferenceArray<FinisherWeaponConfig.WeaponFinisherPair>(pairs.Length + 1);
+                    for (int i = 0; i < pairs.Length; ++i)
+                        grown[i] = pairs[i];
+                    grown[pairs.Length] = new FinisherWeaponConfig.WeaponFinisherPair
+                    {
+                        Class = (WeaponClass)ExoticsPolicy.WeaponClassWhip,
+                        PairedAction = swordAction,
+                    };
+                    cfg.FinisherPairs = grown;
+                    ++added;
+                }
+                Write("module-A plagueWhip riposte finishers ensured: added=" + added +
+                      " already=" + already + "/" + ExoticsPolicy.RiposteFinisherConfigGuids.Length);
+            }
+            catch (Exception e)
+            {
+                ReportError("whip-riposte-finishers", e);
+            }
+        }
+
+        private static void EnsureWhipPlagueRuneCompatibility(Frame f, InstanceDataStorageSystem storage)
+        {
+            try
+            {
+                int updated = 0;
+                foreach (long runeGuid in ExoticsPolicy.WhipExtraPlagueRuneGuids)
+                {
+                    var heroRune = Asset<HeroRuneData>(f, runeGuid);
+                    var classes = heroRune?.CompatibleClasses;
+                    if (classes == null || classes.Length == 0) continue;
+
+                    var ints = new int[classes.Length];
+                    for (int i = 0; i < classes.Length; ++i) ints[i] = (int)classes[i];
+                    if (!ExoticsPolicy.ShouldAddWhipRuneCompatibility(ints)) continue;
+
+                    var grown = new Il2CppStructArray<WeaponClass>(classes.Length + 1);
+                    for (int i = 0; i < classes.Length; ++i) grown[i] = classes[i];
+                    grown[classes.Length] = (WeaponClass)ExoticsPolicy.WeaponClassWhip;
+                    heroRune.CompatibleClasses = grown;
+
+                    if (storage.m_storageRuneData?.m_lookup?.ContainsKey(runeGuid) == true)
+                    {
+                        var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
+                        if (runtimeRune != null) runtimeRune.CompatibleClasses = grown;
+                    }
+                    ++updated;
+                }
+                Write("module-A plagueWhip plague-rune compat updated=" + updated + "/" + ExoticsPolicy.WhipExtraPlagueRuneGuids.Length);
+            }
+            catch (Exception e)
+            {
+                ReportError("whip-plague-runes", e);
+            }
+        }
+
+        private static FP MakeFp(double value) =>
+            new FP { RawValue = (long)Math.Round(value * 65536.0) };
+
+        private static AssetRefWeaponColliderData EnsurePlagueWhipColliderData(
+            Frame f, AssetRefWeaponColliderData fallbackCollider, ArmamentPublication publication)
+        {
+            var colliderGuid = MakeGuid(ExoticsPolicy.PlagueWhipRuntimeColliderGuid);
+            if (f.DynamicAssetDB.FindAsset(colliderGuid)?.TryCast<WeaponColliderData>() != null)
+                return new AssetRefWeaponColliderData { Id = colliderGuid };
+
+            var template = Asset<WeaponColliderData>(f, ExoticsPolicy.CoiledDawnColliderDataGuid)
+                ?? (fallbackCollider.Id.Value != 0 ? Asset<WeaponColliderData>(f, fallbackCollider.Id.Value) : null);
+            if (template == null)
+            {
+                Write("module-A plagueWhip collider fallback: template WeaponColliderData missing");
+                return fallbackCollider;
+            }
+
+            var cloned = CloneAsset(f, template, "NRFW/Exotics/plagueWhip/ColliderData");
+            var cols = cloned.Colliders;
+            int scaled = 0;
+            if (cols != null)
+            {
+                var bladeExtents = new FPVector3
+                {
+                    X = MakeFp(ExoticsPolicy.PlagueWhipBladeExtentX),
+                    Y = MakeFp(ExoticsPolicy.PlagueWhipBladeExtentY),
+                    Z = MakeFp(ExoticsPolicy.PlagueWhipBladeExtentZ),
+                };
+                var bladeOffset = new FPVector3
+                {
+                    X = default,
+                    Y = MakeFp(ExoticsPolicy.PlagueWhipBladeOffsetY),
+                    Z = default,
+                };
+                for (int i = 0; i < cols.Length; ++i)
+                {
+                    var col = cols[i];
+                    if (col == null || !ExoticsPolicy.ShouldScaleWhipBladeCollider(col.ColliderID.Id.Value))
+                        continue;
+                    col.Extents = bladeExtents;
+                    col.Offset = bladeOffset;
+                    ++scaled;
+                }
+            }
+
+            publication.Publish(f, cloned, colliderGuid);
+            Write("module-A plagueWhip collider READY guid=" + HexId(ExoticsPolicy.PlagueWhipRuntimeColliderGuid) +
+                  " scaledBlade=" + scaled + "/" + (cols?.Length ?? 0));
+            return new AssetRefWeaponColliderData { Id = colliderGuid };
         }
 
         private static bool TryRegisterPlagueWhipArmament(Frame f, InstanceDataStorageSystem storage)
@@ -370,23 +548,28 @@ namespace NRFWExotics
                     storage.m_storageRuntimeArmament.m_lookup.ContainsKey(armGuid.Value))
                     throw new InvalidOperationException("plagueWhip runtime armament GUID collision");
 
-                RuntimeArmament templateArm = FindRuntimeArmament(existingArmaments, ExoticsPolicy.BloodRustedSwordArmamentGuid)
-                    ?? throw new InvalidOperationException("bloodRustedSword RuntimeArmament missing");
+                RuntimeArmament templateArm = FindRuntimeArmament(existingArmaments, ExoticsPolicy.CoiledDawnArmamentGuid)
+                    ?? FindRuntimeArmament(existingArmaments, ExoticsPolicy.BloodRustedSwordArmamentGuid)
+                    ?? throw new InvalidOperationException("coiledDawn/bloodRustedSword RuntimeArmament missing");
 
-                var baseSelection = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.CurvedSwordsActionsGuid)
-                    ?? throw new InvalidOperationException("curvedSwords.actions missing");
+                // Use Wakizashis (wide sweeping 1H combos) instead of CurvedSwords so it feels distinct from Sailor Cutlass.
+                var baseSelection = Asset<ArmamentActionSelectionData>(f, ExoticsPolicy.WakizashisActionsGuid)
+                    ?? throw new InvalidOperationException("wakizashis.actions missing");
                 var customSelection = CloneAsset(f, baseSelection, "NRFW/Exotics/plagueWhip/Actions");
                 SetSelectionEntry(f, customSelection.SelectionData, ArmamentActionType.Specials,
-                    new[] { ExoticsPolicy.PlagueWhirlActionGuid, ExoticsPolicy.PlagueThrowActionGuid }, "plagueWhip.Specials");
+                    new[] { ExoticsPolicy.PlagueSweepActionGuid, ExoticsPolicy.PlagueWhirlActionGuid, ExoticsPolicy.PlagueStrikeActionGuid },
+                    "plagueWhip.Specials");
                 // T-074: a clone with a bad slot must never enter DynamicAssetDB.
                 SelectionMapWriter.Validate(customSelection.SelectionData, "plagueWhip.actions");
                 using var publication = new ArmamentPublication(Write);
                 publication.Publish(f, customSelection, selectionGuid);
 
+                var whipColliderRef = EnsurePlagueWhipColliderData(f, templateArm.WeaponCollider, publication);
+
                 var weaponsList = new Il2CppSystem.Collections.Generic.List<AssetRefWeaponStaticData>();
                 weaponsList.Add(new AssetRefWeaponStaticData { Id = whipGuid });
 
-                var serialized = AllocateSerializedArmament(armGuid, selectionGuid, templateArm.WeaponCollider, weaponsList);
+                var serialized = AllocateSerializedArmament(armGuid, selectionGuid, whipColliderRef, weaponsList);
                 long seedId = ExoticsPolicy.PlagueWhipRuntimeSelectionSeedId;
                 var whipArmament = new RuntimeArmament(f, serialized, templateArm.Parent, ref seedId);
 
@@ -402,8 +585,13 @@ namespace NRFWExotics
                 AppendRuntimeArmament(f, armamentSystem, whipArmament, whipGuid, publication);
                 publication.Commit();
 
+                var whipStatic = Asset<WeaponStaticData>(f, ExoticsPolicy.PlagueWhipItemGuid);
+                if (whipStatic != null && whipColliderRef.Id.Value != 0)
+                    whipStatic.WeaponCollider = whipColliderRef;
+
                 Write("module-A plagueWhip ARMAMENT READY item=" + ExoticsPolicy.PlagueWhipItemGuid +
-                      " arm=" + HexId(armGuid.Value) + " normal=" + normalCount + " specials=" + specialCount);
+                      " arm=" + HexId(armGuid.Value) + " collider=" + HexId(whipColliderRef.Id.Value) +
+                      " normal=" + normalCount + " specials=" + specialCount);
                 return true;
             }
             catch (Exception e)
@@ -838,6 +1026,23 @@ namespace NRFWExotics
             copy.Path = path;
             copy.Guid = default;
             return copy;
+        }
+
+        private static int _itemCompIdx = -1;
+        private static int _transform3DCompIdx = -1;
+
+        private static unsafe T* TryGetCompPtr<T>(Frame f, EntityRef entity, ref int cachedIdx, string name) where T : unmanaged
+        {
+            if (f == null || !entity.IsValid) return null;
+            int idx = cachedIdx;
+            if (idx <= 0)
+            {
+                idx = ComponentTypeId.GetComponentIndex(name);
+                if (idx <= 0) return null;
+                cachedIdx = idx;
+            }
+            if (!f.Has(entity, idx)) return null;
+            return (T*)f.GetPointer(entity, idx);
         }
 
         private static CommodityData CloneCommodityData(AssetGuid guid, CommodityData source, int baseItemValue) => new()

@@ -89,6 +89,8 @@ namespace NRFWWeapons
         private sealed class Owner { internal void UnpatchSelf() => Unpatches++; }
         private static readonly Owner _textHarmony = new(), _simHarmony = new();
         private static void RetireWeaponViews() { Engine.Touch(); Retires++; }
+        internal static int SoftChainDisposals;
+        private static void DisposeAllNunchakuSoftChains(bool clearMeshCache) { Engine.Touch(); SoftChainDisposals++; }
         private static void Flush() => Flushes++;
         private static void Write(string _) { }
     }

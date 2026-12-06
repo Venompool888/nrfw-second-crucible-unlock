@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
-using System.Text;
 using System.Threading;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -9,450 +7,295 @@ using Il2CppMoon.Forsaken;
 using Il2CppMoon.TheLoop;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
+using Upgrades = Il2CppQuantum.SimulationConfig.WhisperUpgradesConfig;
+using TierList = Il2CppSystem.Collections.Generic.List<Il2CppQuantum.SimulationConfig.WhisperUpgradesConfig.WhisperFeatureTier>;
 
 namespace WorldExtras
 {
     internal static unsafe class WhisperUpgradesModule
     {
+        private sealed record Publication(long Generation, MoonQuantumGame Game, SimulationConfig Config,
+            Upgrades Original, Upgrades Ready);
+        private static readonly object Owner = new();
+        private static Publication _published;
+        private static Publication _owned;
+        private static MoonQuantumGame _expected;
+        private static long _generation;
         private static Action<string> _log;
-        private static int _loadSyncLogs;
-        private static int _contributeLogs;
-        private static bool _loggedLocalizations;
-        private static volatile bool _configPatched;
+        private static int _loadSyncLogs, _contributeLogs;
+        private static bool _loggedUi, _loggedReject;
+        private static FailureBudget _init = new(), _load = new(), _contribute = new(), _ui = new(), _reset = new();
 
-        internal static bool ConfigPatched => _configPatched;
+        internal static bool ConfigPatched => Volatile.Read(ref _published)?.Generation == Interlocked.Read(ref _generation);
         internal static int LoadSyncedCount => Volatile.Read(ref _loadSyncLogs);
         internal static int ContributedCount => Volatile.Read(ref _contributeLogs);
+
+        internal static void InstallLifecycle(HarmonyLib.Harmony harmony, Action<string> log)
+        {
+            _log = log;
+            Patch(harmony, typeof(MoonQuantumGame), "OnGameStart", new[] { typeof(DeterministicFrame) }, nameof(BeforeGameStart));
+            Patch(harmony, typeof(MoonQuantumGame), "OnDestroy", Type.EmptyTypes, nameof(AfterDestroy), true);
+        }
 
         internal static void Install(HarmonyLib.Harmony harmony, Action<string> log)
         {
             _log = log;
-            _loadSyncLogs = 0;
-            _contributeLogs = 0;
-            _loggedLocalizations = false;
-
-            Patch(
-                harmony,
-                typeof(SystemSetup),
-                "CreateSystems",
-                new[] { typeof(RuntimeConfig), typeof(SimulationConfig) },
-                prefix: nameof(BeforeCreateSystems),
-                returns: typeof(Il2CppReferenceArray<SystemBase>));
-
-            Patch(
-                harmony,
-                typeof(CerimWhisperData),
-                "LoadPersistentData",
-                new[]
-                {
-                    typeof(Frame),
-                    typeof(IContentIntegrationContext),
-                    typeof(EntityRef),
-                    typeof(BaseEcsPersistentData),
-                },
-                prefix: nameof(BeforeLoadPersistentData));
-
-            Patch(
-                harmony,
-                typeof(CerimWhisperAPI),
-                "AddContributedItem",
-                new[]
-                {
-                    typeof(Frame),
-                    typeof(EntityRef),
-                    typeof(CerimWhisperInstanceData).MakePointerType(),
-                    typeof(WhisperUpgradeContributedItem),
-                },
-                prefix: nameof(BeforeAddContributedItem));
-
-            Patch(
-                harmony,
-                typeof(WhisperUpgradeScreen),
-                "OnEnable",
-                Type.EmptyTypes,
-                prefix: nameof(BeforeWhisperUpgradeScreenOnEnable));
-
-            log("[whisper] hooks installed (4/4)");
+            Patch(harmony, typeof(InitializeContentSystem), "OnInit", new[] {typeof(Frame)}, nameof(AfterContentInit), true);
+            Patch(harmony, typeof(CerimWhisperData), "LoadPersistentData", new[] {typeof(Frame), typeof(IContentIntegrationContext),
+                typeof(EntityRef), typeof(BaseEcsPersistentData)}, nameof(BeforeLoadPersistentData));
+            Patch(harmony, typeof(CerimWhisperAPI), "AddContributedItem", new[] {typeof(Frame), typeof(EntityRef),
+                typeof(CerimWhisperInstanceData).MakePointerType(), typeof(WhisperUpgradeContributedItem)}, nameof(BeforeAddContributedItem));
+            Patch(harmony, typeof(WhisperUpgradeScreen), "OnEnable", Type.EmptyTypes, nameof(BeforeWhisperUpgradeScreenOnEnable));
+            log("[whisper] hooks installed (4/4 + session lifecycle)");
         }
 
-        private static void Patch(
-            HarmonyLib.Harmony harmony,
-            Type type,
-            string name,
-            Type[] args,
-            string prefix = null,
-            string postfix = null,
-            Type returns = null)
+        private static void Patch(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string callback,
+            bool postfix = false, Type returns = null)
         {
-            var method = type.GetMethod(
-                name,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static,
-                null,
-                args,
-                null);
-            if (method == null || method.ReturnType != (returns ?? typeof(void)))
-                throw new MissingMethodException(type.FullName, name);
-
-            var pre = prefix != null
-                ? new HarmonyMethod(typeof(WhisperUpgradesModule).GetMethod(prefix, BindingFlags.NonPublic | BindingFlags.Static))
-                : null;
-            var post = postfix != null
-                ? new HarmonyMethod(typeof(WhisperUpgradesModule).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static))
-                : null;
-            harmony.Patch(method, prefix: pre, postfix: post);
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+            var method = type.GetMethod(name, flags, null, args, null);
+            if (method == null || method.ReturnType != (returns ?? typeof(void))) throw new MissingMethodException(type.FullName, name);
+            var hook = new HarmonyMethod(typeof(WhisperUpgradesModule).GetMethod(callback, flags));
+            harmony.Patch(method, prefix: postfix ? null : hook, postfix: postfix ? hook : null);
         }
 
-        private static void BeforeCreateSystems(RuntimeConfig __0, SimulationConfig __1)
+        internal static void BeforeGameStart(MoonQuantumGame __instance) => Reset(__instance, "OnGameStart");
+
+        internal static void AfterDestroy(MoonQuantumGame __instance)
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
-                _loadSyncLogs = 0;
-                _contributeLogs = 0;
-                _loggedLocalizations = false;
-                EnsureSimulationConfigPatched(__1, "SystemSetup.CreateSystems");
-            }
-            catch (Exception e)
-            {
-                _log?.Invoke("[whisper] BeforeCreateSystems ERROR " + e.GetType().Name + ": " + e.Message);
-            }
-        }
-
-        private static void BeforeLoadPersistentData(
-            Frame __0,
-            IContentIntegrationContext __1,
-            EntityRef __2,
-            BaseEcsPersistentData __3)
-        {
-            if (Nrfw.ProcessLifetime.IsQuitting) return;
-            if (__0 == null) return;
-            try
-            {
-                if (__0.Game != null && !__0.Game.IsOffline) return;
-
-                EnsureSimulationConfigPatched(__0.SimulationConfig, "CerimWhisperData.LoadPersistentData");
-
-                var persisted = __3?.TryCast<CerimWhisperData.EcsPersistentData>();
-                if (persisted == null) return;
-
-                int unlockedMask = (int)persisted.UnlockedFeatures;
-                bool isPrimary = false;
-                try { isPrimary = CerimWhisperAPI.IsPrimaryWhisper(__0, __2); }
-                catch { isPrimary = false; }
-
-                int maxLevel = __0.SimulationConfig?.WhisperUpgrades?.ItemValueExpPerLevel?.Length
-                    ?? WorldExtrasPolicy.DefaultExpPerLevelRaw.Length;
-                int minLevel = WorldExtrasPolicy.ComputeMinimumLevelForUnlockedFeatures(unlockedMask, isPrimary, maxLevel);
-                if (persisted.Level < minLevel)
+                lock (Owner)
                 {
-                    int oldLevel = persisted.Level;
-                    persisted.Level = minLevel;
-                    if (Interlocked.Increment(ref _loadSyncLogs) <= 32)
-                    {
-                        _log?.Invoke(
-                            "[whisper] synced persisted level entity=" + __2.Raw +
-                            " level " + oldLevel + "->" + minLevel +
-                            " unlocked=" + WorldExtrasPolicy.FormatFeatureMask(unlockedMask) +
-                            " isPrimary=" + isPrimary);
-                    }
+                    if (_expected?.Pointer != __instance.Pointer && _owned?.Game.Pointer != __instance.Pointer) return;
+                    Reset(null, "OnDestroy");
                 }
             }
-            catch (Exception e)
-            {
-                _log?.Invoke("[whisper] BeforeLoadPersistentData ERROR " + e.GetType().Name + ": " + e.Message);
-            }
+            catch (Exception e) { _reset.Fail(_log, "[whisper] destroy", e); }
         }
 
-        private static bool BeforeAddContributedItem(
-            Frame __0,
-            EntityRef __1,
-            CerimWhisperInstanceData* __2,
-            WhisperUpgradeContributedItem __3)
+        private static bool RestoreOwned()
+        {
+            var p = _owned;
+            if (p == null) return false;
+            bool restore = p.Config.WhisperUpgrades?.Pointer == p.Ready.Pointer;
+            if (restore) p.Config.WhisperUpgrades = p.Original;
+            _owned = null;
+            return restore;
+        }
+
+        internal static void Reset(MoonQuantumGame expected, string reason)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            try
+            {
+                lock (Owner)
+                {
+                    Interlocked.Increment(ref _generation);
+                    _expected = null;
+                    _loggedUi = _loggedReject = false;
+                    _init = new(); _load = new(); _contribute = new(); _ui = new();
+                    _loadSyncLogs = _contributeLogs = 0;
+                    ItemCompendiumModule.ResetSession();
+                    WorldExtrasMod.ResetUpdateBudget();
+                    var p = Interlocked.Exchange(ref _published, null) ?? _owned;
+                    bool restored = RestoreOwned();
+                    if (p != null) Log($"[whisper] session={p.Generation} end={reason} restored={restored}");
+                    _expected = expected;
+                    _reset = new();
+                }
+            }
+            catch (Exception e) { _reset.Fail(_log, "[whisper] reset " + reason, e); }
+        }
+
+        internal static void AfterContentInit(Frame __0)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            try
+            {
+                lock (Owner)
+                {
+                    if (_init.Disabled || _expected == null || _published != null || __0 == null) return;
+                    var game = __0.Game;
+                    if (!WorldExtrasPolicy.CanWrite(__0.IsVerified, game?.IsOffline) || game.Pointer != _expected.Pointer)
+                    {
+                        Log($"[whisper] session={_generation} init skipped: not current verified offline frame");
+                        return;
+                    }
+                    var config = __0.SimulationConfig;
+                    if (config == null || _owned != null) return;
+                    var original = config.WhisperUpgrades ?? throw new InvalidOperationException("missing WhisperUpgrades");
+                    var ready = BuildReplacement(original);
+                    var publication = new Publication(_generation, game, config, ready == original ? null : original, ready);
+                    if (publication.Original != null)
+                    {
+                        _owned = publication;
+                        try { config.WhisperUpgrades = ready; }
+                        catch { RestoreOwned(); throw; }
+                    }
+                    Volatile.Write(ref _published, publication);
+                    _init.Success();
+                    Log($"[whisper] session={_generation} verified offline READY tiers={ready.FeatureTiers.Count} xpLevels={ready.ItemValueExpPerLevel.Length}");
+                }
+            }
+            catch (Exception e) { _init.Fail(_log, "[whisper] init", e); }
+        }
+
+        private static bool IsCurrentOfflineFrame(Frame frame, Publication p)
+        {
+            if (p == null || p.Generation != _generation || frame == null) return false;
+            var game = frame.Game;
+            if (!WorldExtrasPolicy.CanWrite(frame.IsVerified, game?.IsOffline) || game.Pointer != p.Game.Pointer) return false;
+            var config = frame.SimulationConfig;
+            return config?.Pointer == p.Config.Pointer && config.WhisperUpgrades?.Pointer == p.Ready.Pointer;
+        }
+
+        // Read-only Unity ViewFrame.Active.GetQtn() is a predicted frame (IsVerified == false).
+        private static bool IsCurrentOfflineSession(Frame frame, Publication p)
+        {
+            if (p == null || p.Generation != _generation || frame == null) return false;
+            var game = frame.Game;
+            if (game == null || !game.IsOffline || game.Pointer != p.Game.Pointer) return false;
+            var config = frame.SimulationConfig;
+            return config?.Pointer == p.Config.Pointer && config.WhisperUpgrades?.Pointer == p.Ready.Pointer;
+        }
+
+        internal static void BeforeLoadPersistentData(Frame __0, EntityRef __2, BaseEcsPersistentData __3)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            try
+            {
+                lock (Owner)
+                {
+                    var p = _published;
+                    if (_load.Disabled || !IsCurrentOfflineFrame(__0, p)) return;
+                    var data = __3?.TryCast<CerimWhisperData.EcsPersistentData>();
+                    if (data == null) return;
+                    int min = WorldExtrasPolicy.ComputeMinimumLevelForUnlockedFeatures((int)data.UnlockedFeatures,
+                        CerimWhisperAPI.IsPrimaryWhisper(__0, __2), p.Ready.ItemValueExpPerLevel.Length);
+                    if (data.Level < min)
+                    {
+                        data.Level = min;
+                        if (++_loadSyncLogs <= 32) Log($"[whisper] session={p.Generation} synced entity={__2.Raw} level={min}");
+                    }
+                    _load.Success();
+                }
+            }
+            catch (Exception e) { _load.Fail(_log, "[whisper] load", e); }
+        }
+
+        internal static bool BeforeAddContributedItem(Frame __0, EntityRef __1, CerimWhisperInstanceData* __2, WhisperUpgradeContributedItem __3)
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return true;
-            if (__0 == null || __2 == null) return true;
+            bool committed = false;
             try
             {
-                // Online safety: never alter simulation behavior in non-offline sessions.
-                if (__0.Game != null && !__0.Game.IsOffline) return true;
-
-                EnsureSimulationConfigPatched(__0.SimulationConfig, "CerimWhisperAPI.AddContributedItem");
-
-                var upgrades = __0.SimulationConfig?.WhisperUpgrades;
-                var expTable = upgrades?.ItemValueExpPerLevel;
-                if (expTable == null || expTable.Length == 0) return true;
-
-                var itemData = __0.Context?.ResourceManager?.GetAsset(__3.Item.Id)?.TryCast<HeroItemData>();
-                if (itemData == null) return false;
-
-                FP unitXp = CerimWhisperAPI.GetExpValueForItem(__0, itemData);
-                int count = __3.Count > 0 ? __3.Count : 1;
-
-                long addedRaw;
-                try { addedRaw = checked(unitXp.RawValue * count); }
-                catch (OverflowException) { addedRaw = long.MaxValue; }
-
-                var expRaw = new long[expTable.Length];
-                for (int i = 0; i < expTable.Length; i++)
-                    expRaw[i] = expTable[i].RawValue;
-
-                int oldLevel = __2->Level;
-                long oldExpRaw = __2->CurrentLevelExp.RawValue;
-                LevelExpState next = WorldExtrasPolicy.AdvanceLevelAndExp(oldLevel, oldExpRaw, addedRaw, expRaw);
-
-                __2->Level = next.Level;
-                __2->CurrentLevelExp = new FP { RawValue = next.ExpRaw };
-
-                if (Interlocked.Increment(ref _contributeLogs) <= 64)
+                lock (Owner)
                 {
-                    _log?.Invoke(
-                        "[whisper] contributed whisper=" + __1.Raw +
-                        " item=" + __3.Item.Id.Value +
-                        " count=" + count +
-                        " unitXp=" + FormatFp(unitXp.RawValue) +
-                        " level " + oldLevel + "->" + next.Level +
-                        " exp " + FormatFp(oldExpRaw) + "->" + FormatFp(next.ExpRaw));
+                    var p = _published;
+                    if (_contribute.Disabled || __2 == null) return true;
+                    if (!IsCurrentOfflineFrame(__0, p))
+                    {
+                        if (!_loggedReject) Log($"[whisper] session={_generation} contribution dropped: no matching verified offline publication; vanilla fallback");
+                        _loggedReject = true;
+                        return true;
+                    }
+                    var item = __0.Context?.ResourceManager?.GetAsset(__3.Item.Id)?.TryCast<HeroItemData>()
+                        ?? throw new InvalidOperationException($"unresolved contribution item={__3.Item.Id.Value}; vanilla fallback");
+                    long unit = CerimWhisperAPI.GetExpValueForItem(__0, item).RawValue;
+                    int count = System.Math.Max(1, __3.Count);
+                    long xp = unit > long.MaxValue / count ? long.MaxValue : checked(unit * count);
+                    var next = WorldExtrasPolicy.AdvanceLevelAndExp(__2->Level, __2->CurrentLevelExp.RawValue, xp,
+                        ReadExp(p.Ready.ItemValueExpPerLevel));
+                    var exp = new FP { RawValue = next.ExpRaw };
+                    __2->Level = next.Level;
+                    __2->CurrentLevelExp = exp;
+                    committed = true;
+                    if (++_contributeLogs <= 64) Log($"[whisper] session={p.Generation} contributed whisper={__1.Raw} item={__3.Item.Id.Value} count={count} level={next.Level} expRaw={next.ExpRaw}");
+                    _contribute.Success();
+                    return false;
                 }
-                return false;
             }
-            catch (Exception e)
-            {
-                _log?.Invoke("[whisper] BeforeAddContributedItem ERROR " + e.GetType().Name + ": " + e.Message);
-                return true;
-            }
+            catch (Exception e) { _contribute.Fail(_log, "[whisper] contribute", e); return !committed; }
         }
 
-        private static void BeforeWhisperUpgradeScreenOnEnable(WhisperUpgradeScreen __instance)
+        internal static void BeforeWhisperUpgradeScreenOnEnable(WhisperUpgradeScreen __instance)
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
-            if (__instance == null) return;
             try
             {
-                var vf = ViewFrame.Active;
-                if (vf != null && !vf.IsDisposed)
+                lock (Owner)
                 {
-                    var frame = vf.GetQtn();
-                    if (frame != null && (frame.Game == null || frame.Game.IsOffline))
-                        EnsureSimulationConfigPatched(frame.SimulationConfig, "WhisperUpgradeScreen.OnEnable");
-                }
-
-                if (!_loggedLocalizations)
-                {
-                    _loggedLocalizations = true;
-                    LogFeatureLocalizations(__instance.FeatureLocalizations);
+                    if (_ui.Disabled || _loggedUi || __instance == null) return;
+                    var view = ViewFrame.Active;
+                    var frame = view != null && !view.IsDisposed ? view.GetQtn() : null;
+                    bool ready = IsCurrentOfflineSession(frame, _published);
+                    Log($"[whisper] session={_generation} UI readOnly=True ready={ready}; {(ready ? "extended" : "vanilla fallback")}");
+                    _loggedUi = true;
+                    _ui.Success();
                 }
             }
-            catch (Exception e)
-            {
-                _log?.Invoke("[whisper] BeforeWhisperUpgradeScreenOnEnable ERROR " + e.GetType().Name + ": " + e.Message);
-            }
+            catch (Exception e) { _ui.Fail(_log, "[whisper] UI", e); }
         }
 
-        private static void EnsureSimulationConfigPatched(SimulationConfig config, string source)
+        private static Upgrades BuildReplacement(Upgrades original)
         {
-            if (config == null) return;
-            var upgrades = config.WhisperUpgrades;
-            if (upgrades == null)
+            var oldTiers = ReadTiers(original.FeatureTiers);
+            var oldExp = ReadExp(original.ItemValueExpPerLevel);
+            var tiers = WorldExtrasPolicy.BuildTargetTiers(oldTiers);
+            int features = 0;
+            foreach (var tier in tiers) features += tier.Features.Length;
+            var exp = WorldExtrasPolicy.BuildTargetExpPerLevel(oldExp, features);
+            string error = WorldExtrasPolicy.ValidateTierPlan(tiers, exp);
+            if (error != null) throw new InvalidOperationException(error);
+            if (Matches(oldTiers, oldExp, tiers, exp)) return original;
+
+            var list = new TierList();
+            foreach (var spec in tiers)
             {
-                _log?.Invoke("[whisper] (" + source + ") SimulationConfig.WhisperUpgrades is null; skipped");
-                return;
+                var flags = new Il2CppStructArray<WhisperFeatureUpgrades>(spec.Features.Length);
+                for (int i = 0; i < spec.Features.Length; ++i) flags[i] = (WhisperFeatureUpgrades)spec.Features[i];
+                list.Add(new Upgrades.WhisperFeatureTier { AvailableAtWhisperLevel = spec.AvailableAtWhisperLevel, FeaturesAvailableInTier = flags });
             }
-
-            WhisperTierSpec[] existingTiers = ReadExistingTiers(upgrades.FeatureTiers);
-            long[] existingExp = ReadExistingExp(upgrades.ItemValueExpPerLevel);
-
-            WhisperTierSpec[] targetTiers = WorldExtrasPolicy.BuildTargetTiers(existingTiers);
-            int totalFeatures = 0;
-            for (int i = 0; i < targetTiers.Length; i++)
-                totalFeatures += targetTiers[i].Features.Length;
-            long[] targetExp = WorldExtrasPolicy.BuildTargetExpPerLevel(existingExp, totalFeatures);
-
-            string validationError = WorldExtrasPolicy.ValidateTierPlan(targetTiers, targetExp);
-            if (validationError != null)
-            {
-                _log?.Invoke("[whisper] (" + source + ") ABORT invalid tier plan: " + validationError);
-                return;
-            }
-
-            if (TiersMatch(existingTiers, targetTiers) && ExpMatches(existingExp, targetExp))
-            {
-                _configPatched = true;
-                return;
-            }
-
-            _log?.Invoke(
-                "[whisper] (" + source + ") BEFORE FeatureTiers=" + FormatTiers(existingTiers) +
-                "; ItemValueExpPerLevel=" + FormatExpArray(existingExp) +
-                "; RestEffects=" + FormatRestEffects(upgrades.RestEffects));
-
-            var tiersList = upgrades.FeatureTiers;
-            if (tiersList == null)
-            {
-                tiersList = new Il2CppSystem.Collections.Generic.List<SimulationConfig.WhisperUpgradesConfig.WhisperFeatureTier>();
-                upgrades.FeatureTiers = tiersList;
-            }
-            tiersList.Clear();
-
-            for (int i = 0; i < targetTiers.Length; i++)
-            {
-                WhisperTierSpec spec = targetTiers[i];
-                var tier = new SimulationConfig.WhisperUpgradesConfig.WhisperFeatureTier();
-                tier.AvailableAtWhisperLevel = spec.AvailableAtWhisperLevel;
-                var arr = new Il2CppStructArray<WhisperFeatureUpgrades>(spec.Features.Length);
-                for (int j = 0; j < spec.Features.Length; j++)
-                    arr[j] = (WhisperFeatureUpgrades)spec.Features[j];
-                tier.FeaturesAvailableInTier = arr;
-                tiersList.Add(tier);
-            }
-
-            var newExp = new Il2CppStructArray<FP>(targetExp.Length);
-            for (int i = 0; i < targetExp.Length; i++)
-                newExp[i] = new FP { RawValue = targetExp[i] };
-            upgrades.ItemValueExpPerLevel = newExp;
-            _configPatched = true;
-
-            _log?.Invoke(
-                "[whisper] (" + source + ") AFTER  FeatureTiers=" + FormatTiers(ReadExistingTiers(upgrades.FeatureTiers)) +
-                "; ItemValueExpPerLevel=" + FormatExpArray(ReadExistingExp(upgrades.ItemValueExpPerLevel)));
+            var curve = new Il2CppStructArray<FP>(exp.Length);
+            for (int i = 0; i < exp.Length; ++i) curve[i] = new FP { RawValue = exp[i] };
+            var ready = new Upgrades { FeatureTiers = list, ItemValueExpPerLevel = curve, RestEffects = original.RestEffects,
+                GlobalItemValueMultiplier = original.GlobalItemValueMultiplier };
+            if (!Matches(ReadTiers(ready.FeatureTiers), ReadExp(ready.ItemValueExpPerLevel), tiers, exp))
+                throw new InvalidOperationException("detached tier/XP readback mismatch");
+            return ready;
         }
 
-        private static WhisperTierSpec[] ReadExistingTiers(
-            Il2CppSystem.Collections.Generic.List<SimulationConfig.WhisperUpgradesConfig.WhisperFeatureTier> list)
+        private static bool Matches(WhisperTierSpec[] a, long[] x, WhisperTierSpec[] b, long[] y)
         {
-            if (list == null || list.Count == 0) return Array.Empty<WhisperTierSpec>();
-            var specs = new WhisperTierSpec[list.Count];
-            for (int i = 0; i < list.Count; i++)
+            if (!x.AsSpan().SequenceEqual(y) || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; ++i)
+                if (a[i].AvailableAtWhisperLevel != b[i].AvailableAtWhisperLevel || !a[i].Features.AsSpan().SequenceEqual(b[i].Features)) return false;
+            return true;
+        }
+
+        private static WhisperTierSpec[] ReadTiers(TierList list)
+        {
+            var result = new WhisperTierSpec[list?.Count ?? 0];
+            for (int i = 0; i < result.Length; ++i)
             {
                 var tier = list[i];
-                if (tier == null)
-                {
-                    specs[i] = new WhisperTierSpec(0);
-                    continue;
-                }
-                var arr = tier.FeaturesAvailableInTier;
-                int len = arr != null ? arr.Length : 0;
-                var flags = new int[len];
-                for (int j = 0; j < len; j++)
-                    flags[j] = (int)arr[j];
-                specs[i] = new WhisperTierSpec(tier.AvailableAtWhisperLevel, flags);
+                var arr = tier?.FeaturesAvailableInTier;
+                var flags = new int[arr?.Length ?? 0];
+                for (int j = 0; j < flags.Length; ++j) flags[j] = (int)arr[j];
+                result[i] = new WhisperTierSpec(tier?.AvailableAtWhisperLevel ?? 0, flags);
             }
-            return specs;
+            return result;
         }
 
-        private static long[] ReadExistingExp(Il2CppStructArray<FP> arr)
+        private static long[] ReadExp(Il2CppStructArray<FP> arr)
         {
-            if (arr == null || arr.Length == 0) return Array.Empty<long>();
-            var values = new long[arr.Length];
-            for (int i = 0; i < arr.Length; i++)
-                values[i] = arr[i].RawValue;
-            return values;
+            var result = new long[arr?.Length ?? 0];
+            for (int i = 0; i < result.Length; ++i) result[i] = arr[i].RawValue;
+            return result;
         }
 
-        private static bool TiersMatch(WhisperTierSpec[] a, WhisperTierSpec[] b)
-        {
-            if (a == null || b == null || a.Length != b.Length) return false;
-            for (int i = 0; i < a.Length; i++)
-            {
-                if (a[i].AvailableAtWhisperLevel != b[i].AvailableAtWhisperLevel) return false;
-                if (a[i].Features.Length != b[i].Features.Length) return false;
-                for (int j = 0; j < a[i].Features.Length; j++)
-                    if (a[i].Features[j] != b[i].Features[j]) return false;
-            }
-            return true;
-        }
-
-        private static bool ExpMatches(long[] a, long[] b)
-        {
-            if (a == null || b == null || a.Length != b.Length) return false;
-            for (int i = 0; i < a.Length; i++)
-                if (a[i] != b[i]) return false;
-            return true;
-        }
-
-        private static string FormatTiers(WhisperTierSpec[] tiers)
-        {
-            if (tiers == null || tiers.Length == 0) return "[]";
-            var sb = new StringBuilder();
-            sb.Append('[');
-            for (int i = 0; i < tiers.Length; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                sb.Append("L").Append(tiers[i].AvailableAtWhisperLevel).Append(":{");
-                for (int j = 0; j < tiers[i].Features.Length; j++)
-                {
-                    if (j > 0) sb.Append(',');
-                    sb.Append(WorldExtrasPolicy.FormatFeatureMask(tiers[i].Features[j]));
-                }
-                sb.Append('}');
-            }
-            sb.Append(']');
-            return sb.ToString();
-        }
-
-        private static string FormatExpArray(long[] expRaw)
-        {
-            if (expRaw == null || expRaw.Length == 0) return "[]";
-            var sb = new StringBuilder();
-            sb.Append('[');
-            for (int i = 0; i < expRaw.Length; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                sb.Append(FormatFp(expRaw[i]));
-            }
-            sb.Append(']');
-            return sb.ToString();
-        }
-
-        private static string FormatRestEffects(
-            Il2CppSystem.Collections.Generic.List<SimulationConfig.WhisperUpgradesConfig.WhisperRestEffects> list)
-        {
-            if (list == null) return "null";
-            var sb = new StringBuilder();
-            sb.Append('[');
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                var entry = list[i];
-                if (entry == null) { sb.Append("null"); continue; }
-                int payloads = entry.Payloads != null ? entry.Payloads.Length : 0;
-                sb.Append(WorldExtrasPolicy.FormatFeatureMask((int)entry.Upgrade))
-                  .Append("(payloads=").Append(payloads).Append(')');
-            }
-            sb.Append(']');
-            return sb.ToString();
-        }
-
-        private static void LogFeatureLocalizations(WhisperUpgradeScreen.WhisperFeatureLocalizations loc)
-        {
-            if (loc == null)
-            {
-                _log?.Invoke("[whisper] WhisperUpgradeScreen.FeatureLocalizations is null");
-                return;
-            }
-            var entries = loc.m_featureLocalizations;
-            if (entries == null)
-            {
-                _log?.Invoke("[whisper] WhisperUpgradeScreen.FeatureLocalizations.m_featureLocalizations is null");
-                return;
-            }
-            var sb = new StringBuilder();
-            sb.Append("[whisper] UI FeatureLocalizations count=").Append(entries.Count).Append(": ");
-            for (int i = 0; i < entries.Count; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                var e = entries[i];
-                if (e == null) { sb.Append("null"); continue; }
-                sb.Append(WorldExtrasPolicy.FormatFeatureMask((int)e.FeatureFlag))
-                  .Append("(loc=").Append(e.Localization != null)
-                  .Append(",icon=").Append(e.Icon != null).Append(')');
-            }
-            _log?.Invoke(sb.ToString());
-        }
-
-        private static string FormatFp(long raw)
-        {
-            double value = raw / (double)WorldExtrasPolicy.FpOne;
-            return value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-        }
+        private static void Log(string line) { try { _log?.Invoke(line); } catch { /* Best effort only. */ } }
     }
 }

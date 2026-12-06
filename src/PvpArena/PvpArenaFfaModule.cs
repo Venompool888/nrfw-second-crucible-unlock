@@ -76,10 +76,10 @@ namespace PvpArena
 
         private static unsafe void TickFfaModule(Frame f)
         {
-            var globals = f._globals;
-            if (globals == null) return;
+            GameData* game = f.GameComponent;
+            if (game == null) return;
 
-            int currentFlags = (int)globals->Game.Flags;
+            int currentFlags = (int)game->Flags;
             _observedGameFlags = currentFlags;
 
             if (_ffaDirty || (_ffaEnabled && !FfaFlagGuard.IsActive))
@@ -90,9 +90,9 @@ namespace PvpArena
                 {
                     bool wantPvp = (desiredFlags & GameFlagToggleGuard.PvpBit) != 0;
                     bool wantFf = (desiredFlags & GameFlagToggleGuard.FriendlyFireBit) != 0;
-                    globals->Game.SetFlag(MoonGameFlags.Pvp, wantPvp);
-                    globals->Game.SetFlag(MoonGameFlags.FriendlyFire, wantFf);
-                    int afterFlags = (int)globals->Game.Flags;
+                    game->SetFlag(MoonGameFlags.Pvp, wantPvp);
+                    game->SetFlag(MoonGameFlags.FriendlyFire, wantFf);
+                    int afterFlags = (int)game->Flags;
                     _observedGameFlags = afterFlags;
                     _ffaLastStatus = _ffaEnabled
                         ? "ACTIVE (flags=0x" + afterFlags.ToString("X") + ", baseline=0x" + FfaFlagGuard.BaselineManagedBits.ToString("X") + ")"

@@ -63,8 +63,18 @@ namespace Arsenal
                 description: "Enable 11 shield-exclusive runes on matching shields (blocks bows) and stock them at Eleanor.").Value;
             ArsenalBucklerRepair.BoomerangEnabled = category.CreateEntry("enable_buckler_boomerang", true,
                 description: "Light-shield throw launches the spinning boomerang projectile (T-087). False: the throw plays as animation only.").Value;
+            bool enableBucklerRicochet = category.CreateEntry("enable_buckler_ricochet", true,
+                description: "Enable Captain America multi-enemy ricochet chain on light-shield throw (T-131).").Value;
+            ArsenalBucklerRepair.RicochetEnabled = enableBucklerRicochet;
             bool shieldRunesAnyShield = category.CreateEntry("shield_runes_any_shield", false,
                 description: "False: match Light/Medium/Great shield tier strictly. True: allow any shield rune on any shield.").Value;
+            bool enableShieldRuneRebalance = category.CreateEntry("enable_shield_rune_rebalance", true,
+                description: "Apply tiered Focus cost (25-100) and balanced per-hit damage/poise/knockdown tuning across all 11 shield runes (T-131).").Value;
+            bool enableShieldShockwave = category.CreateEntry("enable_shield_shockwave", true,
+                description: "Spawn native seismic shockwaves on heavy shield slams (specialSlam, specialMultiHit hit 2, specialMultiHitThreeHit hit 3) (T-131).").Value;
+            bool enableShieldViewFeedback = category.CreateEntry("enable_shield_view_feedback", true,
+                description: "Trigger camera shake and shield impact audio cues across all segments of the 11 shield runes (T-131).").Value;
+            ArsenalShieldFeedback.Enabled = enableShieldViewFeedback;
             bool enablePlugRunes = category.CreateEntry("enable_plug_and_play_runes", true,
                 description: "Enable 9 unreleased plug-and-play runes (fixes arrow compatibility and frostBlade/curse Focus cost).").Value;
             bool enableWeaponsAndQuivers = category.CreateEntry("enable_weapons_and_quivers", true,
@@ -86,6 +96,10 @@ namespace Arsenal
             _config = new ArsenalConfig(
                 EnableShieldRunes: enableShieldRunes,
                 ShieldRunesAnyShield: shieldRunesAnyShield,
+                EnableBucklerRicochet: enableBucklerRicochet,
+                EnableShieldRuneRebalance: enableShieldRuneRebalance,
+                EnableShieldShockwave: enableShieldShockwave,
+                EnableShieldViewFeedback: enableShieldViewFeedback,
                 EnablePlugAndPlayRunes: enablePlugRunes,
                 EnableWeaponsAndQuivers: enableWeaponsAndQuivers,
                 EnableArmor: enableArmor,
@@ -197,8 +211,8 @@ namespace Arsenal
                 ++ok;
             }
             Write("shield-runes prefix patched=" + ok + "/" + ArsenalCatalog.ShieldRunes.Length);
-            ArsenalActionRepair.PatchGreatshieldActionTimelines(f);
-            ArsenalBucklerRepair.RepairBucklerAndThrowRunes(f);
+            ArsenalActionRepair.PatchAllShieldRunes(f, _config);
+            ArsenalBucklerRepair.PrepareBoomerangClone(f);
             RequireComplete("shield templates", ok, ArsenalCatalog.ShieldRunes.Length);
         }
 
@@ -299,7 +313,7 @@ namespace Arsenal
 
         private static void PatchEquipmentAndConsumableTemplates(Frame f)
         {
-            int enabledCount = 0, patched = 0;
+            int enabledCount = 0, patched = 0, dropLevelClamped = 0;
             foreach (var item in ArsenalCatalog.EquipmentAndConsumables)
             {
                 if (!ArsenalPolicy.IsModuleEnabled(item.Module, _config)) continue;
@@ -309,10 +323,16 @@ namespace Arsenal
                 data.ThomasApproved = true;
                 data.CanBeDropped = true;
                 data.CanBeSold = true;
+                int clampedDropLevel = ArsenalPolicy.ClampSupportedDropLevel(data.DropLevel);
+                if (clampedDropLevel != data.DropLevel)
+                {
+                    data.DropLevel = clampedDropLevel;
+                    ++dropLevelClamped;
+                }
                 ++patched;
             }
             RequireComplete("equipment", patched, enabledCount);
-            Write("equipment/consumables prefix patched=" + patched + "/" + enabledCount);
+            Write("equipment/consumables prefix patched=" + patched + "/" + enabledCount + " dropLevelClamped=" + dropLevelClamped);
         }
 
         private static void PatchBleedEnchantments(Frame f)

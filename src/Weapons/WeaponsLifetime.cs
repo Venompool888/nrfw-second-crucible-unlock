@@ -16,7 +16,11 @@ public sealed partial class WeaponsMod
     public override void OnDeinitializeMelon()
     {
         _enabled = false;
-        if (!ProcessLifetime.IsQuitting) RetireWeaponViews();
+        if (!ProcessLifetime.IsQuitting)
+        {
+            try { DisposeAllNunchakuSoftChains(clearMeshCache: true); } catch { }
+            RetireWeaponViews();
+        }
         Releases.Finish();
         FrameWriteGate.RetireStock(Write);
         if (!ProcessLifetime.IsQuitting)

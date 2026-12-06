@@ -48,7 +48,7 @@ namespace Farming
     // Zero game-assembly references so unit tests and PE hook audits compile this file standalone.
     internal static class FarmingPolicy
     {
-        internal const string Version = "0.1.0-t116.2";
+        internal const string Version = "0.1.0-t116.3";
         internal const string SteamBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;

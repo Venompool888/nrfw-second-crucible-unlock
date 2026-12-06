@@ -5,13 +5,14 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Il2CppQuantum;
 using MelonLoader.NativeUtils;
+using Nrfw;
 
 namespace Allies
 {
     public sealed partial class AlliesMod
     {
         // Public 22928553, Windows x64 native detours for zero-friendly-fire companion protection.
-        // Mirrors the proven Necromancy MinionDamage native detour pattern:
+        // Shares a single Dobby NativeHook<T> per target RVA via NativeDetourCoordinator with NRFWNecromancy:
         // - DamageResolverSystem.ResolveDamage (0x5C0C170): blocks melee/AoE/cascade friendly hits
         // - ProjectileData.OnCollisionWithDamageReceiver (0x5B522A0): blocks projectile friendly hits
         // - PayloadProxyGroup.TryGetProxyOfType (0x5DCB8C0): resolves true caster/owner entity from native proxy group
@@ -23,14 +24,31 @@ namespace Allies
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private unsafe delegate byte ResolveDamageFilterNative(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate byte ProjectileImpactFilterNative(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+            IntPtr hitPosition, IntPtr hitNormal, IntPtr method);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
         private delegate bool ProxyLookupNative(IntPtr group, ProxyTypeFlags kind, out EntityRef entity, IntPtr method);
 
-        private static unsafe readonly ResolveDamageNative ResolveDamageDetour = BeforeResolveCompanionDamage;
-        private static readonly ProjectileImpactNative ProjectileImpactDetour = BeforeCompanionProjectileImpact;
+        private static unsafe readonly ResolveDamageNative ResolveDamageDispatcher = DispatchResolveDamage;
+        private static readonly ProjectileImpactNative ProjectileImpactDispatcher = DispatchProjectileImpact;
+        private static unsafe readonly ResolveDamageFilterNative ResolveDamageFilter = BeforeResolveCompanionDamage;
+        private static readonly ProjectileImpactFilterNative ProjectileImpactFilter = BeforeCompanionProjectileImpact;
+        private static readonly IntPtr ResolveDamageFilterPtr = Marshal.GetFunctionPointerForDelegate(ResolveDamageFilter);
+        private static readonly IntPtr ProjectileImpactFilterPtr = Marshal.GetFunctionPointerForDelegate(ProjectileImpactFilter);
 
         private static NativeHook<ResolveDamageNative> _resolveDamageHook;
         private static NativeHook<ProjectileImpactNative> _projectileImpactHook;
+        private static IntPtr[][] _resolveHandlersBox;
+        private static IntPtr[][] _impactHandlersBox;
+        private static IntPtr _resolveTrampoline;
+        private static IntPtr _impactTrampoline;
+        private static IntPtr _resolveTargetAddress;
+        private static IntPtr _impactTargetAddress;
         private static ProxyLookupNative _proxyLookup;
         private static IntPtr _proxyLookupMethod;
         private static volatile bool _damageProtectionActive;
@@ -68,27 +86,42 @@ namespace Allies
                     false, typeof(bool), IntPtr.Add(gameAssembly, AlliesPolicy.TryGetProxyOfTypeRva), out _proxyLookupMethod);
                 _proxyLookup = Marshal.GetDelegateForFunctionPointer<ProxyLookupNative>(lookup);
 
-                bool resolveAlreadyPatched = IsNativeProloguePatched(resolve);
-                bool impactAlreadyPatched = IsNativeProloguePatched(impact);
-                if (resolveAlreadyPatched || impactAlreadyPatched)
-                {
-                    Write("coexistence notice: prior native detour detected (resolve=" + resolveAlreadyPatched
-                        + ", impact=" + impactAlreadyPatched + "); chaining via NativeHook trampoline");
-                }
+                var resolveAcquire = NativeDetourCoordinator.Acquire(
+                    resolve,
+                    ResolveDamageFilterPtr,
+                    NativeDetourCoordinator.IsNativeProloguePatched,
+                    handlersBox =>
+                    {
+                        Volatile.Write(ref _resolveHandlersBox, handlersBox);
+                        var hook = new NativeHook<ResolveDamageNative>(resolve, Marshal.GetFunctionPointerForDelegate(ResolveDamageDispatcher));
+                        hook.Attach();
+                        _resolveDamageHook = hook;
+                        Volatile.Write(ref _resolveTrampoline, hook.TrampolineHandle);
+                        return (hook.TrampolineHandle, () => hook.Detach());
+                    });
+                if (resolveAcquire.Kind == NativeDetourCoordinator.AcquireKind.Failed)
+                    throw new InvalidOperationException("ResolveDamage native hook failed: " + resolveAcquire.Error);
+                _resolveTargetAddress = resolve;
 
-                _resolveDamageHook = new NativeHook<ResolveDamageNative>(resolve, Marshal.GetFunctionPointerForDelegate(ResolveDamageDetour));
-                _projectileImpactHook = new NativeHook<ProjectileImpactNative>(impact, Marshal.GetFunctionPointerForDelegate(ProjectileImpactDetour));
-                _resolveDamageHook.Attach();
-                _projectileImpactHook.Attach();
-
-                if (!_resolveDamageHook.IsHooked || _resolveDamageHook.TrampolineHandle == IntPtr.Zero ||
-                    _resolveDamageHook.TrampolineHandle == resolve ||
-                    !_projectileImpactHook.IsHooked || _projectileImpactHook.TrampolineHandle == IntPtr.Zero ||
-                    _projectileImpactHook.TrampolineHandle == impact)
-                    throw new InvalidOperationException("MelonLoader did not provide both damage trampolines.");
+                var impactAcquire = NativeDetourCoordinator.Acquire(
+                    impact,
+                    ProjectileImpactFilterPtr,
+                    NativeDetourCoordinator.IsNativeProloguePatched,
+                    handlersBox =>
+                    {
+                        Volatile.Write(ref _impactHandlersBox, handlersBox);
+                        var hook = new NativeHook<ProjectileImpactNative>(impact, Marshal.GetFunctionPointerForDelegate(ProjectileImpactDispatcher));
+                        hook.Attach();
+                        _projectileImpactHook = hook;
+                        Volatile.Write(ref _impactTrampoline, hook.TrampolineHandle);
+                        return (hook.TrampolineHandle, () => hook.Detach());
+                    });
+                if (impactAcquire.Kind == NativeDetourCoordinator.AcquireKind.Failed)
+                    throw new InvalidOperationException("ProjectileImpact native hook failed: " + impactAcquire.Error);
+                _impactTargetAddress = impact;
 
                 _damageProtectionActive = true;
-                Write("companion damage and projectile protection installed");
+                Write("companion damage and projectile protection installed (resolve=" + resolveAcquire.Kind + ", impact=" + impactAcquire.Kind + ")");
             }
             catch (Exception e)
             {
@@ -97,26 +130,21 @@ namespace Allies
             }
         }
 
-        private static bool IsNativeProloguePatched(IntPtr address)
-        {
-            if (address == IntPtr.Zero) return false;
-            try
-            {
-                byte b0 = Marshal.ReadByte(address, 0);
-                byte b1 = Marshal.ReadByte(address, 1);
-                return b0 == 0xE9 || (b0 == 0xFF && b1 == 0x25);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         private static void StopDamageProtection()
         {
             _damageProtectionActive = false;
-            try { _projectileImpactHook?.Detach(); } catch (Exception e) { Error("projectile-detach", e); }
-            try { _resolveDamageHook?.Detach(); } catch (Exception e) { Error("resolve-detach", e); }
+            var impact = Interlocked.Exchange(ref _impactTargetAddress, IntPtr.Zero);
+            if (impact != IntPtr.Zero)
+            {
+                try { NativeDetourCoordinator.Release(impact, ProjectileImpactFilterPtr); }
+                catch (Exception e) { Error("projectile-detach", e); }
+            }
+            var resolve = Interlocked.Exchange(ref _resolveTargetAddress, IntPtr.Zero);
+            if (resolve != IntPtr.Zero)
+            {
+                try { NativeDetourCoordinator.Release(resolve, ResolveDamageFilterPtr); }
+                catch (Exception e) { Error("resolve-detach", e); }
+            }
         }
 
         private static unsafe void VerifyDamageLayouts()
@@ -159,7 +187,26 @@ namespace Allies
             return expected;
         }
 
-        private static unsafe void BeforeResolveCompanionDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
+        private static unsafe void DispatchResolveDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
+        {
+            var trampoline = Volatile.Read(ref _resolveTrampoline);
+            if (trampoline == IntPtr.Zero && _resolveDamageHook != null)
+                trampoline = _resolveDamageHook.TrampolineHandle;
+            NativeDetourCoordinator.DispatchResolveDamage(
+                Volatile.Read(ref _resolveHandlersBox), trampoline, frame, (IntPtr)damage, (IntPtr)response, method);
+        }
+
+        private static void DispatchProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+            IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
+        {
+            var trampoline = Volatile.Read(ref _impactTrampoline);
+            if (trampoline == IntPtr.Zero && _projectileImpactHook != null)
+                trampoline = _projectileImpactHook.TrampolineHandle;
+            NativeDetourCoordinator.DispatchProjectileImpact(
+                Volatile.Read(ref _impactHandlersBox), trampoline, self, frame, projectile, receiver, hitPosition, hitNormal, method);
+        }
+
+        private static unsafe byte BeforeResolveCompanionDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
         {
             if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero && damage != null && response != null)
             {
@@ -175,17 +222,17 @@ namespace Allies
                             *response = default;
                             if (Interlocked.Increment(ref _damageBlockLogs) <= 40)
                                 Write("blocked friendly damage stage=resolve src=" + source.Entity.Raw + " dst=" + target.Entity.Raw);
-                            return;
+                            return 1;
                         }
                     }
                 }
                 catch (Exception e) { Error("damage-resolve", e); }
             }
 
-            _resolveDamageHook.Trampoline(frame, damage, response, method);
+            return 0;
         }
 
-        private static void BeforeCompanionProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+        private static byte BeforeCompanionProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
         {
             if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero)
@@ -202,14 +249,14 @@ namespace Allies
                         {
                             if (Interlocked.Increment(ref _damageBlockLogs) <= 40)
                                 Write("blocked friendly damage stage=projectile src=" + source.Entity.Raw + " dst=" + target.Entity.Raw);
-                            return;
+                            return 1;
                         }
                     }
                 }
                 catch (Exception e) { Error("projectile-impact", e); }
             }
 
-            _projectileImpactHook.Trampoline(self, frame, projectile, receiver, hitPosition, hitNormal, method);
+            return 0;
         }
 
         private static void AfterAreAllies(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)

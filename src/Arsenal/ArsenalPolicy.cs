@@ -7,6 +7,10 @@ namespace Arsenal
     internal sealed record ArsenalConfig(
         bool EnableShieldRunes = true,
         bool ShieldRunesAnyShield = false,
+        bool EnableBucklerRicochet = true,
+        bool EnableShieldRuneRebalance = true,
+        bool EnableShieldShockwave = true,
+        bool EnableShieldViewFeedback = true,
         bool EnablePlugAndPlayRunes = true,
         bool EnableWeaponsAndQuivers = true,
         bool EnableArmor = true,
@@ -24,6 +28,10 @@ namespace Arsenal
     {
         internal const double MenuHookDelaySeconds = 0.0;
         internal const int ShelfSettleFrames = 90;
+        internal const int MaxSupportedDropLevel = 21;
+
+        internal static int ClampSupportedDropLevel(int dropLevel) =>
+            dropLevel > MaxSupportedDropLevel ? MaxSupportedDropLevel : dropLevel;
 
         /// <summary>Converts an authored 60 FPS frame index to Quantum deterministic FP raw value.</summary>
         internal static long FrameToRawFP(int frame, int frameRate = ArsenalCatalog.ActionFrameRate) =>

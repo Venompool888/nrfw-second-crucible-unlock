@@ -20,11 +20,9 @@ namespace BossRematch
         private static BossRematchMod _self;
         private HarmonyLib.Harmony _harmony;
         private BossRematchConfig _config;
-        private RematchUi _ui;
         private bool _active;
 
         internal static bool IsActive => _self != null && _self._active;
-        internal static RematchUi ActiveUi => _self?._ui;
         internal static BossRematchConfig ActiveConfig => _self?._config;
 
         public override void OnApplicationQuit()
@@ -73,11 +71,10 @@ namespace BossRematch
             {
                 MoveInjectionRuntime.Install(_harmony, _config);
                 BossRematchRuntime.Install(_harmony, _config);
-                _ui = new RematchUi(_config, stamp);
                 _active = true;
-                BossRematchLog.Write("ready: " + stamp + "; hotkey=Ctrl+F8; auto_rematch_all=" +
+                BossRematchLog.Write("ready: " + stamp + "; auto_rematch_all=" +
                     _config.AutoRematchAll.Value + "; enable_enemy_grabs=" + _config.EnableEnemyGrabs.Value);
-                LoggerInstance.Msg("[NRFWBossRematch] Loaded " + stamp + " (Ctrl+F8 opens panel)");
+                LoggerInstance.Msg("[NRFWBossRematch] Loaded " + stamp);
             }
             catch (Exception e)
             {
@@ -93,15 +90,7 @@ namespace BossRematch
         {
             if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_active) return;
-            _ui?.PollHotkey();
             BossRematchLog.Flush();
-        }
-
-        public override void OnGUI()
-        {
-            if (Nrfw.ProcessLifetime.IsQuitting) return;
-            if (!_active) return;
-            _ui?.Draw();
         }
 
         public override void OnDeinitializeMelon()

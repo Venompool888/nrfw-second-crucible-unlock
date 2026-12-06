@@ -170,7 +170,7 @@ namespace PvpArena
 
         private static void ApplySimulationArenaConfig(Frame f)
         {
-            var simConfig = f._simulationConfig;
+            var simConfig = f.SimulationConfig;
             var arena = simConfig?.Arena;
             if (arena == null) return;
 

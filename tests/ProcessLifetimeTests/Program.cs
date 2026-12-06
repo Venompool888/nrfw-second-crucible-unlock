@@ -51,6 +51,7 @@ Check(!ProcessLifetime.IsQuitting, "unregister must not poison the next world");
 Check(first.Raw.Data.Length == 1 && first.Raw.Data[0].Address == (IntPtr)1, "hot unload removes only the owned shop row");
 Check(ctx.m_assetByGuid.Count == 0 && ctx.m_loadedWrappers[id] == foreign && destroy == 2, "release owned asset but not foreign wrapper");
 Check(WeaponsMod.Unpatches == 2 && WeaponsMod.Retires == 1, "hot unload retires views and both patch owners");
+Check(WeaponsMod.SoftChainDisposals == 1, "hot unload disposes nunchaku soft chains (trunk T-123) once");
 
 // Queue a retry before quit, plus one not-yet-attempted row. Retrying the
 // former or even matching the latter after quit is an engine access.
@@ -83,7 +84,7 @@ FrameWriteGate.PublishStock(last, null, 0);
 Check(!FrameWriteGate.Allows(new Frame()), "no frame probe after quit");
 Check(Engine.Calls == before && last.Raw.Data.Length == 2, "quit/deinit/repeat and late callbacks: zero engine access");
 Check(AppDomain.CurrentDomain.GetData(key) == null && MelonCoroutines.Started.Count == 2, "drop provider and schedule no new retry");
-Check(WeaponsMod.Unpatches == 2 && WeaponsMod.Retires == 1 && WeaponsMod.Flushes == 5, "only managed finalization on repeated exit");
+Check(WeaponsMod.Unpatches == 2 && WeaponsMod.Retires == 1 && WeaponsMod.SoftChainDisposals == 1 && WeaponsMod.Flushes == 5, "only managed finalization on repeated exit");
 peer.Unload();
 PluginContracts.CheckAll(Check);
 Console.WriteLine($"ProcessLifetime: {passed} managed lifecycle checks passed");

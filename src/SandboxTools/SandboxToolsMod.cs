@@ -35,7 +35,6 @@ namespace SandboxTools
         private static HarmonyLib.Harmony _harmony;
         private static SandboxSettings _settings;
 
-        private static readonly KeyEdgeDetector PanelKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
         private static readonly KeyEdgeDetector PhotoKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
         private static readonly Nrfw.PendingFileLog PendingLogLines = new();
 
@@ -45,7 +44,6 @@ namespace SandboxTools
         private static int _runtimeErrors;
 
         // Module A runtime state (main thread)
-        private static bool _panelOpen;
         private static bool _cleanPhotoActive;
         private static bool _hasSavedUiPreset;
         private static FootagePreset _savedUiPreset;
@@ -55,7 +53,7 @@ namespace SandboxTools
         private static bool _debugCameraTracked;
         private static float _requestedTimeScale = SandboxToolsPolicy.DefaultTimeScale;
         private static bool _timeScaleOverrideActive;
-        private static volatile string _statusBanner = "就绪（按 F10 开关面板 / F11 纯净拍照）";
+        private static volatile string _statusBanner = "就绪（按 F11 纯净拍照）";
 
         // MelonPreferences
         private MelonPreferences_Entry<bool> _prefEnabled;
@@ -146,7 +144,7 @@ namespace SandboxTools
                 SandboxToolsBuildGuard.Verify(_baseDirectory, Log);
                 InstallHooks();
                 _enabled = true;
-                Log("READY: press " + _settings.PanelKeyName + " for Sandbox panel, " + _settings.PhotoKeyName + " for clean photo mode.");
+                Log("READY: press " + _settings.PhotoKeyName + " for clean photo mode.");
             }
             catch (Exception e)
             {
@@ -185,8 +183,6 @@ namespace SandboxTools
             finally
             {
                 _enabled = false;
-                _panelOpen = false;
-                PanelKeyEdge.Reset();
                 PhotoKeyEdge.Reset();
                 _harmony?.UnpatchSelf();
                 _harmony = null;
@@ -210,15 +206,6 @@ namespace SandboxTools
                     ((GetAsyncKeyState(VkMenuAlt) & 0x8000) != 0) ||
                     ((GetAsyncKeyState(VkShift) & 0x8000) != 0);
 
-                if (!ExcavationHubBridge.HubControlled)
-                {
-                    bool panelDown = !anyModifier && (GetAsyncKeyState(_settings.PanelVirtualKey) & 0x8000) != 0;
-                    if (PanelKeyEdge.Update(panelDown, focused, nowMs))
-                    {
-                        TogglePanel();
-                    }
-                }
-
                 bool photoDown = !anyModifier && (GetAsyncKeyState(_settings.PhotoVirtualKey) & 0x8000) != 0;
                 if (PhotoKeyEdge.Update(photoDown, focused, nowMs))
                 {
@@ -233,21 +220,6 @@ namespace SandboxTools
             }
 
             FlushLogs();
-        }
-
-        public override void OnGUI()
-        {
-            if (Nrfw.ProcessLifetime.IsQuitting) return;
-            if (!_enabled || !_settings.Enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _cleanPhotoActive) return;
-
-            try
-            {
-                DrawSandboxWindow();
-            }
-            catch (Exception e)
-            {
-                RecordRuntimeError("OnGUI", e);
-            }
         }
 
         // ---- Harmony installation -------------------------------------------------------
@@ -347,21 +319,6 @@ namespace SandboxTools
 
         // ---- Module A: FootageRecordingAPI, Clean Photo, Debug Camera & TimeScale -------
 
-        private static void TogglePanel()
-        {
-            _panelOpen = !_panelOpen;
-            if (_panelOpen && _cleanPhotoActive)
-            {
-                // Opening the tool panel exits clean photo mode so controls are immediately visible.
-                SetCleanPhotoMode(false, "panel-open");
-            }
-            if (!_panelOpen)
-            {
-                ResetTimeScaleSafe("panel-closed");
-            }
-            Log("panel toggled: open=" + _panelOpen);
-        }
-
         private static void SetCleanPhotoMode(bool enable, string source)
         {
             try
@@ -383,10 +340,6 @@ namespace SandboxTools
                 FootageRecordingAPI.SetShowServerRegion(!enable);
 
                 _cleanPhotoActive = enable;
-                if (enable)
-                {
-                    _panelOpen = false;
-                }
 
                 SetStatus(enable ? "纯净拍照模式：已开启（按 F11 恢复 UI）" : "纯净拍照模式：已恢复原版 UI");
                 Log("clean-photo " + (enable ? "ON" : "OFF") + " (source=" + source + ")");
@@ -500,7 +453,7 @@ namespace SandboxTools
 
             TimeScaleEvaluation eval = SandboxToolsPolicy.EvaluateTimeScale(
                 _requestedTimeScale,
-                _panelOpen || ExcavationHubBridge.HubControlled,
+                false,
                 menuOpen,
                 overlayBlocking,
                 inCinematic);

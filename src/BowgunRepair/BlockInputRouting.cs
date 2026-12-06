@@ -45,7 +45,7 @@ internal static class BlockInputRouting
             _enabled=true;
         }
         catch { _enabled=false; _patches.UnpatchSelf(); throw; }
-        _log("INPUT_EXTENSION_INSTALLED version=0.3.3-t116.1; two CLR callbacks; keyboard native Default_Block; core main-thread hero snapshot; existing gamepad route preserved");
+        _log("INPUT_EXTENSION_INSTALLED version=0.3.3-t116.3; two CLR callbacks; keyboard native Default_Block; core main-thread hero snapshot; existing gamepad route preserved");
     }
 
     private static FieldInfo Field(Type type,string name,Type expected)
