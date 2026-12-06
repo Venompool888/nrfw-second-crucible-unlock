@@ -28,11 +28,9 @@ namespace WorldEvents
         private MelonPreferences_Entry<bool> _disableHitReactions;
         private MelonPreferences_Entry<bool> _allowNegativeStamina;
 
-        private WorldEventsPanel _panel;
         private bool _active;
         internal static WorldEventsMod Instance { get; private set; }
         internal bool IsActive => _active;
-        internal WorldEventsPanel Panel => _panel;
 
         public override void OnInitializeMelon()
         {
@@ -71,9 +69,8 @@ namespace WorldEvents
                 return;
             }
 
-            _panel = new WorldEventsPanel(initial.PanelOpenOnStart, SaveRuntimeConfigToPreferences);
             _active = true;
-            LoggerInstance.Msg("[world-events] ready; press Ctrl+F9 in-game to toggle World Director panel (all defaults vanilla-safe)");
+            LoggerInstance.Msg("[world-events] ready (all defaults vanilla-safe)");
         }
 
         public override void OnUpdate()
@@ -82,27 +79,10 @@ namespace WorldEvents
             {
                 if (!_active) return;
                 WorldEventsRuntime.PumpMainThread();
-                var hotkey = WorldEventsRuntime.Guard(WorldEventsRuntime.Site.Hotkey);
-                if (!hotkey.Disabled)
-                {
-                    try { _panel?.PollHotkey(); hotkey.Success(); }
-                    catch (Exception e) { WorldEventsRuntime.Failed(WorldEventsRuntime.Site.Hotkey, e); }
-                }
                 var save = WorldEventsRuntime.Guard(WorldEventsRuntime.Site.Update);
                 if (!save.Disabled && WorldEventsRuntime.TakePreferenceSave()) { SaveRuntimeConfigToPreferences(); save.Success(); }
             }
             catch (Exception e) { WorldEventsRuntime.Failed(WorldEventsRuntime.Site.Update, e); }
-        }
-
-        public override void OnGUI()
-        {
-            try
-            {
-                var guard = WorldEventsRuntime.Guard(WorldEventsRuntime.Site.Gui);
-                if (!_active || guard.Disabled) return;
-                _panel?.OnGUI(); guard.Success();
-            }
-            catch (Exception e) { WorldEventsRuntime.Failed(WorldEventsRuntime.Site.Gui, e); }
         }
 
         public override void OnDeinitializeMelon()

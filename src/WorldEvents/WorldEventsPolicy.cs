@@ -243,14 +243,6 @@ namespace WorldEvents
             return risingEdge;
         }
 
-        private bool _awaitRelease;
-        public bool StandaloneEdge(bool available, bool modifierDown, bool keyDown)
-        {
-            if (!available) { _awaitRelease = true; Reset(); return false; }
-            if (_awaitRelease && keyDown) return false;
-            _awaitRelease = false;
-            return Update(true, modifierDown, keyDown);
-        }
         public void Reset() => _wasChordDown = false;
     }
 
@@ -305,7 +297,7 @@ namespace WorldEvents
 
     internal static class WorldEventsPolicy
     {
-        public const string Version = "0.1.0-t099.1";
+        public const string Version = "0.1.0-t099.2";
         public const string PluginName = "NRFW World Events Director";
         public const string PreferenceCategory = "NRFWWorldEvents";
         public const string ExpectedBuildId = "22928553";

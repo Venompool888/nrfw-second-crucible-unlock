@@ -23,7 +23,7 @@ namespace WorldEvents
     internal static unsafe partial class WorldEventsRuntime
     {
         internal enum Site { Frame, Time, Frozen, Difficulty, Weather, Rules, Telemetry, Experience, Loot, CalendarXp, Tags, Calendar,
-            View, ViewRestore, Dispose, Setup, End, Update, Gui, Hotkey, Commands, DifficultyRestore, RulesRestore, WeatherRestore, Count }
+            View, ViewRestore, Dispose, Setup, End, Update, Commands, DifficultyRestore, RulesRestore, WeatherRestore, Count }
         private static HookFailures[] NewGuards()
         {
             var guards = new HookFailures[(int)Site.Count];

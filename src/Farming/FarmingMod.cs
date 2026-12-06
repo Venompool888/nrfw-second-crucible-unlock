@@ -216,7 +216,6 @@ namespace Farming
 
         private static void PollSpawnHotkey()
         {
-            if (ExcavationHubBridge.HubControlled) return;
             try
             {
                 bool focused = IsGameWindowFocused();

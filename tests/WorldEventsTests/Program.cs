@@ -40,7 +40,7 @@ void ExpectThrows<TException>(Action action, string name) where TException : Exc
 }
 
 // 1. Version, metadata, and safe vanilla defaults
-Expect(WorldEventsPolicy.Version == "0.1.0-t099.1", "version follows 0.1.0-t099.1 convention");
+Expect(WorldEventsPolicy.Version == "0.1.0-t099.2", "version follows 0.1.0-t099.2 convention");
 Expect(WorldEventsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
 Expect(WorldEventsPolicy.PreferenceCategory == "NRFWWorldEvents", "preference category is NRFWWorldEvents");
 Expect(WorldEventsPolicy.VkControl == 0x11 && WorldEventsPolicy.VkF9 == 0x78, "hotkey is Ctrl+F9");
@@ -267,7 +267,6 @@ Expect(!issued.Accepts(new(2,true,17)) && !issued.Accepts(new(1,true,18)) && !is
 Expect(frozen.NeedsCalendar(true) && !frozen.NeedsCalendar(false) && !new DirectorSettings(new()).NeedsCalendar(true), "calendar requires offline and non-vanilla settings");
 Expect(frozen.ReleaseView(1,issued,1) && !frozen.ReleaseView(1,issued,0) && frozen.ReleaseView(0,issued,0), "restore targets bound manager epoch only; replaced epochs retire");
 Expect(!new DirectorSettings(new(){WeatherOverrideEnabled=true}).ReleaseView(1,issued,1), "later weather lock supersedes old restore");
-Expect(!chord.StandaloneEdge(false,true,true) && !chord.StandaloneEdge(true,true,true) && !chord.StandaloneEdge(true,true,false) && chord.StandaloneEdge(true,true,true), "standalone ignores held F9 after focus/dock transition until released");
 var unknown = new DirectorSession(1,false,17); var noHero = new DirectorSession(1,true,0);
 Expect(!unknown.Accepts(unknown) && !noHero.Accepts(noHero), "unknown mode or absent hero cannot issue");
 var failures = new HookFailures(); var fault = new Exception("native unavailable");

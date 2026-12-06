@@ -318,9 +318,9 @@ Check(guardIdx >= 0 && installIdx > guardIdx, "OnInitializeMelon runs WorldEvent
 var offlineCalls = GetCalledMethods(pluginPe, plugin, provider, "WorldEvents.WorldEventsRuntime", "IsFrameOffline");
 Check(offlineCalls.Contains(Q + "MoonQuantumGame.get_IsOffline"), "WorldEventsRuntime checks MoonQuantumGame.IsOffline for single-player safety");
 
-var focusCalls = GetCalledMethods(pluginPe, plugin, provider, "WorldEvents.WorldEventsPanel", "IsGameWindowFocused");
-Check(focusCalls.Contains("WorldEvents.WorldEventsPanel.GetForegroundWindow") && focusCalls.Contains("WorldEvents.WorldEventsPanel.GetWindowThreadProcessId"),
-    "WorldEventsPanel uses Win32 GetForegroundWindow + GetWindowThreadProcessId focus gate");
+Check(!referencedGeneratedNames.Contains("UnityEngine.IMGUIModule"), "no dependency on UnityEngine.IMGUIModule");
+Check(!plugin.TypeDefinitions.Any(th => provider.GetTypeFromDefinition(plugin, th, 0) == "WorldEvents.WorldEventsPanel"),
+    "standalone IMGUI WorldEventsPanel type removed");
 
 var installCalls = GetCalledMethods(pluginPe, plugin, provider, "WorldEvents.WorldEventsRuntime", "Install");
 Check(installCalls.Count(c => c == "WorldEvents.WorldEventsRuntime.Patch") == 10,
