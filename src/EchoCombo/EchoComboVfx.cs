@@ -51,6 +51,7 @@ namespace EchoCombo
 
         private Transform _stagingHost;
         private int _spawnLogCount;
+        private int _exhaustedRetries;
 
         internal EchoComboVfx(Action<string> log)
         {
@@ -87,6 +88,26 @@ namespace EchoCombo
             }
 
             CleanupExpired(forceAll: false);
+        }
+
+        // Main thread only. Called after a world reset: give slots that failed every key a fresh pass,
+        // at most EchoComboPolicy.MaxVfxRetries times per run so a missing asset cannot retry forever.
+        internal void RetryExhausted()
+        {
+            if (!_outSlot.Exhausted && !_inSlot.Exhausted) return;
+            if (_exhaustedRetries >= EchoComboPolicy.MaxVfxRetries) return;
+            _exhaustedRetries++;
+            ResetExhausted(_outSlot);
+            ResetExhausted(_inSlot);
+            _log($"blink-vfx RETRY {_exhaustedRetries}/{EchoComboPolicy.MaxVfxRetries} after world reset");
+        }
+
+        private static void ResetExhausted(Slot slot)
+        {
+            if (!slot.Exhausted) return;
+            // An exhausted slot holds no handle: every failed key was released (or never got one).
+            slot.Exhausted = false;
+            slot.KeyIndex = 0;
         }
 
         internal void CleanupAll()
