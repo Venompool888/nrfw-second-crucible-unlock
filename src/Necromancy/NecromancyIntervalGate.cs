@@ -11,5 +11,7 @@ namespace Necromancy
             _next = now + interval;
             return true;
         }
+
+        internal void Advance(long now, int interval) => _next = now + interval;
     }
 }

@@ -37,6 +37,7 @@ namespace CrucibleUnlock
         private static int _lastLoggedHudCount = -1;
         private static int _lastLoggedViewCount = -1;
         private static readonly HashSet<ulong> LoggedStatEntities = new HashSet<ulong>();
+        private static KeepersBossConfigPolicy.KeepersTargetCache _statTargetCache;
 
         // View-thread state only (standby animator freeze/restore). Never read by simulation decisions.
         private static readonly Dictionary<IntPtr, MoonAnimator> FrozenAnimators = new Dictionary<IntPtr, MoonAnimator>();
@@ -89,6 +90,7 @@ namespace CrucibleUnlock
                 _lastLoggedHudCount = -1;
                 _lastLoggedViewCount = -1;
                 LoggedStatEntities.Clear();
+                _statTargetCache = default;
                 _enabled = true;
                 TrialRepairLog.Write("[keepers-boss] installed scoped Boss stats, IsBoss, finisher immunity, overhead bar suppression and dynamic multi-bar HUD hooks");
             }
@@ -220,7 +222,43 @@ namespace CrucibleUnlock
                     stat != KeepersBossConfigPolicy.StatPoiseDefense)
                     return;
 
-                if (!TryIdentifyKeepersBoss(frame, entity, out bool isGreatSword)) return;
+                if (entity.Raw == 0) return;
+                IntPtr framePtr = frame.Pointer;
+                int frameNumber = frame.Number;
+                if (!_statTargetCache.TryLookupFrame(framePtr, frameNumber, out bool inFourthTrial))
+                {
+                    inFourthTrial = InfiniteDungeonAPI.IsCrucibleRunInProgress(frame) &&
+                        InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value == FourthTrialPolicy.PrivatePlaylistGuid;
+                    _statTargetCache.RecordFrame(framePtr, frameNumber, inFourthTrial);
+                }
+                if (!inFourthTrial) return;
+
+                IntPtr gamePtr = frame.Game?.Pointer ?? IntPtr.Zero;
+                long spawnerHint = BossRoomEncounterRuntime.ActiveSpawnerHint;
+                if (!_statTargetCache.TryLookupEntity(gamePtr, spawnerHint, entity.Raw, out bool isGreatSword, out bool fastMiss))
+                {
+                    if (fastMiss) return;
+                    if (_statTargetCache.NeedsPresenceCheck(gamePtr, spawnerHint, out ulong e0, out ulong e1, out ulong e2) &&
+                        FourthKeepersRuntime.TryReadPresentCouncil(frame, out var m0, out var m1, out var m2, out var m3, out int count))
+                    {
+                        bool has0 = false, has1 = false, has2 = false;
+                        for (int i = 0; i < count; ++i)
+                        {
+                            ulong raw = (i == 0 ? m0 : (i == 1 ? m1 : (i == 2 ? m2 : m3))).Raw;
+                            if (raw == e0) has0 = true;
+                            else if (raw == e1) has1 = true;
+                            else if (raw == e2) has2 = true;
+                        }
+                        if (has0 && has1 && has2)
+                        {
+                            _statTargetCache.MarkAllThreeVerified();
+                            return;
+                        }
+                    }
+                    if (!TryIdentifyKeepersBoss(frame, entity, out isGreatSword)) return;
+                    _statTargetCache.RecordKeeper(gamePtr, spawnerHint, entity.Raw, isGreatSword);
+                }
+
                 long original = result.RawValue;
                 long scaled = KeepersBossConfigPolicy.ScaleStatRaw(isGreatSword, stat, original);
                 if (scaled == original) return;

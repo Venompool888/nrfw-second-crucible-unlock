@@ -76,5 +76,11 @@ namespace CrucibleUnlock
         // layout assumption is wrong and the weapon object must not be touched.
         internal static bool ShouldWriteWeaponClass(int configured, int current)
             => configured > 0 && current == 0;
+
+        internal static bool ParseDiagnosticsFlag(string value) =>
+            (value ?? "").Trim().ToLowerInvariant() is "1" or "true" or "on" or "yes";
+
+        internal static bool ShouldInstallHook(bool diagnosticsOnly, bool diagnosticsEnabled) =>
+            !diagnosticsOnly || diagnosticsEnabled;
     }
 }

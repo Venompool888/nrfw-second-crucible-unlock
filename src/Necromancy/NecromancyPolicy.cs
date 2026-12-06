@@ -537,5 +537,14 @@ namespace Necromancy
         // Grant a rune only into a known hero and only when the hero holds none of it anywhere.
         internal static bool ShouldGrant(bool requested, bool verified, bool heroValid, int ownedCount) =>
             requested && verified && heroValid && ownedCount == 0;
+
+        // T-145: hot-path fast-return gates when the active Frame holds zero RaisedMinionComponent instances
+        // (and for offline damage hooks, zero retired minion damage owners).
+        internal const int MissingViewFallbackScanIntervalMs = 1500;
+
+        internal static bool ShouldRunMinionFrameHook(int frameMinionCount, bool hasRetiredOfflineSources = false) =>
+            frameMinionCount > 0 || hasRetiredOfflineSources;
+
+        internal static bool ShouldInstallNavProbe(bool navDiagnosticsEnabled) => navDiagnosticsEnabled;
     }
 }

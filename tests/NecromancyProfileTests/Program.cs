@@ -293,6 +293,36 @@ internal static class Program
             Equal(1f, NecromancyPolicy.ClampAssistCooldown(0));
         });
 
+        // ---- T-145 hot-path slimming ----
+        Run("no-minion frame hook fast path and nav probe switch", () =>
+        {
+            Assert(!NecromancyPolicy.ShouldRunMinionFrameHook(0), "zero minions in frame skips regen/SearchPath/AreAllies");
+            Assert(!NecromancyPolicy.ShouldRunMinionFrameHook(0, hasRetiredOfflineSources: false), "zero minions and no retired sources skips damage hook");
+            Assert(NecromancyPolicy.ShouldRunMinionFrameHook(1), "active minion runs hook");
+            Assert(NecromancyPolicy.ShouldRunMinionFrameHook(0, hasRetiredOfflineSources: true), "retired offline damage source still checked");
+            Assert(!NecromancyPolicy.ShouldInstallNavProbe(false), "nav probe off by default");
+            Assert(NecromancyPolicy.ShouldInstallNavProbe(true), "nav probe installs when enabled");
+            Equal(1500, NecromancyPolicy.MissingViewFallbackScanIntervalMs);
+        });
+
+        Run("ground-rise FindObjectsOfType fallback throttles to 1 s and runs at most once per expiry burst", () =>
+        {
+            var gate = new NecromancyIntervalGate();
+            bool expiringDone = false;
+            Equal(1000, MinionGroundRisePolicy.FallbackScanIntervalMs);
+            Assert(!MinionGroundRisePolicy.ShouldRunFallbackScan(false, false, ref expiringDone, ref gate, 100), "empty pending skips scan");
+            Assert(MinionGroundRisePolicy.ShouldRunFallbackScan(true, false, ref expiringDone, ref gate, 100), "first pending tick scans");
+            Assert(!MinionGroundRisePolicy.ShouldRunFallbackScan(true, false, ref expiringDone, ref gate, 500), "throttled inside 1000 ms");
+            Assert(MinionGroundRisePolicy.ShouldRunFallbackScan(true, false, ref expiringDone, ref gate, 1100), "scans again at 1000 ms");
+            Assert(!MinionGroundRisePolicy.ShouldRunFallbackScan(true, false, ref expiringDone, ref gate, 1500), "throttled before expiry");
+            // First expiring tick forces one scan, then throttles instead of scanning every frame.
+            Assert(MinionGroundRisePolicy.ShouldRunFallbackScan(true, true, ref expiringDone, ref gate, 1600), "expiring request forces one scan");
+            Assert(!MinionGroundRisePolicy.ShouldRunFallbackScan(true, true, ref expiringDone, ref gate, 1616), "expiring burst does not scan every frame");
+            Assert(MinionGroundRisePolicy.ShouldRunFallbackScan(true, true, ref expiringDone, ref gate, 2600), "next interval scans again");
+            Assert(!MinionGroundRisePolicy.ShouldRunFallbackScan(false, false, ref expiringDone, ref gate, 2616), "clearing pending resets expiring flag");
+            Assert(!expiringDone, "expiring flag cleared");
+        });
+
         Console.WriteLine(_tests - _failures + "/" + _tests + " passed");
         return _failures == 0 ? 0 : 1;
     }

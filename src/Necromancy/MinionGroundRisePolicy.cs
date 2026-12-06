@@ -23,6 +23,30 @@ namespace Necromancy
         // Reverses heroEnterCrucibleRunTeleportActionData position.Y curve: -5.0 m in 2.9833336 s with endSlope=-4.377766.
         internal const double CrucibleNormalizedEndSlope = 2.61206;
         internal const long SimTimeoutRaw = 10L << 16;
+        internal const int FallbackScanIntervalMs = 1000;
+
+        internal static bool ShouldRunFallbackScan(bool hasPending, bool anyExpiring, ref bool expiringScanDone,
+            ref NecromancyIntervalGate gate, long nowMs)
+        {
+            if (!hasPending)
+            {
+                expiringScanDone = false;
+                return false;
+            }
+            if (!anyExpiring) expiringScanDone = false;
+            if (gate.TryTake(nowMs, FallbackScanIntervalMs))
+            {
+                if (anyExpiring) expiringScanDone = true;
+                return true;
+            }
+            if (anyExpiring && !expiringScanDone)
+            {
+                expiringScanDone = true;
+                gate.Advance(nowMs, FallbackScanIntervalMs);
+                return true;
+            }
+            return false;
+        }
 
         internal static void ClearActiveVisuals<TRise, TPool>(Dictionary<ulong, TRise> rises, List<TPool> pools,
             Action<TRise> undoOffset, Action<TPool> destroyPool)

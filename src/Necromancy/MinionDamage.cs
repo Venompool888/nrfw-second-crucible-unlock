@@ -144,6 +144,9 @@ namespace Necromancy
                 try
                 {
                     var simulation = new Frame(frame);
+                    bool hasOfflineSources = !CoopSafeNow && !RaisedDamageOwners.IsEmpty;
+                    if (!NecromancyPolicy.ShouldRunMinionFrameHook(HasRaisedMinionsInFrame(simulation) ? 1 : 0, hasOfflineSources))
+                        goto CallTrampoline;
                     var target = ClassifyDamageActor(simulation, damage->HitEntity);
                     if (target.Player || target.RaisedByPlayer)
                     {
@@ -172,6 +175,7 @@ namespace Necromancy
                 }
                 catch (Exception e) { Error("minion-damage-resolve", e); }
             }
+            CallTrampoline:
             _resolveDamageHook.Trampoline(frame, damage, response, method);
         }
 
@@ -183,6 +187,9 @@ namespace Necromancy
                 try
                 {
                     var simulation = new Frame(frame);
+                    bool hasOfflineSources = !CoopSafeNow && !RaisedDamageOwners.IsEmpty;
+                    if (!NecromancyPolicy.ShouldRunMinionFrameHook(HasRaisedMinionsInFrame(simulation) ? 1 : 0, hasOfflineSources))
+                        goto CallTrampoline;
                     var target = ClassifyDamageActor(simulation, new EntityRef { Raw = receiver });
                     if (target.Player || target.RaisedByPlayer)
                     {
@@ -192,6 +199,7 @@ namespace Necromancy
                 }
                 catch (Exception e) { Error("minion-projectile-impact", e); }
             }
+            CallTrampoline:
             _projectileImpactHook.Trampoline(self, frame, projectile, receiver, hitPosition, hitNormal, method);
         }
 

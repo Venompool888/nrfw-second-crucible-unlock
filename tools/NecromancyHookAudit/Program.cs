@@ -190,6 +190,9 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
 })
     Check(methods.Count(m => m.Type == type && m.Method == name && m.Return == result && m.Static == isStatic &&
         m.Args.SequenceEqual(parameters)) == 1, $"minion landing call {type}.{name}({string.Join(",", parameters)}) -> {result}");
+Check(methods.Count(m => m.Type == Q + "Core.FrameBase" && m.Method == "ComponentCount" && m.Return == "System.Int32" && !m.Static &&
+    m.Args.SequenceEqual(new[] { "System.Int32", "System.Boolean" })) == 1,
+    "T-145 frame component count call FrameBase.ComponentCount(Int32, Boolean) -> Int32");
 const string Renderer = "UnityEngine.Renderer";
 const string Color = "UnityEngine.Color";
 const string Flags = ShaderApi + "+Flags";

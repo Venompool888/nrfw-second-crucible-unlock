@@ -207,6 +207,15 @@ namespace Spectre
         // Local-world shelf top-ups only run outside co-op safe mode.
         internal static bool AllowLocalWrites(SpectreCoopMode mode, bool? offline) => !IsCoopSafe(mode, offline);
 
+        internal const int LogFlushIntervalMs = 500;
+        internal const int LogFlushBatchThreshold = 64;
+
+        internal static bool ShouldFlushLogBatch(int batchCount, bool force, long nowMs, long nextFlushMs) =>
+            batchCount > 0 && (force || batchCount >= LogFlushBatchThreshold || nowMs >= nextFlushMs);
+
+        internal static bool MatchesClassPointer(IntPtr actualClass, IntPtr expectedClass) =>
+            actualClass != IntPtr.Zero && actualClass == expectedClass;
+
         internal const ulong DigestSeed = 14695981039346656037UL;
 
         internal static ulong Digest(string text)

@@ -220,6 +220,20 @@ internal static class Program
             Equal(keys.Count, keys.Distinct().Count());
         });
 
+        Run("batched file log flush policy and class-pointer check (T-145)", () =>
+        {
+            Assert(!SpectrePolicy.ShouldFlushLogBatch(0, force: true, 1000, 0), "empty batch never flushes");
+            Assert(!SpectrePolicy.ShouldFlushLogBatch(1, force: false, 499, 500), "defers flush before 500 ms interval");
+            Assert(SpectrePolicy.ShouldFlushLogBatch(1, force: false, 500, 500), "flushes at 500 ms deadline");
+            Assert(SpectrePolicy.ShouldFlushLogBatch(SpectrePolicy.LogFlushBatchThreshold, force: false, 100, 500),
+                "flushes early when batch threshold reached");
+            Assert(SpectrePolicy.ShouldFlushLogBatch(1, force: true, 100, 500), "forced flush ignores deadline");
+
+            Assert(SpectrePolicy.MatchesClassPointer(new IntPtr(0x1234), new IntPtr(0x1234)), "identical native class pointers match");
+            Assert(!SpectrePolicy.MatchesClassPointer(new IntPtr(0x1234), new IntPtr(0x5678)), "different class pointers reject");
+            Assert(!SpectrePolicy.MatchesClassPointer(IntPtr.Zero, IntPtr.Zero), "zero class pointer never matches");
+        });
+
         Console.WriteLine($"SpectreTests: {_tests - _failures}/{_tests} passed, {_failures} failed");
         return _failures == 0 ? 0 : 1;
     }
