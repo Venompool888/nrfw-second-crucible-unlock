@@ -560,8 +560,8 @@ internal static class Program
         Check(Before(entranceCutoff, "RestoreEntrance(f, active);", "session.Entrances.Clear();") &&
               entranceCutoff.Contains("restored entrance overrides"),
             "T-142: the cutoff restore puts back each entrance guard before dropping the entrances");
-        string damageHooks = MethodSource("MinionDamage.cs", "void BeforeResolveRaisedDamage(") +
-                             MethodSource("MinionDamage.cs", "void BeforeRaisedProjectileImpact(") +
+        string damageHooks = MethodSource("MinionDamage.cs", "byte BeforeResolveRaisedDamage(") +
+                             MethodSource("MinionDamage.cs", "byte BeforeRaisedProjectileImpact(") +
                              MethodSource("MinionDamage.cs", "void RememberRaisedDamageSource(");
         string damageBreaker = MethodSource("MinionDamage.cs", "void DamageError(");
         Check(damageHooks.Contains("DamageError(\"minion-damage-resolve\"") && damageHooks.Contains("DamageError(\"minion-projectile-impact\"") &&
