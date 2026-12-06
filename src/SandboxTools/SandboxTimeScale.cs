@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Il2CppMoon.Forsaken;
 using UnityEngine;
 
@@ -25,6 +26,7 @@ namespace SandboxTools
             }
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static void MonitorTimeScale()
         {
             try
@@ -40,6 +42,7 @@ namespace SandboxTools
             }
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static void UpdateTimeScaleSafety()
         {
             if (!_timeScaleOverrideActive) return;

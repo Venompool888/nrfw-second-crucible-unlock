@@ -25,7 +25,7 @@ namespace SandboxToolsTests
 
         private static int Main()
         {
-            Check(SandboxToolsPolicy.Version == "0.1.0-t094.3", "preflight ticket version");
+            Check(SandboxToolsPolicy.Version == "0.1.1-t094.4", "preflight ticket version");
             Check(!Preflight.Policy.RuntimeTarget(true, false), "resolvable asset without storage cannot spawn");
             Check(!Preflight.Policy.RuntimeTarget(false, true), "orphaned storage entry cannot spawn");
             Check(Preflight.Policy.RuntimeTarget(true, true), "resolved and registered target can spawn");

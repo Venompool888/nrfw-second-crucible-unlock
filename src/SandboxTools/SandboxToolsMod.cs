@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using HarmonyLib;
@@ -117,8 +118,29 @@ namespace SandboxTools
                 Warn("Normalized " + _settings.SanitizedFieldCount + " preference value(s); panelFallback=" +
                     _settings.PanelKeyUsedFallback + "; photoFallback=" + _settings.PhotoKeyUsedFallback);
             }
+            if (_settings.Enabled)
+            {
+                PreloadPlayerControllerViewMetadata();
+            }
             Log("=====================================================");
             FlushLogs();
+        }
+
+        // Preload PlayerControllerView's CLR MethodTable during OnInitializeMelon() before
+        // CrucibleUnlock.OnLateInitializeMelon() Harmony-patches virtual slots on parent EntityView.
+        // Otherwise first-time type loading on frame 1 crashes .NET 6 CoreCLR at coreclr.dll+0x9685a.
+        private static void PreloadPlayerControllerViewMetadata()
+        {
+            try
+            {
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+                MethodInfo[] methods = typeof(PlayerControllerView).GetMethods(flags);
+                Log("metadata preload: PlayerControllerView ready (methods=" + methods.Length + ")");
+            }
+            catch (Exception e)
+            {
+                Warn("metadata preload warning (PlayerControllerView): " + e.GetType().Name + ": " + e.Message);
+            }
         }
 
         public override void OnLateInitializeMelon()
@@ -188,7 +210,12 @@ namespace SandboxTools
                 }
 
                 PollToolKeys(inWorld);
-                MonitorTimeScale();
+                // T-162: keep frame-1 OnUpdate from JIT-compiling the time-scale guard (which touches
+                // PlayerCamera/PlayerControllerView) unless an override is actually active.
+                if (_timeScaleOverrideActive)
+                {
+                    MonitorTimeScale();
+                }
                 Nrfw.HookFaults.Success(nameof(OnUpdate));
             }
             catch (Exception e)

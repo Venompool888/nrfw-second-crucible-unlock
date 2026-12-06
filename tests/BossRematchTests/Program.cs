@@ -13,7 +13,7 @@ void Check(bool condition, string message)
 
 // 1. Version and public build 22928553 metadata constants.
 Check(BossRematchPolicy.RequestFresh(10000, 10000) && !BossRematchPolicy.RequestFresh(10001, 10000), "expiry boundary");
-Check(BossRematchPolicy.Version == "0.1.0-t094.3", "Expected preflight ticket version");
+Check(BossRematchPolicy.Version == "0.1.0-t094.4", "Expected preflight ticket version");
 Check(Preflight.Policy.PrefixTarget(true, false, false), "static typed target before export needs no storage");
 Check(!Preflight.Policy.PrefixTarget(true, true, false), "stripped target must not pass even if resolvable");
 Check(!Preflight.Policy.PrefixTarget(false, false, false), "missing or wrong-type target");

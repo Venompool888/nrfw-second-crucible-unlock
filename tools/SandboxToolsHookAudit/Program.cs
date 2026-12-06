@@ -274,6 +274,114 @@ using (var pluginPe = new PEReader(pluginStream))
                 }
             }
         }
+
+        // T-162 regression checks: ensure PlayerControllerView is preloaded during OnInitializeMelon()
+        // before CrucibleUnlock.OnLateInitializeMelon() patches EntityView, and UpdateTimeScaleSafety()
+        // is guarded & NoInlining so frame 1 OnUpdate() does not JIT-load PlayerControllerView needlessly.
+        MethodDefinitionHandle FindUniqueMethodHandle(string methodName)
+        {
+            var matches = modType.GetMethods()
+                .Where(mh => plugin.GetString(plugin.GetMethodDefinition(mh).Name) == methodName)
+                .ToList();
+            Check(matches.Count == 1, $"SandboxToolsMod.{methodName} exists uniquely (count={matches.Count})");
+            return matches.Count == 1 ? matches[0] : default;
+        }
+
+        var onInitHandle = FindUniqueMethodHandle("OnInitializeMelon");
+        var onLateInitHandle = FindUniqueMethodHandle("OnLateInitializeMelon");
+        var preloadHandle = FindUniqueMethodHandle("PreloadPlayerControllerViewMetadata");
+        var onUpdateHandle = FindUniqueMethodHandle("OnUpdate");
+        var safetyHandle = FindUniqueMethodHandle("UpdateTimeScaleSafety");
+        var setStatusHandle = FindUniqueMethodHandle("SetStatus");
+
+        FieldDefinitionHandle overrideFieldHandle = default;
+        int overrideFieldCount = 0;
+        foreach (var fh in modType.GetFields())
+        {
+            if (plugin.GetString(plugin.GetFieldDefinition(fh).Name) == "_timeScaleOverrideActive")
+            {
+                overrideFieldHandle = fh;
+                overrideFieldCount++;
+            }
+        }
+        Check(overrideFieldCount == 1, $"SandboxToolsMod._timeScaleOverrideActive field exists uniquely (count={overrideFieldCount})");
+
+        if (!preloadHandle.IsNil)
+        {
+            var preloadMd = plugin.GetMethodDefinition(preloadHandle);
+            Check(preloadMd.Attributes.HasFlag(MethodAttributes.Static), "PreloadPlayerControllerViewMetadata is static");
+
+            bool referencesPlayerControllerView = GetCilInstructions(pluginPe, preloadMd)
+                .Any(ins => ins.Opcode == 0xD0 && ins.Handle == FindTypeReferenceHandle(plugin, rawProvider: new RawSignatureNameProvider(), "Il2CppMoon.Forsaken.PlayerControllerView"));
+            Check(referencesPlayerControllerView, "PreloadPlayerControllerViewMetadata references PlayerControllerView via ldtoken");
+
+            if (!onInitHandle.IsNil)
+            {
+                bool initCallsPreload = GetCilInstructions(pluginPe, plugin.GetMethodDefinition(onInitHandle))
+                    .Any(ins => ins.Opcode == 0x28 && ins.Handle == preloadHandle);
+                Check(initCallsPreload, "OnInitializeMelon calls PreloadPlayerControllerViewMetadata before OnLateInitializeMelon hooks");
+            }
+
+            if (!onLateInitHandle.IsNil)
+            {
+                bool lateInitCallsPreload = GetCilInstructions(pluginPe, plugin.GetMethodDefinition(onLateInitHandle))
+                    .Any(ins => ins.Opcode == 0x28 && ins.Handle == preloadHandle);
+                Check(!lateInitCallsPreload, "negative: OnLateInitializeMelon does not defer PlayerControllerView preload");
+            }
+        }
+
+        if (!safetyHandle.IsNil)
+        {
+            var safetyMd = plugin.GetMethodDefinition(safetyHandle);
+            Check(safetyMd.ImplAttributes.HasFlag(MethodImplAttributes.NoInlining),
+                "UpdateTimeScaleSafety is marked MethodImplOptions.NoInlining");
+        }
+
+        if (!setStatusHandle.IsNil)
+        {
+            var setStatusMd = plugin.GetMethodDefinition(setStatusHandle);
+            Check(!setStatusMd.ImplAttributes.HasFlag(MethodImplAttributes.NoInlining),
+                "negative: NoInlining audit distinguishes normal method SetStatus");
+        }
+
+        // T-094 merge: the time-scale guard lives in SandboxTimeScale.cs as MonitorTimeScale() (own HookFaults
+        // bucket + reset-on-fault) -> UpdateTimeScaleSafety(). OnUpdate guards the MonitorTimeScale() call behind
+        // _timeScaleOverrideActive, MonitorTimeScale re-checks the flag before UpdateTimeScaleSafety(), and both are
+        // NoInlining, so frame-1 OnUpdate still never JIT-loads PlayerControllerView.
+        var monitorHandle = FindUniqueMethodHandle("MonitorTimeScale");
+        if (!monitorHandle.IsNil)
+        {
+            Check(plugin.GetMethodDefinition(monitorHandle).ImplAttributes.HasFlag(MethodImplAttributes.NoInlining),
+                "MonitorTimeScale is marked MethodImplOptions.NoInlining");
+        }
+
+        bool GuardedCall(MethodDefinitionHandle caller, MethodDefinitionHandle callee, out int fieldLoadOffset, out int callOffset)
+        {
+            var insns = GetCilInstructions(pluginPe, plugin.GetMethodDefinition(caller));
+            fieldLoadOffset = insns
+                .Where(ins => ins.Opcode == 0x7E && ins.Handle == overrideFieldHandle)
+                .Select(ins => ins.Offset)
+                .DefaultIfEmpty(-1)
+                .First();
+            callOffset = insns
+                .Where(ins => ins.Opcode == 0x28 && ins.Handle == callee)
+                .Select(ins => ins.Offset)
+                .DefaultIfEmpty(-1)
+                .First();
+            int f = fieldLoadOffset, c = callOffset;
+            return f >= 0 && c > f &&
+                insns.Any(ins => ins.Offset > f && ins.Offset < c &&
+                    (ins.Opcode == 0x2C || ins.Opcode == 0x2D || ins.Opcode == 0x39 || ins.Opcode == 0x3A));
+        }
+
+        if (!onUpdateHandle.IsNil && !safetyHandle.IsNil && !monitorHandle.IsNil && !overrideFieldHandle.IsNil)
+        {
+            bool updateDirect = GuardedCall(onUpdateHandle, safetyHandle, out int f1, out int c1);
+            bool updateViaMonitor = GuardedCall(onUpdateHandle, monitorHandle, out int f2, out int c2);
+            bool monitorGuarded = GuardedCall(monitorHandle, safetyHandle, out int f3, out int c3);
+            Check(updateDirect || (updateViaMonitor && monitorGuarded),
+                $"OnUpdate guards UpdateTimeScaleSafety behind _timeScaleOverrideActive (direct ldsfld@{f1}, call@{c1}; via MonitorTimeScale ldsfld@{f2}, call@{c2}; MonitorTimeScale ldsfld@{f3}, call@{c3})");
+        }
     }
 
     // 6. Scan IL bodies of every referenced UnityEngine.*/Unity.*/Il2Cpp* method in vendor/generated
@@ -351,6 +459,85 @@ using (var pluginPe = new PEReader(pluginStream))
 
 Console.WriteLine($"SUMMARY: {checks} checks, {failures} failures (PE metadata only; no game or plugin assemblies loaded).");
 return failures == 0 ? 0 : 1;
+
+static EntityHandle FindTypeReferenceHandle(MetadataReader r, RawSignatureNameProvider rawProvider, string fullTypeName)
+{
+    foreach (var trh in r.TypeReferences)
+    {
+        if (rawProvider.GetTypeFromReference(r, trh, 0) == fullTypeName)
+            return trh;
+    }
+    return default;
+}
+
+static List<(int Offset, ushort Opcode, EntityHandle Handle)> GetCilInstructions(PEReader pe, MethodDefinition md)
+{
+    var list = new List<(int, ushort, EntityHandle)>();
+    if (md.RelativeVirtualAddress == 0) return list;
+    byte[] il = pe.GetMethodBody(md.RelativeVirtualAddress).GetILBytes();
+    int i = 0;
+    while (i < il.Length)
+    {
+        int offset = i;
+        byte op = il[i++];
+        if (op == 0xFE)
+        {
+            if (i >= il.Length) break;
+            byte op2 = il[i++];
+            ushort fullOp = (ushort)(0xFE00 | op2);
+            EntityHandle h = default;
+            if (op2 is 0x06 or 0x07 or 0x15 or 0x16 or 0x1C)
+            {
+                if (i + 4 <= il.Length)
+                    h = System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(BitConverter.ToInt32(il, i));
+                i += 4;
+            }
+            else if (op2 is >= 0x09 and <= 0x0E)
+            {
+                i += 2;
+            }
+            else if (op2 is 0x12 or 0x13 or 0x19)
+            {
+                i += 1;
+            }
+            list.Add((offset, fullOp, h));
+            continue;
+        }
+
+        if (op == 0x45)
+        {
+            if (i + 4 > il.Length) break;
+            int count = BitConverter.ToInt32(il, i);
+            i += 4 + Math.Max(0, count) * 4;
+            list.Add((offset, op, default));
+            continue;
+        }
+
+        EntityHandle tokenHandle = default;
+        if (op is 0x27 or 0x28 or 0x29 or 0x6F or 0x70 or 0x71 or 0x73 or 0x74 or 0x75
+            or 0x79 or (>= 0x7B and <= 0x81) or 0x8C or 0x8D or 0x8F or 0xA3 or 0xA4 or 0xA5 or 0xC2 or 0xC6 or 0xD0)
+        {
+            if (i + 4 <= il.Length)
+                tokenHandle = System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(BitConverter.ToInt32(il, i));
+            i += 4;
+        }
+        else if (op is 0x20 or 0x22 or (>= 0x38 and <= 0x44) or 0x72 or 0xDD)
+        {
+            i += 4;
+        }
+        else if (op is 0x21 or 0x23)
+        {
+            i += 8;
+        }
+        else if (op is (>= 0x0E and <= 0x13) or 0x1F or (>= 0x2B and <= 0x37) or 0xDE)
+        {
+            i += 1;
+        }
+
+        list.Add((offset, op, tokenHandle));
+    }
+    return list;
+}
 
 static string StripGenericArgs(string typeName)
 {
