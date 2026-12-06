@@ -1,5 +1,13 @@
 # Version history
 
+## NRFW Necromancy 0.26.7 — 2026-12-06 (excavation line)
+
+- **T-161** ([PR #291](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/291), merge `836a4ec2`): Ported `T-139` spawned-minion ally, navigation, attach-shield cleanup, Salute shield toggle, tint inheritance, split overflow, and cross-zone follow fixes to `NRFWNecromancy` (`0.26.7`) on the `excavation` line:
+  - Unified child capture via `SpawningAPI.SpawnMinion` postfix (with `AiControllerSystem.OnMinionSpawnedByAction` fallback) covering Broken Vow's detached shield (`executionerShieldView`), multi-generation Siren splits, and Plagued Boomer's 4 exploding worms: switches team (`minion_spawned_allies`), overwrites missing or stale `UseNavDataComponent.navIndex` values (`PlanSpawnedMinion(..., navDiffers)`), copies `RaisedMinionComponent` (preserving green Boss Rune/Raise vs blue Revive tint), enables `EnsureNavDynamic`, and registers `TeleportMinions` / `PendingMinionProfiles`.
+  - Replaced the MSVC-inlined `ExecutionerData.AttachShield` hook with `ActionData.UpdateCustomEvents` (`ActionEventId.ExecutionerAttachShield = 667`) pre-attach cleanup (`EntityInstanceData16Component.ShieldMinion` + `MinionComponent.Parent`) and guarded `NpcSpawnerData.DestroyAllSpawnedMinions` solely on `!IsValid || !Has(NpcSpawnerComponent)` so streaming-out real spawners are unaffected.
+  - Bound `Salute` (`1098964258206622719`) on Broken Vow (`1859337488004007071`) with `WithMissingDefaults` in-memory supplementation and `ExecutionerInstanceData.ShieldDetached` attach/detach toggling, and enforced a global 5-minion summon cap (`EffectiveBossCount`) without blocking split/child overflow beyond 5.
+  - Verified on `0.26.6-t161.3` with `nrfw-verify-plugin.ps1 -Plugin Necromancy` (`Reaction` 59/59, `BossRune` 161/161, `Look` 109/109, `Profile` 32/32, `NecromancyHookAudit` 39 hooks / 565 calls / 0 stubs), full 19-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`), cross-line public `0.27.2-t139.2` playtest (`26-12-6_14-48-17.log`, 0 errors, clean exit), and maintainer-approved trunk merge.
+
 ## NRFW Sandbox & Cinema Tools 0.1.1 — 2026-12-06 (excavation line)
 
 - T-162 (PR #294, merge `a510f600`): Fixed the excavation cold/first-launch crash at `coreclr.dll+0x9685a` (`0xc0000005` reading `0x3`, occurring ~7–8 s into startup on MelonLoader frame 1 since T-135 removed `NRFWExcavationHub`):
