@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWFarming</AssemblyName>
     <RootNamespace>Farming</RootNamespace>
-    <Version>0.1.0-t109.3</Version>
-    <InformationalVersion>0.1.0-t109.3</InformationalVersion>
+    <Version>0.1.0-t109.4</Version>
+    <InformationalVersion>0.1.0-t109.4</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -34,6 +34,5 @@
     <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>../../vendor/generated/Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonType"><HintPath>../../vendor/generated/Il2Cpp__moonType.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>../../vendor/generated/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

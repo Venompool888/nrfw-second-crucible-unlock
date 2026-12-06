@@ -24,7 +24,7 @@ internal static class Program
     private static int Main()
     {
         Check(FarmingMod.Main() == 0, "isolated farming runtime scenarios");
-        Check(FarmingPolicy.Version == "0.1.0-t109.3", "ticket version");
+        Check(FarmingPolicy.Version == "0.1.0-t109.4", "ticket version");
         Check(FarmingPolicy.Hooks.Length == 6 && FarmingPolicy.RuntimeCalls.Length == 16 && FarmingPolicy.LayoutFields.Length == 23, "audited hook, runtime call and field contracts");
         TestSeedAndCropCatalog();
         TestStrippedExclusion();

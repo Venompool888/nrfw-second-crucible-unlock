@@ -18,7 +18,7 @@ namespace Nrfw
 }
 namespace Farming
 {
-    static class ExcavationHubBridge {public static bool HubControlled=true;} static class FarmingBuildGuard{public static void Verify(string path,Action<string> log){}public static string ReadBuildMetadata()=>"fake";}
+    static class FarmingBuildGuard{public static void Verify(string path,Action<string> log){}public static string ReadBuildMetadata()=>"fake";}
     public sealed partial class FarmingMod
     {
         static readonly Nrfw.ResolverViews Releases=new(); static FarmingSession _toolViewSession; static Il2Cpp.RuntimeAssetResolutionContext _toolViewContext;

@@ -239,7 +239,6 @@ namespace Farming
         {
             try
             {
-                if (ExcavationHubBridge.HubControlled) { _hotkeyBinding = null; return; }
                 if (Blocked("hotkey")) return;
                 var binding = _session?.Commands.Current;
                 bool changed = binding != _hotkeyBinding;
