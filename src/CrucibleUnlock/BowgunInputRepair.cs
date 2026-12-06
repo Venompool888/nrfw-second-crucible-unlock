@@ -21,7 +21,7 @@ namespace CrucibleUnlock
         private static long _boundHeroRaw;
         private static int _bindingLogs, _callbackSeen, _buttonLogs, _lastButtonMask;
         private static int _hudLogs, _pollLogs, _armamentLogs, _actionLogs, _lastPollMask;
-        private static int _flagLogs;
+        private static int _flagLogs, _observersOffLogged;
         private static int _weaponClass, _classLogs, _onlineSkipLogged, _onlineInputSkipLogged;
         private static BowgunRoute _route;
         private static long _observationUntil; // Animation and input diagnostics only.
@@ -270,8 +270,8 @@ namespace CrucibleUnlock
         // exact local offhand. Other callers and the RB/SpecialAttack read survive.
         private static void BeforeHudState(Frame __0, EntityRef __1)
         {
-            if (!BowgunInputPolicy.TryBeginHudScope(ref _suppressHudBlock) || !_enabled || __0 == null || !__1.IsValid ||
-                __1.Raw != unchecked((ulong)Volatile.Read(ref _boundHeroRaw))) return;
+            if (!BowgunInputPolicy.TryBeginHudScope(ref _suppressHudBlock) || !_enabled || Errors.ObserversExhausted ||
+                __0 == null || !__1.IsValid || __1.Raw != unchecked((ulong)Volatile.Read(ref _boundHeroRaw))) return;
             try
             {
                 if (__0.Game?.IsOffline != true) return; // Keep the native HUD block read for both input styles.
@@ -298,7 +298,7 @@ namespace CrucibleUnlock
         // Poll return after m_input has been copied and cleared by native code.
         private static void AfterPoll(Input __result)
         {
-            if (!_enabled || _pollLogs >= 24) return;
+            if (!_enabled || _pollLogs >= 24 || Errors.ObserversExhausted) return;
             try
             {
                 var input = __result;
@@ -316,7 +316,7 @@ namespace CrucibleUnlock
 
         private static void AfterControllerUpdate(Frame __0, EntityRef __2)
         {
-            if (!_enabled || __0 == null || _actionLogs >= 32 ||
+            if (!_enabled || __0 == null || _actionLogs >= 32 || Errors.ObserversExhausted ||
                 Environment.TickCount64 > Volatile.Read(ref _observationUntil)) return;
             try
             {
@@ -601,6 +601,8 @@ namespace CrucibleUnlock
         {
             if (Errors.Record(stage, out bool disable) <= 3) TrialRepairLog.Write("[bowgun-lb] " + stage + " ERROR " + e);
             if (disable) _enabled = false;
+            if (Errors.ObserversExhausted && Interlocked.Exchange(ref _observersOffLogged, 1) == 0)
+                TrialRepairLog.Write("[bowgun-lb] observers disabled after repeated errors (HUD LB scope, poll/controller logging); firing route unaffected");
         }
     }
 }

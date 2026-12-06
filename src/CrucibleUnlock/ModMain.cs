@@ -169,14 +169,48 @@ namespace CrucibleUnlock
                 WarrickPhase2TargetRepair.Install(message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                 _phase2RepairActive = true;
                 // Detailed motion sampling is disabled in the player build.
-                BossRushProgressionRepair.Install();
-                BossTraceDropRepair.Install();
-                BrokenVowBossRepair.Install();
-                BossTracePickupDiagnostics.Install();
-                HuskBossNameRepair.Install();
-                EchoCapRepair.Install();
-                BowgunInputRepair.Configure(BowgunWeaponClass);
-                BowgunInputRepair.Install();
+                // T-144: one try per module, in the same order. Each Install unpatches itself before
+                // throwing, so a failure leaves only that module off and the next module still installs.
+                // None of these modules reads another one's installed state.
+                try { BossRushProgressionRepair.Install(); }
+                catch (Exception progressionError)
+                {
+                    LoggerInstance.Error("[bossrush-progress] installation failed; native floor progression only: " + progressionError);
+                }
+                try { BossTraceDropRepair.Install(); }
+                catch (Exception traceError)
+                {
+                    LoggerInstance.Error("[boss-traces] installation failed; native boss trace amount: " + traceError);
+                }
+                try { BrokenVowBossRepair.Install(); }
+                catch (Exception brokenVowError)
+                {
+                    LoggerInstance.Error("[broken-vow] installation failed; native Broken Vow HUD, identity and stats: " + brokenVowError);
+                }
+                try { BossTracePickupDiagnostics.Install(); }
+                catch (Exception pickupError)
+                {
+                    LoggerInstance.Error("[boss-traces/pickups] installation failed; pickup diagnostics off: " + pickupError);
+                }
+                try { HuskBossNameRepair.Install(); }
+                catch (Exception huskError)
+                {
+                    LoggerInstance.Error("[husk-name] installation failed; native Husk name and overhead bar: " + huskError);
+                }
+                try { EchoCapRepair.Install(); }
+                catch (Exception echoError)
+                {
+                    LoggerInstance.Error("[echo-cap] installation failed; native echo cap: " + echoError);
+                }
+                try
+                {
+                    BowgunInputRepair.Configure(BowgunWeaponClass);
+                    BowgunInputRepair.Install();
+                }
+                catch (Exception bowgunError)
+                {
+                    LoggerInstance.Error("[bowgun-lb] installation failed; native bowgun input: " + bowgunError);
+                }
                 try
                 {
                     ThirdTrialEntry.Install(ThirdTrialRuntime.ResolveReadyPlaylist,
@@ -224,18 +258,40 @@ namespace CrucibleUnlock
                     FourthTrialEntry.StopWithoutUnityReads();
                     LoggerInstance.Error("[fourth-trial] installation failed; fourth route sealed: " + fourthError);
                 }
-                RitualAnimatorRepair.Install();
-                TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
-                RitualViewRepair.Install(message => LoggerInstance.Msg(message));
-                try { KeepersBossConfigRepair.InstallStandbyViewHooks(); }
-                catch (Exception standbyError)
+                try { RitualAnimatorRepair.Install(); }
+                catch (Exception animatorError)
                 {
-                    KeepersBossConfigRepair.StopStandbyViewHooksWithoutUnityReads();
-                    LoggerInstance.Warning("[keepers-boss] standby pose view hooks unavailable: " + standbyError);
+                    LoggerInstance.Error("[ritual-animator] installation failed; native offering animation: " + animatorError);
                 }
-                // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
-                LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
-                BrokenVowGroundMark.Install();
+                TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
+                bool ritualViewInstalled = false;
+                try
+                {
+                    RitualViewRepair.Install(message => LoggerInstance.Msg(message));
+                    ritualViewInstalled = true;
+                }
+                catch (Exception ritualViewError)
+                {
+                    LoggerInstance.Error("[ritual-view] installation failed; offering view repair off, later view hooks skipped: " + ritualViewError);
+                }
+                // The view hooks below keep their place after the offering JIT preflight and, as before,
+                // install only when the ritual view repair did.
+                if (ritualViewInstalled)
+                {
+                    try { KeepersBossConfigRepair.InstallStandbyViewHooks(); }
+                    catch (Exception standbyError)
+                    {
+                        KeepersBossConfigRepair.StopStandbyViewHooksWithoutUnityReads();
+                        LoggerInstance.Warning("[keepers-boss] standby pose view hooks unavailable: " + standbyError);
+                    }
+                    // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
+                    LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
+                    try { BrokenVowGroundMark.Install(); }
+                    catch (Exception groundError)
+                    {
+                        LoggerInstance.Error("[broken-vow-ground] installation failed; ground warning off: " + groundError);
+                    }
+                }
                 LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
             }
             catch (UnsupportedBuildException error)

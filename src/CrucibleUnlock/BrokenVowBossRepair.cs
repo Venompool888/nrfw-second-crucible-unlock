@@ -208,6 +208,10 @@ namespace CrucibleUnlock
             catch (Exception e) { Error(ref _simulationErrors, "stats", e); }
         }
 
+        // An exhausted budget skips the hook body. Hooks the simulation can reach (IsBoss, GetStat,
+        // TryGetBattleHealthData, GetFirstValidBossInZone) skip it only offline: the count includes
+        // predicted frames and local failures, so it differs per peer, and online they keep the
+        // repaired result every peer computes (T-115, T-144). ViewHud and ShouldShowHealthBar always skip.
         private static void Error(ref BrokenVowBossPolicy.ErrorBudget budget, string stage, Exception error)
         {
             if (budget.Exhausted) return;
