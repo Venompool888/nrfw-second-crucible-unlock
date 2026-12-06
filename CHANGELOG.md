@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Necromancy 0.27.6 — 2026-12-07
+
+- **T-169** ([PR #311](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/311)): Embedded all 21 Boss summon rune icons and the `Necromancy Codex` icon (`512×512` RGBA PNGs under `src/Necromancy/Icons/`, including 13 freshly redrawn icons referenced against enhanced-lighting 3D Archive model captures: `darak`, `darak_mutant`, `ex_guard_mutant`, `plagued_leader`, `plagued_warrick`, `riven_twins`, `spider_bat`, `swamp_giant`, `winged_brood_big`, `winged_brood_small`, `winged_brood_chicken`, `balak_taw_champion`, and `lumberjack_giant`) directly into `NRFWNecromancy.dll`, keeping `UserData/NRFWNecromancyBossRunes/` as an optional disk override before falling back to embedded manifest resources (`Necromancy.Icons.<file>`).
+
 ## NRFW Necromancy 0.27.5 — 2026-12-06
 
 - **T-145** ([PR #297](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/297), follow-up to [PR #293](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/293)): Default `minion_follow_diagnostics` to `false` for new/unset configurations (preserving existing `true` values and keeping `minion_sink_correction` unaffected), and document the co-op Broken Vow target-cache rollback check.
