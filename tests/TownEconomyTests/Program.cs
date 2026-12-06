@@ -23,6 +23,7 @@ internal static class Program
         TestVendorTier4AndEmptyShelfGuards();
         TestLocalAvoidanceClamping();
         TestSoloSessionGuard();
+        RuneIconTests.RunAll(Assert);
 
         Console.WriteLine("PASS: TownEconomyTests (" + _passed + " assertions passed)");
         return 0;
@@ -74,7 +75,7 @@ internal static class Program
     {
         var rings = TownEconomyPolicy.UnreleasedRingSpecs;
         Assert(rings.Single(r => r.Key == "deathDefianceRing").EnchantmentGuids.SequenceEqual(new[] { 1661531910291572730L, 2109608512654201310L }), "death defiance restores rebirth and healing");
-        Assert(TownEconomyPolicy.Version == "0.1.1-t111.3", "ticket version");
+        Assert(TownEconomyPolicy.Version == "0.1.3-t111.5", "ticket version");
         Assert(TownEconomyPolicy.ClampSupportedDropLevel(0) == 0 &&
                TownEconomyPolicy.ClampSupportedDropLevel(1) == 1 &&
                TownEconomyPolicy.ClampSupportedDropLevel(11) == 11 &&

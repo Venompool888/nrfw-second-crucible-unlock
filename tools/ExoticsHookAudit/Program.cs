@@ -35,6 +35,8 @@ string[] coreAssemblies =
     "Il2CppInterop.Runtime",
     "Il2Cppmscorlib",
     "UnityEngine.CoreModule",
+    "UnityEngine.ImageConversionModule",
+    "UnityEngine.ParticleSystemModule",
 };
 var coreSet = new HashSet<string>(coreAssemblies, StringComparer.Ordinal);
 
@@ -125,7 +127,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 6, "6 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 11, "11 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -137,6 +139,7 @@ var expectedEnums = new[]
 {
     (Q + "HandType", "OneHandedMeleeWeapon", ExoticsPolicy.HandTypeOneHandedMelee),
     (Q + "HandType", "OffHandWeapon", ExoticsPolicy.HandTypeOffHandWeapon),
+    (Q + "WeaponClass", "StraightSword", ExoticsPolicy.WeaponClassStraightSword),
     (Q + "WeaponClass", "Orb", ExoticsPolicy.WeaponClassOrb),
     (Q + "WeaponClass", "Whip", ExoticsPolicy.WeaponClassWhip),
     (Q + "WeaponClass", "Pipe", ExoticsPolicy.WeaponClassPipe),
@@ -147,6 +150,13 @@ var expectedEnums = new[]
     (Q + "WeaponType", "Pipe", ExoticsPolicy.WeaponTypePipe),
     (Q + "DamageSchool", "Cold", ExoticsPolicy.DamageSchoolCold),
     (Q + "DamageSchool", "Plague", ExoticsPolicy.DamageSchoolPlague),
+    (Q + "DamageSchool", "Physical", ExoticsPolicy.DamageSchoolPhysical),
+    (Q + "DamageFlags", "Continuous", ExoticsPolicy.DamageFlagContinuous),
+    (Q + "DamageFlags", "RangedAction", ExoticsPolicy.DamageFlagRangedAction),
+    (Q + "DamageFlags", "Backstab", ExoticsPolicy.DamageFlagBackstab),
+    (Q + "DamageVisualType", "SlashLight", ExoticsPolicy.DamageVisualSlashLight),
+    ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "Katana", ExoticsPolicy.MovesetKatana),
+    ("Il2CppMoon.OffsetSpace", "Local", 1),
     (Q + "AttributeMask", "Strength", ExoticsPolicy.AttrStrength),
     (Q + "AttributeMask", "Dexterity", ExoticsPolicy.AttrDexterity),
     (Q + "AttributeMask", "Faith", ExoticsPolicy.AttrFaith),
@@ -189,9 +199,19 @@ var expectedLayouts = new[]
     (Q + "RuneDataId", "InternalId", "System.Int64", 0x0),
     (Q + "AssetRefHeroItemData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefWeaponStaticData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefWeaponColliderData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefWeaponColliderID", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefArmamentData", "Id", AssetGuidType, 0x0),
+    ("UnityEngine.Matrix4x4", "m00", "System.Single", 0x0),
     (Q + "AssetRefActionData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefArmamentActionSelectionData", "Id", AssetGuidType, 0x0),
+    (Q + "Damage", "Flags", Q + "DamageFlags", 0x8),
+    (Q + "Damage", "HitEntity", Entity, 0x28),
+    (Q + "Damage", "Amount", FP, 0x30),
+    (Q + "Damage", "HitPosition", "Il2CppPhoton.Deterministic.FPVector3", 0xA0),
+    (Q + "Damage", "Proxy", Q + "PayloadProxyGroup", 0xB8),
+    (Q + "Transform3D", "Position", "Il2CppPhoton.Deterministic.FPVector3", 0x0),
+    (Q + "ItemComponent", "Data", Q + "AssetRefHeroItemData", 0x18),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
@@ -269,6 +289,60 @@ var expectedCalls = new[]
     ("Il2CppMoon.SerializableGuid", ".ctor", "Void", false, new[] { "System.UInt64", "System.UInt64" }),
     ("Il2Cpp.HeroItemDataAsset", "set_PrefabRef", "Void", false, new[] { "Il2CppMoon.Pooling.PooledPrefabRef" }),
     ("Il2Cpp.HeroItemDataAsset", "set_ItemNameMsg", "Void", false, new[] { "Il2CppMoon.Forsaken.LocalizedMessage" }),
+    ("Il2Cpp.HeroItemDataAsset", "set_ItemIcon", "Void", false, new[] { "UnityEngine.Sprite" }),
+    ("Il2Cpp.HeroItemDataAsset", "set_ItemTexture", "Void", false, new[] { "UnityEngine.Sprite" }),
+    ("Il2Cpp.WeaponStaticDataAsset", "set_Moveset", "Void", false, new[] { "Il2Cpp.WeaponStaticDataAsset+MovesetLabel" }),
+    (Q + "WeaponStaticData", "set_BackstabClass", "Void", false, new[] { Q + "WeaponClass" }),
+    (Q + "WeaponStaticData", "set_DefaultDamageVisualType", "Void", false, new[] { Q + "DamageVisualType" }),
+    (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
+    (Q + "WeaponColliderData", "get_Colliders", Arrays + "Il2CppReferenceArray`1<" + Q + "WeaponColliderData+WeaponCollider>", false, Array.Empty<string>()),
+    (Q + "WeaponColliderData+WeaponCollider", "set_Extents", "Void", false, new[] { "Il2CppPhoton.Deterministic.FPVector3" }),
+    (Q + "WeaponColliderData+WeaponCollider", "set_Offset", "Void", false, new[] { "Il2CppPhoton.Deterministic.FPVector3" }),
+    (Q + "FinisherWeaponConfig", "get_FinisherPairs", Arrays + "Il2CppReferenceArray`1<" + Q + "FinisherWeaponConfig+WeaponFinisherPair>", false, Array.Empty<string>()),
+    (Q + "FinisherWeaponConfig", "set_FinisherPairs", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<" + Q + "FinisherWeaponConfig+WeaponFinisherPair>" }),
+    ("Il2CppMoon.Forsaken.HeroItemView", "get_IsSheated", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_WeaponData", Q + "AssetRefWeaponStaticData", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "set_WeaponData", "Void", false, new[] { Q + "AssetRefWeaponStaticData" }),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_RightHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_LeftHandWeapon", "Il2CppMoon.Forsaken.CharacterWeapon", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_ElementsRoot", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_ElementsRootFollow", "Il2CppMoon.UberTransformFollow", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_Elements", Arrays + "Il2CppReferenceArray`1<Il2CppMoon.Forsaken.Effects.EnchantmentEffectElement>", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_m_meleeEffects", "Il2CppMoon.Forsaken.Effects.MeleeEffects", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.WeaponEnchantmentEffect", "get_m_isAttached", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.UberTransformFollow", "ClearTargets", "Void", false, Array.Empty<string>()),
+    ("Il2CppMoon.UberTransformFollow", "AddTarget", "Void", false, new[] { "UnityEngine.Transform" }),
+    ("UnityEngine.SkinnedMeshRenderer", "set_sharedMesh", "Void", false, new[] { "UnityEngine.Mesh" }),
+    ("UnityEngine.SkinnedMeshRenderer", "set_bones", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<UnityEngine.Transform>" }),
+    ("UnityEngine.SkinnedMeshRenderer", "set_rootBone", "Void", false, new[] { "UnityEngine.Transform" }),
+    ("UnityEngine.SkinnedMeshRenderer", "set_updateWhenOffscreen", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.Mesh", "get_isReadable", "System.Boolean", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "get_bindposes", Arrays + "Il2CppStructArray`1<UnityEngine.Matrix4x4>", false, Array.Empty<string>()),
+    ("UnityEngine.Mesh", "set_colors32", "Void", false, new[] { Arrays + "Il2CppStructArray`1<UnityEngine.Color32>" }),
+    ("UnityEngine.Mesh", "RecalculateBounds", "Void", false, Array.Empty<string>()),
+    ("UnityEngine.Renderer", "HasPropertyBlock", "System.Boolean", false, Array.Empty<string>()),
+    ("UnityEngine.Renderer", "GetPropertyBlock", "Void", false, new[] { "UnityEngine.MaterialPropertyBlock" }),
+    ("UnityEngine.Renderer", "SetPropertyBlock", "Void", false, new[] { "UnityEngine.MaterialPropertyBlock" }),
+    ("UnityEngine.Renderer", "set_sharedMaterials", "Void", false, new[] { Arrays + "Il2CppReferenceArray`1<UnityEngine.Material>" }),
+    ("UnityEngine.Renderer", "set_shadowCastingMode", "Void", false, new[] { "UnityEngine.Rendering.ShadowCastingMode" }),
+    ("UnityEngine.Renderer", "set_receiveShadows", "Void", false, new[] { "System.Boolean" }),
+    ("UnityEngine.Renderer", "set_renderingLayerMaskExt", "Void", false, new[] { "System.UInt32" }),
+    ("UnityEngine.ParticleSystem+ShapeModule", "set_mesh", "Void", false, new[] { "UnityEngine.Mesh" }),
+    ("UnityEngine.ImageConversion", "LoadImage", "System.Boolean", true, new[] { "UnityEngine.Texture2D", Arrays + "Il2CppStructArray`1<System.Byte>", "System.Boolean" }),
+    ("UnityEngine.Sprite", "Create", "UnityEngine.Sprite", true, new[] { "UnityEngine.Texture2D", "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single" }),
+    ("Il2Cpp.WeaponEnchantments", "get_m_itemRef", Entity, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_m_heroWeaponView", "Il2CppMoon.Forsaken.HeroWeaponView", false, Array.Empty<string>()),
+    (Q + "DamageResolverSystem", "ResolveDamage", "Void", true, new[] { Frame, Q + "Damage&", Q + "DamageResponse&" }),
+    (Q + "PayloadProxyGroup", "TryGetProxyOfType", "System.Boolean", false, new[] { Q + "ProxyTypeFlags", Entity + "&" }),
+    (Q + "ComponentTypeId", "GetComponentIndex", "System.Int32", true, new[] { "System.String" }),
+    (Q + "Core.FrameBase", "Has", "System.Boolean", false, new[] { Entity, "System.Int32" }),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_HeroPelvisJoint", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_PredictedFrame", Frame, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_VerifiedFrame", Frame, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_OwnerEntity", Entity, false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.HeroWeaponView", "get_MeleeEffects", "Il2CppMoon.Forsaken.Effects.MeleeEffects", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_AttackActive", "System.Boolean", false, Array.Empty<string>()),
+    ("Il2CppMoon.Forsaken.Effects.MeleeEffects", "get_CollisionActive", "System.Boolean", false, Array.Empty<string>()),
 };
 foreach (var (t, m, ret, st, par) in expectedCalls)
     Check(methods.Count(x => x.Type == t && x.Method == m && x.Return == ret && x.Static == st && x.Args.SequenceEqual(par)) == 1,
@@ -347,7 +421,11 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 7, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 7 (5 sim + 2 text across 6 hook targets)");
+    Check(patchHelperCalls == 12, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 12 (10 sim + 2 text across 11 hook targets)");
+
+    var manifestResources = pr.ManifestResources.Select(mrh => pr.GetString(pr.GetManifestResource(mrh).Name)).ToHashSet(StringComparer.Ordinal);
+    Check(manifestResources.Contains(ExoticsPolicy.PlagueWhipIconResourceName),
+        $"embedded resource {ExoticsPolicy.PlagueWhipIconResourceName} present in NRFWExotics.dll");
 
     // IL unstripping-stub scanner with negative self-check
     Check(interopStubs.TryGetValue(("UnityEngine.Transform", "SetParent", "Void", "UnityEngine.Transform,System.Boolean"), out bool knownStub) && knownStub,
