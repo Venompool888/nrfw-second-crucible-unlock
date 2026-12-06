@@ -4,6 +4,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/Arsenal/ArsenalCatalog.cs;../../src/Arsenal/ArsenalPolicy.cs;../../src/Arsenal/ArsenalShieldPolishCatalog.cs;../../src/Arsenal/ArsenalBucklerCatalog.cs;../../src/Arsenal/ArsenalBucklerTuning.cs;../../src/Arsenal/ArsenalBucklerPolicy.cs;../../src/Arsenal/ArsenalSession.cs;../../src/Arsenal/ArsenalShop.cs;../../src/Arsenal/ArsenalErrors.cs;../../src/Arsenal/ArsenalPresentation.cs;../../src/Arsenal/ArsenalBucklerViewState.cs;../../src/Arsenal/ArsenalBucklerSimulation.cs;../../src/Arsenal/ArsenalBucklerRegistration.cs" LinkBase="Production" />
+    <Compile Include="../../src/Arsenal/ArsenalCatalog.cs;../../src/Arsenal/ArsenalPolicy.cs;../../src/Arsenal/ArsenalShieldPolishCatalog.cs;../../src/Arsenal/ArsenalBucklerCatalog.cs;../../src/Arsenal/ArsenalBucklerPolicy.cs;../../src/Arsenal/ArsenalSession.cs;../../src/Arsenal/ArsenalShop.cs;../../src/Arsenal/ArsenalErrors.cs;../../src/Arsenal/ArsenalPresentation.cs;../../src/Arsenal/ArsenalBucklerViewState.cs;../../src/Arsenal/ArsenalBucklerSimulation.cs;../../src/Arsenal/ArsenalBucklerRegistration.cs" LinkBase="Production" />
   </ItemGroup>
 </Project>

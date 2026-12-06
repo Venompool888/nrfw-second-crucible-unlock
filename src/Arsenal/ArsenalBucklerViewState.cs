@@ -35,8 +35,6 @@ namespace Arsenal
         }
 
         static partial void OnResetFeedback();
-        static partial void OnUiTickTelemetry();
-        internal static void TickUiTelemetry() => OnUiTickTelemetry();
 
         internal static void ResetViewState()
         {
