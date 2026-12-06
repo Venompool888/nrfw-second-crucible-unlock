@@ -179,9 +179,6 @@ Check(hk.Step(isWindowFocused: true, isKeyDown: true), "Refocus + fresh press tr
 Check(!hk.Step(isWindowFocused: true, isKeyDown: false), "Key release does not trigger");
 Check(hk.Step(isWindowFocused: true, isKeyDown: true), "Second rising edge triggers");
 
-hk.Reset();
-Check(!hk.StepBare(true, true) && !hk.StepBare(true, false) && hk.StepBare(true, true), "New session requires release before first bare press");
-Check(!hk.StepBare(false, true) && !hk.StepBare(true, true), "Dropping modifiers or regaining focus with F6 held is not a bare press");
 bool pendingPref = false, reported = false;
 Check(!SurvivalPolicy.SavePreferences(() => { pendingPref = true; throw new IOException(); }, () => pendingPref = false, e => reported = true) && !pendingPref && reported, "Save failure rolls back and cannot produce success notice");
 Check(SurvivalPolicy.SavePreferences(() => pendingPref = true, () => pendingPref = false, e => throw e) && pendingPref, "Successful save is retained");
@@ -243,14 +240,10 @@ Check(SurvivalPolicy.FormatDangerLine(syncingUnlimitedSnap).EndsWith(" · VeryLo
 Check(SurvivalPolicy.FormatHeaderLine(syncingUnlimitedSnap) == "SURVIVAL · VeryLongRealmNameExc  [F6]", "Long realm name truncates to 20 chars");
 
 // 8. Version & hook plan sanity checks.
-Check(SurvivalPolicy.Version == "0.1.0-t098.1", "Branch test version follows 0.1.0-t098.1 convention");
+Check(SurvivalPolicy.Version == "0.1.0-t098.2", "Branch test version follows 0.1.0-t098.2 convention");
 Check(SurvivalPolicy.PublicBuildId == "22928553", "Targets public build 22928553");
 Check(SurvivalHookPlan.Hooks.Length == 8, "Hook plan includes the scoped config accessor");
-Check(SurvivalHookPlan.RequiredApiMethods.Length == 15, "All required native API contracts are present");
-Check(SurvivalPolicy.ShouldShowHud(true, true, true) && !SurvivalPolicy.ShouldShowHud(false, true, true) && !SurvivalPolicy.ShouldShowHud(true, false, true) && !SurvivalPolicy.ShouldShowHud(true, true, false), "HUD only in active, visible, bound session");
-Check(SurvivalPolicy.MatchesRequest(1, 1, 8, 8), "Current generation and hero accepted");
-Check(!SurvivalPolicy.MatchesRequest(1, 2, 8, 8), "Recycled hero in second generation rejected");
-Check(!SurvivalPolicy.MatchesRequest(1, 1, 4, 8) && !SurvivalPolicy.MatchesRequest(1, 1, 0, 0), "Changed and unbound heroes rejected");
+Check(SurvivalHookPlan.RequiredApiMethods.Length == 14, "All required native API contracts are present");
 var budget = new SurvivalFaultBudget();
 var ex = new InvalidOperationException("fault");
 Check(budget.Failure("test", ex, 0, 3).Contains(ex.ToString()), "First fault has full exception");

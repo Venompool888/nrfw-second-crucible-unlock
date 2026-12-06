@@ -162,7 +162,6 @@ namespace Survival
         {
             new SurvivalApiMethodSpec(ForsakenAssembly, "Il2Cppframeworks.session.Session", "get_Game", "Il2CppQuantum.MoonQuantumGame", System.Array.Empty<string>(), false),
             new SurvivalApiMethodSpec(ForsakenAssembly, "Il2CppMoon.TheLoop.ViewFrame", "GetQtn", "Il2CppQuantum.Frame", System.Array.Empty<string>(), false),
-            new SurvivalApiMethodSpec(QuantumEngineAssembly, "Il2CppQuantum.Core.FrameBase", "Exists", "System.Boolean", new[]{"Il2CppQuantum.EntityRef"}, false),
             new SurvivalApiMethodSpec("UnityEngine.CoreModule", "UnityEngine.Object", "Instantiate", "UnityEngine.Object", new[]{"UnityEngine.Object"}, true),
             new SurvivalApiMethodSpec(
                 ForsakenAssembly,

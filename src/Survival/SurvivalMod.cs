@@ -34,7 +34,6 @@ namespace Survival
         private static readonly SurvivalFaultBudget FileBudget = new();
         private static long _nextFileAttempt;
         private static volatile bool _fileDisabled;
-        private static bool PollHudHotkey() => Hud.PollToggleHotkey(_settings.HudToggleVk, _generation);
         private static void Unpatch() => _harmony?.UnpatchSelf();
 
         public override void OnInitializeMelon()
@@ -49,7 +48,6 @@ namespace Survival
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWSurvival.log");
             var category = MelonPreferences.CreateCategory("NRFWSurvival", "NRFW Official Hardcore Survival Mode");
             _settings = LoadPreferences(category);
-            _hudVisible = _settings.ShowHud;
 
             string gitBranch = ReadAssemblyMetadata("GitBranch");
             string gitCommit = ReadAssemblyMetadata("GitCommit");
@@ -93,7 +91,7 @@ namespace Survival
                                "; limited_respawn=" + _settings.EnableLimitedRespawn + "(" + _settings.MaxRespawnAttempts + ")" +
                                "; drop_inv=" + _settings.DropInventoryOnDeath + "; no_bonfires=" + _settings.DisablePreplacedBonfires +
                                "; danger=" + _settings.EnableDangerProgression + "; factions=" + _settings.EnableFactionProgression +
-                               "; quests=" + _settings.EnableQuestProgression + "; F6=toggle HUD). " +
+                               "; quests=" + _settings.EnableQuestProgression + "). " +
                                "Recommend using a dedicated test realm and test character.";
                 Write(ready);
                 LoggerInstance.Msg("[NRFWSurvival] " + ready);
@@ -108,12 +106,8 @@ namespace Survival
             FlushLogs();
         }
 
-        // ---- Hub Bridge Helpers ---------------------------------------------------------
-
         internal static bool IsInstalled => _installed;
         internal static bool IsSessionActive => _sessionActive;
-        internal static bool IsHudVisible => _hudVisible;
-        internal static bool HudFaulted { get { lock (Gate) return Disabled("hud"); } }
         internal static SurvivalSettings SettingsSnapshot => _settings;
         internal static bool PrefEnabled => _enabledEntry?.Value ?? _settings.Enabled;
         internal static string PrefRealmFilter => _realmFilterEntry?.Value ?? _settings.SurvivalRealmName;
@@ -219,7 +213,7 @@ namespace Survival
                 QuantumDebugLogs = cat.CreateEntry("quantum_debug_logs", SurvivalBaseline.QuantumDebugLogs,
                     description: "Enable native Quantum survival debug logs (official default: false).").Value,
                 ShowHud = cat.CreateEntry("show_hud", true,
-                    description: "Show compact uGUI survival status overlay while in an active survival session.").Value,
+                    description: "Show compact IMGUI survival status overlay while in an active survival session.").Value,
                 HudToggleVk = cat.CreateEntry("hud_toggle_vk", SurvivalPolicy.DefaultHudToggleVk,
                     description: "Win32 virtual-key code to toggle the survival HUD (default 117 = F6).").Value,
             };

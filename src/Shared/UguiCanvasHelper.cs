@@ -13,7 +13,7 @@ namespace Nrfw.Ui;
 /// Reusable, 100% IL2CPP-safe Unity uGUI ScreenSpaceOverlay Canvas builder.
 /// No Rest for the Wicked uses a custom SRP (MoonRenderPipeline) + HDR/FSR3 where
 /// MoonRenderPipelineView.DrawUI composites ScreenSpaceOverlay Canvases via
-/// ScriptableRenderContext.DrawUIOverlay, whereas legacy IMGUI OnGUI() is never composited.
+/// ScriptableRenderContext.DrawUIOverlay_Internal, whereas legacy IMGUI OnGUI() is never composited.
 ///
 /// Resolves UnityEngine.UIModule (Canvas) and UnityEngine.TextRenderingModule (Font/TextAnchor)
 /// at runtime via reflection so plugins only need compile-time references to
@@ -95,7 +95,6 @@ internal static class UguiCanvasHelper
     private static PropertyInfo _textFontStyleProp;
     private static PropertyInfo _textHorizOverflowProp;
     private static PropertyInfo _textVertOverflowProp;
-    private static PropertyInfo _layoutChildAlignmentProp;
 
     private static bool _fontAttempted;
     private static UnityEngine.Object _cjkFont;
@@ -179,13 +178,6 @@ internal static class UguiCanvasHelper
         return comp != null ? comp.TryCast<T>() : null;
     }
 
-    internal static T GetOrAddComp<T>(GameObject go) where T : Component
-    {
-        if (go == null) return null;
-        var existing = go.GetComponent(Il2CppType.Of<T>())?.TryCast<T>();
-        return existing != null ? existing : AddComp<T>(go);
-    }
-
     internal static RectTransform CreateRect(Transform parent, string name)
     {
         var go = new GameObject(name);
@@ -232,26 +224,6 @@ internal static class UguiCanvasHelper
         rt.anchorMax = new Vector2(0f, 0f);
         rt.pivot = new Vector2(0f, 0f);
         rt.anchoredPosition = new Vector2(x, yFromBottom);
-        rt.sizeDelta = new Vector2(width, height);
-    }
-
-    internal static void AnchorBottomRight(RectTransform rt, float xFromRight, float yFromBottom, float width, float height)
-    {
-        if (rt == null) return;
-        rt.anchorMin = new Vector2(1f, 0f);
-        rt.anchorMax = new Vector2(1f, 0f);
-        rt.pivot = new Vector2(1f, 0f);
-        rt.anchoredPosition = new Vector2(-xFromRight, yFromBottom);
-        rt.sizeDelta = new Vector2(width, height);
-    }
-
-    internal static void AnchorCenter(RectTransform rt, float width, float height)
-    {
-        if (rt == null) return;
-        rt.anchorMin = new Vector2(0.5f, 0.5f);
-        rt.anchorMax = new Vector2(0.5f, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = Vector2.zero;
         rt.sizeDelta = new Vector2(width, height);
     }
 
@@ -348,280 +320,6 @@ internal static class UguiCanvasHelper
             UguiReflectionGuard.TrySetProperty(txt, _textVertOverflowProp, Enum.ToObject(_vertOverflowType, 1), LogWarnOnce, "Text.verticalOverflow");
     }
 
-    internal static Button CreateButton(
-        Transform parent,
-        string name,
-        string label,
-        int fontSize,
-        Color normalBg,
-        Color hoverBg,
-        Color pressedBg,
-        Color textColor,
-        Action onClick,
-        out Text labelComp,
-        int alignCode = AlignMiddleCenter,
-        float padX = 10f,
-        float padY = 4f)
-    {
-        var bg = CreatePanel(parent, name, Color.white, raycastTarget: true);
-        var btn = AddComp<Button>(bg.gameObject);
-        if (btn != null)
-        {
-            btn.targetGraphic = bg;
-            btn.transition = Selectable.Transition.ColorTint;
-            var cb = btn.colors;
-            cb.normalColor = normalBg;
-            cb.highlightedColor = hoverBg;
-            cb.pressedColor = pressedBg;
-            cb.selectedColor = hoverBg;
-            cb.disabledColor = new Color(normalBg.r * 0.5f, normalBg.g * 0.5f, normalBg.b * 0.5f, 0.5f);
-            cb.colorMultiplier = 1f;
-            cb.fadeDuration = 0.06f;
-            btn.colors = cb;
-            btn.navigation = new Navigation { mode = Navigation.Mode.None };
-            if (onClick != null)
-                btn.onClick.AddListener(onClick);
-        }
-
-        labelComp = CreateText(bg.transform, "Label", label, fontSize, textColor, alignCode, wrap: false);
-        if (labelComp != null)
-            StretchFull(labelComp.rectTransform, padX, padY, padX, padY);
-        return btn;
-    }
-
-    internal static Toggle CreateToggle(
-        Transform parent,
-        string name,
-        string label,
-        bool isOn,
-        int fontSize,
-        Color boxBgColor,
-        Color checkColor,
-        Color textColor,
-        out Text labelComp)
-    {
-        var rowRt = CreateRect(parent, name);
-        var hlg = AddComp<HorizontalLayoutGroup>(rowRt.gameObject);
-        if (hlg != null)
-        {
-            hlg.spacing = 8f;
-            hlg.childControlWidth = false;
-            hlg.childControlHeight = false;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
-            SetLayoutAlignment(hlg, AlignMiddleLeft);
-            SetPaddingInPlace(hlg, 2, 2, 2, 2);
-        }
-
-        var hitImg = AddComp<Image>(rowRt.gameObject);
-        if (hitImg != null)
-        {
-            hitImg.sprite = GetWhiteSprite();
-            hitImg.color = new Color(0f, 0f, 0f, 0.004f);
-            hitImg.raycastTarget = true;
-        }
-
-        var boxBg = CreatePanel(rowRt, "CheckBox", boxBgColor, raycastTarget: true);
-        boxBg.rectTransform.sizeDelta = new Vector2(18f, 18f);
-        AddBorder(boxBg.rectTransform, new Color(0.55f, 0.45f, 0.25f, 0.9f), 1f);
-        var boxLe = AddComp<LayoutElement>(boxBg.gameObject);
-        if (boxLe != null) { boxLe.minWidth = 18f; boxLe.preferredWidth = 18f; boxLe.minHeight = 18f; boxLe.preferredHeight = 18f; }
-
-        var checkImg = CreatePanel(boxBg.transform, "Checkmark", checkColor, raycastTarget: false);
-        StretchFull(checkImg.rectTransform, 3f, 3f, 3f, 3f);
-
-        labelComp = CreateText(rowRt, "Label", label, fontSize, textColor, AlignMiddleLeft, wrap: true);
-        var labelLe = AddComp<LayoutElement>(labelComp.gameObject);
-        if (labelLe != null) { labelLe.flexibleWidth = 1f; labelLe.minHeight = 22f; }
-
-        var toggle = AddComp<Toggle>(rowRt.gameObject);
-        if (toggle != null)
-        {
-            toggle.targetGraphic = boxBg;
-            toggle.graphic = checkImg;
-            toggle.isOn = isOn;
-            toggle.navigation = new Navigation { mode = Navigation.Mode.None };
-        }
-
-        return toggle;
-    }
-
-    internal static Slider CreateSlider(
-        Transform parent,
-        string name,
-        float min,
-        float max,
-        float value,
-        Color trackColor,
-        Color fillColor,
-        Color handleColor)
-    {
-        var rootRt = CreateRect(parent, name);
-        rootRt.sizeDelta = new Vector2(220f, 22f);
-
-        var bg = CreatePanel(rootRt, "Background", trackColor, raycastTarget: true);
-        bg.rectTransform.anchorMin = new Vector2(0f, 0.3f);
-        bg.rectTransform.anchorMax = new Vector2(1f, 0.7f);
-        bg.rectTransform.offsetMin = Vector2.zero;
-        bg.rectTransform.offsetMax = Vector2.zero;
-
-        var fillArea = CreateRect(rootRt, "FillArea");
-        StretchFull(fillArea, 4f, 6f, 4f, 6f);
-        var fill = CreatePanel(fillArea, "Fill", fillColor, raycastTarget: false);
-        StretchFull(fill.rectTransform);
-
-        var handleArea = CreateRect(rootRt, "HandleSlideArea");
-        StretchFull(handleArea, 6f, 0f, 6f, 0f);
-        var handle = CreatePanel(handleArea, "Handle", handleColor, raycastTarget: true);
-        handle.rectTransform.sizeDelta = new Vector2(14f, 20f);
-
-        var slider = AddComp<Slider>(rootRt.gameObject);
-        if (slider != null)
-        {
-            slider.fillRect = fill.rectTransform;
-            slider.handleRect = handle.rectTransform;
-            slider.targetGraphic = handle;
-            slider.direction = Slider.Direction.LeftToRight;
-            slider.minValue = min;
-            slider.maxValue = max;
-            slider.SetValueWithoutNotify(Mathf.Clamp(value, min, max));
-            slider.navigation = new Navigation { mode = Navigation.Mode.None };
-        }
-
-        return slider;
-    }
-
-    internal static InputField CreateInputField(
-        Transform parent,
-        string name,
-        string initialText,
-        string placeholderText,
-        int fontSize,
-        Color bgColor,
-        Color borderColor,
-        Color textColor,
-        Color placeholderColor,
-        int charLimit = 64)
-    {
-        var bg = CreatePanel(parent, name, bgColor, raycastTarget: true);
-        AddBorder(bg.rectTransform, borderColor, 1f);
-
-        var phComp = CreateText(bg.transform, "Placeholder", placeholderText, fontSize, placeholderColor, AlignMiddleLeft, wrap: false);
-        StretchFull(phComp.rectTransform, 8f, 3f, 8f, 3f);
-
-        var txtComp = CreateText(bg.transform, "Text", initialText ?? "", fontSize, textColor, AlignMiddleLeft, wrap: false);
-        StretchFull(txtComp.rectTransform, 8f, 3f, 8f, 3f);
-
-        var input = AddComp<InputField>(bg.gameObject);
-        if (input != null)
-        {
-            input.targetGraphic = bg;
-            input.textComponent = txtComp;
-            input.placeholder = phComp;
-            input.characterLimit = charLimit;
-            input.caretColor = textColor;
-            input.selectionColor = new Color(0.83f, 0.64f, 0.29f, 0.35f);
-            input.SetTextWithoutNotify(initialText ?? "");
-        }
-
-        return input;
-    }
-
-    internal static ScrollRect CreateScrollView(
-        Transform parent,
-        string name,
-        out RectTransform contentRt,
-        Color viewportBg,
-        float spacing = 6f,
-        int pad = 6)
-    {
-        var scrollGo = CreateRect(parent, name);
-        var scrollImg = AddComp<Image>(scrollGo.gameObject);
-        if (scrollImg != null)
-        {
-            scrollImg.sprite = GetWhiteSprite();
-            scrollImg.color = viewportBg;
-            scrollImg.raycastTarget = true;
-        }
-
-        var viewport = CreateRect(scrollGo, "Viewport");
-        StretchFull(viewport, 2f, 2f, 2f, 2f);
-        var mask = AddComp<RectMask2D>(viewport.gameObject);
-        var vpImg = AddComp<Image>(viewport.gameObject);
-        if (vpImg != null)
-        {
-            vpImg.sprite = GetWhiteSprite();
-            vpImg.color = new Color(0f, 0f, 0f, 0.004f);
-            vpImg.raycastTarget = true;
-        }
-
-        contentRt = CreateRect(viewport, "Content");
-        contentRt.anchorMin = new Vector2(0f, 1f);
-        contentRt.anchorMax = new Vector2(1f, 1f);
-        contentRt.pivot = new Vector2(0.5f, 1f);
-        contentRt.anchoredPosition = Vector2.zero;
-        contentRt.sizeDelta = Vector2.zero;
-
-        var vlg = AddComp<VerticalLayoutGroup>(contentRt.gameObject);
-        if (vlg != null)
-        {
-            vlg.spacing = spacing;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
-            SetPaddingInPlace(vlg, pad, pad, pad, pad);
-        }
-
-        var csf = AddComp<ContentSizeFitter>(contentRt.gameObject);
-        if (csf != null)
-        {
-            csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        }
-
-        var scroll = AddComp<ScrollRect>(scrollGo.gameObject);
-        if (scroll != null)
-        {
-            scroll.viewport = viewport;
-            scroll.content = contentRt;
-            scroll.horizontal = false;
-            scroll.vertical = true;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.inertia = true;
-            scroll.decelerationRate = 0.135f;
-            scroll.scrollSensitivity = 36f;
-        }
-
-        return scroll;
-    }
-
-    internal static void SetPaddingInPlace(HorizontalOrVerticalLayoutGroup group, int left, int right, int top, int bottom)
-    {
-        if (group == null) return;
-        RectOffset p = group.padding;
-        if (p == null) return;
-        p.left = left;
-        p.right = right;
-        p.top = top;
-        p.bottom = bottom;
-    }
-
-    internal static void SetLayoutAlignment(HorizontalOrVerticalLayoutGroup group, int alignCode)
-    {
-        if (group == null) return;
-        EnsureReflection();
-        if (_layoutChildAlignmentProp != null && _textAnchorType != null)
-        {
-            UguiReflectionGuard.TrySetProperty(
-                group,
-                _layoutChildAlignmentProp,
-                Enum.ToObject(_textAnchorType, alignCode),
-                LogWarnOnce,
-                "LayoutGroup.childAlignment");
-        }
-    }
-
     internal static Sprite GetWhiteSprite()
     {
         if (_whiteSprite != null) return _whiteSprite;
@@ -657,10 +355,9 @@ internal static class UguiCanvasHelper
         _textFontStyleProp = textType.GetProperty("fontStyle", BindingFlags.Public | BindingFlags.Instance);
         _textHorizOverflowProp = textType.GetProperty("horizontalOverflow", BindingFlags.Public | BindingFlags.Instance);
         _textVertOverflowProp = textType.GetProperty("verticalOverflow", BindingFlags.Public | BindingFlags.Instance);
-        _layoutChildAlignmentProp = typeof(LayoutGroup).GetProperty("childAlignment", BindingFlags.Public | BindingFlags.Instance);
 
         _fontType = _textFontProp?.PropertyType ?? ResolveUnityType("UnityEngine.Font");
-        _textAnchorType = _textAlignmentProp?.PropertyType ?? _layoutChildAlignmentProp?.PropertyType ?? ResolveUnityType("UnityEngine.TextAnchor");
+        _textAnchorType = _textAlignmentProp?.PropertyType ?? ResolveUnityType("UnityEngine.TextAnchor");
         _fontStyleType = _textFontStyleProp?.PropertyType ?? ResolveUnityType("UnityEngine.FontStyle");
         _horizOverflowType = _textHorizOverflowProp?.PropertyType ?? ResolveUnityType("UnityEngine.HorizontalWrapMode");
         _vertOverflowType = _textVertOverflowProp?.PropertyType ?? ResolveUnityType("UnityEngine.VerticalWrapMode");

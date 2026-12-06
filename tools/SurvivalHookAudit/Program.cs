@@ -22,7 +22,6 @@ string[] inspectedAssemblies =
 {
     SurvivalHookPlan.ForsakenAssembly,
     "UnityEngine.CoreModule",
-    "UnityEngine.UI",
     SurvivalHookPlan.QuantumAssembly,
     SurvivalHookPlan.QuantumEngineAssembly,
     SurvivalHookPlan.QuantumDeterministicAssembly,
@@ -157,7 +156,7 @@ var modTypeHandle = plugin.TypeDefinitions.Single(t => provider.GetTypeFromDefin
 var modType = plugin.GetTypeDefinition(modTypeHandle);
 
 if (modType.GetMethods().Any(h => plugin.GetString(plugin.GetMethodDefinition(h).Name) == "OnGUI"))
-    throw new Exception("Survival must not render its persistent HUD through OnGUI.");
+    throw new Exception("Survival must not draw through OnGUI (T-135: no IMGUI panels/HUD on the excavation line).");
 void RequireCall(string type, string method)
 {
     if (!plugin.MemberReferences.Any(h => {
@@ -170,8 +169,6 @@ RequireCall("Il2Cppframeworks.session.Session", "get_Game");
 RequireCall("Il2CppMoon.TheLoop.ViewFrame", "GetQtn");
 RequireCall("UnityEngine.Object", "Instantiate");
 RequireCall("UnityEngine.Object", "Destroy");
-RequireCall("UnityEngine.UI.Text", "set_text");
-RequireCall("UnityEngine.UI.Graphic", "set_raycastTarget");
 foreach (var spec in SurvivalHookPlan.Hooks)
 {
     foreach (string callbackName in new[] { spec.Prefix, spec.Postfix }.Where(n => !string.IsNullOrEmpty(n)))

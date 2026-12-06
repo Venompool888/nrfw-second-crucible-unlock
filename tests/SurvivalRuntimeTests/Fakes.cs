@@ -118,38 +118,3 @@ namespace Survival
 {
     public abstract class FakeMod { public virtual void OnUpdate() {} public virtual void OnLateUpdate() {} public virtual void OnDeinitializeMelon() {} }
 }
-namespace UnityEngine
-{
-    public class Transform { }
-    public class RectTransform : Transform { }
-    public struct Color { public Color(float r, float g, float b, float a) { } public static Color white, red, green; }
-}
-namespace UnityEngine.UI
-{
-    public class Graphic { public UnityEngine.RectTransform rectTransform = new(); public UnityEngine.Transform transform => rectTransform; public UnityEngine.Color color; }
-    public class Text : Graphic { public string text; public bool supportRichText; }
-    public class Image : Graphic { }
-}
-namespace Nrfw.Ui
-{
-    using UnityEngine;
-    using UnityEngine.UI;
-    internal class UguiCanvasRoot
-    {
-        public static bool Visible, Throw;
-        public RectTransform RootRect = new(); public bool IsAlive = true;
-        public void SetVisible(bool v) { if (Throw) throw new InvalidOperationException("canvas"); Visible = v; }
-        public void Destroy() { IsAlive = false; Visible = false; }
-    }
-    internal static class UguiCanvasHelper
-    {
-        internal const int AlignUpperLeft = 0;
-        internal static int Created;
-        internal static UguiCanvasRoot CreateOverlayCanvas(string name, int order, bool interactive)
-        { if (interactive) throw new Exception("HUD must not capture input"); Created++; return new(); }
-        internal static Image CreatePanel(Transform parent, string name, Color color) => new();
-        internal static Text CreateText(Transform parent, string name, string text, int size, Color color, int align, bool wrap) => new();
-        internal static void AnchorTopLeft(RectTransform rt, float x, float y, float w, float h) { }
-        internal static void StretchFull(RectTransform rt, float l, float t, float r, float b) { }
-    }
-}

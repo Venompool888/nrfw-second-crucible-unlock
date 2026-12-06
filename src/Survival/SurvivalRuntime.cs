@@ -17,17 +17,15 @@ public sealed partial class SurvivalMod
     private static readonly object Gate = new();
     private static readonly Dictionary<string, SystemBase> TrackedSystems = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, SurvivalFaultBudget> Faults = new();
-    private static readonly ConcurrentQueue<(long Generation, long Hero)> Requests = new();
     private static readonly ConcurrentQueue<SurvivalModeConfig> Retired = new();
-    private static readonly SurvivalHud Hud = new();
     private static volatile SurvivalSettings _settings = SurvivalPolicy.CreateSafeDefaultSettings();
-    private static volatile bool _installed, _sessionActive, _hudVisible;
+    private static volatile bool _installed, _sessionActive;
     private static bool _initializedInFrame, _seenView;
     private static RuntimeConfig _owner;
     private static Session _candidate, _running;
     private static SurvivalModeConfig _source, _copy;
     private static string _sessionRealmName = string.Empty;
-    private static long _generation, _boundHeroRaw, _hudRevision;
+    private static long _generation, _boundHeroRaw;
     private static int _sessionDeathCount, _lastDeathFrame, _enableChecks, _hungerCompIndex, _lastHudSampleFrame;
     private static SurvivalHudSnapshot _hudSnapshot;
 
@@ -55,8 +53,6 @@ public sealed partial class SurvivalMod
         _generation++;
         _boundHeroRaw = 0;
         _hudSnapshot = default;
-        _hudRevision = 0;
-        _hudVisible = _settings.ShowHud;
         _seenView = _initializedInFrame = false;
         _enableChecks = _sessionDeathCount = 0;
         _lastDeathFrame = _hungerCompIndex = -1;
@@ -64,7 +60,6 @@ public sealed partial class SurvivalMod
         _sessionRealmName = string.Empty;
         TrackedSystems.Clear();
         Faults.Clear();
-        DropRequests(reason);
     }
 
     private static void AfterCreateRuntimeConfig(Session __instance, RealmContents __0, ref RuntimeConfig __result)
@@ -209,42 +204,15 @@ public sealed partial class SurvivalMod
         catch (Exception e) { LogError("active-frame", e); }
     }
 
-    internal static bool ToggleHudVisible()
-    {
-        lock (Gate)
-        {
-            if (!_sessionActive || _boundHeroRaw == 0 || Disabled("end-of-frame") || Disabled("request") || Disabled("hud")) return false;
-            Requests.Enqueue((_generation, _boundHeroRaw));
-            return true;
-        }
-    }
-
-    private static void DropRequests(string reason)
-    {
-        while (Requests.TryDequeue(out var r)) Write($"HUD DROP reason={reason} issued={r.Generation} generation={_generation} hero={r.Hero}");
-    }
-
     private static void AfterEndOfFrame(Frame __0)
     {
         try
         {
             lock (Gate)
             {
-                if (!_sessionActive || Disabled("end-of-frame")) { DropRequests("inactive"); return; }
-                if (!Owns(__0) || !__0.IsVerified) { DropRequests("not-owned-or-predicted"); Success("end-of-frame"); return; }
+                if (!_sessionActive || Disabled("end-of-frame")) return;
+                if (!Owns(__0) || !__0.IsVerified) { Success("end-of-frame"); return; }
                 if (__0.Game?.IsOffline != true) { ResetSessionState("online-or-unknown"); return; }
-                while (Requests.TryDequeue(out var r))
-                {
-                    try
-                    {
-                        if (Disabled("request") || !SurvivalPolicy.MatchesRequest(r.Generation, _generation, r.Hero, _boundHeroRaw) ||
-                            !__0.Exists(new EntityRef { Raw = unchecked((ulong)r.Hero) }))
-                            Write($"HUD DROP reason=identity issued={r.Generation} generation={_generation} hero={r.Hero}");
-                        else { _hudVisible = !_hudVisible; Write($"HUD visible={_hudVisible} generation={_generation}"); }
-                        Success("request");
-                    }
-                    catch (Exception e) { LogError("request", e); Write($"HUD DROP reason=request-exception generation={_generation} hero={r.Hero}"); }
-                }
                 if (!Disabled("systems"))
                     try { EnsureTrackedSystemsEnabled(__0); Success("systems"); } catch (Exception e) { LogError("systems", e); }
                 if (!_initializedInFrame && !Disabled("initialize"))
@@ -263,7 +231,7 @@ public sealed partial class SurvivalMod
                 Success("end-of-frame");
             }
         }
-        catch (Exception e) { lock (Gate) { DropRequests("frame-exception"); LogError("end-of-frame", e); } }
+        catch (Exception e) { LogError("end-of-frame", e); }
     }
 
     private static void AfterSurvivalPlayerDied(Frame __0, EntityRef __1, Damage __2, DamageResponse __3, int __4)
@@ -296,12 +264,6 @@ public sealed partial class SurvivalMod
             {
                 if (Disabled("update")) return;
                 while (Retired.TryDequeue(out var retired)) UObject.Destroy(retired);
-                if (_installed && _sessionActive && !Disabled("hotkey") && !Disabled("hud"))
-                    try { if (PollHudHotkey()) ToggleHudVisible(); Success("hotkey"); }
-                    catch (Exception e) { LogError("hotkey", e); }
-                if (!Disabled("hud"))
-                    try { Hud.Render(_generation, SurvivalPolicy.ShouldShowHud(_sessionActive, _hudVisible, _hudSnapshot.HasBoundHero), _hudRevision, _hudSnapshot); Success("hud"); }
-                    catch (Exception e) { LogError("hud", e); Hud.Dispose(); }
                 Success("update");
             }
         }
@@ -311,7 +273,7 @@ public sealed partial class SurvivalMod
     public override void OnDeinitializeMelon()
     {
         lock (Gate) { _installed = false; ResetSessionState("unload"); }
-        try { OnUpdate(); Hud.Dispose(); }
+        try { OnUpdate(); }
         catch (Exception e) { LogError("unload", e); }
         finally { Unpatch(); FlushLogs(); }
     }

@@ -236,14 +236,7 @@ namespace Survival
             return triggered;
         }
 
-        private bool _armed;
-        public bool StepBare(bool eligible, bool down)
-        {
-            if (!eligible) _armed = false;
-            else if (!down) _armed = true;
-            return Step(eligible && _armed, down);
-        }
-        public void Reset() { _wasDown = _armed = false; }
+        public void Reset() => _wasDown = false;
     }
 
     internal sealed class SurvivalFaultBudget
@@ -267,14 +260,12 @@ namespace Survival
 
     public static class SurvivalPolicy
     {
-        public const string Version = "0.1.0-t098.1";
+        public const string Version = "0.1.0-t098.2";
         public static bool SavePreferences(Action applyAndSave, Action restore, Action<Exception> report)
         {
             try { applyAndSave(); return true; }
             catch (Exception e) { report(e); restore(); return false; }
         }
-        public static bool ShouldShowHud(bool active, bool visible, bool bound) => active && visible && bound;
-        public static bool MatchesRequest(long issued, long current, long hero, long bound) => issued == current && hero != 0 && hero == bound;
         public const string PublicBuildId = "22928553";
         public const int DefaultHudToggleVk = 0x75; // VK_F6
 

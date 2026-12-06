@@ -241,7 +241,6 @@ namespace Survival
                 realmName: _sessionRealmName);
 
             _hudSnapshot = snapshot;
-            _hudRevision++;
         }
 
     }
