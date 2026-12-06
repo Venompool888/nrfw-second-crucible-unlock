@@ -22,6 +22,17 @@ function Get-NrfwFullPath([string]$Path) {
     [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path, $PWD.ProviderPath))
 }
 
+# T-125: default playtest report directory, two levels above the main checkout.
+# Pure path-string arithmetic: Git for Windows marks .git Hidden, and Get-Item without -Force returns $null for it.
+function Get-NrfwDefaultReportDir([string]$GitCommonDir) {
+    if ([string]::IsNullOrWhiteSpace($GitCommonDir)) { return $null }
+    $common = Get-NrfwFullPath $GitCommonDir.Trim()
+    $checkout = [IO.Path]::GetDirectoryName($common)
+    $project = if ($checkout) { [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($checkout)) }
+    if ([string]::IsNullOrEmpty($project)) { return $null }
+    Join-Path $project 'doc/试玩报告'
+}
+
 function Test-NrfwUnderPath([string]$Path, [string]$Root) {
     $prefix = (Get-NrfwFullPath $Root).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     (Get-NrfwFullPath $Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
