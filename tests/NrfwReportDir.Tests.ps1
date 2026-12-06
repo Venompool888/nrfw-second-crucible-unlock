@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 # T-125: nrfw-playtest-report.ps1 must find the default report directory without -OutDir,
 # also when Git for Windows has marked .git Hidden.
 $ErrorActionPreference = 'Stop'
@@ -35,6 +35,10 @@ try {
     Assert ($source.Contains('Get-NrfwDefaultReportDir')) 'report script uses the shared resolver'
     Assert (-not ($source -match 'Get-Item\s+-LiteralPath\s+\$common')) 'report script no longer resolves .git with Get-Item'
 } finally {
-    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    $gitDir = Join-Path $root 'project/repos/crucible-mod/.git'
+    if ($IsWindows -and [IO.Directory]::Exists($gitDir)) {
+        [IO.File]::SetAttributes($gitDir, [IO.FileAttributes]::Normal)
+    }
+    if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root, $true) }
 }
 "PASS: NrfwReportDir.Tests ($script:passed assertions)"
