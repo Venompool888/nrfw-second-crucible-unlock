@@ -27,6 +27,7 @@ string[] coreAssemblies =
     "Il2Cppmoon.quantum.forsaken",
     "Il2Cppmoon.common",
     "Il2Cpp__forsaken",
+    "Il2Cpp__animation",
     "Il2Cpp__moonCore",
     "Il2Cpp__moonCoreCommon",
     "Il2Cpp__moonType",
@@ -127,7 +128,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 11, "11 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 14, "14 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -155,6 +156,16 @@ var expectedEnums = new[]
     (Q + "DamageFlags", "RangedAction", ExoticsPolicy.DamageFlagRangedAction),
     (Q + "DamageFlags", "Backstab", ExoticsPolicy.DamageFlagBackstab),
     (Q + "DamageVisualType", "SlashLight", ExoticsPolicy.DamageVisualSlashLight),
+    (Q + "DamageVisualType", "SlashHeavy", JawGutterPolicy.DamageVisualSlashHeavy),
+    (Q + "DamageVisualType", "Plague", JawGutterPolicy.DamageVisualPlague),
+    (Q + "EnemyType", "Normal", JawGutterPolicy.EnemyTypeNormal),
+    (Q + "EnemyType", "Giant", JawGutterPolicy.EnemyTypeGiant),
+    (Q + "EnemyType", "Elite", JawGutterPolicy.EnemyTypeElite),
+    (Q + "EnemyType", "Boss", JawGutterPolicy.EnemyTypeBoss),
+    (Q + "EnemyType", "Critters", JawGutterPolicy.EnemyTypeCritters),
+    (Q + "EnemyType", "PlotEnemy", JawGutterPolicy.EnemyTypePlotEnemy),
+    (Q + "ProjectileState", "Released", JawGutterPolicy.ProjectileStateReleased),
+    (Q + "DamageTargetGroup", "Enemies", JawGutterPolicy.DamageTargetGroupEnemies),
     ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "Katana", ExoticsPolicy.MovesetKatana),
     ("Il2CppMoon.OffsetSpace", "Local", 1),
     (Q + "AttributeMask", "Strength", ExoticsPolicy.AttrStrength),
@@ -210,6 +221,11 @@ var expectedLayouts = new[]
     (Q + "Damage", "Proxy", Q + "PayloadProxyGroup", 0xB8),
     (Q + "Transform3D", "Position", "Il2CppPhoton.Deterministic.FPVector3", 0x0),
     (Q + "ItemComponent", "Data", Q + "AssetRefHeroItemData", 0x18),
+    (Q + "WeaponComponent", "_RuneSlots_", Q + "WeaponComponent+__RuneSlots__e__FixedBuffer", 0x8),
+    (Q + "HeroRuneSlot", "IsStaticSlot", Q + "QBoolean", 0x0),
+    (Q + "HeroRuneSlot", "SlotOverwritten", Q + "QBoolean", 0x4),
+    (Q + "HeroRuneSlot", "Unlocked", Q + "QBoolean", 0x8),
+    (Q + "HeroRuneSlot", "Rune", Q + "RuneDataRef", 0xC),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
@@ -404,11 +420,15 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 12, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 12 (10 sim + 2 text across 11 hook targets)");
+    Check(patchHelperCalls == 15, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 15 (13 sim + 2 text across 14 hook targets)");
 
     var manifestResources = pr.ManifestResources.Select(mrh => pr.GetString(pr.GetManifestResource(mrh).Name)).ToHashSet(StringComparer.Ordinal);
     Check(manifestResources.Contains(ExoticsPolicy.PlagueWhipIconResourceName),
         $"embedded resource {ExoticsPolicy.PlagueWhipIconResourceName} present in NRFWExotics.dll");
+    Check(manifestResources.Contains(JawGutterPolicy.HookshotIconResourceName),
+        $"embedded resource {JawGutterPolicy.HookshotIconResourceName} present in NRFWExotics.dll");
+    Check(manifestResources.Contains(JawGutterPolicy.SpinIconResourceName),
+        $"embedded resource {JawGutterPolicy.SpinIconResourceName} present in NRFWExotics.dll");
 
     // IL unstripping-stub scanner with negative self-check
     Check(interopStubs.TryGetValue(("UnityEngine.Transform", "SetParent", "Void", "UnityEngine.Transform,System.Boolean"), out bool knownStub) && knownStub,
