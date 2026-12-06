@@ -9,5 +9,6 @@
     <Compile Include="../../src/Arsenal/ArsenalCatalog.cs" Link="ArsenalCatalog.cs" />
     <Compile Include="../../src/Arsenal/ArsenalBucklerCatalog.cs" Link="ArsenalBucklerCatalog.cs" />
     <Compile Include="../../src/Arsenal/ArsenalPolicy.cs" Link="ArsenalPolicy.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalUpgradeCostPolicy.cs" Link="ArsenalUpgradeCostPolicy.cs" />
   </ItemGroup>
 </Project>
