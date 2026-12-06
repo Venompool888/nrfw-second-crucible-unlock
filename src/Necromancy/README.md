@@ -51,7 +51,7 @@
 | `minion_teleport_distance_multiplier` | `3` | 正数，上限 50；≤0 保持原版 | 传回距离倍数；原版 20 米，默认 60 米。 | 是 |
 | `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / 正整数 NPC 资产 GUID | 替换「起尸」召出的敌人，不影响「复活」或 Boss 符文。 | 否（0.27.2 起） |
 | `minion_max_active` | `1` | 整数 `0`–`5` | 只在替换起尸目标时生效；`0` 用原版上限 5。 | 否（0.27.2 起） |
-| `minion_follow_diagnostics` | `true` | `true` / `false` | 记录离主人较远时的随从移动和跟随状态。 | 是，仅日志 |
+| `minion_follow_diagnostics` | `false` | `true` / `false` | 记录离主人较远时的随从移动和跟随状态（含下沉诊断行）。已存的设置保持原值。 | 是，仅日志 |
 | `minion_sink_correction` | `true` | `true` / `false` | 抬回沉地随从；0.27.1 还提供深坑救援，见下文。 | 否，仅离线 |
 | `minion_stuck_teleport_in_combat` | `false` | `true` / `false` | `true` 用原版卡住传送；`false` 开启卡住保护。 | 是，固定规则 |
 | `minion_stuck_hold_max_seconds` | `10` | 整数，≥0 秒 | 近处半径外卡住保护的限时；`0` 表示未跟随时不限时，跟随时仍用 10 秒。 | 否 |
