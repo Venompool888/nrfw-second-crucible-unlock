@@ -5,11 +5,14 @@ namespace CrucibleUnlock
     {
         internal readonly string Assembly, Type, Method, ReturnType, Prefix, Postfix;
         internal readonly string[] Parameters;
+        // T-145: the callbacks only write capped diagnostic log lines. Installed only when the runtime
+        // diagnostics switch is on; the metadata gate still checks every signature.
+        internal readonly bool DiagnosticOnly;
         internal BowgunHookSpec(string assembly, string type, string method, string result,
-            string[] parameters, string prefix = null, string postfix = null)
+            string[] parameters, string prefix = null, string postfix = null, bool diagnostic = false)
         {
             Assembly = assembly; Type = type; Method = method; ReturnType = result;
-            Parameters = parameters; Prefix = prefix; Postfix = postfix;
+            Parameters = parameters; Prefix = prefix; Postfix = postfix; DiagnosticOnly = diagnostic;
         }
     }
 
@@ -24,15 +27,15 @@ namespace CrucibleUnlock
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, postfix: "AfterCollectItemActions"),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.EntityView",
                 "UpdateActionView", "Void", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "System.Single" },
-                postfix: "AfterEntityActionView"),
+                postfix: "AfterEntityActionView", diagnostic: true),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.EntityView",
                 "GetActionView", "Il2CppMoon.Forsaken.ActionView", new[] { "Il2CppQuantum.ActionData", "System.Boolean&" },
-                postfix: "AfterResolveActionView"),
+                postfix: "AfterResolveActionView", diagnostic: true),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.ActionView",
                 "StartView", "Void", new[] { "Il2CppMoon.Forsaken.EntityView", "System.Single", "System.Int32", "System.Int32" },
                 prefix: "BeforeAnimationStart", postfix: "AfterAnimationStart"),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.ActionView",
-                "TryStartViewQBridge", "System.Boolean", new string[0], postfix: "AfterAnimationBridge"),
+                "TryStartViewQBridge", "System.Boolean", new string[0], postfix: "AfterAnimationBridge", diagnostic: true),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.ActionView",
                 "OnReturnedToPool", "Void", new string[0], prefix: "BeforeAnimationReturn"),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.QuantumLocalInputSource",
@@ -55,13 +58,13 @@ namespace CrucibleUnlock
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.RevisedInput",
                 "GetButton", "System.Boolean", new[] { "System.Int32", "System.Boolean" }, postfix: "AfterHudButton"),
             new BowgunHookSpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.QuantumLocalInputSource",
-                "Poll", "Il2CppQuantum.Input", new[] { "Il2CppQuantum.Frame" }, postfix: "AfterPoll"),
+                "Poll", "Il2CppQuantum.Input", new[] { "Il2CppQuantum.Frame" }, postfix: "AfterPoll", diagnostic: true),
             new BowgunHookSpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.PlayerControllerData",
                 "OnUpdateEntityInstance", "Void", new[] { "Il2CppQuantum.Frame", "Il2CppPhoton.Deterministic.FP", "Il2CppQuantum.EntityRef" },
-                postfix: "AfterControllerUpdate"),
+                postfix: "AfterControllerUpdate", diagnostic: true),
             new BowgunHookSpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.RuntimeArmament",
                 "GetCombo", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.RuntimeActionInfo>",
-                new[] { "Il2CppQuantum.IAssetResolutionContext", "Il2CppQuantum.ArmamentActionType" }, postfix: "AfterArmamentCombo")
+                new[] { "Il2CppQuantum.IAssetResolutionContext", "Il2CppQuantum.ArmamentActionType" }, postfix: "AfterArmamentCombo", diagnostic: true)
         };
     }
 }

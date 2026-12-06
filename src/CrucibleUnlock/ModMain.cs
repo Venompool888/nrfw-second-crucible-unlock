@@ -31,6 +31,9 @@ namespace CrucibleUnlock
         private const string CategoryId = "CrucibleUnlock";
         private const string RuntimeMode = "runtime-unlock";
         private const int BowgunWeaponClass = 30;
+        // T-145: log-only bowgun observer hooks (UpdateActionView, GetActionView, TryStartViewQBridge, Poll,
+        // OnUpdateEntityInstance, GetCombo). Off in the player build; turn on only for a bowgun debugging build.
+        private const bool BowgunDiagnosticHooks = false;
         private const int TypeSweepLimit = 200;
         private const int RunnerSweepLimit = 60;
         private const int MembersPerType = 14;
@@ -137,6 +140,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("floor_shuffler_heal = True; offering_gate = True（内置，T-042；联机各端须装同一版本）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
             LoggerInstance.Msg($"bowgun_weapon_class = {BowgunWeaponClass}（Crossbow，内置）");
+            LoggerInstance.Msg($"bowgun_diagnostic_hooks = {BowgunDiagnosticHooks}（内置，T-145）");
             LoggerInstance.Msg($"目标：quest step GUID {StepGuid} / PrimeState GUID {PrimeStateGuid}");
             LoggerInstance.Msg("=====================================================");
         }
@@ -204,7 +208,7 @@ namespace CrucibleUnlock
                 }
                 try
                 {
-                    BowgunInputRepair.Configure(BowgunWeaponClass);
+                    BowgunInputRepair.Configure(BowgunWeaponClass, BowgunDiagnosticHooks);
                     BowgunInputRepair.Install();
                 }
                 catch (Exception bowgunError)

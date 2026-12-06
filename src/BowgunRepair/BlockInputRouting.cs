@@ -117,11 +117,13 @@ internal static class BlockInputRouting
 
     private static bool BeforeHudButton(RevisedInput __0,int __1,ref bool __2)
     {
-        if (!_enabled || __0==null) return true;
+        // T-145: runs after every RevisedInput.GetButton. Plain argument checks first (ShouldHideHudBlock needs a
+        // true Default_Block result), then the reflected HUD scope, then the core switch and the input style.
+        if (!_enabled || __0==null || !__2 || __1!=RevisedInputActions.Default_Block) return true;
         try
         {
-            if (!CoreEnabled || __0.CurrentInputStyleDetected!=CurrentInputStyle.KeyboardAndMouse) return true;
             bool scope=(bool)_hudScope.GetValue(null);
+            if (!scope || !CoreEnabled || __0.CurrentInputStyleDetected!=CurrentInputStyle.KeyboardAndMouse) return true;
             if (!BlockInputPolicy.ShouldHideHudBlock(scope,__2,__1==RevisedInputActions.Default_Block,ControlStyle.KeyboardMouse)) return true;
             __2=false;
             return false;

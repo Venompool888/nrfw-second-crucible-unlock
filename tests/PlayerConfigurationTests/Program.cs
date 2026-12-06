@@ -301,6 +301,7 @@ internal static class Program
     {
         Equal(string.Join(",", ExpectedInstall), string.Join(",", Boundary.Calls));
         Equal(30, Boundary.ConfiguredWeaponClass);
+        Equal((bool?)false, Boundary.ConfiguredBowgunDiagnostics);
         Equal(traces, BossTraceDropApi.Amount);
         Equal(0, mod.LoggerInstance.Errors.Count);
         mod.OnLateUpdate();

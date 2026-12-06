@@ -120,7 +120,13 @@ namespace CrucibleUnlock
             }
         }
 
-        internal static void Configure(int weaponClass) => _weaponClass = weaponClass;
+        private static bool _diagnosticHooks;
+
+        internal static void Configure(int weaponClass, bool diagnosticHooks)
+        {
+            _weaponClass = weaponClass;
+            _diagnosticHooks = diagnosticHooks;
+        }
 
         internal static unsafe void Install()
         {
@@ -134,8 +140,11 @@ namespace CrucibleUnlock
                     throw new InvalidOperationException("Bowgun input ABI differs from the inspected native build.");
                 _shotActions = new Il2CppStructArray<AssetRefActionData>(1);
                 _shotActions[0] = new AssetRefActionData { Id = new AssetGuid(BowgunInputPolicy.ActionGuid) };
+                int installed = 0, diagnosticsSkipped = 0;
                 foreach (var hook in BowgunHookPlan.Hooks)
                 {
+                    // T-145: log-only observers stay off unless the diagnostics switch is on.
+                    if (hook.DiagnosticOnly && !_diagnosticHooks) { ++diagnosticsSkipped; continue; }
                     var assembly = hook.Assembly == "Il2Cpp__forsaken"
                         ? typeof(QuantumLocalInputSource).Assembly : typeof(WeaponStaticData).Assembly;
                     var type = assembly.GetType(hook.Type, throwOnError: true);
@@ -146,10 +155,12 @@ namespace CrucibleUnlock
                     var method = matches[0];
                     TrialRepairLog.Patch(owner, type, hook.Method, method.GetParameters().Select(p => p.ParameterType).ToArray(),
                         typeof(BowgunInputRepair), prefix: hook.Prefix, postfix: hook.Postfix, returnType: method.ReturnType);
+                    ++installed;
                 }
                 _enabled = true;
-                TrialRepairLog.Write("[bowgun-lb/r6] INSTALLED " + BowgunHookPlan.Hooks.Length +
-                    " hooks; routed-window GetSpecialCombo override, anchored action array, weapon-class write, HUD block suppression; official 0.9.5 baseline");
+                TrialRepairLog.Write("[bowgun-lb/r6] INSTALLED " + installed + " of " + BowgunHookPlan.Hooks.Length +
+                    " hooks (diagnostic observers " + (_diagnosticHooks ? "on" : "off, " + diagnosticsSkipped + " skipped") +
+                    "); routed-window GetSpecialCombo override, anchored action array, weapon-class write, HUD block suppression; official 0.9.5 baseline");
                 try
                 {
                     TrialRepairLog.Write("[bowgun-lb/r4] native OffhandSpecialModifiers=" + (int)Input.OffhandSpecialModifiers +
