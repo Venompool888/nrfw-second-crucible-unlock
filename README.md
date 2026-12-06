@@ -1,56 +1,136 @@
-# Second Crucible for No Rest for the Wicked
+# NRFW restoration mods for No Rest for the Wicked: Second Crucible, Necromancy and the excavation line
 
-[简体中文](README.zh-CN.md) · [Quick install](INSTALL-QUICK.md) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108)
+[简体中文](README.zh-CN.md) · [Quick install](INSTALL-QUICK.md) · [Downloads (Releases)](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases) · [Nexus Mods](https://www.nexusmods.com/norestforthewicked/mods/108) · [Version history](CHANGELOG.md)
 
-Unlock the Second Crucible and repair its encounters, take on the Third Crucible and the Fourth Crucible's Broken Vow fight, or try the standalone Necromancer plugin.
+Unofficial MelonLoader mods for No Rest for the Wicked. Unlock the Second Crucible and repair its encounters, play the Third and Fourth Crucibles, and use cut content such as the Necromancer, an Echo Knight blink combo and the Spectre invisibility rune. A separate maintainer-only "excavation" line digs out even more unreleased weapons, items and systems.
 
 ![Second Crucible: unlock and encounter fixes, Build 22928553](media/header.png)
+
+> Only **Steam public Build 22928553** is supported, and **MelonLoader 0.7.3** is the verified loader. "The official build" on this page means that build with no mods installed.
+
+## Contents
+
+The repository can't use a GitHub Wiki, so this page works as the wiki's front page. Each item links to the details. The detailed pages are written in Chinese for now.
+
+1. [Download and install](#download-and-install)
+2. [Two lines: public and excavation](#two-lines-public-and-excavation)
+3. [What the public line changes](#what-the-public-line-changes) → [details](docs/wiki/public-line.md)
+4. [What the excavation line changes](#what-the-excavation-line-changes) → [details](docs/wiki/excavation-line.md)
+5. [Plugin versions](#plugin-versions)
+6. [Multiplayer](#multiplayer)
+7. [Settings](#settings)
+8. [Remove, roll back and save risks](#remove-roll-back-and-save-risks)
+9. [Documentation index](#documentation-index)
+10. [License](#license)
 
 ## Download and install
 
 **[GitHub Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases)** · **[Step-by-step install guide](INSTALL-QUICK.md)**
 
-| Version | Crucible Unlock | Necromancy | Bowgun Audio Sync |
-|---|---|---|---|
-| Latest download (`v0.11.0`) | 0.11.0 | 0.26.4 | 0.3.3 |
-| Mainline development (not yet released) | 0.11.8 | 0.27.1 | 0.3.4 |
+The latest download is **[`v0.11.0`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)**: Crucible Unlock 0.11.0, Necromancy 0.26.4 and Bowgun Audio Sync 0.3.3. The quick install guide shows how to check your Build ID, install MelonLoader, choose the DLLs and put them in `Mods`. You don't need to edit any settings to get started.
 
-Only **Steam public Build 22928553** is supported. Check your Build ID before downloading. **MelonLoader 0.7.3** is the verified loader version. The quick install guide shows how to check the build, choose the DLLs and install them. You don't need to edit any settings to get started.
+Newer builds on `main` (Crucible Unlock 0.12.1, Necromancy 0.27.2 and so on) and the two new plugins, Echo Combo and Spectre, are **not released yet**. See [Plugin versions](#plugin-versions). The excavation line has no download.
 
-## What you can play
+## Two lines: public and excavation
 
-- **Second Crucible:** the unlock works while the mod is loaded and does not mark the quest complete. The mod fixes the offering bowl, blood route, room progression and Boss encounters, including Warrick's second phase. The active hero's echo limit is raised to 2000.
-- **Third Crucible:** seven rooms with two enemies each, followed by a reward room. Face restored enemies such as the Staff Inquisitor, Rapier Duelist, Cave Greathammer and Female Brute.
-- **Fourth Crucible:** offer at the fourth statue to fight the Broken Vow in a one-floor trial followed by a reward room. This route hasn't been play-tested.
-- **Reinforced Bowgun:** equip the weapon and use the block binding (Xbox LB or your keyboard/mouse binding). Add Bowgun Audio Sync for full input and projectile-timed audio. The mod does not grant the weapon. In the unreleased core **0.11.8**, the LB special-combo override is offline-only and applies only to your local hero; online uses the original combo.
+| | Public line | Excavation line |
+|---|---|---|
+| What it is | The playable release: co-op capable, polished, then released | The maintainer's sandbox for restoring and testing cut content |
+| Trunk | [`main`](https://github.com/Venompool888/nrfw-second-crucible-unlock/tree/main) | [`excavation`](https://github.com/Venompool888/nrfw-second-crucible-unlock/tree/excavation) |
+| How to get it | Download from [Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases) | No download; built from source into a separate game copy with the repo's tools |
+| Multiplayer | Yes (same versions) | Forced offline |
+| Save | The game's normal save (Steam Cloud) | A separate save, copied once from the public save, never synced after that |
+| Plugins | 5 | 19 |
+
+The two lines are **fully independent**. Their trunks never merge, and each line keeps and versions its own copy of the three core plugins (Crucible Unlock, Necromancy, Bowgun Audio Sync), so only compare version numbers within one line. A fix that should reach the other line gets its own "port" ticket. See the [development process](docs/DEVELOPMENT-PROCESS.md) (Chinese).
+
+## What the public line changes
+
+Full details, status and settings: **[public line details](docs/wiki/public-line.md)**. "Unreleased" means it is on `main` but not in the download yet.
+
+- **Second Crucible:** unlocked only while the mod is loaded, with no save changes. Fixes the offering bowl, blood route, room progression and Boss fights such as Warrick's second phase. Echo limit 16 → 2000. Boss trace drops base 300 (offline only). Unreleased: a crash fix for offering at different statues, an offering lock while a trial is running, and floor 6 restored to the Riven Twins online.
+- **Broken Vow overhaul:** treated as a true Boss with more health and damage, plus restored unused moves (ranged retaliation, potion punish, unarmed and shield attacks).
+- **Third Crucible:** seven two-enemy rooms and a reward room with 14 restored enemies, including the never-released Staff Inquisitor, Rapier Duelist, Cave Greathammer and Female Brute.
+- **Fourth Crucible:** offer at the fourth statue. From unreleased 0.12.0, offline runs are "Keepers council → Broken Vow → reward room"; online keeps "Broken Vow → reward room".
+- **Reinforced Bowgun:** restores firing and the block-button shot (Xbox LB or your keyboard/mouse block binding), with shot-synced audio from Bowgun Audio Sync. The mod does not grant the weapon.
+- **Version badge:** unreleased. Shows the version in the corner and turns red when the core disables itself on the wrong game build.
+- **Necromancer:** restores the cut Raise, Revive and Heal Minions runes and the minion system, 21 Boss summon runes sold by Eleanor, the Necromancy Codex, a ghost look, ground rises (unreleased) and the Echo Knight entrance. Guide: [English](docs/necromancy.md) · [中文](src/Necromancy/README.md).
+- **Echo Combo:** unreleased new plugin. Offline, hostile Echo Knights blink behind you into a triple sweep; the combo table is editable.
+- **Spectre:** unreleased new plugin. The invisibility rune that ships in the game but was never released, sold by Eleanor. Offline it gives lasting invisibility that drains Focus and lets you move.
+
+## What the excavation line changes
+
+Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a snapshot of `excavation` at `978b091`). The line isn't released; this is a list of what it digs out.
+
+- **Excavation mode:** the game copy is forced offline with its own save; if the self-check fails, every overlay plugin turns itself off.
+- **Crucible expansion:** a hidden arena room, 13 hidden echoes plus 5 floor-skip echoes, and a **Fifth Crucible** seven-Boss gauntlet.
+- **Arsenal:** 82 unreleased items in shops: 11 shield runes, 9 more runes, full armor sets, bows, shields, gauntlets, bombs, gems and a bleed system.
+- **Weapons:** three unimplemented weapon classes (nunchaku, two-handed heavy crossbow, katana), six weapons.
+- **Exotics:** Jaw Gutter, Frigid Skull, Plague Whip, four pipes, a snap trap and three prototype fire spells.
+- **Stealth:** Spectre invisibility, wall sneaking with a knock-to-lure, group alerts and ripostes for every melee weapon.
+- **Town economy:** vendor level 4, 17 unused enchantments, 8 unreleased rings and medallions, icons for restored runes.
+- **Bonfires and compendium:** whisper bonfire tiers 2–4 and the hidden Items compendium tab.
+- **Farming:** hoe, watering can, 11 seeds, `F9` to place a plot.
+- **Survival mode:** the game's built-in but locked hardcore survival mode, off by default.
+- **Boss rematches and restored moves:** repeatable overworld Bosses (off by default), 12 restored Boss moves and 3 enemy grabs.
+- **World settings, arena and photo mode:** difficulty, XP, weather and time multipliers; duel settings and the Arena Master armor; `F11` clean photo mode.
+
+> Ally summons, bounties and Willem, class selection, scenic teleports and the enemy spawner still have code but **no way to trigger them** since the panels were removed on 2026-12-05. See [installed but unreachable](docs/wiki/excavation-line.md#已装但目前没有入口的功能).
+
+## Plugin versions
+
+| Plugin | DLL | Download `v0.11.0` | Public trunk | Excavation trunk |
+|---|---|---|---|---|
+| Crucible Unlock | `CrucibleUnlock.dll` | 0.11.0 | 0.12.1 | 0.11.0-t050.1 |
+| Necromancy | `NRFWNecromancy.dll` | 0.26.4 | 0.27.2 | 0.26.6 |
+| Bowgun Audio Sync (needs Crucible Unlock) | `NRFWBowgunAudioSync.dll` | 0.3.3 | 0.3.5 | 0.3.3 |
+| Echo Combo | `NRFWEchoCombo.dll` | — | 0.1.0 | — |
+| Spectre | `NRFWSpectre.dll` | — | 0.1.1 | — |
+| Excavation mode and 15 overlays | see [excavation details](docs/wiki/excavation-line.md#插件与版本) | — | — | own versions |
 
 ## Multiplayer
 
-Everyone must install the **same mod versions**. The Third and Fourth Crucibles have **not been play-tested in multiplayer**. The fixes for online trial entry and for preserving the native Boss trace drops and bowgun special combo online are in the unreleased core, not the `v0.11.0` download. No teammate revival or revival health amount is guaranteed.
+Everyone must install the **same mod versions**; players without the mod aren't supported. The Third and Fourth Crucibles and the Necromancy safe mode have **not been play-tested in multiplayer**. Echo Combo doesn't run online, and Spectre's lasting invisibility is offline only. No teammate revival or revival health is guaranteed. See the [multiplayer table](docs/wiki/public-line.md#联机总表).
 
-## Necromancer
+With the downloadable Necromancy 0.26.4, set `roar_enabled = false` for a co-op trial. The excavation line is forced offline.
 
-`NRFWNecromancy.dll` works without the Crucible core. Raise minions from nearby corpses, revive the original enemy as an ally, heal minions or summon a Boss with one of 21 custom runes. The Necromancy Codex comes with Warrick and the Echo Knight socketed. See the [Necromancy guide](docs/necromancy.md) for how to get the runes and Codex, and the full list of settings.
+## Settings
 
-**Solo play is recommended.** The `coop_sync` safe mode is available but has **not been play-tested**. Everyone must use the same version and configuration. The [safe-mode guide](docs/necromancy.md#multiplayer) lists what stays on and what is disabled, including shelf top-ups and Codex grants. Starting with the unreleased Necromancy **0.27.2**, safe mode disables gesture reactions, and ground rises in online worlds automatically play only visuals and sound, without pausing AI or granting damage immunity. No manual settings changes are needed for either safeguard. The downloadable **0.26.4** still uses the old behavior: turn off `roar_enabled` for a co-op trial; ground rises are not available in that release.
+Launch once, quit and edit the existing section in `UserData/MelonPreferences.cfg`. Changes take effect on restart.
 
-In the unreleased Necromancy build, minions without a dedicated Boss entrance can rise from the ground. The four `minion_rise_*` settings control the effect. `minion_sink_correction` is offline-only; in **0.27.1** it also rescues minions on a floor at least 8 m below their owner and within 20 m horizontally, unless they are about to rise or already rising.
+- Crucible Unlock `[CrucibleUnlock]`: [core settings](docs/wiki/public-line.md#核心设置)
+- Necromancy `[NRFWNecromancy]`: [Necromancy guide](docs/necromancy.md)
+- Echo Combo `[NRFWEchoCombo]` and Spectre `[NRFWSpectre]`: in their sections ([Echo Combo](docs/wiki/public-line.md#回声骑士连招-echocombo) · [Spectre](docs/wiki/public-line.md#幽灵术-spectre))
+- Bowgun Audio Sync has no settings.
 
-## Core settings
+## Remove, roll back and save risks
 
-Launch once, quit and edit the existing `[CrucibleUnlock]` section in `UserData/MelonPreferences.cfg`. Changes take effect on restart.
+**Exit the game and back up your saves first.** If Eleanor has stocked the custom Boss runes, loading without a compatible Necromancy plugin may fail; whether the entire save becomes unreadable is unverified. See the [backup, removal and rollback steps](INSTALL-QUICK.md#remove-or-roll-back). Excavation uninstall notes are [here](docs/wiki/excavation-line.md#卸载注意).
 
-| Key | Default | Allowed values | What it does |
-|---|---|---|---|
-| `boss_trace_drop_amount` | `300` | Integer `0`–`1000` | Base drop amount for eligible Second Crucible Bosses; `0` turns those drops off. On mainline **0.11.8**, the override is offline-only; online uses the original drop amount. |
-| `show_version_label` | `true` | `true` / `false` | Shows the version in a corner of the screen. Mainline only; not in the `v0.11.0` download. |
+## Documentation index
 
-## Remove or roll back
+**Players**
 
-**Exit the game and back up your saves first.** If Eleanor has stocked the custom Boss runes, loading without a compatible Necromancy plugin may fail; whether the entire save becomes unreadable is unverified. See the [backup, removal and rollback steps](INSTALL-QUICK.md#remove-or-roll-back).
+| Document | What it covers |
+|---|---|
+| [Quick install](INSTALL-QUICK.md) ([中文](INSTALL-QUICK.zh-CN.md)) | Build ID check, MelonLoader, choosing DLLs, removal and rollback |
+| [Public line details](docs/wiki/public-line.md) (Chinese) | Every public plugin's changes versus the official build, status, settings, multiplayer |
+| [Excavation line details](docs/wiki/excavation-line.md) (Chinese) | What the 19 excavation plugins restore and which have no trigger right now |
+| [Necromancy guide](docs/necromancy.md) ([中文](src/Necromancy/README.md)) | How to get the runes and Codex, all settings, safe mode, advanced files |
+| [Version history](CHANGELOG.md) | Every public-line release |
+| [Excavation overview](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/docs/EXCAVATION-BRANCH.md) · [excavation version history](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/CHANGELOG.md) | On the `excavation` trunk |
+| Gameplay videos | [YouTube](https://www.youtube.com/watch?v=Rw-hCcjvWss) · [Bilibili](https://www.bilibili.com/video/BV1zbHH6EEGx) |
 
-## More
+**Developers**
 
-[Gameplay on YouTube](https://www.youtube.com/watch?v=Rw-hCcjvWss) · [Gameplay on Bilibili](https://www.bilibili.com/video/BV1zbHH6EEGx) · [Version history](CHANGELOG.md) · [Build guide](BUILD.md)
+| Document | What it covers |
+|---|---|
+| [Development process](docs/DEVELOPMENT-PROCESS.md) (Chinese) | Two-line rules, tickets, branches and versions, test layers, merging, playtest checks |
+| [AGENTS.md](AGENTS.md) (Chinese) | Summary for AI agents working in this repo |
+| [Tickets](docs/tickets/README.md) · [board](docs/tickets/BOARD.md) | How tickets are written and the live GitHub filters |
+| [Build guide](BUILD.md) | Building, local test installs, the excavation copy, rollback |
+| [Workflow tools](docs/WORKFLOW-TOOLS.md) (Chinese) | Coordinator tools and the review red-flag checklist |
 
-This is an **unofficial community project**. The code is [MIT licensed](LICENSE-CODE.md); the image data under `src/CrucibleUnlock/Assets/SecondBowlBlood/` and `src/CrucibleUnlock/Assets/ThirdBowlBlood/` is outside that code license.
+## License
+
+This is an **unofficial community project**, not affiliated with the game's developer. The code is [MIT licensed](LICENSE-CODE.md); the image data under `src/CrucibleUnlock/Assets/SecondBowlBlood/` and `src/CrucibleUnlock/Assets/ThirdBowlBlood/` is outside that code license.
