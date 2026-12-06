@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Necromancy 0.27.5 — 2026-12-06
+
+- **T-145** ([PR #297](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/297), follow-up to [PR #293](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/293)): Default `minion_follow_diagnostics` to `false` for new/unset configurations (preserving existing `true` values and keeping `minion_sink_correction` unaffected), and document the co-op Broken Vow target-cache rollback check.
+
 ## NRFW Necromancy 0.27.4 — 2026-12-06
 
 - **T-139** ([PR #298](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/298), follow-up to [PR #258](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/258)): Replaced the inlined `ExecutionerData.AttachShield` hook with `ActionData.UpdateCustomEvents` (`ActionEventId.ExecutionerAttachShield = 667`) pre-attach cleanup (`EntityInstanceData16Component.ShieldMinion` + `MinionComponent.Parent`) and narrowed `NpcSpawnerData.DestroyAllSpawnedMinions` guard to `!IsValid || !Has(NpcSpawnerComponent)` (preventing 60 Hz watchdog crashes without skipping streaming-out real spawners). Switched child capture to `SpawningAPI.SpawnMinion` (plus `OnMinionSpawnedByAction` fallback) covering Broken Vow shields, multi-gen Siren splits, and Plagued Boomer's 4 exploding worms, copying `RaisedMinionComponent` (preserving green Boss Rune/Raise vs blue Revive tint), `EnsureNavDynamic`, and `TeleportMinions`/`PendingMinionProfiles` tracking while overwriting stale `navIndex` values (`PlanSpawnedMinion(..., navDiffers)`). Added `ExecutionerInstanceData.ShieldDetached` `Salute` detach/attach toggling and a global 5-minion cap for new active summons (`EffectiveBossCount`) without blocking split/child overflow. Verified in `0.27.2-t139.2` (`26-12-6_14-48-17.log`, `0` errors, clean exit).
