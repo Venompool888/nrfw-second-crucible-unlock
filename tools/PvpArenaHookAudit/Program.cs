@@ -231,7 +231,7 @@ if (File.Exists(pluginDll))
     var simCallbacks = new HashSet<string> {
         "AfterCreateSystems", "AfterEndOfFrame", "AfterExecuteDuelCommand", "AfterStartDuelMatch", "AfterEndDuelWithWinner",
         "AfterTryGetPvpDamageScalarOverride", "BeforeFfaCharacterEngaged", "AfterFfaCharacterEngaged", "AfterFfaCharacterDisengaged",
-        "BeforeTryRestockVendor", "BeforeMatchmakingUpdateNoActiveMatch", "BeforeGameDestroy", "OnUpdate", "OnGUI",
+        "BeforeTryRestockVendor", "BeforeMatchmakingUpdateNoActiveMatch", "BeforeGameDestroy", "OnUpdate",
         "AfterMatchmakingResultsEnter", "AfterDuelHudSetVisible", "BeforeDuelHudSetTwoVTwo", "AfterDuelHudSetTwoVTwo"
     };
     foreach (var mh in pr.MethodDefinitions)

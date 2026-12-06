@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWPvpArena</AssemblyName>
     <RootNamespace>PvpArena</RootNamespace>
-    <Version>0.1.0-t091.4</Version>
-    <InformationalVersion>0.1.0-t091.4</InformationalVersion>
+    <Version>0.1.0-t091.5</Version>
+    <InformationalVersion>0.1.0-t091.5</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -30,7 +30,6 @@
     <Reference Include="Il2Cpp__moonCore"><HintPath>../../vendor/generated/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>../../vendor/generated/Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>../../vendor/generated/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UI"><HintPath>../../vendor/generated/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

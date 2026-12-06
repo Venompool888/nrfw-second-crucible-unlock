@@ -4,6 +4,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/PvpArena/PvpArenaSession.cs;../../src/PvpArena/PvpArenaPresentation.cs;../../src/PvpArena/PvpArenaPolicy.cs;../../src/PvpArena/PvpArena*Module.cs;../../src/PvpArena/PvpArenaRollback.cs;../../src/PvpArena/ExcavationHubBridge.cs" />
+    <Compile Include="../../src/PvpArena/PvpArenaSession.cs;../../src/PvpArena/PvpArenaPresentation.cs;../../src/PvpArena/PvpArenaPolicy.cs;../../src/PvpArena/PvpArena*Module.cs;../../src/PvpArena/PvpArenaRollback.cs" />
   </ItemGroup>
 </Project>

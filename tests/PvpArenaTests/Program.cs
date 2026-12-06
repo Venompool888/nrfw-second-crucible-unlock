@@ -35,7 +35,7 @@ internal static class Program
         TestSimFailurePolicy();
         TestIntentOwnership();
         TestDuelHudLogs();
-        Assert(PvpArenaPolicy.Version == "0.1.0-t091.4", "T-091 plugin version");
+        Assert(PvpArenaPolicy.Version == "0.1.0-t091.5", "T-091 plugin version");
 
         Console.WriteLine($"PvpArenaTests summary: passed={_passed}, failed={_failed}");
         return _failed == 0 ? 0 : 1;

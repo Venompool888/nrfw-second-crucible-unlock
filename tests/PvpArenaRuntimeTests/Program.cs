@@ -5,11 +5,8 @@ using Il2CppQuantum;
 namespace PvpArena;
 public sealed partial class PvpArenaMod : MelonLoader.MelonMod
 {
-    static int polls;
-    static bool f10;
-    static bool IsKeyDown(int vk) { polls++; return vk==PvpArenaPolicy.VkControl || (vk==PvpArenaPolicy.VkF10 && f10); }
-    static void FlushLogs() { }
-    static void DrawOverlay() { }
+    static int flushes;
+    static void FlushLogs() { flushes++; }
     private sealed class Pref<T> {public T Value;}
     private static Pref<bool> PrefDuelOverrideEnabled=new(){Value=true}, PrefArenaOverrideEnabled=new(){Value=true}, PrefFfaEnabled=new(), PrefFfaEnablePvpFlag=new(), PrefFfaEnableFriendlyFireFlag=new(), PrefFfaAllowGallowsZone=new(), PrefUnlockArenaMasterArmor=new(), PrefOnlyRequireOneReadyRematch=new(),PrefBypassMatchmakingCheck=new(),PrefArenaTeamDeathmatch=new(),PrefDuelsEnabled=new(),PrefAutoAcceptDuels=new(),PrefDuelHudDiagnostics=new();
     private static Pref<float> PrefNpcSummonDistance=new(),PrefDuelRadius=new(),PrefCountdownDuration=new(),PrefDuelParryCooldown=new(),PrefPvpDamageScalar=new(),PrefArenaFirstRoundSeconds=new(),PrefArenaSubsequentRoundSeconds=new(),PrefArenaRestartSeconds=new(),PrefArenaEndSeconds=new(),PrefArenaAutoLeaveSeconds=new();
@@ -17,7 +14,6 @@ public sealed partial class PvpArenaMod : MelonLoader.MelonMod
     private static Pref<int> PrefStartingFocusValue=new(),PrefArenaRoundWinsNeeded=new(),PrefArenaMinPlayers=new();
     private static bool _enabled=true;
     internal static bool IsModEnabled=>_enabled;
-    internal static void DrawHubContentInternal(float w,bool isEmbedded)=>throw new NotSupportedException();
     private static T FindAsset<T>(Frame f,long guid) where T:AssetObject=> (f.DynamicAssetDB.GetValueOrDefault(guid) ?? f.Context.ResourceManager.GetValueOrDefault(guid)) as T;
     private static FP SecondsToFp(float seconds)=>new(){RawValue=(long)Math.Round(seconds*65536.0)};
     private static float FpToFloat(FP fp)=>fp.RawValue/65536f;
@@ -56,7 +52,7 @@ public sealed partial class PvpArenaMod : MelonLoader.MelonMod
         RequestVendorRestock(); f.Hero++; AfterEndOfFrame(f); Check(vendor.Count==0,"changed hero rejected"); f.Exists.Add(f.Hero);
         foreach(var reason in new[]{"unverified","online","null game","throw game","throw verified","throw hero"})
         {
-            RequestVendorRestock(); RequestStartLocalArenaMatch(); ExcavationHubBridge.TryExecuteAction("summon_arena_master",null);
+            RequestVendorRestock(); RequestStartLocalArenaMatch(); RequestSummonArenaMasterNpc();
             var game=f.Instance;
             f.Verified=reason!="unverified"; game.IsOffline=reason!="online"; f.Instance=reason=="null game"?null:game;
             f.FaultGame=reason=="throw game"; f.FaultVerified=reason=="throw verified"; f.FaultHero=reason=="throw hero";
@@ -108,10 +104,8 @@ public sealed partial class PvpArenaMod : MelonLoader.MelonMod
         Check(f.VerifiedReads==reads+30 && Logs.Count(s=>s.Contains("DISABLED AfterEndOfFrame"))==1,"frame gate getter trips once in 1800 bad frames");
         AfterCreateSystems(ref systems);f.FaultVerified=false;AfterEndOfFrame(f);
         Check(_verifiedFrames==1 && _owner.Hero==f.Hero,"successful create re-arms frame gate");
-        var mod=new PvpArenaMod(); ExcavationHubBridge.HubControlled=true; f10=true; mod.OnUpdate();
-        Check(polls==0 && !_overlayVisible,"docked OnUpdate does not poll keyboard");
-        ExcavationHubBridge.HubControlled=false;mod.OnUpdate();mod.OnUpdate();Check(!_overlayVisible,"undock with held chord does not toggle");
-        f10=false;mod.OnUpdate();f10=true;mod.OnUpdate();mod.OnUpdate();Check(_overlayVisible,"standalone Ctrl+F10 toggles once");
+        var mod=new PvpArenaMod(); int before=flushes; mod.OnUpdate(); _enabled=false; mod.OnUpdate(); _enabled=true;
+        Check(flushes==before+1,"OnUpdate only drains logs while enabled (no T-135 panel hotkey)");
         Console.WriteLine($"PvpArenaRuntimeTests scenarios={passed}, passed={passed}");
     }
 }

@@ -12,8 +12,7 @@ namespace Il2CppInterop.Runtime.InteropTypes.Arrays
 }
 namespace Il2CppPhoton.Deterministic { public struct FP { public long RawValue; } public struct FPVector3 {public FP X,Y,Z;} }
 namespace Il2CppMoon.Forsaken { public class DuelUIHUD {public int OpponentPortraitSlotCount=>0; public void SetTwoVTwoUiActive(bool b){} } public class MatchmakingArenaResultsScreen {public bool AllowRematch;} }
-namespace MelonLoader { public class MelonMod { public virtual void OnUpdate(){} public virtual void OnGUI(){} } }
-namespace UnityEngine { public static class Application { public static bool isFocused=true; } public static class GUILayout {public static void Label(string s){} } }
+namespace MelonLoader { public class MelonMod { public virtual void OnUpdate(){} } }
 namespace Il2CppQuantum
 {
     public class SystemBase {} public class MoonQuantumGame {public bool IsOffline=true;public GameSession Session=new();} public class GameSession {public Il2CppObjectBase FrameVerified;}

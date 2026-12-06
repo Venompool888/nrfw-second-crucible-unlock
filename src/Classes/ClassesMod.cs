@@ -112,7 +112,6 @@ namespace Classes
 
         public override void OnDeinitializeMelon()
         {
-            RestoreCursorIfOpen();
             if (_harmony != null)
             {
                 try { _harmony.UnpatchSelf(); } catch { }
@@ -141,18 +140,10 @@ namespace Classes
             int preview = Interlocked.Exchange(ref _screenPreviewClassId, 0);
             if (preview > 0 && ClassesCatalog.TryGetClass(preview, out _))
             {
-                _uiPreviewClassId = preview;
+                // Read-only preview id observed from CharacterClassScreenMain.Show.
             }
 
-            if (!ExcavationHubBridge.HubControlled)
-                PollHotkey();
             FlushLogs();
-        }
-
-        public override void OnGUI()
-        {
-            if (!_enabled || ExcavationHubBridge.HubControlled) return;
-            DrawClassesGui();
         }
 
         private static string ReadBuildMetadata()
@@ -461,9 +452,6 @@ namespace Classes
             var snapshot = ClassesPolicy.ResolveBuild(profile.SelectedClassId, profile.TraitRanks, level);
             _activeSnapshot = snapshot;
 
-            if (_uiPreviewClassId == 0)
-                _uiPreviewClassId = profile.SelectedClassId > 0 ? profile.SelectedClassId : ClassesCatalog.All[0].EnumId;
-
             if (forceRefresh)
                 Interlocked.Exchange(ref _statsRefreshRequested, 1);
         }
@@ -475,9 +463,6 @@ namespace Classes
             ClassesPolicy.SwitchClass(profile, classId, level);
             SaveProfileStore();
             SyncActiveProfile(forceRefresh: true);
-            _uiToast = classId > 0 && ClassesCatalog.TryGetClass(classId, out var def)
-                ? "已切换职业：" + def.NameZh + " (" + def.NameEn + ")"
-                : "已清除当前职业加成";
             Write("class switched slot=" + _loadedProfileKey + " classId=" + classId + " effects=" + _activeSnapshot.Effects.Length);
         }
 
@@ -486,20 +471,17 @@ namespace Classes
             var profile = CurrentProfile();
             if (profile.SelectedClassId <= 0)
             {
-                _uiToast = "请先选择一个职业";
                 return;
             }
             int available = ClassesPolicy.AvailablePointsForLevel(Volatile.Read(ref _heroLevel));
             if (!ClassesPolicy.TryAdjustTraitRank(profile.TraitRanks, slotIndex, delta, available, out var updated))
             {
-                _uiToast = delta > 0 ? "职业点不足或已达该特质上限" : "该特质已为 0 级";
                 return;
             }
             profile.TraitRanks = updated;
             profile.SavedBuilds[profile.SelectedClassId.ToString(CultureInfo.InvariantCulture)] = (int[])updated.Clone();
             SaveProfileStore();
             SyncActiveProfile(forceRefresh: true);
-            _uiToast = "特质已更新并重新计算角色属性";
             Write("trait updated slot=" + _loadedProfileKey + " classId=" + profile.SelectedClassId +
                   " ranks=[" + string.Join(",", updated) + "]");
         }
@@ -512,7 +494,6 @@ namespace Classes
                 profile.SavedBuilds[profile.SelectedClassId.ToString(CultureInfo.InvariantCulture)] = ClassesPolicy.RespecRanks();
             SaveProfileStore();
             SyncActiveProfile(forceRefresh: true);
-            _uiToast = "已洗点：全部特质点已返还";
             Write("traits respec slot=" + _loadedProfileKey + " classId=" + profile.SelectedClassId);
         }
 

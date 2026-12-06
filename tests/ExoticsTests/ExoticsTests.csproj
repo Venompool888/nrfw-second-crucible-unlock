@@ -13,6 +13,7 @@
     <Compile Include="../../src/Shared/SelectionSlotPolicy.cs" />
     <Compile Include="../Shared/ResolverRegression.cs" />
     <Compile Include="..\..\src\Exotics\ExoticsPolicy.cs" Link="ExoticsPolicy.cs" />
+    <Compile Include="..\..\src\Exotics\PlagueWhipPhysicsPolicy.cs" Link="PlagueWhipPhysicsPolicy.cs" />
     <None Update="stripped_guids_22928553.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
