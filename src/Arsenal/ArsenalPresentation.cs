@@ -88,6 +88,8 @@ namespace Arsenal
                     EnsureRuneIconOverrides();
                     DisposeAllPlagueWhipRigs();
                     RevertPlagueWhipView();
+                    RetireBucklerProjectileView();
+                    _bucklerViewFailedCtxPtr = IntPtr.Zero;
                 }
 
                 if (!IsViewActive())
@@ -102,6 +104,7 @@ namespace Arsenal
                     {
                         RevertPlagueWhipView();
                     }
+                    RetireBucklerProjectileView();
                     DisposeAllPlagueWhipRigs();
                     ArsenalBucklerRepair.ResetViewState();
                     return;
@@ -112,7 +115,7 @@ namespace Arsenal
                 EnsureItemOrderMap();
                 EnsureNameMessages();
                 EnsureRuneIconOverrides();
-                PumpPlagueWhipViews();
+                PumpAllArsenalViews();
             }
             catch (Exception e) { Error("ui-update", e); }
             finally

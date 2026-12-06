@@ -81,6 +81,8 @@ namespace Arsenal
                 if (acquire.Kind == NativeDetourCoordinator.AcquireKind.Failed)
                     throw new InvalidOperationException("ResolveDamage native hook failed: " + acquire.Error);
 
+                Volatile.Write(ref _whipResolveHandlersBox, acquire.HandlersBox);
+                Volatile.Write(ref _whipResolveTrampoline, acquire.Trampoline);
                 _whipResolveTargetAddress = resolve;
                 _whipDamageHookActive = true;
                 Write("plagueWhip tip-damage hook installed (resolve=" + acquire.Kind + ")");
@@ -115,7 +117,7 @@ namespace Arsenal
                 Marshal.OffsetOf<Damage>(nameof(Damage.Amount)).ToInt32() != 0x30 ||
                 Marshal.OffsetOf<Damage>(nameof(Damage.HitPosition)).ToInt32() != 0xA0 ||
                 Marshal.OffsetOf<Damage>(nameof(Damage.Proxy)).ToInt32() != 0xB8 ||
-                Marshal.OffsetOf<Transform3D>(nameof(Transform3D.Position)).ToInt32() != 0x0 ||
+                Marshal.OffsetOf<TransformComponent>(nameof(TransformComponent.RawPosition)).ToInt32() != 0x08 ||
                 Marshal.OffsetOf<ItemComponent>(nameof(ItemComponent.Data)).ToInt32() != 0x18)
                 throw new InvalidOperationException("Damage struct layouts differ from public build " + ArsenalCatalog.TargetBuildId + ".");
         }
@@ -196,24 +198,24 @@ namespace Arsenal
                 if (!PlagueWhipPolicy.ShouldApplyWhipTipBonus((int)damage->Flags, hasWeapon, weaponGuid, hasHero, isProjOrCascade))
                     return 0;
 
-                var heroTf = TryGetCompPtr<Transform3D>(sim, heroRef, ref _transform3DCompIdx, "Transform3D");
+                var heroTf = TryGetCompPtr<TransformComponent>(sim, heroRef, ref _transformCompIdx, "TransformComponent");
                 if (heroTf == null)
                     return 0;
 
                 const float fpToFloat = 1.0f / 65536.0f;
-                float heroX = heroTf->Position.X.RawValue * fpToFloat;
-                float heroZ = heroTf->Position.Z.RawValue * fpToFloat;
+                float heroX = heroTf->RawPosition.X.RawValue * fpToFloat;
+                float heroZ = heroTf->RawPosition.Z.RawValue * fpToFloat;
 
                 float hitX = damage->HitPosition.X.RawValue * fpToFloat;
                 float hitY = damage->HitPosition.Y.RawValue * fpToFloat;
                 float hitZ = damage->HitPosition.Z.RawValue * fpToFloat;
                 if (hitX * hitX + hitY * hitY + hitZ * hitZ <= 1e-4f)
                 {
-                    var targetTf = TryGetCompPtr<Transform3D>(sim, damage->HitEntity, ref _transform3DCompIdx, "Transform3D");
+                    var targetTf = TryGetCompPtr<TransformComponent>(sim, damage->HitEntity, ref _transformCompIdx, "TransformComponent");
                     if (targetTf == null)
                         return 0;
-                    hitX = targetTf->Position.X.RawValue * fpToFloat;
-                    hitZ = targetTf->Position.Z.RawValue * fpToFloat;
+                    hitX = targetTf->RawPosition.X.RawValue * fpToFloat;
+                    hitZ = targetTf->RawPosition.Z.RawValue * fpToFloat;
                 }
 
                 float dx = hitX - heroX;

@@ -33,7 +33,7 @@ namespace Arsenal
         private static int _compatLogs, _runeScreenLogs, _pendingCount;
         private static int _itemCompIdx = -1;
         private static int _weaponCompIdx = -1;
-        private static int _transform3DCompIdx = -1;
+        private static int _transformCompIdx = -1;
 
         // Main-menu deferred hooks: installed on the first OnUpdate frame (after all plugins'
         // OnLateInitializeMelon JIT preflights finish, before any world simulation exists).
@@ -160,8 +160,9 @@ namespace Arsenal
                     PatchPostfix(_simHarmony, typeof(WeaponEnchantments), "GetActiveDamageSchool", new[] { typeof(Frame) }, nameof(AfterWeaponEnchantmentsGetActiveDamageSchool), typeof(DamageSchool));
                     if (_config.EnablePlagueWhipTipBonus)
                         InstallPlagueWhipDamageHook();
-                    InitViewsPipeline();
                 }
+                if (_config.EnablePlagueWhip || (_config.EnableShieldRunes && _config.EnableBucklerBoomerang))
+                    InitViewsPipeline();
                 ArsenalOnlinePeerGate.InstallHooks(_simHarmony);
                 _enabled = true;
                 Write("installed " + Nrfw.NrfwPluginVersion.Value + "; modules: shieldRunes=" + _config.EnableShieldRunes +

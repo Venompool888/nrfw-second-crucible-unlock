@@ -35,15 +35,23 @@ public sealed partial class ArsenalMod
         _views = new ResolverViews(e => Error("views", e));
         _views.Bind(
             "Arsenal",
-            PumpPlagueWhipViews,
+            PumpAllArsenalViews,
             () => _session?.Storage ?? IntPtr.Zero,
             () => Core.AssetCtx?.TryCast<RuntimeAssetResolutionContext>(),
             _ => { });
     }
 
+    private static void PumpAllArsenalViews()
+    {
+        _views?.Drain();
+        PumpPlagueWhipViews();
+        PumpBucklerProjectileView();
+    }
+
     private static void FinishViewsPipeline()
     {
         RevertPlagueWhipView();
+        RetireBucklerProjectileView();
         _views?.Finish();
         if (_whipIconSprite != null)
         {
@@ -64,8 +72,6 @@ public sealed partial class ArsenalMod
             RevertPlagueWhipView();
             return;
         }
-
-        _views?.Drain();
 
         var ctx = Core.AssetCtx?.TryCast<RuntimeAssetResolutionContext>();
         if (ctx == null || ctx.Pointer == IntPtr.Zero) return;

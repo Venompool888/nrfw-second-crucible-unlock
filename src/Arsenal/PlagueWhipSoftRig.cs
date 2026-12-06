@@ -224,14 +224,14 @@ namespace Arsenal
                 Frame frame = view.PredictedFrame ?? view.VerifiedFrame;
                 if (owner.IsValid && frame != null)
                 {
-                    var tf = TryGetCompPtr<Transform3D>(frame, owner, ref _transform3DCompIdx, "Transform3D");
+                    var tf = TryGetCompPtr<TransformComponent>(frame, owner, ref _transformCompIdx, "TransformComponent");
                     if (tf != null)
                     {
                         const float fpToFloat = 1.0f / 65536.0f;
                         var heroPos = new WhipVec3(
-                            tf->Position.X.RawValue * fpToFloat,
-                            tf->Position.Y.RawValue * fpToFloat,
-                            tf->Position.Z.RawValue * fpToFloat);
+                            tf->RawPosition.X.RawValue * fpToFloat,
+                            tf->RawPosition.Y.RawValue * fpToFloat,
+                            tf->RawPosition.Z.RawValue * fpToFloat);
                         if (heroPos.IsFinite)
                         {
                             float floorY = heroPos.Y + PlagueWhipPhysicsPolicy.FloorYOffsetFromFeet * worldScale;

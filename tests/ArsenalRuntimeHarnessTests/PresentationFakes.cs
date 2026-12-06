@@ -95,14 +95,16 @@ namespace Arsenal
         private static Owner _simHarmony, _menuHarmony;
         private static bool _menuHooksInstalled, _menuHookSkipLogged;
         private static bool _quitting, _whipViewPatched, _whipArmamentMapped;
+        private static IntPtr _bucklerViewFailedCtxPtr;
         private static int _runeIconRetryCooldown;
-        internal static bool RuneIconsApplied, WhipViewReverted, RigsDisposed;
+        internal static bool RuneIconsApplied, WhipViewReverted, RigsDisposed, BucklerViewRetired;
         internal static ArsenalConfig TestConfig => _config;
         private static void Flush(int limit = 64) { }
         private static void FlushWhipTrace() { }
         private static void CaptureHero() { }
         private static void TryInstallMenuHooks() { }
         private static void EnsureRuneIconOverrides() { _runeIconRetryCooldown = 0; RuneIconsApplied = IsViewActive() && _config.EnableRuneIcons && _runeIconRetryCooldown == 0; }
+        private static void PumpAllArsenalViews() => PumpPlagueWhipViews();
         private static void PumpPlagueWhipViews()
         {
             if (!IsViewActive() || !_config.EnablePlagueWhip) { RevertPlagueWhipView(); return; }
@@ -115,9 +117,10 @@ namespace Arsenal
             _whipViewPatched = false;
             _whipArmamentMapped = false;
         }
+        internal static void RetireBucklerProjectileView() => BucklerViewRetired = true;
         private static void DisposeAllPlagueWhipRigs() => RigsDisposed = true;
         private static void StopPlagueWhipDamageHook() { }
-        private static void FinishViewsPipeline() => RevertPlagueWhipView();
+        private static void FinishViewsPipeline() { RevertPlagueWhipView(); RetireBucklerProjectileView(); }
         private static void ResetRuneIconOverrides() => RuneIconsApplied = false;
         private static void ResetWhipSimOwnership() { }
         private static void EnsureWhipBalanceFallback(Frame f)

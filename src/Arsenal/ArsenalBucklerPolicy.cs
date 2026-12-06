@@ -538,4 +538,42 @@ namespace Arsenal
             vz = dz * scale;
         }
     }
+
+    internal enum BucklerViewWrapperAction
+    {
+        Idle = 0,
+        Retire = 1,
+        Insert = 2,
+        Keep = 3,
+    }
+
+    internal static class ArsenalBucklerViewPolicy
+    {
+        internal static BucklerViewWrapperAction DecideBucklerViewWrapper(
+            bool viewActive,
+            bool enabled,
+            bool hasReadyTicket,
+            bool storageMatches,
+            bool cloneMatchesCurrent,
+            bool ctxMatchesCurrent,
+            bool hasActiveWrapper,
+            bool pendingDrain,
+            bool failedForCtx)
+        {
+            if (!viewActive || !enabled || !hasReadyTicket || !storageMatches)
+                return hasActiveWrapper ? BucklerViewWrapperAction.Retire : BucklerViewWrapperAction.Idle;
+
+            if (hasActiveWrapper)
+            {
+                return cloneMatchesCurrent && ctxMatchesCurrent
+                    ? BucklerViewWrapperAction.Keep
+                    : BucklerViewWrapperAction.Retire;
+            }
+
+            if (pendingDrain || failedForCtx)
+                return BucklerViewWrapperAction.Idle;
+
+            return BucklerViewWrapperAction.Insert;
+        }
+    }
 }

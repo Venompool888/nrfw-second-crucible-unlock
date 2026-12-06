@@ -580,6 +580,11 @@ if (File.Exists(pluginDll))
     Check(!referencedCalls.Contains(Q + "Timeline.ActionSegment.set_DurationTime(" + FP + ")"),
         "plugin IL never calls ActionSegment.set_DurationTime (avoids 1-frame truncation)");
 
+    bool referencesTransform3D = pr.TypeReferences
+        .Select(trh => p.GetTypeFromReference(pr, trh, 0))
+        .Any(t => t == Q + "Transform3D");
+    Check(!referencesTransform3D, "plugin IL never references Il2CppQuantum.Transform3D (must use TransformComponent)");
+
     Check(scannedInterop >= 40, $"IL unstripping-stub scan checked {scannedInterop} Unity/IL2CPP methods");
     Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved" +
         (unresolvedInterop.Count > 0 ? ": " + string.Join("; ", unresolvedInterop.Take(5)) : ""));
