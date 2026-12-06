@@ -21,6 +21,9 @@ namespace Necromancy
     {
         internal const string FileName = "NRFWNecromancyBossRunes.json";
         internal const string IconDirectory = "NRFWNecromancyBossRunes";
+        internal const string EmbeddedIconResourcePrefix = "Necromancy.Icons.";
+        internal static string EmbeddedIconResourceName(string iconFile) =>
+            string.IsNullOrWhiteSpace(iconFile) ? null : EmbeddedIconResourcePrefix + iconFile;
         // Shipped raiseMinion gives a Boss 0.1 of its health; maintainer asked for lower (2026-11-28).
         internal const double DefaultHealthScale = 0.05, MinHealthScale = 0.01, MaxHealthScale = 1.0;
         internal const string TomeGrantKey = "@tome";   // not a valid rule key, so it cannot clash with a rune grant
