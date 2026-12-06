@@ -58,7 +58,7 @@ internal static class Program
     private static void TestVersionAndCounts()
     {
         ResolverRegression.Run(Check);
-        Check(ExoticsPolicy.Version == "0.1.1-t153.4", "version == 0.1.1-t153.4");
+        Check(ExoticsPolicy.Version == "0.1.1-t153.5", "version == 0.1.1-t153.5");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
@@ -731,5 +731,11 @@ internal static class Program
         var hookOnly = JawGutterPolicy.BuildEnabledJawGutterSpecials(hookOnlyCfg);
         Check(hookOnly.Length == 1 && hookOnly[0] == JawGutterPolicy.HookshotActionGuid,
             "config toggles selectively keep only enabled specials");
+
+        // All 3 JawGutter active skills carry non-zero Focus costs converted cleanly to 16.16 FP.
+        Check(JawGutterPolicy.FocusCostHookshot == 20 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostHookshot) == 20L * 65536L &&
+              JawGutterPolicy.FocusCostTentacle == 35 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostTentacle) == 35L * 65536L &&
+              JawGutterPolicy.FocusCostReflect == 25 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostReflect) == 25L * 65536L,
+            "all 3 JawGutter skills declare positive Focus costs (20/35/25)");
     }
 }

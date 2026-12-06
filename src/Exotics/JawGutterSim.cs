@@ -428,37 +428,29 @@ namespace NRFWExotics
 
         private static void EnsureJawGutterActionFocusCost(ActionData action, int focusAmount, string label)
         {
-            var cost = action.Cost;
-            var helpers = cost?.Costs;
-            if (helpers != null && helpers.Length > 0 && helpers[0] != null)
-            {
-                helpers[0].Resource = Il2Cpp.ResourceType.Focus;
-                if (helpers[0].Entries != null && helpers[0].Entries.Count > 0)
-                {
-                    var e = helpers[0].Entries[0];
-                    e.Mode = CostMode.Flat;
-                    e.Amount = new FP { RawValue = ExoticsPolicy.FocusAmountToFpRaw(focusAmount) };
-                    helpers[0].Entries[0] = e;
-                    return;
-                }
-            }
+            if (action == null) return;
 
-            if (action.AdditionalCost?.Costs != null && action.AdditionalCost.Costs.Length > 0)
+            // Shipped jawGutter tentacle actions leave both Cost.Costs and AdditionalCost.Costs empty,
+            // so build a non-empty Focus Cost helper explicitly and clear AdditionalCost.
+            var entries = new Il2CppSystem.Collections.Generic.List<CostEntry>();
+            entries.Add(new CostEntry
             {
-                var source = action.AdditionalCost;
-                var addHelpers = source.Costs;
-                if (addHelpers != null && addHelpers.Length > 0 && addHelpers[0]?.Entries != null && addHelpers[0].Entries.Count > 0)
-                {
-                    var helper = addHelpers[0];
-                    helper.Resource = Il2Cpp.ResourceType.Focus;
-                    var e = helper.Entries[0];
-                    e.Mode = CostMode.Flat;
-                    e.Amount = new FP { RawValue = ExoticsPolicy.FocusAmountToFpRaw(focusAmount) };
-                    helper.Entries[0] = e;
-                    action.Cost = source;
-                    action.AdditionalCost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
-                }
-            }
+                Mode = CostMode.Flat,
+                Amount = new FP { RawValue = ExoticsPolicy.FocusAmountToFpRaw(focusAmount) },
+            });
+
+            var helper = new HeroActionCostHelper
+            {
+                Resource = Il2Cpp.ResourceType.Focus,
+                Entries = entries,
+            };
+
+            var arr = new Il2CppReferenceArray<HeroActionCostHelper>(1);
+            arr[0] = helper;
+            action.Cost = new MultiHeroActionCostHelper { Costs = arr };
+            action.AdditionalCost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
+            action.CostType = ActionCostType.Special;
+            Write("jawGutter focus-cost " + label + " Focus=" + focusAmount + " costs=" + action.Cost.Costs.Length);
         }
 
         // ---- Runtime Simulation Tick (Hookshot Pull / Boss Grapple + Reflect Spin) -------------
