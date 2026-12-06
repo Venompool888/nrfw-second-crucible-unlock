@@ -42,6 +42,7 @@ var expectedFields = new (string Type, string Field, string FieldType, int Offse
     (Q + "PawnComponent", "ControllerRef", Entity, 0x00),
     (Q + "PathFollowingRequest", "SqrAcceptanceRadius", FP, 0x38),
     (Q + "AssetRefNpcData", "Id", Guid, 0x00),
+    (Q + "AssetRefEntityData", "Id", Guid, 0x00),
     (Q + "AssetRefTeamData", "Id", Guid, 0x00),
     (Q + "AssetRefModifierData", "Id", Guid, 0x00),
     (Q + "AssetGuid", "Value", "System.Int64", 0x00),
@@ -124,9 +125,22 @@ foreach (var h in AlliesPolicy.Hooks)
     Check(matches == 1, $"hook target {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} static={h.IsStatic}");
 }
 
-// 2. Verify all runtime APIs called by AlliesSimulation / AlliesPanel / AlliesDamageProtection.
+// 2. Verify all runtime APIs called by AlliesSimulation / AlliesDamageProtection.
 var requiredCalls = new (string Type, string Method, string Return, bool Static, string[] Args)[]
 {
+    ("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false, Array.Empty<string>()),
+    (Q + "StreamingAPI", "FindScopeEntityForChunkContainingEntity", Entity, true, new[] { Frame, Entity }),
+    (Frame, "get_InstanceDataStorage", Q + "InstanceDataStorageSystem", false, Array.Empty<string>()),
+    (Q + "InstanceDataStorageSystem", "get_m_storageNpcData", Q + "InstanceDataStorageSystem+Storage`1<" + Q + "NpcData>", false, Array.Empty<string>()),
+    (Q + "InstanceDataStorageSystem", "get_m_storageEntityData", Q + "InstanceDataStorageSystem+Storage`1<" + Q + "EntityData>", false, Array.Empty<string>()),
+    (Q + "InstanceDataStorageSystem+Storage`1", "get_m_lookup", "Il2CppSystem.Collections.Generic.Dictionary`2<System.Int64,System.Int32>", false, Array.Empty<string>()),
+    (Q + "InstanceDataStorageSystem+Storage`1", "get_m_storage", "Il2CppSystem.Collections.Generic.List`1<!0>", false, Array.Empty<string>()),
+    ("Il2CppSystem.Collections.Generic.Dictionary`2", "TryGetValue", "System.Boolean", false, new[] { "!0", "!1&" }),
+    ("Il2CppSystem.Collections.Generic.List`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    ("Il2CppSystem.Collections.Generic.List`1", "get_Item", "!0", false, new[] { "System.Int32" }),
+    (Q + "AssetObject", "get_Guid", Guid, false, Array.Empty<string>()),
+    (Q + "NpcData", "get_EntityDataAssetRef", Q + "AssetRefEntityData", false, Array.Empty<string>()),
+    (Q + "Core.FrameBase", "Exists", "System.Boolean", false, new[] { Entity }),
     (Q + "IntegrationAPI", "GetRootIntegrationGroup", Entity, true, new[] { Frame }),
     (Q + "SpawningAPI", "SpawnEntity", Entity, true, new[] { Frame, Q + "AssetRefNpcData", FPVector3, FP, Entity, Q + "EnemyDifficulty" }),
     (Q + "ModifierSystem", "AddModifier", Q + "ModifierInstance*", true, new[] { Frame, Entity, Entity, Q + "AssetRefModifierData", Q + "PayloadProxyGroup", Q + "ScalingMeta" }),
