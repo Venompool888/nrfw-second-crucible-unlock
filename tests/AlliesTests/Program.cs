@@ -42,7 +42,7 @@ namespace AlliesTests
 
         private static void TestGuidsUniqueAndNonZero()
         {
-            Check(AlliesPolicy.Version == "0.1.0-t073.3", "AlliesPolicy.Version == 0.1.0-t073.3");
+            Check(AlliesPolicy.Version == "0.1.0-t073.4", "AlliesPolicy.Version == 0.1.0-t073.4");
             Check(AlliesPolicy.CombatAllies.Length == 9, "9 verified combat allies defined");
             Check(AlliesPolicy.CombatAllies.Count(a => a.IsPrimaryPanelSlot) == 6, "6 primary panel combat allies");
             Check(AlliesPolicy.CombatAllies.Count(a => !a.IsPrimaryPanelSlot) == 3, "3 prologue combat crew allies");

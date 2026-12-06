@@ -209,7 +209,7 @@ namespace SandboxTools
 
     public static class SandboxToolsPolicy
     {
-        public const string Version = "0.1.0-t073.3";
+        public const string Version = "0.1.1-t073.4";
         public const string CategoryId = "NRFWSandboxTools";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;

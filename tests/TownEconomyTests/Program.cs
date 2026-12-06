@@ -32,7 +32,7 @@ internal static class Program
 
     private static void TestAlchemyTableBlueprints()
     {
-        Assert(TownEconomyPolicy.Version == "0.1.3-t073.3", "unexpected TownEconomyPolicy.Version: " + TownEconomyPolicy.Version);
+        Assert(TownEconomyPolicy.Version == "0.1.3-t073.4", "unexpected TownEconomyPolicy.Version: " + TownEconomyPolicy.Version);
         var bps = TownEconomyPolicy.AlchemyTableBlueprints;
         Assert(bps.Length == 3, "expected 3 Home Alchemy Table blueprints");
         Assert(bps.Select(b => b.BlueprintGuid).Distinct().Count() == 3, "alchemy blueprint GUIDs must be unique");
@@ -95,7 +95,7 @@ internal static class Program
     {
         var rings = TownEconomyPolicy.UnreleasedRingSpecs;
         Assert(rings.Single(r => r.Key == "deathDefianceRing").EnchantmentGuids.SequenceEqual(new[] { 1661531910291572730L, 2109608512654201310L }), "death defiance restores rebirth and healing");
-        Assert(TownEconomyPolicy.Version == "0.1.3-t073.3", "ticket version");
+        Assert(TownEconomyPolicy.Version == "0.1.3-t073.4", "ticket version");
         Assert(TownEconomyPolicy.ClampSupportedDropLevel(0) == 0 &&
                TownEconomyPolicy.ClampSupportedDropLevel(1) == 1 &&
                TownEconomyPolicy.ClampSupportedDropLevel(11) == 11 &&

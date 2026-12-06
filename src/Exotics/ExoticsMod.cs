@@ -73,6 +73,14 @@ namespace NRFWExotics
                 description: "Scale Plague Whip melee damage higher toward the whip tip (0.90x close up to 1.55x at the distal tip).").Value;
             bool enablePlagueWhipTelemetry = category.CreateEntry("enable_plague_whip_telemetry", true,
                 description: "Record bounded whip-tail motion & hero action-state diagnostics to UserData/NRFWExotics_WhipTrace.log.").Value;
+            bool enableJawGutterRestoration = category.CreateEntry("enable_jaw_gutter_restoration", true,
+                description: "Master toggle for Jaw Gutter (jawGutter) native-grade offhand hook restoration (block/parry, hookshot, 3D tentacle, reflect spin).").Value;
+            bool enableJawGutterHookshot = category.CreateEntry("enable_jaw_gutter_hookshot", true,
+                description: "Enable Jaw Gutter Hookshot Pull (pulls normal/elite enemies; grapples hero to Boss/Giant enemies).").Value;
+            bool enableJawGutterTentacle = category.CreateEntry("enable_jaw_gutter_tentacle", true,
+                description: "Enable Jaw Gutter repaired 3D Summon Tentacle & Slam special (replaces missing QDB entity with tentaclePopupEntityData).").Value;
+            bool enableJawGutterReflect = category.CreateEntry("enable_jaw_gutter_reflect", true,
+                description: "Enable Jaw Gutter Lasso Spin projectile reflection & knockback special.").Value;
             string language = category.CreateEntry("text_language", "zh",
                 description: "Localized item name/description language: zh or en.").Value;
             bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -88,7 +96,11 @@ namespace NRFWExotics
                 EnablePlagueWhipSoftPhysics: masterEnabled && enableExoticWeapons && enablePlagueWhipSoftPhysics,
                 EnablePlagueWhipInnatePlagueVfx: masterEnabled && enableExoticWeapons && enablePlagueWhipInnatePlagueVfx,
                 EnablePlagueWhipTipBonus: masterEnabled && enableExoticWeapons && enablePlagueWhipTipBonus,
-                EnablePlagueWhipTelemetry: masterEnabled && enableExoticWeapons && enablePlagueWhipTelemetry);
+                EnablePlagueWhipTelemetry: masterEnabled && enableExoticWeapons && enablePlagueWhipTelemetry,
+                EnableJawGutterRestoration: masterEnabled && enableExoticWeapons && enableJawGutterRestoration,
+                EnableJawGutterHookshot: masterEnabled && enableExoticWeapons && enableJawGutterRestoration && enableJawGutterHookshot,
+                EnableJawGutterTentacle: masterEnabled && enableExoticWeapons && enableJawGutterRestoration && enableJawGutterTentacle,
+                EnableJawGutterReflect: masterEnabled && enableExoticWeapons && enableJawGutterRestoration && enableJawGutterReflect);
 
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
@@ -97,7 +109,11 @@ namespace NRFWExotics
                   "(whipPhysics=" + _config.EnablePlagueWhipSoftPhysics +
                   ",whipPlagueVfx=" + _config.EnablePlagueWhipInnatePlagueVfx +
                   ",whipTipBonus=" + _config.EnablePlagueWhipTipBonus +
-                  ",whipTrace=" + _config.EnablePlagueWhipTelemetry + ")" +
+                  ",whipTrace=" + _config.EnablePlagueWhipTelemetry +
+                  ",jawGutter=" + _config.EnableJawGutterRestoration +
+                  "[hook=" + _config.EnableJawGutterHookshot +
+                  ",tentacle=" + _config.EnableJawGutterTentacle +
+                  ",reflect=" + _config.EnableJawGutterReflect + "])" +
                   " pipes=" + _config.EnableOffhandPipes + "(prefabs=" + _config.UseCustomPipePrefabs + ")" +
                   " snapTrap=" + _config.EnableSnapTrap +
                   " protoSpells=" + _config.EnablePrototypeSpells +
@@ -150,6 +166,12 @@ namespace NRFWExotics
                     Type.EmptyTypes, nameof(AfterWeaponEnchantmentLateUpdate), typeof(void));
                 PatchPostfix(_simHarmony, typeof(WeaponEnchantments), "GetActiveDamageSchool",
                     new[] { typeof(Frame) }, nameof(AfterWeaponEnchantmentsGetActiveDamageSchool), typeof(DamageSchool));
+                PatchPostfix(_simHarmony, typeof(HeroPlagueWhipView), "OnEquip",
+                    Type.EmptyTypes, nameof(AfterHeroPlagueWhipViewEquip), typeof(void));
+                PatchPostfix(_simHarmony, typeof(HeroPlagueWhipView), "OnUpdate",
+                    new[] { typeof(float) }, nameof(AfterHeroPlagueWhipViewUpdate), typeof(void));
+                PatchPrefix(_simHarmony, typeof(HeroPlagueWhipView), "OnUnequip",
+                    Type.EmptyTypes, nameof(BeforeHeroPlagueWhipViewUnequip), typeof(void));
 
                 if (_config.EnableExoticWeapons && _config.EnablePlagueWhipTipBonus)
                     InstallPlagueWhipDamageHook();
@@ -157,7 +179,7 @@ namespace NRFWExotics
                 Releases.Bind("Exotics", PumpExoticsViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in PipeViews.Values) if (v.Pipe.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (9 targets / 10 patches)");
+                Write("sim hooks installed (12 targets / 13 patches)");
             }
             catch (Exception e)
             {
@@ -174,6 +196,8 @@ namespace NRFWExotics
         {
             _enabled = false;
             StopPlagueWhipDamageHook();
+            ResetJawGutterSim();
+            DisposeAllJawGutterRigs();
             RetirePipeViews();
             DisposeEmbeddedIcons();
             Releases.Finish();
@@ -242,6 +266,7 @@ namespace NRFWExotics
             {
                 if (!_enabled || __0 == null || !__0.IsVerified) return;
                 TickVendorShelves(__0);
+                TickJawGutterSim(__0);
             }
             catch (Exception e)
             {
@@ -275,8 +300,12 @@ namespace NRFWExotics
 
         private static AssetGuid MakeGuid(long value) => new AssetGuid { Value = value };
         private static AssetRefHeroItemData ItemRef(long value) => new AssetRefHeroItemData { Id = MakeGuid(value) };
-        private static T Asset<T>(Frame f, long guid) where T : AssetObject =>
-            f.Context.ResourceManager.GetAsset(MakeGuid(guid))?.TryCast<T>();
+        private static T Asset<T>(Frame f, long guid) where T : AssetObject
+        {
+            var id = MakeGuid(guid);
+            return f.Context.ResourceManager.GetAsset(id)?.TryCast<T>()
+                ?? f.DynamicAssetDB?.FindAsset(id)?.TryCast<T>();
+        }
 
         private static string HexId(long value) => "0x" + unchecked((ulong)value).ToString("X16");
 
