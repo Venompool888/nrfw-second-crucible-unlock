@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Reflection;
 using CrucibleUnlock;
 using Il2Cpp;
 using Il2CppMoon.Forsaken;
@@ -159,6 +160,21 @@ internal static class Program
             }
             Throws(() => f.Ensure(), "mutation detected: " + mutation);
         }
+
+        // 3b. T-143: a resource manager reset keeps only the incoming resolver's ownership record
+        f = new Fixture();
+        Check(f.Ensure(), "keep fixture: first resolver ready");
+        var incoming = new RuntimeAssetResolutionContext();
+        Check(EnemyRestorationActionViews.Ensure(incoming, f.Catalog, f.Actions), "keep fixture: incoming resolver ready");
+        var owners = (System.Collections.IDictionary)typeof(EnemyRestorationActionViews)
+            .GetField("Owners", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Check(owners.Contains(f.Ctx.Pointer) && owners.Contains(incoming.Pointer), "both resolvers are owned before reset");
+        EnemyRestorationActionViews.KeepContext(incoming.Pointer);
+        Check(owners.Count == 1 && owners.Contains(incoming.Pointer), "T-143: reset drops retired resolvers' action ownership records");
+        int wrappersBefore = ScriptableObject.Created;
+        Check(EnemyRestorationActionViews.Ensure(incoming, f.Catalog, f.Actions) && ScriptableObject.Created == wrappersBefore &&
+            incoming.m_allAssets.Count == 5, "T-143: kept resolver stays idempotent after reset");
+        Check(f.Ctx.m_loadedWrappers.Count == 5 && f.Ctx.m_allAssets.Count == 5, "T-143: reset does not touch the retired resolver's native caches");
 
         // 4. ActionViewBridge hit, one-shot miss diagnostics, and teardown clear
         f = new Fixture();
