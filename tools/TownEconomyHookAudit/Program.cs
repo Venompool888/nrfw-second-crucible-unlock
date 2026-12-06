@@ -185,14 +185,33 @@ CheckFieldOffset(engine, Q + "AssetGuid", "Value", "System.Int64", 0x00);
 CheckFieldOffset(engine, Q + "EntityRef", "Raw", "System.UInt64", 0x00);
 CheckFieldOffset(det, "Il2CppPhoton.Deterministic.FP", "RawValue", "System.Int64", 0x00);
 
-// 5b. Audit Ring/Modifier Localization APIs in Il2Cpp__forsaken.dll
+// 5b. Audit T-088 / T-140 RuneIconOverrideModule runtime APIs & embedded resources
+CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemIcon", "UnityEngine.Sprite", true, true);
+CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemTexture", "UnityEngine.Sprite", true, true);
+foreach (string actionAssetType in new[]
+{
+    "Il2Cpp.MeleeAttackDataBaseAsset",
+    "Il2Cpp.RangedAttackDataAsset",
+    "Il2Cpp.ChargedMagicActionDataAsset",
+    "Il2Cpp.AnimatedActionDataCommonAsset",
+    "Il2Cpp.StartLoopEndActionDataAsset",
+    "Il2Cpp.BowAttackDataAsset",
+    "Il2Cpp.BowMultishotAttackDataAsset",
+    "Il2Cpp.ParryActionDataAsset",
+    "Il2Cpp.ReturnSpellActionDataAsset",
+})
+{
+    CheckProperty(forsaken, actionAssetType, "Icon", "UnityEngine.Sprite", true, true);
+}
+CheckProperty(forsaken, "Il2CppMoon.Forsaken.Core", "AssetCtx", "Il2Cpp.IAssetWrapperResolver", true, false);
+CheckMethod(forsaken, "Il2Cpp.RuntimeAssetResolutionContext", "TryFindWrapperImpl", "System.Boolean",
+    new[] { Q + "AssetGuid", "ref Il2Cpp.AssetBase", "System.Boolean" }, isStatic: false);
+
+// 5c. Audit T-085 Ring/Modifier Localization APIs in Il2Cpp__forsaken.dll
 const string F = "Il2Cpp.";
 const string MF = "Il2CppMoon.Forsaken.";
-CheckProperty(forsaken, MF + "Core", "AssetCtx", F + "IAssetWrapperResolver", true, false);
 CheckProperty(forsaken, F + "RuntimeAssetResolutionContext", "m_loadedWrappers",
     "Il2CppSystem.Collections.Generic.Dictionary`2<" + Q + "AssetGuid," + F + "AssetBase>", true, false);
-CheckMethod(forsaken, F + "RuntimeAssetResolutionContext", "TryFindWrapperImpl", "System.Boolean",
-    new[] { Q + "AssetGuid", "ref " + F + "AssetBase", "System.Boolean" }, isStatic: false);
 CheckProperty(forsaken, F + "HeroItemDataAsset", "ItemNameMsg", MF + "LocalizedMessage", true, true);
 CheckProperty(forsaken, F + "HeroItemDataAsset", "ItemFlavourMsg", MF + "LocalizedMessage", true, true);
 CheckProperty(forsaken, F + "HeroItemDataAsset", "DescriptionData", MF + "DescriptionData", true, true);
@@ -204,10 +223,6 @@ CheckProperty(forsaken, MF + "LocalizedMessage", "Id", "System.String", true, tr
 CheckProperty(forsaken, MF + "LocalizedMessage", "English", "System.String", true, true);
 CheckProperty(forsaken, MF + "LocalizedMessage", "SimplifiedChinese", "System.String", true, true);
 CheckProperty(forsaken, MF + "LocalizedMessage", "TraditionalChinese", "System.String", true, true);
-
-// 5c. Audit T-088 RuneIconOverrideModule runtime APIs & embedded resources
-CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemIcon", "UnityEngine.Sprite", true, true);
-CheckProperty(forsaken, "Il2Cpp.HeroItemDataAsset", "ItemTexture", "UnityEngine.Sprite", true, true);
 CheckMethod(imageConv, "UnityEngine.ImageConversion", "LoadImage", "System.Boolean",
     new[] { "UnityEngine.Texture2D", Arr + "Il2CppStructArray`1<System.Byte>", "System.Boolean" }, isStatic: true);
 CheckMethod(unityCore, "UnityEngine.Texture2D", ".ctor", "System.Void",
