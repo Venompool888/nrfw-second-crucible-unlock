@@ -286,12 +286,12 @@ namespace CrucibleUnlock
 
         private static void HandleOverheadHealth(Frame frame, EntityRef entity, ref bool result)
         {
-            if (!_enabled || !result || !FourthKeepersRuntime.RouteActive || frame == null) return;
+            if (!_enabled || !result || !FourthKeepersRuntime.RouteActive || frame == null || ViewBudgetExhausted) return;
             try
             {
                 if (IsKeepersBossEntity(frame, entity)) result = false;
             }
-            catch (Exception e) { SimError("overhead-health", e); }
+            catch (Exception e) { ViewError("overhead-health", e); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -339,7 +339,7 @@ namespace CrucibleUnlock
 
         private static void HandleViewHud(BossStatsView view, Frame frame)
         {
-            if (!_enabled || !FourthKeepersRuntime.RouteActive || view == null || frame == null) return;
+            if (!_enabled || !FourthKeepersRuntime.RouteActive || view == null || frame == null || ViewBudgetExhausted) return;
             try
             {
                 var strategy = view.m_currentViewStrategy;
@@ -401,7 +401,7 @@ namespace CrucibleUnlock
                         "; groupActive=[" + g0 + "," + g1 + "]");
                 }
             }
-            catch (Exception e) { SimError("view-hud", e); }
+            catch (Exception e) { ViewError("view-hud", e); }
         }
 
         // ---- View-side standby statue pose hooks (short NoInlining trampolines + prepared handlers) ----
@@ -514,14 +514,19 @@ namespace CrucibleUnlock
             }
         }
 
+        // T-144: view-side budget shared by the standby pose hooks and the HUD/overhead bar hooks.
+        // These hooks only change what this machine shows, so exhausting it never touches _enabled
+        // (the simulation side: stats, IsBoss, finisher immunity, valid bosses).
+        private static bool ViewBudgetExhausted => Volatile.Read(ref _viewErrors) >= 3;
+
         private static void ViewError(string stage, Exception error)
         {
             if (++_viewErrors <= 3)
                 TrialRepairLog.Write("[keepers-boss] ERROR " + stage + ": " + error.GetType().Name + ": " + error.Message);
-            if (_viewErrors >= 3)
+            if (_viewErrors == 3)
             {
                 _viewHooksEnabled = false;
-                TrialRepairLog.Write("[keepers-boss] disabled standby pose view hooks after repeated errors");
+                TrialRepairLog.Write("[keepers-boss] disabled standby pose, HUD bar and overhead bar view repairs after repeated view errors; simulation repair unaffected");
             }
         }
     }
