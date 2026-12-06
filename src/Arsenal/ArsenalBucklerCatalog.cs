@@ -99,6 +99,17 @@ namespace Arsenal
         internal const double RicochetMinLegSeconds = 0.05;
         internal const double RicochetMaxLegSeconds = 0.70;
         internal const double RicochetBaseDamageScale = 1.20;
+        internal const double RicochetBounceDecayBase = 0.82;
+        internal const double RicochetBounceDecayFloor = 0.24;
+        internal const double RicochetDistanceFalloffStart = 2.5;
+        internal const double RicochetInitialDistanceSlope = 0.085;
+        internal const double RicochetHopDistanceSlope = 0.045;
+        internal const double RicochetBossScale = 1.00;
+        internal const double RicochetBossReturnScale = 0.60;
+        internal const double RicochetReturnSoloScale = 0.75;
+        internal const double RicochetReturnPackScale = 0.55;
+        internal const double RicochetMinScale = 0.25;
+        internal const double RicochetMaxScale = 1.35;
         internal const double RicochetUnarmedFallbackBaseDamage = 25.0;
         internal const double RicochetBasePoiseOffset = 12.0;
 
@@ -205,8 +216,6 @@ namespace Arsenal
             new(Q + "ActionData", "GetProjectileData", Q + "ProjectileData", new[] { Q + "Frame", Q + "EntityRef", Q + "ActionProjectileEvent" }),
             // T-131 Round 5: re-time 22-record MoonTimeline audio/shake entries on start to match Bone 1006 / shockwave cues.
             new(F + "TimelineActionView", "OnStartView", "Void", Array.Empty<string>()),
-            // T-131 Round 9: read-only per-hit damage/poise telemetry for buckler & hero comparisons.
-            new(F + "CharacterViewEffects", "OnDamageResolved", "Void", new[] { Q + "EventDamageResolved" }),
         };
     }
 }
