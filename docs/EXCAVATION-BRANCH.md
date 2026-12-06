@@ -26,7 +26,7 @@
 | [T-053](tickets/T-053.md) | 官方 PvP 决斗、圣城绞刑架 FFA 与回合制竞技场复原 | `NRFWPvpArena.dll` | `0.1.0-t053.3` | 配置文件与场景触发 | `PvpArenaTests` / `PvpArenaHookAudit` |
 | [T-054](tickets/T-054.md) | 佣兵随行、VIP 护送、宠物领路与怪群互殴 | `NRFWAllies.dll` | `0.1.0` | 配置文件 | `AlliesTests` / `AlliesHookAudit` |
 | [T-055](tickets/T-055.md) | 大世界 Boss 无限重战与删减 Boss 招式/处决恢复 | `NRFWBossRematch.dll` | `0.1.0-t055.1` | 配置文件 | `BossRematchTests` / `BossRematchHookAudit` |
-| [T-056](tickets/T-056.md) | 官方录片拍照、隐藏景点漫游（含建造师室内与丘陵洞穴 C）、木桩与刷怪器 | `NRFWSandboxTools.dll` | `0.1.0-t056.1` | `F11`（纯净拍照） | `SandboxToolsTests` / `SandboxToolsHookAudit` |
+| [T-056](tickets/T-056.md) | 官方录片拍照、隐藏景点漫游（含建造师室内与丘陵洞穴 C）、木桩与刷怪器 | `NRFWSandboxTools.dll` | `0.1.1` | `F11`（纯净拍照） | `SandboxToolsTests` / `SandboxToolsHookAudit` |
 | [T-057](tickets/T-057.md) | 城镇高阶商人 L4–L6、未用金色独特词条、8 高阶指环与 ORCA 避障 | `NRFWTownEconomy.dll` | `0.1.3` | 城镇商人商店 | `TownEconomyTests` / `TownEconomyHookAudit` |
 | [T-058](tickets/T-058.md) | 职业与特质系统自研后端复原（20 职业 / 60 特质） | `NRFWClasses.dll` | `0.1.0-t058.1` | 配置文件 | `ClassesTests` / `ClassesHookAudit` |
 | [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.0` | 城镇商人商店 | `ExoticsTests` / `ExoticsHookAudit` |
