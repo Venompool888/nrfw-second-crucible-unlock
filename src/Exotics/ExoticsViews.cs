@@ -2,6 +2,7 @@ using Nrfw;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
@@ -39,6 +40,7 @@ namespace NRFWExotics
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
+        private static int _jawGutterReflectLogged;
 
         private sealed class PipeViewRecord
         {
@@ -199,6 +201,8 @@ namespace NRFWExotics
                     cloned.PrefabRef = new PooledPrefabRef { Guid = prefabGuid };
                 }
 
+                bool iconApplied = ApplyEmbeddedIcon(cloned, spec.ItemGuid, spec.IconResourceName, "pipe " + spec.Key);
+
                 rec.NameMsg = nameMsg = CloneLocalizedMessage(templateWrapper.ItemNameMsg, "nrfw.exotics." + spec.Key + ".Name", spec.NameZh, spec.NameEn);
                 if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
 
@@ -219,7 +223,8 @@ namespace NRFWExotics
 
                 PipeViews[spec.ItemGuid] = rec;
                 reg.ViewReady = true;
-                Write("pipe " + spec.Key + " VIEW READY prefab=" + (_config.UseCustomPipePrefabs ? spec.PrefabGuidHex : "template"));
+                Write("pipe " + spec.Key + " VIEW READY prefab=" + (_config.UseCustomPipePrefabs ? spec.PrefabKey : "template") +
+                      " icon=" + iconApplied);
             }
             catch (Exception e)
             {
@@ -596,6 +601,21 @@ namespace NRFWExotics
                 }
             }
             catch (Exception e) { ReportError("GetDescription", e); }
+        }
+
+        private static bool BeforeJawGutterReflect(ActionView __instance)
+        {
+            try
+            {
+                if (!_enabled || !_config.EnableExoticWeapons || __instance is null || __instance.QuantumAsset is not null) return true;
+                if (__instance.name != "reflect") return true;
+                var parent = __instance.transform.parent;
+                if (parent?.name != "actions" || parent.parent?.name != "jawGutterView(Clone)") return true;
+                if (Interlocked.Exchange(ref _jawGutterReflectLogged, 1) == 0)
+                    Write("jawGutterView/actions/reflect skipped: null QuantumAsset");
+                return false;
+            }
+            catch (Exception e) { ReportError("jawGutter-reflect", e); return true; }
         }
     }
 }

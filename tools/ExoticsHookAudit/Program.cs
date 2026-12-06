@@ -128,7 +128,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 14, "14 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 16, "16 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -214,6 +214,8 @@ var expectedLayouts = new[]
     ("UnityEngine.Matrix4x4", "m00", "System.Single", 0x0),
     (Q + "AssetRefActionData", "Id", AssetGuidType, 0x0),
     (Q + "AssetRefArmamentActionSelectionData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefEntityData", "Id", AssetGuidType, 0x0),
+    (Q + "AssetRefProjectileData", "Id", AssetGuidType, 0x0),
     (Q + "Damage", "Flags", Q + "DamageFlags", 0x8),
     (Q + "Damage", "HitEntity", Entity, 0x28),
     (Q + "Damage", "Amount", FP, 0x30),
@@ -232,6 +234,7 @@ foreach (var (t, f, ft, off) in expectedLayouts)
         $"layout {t}.{f} ({ft}) @ 0x{off:X}");
 
 // 4. Audit critical runtime IL2CPP API calls used by NRFWExotics
+const string ProjectileEvents = Collections + "List`1<" + Q + "ActionProjectileEvent>";
 var expectedCalls = new[]
 {
     (Q + "Core.FrameBase", "AddAsset", "Void", false, new[] { Asset, AssetGuidType }),
@@ -248,6 +251,21 @@ var expectedCalls = new[]
     (Q + "DynamicAssetDB", "FindAsset", Asset, false, new[] { AssetGuidType }),
     (Q + "IAssetSerializerExtensions", "AssetToByteArray", Arrays + "Il2CppStructArray`1<System.Byte>", true, new[] { Q + "IAssetSerializer", Asset }),
     (Q + "IAssetSerializerExtensions", "AssetsFromByteArray", Arrays + "Il2CppReferenceArray`1<" + Asset + ">", true, new[] { Q + "IAssetSerializer", Arrays + "Il2CppStructArray`1<System.Byte>" }),
+    (Q + "IResourceManager", "GetAsset", Asset, false, new[] { AssetGuidType }),
+    (Q + "ActionData", "get_TimelineData", Q + "TimelineActionData", false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "get_SpawnEntityEvents", Collections + "List`1<" + Q + "ActionSpawnEntityEvent>", false, Array.Empty<string>()),
+    (Q + "ActionSpawnEntityEvent", "get_entityToSpawn", Q + "AssetRefEntityData", false, Array.Empty<string>()),
+    (Collections + "List`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
+    (Collections + "List`1", "get_Item", "!0", false, new[] { "System.Int32" }),
+    (Q + "TimelineActionData", "get_ProjectileEvents", ProjectileEvents, false, Array.Empty<string>()),
+    (Q + "TimelineActionData", "set_ProjectileEvents", "Void", false, new[] { ProjectileEvents }),
+    (Q + "ActionProjectileEvent", "get_OverrideProjectile", Q + "AssetRefProjectileData", false, Array.Empty<string>()),
+    (Q + "RangedAttackData", "get_ProjectileData", Q + "AssetRefProjectileData", false, Array.Empty<string>()),
+    (Q + "RangedAttackData", "set_ProjectileData", "Void", false, new[] { Q + "AssetRefProjectileData" }),
+    ("Il2CppMoon.Forsaken.ActionView", "get_QuantumAsset", "Il2Cpp.ActionDataAsset", false, Array.Empty<string>()),
+    ("UnityEngine.Component", "get_transform", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("UnityEngine.Transform", "get_parent", "UnityEngine.Transform", false, Array.Empty<string>()),
+    ("UnityEngine.Object", "get_name", "System.String", false, Array.Empty<string>()),
     (Q + "ActionData", "set_ActionType", "Void", false, new[] { Q + "ActionType" }),
     (Q + "ActionData", "set_ActionArchetype", "Void", false, new[] { Q + "ActionArchetype" }),
     (Q + "ActionData", "get_Animations", Collections + "List`1<" + Q + "Timeline.ActionAnimation>", false, Array.Empty<string>()),
@@ -269,8 +287,15 @@ var expectedCalls = new[]
     (Storage, "Resolve", Q + "ItemAttachmentsRef", false, new[] { Q + "ItemAttachmentsId" }),
     (Storage, "Resolve", Q + "RuntimeActivityRef", false, new[] { Q + "RuntimeActivityId" }),
     (Storage, "Resolve", Q + "RuneDataRef", false, new[] { Q + "RuneDataId" }),
+    (Q + "ArmamentSystem", "OnInit", "Void", false, new[] { Frame }),
     (Q + "ArmamentSystem", "RebuildWeaponToArmamentLookup", "Void", false, new[] { Frame }),
     (Q + "ArmamentSystem", "TryGetArmamentRef", "System.Boolean", false, new[] { Q + "AssetRefWeaponStaticData", Q + "RuntimeArmamentRef&" }),
+    (Q + "WeaponStaticData", "set_Block", "Void", false, new[] { Q + "AssetRefWeaponBlockData" }),
+    (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
+    (Q + "WeaponStaticData", "set_DefaultDamageVisualType", "Void", false, new[] { Q + "DamageVisualType" }),
+    (Q + "WeaponStaticData", "set_DamageSchool", "Void", false, new[] { Q + "DamageSchool" }),
+    (Q + "HeroRuneData", "set_Actions", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
+    (Q + "RuneData", "set_Actions", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
     (Q + "RuntimeArmament", ".ctor", "Void", false, new[] { Frame, Q + "SerializedArmament", Q + "RuntimeArmamentFilter", "System.Int64&" }),
     (Q + "RuntimeArmament", "GetCombo", Arrays + "Il2CppReferenceArray`1<" + Q + "RuntimeActionInfo>", false, new[] { Q + "IAssetResolutionContext", Q + "ArmamentActionType" }),
     (Q + "ActionAndOverride", "New", Arrays + "Il2CppReferenceArray`1<" + Q + "ActionAndOverride>", true, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
@@ -286,6 +311,7 @@ var expectedCalls = new[]
     (Resolver, "TryFindWrapperImpl", "System.Boolean", false, new[] { AssetGuidType, "Il2Cpp.AssetBase&", "System.Boolean" }),
     ("Il2CppMoon.TheLoop.ViewFrame", "get_Active", "Il2CppMoon.TheLoop.ViewFrame", true, Array.Empty<string>()),
     ("Il2CppMoon.SerializableGuid", ".ctor", "Void", false, new[] { "System.UInt64", "System.UInt64" }),
+    ("UnityEngine.ImageConversion", "LoadImage", "System.Boolean", true, new[] { "UnityEngine.Texture2D", Arrays + "Il2CppStructArray`1<System.Byte>", "System.Boolean" }),
     ("Il2Cpp.HeroItemDataAsset", "set_PrefabRef", "Void", false, new[] { "Il2CppMoon.Pooling.PooledPrefabRef" }),
     ("Il2Cpp.HeroItemDataAsset", "set_ItemNameMsg", "Void", false, new[] { "Il2CppMoon.Forsaken.LocalizedMessage" }),
     ("Il2Cpp.HeroItemDataAsset", "set_ItemIcon", "Void", false, new[] { "UnityEngine.Sprite" }),
@@ -390,7 +416,7 @@ using (var ppe = new PEReader(ps))
     Check(hasInfoVersion, $"AssemblyInformationalVersion starts with {ExoticsPolicy.Version}");
     Check(harmonyAttrCount == 0, "no un-audited [HarmonyPatch] attributes (all hooks use PatchPrefix/PatchPostfix)");
 
-    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (4 sim patches on 3 targets + 2 deferred text patches = 6)
+    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (15 sim/view patches on 14 targets + 2 deferred text patches = 17)
     int patchHelperCalls = 0;
     foreach (var th in pr.TypeDefinitions)
     {
@@ -420,7 +446,7 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 15, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 15 (13 sim + 2 text across 14 hook targets)");
+    Check(patchHelperCalls == 17, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 17 (15 sim/view + 2 text across 16 hook targets)");
 
     var manifestResources = pr.ManifestResources.Select(mrh => pr.GetString(pr.GetManifestResource(mrh).Name)).ToHashSet(StringComparer.Ordinal);
     Check(manifestResources.Contains(ExoticsPolicy.PlagueWhipIconResourceName),
@@ -429,6 +455,8 @@ using (var ppe = new PEReader(ps))
         $"embedded resource {JawGutterPolicy.HookshotIconResourceName} present in NRFWExotics.dll");
     Check(manifestResources.Contains(JawGutterPolicy.SpinIconResourceName),
         $"embedded resource {JawGutterPolicy.SpinIconResourceName} present in NRFWExotics.dll");
+    foreach (var pipe in ExoticsPolicy.CustomPipes)
+        Check(manifestResources.Contains(pipe.IconResourceName), $"embedded PNG resource present: {pipe.IconResourceName}");
 
     // IL unstripping-stub scanner with negative self-check
     Check(interopStubs.TryGetValue(("UnityEngine.Transform", "SetParent", "Void", "UnityEngine.Transform,System.Boolean"), out bool knownStub) && knownStub,
