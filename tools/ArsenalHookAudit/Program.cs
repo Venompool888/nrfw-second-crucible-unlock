@@ -44,9 +44,11 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "RuntimeActivityId", "InternalId", "System.Int64", 0x00),
     (ItemRef, "Id", Guid, 0x00),
     (Q + "AssetRefWeaponStaticData", "Id", Guid, 0x00),
+    (Q + "ProjectileComponent", "DamageFlags", Q + "DamageFlags", 0x00),
     (Q + "ProjectileComponent", "DamageId", "System.Int32", 0x0C),
     (Q + "ProjectileComponent", "State", Q + "ProjectileState", 0x14),
     (Q + "ProjectileComponent", "Data", Q + "AssetRefProjectileData", 0x20),
+    (Q + "ProjectileComponent", "FiringWeaponData", Entity, 0x28),
     (Q + "ProjectileComponent", "InstigatorRef", Entity, 0x30),
     (Q + "ProjectileComponent", "StateTime", FP, 0x60),
     (Q + "ProjectileComponent", "Velocity", "Il2CppPhoton.Deterministic.FPVector3", 0xB0),
@@ -70,6 +72,10 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "EntityDataId", "InternalId", "System.Int64", 0x00),
     (Q + "AssetRefEntityViewData", "Id", Guid, 0x00),
     (Q + "AssetRefWeaponColliderData", "Id", Guid, 0x00),
+    (Q + "DamageResponse", "Type", Q + "DamagePayloadResponseType", 0x08),
+    (Q + "DamageResponse", "AmountTaken", FP, 0x28),
+    (Q + "DamageResponse", "PoiseDamageTaken", FP, 0x38),
+    (Q + "Damage", "Flags", Q + "DamageFlags", 0x08),
     // T-126: upgrade-cost guard reads HeroItemData.UpgradeTemplate.Id before resolving it.
     (Q + "AssetRefItemUpgradeTemplateData", "Id", Guid, 0x00),
 };
@@ -139,6 +145,7 @@ var checkedEnums = new (string Type, string Member, int Value)[]
     (Q + "AttackDirection", "Overhead", 4),
     (Q + "FPEasing", "Linear", 0),
     (Q + "FPEasing", "InOutQuad", 6),
+    (Q + "DamageFlags", "IgnoreEntityBaseDamage", 0x100000),
 };
 
 var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
@@ -211,7 +218,7 @@ foreach (var h in ArsenalPolicy.Hooks)
     Check(n == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
 }
 
-Check(ArsenalBucklerCatalog.BucklerHooks.Length == 14, "14 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
+Check(ArsenalBucklerCatalog.BucklerHooks.Length == 15, "15 Harmony hooks in ArsenalBucklerCatalog.BucklerHooks");
 foreach (var h in ArsenalBucklerCatalog.BucklerHooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -360,6 +367,10 @@ RequireCall(Q + "TimelineActionData", "get_ProjectileEvents", Collections + "Lis
 RequireCall("Il2CppMoon.Forsaken.HeroShieldView", "get_Shield", "UnityEngine.GameObject", false);
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_IsReleased", "System.Boolean", false);
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_PhysicalModel", "UnityEngine.GameObject", false);
+RequireCall(Q + "EquipmentAPI", "GetEquippedMainhand", Entity, true, Frame, Entity);
+RequireCall(Q + "EventDamageResolved", "get_HitEntity", Entity, false);
+RequireCall(Q + "EventDamageResolved", "get_Damage", Q + "Damage", false);
+RequireCall(Q + "EventDamageResolved", "get_Response", Q + "DamageResponse", false);
 
 // T-087 Round 3: register the clone in InstanceDataStorageSystem (OnInit postfix) + GetProjectileData guard
 string storageOfEntityData = Q + "InstanceDataStorageSystem+Storage`1<" + Q + "EntityData>";
