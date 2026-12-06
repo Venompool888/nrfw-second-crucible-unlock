@@ -302,6 +302,10 @@ internal static class Program
             // Spawned entity without a TeamComponent: no team write, nav repair + promote still apply.
             Equal(promote, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, 0, true, true));
             Equal(nav | promote, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, 0, true, false));
+            // Stale nav index on spawned child (e.g. nav=21 while creator is on nav=58/78) overwrites with creator nav.
+            Equal(team | nav | promote, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, E, true, true, navDiffers: true));
+            Equal(nav | promote, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, P, true, true, navDiffers: true));
+            Equal(nav, NecromancyPolicy.PlanSpawnedMinion(true, false, false, P, E, true, true, navDiffers: true));
             // AttachShield cleanup: only raised minions without a valid NpcSpawner need pre-attach cleanup.
             Assert(NecromancyPolicy.NeedsAttachShieldCleanup(true, false), "raised minion without NpcSpawner");
             Assert(!NecromancyPolicy.NeedsAttachShieldCleanup(true, true), "raised minion with valid NpcSpawner");

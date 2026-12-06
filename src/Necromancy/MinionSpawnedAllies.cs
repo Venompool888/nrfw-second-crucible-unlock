@@ -80,9 +80,12 @@ namespace Necromancy
             bool spawnedRaised = EntityRefExtensions.Has<RaisedMinionComponent>(spawned, f);
             bool creatorNav = EntityRefExtensions.Has<UseNavDataComponent>(creator, f);
             bool spawnedNav = EntityRefExtensions.Has<UseNavDataComponent>(spawned, f);
+            int creatorNavIdx = creatorNav ? ReadSpawnedNavIndex(f, creator) : 0;
+            int spawnedNavIdx = spawnedNav ? ReadSpawnedNavIndex(f, spawned) : 0;
+            bool navDiffers = creatorNav && spawnedNav && creatorNavIdx > 0 && creatorNavIdx != spawnedNavIdx;
             long creatorTeam = ReadTeam(f, creator), spawnedTeam = ReadTeam(f, spawned);
             var fix = NecromancyPolicy.PlanSpawnedMinion(creatorRaised, spawnedRaised, _spawnedAlliesTeam,
-                creatorTeam, spawnedTeam, creatorNav, spawnedNav);
+                creatorTeam, spawnedTeam, creatorNav, spawnedNav, navDiffers);
             if (fix == NecromancyPolicy.SpawnedMinionFix.None) return;
 
             bool verified = f.IsVerified;
@@ -92,9 +95,9 @@ namespace Necromancy
             bool kill = (fix & NecromancyPolicy.SpawnedMinionFix.Kill) != 0;
             if ((fix & NecromancyPolicy.SpawnedMinionFix.Nav) != 0)
             {
-                // Any failure here must still end in the kill below, or the entity throws every tick again.
-                try { navResult = CopyNavData(f, creator, spawned, out bool ok); kill |= !ok; }
-                catch (Exception e) { navResult = " nav=copy-ERROR " + e.GetType().Name; kill = true; }
+                // Missing UseNavDataComponent must still end in Kill; if spawned already had one, keep it alive on error.
+                try { navResult = CopyNavData(f, creator, spawned, out bool ok); if (!spawnedNav && !ok) kill = true; }
+                catch (Exception e) { navResult = " nav=copy-ERROR " + e.GetType().Name; if (!spawnedNav) kill = true; }
             }
 
             string applied;
@@ -145,8 +148,18 @@ namespace Necromancy
             f.Set(spawned, idx, &child);
             if (!EntityRefExtensions.Has<RaisedMinionComponent>(spawned, f)) return false;
             RememberRaisedDamageSource(f, spawned);
-            if (verified) Minions[spawned.Raw] = Environment.TickCount64;
+            if ((_minionNavDynamic || _bossNavDynamic) && !_bossNavFailed)
+                EnsureNavDynamic(f, spawned, &child, verified);
+            if (verified) RegisterRaisedMinionTracking(spawned, child.RaiseActionGuid);
             return true;
+        }
+
+        private static unsafe int ReadSpawnedNavIndex(Frame f, EntityRef entity)
+        {
+            if (_spawnedNavIndex < 0) _spawnedNavIndex = ComponentTypeId.GetComponentIndex("UseNavDataComponent");
+            int idx = _spawnedNavIndex;
+            if (idx <= 0 || !f.Has(entity, idx)) return 0;
+            return *(int*)f.GetPointer(entity, idx);
         }
 
         // Own index lookup, independent of the process-local boss-nav failure flag, so every peer takes the same
@@ -261,7 +274,7 @@ namespace Necromancy
                 FirstHit(ref _destroyMinionsHit, nameof(BeforeDestroyAllSpawnedMinions));
                 EnsureSpawnedComponentIndices();
                 if (_npcSpawnerCompIndex <= 0) return true;
-                if (!__1.IsValid || !EntityRefExtensions.ExistsAndNotPendingDestruction(__1, __0) || !__0.Has(__1, _npcSpawnerCompIndex))
+                if (!__1.IsValid || !__0.Has(__1, _npcSpawnerCompIndex))
                 {
                     if (__0.IsVerified && Interlocked.Increment(ref _destroyMinionsLogs) <= 100)
                         Write("spawned-minion guard DestroyAllSpawnedMinions skipped spawner=" + NecromancyPolicy.EntityLabel(__1.Raw));

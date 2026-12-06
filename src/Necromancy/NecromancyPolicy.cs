@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.6-t161.2";
+        internal const string Version = "0.26.6-t161.3";
 
         // ---- T-037 round 2: lift a minion that sank into the ground (raw fixed point, 65536 = 1 m) ---------------
         internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner
@@ -363,7 +363,7 @@ namespace Necromancy
         internal enum SpawnedMinionFix { None = 0, Team = 1, Nav = 2, Kill = 4, Promote = 8 }
 
         internal static SpawnedMinionFix PlanSpawnedMinion(bool creatorRaised, bool spawnedRaised, bool joinTeam,
-            long creatorTeam, long spawnedTeam, bool creatorHasNav, bool spawnedHasNav)
+            long creatorTeam, long spawnedTeam, bool creatorHasNav, bool spawnedHasNav, bool navDiffers = false)
         {
             if (!creatorRaised || spawnedRaised) return SpawnedMinionFix.None;
             // Nothing adds UseNavDataComponent later (NavMeshTrackerSystem only reads it), so without a source the spawn
@@ -376,7 +376,7 @@ namespace Necromancy
                 // Team 0 = no TeamComponent (or no team asset): nothing to write to.
                 if (creatorTeam != 0 && spawnedTeam != 0 && spawnedTeam != creatorTeam) fix |= SpawnedMinionFix.Team;
             }
-            if (!spawnedHasNav) fix |= SpawnedMinionFix.Nav;
+            if (creatorHasNav && (!spawnedHasNav || navDiffers)) fix |= SpawnedMinionFix.Nav;
             return fix;
         }
 
