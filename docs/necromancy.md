@@ -72,7 +72,7 @@ Launch once, quit, then edit the existing `[NRFWNecromancy]` section in `UserDat
 | `minion_profile_elite` | `"stuck=offfollow"` | See below | Sets the elite follow profile. | Values and `stuck` ignored |
 | `minion_profile_normal` | `"stuck=offfollow"` | See below | Sets the normal follow profile. | Values and `stuck` ignored |
 | `minion_profile_overrides` | `""` | `GUID:key=value,key=value;GUID:key=value` | Replaces a tier profile for a particular NPC asset GUID. | Values and `stuck` ignored |
-| `roar_enabled` | `true` | `true` / `false` | Lets minions respond to matching gestures (Warrick responds to Bestial Power, Broken Vow drops/re-attaches its shield on Salute, etc.). | Disabled in safe mode from 0.27.2; turn off manually on older versions |
+| `roar_enabled` | `true` | `true` / `false` | Lets minions respond to matching gestures (Warrick responds to Bestial Power, Broken Vow toggles shield detach/attach on Salute, etc.; spawned shield/Siren split/Boomer worm children also inherit raised status and green/blue tint under the 5-minion new-summon cap). | Disabled in safe mode from 0.27.2; turn off manually on older versions |
 | `roar_gesture` | `"2126111680215882670"` | Decimal gesture asset GUID string | Used only to create the default reaction file. | See `roar_enabled` |
 | `roar_action` | `"4386907888524794362"` | Decimal action asset GUID string | Used only to create the default reaction file. | See `roar_enabled` |
 | `minion_rise_enabled` | `true` | `true` / `false` | Makes minions rise from the ground; skips Bosses with a dedicated entrance. Development only. | Yes; visuals and sound only from 0.27.2 |

@@ -47,7 +47,7 @@
 | `granted_boss_runes` | `""` | 逗号分隔的 `角色名:@codex-chest`、`角色名:@codex` 或 `角色名:@tome` | 法典与 Boss 宝典领取记录；删掉一项可重试，旧的散装记录会忽略。 | 否 |
 | `minion_lifetime_seconds` | `600` | 整数，≥0 秒 | 到期后随从消失；`0` 不限时。 | 否 |
 | `minion_team` | `"players_noff"` | `players_noff` / `native` | 将玩家阵营随从放入无友伤阵营，或保留原阵营。 | 是 |
-| `minion_spawned_allies` | `true` | `true` / `false` | 随从自己的招式召出的小怪（背誓人的盾）改成随从阵营。无论开关，缺导航组件的都会补上，找不到来源的直接移除，不让游戏退出；背誓人重装存活的盾前会安全清理子怪，避免原生 `AttachShield` 空引用崩溃。 | 是 |
+| `minion_spawned_allies` | `true` | `true` / `false` | 随从自己召出的子怪（背誓人的盾、海妖逐级分裂体、瘟疫自爆怪 4 只小虫）同步改为随从阵营与对应起尸/复活外观，计入全局 5 个新召唤上限（已有分裂/子怪溢出不删且不拦）；无论开关，缺导航组件的都会补上，找不到来源的直接移除，同时拦截并清理内联在 `UpdateCustomEvents`（667）与 `DestroyAllSpawnedMinions` 的无刷怪器空引用崩溃。 | 是 |
 | `minion_teleport_distance_multiplier` | `3` | 正数，上限 50；≤0 保持原版 | 传回距离倍数；原版 20 米，默认 60 米。 | 是 |
 | `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / 正整数 NPC 资产 GUID | 替换「起尸」召出的敌人，不影响「复活」或 Boss 符文。 | 否（0.27.2 起） |
 | `minion_max_active` | `1` | 整数 `0`–`5` | 只在替换起尸目标时生效；`0` 用原版上限 5。 | 否（0.27.2 起） |

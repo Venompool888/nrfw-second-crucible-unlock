@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Necromancy 0.27.4 — 2026-12-06
+
+- **T-139** ([PR #298](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/298), follow-up to [PR #258](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/258)): Replaced the inlined `ExecutionerData.AttachShield` hook with `ActionData.UpdateCustomEvents` (`ActionEventId.ExecutionerAttachShield = 667`) pre-attach cleanup (`EntityInstanceData16Component.ShieldMinion` + `MinionComponent.Parent`) and narrowed `NpcSpawnerData.DestroyAllSpawnedMinions` guard to `!IsValid || !Has(NpcSpawnerComponent)` (preventing 60 Hz watchdog crashes without skipping streaming-out real spawners). Switched child capture to `SpawningAPI.SpawnMinion` (plus `OnMinionSpawnedByAction` fallback) covering Broken Vow shields, multi-gen Siren splits, and Plagued Boomer's 4 exploding worms, copying `RaisedMinionComponent` (preserving green Boss Rune/Raise vs blue Revive tint), `EnsureNavDynamic`, and `TeleportMinions`/`PendingMinionProfiles` tracking while overwriting stale `navIndex` values (`PlanSpawnedMinion(..., navDiffers)`). Added `ExecutionerInstanceData.ShieldDetached` `Salute` detach/attach toggling and a global 5-minion cap for new active summons (`EffectiveBossCount`) without blocking split/child overflow. Verified in `0.27.2-t139.2` (`26-12-6_14-48-17.log`, `0` errors, clean exit).
+
 ## Crucible Unlock 0.12.2 — 2026-12-06
 
 - **T-143** ([PR #274](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/274)): Skip redundant `EnemyRestoration*` `Ensure` passes via per-context/manager/pool readiness signatures with a 5 s deep-check cadence, reset `_viewFailures` on `BeforeResourceManagerReset`, prune retired resolver contexts (`KeepContext`), and isolate `FireVfx.Reset()` in `try/catch`.
