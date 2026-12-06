@@ -1043,6 +1043,9 @@ namespace Necromancy
                     return;
                 }
                 foreach (string err in table.Errors) Write("reactions rule REJECTED " + err);
+                table = GestureReactions.WithMissingDefaults(table, GestureReactions.Default(gesture, action), out string[] supplemented);
+                if (supplemented.Length > 0)
+                    Write("reactions supplemented " + supplemented.Length + " missing default rule(s): " + string.Join(", ", supplemented));
                 _reactions = table;
                 var parts = new List<string>();
                 foreach (var r in table.Rules)
@@ -1124,15 +1127,19 @@ namespace Necromancy
                     // Advance before resolving: an unresolvable GUID in a cycle list is skipped next time instead of
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
-                    if (!resolved.TryGetValue(actionGuid, out var action)) resolved[actionGuid] = action = ResolveReactionAction(__0, actionGuid);
-                    if (action == null) { seen.Add(who + "(action " + actionGuid + " unresolved)"); continue; }
+                    long effectiveActionGuid = actionGuid == GestureReactions.ExecutionerShieldDetachAction
+                        ? GestureReactions.ResolveExecutionerShieldAction(actionGuid, HasAliveChildMinion(__0, minion))
+                        : actionGuid;
+                    if (!resolved.TryGetValue(effectiveActionGuid, out var action)) resolved[effectiveActionGuid] = action = ResolveReactionAction(__0, effectiveActionGuid);
+                    if (action == null) { seen.Add(who + "(action " + effectiveActionGuid + " unresolved)"); continue; }
                     ++commanded;
                     LastReaction[minion.Raw] = now;
                     try
                     {
                         int result = ForceExecute(__0, actions, action, out bool running, out int layer);
+                        string note = effectiveActionGuid != actionGuid ? " (shield-toggle: attach)" : "";
                         Write("reaction minion entity=" + minion.Raw + " npc=" + who + " rule=" + rule.Label + " action GUID=" + action.Guid.Value +
-                              " layer=" + layer + " -> " + result + " executingNow=" + running);
+                              note + " layer=" + layer + " -> " + result + " executingNow=" + running);
                         RoarTraces.Add((minion.Raw, action.Guid.Value, now, 0));
                     }
                     catch (Exception e) { Write("reaction Execute FAILED entity=" + minion.Raw + " " + e.GetType().Name + ": " + e.Message); }

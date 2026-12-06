@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Il2CppQuantum;
 using MelonLoader;
@@ -17,7 +18,10 @@ namespace Necromancy
         // (ExecutionerData links the shield) and before any AI update, so the fix lands before the first throw.
 
         private static bool _spawnedAlliesTeam = true;
-        private static int _spawnedHit, _spawnedLogs;
+        private static int _spawnedHit, _spawnedLogs, _attachShieldHit, _attachShieldLogs;
+        private static int _minionCompIndex = -1, _spawnerRefCompIndex = -1, _pawnCompIndex = -1, _npcSpawnerCompIndex = -1;
+        private static Il2CppSystem.Collections.Generic.List<EntityRef> _spawnedEntityScan;
+        private static readonly List<EntityRef> AttachShieldChildren = new();
 
         private static void InstallSpawnedMinionAllies(MelonPreferences_Category category)
         {
@@ -28,6 +32,8 @@ namespace Necromancy
             {
                 Patch(h, typeof(AiControllerSystem), "OnMinionSpawnedByAction",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(EntityRef), typeof(AssetRefActionData) }, nameof(AfterMinionSpawnedByAction));
+                PatchPrefix(h, typeof(ExecutionerData), "AttachShield",
+                    new[] { typeof(Frame), typeof(EntityRef) }, nameof(BeforeExecutionerAttachShield), typeof(void));
                 Write("spawned-minion hook installed team=" + _spawnedAlliesTeam);
             }
             catch (Exception e) { h.UnpatchSelf(); Write("spawned-minion hook FAILED " + e.GetType().Name + ": " + e.Message); }
@@ -108,6 +114,97 @@ namespace Necromancy
             f.Set(spawned, idx, &navIndex);
             ok = EntityRefExtensions.Has<UseNavDataComponent>(spawned, f);
             return " nav=" + navIndex + (ok ? " copied" : " copy-FAILED");
+        }
+
+        private static bool EnsureSpawnedComponentIndices()
+        {
+            if (_minionCompIndex < 0) _minionCompIndex = ComponentTypeId.GetComponentIndex("MinionComponent");
+            if (_spawnerRefCompIndex < 0) _spawnerRefCompIndex = ComponentTypeId.GetComponentIndex("SpawnerRefComponent");
+            if (_pawnCompIndex < 0) _pawnCompIndex = ComponentTypeId.GetComponentIndex("PawnComponent");
+            if (_npcSpawnerCompIndex < 0) _npcSpawnerCompIndex = ComponentTypeId.GetComponentIndex("NpcSpawnerComponent");
+            return _minionCompIndex > 0;
+        }
+
+        // All four component checks use the non-generic index path so IL2CPP never instantiates an uncompiled generic
+        // over PawnComponent / SpawnerRefComponent / MinionComponent / NpcSpawnerComponent.
+        private static unsafe bool HasValidNpcSpawner(Frame f, EntityRef entity)
+        {
+            if (_spawnerRefCompIndex <= 0 || _npcSpawnerCompIndex <= 0) return false;
+            if (!f.Has(entity, _spawnerRefCompIndex)) return false;
+            var spawnerRef = (SpawnerRefComponent*)f.GetPointer(entity, _spawnerRefCompIndex);
+            if (spawnerRef == null) return false;
+            var spawner = spawnerRef->SpawnerEntityRef;
+            return spawner.IsValid && EntityRefExtensions.ExistsAndNotPendingDestruction(spawner, f) &&
+                   f.Has(spawner, _npcSpawnerCompIndex);
+        }
+
+        private static unsafe void BeforeExecutionerAttachShield(Frame __0, EntityRef __1)
+        {
+            if (!_enabled || __0 == null || !__1.IsValid) return;
+            try
+            {
+                FirstHit(ref _attachShieldHit, nameof(BeforeExecutionerAttachShield));
+                if (!EnsureSpawnedComponentIndices()) return;
+                bool raised = EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0);
+                if (!NecromancyPolicy.NeedsAttachShieldCleanup(raised, raised && HasValidNpcSpawner(__0, __1))) return;
+
+                _spawnedEntityScan ??= new Il2CppSystem.Collections.Generic.List<EntityRef>();
+                _spawnedEntityScan.Clear();
+                __0.GetAllEntityRefs(_spawnedEntityScan);
+
+                AttachShieldChildren.Clear();
+                int count = _spawnedEntityScan.Count;
+                for (int i = 0; i < count; ++i)
+                {
+                    var e = _spawnedEntityScan[i];
+                    if (!e.IsValid || !__0.Has(e, _minionCompIndex)) continue;
+                    var mc = (MinionComponent*)__0.GetPointer(e, _minionCompIndex);
+                    if (mc != null && mc->Parent.Raw == __1.Raw) AttachShieldChildren.Add(e);
+                }
+                if (AttachShieldChildren.Count == 0) return;
+
+                AttachShieldChildren.Sort(static (a, b) => a.Raw.CompareTo(b.Raw));
+                int destroyed = 0;
+                foreach (var child in AttachShieldChildren)
+                {
+                    if (!EntityRefExtensions.ExistsAndNotPendingDestruction(child, __0)) continue;
+                    if (_pawnCompIndex > 0 && __0.Has(child, _pawnCompIndex))
+                    {
+                        var pawn = (PawnComponent*)__0.GetPointer(child, _pawnCompIndex);
+                        if (pawn != null)
+                        {
+                            var ctrl = pawn->ControllerRef;
+                            var interact = pawn->InteractionControllerRef;
+                            if (ctrl.IsValid && EntityRefExtensions.ExistsAndNotPendingDestruction(ctrl, __0)) __0.Destroy(ctrl);
+                            if (interact.IsValid && EntityRefExtensions.ExistsAndNotPendingDestruction(interact, __0)) __0.Destroy(interact);
+                        }
+                    }
+                    __0.Destroy(child);
+                    ++destroyed;
+                }
+                if (__0.IsVerified && destroyed > 0 && Interlocked.Increment(ref _attachShieldLogs) <= 100)
+                    Write("spawned-minion attach-shield-cleanup entity=" + NecromancyPolicy.EntityLabel(__1.Raw) + " destroyed=" + destroyed);
+            }
+            catch (Exception e) { Error("attach-shield-cleanup", e); }
+        }
+
+        private static unsafe bool HasAliveChildMinion(Frame f, EntityRef parent)
+        {
+            if (f == null || !parent.IsValid || !EnsureSpawnedComponentIndices()) return false;
+            _spawnedEntityScan ??= new Il2CppSystem.Collections.Generic.List<EntityRef>();
+            _spawnedEntityScan.Clear();
+            f.GetAllEntityRefs(_spawnedEntityScan);
+            int count = _spawnedEntityScan.Count;
+            for (int i = 0; i < count; ++i)
+            {
+                var e = _spawnedEntityScan[i];
+                if (!e.IsValid || !f.Has(e, _minionCompIndex)) continue;
+                var mc = (MinionComponent*)f.GetPointer(e, _minionCompIndex);
+                if (mc != null && mc->Parent.Raw == parent.Raw &&
+                    EntityRefExtensions.ExistsAndNotPendingDestruction(e, f) && AiUtils.ExistsAlive(f, e))
+                    return true;
+            }
+            return false;
         }
     }
 }

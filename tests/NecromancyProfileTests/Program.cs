@@ -317,6 +317,11 @@ internal static class Program
             // Spawned entity without a TeamComponent: no team write, nav repair still applies.
             Equal(none, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, 0, true, true));
             Equal(nav, NecromancyPolicy.PlanSpawnedMinion(true, false, true, P, 0, true, false));
+            // T-139 AttachShield cleanup: only raised minions without a valid NpcSpawner need pre-attach cleanup.
+            Assert(NecromancyPolicy.NeedsAttachShieldCleanup(true, false), "raised minion without NpcSpawner");
+            Assert(!NecromancyPolicy.NeedsAttachShieldCleanup(true, true), "raised minion with valid NpcSpawner");
+            Assert(!NecromancyPolicy.NeedsAttachShieldCleanup(false, false), "vanilla boss without NpcSpawner");
+            Assert(!NecromancyPolicy.NeedsAttachShieldCleanup(false, true), "vanilla boss with NpcSpawner");
         });
 
         Console.WriteLine(_tests - _failures + "/" + _tests + " passed");

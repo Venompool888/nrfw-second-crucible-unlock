@@ -307,9 +307,12 @@ namespace Necromancy
                 "Il2CppQuantum.EventRaisedMinionSpawned"),
             ("Il2CppQuantum.AttachmentAPI", "ResolveNavDataAttachment", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Il2CppQuantum.RuntimeNavigationData"),
             ("Il2CppQuantum.PathFollowingComponent", "SearchPath", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Void"),
-            // T-139: entities a raised minion's action spawns (Broken Vow's shield) join its team and get nav data.
+            // T-139: entities a raised minion's action spawns (Broken Vow's shield) join its team and get nav data;
+            // re-attaching a live shield cleans up child minions so native AttachShield does not deref a missing spawner.
             ("Il2CppQuantum.AiControllerSystem", "OnMinionSpawnedByAction",
                 new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef", "Il2CppQuantum.AssetRefActionData" }, "Void"),
+            ("Il2CppQuantum.ExecutionerData", "AttachShield",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Void"),
             ("Il2CppQuantum.CommandProcessingSystem", "ExecutePerformGesturePlayerCommand",
                 new[] { "Il2CppQuantum.Frame", "System.Int32", "Il2CppQuantum.PerformGesturePlayerCommand" }, "Void"),
             ("Il2CppMoon.Forsaken.ParryActionView", "OnStartView", new string[0], "Void"),
@@ -375,6 +378,12 @@ namespace Necromancy
             if (!spawnedHasNav) fix |= creatorHasNav ? SpawnedMinionFix.Nav : SpawnedMinionFix.Kill;
             return fix;
         }
+
+        // Native ExecutionerData.AttachShield (0x05A50D90) dereferences SpawnerRefComponent -> NpcSpawnerComponent when
+        // ShieldAlive is true. Raised minions are spawned by RaiseMinionActionData, not an NpcSpawner, so clean up
+        // live child shield minions beforehand when no valid NpcSpawner is present.
+        internal static bool NeedsAttachShieldCleanup(bool isRaisedMinion, bool hasValidNpcSpawner) =>
+            isRaisedMinion && !hasValidNpcSpawner;
 
         // The shipped raise data has no minion lifetime; this is the plugin's default (0 = unlimited).
         internal const int DefaultMinionLifetimeSeconds = 600;   // maintainer 2026-11-26: 120 s was too short for boss rush
