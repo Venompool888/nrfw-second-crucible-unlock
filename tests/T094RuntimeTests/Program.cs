@@ -68,9 +68,9 @@ Test("boss 1800 ticks: failing director isolated from healthy spawner, new world
     Require(bad.GetterCalls==30 && BossRematchLog.Logs.Count==2 && BossRematchLog.Logs.Last().Contains("DISABLED; suppressed=29"));
     Require(B.GetStatus(boss.Key).SpawnerLoaded && !B.GetStatus(boss.Key).DirectorLoaded);World();Require(B.GetStatus(boss.Key)==null);Director();Require(B.GetStatus(boss.Key).DirectorLoaded);
 });
-Test("slow motion restores exact baseline on hidden page and focus loss",()=>{
-    UnityEngine.Time.timeScale=0.75f;S.Slow();S.Safety(true);Require(UnityEngine.Time.timeScale==0.25f);S.Safety(false);Require(UnityEngine.Time.timeScale==0.75f);
-    UnityEngine.Time.timeScale=0.5f;S.Slow();UnityEngine.Application.isFocused=false;S.Safety(true);Require(UnityEngine.Time.timeScale==0.5f);UnityEngine.Application.isFocused=true;
+Test("slow motion restores exact baseline without a Sandbox panel (T-135)",()=>{
+    UnityEngine.Time.timeScale=0.75f;S.Slow();Require(UnityEngine.Time.timeScale==0.25f);S.Safety();Require(UnityEngine.Time.timeScale==0.75f);
+    UnityEngine.Time.timeScale=0.5f;S.Slow();S.Safety();S.Safety();Require(UnityEngine.Time.timeScale==0.5f);
 });
 Test("OnInit empty host, rejected action, repeated init, reused address and teardown",()=>{
     var move=BossRematchPolicy.DeletedBossMoves[0]; long host=move.TargetControllerGuids[0]; var rm=f.Context.ResourceManager;

@@ -48,16 +48,9 @@ namespace SandboxTools
         private static OriginAnchor _savedOrigin;
 
         // Snapshot fields read by IMGUI on the main thread
-        private static volatile bool[] _presetSafe;
         private static volatile int _trackedSpawnCountSnapshot;
         private static volatile bool _hasOriginSnapshot;
         private static volatile string _originSummarySnapshot = "未记录";
-        private sealed record Position(long X, long Y, long Z)
-        {
-            public override string ToString() => FormattableString.Invariant($"({X / 65536.0:0.0}, {Y / 65536.0:0.0}, {Z / 65536.0:0.0})");
-        }
-        private static volatile Position _heroPosition;
-        private static string _heroPosSummarySnapshot => _heroPosition?.ToString() ?? "未进入世界";
         private static volatile string _sessionModeSnapshot = "待检测";
 
         // ---- Main-thread request enqueue helpers ----------------------------------------
@@ -130,11 +123,9 @@ namespace SandboxTools
                 _savedOrigin = default;
                 _spawnSpreadCounter = 0;
                 _sessionOfflineState = 0;
-                _presetSafe = null;
                 _trackedSpawnCountSnapshot = 0;
                 _hasOriginSnapshot = false;
                 _originSummarySnapshot = "未记录";
-                _heroPosition = null;
                 _sessionModeSnapshot = "待检测";
                 Log("sandbox state reset: generation=" + _actor.Generation);
         }
@@ -232,31 +223,9 @@ namespace SandboxTools
                 if (_actor.Hero != hero.Raw)
                 {
                     _actor = new(_actor.Generation, hero.Raw);
-                    _heroPosition = null;
                     _savedOrigin = default; _hasOriginSnapshot = false; _originSummarySnapshot = "未记录";
                 }
 
-                if (isOffline && hero.IsValid && _presetSafe == null)
-                {
-                    var presets = SandboxToolsPolicy.NpcPresets;
-                    var safe = new bool[presets.Length];
-                    for (int i = 0; i < presets.Length; i++)
-                    {
-                        string miss = NpcPreflight.Inspect(__0, presets[i].NpcGuid);
-                        safe[i] = miss == null;
-                        if (miss != null) Warn("preset hidden: " + miss);
-                    }
-                    _presetSafe = safe;
-                }
-                if (hero.IsValid && (__0.Number & 15) == 0 && PositionVisible)
-                {
-                    TransformComponent* heroTransform = GetSimTransform(__0, hero);
-                    if (heroTransform != null)
-                    {
-                        FPVector3 pos = heroTransform->RawPosition;
-                        _heroPosition = new(pos.X.RawValue, pos.Y.RawValue, pos.Z.RawValue);
-                    }
-                }
 
                 if ((__0.Number & 15) == 0)
                 {

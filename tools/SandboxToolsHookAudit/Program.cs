@@ -159,8 +159,6 @@ foreach (var flag in new[] { "UIEnabled", "DebugUIEnabled", "DamageVignetteEnabl
     RuntimeCall(View, "Il2Cpp.MoonRenderPipelineAsset", "get_" + flag, "System.Boolean", false);
     RuntimeCall(View, "Il2Cpp.MoonRenderPipelineAsset", "set_" + flag, "Void", false, "System.Boolean");
 }
-RuntimeCall("UnityEngine.IMGUIModule", "UnityEngine.GUIUtility", "get_keyboardControl", "System.Int32", true);
-RuntimeCall("UnityEngine.CoreModule", "UnityEngine.Time", "get_frameCount", "System.Int32", true);
 RuntimeCall(Det, Stream, "get_Data", Bytes, false);
 RuntimeCall(Det, Stream, ".ctor", "Void", false, Bytes, "System.Int32", "System.Int32");
 foreach (string n in new[]{"Capacity", "Offset"}) RuntimeCall(Det, Stream, "get_" + n, "System.Int32", false);
@@ -172,7 +170,7 @@ RuntimeCall(Eng, Serializer, "get_Mode", Mode, false);
 RuntimeCall(Eng, Serializer, "get_InputMode", "System.Boolean", false);
 RuntimeCall(Eng, Serializer, "set_InputMode", "Void", false, "System.Boolean");
 RuntimeCall(Det, "Il2CppQuantum.PlayerRef", "op_Implicit", "Il2CppQuantum.PlayerRef", true, "System.Int32");
-Check(checks - startRuntimeChecks == 29 && SandboxToolsHookPlan.Hooks.Length == 5, "complete Round 2 native contracts");
+Check(checks - startRuntimeChecks == 27 && SandboxToolsHookPlan.Hooks.Length == 5, "complete Round 2 native contracts");
 
 int beforePreflight = checks;
 ActionPreflightContracts.Require(true, (type, name, ret, parameters) =>

@@ -208,7 +208,7 @@ namespace SandboxTools
 
     public static class SandboxToolsPolicy
     {
-        public const string Version = "0.1.0-t094.2";
+        public const string Version = "0.1.0-t094.3";
         public const string CategoryId = "NRFWSandboxTools";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
@@ -240,7 +240,6 @@ namespace SandboxTools
         public const int CameraModeDefault = 0;
         public const int CameraModeGameplay = 1;
         public const int CameraModeDebug = 3;
-        public const int CameraModeThirdPerson = 4;
 
         public const long NpcDummyBaseGuid = 981614317746264357L;
         public const long NpcDummyUnarmedGuid = 3919907443379130908L;
@@ -619,9 +618,6 @@ namespace SandboxTools
             if (!float.IsFinite(value)) return DefaultTimeScale;
             return Math.Clamp(value, MinTimeScale, MaxTimeScale);
         }
-
-        public static bool ToolVisible(bool hub, bool standalone, int frame, int lastDraw) =>
-            hub ? (uint)(frame - lastDraw) <= 1 : standalone;
 
         public static TimeScaleEvaluation EvaluateTimeScale(
             float requestedScale,

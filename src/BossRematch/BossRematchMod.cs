@@ -20,11 +20,9 @@ namespace BossRematch
         private static BossRematchMod _self;
         private HarmonyLib.Harmony _harmony;
         private BossRematchConfig _config;
-        private RematchUi _ui;
         private bool _active;
 
         internal static bool IsActive => _self != null && _self._active;
-        internal static RematchUi ActiveUi => _self?._ui;
         internal static BossRematchConfig ActiveConfig => _self?._config;
 
         public override void OnInitializeMelon()
@@ -65,11 +63,10 @@ namespace BossRematch
             {
                 MoveInjectionRuntime.Install(_harmony, _config);
                 BossRematchRuntime.Install(_harmony, _config);
-                _ui = new RematchUi(_config, stamp);
                 _active = true;
-                BossRematchLog.Write("ready: " + stamp + "; hotkey=Ctrl+F8; auto_rematch_all=" +
+                BossRematchLog.Write("ready: " + stamp + "; auto_rematch_all=" +
                     _config.AutoRematchAll.Value + "; enable_enemy_grabs=" + _config.EnableEnemyGrabs.Value);
-                LoggerInstance.Msg("[NRFWBossRematch] Loaded " + stamp + " (Ctrl+F8 opens panel)");
+                LoggerInstance.Msg("[NRFWBossRematch] Loaded " + stamp);
             }
             catch (Exception e)
             {
@@ -83,19 +80,8 @@ namespace BossRematch
 
         public override void OnUpdate()
         {
-            try
-            {
-                if (!_active) return;
-                if (!Nrfw.HookFaults.Disabled(nameof(OnUpdate))) { _ui?.PollHotkey(); Nrfw.HookFaults.Success(nameof(OnUpdate)); }
-            }
-            catch (Exception e) { Nrfw.HookFaults.Fail(nameof(OnUpdate), e, BossRematchLog.Write); }
+            if (!_active) return;
             BossRematchLog.Flush();
-        }
-
-        public override void OnGUI()
-        {
-            try { if (_active && !Nrfw.HookFaults.Disabled(nameof(OnGUI))) { _ui?.Draw(); Nrfw.HookFaults.Success(nameof(OnGUI)); } }
-            catch (Exception e) { Nrfw.HookFaults.Fail(nameof(OnGUI), e, BossRematchLog.Write); }
         }
 
         public override void OnDeinitializeMelon()

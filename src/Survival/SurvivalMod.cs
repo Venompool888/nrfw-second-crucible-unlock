@@ -32,7 +32,6 @@ namespace Survival
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static readonly object HudLock = new();
         private static readonly Dictionary<string, SystemBase> TrackedSystems = new(StringComparer.Ordinal);
-        private static readonly SurvivalHud Hud = new();
 
         private static SurvivalSettings _settings = SurvivalPolicy.CreateSafeDefaultSettings();
         private static MelonPreferences_Entry<bool> _enabledEntry;
@@ -41,7 +40,6 @@ namespace Survival
         private static string _logPath;
         private static volatile bool _installed;
         private static volatile bool _sessionActive;
-        private static volatile bool _hudVisible = true;
         private static volatile bool _initializedInFrame;
         private static volatile bool _onlineAbortLogged;
         private static volatile string _sessionRealmName = string.Empty;
@@ -67,7 +65,6 @@ namespace Survival
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWSurvival.log");
             var category = MelonPreferences.CreateCategory("NRFWSurvival", "NRFW Official Hardcore Survival Mode");
             _settings = LoadPreferences(category);
-            _hudVisible = _settings.ShowHud;
 
             string gitBranch = ReadAssemblyMetadata("GitBranch");
             string gitCommit = ReadAssemblyMetadata("GitCommit");
@@ -111,7 +108,7 @@ namespace Survival
                                "; limited_respawn=" + _settings.EnableLimitedRespawn + "(" + _settings.MaxRespawnAttempts + ")" +
                                "; drop_inv=" + _settings.DropInventoryOnDeath + "; no_bonfires=" + _settings.DisablePreplacedBonfires +
                                "; danger=" + _settings.EnableDangerProgression + "; factions=" + _settings.EnableFactionProgression +
-                               "; quests=" + _settings.EnableQuestProgression + "; F6=toggle HUD). " +
+                               "; quests=" + _settings.EnableQuestProgression + "). " +
                                "Recommend using a dedicated test realm and test character.";
                 Write(ready);
                 LoggerInstance.Msg("[NRFWSurvival] " + ready);
@@ -131,20 +128,12 @@ namespace Survival
             _sessionActive = false;
             _installed = false;
             Interlocked.Exchange(ref _boundHeroRaw, 0);
-            Hud.ResetHotkey();
             FlushLogs();
         }
 
         public override void OnUpdate()
         {
             FlushLogs();
-            if (!_installed || !_sessionActive) return;
-
-            if (Hud.PollToggleHotkey(_settings.HudToggleVk))
-            {
-                _hudVisible = !_hudVisible;
-                Write("HUD visibility toggled via hotkey -> " + _hudVisible);
-            }
         }
 
         public override void OnLateUpdate()
@@ -183,19 +172,8 @@ namespace Survival
             }
         }
 
-        public override void OnGUI()
-        {
-            if (!_installed || !_sessionActive || !_hudVisible) return;
-            SurvivalHudSnapshot snap;
-            lock (HudLock) snap = _hudSnapshot;
-            Hud.Draw(snap, _hudVisible, Write);
-        }
-
-        // ---- Hub Bridge Helpers ---------------------------------------------------------
-
         internal static bool IsInstalled => _installed;
         internal static bool IsSessionActive => _sessionActive;
-        internal static bool IsHudVisible => _hudVisible;
         internal static SurvivalSettings SettingsSnapshot => _settings;
         internal static bool PrefEnabled => _enabledEntry?.Value ?? _settings.Enabled;
         internal static string PrefRealmFilter => _realmFilterEntry?.Value ?? _settings.SurvivalRealmName;
@@ -203,12 +181,6 @@ namespace Survival
         internal static SurvivalHudSnapshot GetHudSnapshotCopy()
         {
             lock (HudLock) return _hudSnapshot;
-        }
-
-        internal static void ToggleHudVisible()
-        {
-            _hudVisible = !_hudVisible;
-            Write("HUD visibility toggled via Hub -> " + _hudVisible);
         }
 
         internal static void SetSurvivalPrefsForNextLaunch(bool enabled, string realmFilter)

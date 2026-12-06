@@ -133,7 +133,6 @@ foreach (var h in hooks)
 // 3. Verify critical native API methods, base types, enum constants, and explicit struct layouts.
 var requiredApis = new[]
 {
-    ("UnityEngine.IMGUIModule", "UnityEngine.GUIUtility", "get_keyboardControl", "System.Int32", Array.Empty<string>()),
     ("Il2CppQuantum.Deterministic", "Il2CppPhoton.Deterministic.DeterministicFrame", "get_Number", "System.Int32", Array.Empty<string>()),
     (QAsm, Q + "Frame", "GetPlayerHero", Q + "EntityRef", new[] { Q + "PlayerRef" }),
     ("Il2CppQuantum.Deterministic", Q + "PlayerRef", "op_Implicit", Q + "PlayerRef", new[] { "System.Int32" }),

@@ -103,14 +103,14 @@ namespace SandboxTools
     static class NpcPreflight { internal static string Miss; internal static string Inspect(Frame f,long id)=>Miss; }
     public sealed partial class SandboxToolsMod
     {
-        static bool _enabled=true, PositionVisible=false;
+        static bool _enabled=true;
         static float _requestedTimeScale=1, _savedTimeScale; static bool _timeScaleOverrideActive;
         static Il2CppMoon.Forsaken.PlayerCamera camera=new();
         static Il2CppMoon.Forsaken.PlayerCamera FindLocalPlayerCamera()=>camera;
         static bool IsAnyMenuOpen(Il2CppMoon.Forsaken.PlayerCamera c)=>false;
         internal void OnUpdate()=>MonitorTimeScale();
         internal static void Slow()=>SetRequestedTimeScale(0.25f);
-        internal static void Safety(bool visible){ PositionVisible=visible;MonitorTimeScale(); }
+        internal static void Safety()=>MonitorTimeScale();
         static readonly SandboxSettings _settings=SandboxToolsPolicy.NormalizeSettings(true,true,"F10","F11",16,3);
         internal static readonly List<string> Logs=new();
         static void Log(string s)=>Logs.Add(s); static void Warn(string s)=>Logs.Add(s); static void SetStatus(string s){}

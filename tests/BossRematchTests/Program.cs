@@ -13,12 +13,7 @@ void Check(bool condition, string message)
 
 // 1. Version and public build 22928553 metadata constants.
 Check(BossRematchPolicy.RequestFresh(10000, 10000) && !BossRematchPolicy.RequestFresh(10001, 10000), "expiry boundary");
-for (int mask = 0; mask < 128; ++mask)
-{
-    bool Bit(int i) => (mask & (1 << i)) != 0;
-    Check(BossRematchPolicy.PanelChord(Bit(0), Bit(1), Bit(2), Bit(3), Bit(4), Bit(5), Bit(6)) == (mask == 25), "physical Ctrl+F8 truth table");
-}
-Check(BossRematchPolicy.Version == "0.1.0-t094.2", "Expected preflight ticket version");
+Check(BossRematchPolicy.Version == "0.1.0-t094.3", "Expected preflight ticket version");
 Check(Preflight.Policy.PrefixTarget(true, false, false), "static typed target before export needs no storage");
 Check(!Preflight.Policy.PrefixTarget(true, true, false), "stripped target must not pass even if resolvable");
 Check(!Preflight.Policy.PrefixTarget(false, false, false), "missing or wrong-type target");

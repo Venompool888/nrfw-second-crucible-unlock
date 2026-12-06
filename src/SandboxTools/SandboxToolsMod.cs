@@ -15,7 +15,6 @@ using Il2CppQuantum;
 using MelonLoader;
 using MelonLoader.Utils;
 using UnityEngine;
-using Time = UnityEngine.Time;
 
 [assembly: MelonInfo(typeof(SandboxTools.SandboxToolsMod), "NRFW Sandbox & Cinema Tools", SandboxTools.SandboxToolsPolicy.Version, "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
@@ -36,7 +35,6 @@ namespace SandboxTools
         private static HarmonyLib.Harmony _harmony;
         private static volatile SandboxSettings _settings;
 
-        private static readonly KeyEdgeDetector PanelKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
         private static readonly KeyEdgeDetector PhotoKeyEdge = new KeyEdgeDetector(SandboxToolsPolicy.DefaultHotkeyCooldownMs);
         private static readonly ConcurrentQueue<string> PendingLogLines = new();
 
@@ -44,12 +42,9 @@ namespace SandboxTools
         private static string _baseDirectory = "";
         private static string _logPath = "";
         private static long _viewGeneration = -1;
-        private static int _lastEmbeddedFrame = -100;
-        private static volatile bool PositionVisible;
         private static float _savedTimeScale;
 
         // Module A runtime state (main thread)
-        private static bool _panelOpen;
         private static bool _cleanPhotoActive;
         private static PhotoFlags _photoFlags;
         private static bool _hasSavedQualityPreset;
@@ -60,7 +55,7 @@ namespace SandboxTools
         private static PlayerCameraMode _previousCameraMode;
         private static float _requestedTimeScale = SandboxToolsPolicy.DefaultTimeScale;
         private static bool _timeScaleOverrideActive;
-        private static volatile string _statusBanner = "就绪（按 F10 开关面板 / F11 纯净拍照）";
+        private static volatile string _statusBanner = "就绪（按 F11 纯净拍照）";
 
         // MelonPreferences
         private MelonPreferences_Entry<bool> _prefEnabled;
@@ -142,7 +137,7 @@ namespace SandboxTools
                 SandboxToolsBuildGuard.Verify(_baseDirectory, Log);
                 InstallHooks();
                 _enabled = true;
-                Log("READY: press " + _settings.PanelKeyName + " for Sandbox panel, " + _settings.PhotoKeyName + " for clean photo mode.");
+                Log("READY: press " + _settings.PhotoKeyName + " for clean photo mode.");
             }
             catch (Exception e)
             {
@@ -169,8 +164,6 @@ namespace SandboxTools
             finally
             {
                 _enabled = false;
-                _panelOpen = false;
-                PanelKeyEdge.Reset();
                 PhotoKeyEdge.Reset();
                 _harmony?.UnpatchSelf();
                 _harmony = null;
@@ -193,7 +186,6 @@ namespace SandboxTools
                     RestoreCamera();
                     _viewGeneration = actor.Generation;
                 }
-                PositionVisible = SandboxToolsPolicy.ToolVisible(ExcavationHubBridge.HubControlled, _panelOpen, Time.frameCount, _lastEmbeddedFrame);
 
                 PollToolKeys(inWorld);
                 MonitorTimeScale();
@@ -213,15 +205,12 @@ namespace SandboxTools
             try
             {
                 if (Nrfw.HookFaults.Disabled(nameof(PollToolKeys))) return;
-                bool focused = Application.isFocused && GUIUtility.keyboardControl == 0;
+                bool focused = Application.isFocused;
                 long nowMs = Environment.TickCount64;
                 bool anyModifier =
                     ((GetAsyncKeyState(VkControl) & 0x8000) != 0) ||
                     ((GetAsyncKeyState(VkMenuAlt) & 0x8000) != 0) ||
                     ((GetAsyncKeyState(VkShift) & 0x8000) != 0);
-
-                bool panelDown = (GetAsyncKeyState(_settings.PanelVirtualKey) & 0x8000) != 0;
-                if (PanelKeyEdge.Update(panelDown, focused && !ExcavationHubBridge.HubControlled && !anyModifier, nowMs)) TogglePanel();
 
                 bool photoDown = (GetAsyncKeyState(_settings.PhotoVirtualKey) & 0x8000) != 0;
                 if (PhotoKeyEdge.Update(photoDown, focused && !anyModifier && inWorld, nowMs))
@@ -232,20 +221,6 @@ namespace SandboxTools
                 Nrfw.HookFaults.Success(nameof(PollToolKeys));
             }
             catch (Exception e) { RecordRuntimeError(nameof(PollToolKeys), e); }
-        }
-
-        public override void OnGUI()
-        {
-            try
-            {
-                if (!_enabled || !_settings.Enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _cleanPhotoActive || Nrfw.HookFaults.Disabled(nameof(OnGUI))) return;
-                DrawSandboxWindow();
-                Nrfw.HookFaults.Success(nameof(OnGUI));
-            }
-            catch (Exception e)
-            {
-                RecordRuntimeError("OnGUI", e);
-            }
         }
 
         // ---- Harmony installation -------------------------------------------------------
@@ -346,21 +321,6 @@ namespace SandboxTools
 
         // ---- Module A: FootageRecordingAPI, Clean Photo, Debug Camera & TimeScale -------
 
-        private static void TogglePanel()
-        {
-            _panelOpen = !_panelOpen;
-            if (_panelOpen && _cleanPhotoActive)
-            {
-                // Opening the tool panel exits clean photo mode so controls are immediately visible.
-                SetCleanPhotoMode(false, "panel-open");
-            }
-            if (!_panelOpen)
-            {
-                ResetTimeScaleSafe("panel-closed");
-            }
-            Log("panel toggled: open=" + _panelOpen);
-        }
-
         private static void RestoreFootage(string reason)
         {
             if (_photoFlags != null) SetCleanPhotoMode(false, reason);
@@ -381,10 +341,6 @@ namespace SandboxTools
                 else { _photoFlags?.Restore(); _photoFlags = null; }
 
                 _cleanPhotoActive = enable;
-                if (enable)
-                {
-                    _panelOpen = false;
-                }
 
                 SetStatus(enable ? "纯净拍照模式：已开启（按 F11 恢复 UI）" : "纯净拍照模式：已恢复原版 UI");
                 Log("clean-photo " + (enable ? "ON" : "OFF") + " (source=" + source + ")");

@@ -51,7 +51,7 @@ namespace SandboxTools
 
             TimeScaleEvaluation eval = SandboxToolsPolicy.EvaluateTimeScale(
                 _requestedTimeScale,
-                Application.isFocused && camera != null && PositionVisible,
+                false, // T-135: no Sandbox panel on the excavation line, so any override auto-resets to the saved baseline.
                 menuOpen,
                 overlayBlocking,
                 inCinematic);
