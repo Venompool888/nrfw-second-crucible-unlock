@@ -46,14 +46,22 @@ internal sealed class ResolverViews
             finally { _visiting = false; }
         }));
     }
-    internal ResolverViews(Action<Exception> error) => _error = error;
+    private readonly Func<bool> _storageReadBlocked;
+    private readonly Action<Exception> _storageError;
+    internal ResolverViews(Action<Exception> error, Func<bool> storageReadBlocked = null, Action<Exception> storageError = null)
+    {
+        _error = error;
+        _storageReadBlocked = storageReadBlocked;
+        _storageError = storageError ?? error;
+    }
 
     // Null = unreadable; zero = positively detached. Neither permits new registration.
-    internal IntPtr? LiveStorage()
+    internal IntPtr? LiveStorage(ViewFrame captured = null)
     {
         try
         {
-            var v = ViewFrame.Active;
+            if (_storageReadBlocked?.Invoke() == true) return null;
+            var v = captured ?? ViewFrame.Active;
             if (v == null || v.IsDisposed) return IntPtr.Zero;
             var handle = v.SessionHandler?.Item1?.CurrentlyBoundHandle;
             if (handle == null || handle.SessionHasManualDestructionInProgress()) return IntPtr.Zero;
@@ -62,7 +70,7 @@ internal sealed class ResolverViews
             if (frame?.Game == null || frame.Game.Pointer != handle.Game?.Pointer) return null;
             return frame.InstanceDataStorage?.Pointer;
         }
-        catch (Exception e) { _error(e); return null; }
+        catch (Exception e) { _storageError(e); return null; }
     }
 
     internal bool CanInsert(RuntimeAssetResolutionContext ctx, AssetGuid id)
