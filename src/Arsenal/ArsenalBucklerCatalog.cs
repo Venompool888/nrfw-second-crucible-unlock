@@ -79,8 +79,8 @@ namespace Arsenal
         internal const double BoomerangCatchRadius = 1.35;
         internal const float BoomerangSpinDegPerSec = 1800.0f;
 
-        internal const int RicochetMaxBounces = 4;
-        internal const int RicochetMaxHitsPerEntity = 2;
+        internal const int RicochetMaxBounces = 7;
+        internal const int RicochetMaxHitsPerEntity = 3;
         internal const double RicochetSearchRadius = 10.0;
         internal const double RicochetMaxOwnerRadius = 16.0;
         internal const double RicochetOutboundAssistRadius = 9.5;
@@ -98,7 +98,19 @@ namespace Arsenal
         internal const double RicochetDamageIdFallbackSeconds = 0.12;
         internal const double RicochetMinLegSeconds = 0.05;
         internal const double RicochetMaxLegSeconds = 0.70;
-        internal const double RicochetBaseDamageScale = 0.55;
+        internal const double RicochetBaseDamageScale = 1.20;
+        internal const double RicochetBounceDecayBase = 0.82;
+        internal const double RicochetBounceDecayFloor = 0.24;
+        internal const double RicochetDistanceFalloffStart = 2.5;
+        internal const double RicochetInitialDistanceSlope = 0.085;
+        internal const double RicochetHopDistanceSlope = 0.045;
+        internal const double RicochetBossScale = 1.00;
+        internal const double RicochetBossReturnScale = 0.60;
+        internal const double RicochetReturnSoloScale = 0.75;
+        internal const double RicochetReturnPackScale = 0.55;
+        internal const double RicochetMinScale = 0.25;
+        internal const double RicochetMaxScale = 1.35;
+        internal const double RicochetUnarmedFallbackBaseDamage = 25.0;
         internal const double RicochetBasePoiseOffset = 12.0;
 
         // NPC center-mass aim height (0.78m avoids overshooting short/crouching/staggered enemies).
