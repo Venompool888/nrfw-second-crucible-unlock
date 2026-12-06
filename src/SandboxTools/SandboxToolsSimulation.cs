@@ -22,6 +22,7 @@ namespace SandboxTools
 
         private readonly struct SimRequest
         {
+            public Nrfw.ActorStamp Actor { get; }
             public SimRequestKind Kind { get; }
             public string TargetId { get; }
             public long TargetGuid { get; }
@@ -29,6 +30,7 @@ namespace SandboxTools
 
             public SimRequest(SimRequestKind kind, string targetId, long targetGuid, bool recordOrigin = false)
             {
+                Actor = _actor;
                 Kind = kind;
                 TargetId = targetId ?? "";
                 TargetGuid = targetGuid;
@@ -39,7 +41,7 @@ namespace SandboxTools
         private static readonly ConcurrentQueue<SimRequest> PendingSimRequests = new();
         private static readonly List<EntityRef> TrackedSpawns = new();
 
-        private static long _heroRaw;
+        private static volatile Nrfw.ActorStamp _actor = new(0, 0);
         private static int _sessionOfflineState; // 0 = unknown, 1 = offline solo, 2 = online/multiplayer
         private static int _spawnSpreadCounter;
         private static int _transformCompIndex = -1;
@@ -49,71 +51,74 @@ namespace SandboxTools
         private static volatile int _trackedSpawnCountSnapshot;
         private static volatile bool _hasOriginSnapshot;
         private static volatile string _originSummarySnapshot = "未记录";
-        private static volatile string _heroPosSummarySnapshot = "未进入世界";
         private static volatile string _sessionModeSnapshot = "待检测";
 
         // ---- Main-thread request enqueue helpers ----------------------------------------
 
-        private static void EnqueueTeleportSpot(ScenicSpotDefinition spot)
+        private static bool EnqueueTeleportSpot(ScenicSpotDefinition spot)
         {
             bool recordOrigin = spot.Category != ScenicSpotCategory.SafeReturn;
-            PendingSimRequests.Enqueue(new SimRequest(SimRequestKind.TeleportSpot, spot.Id, spot.SpawnPointGuid, recordOrigin));
+            if (!QueueRequest(new SimRequest(SimRequestKind.TeleportSpot, spot.Id, spot.SpawnPointGuid, recordOrigin))) return false;
             SetStatus("已请求传送至：" + spot.DisplayName);
+            return true;
         }
 
-        private static void EnqueueTeleportOrigin()
+        private static bool EnqueueTeleportOrigin()
         {
             if (!_hasOriginSnapshot)
             {
                 SetStatus("尚无传送前原点记录，请先传送到任意景点");
-                return;
+                return false;
             }
-            PendingSimRequests.Enqueue(new SimRequest(SimRequestKind.TeleportOrigin, "origin", 0L));
+            if (!QueueRequest(new SimRequest(SimRequestKind.TeleportOrigin, "origin", 0L))) return false;
             SetStatus("已请求返回传送前原点：" + _originSummarySnapshot);
+            return true;
         }
 
         private static void EnqueueSpawnPreset(SandboxNpcPreset preset)
         {
-            PendingSimRequests.Enqueue(new SimRequest(SimRequestKind.SpawnPreset, preset.AssetName, preset.NpcGuid));
+            if (!QueueRequest(new SimRequest(SimRequestKind.SpawnPreset, preset.AssetName, preset.NpcGuid))) return;
             SetStatus("已请求在前方生成：" + preset.DisplayName);
         }
 
         private static void EnqueueClearTrackedSpawns()
         {
-            PendingSimRequests.Enqueue(new SimRequest(SimRequestKind.ClearTrackedSpawns, "clear", 0L));
+            if (!QueueRequest(new SimRequest(SimRequestKind.ClearTrackedSpawns, "clear", 0L))) return;
             SetStatus("已请求清理全部已生成实体");
         }
 
-        private static void CaptureHeroMainThread()
+        private static bool QueueRequest(SimRequest request)
         {
-            try
-            {
-                ViewFrame view = ViewFrame.Active;
-                ulong raw = 0;
-                if (view != null && !view.IsDisposed)
-                {
-                    var players = view.Players.Item2;
-                    if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
-                    {
-                        raw = hero.Raw;
-                    }
-                }
-                Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-            }
-            catch (Exception e)
-            {
-                RecordRuntimeError("CaptureHeroMainThread", e);
-            }
+            if (request.Actor.Hero == 0 || Nrfw.HookFaults.Disabled(nameof(AfterEndOfFrame)))
+            { SetStatus("未取得离线角色或沙盒已熔断"); return false; }
+            PendingSimRequests.Enqueue(request);
+            return true;
         }
 
         // ---- Simulation-thread Harmony callbacks ----------------------------------------
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
-            if (!_enabled || __result == null) return;
             try
             {
-                while (PendingSimRequests.TryDequeue(out _)) { }
+                if (!_enabled || __result == null) return;
+                ResetSimulation();
+            }
+            catch (Exception e) { RecordRuntimeError(nameof(AfterCreateSystems), e); }
+        }
+
+        private static void BeforeGameDestroy()
+        {
+            try { ResetSimulation(); }
+            catch (Exception e) { RecordRuntimeError(nameof(BeforeGameDestroy), e); }
+        }
+
+        private static void ResetSimulation()
+        {
+                _actor = new(_actor.Generation + 1, 0);
+                Nrfw.HookFaults.Reset();
+                DropRequests("new-session");
+                _transformCompIndex = -1;
                 TrackedSpawns.Clear();
                 _savedOrigin = default;
                 _spawnSpreadCounter = 0;
@@ -121,19 +126,13 @@ namespace SandboxTools
                 _trackedSpawnCountSnapshot = 0;
                 _hasOriginSnapshot = false;
                 _originSummarySnapshot = "未记录";
-                _heroPosSummarySnapshot = "加载中";
                 _sessionModeSnapshot = "待检测";
-                Log("simulation session initialized: sandbox tracking state reset.");
-            }
-            catch (Exception e)
-            {
-                RecordRuntimeError("AfterCreateSystems", e);
-            }
+                Log("sandbox state reset: generation=" + _actor.Generation);
         }
 
         // Prefix on CommandProcessingSystem.DispatchPlayerCommand (0x06041CB0):
         // Native ExecuteCheatPlayerCommand (0x009D7000) is a 3-byte folded ret stub inlined out of DispatchPlayerCommand.
-        // We peek the UInt16 command identifier; non-cheat commands rewind BitStream.Position losslessly and run vanilla.
+        // Both the identifier and the serializer payload must use the private read cursor.
         private static bool BeforeDispatchPlayerCommand(
             CommandProcessingSystem __instance,
             Frame __0,
@@ -141,36 +140,21 @@ namespace SandboxTools
             BitStream __2,
             FrameSerializer __3)
         {
-            if (!_enabled || __0 == null || __2 == null || __3 == null) return true;
-            if (__2.Done) return true;
-
-            int savedPosition = __2.Position;
-            ushort commandId;
             try
             {
-                commandId = __2.ReadUShort();
-            }
-            catch (Exception e)
-            {
-                __2.Position = savedPosition;
-                RecordRuntimeError("BeforeDispatchPlayerCommand:peek", e);
-                return true;
-            }
-
-            if (commandId != SandboxToolsPolicy.PlayerCommandIdCheat)
-            {
-                __2.Position = savedPosition;
-                return true;
-            }
-
-            try
-            {
+                if (!_enabled || Nrfw.HookFaults.Disabled(nameof(BeforeDispatchPlayerCommand)) || __0 == null || __2 == null || __3 == null || __2.Done || !__2.Reading) return true;
+                if (__3.Stream?.Pointer != __2.Pointer || __2.Capacity * 8L - __2.Position < 16) return true;
+                var probe = new BitStream(__2.Data, __2.Capacity, __2.Offset) { Reading = true, Position = __2.Position };
+                if (probe.ReadUShort() != SandboxToolsPolicy.PlayerCommandIdCheat)
+                { Nrfw.HookFaults.Success(nameof(BeforeDispatchPlayerCommand)); return true; }
+                var serializer = new FrameSerializer(__3.Mode, __0, probe.Cast<IBitStream>()) { InputMode = __3.InputMode };
                 var command = new CheatPlayerCommand();
-                command.SerializeCommand(__2, __3);
+                command.SerializeCommand(probe, serializer);
+                if (probe.Overflowing) throw new InvalidOperationException("truncated cheat command");
 
                 bool isOffline = IsOfflineSinglePlayer(__0);
                 bool isVerified = __0.IsVerified;
-                PruneTrackedSpawns(__0);
+                if (isOffline && isVerified) PruneTrackedSpawns(__0);
 
                 int cheatValue = (int)command.Cheat;
                 SpawnEnemyCheatData spawnData = command.Data.SpawnEnemyData;
@@ -194,6 +178,8 @@ namespace SandboxTools
                             "); npcGuid=" + npcGuid + "; reason=" + decision.Reason +
                             "; tracked=" + TrackedSpawns.Count + "/" + _settings.MaxActiveSpawns);
                     }
+                    __2.Position = probe.Position;
+                    Nrfw.HookFaults.Success(nameof(BeforeDispatchPlayerCommand));
                     return false;
                 }
 
@@ -214,35 +200,32 @@ namespace SandboxTools
                         break;
                 }
 
-                // We consumed the exact CheatPlayerCommand bytes from BitStream; skip the dead native branch.
+                __2.Position = probe.Position;
+                Nrfw.HookFaults.Success(nameof(BeforeDispatchPlayerCommand));
                 return false;
             }
             catch (Exception e)
             {
-                RecordRuntimeError("BeforeDispatchPlayerCommand:cheat", e);
-                return false;
+                RecordRuntimeError(nameof(BeforeDispatchPlayerCommand), e);
+                return true;
             }
         }
 
         private static unsafe void AfterEndOfFrame(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-
             try
             {
+                if (!_enabled || Nrfw.HookFaults.Disabled(nameof(AfterEndOfFrame)) || __0 == null) return;
+                if (!__0.IsVerified) { if (!PendingSimRequests.IsEmpty) DropRequests("unverified"); return; }
                 bool isOffline = IsOfflineSinglePlayer(__0);
-                EntityRef hero = ResolveLocalHero(__0, out PlayerRef playerRef);
-
-                if (hero.IsValid)
+                PlayerRef playerRef = default;
+                EntityRef hero = isOffline ? ResolveLocalHero(__0, out playerRef) : default;
+                if (_actor.Hero != hero.Raw)
                 {
-                    TransformComponent* heroTransform = GetSimTransform(__0, hero);
-                    if (heroTransform != null)
-                    {
-                        FPVector3 pos = heroTransform->RawPosition;
-                        _heroPosSummarySnapshot = FormattableString.Invariant(
-                            $"({pos.X.RawValue / 65536.0:0.0}, {pos.Y.RawValue / 65536.0:0.0}, {pos.Z.RawValue / 65536.0:0.0})");
-                    }
+                    _actor = new(_actor.Generation, hero.Raw);
+                    _savedOrigin = default; _hasOriginSnapshot = false; _originSummarySnapshot = "未记录";
                 }
+
 
                 if ((__0.Number & 15) == 0)
                 {
@@ -251,9 +234,9 @@ namespace SandboxTools
 
                 while (PendingSimRequests.TryDequeue(out SimRequest request))
                 {
-                    if (!isOffline)
+                    if (!request.Actor.Allows(_actor, true, isOffline))
                     {
-                        Warn("blocked sandbox simulation request (" + request.Kind + "): multiplayer/online session detected.");
+                        Warn("blocked sandbox simulation request (" + request.Kind + "): stale or offline guard; generation=" + request.Actor.Generation + "; hero=" + request.Actor.Hero + ". ");
                         SetStatus("仅限单机离线模式：联机会话已拦截沙盒写入");
                         continue;
                     }
@@ -265,8 +248,12 @@ namespace SandboxTools
                         continue;
                     }
 
-                    switch (request.Kind)
+                    string site = request.Kind.ToString();
+                    if (Nrfw.HookFaults.Disabled(site)) { Warn("dropped disabled request: " + site); continue; }
+                    try
                     {
+                        switch (request.Kind)
+                        {
                         case SimRequestKind.TeleportSpot:
                             ExecuteTeleportSpot(__0, hero, playerRef, request.TargetId, request.TargetGuid, request.RecordOrigin);
                             break;
@@ -284,12 +271,18 @@ namespace SandboxTools
                             SetStatus("已清理 " + cleared + " 个沙盒生成实体");
                             Log("cleared tracked sandbox spawns: count=" + cleared);
                             break;
+                        }
+                        Nrfw.HookFaults.Success(site);
                     }
+                    catch (Exception e) { RecordRuntimeError(site, e); }
                 }
+                Nrfw.HookFaults.Success(nameof(AfterEndOfFrame));
             }
             catch (Exception e)
             {
-                RecordRuntimeError("AfterEndOfFrame", e);
+                if (_actor.Hero != 0) _actor = new(_actor.Generation, 0);
+                DropRequests("frame unavailable");
+                RecordRuntimeError(nameof(AfterEndOfFrame), e);
             }
         }
 
@@ -447,15 +440,11 @@ namespace SandboxTools
             {
                 SetStatus("已生成 " + assetName + "（追踪 " + TrackedSpawns.Count + "/" + _settings.MaxActiveSpawns + "，不写存档）");
             }
-            else
-            {
-                SetStatus("生成失败：" + assetName + "（详见日志）");
-            }
         }
 
         private static unsafe void ExecuteCheatSpawnEnemy(Frame frame, int playerIndex, SpawnEnemyCheatData spawnData)
         {
-            var playerRef = new PlayerRef { _index = playerIndex };
+            PlayerRef playerRef = playerIndex;
             EntityRef hero = frame.GetPlayerHero(playerRef);
             if (!hero.IsValid)
             {
@@ -509,9 +498,17 @@ namespace SandboxTools
             FP angleRotation,
             string source)
         {
+            string miss = NpcPreflight.Inspect(frame, npcRef.Id.Value);
+            if (miss != null)
+            {
+                Warn("spawn blocked (" + source + "): " + miss);
+                SetStatus("拒绝生成：" + miss);
+                return default;
+            }
             EntityRef scopeEntity = StreamingAPI.FindScopeEntityForChunkContainingEntity(frame, hero);
             if (!scopeEntity.IsValid)
             {
+                SetStatus("生成失败：区块未就绪");
                 Warn("spawn aborted (" + source + "): FindScopeEntityForChunkContainingEntity returned invalid EntityRef.");
                 return default;
             }
@@ -527,13 +524,15 @@ namespace SandboxTools
 
             if (!spawned.IsValid)
             {
+                SetStatus("生成失败：详见日志");
                 Warn("SpawningAPI.SpawnEntity returned invalid EntityRef for guid=" + npcRef.Id.Value + " (source=" + source + ")");
                 return default;
             }
 
             // Ensure runtime-only lifecycle: no realm-save persistence and automatic cleanup when chunk culls.
-            SpawningAPI.AddDespawnOnCulledComponent(frame, spawned);
             TrackedSpawns.Add(spawned);
+            try { SpawningAPI.AddDespawnOnCulledComponent(frame, spawned); }
+            catch { frame.Destroy(spawned); TrackedSpawns.Remove(spawned); throw; }
             _trackedSpawnCountSnapshot = TrackedSpawns.Count;
 
             Log("spawned non-persistent NPC: source=" + source +
@@ -601,40 +600,29 @@ namespace SandboxTools
 
         private static bool IsOfflineSinglePlayer(Frame frame)
         {
-            int state = _sessionOfflineState;
-            if (state != 0) return state == 1;
-
-            bool offline = false;
-            try
-            {
-                MoonQuantumGame game = frame.Game;
-                if (game != null)
-                {
-                    offline = game.IsOffline && frame.PlayerConnectedCount <= 1;
-                }
-            }
-            catch { }
-
-            _sessionOfflineState = offline ? 1 : 2;
+            bool offline = frame.Game?.IsOffline == true && frame.PlayerConnectedCount == 1;
+            int state = offline ? 1 : 2;
+            if (_sessionOfflineState == state) return offline;
+            _sessionOfflineState = state;
             _sessionModeSnapshot = offline ? "单机离线（已启用）" : "联机会话（沙盒写入已锁定）";
             Log("session mode detected: offlineSolo=" + offline + "; players=" + frame.PlayerConnectedCount + "/" + frame.PlayerCount);
             return offline;
         }
 
+        private static void DropRequests(string reason)
+        {
+            int n = 0; while (PendingSimRequests.TryDequeue(out _)) ++n;
+            if (n > 0) Warn($"dropped {n} sandbox requests: {reason}; generation={_actor.Generation}");
+        }
+
         private static EntityRef ResolveLocalHero(Frame frame, out PlayerRef playerRef)
         {
             playerRef = default;
-            var hero = new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
-            if (hero.IsValid && frame.Exists(hero) && frame.TryGetPlayerRef(hero, out playerRef) && playerRef.IsValid)
-            {
-                return hero;
-            }
-
-            // Fallback in single-player: scan player slots 0..PlayerCount-1.
+            // Resolve the current binding in the simulation, not from a previous view frame.
             int maxPlayers = Math.Min(frame.PlayerCount, 8);
             for (int i = 0; i < maxPlayers; i++)
             {
-                var pr = new PlayerRef { _index = i };
+                PlayerRef pr = i;
                 EntityRef candidate = frame.GetPlayerHero(pr);
                 if (candidate.IsValid && frame.Exists(candidate))
                 {

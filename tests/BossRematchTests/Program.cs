@@ -12,13 +12,26 @@ void Check(bool condition, string message)
 }
 
 // 1. Version and public build 22928553 metadata constants.
-Check(BossRematchPolicy.Version == "0.1.0-t055.1", "Expected pre-merge ticket version 0.1.0-t055.1");
+Check(BossRematchPolicy.RequestFresh(10000, 10000) && !BossRematchPolicy.RequestFresh(10001, 10000), "expiry boundary");
+Check(BossRematchPolicy.Version == "0.1.0-t094.4", "Expected preflight ticket version");
+Check(Preflight.Policy.PrefixTarget(true, false, false), "static typed target before export needs no storage");
+Check(!Preflight.Policy.PrefixTarget(true, true, false), "stripped target must not pass even if resolvable");
+Check(!Preflight.Policy.PrefixTarget(false, false, false), "missing or wrong-type target");
+Check(!Preflight.Policy.PrefixTarget(true, false, true), "dynamic target not exportable");
+Check(Preflight.Policy.Collider(false, false) == Preflight.ColliderResult.Reject, "required collider missing");
+Check(Preflight.Policy.Collider(false, true) == Preflight.ColliderResult.Warn, "optional collider missing");
+Check(Preflight.Policy.Collider(true, false) == Preflight.ColliderResult.Accept, "resolved required collider");
 Check(BossRematchPolicy.ExpectedSteamBuildId == "22928553", "Expected Steam build 22928553");
 Check(BossRematchPolicy.ExpectedGameAssemblySize == 217805824L, "GameAssembly.dll size constant");
 Check(BossRematchPolicy.ExpectedGlobalMetadataSize == 31206504L, "global-metadata.dat size constant");
 Check(BossRematchPolicy.ExpectedQuantumDatabaseSize == 553621468L, "quantumDatabase.bin size constant");
 Check(BossRematchPolicy.BalakTawResetStrategyGuid == 138711127523032342L, "Balak Taw reset strategy GUID");
 Check(BossRematchPolicy.BalakTawResetActivityGuid == 950142307388159431L, "Balak Taw reset activity GUID");
+
+foreach (long host in BossRematchPolicy.DeletedBossMoves.SelectMany(m => m.TargetControllerGuids)
+    .Concat(BossRematchPolicy.EnemyGrabs.Where(g => g.HostKind == HostAssetKind.AiController).Select(g => g.HostAssetGuid)).Distinct())
+    Check(BossRematchPolicy.ReceiverPrototypes.TryGetValue(host, out var prototypes) && prototypes.Length > 0 && prototypes.All(p => p > 0),
+        "every injected controller has QDB receiver prototypes: " + host);
 
 // 2. Overworld Boss catalog integrity & uniqueness (Module A).
 Check(BossRematchPolicy.OverworldBosses.Length == 10, "Expected 10 overworld Boss entries");
@@ -152,6 +165,7 @@ Check(BossRematchPolicy.EnemyGrabs.Single(g => g.PairedActionGuid == 26451884702
     "DeadTide Curved Sword dash grab targets EnemyWeapon");
 
 // 5. Single-player guard (including fail-closed negative cases).
+Check(!BossRematchPolicy.IsSinglePlayerAllowed(true, -1), "Invalid player count fails closed");
 Check(BossRematchPolicy.IsSinglePlayerAllowed(true, 1), "Offline 1 player allowed");
 Check(BossRematchPolicy.IsSinglePlayerAllowed(true, 0), "Offline 0 connected allowed (before hero attach)");
 Check(!BossRematchPolicy.IsSinglePlayerAllowed(false, 1), "Online session blocked even with 1 player");

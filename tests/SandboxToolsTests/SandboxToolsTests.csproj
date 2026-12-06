@@ -11,6 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../src/Shared/SessionHookPolicy.cs" />
+    <Compile Include="../../src/Shared/ActionPreflightPolicy.cs" Link="ActionPreflightPolicy.cs" />
     <Compile Include="../../src/SandboxTools/SandboxToolsPolicy.cs" Link="SandboxToolsPolicy.cs" />
     <Compile Include="../../src/SandboxTools/SandboxToolsHookPlan.cs" Link="SandboxToolsHookPlan.cs" />
   </ItemGroup>
