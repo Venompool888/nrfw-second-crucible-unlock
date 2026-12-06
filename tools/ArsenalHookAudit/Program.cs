@@ -70,6 +70,8 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "EntityDataId", "InternalId", "System.Int64", 0x00),
     (Q + "AssetRefEntityViewData", "Id", Guid, 0x00),
     (Q + "AssetRefWeaponColliderData", "Id", Guid, 0x00),
+    // T-126: upgrade-cost guard reads HeroItemData.UpgradeTemplate.Id before resolving it.
+    (Q + "AssetRefItemUpgradeTemplateData", "Id", Guid, 0x00),
 };
 
 var checkedEnums = new (string Type, string Member, int Value)[]
@@ -214,6 +216,17 @@ foreach (var h in ArsenalBucklerCatalog.BucklerHooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
     Check(n == 1, $"buckler hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique (matches={n})");
+}
+
+// T-126: upgrade-cost guard hook (separate from ArsenalPolicy.Hooks). The prefix ignores the return type;
+// the plugin resolves the target by name + argument types, so print what the interop actually declares.
+{
+    var h = ArsenalUpgradeCostPolicy.Hook;
+    var byArgs = methods.Where(m => m.Type == h.Type && m.Method == h.Method && m.Args.SequenceEqual(h.Args)).ToList();
+    Check(byArgs.Count == 1 && byArgs[0].Static,
+        $"upgrade-cost hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) static and unique by args (matches={byArgs.Count})");
+    Check(byArgs.Count == 1 && byArgs[0].Return == h.Return,
+        $"upgrade-cost hook return == {h.Return} (actual={(byArgs.Count == 1 ? byArgs[0].Return : "n/a")})");
 }
 
 // 2. Audit all field offsets
@@ -424,6 +437,16 @@ RequireCall(Q + "ActionData", "set_UseProceduralAttackSections", "Void", false, 
 RequireCall(Q + "Core.FrameBase", "GetAllEntityRefs", "Void", false, Collections + "List`1<" + Entity + ">");
 RequireCall(Q + "AiUtils", "ExistsAlive", "System.Boolean", true, Frame, Entity);
 RequireCall(Q + "AiUtils", "AreEnemies", "System.Boolean", true, Frame, Entity, Entity);
+
+// T-126: upgrade-cost guard reads (HeroItemData.UpgradeTemplate.Get(ctx).UpgradeLevels.Length, AssetObject.Guid)
+RequireCall(Q + "HeroItemData", "get_UpgradeTemplate", Q + "AssetRefItemUpgradeTemplateData", false);
+RequireCall(Q + "AssetRefItemUpgradeTemplateData", "Get", Q + "ItemUpgradeTemplateData", false, Q + "IAssetResolutionContext");
+RequireCall(Q + "AssetObject", "get_Guid", Guid, false);
+{
+    var levels = methods.Where(m => m.Type == Q + "ItemUpgradeTemplateData" && m.Method == "get_UpgradeLevels" && !m.Static && m.Args.Length == 0).ToList();
+    Check(levels.Count == 1 && levels[0].Return.StartsWith(Arrays, StringComparison.Ordinal),
+        $"call {Q}ItemUpgradeTemplateData.get_UpgradeLevels() returns an Il2Cpp array (actual={(levels.Count == 1 ? levels[0].Return : "matches=" + levels.Count)})");
+}
 
 // 5. Audit compiled plugin PE metadata (read-only)
 Check(File.Exists(pluginDll), "built plugin DLL exists: " + Path.GetFileName(pluginDll));

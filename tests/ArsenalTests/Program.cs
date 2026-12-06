@@ -33,13 +33,14 @@ internal static class Program
         TestSmoothBoomerangTrajectory();
         TestCaptainAmericaRicochetPolicy();
         TestShieldFeedbackTracker();
+        TestUpgradeCostGuardPolicy();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.2", "plugin version matches 0.1.2");
+        Check(ArsenalCatalog.Version == "0.1.2-t126.1", "plugin version matches 0.1.2-t126.1");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
@@ -834,5 +835,100 @@ internal static class Program
               muteSec >= threeHitSpec.TotalFrames / 60.0f + 3.0f &&
               f89Lead >= 0.12 * expectedScale - 0.002,
             $"ComputeTimelineAudioRetiming aligns 3 swings + voice shout in Quantum frame/60s (f89Lead={f89Lead:F3}s, localScale={expectedScale:F2})");
+    }
+
+    // T-126: EconomyAPI.GetUpgradeIngredientsItemValue level clamp, breaker and log dedupe.
+    private static void TestUpgradeCostGuardPolicy()
+    {
+        var hook = ArsenalUpgradeCostPolicy.Hook;
+        Check(hook.Type == "Il2CppQuantum.EconomyAPI" && hook.Method == "GetUpgradeIngredientsItemValue" &&
+              hook.Args.SequenceEqual(new[] { "Il2CppQuantum.IAssetResolutionContext", "Il2CppQuantum.HeroItemData", "System.Int32" }),
+            "upgrade-cost hook contract targets EconomyAPI.GetUpgradeIngredientsItemValue(IAssetResolutionContext, HeroItemData, Int32)");
+        Check(!ArsenalPolicy.Hooks.Any(h => h.Type == hook.Type && h.Method == hook.Method),
+            "upgrade-cost hook is audited separately from the 8 ArsenalPolicy.Hooks");
+        Check(ArsenalUpgradeCostPolicy.BreakerThreshold == 8 && ArsenalUpgradeCostPolicy.MaxClampLogLines == 32,
+            "upgrade-cost guard breaker=8 consecutive exceptions, clamp log cap=32 lines");
+
+        // Counter-examples: without the clamp vanilla logs an error for these (level - 1 >= entries).
+        var unreleased = new[] { (29, 16), (30, 16), (17, 16), (16, 15), (2, 0), (5, 0) };
+        foreach (var (level, entries) in unreleased)
+        {
+            Check(ArsenalUpgradeCostPolicy.VanillaLogsTemplateError(level, entries),
+                $"counter-example: unclamped level {level} vs {entries} entries hits the vanilla template error");
+            bool clampedOk = ArsenalUpgradeCostPolicy.TryClampLevel(level, entries, out int clamped);
+            int expectedCap = entries <= 0 ? 1 : entries;
+            Check(clampedOk && clamped == expectedCap, $"level {level} vs {entries} entries clamps to {expectedCap} (got {clamped})");
+            Check(entries <= 0 || !ArsenalUpgradeCostPolicy.VanillaLogsTemplateError(clamped, entries),
+                $"clamped level {clamped} vs {entries} entries no longer hits the vanilla template error");
+        }
+
+        // Normal items and unknown templates are untouched.
+        foreach (var (level, entries) in new[] { (1, 16), (10, 16), (16, 16), (0, 16), (-3, 16), (1, 0), (29, -1), (1, -1) })
+        {
+            Check(!ArsenalUpgradeCostPolicy.TryClampLevel(level, entries, out int same) && same == level,
+                $"level {level} vs {entries} entries untouched");
+        }
+        Check(!ArsenalUpgradeCostPolicy.VanillaLogsTemplateError(16, 16) && !ArsenalUpgradeCostPolicy.VanillaLogsTemplateError(29, -1),
+            "vanilla mirror: in-range level and unknown template are not errors");
+
+        // Error storm model from the 2026-12 playtest: 108 hovers on level-29 items with 16-entry templates.
+        var stormState = new ArsenalUpgradeCostState();
+        int vanillaErrors = 0, guardedErrors = 0;
+        for (int i = 0; i < 108; ++i)
+        {
+            if (ArsenalUpgradeCostPolicy.VanillaLogsTemplateError(29, 16)) ++vanillaErrors;
+            var decision = stormState.Decide(29, 16, out int level);
+            stormState.RecordSuccess();
+            if (decision != UpgradeCostDecision.Clamped || ArsenalUpgradeCostPolicy.VanillaLogsTemplateError(level, 16)) ++guardedErrors;
+        }
+        Check(vanillaErrors == 108 && guardedErrors == 0, $"108-hover storm: vanilla errors={vanillaErrors}, guarded errors={guardedErrors}");
+
+        // Breaker: 7 failures then a success resets; 8 consecutive opens it once, then vanilla runs.
+        var breaker = new ArsenalUpgradeCostState();
+        for (int i = 0; i < 7; ++i) Check(!breaker.RecordFailure(), $"failure {i + 1}/7 does not trip the breaker");
+        breaker.RecordSuccess();
+        Check(breaker.ConsecutiveFailures == 0 && !breaker.BreakerOpen, "a successful call resets the consecutive-failure count");
+        bool tripped = false;
+        int trips = 0;
+        for (int i = 0; i < 8; ++i) if (breaker.RecordFailure()) { tripped = true; ++trips; }
+        Check(tripped && trips == 1 && breaker.BreakerOpen, "8 consecutive failures trip the breaker exactly once");
+        Check(!breaker.RecordFailure(), "failures after the trip do not re-announce the breaker");
+        breaker.RecordSuccess();
+        Check(breaker.BreakerOpen, "breaker stays open for the process after a later success");
+        Check(breaker.Decide(29, 16, out int afterTrip) == UpgradeCostDecision.BreakerOpen && afterTrip == 29,
+            "open breaker leaves level 29 to vanilla (no clamp)");
+
+        // Log dedupe: first clamp per item GUID per session, at most 32 lines; new session resets.
+        var logs = new ArsenalUpgradeCostState();
+        logs.ObserveSession(1);
+        Check(logs.ShouldLogClamp(1900163309539848596L), "first clamp of shield_serenity is logged");
+        int repeats = 0;
+        for (int i = 0; i < 100; ++i) if (logs.ShouldLogClamp(1900163309539848596L)) ++repeats;
+        Check(repeats == 0, "repeated clamps of the same GUID are not logged again in the session");
+        int distinct = 0;
+        for (long g = 1; g <= 40; ++g) if (logs.ShouldLogClamp(g)) ++distinct;
+        Check(distinct == 31 && logs.LogLines == 32, $"clamp log cap holds at 32 lines per session (logged {distinct} more, total {logs.LogLines})");
+        logs.ObserveSession(1);
+        Check(!logs.ShouldLogClamp(41), "same session generation keeps the cap");
+        logs.ObserveSession(2);
+        Check(logs.LogLines == 0 && logs.ShouldLogClamp(1900163309539848596L), "new session generation resets the dedupe and cap");
+
+        // Production wiring: preference toggle, read-only guard, prefix shape.
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"));
+        string guardPath = Path.Combine(root, "src/Arsenal/ArsenalUpgradeCostGuard.cs");
+        string modPath = Path.Combine(root, "src/Arsenal/ArsenalMod.cs");
+        Check(File.Exists(guardPath) && File.Exists(modPath), "ArsenalUpgradeCostGuard.cs and ArsenalMod.cs found for source checks");
+        if (File.Exists(guardPath) && File.Exists(modPath))
+        {
+            string guard = string.Join("\n", File.ReadAllLines(guardPath).Where(l => !l.TrimStart().StartsWith("//")));
+            string mod = File.ReadAllText(modPath);
+            Check(mod.Contains("CreateEntry(\"upgrade_cost_guard\", true") && mod.Contains("ArsenalUpgradeCostGuard.InstallHooks(_simHarmony, Write)"),
+                "ArsenalMod registers upgrade_cost_guard (default true) and installs the guard on the sim Harmony instance");
+            Check(guard.Contains("IAssetResolutionContext __0, HeroItemData __1, ref int __2"),
+                "guard prefix takes (IAssetResolutionContext, HeroItemData, ref int level)");
+            Check(!guard.Contains("UpgradeLevels =") && !guard.Contains("UpgradeTemplate =") && !guard.Contains("MoonDebug") &&
+                  !guard.Contains("FrameWriteGate") && !guard.Contains("return false"),
+                "guard never writes templates, never logs via MoonDebug, never skips the original method");
+        }
     }
 }
