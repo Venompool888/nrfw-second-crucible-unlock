@@ -1,5 +1,36 @@
 # Version history
 
+## NRFW Necromancy 0.26.7 — 2026-12-06 (excavation line)
+
+- **T-161** ([PR #291](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/291), merge `836a4ec2`): Ported `T-139` spawned-minion ally, navigation, attach-shield cleanup, Salute shield toggle, tint inheritance, split overflow, and cross-zone follow fixes to `NRFWNecromancy` (`0.26.7`) on the `excavation` line:
+  - Unified child capture via `SpawningAPI.SpawnMinion` postfix (with `AiControllerSystem.OnMinionSpawnedByAction` fallback) covering Broken Vow's detached shield (`executionerShieldView`), multi-generation Siren splits, and Plagued Boomer's 4 exploding worms: switches team (`minion_spawned_allies`), overwrites missing or stale `UseNavDataComponent.navIndex` values (`PlanSpawnedMinion(..., navDiffers)`), copies `RaisedMinionComponent` (preserving green Boss Rune/Raise vs blue Revive tint), enables `EnsureNavDynamic`, and registers `TeleportMinions` / `PendingMinionProfiles`.
+  - Replaced the MSVC-inlined `ExecutionerData.AttachShield` hook with `ActionData.UpdateCustomEvents` (`ActionEventId.ExecutionerAttachShield = 667`) pre-attach cleanup (`EntityInstanceData16Component.ShieldMinion` + `MinionComponent.Parent`) and guarded `NpcSpawnerData.DestroyAllSpawnedMinions` solely on `!IsValid || !Has(NpcSpawnerComponent)` so streaming-out real spawners are unaffected.
+  - Bound `Salute` (`1098964258206622719`) on Broken Vow (`1859337488004007071`) with `WithMissingDefaults` in-memory supplementation and `ExecutionerInstanceData.ShieldDetached` attach/detach toggling, and enforced a global 5-minion summon cap (`EffectiveBossCount`) without blocking split/child overflow beyond 5.
+  - Verified on `0.26.6-t161.3` with `nrfw-verify-plugin.ps1 -Plugin Necromancy` (`Reaction` 59/59, `BossRune` 161/161, `Look` 109/109, `Profile` 32/32, `NecromancyHookAudit` 39 hooks / 565 calls / 0 stubs), full 19-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`), cross-line public `0.27.2-t139.2` playtest (`26-12-6_14-48-17.log`, 0 errors, clean exit), and maintainer-approved trunk merge.
+
+## NRFW Sandbox & Cinema Tools 0.1.1 — 2026-12-06 (excavation line)
+
+- T-162 (PR #294, merge `a510f600`): Fixed the excavation cold/first-launch crash at `coreclr.dll+0x9685a` (`0xc0000005` reading `0x3`, occurring ~7–8 s into startup on MelonLoader frame 1 since T-135 removed `NRFWExcavationHub`):
+  - Preloaded `Il2CppMoon.Forsaken.PlayerControllerView` metadata (`PreloadPlayerControllerViewMetadata` via `typeof(PlayerControllerView).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)`) inside `SandboxToolsMod.OnInitializeMelon()` before `CrucibleUnlock.OnLateInitializeMelon()` installs Harmony detours on parent `EntityView` virtual slots, preventing CoreCLR `GetMethodDescForSlot(0x11)` null dereference during late `MethodTable` loading.
+  - Guarded `SandboxToolsMod.OnUpdate()` behind `if (_timeScaleOverrideActive) { UpdateTimeScaleSafety(); }` and marked `UpdateTimeScaleSafety()` with `[MethodImpl(MethodImplOptions.NoInlining)]` so inactive startups do not JIT-compile `UpdateTimeScaleSafety` on frame 1.
+  - Added pure PE/IL regression & negative checks in `SandboxToolsHookAudit`.
+  - Verified on `0.1.0-t162.1`: `SandboxToolsTests` (`111/111`), `SandboxToolsHookAudit` (`116/116`), `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`), full 19-plugin `nrfw-verify-full.ps1`, and clean first-launch L3 playtest `26-12-6_13-55-38.log` (`metadata preload: PlayerControllerView ready (methods=304)`, 0 errors, normal exit, maintainer-approved trunk merge).
+
+## NRFW Arsenal 0.1.4 — 2026-12-06 (excavation line)
+
+- T-131 (PR #281, merge `b55d6e8`): Removed temporary buckler live-tuning and per-hit damage telemetry scaffolding from `NRFWArsenal` (`0.1.4`) now that R8–R9 balance defaults are finalized:
+  - Deleted `ArsenalBucklerTuning.cs`, `UserData/NRFWBucklerTuning.json` 250ms file creation/polling (`InitLiveTuning`, `PollLiveTuning`), and `OnUiTickTelemetry` frame-loop calls, replacing them with pure compile-time constants in `ArsenalBucklerCatalog` (`RicochetMaxBounces = 7`, `RicochetMaxHitsPerEntity = 3`, Fire-Throw-tier opener/decay/boss/return scales, and `25.0` unarmed fallback).
+  - Removed Hook `#15` (`CharacterViewEffects.OnDamageResolved`), `ResolveProxyLayout`, `BoomerangHitContext`/`RecentHitContexts`, and `UserData/NRFWBucklerHits.jsonl` telemetry buffering (`BucklerHooks` returns to `14` contracts; zero per-hit logging overhead or `UserData` tuning files generated at runtime).
+  - Verified on `0.1.4`: `ArsenalRuntimeHarnessTests` (`27/27`), `ArsenalTests`, `ArsenalHookAudit` (`402` interop calls, `0` stubs), `ExcavationIcfAudit` (`icfHooks=22 failures=0`), and full 19-plugin `nrfw-verify-full.ps1`.
+
+## NRFW Arsenal 0.1.3 — 2026-12-06 (excavation line)
+
+- T-131 (PR #277, merge `92e5a99`): Aligned `shield_throw` (buckler boomerang throw) damage pipeline and ricochet balance with Fire-Throw-tier scaling and added live JSON tuning hot-reload in `NRFWArsenal` (`0.1.3`) on the `excavation` line:
+  - Mainhand weapon damage binding (R8): Rebound `ProjectileComponent.FiringWeaponData` (`+0x28`) via `EquipmentAPI.GetEquippedMainhand(f, proj->InstigatorRef)`, cleared `DamageFlags.IgnoreEntityBaseDamage`, and provided a `25.0` unarmed `BaseDamage` fallback so buckler throws scale cleanly with equipped mainhand weapon stats, hero physical modifiers, and critical multipliers instead of dealing pure poise damage.
+  - Fire-Throw-tier ricochet balance & maintainer-confirmed tuning (R9 + `0.1.3` defaults): Upgraded defaults to `RicochetMaxBounces = 7`, `RicochetMaxHitsPerEntity = 3`, `openerScale = 1.20`, `bounceDecayBase = 0.82`, `bounceDecayFloor = 0.24`, `distanceFalloffStart = 2.5m`, `initialDistanceSlope = 0.085`, `ricochetDistanceSlope = 0.045`, `bossScale = 1.00`, `bossReturnScale = 0.60`, `returnSoloScale = 0.75`, `returnPackScale = 0.55`, bounded multiplier `[0.25, 1.35]`, and `basePoiseOffset = 12.0`.
+  - Live tuning & optional damage telemetry (`ArsenalBucklerTuning` / `ArsenalBucklerRepair`): Added 250ms JSON hot-reload (`UserData/NRFWBucklerTuning.json`) and Hook `#15` (`CharacterViewEffects.OnDamageResolved`) with per-hit JSONL telemetry (`UserData/NRFWBucklerHits.jsonl`, `LogDamageHits = false` and `LogAllHeroHits = false` by default in release, live-toggleable via `NRFWBucklerTuning.json`).
+  - Verified on `0.1.3`: `ArsenalRuntimeHarnessTests` (`28/28`), `ArsenalTests`, `ArsenalHookAudit` (`406` interop calls, `0` stubs), `ExcavationIcfAudit` (`icfHooks=23 failures=0`), R9 playtest `26-12-6_11-28-11.log` (`0` MelonLoader errors, normal exit, `NRFWArsenal.log` verified live config), and maintainer-approved trunk merge.
+
 ## NRFW Exotics 0.1.1 — 2026-12-06 (excavation line)
 
 - T-138 (PR #254, merge `0dd06c4`): Restored native-grade unreleased weapon `plagueWhip` (`2232192930848503959`, 「瘟疫之鞭」) in `NRFWExotics` (`0.1.1`) on the `excavation` line:
