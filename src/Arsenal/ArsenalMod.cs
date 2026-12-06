@@ -50,6 +50,7 @@ namespace Arsenal
             }
 
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWArsenal.log");
+            ArsenalBucklerRepair.InitLiveTuning(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, Write);
             var category = MelonPreferences.CreateCategory("NRFWArsenal", "NRFW Arsenal");
             bool enableShieldRunes = category.CreateEntry("enable_shield_runes", true,
                 description: "Enable 11 shield-exclusive runes on matching shields (blocks bows) and stock them at Eleanor.").Value;
@@ -521,6 +522,9 @@ namespace Arsenal
                 throw new MissingMethodException(type.FullName, name);
             return method;
         }
+
+        internal static ulong BoundHeroRaw =>
+            _session != null ? unchecked((ulong)Interlocked.Read(ref _session.HeroRaw)) : 0;
 
         internal static void WriteLog(string line) => Write(line);
 
