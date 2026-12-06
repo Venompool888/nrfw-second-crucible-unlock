@@ -58,31 +58,28 @@ namespace Arsenal
 
         internal static double ComputeOutboundSpeed(double travelDistanceMeters, double stateTimeSec, double turnStartSec)
         {
-            var t = ArsenalBucklerTuning.Current;
-            double dNorm = System.Math.Clamp(travelDistanceMeters / t.OutboundDecayMeters, 0.0, 1.0);
+            double dNorm = System.Math.Clamp(travelDistanceMeters / ArsenalBucklerCatalog.BoomerangOutboundDecayMeters, 0.0, 1.0);
             double tNorm = turnStartSec > 1e-4 ? System.Math.Clamp(stateTimeSec / turnStartSec, 0.0, 1.0) : 1.0;
             double decay = System.Math.Max(dNorm, tNorm * tNorm);
-            return t.OutboundStartSpeed -
-                (t.OutboundStartSpeed - t.OutboundEndSpeed) * System.Math.Pow(decay, 0.85);
+            return ArsenalBucklerCatalog.BoomerangOutboundStartSpeed -
+                (ArsenalBucklerCatalog.BoomerangOutboundStartSpeed - ArsenalBucklerCatalog.BoomerangOutboundEndSpeed) * System.Math.Pow(decay, 0.85);
         }
 
         internal static double ComputeRicochetSpeed(int bounceIndex, double legDistanceMeters)
         {
-            var t = ArsenalBucklerTuning.Current;
             int b = System.Math.Max(0, bounceIndex);
-            double raw = t.RicochetSpeed
-                - b * t.RicochetBounceSpeedStep
+            double raw = ArsenalBucklerCatalog.RicochetSpeed
+                - b * ArsenalBucklerCatalog.RicochetBounceSpeedStep
                 - System.Math.Max(0.0, legDistanceMeters - 3.5) * ArsenalBucklerCatalog.RicochetDistanceSpeedDrag;
-            return System.Math.Clamp(raw, t.RicochetMinSpeed, t.RicochetSpeed);
+            return System.Math.Clamp(raw, ArsenalBucklerCatalog.RicochetMinSpeed, ArsenalBucklerCatalog.RicochetSpeed);
         }
 
         internal static double ComputeDistanceDamageFactor(double distanceMeters, int bounceIndex)
         {
-            var t = ArsenalBucklerTuning.Current;
-            double excess = System.Math.Max(0.0, distanceMeters - t.DistanceFalloffStart);
+            double excess = System.Math.Max(0.0, distanceMeters - ArsenalBucklerCatalog.RicochetDistanceFalloffStart);
             if (bounceIndex <= 0)
-                return System.Math.Clamp(1.0 / (1.0 + excess * t.InitialDistanceSlope), 0.50, 1.0);
-            return System.Math.Clamp(1.0 / (1.0 + excess * t.RicochetDistanceSlope), 0.65, 1.0);
+                return System.Math.Clamp(1.0 / (1.0 + excess * ArsenalBucklerCatalog.RicochetInitialDistanceSlope), 0.50, 1.0);
+            return System.Math.Clamp(1.0 / (1.0 + excess * ArsenalBucklerCatalog.RicochetHopDistanceSlope), 0.65, 1.0);
         }
 
         /// <summary>
@@ -156,13 +153,12 @@ namespace Arsenal
             if (stateTimeSec < turnEnd)
             {
                 // Phase 2: Smooth lateral U-turn arc blending from decelerating outbound into return homing.
-                var t = ArsenalBucklerTuning.Current;
                 double span = System.Math.Max(0.05, turnEnd - turnStart);
                 double v = System.Math.Clamp((stateTimeSec - turnStart) / span, 0.0, 1.0);
                 double lateral = ArsenalBucklerCatalog.BoomerangLateralArcSpeed * System.Math.Sin(System.Math.PI * v);
                 if (!returning)
                 {
-                    double fwd = t.OutboundEndSpeed * (1.0 - v);
+                    double fwd = ArsenalBucklerCatalog.BoomerangOutboundEndSpeed * (1.0 - v);
                     vx = dirX * fwd + perpX * lateral;
                     vy = 0.0;
                     vz = dirZ * fwd + perpZ * lateral;
@@ -170,7 +166,7 @@ namespace Arsenal
                 else
                 {
                     double retBlend = System.Math.Clamp((stateTimeSec - turnTimeSec) / System.Math.Max(0.05, turnEnd - turnTimeSec), 0.0, 1.0);
-                    double retSpeed = t.ReturnStartSpeed * retBlend;
+                    double retSpeed = ArsenalBucklerCatalog.BoomerangReturnStartSpeed * retBlend;
                     vx = toTargetX * retSpeed + perpX * lateral;
                     vy = toTargetY * retSpeed;
                     vz = toTargetZ * retSpeed + perpZ * lateral;
@@ -179,10 +175,9 @@ namespace Arsenal
             }
 
             // Phase 3: Accelerating homing return.
-            var tr = ArsenalBucklerTuning.Current;
             double ramp = System.Math.Clamp((stateTimeSec - turnEnd) / 0.35, 0.0, 1.0);
-            double finalSpeed = tr.ReturnStartSpeed +
-                (tr.ReturnSpeed - tr.ReturnStartSpeed) * ramp;
+            double finalSpeed = ArsenalBucklerCatalog.BoomerangReturnStartSpeed +
+                (ArsenalBucklerCatalog.BoomerangReturnSpeed - ArsenalBucklerCatalog.BoomerangReturnStartSpeed) * ramp;
             vx = toTargetX * finalSpeed;
             vy = toTargetY * finalSpeed;
             vz = toTargetZ * finalSpeed;
@@ -440,8 +435,7 @@ namespace Arsenal
             out double damageCompoundingMod,
             out double basePoiseOffset)
         {
-            var t = ArsenalBucklerTuning.Current;
-            double bounceDecay = System.Math.Max(t.BounceDecayFloor, System.Math.Pow(t.BounceDecayBase, System.Math.Max(0, bounceIndex)));
+            double bounceDecay = System.Math.Max(ArsenalBucklerCatalog.RicochetBounceDecayFloor, System.Math.Pow(ArsenalBucklerCatalog.RicochetBounceDecayBase, System.Math.Max(0, bounceIndex)));
             double distFactor = ComputeDistanceDamageFactor(hitDistanceMeters, bounceIndex);
 
             double scale;
@@ -455,39 +449,39 @@ namespace Arsenal
                 {
                     // Elite/Boss: match Fire-Throw tier with gentle giant-boss taper instead of overly harsh suppression.
                     double bossTaper = System.Math.Clamp(1.0 / System.Math.Pow(sizeRatio / 2.2, 0.12), 0.85, 1.0);
-                    double bossBase = t.BossScale * bossTaper;
-                    scale = (isReturnLeg ? System.Math.Min(bossBase, t.BossReturnScale) : bossBase) * bounceDecay * distFactor;
+                    double bossBase = ArsenalBucklerCatalog.RicochetBossScale * bossTaper;
+                    scale = (isReturnLeg ? System.Math.Min(bossBase, ArsenalBucklerCatalog.RicochetBossReturnScale) : bossBase) * bounceDecay * distFactor;
                 }
                 else if (isReturnLeg)
                 {
-                    scale = (packSize <= 1 ? t.ReturnSoloScale : t.ReturnPackScale) * System.Math.Max(0.65, bounceDecay);
+                    scale = (packSize <= 1 ? ArsenalBucklerCatalog.RicochetReturnSoloScale : ArsenalBucklerCatalog.RicochetReturnPackScale) * System.Math.Max(0.65, bounceDecay);
                 }
                 else if (targetHitCount >= 1 && hpRatio <= 0.65)
                 {
                     // Follow-up hit finishes off already-weakened regular mobs cleanly.
-                    scale = t.OpenerScale * 1.08 * bounceDecay * distFactor;
+                    scale = ArsenalBucklerCatalog.RicochetBaseDamageScale * 1.08 * bounceDecay * distFactor;
                 }
                 else if (hpRatio >= 0.80)
                 {
                     // Opener against full-HP regular mobs calibrated near vanilla Fire Throw (25 Focus).
-                    scale = (targetUniqueOrder < 2 ? t.OpenerScale : t.OpenerScale * 0.90) * bounceDecay * distFactor;
+                    scale = (targetUniqueOrder < 2 ? ArsenalBucklerCatalog.RicochetBaseDamageScale : ArsenalBucklerCatalog.RicochetBaseDamageScale * 0.90) * bounceDecay * distFactor;
                 }
                 else
                 {
-                    scale = (targetUniqueOrder < 2 ? t.OpenerScale * 0.94 : t.OpenerScale * 0.84) * bounceDecay * distFactor;
+                    scale = (targetUniqueOrder < 2 ? ArsenalBucklerCatalog.RicochetBaseDamageScale * 0.94 : ArsenalBucklerCatalog.RicochetBaseDamageScale * 0.84) * bounceDecay * distFactor;
                 }
             }
             else
             {
                 scale = isReturnLeg
-                    ? (packSize <= 1 ? t.ReturnSoloScale : t.ReturnPackScale) * System.Math.Max(0.65, bounceDecay)
-                    : t.OpenerScale * bounceDecay * distFactor;
+                    ? (packSize <= 1 ? ArsenalBucklerCatalog.RicochetReturnSoloScale : ArsenalBucklerCatalog.RicochetReturnPackScale) * System.Math.Max(0.65, bounceDecay)
+                    : ArsenalBucklerCatalog.RicochetBaseDamageScale * bounceDecay * distFactor;
             }
 
-            scale = System.Math.Clamp(scale, t.MinScale, t.MaxScale);
+            scale = System.Math.Clamp(scale, ArsenalBucklerCatalog.RicochetMinScale, ArsenalBucklerCatalog.RicochetMaxScale);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
-                t.BasePoiseOffset * (scale / System.Math.Max(0.25, t.OpenerScale)),
+                ArsenalBucklerCatalog.RicochetBasePoiseOffset * (scale / System.Math.Max(0.25, ArsenalBucklerCatalog.RicochetBaseDamageScale)),
                 5.0, 26.0);
         }
 
@@ -499,7 +493,6 @@ namespace Arsenal
             out double damageCompoundingMod,
             out double basePoiseOffset)
         {
-            var t = ArsenalBucklerTuning.Current;
             int b = System.Math.Max(0, bounceIndex);
             double bounceDecay = 1.0 / (1.0 + b * 0.16);
             double clampedDur = System.Math.Clamp(legDurationSec, 0.10, 0.70);
@@ -508,11 +501,11 @@ namespace Arsenal
             double speedFactor = System.Math.Clamp(speedMps / 24.0, 0.85, 1.25);
 
             double scale = System.Math.Clamp(
-                t.OpenerScale * 0.72 * bounceDecay * freqBonus * distFactor * speedFactor,
-                t.MinScale, t.MaxScale);
+                ArsenalBucklerCatalog.RicochetBaseDamageScale * 0.72 * bounceDecay * freqBonus * distFactor * speedFactor,
+                ArsenalBucklerCatalog.RicochetMinScale, ArsenalBucklerCatalog.RicochetMaxScale);
             damageCompoundingMod = scale - 1.0;
             basePoiseOffset = System.Math.Clamp(
-                t.BasePoiseOffset * freqBonus * distFactor * (1.0 / (1.0 + b * 0.10)),
+                ArsenalBucklerCatalog.RicochetBasePoiseOffset * freqBonus * distFactor * (1.0 / (1.0 + b * 0.10)),
                 6.0, 22.0);
         }
 
