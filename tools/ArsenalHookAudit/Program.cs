@@ -44,9 +44,11 @@ var checkedFields = new (string Type, string Field, string FieldType, int Offset
     (Q + "RuntimeActivityId", "InternalId", "System.Int64", 0x00),
     (ItemRef, "Id", Guid, 0x00),
     (Q + "AssetRefWeaponStaticData", "Id", Guid, 0x00),
+    (Q + "ProjectileComponent", "DamageFlags", Q + "DamageFlags", 0x00),
     (Q + "ProjectileComponent", "DamageId", "System.Int32", 0x0C),
     (Q + "ProjectileComponent", "State", Q + "ProjectileState", 0x14),
     (Q + "ProjectileComponent", "Data", Q + "AssetRefProjectileData", 0x20),
+    (Q + "ProjectileComponent", "FiringWeaponData", Entity, 0x28),
     (Q + "ProjectileComponent", "InstigatorRef", Entity, 0x30),
     (Q + "ProjectileComponent", "StateTime", FP, 0x60),
     (Q + "ProjectileComponent", "Velocity", "Il2CppPhoton.Deterministic.FPVector3", 0xB0),
@@ -137,6 +139,7 @@ var checkedEnums = new (string Type, string Member, int Value)[]
     (Q + "AttackDirection", "Overhead", 4),
     (Q + "FPEasing", "Linear", 0),
     (Q + "FPEasing", "InOutQuad", 6),
+    (Q + "DamageFlags", "IgnoreEntityBaseDamage", 0x100000),
 };
 
 var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
@@ -347,6 +350,7 @@ RequireCall(Q + "TimelineActionData", "get_ProjectileEvents", Collections + "Lis
 RequireCall("Il2CppMoon.Forsaken.HeroShieldView", "get_Shield", "UnityEngine.GameObject", false);
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_IsReleased", "System.Boolean", false);
 RequireCall("Il2CppMoon.Forsaken.ProjectileView", "get_PhysicalModel", "UnityEngine.GameObject", false);
+RequireCall(Q + "EquipmentAPI", "GetEquippedMainhand", Entity, true, Frame, Entity);
 
 // T-087 Round 3: register the clone in InstanceDataStorageSystem (OnInit postfix) + GetProjectileData guard
 string storageOfEntityData = Q + "InstanceDataStorageSystem+Storage`1<" + Q + "EntityData>";
