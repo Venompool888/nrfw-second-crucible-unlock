@@ -9,7 +9,7 @@ internal static class Program
 
     private static int Main()
     {
-        Check(NecromancyPolicy.Version == "0.26.6-t161.1", "ticket test version");
+        Check(NecromancyPolicy.Version == "0.26.6-t161.2", "ticket test version");
         var defaults = BossRunePolicy.Parse(BossRunePolicy.DefaultJson, out var errors, out var fallback);
         Check(!fallback && errors.Length == 0 && defaults.Length == 21 &&
               defaults.Select(r => r.Slot).SequenceEqual(Enumerable.Range(0, 21)) &&

@@ -8,93 +8,145 @@ namespace Necromancy
 {
     public sealed partial class NecromancyMod
     {
-        // ---- T-139: entities spawned by a raised minion's own actions ----------------------
-        // Broken Vow's shield phase spawns the shield as a separate NPC through ActionData.SpawnMinion. Spawned from a
-        // raised minion it kept its prototype's enemy team, and it got no UseNavDataComponent (public 22928553:
-        // SpawningAPI.SpawnEntity 0x5B46770 copies it only from the creator's identity scope or an active navmesh at
-        // the spawn point). AiControl.UpdateHelper.UpdateTargetMem (0x5F9B3D0) resolves nav data for the AI entity
-        // unconditionally, so the shield threw every tick until the native watchdog quit the game (2026-12-05 log).
-        // AiControllerSystem.OnMinionSpawnedByAction runs in the same SpawnMinion call, after the creator's entity data
-        // (ExecutionerData links the shield) and before any AI update, so the fix lands before the first throw.
+        // ---- T-161 (port T-139): entities spawned by a raised minion (Broken Vow shield, Siren splits, Boomer worms) ----
+        // Spawned children come through SpawningAPI.SpawnMinion (0x5B461A0): ActionData.SpawnMinion and
+        // SplitActionData.PerformSplit also emit OnMinionSpawnedByAction, while CascadeInstanceComponent.SpawnNpc
+        // (Plagued Boomer's 4 worms) skips OnMinionSpawnedByAction. Hooking SpawningAPI.SpawnMinion covers all callers;
+        // OnMinionSpawnedByAction stays as an idempotent backstop. Promoting children with RaisedMinionComponent keeps
+        // their creator's RaiseActionGuid tint (green for Boss Rune / Raise, blue for Revive), enables Siren gen-2 splits
+        // and friendly-fire protection, and lets native CountActiveMinions count overflow toward the 5-minion summon cap.
+        //
+        // In public 22928553, ExecutionerData.AttachShield (0x5A50D90) is inlined into ActionData.UpdateCustomEvents
+        // (0x5B8CC50) for ActionEventId.ExecutionerAttachShield (667), which reads SpawnerRefComponent and calls
+        // NpcSpawnerData.DestroyAllSpawnedMinions (0x59CD170) without null/component checks.
 
         private static bool _spawnedAlliesTeam = true;
-        private static int _spawnedHit, _spawnedLogs, _attachShieldHit, _attachShieldLogs;
+        private static int _spawningApiHit, _spawnedHit, _spawnedLogs, _attachShieldHit, _attachShieldLogs, _destroyMinionsHit, _destroyMinionsLogs;
         private static int _minionCompIndex = -1, _spawnerRefCompIndex = -1, _pawnCompIndex = -1, _npcSpawnerCompIndex = -1;
+        private static int _raisedMinionCompIndex = -1, _instanceData16CompIndex = -1;
         private static Il2CppSystem.Collections.Generic.List<EntityRef> _spawnedEntityScan;
         private static readonly List<EntityRef> AttachShieldChildren = new();
 
         private static void InstallSpawnedMinionAllies(MelonPreferences_Category category)
         {
             _spawnedAlliesTeam = category.CreateEntry("minion_spawned_allies", true,
-                description: "true = entities a raised minion's attacks spawn (Broken Vow's shield) join the minion's team; false = they keep their own team. Missing nav data is always repaired.").Value;
+                description: "true = entities a raised minion spawns (Broken Vow's shield, Siren splits, Boomer worms) join the minion's team and raised appearance; false = keep their own team. Missing nav data is always repaired.").Value;
             var h = new HarmonyLib.Harmony("NRFW.Necromancy.SpawnedMinionAllies");
             try
             {
+                Patch(h, typeof(SpawningAPI), "SpawnMinion",
+                    new[] { typeof(Frame), typeof(EntityRef), typeof(AssetRefNpcData), typeof(bool) }, nameof(AfterSpawningApiSpawnMinion), typeof(EntityRef));
                 Patch(h, typeof(AiControllerSystem), "OnMinionSpawnedByAction",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(EntityRef), typeof(AssetRefActionData) }, nameof(AfterMinionSpawnedByAction));
-                PatchPrefix(h, typeof(ExecutionerData), "AttachShield",
-                    new[] { typeof(Frame), typeof(EntityRef) }, nameof(BeforeExecutionerAttachShield), typeof(void));
+                PatchPrefix(h, typeof(ActionData), "UpdateCustomEvents",
+                    new[] { typeof(Frame), typeof(EntityRef), typeof(int) }, nameof(BeforeActionUpdateCustomEvents), typeof(void));
+                PatchPrefix(h, typeof(NpcSpawnerData), "DestroyAllSpawnedMinions",
+                    new[] { typeof(Frame), typeof(EntityRef) }, nameof(BeforeDestroyAllSpawnedMinions), typeof(void));
                 Write("spawned-minion hook installed team=" + _spawnedAlliesTeam);
             }
             catch (Exception e) { h.UnpatchSelf(); Write("spawned-minion hook FAILED " + e.GetType().Name + ": " + e.Message); }
         }
 
-        // __0 frame, __1 creator, __2 spawned entity. Runs on every simulated frame that performs the spawn (predicted
-        // and verified) so the change is part of the deterministic frame state; only verified frames log.
-        private static unsafe void AfterMinionSpawnedByAction(Frame __0, EntityRef __1, EntityRef __2)
+        // __0 frame, __1 creator, __result spawned entity.
+        private static void AfterSpawningApiSpawnMinion(Frame __0, EntityRef __1, EntityRef __result)
+        {
+            if (!_enabled || __0 == null || !__1.IsValid || !__result.IsValid) return;
+            try
+            {
+                FirstHit(ref _spawningApiHit, nameof(AfterSpawningApiSpawnMinion));
+                RepairSpawnedMinion(__0, __1, __result, "spawn");
+            }
+            catch (Exception e) { Error("spawning-api-minion", e); }
+        }
+
+        // __0 frame, __1 creator, __2 spawned entity. Idempotent backstop after SpawningAPI.SpawnMinion.
+        private static void AfterMinionSpawnedByAction(Frame __0, EntityRef __1, EntityRef __2)
         {
             if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid) return;
             try
             {
                 FirstHit(ref _spawnedHit, nameof(AfterMinionSpawnedByAction));
-                bool creatorRaised = EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0);
-                if (!creatorRaised) return;
-                bool spawnedRaised = EntityRefExtensions.Has<RaisedMinionComponent>(__2, __0);
-                bool creatorNav = EntityRefExtensions.Has<UseNavDataComponent>(__1, __0);
-                bool spawnedNav = EntityRefExtensions.Has<UseNavDataComponent>(__2, __0);
-                long creatorTeam = ReadTeam(__0, __1), spawnedTeam = ReadTeam(__0, __2);
-                var fix = NecromancyPolicy.PlanSpawnedMinion(creatorRaised, spawnedRaised, _spawnedAlliesTeam,
-                    creatorTeam, spawnedTeam, creatorNav, spawnedNav);
-                if (fix == NecromancyPolicy.SpawnedMinionFix.None) return;
-                bool verified = __0.IsVerified;
-                string npc = verified ? MinionNpcText(__0, __2) : null;   // read before a possible kill
-
-                string navResult = "";
-                bool kill = (fix & NecromancyPolicy.SpawnedMinionFix.Kill) != 0;
-                if ((fix & NecromancyPolicy.SpawnedMinionFix.Nav) != 0)
-                {
-                    // Any failure here must still end in the kill below, or the entity throws every tick again.
-                    try { navResult = CopyNavData(__0, __1, __2, out bool ok); kill |= !ok; }
-                    catch (Exception e) { navResult = " nav=copy-ERROR " + e.GetType().Name; kill = true; }
-                }
-
-                string applied;
-                if (kill)
-                {
-                    // Same path as minion lifetime expiry; the creator's entity data sees an ordinary death.
-                    DamageAPI.Kill(__0, __2, default, default, PoiseLevel.None, true, DamageFlags.None, DamageVisualType.None);
-                    applied = "KILLED";
-                }
-                else
-                {
-                    applied = (fix & NecromancyPolicy.SpawnedMinionFix.Nav) != 0 ? "nav" : "";
-                    if ((fix & NecromancyPolicy.SpawnedMinionFix.Team) != 0)
-                    {
-                        var t = EntityRefExtensions.Get<TeamComponent>(__2, __0);
-                        if (t != null)
-                        {
-                            t->Data = new AssetRefTeamData { Id = new AssetGuid { Value = creatorTeam } };
-                            applied += (applied.Length > 0 ? "+" : "") + "team";
-                        }
-                    }
-                }
-
-                if (verified && Interlocked.Increment(ref _spawnedLogs) <= 100)
-                    Write("spawned-minion " + applied + " entity=" + NecromancyPolicy.EntityLabel(__2.Raw) + " creator=" + NecromancyPolicy.EntityLabel(__1.Raw) +
-                          " team " + NecromancyPolicy.TeamName(spawnedTeam) + (kill ? "" : "->" + NecromancyPolicy.TeamName(ReadTeam(__0, __2))) +
-                          " creatorNav=" + creatorNav + " spawnedNav=" + spawnedNav + navResult + " npc=" + npc);
+                RepairSpawnedMinion(__0, __1, __2, "action");
             }
             catch (Exception e) { Error("spawned-minion", e); }
+        }
+
+        // Runs on every simulated frame that performs the spawn (predicted and verified) so the change is part of the
+        // deterministic frame state; only verified frames log and register view tracking.
+        private static unsafe void RepairSpawnedMinion(Frame f, EntityRef creator, EntityRef spawned, string source)
+        {
+            bool creatorRaised = EntityRefExtensions.Has<RaisedMinionComponent>(creator, f);
+            if (!creatorRaised) return;
+            bool spawnedRaised = EntityRefExtensions.Has<RaisedMinionComponent>(spawned, f);
+            bool creatorNav = EntityRefExtensions.Has<UseNavDataComponent>(creator, f);
+            bool spawnedNav = EntityRefExtensions.Has<UseNavDataComponent>(spawned, f);
+            long creatorTeam = ReadTeam(f, creator), spawnedTeam = ReadTeam(f, spawned);
+            var fix = NecromancyPolicy.PlanSpawnedMinion(creatorRaised, spawnedRaised, _spawnedAlliesTeam,
+                creatorTeam, spawnedTeam, creatorNav, spawnedNav);
+            if (fix == NecromancyPolicy.SpawnedMinionFix.None) return;
+
+            bool verified = f.IsVerified;
+            string npc = verified ? MinionNpcText(f, spawned) : null;   // read before a possible kill
+
+            string navResult = "";
+            bool kill = (fix & NecromancyPolicy.SpawnedMinionFix.Kill) != 0;
+            if ((fix & NecromancyPolicy.SpawnedMinionFix.Nav) != 0)
+            {
+                // Any failure here must still end in the kill below, or the entity throws every tick again.
+                try { navResult = CopyNavData(f, creator, spawned, out bool ok); kill |= !ok; }
+                catch (Exception e) { navResult = " nav=copy-ERROR " + e.GetType().Name; kill = true; }
+            }
+
+            string applied;
+            if (kill)
+            {
+                // Same path as minion lifetime expiry; the creator's entity data sees an ordinary death.
+                DamageAPI.Kill(f, spawned, default, default, PoiseLevel.None, true, DamageFlags.None, DamageVisualType.None);
+                applied = "KILLED";
+            }
+            else
+            {
+                applied = (fix & NecromancyPolicy.SpawnedMinionFix.Nav) != 0 ? "nav" : "";
+                if ((fix & NecromancyPolicy.SpawnedMinionFix.Team) != 0)
+                {
+                    var t = EntityRefExtensions.Get<TeamComponent>(spawned, f);
+                    if (t != null)
+                    {
+                        t->Data = new AssetRefTeamData { Id = new AssetGuid { Value = creatorTeam } };
+                        applied += (applied.Length > 0 ? "+" : "") + "team";
+                    }
+                }
+                if ((fix & NecromancyPolicy.SpawnedMinionFix.Promote) != 0 && CopyRaisedMinionComponent(f, creator, spawned, verified))
+                    applied += (applied.Length > 0 ? "+" : "") + "raised";
+            }
+
+            if (verified && Interlocked.Increment(ref _spawnedLogs) <= 100)
+                Write("spawned-minion " + applied + " src=" + source + " entity=" + NecromancyPolicy.EntityLabel(spawned.Raw) +
+                      " creator=" + NecromancyPolicy.EntityLabel(creator.Raw) +
+                      " team " + NecromancyPolicy.TeamName(spawnedTeam) + (kill ? "" : "->" + NecromancyPolicy.TeamName(ReadTeam(f, spawned))) +
+                      " creatorNav=" + creatorNav + " spawnedNav=" + spawnedNav + navResult + " npc=" + npc);
+        }
+
+        private static unsafe bool CopyRaisedMinionComponent(Frame f, EntityRef creator, EntityRef spawned, bool verified)
+        {
+            if (_raisedMinionCompIndex < 0) _raisedMinionCompIndex = ComponentTypeId.GetComponentIndex("RaisedMinionComponent");
+            int idx = _raisedMinionCompIndex;
+            if (idx <= 0 || !f.Has(creator, idx)) return false;
+            var src = (RaisedMinionComponent*)f.GetPointer(creator, idx);
+            if (src == null) return false;
+            // Copy value before Set: adding a component can reallocate/move storage.
+            var child = *src;
+            child.ApplyTintOverlay = new QBoolean { Value = 1 };
+            child.IsFollowing = default;
+            child.StuckDuration = default;
+            child.RaiseTime = f.TimeSinceStart;
+            if (GetSimTransform(f, creator) is var creatorTf && creatorTf != null)
+                child.LastCheckedPosition = creatorTf->RawPosition;
+            f.Set(spawned, idx, &child);
+            if (!EntityRefExtensions.Has<RaisedMinionComponent>(spawned, f)) return false;
+            RememberRaisedDamageSource(f, spawned);
+            if (verified) Minions[spawned.Raw] = Environment.TickCount64;
+            return true;
         }
 
         // Own index lookup, independent of the process-local boss-nav failure flag, so every peer takes the same
@@ -122,11 +174,12 @@ namespace Necromancy
             if (_spawnerRefCompIndex < 0) _spawnerRefCompIndex = ComponentTypeId.GetComponentIndex("SpawnerRefComponent");
             if (_pawnCompIndex < 0) _pawnCompIndex = ComponentTypeId.GetComponentIndex("PawnComponent");
             if (_npcSpawnerCompIndex < 0) _npcSpawnerCompIndex = ComponentTypeId.GetComponentIndex("NpcSpawnerComponent");
+            if (_instanceData16CompIndex < 0) _instanceData16CompIndex = ComponentTypeId.GetComponentIndex("EntityInstanceData16Component");
             return _minionCompIndex > 0;
         }
 
-        // All four component checks use the non-generic index path so IL2CPP never instantiates an uncompiled generic
-        // over PawnComponent / SpawnerRefComponent / MinionComponent / NpcSpawnerComponent.
+        // All component checks here use the non-generic index path so IL2CPP never instantiates an uncompiled generic
+        // over PawnComponent / SpawnerRefComponent / MinionComponent / NpcSpawnerComponent / EntityInstanceData16Component.
         private static unsafe bool HasValidNpcSpawner(Frame f, EntityRef entity)
         {
             if (_spawnerRefCompIndex <= 0 || _npcSpawnerCompIndex <= 0) return false;
@@ -138,28 +191,33 @@ namespace Necromancy
                    f.Has(spawner, _npcSpawnerCompIndex);
         }
 
-        private static unsafe void BeforeExecutionerAttachShield(Frame __0, EntityRef __1)
+        private static unsafe void BeforeActionUpdateCustomEvents(Frame __0, EntityRef __1, int __2)
         {
-            if (!_enabled || __0 == null || !__1.IsValid) return;
+            if (__2 != (int)ActionEventId.ExecutionerAttachShield || !_enabled || __0 == null || !__1.IsValid) return;
             try
             {
-                FirstHit(ref _attachShieldHit, nameof(BeforeExecutionerAttachShield));
+                FirstHit(ref _attachShieldHit, nameof(BeforeActionUpdateCustomEvents));
                 if (!EnsureSpawnedComponentIndices()) return;
                 bool raised = EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0);
                 if (!NecromancyPolicy.NeedsAttachShieldCleanup(raised, raised && HasValidNpcSpawner(__0, __1))) return;
 
+                AttachShieldChildren.Clear();
+                if (_instanceData16CompIndex > 0 && __0.Has(__1, _instanceData16CompIndex))
+                {
+                    var exec = (ExecutionerInstanceData*)__0.GetPointer(__1, _instanceData16CompIndex);
+                    if (exec != null && exec->ShieldMinion.IsValid) AddUniqueChild(exec->ShieldMinion);
+                }
+
                 _spawnedEntityScan ??= new Il2CppSystem.Collections.Generic.List<EntityRef>();
                 _spawnedEntityScan.Clear();
                 __0.GetAllEntityRefs(_spawnedEntityScan);
-
-                AttachShieldChildren.Clear();
                 int count = _spawnedEntityScan.Count;
                 for (int i = 0; i < count; ++i)
                 {
                     var e = _spawnedEntityScan[i];
                     if (!e.IsValid || !__0.Has(e, _minionCompIndex)) continue;
                     var mc = (MinionComponent*)__0.GetPointer(e, _minionCompIndex);
-                    if (mc != null && mc->Parent.Raw == __1.Raw) AttachShieldChildren.Add(e);
+                    if (mc != null && mc->Parent.Raw == __1.Raw) AddUniqueChild(e);
                 }
                 if (AttachShieldChildren.Count == 0) return;
 
@@ -188,6 +246,44 @@ namespace Necromancy
             catch (Exception e) { Error("attach-shield-cleanup", e); }
         }
 
+        private static void AddUniqueChild(EntityRef child)
+        {
+            for (int i = 0; i < AttachShieldChildren.Count; ++i)
+                if (AttachShieldChildren[i].Raw == child.Raw) return;
+            AttachShieldChildren.Add(child);
+        }
+
+        private static bool BeforeDestroyAllSpawnedMinions(Frame __0, EntityRef __1)
+        {
+            if (!_enabled || __0 == null) return true;
+            try
+            {
+                FirstHit(ref _destroyMinionsHit, nameof(BeforeDestroyAllSpawnedMinions));
+                EnsureSpawnedComponentIndices();
+                if (_npcSpawnerCompIndex <= 0) return true;
+                if (!__1.IsValid || !EntityRefExtensions.ExistsAndNotPendingDestruction(__1, __0) || !__0.Has(__1, _npcSpawnerCompIndex))
+                {
+                    if (__0.IsVerified && Interlocked.Increment(ref _destroyMinionsLogs) <= 100)
+                        Write("spawned-minion guard DestroyAllSpawnedMinions skipped spawner=" + NecromancyPolicy.EntityLabel(__1.Raw));
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception e) { Error("destroy-all-spawned-minions-guard", e); return true; }
+        }
+
+        private static unsafe bool IsExecutionerShieldDetached(Frame f, EntityRef parent)
+        {
+            if (f == null || !parent.IsValid) return false;
+            EnsureSpawnedComponentIndices();
+            if (_instanceData16CompIndex > 0 && f.Has(parent, _instanceData16CompIndex))
+            {
+                var exec = (ExecutionerInstanceData*)f.GetPointer(parent, _instanceData16CompIndex);
+                if (exec != null && exec->ShieldDetached.Value != 0) return true;
+            }
+            return HasAliveChildMinion(f, parent);
+        }
+
         private static unsafe bool HasAliveChildMinion(Frame f, EntityRef parent)
         {
             if (f == null || !parent.IsValid || !EnsureSpawnedComponentIndices()) return false;
@@ -205,6 +301,15 @@ namespace Necromancy
                     return true;
             }
             return false;
+        }
+
+        private static unsafe bool IsSpawnedChildMinion(Frame f, EntityRef entity, EntityRef owner)
+        {
+            if (f == null || !entity.IsValid) return false;
+            EnsureSpawnedComponentIndices();
+            if (_minionCompIndex <= 0 || !f.Has(entity, _minionCompIndex)) return false;
+            var mc = (MinionComponent*)f.GetPointer(entity, _minionCompIndex);
+            return mc != null && mc->Parent.IsValid && mc->Parent.Raw != owner.Raw;
         }
     }
 }
