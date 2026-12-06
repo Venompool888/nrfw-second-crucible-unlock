@@ -505,6 +505,8 @@ namespace Necromancy
         private static volatile bool _visualsDisabled;
         private static int _visualErrors;
         private static int _visualTick, _visualLogs, _effectLogs;
+        private const int MissingViewScanIntervalMs = 1500;
+        private static NecromancyIntervalGate _missingViewScanGate;   // main thread; wall-clock ms
 
         private static void InstallMinionVisuals()
         {
@@ -893,9 +895,10 @@ namespace Necromancy
                 RecentlyBoundLookViews.Clear();
                 foreach (var pair in Minions)
                     if (!CollectKnownLookView(pair.Key)) VisualMissingScratch.Add(pair.Key);
-                if (VisualMissingScratch.Count != 0)
+                // T-145: the scene-wide fallback for a view that escaped both binding and tracker runs at most once
+                // per MissingViewScanIntervalMs; a culled or pooled minion no longer triggers it every repair pass.
+                if (VisualMissingScratch.Count != 0 && _missingViewScanGate.TryTake(now, MissingViewScanIntervalMs))
                 {
-                    // Fallback at the existing repair cadence if a relevant view escaped both binding and tracker.
                     var views = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<EntityView>());
                     if (views != null)
                         foreach (var obj in views)

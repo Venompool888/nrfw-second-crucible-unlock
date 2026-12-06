@@ -68,8 +68,10 @@ namespace Necromancy
         private static readonly ConcurrentDictionary<ulong, PendingVisualRise> PendingVisualRises = new();
         private static readonly Dictionary<ulong, ActiveVisualRise> ActiveVisualRises = new();
         private static readonly List<ActiveMeltPool> ActiveMeltPools = new();
-        private static NecromancyIntervalGate _riseScanGate;
-        private static long _riseUpdateFrame;
+        // T-145: wall-clock ms. The scene-wide fallback scan runs at most once per RiseScanIntervalMs, and at most
+        // once per RiseExpiringScanIntervalMs while a request is in its last half second before the 3 s timeout.
+        private const int RiseScanIntervalMs = 1000, RiseExpiringScanIntervalMs = 250;
+        private static NecromancyIntervalGate _riseScanGate, _riseExpiringScanGate;
 
         private static GameObject _meltTemplate;
         private static volatile bool _riseVisualResetPending;
@@ -130,6 +132,7 @@ namespace Necromancy
             _riseVisualResetPending = false;
             _riseSoundFailed = false;
             _riseScanGate = default;
+            _riseExpiringScanGate = default;
             MinionGroundRisePolicy.ClearActiveVisuals(ActiveVisualRises, ActiveMeltPools, UndoRiseOffset, DestroyMeltPool);
             _meltTemplate = null;
             _riseTemplateLogged = false;
@@ -332,7 +335,6 @@ namespace Necromancy
         {
             if (!_enabled || !_riseEnabled) return;
             if (_riseVisualResetPending) ResetMinionGroundRiseVisuals();
-            ++_riseUpdateFrame;
             if (!PendingVisualRises.IsEmpty)
             {
                 long nowMs = Environment.TickCount64;
@@ -344,9 +346,10 @@ namespace Necromancy
                     else if (nowMs - pair.Value.CreatedMs > 2500)
                         expiring = true;
                 }
-                // Throttled fallback scan; forced once a request nears its 3 s timeout so a view that became
-                // active between throttled scans still starts its rise instead of silently expiring.
-                if (!PendingVisualRises.IsEmpty && (expiring || _riseScanGate.TryTake(_riseUpdateFrame, 5)))
+                // Throttled fallback scan; repeated (still throttled) once a request nears its 3 s timeout so a view that
+                // became active between scans still starts its rise instead of silently expiring.
+                if (!PendingVisualRises.IsEmpty &&
+                    (expiring ? _riseExpiringScanGate.TryTake(nowMs, RiseExpiringScanIntervalMs) : _riseScanGate.TryTake(nowMs, RiseScanIntervalMs)))
                 {
                     var views = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<EntityView>());
                     if (views != null)
