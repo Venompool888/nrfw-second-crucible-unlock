@@ -29,7 +29,7 @@
 | [T-056](tickets/T-056.md) | 官方录片拍照、隐藏景点漫游（含建造师室内与丘陵洞穴 C）、木桩与刷怪器 | `NRFWSandboxTools.dll` | `0.1.1` | `F11`（纯净拍照） | `SandboxToolsTests` / `SandboxToolsHookAudit` |
 | [T-057](tickets/T-057.md) | 城镇高阶商人 L4–L6、未用金色独特词条、8 高阶指环与 ORCA 避障 | `NRFWTownEconomy.dll` | `0.1.3` | 城镇商人商店 | `TownEconomyTests` / `TownEconomyHookAudit` |
 | [T-058](tickets/T-058.md) | 职业与特质系统自研后端复原（20 职业 / 60 特质） | `NRFWClasses.dll` | `0.1.0-t058.1` | 配置文件 | `ClassesTests` / `ClassesHookAudit` |
-| [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.0` | 城镇商人商店 | `ExoticsTests` / `ExoticsHookAudit` |
+| [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.2` | 城镇商人商店 | `ExoticsTests` / `ExoticsHookAudit` |
 | [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | 配置文件 | `WorldEventsTests` / `WorldEventsHookAudit` |
 | [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | 配置文件 | `BountiesWillemTests` / `BountiesWillemHookAudit` |
 
