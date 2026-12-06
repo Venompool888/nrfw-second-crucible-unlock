@@ -428,6 +428,45 @@ internal static class Program
         Check(ctx.m_allAssets[0].Pointer == foreign.Pointer && ctx.m_assetByGuid[data.Guid].Pointer == data.Pointer,
             "missing owned list entry leaves resolver caches unchanged");
     }
+    // T-143: the runtime pump's cheap ready signature compares only the cache and pool
+    // identities recorded at registration; entry ownership stays with the full Ensure.
+    private static void SignatureChecks()
+    {
+        var method = typeof(EnemyRestorationViews).GetMethod("SignatureUnchanged", BindingFlags.Static | BindingFlags.NonPublic);
+        Check(method != null, "T-143: views expose a cheap ready signature");
+        if (method == null) return;
+        bool Same(RuntimeAssetResolutionContext value) => (bool)method.Invoke(null, new object[] { value });
+        var other = Context();
+        var ctx = Context(); var catalog = Catalog();
+        Check(!Same(ctx), "T-143: an unregistered resolver has no ready signature");
+        Check(Ensure(ctx, catalog), "T-143: signature fixture ready");
+        Check(Same(ctx), "T-143: registered resolver with unchanged caches and pool keeps its signature");
+        Check(!Same(null) && !Same(other), "T-143: a missing or different resolver does not inherit the signature");
+        var pool = PoolingSystem.Active;
+        PoolingSystem.Active = new PoolingSystem();
+        Check(!Same(ctx), "T-143: a replaced pool breaks the signature");
+        PoolingSystem.Active = null;
+        Check(!Same(ctx), "T-143: a missing pool breaks the signature");
+        PoolingSystem.Active = pool;
+        var assets = ctx.m_assetByGuid; ctx.m_assetByGuid = new FakeDictionary<AssetGuid, AssetObject>();
+        Check(!Same(ctx), "T-143: a replaced asset cache breaks the signature");
+        ctx.m_assetByGuid = assets;
+        var wrappers = ctx.m_loadedWrappers; ctx.m_loadedWrappers = new FakeDictionary<AssetGuid, AssetBase>();
+        Check(!Same(ctx), "T-143: a replaced wrapper cache breaks the signature");
+        ctx.m_loadedWrappers = wrappers;
+        var list = ctx.m_allAssets; ctx.m_allAssets = null;
+        Check(!Same(ctx), "T-143: a missing asset list breaks the signature");
+        ctx.m_allAssets = list;
+        Check(Same(ctx) && Ensure(ctx, catalog), "T-143: restored identities keep the signature and still validate");
+        var guid = new AssetGuid { Value = catalog.Profiles[0].ViewGuid };
+        var owned = ctx.m_assetByGuid[guid];
+        ctx.m_assetByGuid.Remove(guid);
+        Check(Same(ctx), "T-143: the signature reads no entries, so in-place entry loss waits for the full check");
+        Throws(() => Ensure(ctx, catalog), "T-143: the full check still refuses in-place entry loss");
+        ctx.m_assetByGuid.Add(guid, owned);
+        typeof(EnemyRestorationViews).GetMethod("KeepContext", BindingFlags.Static | BindingFlags.NonPublic)?.Invoke(null, new object[] { other.Pointer });
+        Check(!Same(ctx), "T-143: a retired resolver loses its signature with its ownership record");
+    }
     private static void Main()
     {
         var catalog = Catalog();
@@ -442,6 +481,7 @@ internal static class Program
         CanonicalChecks();
         FallbackChecks();
         SharedListShiftChecks();
+        SignatureChecks();
 
         ctx = Context();
         Check(Ensure(ctx, catalog), "register ready");

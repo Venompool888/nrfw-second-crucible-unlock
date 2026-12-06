@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using CrucibleUnlock;
 using Il2Cpp;
 using Il2CppQuantum;
@@ -140,6 +141,22 @@ internal static class Program
             }
             Throws(()=>f.Ensure(),"owned mutation refuses READY: "+mutation);
         }
+        // T-143: a resource manager reset keeps only the incoming resolver's ownership and root loads.
+        f=new Fixture();Check(f.Ensure(),"keep fixture: first resolver ready");
+        var incoming=new RuntimeAssetResolutionContext();
+        foreach(var source in f.Ctx.Sources) incoming.Sources.Add(source.Key,source.Value);
+        Check(EnemyRestorationWeaponViews.Ensure(incoming,f.Catalog,f.Weapons),"keep fixture: incoming resolver ready");
+        var owners=(System.Collections.IDictionary)typeof(EnemyRestorationWeaponViews).GetField("Owners",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);
+        var loads=(System.Collections.IDictionary)typeof(EnemyRestorationWeaponViews).GetField("Loads",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);
+        Check(owners.Contains(f.Ctx.Pointer)&&owners.Contains(incoming.Pointer),"both resolvers are owned before reset");
+        int loadOps=PoolingSystem.Active.Loads;
+        EnemyRestorationWeaponViews.KeepContext(incoming.Pointer);
+        Check(owners.Count==1&&owners.Contains(incoming.Pointer),"T-143: reset drops retired resolvers' weapon ownership records");
+        bool incomingOnly=true;
+        foreach(var key in loads.Keys) incomingOnly&=((ValueTuple<IntPtr,IntPtr,int>)key).Item1==incoming.Pointer;
+        Check(loads.Count==8&&incomingOnly,"T-143: reset drops retired resolvers' weapon root loads");
+        Check(EnemyRestorationWeaponViews.Ensure(incoming,f.Catalog,f.Weapons)&&PoolingSystem.Active.Loads==loadOps,"T-143: kept resolver stays idempotent without new root loads");
+        Check(f.Ctx.m_loadedWrappers.Count==8,"T-143: reset does not touch the retired resolver's native caches");
         Console.WriteLine("EnemyRestorationWeaponViews pure orchestration tests: "+checks+" passed.");
     }
 }
