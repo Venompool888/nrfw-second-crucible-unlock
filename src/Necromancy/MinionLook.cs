@@ -356,10 +356,14 @@ namespace Necromancy
             return view != null && view.EntityRef.Raw == state.Entity && view.GetInstanceID() == state.ViewId;
         }
 
+        // T-145: renderer/material model check per minion (was 250 ms, i.e. every ~333 ms repair pass). The configured
+        // refresh_seconds tint refresh still forces a check when due.
+        private const int LookModelCheckIntervalMs = 1000;
+
         private static unsafe void RepairLookModel(LookState state, long now, bool refreshDue = false)
         {
             if (!_lookConfig.Ghost || !refreshDue && now < state.NextModelCheck) return;
-            state.NextModelCheck = now + 250;
+            state.NextModelCheck = now + LookModelCheckIntervalMs;
             var component = state.Component;
             if (component == null || !component.isActiveAndEnabled || !component.m_effectApplied ||
                 !StillBound(state) ||
@@ -377,6 +381,20 @@ namespace Necromancy
             catch (Exception e) { VisualError("look model repair", e); }
         }
 
+        // T-145: Shader.name allocates a managed string on every read. A shader's name never changes and a Unity
+        // instance ID is never reused within a session, so each shader is read once. Main thread only (visuals).
+        private static readonly Dictionary<int, string> ShaderNames = new();
+
+        private static string ShaderName(Shader shader)
+        {
+            int id = shader.GetInstanceID();
+            if (ShaderNames.TryGetValue(id, out string name)) return name;
+            if (ShaderNames.Count >= 1024) ShaderNames.Clear();
+            name = shader.name;
+            ShaderNames[id] = name;
+            return name;
+        }
+
         private static bool HasBloodDecalShader(Renderer renderer)
         {
             var materials = renderer.sharedMaterials;
@@ -386,14 +404,14 @@ namespace Necromancy
                 {
                     var mat = materials[i];
                     var shader = mat != null ? mat.shader : null;
-                    if (shader != null && shader.name.StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal))
+                    if (shader != null && ShaderName(shader).StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal))
                         return true;
                 }
                 return false;
             }
             var m = renderer.sharedMaterial;
             var s = m != null ? m.shader : null;
-            return s != null && s.name.StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal);
+            return s != null && ShaderName(s).StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal);
         }
 
         private static bool HasBaseCharacterShader(Renderer renderer, out string skippedReason)
@@ -412,7 +430,7 @@ namespace Necromancy
                     var mat = materials[i];
                     var shader = mat != null ? mat.shader : null;
                     if (shader == null) continue;
-                    string shaderName = shader.name;
+                    string shaderName = ShaderName(shader);
                     if (shaderName.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
                     {
                         skippedReason = null;
@@ -427,12 +445,13 @@ namespace Necromancy
                 var shader = material != null ? material.shader : null;
                 if (shader != null)
                 {
-                    if (shader.name.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
+                    string shaderName = ShaderName(shader);
+                    if (shaderName.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
                     {
                         skippedReason = null;
                         return true;
                     }
-                    firstShader = shader.name;
+                    firstShader = shaderName;
                 }
             }
             skippedReason = firstShader ?? "(no material)";
@@ -465,7 +484,7 @@ namespace Necromancy
             {
                 var mat = materials[i].Material;
                 var shader = mat != null ? mat.shader : null;
-                if (shader == null || !shader.name.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal)) continue;
+                if (shader == null || !ShaderName(shader).StartsWith("forsaken/baseCharacter", StringComparison.Ordinal)) continue;
 
                 renderer.GetPropertyBlock(_extraBlock, i);
                 bool changed = false;
