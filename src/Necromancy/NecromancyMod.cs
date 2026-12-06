@@ -54,7 +54,7 @@ namespace Necromancy
                 description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots. Once per character.");
             _grantedEntry = category.CreateEntry("granted_characters", "",
                 description: "Characters already given the necromancy tome (comma-separated). Remove a name to grant it again.");
-            _followDiagnosticsEnabled = category.CreateEntry("minion_follow_diagnostics", true,
+            _followDiagnosticsEnabled = category.CreateEntry("minion_follow_diagnostics", false,
                 description: "Log minion follow state and movement when away from the owner.").Value;
             _sinkCorrectionEnabled = category.CreateEntry("minion_sink_correction", true,
                 description: "T-037: lift a raised minion back onto the floor when it has sunk into the ground (no floor under its feet, floor just above it). false = vanilla.").Value;
