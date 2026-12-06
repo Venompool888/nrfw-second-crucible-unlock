@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using HarmonyLib;
@@ -123,8 +124,29 @@ namespace SandboxTools
                 Warn("Normalized " + _settings.SanitizedFieldCount + " preference value(s); panelFallback=" +
                     _settings.PanelKeyUsedFallback + "; photoFallback=" + _settings.PhotoKeyUsedFallback);
             }
+            if (_settings.Enabled)
+            {
+                PreloadPlayerControllerViewMetadata();
+            }
             Log("=====================================================");
             FlushLogs();
+        }
+
+        // Preload PlayerControllerView's CLR MethodTable during OnInitializeMelon() before
+        // CrucibleUnlock.OnLateInitializeMelon() Harmony-patches virtual slots on parent EntityView.
+        // Otherwise first-time type loading on frame 1 crashes .NET 6 CoreCLR at coreclr.dll+0x9685a.
+        private static void PreloadPlayerControllerViewMetadata()
+        {
+            try
+            {
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+                MethodInfo[] methods = typeof(PlayerControllerView).GetMethods(flags);
+                Log("metadata preload: PlayerControllerView ready (methods=" + methods.Length + ")");
+            }
+            catch (Exception e)
+            {
+                Warn("metadata preload warning (PlayerControllerView): " + e.GetType().Name + ": " + e.Message);
+            }
         }
 
         public override void OnLateInitializeMelon()
@@ -212,7 +234,10 @@ namespace SandboxTools
                     SetCleanPhotoMode(!_cleanPhotoActive, "hotkey");
                 }
 
-                UpdateTimeScaleSafety();
+                if (_timeScaleOverrideActive)
+                {
+                    UpdateTimeScaleSafety();
+                }
             }
             catch (Exception e)
             {
@@ -442,6 +467,7 @@ namespace SandboxTools
             }
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static void UpdateTimeScaleSafety()
         {
             if (!_timeScaleOverrideActive) return;

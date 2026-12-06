@@ -16,7 +16,7 @@ namespace Necromancy
     // Pure data and decisions; no game types so the offline audit can compile this file alone.
     internal static class NecromancyPolicy
     {
-        internal const string Version = "0.26.6-t116.3";
+        internal const string Version = "0.26.7-t116.4";
 
         // ---- T-037 round 2: lift a minion that sank into the ground (raw fixed point, 65536 = 1 m) ---------------
         internal const long SinkCorrectionMinDy = 65536;        // only minions more than 1 m below their owner
@@ -302,6 +302,18 @@ namespace Necromancy
                 "Il2CppQuantum.EventRaisedMinionSpawned"),
             ("Il2CppQuantum.AttachmentAPI", "ResolveNavDataAttachment", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Il2CppQuantum.RuntimeNavigationData"),
             ("Il2CppQuantum.PathFollowingComponent", "SearchPath", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Void"),
+            // T-161 (port T-139): entities a raised minion spawns (Broken Vow's shield, Siren splits, Boomer worms)
+            // inherit nav data, team, and RaisedMinionComponent; re-attaching a shield fires inlined inside
+            // ActionData.UpdateCustomEvents (ActionEventId.ExecutionerAttachShield) and calls NpcSpawnerData.DestroyAllSpawnedMinions.
+            ("Il2CppQuantum.SpawningAPI", "SpawnMinion",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.AssetRefNpcData", "System.Boolean" },
+                "Il2CppQuantum.EntityRef"),
+            ("Il2CppQuantum.AiControllerSystem", "OnMinionSpawnedByAction",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "Il2CppQuantum.EntityRef", "Il2CppQuantum.AssetRefActionData" }, "Void"),
+            ("Il2CppQuantum.ActionData", "UpdateCustomEvents",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef", "System.Int32" }, "Void"),
+            ("Il2CppQuantum.NpcSpawnerData", "DestroyAllSpawnedMinions",
+                new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, "Void"),
             ("Il2CppQuantum.CommandProcessingSystem", "ExecutePerformGesturePlayerCommand",
                 new[] { "Il2CppQuantum.Frame", "System.Int32", "Il2CppQuantum.PerformGesturePlayerCommand" }, "Void"),
             ("Il2CppMoon.Forsaken.ParryActionView", "OnStartView", new string[0], "Void"),
@@ -342,6 +354,48 @@ namespace Necromancy
             TeamPlayers => "Players", TeamPlayersNoFF => "PlayersNoFF", TeamPets => "Pets", TeamEnemies => "Enemies", 0 => "none",
             _ => team.ToString(),
         };
+
+        // T-161 (port T-139): what to do with an entity spawned by a raised minion (Broken Vow's shield, Siren splits, Boomer worms).
+        // Native SpawningAPI.SpawnEntity (0x5B46770) adds UseNavDataComponent only from the creator's identity scope or
+        // an active navmesh at the spawn point; AiControl.UpdateHelper.UpdateTargetMem (0x5F9B3D0) resolves it for the
+        // AI entity unconditionally and throws every tick without it, which ends in the native watchdog quit.
+        [Flags]
+        internal enum SpawnedMinionFix { None = 0, Team = 1, Nav = 2, Kill = 4, Promote = 8 }
+
+        internal static SpawnedMinionFix PlanSpawnedMinion(bool creatorRaised, bool spawnedRaised, bool joinTeam,
+            long creatorTeam, long spawnedTeam, bool creatorHasNav, bool spawnedHasNav, bool navDiffers = false)
+        {
+            if (!creatorRaised || spawnedRaised) return SpawnedMinionFix.None;
+            // Nothing adds UseNavDataComponent later (NavMeshTrackerSystem only reads it), so without a source the spawn
+            // is removed rather than left to throw until the game quits.
+            if (!spawnedHasNav && !creatorHasNav) return SpawnedMinionFix.Kill;
+            var fix = SpawnedMinionFix.None;
+            if (joinTeam)
+            {
+                fix |= SpawnedMinionFix.Promote;
+                // Team 0 = no TeamComponent (or no team asset): nothing to write to.
+                if (creatorTeam != 0 && spawnedTeam != 0 && spawnedTeam != creatorTeam) fix |= SpawnedMinionFix.Team;
+            }
+            if (creatorHasNav && (!spawnedHasNav || navDiffers)) fix |= SpawnedMinionFix.Nav;
+            return fix;
+        }
+
+        // Global player active minion cap for new summons; splits and child spawns are never killed or blocked when >= 5.
+        internal const int GlobalSummonCap = 5;
+
+        internal static int EffectiveBossCount(int sameActionDirectCount, int totalAliveForOwner, int ruleMaxActive, int globalCap = GlobalSummonCap)
+        {
+            int direct = sameActionDirectCount < 0 ? 0 : sameActionDirectCount;
+            if (globalCap > 0 && totalAliveForOwner >= globalCap)
+                return Math.Max(direct, Math.Max(ruleMaxActive, 1));
+            return direct;
+        }
+
+        // Native ExecutionerData.AttachShield (0x05A50D90, inlined into ActionData.UpdateCustomEvents 0x05B8CC50 for event 667)
+        // dereferences SpawnerRefComponent -> NpcSpawnerComponent when ShieldAlive is true. Raised minions are spawned by
+        // RaiseMinionActionData, not an NpcSpawner, so clean up child shield minions beforehand when no valid NpcSpawner is present.
+        internal static bool NeedsAttachShieldCleanup(bool isRaisedMinion, bool hasValidNpcSpawner) =>
+            isRaisedMinion && !hasValidNpcSpawner;
 
         // The shipped raise data has no minion lifetime; this is the plugin's default (0 = unlimited).
         internal const int DefaultMinionLifetimeSeconds = 600;   // maintainer 2026-11-26: 120 s was too short for boss rush
