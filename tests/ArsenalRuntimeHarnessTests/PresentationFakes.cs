@@ -49,7 +49,7 @@ namespace Il2Cpp
 }
 namespace Arsenal
 {
-    public abstract class TestMod { public abstract void OnUpdate(); public abstract void OnDeinitializeMelon(); }
+    public abstract class TestMod { public abstract void OnUpdate(); public abstract void OnDeinitializeMelon(); public virtual void OnApplicationQuit() { } }
     public sealed partial class ArsenalMod : TestMod
     {
         private sealed class Owner { public int Count = 1; public void UnpatchSelf() => --Count; }
@@ -83,6 +83,12 @@ namespace Arsenal
             for (int i = 0; i < 120; ++i) { AfterItemGetName(wrapper, ref text); AfterItemGetDescription(wrapper, ref text); }
             Program.Check(text == "original" && Logs.Count(l => l.StartsWith("ERROR[GetName]")) == 1, "broken wrapper preserves original text and log budget");
         }
+        private static bool _quitting;
+        private static IntPtr _bucklerViewFailedCtxPtr;
+        internal static bool BucklerViewRetired;
+        private static void FinishBucklerViewsPipeline() => RetireBucklerProjectileView();
+        private static void PumpBucklerProjectileView() { }
+        internal static void RetireBucklerProjectileView() => BucklerViewRetired = true;
         internal static void TestUnload()
         {
             for (int i = 0; i < 2; ++i)

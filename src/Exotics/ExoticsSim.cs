@@ -1000,7 +1000,7 @@ namespace NRFWExotics
         }
 
         private static int _itemCompIdx = -1;
-        private static int _transform3DCompIdx = -1;
+        private static int _transformCompIdx = -1;
 
         private static unsafe T* TryGetCompPtr<T>(Frame f, EntityRef entity, ref int cachedIdx, string name) where T : unmanaged
         {
