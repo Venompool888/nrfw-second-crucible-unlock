@@ -30,7 +30,11 @@ namespace NRFWExotics
         bool EnablePlagueWhipSoftPhysics = true,
         bool EnablePlagueWhipInnatePlagueVfx = true,
         bool EnablePlagueWhipTipBonus = true,
-        bool EnablePlagueWhipTelemetry = true);
+        bool EnablePlagueWhipTelemetry = true,
+        bool EnableJawGutterRestoration = true,
+        bool EnableJawGutterHookshot = true,
+        bool EnableJawGutterTentacle = true,
+        bool EnableJawGutterReflect = true);
 
     internal sealed record ExoticHookSpec(string Type, string Method, string Return, string[] Args, bool IsDeferred);
 
@@ -105,7 +109,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.1-t111.5";
+        internal const string Version = "0.1.2-t111.6";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -428,8 +432,8 @@ namespace NRFWExotics
         {
             new(JawGutterItemGuid, "jawGutter", ExoticsModule.ExoticWeapons, false,
                 "下颌钩", "Jaw Gutter",
-                "挂于副手的畸变钩爪，可释放双段触手扑击并兼顾招架。",
-                "A grotesque hooked offhand unleashing dual tentacle strikes and parries."),
+                "死潮首领的畸变链钩副手，支持飞钩拉怪（对 Boss／巨型敌人改为钩锁突进）、召唤 3D 深海触手拍击、旋链偏转投射物与链钩格挡招架。",
+                "The Deadtide leader's hooked offhand: Hookshot Pull (or grapple-dash to Boss/Giant foes), 3D Tentacle Slam, Lasso Spin projectile deflect, and chain block/parry."),
             new(FrigidSkullItemGuid, "frigidSkull", ExoticsModule.ExoticWeapons, false,
                 "寒冰头骨", "Frigid Skull",
                 "凝结霜寒魔力的副手法球，可施放寒冰气矛与冰镖。",
@@ -546,6 +550,15 @@ namespace NRFWExotics
                 "Il2Cpp.WeaponEnchantments", "GetActiveDamageSchool", "Il2CppQuantum.DamageSchool",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
             new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnEquip", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnUpdate", "Void",
+                new[] { "System.Single" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnUnequip", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new ExoticHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
                 Array.Empty<string>(), IsDeferred: true),
             new ExoticHookSpec(
@@ -614,6 +627,7 @@ namespace NRFWExotics
             foreach (var item in GetAllShoppableItems())
             {
                 if (item.Vendor != bucket || !IsModuleEnabled(item.Module, cfg)) continue;
+                if (item.ItemGuid == JawGutterItemGuid && !cfg.EnableJawGutterRestoration) continue;
                 // Custom-GUID pipes are offline-only in vendor tables to avoid multiplayer desync.
                 if (item.IsCustomGuid)
                 {

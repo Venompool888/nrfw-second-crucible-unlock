@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWExotics</AssemblyName>
     <RootNamespace>NRFWExotics</RootNamespace>
-    <Version>0.1.1-t111.5</Version>
-    <InformationalVersion>0.1.1-t111.5</InformationalVersion>
+    <Version>0.1.2-t111.6</Version>
+    <InformationalVersion>0.1.2-t111.6</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -16,6 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Icons\plague_whip.png" />
+    <EmbeddedResource Include="Icons\jaw_gutter_hookshot.png" />
+    <EmbeddedResource Include="Icons\jaw_gutter_spin.png" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Weapons/OwnedItemName.cs" />
@@ -36,6 +38,7 @@
     <Reference Include="Il2CppQuantum.Engine"><HintPath>../../vendor/generated/Il2CppQuantum.Engine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppQuantum.Deterministic"><HintPath>../../vendor/generated/Il2CppQuantum.Deterministic.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cppmoon.quantum.forsaken"><HintPath>../../vendor/generated/Il2Cppmoon.quantum.forsaken.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__animation"><HintPath>../../vendor/generated/Il2Cpp__animation.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cppmoon.common"><HintPath>../../vendor/generated/Il2Cppmoon.common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__forsaken"><HintPath>../../vendor/generated/Il2Cpp__forsaken.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonCore"><HintPath>../../vendor/generated/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>

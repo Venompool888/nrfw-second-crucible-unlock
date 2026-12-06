@@ -8,7 +8,6 @@
     <Compile Include="../../src/TownEconomy/TownEconomyPolicy.cs" />
     <Compile Include="../../src/Arsenal/ArsenalCatalog.cs" />
     <Compile Include="../../src/Weapons/NunchakuHands.cs" />
-    <Compile Include="../../src/Exotics/HookSpawnRepair.cs" />
     <Compile Include="../../src/Exotics/ExoticsPolicy.cs" />
   </ItemGroup>
 </Project>

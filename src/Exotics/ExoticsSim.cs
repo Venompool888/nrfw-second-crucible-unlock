@@ -68,6 +68,7 @@ namespace NRFWExotics
             PrefixStorages.Clear();
             PostfixStorages.Clear();
             ArmamentPostStorages.Clear();
+            ResetJawGutterSim();
         }
 
         private static ExoticsSession SessionFor(Frame f)
@@ -93,8 +94,8 @@ namespace NRFWExotics
                 {
                     try
                     {
-                        HookSpawnRepair.Apply(Asset<ActionData>(__0, ExoticsPolicy.JawGutterSkill1Guid)?.TimelineData,
-                            Asset<ActionData>(__0, ExoticsPolicy.JawGutterSkill2Guid)?.TimelineData, id => Asset<EntityData>(__0, id) != null, Write);
+                        // T-153 (trunk) owns the jawGutter restoration, including the tentacle spawn-entity repair;
+                        // T-111 keeps only the sale gate: a throw quarantines the item and blocks its sale.
                         PatchJawGutterPrefix(__0);
                         _jawStorage = storage.Pointer;
                     }
@@ -296,36 +297,7 @@ namespace NRFWExotics
             catch { timeline.ProjectileEvents = events; spear.ProjectileData = old; throw; }
         }
 
-        private static void PatchJawGutterPrefix(Frame f)
-        {
-            var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.JawGutterItemGuid);
-            if (weapon == null) throw new InvalidOperationException("missing jawGutter WeaponStaticData");
-
-            // T-074: the shipped selection asset is patched first, with snapshot/verify/rollback. If it cannot be patched
-            // the item stays exactly as shipped (not approved, not stocked) and the world still loads.
-            if (!ApplyShippedSelectionPatch(f, "jawGutter", ExoticsPolicy.JawGutterActionsGuid, ExoticsPolicy.JawGutterItemGuid, new[]
-                {
-                    (ArmamentActionType.Specials, new[] { ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.JawGutterSkill1Guid }),
-                    (ArmamentActionType.NormalCombos, new[] { ExoticsPolicy.JawGutterSkill2Guid }),
-                    (ArmamentActionType.Parries, new[] { ExoticsPolicy.SmallShieldParryActionGuid }),
-                }))
-            {
-                Write("module-A jawGutter SKIPPED: shipped action selection left vanilla");
-                return;
-            }
-
-            weapon.ThomasApproved = true;
-            weapon.CanBeDropped = true;
-            weapon.CanBeSold = true;
-            weapon.AllowOffhandSpecials = true;
-
-            bool anim1 = RepairEmptyActionAnimations(f, ExoticsPolicy.JawGutterSkill1Guid, ExoticsPolicy.PlagueRetchActionGuid,
-                ExoticsPolicy.ActionArchetypeAoE, "jawGutter_skill1");
-            bool anim2 = RepairEmptyActionAnimations(f, ExoticsPolicy.JawGutterSkill2Guid, ExoticsPolicy.PlagueRetchActionGuid,
-                ExoticsPolicy.ActionArchetypeCombo, "jawGutter_skill2");
-
-            Write("module-A jawGutter patched anim1=" + anim1 + " anim2=" + anim2 + " actions=True");
-        }
+        private static void PatchJawGutterPrefix(Frame f) => PatchJawGutterFullPrefix(f);
 
         // ---- Module A2: Frigid Skull (1861471745139984486) ------------------------------------
 

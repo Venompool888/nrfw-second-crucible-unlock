@@ -30,17 +30,6 @@ frame.Throw = false; frame.Count = 0;
 Check(Run(3, 5) && frame.Count == 5, "unrelated row healthy");
 shop = new ShopDelivery(); frame.Count = 0;
 Check(Run(3, 4) && frame.Count == 5, "new realm retries fused row and reused shelf raw");
-var first = new TimelineActionData(); var second = new TimelineActionData();
-var unsafeFirst = first.SpawnEntityEvents;
-first.SpawnEntityEvents.Add(new() {entityToSpawn = new(1)});
-second.SpawnEntityEvents.Add(new() {entityToSpawn = new(2)});
-second.IgnoreSet = true;
-bool jaw = false;
-try { NRFWExotics.HookSpawnRepair.Apply(first, second, _ => false, _ => {}); jaw = true; } catch (InvalidOperationException) { }
-Check(first.SpawnEntityEvents == unsafeFirst && !NRFWExotics.ExoticsPolicy.RepairAllowsSale(NRFWExotics.ExoticsPolicy.JawGutterItemGuid,jaw,true,true), "second spawn write ignored: rollback first and block sale");
-second.IgnoreSet = false;
-NRFWExotics.HookSpawnRepair.Apply(first, second, id => id == 2, _ => {});
-Check(first.SpawnEntityEvents.Count == 0 && second.SpawnEntityEvents.Count == 1, "keep only verified spawn targets");
 TownEconomy.TownEconomyMod.CheckWorld(frame, Check);
 NRFWWeapons.WeaponsMod.CheckHands(Check);
 Console.WriteLine($"ShopDeliveryRuntimeTests: {cases}/{cases} scenarios passed");
@@ -48,8 +37,6 @@ Console.WriteLine($"ShopDeliveryRuntimeTests: {cases}/{cases} scenarios passed")
 namespace Nrfw { internal static class ExcavationModeGate { internal static bool IsConfirmedOfflineSession(IntPtr game, IntPtr storage, bool offline) => game == (IntPtr)1 && storage == (IntPtr)2 && offline; } }
 namespace Il2CppSystem.Collections.Generic { internal class List<T> : System.Collections.Generic.List<T> { static int seq; public IntPtr Pointer = new(++seq); } }
 namespace Il2CppQuantum {
-    internal class ActionSpawnEntityEvent { public Ref entityToSpawn; }
-    internal class TimelineActionData { public bool IgnoreSet; private Il2CppSystem.Collections.Generic.List<ActionSpawnEntityEvent> events = new(); public Il2CppSystem.Collections.Generic.List<ActionSpawnEntityEvent> SpawnEntityEvents { get => events; set { if (!IgnoreSet) events=value; } } }
     internal struct EntityRef { public ulong Raw; public bool IsValid => Raw != 0; }
     internal struct AssetGuid { public long Value; }
     internal struct AssetRefHeroItemData { public AssetGuid Id; }

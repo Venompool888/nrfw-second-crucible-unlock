@@ -16,6 +16,7 @@
     <Compile Include="../../src/Weapons/OwnedItemName.cs" />
     <Compile Include="..\..\src\Exotics\ExoticsPolicy.cs" Link="ExoticsPolicy.cs" />
     <Compile Include="..\..\src\Exotics\PlagueWhipPhysicsPolicy.cs" Link="PlagueWhipPhysicsPolicy.cs" />
+    <Compile Include="..\..\src\Exotics\JawGutterPolicy.cs" Link="JawGutterPolicy.cs" />
     <None Update="stripped_guids_22928553.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

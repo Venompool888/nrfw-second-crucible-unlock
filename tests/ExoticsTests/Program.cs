@@ -47,6 +47,7 @@ internal static class Program
         TestFixedPointBounds();
         TestPlagueWhipRestorationPolicy();
         TestPlagueWhipPhysicsSolver();
+        TestJawGutterRestorationPolicy();
 
         Console.WriteLine(_failed == 0
             ? $"ALL PASS (ExoticsTests: {_passed}/{_passed})"
@@ -61,14 +62,14 @@ internal static class Program
         Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, false, true, true), "second unsafe hook action blocks sale");
         Check(!ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.PlagueWhipItemGuid, true, true, false), "unpublished armament blocks whip only");
         Check(ExoticsPolicy.RepairAllowsSale(ExoticsPolicy.JawGutterItemGuid, true, false, false), "independent repaired hook allowed");
-        Check(ExoticsPolicy.Version == "0.1.1-t111.5", "version == 0.1.1-t111.5");
+        Check(ExoticsPolicy.Version == "0.1.2-t111.6", "version == 0.1.2-t111.6");
         Check(ExoticsPolicy.ExpectedBuildId == "22928553", "target build == 22928553");
         Check(ExoticsPolicy.AllPipePrefabs.Length == 8, "all 8 shipped Pipe 3D prefabs cataloged");
         Check(ExoticsPolicy.CustomPipes.Length == 4, "4 distinct practical offhand Pipes defined");
         Check(ExoticsPolicy.PrototypeSpells.Length == 3, "3 prototype spells defined");
         Check(ExoticsPolicy.Vendors.Length == 3, "3 Sacrament vendors defined (Fillmore, Markos, Eleanor)");
         Check(ExoticsPolicy.BalanceTypeFallbacks.Length == 3, "3 BalanceConfigData WeaponType fallbacks (Orb/Whip/Pipe)");
-        Check(ExoticsPolicy.Hooks.Length == 11, "11 audited Harmony hook targets declared");
+        Check(ExoticsPolicy.Hooks.Length == 14, "14 audited Harmony hook targets declared");
         Check(ExoticsPolicy.GetAllShoppableItems().Count == 11, "11 total shoppable items (3 exotic weapons + 4 pipes + 1 snapTrap + 3 prototype spells)");
     }
 
@@ -651,5 +652,108 @@ internal static class Program
         walkSolver.Step(new WhipVec3(7.9f, 1.35f, 0.6f), WhipQuat.FromAxisAngle(WhipVec3.Right, 1.2f), 1f / 60f, 1f, false, atkCtx);
         Check(walkSolver.CurrentState == WhipActionState.Attacking && walkSolver.LastTelemetry.LashDrive >= 0.25f,
             $"attack engages Attacking state & lashDrive (state={walkSolver.CurrentState}, lash={walkSolver.LastTelemetry.LashDrive:F2})");
+    }
+
+    private static void TestJawGutterRestorationPolicy()
+    {
+        // Regression test (fail-before-fix): stripped tentacle spawn GUID 3335164190140140999 MUST remap to shipped 3D tentaclePopupEntityData (1999764700697118155).
+        Check(JawGutterPolicy.ResolveReplacementSpawnEntityGuid(3335164190140140999L) == 1999764700697118155L,
+            "missing tentacle spawn GUID remaps to tentaclePopupEntityData (1999764700697118155)");
+        Check(JawGutterPolicy.ResolveReplacementSpawnEntityGuid(0L) == 1999764700697118155L,
+            "empty tentacle spawn GUID remaps to tentaclePopupEntityData");
+        Check(JawGutterPolicy.ResolveReplacementSpawnEntityGuid(1999764700697118155L) == 1999764700697118155L,
+            "valid tentacle spawn GUID passes through unchanged");
+
+        // Dynamic action GUIDs stay within ExoticsPolicy subspace and disjoint from PlagueWhip & Pipes.
+        Check(JawGutterPolicy.HookshotActionGuid != JawGutterPolicy.ReflectActionGuid,
+            "Hookshot and Reflect dynamic action GUIDs are distinct");
+        Check(JawGutterPolicy.HookshotActionGuid != ExoticsPolicy.PlagueWhipRuntimeActionSelectionGuid &&
+              JawGutterPolicy.HookshotActionGuid != ExoticsPolicy.PlagueWhipRuntimeArmamentGuid &&
+              JawGutterPolicy.ReflectActionGuid != ExoticsPolicy.PlagueWhipRuntimeActionSelectionGuid &&
+              JawGutterPolicy.ReflectActionGuid != ExoticsPolicy.PlagueWhipRuntimeArmamentGuid,
+            "JawGutter dynamic action GUIDs do not collide with PlagueWhip");
+
+        // Pull mode classification by EnemyType (Normal/Elite/Critters pull to hero; Giant/Boss/PlotEnemy grapple hero to target).
+        Check(JawGutterPolicy.ClassifyHookshotPullMode(JawGutterPolicy.EnemyTypeNormal) == HookshotPullMode.PullTargetToHero,
+            "Normal enemy uses PullTargetToHero");
+        Check(JawGutterPolicy.ClassifyHookshotPullMode(JawGutterPolicy.EnemyTypeElite) == HookshotPullMode.PullTargetToHero,
+            "Elite enemy uses PullTargetToHero");
+        Check(JawGutterPolicy.ClassifyHookshotPullMode(JawGutterPolicy.EnemyTypeCritters) == HookshotPullMode.PullTargetToHero,
+            "Critters use PullTargetToHero");
+        Check(JawGutterPolicy.ClassifyHookshotPullMode(JawGutterPolicy.EnemyTypeBoss) == HookshotPullMode.GrappleHeroToTarget,
+            "Boss uses GrappleHeroToTarget");
+        Check(JawGutterPolicy.ClassifyHookshotPullMode(JawGutterPolicy.EnemyTypeGiant) == HookshotPullMode.GrappleHeroToTarget,
+            "Giant uses GrappleHeroToTarget");
+        Check(JawGutterPolicy.ClassifyHookshotPullMode(JawGutterPolicy.EnemyTypePlotEnemy) == HookshotPullMode.GrappleHeroToTarget,
+            "PlotEnemy uses GrappleHeroToTarget");
+
+        // Forward cone targeting filters out behind/far/too-close targets and prefers aligned hostiles.
+        var candidates = new[]
+        {
+            new HookshotCandidate(10UL, 0.0, 0.0, -5.0, JawGutterPolicy.EnemyTypeNormal),  // behind
+            new HookshotCandidate(11UL, 0.0, 0.0, 0.8, JawGutterPolicy.EnemyTypeNormal),   // too close
+            new HookshotCandidate(12UL, 0.0, 0.0, 15.0, JawGutterPolicy.EnemyTypeNormal),  // out of range
+            new HookshotCandidate(13UL, 4.0, 0.0, 5.0, JawGutterPolicy.EnemyTypeNormal),   // outside cone
+            new HookshotCandidate(14UL, 0.4, 0.0, 7.5, JawGutterPolicy.EnemyTypeBoss),     // aligned in range
+        };
+        Check(JawGutterPolicy.SelectHookshotTarget(0, 0, 0, 0, 1, candidates, out var chosen) && chosen.EntityRaw == 14UL,
+            "cone targeting selects aligned forward candidate within range");
+
+        // Pull destination clamps safely short of collision overlap.
+        JawGutterPolicy.ComputePullDestination(0, 0, 0, 10, HookshotPullMode.PullTargetToHero, out double pullX, out double pullZ);
+        Check(Math.Abs(pullX) < 1e-4 && Math.Abs(pullZ - JawGutterPolicy.EnemyStopDistanceMeters) < 1e-4,
+            "PullTargetToHero stops target at EnemyStopDistanceMeters in front of hero");
+        JawGutterPolicy.ComputePullDestination(0, 0, 0, 10, HookshotPullMode.GrappleHeroToTarget, out double grapX, out double grapZ);
+        Check(Math.Abs(grapX) < 1e-4 && Math.Abs(grapZ - (10.0 - JawGutterPolicy.BossStopDistanceMeters)) < 1e-4,
+            "GrappleHeroToTarget stops hero at BossStopDistanceMeters in front of boss");
+
+        // Hookshot phase evaluation covers Outbound -> LatchedPull / MissRetract -> Idle.
+        JawGutterPolicy.EvaluateHookshotProgress(0.10, true, out var ph1, out _);
+        JawGutterPolicy.EvaluateHookshotProgress(0.40, true, out var ph2, out _);
+        JawGutterPolicy.EvaluateHookshotProgress(0.40, false, out var ph3, out _);
+        JawGutterPolicy.EvaluateHookshotProgress(0.95, true, out var ph4, out _);
+        Check(ph1 == HookshotPhase.Outbound && ph2 == HookshotPhase.LatchedPull &&
+              ph3 == HookshotPhase.MissRetract && ph4 == HookshotPhase.Idle,
+            "EvaluateHookshotProgress transitions cleanly across all phases");
+
+        // Projectile reflection redirects toward original instigator and accelerates by ReflectedSpeedMultiplier.
+        JawGutterPolicy.ComputeReflectedVelocity(
+            0, 0, -10,
+            0, 1, 0,
+            true, 0, 0, 8,
+            JawGutterPolicy.ReflectedSpeedMultiplier,
+            out double rvx, out double rvy, out double rvz);
+        double outSpeed = Math.Sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
+        Check(rvz > 10.0 && Math.Abs(outSpeed - 12.5) < 0.05,
+            "reflected projectile reverses toward instigator at scaled speed");
+
+        // Config toggles control special skill list cleanly.
+        var fullCfg = new ExoticsConfig();
+        Check(JawGutterPolicy.BuildEnabledJawGutterSpecials(fullCfg).Length == 3,
+            "default config enables all 3 JawGutter active specials");
+        var hookOnlyCfg = new ExoticsConfig { EnableJawGutterTentacle = false, EnableJawGutterReflect = false };
+        var hookOnly = JawGutterPolicy.BuildEnabledJawGutterSpecials(hookOnlyCfg);
+        Check(hookOnly.Length == 1 && hookOnly[0] == JawGutterPolicy.HookshotActionGuid,
+            "config toggles selectively keep only enabled specials");
+
+        // All 3 JawGutter active skills carry non-zero Focus costs converted cleanly to 16.16 FP.
+        Check(JawGutterPolicy.FocusCostHookshot == 20 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostHookshot) == 20L * 65536L &&
+              JawGutterPolicy.FocusCostTentacle == 35 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostTentacle) == 35L * 65536L &&
+              JawGutterPolicy.FocusCostReflect == 25 && ExoticsPolicy.FocusAmountToFpRaw(JawGutterPolicy.FocusCostReflect) == 25L * 65536L,
+            "all 3 JawGutter skills declare positive Focus costs (20/35/25)");
+
+        // Disabling EnableJawGutterRestoration while keeping EnableExoticWeapons excludes jawGutter from Fillmore vendor items.
+        var noJgCfg = new ExoticsConfig { EnableExoticWeapons = true, EnableJawGutterRestoration = false };
+        var fillmoreItems = ExoticsPolicy.GetVendorItems(ExoticVendorBucket.Fillmore, noJgCfg, isOffline: true);
+        bool hasJg = false, hasSkull = false, hasWhip = false;
+        for (int i = 0; i < fillmoreItems.Count; ++i)
+        {
+            long guid = fillmoreItems[i].ItemGuid;
+            if (guid == ExoticsPolicy.JawGutterItemGuid) hasJg = true;
+            else if (guid == ExoticsPolicy.FrigidSkullItemGuid) hasSkull = true;
+            else if (guid == ExoticsPolicy.PlagueWhipItemGuid) hasWhip = true;
+        }
+        Check(!hasJg && hasSkull && hasWhip,
+            "EnableJawGutterRestoration=false excludes jawGutter from Fillmore vendor items while keeping other exotics");
     }
 }
