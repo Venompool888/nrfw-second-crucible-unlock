@@ -103,6 +103,14 @@ var entranceFields = new[]
     (Type: Q + "DamageResolverComponent", Field: "IgnoreDamage", FieldType: Q + "QBoolean", Offset: 0),
     // T-028: Boss AI lives on PawnComponent.ControllerRef's entity; AiUtils.TryGetAiControllerComponentFromPawn reads offset 0.
     (Type: Q + "PawnComponent", Field: "ControllerRef", FieldType: Q + "EntityRef", Offset: 0x0),
+    // T-161 (port T-139): AttachShield cleanup reads MinionComponent.Parent, SpawnerRefComponent.SpawnerEntityRef, PawnComponent.InteractionControllerRef, ExecutionerInstanceData.
+    (Type: Q + "PawnComponent", Field: "InteractionControllerRef", FieldType: Q + "EntityRef", Offset: 0x8),
+    (Type: Q + "MinionComponent", Field: "Parent", FieldType: Q + "EntityRef", Offset: 0x8),
+    (Type: Q + "SpawnerRefComponent", Field: "SpawnerEntityRef", FieldType: Q + "EntityRef", Offset: 0x0),
+    (Type: Q + "ExecutionerInstanceData", Field: "ShieldDetached", FieldType: Q + "QBoolean", Offset: 0x0),
+    (Type: Q + "ExecutionerInstanceData", Field: "ShieldMinion", FieldType: Q + "EntityRef", Offset: 0x8),
+    (Type: Q + "EntityInstanceData16Component", Field: "InstanceData",
+        FieldType: Q + "EntityInstanceData16Component+_InstanceData_e__FixedBuffer", Offset: 0x0),
 };
 // T-013 round 2: only the offset is checked (the field type is the generated flags enum).
 var assistFields = new[] { (Type: "Il2CppQuantum.HeroComponent", Field: "Flags", FieldType: "", Offset: 0) };
@@ -169,7 +177,7 @@ foreach (string assembly in assemblies)
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
 
-Check(NecromancyPolicy.Hooks.Length == 35, "35 hooks including T-031 view disable and binding callbacks");
+Check(NecromancyPolicy.Hooks.Length == 39, "39 hooks including T-031 view disable, binding callbacks, and T-161 spawned-minion / UpdateCustomEvents / DestroyAllSpawnedMinions");
 foreach (var h in NecromancyPolicy.Hooks)
 {
     int n = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -659,13 +667,14 @@ Check(bases.TryGetValue("Il2CppQuantum.EnemyType", out var enemyTypeBase) && ene
       new[] { "Normal", "Giant", "Elite", "Boss", "Critters", "PlotEnemy" }.Select((name, i) => enemyTypes.TryGetValue(name, out int value) && value == i).All(ok => ok),
       "EnemyType enum: Normal=0, Giant=1, Elite=2, Boss=3, Critters=4, PlotEnemy=5");
 
-// T-014/T-024: the default reaction table starts with T-012's rule (Warrick behaviour unchanged), then the per-Boss rules.
+// T-014/T-024/T-161: the default reaction table starts with T-012's rule (Warrick behaviour unchanged), then the per-Boss rules + Broken Vow Salute.
 {
     var table = GestureReactions.Parse(GestureReactions.DefaultJson(2126111680215882670, 4386907888524794362), out string tableError);
-    Check(table != null && table.Errors.Length == 0 && table.Rules.Length == 63 && table.Rules[0].Name == "warrick-bestial-power" &&
+    Check(table != null && table.Errors.Length == 0 && table.Rules.Length == 64 && table.Rules[0].Name == "warrick-bestial-power" &&
           GestureReactions.Match(table, 2126111680215882670, NecromancyPolicy.WarrickBossNpc, null, "Boss")?.Actions.SequenceEqual(new[] { 4386907888524794362 }) == true &&
+          GestureReactions.Match(table, GestureReactions.SaluteGesture, GestureReactions.ExecutionerNpc, null, "Boss")?.Actions.SequenceEqual(new[] { GestureReactions.ExecutionerShieldDetachAction }) == true &&
           GestureReactions.Match(table, 2126111680215882670, NecromancyPolicy.WildlingSwordNpc, null, "Normal") == null,
-          "default reaction table: T-012 Warrick rule first + T-024 Boss rules, 63 (" + (tableError ?? "ok") + ")");
+          "default reaction table: T-012 Warrick rule first + T-024 Boss rules + T-161 Salute, 64 (" + (tableError ?? "ok") + ")");
 }
 foreach (string t in new[] { "Il2CppQuantum.CorpseMarkerSystem", "Il2CppQuantum.RaisedMinionSystem" })
     Check(methods.Any(m => m.Type == t && m.Method == ".ctor" && m.Args.Length == 0), t + " has parameterless constructor");
@@ -736,6 +745,10 @@ Check(NecromancyPolicy.StuckModeOf(new MinionProfile(TeleportDistance: 50)) == S
 Check(NecromancyPolicy.EntityLabel(9223372084099418004UL) == "E.01940.011" && NecromancyPolicy.EntityLabel(9223372118459156023UL) == "E.01591.019",
       "entity label matches the Unity log form E.index.version");
 Check(types.Contains("Il2CppQuantum.UseNavDataComponent") && types.Contains("Il2CppQuantum.CorpseMarkerComponent"), "UseNavDataComponent / CorpseMarkerComponent exist");
+Check(types.Contains("Il2CppQuantum.MinionComponent") && types.Contains("Il2CppQuantum.SpawnerRefComponent") &&
+      types.Contains("Il2CppQuantum.PawnComponent") && types.Contains("Il2CppQuantum.NpcSpawnerComponent") &&
+      types.Contains("Il2CppQuantum.EntityInstanceData16Component"),
+    "T-161 AttachShield cleanup components exist");
 foreach (var (type, name, result, parameters) in new[]
 {
     ("Il2CppQuantum.ComponentTypeId", "GetComponentIndex", "System.Int32", "System.String"),
@@ -946,6 +959,10 @@ using (var pe = new PEReader(s))
         ("BeforeRuneScreenUniqueCheck", "System.Boolean", new[] { "Il2CppMoon.Forsaken.RuneScreen", Frame, "System.Boolean&" }),
         ("AfterRuneScreenRuneFilter", "Void", new[] { "Il2CppMoon.Forsaken.RuneScreen+__c__DisplayClass160_0", Frame, Entity, "System.Boolean&" }),
         ("AfterContainerInteract", "Void", new[] { Q + "LinkedContainerData", Frame, Entity, Entity }),
+        ("AfterSpawningApiSpawnMinion", "Void", new[] { Frame, Entity, Entity }),
+        ("AfterMinionSpawnedByAction", "Void", new[] { Frame, Entity, Entity }),
+        ("BeforeActionUpdateCustomEvents", "Void", new[] { Frame, Entity, "System.Int32" }),
+        ("BeforeDestroyAllSpawnedMinions", "System.Boolean", new[] { Frame, Entity }),
     })
     {
         int matches = r.GetTypeDefinition(pluginType).GetMethods().Count(h =>
@@ -1013,6 +1030,9 @@ using (var pe = new PEReader(s))
         "entrance resolves PawnComponent / AiControllerComponent via ComponentTypeId index");
     Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("PawnComponent"))),
         "plugin has no generic instantiation over PawnComponent");
+    foreach (string nonGeneric in new[] { "MinionComponent", "SpawnerRefComponent", "NpcSpawnerComponent", "EntityInstanceData16Component" })
+        Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("." + nonGeneric))),
+            "plugin has no generic instantiation over " + nonGeneric);
     Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
     // T-013 round 2: owner health is read through the component index only; a managed generic over HealthComponent
     // threw in play (T-015 0.18.2 / 0.18.3).

@@ -46,6 +46,7 @@ namespace Necromancy
         private static volatile bool _enabled;
         private static readonly RuntimeFaults Faults = new();
         private static readonly ConfiguredActions Rules = new();
+        private static readonly object ShieldToggleRule = new();   // ConfiguredActions key for the T-161 Salute attach substitution
         private static readonly List<HarmonyLib.Harmony> Owners = new();
         private static HarmonyLib.Harmony Own(string id)
         {
@@ -104,6 +105,7 @@ namespace Necromancy
             if (_enabled) InstallMinionFriendlyFire();
             if (_enabled) InstallRaisedMinionDamageProtection();
             if (_enabled) InstallMinionLifecycle(category);
+            if (_enabled) InstallSpawnedMinionAllies(category);
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
             Flush();
@@ -1069,6 +1071,9 @@ namespace Necromancy
                     return;
                 }
                 foreach (string err in table.Errors) Write("reactions rule REJECTED " + err);
+                table = GestureReactions.WithMissingDefaults(table, GestureReactions.Default(gesture, action), out string[] supplemented);
+                if (supplemented.Length > 0)
+                    Write("reactions supplemented " + supplemented.Length + " missing default rule(s): " + string.Join(", ", supplemented));
                 _loadedReactions = table;
                 var parts = new List<string>();
                 foreach (var r in table.Rules)
@@ -1156,14 +1161,28 @@ namespace Necromancy
                     var pick = coopSafe ? CoopSyncPolicy.StatelessPick(rule.Pick) : rule.Pick;
                     var choices = Rules.Resolve(__0, rule, rule.Label, rule.Actions, 0, Write, out _, npc);
                     if (choices == null) { rejected = true; continue; }
-                    var action = choices[GestureReactions.PickIndex(pick, choices.Length, minion.Raw, now, cycle)];
+                    int pickIndex = GestureReactions.PickIndex(pick, choices.Length, minion.Raw, now, cycle);
+                    var action = choices[pickIndex];
+                    // T-161 (port T-139): Broken Vow Salute re-attaches the shield while the shield minion is still alive.
+                    long actionGuid = rule.Actions[pickIndex];
+                    long effectiveActionGuid = actionGuid == GestureReactions.ExecutionerShieldDetachAction
+                        ? GestureReactions.ResolveExecutionerShieldAction(actionGuid, IsExecutionerShieldDetached(__0, minion))
+                        : actionGuid;
+                    if (effectiveActionGuid != actionGuid)
+                    {
+                        // The substituted attach action is preflighted like any configured action (T-110).
+                        var toggle = Rules.Resolve(__0, ShieldToggleRule, rule.Label + "/shield-attach", new[] { effectiveActionGuid }, 0, Write, out _, npc);
+                        if (toggle == null) { rejected = true; continue; }
+                        action = toggle[0];
+                    }
                     ++commanded;
                     try
                     {
                         int result = ForceExecute(__0, actions, action, out bool running, out int layer);
                         if (running) { ReactionCycle[cycleKey] = cycle + 1; LastReaction[minion.Raw] = now; }
+                        string note = effectiveActionGuid != actionGuid ? " (shield-toggle: attach)" : "";
                         Write("reaction minion entity=" + minion.Raw + " npc=" + who + " rule=" + rule.Label + " action GUID=" + action.Guid.Value +
-                              " layer=" + layer + " -> " + result + " executingNow=" + running);
+                              note + " layer=" + layer + " -> " + result + " executingNow=" + running);
                         RoarTraces.Add((minion.Raw, action.Guid.Value, now, 0));
                     }
                     catch (Exception e) { Write("reaction Execute FAILED entity=" + minion.Raw + " " + e.GetType().Name + ": " + e.Message); }
@@ -2080,22 +2099,28 @@ namespace Necromancy
 
         // Register only; the profile is applied by RetryMinionProfiles in the next RaisedMinionSystem.Update, which has
         // the frame (no __instance: binding the FrameEvents interop struct instance in a Harmony patch is not proven).
+        private static void RegisterRaisedMinionTracking(EntityRef entity, AssetGuid raiseAction)
+        {
+            if (!_enabled || !entity.IsValid) return;
+            Minions[entity.Raw] = Environment.TickCount64;
+            if (_spacingEnabled || _assistEnabled ||
+                (!_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange)) ||
+                (_minionNavDynamic && !_bossNavFailed) ||
+                ((_bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed || _bossNavDynamic && !_bossNavFailed ||
+                  _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
+                 IsPrivateBossAction(raiseAction.Value)))
+                TeleportMinions.Add(entity.Raw);
+            if (!CoopSafeNow && !MinionProfiles.ContainsKey(entity.Raw))
+                PendingMinionProfiles.TryAdd(entity.Raw, _profileRetryTick + ProfileRetryFrames);
+        }
+
         private static void AfterMinionSpawned(EntityRef __0, AssetGuid __2)
         {
             try
             {
                 FirstHit(ref _minionSpawnedHit, nameof(AfterMinionSpawned));
                 if (!_enabled || !__0.IsValid) return;
-                Minions[__0.Raw] = Environment.TickCount64;
-                if (_spacingEnabled || _assistEnabled ||
-                    (!_stuckHoldOff && (!_stuckTeleportInCombat || !_heightTeleportInRange)) ||
-                    (_minionNavDynamic && !_bossNavFailed) ||
-                    ((_bossFollowTeleportSeconds > 0 && !_bossFollowTeleportFailed || _bossNavDynamic && !_bossNavFailed ||
-                      _bossIdleFollowSeconds > 0 && !_bossIdleFollowFailed) &&
-                     IsPrivateBossAction(__2.Value)))
-                    TeleportMinions.Add(__0.Raw);
-                if (!CoopSafeNow && !MinionProfiles.ContainsKey(__0.Raw))
-                    PendingMinionProfiles.TryAdd(__0.Raw, _profileRetryTick + ProfileRetryFrames);
+                RegisterRaisedMinionTracking(__0, __2);
                 TrackBossSpawn(__0, __2);
             }
             catch (Exception e) { Error("spawn-register", e); }
