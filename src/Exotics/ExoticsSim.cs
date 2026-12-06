@@ -62,6 +62,7 @@ namespace NRFWExotics
             PrefixStorages.Clear();
             PostfixStorages.Clear();
             ArmamentPostStorages.Clear();
+            ResetJawGutterSim();
         }
 
         private static ExoticsSession SessionFor(Frame f)
@@ -85,10 +86,10 @@ namespace NRFWExotics
 
                 if (_config.EnableExoticWeapons)
                 {
-                    SanitizeHookSpawns(__0, ExoticsPolicy.JawGutterSkill1Guid);
-                    SanitizeHookSpawns(__0, ExoticsPolicy.JawGutterSkill2Guid);
-                    RepairSpearProjectile(__0);
-                    PatchJawGutterPrefix(__0);
+                    try { RepairSpearProjectile(__0); }
+                    catch (Exception spearEx) { ReportError("frigidSkull-spear", spearEx); }
+                    try { PatchJawGutterPrefix(__0); }
+                    catch (Exception jgEx) { ReportError("jawGutter-prefix", jgEx); }
                     PatchFrigidSkullPrefix(__0);
                     PatchPlagueWhipPrefix(__0);
                 }
@@ -182,7 +183,7 @@ namespace NRFWExotics
                 if (_config.EnableExoticWeapons)
                 {
                     VerifyRegisteredArmament(__instance, __0, "jawGutter", ExoticsPolicy.JawGutterItemGuid,
-                        ExoticsPolicy.JawGutterArmamentGuid, ExoticsPolicy.ClawColliderDataGuid);
+                        ExoticsPolicy.JawGutterArmamentGuid);
                     VerifyRegisteredArmament(__instance, __0, "frigidSkull", ExoticsPolicy.FrigidSkullItemGuid,
                         ExoticsPolicy.FrigidSkullArmamentGuid);
                     VerifyRegisteredArmament(__instance, __0, "plagueWhip", ExoticsPolicy.PlagueWhipItemGuid,
@@ -229,28 +230,6 @@ namespace NRFWExotics
 
         // ---- Module A1: Jaw Gutter (991199166842806880) ---------------------------------------
 
-        private static void SanitizeHookSpawns(Frame f, long actionGuid)
-        {
-            var timeline = Asset<ActionData>(f, actionGuid)?.TimelineData
-                ?? throw new InvalidOperationException("missing jawGutter timeline " + actionGuid);
-            var events = timeline.SpawnEntityEvents;
-            int before = events.Count;
-            var kept = new List<long>(before);
-            bool Exists(long id) => Asset<EntityData>(f, id) != null;
-            for (int i = before - 1; i >= 0; --i)
-            {
-                long target = events[i]?.entityToSpawn.Id.Value ?? 0;
-                if (ExoticsPolicy.ResolveTarget(target, Exists) == 0) events.RemoveAt(i);
-                else kept.Add(target);
-            }
-            var read = timeline.SpawnEntityEvents;
-            if (read.Count != kept.Count) throw new InvalidOperationException("jawGutter spawn count mismatch " + actionGuid);
-            for (int i = 0; i < kept.Count; ++i)
-                if (read[i].entityToSpawn.Id.Value != kept[kept.Count - 1 - i])
-                    throw new InvalidOperationException("jawGutter spawn target mismatch " + actionGuid);
-            Write("jawGutter actions sanitized action=" + actionGuid + " removed=" + (before - read.Count) + " kept=" + read.Count);
-        }
-
         private static void RepairSpearProjectile(Frame f)
         {
             var spear = Asset<RangedAttackData>(f, ExoticsPolicy.FrostOrbSkillAirSpearGuid)
@@ -271,33 +250,7 @@ namespace NRFWExotics
             Write("frigidSkull spear verified default=" + actual + " events=" + read.Count + " override=" + read[0].OverrideProjectile.Id.Value);
         }
 
-        private static void PatchJawGutterPrefix(Frame f)
-        {
-            var weapon = Asset<WeaponStaticData>(f, ExoticsPolicy.JawGutterItemGuid);
-            if (weapon == null) { Write("WARN missing jawGutter WeaponStaticData"); return; }
-
-            // T-074: the shipped selection asset is patched first, with snapshot/verify/rollback. If it cannot be patched
-            // the item stays exactly as shipped (not approved, not stocked) and the world still loads.
-            if (!ApplyShippedSelectionPatch(f, "jawGutter", ExoticsPolicy.JawGutterActionsGuid, ExoticsPolicy.JawGutterItemGuid, new[]
-                {
-                    (ArmamentActionType.Specials, new[] { ExoticsPolicy.KatarAttackA1ActionGuid, ExoticsPolicy.KatarAttackD1ActionGuid }),
-                    (ArmamentActionType.Parries, new[] { ExoticsPolicy.OneHandSharedParryActionGuid }),
-                }))
-            {
-                Write("module-A jawGutter SKIPPED: shipped action selection left vanilla");
-                return;
-            }
-
-            weapon.ThomasApproved = true;
-            weapon.CanBeDropped = true;
-            weapon.CanBeSold = true;
-            weapon.AllowOffhandSpecials = true;
-            weapon.Block = new AssetRefWeaponBlockData { Id = MakeGuid(ExoticsPolicy.LightShieldBlockDataGuid) };
-            weapon.WeaponCollider = new AssetRefWeaponColliderData { Id = MakeGuid(ExoticsPolicy.ClawColliderDataGuid) };
-            weapon.DefaultDamageVisualType = (DamageVisualType)ExoticsPolicy.DamageVisualSlashLight;
-
-            Write("module-A jawGutter patched block=lightShield parry=oneHandShared specials=katarAttackA1+katarAttackD1 actions=True");
-        }
+        private static void PatchJawGutterPrefix(Frame f) => PatchJawGutterFullPrefix(f);
 
         // ---- Module A2: Frigid Skull (1861471745139984486) ------------------------------------
 
@@ -377,7 +330,7 @@ namespace NRFWExotics
             }
         }
 
-        private static void VerifyRegisteredArmament(ArmamentSystem armSys, Frame f, string label, long itemGuid, long expectedArmGuid, long fallbackColliderGuid = 0)
+        private static void VerifyRegisteredArmament(ArmamentSystem armSys, Frame f, string label, long itemGuid, long expectedArmGuid)
         {
             if (SelectionBlockedItems.Contains(itemGuid))
             {
@@ -392,8 +345,6 @@ namespace NRFWExotics
                 return;
             }
             var arm = armRef.Get(f);
-            if (arm != null && arm.WeaponCollider.Id.Value == 0 && fallbackColliderGuid != 0)
-                arm.WeaponCollider = new AssetRefWeaponColliderData { Id = MakeGuid(fallbackColliderGuid) };
             var ctx = f.Cast<IAssetResolutionContext>();
             int normal = arm?.GetCombo(ctx, ArmamentActionType.NormalCombos)?.Length ?? 0;
             int specials = arm?.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;

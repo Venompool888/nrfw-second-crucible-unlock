@@ -30,7 +30,11 @@ namespace NRFWExotics
         bool EnablePlagueWhipSoftPhysics = true,
         bool EnablePlagueWhipInnatePlagueVfx = true,
         bool EnablePlagueWhipTipBonus = true,
-        bool EnablePlagueWhipTelemetry = true);
+        bool EnablePlagueWhipTelemetry = true,
+        bool EnableJawGutterRestoration = true,
+        bool EnableJawGutterHookshot = true,
+        bool EnableJawGutterTentacle = true,
+        bool EnableJawGutterReflect = true);
 
     internal sealed record ExoticHookSpec(string Type, string Method, string Return, string[] Args, bool IsDeferred);
 
@@ -106,7 +110,7 @@ namespace NRFWExotics
     internal static class ExoticsPolicy
     {
         internal const string PluginName = "NRFW Exotics";
-        internal const string Version = "0.1.1-t082.5";
+        internal const string Version = "0.1.2-t082.6";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -155,10 +159,6 @@ namespace NRFWExotics
         internal const int DamageSchoolPhysical = 9;
 
         internal const int DamageVisualSlashLight = 2;
-        internal const int DamageVisualUnarmed = 6;
-
-        internal const int InputModifierOffhandAttack1 = 2048;
-        internal const int JawGutterTapMaxHoldMs = 180;
 
         internal const int AttrStrength = 4;
         internal const int AttrDexterity = 8;
@@ -236,8 +236,6 @@ namespace NRFWExotics
         internal const long BloodRustedSwordItemGuid = 231897934933291761L;
         internal const long BloodRustedSwordArmamentGuid = 2186038249459830461L;
         internal const long CoiledDawnArmamentGuid = 1839859190086992184L;
-        internal const long KatarAttackA1ActionGuid = 2784590112023155752L;
-        internal const long KatarAttackD1ActionGuid = 3394767443495230959L;
         internal const long CoiledDawnColliderDataGuid = 4043064614827093459L;
         internal const long WeaponColliderBladeIdGuid = 4388869135888560572L;
         internal const long PlagueSweepActionGuid = 4213524548969913111L;
@@ -245,15 +243,11 @@ namespace NRFWExotics
         internal const long PlagueStrikeActionGuid = 573465965040642173L;
         internal const long PlagueThrowActionGuid = 4447621910083601852L;
         internal const long PlagueRetchActionGuid = 2100057459034896516L;
-        internal const long RecoilStrikeActionGuid = 2666424911653487389L;
-        internal const long ClawColliderDataGuid = 1722145324918213037L;
-        internal const long LightShieldBlockDataGuid = 3789562506794011799L;
         internal const long IceDartProjectileGuid = 4089414164339768698L;
         internal const long IceDartRuneGuid = 2355168337068596188L;
         internal const long IceDartActionGuid = 87656094926508299L;
         internal const long IceboltRuneGuid = 3649368061764522275L;
         internal const long SmallShieldParryActionGuid = 2429117898545971080L;
-        internal const long OneHandSharedParryActionGuid = 1956619381356224791L;
 
         // 1H plague runes missing WeaponClass.Whip(33) in QDB (plagueThrow already includes 33).
         internal static readonly long[] WhipExtraPlagueRuneGuids =
@@ -451,10 +445,10 @@ namespace NRFWExotics
         // ---- Localized text overrides for unnamed prototype spells & fallback exotic items ----
         internal static readonly TextOverrideSpec[] TextOverrides =
         {
-            new(JawGutterItemGuid, "jawGutter", ExoticsModule.ExoticWeapons, true,
+            new(JawGutterItemGuid, "jawGutter", ExoticsModule.ExoticWeapons, false,
                 "下颌钩", "Jaw Gutter",
-                "挂于副手的畸变钩爪：轻按 LB 快速钩爪突刺，LB+X/Y 施放零专注勾爪连击，长按 LB 格挡，LT 招架反击。",
-                "A hooked offhand claw: tap LB for a quick hook lunge, press LB+X/Y for zero-focus claw combos, hold LB to block, or LT to parry."),
+                "死潮首领的畸变链钩副手，支持飞钩拉怪（对 Boss／巨型敌人改为钩锁突进）、召唤 3D 深海触手拍击、旋链偏转投射物与链钩格挡招架。",
+                "The Deadtide leader's hooked offhand: Hookshot Pull (or grapple-dash to Boss/Giant foes), 3D Tentacle Slam, Lasso Spin projectile deflect, and chain block/parry."),
             new(FrigidSkullItemGuid, "frigidSkull", ExoticsModule.ExoticWeapons, false,
                 "寒冰头骨", "Frigid Skull",
                 "凝结霜寒魔力的副手法球，可施放寒冰气矛与冰镖。",
@@ -555,14 +549,8 @@ namespace NRFWExotics
             new ExoticHookSpec(
                 "Il2CppQuantum.EndOfFrameSystem", "Update", "Void",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
-            new ExoticHookSpec(
-                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnUpdate", "Void",
-                new[] { "System.Single" }, IsDeferred: false),
             new ExoticHookSpec("Il2CppMoon.Forsaken.ActionView", "RegisterToParentOwner", "Void", Array.Empty<string>(), IsDeferred: false),
             new ExoticHookSpec("Il2CppMoon.Forsaken.ActionView", "OnInstantiatedFromPool", "Void", Array.Empty<string>(), IsDeferred: false),
-            new ExoticHookSpec(
-                "Il2CppMoon.Forsaken.QuantumLocalInputSource", "UpdateRInputQuantumInput", "Void",
-                new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
             new ExoticHookSpec(
                 "Il2CppMoon.Forsaken.HeroWeaponView", "OnEquip", "Void",
                 Array.Empty<string>(), IsDeferred: false),
@@ -578,6 +566,15 @@ namespace NRFWExotics
             new ExoticHookSpec(
                 "Il2Cpp.WeaponEnchantments", "GetActiveDamageSchool", "Il2CppQuantum.DamageSchool",
                 new[] { "Il2CppQuantum.Frame" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnEquip", "Void",
+                Array.Empty<string>(), IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnUpdate", "Void",
+                new[] { "System.Single" }, IsDeferred: false),
+            new ExoticHookSpec(
+                "Il2CppMoon.Forsaken.HeroPlagueWhipView", "OnUnequip", "Void",
+                Array.Empty<string>(), IsDeferred: false),
             new ExoticHookSpec(
                 "Il2Cpp.HeroItemDataAsset", "GetName", "System.String",
                 Array.Empty<string>(), IsDeferred: true),
@@ -647,6 +644,7 @@ namespace NRFWExotics
             foreach (var item in GetAllShoppableItems())
             {
                 if (item.Vendor != bucket || !IsModuleEnabled(item.Module, cfg)) continue;
+                if (item.ItemGuid == JawGutterItemGuid && !cfg.EnableJawGutterRestoration) continue;
                 // Custom-GUID pipes are offline-only in vendor tables to avoid multiplayer desync.
                 if (item.IsCustomGuid)
                 {
@@ -769,26 +767,6 @@ namespace NRFWExotics
             }
             return false;
         }
-
-        internal static bool IsJawGutterViewObjectName(string objectName) =>
-            !string.IsNullOrEmpty(objectName) &&
-            objectName.IndexOf("jawGutter", StringComparison.OrdinalIgnoreCase) >= 0;
-
-        internal static bool ShouldTriggerJawGutterTap(
-            long offhandArmamentGuid,
-            bool gameplay,
-            bool lbDown,
-            long elapsedHoldMs,
-            bool otherActionPressed) =>
-            offhandArmamentGuid == JawGutterArmamentGuid &&
-            gameplay &&
-            !lbDown &&
-            elapsedHoldMs >= 0 &&
-            elapsedHoldMs <= JawGutterTapMaxHoldMs &&
-            !otherActionPressed;
-
-        internal static int JawGutterTapModifiers(int original) =>
-            (original & ~(0x0f | 0x7800 | 0x20000 | 0x40000000 | 0x0f000000)) | InputModifierOffhandAttack1;
 
         internal static bool IsPlagueWhipView(long weaponDataGuid, string viewName) =>
             weaponDataGuid == PlagueWhipItemGuid ||

@@ -27,6 +27,7 @@ string[] coreAssemblies =
     "Il2Cppmoon.quantum.forsaken",
     "Il2Cppmoon.common",
     "Il2Cpp__forsaken",
+    "Il2Cpp__animation",
     "Il2Cpp__moonCore",
     "Il2Cpp__moonCoreCommon",
     "Il2Cpp__moonType",
@@ -127,7 +128,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 15, "15 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 16, "16 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -151,12 +152,20 @@ var expectedEnums = new[]
     (Q + "DamageSchool", "Cold", ExoticsPolicy.DamageSchoolCold),
     (Q + "DamageSchool", "Plague", ExoticsPolicy.DamageSchoolPlague),
     (Q + "DamageSchool", "Physical", ExoticsPolicy.DamageSchoolPhysical),
-    (Q + "DamageVisualType", "SlashLight", ExoticsPolicy.DamageVisualSlashLight),
-    (Q + "DamageVisualType", "Unarmed", ExoticsPolicy.DamageVisualUnarmed),
-    (Q + "InputModifier", "OffHandAttack1", ExoticsPolicy.InputModifierOffhandAttack1),
     (Q + "DamageFlags", "Continuous", ExoticsPolicy.DamageFlagContinuous),
     (Q + "DamageFlags", "RangedAction", ExoticsPolicy.DamageFlagRangedAction),
     (Q + "DamageFlags", "Backstab", ExoticsPolicy.DamageFlagBackstab),
+    (Q + "DamageVisualType", "SlashLight", ExoticsPolicy.DamageVisualSlashLight),
+    (Q + "DamageVisualType", "SlashHeavy", JawGutterPolicy.DamageVisualSlashHeavy),
+    (Q + "DamageVisualType", "Plague", JawGutterPolicy.DamageVisualPlague),
+    (Q + "EnemyType", "Normal", JawGutterPolicy.EnemyTypeNormal),
+    (Q + "EnemyType", "Giant", JawGutterPolicy.EnemyTypeGiant),
+    (Q + "EnemyType", "Elite", JawGutterPolicy.EnemyTypeElite),
+    (Q + "EnemyType", "Boss", JawGutterPolicy.EnemyTypeBoss),
+    (Q + "EnemyType", "Critters", JawGutterPolicy.EnemyTypeCritters),
+    (Q + "EnemyType", "PlotEnemy", JawGutterPolicy.EnemyTypePlotEnemy),
+    (Q + "ProjectileState", "Released", JawGutterPolicy.ProjectileStateReleased),
+    (Q + "DamageTargetGroup", "Enemies", JawGutterPolicy.DamageTargetGroupEnemies),
     ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "Katana", ExoticsPolicy.MovesetKatana),
     ("Il2CppMoon.OffsetSpace", "Local", 1),
     (Q + "AttributeMask", "Strength", ExoticsPolicy.AttrStrength),
@@ -214,6 +223,11 @@ var expectedLayouts = new[]
     (Q + "Damage", "Proxy", Q + "PayloadProxyGroup", 0xB8),
     (Q + "Transform3D", "Position", "Il2CppPhoton.Deterministic.FPVector3", 0x0),
     (Q + "ItemComponent", "Data", Q + "AssetRefHeroItemData", 0x18),
+    (Q + "WeaponComponent", "_RuneSlots_", Q + "WeaponComponent+__RuneSlots__e__FixedBuffer", 0x8),
+    (Q + "HeroRuneSlot", "IsStaticSlot", Q + "QBoolean", 0x0),
+    (Q + "HeroRuneSlot", "SlotOverwritten", Q + "QBoolean", 0x4),
+    (Q + "HeroRuneSlot", "Unlocked", Q + "QBoolean", 0x8),
+    (Q + "HeroRuneSlot", "Rune", Q + "RuneDataRef", 0xC),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
@@ -243,7 +257,6 @@ var expectedCalls = new[]
     (Q + "ActionSpawnEntityEvent", "get_entityToSpawn", Q + "AssetRefEntityData", false, Array.Empty<string>()),
     (Collections + "List`1", "get_Count", "System.Int32", false, Array.Empty<string>()),
     (Collections + "List`1", "get_Item", "!0", false, new[] { "System.Int32" }),
-    (Collections + "List`1", "RemoveAt", "Void", false, new[] { "System.Int32" }),
     (Q + "TimelineActionData", "get_ProjectileEvents", ProjectileEvents, false, Array.Empty<string>()),
     (Q + "TimelineActionData", "set_ProjectileEvents", "Void", false, new[] { ProjectileEvents }),
     (Q + "ActionProjectileEvent", "get_OverrideProjectile", Q + "AssetRefProjectileData", false, Array.Empty<string>()),
@@ -281,7 +294,6 @@ var expectedCalls = new[]
     (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
     (Q + "WeaponStaticData", "set_DefaultDamageVisualType", "Void", false, new[] { Q + "DamageVisualType" }),
     (Q + "WeaponStaticData", "set_DamageSchool", "Void", false, new[] { Q + "DamageSchool" }),
-    (Q + "RuntimeArmament", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
     (Q + "HeroRuneData", "set_Actions", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
     (Q + "RuneData", "set_Actions", "Void", false, new[] { Arrays + "Il2CppStructArray`1<" + Q + "AssetRefActionData>" }),
     (Q + "RuntimeArmament", ".ctor", "Void", false, new[] { Frame, Q + "SerializedArmament", Q + "RuntimeArmamentFilter", "System.Int64&" }),
@@ -404,7 +416,7 @@ using (var ppe = new PEReader(ps))
     Check(hasInfoVersion, $"AssemblyInformationalVersion starts with {ExoticsPolicy.Version}");
     Check(harmonyAttrCount == 0, "no un-audited [HarmonyPatch] attributes (all hooks use PatchPrefix/PatchPostfix)");
 
-    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (9 sim/view/input patches on 8 targets + 2 deferred text patches = 11)
+    // Verify exact PatchPrefix/PatchPostfix IL call sites in ExoticsMod (15 sim/view patches on 14 targets + 2 deferred text patches = 17)
     int patchHelperCalls = 0;
     foreach (var th in pr.TypeDefinitions)
     {
@@ -434,12 +446,17 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 16, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 16 (14 sim/view/input + 2 text across 15 hook targets)");
+    Check(patchHelperCalls == 17, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 17 (15 sim/view + 2 text across 16 hook targets)");
 
-    var resources = pr.ManifestResources.Select(h => pr.GetString(pr.GetManifestResource(h).Name)).ToHashSet(StringComparer.Ordinal);
+    var manifestResources = pr.ManifestResources.Select(mrh => pr.GetString(pr.GetManifestResource(mrh).Name)).ToHashSet(StringComparer.Ordinal);
+    Check(manifestResources.Contains(ExoticsPolicy.PlagueWhipIconResourceName),
+        $"embedded resource {ExoticsPolicy.PlagueWhipIconResourceName} present in NRFWExotics.dll");
+    Check(manifestResources.Contains(JawGutterPolicy.HookshotIconResourceName),
+        $"embedded resource {JawGutterPolicy.HookshotIconResourceName} present in NRFWExotics.dll");
+    Check(manifestResources.Contains(JawGutterPolicy.SpinIconResourceName),
+        $"embedded resource {JawGutterPolicy.SpinIconResourceName} present in NRFWExotics.dll");
     foreach (var pipe in ExoticsPolicy.CustomPipes)
-        Check(resources.Contains(pipe.IconResourceName), $"embedded PNG resource present: {pipe.IconResourceName}");
-    Check(resources.Contains(ExoticsPolicy.PlagueWhipIconResourceName), $"embedded PNG resource present: {ExoticsPolicy.PlagueWhipIconResourceName}");
+        Check(manifestResources.Contains(pipe.IconResourceName), $"embedded PNG resource present: {pipe.IconResourceName}");
 
     // IL unstripping-stub scanner with negative self-check
     Check(interopStubs.TryGetValue(("UnityEngine.Transform", "SetParent", "Void", "UnityEngine.Transform,System.Boolean"), out bool knownStub) && knownStub,
