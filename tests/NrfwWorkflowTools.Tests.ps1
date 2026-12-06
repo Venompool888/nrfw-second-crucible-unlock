@@ -286,6 +286,8 @@ try {
     } finally { Restore-NrfwEnvironment $savedEnv; $env:LOCALAPPDATA = $savedLocal }
 
     Write-Host "PASS: $($script:passed) NRFW workflow tool assertions, 0 failed (temporary git fixtures)."
+    # Fixture git probes (for example `git merge-base --is-ancestor`) can leave exit code 1 by design; a pass must not read as a failure (T-141).
+    $global:LASTEXITCODE = 0
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
