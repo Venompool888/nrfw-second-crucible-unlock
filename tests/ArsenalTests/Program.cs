@@ -39,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.3", "plugin version matches 0.1.3");
+        Check(ArsenalCatalog.Version == "0.1.3-t131.11", "plugin version matches 0.1.3-t131.11");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
@@ -338,7 +338,7 @@ internal static class Program
         Check(ArsenalPolicy.Hooks.Length == 8, "8 Harmony hook contracts declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "CreateSystems") == 1, "session boundary declared");
         Check(ArsenalPolicy.Hooks.Count(h => h.Method == "IsRuneCompatible") == 2, "both RunesAPI.Weapon.IsRuneCompatible overloads declared");
-        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 15, "15 buckler/boomerang Harmony hook contracts declared (14 + CharacterViewEffects.OnDamageResolved)");
+        Check(ArsenalBucklerCatalog.BucklerHooks.Length == 14, "14 buckler/boomerang Harmony hook contracts declared");
     }
 
     private static void TestBucklerCatalogSpecs()
@@ -700,21 +700,19 @@ internal static class Program
         double scaleSlow = 1.0 + modSlowFar;
         double scaleLate = 1.0 + modLate;
         Check(scaleFast > scaleSlow && scaleFast > scaleLate &&
-              scaleFast <= BucklerTuning.Default.MaxScale && scaleFast >= BucklerTuning.Default.MinScale,
+              scaleFast <= ArsenalBucklerCatalog.RicochetMaxScale && scaleFast >= ArsenalBucklerCatalog.RicochetMinScale,
             $"dynamic ricochet damage scales cleanly (fastClose={scaleFast:F3} > slowFar={scaleSlow:F3}, lateDecay={scaleLate:F3})");
         Check(poiseFastClose >= 6.0 && poiseFastClose <= 22.0 && poiseFastClose > poiseSlowFar,
             $"dynamic ricochet poise visibly builds stagger (fastClose={poiseFastClose:F2} > slowFar={poiseSlowFar:F2})");
 
         TestHpAwareRicochetAlgorithm();
-        TestBucklerLiveTuningConfig();
     }
 
     private static void TestHpAwareRicochetAlgorithm()
     {
         const double heroMaxHp = 150.0;
-        ArsenalBucklerTuning.ResetToDefault();
-        Check(ArsenalBucklerCatalog.RicochetMaxBounces == 7 && BucklerTuning.Default.MaxBounces == 7 &&
-              ArsenalBucklerCatalog.RicochetMaxHitsPerEntity == 3 && BucklerTuning.Default.MaxHitsPerEntity == 3,
+        Check(ArsenalBucklerCatalog.RicochetMaxBounces == 7 &&
+              ArsenalBucklerCatalog.RicochetMaxHitsPerEntity == 3,
             "default max ricochet bounces upgraded to 7 and maxHitsPerEntity defaults to 3");
 
         // 1. Boss / Giant Elite (sizeRatio = 6.0): Fire-Throw-tier (~0.85x..1.05x) instead of severe suppression
@@ -743,7 +741,7 @@ internal static class Program
         bool monotonic = true;
         for (int b = 1; b < 8; ++b)
             if (bounceScales[b] >= bounceScales[b - 1]) monotonic = false;
-        Check(monotonic && bounceScales[7] >= BucklerTuning.Default.MinScale,
+        Check(monotonic && bounceScales[7] >= ArsenalBucklerCatalog.RicochetMinScale,
             $"per-bounce decay decreases cleanly 0..7 ({bounceScales[0]:F2} -> {bounceScales[3]:F2} -> {bounceScales[7]:F2})");
 
         // 4. Full 4-regular-mob pack simulation with 7 max bounces (A, B, C, D at 320 HP each, base hit = 200)
@@ -793,36 +791,6 @@ internal static class Program
         Check(hits.Values.Sum() == 8 && killed >= 1 &&
               hits.Values.All(h => h >= 1 && h <= ArsenalBucklerCatalog.RicochetMaxHitsPerEntity),
             $"7-bounce 4-mob chain lands 8 hits (per-mob=[{string.Join(",", hits.Values)}], {killed}/4 finished cleanly)");
-    }
-
-    private static void TestBucklerLiveTuningConfig()
-    {
-        try
-        {
-            var clamped = BucklerTuning.FromJson("{\"maxBounces\":99,\"maxHitsPerEntity\":0,\"openerScale\":-5.0,\"bossScale\":1.75}");
-            Check(clamped.MaxBounces == 15 && clamped.MaxHitsPerEntity == 1 &&
-                  clamped.OpenerScale == 0.30 && clamped.BossScale == 1.75,
-                "BucklerTuning.FromJson clamps out-of-range inputs and applies valid overrides");
-
-            var badJson = BucklerTuning.FromJson("{ not valid json");
-            Check(badJson.MaxBounces == BucklerTuning.Default.MaxBounces &&
-                  badJson.OpenerScale == BucklerTuning.Default.OpenerScale,
-                "invalid JSON safely falls back to defaults");
-
-            string roundTrip = clamped.ToJson();
-            var reloaded = BucklerTuning.FromJson(roundTrip);
-            Check(reloaded.MaxBounces == 15 && reloaded.BossScale == 1.75,
-                "BucklerTuning ToJson/FromJson round-trips cleanly");
-
-            ArsenalBucklerTuning.Apply(new BucklerTuning { OpenerScale = 1.60, MaxScale = 2.00 });
-            ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 200.0, 200.0, 150.0, 1, false, 2.0, out double boostedMod, out _);
-            Check(1.0 + boostedMod >= 1.55,
-                $"live tuning update immediately changes strike multiplier (actual={(1.0 + boostedMod):F3})");
-        }
-        finally
-        {
-            ArsenalBucklerTuning.ResetToDefault();
-        }
     }
 
     private static void TestShieldFeedbackTracker()
