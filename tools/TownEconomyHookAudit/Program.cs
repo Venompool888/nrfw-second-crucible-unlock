@@ -206,6 +206,23 @@ foreach (string actionAssetType in new[]
 CheckProperty(forsaken, "Il2CppMoon.Forsaken.Core", "AssetCtx", "Il2Cpp.IAssetWrapperResolver", true, false);
 CheckMethod(forsaken, "Il2Cpp.RuntimeAssetResolutionContext", "TryFindWrapperImpl", "System.Boolean",
     new[] { Q + "AssetGuid", "ref Il2Cpp.AssetBase", "System.Boolean" }, isStatic: false);
+
+// 5c. Audit T-085 Ring/Modifier Localization APIs in Il2Cpp__forsaken.dll
+const string F = "Il2Cpp.";
+const string MF = "Il2CppMoon.Forsaken.";
+CheckProperty(forsaken, F + "RuntimeAssetResolutionContext", "m_loadedWrappers",
+    "Il2CppSystem.Collections.Generic.Dictionary`2<" + Q + "AssetGuid," + F + "AssetBase>", true, false);
+CheckProperty(forsaken, F + "HeroItemDataAsset", "ItemNameMsg", MF + "LocalizedMessage", true, true);
+CheckProperty(forsaken, F + "HeroItemDataAsset", "ItemFlavourMsg", MF + "LocalizedMessage", true, true);
+CheckProperty(forsaken, F + "HeroItemDataAsset", "DescriptionData", MF + "DescriptionData", true, true);
+CheckProperty(forsaken, F + "ModifierDataAsset", "DescriptionData", MF + "DescriptionData", true, true);
+CheckProperty(forsaken, MF + "DescriptionData", "IsPlaceholder", "System.Boolean", true, true);
+CheckProperty(forsaken, MF + "DescriptionData", "Description", MF + "LocalizedMessage", true, true);
+CheckProperty(forsaken, MF + "DescriptionData", "OrderOverrideList", "Il2CppSystem.Collections.Generic.List`1<System.Int32>", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "Id", "System.String", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "English", "System.String", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "SimplifiedChinese", "System.String", true, true);
+CheckProperty(forsaken, MF + "LocalizedMessage", "TraditionalChinese", "System.String", true, true);
 CheckMethod(imageConv, "UnityEngine.ImageConversion", "LoadImage", "System.Boolean",
     new[] { "UnityEngine.Texture2D", Arr + "Il2CppStructArray`1<System.Byte>", "System.Boolean" }, isStatic: true);
 CheckMethod(unityCore, "UnityEngine.Texture2D", ".ctor", "System.Void",
