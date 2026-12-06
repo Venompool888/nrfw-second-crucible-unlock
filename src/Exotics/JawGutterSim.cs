@@ -43,6 +43,7 @@ namespace NRFWExotics
         private static int _jgTransformIdx = -1;
         private static int _jgNpcAttachIdx = -1;
         private static int _jgProjectileIdx = -1;
+        private static int _jgWeaponCompIdx = -1;
         private static bool _jgIndicesResolved;
         private static int _jgLastHeroScanFrame = -999;
 
@@ -113,6 +114,7 @@ namespace NRFWExotics
             _jgTransformIdx = ComponentTypeId.GetComponentIndex("TransformComponent");
             _jgNpcAttachIdx = ComponentTypeId.GetComponentIndex("NpcAttachmentComponent");
             _jgProjectileIdx = ComponentTypeId.GetComponentIndex("ProjectileComponent");
+            _jgWeaponCompIdx = ComponentTypeId.GetComponentIndex("WeaponComponent");
             _jgIndicesResolved = true;
         }
 
@@ -331,6 +333,7 @@ namespace NRFWExotics
                 // DynamicAssetDB.AddAsset requires asset.Guid == default and assigns guid itself.
                 copy.Guid = default;
                 copy.Path = path;
+                copy.Conditions = new Il2CppReferenceArray<ActionExecutionCondition>(0);
                 copy.ActionType = ActionType.Melee | ActionType.Special;
                 copy.ActionArchetype = (ActionArchetype)ExoticsPolicy.ActionArchetypeBasic;
                 copy.CostType = ActionCostType.Special;
@@ -499,11 +502,13 @@ namespace NRFWExotics
 
                     var offhand = EquipmentAPI.GetEquippedOffhand(f, hero);
                     var armament = offhand.IsValid ? ArmamentAPI.TryGetRuntimeArmament(f, offhand) : null;
-                    if (armament == null || armament.Id.Value != ExoticsPolicy.JawGutterItemGuid)
+                    if (armament == null || armament.Id.Value != ExoticsPolicy.JawGutterArmamentGuid)
                     {
                         ClearHeroJawGutterState(hero.Raw);
                         continue;
                     }
+
+                    EnsureJawGutterStaticRuneSlots(f, hero, offhand);
 
                     var actions = (ActionComponent*)f.GetPointer(hero, _jgActionIdx);
                     var heroTf = (TransformComponent*)f.GetPointer(hero, _jgTransformIdx);
@@ -945,6 +950,38 @@ namespace NRFWExotics
             {
                 JawGutterExecStates.Remove(heroRaw);
                 JawGutterSnapshots.Remove(heroRaw);
+            }
+        }
+
+        private static unsafe void EnsureJawGutterStaticRuneSlots(Frame f, EntityRef hero, EntityRef offhand)
+        {
+            if (_jgWeaponCompIdx <= 0 || !offhand.IsValid || !f.Has(offhand, _jgWeaponCompIdx))
+                return;
+
+            var wc = (WeaponComponent*)f.GetPointer(offhand, _jgWeaponCompIdx);
+            if (wc == null) return;
+
+            int wantSlots = Math.Min(3, JawGutterPolicy.BuildEnabledJawGutterSpecials(_config).Length);
+            if (wantSlots <= 0) return;
+
+            var slots = (HeroRuneSlot*)&wc->_RuneSlots_;
+            bool changed = false;
+            for (int i = 0; i < wantSlots; ++i)
+            {
+                if (slots[i].Rune.m_index == 0 &&
+                    (slots[i].IsStaticSlot.Value == 0 || slots[i].Unlocked.Value == 0 || slots[i].SlotOverwritten.Value != 0))
+                {
+                    slots[i].IsStaticSlot = new QBoolean { Value = 1 };
+                    slots[i].Unlocked = new QBoolean { Value = 1 };
+                    slots[i].SlotOverwritten = default;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                f.Events.RuneWeaponModificationEvent(hero, RuneModificationType.ArmamentReload, default, offhand, 0);
+                Write("jawGutter static-slots synced offhand=" + offhand.Raw + " slots=" + wantSlots);
             }
         }
     }

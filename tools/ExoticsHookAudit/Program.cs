@@ -211,6 +211,11 @@ var expectedLayouts = new[]
     (Q + "Damage", "Proxy", Q + "PayloadProxyGroup", 0xB8),
     (Q + "Transform3D", "Position", "Il2CppPhoton.Deterministic.FPVector3", 0x0),
     (Q + "ItemComponent", "Data", Q + "AssetRefHeroItemData", 0x18),
+    (Q + "WeaponComponent", "_RuneSlots_", Q + "WeaponComponent+__RuneSlots__e__FixedBuffer", 0x8),
+    (Q + "HeroRuneSlot", "IsStaticSlot", Q + "QBoolean", 0x0),
+    (Q + "HeroRuneSlot", "SlotOverwritten", Q + "QBoolean", 0x4),
+    (Q + "HeroRuneSlot", "Unlocked", Q + "QBoolean", 0x8),
+    (Q + "HeroRuneSlot", "Rune", Q + "RuneDataRef", 0xC),
 };
 foreach (var (t, f, ft, off) in expectedLayouts)
     Check(fields.TryGetValue((t, f), out var info) && info.FieldType == ft && info.Offset == off,
