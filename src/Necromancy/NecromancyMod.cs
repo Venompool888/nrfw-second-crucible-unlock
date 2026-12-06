@@ -193,6 +193,8 @@ namespace Necromancy
                 _bossSession = null;
                 BossStorages.Clear();
                 _bossReadWithoutSession = 0;
+                _raisedMinionComponentIndex = -1;
+                _visualFallbackScanGate = default;
                 RaisedDamageOwners.Clear();
                 FollowStartRestore.Clear();
                 Minions.Clear();
@@ -503,6 +505,22 @@ namespace Necromancy
         private static volatile bool _visualsDisabled;
         private static int _visualErrors;
         private static int _visualTick, _visualLogs, _effectLogs;
+        private static NecromancyIntervalGate _visualFallbackScanGate;
+        private static int _raisedMinionComponentIndex = -1;
+        private static bool _navDiagnosticsEnabled;
+
+        internal static bool HasRaisedMinionsInFrame(Frame f)
+        {
+            if (f == null) return false;
+            int idx = _raisedMinionComponentIndex;
+            if (idx <= 0)
+            {
+                idx = ComponentTypeId.GetComponentIndex("RaisedMinionComponent");
+                if (idx <= 0) return true;
+                _raisedMinionComponentIndex = idx;
+            }
+            return f.ComponentCount(idx, true) > 0;
+        }
 
         private static void InstallMinionVisuals()
         {
@@ -875,6 +893,7 @@ namespace Necromancy
                 if (Minions.IsEmpty && AddedEffects.Count == 0)
                 {
                     RecentlyBoundLookViews.Clear();
+                    _visualFallbackScanGate = default;
                     return;
                 }
                 bool? Verified(ulong raw)
@@ -891,9 +910,10 @@ namespace Necromancy
                 RecentlyBoundLookViews.Clear();
                 foreach (var pair in Minions)
                     if (!CollectKnownLookView(pair.Key)) VisualMissingScratch.Add(pair.Key);
-                if (VisualMissingScratch.Count != 0)
+                if (VisualMissingScratch.Count != 0 &&
+                    _visualFallbackScanGate.TryTake(now, NecromancyPolicy.MissingViewFallbackScanIntervalMs))
                 {
-                    // Fallback at the existing repair cadence if a relevant view escaped both binding and tracker.
+                    // Throttled fallback (1.5 s) if a relevant view escaped both binding and tracker.
                     var views = UnityEngine.Object.FindObjectsOfType(Il2CppInterop.Runtime.Il2CppType.Of<EntityView>());
                     if (views != null)
                         foreach (var obj in views)
@@ -1265,13 +1285,22 @@ namespace Necromancy
             }
             catch (Exception e) { Write("expired-minion corpse hook FAILED " + e.GetType().Name + ": " + e.Message); }
             Write("minion_lifetime_seconds=" + _lifetimeSeconds);
-            try
+            _navDiagnosticsEnabled = category.CreateEntry("minion_nav_diagnostics", false,
+                description: "Diagnostic only: hook AttachmentAPI.ResolveNavDataAttachment to log missing nav-data throws.").Value;
+            if (NecromancyPolicy.ShouldInstallNavProbe(_navDiagnosticsEnabled))
             {
-                PatchPrefix(h, typeof(AttachmentAPI), "ResolveNavDataAttachment", new[] { typeof(Frame), typeof(EntityRef) },
-                    nameof(BeforeResolveNavData), typeof(RuntimeNavigationData));
-                Write("nav-attachment probe installed");
+                try
+                {
+                    PatchPrefix(h, typeof(AttachmentAPI), "ResolveNavDataAttachment", new[] { typeof(Frame), typeof(EntityRef) },
+                        nameof(BeforeResolveNavData), typeof(RuntimeNavigationData));
+                    Write("nav-attachment probe installed (minion_nav_diagnostics=true)");
+                }
+                catch (Exception e) { Write("nav-attachment probe FAILED " + e.GetType().Name + ": " + e.Message); }
             }
-            catch (Exception e) { Write("nav-attachment probe FAILED " + e.GetType().Name + ": " + e.Message); }
+            else
+            {
+                Write("nav-attachment probe disabled (minion_nav_diagnostics=false)");
+            }
             var stuckEntry = category.CreateEntry("minion_stuck_teleport_in_combat", false,
                 description: "true = vanilla stuck teleports; false = hold near the owner and while off-follow within teleport range, subject to the hold cap outside the near radius; each minion's profile stuck= mode refines this.");
             _stuckTeleportInCombat = stuckEntry.Value;
@@ -2356,7 +2385,8 @@ namespace Necromancy
                 FirstHit(ref _raiseDataHit, nameof(BeforeRaiseData));
                 if (!_enabled || __instance == null) return true;
                 // Boss rune actions keep their own summon target; they still get the teleport-distance multiplier below.
-                if (!IsPrivateBossAction(__instance.Guid.Value)) try { ApplySummon(__0, __instance); } catch (Exception e) { Error("summon", e); }
+                if (_minionNpc != 0 && !(_bossEnabled && _bossActions.Count > 0 && IsPrivateBossAction(__instance.Guid.Value)))
+                    try { ApplySummon(__0, __instance); } catch (Exception e) { Error("summon", e); }
                 var d = __instance.MaxDistanceBeforeTeleport;
                 if (TeleportWritten.TryGetValue(__instance.Pointer, out long written) && written == d.RawValue) return true;
                 long scaled = NecromancyPolicy.ScaledTeleportRaw(d.RawValue, _teleportMultiplier);
@@ -2382,7 +2412,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _enemyRegenHit, nameof(BeforeEnemyRegen));
-                if (!_enabled || __0 == null || !EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0)) return true;
+                if (!_enabled || __0 == null || !HasRaisedMinionsInFrame(__0) || !EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0)) return true;
                 if (__0.IsVerified && Interlocked.Increment(ref _regenLogs) <= 5) Write("regen SKIPPED for raised minion entity=" + __1.Raw);
                 return false;
             }
@@ -2442,7 +2472,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _searchPathHit, nameof(BeforeSearchPath));
-                if (__0 == null || !__1.IsValid) return true;
+                if (!_enabled || __0 == null || !__1.IsValid || !HasRaisedMinionsInFrame(__0)) return true;
                 if (EntityRefExtensions.Has<UseNavDataComponent>(__1, __0)) return true;
             }
             catch (Exception e) { LogNavHookException("path-guard", e); return true; }
@@ -2457,7 +2487,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _resolveNavDataHit, nameof(BeforeResolveNavData));
-                if (__0 == null || !__1.IsValid) return;
+                if (!_enabled || __0 == null || !__1.IsValid || !HasRaisedMinionsInFrame(__0)) return;
                 if (EntityRefExtensions.Has<UseNavDataComponent>(__1, __0)) return;
                 LogNoNav(__0, __1, "NO-NAV resolve (native will throw)", Interlocked.Increment(ref _noNavCount));
             }
@@ -2530,12 +2560,12 @@ namespace Necromancy
         {
             if (__result)
             {
-                if (_nativeAllyLogs < 10 && __0 != null && __0.IsVerified && (Minions.ContainsKey(__1.Raw) || Minions.ContainsKey(__2.Raw)) &&
+                if (_nativeAllyLogs < 10 && !Minions.IsEmpty && __0 != null && __0.IsVerified && (Minions.ContainsKey(__1.Raw) || Minions.ContainsKey(__2.Raw)) &&
                     Interlocked.Increment(ref _nativeAllyLogs) <= 10)
                     Write("AreAllies native=true hit=" + __1.Raw + (Minions.ContainsKey(__1.Raw) ? "(minion)" : "") + " source=" + __2.Raw + (Minions.ContainsKey(__2.Raw) ? "(minion)" : ""));
                 return;
             }
-            if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid) return;
+            if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid || !HasRaisedMinionsInFrame(__0)) return;
             try
             {
                 if (!EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0) &&
@@ -2695,7 +2725,7 @@ namespace Necromancy
         {
             try
             {
-                if (__instance != null && IsPrivateBossAction(__instance.Guid.Value)) LogBossExecute(__0, __1, __instance, __result);
+                if (_bossEnabled && _bossActions.Count > 0 && __instance != null && IsPrivateBossAction(__instance.Guid.Value)) LogBossExecute(__0, __1, __instance, __result);
                 else if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _executes) <= 200)
                     Write("raise Execute caster=" + __1.Raw + " -> " + __result + " A=" + BossId(__instance?.Guid.Value ?? 0));
             }

@@ -60,6 +60,24 @@ namespace Spectre
         private static int _focusCompIdx = -1;
         private static int _heroCompIdx = -1;
         private static int _transform3DCompIdx = -1;
+        private static IntPtr _invisActionDataClassPtr;
+        private static IntPtr _invisActionViewClassPtr;
+
+        private static bool IsExactClass<T>(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase obj, ref IntPtr cachedClass)
+            where T : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase
+        {
+            if (obj == null) return false;
+            IntPtr ptr = obj.Pointer;
+            if (ptr == IntPtr.Zero) return false;
+            IntPtr expected = cachedClass;
+            if (expected == IntPtr.Zero)
+            {
+                expected = Il2CppClassPointerStore<T>.NativeClassPtr;
+                if (expected == IntPtr.Zero) return false;
+                cachedClass = expected;
+            }
+            return SpectrePolicy.MatchesClassPointer(IL2CPP.il2cpp_object_get_class(ptr), expected);
+        }
 
         private static int ResolveCompIdx(ref int cached, string name)
         {
@@ -182,6 +200,7 @@ namespace Spectre
         {
             if (_quitting || !_enabled || !_invisibilityEnabled || PersistentInvis.Count == 0 ||
                 __instance == null || __0 == null || !__1.IsValid ||
+                !IsExactClass<InvisibilityActionData>(__instance, ref _invisActionDataClassPtr) ||
                 !SpectrePolicy.AllowPersistentHandoff(IsConfirmedOffline(__0)))
                 return true;
             try
@@ -217,9 +236,9 @@ namespace Spectre
 
         private static void AfterInvisibilityActionExecute(InvisibilityActionData __instance, Frame __0, EntityRef __1, bool __result)
         {
-            if (_quitting || !_enabled || __0 == null || !__0.IsVerified) return;
+            if (!_diagnosticsEnabled || _quitting || !_enabled || __0 == null || !__0.IsVerified) return;
             if (Interlocked.Increment(ref _invisExecLogs) <= 20)
-                Write("invisibility Execute action=" + (__instance?.Guid.Value ?? 0) + " entity=" + __1.Raw + " ok=" + __result);
+                WriteDiagnostic("invisibility Execute action=" + (__instance?.Guid.Value ?? 0) + " entity=" + __1.Raw + " ok=" + __result);
         }
 
         private static void AfterInvisibilityActionUpdate(InvisibilityActionData __instance, Frame __0, EntityRef __1, FP __2)
@@ -249,11 +268,11 @@ namespace Spectre
                 if (localRaw != 0 && __1.Raw == localRaw)
                     Interlocked.Increment(ref _simActivationGeneration);
 
-                if (Interlocked.Increment(ref _invisHandoffLogs) <= 30)
+                if (_diagnosticsEnabled && Interlocked.Increment(ref _invisHandoffLogs) <= 30)
                 {
                     double drainPerSec = state.FocusDrainPerSecondRaw / 65536.0;
                     double minDur = state.MinimumDurationRaw / 65536.0;
-                    Write("invisibility handoff entity=" + __1.Raw + " action=" + state.ActionGuid +
+                    WriteDiagnostic("invisibility handoff entity=" + __1.Raw + " action=" + state.ActionGuid +
                           " drain=" + drainPerSec.ToString("0.##", CultureInfo.InvariantCulture) + "/s" +
                           " minDur=" + minDur.ToString("0.##", CultureInfo.InvariantCulture) + "s" +
                           " breakDmg=" + state.BreakOnDamage + " breakAtk=" + state.BreakOnAttack);
@@ -316,8 +335,8 @@ namespace Spectre
                         PersistentInvis.Remove(raw);
                         SyncLocalHeroPersistentFlag(raw, false);
                         if (entity.IsValid) EmitInvisibilityDeactivated(f, entity, state.ActionGuid);
-                        if (Interlocked.Increment(ref _invisDeactivateLogs) <= 30)
-                            Write("invisibility ended externally entity=" + raw);
+                        if (_diagnosticsEnabled && Interlocked.Increment(ref _invisDeactivateLogs) <= 30)
+                            WriteDiagnostic("invisibility ended externally entity=" + raw);
                         continue;
                     }
 
@@ -380,10 +399,10 @@ namespace Spectre
                     if (action != null) action.SetInvisible(f, entity, false);
                     EmitInvisibilityDeactivated(f, entity, state.ActionGuid);
                 }
-                if (Interlocked.Increment(ref _invisDeactivateLogs) <= 30)
+                if (_diagnosticsEnabled && Interlocked.Increment(ref _invisDeactivateLogs) <= 30)
                 {
                     double seconds = state.TimeInvisibleRaw / 65536.0;
-                    Write("invisibility deactivated entity=" + entity.Raw + " reason=" + reason +
+                    WriteDiagnostic("invisibility deactivated entity=" + entity.Raw + " reason=" + reason +
                           " duration=" + seconds.ToString("0.00", CultureInfo.InvariantCulture) + "s");
                 }
             }
@@ -400,8 +419,8 @@ namespace Spectre
         private static void AfterInvisibilityDamageResolved(Frame __0, Damage __1, DamageResponse __2)
         {
             if (_quitting || !_enabled || __0 == null || !__0.IsVerified) return;
-            if (Interlocked.Increment(ref _invisBreakLogs) <= 5)
-                Write("InvisibilitySystem.OnDamageResolved hit entity=" + __1.HitEntity.Raw);
+            if (_diagnosticsEnabled && Interlocked.Increment(ref _invisBreakLogs) <= 5)
+                WriteDiagnostic("InvisibilitySystem.OnDamageResolved hit entity=" + __1.HitEntity.Raw);
             try
             {
                 if (_invisibilityEnabled &&
@@ -423,8 +442,8 @@ namespace Spectre
         private static void AfterInvisibilityPlayerDied(Frame __0, EntityRef __1, Damage __2, DamageResponse __3, int __4)
         {
             if (_quitting || !_enabled || __0 == null || !__0.IsVerified) return;
-            if (Interlocked.Increment(ref _invisDieLogs) <= 5)
-                Write("InvisibilitySystem.OnPlayerDied entity=" + __1.Raw);
+            if (_diagnosticsEnabled && Interlocked.Increment(ref _invisDieLogs) <= 5)
+                WriteDiagnostic("InvisibilitySystem.OnPlayerDied entity=" + __1.Raw);
             try
             {
                 if (_invisibilityEnabled &&
@@ -472,8 +491,8 @@ namespace Spectre
                 if (needBind)
                 {
                     _visualCheckedHeroRaw = heroRaw;
-                    if (Interlocked.Increment(ref _visualAttachLogs) <= 20)
-                        Write("invis visual ready (tracker) hero=" + heroRaw + " go=" + ev.gameObject.name +
+                    if (_diagnosticsEnabled && Interlocked.Increment(ref _visualAttachLogs) <= 20)
+                        WriteDiagnostic("invis visual ready (tracker) hero=" + heroRaw + " go=" + ev.gameObject.name +
                               " renderers=" + (effect.m_renderers?.Count ?? -1));
                 }
 
@@ -510,8 +529,8 @@ namespace Spectre
                             TryPlayActivationBlink(ev);
                             _visualFallbackActive = true;
                             _lastVisualChildCount = totalChild;
-                            if (Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
-                                Write("invis visual synced ON go=" + ev.gameObject.name +
+                            if (_diagnosticsEnabled && Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
+                                WriteDiagnostic("invis visual synced ON go=" + ev.gameObject.name +
                                       " renderers=" + (effect.m_renderers?.Count ?? -1) + " totalChild=" + totalChild);
                         }
                         else
@@ -519,8 +538,8 @@ namespace Spectre
                             _smoothFadeActive = false;
                             effect.SetInvisible(false, 1.0f, SpectrePolicy.DefaultFadeOutDuration);
                             _visualFallbackActive = false;
-                            if (Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
-                                Write("invis visual synced OFF go=" + ev.gameObject.name +
+                            if (_diagnosticsEnabled && Interlocked.Increment(ref _invisVisualSyncLogs) <= 30)
+                                WriteDiagnostic("invis visual synced OFF go=" + ev.gameObject.name +
                                       " renderers=" + (effect.m_renderers?.Count ?? -1));
                         }
                     }
@@ -560,8 +579,8 @@ namespace Spectre
                 int totalChild = -1;
                 if (added || effect.m_renderers == null || effect.m_renderers.Count == 0)
                     RefreshAndSupplementRenderers(effect, out totalChild);
-                if (added && Interlocked.Increment(ref _visualAttachLogs) <= 20)
-                    Write("attached InvisibilityVisualEffect on HeroView (" + stage + ") go=" + go.name +
+                if (_diagnosticsEnabled && added && Interlocked.Increment(ref _visualAttachLogs) <= 20)
+                    WriteDiagnostic("attached InvisibilityVisualEffect on HeroView (" + stage + ") go=" + go.name +
                           " renderers=" + (effect.m_renderers?.Count ?? -1) + " totalChild=" + totalChild);
                 return effect;
             }
@@ -618,8 +637,8 @@ namespace Spectre
                 RefreshAndSupplementRenderers(__instance, out int totalChild);
                 _lastVisualChildCount = totalChild;
                 _visualMismatchFrames = 0;
-                if (Interlocked.Increment(ref _invisVisualEventLogs) <= 20)
-                    Write("invis visual OnInvisibilityActivated go=" + (__instance.gameObject?.name ?? "null") +
+                if (_diagnosticsEnabled && Interlocked.Increment(ref _invisVisualEventLogs) <= 20)
+                    WriteDiagnostic("invis visual OnInvisibilityActivated go=" + (__instance.gameObject?.name ?? "null") +
                           " entity=" + (__0?.Entity.Raw ?? 0) +
                           " renderers=" + (__instance.m_renderers?.Count ?? -1) + " totalChild=" + totalChild);
             }
@@ -645,8 +664,8 @@ namespace Spectre
             _smoothFadeActive = false;
             _visualMismatchFrames = 0;
             _visualFallbackActive = false;
-            if (Interlocked.Increment(ref _invisVisualEventLogs) <= 20)
-                Write("invis visual OnInvisibilityDeactivated go=" + (__instance.gameObject?.name ?? "null") +
+            if (_diagnosticsEnabled && Interlocked.Increment(ref _invisVisualEventLogs) <= 20)
+                WriteDiagnostic("invis visual OnInvisibilityDeactivated go=" + (__instance.gameObject?.name ?? "null") +
                       " entity=" + (__0?.Entity.Raw ?? 0) +
                       " renderers=" + (__instance.m_renderers?.Count ?? -1));
         }
@@ -660,15 +679,15 @@ namespace Spectre
             if (_quitting || !_enabled || __instance == null) return true;
             try
             {
-                bool isInvis = __instance.TryCast<InvisibilityActionView>() != null;
+                bool isInvis = IsExactClass<InvisibilityActionView>(__instance, ref _invisActionViewClassPtr);
                 if (!isInvis) return true;
                 bool useAsQAction = __instance.UseAsQAction;
                 bool hasTimeline = __instance.Timeline != null;
                 bool hasEffective = __instance.EffectiveTimeline != null;
                 if (SpectrePolicy.ShouldGuardEmptyTimeline(isInvis, useAsQAction, hasTimeline, hasEffective))
                 {
-                    if (Interlocked.Increment(ref _timelineGuardLogs) <= 10)
-                        Write("guarded empty non-QBridge Timeline on InvisibilityActionView.OnStartView");
+                    if (_diagnosticsEnabled && Interlocked.Increment(ref _timelineGuardLogs) <= 10)
+                        WriteDiagnostic("guarded empty non-QBridge Timeline on InvisibilityActionView.OnStartView");
                     return false;
                 }
                 if (useAsQAction && !_localHeroPersistentInvisible && !_visualDisabled)
@@ -690,7 +709,7 @@ namespace Spectre
             if (_quitting || !_enabled || __instance == null) return true;
             try
             {
-                bool isInvis = __instance.TryCast<InvisibilityActionView>() != null;
+                bool isInvis = IsExactClass<InvisibilityActionView>(__instance, ref _invisActionViewClassPtr);
                 if (!isInvis) return true;
                 bool useAsQAction = __instance.UseAsQAction;
                 bool hasRunning = __instance.m_runningTimeline != null || __instance.Timeline != null;
@@ -803,8 +822,8 @@ namespace Spectre
 
                 if (host == null || !host.IsActive)
                 {
-                    if (Interlocked.Increment(ref _castAudioLogs) <= 20)
-                        Write("invis audio SKIP event=" + eventId + " hostActive=" + (host != null && host.IsActive));
+                    if (_diagnosticsEnabled && Interlocked.Increment(ref _castAudioLogs) <= 20)
+                        WriteDiagnostic("invis audio SKIP event=" + eventId + " hostActive=" + (host != null && host.IsActive));
                     return false;
                 }
 
@@ -812,8 +831,8 @@ namespace Spectre
                 if (goId == 0) return false;
 
                 uint playingId = AkSoundEngine.PostEvent(eventId, goId);
-                if (Interlocked.Increment(ref _castAudioLogs) <= 30)
-                    Write("invis audio event=" + eventId + " goId=" + goId + " playingId=" + playingId);
+                if (_diagnosticsEnabled && Interlocked.Increment(ref _castAudioLogs) <= 30)
+                    WriteDiagnostic("invis audio event=" + eventId + " goId=" + goId + " playingId=" + playingId);
                 return playingId != 0;
             }
             catch (Exception e)

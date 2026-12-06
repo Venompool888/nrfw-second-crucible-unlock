@@ -285,8 +285,8 @@ namespace Necromancy
                     description: "Older behaviour: put the Codex straight into boss_tome_character's bag on entering the world. Off since the Codex comes from the fourth trial chest.").Value;
                 string directory = MelonLoader.Utils.MelonEnvironment.UserDataDirectory;
                 _bossIconDirectory = Path.Combine(directory, BossRunePolicy.IconDirectory);
-                _bossRules = LoadBossRules(Path.Combine(directory, BossRunePolicy.FileName)).OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
                 if (!enabled) return;
+                _bossRules = LoadBossRules(Path.Combine(directory, BossRunePolicy.FileName)).OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
                 _bossActions = new HashSet<long>(_bossRules.Where(r => r.Enabled).Select(r => r.ActionGuid));
                 // Simulation-only hooks at startup. Unity view classes (EntityView, HeroItemDataAsset, the
                 // resource manager) are NOT patched here: CrucibleUnlock JIT-compiles its view helpers before
@@ -609,8 +609,10 @@ namespace Necromancy
             try
             {
                 if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
+                var session = BossSessionFor(__0);
+                if (session == null || session.Runes.Count == 0) return true;
                 long guid = __instance.Guid.Value;
-                var rune = BossAction(BossSessionFor(__0), guid);
+                var rune = BossAction(session, guid);
                 // T-032: a late joiner's frame resolves the action from the snapshot's dynamic asset DB, a different object with
                 // the same GUID. Falling back to the native count on that peer only would fork; safe mode goes by the GUID.
                 if (rune == null || (rune.Action.Pointer != __instance.Pointer &&

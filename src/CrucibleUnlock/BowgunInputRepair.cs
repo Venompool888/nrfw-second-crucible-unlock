@@ -134,8 +134,11 @@ namespace CrucibleUnlock
                     throw new InvalidOperationException("Bowgun input ABI differs from the inspected native build.");
                 _shotActions = new Il2CppStructArray<AssetRefActionData>(1);
                 _shotActions[0] = new AssetRefActionData { Id = new AssetGuid(BowgunInputPolicy.ActionGuid) };
+                bool diagnostics = BowgunInputPolicy.ParseDiagnosticsFlag(Environment.GetEnvironmentVariable("NRFW_BOWGUN_DIAGNOSTICS"));
+                int installed = 0;
                 foreach (var hook in BowgunHookPlan.Hooks)
                 {
+                    if (!BowgunInputPolicy.ShouldInstallHook(hook.DiagnosticsOnly, diagnostics)) continue;
                     var assembly = hook.Assembly == "Il2Cpp__forsaken"
                         ? typeof(QuantumLocalInputSource).Assembly : typeof(WeaponStaticData).Assembly;
                     var type = assembly.GetType(hook.Type, throwOnError: true);
@@ -146,10 +149,11 @@ namespace CrucibleUnlock
                     var method = matches[0];
                     TrialRepairLog.Patch(owner, type, hook.Method, method.GetParameters().Select(p => p.ParameterType).ToArray(),
                         typeof(BowgunInputRepair), prefix: hook.Prefix, postfix: hook.Postfix, returnType: method.ReturnType);
+                    ++installed;
                 }
                 _enabled = true;
-                TrialRepairLog.Write("[bowgun-lb/r6] INSTALLED " + BowgunHookPlan.Hooks.Length +
-                    " hooks; routed-window GetSpecialCombo override, anchored action array, weapon-class write, HUD block suppression; official 0.9.5 baseline");
+                TrialRepairLog.Write("[bowgun-lb/r6] INSTALLED " + installed + "/" + BowgunHookPlan.Hooks.Length +
+                    " hooks (diagnostics=" + diagnostics + "); routed-window GetSpecialCombo override, anchored action array, weapon-class write, HUD block suppression; official 0.9.5 baseline");
                 try
                 {
                     TrialRepairLog.Write("[bowgun-lb/r4] native OffhandSpecialModifiers=" + (int)Input.OffhandSpecialModifiers +
