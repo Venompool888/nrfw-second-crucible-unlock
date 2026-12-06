@@ -23,13 +23,13 @@ namespace CrucibleUnlock
             int dropped = Interlocked.Exchange(ref _dropped, 0);
             if (dropped != 0) log("[trial-repair] dropped diagnostic records=" + dropped);
         }
-        public static void Patch(PatchOwner harmony, Type type, string name, Type[] args, Type patchType, string prefix = null, string postfix = null, Type returnType = null)
+        public static void Patch(PatchOwner harmony, Type type, string name, Type[] args, Type patchType, string prefix = null, string postfix = null, Type returnType = null, string finalizer = null)
         {
             var method = type.GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static,
                 null, args, null);
             if (method == null || method.ReturnType != (returnType ?? typeof(void))) throw new MissingMethodException(type.FullName, name);
             HarmonyMethod Hook(string value) => value == null ? null : new HarmonyMethod(patchType.GetMethod(value, BindingFlags.NonPublic | BindingFlags.Static));
-            harmony.Patch(method, prefix: Hook(prefix), postfix: Hook(postfix));
+            harmony.Patch(method, prefix: Hook(prefix), postfix: Hook(postfix), finalizer: Hook(finalizer));
             var info = PatchOwner.GetPatchInfo(method);
             bool found = false;
             if (info != null) foreach (string owner in info.Owners) if (owner == harmony.Id) found = true;

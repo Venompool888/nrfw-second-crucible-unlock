@@ -53,8 +53,10 @@ namespace CrucibleUnlock
 
         private static bool InTrial(Frame frame)
         {
-            return frame != null && InfiniteDungeonAPI.IsCrucibleRunInProgress(frame) &&
-                   BrokenVowBossPolicy.IsBrokenVowTrialPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value);
+            if (frame == null || !InfiniteDungeonAPI.IsCrucibleRunInProgress(frame)) return false;
+            long source = InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value;
+            return BrokenVowBossPolicy.IsBrokenVowTrialPlaylist(source) &&
+                (source != FifthTrialPolicy.FifthPlaylistGuid || FifthTrialEntry.Enabled);
         }
 
         private static long ExpectedInstanceGuid(Frame frame) =>

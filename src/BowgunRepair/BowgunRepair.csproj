@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework><PlatformTarget>x64</PlatformTarget>
-    <AssemblyName>NRFWBowgunAudioSync</AssemblyName><Version>0.3.3</Version>
+    <AssemblyName>NRFWBowgunAudioSync</AssemblyName><Version>0.3.3-t105.1</Version>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath><DebugType>none</DebugType>
   </PropertyGroup>
@@ -23,4 +23,5 @@
     <Reference Include="Il2CppAK.Wwise.Unity.API"><HintPath>../../vendor/generated/Il2CppAK.Wwise.Unity.API.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/NrfwBuildInfo.cs" /><AssemblyMetadata Include="NrfwLine" Value="excavation" /></ItemGroup>
 </Project>

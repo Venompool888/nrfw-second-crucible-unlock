@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/EnemyRestorationWeaponAudioRepair.cs;../../src/CrucibleUnlock/EnemyRestorationPolicies.cs" />
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationAudioDiagnostics.cs" Link="ActualAudioDiagnostics.cs" />
   </ItemGroup>
 </Project>

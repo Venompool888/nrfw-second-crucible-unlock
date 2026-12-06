@@ -301,21 +301,36 @@ namespace CrucibleUnlock
             if (count != 1) throw new InvalidOperationException("Blocked reaction weapon audio track is absent.");
         }
 
+        private static bool _reportedDeadSweep;
         // Owner lifecycle cleanup also retries records retained across context reset.
         public static void Release(EntityView owner)
         {
             if (owner == null) return;
             var errors = new List<Exception>();
             var detached = new List<(IntPtr Owner, long Guid)>();
+            int dead = 0;
             foreach (var pair in Copies)
             {
-                if (pair.Key.Owner != owner.Pointer) continue;
                 var copy = pair.Value;
+                if (copy.Owner == null)
+                {
+                    if (copy.Root != null && !copy.Root.activeSelf && copy.Root.transform.parent == null &&
+                        (copy.View == null || copy.View.EntityOwner == null)) UObject.Destroy(copy.Root);
+                    detached.Add(pair.Key);
+                    ++dead;
+                    continue;
+                }
+                if (pair.Key.Owner != owner.Pointer) continue;
                 if (copy.Owner.Pointer != owner.Pointer) throw new InvalidOperationException("Reaction cleanup owner mismatch.");
                 copy.Releasing = true;
                 if (Cleanup(owner, copy.View, copy.Root, copy.Guid, errors)) detached.Add(pair.Key);
             }
             foreach (var key in detached) Copies.Remove(key);
+            if (dead != 0 && !_reportedDeadSweep)
+            {
+                _reportedDeadSweep = true;
+                TrialRepairLog.Write("[enemy-animation] reaction dead owner retired; removed=" + dead + "; retained=" + Copies.Count);
+            }
             if (errors.Count != 0) LogCleanupError("release", errors);
             if (errors.Count != 0) throw new AggregateException("Reaction release failed.", errors);
         }

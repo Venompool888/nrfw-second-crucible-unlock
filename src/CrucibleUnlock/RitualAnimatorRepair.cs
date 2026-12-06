@@ -9,6 +9,8 @@ namespace CrucibleUnlock
 {
     internal static class RitualAnimatorRepair
     {
+        private static readonly DiagnosticBudget Arrival = new("transition-arrival", TrialRepairLog.Write),
+            Kneel = new("transition-kneel", TrialRepairLog.Write);
         private sealed class Binding
         {
             public ForsakenAnimationPlayer Track;
@@ -106,7 +108,7 @@ namespace CrucibleUnlock
                     TrialRepairLog.Write("[ritual-animator] TIMELINE_ENTERED view=" + __instance.Pointer + "; animator_snapshot=" + Id(binding.Track.m_animator) +
                         "; expected=" + binding.OwnerAnimator + "; clip=" + binding.Track.EffectiveAnimation?.name);
                 var asset = __instance.QuantumAsset;
-                if (asset != null && asset.AssetGuid.Value == 1923998648926663470L)
+                if (asset != null && asset.AssetGuid.Value == 1923998648926663470L && Arrival.Take())
                     TrialRepairLog.Write("[trial-transition] arrival stand-up action started; view=" + __instance.Pointer);
             }
             catch (Exception e) { Error("observe", e); }
@@ -148,7 +150,7 @@ namespace CrucibleUnlock
             try
             {
                 var asset = __instance?.QuantumAsset;
-                if (asset != null && asset.AssetGuid.Value == 2867547894435745061L)
+                if (asset != null && asset.AssetGuid.Value == 2867547894435745061L && Kneel.Take())
                     TrialRepairLog.Write("[trial-transition] native kneel/channel action started; view=" + __instance.Pointer);
             }
             catch (Exception e) { Error("kneel observation", e); }

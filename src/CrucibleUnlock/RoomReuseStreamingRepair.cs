@@ -13,6 +13,7 @@ namespace CrucibleUnlock
         private static int _floor = -1, _errors;
         private static ulong _runEntity;
         private static long _runStart;
+        private static int _payloadSamples;
         private static string _lastPayloadLog, _lastScopeLog, _lastSkipLog;
 
         public static void Install(PatchOwner harmony)
@@ -47,6 +48,7 @@ namespace CrucibleUnlock
             _runEntity = InfiniteDungeonAPI.StateEntity(frame).Raw;
             _runStart = InfiniteDungeonAPI.GetRunStartTime(frame).RawValue;
             _lastPayloadLog = null;
+            _payloadSamples = 0;
         }
 
         private static void BeforeTeleport(Frame __0, int __4)
@@ -122,8 +124,9 @@ namespace CrucibleUnlock
             operation = "read-nugget-count";
             int count = nuggets.Count;
             if (count < 1 || count > 64) { LogSkip(stage, index, "nugget-count=" + count); return; }
-            var bucketIds = new long[count];
-            var nuggetIds = new long[count];
+            Span<long> bucketIds = stackalloc long[count];
+            bucketIds.Clear();
+            Span<long> nuggetIds = stackalloc long[count];
             for (int i = 0; i < count; ++i)
             {
                 operation = "resolve-nugget-bucket/" + i;
@@ -132,8 +135,10 @@ namespace CrucibleUnlock
                 var bucket = StreamingAPI.FindNodeForNugget(frame, nuggets[i]);
                 if (bucket != null && bucket.Kind == StreamingNodeKind.Bucket) bucketIds[i] = bucket.Id.Value;
             }
-            var observation = new StringBuilder("entry=" + index + "; chunk=" + entry.Chunk.Id.Value +
-                "; nuggets=[" + string.Join(",", nuggetIds) + "]");
+            bool sample = _payloadSamples < 12 && (_payloadSamples == 0 || frame.Number % 60 == 0);
+            var observation = sample ? new StringBuilder("entry=" + index + "; chunk=" + entry.Chunk.Id.Value +
+                "; nuggets=[" + string.Join(",", nuggetIds.ToArray()) + "]") : null;
+            if (sample) ++_payloadSamples;
             for (int child = 0; child < node.Children.Length; ++child)
             {
                 operation = "select-bucket/" + child;
@@ -144,7 +149,7 @@ namespace CrucibleUnlock
                 operation = "content-mask/" + bucket.Id.Value;
                 if (!StreamingPayloadInterop.TryMask(frame, bucket.Id, nuggets[selected].Id, out ulong mask) || mask == 0)
                 {
-                    observation.Append("; bucket=").Append(bucket.Id.Value).Append(" mask=missing");
+                    observation?.Append("; bucket=").Append(bucket.Id.Value).Append(" mask=missing");
                     continue;
                 }
                 operation = "read-desired/" + bucket.Id.Value;
@@ -183,6 +188,7 @@ namespace CrucibleUnlock
                             failedOperation, writeError);
                     }
                 }
+                if (!sample) continue;
                 observation.Append("; bucket=").Append(bucket.Id.Value).Append(" selectedNugget=")
                     .Append(nuggetIds[selected]).Append(" selectedMask=0x").Append(mask.ToString("x"))
                     .Append(" desiredNugget=").Append(confirmed.Nugget)
@@ -192,6 +198,7 @@ namespace CrucibleUnlock
                     observation.Append(" integratedNugget=").Append(bucketState.IntegratedNuggetGuid.Value)
                         .Append(" integratedMask=0x").Append(bucketState.IntegratedContentMask.ToString("x"));
             }
+            if (!sample) return;
             string value = observation.ToString();
             if (value == _lastPayloadLog) return;
             _lastPayloadLog = value;

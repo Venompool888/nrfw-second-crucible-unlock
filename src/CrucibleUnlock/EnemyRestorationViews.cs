@@ -50,17 +50,22 @@ namespace CrucibleUnlock
             public IntPtr PoolPointer;
         }
 
-        private sealed class RootLoad
-        {
-            public RuntimeAssetResolutionContext Context;
-            public PoolingSystem Pool;
-            public Func<GameObject> ReadRoot;
-        }
-        // Own only extra Addressables references, never pooled clones. Keeping the
-        // read-only source root loaded allows repeated readiness verification.
-        private static readonly Dictionary<string, RootLoad> RootLoads = new Dictionary<string, RootLoad>();
+        private static readonly Dictionary<int, EnemyPrefabLease> RootLoads = new();
+        private static OwnedContext _owned;
+        private static RuntimeAssetResolutionContext _context;
+        private static Action<List<Exception>, bool> _detach;
 
-        private static readonly Dictionary<IntPtr, OwnedContext> Owned = new Dictionary<IntPtr, OwnedContext>();
+        internal static (int Wrappers, int Loads) Retire()
+        {
+            var counts = (_owned?.Entries.Count ?? 0, RootLoads.Count);
+            var errors = new List<Exception>();
+            _detach?.Invoke(errors, true);
+            foreach (var load in RootLoads.Values)
+                try { load.Release(); } catch (Exception e) { errors.Add(e); }
+            RootLoads.Clear(); _detach = null; _owned = null; _context = null;
+            if (errors.Count != 0) throw new AggregateException("Enemy view retirement incomplete", errors);
+            return counts;
+        }
 
         // False means the asynchronous world LUT is not ready yet; the caller may
         // retry on the next main-thread pump. Any collision or inconsistent state throws.
@@ -74,6 +79,14 @@ namespace CrucibleUnlock
             // reconfigure or load another EntityViewData in the Unity resolver.
             if (canonicalViews == null || canonicalViews.Length != catalog.Profiles.Length)
                 throw new InvalidOperationException("Canonical enemy view snapshot is incomplete.");
+            if (_context != null && _context.Pointer != ctx.Pointer) Retire();
+            _context = ctx;
+            var owned = _owned;
+            if (owned != null)
+            {
+                ValidateOwned(ctx, catalog, canonicalViews, owned);
+                return true;
+            }
             var views = (EntityViewData[])canonicalViews.Clone();
             var dataPointers = new HashSet<IntPtr>();
             for (int i = 0; i < views.Length; ++i)
@@ -83,11 +96,6 @@ namespace CrucibleUnlock
                 if (p == null || p.Index != i || data == null || data.Guid.Value != p.ViewGuid ||
                     data.Path != p.Path("view") || data.Pointer == IntPtr.Zero || !dataPointers.Add(data.Pointer))
                     throw new InvalidOperationException("Canonical enemy view identity/configuration mismatch at index " + i);
-            }
-            if (Owned.TryGetValue(ctx.Pointer, out var owned))
-            {
-                ValidateOwned(ctx, catalog, views, owned);
-                return true;
             }
 
             var lut = InitializeQuantumAssetDatabase.GeneratedLut;
@@ -156,6 +164,7 @@ namespace CrucibleUnlock
             }
 
             var entries = new List<Entry>();
+            var detach = CaptureCleanup(ctx, entries);
             try
             {
                 for (int i = 0; i < profiles.Length; ++i)
@@ -230,13 +239,14 @@ namespace CrucibleUnlock
                         viaGlobal == null || viaGlobal.Pointer != entry.Data.Pointer)
                         throw new InvalidOperationException("Enemy view wrapper lookup failed: " + entry.Profile.Path("view"));
                 }
-                Owned.Add(ctx.Pointer, context);
+                _owned = context;
+                _detach = detach;
                 return true;
             }
             catch (Exception error)
             {
                 var errors = new List<Exception> { error };
-                Rollback(ctx, entries, errors);
+                detach(errors, false);
                 if (errors.Count > 1) throw new AggregateException("Enemy view registration/rollback failed.", errors);
                 throw;
             }
@@ -256,24 +266,10 @@ namespace CrucibleUnlock
             // warm: its RootInstance may be pruned during normal gameplay.
             if (string.IsNullOrWhiteSpace(native.LoadKey))
                 throw new InvalidOperationException("Native enemy view root has no load key.");
-            var key = ctx.Pointer.ToString() + ":" + pool.Pointer.ToString() + ":" + index;
-            if (!RootLoads.TryGetValue(key, out var load))
-            {
-                var op = pool.LoadOpCreate(native.LoadKey);
-                load = new RootLoad { Context = ctx, Pool = pool,
-                    // LoadOpResult activates/reparents/clones source objects. Use
-                    // only the asset-operation result, without that callback.
-                    ReadRoot = () => {
-                        if (!pool.LoadOpDone(op)) return null;
-                        var result = op.Result;
-                        if (result == null) throw new InvalidOperationException("Native enemy source root load failed: " + native.LoadKey);
-                        return result;
-                    } };
-                RootLoads.Add(key, load);
-            }
-            if (load.Context.Pointer != ctx.Pointer || load.Pool.Pointer != pool.Pointer)
-                throw new InvalidOperationException("Enemy root load ownership changed.");
-            root = load.ReadRoot();
+            if (!RootLoads.TryGetValue(index, out var load))
+                RootLoads.Add(index, load = new EnemyPrefabLease(pool, native.LoadKey));
+            if (load.Key != native.LoadKey) throw new InvalidOperationException("Enemy root load key changed.");
+            root = load.Read();
             return root != null;
         }
 
@@ -421,8 +417,13 @@ namespace CrucibleUnlock
             }
         }
 
-        private static void Rollback(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors)
+        private static Action<List<Exception>, bool> CaptureCleanup(RuntimeAssetResolutionContext ctx, List<Entry> entries)
         {
+            var wrappers = ctx.m_loadedWrappers;
+            var assets = ctx.m_assetByGuid;
+            var list = ctx.m_allAssets;
+            return (errors, retiring) =>
+            {
             for (int i = entries.Count - 1; i >= 0; --i)
             {
                 var entry = entries[i];
@@ -430,32 +431,30 @@ namespace CrucibleUnlock
                 bool wrapperReleased = false;
                 try
                 {
-                    if (!ctx.m_loadedWrappers.TryGetValue(guid, out var wrapper)) wrapperReleased = true;
+                    if (!wrappers.TryGetValue(guid, out var wrapper)) wrapperReleased = true;
                     else if (entry.Wrapper != null && wrapper != null && wrapper.Pointer == entry.Wrapper.Pointer)
                     {
-                        if (!ctx.m_loadedWrappers.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy wrapper.");
+                        if (!wrappers.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy wrapper.");
                         wrapperReleased = true;
                     }
+                    else if (retiring) wrapperReleased = true;
                     else throw new InvalidOperationException("Foreign enemy wrapper retained during rollback.");
                 }
                 catch (Exception error) { errors.Add(error); }
                 try
                 {
-                    if (ctx.m_assetByGuid.TryGetValue(guid, out var asset))
-                    {
-                        if (entry.Data == null || asset == null || asset.Pointer != entry.Data.Pointer)
-                            throw new InvalidOperationException("Foreign enemy data retained during rollback.");
-                        if (!ctx.m_assetByGuid.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy view data.");
-                    }
+                    if (assets.TryGetValue(guid, out var asset) && asset?.Pointer == entry.Data?.Pointer && !assets.Remove(guid))
+                        throw new InvalidOperationException("Cannot remove owned enemy view data.");
                     if (entry.Data != null)
-                        for (int j = ctx.m_allAssets.Count - 1; j >= 0; --j)
-                            if (ctx.m_allAssets[j]?.Pointer == entry.Data.Pointer) ctx.m_allAssets.RemoveAt(j);
+                        for (int j = list.Count - 1; j >= 0; --j)
+                            if (list[j]?.Pointer == entry.Data.Pointer) list.RemoveAt(j);
                 }
                 catch (Exception error) { errors.Add(error); }
                 // Never destroy a wrapper that is still cached by the game.
                 if (wrapperReleased && entry.Wrapper != null)
                     try { UnityEngine.Object.Destroy(entry.Wrapper); } catch (Exception error) { errors.Add(error); }
             }
+            };
         }
     }
 }

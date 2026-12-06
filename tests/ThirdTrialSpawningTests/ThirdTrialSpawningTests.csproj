@@ -10,6 +10,7 @@
     <Compile Include="Program.cs" /><Compile Include="Fakes.cs" />
     <Compile Include="$(SpawnSource)" Link="ThirdTrialSpawning.cs" />
     <Compile Include="../../src/CrucibleUnlock/ThirdTrialSpawningPolicy.cs" Link="ThirdTrialSpawningPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/TrialFrameReadinessPolicy.cs" Link="TrialFrameReadinessPolicy.cs" />
     <Compile Include="../../src/CrucibleUnlock/ThirdTrialCatalog.cs" Link="ThirdTrialCatalog.cs" />
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
     <EmbeddedResource Include="../../research/third-trial/rooms.json" LogicalName="NRFW.ThirdTrial.Rooms.json" />

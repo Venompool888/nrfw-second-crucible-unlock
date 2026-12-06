@@ -35,7 +35,7 @@ using var baseline=File.OpenRead(args[0]);
 using var baselinePe=new PEReader(baseline);
 var core=baselinePe.GetMetadataReader();
 var type=Find(core,"CrucibleUnlock.BowgunInputRepair");
-foreach (var (name,wanted) in new[]{("_enabled","Boolean"),("_boundHeroRaw","Int64"),("_captureUntil","Int64"),("_lastRoutedModifiers","Int32"),("_suppressHudBlock","Boolean")})
+foreach (var (name,wanted) in new[]{("_enabled","Boolean"),("_boundHeroRaw","Int64"),("_lastRoutedModifiers","Int32"),("_suppressHudBlock","Boolean")})
 {
     var field=core.GetFieldDefinition(type.GetFields().Single(h=>core.GetString(core.GetFieldDefinition(h).Name)==name));
     var b=core.GetBlobReader(field.Signature);
@@ -50,19 +50,22 @@ foreach (var (name,wanted) in new[]{("_enabled","Boolean"),("_boundHeroRaw","Int
     });
     Check(threadStatic,"HUD scope is thread static in the actual installed baseline");
 }
+Method(core,type,"EnableKeyboard","Void","Boolean");
+Method(core,type,"AfterHudState","Void","Boolean");
+Method(core,type,"MatchesRoute","Boolean","Il2CppQuantum.Frame","Il2CppQuantum.EntityRef","Il2CppQuantum.EntityRef","Boolean");
 Method(core,type,"AfterInput","Void","Il2CppMoon.Forsaken.QuantumLocalInputSource","Il2CppQuantum.Frame");
 Method(core,type,"AfterHudButton","Void","Il2CppMoon.Forsaken.RevisedInput","Int32","Boolean&");
 Method(core,Find(core,"CrucibleUnlock.BowgunInputPolicy"),"ShotModifiers","Int32","Int32");
 using var candidate=File.OpenRead(args[1]);
 using var candidatePe=new PEReader(candidate);
-var mod=candidatePe.GetMetadataReader();
-var extension=Find(mod,"BowgunRepair.BlockInputRouting");
-Method(mod,extension,"BeforeInput","Boolean","Il2CppMoon.Forsaken.QuantumLocalInputSource","Il2CppQuantum.Frame");
-Method(mod,extension,"BeforeHudButton","Boolean","Il2CppMoon.Forsaken.RevisedInput","Int32","Boolean&");
+var addon=candidatePe.GetMetadataReader();
+Method(addon,Find(addon,"BowgunRepair.BlockInputRouting"),"Shutdown","Void");
+Method(addon,Find(addon,"BowgunRepair.Repair"),"BeforeProjectileBound","Void","Il2CppQuantum.Frame","Il2CppQuantum.EntityRef");
+var mod=core;
 // This native callback can run on the simulation input thread. Follow its
 // managed helper calls and reject the view APIs proven main-thread-only by the
 // captured 0.3.2 stack. Merely having a valid native signature is insufficient.
-var root=extension.GetMethods().Single(h=>mod.GetString(mod.GetMethodDefinition(h).Name)=="BeforeInput");
+var root=type.GetMethods().Single(h=>mod.GetString(mod.GetMethodDefinition(h).Name)=="AfterInput");
 var pending=new Stack<MethodDefinitionHandle>(); pending.Push(root);
 var seen=new HashSet<MethodDefinitionHandle>();
 var blocked=new HashSet<string>();
@@ -74,7 +77,7 @@ while (pending.Count>0)
     if (!seen.Add(handle)) continue;
     var definition=mod.GetMethodDefinition(handle);
     if (definition.RelativeVirtualAddress==0) continue;
-    var il=candidatePe.GetMethodBody(definition.RelativeVirtualAddress).GetILBytes() ?? throw new InvalidOperationException("IL bytes absent");
+    var il=baselinePe.GetMethodBody(definition.RelativeVirtualAddress).GetILBytes() ?? throw new InvalidOperationException("IL bytes absent");
     for (int offset=0;offset<il.Length;)
     {
         ushort key=il[offset++]; if (key==0xfe) key=(ushort)(0xfe00|il[offset++]);

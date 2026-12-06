@@ -13,7 +13,7 @@ using EntityView = Il2CppMoon.Forsaken.EntityView;
 
 namespace CrucibleUnlock
 {
-    internal static class BowgunInputRepair
+    internal static partial class BowgunInputRepair
     {
         private static bool _enabled;
         private static int _errors, _inputLogs, _comboLogs, _projectileLogs;
@@ -22,7 +22,6 @@ namespace CrucibleUnlock
         private static int _hudLogs, _pollLogs, _armamentLogs, _actionLogs, _lastPollMask;
         private static int _flagLogs, _lastRoutedModifiers;
         private static int _weaponClass, _classLogs;
-        private static long _captureUntil;
         private static string _lastAction;
         [ThreadStatic] private static bool _suppressHudBlock;
         // Rooted for the whole session: the converted RuntimeActionInfo keeps a managed reference
@@ -30,6 +29,7 @@ namespace CrucibleUnlock
         private static Il2CppStructArray<AssetRefActionData> _shotActions;
         private static ActionView _animationView;
         private static long _animationStarted;
+        private static readonly DiagnosticBudget Started = new("bowgun-started", TrialRepairLog.Write);
         private static int _animationStage, _animationRuns, _animationErrors;
         private static int _viewLogs, _resolveLogs, _startLogs, _bridgeLogs;
         private static string _lastViewState;
@@ -52,6 +52,8 @@ namespace CrucibleUnlock
             {
                 var item = EquipmentAPI.GetEquippedOffhand(__0, __1);
                 var armament = item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__0, item) : null;
+                var shot = Volatile.Read(ref _shot);
+                if (shot != null && shot.Hero == __1.Raw && shot.Item != item.Raw) CancelRoute();
                 if (armament == null || armament.Id.Value != BowgunInputPolicy.ArmamentGuid) return;
                 var itemView = __instance.LeftHandItemView;
                 var pointer = itemView?.Pointer ?? IntPtr.Zero;
@@ -93,9 +95,10 @@ namespace CrucibleUnlock
         private static void AfterCollectItemActions(HeroView __instance, Frame __0, EntityRef __1,
             Il2CppSystem.Collections.Generic.List<AssetRefActionData> __result)
         {
-            if (!_enabled || _viewRepairErrors >= 3 || __instance == null || __0 == null || __result == null || !__1.IsValid) return;
+            if (!_enabled || _viewRepairErrors >= 3) return;
             try
             {
+                if (__instance == null || __0 == null || __result == null || !__1.IsValid) return;
                 if (!__instance.IsBoundToEntity) return;
                 var offhand = EquipmentAPI.GetEquippedOffhand(__0, __instance.EntityRef);
                 if (!offhand.IsValid || offhand.Raw != __1.Raw) return;
@@ -139,7 +142,7 @@ namespace CrucibleUnlock
                     if (matches.Length != 1) throw new MissingMethodException(hook.Type, hook.Method + " exact signature");
                     var method = matches[0];
                     TrialRepairLog.Patch(owner, type, hook.Method, method.GetParameters().Select(p => p.ParameterType).ToArray(),
-                        typeof(BowgunInputRepair), prefix: hook.Prefix, postfix: hook.Postfix, returnType: method.ReturnType);
+                        typeof(BowgunInputRepair), prefix: hook.Prefix, postfix: hook.Postfix, returnType: method.ReturnType, finalizer: hook.Finalizer);
                 }
                 _enabled = true;
                 TrialRepairLog.Write("[bowgun-lb/r6] INSTALLED " + BowgunHookPlan.Hooks.Length +
@@ -187,85 +190,9 @@ namespace CrucibleUnlock
             }
             catch (Exception e) { Error("hero-binding", e); }
             long previous = Interlocked.Exchange(ref _boundHeroRaw, unchecked((long)raw));
+            if (unchecked((ulong)previous) != raw) CancelRoute();
             if (unchecked((ulong)previous) != raw && Interlocked.Increment(ref _bindingLogs) <= 20)
                 TrialRepairLog.Write("[bowgun-lb/r2] HERO_BINDING previous=" + unchecked((ulong)previous) + "; current=" + raw);
-        }
-
-        private static void AfterInput(QuantumLocalInputSource __instance, Frame __0)
-        {
-            if (Interlocked.Exchange(ref _callbackSeen, 1) == 0)
-                TrialRepairLog.Write("[bowgun-lb/r2] INPUT_CALLBACK_ENTERED frame=" + (__0 != null));
-            if (!_enabled || __instance == null || __0 == null) return;
-            try
-            {
-                var revised = __instance.m_revisedInput;
-                var hero = new EntityRef { Raw = unchecked((ulong)Volatile.Read(ref _boundHeroRaw)) };
-                if (revised == null) return;
-                var input = __instance.m_input;
-                // Native logical action 2 feeds Input.Offhand; default gamepad binding is LB.
-                // GetButton respects game focus, category locks and the game's input buffer.
-                bool lb = revised.GetButton(RevisedInputActions.Default_Block, true);
-                bool special = revised.GetButton(RevisedInputActions.Default_SpecialAttack, true);
-                bool gameplay = input.GameplayInputSent && !revised.CinematicLock &&
-                    !__instance.m_cancellingMenu && __instance.m_menuBuffer <= 0;
-                bool gamepad = revised.CurrentInputStyleDetected == CurrentInputStyle.Gamepad;
-                int mask = (lb ? 1 : 0) | (special ? 2 : 0);
-                int previousMask = Interlocked.Exchange(ref _lastButtonMask, mask);
-                if (mask == 0) return;
-                var item = hero.IsValid ? EquipmentAPI.GetEquippedOffhand(__0, hero) : default;
-                var armament = item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__0, item) : null;
-                if (mask != 0 && mask != previousMask && Interlocked.Increment(ref _buttonLogs) <= 20)
-                    TrialRepairLog.Write("[bowgun-lb/r2] BUTTON_CHECK block=" + lb + "; special=" + special +
-                        "; style=" + revised.CurrentInputStyleDetected + "; gameplay=" + gameplay +
-                        "; sent=" + (bool)input.GameplayInputSent + "; menu=" + __instance.m_cancellingMenu +
-                        "; menuBuffer=" + __instance.m_menuBuffer + "; cinematic=" + revised.CinematicLock +
-                        "; hero=" + hero.Raw + "; offhand=" + item.Raw +
-                        "; armament=" + (armament == null ? 0 : armament.Id.Value));
-                if (!gameplay || !gamepad || !lb || !hero.IsValid || !item.IsValid) return;
-                if (!BowgunInputPolicy.ShouldRoute(armament == null ? 0 : armament.Id.Value, gameplay, gamepad, lb)) return;
-
-                // Use the same bool -> Button representation as native input polling.
-                // Quantum updates WasPressed from held input per simulation frame, so holding
-                // LB is not turned into repeated synthetic press/release events.
-                input.Offhand = true;
-                input.Attack = true;
-                input.Modifiers = (InputModifier)BowgunInputPolicy.ShotModifiers((int)input.Modifiers);
-                __instance.m_input = input;
-                Volatile.Write(ref _lastRoutedModifiers, (int)input.Modifiers);
-                Volatile.Write(ref _captureUntil, Environment.TickCount64 + 2500);
-                if (Interlocked.Increment(ref _inputLogs) <= 8)
-                    TrialRepairLog.Write("[bowgun-lb] INPUT_ROUTED hero=" + hero.Raw + "; item=" + item.Raw + "; modifiers=" + input.Modifiers);
-            }
-            catch (Exception e) { Error("input", e); }
-        }
-
-        // Native PlayerEquipmentHUD.UpdateState reads logical Block directly,
-        // independently of Quantum.Input. Suppress only this HUD read, for this
-        // exact local offhand. Other callers and the RB/SpecialAttack read survive.
-        private static void BeforeHudState(Frame __0, EntityRef __1, out bool __state)
-        {
-            __state = _suppressHudBlock;
-            _suppressHudBlock = false;
-            if (!_enabled || __0 == null || !__1.IsValid ||
-                __1.Raw != unchecked((ulong)Volatile.Read(ref _boundHeroRaw))) return;
-            try
-            {
-                var item = EquipmentAPI.GetEquippedOffhand(__0, __1);
-                var armament = item.IsValid ? ArmamentAPI.TryGetRuntimeArmament(__0, item) : null;
-                _suppressHudBlock = armament != null && armament.Id.Value == BowgunInputPolicy.ArmamentGuid;
-            }
-            catch (Exception e) { Error("hud-scope", e); }
-        }
-
-        private static void AfterHudState(bool __state) => _suppressHudBlock = __state;
-
-        private static void AfterHudButton(RevisedInput __instance, int __0, ref bool __result)
-        {
-            if (!_enabled || !_suppressHudBlock || !__result || __0 != RevisedInputActions.Default_Block ||
-                __instance.CurrentInputStyleDetected != CurrentInputStyle.Gamepad) return;
-            __result = false;
-            if (Interlocked.Increment(ref _hudLogs) <= 8)
-                TrialRepairLog.Write("[bowgun-lb/r3] HUD_LB_CONSUMED; RB and gameplay input preserved");
         }
 
         // Input is a real blittable managed struct (0x110 bytes), unlike the
@@ -280,7 +207,7 @@ namespace CrucibleUnlock
                 int mask = (input.Attack._frameDown > input.Attack._frameUp ? 1 : 0) |
                     (input.Offhand._frameDown > input.Offhand._frameUp ? 2 : 0) | (int)input.Modifiers;
                 if (Interlocked.Exchange(ref _lastPollMask, mask) == mask ||
-                    Environment.TickCount64 > Volatile.Read(ref _captureUntil)) return;
+                    Environment.TickCount64 > _captureUntil) return;
                 Interlocked.Increment(ref _pollLogs);
                 TrialRepairLog.Write("[bowgun-lb/r3] POLL_OUTPUT modifiers=" + input.Modifiers +
                     "; attack=" + input.Attack._frameUp + "/" + input.Attack._frameDown + "/" + input.Attack._frameCurrent +
@@ -292,7 +219,7 @@ namespace CrucibleUnlock
         private static void AfterControllerUpdate(Frame __0, EntityRef __2)
         {
             if (!_enabled || __0 == null || _actionLogs >= 32 ||
-                Environment.TickCount64 > Volatile.Read(ref _captureUntil)) return;
+                Environment.TickCount64 > _captureUntil) return;
             try
             {
                 if (!__0.Has<PlayerControllerComponent>(__2)) return;
@@ -318,9 +245,13 @@ namespace CrucibleUnlock
         private static void AfterArmamentCombo(RuntimeArmament __instance, ArmamentActionType __1,
             Il2CppReferenceArray<RuntimeActionInfo> __result)
         {
-            if (!_enabled || __instance == null || __instance.Id.Value != BowgunInputPolicy.ArmamentGuid ||
-                Interlocked.Increment(ref _armamentLogs) > 16) return;
-            TrialRepairLog.Write("[bowgun-lb/r3] ARMAMENT_COMBO type=" + __1 + "; length=" + (__result == null ? -1 : __result.Length));
+            if (!_enabled || _armamentLogs >= 16) return;
+            try
+            {
+                if (__instance?.Id.Value != BowgunInputPolicy.ArmamentGuid || Interlocked.Increment(ref _armamentLogs) > 16) return;
+                TrialRepairLog.Write("[bowgun-lb] ARMAMENT_COMBO type=" + __1 + "; length=" + (__result?.Length ?? -1));
+            }
+            catch (Exception e) { Error("combo-observer", e); }
         }
 
         // Native GetSpecialStart#56744 -> GetSpecialCombo#56742. Supplying the list here keeps the rest
@@ -333,7 +264,7 @@ namespace CrucibleUnlock
             if (!_enabled || __instance == null) return true;
             try
             {
-                bool routedWindow = Environment.TickCount64 <= Volatile.Read(ref _captureUntil);
+                bool routedWindow = MatchesRoute(__0, __2, __3, __4);
                 if (!BowgunInputPolicy.ShouldProvideSpecialCombo(__instance.Identifier.Guid.Value, (int)__1, routedWindow)) return true;
                 ApplyWeaponClass(__instance);
                 // RuntimeActionInfo.New is the game's own factory, so the returned list and its
@@ -345,31 +276,6 @@ namespace CrucibleUnlock
                 return false;
             }
             catch (Exception e) { Error("special-list", e); return true; }
-        }
-
-        // WeaponClass reaches the hero animator through HeroView.UpdateAnimationParametersValues
-        // (native WeaponStaticData.Class 0x128 -> HeroView.WeaponClassParameter 0x518). The shipped
-        // bowgun is None(0) and the interop type has no setter, so the field is written directly and
-        // only while it still holds the shipped value.
-        private static void ApplyWeaponClass(WeaponStaticData weapon)
-        {
-            if (_weaponClass <= 0 || _classLogs >= 8) return;
-            var pointer = weapon.Pointer;
-            if (pointer == IntPtr.Zero) return;
-            var field = IntPtr.Add(pointer, BowgunInputPolicy.ClassFieldOffset);
-            int current = Marshal.ReadInt32(field);
-            if (!BowgunInputPolicy.ShouldWriteWeaponClass(_weaponClass, current))
-            {
-                if (current != _weaponClass)
-                {
-                    Interlocked.Increment(ref _classLogs);
-                    TrialRepairLog.Write("[bowgun-lb/r6] WEAPON_CLASS skipped; field reads " + current + ", expected 0");
-                }
-                return;
-            }
-            Marshal.WriteInt32(field, _weaponClass);
-            Interlocked.Increment(ref _classLogs);
-            TrialRepairLog.Write("[bowgun-lb/r6] WEAPON_CLASS old=" + current + "; new=" + _weaponClass + " (native offset 0x128)");
         }
 
         private static void BeforeProjectile(WeaponStaticData __instance)
@@ -407,7 +313,7 @@ namespace CrucibleUnlock
             {
                 long guid = __instance.QuantumAsset?.AssetGuid.Value ?? 0;
                 var owner = __instance.OwningEntityView;
-                bool window = Environment.TickCount64 <= Volatile.Read(ref _captureUntil);
+                bool window = Environment.TickCount64 <= _captureUntil;
                 bool local = owner != null && owner.EntityRef.Raw == unchecked((ulong)Volatile.Read(ref _boundHeroRaw));
                 if (!window || (guid != BowgunInputPolicy.ActionGuid && !local)) return;
                 if (_bridgeLogs++ < 24)
@@ -443,7 +349,7 @@ namespace CrucibleUnlock
 
         private static bool LocalShot(EntityView view)
             => _enabled && view != null && view.EntityRef.Raw == unchecked((ulong)Volatile.Read(ref _boundHeroRaw)) &&
-                Environment.TickCount64 <= Volatile.Read(ref _captureUntil);
+                Environment.TickCount64 <= _captureUntil;
 
         private static void AfterEntityActionView(EntityView __instance, Frame __0, EntityRef __1)
         {
@@ -499,7 +405,7 @@ namespace CrucibleUnlock
             try
             {
                 if (!LocalShot(__instance.OwningEntityView) || __instance.QuantumAsset?.AssetGuid.Value != BowgunInputPolicy.ActionGuid) return;
-                TrialRepairLog.Write("[bowgun-animation/r2] VIEW_STARTED bridgeContext=" + (__instance.m_contextControl != null) +
+                if (Started.Take()) TrialRepairLog.Write("[bowgun-animation/r2] VIEW_STARTED bridgeContext=" + (__instance.m_contextControl != null) +
                     "; playback=" + (__instance.m_playback != null) + "; animator=" + (__instance.MainAnimator?.Pointer ?? IntPtr.Zero));
                 // Capture progress even if TryStartViewQBridge was never called.
                 if (_animationView == null && _animationRuns < 6)
@@ -531,10 +437,13 @@ namespace CrucibleUnlock
 
         private static void BeforeAnimationReturn(ActionView __instance)
         {
-            if (_animationView == null || __instance == null || _animationView.Pointer != __instance.Pointer) return;
-            try { AnimationSnapshot("RETURN"); }
+            if (_animationView == null || __instance == null) return;
+            try
+            {
+                if (_animationView.Pointer != __instance.Pointer) return;
+                try { AnimationSnapshot("RETURN"); } finally { _animationView = null; }
+            }
             catch (Exception e) { AnimationError(e); }
-            finally { _animationView = null; }
         }
 
         private static void AnimationSnapshot(string stage)
@@ -560,7 +469,7 @@ namespace CrucibleUnlock
         private static void Error(string stage, Exception e)
         {
             if (Interlocked.Increment(ref _errors) <= 3) TrialRepairLog.Write("[bowgun-lb] " + stage + " ERROR " + e);
-            if (_errors >= 3) _enabled = false;
+            // A failed observer or HUD read must never disable gameplay input.
         }
     }
 }
