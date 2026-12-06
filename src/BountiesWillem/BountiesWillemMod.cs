@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using System.Threading;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.TheLoop;
@@ -16,17 +16,17 @@ using MelonLoader;
 
 namespace BountiesWillem
 {
-    public sealed class BountiesWillemMod : MelonMod
+    public sealed partial class BountiesWillemMod : MelonMod
     {
         private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly CooldownGate ActionCooldown = new(BountiesWillemPolicy.DefaultSpawnCooldownSeconds);
+        private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
         private static string _logPath;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static HarmonyLib.Harmony hooks;
         private static bool _firebombVariantEnabled;
-        private static volatile bool _forceComfortRefresh;
-        private static volatile bool _isOfflineSession;
-        private static long _heroRaw;
-        private static int _errors;
+        private static bool _isOfflineSession => Binding.Hero != 0 && Binding.Hero == viewHero;
 
         private static MelonPreferences_Entry<bool> _defaultFirebomb;
 
@@ -62,7 +62,11 @@ namespace BountiesWillem
                 return;
             }
 
-            var harmony = new HarmonyLib.Harmony("NRFW.BountiesWillem");
+            lock (Lifecycle)
+            {
+                if (stopping || hooks != null) { Write("install rejected: previous owner not retired"); FlushLogs(); return; }
+            }
+            var harmony = hooks = new HarmonyLib.Harmony("NRFW.BountiesWillem." + Guid.NewGuid().ToString("N"));
             try
             {
                 PatchPostfix(
@@ -92,7 +96,7 @@ namespace BountiesWillem
             }
             catch (Exception ex)
             {
-                harmony.UnpatchSelf();
+                RemoveHooks();
                 _enabled = false;
                 Write("DISABLED hook install failed: " + ex.GetType().Name + ": " + ex.Message);
             }
@@ -102,67 +106,33 @@ namespace BountiesWillem
 
         public override void OnDeinitializeMelon()
         {
-            BountyHuntRuntime.ResetSession(Write);
-            HousingComfortRuntime.ResetSession();
-            WillemShowcaseRuntime.ResetSession();
+            StopRuntime();
             FlushLogs();
         }
 
         public override void OnUpdate()
         {
-            if (!_enabled) return;
-
-            CaptureHero();
-            WillemShowcaseRuntime.TickOnMainThread(Write);
-            FlushLogs();
-        }
-
-        // ---- Harmony hooks --------------------------------------------------------------------
-
-        private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
-        {
-            if (!_enabled) return;
-            BountyHuntRuntime.ResetSession(Write);
-            HousingComfortRuntime.ResetSession();
-            WillemShowcaseRuntime.ResetSession();
-            Write("new world simulation detected; runtime state reset");
-        }
-
-        private static void AfterEndOfFrame(Frame __0)
-        {
-            if (!_enabled || __0 == null) return;
             try
             {
-                bool offline = __0.Game != null && __0.Game.IsOffline;
-                _isOfflineSession = offline;
-
-                ulong raw = unchecked((ulong)Interlocked.Read(ref _heroRaw));
-                var hero = new EntityRef { Raw = raw };
-
-                BountyHuntRuntime.TickOnFrame(__0, hero, offline, Write);
-
-                bool forceComfort = _forceComfortRefresh;
-                if (forceComfort) _forceComfortRefresh = false;
-                HousingComfortRuntime.TickOnFrame(__0, hero, forceComfort);
-
-                WillemShowcaseRuntime.TickOnFrame(__0, hero, offline, Write);
+                lock (Lifecycle)
+                {
+                    if (_enabled && !MainGate.Disabled)
+                    {
+                        Guard(ViewGate, "view", CaptureHero);
+                        Guard(PreviewGate, "preview", PumpPreview);
+                    }
+                }
+                FlushLogs();
+                if (!MainGate.Disabled) MainGate.Success();
             }
-            catch (Exception ex)
-            {
-                RecordError("end-of-frame", ex);
-            }
+            catch (Exception ex) { MainGate.Fail("update", ex, Write); }
         }
 
-        // Prevent ANY ephemeral bounty target or Willem showcase entity from ever writing into Realm save data.
-        private static bool BeforeStoreEntitySaveData(Frame __0, EntityRef __1, AssetGuid __2)
-        {
-            if (!_enabled || !__1.IsValid) return true;
-            if (BountyHuntRuntime.IsEphemeralEntity(__1.Raw) || WillemShowcaseRuntime.IsTrackedWillemEntity(__1.Raw))
-                return false;
-            return true;
-        }
+        private static void RemoveHooks() { hooks?.UnpatchSelf(); hooks = null; }
 
         // ---- Helpers --------------------------------------------------------------------------
+
+        private static void PumpPreview() => WillemShowcaseRuntime.TickOnMainThread(_isOfflineSession ? Binding : null, Write);
 
         // Non-generic asset lookup (avoids unspecialized IL2CPP Frame.FindAsset<T>).
         internal static T FindAsset<T>(Frame frame, long guid) where T : AssetObject
@@ -180,7 +150,7 @@ namespace BountiesWillem
 
         private static void CaptureHero()
         {
-            try
+            viewHero = 0;
             {
                 var view = ViewFrame.Active;
                 ulong raw = 0;
@@ -190,13 +160,8 @@ namespace BountiesWillem
                     if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
                         raw = hero.Raw;
                 }
-                long prev = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-                if (unchecked((ulong)prev) != raw && raw != 0)
-                    Write("hero bound=" + raw);
-            }
-            catch (Exception ex)
-            {
-                RecordError("capture-hero", ex);
+                viewHero = raw;
+                if (viewHero == 0) WillemShowcaseRuntime.InvalidatePreview();
             }
         }
 
@@ -237,16 +202,6 @@ namespace BountiesWillem
             return "unknown";
         }
 
-        private static void RecordError(string stage, Exception ex)
-        {
-            if (Interlocked.Increment(ref _errors) <= 5)
-                Write(stage + " ERROR " + ex.GetType().Name + ": " + ex.Message);
-            if (_errors >= 5 && _enabled)
-            {
-                _enabled = false;
-                Write("disabled after repeated errors; restart required");
-            }
-        }
 
         private static void Write(string text)
         {

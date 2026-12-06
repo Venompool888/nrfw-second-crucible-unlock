@@ -19,7 +19,7 @@ void Check(bool condition, string name)
 }
 
 // ---- 1. Version & Build Guard Constants -----------------------------------------------------
-Check(BountiesWillemPolicy.Version == "0.1.0-t061.1", "version follows t061.1 convention");
+Check(BountiesWillemPolicy.Version == "0.1.0-t103.2", "version follows t103.2 convention");
 Check(BountiesWillemPolicy.TargetBuildId == "22928553", "target Steam build is public 22928553");
 Check(BountiesWillemPolicy.ExpectedGameAssemblyBytes == 217805824L, "GameAssembly size constant matches build 22928553");
 Check(BountiesWillemPolicy.ExpectedGlobalMetadataBytes == 31206504L, "global-metadata size constant matches build 22928553");
@@ -104,7 +104,13 @@ Check(tracker.ContainsEntity(101UL) && tracker.ContainsEntity(102UL) && !tracker
 int r1 = tracker.UpdateTargets(id => id == 101UL ? (true, 0.0, 500.0) : (true, 250.0, 500.0));
 Check(r1 == 0 && tracker.DefeatedCount == 1 && !tracker.Completed, "killing 1 of 2 duo targets does not complete hunt");
 
-int r2 = tracker.UpdateTargets(id => (false, 0.0, 500.0));
+var culled = new ActiveHuntTracker();
+culled.Start(reaper, false, new[] { (9UL, "one", reaper.Targets[0].NpcGuid) });
+Check(culled.UpdateTargets(_ => (false, 0.0, 1.0)) == 0 && !culled.RewardGranted && !culled.Completed, "culled target is not a kill");
+Check(tracker.UpdateTargets(_ => (true, 0.0, 0.0)) == 0 && tracker.DefeatedCount == 1, "invalid HP cannot confirm a death");
+int r2 = tracker.UpdateTargets(id => (true, 0.0, 500.0));
+Check(!tracker.RewardGranted && !tracker.ConfirmGrant(r2,0) && !tracker.ConfirmGrant(r2,1), "zero and partial grants do not consume reward");
+Check(tracker.ConfirmGrant(r2,r2) && !tracker.ConfirmGrant(r2,r2), "only exact payment commits once");
 Check(r2 == 4500 && tracker.DefeatedCount == 2 && tracker.Completed && tracker.RewardGranted,
     "killing final target completes hunt and returns exact reward once");
 
@@ -256,6 +262,33 @@ Check(!cd.TryAcquire(double.NaN), "NaN timestamp rejected (counter-example)");
 Check(!cd.TryAcquire(-5.0), "negative timestamp rejected (counter-example)");
 cd.Reset();
 Check(cd.TryAcquire(0.0), "Reset allows immediate acquire");
+
+var partial = new ActiveHuntTracker();
+partial.Start(duo,false,new[] { (1UL,"first",duo.Targets[0].NpcGuid) });
+Check(partial.ActiveHunt == null && partial.UpdateTargets(_ => (true,0,10)) == 0, "partial duo cannot open a contract");
+partial.Start(duo,false,new[] { (1UL,"first",1L),(1UL,"duplicate",2L) });
+Check(partial.ActiveHunt == null, "two registrations of one target do not make a duo");
+Check(culled.Lost && culled.DefeatedCount == 0 && culled.UpdateTargets(_ => (true,0,100)) == 0, "unloaded target cannot later become a reward");
+var issued = new SessionBinding(3,17);
+Check(issued.Accepts(new(3,17)), "same verified session and hero");
+Check(!issued.Accepts(null) && !issued.Accepts(new(4,17)) && !issued.Accepts(new(3,18)), "unknown, reused raw, and rebound hero denied");
+Check(!new SessionBinding(0,17).Accepts(new(0,17)) && !new SessionBinding(3,0).Accepts(new(3,0)), "no implicit initial session or unbound hero");
+var owned = new OwnedEntities(); var order = new List<ulong>(); int errors=0;
+owned.Add(1); owned.Add(2); owned.Add(2); owned.Add(0);
+owned.Cleanup(raw => {order.Add(raw); return raw==2 ? throw new Exception("injected") : false;}, _ => ++errors);
+Check(order.SequenceEqual(new ulong[]{2,1}) && errors==1 && owned.Count==2, "reverse rollback retains failed and pending destroys and continues");
+owned.Cleanup(raw=>raw==2,_=>++errors);
+Check(owned.Count==1 && owned.Contains(1) && !owned.Contains(2), "release only after disappearance confirmed");
+var gates = new FaultGate(); var log = new List<string>();
+for(int i=0;i<4;i++) gates.Fail("site",new Exception("bad"),log.Add);
+gates.Success();gates.Fail("site",new Exception("again"),log.Add);
+Check(!gates.Disabled && log.Count==1, "one success breaks streak without resetting log budget");
+for(int i=0;i<1800;i++) gates.Fail("site",new Exception(),log.Add);
+Check(gates.Disabled && log.Count==2 && log.Last().Contains("suppressed="), "bounded gate emits one disabled summary");
+gates.Reset(); Check(!gates.Disabled,"new world resets fault budget");
+edge.Suspend(); Check(!edge.Update(false,true) && !edge.Update(true,true),"regaining focus with F11 held cannot toggle");
+Check(!edge.Update(true,false) && edge.Update(true,true),"fresh press after focus change works");
+Check(BountiesWillemPolicy.Hooks.Length==3,"3 owned Harmony contracts; no extra detour");
 
 Console.WriteLine($"BountiesWillemTests: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
