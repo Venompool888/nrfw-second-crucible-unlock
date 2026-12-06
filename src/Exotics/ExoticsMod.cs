@@ -8,6 +8,8 @@ using System.Threading;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken;
+using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.TheLoop;
 using Il2CppQuantum;
 using MelonLoader;
@@ -63,6 +65,14 @@ namespace NRFWExotics
                 description: "Inject enabled items into Sacrament vendor root tables (Fillmore, Markos, Eleanor) and top up existing offline shelves.").Value;
             bool useCustomPipePrefabs = category.CreateEntry("use_custom_pipe_prefabs", true,
                 description: "Bind real shipped 3D pipe view prefabs (stolenWisdom, calabashPipe, goldenEmber, rangersPipe). False falls back to Tome template visual.").Value;
+            bool enablePlagueWhipSoftPhysics = category.CreateEntry("enable_plague_whip_soft_physics", true,
+                description: "Drive Plague Whip's 32-bone GPU SkinnedMeshRenderer with flexible lash physics.").Value;
+            bool enablePlagueWhipInnatePlagueVfx = category.CreateEntry("enable_plague_whip_innate_plague_vfx", true,
+                description: "Render Plague Whip's innate plague aura/particles along the whip cord (overridden by elemental oils/enchants).").Value;
+            bool enablePlagueWhipTipBonus = category.CreateEntry("enable_plague_whip_tip_bonus", true,
+                description: "Scale Plague Whip melee damage higher toward the whip tip (0.90x close up to 1.55x at the distal tip).").Value;
+            bool enablePlagueWhipTelemetry = category.CreateEntry("enable_plague_whip_telemetry", true,
+                description: "Record bounded whip-tail motion & hero action-state diagnostics to UserData/NRFWExotics_WhipTrace.log.").Value;
             string language = category.CreateEntry("text_language", "zh",
                 description: "Localized item name/description language: zh or en.").Value;
             bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -74,12 +84,20 @@ namespace NRFWExotics
                 EnablePrototypeSpells: masterEnabled && enablePrototypeSpells,
                 EnableVendorStocking: masterEnabled && enableVendorStocking,
                 UseCustomPipePrefabs: useCustomPipePrefabs,
-                UseEnglishText: useEnglish);
+                UseEnglishText: useEnglish,
+                EnablePlagueWhipSoftPhysics: masterEnabled && enableExoticWeapons && enablePlagueWhipSoftPhysics,
+                EnablePlagueWhipInnatePlagueVfx: masterEnabled && enableExoticWeapons && enablePlagueWhipInnatePlagueVfx,
+                EnablePlagueWhipTipBonus: masterEnabled && enableExoticWeapons && enablePlagueWhipTipBonus,
+                EnablePlagueWhipTelemetry: masterEnabled && enableExoticWeapons && enablePlagueWhipTelemetry);
 
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + ExoticsPolicy.Version + " branch=" + branch + " commit=" + commit +
                   " modules: exoticWeapons=" + _config.EnableExoticWeapons +
+                  "(whipPhysics=" + _config.EnablePlagueWhipSoftPhysics +
+                  ",whipPlagueVfx=" + _config.EnablePlagueWhipInnatePlagueVfx +
+                  ",whipTipBonus=" + _config.EnablePlagueWhipTipBonus +
+                  ",whipTrace=" + _config.EnablePlagueWhipTelemetry + ")" +
                   " pipes=" + _config.EnableOffhandPipes + "(prefabs=" + _config.UseCustomPipePrefabs + ")" +
                   " snapTrap=" + _config.EnableSnapTrap +
                   " protoSpells=" + _config.EnablePrototypeSpells +
@@ -122,6 +140,18 @@ namespace NRFWExotics
                     new[] { typeof(Frame) }, nameof(AfterArmamentSystemInit), typeof(void));
                 PatchPostfix(_simHarmony, typeof(EndOfFrameSystem), "Update",
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
+                PatchPostfix(_simHarmony, typeof(HeroWeaponView), "OnEquip",
+                    Type.EmptyTypes, nameof(AfterHeroWeaponViewEquip), typeof(void));
+                PatchPostfix(_simHarmony, typeof(HeroWeaponView), "OnUpdate",
+                    new[] { typeof(float) }, nameof(AfterHeroWeaponViewUpdate), typeof(void));
+                PatchPrefix(_simHarmony, typeof(HeroWeaponView), "CleanUp",
+                    Type.EmptyTypes, nameof(BeforeHeroWeaponViewCleanUp), typeof(void));
+                PatchPostfix(_simHarmony, typeof(WeaponEnchantmentEffect), "LateUpdateTick",
+                    Type.EmptyTypes, nameof(AfterWeaponEnchantmentLateUpdate), typeof(void));
+                PatchPostfix(_simHarmony, typeof(WeaponEnchantments), "GetActiveDamageSchool",
+                    new[] { typeof(Frame) }, nameof(AfterWeaponEnchantmentsGetActiveDamageSchool), typeof(DamageSchool));
+
+                // T-082 Jaw Gutter view/input hooks.
                 PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.HeroPlagueWhipView), "OnUpdate",
                     new[] { typeof(float) }, nameof(BeforeHeroPlagueWhipOnUpdate), typeof(void));
                 PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.ActionView), "RegisterToParentOwner",
@@ -131,10 +161,13 @@ namespace NRFWExotics
                 PatchPostfix(_simHarmony, typeof(Il2CppMoon.Forsaken.QuantumLocalInputSource), "UpdateRInputQuantumInput",
                     new[] { typeof(Frame) }, nameof(AfterLocalInput), typeof(void));
 
+                if (_config.EnableExoticWeapons && _config.EnablePlagueWhipTipBonus)
+                    InstallPlagueWhipDamageHook();
+
                 Releases.Bind("Exotics", PumpExoticsViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in PipeViews.Values) if (v.Pipe.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (8 targets / 9 patches)");
+                Write("sim hooks installed (13 targets / 14 patches)");
             }
             catch (Exception e)
             {
@@ -150,7 +183,9 @@ namespace NRFWExotics
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
+            StopPlagueWhipDamageHook();
             RetirePipeViews();
+            DisposeEmbeddedIcons();
             Releases.Finish();
             try { _textHarmony?.UnpatchSelf(); } catch { }
             try { _simHarmony?.UnpatchSelf(); } catch { }
@@ -297,6 +332,7 @@ namespace NRFWExotics
 
         private static void Flush()
         {
+            FlushWhipTrace();
             if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
             try
             {

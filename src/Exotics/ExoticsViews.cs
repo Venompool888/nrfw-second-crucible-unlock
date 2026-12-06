@@ -66,6 +66,7 @@ namespace NRFWExotics
             PipeViewFailures.Clear();
             _pipeTemplateWaitLogged = false;
             _plagueWhipViewPatched = false;
+            DisposeAllPlagueWhipRigs(clearMeshCache: true);
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -252,7 +253,7 @@ namespace NRFWExotics
                 var wrapper = wrapperBase?.TryCast<WeaponStaticDataAsset>();
                 if (wrapper == null) return;
 
-                // Shipped heroPlagueWhipView.prefab has MeshFilter(mesh=NONE); bind real whipAView.prefab and rendered whip icon.
+                // Shipped heroPlagueWhipView.prefab has MeshFilter(mesh=NONE); bind real whipAView.prefab (32-bone rigged whipA_MDL) and rendered whip icon.
                 wrapper.PrefabRef = new PooledPrefabRef
                 {
                     Guid = new SerializableGuid(ExoticsPolicy.PlagueWhipPrefabData1, ExoticsPolicy.PlagueWhipPrefabData2),
@@ -314,6 +315,16 @@ namespace NRFWExotics
             }
             EmbeddedIcons[cacheKey] = (texture, sprite);
             return sprite;
+        }
+
+        private static void DisposeEmbeddedIcons()
+        {
+            foreach (var entry in EmbeddedIcons.Values)
+            {
+                try { if (entry.Sprite != null) UnityObject.Destroy(entry.Sprite); } catch { }
+                try { if (entry.Texture != null) UnityObject.Destroy(entry.Texture); } catch { }
+            }
+            EmbeddedIcons.Clear();
         }
 
         private static void EnsureShippedNameMessages(RuntimeAssetResolutionContext ctx)
