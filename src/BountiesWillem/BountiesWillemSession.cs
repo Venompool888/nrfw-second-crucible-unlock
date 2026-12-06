@@ -10,29 +10,22 @@ public sealed partial class BountiesWillemMod
     private sealed record Request(SessionBinding Issued, string Action, string Key, bool Firebomb, WillemVariant Variant);
     private static readonly object Lifecycle = new();
     private static readonly ConcurrentQueue<Request> Requests = new();
-    private static readonly FaultGate FrameGate = new(), ViewGate = new(), InputGate = new(), MainGate = new(), GuiGate = new(),
+    private static readonly FaultGate FrameGate = new(), ViewGate = new(), MainGate = new(),
         HuntGate = new(), HouseGate = new(), ShowcaseGate = new(), PreviewGate = new(), SetupGate = new(), SaveGate = new(),
         SpawnGate = new(), SummonGate = new(), CancelGate = new(), DismissGate = new(), StopGate = new();
-    private static readonly FaultGate[] Gates = { FrameGate,ViewGate,InputGate,MainGate,GuiGate,HuntGate,HouseGate,ShowcaseGate,
+    private static readonly FaultGate[] Gates = { FrameGate,ViewGate,MainGate,HuntGate,HouseGate,ShowcaseGate,
         PreviewGate,SetupGate,SaveGate,SpawnGate,SummonGate,CancelGate,DismissGate,StopGate };
     private static volatile SessionBinding Binding = new(0,0);
     private static ulong viewHero;
     private static bool stopping;
     private static long epoch, comfortUntil, huntUntil;
-    private static void Subscribe(bool comfort)
-    {
-        lock (Lifecycle)
-        {
-            if (comfort) comfortUntil = Environment.TickCount64 + 500;
-            else huntUntil = Environment.TickCount64 + 500;
-        }
-    }
     private static void Guard(FaultGate gate,string site,Action action)
     {
         if (gate.Disabled) return;
         try { action(); gate.Success(); } catch (Exception ex) { gate.Fail(site,ex,Write); }
     }
-    internal static bool TryExecuteHubAction(string actionId,string arg)
+    // T-135 removed the panel/Hub callers; this stays the single validated entry into the simulation-thread request queue.
+    internal static bool TryEnqueueAction(string actionId,string arg)
     {
         lock (Lifecycle)
         {
@@ -51,7 +44,7 @@ public sealed partial class BountiesWillemMod
             }
             if (actionId is "summon_willem" or "dismiss_willem") WillemShowcaseRuntime.InvalidatePreview();
             Requests.Enqueue(new(issued,actionId,arg,_firebombVariantEnabled,
-                string.Equals(arg,"sewers",StringComparison.OrdinalIgnoreCase) ? WillemVariant.Sewers : _selectedWillemVariant));
+                string.Equals(arg,"sewers",StringComparison.OrdinalIgnoreCase) ? WillemVariant.Sewers : WillemVariant.SacramentFarmer));
             return true;
         }
     }
@@ -62,7 +55,7 @@ public sealed partial class BountiesWillemMod
     private static void ResetWorld()
     {
         Binding = new(++epoch,0); viewHero = 0; comfortUntil = huntUntil = 0;
-        DropRequests("session-reset"); ActionCooldown.Reset(); HotkeyDetector.Suspend();
+        DropRequests("session-reset"); ActionCooldown.Reset();
         foreach (var g in Gates) g.Reset();
         BountyHuntRuntime.ResetSession(); HousingComfortRuntime.ResetSession(); WillemShowcaseRuntime.ResetSession();
         Write("session reset epoch=" + Binding.Epoch);

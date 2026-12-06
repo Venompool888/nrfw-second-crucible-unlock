@@ -20,20 +20,6 @@ namespace UnityEngine
     public class GameObject:Object { }
     public struct Quaternion { public static Quaternion identity=>default; }
     public struct Vector3 { public Vector3(float x,float y,float z){} }
-    public struct Vector2 { }
-    public struct Rect { public float x,y,width,height;public Rect(float x,float y,float w,float h){this.x=x;this.y=y;width=w;height=h;} }
-    public class GUISkin { public object window=>null;public object font {get;set;} }
-    public static class GUI { public static GUISkin skin=new(); }
-    public static class Screen { public static int width=1000,height=1000; }
-    public static class GUILayout
-    {
-        public static object Width(float _) => null; public static object Height(float _) => null;
-        public static void BeginArea(Rect r,object style){} public static void EndArea(){}
-        public static void BeginHorizontal(){} public static void EndHorizontal(){}
-        public static Vector2 BeginScrollView(Vector2 p,object opt)=>p; public static void EndScrollView(){}
-        public static void Label(string s){}public static void Space(float n){}public static void FlexibleSpace(){}
-        public static bool Button(string s,params object[] opts)=>false;public static bool Toggle(bool b,string s)=>b;
-    }
 }
 namespace UnityEngine.ResourceManagement.AsyncOperations
 {
@@ -79,7 +65,7 @@ namespace MelonLoader
     public class MelonMod
     {
         public HarmonyLib.Harmony HarmonyInstance=new("fake-loader");public Logger LoggerInstance=new();public class Logger { public void Warning(string s){} }
-        public void Unregister(string reason,bool silent){} public virtual void OnInitializeMelon(){} public virtual void OnDeinitializeMelon(){} public virtual void OnGUI(){}public virtual void OnUpdate(){}
+        public void Unregister(string reason,bool silent){} public virtual void OnInitializeMelon(){} public virtual void OnDeinitializeMelon(){}public virtual void OnUpdate(){}
     }
     public class MelonPreferences_Entry<T> { public T Value; }
     public class MelonPreferences

@@ -7,12 +7,12 @@ using UnityEngine;
 using Mod=BountiesWillem.BountiesWillemMod;
 
 ThreadCheck.Main=Environment.CurrentManagedThreadId;
-var mod=new Mod(); ExcavationHubBridge.HubControlled=true; mod.OnInitializeMelon();
+var mod=new Mod(); mod.OnInitializeMelon();
 int passed=0,failed=0;
 void Expect(bool ok,string message){if(!ok)throw new Exception(message);}
 void Sim(Frame f,int count=1)=>Task.Run(()=>{for(int i=0;i<count;i++)Mod.Sim(f);}).GetAwaiter().GetResult();
 void New()=>Task.Run(Mod.NewWorld).GetAwaiter().GetResult();
-void Request(string action,string key=null)=>Expect(ExcavationHubBridge.TryExecuteAction(action,key),"rejected: "+action);
+void Request(string action,string key=null)=>Expect(Mod.TryEnqueueAction(action,key),"rejected: "+action);
 void Run(string name,Action<Frame> test)
 {
     using var f=new Frame();
@@ -31,7 +31,7 @@ foreach(string getter in new[]{"verified","game","hero"}) Run("1800 frames: "+ge
     f.BadGetter="";New();Sim(f);mod.OnUpdate();Request("spawn_bounty","reaper_hammer");Sim(f);Expect(f.Spawned==1,"new session did not recover");
 });
 Run("1800 Players getter exceptions",f=>{ViewFrame.Active.Fault=true;for(int i=0;i<1800;i++)mod.OnUpdate();
-    Expect(!ExcavationHubBridge.TryExecuteAction("summon_willem",null)&& MelonLogger.Lines.Count==2 && MelonLogger.Lines.Any(x=>x.Contains("DISABLED view")),"view storm/stale hero");});
+    Expect(!Mod.TryEnqueueAction("summon_willem",null)&& MelonLogger.Lines.Count==2 && MelonLogger.Lines.Any(x=>x.Contains("DISABLED view")),"view storm/stale hero");});
 foreach(var boundary in new[]{"session","hero","online","predicted"})Run("drop "+boundary,f=>{
     Request("spawn_bounty","duo_bruisers"); if(boundary=="session")New();if(boundary=="hero")f.Hero=2;
     if(boundary=="online")f.Mode.IsOffline=false;if(boundary=="predicted")f.Verified=false;
@@ -47,7 +47,7 @@ Run("exception after gold write not replayed",f=>{Request("spawn_bounty","reaper
 Run("instance firebomb and reverse rollback",f=>{Mod.Firebomb();Request("spawn_bounty","duo_bruisers");f.FailAddAt=2;var protectedIds=new List<ulong>();
     f.OnAdd=e=>{if(!Mod.Save(e.Raw))protectedIds.Add(e.Raw);};Sim(f);
     Expect(protectedIds.SequenceEqual(new ulong[]{11,12})&&f.DestroyOrder.SequenceEqual(new ulong[]{12,11})&&f.GoldCalls==0,"partial group escaped");});
-Run("instance-only variant, hidden hunt does not publish each frame",f=>{
+Run("instance-only variant, unsubscribed hunt does not publish each frame",f=>{
     Mod.Firebomb();Request("spawn_bounty","reaper_hammer");Sim(f);var snapshot=BountyHuntRuntime.CurrentSnapshot;
     unsafe { Expect(((HumanoidEnemyComponent*)f.GetPointer(new(){Raw=11},3))->OffHandItem.Id.Value==2153780147211191147L &&
         ((HumanoidEnemyComponent*)f.GetPointer(new(){Raw=2},3))->OffHandItem.Id.Value==0,"offhand not instance-local"); }
@@ -73,7 +73,7 @@ foreach(var order in new[]{"sim-first","main-first","new-world","supersede","men
 Run("visible preview recalled after sim consumes",f=>{f.Context.Missing.Add(BountiesWillemPolicy.NpcWillemGuid);ThreadCheck.Done=true;
     int c=ThreadCheck.Created,d=ThreadCheck.Destroyed,r=ThreadCheck.Released;Request("summon_willem");Sim(f);mod.OnUpdate();Request("dismiss_willem");Sim(f);mod.OnUpdate();mod.OnUpdate();
     Expect(ThreadCheck.Created==c+1&&ThreadCheck.Destroyed==d+1&&ThreadCheck.Released==r+1,"preview cleanup not exactly once");});
-Run("housing only on demand; failed counts unknown",f=>{Sim(f,1800);Expect(f.BufferCalls==0,"hidden panel scanned");Request("refresh_comfort");Sim(f);
+Run("housing only on demand; failed counts unknown",f=>{Sim(f,1800);Expect(f.BufferCalls==0,"housing scanned without a request");Request("refresh_comfort");Sim(f);
     Expect(f.BufferCalls==1&&HousingComfortRuntime.CurrentSnapshot.CountsByCategory[2]==1,"furniture index/body not read");f.BadBuffer=true;Request("refresh_comfort");Sim(f);
     Expect(HousingComfortRuntime.CurrentSnapshot.CountsByCategory==null,"partial result reported as success");});
 Run("1800 continuous frames across reset, stale command and partial rollback",f=>{
@@ -91,7 +91,7 @@ Run("1800 continuous frames across reset, stale command and partial rollback",f=
     Expect(observed==1 && f.Spawned==2 && f.GoldCalls==0 && !f.Live.Contains(11) && Mod.Save(11) && MelonLogger.Lines.Count<20,"mixed-session invariant");
 });
 Run("unload drains and unpatches only its owner",f=>{Harmony.Owners["other"]=7;Request("summon_willem");Sim(f);mod.OnDeinitializeMelon();
-    Expect(!ExcavationHubBridge.TryExecuteAction("dismiss_willem",null)&&!Mod.Save(11),"unload released protection too soon");Sim(f);
+    Expect(!Mod.TryEnqueueAction("dismiss_willem",null)&&!Mod.Save(11),"unload released protection too soon");Sim(f);
     Expect(!f.Live.Contains(11)&&Harmony.Owners.Count==1&&Harmony.Owners["other"]==7,"wrong owner cleanup");mod.OnInitializeMelon();New();Sim(f);mod.OnUpdate();
     Expect(Harmony.Owners.Count==2&&Harmony.Owners.Values.Sum()==10,"duplicate patch after reload");mod.OnDeinitializeMelon();Expect(Harmony.Owners.Count==1,"idle unpatch failed");});
 Console.WriteLine($"BountiesWillemRuntimeTests: {passed+failed} scenarios, {passed} passed, {failed} failed.");return failed==0?0:1;

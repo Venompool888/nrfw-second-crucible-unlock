@@ -1,7 +1,9 @@
 using Nrfw;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Il2Cpp;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Pooling;
@@ -19,11 +21,14 @@ namespace NRFWExotics
         private static ExoticsSession _viewSession;
         private static readonly Dictionary<long, PipeViewRecord> PipeViews = new();
         private static readonly HashSet<long> PipeViewFailures = new();
+        private static readonly Dictionary<long, (Texture2D Texture, Sprite Sprite)> EmbeddedIcons = new();
         private static bool _pipeTemplateWaitLogged;
 
         private static IntPtr _nameMsgCtxPtr;
         private static readonly Dictionary<long, LocalizedMessage> ShippedPatchedNameMsgs = new();
         private static bool _nameMsgFailed, _nameMsgWaitLogged;
+        private static IntPtr _plagueWhipViewCtxPtr;
+        private static bool _plagueWhipViewPatched;
 
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
@@ -54,6 +59,8 @@ namespace NRFWExotics
             PipeViews.Clear();
             PipeViewFailures.Clear();
             _pipeTemplateWaitLogged = false;
+            _plagueWhipViewPatched = false;
+            DisposeAllPlagueWhipRigs(clearMeshCache: true);
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -109,8 +116,12 @@ namespace NRFWExotics
 
                     if (session.PlagueWhipArmamentReady && !session.PlagueWhipArmamentViewMapped)
                     {
-                        TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
-                            "plagueWhip", session.WhipViewRows, () => session.PlagueWhipArmamentViewMapped = true);
+                        if (!TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.CoiledDawnArmamentGuid,
+                                "plagueWhip(coiledDawn)", session.WhipViewRows, () => session.PlagueWhipArmamentViewMapped = true))
+                        {
+                            TryMapArmamentView(ExoticsPolicy.PlagueWhipRuntimeArmamentGuid, ExoticsPolicy.BloodRustedSwordArmamentGuid,
+                                "plagueWhip(fallback)", session.WhipViewRows, () => session.PlagueWhipArmamentViewMapped = true);
+                        }
                     }
                 }
                 else if (session != null && session.Pipes.Count > 0 && !session.ViewContextWaitLogged)
@@ -119,6 +130,7 @@ namespace NRFWExotics
                     Write("pipes VIEW waiting for runtime resolver");
                 }
 
+                EnsurePlagueWhipView(ctx);
                 EnsureShippedNameMessages(ctx);
                 EnsureItemSortOrder();
             }
@@ -195,15 +207,15 @@ namespace NRFWExotics
             }
         }
 
-        private static void TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, ViewOwnership rows, Action onMapped)
+        private static bool TryMapArmamentView(long targetArmGuid, long templateArmGuid, string label, ViewOwnership rows, Action onMapped)
         {
             var viewFrame = ViewFrame.Active;
-            if (viewFrame == null || viewFrame.IsDisposed) return;
+            if (viewFrame == null || viewFrame.IsDisposed) return false;
             var viewsLookup = viewFrame.ArmamentViews.Item1?.ViewsLookup;
-            if (viewsLookup == null) return;
+            if (viewsLookup == null) return false;
 
             var templateRef = new AssetRefArmamentData { Id = MakeGuid(templateArmGuid) };
-            if (!viewsLookup.TryGetValue(templateRef, out var templateView) || templateView == null) return;
+            if (!viewsLookup.TryGetValue(templateRef, out var templateView) || templateView == null) return false;
 
             var targetRef = new AssetRefArmamentData { Id = MakeGuid(targetArmGuid) };
             if (!viewsLookup.ContainsKey(targetRef))
@@ -213,6 +225,97 @@ namespace NRFWExotics
 
             onMapped();
             Write(label + " ARMAMENT-VIEW mapped");
+            return true;
+        }
+
+        private static void EnsurePlagueWhipView(RuntimeAssetResolutionContext ctx)
+        {
+            if (!_config.EnableExoticWeapons || ctx == null || ctx.m_loadedWrappers == null) return;
+            if (ctx.Pointer != _plagueWhipViewCtxPtr)
+            {
+                _plagueWhipViewCtxPtr = ctx.Pointer;
+                _plagueWhipViewPatched = false;
+            }
+            if (_plagueWhipViewPatched) return;
+
+            try
+            {
+                if (!ctx.TryFindWrapperImpl(MakeGuid(ExoticsPolicy.PlagueWhipItemGuid), out var wrapperBase, true)) return;
+                var wrapper = wrapperBase?.TryCast<WeaponStaticDataAsset>();
+                if (wrapper == null) return;
+
+                // Shipped heroPlagueWhipView.prefab has MeshFilter(mesh=NONE); bind real whipAView.prefab (32-bone rigged whipA_MDL) and rendered whip icon.
+                wrapper.PrefabRef = new PooledPrefabRef
+                {
+                    Guid = new SerializableGuid(ExoticsPolicy.PlagueWhipPrefabData1, ExoticsPolicy.PlagueWhipPrefabData2),
+                };
+                wrapper.Moveset = (WeaponStaticDataAsset.MovesetLabel)ExoticsPolicy.MovesetKatana;
+                bool iconApplied = ApplyEmbeddedIcon(wrapper, ExoticsPolicy.PlagueWhipItemGuid,
+                    ExoticsPolicy.PlagueWhipIconResourceName, "plagueWhip");
+
+                _plagueWhipViewPatched = true;
+                Write("module-A plagueWhip VIEW patched prefab=whipAView moveset=Katana icon=" + iconApplied);
+            }
+            catch (Exception e)
+            {
+                _plagueWhipViewPatched = true;
+                Write("module-A plagueWhip VIEW FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static bool ApplyEmbeddedIcon(HeroItemDataAsset wrapper, long cacheKey, string resourceName, string label)
+        {
+            var sprite = LoadEmbeddedIcon(cacheKey, resourceName, label);
+            if (sprite == null || wrapper == null) return false;
+            wrapper.ItemIcon = sprite;
+            wrapper.ItemTexture = sprite;
+            return true;
+        }
+
+        private static Sprite LoadEmbeddedIcon(long cacheKey, string resourceName, string label)
+        {
+            if (string.IsNullOrEmpty(resourceName)) return null;
+            if (EmbeddedIcons.TryGetValue(cacheKey, out var cached))
+                return cached.Sprite;
+
+            Texture2D texture = null;
+            Sprite sprite = null;
+            try
+            {
+                using var stream = typeof(ExoticsMod).Assembly.GetManifestResourceStream(resourceName)
+                    ?? throw new FileNotFoundException("Embedded PNG not found: " + resourceName);
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                var bytes = ms.ToArray();
+
+                texture = new Texture2D(2, 2) { hideFlags = HideFlags.DontSave };
+                if (!ImageConversion.LoadImage(texture, new Il2CppStructArray<byte>(bytes), false))
+                    throw new InvalidOperationException("PNG decode failed");
+                sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100);
+                if (sprite == null) throw new InvalidOperationException("Sprite.Create returned null");
+                sprite.hideFlags = HideFlags.DontSave;
+                Write(label + " ICON loaded " + resourceName + " " + texture.width + "x" + texture.height);
+            }
+            catch (Exception e)
+            {
+                Write(label + " ICON fallback: " + e.GetType().Name + ": " + e.Message);
+                if (sprite != null) UnityObject.Destroy(sprite);
+                if (texture != null) UnityObject.Destroy(texture);
+                texture = null;
+                sprite = null;
+            }
+            EmbeddedIcons[cacheKey] = (texture, sprite);
+            return sprite;
+        }
+
+        private static void DisposeEmbeddedIcons()
+        {
+            foreach (var entry in EmbeddedIcons.Values)
+            {
+                try { if (entry.Sprite != null) UnityObject.Destroy(entry.Sprite); } catch { }
+                try { if (entry.Texture != null) UnityObject.Destroy(entry.Texture); } catch { }
+            }
+            EmbeddedIcons.Clear();
         }
 
         private static void EnsureShippedNameMessages(RuntimeAssetResolutionContext ctx)
