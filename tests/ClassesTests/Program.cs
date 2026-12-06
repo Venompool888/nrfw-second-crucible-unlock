@@ -31,7 +31,7 @@ internal static class Program
         TestHotkeyEdgeDetectionAndFocusGate();
         TestBuildGateAndOfflineLock();
         TestAnonymousProfileKey();
-        Assert(ClassesPolicy.Version == "0.1.0-t104.1", "T-104 version");
+        Assert(ClassesPolicy.Version == "0.1.0-t104.2", "T-104 version");
         var idA = new ClassesPolicy.SaveSlot(7, 3);
         Assert(idA.Key != new ClassesPolicy.SaveSlot(7, 4).Key && idA.Key != new ClassesPolicy.SaveSlot(8, 3).Key, "same display name: both halves of save id distinguish slots");
         Assert(idA.Key == new ClassesPolicy.SaveSlot(7, 3).Key && idA.Key.StartsWith("save_"), "rename and legacy name slots do not change save identity");

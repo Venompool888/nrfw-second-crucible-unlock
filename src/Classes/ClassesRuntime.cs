@@ -44,7 +44,7 @@ public sealed partial class ClassesMod
     private static (SaveSlot Slot, ulong Hero, int Level, int Class) _lastBoundLog, _lastStatsLog;
     private static int _appliedStatsCount;
     private static volatile Fault _eofFault = new("EOF"), _statsFault = new("stats"), _saveFault = new("save"),
-        _updateFault = new("update"), _guiFault = new("panel"), _hubFault = new("hub-draw"), _screenFault = new("class-screen"), _cursorFault = new("cursor");
+        _updateFault = new("update"), _screenFault = new("class-screen");
 
     private sealed class Fault
     {
@@ -75,9 +75,8 @@ public sealed partial class ClassesMod
         _refresh = false;
         _lastBoundLog = _lastStatsLog = default;
         _appliedStatsCount = _screenPreviewClassId = 0;
-        _uiToast = "角色槽未确认时仅可预览";
         _eofFault = new("EOF"); _statsFault = new("stats"); _saveFault = new("save");
-        _updateFault = new("update"); _guiFault = new("panel"); _hubFault = new("hub-draw"); _screenFault = new("class-screen"); _cursorFault = new("cursor");
+        _updateFault = new("update"); _screenFault = new("class-screen");
         Write("session reset epoch=" + _binding.Epoch);
     }
 
@@ -85,7 +84,6 @@ public sealed partial class ClassesMod
     {
         while (Requests.TryDequeue(out var r))
         {
-            _uiToast = "未提交：角色或会话已失效";
             Write($"request dropped {r.Kind} epoch={r.Seen.Epoch} reason={reason}");
         }
     }
@@ -150,7 +148,6 @@ public sealed partial class ClassesMod
             if (!ReferenceEquals(r.Seen, _binding) || _saveFault.Disabled || _statsFault.Disabled)
             {
                 Write($"request dropped {r.Kind} epoch={r.Seen.Epoch} current={_binding.Epoch} reason=stale/disabled");
-                _uiToast = "未提交：角色或职业状态已改变";
                 continue;
             }
             Commit(r);
@@ -182,12 +179,15 @@ public sealed partial class ClassesMod
         catch (Exception e) { _appliedStatsCount = 0; _statsFault.Fail(e); }
     }
 
-    private static void Submit(Binding seen, EditKind kind, int arg = 0, int delta = 0)
+    private static bool Editable(Binding b) => ClassesPolicy.CanEdit(b.Ready, b, _uiBinding, _saveFault.Disabled, _statsFault.Disabled);
+
+    // Edit entry point (T-135 removed the panel/Hub callers): requests are only staged here and committed by the verified simulation consumer.
+    private static bool Submit(Binding seen, EditKind kind, int arg = 0, int delta = 0)
     {
-        if (!_enabled || !Editable(seen) || !ReferenceEquals(seen, _binding))
-        { _uiToast = "只读预览：未确认可编辑角色槽"; return; }
-        _uiToast = "已请求，等待单机确认帧";
+        if (!_enabled || seen == null || !Editable(seen) || !ReferenceEquals(seen, _binding))
+        { Write($"request rejected {kind} epoch={seen?.Epoch ?? 0} reason=read-only"); return false; }
         Requests.Enqueue(new(seen, kind, arg, delta));
+        return true;
     }
 
     private static void LoadStore()
@@ -211,7 +211,7 @@ public sealed partial class ClassesMod
                 SwitchClass(p, r.Arg, b.Level); break;
             case EditKind.Adjust:
                 if (p.SelectedClassId == 0 || !TryAdjustTraitRank(p.TraitRanks, r.Arg, r.Delta, b.Build.AvailablePoints, out var ranks))
-                { _uiToast = "未修改：点数或特质等级超出范围"; return; }
+                { Write($"request ignored {r.Kind} epoch={b.Epoch} reason=points/rank out of range"); return; }
                 p.TraitRanks = ranks; break;
             case EditKind.Respec:
                 if (p.SelectedClassId == 0) return;
@@ -231,13 +231,12 @@ public sealed partial class ClassesMod
         }
         catch (Exception e)
         {
-            _uiToast = "保存失败，职业档和加成未更改";
+            Write($"profile save failed {r.Kind} epoch={b.Epoch}; profile and effects unchanged");
             _saveFault.Fail(e);
             try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             return;
         }
         _saveFault.Success(); _store = candidate; _binding = next; _refresh = true; _appliedStatsCount = 0; _lastStatsLog = default;
-        _uiToast = "职业档已保存";
         Write($"profile committed {r.Kind} epoch={b.Epoch} slot={b.Slot.Key} class={p.SelectedClassId}");
     }
 }

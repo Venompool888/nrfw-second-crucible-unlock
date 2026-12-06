@@ -13,7 +13,7 @@ namespace MelonLoader
     public class MelonInfoAttribute : Attribute { public MelonInfoAttribute(Type t,string n,string v,string a) {} }
     public class MelonGameAttribute : Attribute { public MelonGameAttribute(string a,string b) {} }
     public class MelonAdditionalDependenciesAttribute : Attribute { public MelonAdditionalDependenciesAttribute(string a) {} }
-    public class MelonMod { public MelonLogger LoggerInstance = new(); public HarmonyLib.Harmony HarmonyInstance = new("fake"); public void Unregister(string s,bool silent) {} public virtual void OnInitializeMelon() {} public virtual void OnDeinitializeMelon() {} public virtual void OnUpdate() {} public virtual void OnGUI() {} }
+    public class MelonMod { public MelonLogger LoggerInstance = new(); public HarmonyLib.Harmony HarmonyInstance = new("fake"); public void Unregister(string s,bool silent) {} public virtual void OnInitializeMelon() {} public virtual void OnDeinitializeMelon() {} public virtual void OnUpdate() {} }
     public class MelonLogger { public static List<string> Lines = new(); public static void Msg(string m) => Lines.Add(m); public void Warning(string s) {} }
 }
 namespace MelonLoader.Utils { public static class MelonEnvironment { public static string UserDataDirectory, ModsDirectory; } }

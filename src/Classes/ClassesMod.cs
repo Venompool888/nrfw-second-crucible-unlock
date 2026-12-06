@@ -24,8 +24,7 @@ public sealed partial class ClassesMod : MelonMod
     private static HarmonyLib.Harmony _harmony;
     private static volatile bool _enabled;
     private static string _logPath, _profilePath;
-    private static long _uiEpoch;
-    private static Binding _uiBinding;
+    private static Binding _uiBinding; // main-thread confirmation that the view's bound hero is the simulation binding
     private static int _screenPreviewClassId;
 
     public override void OnInitializeMelon()
@@ -68,10 +67,7 @@ public sealed partial class ClassesMod : MelonMod
         finally
         {
             _harmony = null;
-            ClosePanel(force: true);
             _uiBinding = null;
-            ReleaseStyles();
-            ExcavationHubBridge.HubControlled = false;
             Write("deinitialized");
             FlushLogs();
         }
@@ -83,40 +79,17 @@ public sealed partial class ClassesMod : MelonMod
         {
             FlushLogs();
             var b = _binding;
-            if (_uiEpoch != b.Epoch)
-            {
-                ClosePanel();
-                _hotkeyState = default;
-                _uiPreviewClassId = 0;
-                _classListScroll = default;
-                _uiEpoch = b.Epoch;
-            }
-            bool hadBinding = _uiBinding != null;
             _uiBinding = null;
-            if (!_enabled || _updateFault.Disabled) { ClosePanel(); return; }
+            if (!_enabled || _updateFault.Disabled) return;
             var view = ViewFrame.Active;
-            if (b.Ready && view != null && !view.IsDisposed && view.Players.Item2 is {} players &&
+            if (b.Ready && !_eofFault.Disabled && view != null && !view.IsDisposed && view.Players.Item2 is {} players &&
                 players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid && hero.Raw == b.Hero)
                 _uiBinding = b;
-            int preview = Interlocked.Exchange(ref _screenPreviewClassId, 0);
-            if (preview > 0) _uiPreviewClassId = preview;
-            if (ExcavationHubBridge.HubControlled || _guiFault.Disabled || _eofFault.Disabled ||
-                (!_panelOpen && _cursorSaved) || (_panelOpen && ((hadBinding && _uiBinding == null) || !IsGameWindowFocused()))) ClosePanel();
-            else PollHotkey();
+            // Read-only preview id observed from CharacterClassScreenMain.Show (T-135: no panel consumes it).
+            Interlocked.Exchange(ref _screenPreviewClassId, 0);
             _updateFault.Success();
         }
-        catch (Exception e) { _uiBinding = null; _updateFault.Fail(e); ClosePanel(); }
-    }
-
-    public override void OnGUI()
-    {
-        try
-        {
-            if (!_enabled || ExcavationHubBridge.HubControlled || !_panelOpen || _guiFault.Disabled) return;
-            DrawClassesGui();
-            _guiFault.Success();
-        }
-        catch (Exception e) { _guiFault.Fail(e); if (_guiFault.Disabled) ClosePanel(); }
+        catch (Exception e) { _uiBinding = null; _updateFault.Fail(e); }
     }
 
     private static string ReadBuildMetadata()
