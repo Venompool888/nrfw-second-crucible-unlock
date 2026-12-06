@@ -33,6 +33,7 @@ namespace Necromancy
         private static IntPtr _proxyLookupMethod;
         private static volatile bool _damageProtectionActive;
         private static int _damageProtectionLogs;
+        private static int _damageErrors;
 
         private static readonly ConcurrentDictionary<(IntPtr Context, ulong Entity), ulong> RaisedDamageOwners = new();
         private static readonly ConcurrentDictionary<ulong, long> MinionLastDamage = new();
@@ -87,6 +88,20 @@ namespace Necromancy
                 Write("minion damage protection setup FAILED " + e.GetType().Name + ": " + e.Message);
             }
         }
+
+        // T-142: the damage hooks have their own error budget. Repeated failures turn off only the damage feature
+        // (the detours stay attached and pass every call straight to the native code); the simulation keeps running.
+        private static void DamageError(string stage, Exception e)
+        {
+            int count = Interlocked.Increment(ref _damageErrors);
+            if (count <= 5) Write(stage + " ERROR " + e.GetType().Name + ": " + e.Message);
+            if (count != 5 || !_damageProtectionActive) return;
+            _damageProtectionActive = false;
+            Write("minion damage protection disabled after repeated errors; rest of the plugin continues");
+        }
+
+        // A new world gets a fresh budget. A feature turned off by the budget stays off until restart.
+        private static void ResetDamageBreaker() => Interlocked.Exchange(ref _damageErrors, 0);
 
         private static void StopRaisedMinionDamageProtection()
         {
@@ -144,6 +159,9 @@ namespace Necromancy
                 try
                 {
                     var simulation = new Frame(frame);
+                    bool hasOfflineSources = !CoopSafeNow && !RaisedDamageOwners.IsEmpty;
+                    if (!NecromancyPolicy.ShouldRunMinionFrameHook(HasRaisedMinionsInFrame(simulation) ? 1 : 0, hasOfflineSources))
+                        goto CallTrampoline;
                     var target = ClassifyDamageActor(simulation, damage->HitEntity);
                     if (target.Player || target.RaisedByPlayer)
                     {
@@ -170,8 +188,9 @@ namespace Necromancy
                         catch (Exception) { }
                     }
                 }
-                catch (Exception e) { Error("minion-damage-resolve", e); }
+                catch (Exception e) { DamageError("minion-damage-resolve", e); }
             }
+            CallTrampoline:
             _resolveDamageHook.Trampoline(frame, damage, response, method);
         }
 
@@ -183,6 +202,9 @@ namespace Necromancy
                 try
                 {
                     var simulation = new Frame(frame);
+                    bool hasOfflineSources = !CoopSafeNow && !RaisedDamageOwners.IsEmpty;
+                    if (!NecromancyPolicy.ShouldRunMinionFrameHook(HasRaisedMinionsInFrame(simulation) ? 1 : 0, hasOfflineSources))
+                        goto CallTrampoline;
                     var target = ClassifyDamageActor(simulation, new EntityRef { Raw = receiver });
                     if (target.Player || target.RaisedByPlayer)
                     {
@@ -190,8 +212,9 @@ namespace Necromancy
                         if (BlocksRaisedDamage(source, target, "projectile-impact")) return;
                     }
                 }
-                catch (Exception e) { Error("minion-projectile-impact", e); }
+                catch (Exception e) { DamageError("minion-projectile-impact", e); }
             }
+            CallTrampoline:
             _projectileImpactHook.Trampoline(self, frame, projectile, receiver, hitPosition, hitNormal, method);
         }
 
@@ -222,7 +245,7 @@ namespace Necromancy
                 var actor = ClassifyDamageActor(frame, minion);
                 if (actor.RaisedByPlayer) RaisedDamageOwners.TryAdd(key, actor.RaisedOwner);
             }
-            catch (Exception e) { Error("remember-raised-source", e); }
+            catch (Exception e) { DamageError("remember-raised-source", e); }
         }
 
         private static unsafe DamageActor ClassifyDamageActor(Frame frame, EntityRef entity, bool useRetiredSource = false)

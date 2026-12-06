@@ -21,7 +21,7 @@ namespace CrucibleUnlock
         private static long _boundHeroRaw;
         private static int _bindingLogs, _callbackSeen, _buttonLogs, _lastButtonMask;
         private static int _hudLogs, _pollLogs, _armamentLogs, _actionLogs, _lastPollMask;
-        private static int _flagLogs;
+        private static int _flagLogs, _observersOffLogged;
         private static int _weaponClass, _classLogs, _onlineSkipLogged, _onlineInputSkipLogged;
         private static BowgunRoute _route;
         private static long _observationUntil; // Animation and input diagnostics only.
@@ -134,8 +134,11 @@ namespace CrucibleUnlock
                     throw new InvalidOperationException("Bowgun input ABI differs from the inspected native build.");
                 _shotActions = new Il2CppStructArray<AssetRefActionData>(1);
                 _shotActions[0] = new AssetRefActionData { Id = new AssetGuid(BowgunInputPolicy.ActionGuid) };
+                bool diagnostics = BowgunInputPolicy.ParseDiagnosticsFlag(Environment.GetEnvironmentVariable("NRFW_BOWGUN_DIAGNOSTICS"));
+                int installed = 0;
                 foreach (var hook in BowgunHookPlan.Hooks)
                 {
+                    if (!BowgunInputPolicy.ShouldInstallHook(hook.DiagnosticsOnly, diagnostics)) continue;
                     var assembly = hook.Assembly == "Il2Cpp__forsaken"
                         ? typeof(QuantumLocalInputSource).Assembly : typeof(WeaponStaticData).Assembly;
                     var type = assembly.GetType(hook.Type, throwOnError: true);
@@ -146,10 +149,11 @@ namespace CrucibleUnlock
                     var method = matches[0];
                     TrialRepairLog.Patch(owner, type, hook.Method, method.GetParameters().Select(p => p.ParameterType).ToArray(),
                         typeof(BowgunInputRepair), prefix: hook.Prefix, postfix: hook.Postfix, returnType: method.ReturnType);
+                    ++installed;
                 }
                 _enabled = true;
-                TrialRepairLog.Write("[bowgun-lb/r6] INSTALLED " + BowgunHookPlan.Hooks.Length +
-                    " hooks; routed-window GetSpecialCombo override, anchored action array, weapon-class write, HUD block suppression; official 0.9.5 baseline");
+                TrialRepairLog.Write("[bowgun-lb/r6] INSTALLED " + installed + "/" + BowgunHookPlan.Hooks.Length +
+                    " hooks (diagnostics=" + diagnostics + "); routed-window GetSpecialCombo override, anchored action array, weapon-class write, HUD block suppression; official 0.9.5 baseline");
                 try
                 {
                     TrialRepairLog.Write("[bowgun-lb/r4] native OffhandSpecialModifiers=" + (int)Input.OffhandSpecialModifiers +
@@ -270,8 +274,8 @@ namespace CrucibleUnlock
         // exact local offhand. Other callers and the RB/SpecialAttack read survive.
         private static void BeforeHudState(Frame __0, EntityRef __1)
         {
-            if (!BowgunInputPolicy.TryBeginHudScope(ref _suppressHudBlock) || !_enabled || __0 == null || !__1.IsValid ||
-                __1.Raw != unchecked((ulong)Volatile.Read(ref _boundHeroRaw))) return;
+            if (!BowgunInputPolicy.TryBeginHudScope(ref _suppressHudBlock) || !_enabled || Errors.ObserversExhausted ||
+                __0 == null || !__1.IsValid || __1.Raw != unchecked((ulong)Volatile.Read(ref _boundHeroRaw))) return;
             try
             {
                 if (__0.Game?.IsOffline != true) return; // Keep the native HUD block read for both input styles.
@@ -298,7 +302,7 @@ namespace CrucibleUnlock
         // Poll return after m_input has been copied and cleared by native code.
         private static void AfterPoll(Input __result)
         {
-            if (!_enabled || _pollLogs >= 24) return;
+            if (!_enabled || _pollLogs >= 24 || Errors.ObserversExhausted) return;
             try
             {
                 var input = __result;
@@ -316,7 +320,7 @@ namespace CrucibleUnlock
 
         private static void AfterControllerUpdate(Frame __0, EntityRef __2)
         {
-            if (!_enabled || __0 == null || _actionLogs >= 32 ||
+            if (!_enabled || __0 == null || _actionLogs >= 32 || Errors.ObserversExhausted ||
                 Environment.TickCount64 > Volatile.Read(ref _observationUntil)) return;
             try
             {
@@ -601,6 +605,8 @@ namespace CrucibleUnlock
         {
             if (Errors.Record(stage, out bool disable) <= 3) TrialRepairLog.Write("[bowgun-lb] " + stage + " ERROR " + e);
             if (disable) _enabled = false;
+            if (Errors.ObserversExhausted && Interlocked.Exchange(ref _observersOffLogged, 1) == 0)
+                TrialRepairLog.Write("[bowgun-lb] observers disabled after repeated errors (HUD LB scope, poll/controller logging); firing route unaffected");
         }
     }
 }

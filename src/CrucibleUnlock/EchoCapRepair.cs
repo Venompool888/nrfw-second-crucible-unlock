@@ -47,9 +47,17 @@ namespace CrucibleUnlock
             catch (Exception e) { Error("apply", e); }
         }
 
+        // T-144: verified frames only. Predicted frames are always rebuilt from the latest verified
+        // frame, so a restore written there is discarded; every peer simulates each verified frame
+        // once, from the same verified state and confirmed input, so restoring there gives every
+        // peer the same verified state (and a mid-join snapshot, which is a verified frame).
+        // Native UpdateGenerating and BossRushProgressionRepair's SetFloor already rely on this.
+        // Offline frames are verified, so offline restores on the same frame as before.
+        // The error budget stays offline-only: the count includes local history, so online it
+        // must not change what the simulation does (T-115).
         private static void RestoreOutsideTrial(Frame __0)
         {
-            if (!_enabled || __0 == null || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
+            if (!_enabled || __0 == null || !__0.IsVerified || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
             try
             {
                 bool active = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);

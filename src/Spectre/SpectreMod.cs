@@ -30,6 +30,8 @@ namespace Spectre
     {
         internal const string PluginName = "NRFW Spectre";
         private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly List<string> FileLogBatch = new(); // main thread only
+        private static long _nextLogFlushMs;
         private static string _logPath;
         private static HarmonyLib.Harmony _harmony;
         private static volatile bool _enabled;
@@ -43,6 +45,7 @@ namespace Spectre
         private static bool _spectreInShop = true;
         private static float _fadeInDuration = SpectrePolicy.DefaultSmoothFadeInDuration;
         private static bool _castAudioEnabled = true;
+        private static bool _diagnosticsEnabled;
         private static SpectreCoopMode _coopMode = SpectreCoopMode.Auto;
 
         // Per-session state
@@ -70,13 +73,16 @@ namespace Spectre
             string coopText = category.CreateEntry("coop_sync", SpectrePolicy.DefaultCoopMode,
                 description: "Co-op safety mode: auto = skip shop restock/shelf top-up in online sessions; on = always safe; off = never safe.").Value;
             _coopMode = SpectrePolicy.ParseCoopMode(coopText);
+            _diagnosticsEnabled = category.CreateEntry("diagnostics_enabled", false,
+                description: "Diagnostic only: emit verbose per-cast, hero-binding, audio, and visual sync logs.").Value;
 
             Write("startup version=" + NrfwPluginVersion.Value + " branch=" + ReadAssemblyMeta("GitBranch") +
                   " commit=" + ReadAssemblyMeta("GitCommit") +
                   " modules=[invis=" + _invisibilityEnabled + " shop=" + _spectreInShop +
                   " fadeIn=" + _fadeInDuration.ToString("0.##", CultureInfo.InvariantCulture) + "s" +
                   " audio=" + _castAudioEnabled +
-                  " coop=" + SpectrePolicy.CoopModeText(_coopMode) + "]");
+                  " coop=" + SpectrePolicy.CoopModeText(_coopMode) +
+                  " diag=" + _diagnosticsEnabled + "]");
 
             try
             {
@@ -87,7 +93,7 @@ namespace Spectre
                 _enabled = false;
                 LoggerInstance.Warning("NRFW Spectre disabled (game build mismatch / 已停用，游戏版本不匹配): " + e.Message);
                 Write("DISABLED build guard failed: " + e.GetType().Name + ": " + e.Message);
-                Flush();
+                Flush(force: true);
                 return;
             }
 
@@ -150,13 +156,13 @@ namespace Spectre
                 LoggerInstance.Warning("NRFW Spectre hook install failed: " + e.GetType().Name + ": " + e.Message);
                 Write("DISABLED hook install failed: " + e.GetType().Name + ": " + e.Message);
             }
-            Flush();
+            Flush(force: true);
         }
 
         public override void OnApplicationQuit()
         {
             _quitting = true;
-            Flush();
+            Flush(force: true);
         }
 
         public override void OnDeinitializeMelon()
@@ -164,7 +170,7 @@ namespace Spectre
             if (_quitting)
             {
                 Write("lifetime=process-exit cleanup=managed-only");
-                Flush();
+                Flush(force: true);
                 return;
             }
             _enabled = false;
@@ -173,14 +179,14 @@ namespace Spectre
             _harmony = null;
             ResetSessionState();
             Write("lifetime=hot-unload cleanup=unpatched");
-            Flush();
+            Flush(force: true);
         }
 
         public override void OnUpdate()
         {
             if (_quitting)
             {
-                Flush();
+                Flush(force: true);
                 return;
             }
             if (_enabled)
@@ -363,7 +369,7 @@ namespace Spectre
                         raw = hero.Raw;
                 }
                 long previous = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-                if (unchecked((ulong)previous) != raw && raw != 0)
+                if (unchecked((ulong)previous) != raw && raw != 0 && _diagnosticsEnabled)
                     Write("hero bound=" + raw);
             }
             catch (Exception e) { VisualError("capture-hero", e); }
@@ -418,20 +424,29 @@ namespace Spectre
             }
         }
 
+        private static void WriteDiagnostic(string text)
+        {
+            if (_diagnosticsEnabled) Write(text);
+        }
+
         private static void Write(string text)
         {
             if (PendingLogs.Count < 512)
                 PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + text);
         }
 
-        private static void Flush()
+        private static void Flush(bool force = false)
         {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            var batch = new List<string>();
-            while (PendingLogs.TryDequeue(out string line)) batch.Add(line);
-            if (batch.Count == 0) return;
-            try { File.AppendAllLines(_logPath, batch); }
+            if (string.IsNullOrEmpty(_logPath)) return;
+            int remaining = force ? PendingLogs.Count : 64;
+            while (remaining-- > 0 && PendingLogs.TryDequeue(out string line))
+                FileLogBatch.Add(line);
+            long now = Environment.TickCount64;
+            if (!SpectrePolicy.ShouldFlushLogBatch(FileLogBatch.Count, force, now, _nextLogFlushMs)) return;
+            _nextLogFlushMs = now + SpectrePolicy.LogFlushIntervalMs;
+            try { File.AppendAllLines(_logPath, FileLogBatch); }
             catch (Exception) { }
+            finally { FileLogBatch.Clear(); }
         }
     }
 }

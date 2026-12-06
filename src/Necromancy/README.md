@@ -47,10 +47,11 @@
 | `granted_boss_runes` | `""` | 逗号分隔的 `角色名:@codex-chest`、`角色名:@codex` 或 `角色名:@tome` | 法典与 Boss 宝典领取记录；删掉一项可重试，旧的散装记录会忽略。 | 否 |
 | `minion_lifetime_seconds` | `600` | 整数，≥0 秒 | 到期后随从消失；`0` 不限时。 | 否 |
 | `minion_team` | `"players_noff"` | `players_noff` / `native` | 将玩家阵营随从放入无友伤阵营，或保留原阵营。 | 是 |
+| `minion_spawned_allies` | `true` | `true` / `false` | 随从自己召出的子怪（背誓人的盾、海妖逐级分裂体、瘟疫自爆怪 4 只小虫）同步改为随从阵营与对应起尸/复活外观，计入全局 5 个新召唤上限（已有分裂/子怪溢出不删且不拦）；无论开关，缺导航组件的都会补上，找不到来源的直接移除，同时拦截并清理内联在 `UpdateCustomEvents`（667）与 `DestroyAllSpawnedMinions` 的无刷怪器空引用崩溃。 | 是 |
 | `minion_teleport_distance_multiplier` | `3` | 正数，上限 50；≤0 保持原版 | 传回距离倍数；原版 20 米，默认 60 米。 | 是 |
 | `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / 正整数 NPC 资产 GUID | 替换「起尸」召出的敌人，不影响「复活」或 Boss 符文。 | 否（0.27.2 起） |
 | `minion_max_active` | `1` | 整数 `0`–`5` | 只在替换起尸目标时生效；`0` 用原版上限 5。 | 否（0.27.2 起） |
-| `minion_follow_diagnostics` | `true` | `true` / `false` | 记录离主人较远时的随从移动和跟随状态。 | 是，仅日志 |
+| `minion_follow_diagnostics` | `false` | `true` / `false` | 记录离主人较远时的随从移动和跟随状态（含下沉诊断行）。已存的设置保持原值。 | 是，仅日志 |
 | `minion_sink_correction` | `true` | `true` / `false` | 抬回沉地随从；0.27.1 还提供深坑救援，见下文。 | 否，仅离线 |
 | `minion_stuck_teleport_in_combat` | `false` | `true` / `false` | `true` 用原版卡住传送；`false` 开启卡住保护。 | 是，固定规则 |
 | `minion_stuck_hold_max_seconds` | `10` | 整数，≥0 秒 | 近处半径外卡住保护的限时；`0` 表示未跟随时不限时，跟随时仍用 10 秒。 | 否 |
@@ -71,7 +72,7 @@
 | `minion_profile_elite` | `"stuck=offfollow"` | 见下文 | 精英档跟随配置。 | 数值和 `stuck` 不生效 |
 | `minion_profile_normal` | `"stuck=offfollow"` | 见下文 | 普通档跟随配置。 | 数值和 `stuck` 不生效 |
 | `minion_profile_overrides` | `""` | `GUID:键=值,键=值;GUID:键=值` | 按 NPC 资产 GUID 整条替换分档配置。 | 数值和 `stuck` 不生效 |
-| `roar_enabled` | `true` | `true` / `false` | 让随从响应匹配的表情；默认是沃里克响应「凶残之力」。 | 0.27.2 起安全模式停用；旧版需手动关闭 |
+| `roar_enabled` | `true` | `true` / `false` | 让随从响应匹配的表情（默认包含沃里克响应「凶残之力」、背誓人响应「敬礼」放下/重装小盾等）。 | 0.27.2 起安全模式停用；旧版需手动关闭 |
 | `roar_gesture` | `"2126111680215882670"` | 十进制表情资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
 | `roar_action` | `"4386907888524794362"` | 十进制动作资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
 | `minion_rise_enabled` | `true` | `true` / `false` | 开启地底升起；已有专属出场的 Boss 不重复播放。仅开发版。 | 是，0.27.2 起仅视觉和音效 |
@@ -86,5 +87,5 @@
 ## 进阶文件
 
 - `UserData/NRFWNecromancyBossRunes.json` 是完整的 Boss 符文表，首次运行会生成。未改过的表含 21 枚；每种默认最多一只，可配置 `max_active`（`1`–`5`）。改完重启。**不要更改或复用已经进入存档的符文 `slot`**。可选图标包解压到 `UserData`，图片应位于 `UserData/NRFWNecromancyBossRunes/`；缺图时用原版图标。
-- `UserData/NRFWNecromancyReactions.json` 是表情反应表。已有文件时 `roar_gesture` 和 `roar_action` 不会覆盖它；先备份再移开文件，可按当前设置重新生成。
+- `UserData/NRFWNecromancyReactions.json` 是表情反应表。已有文件时 `roar_gesture` 和 `roar_action` 不会覆盖它；先备份再移开文件，可按当前设置重新生成。非空的已有配置会在内存中自动补齐缺失的内置默认规则（例如背誓人「敬礼」放盾/装盾），除非写成 `"rules": []` 或手动覆盖同 NPC 与表情。
 - `UserData/NRFWNecromancyLook.cfg` 调整随从外观：`look = ghost`（默认）或 `stock`，`blood = off`（默认）或 `on`，`vfx = on`（默认）或 `off`，`refresh_seconds = 5`（默认，`0` 关闭定时重写）。

@@ -29,6 +29,12 @@ namespace Necromancy
         private static long _bloodSkips, _nextBloodLog = 1;
         private static bool _propIdsInitialized;
         private static int _idEffectRimPower, _idEffectOpacity, _idEffectMaskLocalY, _idEffectMaskUv, _idEffectMaskUv2;
+        private static bool _lookPropIdsInitialized;
+        private static int _idTint, _idOverlay1Color, _idEffectColor, _idEmissiveColor;
+        private static int _idEffectAmount, _idEffectLocalYAddOpacity, _idDitheredAlpha;
+        private static readonly Dictionary<int, ShaderNameInfo> ShaderNameCache = new();
+        private static readonly List<KeyValuePair<IntPtr, LookState>> PumpLookScratch = new();
+        private static readonly List<LookState> PumpRepairScratch = new();
         private static MaterialPropertyBlock _extraBlock;
 
         private sealed record LookState(RaisedMinionVisualEffect Component, ulong Entity, int ViewId, string Profile)
@@ -89,7 +95,7 @@ namespace Necromancy
             _lookPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWNecromancyLook.cfg");
             LoadMinionLook(startup: true);
             long now = Environment.TickCount64;
-            _nextLookCheck = now + 1000;
+            _nextLookCheck = now + MinionLookPolicy.ConfigPollIntervalMs;
             _nextLookRefresh = now + _lookConfig.RefreshSeconds * 1000d;
             Patch(harmony, typeof(RaisedMinionVisualEffect), "RemoveTintEffect", Type.EmptyTypes, nameof(AfterRemoveTint));
             PatchPrefix(harmony, typeof(RaisedMinionVisualEffect), "RemoveTintEffect", Type.EmptyTypes, nameof(BeforeRemoveTint), typeof(void));
@@ -359,7 +365,7 @@ namespace Necromancy
         private static unsafe void RepairLookModel(LookState state, long now, bool refreshDue = false)
         {
             if (!_lookConfig.Ghost || !refreshDue && now < state.NextModelCheck) return;
-            state.NextModelCheck = now + 250;
+            state.NextModelCheck = now + MinionLookPolicy.ModelCheckIntervalMs;
             var component = state.Component;
             if (component == null || !component.isActiveAndEnabled || !component.m_effectApplied ||
                 !StillBound(state) ||
@@ -377,6 +383,17 @@ namespace Necromancy
             catch (Exception e) { VisualError("look model repair", e); }
         }
 
+        private static ShaderNameInfo ClassifyShader(Shader shader)
+        {
+            if (shader == null) return default;
+            int id = shader.GetInstanceID();
+            if (ShaderNameCache.TryGetValue(id, out var cached)) return cached;
+            var info = MinionLookPolicy.ClassifyShaderName(shader.name);
+            if (ShaderNameCache.Count >= 512) ShaderNameCache.Clear();
+            ShaderNameCache[id] = info;
+            return info;
+        }
+
         private static bool HasBloodDecalShader(Renderer renderer)
         {
             var materials = renderer.sharedMaterials;
@@ -386,14 +403,14 @@ namespace Necromancy
                 {
                     var mat = materials[i];
                     var shader = mat != null ? mat.shader : null;
-                    if (shader != null && shader.name.StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal))
+                    if (shader != null && ClassifyShader(shader).IsBloodDecal)
                         return true;
                 }
                 return false;
             }
             var m = renderer.sharedMaterial;
             var s = m != null ? m.shader : null;
-            return s != null && s.name.StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal);
+            return s != null && ClassifyShader(s).IsBloodDecal;
         }
 
         private static bool HasBaseCharacterShader(Renderer renderer, out string skippedReason)
@@ -412,13 +429,13 @@ namespace Necromancy
                     var mat = materials[i];
                     var shader = mat != null ? mat.shader : null;
                     if (shader == null) continue;
-                    string shaderName = shader.name;
-                    if (shaderName.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
+                    var info = ClassifyShader(shader);
+                    if (info.IsBaseCharacter)
                     {
                         skippedReason = null;
                         return true;
                     }
-                    firstShader ??= shaderName;
+                    firstShader ??= info.Name;
                 }
             }
             else
@@ -427,12 +444,13 @@ namespace Necromancy
                 var shader = material != null ? material.shader : null;
                 if (shader != null)
                 {
-                    if (shader.name.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal))
+                    var info = ClassifyShader(shader);
+                    if (info.IsBaseCharacter)
                     {
                         skippedReason = null;
                         return true;
                     }
-                    firstShader = shader.name;
+                    firstShader = info.Name;
                 }
             }
             skippedReason = firstShader ?? "(no material)";
@@ -465,7 +483,7 @@ namespace Necromancy
             {
                 var mat = materials[i].Material;
                 var shader = mat != null ? mat.shader : null;
-                if (shader == null || !shader.name.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal)) continue;
+                if (shader == null || !ClassifyShader(shader).IsBaseCharacter) continue;
 
                 renderer.GetPropertyBlock(_extraBlock, i);
                 bool changed = false;
@@ -506,22 +524,43 @@ namespace Necromancy
             }
         }
 
-        private static int LookPropertyId(ShaderPropertyIdColor property) => Shader.PropertyToID(property switch
+        private static void EnsureLookPropertyIds()
         {
-            ShaderPropertyIdColor.Tint => "_Tint",
-            ShaderPropertyIdColor.Overlay1Color => "_Overlay1Color",
-            ShaderPropertyIdColor.EffectColor => "_EffectColor",
-            ShaderPropertyIdColor.EmissiveColor => "_EmissiveColor",
-            _ => throw new ArgumentOutOfRangeException(nameof(property))
-        });
+            if (_lookPropIdsInitialized) return;
+            _idTint = Shader.PropertyToID("_Tint");
+            _idOverlay1Color = Shader.PropertyToID("_Overlay1Color");
+            _idEffectColor = Shader.PropertyToID("_EffectColor");
+            _idEmissiveColor = Shader.PropertyToID("_EmissiveColor");
+            _idEffectAmount = Shader.PropertyToID("_EffectAmount");
+            _idEffectLocalYAddOpacity = Shader.PropertyToID("_EffectLocalYAddOpacity");
+            _idDitheredAlpha = Shader.PropertyToID("_DitheredAlpha");
+            _lookPropIdsInitialized = true;
+        }
 
-        private static int LookPropertyId(ShaderPropertyIdFloat property) => Shader.PropertyToID(property switch
+        private static int LookPropertyId(ShaderPropertyIdColor property)
         {
-            ShaderPropertyIdFloat.EffectAmount => "_EffectAmount",
-            ShaderPropertyIdFloat.EffectLocalYAddOpacity => "_EffectLocalYAddOpacity",
-            ShaderPropertyIdFloat.DitheredAlpha => "_DitheredAlpha",
-            _ => throw new ArgumentOutOfRangeException(nameof(property))
-        });
+            EnsureLookPropertyIds();
+            return property switch
+            {
+                ShaderPropertyIdColor.Tint => _idTint,
+                ShaderPropertyIdColor.Overlay1Color => _idOverlay1Color,
+                ShaderPropertyIdColor.EffectColor => _idEffectColor,
+                ShaderPropertyIdColor.EmissiveColor => _idEmissiveColor,
+                _ => throw new ArgumentOutOfRangeException(nameof(property))
+            };
+        }
+
+        private static int LookPropertyId(ShaderPropertyIdFloat property)
+        {
+            EnsureLookPropertyIds();
+            return property switch
+            {
+                ShaderPropertyIdFloat.EffectAmount => _idEffectAmount,
+                ShaderPropertyIdFloat.EffectLocalYAddOpacity => _idEffectLocalYAddOpacity,
+                ShaderPropertyIdFloat.DitheredAlpha => _idDitheredAlpha,
+                _ => throw new ArgumentOutOfRangeException(nameof(property))
+            };
+        }
 
         private static void RestoreMaterialOriginal(LookOriginal original)
         {
@@ -858,36 +897,49 @@ namespace Necromancy
 
         private static void PumpMinionLook(long now)
         {
-            foreach (var pair in LookStates.ToArray())
-                if (pair.Value.Component == null)
-                {
-                    RestoreMinionLook(pair.Key, "destroyed");
-                }
-                else if (!StillBound(pair.Value))
-                    RestoreMinionLook(pair.Key, "rebind", pair.Value.Entity);
+            if (LookStates.Count > 0)
+            {
+                PumpLookScratch.Clear();
+                PumpLookScratch.AddRange(LookStates);
+                foreach (var pair in PumpLookScratch)
+                    if (pair.Value.Component == null)
+                    {
+                        RestoreMinionLook(pair.Key, "destroyed");
+                    }
+                    else if (!StillBound(pair.Value))
+                        RestoreMinionLook(pair.Key, "rebind", pair.Value.Entity);
+                PumpLookScratch.Clear();
+            }
 
             if (now >= _nextLookCheck)
             {
-                _nextLookCheck = now + 1000;
+                _nextLookCheck = now + MinionLookPolicy.ConfigPollIntervalMs;
                 if (LoadMinionLook(startup: false))
                 {
-                    var active = LookStates.ToArray();
-                    foreach (var pair in active) RestoreMinionLook(pair.Key, "config-reload", retiring: false);
-                    foreach (var pair in active)
+                    PumpLookScratch.Clear();
+                    PumpLookScratch.AddRange(LookStates);
+                    foreach (var pair in PumpLookScratch) RestoreMinionLook(pair.Key, "config-reload", retiring: false);
+                    foreach (var pair in PumpLookScratch)
                         if (StillBound(pair.Value))
                             ApplyLook(pair.Value.Component);
+                    int reloadedCount = PumpLookScratch.Count;
+                    PumpLookScratch.Clear();
                     _nextLookRefresh = now + _lookConfig.RefreshSeconds * 1000d;
-                    Write("look RELOAD live minions=" + active.Length);
+                    Write("look RELOAD live minions=" + reloadedCount);
                     PumpMinionVfx();
                     return;
                 }
             }
 
             PumpMinionVfx();
+            if (LookStates.Count == 0) return;
             // Model replacement repair remains active when periodic tint refresh is disabled.
             bool refreshDue = MinionLookModelTracker.RefreshDue(_lookConfig.RefreshSeconds, now, _nextLookRefresh);
             if (refreshDue) _nextLookRefresh = now + _lookConfig.RefreshSeconds * 1000d;
-            foreach (var state in LookStates.Values.ToArray()) RepairLookModel(state, now, refreshDue);
+            PumpRepairScratch.Clear();
+            PumpRepairScratch.AddRange(LookStates.Values);
+            foreach (var state in PumpRepairScratch) RepairLookModel(state, now, refreshDue);
+            PumpRepairScratch.Clear();
         }
 
         private static bool BeforeAddBlood(CharacterBloodAmount __instance)

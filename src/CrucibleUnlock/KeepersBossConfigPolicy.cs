@@ -122,6 +122,79 @@ namespace CrucibleUnlock
         public static bool ShouldFreezeStandbyAnimator(bool shouldStandby, bool hasWeaponEquipped, int evaluatedFrames) =>
             shouldStandby && hasWeaponEquipped && evaluatedFrames >= StandbyPoseWarmupFrames;
 
+        public struct KeepersTargetCache
+        {
+            private IntPtr _framePtr;
+            private int _frameNumber;
+            private bool _inFourthTrial;
+            private IntPtr _gamePtr;
+            private long _spawnerHint;
+            private ulong _e0, _e1, _e2;
+            private bool _gs0, _gs1, _gs2;
+            private int _count;
+            private bool _allThreeVerifiedThisFrame;
+
+            public bool TryLookupFrame(IntPtr framePtr, int frameNumber, out bool inFourthTrial)
+            {
+                if (framePtr != IntPtr.Zero && framePtr == _framePtr && frameNumber == _frameNumber)
+                {
+                    inFourthTrial = _inFourthTrial;
+                    return true;
+                }
+                inFourthTrial = false;
+                return false;
+            }
+
+            public void RecordFrame(IntPtr framePtr, int frameNumber, bool inFourthTrial)
+            {
+                if (framePtr != _framePtr || frameNumber != _frameNumber)
+                    _allThreeVerifiedThisFrame = false;
+                _framePtr = framePtr;
+                _frameNumber = frameNumber;
+                _inFourthTrial = inFourthTrial;
+            }
+
+            public bool TryLookupEntity(IntPtr gamePtr, long spawnerHint, ulong entityRaw, out bool isGreatSword, out bool fastMiss)
+            {
+                isGreatSword = false;
+                fastMiss = false;
+                if (gamePtr == IntPtr.Zero || gamePtr != _gamePtr || spawnerHint != _spawnerHint || entityRaw == 0)
+                    return false;
+                if (_count >= 1 && entityRaw == _e0) { isGreatSword = _gs0; return true; }
+                if (_count >= 2 && entityRaw == _e1) { isGreatSword = _gs1; return true; }
+                if (_count >= 3 && entityRaw == _e2) { isGreatSword = _gs2; return true; }
+                if (_count >= 3 && _allThreeVerifiedThisFrame) fastMiss = true;
+                return false;
+            }
+
+            public bool NeedsPresenceCheck(IntPtr gamePtr, long spawnerHint, out ulong e0, out ulong e1, out ulong e2)
+            {
+                e0 = _e0; e1 = _e1; e2 = _e2;
+                return !_allThreeVerifiedThisFrame && _count >= 3 && gamePtr != IntPtr.Zero &&
+                       gamePtr == _gamePtr && spawnerHint != 0 && spawnerHint == _spawnerHint;
+            }
+
+            public void MarkAllThreeVerified() => _allThreeVerifiedThisFrame = true;
+
+            public void RecordKeeper(IntPtr gamePtr, long spawnerHint, ulong entityRaw, bool isGreatSword)
+            {
+                if (gamePtr == IntPtr.Zero || entityRaw == 0) return;
+                if (gamePtr != _gamePtr || spawnerHint != _spawnerHint)
+                {
+                    _gamePtr = gamePtr;
+                    _spawnerHint = spawnerHint;
+                    _e0 = _e1 = _e2 = 0;
+                    _gs0 = _gs1 = _gs2 = false;
+                    _count = 0;
+                    _allThreeVerifiedThisFrame = false;
+                }
+                if (entityRaw == _e0 || entityRaw == _e1 || entityRaw == _e2) return;
+                if (_count == 0) { _e0 = entityRaw; _gs0 = isGreatSword; _count = 1; }
+                else if (_count == 1) { _e1 = entityRaw; _gs1 = isGreatSword; _count = 2; }
+                else if (_count == 2) { _e2 = entityRaw; _gs2 = isGreatSword; _count = 3; }
+            }
+        }
+
         public static string ResolveKeeperBossName(bool isGreatSword, string currentLabel, string uiCultureName)
         {
             string lang = DetectLanguage(currentLabel, uiCultureName);

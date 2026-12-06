@@ -242,6 +242,22 @@ namespace CrucibleUnlock
             }
         }
 
+        // T-143: cheap readiness signature for the runtime pump. True only when this exact
+        // resolver is registered here and its three caches and the current pool are the same
+        // native objects that registration recorded. Reads no entry, root or wrapper; it never
+        // replaces ValidateOwned, which the pump still runs through Ensure periodically.
+        internal static bool SignatureUnchanged(RuntimeAssetResolutionContext ctx)
+        {
+            if (ctx == null || !Owned.TryGetValue(ctx.Pointer, out var owned)) return false;
+            var assets = ctx.m_assetByGuid;
+            var wrappers = ctx.m_loadedWrappers;
+            var list = ctx.m_allAssets;
+            var pool = PoolingSystem.Active;
+            return assets != null && wrappers != null && list != null && pool != null &&
+                assets.Pointer == owned.AssetsPointer && wrappers.Pointer == owned.WrappersPointer &&
+                list.Pointer == owned.ListPointer && pool.Pointer == owned.PoolPointer;
+        }
+
         internal static void KeepContext(IntPtr context)
         {
             var retired = new List<string>();

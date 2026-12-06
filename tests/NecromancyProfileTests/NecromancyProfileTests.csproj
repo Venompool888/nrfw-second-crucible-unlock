@@ -9,5 +9,7 @@
   <!-- T-013 minion profiles: pure logic only. No loader, game, Unity or interop DLL references. -->
   <ItemGroup>
     <Compile Include="../../src/Necromancy/NecromancyPolicy.cs" Link="NecromancyPolicy.cs" />
+    <Compile Include="../../src/Necromancy/NecromancyIntervalGate.cs" Link="NecromancyIntervalGate.cs" />
+    <Compile Include="../../src/Necromancy/MinionGroundRisePolicy.cs" Link="MinionGroundRisePolicy.cs" />
   </ItemGroup>
 </Project>

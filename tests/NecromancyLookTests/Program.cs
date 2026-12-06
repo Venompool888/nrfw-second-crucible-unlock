@@ -138,6 +138,20 @@ internal static class Program
         Check(!Keep(live: false), "death fade or an inactive view permits cleanup");
         Check(!Keep(confirmed: false), "missing verified tint permission permits cleanup");
         Check(!Keep(ghost: false), "stock appearance keeps its native removal");
+
+        Check(MinionLookPolicy.ModelCheckIntervalMs == 1000 && MinionLookPolicy.ConfigPollIntervalMs == 2000,
+            "look model check and config poll intervals widened");
+        var baseShader = MinionLookPolicy.ClassifyShaderName("forsaken/baseCharacterStandard");
+        Check(baseShader.IsBaseCharacter && !baseShader.IsBloodDecal, "baseCharacter shader classified");
+        var bloodShader = MinionLookPolicy.ClassifyShaderName("forsaken/baseDecalDeferredBloodExperimental");
+        Check(!bloodShader.IsBaseCharacter && bloodShader.IsBloodDecal, "blood decal shader classified");
+        var otherShader = MinionLookPolicy.ClassifyShaderName("Universal Render Pipeline/Lit");
+        Check(!otherShader.IsBaseCharacter && !otherShader.IsBloodDecal && otherShader.Name == "Universal Render Pipeline/Lit",
+            "unrelated shader classified cleanly");
+        var emptyShader = MinionLookPolicy.ClassifyShaderName(null);
+        Check(!emptyShader.IsBaseCharacter && !emptyShader.IsBloodDecal && emptyShader.Name == "",
+            "null shader name yields empty classification");
+
         Console.WriteLine($"{_tests - _failures}/{_tests} minion look checks passed.");
         return _failures == 0 ? 0 : 1;
     }

@@ -16,6 +16,7 @@ namespace CrucibleUnlock
         private static BrokenVowBossPolicy.ErrorBudget _simulationErrors, _viewErrors;
         private static string _lastNameApplied;
         private static ulong _lastLoggedHpEntity;
+        private static BrokenVowBossPolicy.TargetFrameCache _statTargetCache;
 
         internal static void Install()
         {
@@ -43,6 +44,7 @@ namespace CrucibleUnlock
                     new[] { typeof(Frame), typeof(int) },
                     typeof(BrokenVowBossRepair), postfix: nameof(HudEntity), returnType: typeof(EntityRef));
                 _simulationErrors = _viewErrors = default;
+                _statTargetCache = default;
                 _lastNameApplied = null;
                 _lastLoggedHpEntity = 0;
                 _enabled = true;
@@ -62,7 +64,8 @@ namespace CrucibleUnlock
         private static bool IsTargetEntity(Frame frame, EntityRef entity)
         {
             if (entity.Raw == 0) return false;
-            if (Target(frame).Raw == entity.Raw) return true;
+            ulong targetRaw = Target(frame).Raw;
+            if (targetRaw != 0) return targetRaw == entity.Raw;
             EntityRef spawner = frame.GetNpcSpawnerForEntityInstance(entity);
             if (spawner.Raw == 0 || !frame.Has<NpcSpawnerComponent>(spawner)) return false;
             // Native struct emitted as a class: TryGet's output slot is too small.
@@ -193,7 +196,34 @@ namespace CrucibleUnlock
                     stat != BrokenVowBossPolicy.StatPoiseDamage &&
                     stat != BrokenVowBossPolicy.StatBuildupThresholdCoefficient &&
                     stat != BrokenVowBossPolicy.StatPoiseDefense) return;
-                if (!InTrial(__0) || !IsTargetEntity(__0, __1)) return;
+                if (__1.Raw == 0) return;
+                IntPtr framePtr = __0.Pointer;
+                int frameNumber = __0.Number;
+                if (_statTargetCache.TryLookup(framePtr, frameNumber, __1.Raw, out bool knownInTrial, out bool? cachedMatch))
+                {
+                    if (cachedMatch == false) return;
+                }
+                else
+                {
+                    bool inTrial = knownInTrial || InTrial(__0);
+                    if (!inTrial)
+                    {
+                        _statTargetCache.Record(framePtr, frameNumber, false, 0);
+                        return;
+                    }
+                    ulong resolvedTarget = Target(__0).Raw;
+                    if (resolvedTarget != 0)
+                    {
+                        _statTargetCache.Record(framePtr, frameNumber, true, resolvedTarget);
+                        if (resolvedTarget != __1.Raw) return;
+                    }
+                    else
+                    {
+                        bool fallbackMatch = IsTargetEntity(__0, __1);
+                        _statTargetCache.Record(framePtr, frameNumber, true, fallbackMatch ? __1.Raw : 0);
+                        if (!fallbackMatch) return;
+                    }
+                }
                 long original = __result.RawValue;
                 long scaled = BrokenVowBossPolicy.ScaleStatRaw(stat, original);
                 if (scaled == original) return;
@@ -208,6 +238,10 @@ namespace CrucibleUnlock
             catch (Exception e) { Error(ref _simulationErrors, "stats", e); }
         }
 
+        // An exhausted budget skips the hook body. Hooks the simulation can reach (IsBoss, GetStat,
+        // TryGetBattleHealthData, GetFirstValidBossInZone) skip it only offline: the count includes
+        // predicted frames and local failures, so it differs per peer, and online they keep the
+        // repaired result every peer computes (T-115, T-144). ViewHud and ShouldShowHealthBar always skip.
         private static void Error(ref BrokenVowBossPolicy.ErrorBudget budget, string stage, Exception error)
         {
             if (budget.Exhausted) return;

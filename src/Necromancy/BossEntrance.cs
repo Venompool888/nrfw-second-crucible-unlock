@@ -253,6 +253,22 @@ namespace Necromancy
             }
         }
 
+        // T-142: after the simulation cutoff TickEntrances stops, so an entrance in progress would keep its minion
+        // invincible with AI paused. Restore them on the first verified frame of the same world after the cutoff.
+        private static void RestoreEntrancesAfterCutoff(Frame f)
+        {
+            var session = _bossSession;
+            if (session == null || (session.Entrances.Count == 0 && session.PlayerCuts.Count == 0)) return;
+            if (BossSessionFor(f) != session) return;   // another world's frame; the world reset drops the session
+            int count = session.Entrances.Count;
+            foreach (var active in session.Entrances.Values)
+                try { RestoreEntrance(f, active); }
+                catch (Exception e) { Write("entrance restore FAILED entity=" + active.Entity.Raw + " " + e.GetType().Name); }
+            session.Entrances.Clear();
+            session.PlayerCuts.Clear();
+            Write("restored entrance overrides after simulation cutoff count=" + count);
+        }
+
         private static void DisableEntrances(Frame f, BossSession session, Exception error)
         {
             session.EntranceFailed = true;

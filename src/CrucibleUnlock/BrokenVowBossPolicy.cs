@@ -99,6 +99,45 @@ namespace CrucibleUnlock
             _ => raw
         };
 
+        internal struct TargetFrameCache
+        {
+            private IntPtr _framePtr;
+            private int _frameNumber;
+            private bool _inTrial;
+            private ulong _targetRaw;
+
+            internal bool TryLookup(IntPtr framePtr, int frameNumber, ulong entityRaw, out bool knownInTrial, out bool? isTarget)
+            {
+                if (framePtr == IntPtr.Zero || framePtr != _framePtr || frameNumber != _frameNumber)
+                {
+                    knownInTrial = false;
+                    isTarget = null;
+                    return false;
+                }
+                knownInTrial = _inTrial;
+                if (!_inTrial)
+                {
+                    isTarget = false;
+                    return true;
+                }
+                if (_targetRaw != 0)
+                {
+                    isTarget = entityRaw == _targetRaw;
+                    return true;
+                }
+                isTarget = null;
+                return false;
+            }
+
+            internal void Record(IntPtr framePtr, int frameNumber, bool inTrial, ulong targetRaw)
+            {
+                _framePtr = framePtr;
+                _frameNumber = frameNumber;
+                _inTrial = inTrial;
+                _targetRaw = inTrial ? targetRaw : 0;
+            }
+        }
+
         internal static string ResolveName(int zone, bool hasBoss, string original) =>
             zone == DirectorZoneGuid && hasBoss && original != null && LocalizedNames.TryGetValue(original, out var name)
                 ? name : original;

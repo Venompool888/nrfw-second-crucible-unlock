@@ -62,6 +62,25 @@ internal static class BrokenVowBossPolicyTests
             BrokenVowBossPolicy.ResolveName(BrokenVowBossPolicy.DirectorZoneGuid, true, "背誓人") != "背誓人")
             throw new Exception("Broken Vow localized name resolution mismatch");
 
-        Console.WriteLine("PASS: Broken Vow scope (2nd+4th), stats/resistances scaling, and localized HUD name checks.");
+        var cache = new BrokenVowBossPolicy.TargetFrameCache();
+        var frame1 = new IntPtr(0x1000);
+        var frame2 = new IntPtr(0x2000);
+        if (cache.TryLookup(frame1, 10, 55UL, out _, out _))
+            throw new Exception("Empty target cache should miss");
+        cache.Record(frame1, 10, false, 99UL);
+        if (!cache.TryLookup(frame1, 10, 99UL, out bool knownInTrial, out bool? isTarget) || knownInTrial || isTarget != false)
+            throw new Exception("Out-of-trial frame must short-circuit as non-target");
+        cache.Record(frame1, 11, true, 0UL);
+        if (cache.TryLookup(frame1, 11, 55UL, out knownInTrial, out isTarget) || !knownInTrial || isTarget != null)
+            throw new Exception("Zero target in trial must not negative-cache mid-frame, yet still preserve knownInTrial");
+        cache.Record(frame1, 11, true, 77UL);
+        if (!cache.TryLookup(frame1, 11, 77UL, out _, out isTarget) || isTarget != true)
+            throw new Exception("Cached Broken Vow target must hit");
+        if (!cache.TryLookup(frame1, 11, 88UL, out _, out isTarget) || isTarget != false)
+            throw new Exception("Non-target entity on same frame must fast-miss");
+        if (cache.TryLookup(frame2, 11, 77UL, out _, out _))
+            throw new Exception("Different frame pointer must invalidate cache");
+
+        Console.WriteLine("PASS: Broken Vow scope (2nd+4th), stats/resistances scaling, target frame cache, and localized HUD name checks.");
     }
 }

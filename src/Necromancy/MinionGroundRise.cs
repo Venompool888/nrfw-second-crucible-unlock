@@ -69,7 +69,7 @@ namespace Necromancy
         private static readonly Dictionary<ulong, ActiveVisualRise> ActiveVisualRises = new();
         private static readonly List<ActiveMeltPool> ActiveMeltPools = new();
         private static NecromancyIntervalGate _riseScanGate;
-        private static long _riseUpdateFrame;
+        private static bool _riseExpiringScanDone;
 
         private static GameObject _meltTemplate;
         private static volatile bool _riseVisualResetPending;
@@ -130,6 +130,7 @@ namespace Necromancy
             _riseVisualResetPending = false;
             _riseSoundFailed = false;
             _riseScanGate = default;
+            _riseExpiringScanDone = false;
             MinionGroundRisePolicy.ClearActiveVisuals(ActiveVisualRises, ActiveMeltPools, UndoRiseOffset, DestroyMeltPool);
             _meltTemplate = null;
             _riseTemplateLogged = false;
@@ -179,6 +180,9 @@ namespace Necromancy
             if (CoopSkips(f, CoopFeature.GroundRiseSim, "ground rise is visual only outside offline games"))
             {
                 while (PendingSimRises.TryDequeue(out _)) { }
+                // T-142: rises only start offline; if the offline flag is no longer readable (no game, or it threw),
+                // end the ones in progress so no minion keeps its rise invincibility or paused AI.
+                if (ActiveSimRises.Count > 0) RestoreActiveSimRises(f);
                 return;
             }
             if (!_enabled)
@@ -329,7 +333,6 @@ namespace Necromancy
         {
             if (!_enabled || !_riseEnabled) return;
             if (_riseVisualResetPending) ResetMinionGroundRiseVisuals();
-            ++_riseUpdateFrame;
             if (!PendingVisualRises.IsEmpty)
             {
                 long nowMs = Environment.TickCount64;
@@ -341,9 +344,10 @@ namespace Necromancy
                     else if (nowMs - pair.Value.CreatedMs > 2500)
                         expiring = true;
                 }
-                // Throttled fallback scan; forced once a request nears its 3 s timeout so a view that became
-                // active between throttled scans still starts its rise instead of silently expiring.
-                if (!PendingVisualRises.IsEmpty && (expiring || _riseScanGate.TryTake(_riseUpdateFrame, 5)))
+                // Throttled fallback scan (1 s interval); runs one forced scan when a request nears its 3 s timeout
+                // so a view that became active between scans still starts its rise instead of expiring.
+                if (MinionGroundRisePolicy.ShouldRunFallbackScan(!PendingVisualRises.IsEmpty, expiring,
+                        ref _riseExpiringScanDone, ref _riseScanGate, nowMs))
                 {
                     var views = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<EntityView>());
                     if (views != null)
@@ -361,6 +365,10 @@ namespace Necromancy
                 foreach (var pair in PendingVisualRises)
                     if (nowMs - pair.Value.CreatedMs > 3000)
                         PendingVisualRises.TryRemove(pair);
+            }
+            else
+            {
+                _riseExpiringScanDone = false;
             }
             PumpMeltPools();
         }

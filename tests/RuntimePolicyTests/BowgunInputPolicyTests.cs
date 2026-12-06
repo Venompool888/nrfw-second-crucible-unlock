@@ -74,6 +74,27 @@ internal static class BowgunInputPolicyTests
             int count = errors.Record("input", out bool disable);
             Check(count == i && disable == (i == 3), "functional errors keep their own three-strike budget");
         }
+        var observers = new BowgunErrorBudget();
+        observers.Record("hud-scope", out _);
+        observers.Record("controller-observer", out _);
+        Check(!observers.ObserversExhausted, "two observer errors keep observers running");
+        for (int i = 0; i < 3; ++i) observers.Record("input", out _);
+        Check(!observers.ObserversExhausted, "functional errors never stop observers");
+        observers.Record("poll-observer", out bool observerDisable);
+        Check(observers.ObserversExhausted && !observerDisable, "third observer error stops observers for the session, not firing");
+        Check(errors.ObserversExhausted, "four observer errors in the first budget also stop observers");
+        Check(!BowgunInputPolicy.ParseDiagnosticsFlag(null) && !BowgunInputPolicy.ParseDiagnosticsFlag("") &&
+              !BowgunInputPolicy.ParseDiagnosticsFlag("0") && !BowgunInputPolicy.ParseDiagnosticsFlag("false"),
+            "bowgun diagnostics default off");
+        Check(BowgunInputPolicy.ParseDiagnosticsFlag("1") && BowgunInputPolicy.ParseDiagnosticsFlag(" true ") &&
+              BowgunInputPolicy.ParseDiagnosticsFlag("ON") && BowgunInputPolicy.ParseDiagnosticsFlag("yes"),
+            "bowgun diagnostics flag parses truthy values");
+        Check(BowgunInputPolicy.ShouldInstallHook(diagnosticsOnly: false, diagnosticsEnabled: false),
+            "functional hooks always install");
+        Check(!BowgunInputPolicy.ShouldInstallHook(diagnosticsOnly: true, diagnosticsEnabled: false),
+            "logging-only hooks skipped when diagnostics off");
+        Check(BowgunInputPolicy.ShouldInstallHook(diagnosticsOnly: true, diagnosticsEnabled: true),
+            "logging-only hooks install when diagnostics on");
         Console.WriteLine($"PASS: {_checks} bowgun input policy checks; no game assemblies loaded.");
     }
 }

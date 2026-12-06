@@ -319,16 +319,17 @@ namespace Necromancy
 #endif
         }
 
-        private static BossRuneRule BossTextRule(HeroItemDataAsset wrapper) => wrapper != null &&
+        private static BossRuneRule BossTextRule(HeroItemDataAsset wrapper) => wrapper != null && BossViews.Count > 0 &&
             BossViews.TryGetValue(wrapper.AssetGuid.Value, out var view) && view.Item.Pointer == wrapper.Pointer ? view.Rune.Rule : null;
 
         private static bool IsBossCodexWrapper(HeroItemDataAsset wrapper) => wrapper != null &&
-            wrapper.AssetGuid.Value == NecromancyPolicy.CodexItemGuid &&
             _bossCodexView?.Item != null &&
-            _bossCodexView.Item.Pointer == wrapper.Pointer;
+            _bossCodexView.Item.Pointer == wrapper.Pointer &&
+            wrapper.AssetGuid.Value == NecromancyPolicy.CodexItemGuid;
 
         private static void AfterBossName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (!_enabled || !_bossEnabled || __instance == null || (_bossCodexView == null && BossViews.Count == 0)) return;
             try
             {
                 if (IsBossCodexWrapper(__instance)) { __result = _bossEnglish ? BossRunePolicy.CodexNameEn : BossRunePolicy.CodexNameZh; return; }
@@ -340,6 +341,7 @@ namespace Necromancy
 
         private static void AfterBossDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (!_enabled || !_bossEnabled || __instance == null || (_bossCodexView == null && BossViews.Count == 0)) return;
             try
             {
                 if (IsBossCodexWrapper(__instance)) { __result = _bossEnglish ? BossRunePolicy.CodexDescEn : BossRunePolicy.CodexDescZh; return; }

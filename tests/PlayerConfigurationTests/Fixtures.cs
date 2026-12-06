@@ -80,13 +80,14 @@ namespace CrucibleUnlock
         public static readonly List<string> Calls = new List<string>();
         public static BuildGuardResult? UnsupportedBuild;
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectHeal, RejectGate;
-        public static bool RejectRitualView, RejectGround, RejectPhase2;
+        public static bool RejectRitualView, RejectGround, RejectPhase2, RejectBrokenVow, RejectRitualAnimator;
         public static int ConfiguredWeaponClass;
         public static void Reset()
         {
             UnsupportedBuild = null;
             Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false;
             RejectHeal = false; RejectGate = false; RejectRitualView = false; RejectGround = false; RejectPhase2 = false;
+            RejectBrokenVow = false; RejectRitualAnimator = false;
             FourthTrialRuntime.KeepersRouteProbe = null;
             ConfiguredWeaponClass = -1;
         }
@@ -127,7 +128,14 @@ namespace CrucibleUnlock
     }
     internal static class BossRushProgressionRepair { public static void Install() { Boundary.Install("progression-repair"); } }
     internal static class BossTraceDropRepair { public static void Install() { Boundary.Install("trace-drop"); } }
-    internal static class BrokenVowBossRepair { public static void Install() { Boundary.Install("broken-vow"); } }
+    internal static class BrokenVowBossRepair
+    {
+        public static void Install()
+        {
+            Boundary.Install("broken-vow");
+            if (Boundary.RejectBrokenVow) throw new InvalidOperationException("fixture broken vow installation failed");
+        }
+    }
     internal static class BrokenVowGroundMark
     {
         public static void Install()
@@ -140,7 +148,14 @@ namespace CrucibleUnlock
     internal static class BossTracePickupDiagnostics { public static void Install() { Boundary.Install("trace-pickup"); } }
     internal static class HuskBossNameRepair { public static void Install() { Boundary.Install("husk-name"); } }
     internal static class EchoCapRepair { public static void Install() { Boundary.Install("echo-cap"); } }
-    internal static class RitualAnimatorRepair { public static void Install() { Boundary.Install("ritual-animator"); } }
+    internal static class RitualAnimatorRepair
+    {
+        public static void Install()
+        {
+            Boundary.Install("ritual-animator");
+            if (Boundary.RejectRitualAnimator) throw new InvalidOperationException("fixture ritual animator installation failed");
+        }
+    }
     internal static class RitualViewRepair
     {
         public static void PrepareHelpers(Action<string> log) { Boundary.Install("ritual-preflight"); }
