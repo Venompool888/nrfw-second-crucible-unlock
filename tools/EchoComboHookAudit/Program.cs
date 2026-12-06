@@ -197,7 +197,8 @@ internal static class Program
             var modText = System.Text.Encoding.Unicode.GetString(modBytes);
             Check(modText.Contains(expectedVersion), "Built DLL embeds expected version " + expectedVersion);
             var build = Nrfw.NrfwBuildInfo.ReadPluginMetadata(modDll);
-            Check(build.Version == expectedVersion, "Informational version matches " + expectedVersion);
+            Check(build.Version == expectedVersion || (build.Version?.StartsWith(expectedVersion + "-", StringComparison.Ordinal) ?? false),
+                "Informational version matches " + expectedVersion);
             Check(modText.Contains("combo START"), "Built DLL embeds combo START log marker");
             Check(modText.Contains("combo BLINK_OUT"), "Built DLL embeds combo BLINK_OUT log marker");
             Check(modText.Contains("combo BLINK_IN"), "Built DLL embeds combo BLINK_IN log marker");

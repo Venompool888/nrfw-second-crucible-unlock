@@ -32,7 +32,8 @@ namespace CrucibleUnlock
 
         private static bool Active(InfiniteDungeonBossRushPlaylistRuleDirector director, Frame frame)
         {
-            if (!_enabled || director == null || frame == null || !frame.IsVerified || !director.IsDirectorActive(frame)) return false;
+            if (!_enabled || director == null || frame == null || !frame.IsVerified ||
+                !CrucibleOnlineGate.IsAllowed(frame) || !director.IsDirectorActive(frame)) return false;
             var playlist = InfiniteDungeonAPI.GetSourcePlaylist(frame);
             return FourthTrialPolicy.IsBossRushPlaylist(playlist.Id.Value);
         }

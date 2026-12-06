@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using Il2CppQuantum;
 using MelonLoader;
+using Nrfw;
 
 namespace Necromancy
 {
@@ -16,6 +17,9 @@ namespace Necromancy
     public sealed partial class NecromancyMod
     {
         private static CoopSyncMode _coopMode = CoopSyncMode.Auto;
+        private static bool _onlineHotSlim = true;
+        private static volatile bool _hotSlimmedOnline;
+        private static bool _hotSlimSystemsDisabledLogged;
         private static volatile int _coopState;          // 0 = not decided for this session, 1 = normal, 2 = safe
         private static int _coopSkipLogged;              // one bit per CoopFeature already logged this session
         private static int _coopFingerprintLogs, _coopHoldLogs, _coopLastMinionCount = -1, _coopAssetChecks;
@@ -31,12 +35,44 @@ namespace Necromancy
             string text = category.CreateEntry("coop_sync", CoopSyncPolicy.DefaultMode,
                 description: "T-032 co-op sync: auto = safe mode in online sessions only; on = always (try it solo first); off = never. In safe mode the plugin only writes what every peer computes the same way: no minion lifetime, spacing rings, assist teleport, Boss follow fallbacks, shelf top-up or grants. Every player in a session must use the same value.").Value;
             _coopMode = CoopSyncPolicy.ParseMode(text);
-            Write("coop_sync=" + CoopSyncPolicy.ModeText(_coopMode));
+            _onlineHotSlim = category.CreateEntry("online_hot_slim", true,
+                description: "T-165 online hot-slimming: in online rooms, automatically disable Necromancy when any active peer lacks or mismatches it.").Value;
+            Write("coop_sync=" + CoopSyncPolicy.ModeText(_coopMode) + " online_hot_slim=" + _onlineHotSlim);
+        }
+
+        private static void RegisterOnlineHotSlim()
+        {
+            string sig = OnlineSlimmingPolicy.ComputeSignature(OnlineSlimmingPolicy.ModNecromancy, 1, CoopConfigDigest());
+            OnlineSlimmingCoordinator.RegisterMod(
+                OnlineSlimmingPolicy.ModNecromancy,
+                "死灵法术",
+                sig,
+                _onlineHotSlim,
+                isOfflineOnly: false,
+                OnHotSlimVerdictChanged,
+                Write,
+                Write);
+        }
+
+        private static void OnHotSlimVerdictChanged(bool allowed, string detail)
+        {
+            _hotSlimmedOnline = OnlineSlimmingCoordinator.IsInOnlineRoom() && !allowed;
+            Write(detail);
+        }
+
+        private static bool IsHotSlimmed(Frame f)
+        {
+            if (f != null)
+                return !OnlineSlimmingCoordinator.IsModAllowed(
+                    OnlineSlimmingPolicy.ModNecromancy,
+                    OnlineSlimmingCoordinator.TryReadOffline(f));
+            return _hotSlimmedOnline;
         }
 
         private static void ResetCoopSession()
         {
             _coopState = 0;
+            _hotSlimSystemsDisabledLogged = false;
             _coopSkipLogged = 0;
             _coopFingerprintLogs = 0;
             _coopHoldLogs = 0;

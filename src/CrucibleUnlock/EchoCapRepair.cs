@@ -30,7 +30,7 @@ namespace CrucibleUnlock
 
         private static void BeforeRoll(Frame __0, EntityRef __1)
         {
-            if (!_enabled || __0 == null || !__1.IsValid || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
+            if (!_enabled || __0 == null || !__1.IsValid || !CrucibleOnlineGate.IsAllowed(__0) || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
             try
             {
                 bool active = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);
@@ -57,7 +57,7 @@ namespace CrucibleUnlock
         // must not change what the simulation does (T-115).
         private static void RestoreOutsideTrial(Frame __0)
         {
-            if (!_enabled || __0 == null || !__0.IsVerified || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
+            if (!_enabled || __0 == null || !__0.IsVerified || !CrucibleOnlineGate.IsAllowed(__0) || (_errors >= 3 && __0.Game?.IsOffline == true)) return;
             try
             {
                 bool active = InfiniteDungeonAPI.IsCrucibleRunInProgress(__0);

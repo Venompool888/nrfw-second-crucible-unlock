@@ -154,7 +154,7 @@ namespace Necromancy
 
         private static unsafe void BeforeResolveRaisedDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
         {
-            if (_damageProtectionActive && frame != IntPtr.Zero && damage != null && response != null)
+            if (_damageProtectionActive && !_hotSlimmedOnline && frame != IntPtr.Zero && damage != null && response != null)
             {
                 try
                 {
@@ -197,7 +197,7 @@ namespace Necromancy
         private static void BeforeRaisedProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
         {
-            if (_damageProtectionActive && frame != IntPtr.Zero)
+            if (_damageProtectionActive && !_hotSlimmedOnline && frame != IntPtr.Zero)
             {
                 try
                 {

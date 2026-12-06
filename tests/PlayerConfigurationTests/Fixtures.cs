@@ -82,6 +82,11 @@ namespace CrucibleUnlock
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectHeal, RejectGate;
         public static bool RejectRitualView, RejectGround, RejectPhase2, RejectBrokenVow, RejectRitualAnimator;
         public static int ConfiguredWeaponClass;
+        public static bool OnlineHotSlim;
+        public static string OnlineGateSignature;
+        public static int OnlineGateShutdowns;
+        public static int SlimStateVersion;
+        public static string[] SlimmedNames = Array.Empty<string>();
         public static void Reset()
         {
             UnsupportedBuild = null;
@@ -90,6 +95,11 @@ namespace CrucibleUnlock
             RejectBrokenVow = false; RejectRitualAnimator = false;
             FourthTrialRuntime.KeepersRouteProbe = null;
             ConfiguredWeaponClass = -1;
+            OnlineHotSlim = false;
+            OnlineGateSignature = null;
+            OnlineGateShutdowns = 0;
+            SlimStateVersion = 0;
+            SlimmedNames = Array.Empty<string>();
         }
         public static void Install(string name) { Calls.Add(name); }
     }
@@ -260,6 +270,17 @@ namespace CrucibleUnlock
         public static void Configure(int value) { Boundary.ConfiguredWeaponClass = value; }
         public static void Install() { Boundary.Install("bowgun-input"); }
         public static void UpdateLocalHero() { Boundary.Calls.Add("bowgun-update"); }
+    }
+    internal static class CrucibleOnlineGate
+    {
+        public static void Configure(bool slimmingEnabled, string signature, Action<string> log, Action<string> warn)
+        {
+            Boundary.OnlineHotSlim = slimmingEnabled;
+            Boundary.OnlineGateSignature = signature;
+        }
+        public static void Shutdown() { Boundary.OnlineGateShutdowns++; }
+        public static int GetSlimStateVersion() => Boundary.SlimStateVersion;
+        public static string[] GetSlimmedDisplayNames() => Boundary.SlimmedNames;
     }
     internal static class TrialRepairLog { public static void Flush(Action<string> info) { } }
     internal static class BossMotionTrace

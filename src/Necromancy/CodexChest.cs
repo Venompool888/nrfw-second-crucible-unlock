@@ -34,7 +34,7 @@ namespace Necromancy
 
         private static void AfterContainerInteract(LinkedContainerData __instance, Frame __0, EntityRef __1, EntityRef __2)
         {
-            if (!_enabled || !_bossEnabled || !_codexChest || __instance == null || __0 == null || !__0.IsVerified) return;
+            if (!_enabled || !_bossEnabled || !_codexChest || __instance == null || __0 == null || !__0.IsVerified || IsHotSlimmed(__0)) return;
             try
             {
                 var session = BossSessionFor(__0);

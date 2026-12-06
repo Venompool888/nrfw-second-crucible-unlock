@@ -200,6 +200,7 @@ namespace Spectre
         {
             if (_quitting || !_enabled || !_invisibilityEnabled || PersistentInvis.Count == 0 ||
                 __instance == null || __0 == null || !__1.IsValid ||
+                IsHotSlimmed(__0) ||
                 !IsExactClass<InvisibilityActionData>(__instance, ref _invisActionDataClassPtr) ||
                 !SpectrePolicy.AllowPersistentHandoff(IsConfirmedOffline(__0)))
                 return true;
@@ -218,6 +219,7 @@ namespace Spectre
         private static bool BeforeInvisibilityActionExecute(InvisibilityActionData __instance, Frame __0, EntityRef __1, ref bool __result)
         {
             if (_quitting || !_enabled || !_invisibilityEnabled || __instance == null || __0 == null || !__1.IsValid ||
+                IsHotSlimmed(__0) ||
                 !SpectrePolicy.AllowPersistentHandoff(IsConfirmedOffline(__0)))
                 return true;
             try
@@ -236,7 +238,7 @@ namespace Spectre
 
         private static void AfterInvisibilityActionExecute(InvisibilityActionData __instance, Frame __0, EntityRef __1, bool __result)
         {
-            if (!_diagnosticsEnabled || _quitting || !_enabled || __0 == null || !__0.IsVerified) return;
+            if (!_diagnosticsEnabled || _quitting || !_enabled || __0 == null || !__0.IsVerified || IsHotSlimmed(__0)) return;
             if (Interlocked.Increment(ref _invisExecLogs) <= 20)
                 WriteDiagnostic("invisibility Execute action=" + (__instance?.Guid.Value ?? 0) + " entity=" + __1.Raw + " ok=" + __result);
         }
@@ -244,7 +246,7 @@ namespace Spectre
         private static void AfterInvisibilityActionUpdate(InvisibilityActionData __instance, Frame __0, EntityRef __1, FP __2)
         {
             if (_quitting || !_enabled || !_invisibilityEnabled || __instance == null || __0 == null ||
-                !__0.IsVerified || !__1.IsValid || !SpectrePolicy.AllowPersistentHandoff(IsConfirmedOffline(__0)))
+                !__0.IsVerified || !__1.IsValid || IsHotSlimmed(__0) || !SpectrePolicy.AllowPersistentHandoff(IsConfirmedOffline(__0)))
                 return;
             try
             {
@@ -284,6 +286,7 @@ namespace Spectre
         private static void AfterInvisibilityHasFinished(InvisibilityActionData __instance, Frame __0, EntityRef __1, ref bool __result)
         {
             if (_quitting || !_enabled || !_invisibilityEnabled || __result || __0 == null || !__1.IsValid ||
+                IsHotSlimmed(__0) ||
                 !SpectrePolicy.AllowPersistentHandoff(IsConfirmedOffline(__0)))
                 return;
             try
@@ -296,7 +299,7 @@ namespace Spectre
 
         private static bool BeforeInvisibilityPerformCleanup(InvisibilityActionData __instance, Frame __0, EntityRef __1, bool __2)
         {
-            if (_quitting || !_enabled || !_invisibilityEnabled || __0 == null || !__1.IsValid)
+            if (_quitting || !_enabled || !_invisibilityEnabled || __0 == null || !__1.IsValid || IsHotSlimmed(__0))
                 return true;
             try
             {
@@ -418,7 +421,7 @@ namespace Spectre
 
         private static void AfterInvisibilityDamageResolved(Frame __0, Damage __1, DamageResponse __2)
         {
-            if (_quitting || !_enabled || __0 == null || !__0.IsVerified) return;
+            if (_quitting || !_enabled || __0 == null || !__0.IsVerified || IsHotSlimmed(__0)) return;
             if (_diagnosticsEnabled && Interlocked.Increment(ref _invisBreakLogs) <= 5)
                 WriteDiagnostic("InvisibilitySystem.OnDamageResolved hit entity=" + __1.HitEntity.Raw);
             try
@@ -441,7 +444,7 @@ namespace Spectre
 
         private static void AfterInvisibilityPlayerDied(Frame __0, EntityRef __1, Damage __2, DamageResponse __3, int __4)
         {
-            if (_quitting || !_enabled || __0 == null || !__0.IsVerified) return;
+            if (_quitting || !_enabled || __0 == null || !__0.IsVerified || IsHotSlimmed(__0)) return;
             if (_diagnosticsEnabled && Interlocked.Increment(ref _invisDieLogs) <= 5)
                 WriteDiagnostic("InvisibilitySystem.OnPlayerDied entity=" + __1.Raw);
             try

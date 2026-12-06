@@ -64,6 +64,8 @@ string[] assemblies =
     "Il2CppInterop.Runtime",
     "Il2Cppmscorlib",
     "UnityEngine.CoreModule",
+    "Il2CppPhoton.Realtime",
+    "Il2CppPhotonClient",
 };
 
 foreach (string assembly in assemblies)

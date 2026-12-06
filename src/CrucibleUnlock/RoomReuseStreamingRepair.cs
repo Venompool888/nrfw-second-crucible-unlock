@@ -29,7 +29,7 @@ namespace CrucibleUnlock
 
         private static bool InRun(Frame frame, string stage)
         {
-            if (!_enabled || frame == null || !frame.IsVerified ||
+            if (!_enabled || frame == null || !frame.IsVerified || !CrucibleOnlineGate.IsAllowed(frame) ||
                 !FourthTrialPolicy.IsBossRushPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value)) return false;
             var state = InfiniteDungeonAPI.GetDungeonState(frame);
             bool allowed = RoomReusePolicy.IsNativeActiveState((int)state);

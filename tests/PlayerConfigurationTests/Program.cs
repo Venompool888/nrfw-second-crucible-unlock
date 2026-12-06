@@ -29,13 +29,30 @@ internal static class Program
             mod.OnUpdate();
             Equal((normalText["[version-label] enabled text=".Length..], false), mod.BadgeValue);
         });
-        Run("only the version label and boss trace quantity are exposed to player preferences", () =>
+        Run("version label, boss trace quantity, and online_hot_slim are exposed to player preferences", () =>
         {
             var mod = Initialize();
-            Equal("show_version_label,boss_trace_drop_amount", string.Join(",", MelonPreferences.Registered));
+            Equal("show_version_label,boss_trace_drop_amount,online_hot_slim", string.Join(",", MelonPreferences.Registered));
             var labelLog = mod.LoggerInstance.Messages.Single(message => message.StartsWith("[version-label]"));
             Assert(labelLog.StartsWith("[version-label] enabled text=NRFW "),
                 "initialization should report the label enabled, not shown");
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.OnlineHotSlim, "online_hot_slim should default to true");
+            Assert(!string.IsNullOrEmpty(Boundary.OnlineGateSignature), "online gate signature missing");
+        });
+        Run("online_hot_slim can be disabled via preferences and badge reflects slimmed mods", () =>
+        {
+            MelonPreferences.Existing["online_hot_slim"] = false;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(!Boundary.OnlineHotSlim, "online_hot_slim=false did not propagate");
+            Boundary.SlimmedNames = new[] { "死灵法术", "幽灵术" };
+            Boundary.SlimStateVersion = 1;
+            mod.OnUpdate();
+            Assert(mod.BadgeValue.Item1.Contains("联机瘦身(已禁用: 幽灵术, 死灵法术)", StringComparison.Ordinal),
+                "badge did not show slimmed mods: " + mod.BadgeValue.Item1);
+            mod.OnApplicationQuit();
+            Equal(1, Boundary.OnlineGateShutdowns);
         });
         Run("version label can be disabled", () =>
         {

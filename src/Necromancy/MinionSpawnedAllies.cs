@@ -50,7 +50,7 @@ namespace Necromancy
         // __0 frame, __1 creator, __result spawned entity.
         private static void AfterSpawningApiSpawnMinion(Frame __0, EntityRef __1, EntityRef __result)
         {
-            if (!_enabled || __0 == null || !__1.IsValid || !__result.IsValid) return;
+            if (!_enabled || __0 == null || !__1.IsValid || !__result.IsValid || IsHotSlimmed(__0)) return;
             try
             {
                 FirstHit(ref _spawningApiHit, nameof(AfterSpawningApiSpawnMinion));
@@ -62,7 +62,7 @@ namespace Necromancy
         // __0 frame, __1 creator, __2 spawned entity. Idempotent backstop after SpawningAPI.SpawnMinion.
         private static void AfterMinionSpawnedByAction(Frame __0, EntityRef __1, EntityRef __2)
         {
-            if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid) return;
+            if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid || IsHotSlimmed(__0)) return;
             try
             {
                 FirstHit(ref _spawnedHit, nameof(AfterMinionSpawnedByAction));
@@ -206,7 +206,7 @@ namespace Necromancy
 
         private static unsafe void BeforeActionUpdateCustomEvents(Frame __0, EntityRef __1, int __2)
         {
-            if (__2 != (int)ActionEventId.ExecutionerAttachShield || !_enabled || __0 == null || !__1.IsValid) return;
+            if (__2 != (int)ActionEventId.ExecutionerAttachShield || !_enabled || __0 == null || !__1.IsValid || IsHotSlimmed(__0)) return;
             try
             {
                 FirstHit(ref _attachShieldHit, nameof(BeforeActionUpdateCustomEvents));
@@ -268,7 +268,7 @@ namespace Necromancy
 
         private static bool BeforeDestroyAllSpawnedMinions(Frame __0, EntityRef __1)
         {
-            if (!_enabled || __0 == null) return true;
+            if (!_enabled || __0 == null || IsHotSlimmed(__0)) return true;
             try
             {
                 FirstHit(ref _destroyMinionsHit, nameof(BeforeDestroyAllSpawnedMinions));

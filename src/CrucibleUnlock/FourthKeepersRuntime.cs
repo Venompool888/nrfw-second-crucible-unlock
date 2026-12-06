@@ -261,7 +261,7 @@ namespace CrucibleUnlock
             _activeGrabOutcomeLogged = 0;
             _ss2Action = _gsAction = 0;
             _grabFaults = _grabLogs = _moveLogs = 0;
-            if (!_enabled || f == null) return false;
+            if (!_enabled || f == null || !CrucibleOnlineGate.IsAllowed(f)) return false;
             try
             {
                 bool? offline = null;
@@ -388,7 +388,7 @@ namespace CrucibleUnlock
 
         private static void HandleBeforeRuleUpdate(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0)
         {
-            if (!_enabled || !_routeActive || __0 == null || __instance == null) return;
+            if (!_enabled || !_routeActive || __0 == null || __instance == null || !CrucibleOnlineGate.IsAllowed(__0)) return;
             long spawnerRaw = BossRoomEncounterRuntime.ActiveSpawnerHint;
             try
             {
@@ -506,7 +506,7 @@ namespace CrucibleUnlock
         private static unsafe bool BeforeUpdateKeepers(Frame __0, AiCoordinatorComponent* __1, out int __state)
         {
             __state = -1;
-            if (!_enabled || __0 == null || __1 == null) return true;
+            if (!_enabled || __0 == null || __1 == null || !CrucibleOnlineGate.IsAllowed(__0)) return true;
             if (*(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return true; // not ours
             __state = *(int*)((byte*)__1 + OffsetPhase);
             __1->ZoneGuid = FourthKeepersPolicy.TargetingZoneGuid; // native target selection reads it
@@ -521,7 +521,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static unsafe void AfterUpdateKeepers(Frame __0, AiCoordinatorComponent* __1, int __state)
         {
-            if (!_enabled || __1 == null) return;
+            if (!_enabled || __1 == null || (__0 != null && !CrucibleOnlineGate.IsAllowed(__0))) return;
             if (*(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return;
             __1->ZoneGuid = FourthKeepersPolicy.CoordinatorZoneGuid;
             if (__0 != null && FourthKeepersPolicy.ShouldEnablePairFightState(__state, *(int*)((byte*)__1 + OffsetPhase)))

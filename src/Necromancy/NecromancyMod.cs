@@ -93,6 +93,11 @@ namespace Necromancy
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
             if (_enabled) InstallMinionGroundRise(category);
+            if (_enabled)
+            {
+                LoadReactions(force: false);
+                RegisterOnlineHotSlim();
+            }
             Flush(force: true);
         }
 
@@ -102,6 +107,7 @@ namespace Necromancy
 
         public override void OnDeinitializeMelon()
         {
+            OnlineSlimmingCoordinator.UnregisterMod(OnlineSlimmingPolicy.ModNecromancy, notifyRoom: false);
             DisableSimulation();
             _minionVisualInstallPending = false;
             try
@@ -242,6 +248,11 @@ namespace Necromancy
             }
             catch (Exception e) { Error("world-reset", e); }
             if (!_enabled) return;
+            if (!OnlineSlimmingCoordinator.IsModAllowedForSystemSetup(OnlineSlimmingPolicy.ModNecromancy))
+            {
+                Write("[hot-slim] SKIPPED appending CorpseMarkerSystem/RaisedMinionSystem");
+                return;
+            }
             MarkWorldSimulationStarted();
             try
             {
@@ -283,12 +294,38 @@ namespace Necromancy
             if (__0 == null || !__0.IsVerified) return;
             if (!_enabled)
             {
-                TickMinionGroundRiseSim(__0); // Restore outstanding offline flags; do not start new rises.
-                // T-142: TickEntrances no longer runs, so undo Boss entrance guards (invincible, AI paused) here too.
-                try { RestoreEntrancesAfterCutoff(__0); }
-                catch (Exception e) { Write("entrance cutoff restore ERROR " + e.GetType().Name + ": " + e.Message); }
-                return;
+                // T-142: simulation disabled — fall through to cutoff cleanup below.
             }
+            else if (IsHotSlimmed(__0))
+            {
+                foreach (var sys in Added)
+                {
+                    try
+                    {
+                        if (sys != null && sys.IsEnabledInHierarchy(__0))
+                        {
+                            sys.Disable(__0);
+                            if (!_hotSlimSystemsDisabledLogged)
+                            {
+                                _hotSlimSystemsDisabledLogged = true;
+                                Write("[hot-slim] disabled appended Necromancy systems in online world");
+                            }
+                        }
+                    }
+                    catch (Exception e) { Write("[hot-slim] disable system ERROR " + e.GetType().Name + ": " + e.Message); }
+                }
+            }
+            else
+            {
+                goto ActiveTick;
+            }
+            TickMinionGroundRiseSim(__0); // Restore outstanding offline flags; do not start new rises.
+            // T-142: TickEntrances no longer runs, so undo Boss entrance guards (invincible, AI paused) here too.
+            try { RestoreEntrancesAfterCutoff(__0); }
+            catch (Exception e) { Write("entrance cutoff restore ERROR " + e.GetType().Name + ": " + e.Message); }
+            return;
+
+        ActiveTick:
             try
             {
                 EnsureEnabled(__0);
@@ -550,7 +587,7 @@ namespace Necromancy
 
         private static void AfterFormationSlot(Frame __0, EntityRef __1, EntityRef __2, ref int __result)
         {
-            if (__0 == null || !__2.IsValid) return;
+            if (__0 == null || !__2.IsValid || IsHotSlimmed(__0)) return;
             // T-013 spacing: a ringed minion always uses slot 0 (its own bearing, 1x radius); see NecromancyPolicy.AssignRings.
             if (SpacingRings.Count != 0 && SpacingRings.ContainsKey(__2.Raw)) __result = 0;
             Minions[__2.Raw] = Environment.TickCount64;
@@ -1104,7 +1141,7 @@ namespace Necromancy
         private static unsafe void AfterGestureCommand(Frame __0, int __1, PerformGesturePlayerCommand __2)
         {
             // React only in the confirmed command stream, not during prediction/replay.
-            if (!_enabled || !_roarEnabled || __0 == null || !__0.IsVerified) return;
+            if (!_enabled || !_roarEnabled || __0 == null || !__0.IsVerified || IsHotSlimmed(__0)) return;
             try
             {
                 if (CoopSkips(__0, CoopFeature.GestureReaction, "forced gesture reactions depend on a local cooldown")) return;
@@ -1463,7 +1500,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _raisedUpdateHit, nameof(BeforeRaisedUpdate));
-                if (!_enabled || __0 == null) return;
+                if (!_enabled || __0 == null || IsHotSlimmed(__0)) return;
                 _simFrame = __0;
                 bool verified = __0.IsVerified;
                 if (CoopSafe(__0))
@@ -1739,6 +1776,7 @@ namespace Necromancy
             try
             {
                 if (!_enabled) return true;
+                if (IsHotSlimmed(__0)) return true;
                 FirstHit(ref _targetValidHit, nameof(BeforeTargetStillValid));
                 if (BossTargetSuppressed.ContainsKey(__1.Raw))
                 {
@@ -2157,7 +2195,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _minionSpawnedHit, nameof(AfterMinionSpawned));
-                if (!_enabled || !__0.IsValid) return;
+                if (!_enabled || !__0.IsValid || _hotSlimmedOnline) return;
                 RegisterRaisedMinionTracking(__0, __2);
                 TrackBossSpawn(__0, __2);
                 TrackMinionGroundRiseSpawn(__0, __1, __2);
@@ -2285,7 +2323,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _minionTeleportedHit, nameof(AfterMinionTeleported));
-                if (!_enabled) return;
+                if (!_enabled || _hotSlimmedOnline) return;
                 string landingMode = ApplyMinionLanding(_simFrame, __0, __1, __2, __result, out var landing);
                 long now = Environment.TickCount64;
                 lock (LastTeleportLog)
@@ -2389,7 +2427,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _raiseDataHit, nameof(BeforeRaiseData));
-                if (!_enabled || __instance == null) return true;
+                if (!_enabled || __instance == null || IsHotSlimmed(__0)) return true;
                 // Boss rune actions keep their own summon target; they still get the teleport-distance multiplier below.
                 if (_minionNpc != 0 && !(_bossEnabled && _bossActions.Count > 0 && IsPrivateBossAction(__instance.Guid.Value)))
                     try { ApplySummon(__0, __instance); } catch (Exception e) { Error("summon", e); }
@@ -2418,7 +2456,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _enemyRegenHit, nameof(BeforeEnemyRegen));
-                if (!_enabled || __0 == null || !HasRaisedMinionsInFrame(__0) || !EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0)) return true;
+                if (!_enabled || __0 == null || IsHotSlimmed(__0) || !HasRaisedMinionsInFrame(__0) || !EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0)) return true;
                 if (__0.IsVerified && Interlocked.Increment(ref _regenLogs) <= 5) Write("regen SKIPPED for raised minion entity=" + __1.Raw);
                 return false;
             }
@@ -2429,7 +2467,7 @@ namespace Necromancy
         private static bool BeforeNpcDied(Frame __0, EntityRef __1)
         {
             FirstHit(ref _npcDiedHit, nameof(BeforeNpcDied));
-            if (!Expired.Contains(__1.Raw)) return true;
+            if (!Expired.Contains(__1.Raw) || IsHotSlimmed(__0)) return true;
             if (__0 != null && __0.IsVerified) Write("expired minion " + __1.Raw + " leaves no corpse");
             return false;
         }
@@ -2478,7 +2516,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _searchPathHit, nameof(BeforeSearchPath));
-                if (!_enabled || __0 == null || !__1.IsValid || !HasRaisedMinionsInFrame(__0)) return true;
+                if (!_enabled || __0 == null || !__1.IsValid || IsHotSlimmed(__0) || !HasRaisedMinionsInFrame(__0)) return true;
                 if (EntityRefExtensions.Has<UseNavDataComponent>(__1, __0)) return true;
             }
             catch (Exception e) { LogNavHookException("path-guard", e); return true; }
@@ -2493,7 +2531,7 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _resolveNavDataHit, nameof(BeforeResolveNavData));
-                if (!_enabled || __0 == null || !__1.IsValid || !HasRaisedMinionsInFrame(__0)) return;
+                if (!_enabled || __0 == null || !__1.IsValid || IsHotSlimmed(__0) || !HasRaisedMinionsInFrame(__0)) return;
                 if (EntityRefExtensions.Has<UseNavDataComponent>(__1, __0)) return;
                 LogNoNav(__0, __1, "NO-NAV resolve (native will throw)", Interlocked.Increment(ref _noNavCount));
             }
@@ -2571,7 +2609,7 @@ namespace Necromancy
                     Write("AreAllies native=true hit=" + __1.Raw + (Minions.ContainsKey(__1.Raw) ? "(minion)" : "") + " source=" + __2.Raw + (Minions.ContainsKey(__2.Raw) ? "(minion)" : ""));
                 return;
             }
-            if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid || !HasRaisedMinionsInFrame(__0)) return;
+            if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid || IsHotSlimmed(__0) || !HasRaisedMinionsInFrame(__0)) return;
             try
             {
                 if (!EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0) &&
@@ -2596,7 +2634,7 @@ namespace Necromancy
         // Entity overload: exact match on the weapon item's data GUID.
         private static unsafe void AfterCompatibleByEntity(Frame __0, EntityRef __1, RuneData __2, ref bool __result)
         {
-            if (__result || !_enabled || __0 == null || __2 == null) return;
+            if (__result || !_enabled || __0 == null || __2 == null || IsHotSlimmed(__0)) return;
             try
             {
                 long rune = __2.Guid.Value;
@@ -2616,7 +2654,7 @@ namespace Necromancy
         // Component overload carries no item GUID; accept only class-less weapons (the tome is Class=None).
         private static unsafe void AfterCompatibleByComponent(Frame __0, WeaponComponent* __1, HeroRuneData __2, ref bool __result)
         {
-            if (__result || !_enabled || __1 == null || __2 == null) return;
+            if (__result || !_enabled || __1 == null || __2 == null || IsHotSlimmed(__0)) return;
             try
             {
                 long rune = __2.Guid.Value;
@@ -2637,7 +2675,7 @@ namespace Necromancy
 
         private static void AfterCorpseUpdate(Frame __0)
         {
-            if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _corpseTicks) == 1) Write("CorpseMarkerSystem running");
+            if (__0 != null && __0.IsVerified && !IsHotSlimmed(__0) && Interlocked.Increment(ref _corpseTicks) == 1) Write("CorpseMarkerSystem running");
         }
 
         private static void AfterRaisedUpdate(Frame __0)
@@ -2645,6 +2683,7 @@ namespace Necromancy
             _simFrame = null;
             FinishMinionLandings(__0);
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
+            if (!_enabled || IsHotSlimmed(__0)) return;
             try
             {
                 if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _raisedTicks) == 1) Write("RaisedMinionSystem running");
@@ -2729,6 +2768,7 @@ namespace Necromancy
 
         private static void AfterRaiseExecute(Frame __0, EntityRef __1, RaiseMinionActionData __instance, bool __result)
         {
+            if (!_enabled || IsHotSlimmed(__0)) return;
             try
             {
                 if (_bossEnabled && _bossActions.Count > 0 && __instance != null && IsPrivateBossAction(__instance.Guid.Value)) LogBossExecute(__0, __1, __instance, __result);
@@ -2740,13 +2780,13 @@ namespace Necromancy
 
         private static void AfterCanRaise(Frame __0, EntityRef __1, bool __result)
         {
-            if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _canRaise) <= 10)
+            if (__0 != null && __0.IsVerified && !IsHotSlimmed(__0) && Interlocked.Increment(ref _canRaise) <= 10)
                 Write("raise CanRaiseNearby caster=" + __1.Raw + " -> " + __result);
         }
 
         private static void AfterHealExecute(Frame __0, EntityRef __1, bool __result)
         {
-            if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _heals) <= 100)
+            if (__0 != null && __0.IsVerified && !IsHotSlimmed(__0) && Interlocked.Increment(ref _heals) <= 100)
                 Write("healMinions Execute caster=" + __1.Raw + " -> " + __result);
         }
 

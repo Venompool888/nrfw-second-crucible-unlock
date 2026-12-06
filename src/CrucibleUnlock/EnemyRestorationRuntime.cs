@@ -270,7 +270,7 @@ namespace CrucibleUnlock
 
         private static void AfterSimulationInit(Frame __0)
         {
-            if (!_enabled || __0 == null) return;
+            if (!_enabled || __0 == null || !CrucibleOnlineGate.IsAllowed(__0)) return;
             try
             {
                 var assets = EnemyRestorationRegistration.Register(_catalog, new EnemyRestorationNativeBackend(__0));

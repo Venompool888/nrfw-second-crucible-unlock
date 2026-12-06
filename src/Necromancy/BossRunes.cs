@@ -101,7 +101,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
+                if (!_enabled || !_bossEnabled || _hotSlimmedOnline || __instance == null || __0 == null) return true;
                 long guid = __0.QuantumAsset?.AssetGuid.Value ?? 0;
                 if (!NecromancyPolicy.IsDuplicateRaiseMinionAction(guid)) return true;
                 var map = __instance.m_actionViewMap;
@@ -120,7 +120,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
+                if (!_enabled || !_bossEnabled || _hotSlimmedOnline || __instance == null || __0 == null) return true;
                 var asset = __0.QuantumAsset;
                 if (asset == null || !NecromancyPolicy.IsDuplicateRaiseMinionAction(asset.AssetGuid.Value)) return true;
                 if (__instance.HasActionView(asset))
@@ -204,7 +204,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || !_bossEnabled || __0 == null || RuneScreenTome(__instance, __0, out _) == 0) return true;
+                if (!_enabled || !_bossEnabled || __0 == null || IsHotSlimmed(__0) || RuneScreenTome(__instance, __0, out _) == 0) return true;
                 __result = false;
                 return false;
             }
@@ -213,7 +213,7 @@ namespace Necromancy
 
         private static void AfterRuneScreenRuneFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
-            if (__result || !_enabled || !_bossEnabled || __instance == null || __0 == null) return;
+            if (__result || !_enabled || !_bossEnabled || __instance == null || __0 == null || IsHotSlimmed(__0)) return;
             try
             {
                 long tome = RuneScreenTome(__instance.__4__this, __0, out var weapon);
@@ -346,7 +346,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || !_bossEnabled || __0 == null) return;
+                if (!_enabled || !_bossEnabled || __0 == null || IsHotSlimmed(__0)) return;
                 var storage = __0.InstanceDataStorage ?? throw new InvalidOperationException("InstanceDataStorage missing");
                 var manager = __0.Context.ResourceManager ?? throw new InvalidOperationException("frame ResourceManager missing");
                 if (!BossStorages.Add(storage.Pointer)) return;
@@ -573,7 +573,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || !_bossEnabled) return;
+                if (!_enabled || !_bossEnabled || IsHotSlimmed(__0)) return;
                 var session = BossSessionFor(__0);
                 if (session?.ReadLogged == true) return;
                 if (session != null) session.ReadLogged = true;
@@ -608,7 +608,7 @@ namespace Necromancy
         {
             try
             {
-                if (!_enabled || !_bossEnabled || __instance == null || __0 == null) return true;
+                if (!_enabled || !_bossEnabled || __instance == null || __0 == null || IsHotSlimmed(__0)) return true;
                 var session = BossSessionFor(__0);
                 if (session == null || session.Runes.Count == 0) return true;
                 long guid = __instance.Guid.Value;

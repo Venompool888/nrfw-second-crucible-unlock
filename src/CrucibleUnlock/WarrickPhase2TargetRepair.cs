@@ -39,7 +39,7 @@ namespace CrucibleUnlock
 
         private static unsafe void Executed(LeapAttackData __instance, Frame __0, EntityRef __1, bool __result)
         {
-            if (!_enabled || !__result || __instance == null || __0 == null || __1.Raw == 0) return;
+            if (!_enabled || !__result || __instance == null || __0 == null || __1.Raw == 0 || !CrucibleOnlineGate.IsAllowed(__0)) return;
             try
             {
                 if (__instance.Guid.Value != WarrickPhase2TargetPolicy.LeapGuid) return;

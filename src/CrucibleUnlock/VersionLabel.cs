@@ -1,10 +1,11 @@
 using System;
+using System.Collections.Generic;
 
 namespace Nrfw;
 
 internal static class VersionLabel
 {
-    internal static string Format(string pluginVersion, string commit, bool dirty, string line, bool mixed, bool unsupportedBuild = false)
+    internal static string Format(string pluginVersion, string commit, bool dirty, string line, bool mixed, bool unsupportedBuild = false, IReadOnlyList<string> slimmedMods = null)
     {
         if (unsupportedBuild) return $"NRFW 公开版 {pluginVersion} · 版本不符，已停用";
 
@@ -15,6 +16,7 @@ internal static class VersionLabel
         string dirtySuffix = dirty ? " · dirty" : "";
         string testSuffix = pluginVersion.Contains("-t", StringComparison.Ordinal) ||
             pluginVersion.Contains("-combo", StringComparison.Ordinal) ? " · 测试版" : "";
-        return $"{prefix}NRFW {lineName} {pluginVersion} · {shortCommit}{dirtySuffix}{testSuffix}";
+        string slimSuffix = OnlineSlimmingPolicy.FormatSlimmedBadgeSuffix(slimmedMods);
+        return $"{prefix}NRFW {lineName} {pluginVersion} · {shortCommit}{dirtySuffix}{testSuffix}{slimSuffix}";
     }
 }
