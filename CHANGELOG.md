@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Necromancy 0.26.8 — 2026-12-07 (excavation line)
+
+- **T-170** ([PR #313](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/313), merge `13cb8285`): Ported `T-169` to the `excavation` line: embedded all 21 Boss summon rune icons and the `Necromancy Codex` icon (`512×512` RGBA PNGs under `src/Necromancy/Icons/`, including 13 freshly redrawn icons referenced against enhanced-lighting 3D Archive model captures) directly into `NRFWNecromancy.dll`, keeping `UserData/NRFWNecromancyBossRunes/` as an optional disk override before falling back to `Necromancy.Icons.<file>` while preserving `ResolverViews` view retirement. Verified with `nrfw-verify-plugin.ps1 -Plugin Necromancy`, PE manifest resource check (22/22 embedded), and full 19-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`).
+
 ## NRFW Exotics 0.1.2 — 2026-12-06 (excavation line)
 
 - **T-153** ([PR #282](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/282), merge `8fb04600`): Restored the offhand grappling hook **Jaw Gutter** (`jawGutter`, QDB `991199166842806880`, `offHanded/hooks` / `HeroPlagueWhipView`) in `NRFWExotics` (`0.1.2`) on the `excavation` line:
