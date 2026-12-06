@@ -15,10 +15,9 @@ if (-not [IO.File]::Exists($queued)) { throw "Queued session not found: $Id" }
 $record = Read-NrfwJson $queued
 if (-not $OutDir) {
     $common = try { & git -C $NrfwRepo rev-parse --path-format=absolute --git-common-dir 2>$null } catch { $null }
-    $checkout = if ($common -and $LASTEXITCODE -eq 0) { (Get-Item -LiteralPath $common -ErrorAction Ignore).Parent }
-    $project = $checkout.Parent.Parent
-    if (-not $project) { throw 'Cannot locate the project doc directory from the main checkout. Specify -OutDir.' }
-    $OutDir = Join-Path $project.FullName 'doc/试玩报告'
+    $defaultDir = if ($common -and $LASTEXITCODE -eq 0) { Get-NrfwDefaultReportDir ([string]$common) }
+    if (-not $defaultDir) { throw 'Cannot locate the project doc directory from the main checkout. Specify -OutDir.' }
+    $OutDir = $defaultDir
 }
 $OutDir = Get-NrfwFullPath $OutDir
 # Device prefixes and trailing spaces/dots can bypass ordinary Win32 path comparisons.

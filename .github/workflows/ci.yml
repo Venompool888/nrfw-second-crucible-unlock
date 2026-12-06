@@ -78,6 +78,7 @@ jobs:
           git config --global user.email 'ci@users.noreply.github.com'
           ./tests/NrfwInstall.Tests.ps1
           ./tests/NrfwPlaytestScan.Tests.ps1
+          ./tests/NrfwReportDir.Tests.ps1
           ./tests/NrfwTree.Tests.ps1
           ./tests/NrfwTicketSnapshot.Tests.ps1
           ./tests/TicketStatus.Tests.ps1
