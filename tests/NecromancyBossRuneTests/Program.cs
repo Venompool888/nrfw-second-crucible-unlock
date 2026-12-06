@@ -590,8 +590,45 @@ internal static class Program
         Check(riseSkip >= 0 && riseOff > riseSkip && tickRise[riseSkip..riseOff].Contains("RestoreActiveSimRises(f);"),
             "T-142: an unreadable offline flag also ends the rises in progress");
 
+        Check(BossRunePolicy.EmbeddedIconResourceName("darak.png") == "Necromancy.Icons.darak.png" &&
+              BossRunePolicy.EmbeddedIconResourceName("") == null &&
+              BossRunePolicy.EmbeddedIconResourceName(" ") == null,
+            "T-169: embedded icon resource name helper formats valid filenames and rejects blanks");
+        {
+            string necroDir = NecromancySourceDir();
+            string csproj = File.ReadAllText(Path.Combine(necroDir, "Necromancy.csproj"));
+            Check(csproj.Contains("<EmbeddedResource Include=\"Icons\\*.png\" />", StringComparison.Ordinal),
+                "T-169: Necromancy.csproj embeds Icons/*.png as manifest resources");
+
+            var expectedIcons = defaults.Select(r => r.Icon).Append(BossRunePolicy.CodexIconFile).Distinct().ToArray();
+            bool allValid512Rgba = expectedIcons.Length == 22 && expectedIcons.All(file => IsValid512RgbaPng(Path.Combine(necroDir, "Icons", file)));
+            Check(allValid512Rgba, "T-169: all 21 Boss rune PNGs plus Codex PNG exist in src/Necromancy/Icons as 512x512 RGBA");
+
+            string loadBossIcon = MethodSource("BossRuneViews.cs", "Sprite LoadBossIcon(");
+            Check(Before(loadBossIcon, "File.Exists(path)", "GetManifestResourceStream(resourceName)"),
+                "T-169: LoadBossIcon prefers disk override before falling back to embedded resource");
+        }
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
+    }
+
+    private static string NecromancySourceDir([CallerFilePath] string testFile = "") =>
+        Path.Combine(Path.GetDirectoryName(testFile), "../../src/Necromancy");
+
+    private static bool IsValid512RgbaPng(string path)
+    {
+        if (!File.Exists(path)) return false;
+        byte[] header = new byte[26];
+        using var fs = File.OpenRead(path);
+        if (fs.Read(header, 0, header.Length) < header.Length) return false;
+        byte[] sig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        if (!header.AsSpan(0, 8).SequenceEqual(sig)) return false;
+        if (header[12] != 'I' || header[13] != 'H' || header[14] != 'D' || header[15] != 'R') return false;
+        int width = (header[16] << 24) | (header[17] << 16) | (header[18] << 8) | header[19];
+        int height = (header[20] << 24) | (header[21] << 16) | (header[22] << 8) | header[23];
+        byte colorType = header[25];
+        return width == 512 && height == 512 && colorType == 6;
     }
 
     private static bool SameEntrance(BossEntrance a, BossEntrance b) => a == null || b == null ? a == b :

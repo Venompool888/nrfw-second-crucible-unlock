@@ -14,6 +14,7 @@ $saved = Save-NrfwEnvironment
 try {
     $Dotnet = Set-NrfwBuildEnvironment -Root $base -Dotnet $Dotnet -IsolateDotnetHome
     Assert-NrfwBoardUnchanged $base
+    & (Join-Path $base 'tests/NrfwReportDir.Tests.ps1')
     $hasGit = [bool](Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
     if ($hasGit) {
         & (Join-Path $base 'tests/WorkflowGate.Tests.ps1') -Dotnet $Dotnet

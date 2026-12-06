@@ -617,23 +617,28 @@ namespace Necromancy
                 // the same GUID. Falling back to the native count on that peer only would fork; safe mode goes by the GUID.
                 if (rune == null || (rune.Action.Pointer != __instance.Pointer &&
                     CoopSyncPolicy.Allows(CoopFeature.AssetPointerIdentity, CoopSafe(__0)))) return true;
-                int count = 0;
+                int directSameAction = 0, totalAlive = 0;
                 foreach (var pair in __0.GetComponentIterator<RaisedMinionComponent>())
                 {
                     var entity = pair.Entity;
                     if (!entity.IsValid) continue;
                     var minion = EntityRefExtensions.Get<RaisedMinionComponent>(entity, __0);
-                    if (minion == null || minion->Owner.Raw != __1.Raw || minion->RaiseActionGuid.Value != guid) continue;
+                    if (minion == null || minion->Owner.Raw != __1.Raw) continue;
                     // AiUtils.ExistsAlive (RVA 0x05BA8FE0) = ExistsAndNotPendingDestruction + TryGet<HealthComponent> +
                     // (infinite || amount > 0): the same liveness test as the native CountActiveMinions. 0.18.2 called
                     // Has<PendingDestructionComponent>/Has/Get<HealthComponent> from managed code instead; one of those
                     // generic instantiations is not callable through interop (NullReferenceException on a dying boss),
                     // the original then counted every minion and the Echo Knight could not be re-summoned.
-                    if (AiUtils.ExistsAlive(__0, entity)) ++count;
+                    if (!AiUtils.ExistsAlive(__0, entity)) continue;
+                    ++totalAlive;
+                    if (minion->RaiseActionGuid.Value == guid && !IsSpawnedChildMinion(__0, entity, __1))
+                        ++directSameAction;
                 }
+                int count = NecromancyPolicy.EffectiveBossCount(directSameAction, totalAlive, rune.Rule.MaxActive);
                 __result = count;
                 if (count >= rune.Rule.MaxActive && __0.IsVerified && Interlocked.Increment(ref rune.CountLogs) <= 3)
-                    Write(BossLabel(rune.Rule) + " CountActiveMinions BLOCK count/max=" + count + "/" + rune.Rule.MaxActive);
+                    Write(BossLabel(rune.Rule) + " CountActiveMinions BLOCK count/max=" + directSameAction + "/" + rune.Rule.MaxActive +
+                          " total=" + totalAlive + "/" + NecromancyPolicy.GlobalSummonCap);
                 return false;
             }
             catch (Exception e) { BossError("CountActiveMinions", e); return true; }

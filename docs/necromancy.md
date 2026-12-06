@@ -51,7 +51,7 @@ Launch once, quit, then edit the existing `[NRFWNecromancy]` section in `UserDat
 | `minion_teleport_distance_multiplier` | `3` | Positive number, capped at 50; ≤0 keeps stock | Multiplies the stock 20 m pull-back distance; the default gives 60 m. | Yes |
 | `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / positive NPC asset GUID | Changes the Raise Minion summon, not Revive or Boss runes. | No (since 0.27.2) |
 | `minion_max_active` | `1` | Integer `0`–`5` | Limits active Raise Minion summons only when the summon is replaced; `0` keeps the stock limit of 5. | No (since 0.27.2) |
-| `minion_follow_diagnostics` | `true` | `true` / `false` | Logs movement and follow state when minions are away from their owner. | Yes, log only |
+| `minion_follow_diagnostics` | `false` | `true` / `false` | Logs movement and follow state when minions are away from their owner (including sink diagnostics). A saved value is kept. | Yes, log only |
 | `minion_sink_correction` | `true` | `true` / `false` | Lifts minions that sank into the floor; 0.27.1 adds deep-drop rescue, below. | No, offline only |
 | `minion_stuck_teleport_in_combat` | `false` | `true` / `false` | `true` uses stock stuck teleports; `false` enables stuck-teleport protection. | Yes, simpler rule |
 | `minion_stuck_hold_max_seconds` | `10` | Integer, ≥0 seconds | Caps the stuck hold outside the near radius; `0` removes the cap while not following but uses 10 seconds while following. | No |
@@ -72,7 +72,7 @@ Launch once, quit, then edit the existing `[NRFWNecromancy]` section in `UserDat
 | `minion_profile_elite` | `"stuck=offfollow"` | See below | Sets the elite follow profile. | Values and `stuck` ignored |
 | `minion_profile_normal` | `"stuck=offfollow"` | See below | Sets the normal follow profile. | Values and `stuck` ignored |
 | `minion_profile_overrides` | `""` | `GUID:key=value,key=value;GUID:key=value` | Replaces a tier profile for a particular NPC asset GUID. | Values and `stuck` ignored |
-| `roar_enabled` | `true` | `true` / `false` | Lets minions respond to matching gestures (Warrick responds to Bestial Power, Broken Vow drops/re-attaches its shield on Salute, etc.). | Disabled in safe mode from 0.27.2; turn off manually on older versions |
+| `roar_enabled` | `true` | `true` / `false` | Lets minions respond to matching gestures (Warrick responds to Bestial Power, Broken Vow toggles shield detach/attach on Salute, etc.; spawned shield/Siren split/Boomer worm children also inherit raised status and green/blue tint under the 5-minion new-summon cap). | Disabled in safe mode from 0.27.2; turn off manually on older versions |
 | `roar_gesture` | `"2126111680215882670"` | Decimal gesture asset GUID string | Used only to create the default reaction file. | See `roar_enabled` |
 | `roar_action` | `"4386907888524794362"` | Decimal action asset GUID string | Used only to create the default reaction file. | See `roar_enabled` |
 | `minion_rise_enabled` | `true` | `true` / `false` | Makes minions rise from the ground; skips Bosses with a dedicated entrance. Development only. | Yes; visuals and sound only from 0.27.2 |
@@ -86,6 +86,6 @@ Launch once, quit, then edit the existing `[NRFWNecromancy]` section in `UserDat
 
 ## Advanced files
 
-- `UserData/NRFWNecromancyBossRunes.json` is the full Boss rune list, generated on first launch. The stock list has 21 runes, each allowing one active summon by default (`max_active`: `1`–`5`). Restart after editing. **Do not change or reuse a rune `slot` already present in a save.** Extract the optional icon ZIP into `UserData` so the images are under `UserData/NRFWNecromancyBossRunes/`; missing icons fall back to stock.
+- `UserData/NRFWNecromancyBossRunes.json` is the full Boss rune list, generated on first launch. The stock list has 21 runes, each allowing one active summon by default (`max_active`: `1`–`5`). Restart after editing. **Do not change or reuse a rune `slot` already present in a save.** All 21 Boss rune icons and the Codex icon (`512×512` RGBA PNGs) are embedded in `NRFWNecromancy.dll` by default; placing matching PNGs under `UserData/NRFWNecromancyBossRunes/` remains supported to override any embedded icon.
 - `UserData/NRFWNecromancyReactions.json` is the gesture reaction table. `roar_gesture` and `roar_action` don't overwrite an existing file. Back it up and move it aside to regenerate it with the current settings. Non-empty existing files still receive missing built-in default rules in memory (such as Broken Vow's Salute shield-detach/re-attach binding) unless you set `"rules": []` or override the same NPC and gesture.
 - `UserData/NRFWNecromancyLook.cfg` controls minion appearance: `look = ghost` (default) or `stock`, `blood = off` (default) or `on`, `vfx = on` (default) or `off`, and `refresh_seconds = 5` (default; `0` disables periodic refresh).
