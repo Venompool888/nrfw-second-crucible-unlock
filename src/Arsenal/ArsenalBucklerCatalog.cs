@@ -80,7 +80,7 @@ namespace Arsenal
         internal const float BoomerangSpinDegPerSec = 1800.0f;
 
         internal const int RicochetMaxBounces = 7;
-        internal const int RicochetMaxHitsPerEntity = 2;
+        internal const int RicochetMaxHitsPerEntity = 3;
         internal const double RicochetSearchRadius = 10.0;
         internal const double RicochetMaxOwnerRadius = 16.0;
         internal const double RicochetOutboundAssistRadius = 9.5;

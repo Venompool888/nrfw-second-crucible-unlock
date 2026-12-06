@@ -240,7 +240,7 @@ public static class Program
         bool returnedToCatch = false;
         long initialMod = w.Clone.StrikeDamageData[0].DamageCompoundingPercentageModifier.RawValue;
         var seenMods = new HashSet<long>();
-        for (int tick = 0; tick < 220; ++tick)
+        for (int tick = 0; tick < 280; ++tick)
         {
             p.StateTime.RawValue = (long)System.Math.Round(tick * dt * 65536.0);
             bool keepAlive = B.Update(w.Clone, w.F, 1);
@@ -255,9 +255,9 @@ public static class Program
             projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
             projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
         }
-        // Expect Pass-1 fresh hits share DamageId=0 and Pass-2 revisit bumps once to DamageId=1 (no return 3rd bump).
-        Check(maxDmgId == 1 && returnedToCatch && seenMods.Count >= 2 && initialMod > 0,
-            $"two enemies trigger per-pass ricochet (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
+        // Expect Pass-1..3 hits across 2 targets with MaxHitsPerEntity=3 (DamageId reaches 2) then return and catch.
+        Check(maxDmgId == 2 && returnedToCatch && seenMods.Count >= 2 && initialMod > 0,
+            $"two enemies trigger 3-pass ricochet (DamageId={maxDmgId}, dynamicMods={seenMods.Count}) then return and catch");
     }
     private static unsafe void CaptainAmericaThreeEnemySpreadAndAllyFilter()
     {
@@ -402,7 +402,7 @@ public static class Program
     {
         try
         {
-            ArsenalBucklerTuning.Apply(new BucklerTuning { MaxBounces = 7, MaxHitsPerEntity = 3 });
+            ArsenalBucklerTuning.Apply(new BucklerTuning { MaxBounces = 4, MaxHitsPerEntity = 2 });
             var w = new World(); w.Init();
             B.RicochetEnabled = true;
             ProjectileComponent p = new()
@@ -426,7 +426,7 @@ public static class Program
             const double dt = 1.0 / 60.0;
             int maxDmgId = 0;
             bool caught = false;
-            for (int tick = 0; tick < 280; ++tick)
+            for (int tick = 0; tick < 220; ++tick)
             {
                 p.StateTime.RawValue = (long)System.Math.Round(tick * dt * 65536.0);
                 if (!B.Update(w.Clone, w.F, 1)) { caught = w.Clone.Stops == 1; break; }
@@ -435,8 +435,8 @@ public static class Program
                 projTf.RawPosition.Y.RawValue += (long)System.Math.Round(p.Velocity.Y.RawValue * dt);
                 projTf.RawPosition.Z.RawValue += (long)System.Math.Round(p.Velocity.Z.RawValue * dt);
             }
-            Check(maxDmgId == 2 && caught,
-                $"live MaxHitsPerEntity=3 bumps DamageId to 2 across 3 passes (DamageId={maxDmgId}, caught={caught})");
+            Check(maxDmgId == 1 && caught,
+                $"live MaxHitsPerEntity=2 clamps DamageId to 1 across 2 passes (DamageId={maxDmgId}, caught={caught})");
         }
         finally
         {

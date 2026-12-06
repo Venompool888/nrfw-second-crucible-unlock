@@ -27,7 +27,7 @@ namespace Arsenal
         public int MaxBounces { get; set; } = 7;
 
         [JsonPropertyName("maxHitsPerEntity")]
-        public int MaxHitsPerEntity { get; set; } = 2;
+        public int MaxHitsPerEntity { get; set; } = 3;
 
         [JsonPropertyName("openerScale")]
         public double OpenerScale { get; set; } = 1.20;
@@ -102,10 +102,10 @@ namespace Arsenal
         public double MaxOwnerRadius { get; set; } = 16.0;
 
         [JsonPropertyName("logDamageHits")]
-        public bool LogDamageHits { get; set; } = true;
+        public bool LogDamageHits { get; set; } = false;
 
         [JsonPropertyName("logAllHeroHits")]
-        public bool LogAllHeroHits { get; set; } = true;
+        public bool LogAllHeroHits { get; set; } = false;
 
         private static double ClampFinite(double value, double min, double max, double fallback) =>
             double.IsNaN(value) || double.IsInfinity(value) ? fallback : Math.Clamp(value, min, max);

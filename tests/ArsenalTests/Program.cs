@@ -39,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.2-t131.9", "plugin version matches 0.1.2-t131.9");
+        Check(ArsenalCatalog.Version == "0.1.2-t131.10", "plugin version matches 0.1.2-t131.10");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&
@@ -713,8 +713,9 @@ internal static class Program
     {
         const double heroMaxHp = 150.0;
         ArsenalBucklerTuning.ResetToDefault();
-        Check(ArsenalBucklerCatalog.RicochetMaxBounces == 7 && BucklerTuning.Default.MaxBounces == 7,
-            "default max ricochet bounces upgraded to 7");
+        Check(ArsenalBucklerCatalog.RicochetMaxBounces == 7 && BucklerTuning.Default.MaxBounces == 7 &&
+              ArsenalBucklerCatalog.RicochetMaxHitsPerEntity == 3 && BucklerTuning.Default.MaxHitsPerEntity == 3,
+            "default max ricochet bounces upgraded to 7 and maxHitsPerEntity defaults to 3");
 
         // 1. Boss / Giant Elite (sizeRatio = 6.0): Fire-Throw-tier (~0.85x..1.05x) instead of severe suppression
         ArsenalBucklerPolicy.ComputeHpAwareRicochetStrike(0, 0, 0, 900.0, 900.0, heroMaxHp, 1, false, 2.0, out double bossFullMod, out _);
@@ -772,7 +773,10 @@ internal static class Program
 
             if (step == ArsenalBucklerCatalog.RicochetMaxBounces) break;
 
-            var cands = pos.Select(kv => new RicochetCandidate(kv.Key, kv.Value.X, 0.78, kv.Value.Z, hp[kv.Key], 320.0)).ToList();
+            var cands = pos
+                .Where(kv => hp[kv.Key] > 0.0)
+                .Select(kv => new RicochetCandidate(kv.Key, kv.Value.X, 0.78, kv.Value.Z, hp[kv.Key], 320.0))
+                .ToList();
             bool hasNext = ArsenalBucklerPolicy.SelectNextRicochetTarget(
                 curX, 0.78, curZ, 0.0, 0.0, curTarget, null, cands,
                 ArsenalBucklerCatalog.RicochetSearchRadius,
@@ -786,8 +790,9 @@ internal static class Program
         }
 
         int killed = hp.Values.Count(v => v <= 0.0);
-        Check(hits.Values.Sum() == 8 && killed >= 1 && hits.Values.All(h => h == 2),
-            $"7-bounce 4-mob chain lands 8 hits (2 each, {killed}/4 finished cleanly)");
+        Check(hits.Values.Sum() == 8 && killed >= 1 &&
+              hits.Values.All(h => h >= 1 && h <= ArsenalBucklerCatalog.RicochetMaxHitsPerEntity),
+            $"7-bounce 4-mob chain lands 8 hits (per-mob=[{string.Join(",", hits.Values)}], {killed}/4 finished cleanly)");
     }
 
     private static void TestBucklerLiveTuningConfig()
