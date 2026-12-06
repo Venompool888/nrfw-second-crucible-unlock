@@ -1,5 +1,13 @@
 # Version history
 
+## NRFW Sandbox & Cinema Tools 0.1.1 — 2026-12-06 (excavation line)
+
+- T-162 (PR #294, merge `a510f600`): Fixed the excavation cold/first-launch crash at `coreclr.dll+0x9685a` (`0xc0000005` reading `0x3`, occurring ~7–8 s into startup on MelonLoader frame 1 since T-135 removed `NRFWExcavationHub`):
+  - Preloaded `Il2CppMoon.Forsaken.PlayerControllerView` metadata (`PreloadPlayerControllerViewMetadata` via `typeof(PlayerControllerView).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)`) inside `SandboxToolsMod.OnInitializeMelon()` before `CrucibleUnlock.OnLateInitializeMelon()` installs Harmony detours on parent `EntityView` virtual slots, preventing CoreCLR `GetMethodDescForSlot(0x11)` null dereference during late `MethodTable` loading.
+  - Guarded `SandboxToolsMod.OnUpdate()` behind `if (_timeScaleOverrideActive) { UpdateTimeScaleSafety(); }` and marked `UpdateTimeScaleSafety()` with `[MethodImpl(MethodImplOptions.NoInlining)]` so inactive startups do not JIT-compile `UpdateTimeScaleSafety` on frame 1.
+  - Added pure PE/IL regression & negative checks in `SandboxToolsHookAudit`.
+  - Verified on `0.1.0-t162.1`: `SandboxToolsTests` (`111/111`), `SandboxToolsHookAudit` (`116/116`), `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`), full 19-plugin `nrfw-verify-full.ps1`, and clean first-launch L3 playtest `26-12-6_13-55-38.log` (`metadata preload: PlayerControllerView ready (methods=304)`, 0 errors, normal exit, maintainer-approved trunk merge).
+
 ## NRFW Arsenal 0.1.4 — 2026-12-06 (excavation line)
 
 - T-131 (PR #281, merge `b55d6e8`): Removed temporary buckler live-tuning and per-hit damage telemetry scaffolding from `NRFWArsenal` (`0.1.4`) now that R8–R9 balance defaults are finalized:
