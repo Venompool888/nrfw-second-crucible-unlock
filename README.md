@@ -10,7 +10,7 @@ Unofficial MelonLoader mods for No Rest for the Wicked. Unlock the Second Crucib
 
 ## Contents
 
-The repository can't use a GitHub Wiki, so this page works as the wiki's front page. Each item links to the details. The detailed pages are written in Chinese for now.
+The repository doesn't use a GitHub Wiki, so this page works as the wiki's front page. Each item links to the details. The detailed pages are written in Chinese for now.
 
 1. [Download and install](#download-and-install)
 2. [Two lines: public and excavation](#two-lines-public-and-excavation)
@@ -48,12 +48,12 @@ The two lines are **fully independent**. Their trunks never merge, and each line
 
 Full details, status and settings: **[public line details](docs/wiki/public-line.md)**. "Unreleased" means it is on `main` but not in the download yet.
 
-- **Second Crucible:** unlocked only while the mod is loaded, with no save changes. Fixes the offering bowl, blood route, room progression and Boss fights such as Warrick's second phase. Echo limit 16 → 2000. Boss trace drops base 300 (offline only). Unreleased: a crash fix for offering at different statues, an offering lock while a trial is running, and floor 6 restored to the Riven Twins online.
+- **Second Crucible:** unlocked only while the mod is loaded, with no save changes. Fixes the offering bowl, blood route, room progression and Boss fights such as Warrick's second phase. Echo limit 16 → 2000 inside the Second and Fourth Crucibles. Boss trace drops base 300. Unreleased: a crash fix for offering at different statues, an offering lock while a trial is running, floor 6 restored to the Riven Twins online, and trace drops and the bowgun combo falling back to vanilla online.
 - **Broken Vow overhaul:** treated as a true Boss with more health and damage, plus restored unused moves (ranged retaliation, potion punish, unarmed and shield attacks).
 - **Third Crucible:** seven two-enemy rooms and a reward room with 14 restored enemies, including the never-released Staff Inquisitor, Rapier Duelist, Cave Greathammer and Female Brute.
 - **Fourth Crucible:** offer at the fourth statue. From unreleased 0.12.0, offline runs are "Keepers council → Broken Vow → reward room"; online keeps "Broken Vow → reward room".
 - **Reinforced Bowgun:** restores firing and the block-button shot (Xbox LB or your keyboard/mouse block binding), with shot-synced audio from Bowgun Audio Sync. The mod does not grant the weapon.
-- **Version badge:** unreleased. Shows the version in the corner and turns red when the core disables itself on the wrong game build.
+- **Version badge:** unreleased. Shows the version in the corner and turns red when the core disables itself on the wrong game build (that part isn't play-tested yet).
 - **Necromancer:** restores the cut Raise, Revive and Heal Minions runes and the minion system, 21 Boss summon runes sold by Eleanor, the Necromancy Codex, a ghost look, ground rises (unreleased) and the Echo Knight entrance. Guide: [English](docs/necromancy.md) · [中文](src/Necromancy/README.md).
 - **Echo Combo:** unreleased new plugin. Offline, hostile Echo Knights blink behind you into a triple sweep; the combo table is editable.
 - **Spectre:** unreleased new plugin. The invisibility rune that ships in the game but was never released, sold by Eleanor. Offline it gives lasting invisibility that drains Focus and lets you move.
@@ -90,7 +90,7 @@ Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a sna
 
 ## Multiplayer
 
-Everyone must install the **same mod versions**; players without the mod aren't supported. The Third and Fourth Crucibles and the Necromancy safe mode have **not been play-tested in multiplayer**. Echo Combo doesn't run online, and Spectre's lasting invisibility is offline only. No teammate revival or revival health is guaranteed. See the [multiplayer table](docs/wiki/public-line.md#联机总表).
+Everyone must install the **same mod versions**; players without the mod aren't supported. In the `v0.11.0` download, **the Third and Fourth statues can't be offered online**; the fix is in the unreleased core (from 0.11.3). The Third and Fourth Crucibles and the Necromancy safe mode have **not been play-tested in multiplayer**. Echo Combo doesn't run online, and Spectre's lasting invisibility is offline only. No teammate revival or revival health is guaranteed. See the [multiplayer table](docs/wiki/public-line.md#联机总表).
 
 With the downloadable Necromancy 0.26.4, set `roar_enabled = false` for a co-op trial. The excavation line is forced offline.
 

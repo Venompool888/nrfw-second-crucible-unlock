@@ -6,7 +6,7 @@
 
 - **对照基线**：官方 Steam 公测分支（`public`）**Build 22928553**，不装任何 Mod。
 - **核对时点**：`excavation` 提交 `978b091`（2026-12-06）。本页放在 `main` 上，是挖掘线的快照；挖掘线有新发布时需要同步更新。挖掘线自己的说明以 `excavation` 主干上的 [EXCAVATION-BRANCH.md](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/docs/EXCAVATION-BRANCH.md) 为准。
-- **状态标记**：「已验证」= 维护者实机试玩、日志核对通过；「待试玩验证」= 已合入挖掘主干，尚未实机核对；「测试版」= 版本号还带 `-tNNN` 后缀，挖掘线上从未定版发布。工单文件里的「状态」行有不少没更新，实时阶段以 GitHub issue 标签为准。
+- **状态标记**：「已验证」= 维护者实机试玩、日志核对通过；「待试玩验证」= 已合入挖掘主干，尚未实机核对；「已定版」= 在挖掘线 CHANGELOG 里定了纯版本号（挖掘线本身不对外发布）；「测试版」= 版本号还带 `-tNNN` 后缀，挖掘线上从未定版。工单文件里的「状态」行有不少没更新，实时阶段以 GitHub issue 标签为准。
 
 ## 目录
 
@@ -47,18 +47,18 @@
 
 | DLL | 版本 | 状态 | 一句话 |
 |---|---|---|---|
-| `NRFWExcavationMode.dll` | 0.1.3 | 已发布 | 挖掘模式自检与角标 |
+| `NRFWExcavationMode.dll` | 0.1.3 | 已定版 | 挖掘模式自检与角标 |
 | `CrucibleUnlock.dll` | 0.11.0-t050.1 | 测试版 | 公开线 0.11.0 + 隐藏竞技场房、隐藏回声、第五试炼 |
-| `NRFWNecromancy.dll` | 0.26.6 | 已发布 | 公开线 0.26.4 + 挖掘线的加固和崩溃修复 |
+| `NRFWNecromancy.dll` | 0.26.6 | 已定版 | 公开线 0.26.4 + 挖掘线的加固和崩溃修复 |
 | `NRFWBowgunAudioSync.dll` | 0.3.3 | 与分叉时相同 | 同公开线 0.3.3 |
-| `NRFWArsenal.dll` | 0.1.2 | 已发布 | 82 件未放出物品进商店 |
-| `NRFWWeapons.dll` | 0.1.1 | 已发布 | 双节棍、重弩、太刀三类武器 |
-| `NRFWExotics.dll` | 0.1.1 | 已发布 | 下颌钩、寒冰头骨、瘟疫之鞭、烟斗、捕兽夹、原型法术 |
-| `NRFWStealth.dll` | 0.1.3 | 已发布 | 幽灵术隐身、贴墙潜行、群体警觉、全武器处决 |
-| `NRFWTownEconomy.dll` | 0.1.3 | 已发布 | 商人第 4 级、未用附魔、8 枚戒指护符、符文图标 |
-| `NRFWWorldExtras.dll` | 0.1.0 | 已发布 | 篝火 2–4 级、物品图鉴页 |
-| `NRFWFarming.dll` | 0.1.0 | 已发布 | 家园种田 |
-| `NRFWAllies.dll` | 0.1.0 | 已发布 | 召唤友军（目前无入口，见下） |
+| `NRFWArsenal.dll` | 0.1.2 | 已定版 | 82 件未放出物品进商店 |
+| `NRFWWeapons.dll` | 0.1.1 | 已定版 | 双节棍、重弩、太刀三类武器 |
+| `NRFWExotics.dll` | 0.1.1 | 已定版 | 下颌钩、寒冰头骨、瘟疫之鞭、烟斗、捕兽夹、原型法术 |
+| `NRFWStealth.dll` | 0.1.3 | 已定版 | 幽灵术隐身、贴墙潜行、群体警觉、全武器处决 |
+| `NRFWTownEconomy.dll` | 0.1.3 | 已定版 | 商人第 4 级、未用附魔、8 枚戒指护符、符文图标 |
+| `NRFWWorldExtras.dll` | 0.1.0 | 已定版 | 篝火 2–4 级、物品图鉴页 |
+| `NRFWFarming.dll` | 0.1.0 | 已定版 | 家园种田 |
+| `NRFWAllies.dll` | 0.1.0 | 已定版 | 召唤友军（目前无入口，见下） |
 | `NRFWSurvival.dll` | 0.1.0-t051.2 | 测试版 | 生存模式（默认关） |
 | `NRFWBossRematch.dll` | 0.1.0-t055.1 | 测试版 | Boss 重战、恢复的 Boss 招式和抓投 |
 | `NRFWWorldEvents.dll` | 0.1.0-t060.1 | 测试版 | 难度、经验、天气、时间等世界参数 |
