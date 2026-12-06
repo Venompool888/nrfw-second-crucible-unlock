@@ -16,7 +16,7 @@ namespace Stealth
     // Zero game/Unity/IL2CPP references so offline unit tests and PE metadata audit compile this file directly.
     internal static class StealthPolicy
     {
-        internal const string Version = "0.1.2";
+        internal const string Version = "0.1.3";
         internal const string TargetBuildId = "22928553";
         internal const long ExpectedGameAssemblySize = 217805824L;
         internal const long ExpectedGlobalMetadataSize = 31206504L;
@@ -296,6 +296,60 @@ namespace Stealth
             if (sneakingState == SneakingStateStarting)
                 return WallTapAction.QueueTap;
             return WallTapAction.None;
+        }
+
+        internal const long SidlingAnchorMaxComponentDriftRaw = 98304L;  // 1.5m
+        internal const long SidlingAnchorMaxDriftSqRaw = 147456L;         // 2.25m^2
+        internal const long SidlingAnchorMinNormalLenSqRaw = 32768L;      // 0.5
+        internal const long SidlingAnchorMaxNormalLenSqRaw = 98304L;      // 1.5
+        internal const long SidlingAnchorMaxNormalCompRaw = 131072L;      // 2.0
+
+        internal static long FpMulRaw(long a, long b) => (a * b + 0x8000L) >> 16;
+
+        // Projects the hero's current horizontal world position (heroX, heroZ) onto the cached
+        // SneakSurface plane (pointX/Z, normalX/Z) while actively sidling left/right in AutoSneaking mode.
+        // Eliminates the 7-of-8 frame stall caused by SneakingPlayerControllerPlugin.Update's 8-frame throttle
+        // without issuing extra raycasts or disturbing wall-normal smoothing.
+        internal static bool TryProjectHeroOntoSneakSurface(
+            bool inAutoStickyMode,
+            bool surfaceValid,
+            int sneakingState,
+            long heroXRaw,
+            long heroZRaw,
+            long pointXRaw,
+            long pointZRaw,
+            long normalXRaw,
+            long normalZRaw,
+            out long projectedXRaw,
+            out long projectedZRaw)
+        {
+            projectedXRaw = pointXRaw;
+            projectedZRaw = pointZRaw;
+            if (!inAutoStickyMode || !surfaceValid) return false;
+            if (sneakingState != SneakingStateMovingLeft && sneakingState != SneakingStateMovingRight) return false;
+
+            if (Math.Abs(normalXRaw) > SidlingAnchorMaxNormalCompRaw || Math.Abs(normalZRaw) > SidlingAnchorMaxNormalCompRaw)
+                return false;
+            long normSq = FpMulRaw(normalXRaw, normalXRaw) + FpMulRaw(normalZRaw, normalZRaw);
+            if (normSq < SidlingAnchorMinNormalLenSqRaw || normSq > SidlingAnchorMaxNormalLenSqRaw)
+                return false;
+
+            long dx = heroXRaw - pointXRaw;
+            long dz = heroZRaw - pointZRaw;
+            if (Math.Abs(dx) > SidlingAnchorMaxComponentDriftRaw || Math.Abs(dz) > SidlingAnchorMaxComponentDriftRaw)
+                return false;
+            long distSq = FpMulRaw(dx, dx) + FpMulRaw(dz, dz);
+            if (distSq > SidlingAnchorMaxDriftSqRaw)
+                return false;
+
+            long dotN = FpMulRaw(dx, normalXRaw) + FpMulRaw(dz, normalZRaw);
+            long nextX = heroXRaw - FpMulRaw(dotN, normalXRaw);
+            long nextZ = heroZRaw - FpMulRaw(dotN, normalZRaw);
+            if (nextX == pointXRaw && nextZ == pointZRaw) return false;
+
+            projectedXRaw = nextX;
+            projectedZRaw = nextZ;
+            return true;
         }
 
         // Applies Sidling / AutoSneaking flag bits while preserving every other debug/control bit.

@@ -14,7 +14,7 @@ namespace MelonLoader
     public class MelonLogger { public static readonly List<string> Lines=new(); public void Warning(string msg){} public static void Msg(string msg)=>Lines.Add(msg); }
     public class MelonMod
     {
-        public virtual void OnInitializeMelon(){} public virtual void OnUpdate(){} public virtual void OnGUI(){} public virtual void OnDeinitializeMelon(){}
+        public virtual void OnInitializeMelon(){} public virtual void OnUpdate(){} public virtual void OnDeinitializeMelon(){}
         public HarmonyLib.Harmony HarmonyInstance=>null; public MelonLogger LoggerInstance=>null; public void Unregister(string s,bool silent){}
     }
     public class MelonPreferences_Entry<T> { public T Value; }
@@ -27,17 +27,4 @@ namespace Allies
 {
     static class AlliesBuildGuard { public static bool TryVerify(string path,out string msg) {msg=null; return false;} }
     public sealed partial class AlliesMod { private static int _damageBlockLogs,_areAlliesLogs; private static bool _damageProtectionActive=true; private static void InstallDamageProtection(){} private static void StopDamageProtection(){} private static void AfterAreAllies(){} }
-}
-namespace UnityEngine
-{
-    public struct Rect { public Rect(float x,float y,float w,float h){} }
-    public enum HideFlags {DontSave}
-    public class Object { public HideFlags hideFlags; public static void Destroy(Object obj){} }
-    public class GUISkin { }
-    public static class GUI { public static GUISkin skin=>null; public static bool ThrowBox; public static void Box(Rect r,string s){ if(ThrowBox) throw new Exception("fake GUI binding"); } public static void Label(Rect r,string s){} public static bool Button(Rect r,string s)=>GUILayout.Button(s); }
-    public static class GUILayout
-    {
-        public static string Click; public static bool Button(string label,params object[] options) { if(label!=Click)return false; Click=null; return true; }
-        public static void Label(string s){} public static void Space(float i){} public static void BeginHorizontal(){} public static void EndHorizontal(){} public static object Width(float w)=>null;
-    }
 }

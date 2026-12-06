@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppQuantum;
-using UnityEngine;
 
 namespace Allies
 {
@@ -20,7 +19,20 @@ namespace Allies
         {
             Il2CppReferenceArray<SystemBase> systems = new(); AfterCreateSystems(ref systems);
         }
-        private static bool Action(string action, string key=null) => ExcavationHubBridge.TryExecuteAction(action,key);
+        // T-135 removed the Hub/panel entry points; drive the same command queue the UI used to feed.
+        private static bool Action(string action, string key=null)
+        {
+            if (!_enabled) return false;
+            return action switch
+            {
+                "spawn_ally" => !string.IsNullOrEmpty(key) && EnqueueCommand(CommandKind.SpawnAlly, key),
+                "dismiss_allies" => EnqueueCommand(CommandKind.DismissAllAllies),
+                "spawn_pet" => EnqueueCommand(CommandKind.SpawnPet, key),
+                "pet_buff" => EnqueueCommand(CommandKind.ApplyPetBuff),
+                "toggle_brawl" => EnqueueCommand(CommandKind.SetEnemyBrawl),
+                _ => false,
+            };
+        }
         private static bool Blocked(ulong raw)
         {
             bool support=true, serialize=true; BaseEcsPersistentData data=new();
@@ -65,7 +77,6 @@ namespace Allies
         {
             var mod=new AlliesMod(); _enabled=_buildGuardPassed=true;
             var patches=_harmony=new HarmonyLib.Harmony("fake");
-            ExcavationHubBridge.HubControlled=true;
             _enemyFriendlyFireEntry=new();
             using var f=new Frame();
             World();
@@ -77,8 +88,8 @@ namespace Allies
                 f.Number=n;
                 switch(n)
                 {
-                    case 2: GUILayout.Click="触发180s官方撸狗Buff"; ExcavationHubBridge.DrawHubContent(400); break;
-                    case 3: Expect(f.Buffs==1 && GUILayout.Click==null,"real Hub button -> verified consumer"); Action("pet_buff"); f.Verified=false; break;
+                    case 2: Expect(Action("pet_buff"),"hero bound: request accepted"); break;
+                    case 3: Expect(f.Buffs==1,"queued request -> verified consumer"); Action("pet_buff"); f.Verified=false; break;
                     case 4: f.Verified=true; break;
                     case 5: Expect(f.Buffs==1,"predicted frame discards request"); Action("pet_buff"); f.Session.IsOffline=false; break;
                     case 6: Expect(!Action("pet_buff") && f.Buffs==1,"online transition invalidates offline snapshot"); f.Session.IsOffline=true; break;
@@ -114,10 +125,7 @@ namespace Allies
                         MelonLoader.MelonPreferences.FailSave=true; _prefsDirty=1;
                         for(int j=0;j<100;j++) mod.OnUpdate();
                         Expect(Faults.Disabled("update") && !Faults.Disabled("end-of-frame"),"update entry contains repeated preference failures");
-                        MelonLoader.MelonPreferences.FailSave=false; ExcavationHubBridge.HubControlled=false; _panelVisible=GUI.ThrowBox=true;
-                        for(int j=0;j<100;j++) mod.OnGUI();
-                        Expect(Faults.Disabled("gui"),"standalone GUI exceptions locally contained");
-                        GUI.ThrowBox=false; ExcavationHubBridge.HubControlled=true; break;
+                        MelonLoader.MelonPreferences.FailSave=false; break;
                     case 250: World(); f.ThrowVerified=true; break;
                     case 1600:
                         Expect(Faults.Disabled("end-of-frame") && PendingLogs.Count(s=>s.Contains("end-of-frame DISABLED suppressed="))==1 && PendingLogs.Count(s=>s.Contains("fake verified getter"))==1,"getter storm bounded; one stack, one breaker");

@@ -125,7 +125,7 @@ foreach (var h in AlliesPolicy.Hooks)
     Check(matches == 1, $"hook target {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} static={h.IsStatic}");
 }
 
-// 2. Verify all runtime APIs called by AlliesSimulation / AlliesPanel / AlliesDamageProtection.
+// 2. Verify all runtime APIs called by AlliesSimulation / AlliesDamageProtection.
 var requiredCalls = new (string Type, string Method, string Return, bool Static, string[] Args)[]
 {
     ("Il2CppPhoton.Deterministic.DeterministicFrame", "get_IsVerified", "System.Boolean", false, Array.Empty<string>()),
@@ -202,7 +202,7 @@ if (File.Exists(pluginPath))
         refs.Add(pr.GetString(pr.GetAssemblyReference(rh).Name));
     Check(!refs.Contains("CrucibleUnlock"), "standalone: no dependency on CrucibleUnlock");
     Check(!refs.Contains("NRFWNecromancy"), "standalone: no dependency on NRFWNecromancy");
-    Check(refs.Contains("UnityEngine.IMGUIModule"), "references UnityEngine.IMGUIModule");
+    Check(!refs.Contains("UnityEngine.IMGUIModule"), "no dependency on UnityEngine.IMGUIModule");
 
     var pluginMethods = new HashSet<string>();
     foreach (var th in pr.TypeDefinitions)
@@ -224,7 +224,6 @@ if (File.Exists(pluginPath))
         "Allies.AlliesMod.OnInitializeMelon",
         "Allies.AlliesMod.OnDeinitializeMelon",
         "Allies.AlliesMod.OnUpdate",
-        "Allies.AlliesMod.OnGUI",
     };
     foreach (string cb in expectedCallbacks)
         Check(pluginMethods.Contains(cb), "plugin callback present: " + cb);

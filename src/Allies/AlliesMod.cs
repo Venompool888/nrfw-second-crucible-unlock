@@ -24,7 +24,6 @@ namespace Allies
         private static readonly object SessionGate = new();
         private static readonly CallbackFaults Faults = new();
         private static bool _buildGuardPassed;
-        private static long _lastUiSession;
         private static bool _worldReady;
         private static long _session;
         private static ulong _heroRaw;
@@ -129,7 +128,6 @@ namespace Allies
             {
                 _enabled = false;
                 _stopping = true;
-                _panelVisible = false;
                 StopDamageProtection();
                 DropRequests("unload");
                 FinishStopIfClean();
@@ -158,15 +156,6 @@ namespace Allies
             {
                 if (_enabled && !Faults.Disabled("update"))
                 {
-                    long session = _uiSnapshot.Owner.Session;
-                    if (_lastUiSession != session)
-                    {
-                        _lastUiSession = session;
-                        _panelToggleDetector.Reset();
-                        _panelVisible = _showPrologueCrew = false;
-                        _selectedPetIndex = 0;
-                    }
-                    PollPanelHotkey();
                     if (Interlocked.Exchange(ref _prefsDirty, 0) != 0)
                     {
                         try
@@ -181,16 +170,6 @@ namespace Allies
                 FlushLogs();
             }
             catch (Exception e) { Error("update", e); }
-        }
-
-        public override void OnGUI()
-        {
-            try
-            {
-                if (_enabled && !Faults.Disabled("gui")) DrawAlliesPanel();
-                Faults.Success("gui");
-            }
-            catch (Exception e) { Error("gui", e); }
         }
 
         private static void PatchPostfix(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string postfixName, Type returnType)
