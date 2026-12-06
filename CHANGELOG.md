@@ -1,5 +1,12 @@
 # Version history
 
+## NRFW Arsenal 0.1.4 — 2026-12-06 (excavation line)
+
+- T-131 (PR #281, merge `b55d6e8`): Removed temporary buckler live-tuning and per-hit damage telemetry scaffolding from `NRFWArsenal` (`0.1.4`) now that R8–R9 balance defaults are finalized:
+  - Deleted `ArsenalBucklerTuning.cs`, `UserData/NRFWBucklerTuning.json` 250ms file creation/polling (`InitLiveTuning`, `PollLiveTuning`), and `OnUiTickTelemetry` frame-loop calls, replacing them with pure compile-time constants in `ArsenalBucklerCatalog` (`RicochetMaxBounces = 7`, `RicochetMaxHitsPerEntity = 3`, Fire-Throw-tier opener/decay/boss/return scales, and `25.0` unarmed fallback).
+  - Removed Hook `#15` (`CharacterViewEffects.OnDamageResolved`), `ResolveProxyLayout`, `BoomerangHitContext`/`RecentHitContexts`, and `UserData/NRFWBucklerHits.jsonl` telemetry buffering (`BucklerHooks` returns to `14` contracts; zero per-hit logging overhead or `UserData` tuning files generated at runtime).
+  - Verified on `0.1.4`: `ArsenalRuntimeHarnessTests` (`27/27`), `ArsenalTests`, `ArsenalHookAudit` (`402` interop calls, `0` stubs), `ExcavationIcfAudit` (`icfHooks=22 failures=0`), and full 19-plugin `nrfw-verify-full.ps1`.
+
 ## NRFW Arsenal 0.1.3 — 2026-12-06 (excavation line)
 
 - T-131 (PR #277, merge `92e5a99`): Aligned `shield_throw` (buckler boomerang throw) damage pipeline and ricochet balance with Fire-Throw-tier scaling and added live JSON tuning hot-reload in `NRFWArsenal` (`0.1.3`) on the `excavation` line:
