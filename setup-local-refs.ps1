@@ -11,7 +11,7 @@ $net6Root = Join-Path $loaderRoot 'net6'
 if (-not (Test-Path -LiteralPath $interopRoot -PathType Container)) { throw "Missing generated interop directory: $interopRoot" }
 if (-not (Test-Path -LiteralPath $net6Root -PathType Container)) { throw "Missing MelonLoader net6 directory: $net6Root" }
 
-$projectPaths = @('src/CrucibleUnlock/CrucibleUnlock.csproj', 'src/BowgunRepair/BowgunRepair.csproj', 'src/Necromancy/Necromancy.csproj', 'src/EchoCombo/EchoCombo.csproj')
+$projectPaths = @('src/CrucibleUnlock/CrucibleUnlock.csproj', 'src/BowgunRepair/BowgunRepair.csproj', 'src/Necromancy/Necromancy.csproj', 'src/EchoCombo/EchoCombo.csproj', 'src/Spectre/Spectre.csproj', 'src/EnemyMoves/EnemyMoves.csproj')
 foreach ($projectPath in $projectPaths) {
   $project = [xml](Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $projectPath))
   foreach ($reference in $project.Project.ItemGroup.Reference) {
