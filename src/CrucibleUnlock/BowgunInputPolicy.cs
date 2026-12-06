@@ -16,6 +16,11 @@ namespace CrucibleUnlock
     {
         private int _functional, _observer;
 
+        // T-144: observers (HUD scope, poll and controller logging) only change what this machine
+        // shows or logs. After three observer errors they stop running for the session instead of
+        // throwing and being swallowed on every call; the firing route keeps its own budget.
+        internal bool ObserversExhausted => Volatile.Read(ref _observer) >= 3;
+
         internal int Record(string stage, out bool disable)
         {
             if (stage is "poll-observer" or "controller-observer" or "hud-scope")
@@ -76,5 +81,11 @@ namespace CrucibleUnlock
         // layout assumption is wrong and the weapon object must not be touched.
         internal static bool ShouldWriteWeaponClass(int configured, int current)
             => configured > 0 && current == 0;
+
+        internal static bool ParseDiagnosticsFlag(string value) =>
+            (value ?? "").Trim().ToLowerInvariant() is "1" or "true" or "on" or "yes";
+
+        internal static bool ShouldInstallHook(bool diagnosticsOnly, bool diagnosticsEnabled) =>
+            !diagnosticsOnly || diagnosticsEnabled;
     }
 }

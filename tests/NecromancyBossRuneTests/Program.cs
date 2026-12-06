@@ -552,6 +552,44 @@ internal static class Program
               Before(MethodSource("NecromancyMod.cs", "void DisableSimulation("), "_enabled = false;", "BossTargetSuppressed.Clear();"),
             "T-118: runtime cutoff and deinitialization drain the target suppression table");
 
+        string endOfFrame = MethodSource("NecromancyMod.cs", "void AfterEndOfFrame(");
+        Check(Before(endOfFrame, "if (!_enabled)", "RestoreEntrancesAfterCutoff(__0);") &&
+              Before(endOfFrame, "RestoreEntrancesAfterCutoff(__0);", "EnsureEnabled(__0);"),
+            "T-142: after the simulation cutoff the end-of-frame tick still undoes Boss entrance guards");
+        string entranceCutoff = MethodSource("BossEntrance.cs", "void RestoreEntrancesAfterCutoff(");
+        Check(Before(entranceCutoff, "RestoreEntrance(f, active);", "session.Entrances.Clear();") &&
+              entranceCutoff.Contains("restored entrance overrides"),
+            "T-142: the cutoff restore puts back each entrance guard before dropping the entrances");
+        string damageHooks = MethodSource("MinionDamage.cs", "void BeforeResolveRaisedDamage(") +
+                             MethodSource("MinionDamage.cs", "void BeforeRaisedProjectileImpact(") +
+                             MethodSource("MinionDamage.cs", "void RememberRaisedDamageSource(");
+        string damageBreaker = MethodSource("MinionDamage.cs", "void DamageError(");
+        Check(damageHooks.Contains("DamageError(\"minion-damage-resolve\"") && damageHooks.Contains("DamageError(\"minion-projectile-impact\"") &&
+              damageHooks.Contains("DamageError(\"remember-raised-source\"") && !damageHooks.Replace("DamageError(", "").Contains("Error(") &&
+              damageBreaker.Contains("_damageProtectionActive = false;") && !damageBreaker.Contains("DisableSimulation"),
+            "T-142: damage hook failures use their own budget and turn off only damage protection");
+        Check(!MethodSource("NecromancyMod.cs", "void ResetSummonOverrides(").Contains("Error(\""),
+            "T-142: a summon reset failure is logged without spending the simulation budget");
+        Check(new[] { "ResetWorldBreakers();", "ResetCoopSession();", "_bossSession = null;", "FollowStartRestore.Clear();", "Minions.Clear();",
+                      "MinionBirth.Clear();", "_rosterOff = false;" }.All(step => Before(worldReset, step, "if (!_enabled) return;")),
+            "T-142: a new world clears session state even while the simulation is cut off");
+        string breakers = MethodSource("NecromancyMod.cs", "void ResetWorldBreakers(");
+        Check(new[] { "ref _errors, 0", "ref _visualErrors, 0", "ref _riseVisualsStopped, 0", "_visualsDisabled = false;", "ResetDamageBreaker();",
+                      "RequestVisualRestore(" }.All(text => breakers.Contains(text)) && !breakers.Contains("_enabled = true"),
+            "T-142: a new world resets the error budgets and visual latches but keeps the simulation cutoff");
+        string restorePass = MethodSource("NecromancyMod.cs", "void RunPendingVisualRestore(");
+        Check(Before(MethodSource("NecromancyMod.cs", "void VisualError("), "_visualsDisabled = true;", "RequestVisualRestore(") &&
+              restorePass.Contains("RemoveAddedEffect(") && restorePass.Contains("RestoreMinionLook(") &&
+              Before(MethodSource("NecromancyMod.cs", "void OnUpdate("), "RunPendingVisualRestore();", "EnsureMinionVisuals();"),
+            "T-142: the visual cutoff restores applied looks once, on the main thread, with the existing helpers");
+        Check(MethodSource("NecromancyMod.cs", "void OnUpdate(").Contains("catch (Exception e) { Write(\"grant save ERROR "),
+            "T-142: the character grant save cannot throw out of OnUpdate");
+        string tickRise = MethodSource("MinionGroundRise.cs", "void TickMinionGroundRiseSim(");
+        int riseSkip = tickRise.IndexOf("CoopFeature.GroundRiseSim", StringComparison.Ordinal);
+        int riseOff = tickRise.IndexOf("if (!_enabled)", StringComparison.Ordinal);
+        Check(riseSkip >= 0 && riseOff > riseSkip && tickRise[riseSkip..riseOff].Contains("RestoreActiveSimRises(f);"),
+            "T-142: an unreadable offline flag also ends the rises in progress");
+
         Console.WriteLine($"{_tests - _failures}/{_tests} boss rune checks passed.");
         return _failures == 0 ? 0 : 1;
     }

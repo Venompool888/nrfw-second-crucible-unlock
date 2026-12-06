@@ -121,6 +121,37 @@ internal static class KeepersBossConfigPolicyTests
         Check(KeepersBossConfigPolicy.ResolveKeeperBossName(true, "Risen Fighter", "en-US") == "Oathkeeper Greatsword",
             "en fallback resolves English name");
 
+        var cache = new KeepersBossConfigPolicy.KeepersTargetCache();
+        var frame1 = new IntPtr(0x1000);
+        var game1 = new IntPtr(0x3000);
+        var game2 = new IntPtr(0x4000);
+        Check(!cache.TryLookupFrame(frame1, 1, out _), "unseen frame misses frame cache");
+        cache.RecordFrame(frame1, 1, false);
+        Check(cache.TryLookupFrame(frame1, 1, out bool inFourth) && !inFourth, "non-fourth-trial frame cached");
+        cache.RecordFrame(frame1, 2, true);
+        Check(cache.TryLookupFrame(frame1, 2, out inFourth) && inFourth, "fourth-trial frame cached");
+
+        cache.RecordKeeper(game1, 500L, 101UL, false);
+        cache.RecordKeeper(game1, 500L, 102UL, false);
+        Check(cache.TryLookupEntity(game1, 500L, 101UL, out bool isGs, out bool fastMiss) && !isGs && !fastMiss,
+            "cached shield keeper hits");
+        Check(!cache.TryLookupEntity(game1, 500L, 999UL, out _, out fastMiss) && !fastMiss,
+            "fewer than 3 keepers cannot fast-miss unknown entity");
+        Check(!cache.NeedsPresenceCheck(game1, 500L, out _, out _, out _), "needs 3 keepers before presence check");
+        cache.RecordKeeper(game1, 500L, 103UL, true);
+        Check(cache.TryLookupEntity(game1, 500L, 103UL, out isGs, out fastMiss) && isGs && !fastMiss,
+            "cached greatsword keeper hits");
+        Check(cache.NeedsPresenceCheck(game1, 500L, out ulong e0, out ulong e1, out ulong e2) &&
+            e0 == 101UL && e1 == 102UL && e2 == 103UL, "3 keepers triggers once-per-frame presence check");
+        cache.MarkAllThreeVerified();
+        Check(!cache.TryLookupEntity(game1, 500L, 999UL, out _, out fastMiss) && fastMiss,
+            "verified 3-keeper frame fast-misses unrelated entity");
+        Check(!cache.TryLookupEntity(game2, 500L, 101UL, out _, out fastMiss) && !fastMiss,
+            "different game pointer invalidates keeper cache");
+        cache.RecordFrame(frame1, 3, true);
+        Check(!cache.TryLookupEntity(game1, 500L, 999UL, out _, out fastMiss) && !fastMiss,
+            "new frame resets allThreeVerifiedThisFrame");
+
         Console.WriteLine($"PASS: KeepersBossConfigPolicy {_checks} checks passed.");
     }
 }

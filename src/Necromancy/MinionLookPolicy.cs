@@ -34,8 +34,22 @@ namespace Necromancy
     internal sealed record MinionLookConfig(bool Ghost, bool Blood, bool Vfx, float RefreshSeconds,
         MinionLookProfile Raise, MinionLookProfile Revive, MinionLookProfile Boss);
 
+    internal readonly record struct ShaderNameInfo(bool IsBaseCharacter, bool IsBloodDecal, string Name);
+
     internal static class MinionLookPolicy
     {
+        internal const int ModelCheckIntervalMs = 1000;
+        internal const int ConfigPollIntervalMs = 2000;
+
+        internal static ShaderNameInfo ClassifyShaderName(string shaderName)
+        {
+            if (string.IsNullOrEmpty(shaderName))
+                return new ShaderNameInfo(false, false, "");
+            bool baseChar = shaderName.StartsWith("forsaken/baseCharacter", StringComparison.Ordinal);
+            bool bloodDecal = !baseChar && shaderName.StartsWith("forsaken/baseDecalDeferredBloodExperimental", StringComparison.Ordinal);
+            return new ShaderNameInfo(baseChar, bloodDecal, shaderName);
+        }
+
         internal static bool KeepTintOnRemove(bool ghost, bool disabling, bool live, ulong owner, ulong binding, bool confirmed) =>
             ghost && !disabling && live && owner != 0 && owner == binding && confirmed;
 
