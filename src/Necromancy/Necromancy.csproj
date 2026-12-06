@@ -11,6 +11,9 @@
     <DefineConstants>$(DefineConstants);BOSS_RUNE_PNG</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Icons\*.png" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../Shared/ExcavationModeGate.cs" />
     <Compile Include="../Shared/FrameWriteGate.cs" />
     <Compile Include="../Shared/ViewOwnership.cs" />
