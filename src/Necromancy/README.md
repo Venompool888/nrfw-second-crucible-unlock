@@ -76,7 +76,7 @@ minion_profile_overrides = ""
 - JSON 是数组，支持注释和尾逗号。每条设唯一 `key`（小写字母、数字、下划线）、唯一 `slot`（整数 0–255）、`npc`（正数 NpcData GUID，建议用字符串）；可配 `enabled`（默认 `true`）、`max_active`（1–5，默认 1）、`icon` 和 `name_zh`／`name_en`／`desc_zh`／`desc_en`。非法条目跳过并记日志；整文件读不出则用默认表。改完重启游戏。
 - `slot` 决定存档 GUID，发放后不要改或复用。基数 `0x0000543031350000 + slot × 0x10`；物品 `I` 和动作 `A` 分别加 1、2，再置 `0xC000000000000000`，内部 ItemData 键加 3，再置 `0x8000000000000000`。`key` 用于发放记录。
 - `boss_runes_enabled` 默认 `true`；`text_language` 为 `zh`（默认）或 `en`。**Boss 符文不再直接发进背包**（T-025 第 2 轮）：到埃莉诺那里买，见下面「附魔商店、任意武器与宝典／法典」。旧的散装发放调用的是只弹拾取提示、不把物品放进背包的接口，所以每次进游戏都提示获得一批符文而背包里没有。`granted_boss_runes` 现在只记 `角色名:@codex-chest`（第四试炼箱子，T-030）、`角色名:@codex`／`角色名:@tome`；旧版本记下的 `角色名:符文key` 留着无害，不再读取。
-- 图标放 `UserData/NRFWNecromancyBossRunes/`，`icon` 只填文件名，例如 `warrick.png`。建议 **512×512 透明底 PNG**，主体居中，左右各留约 45 px、上下各留约 25 px。留空、缺图或解码失败时用原版图标。
+- 图标已内置在 `NRFWNecromancy.dll` 中（全部 21 枚 Boss 符文与死灵法典，**512×512 RGBA 透明底 PNG**）；若同时在 `UserData/NRFWNecromancyBossRunes/` 放入同名 PNG（`icon` 只填文件名，例如 `warrick.png`），仍会优先读取磁盘文件以便自定义覆盖。留空或无法解码时回退原版图标。
 - **卸载前备份角色档**：卸载、关闭或删掉对应配置后，读档会跳过散装的未知 GUID，武器槽里的该符文会变成空槽；此时另存就会丢失。先用备份测试发放、镶嵌、施放和退出重读；本阶段只记录缺失的英雄 ActionView，不做重绑。
 
 ### 死灵法典副手（T-023）
