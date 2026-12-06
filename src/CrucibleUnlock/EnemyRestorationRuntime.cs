@@ -21,9 +21,18 @@ namespace CrucibleUnlock
         private static volatile bool _currentViewsReady;
         // View side only (T-043): set by a Unity view failure, read only by the view pump.
         private static volatile bool _viewsFailed;
+        // T-108 budget; T-143: cleared with _viewsFailed by the resource manager reset, so a
+        // later world can recover instead of keeping views off until restart.
         private const int MaxViewFailures = 3;
         private static int _viewFailures;
         private static IntPtr _readyViewManager;
+        // T-143: once ready, later pumps compare a cheap signature (resolver, manager, published
+        // snapshot, and the view module's cache/pool pointers) and skip the full Ensure chain and
+        // global wrapper loop while it is unchanged. The full path still runs at least once per
+        // interval. Unity view side only; simulation never reads these fields.
+        private static long _viewDeepCheckIntervalMs = 5000;
+        private static long _nextViewDeepCheckMs;
+        private static SimulationViewSnapshot _readySnapshot;
         private static readonly object ViewSnapshotGate = new object();
         private static readonly Dictionary<IntPtr, SimulationViewSnapshot> ViewSnapshots = new Dictionary<IntPtr, SimulationViewSnapshot>();
         private sealed class SimulationViewSnapshot
@@ -67,6 +76,7 @@ namespace CrucibleUnlock
                 _currentViewsReady = false;
                 _viewsFailed = false;
                 _readyViewManager = IntPtr.Zero;
+                _readySnapshot = null;
                 lock (ViewSnapshotGate) ViewSnapshots.Clear();
                 _enabled = true;
                 TrialRepairLog.Write("[enemy-restoration] installed; profiles=" + catalog.Profiles.Length +
@@ -201,19 +211,37 @@ namespace CrucibleUnlock
 
         private static void BeforeResourceManagerReset()
         {
-            _currentViewsReady=false;
-            _readyViewManager=IntPtr.Zero;
-            _lastReadyViewContext=IntPtr.Zero;
-            _viewsFailed = false;
-            EnemyRestorationWeaponViews.StopWithoutUnityReads();
-            EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
-            EnemyRestorationReactionViews.StopWithoutUnityReads();
-            EnemyRestorationActionViews.StopWithoutUnityReads();
-            EnemyRestorationActionViewBridge.StopWithoutUnityReads();
-            EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
-            EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
-            EnemyRestorationFireVfx.Reset();
-            EnemyRestorationVoiceRepair.StopWithoutUnityReads();
+            // T-143 (M6): this prefix runs inside the game's own reset. Module cleanup,
+            // including the Unity destroys in FireVfx.Reset, must never abort it.
+            try
+            {
+                _currentViewsReady=false;
+                _readyViewManager=IntPtr.Zero;
+                _lastReadyViewContext=IntPtr.Zero;
+                _readySnapshot = null;
+                _viewsFailed = false;
+                Interlocked.Exchange(ref _viewFailures, 0);
+                EnemyRestorationWeaponViews.StopWithoutUnityReads();
+                EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
+                EnemyRestorationReactionViews.StopWithoutUnityReads();
+                EnemyRestorationActionViews.StopWithoutUnityReads();
+                EnemyRestorationActionViewBridge.StopWithoutUnityReads();
+                EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+                EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
+                try { EnemyRestorationFireVfx.Reset(); }
+                catch (Exception vfxError)
+                {
+                    // Drop managed references even when a live clone could not be destroyed.
+                    EnemyRestorationFireVfx.StopWithoutUnityReads();
+                    EnemyRestorationFireVfx.ReportError(vfxError);
+                }
+                EnemyRestorationVoiceRepair.StopWithoutUnityReads();
+            }
+            catch (Exception error)
+            {
+                try { ReportViewWait(1024, "resource manager reset preparation: " + error.Message); }
+                catch { }
+            }
         }
 
         private static void AfterResourceManagerReset(Il2CppMoon.TheLoop.ViewFrame __0)
@@ -232,6 +260,10 @@ namespace CrucibleUnlock
                     if (incoming != null) ViewSnapshots.Add(manager, incoming);
                 }
                 EnemyRestorationViews.KeepContext(ctx.Pointer);
+                // T-143: weapon/action ownership records and root loads of retired resolvers
+                // are dropped the same way, instead of being retained until process exit.
+                EnemyRestorationWeaponViews.KeepContext(ctx.Pointer);
+                EnemyRestorationActionViews.KeepContext(ctx.Pointer);
             }
             catch (Exception error) { ReportViewWait(512, "resource manager reset cleanup: " + error.Message); }
         }
@@ -288,6 +320,14 @@ namespace CrucibleUnlock
                 {
                     _currentViewsReady = false;
                     ReportViewWait(2, "current resolver changed");
+                    return;
+                }
+                // T-143: ready and nothing in the signature changed since the last full pass.
+                if (_currentViewsReady && _lastReadyViewContext == ctx.Pointer && _readyViewManager == managerPointer &&
+                    ReferenceEquals(_readySnapshot, snapshot) && Environment.TickCount64 < _nextViewDeepCheckMs &&
+                    EnemyRestorationViews.SignatureUnchanged(ctx))
+                {
+                    PumpReadyViewCompanions(ctx);
                     return;
                 }
                 if (!EnemyRestorationViews.Ensure(ctx, _catalog, snapshot.Views))
@@ -362,16 +402,15 @@ namespace CrucibleUnlock
                     current = current && Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer == ctx.Pointer &&
                         Il2CppMoon.Forsaken.Core.ResourceManager?.Pointer == managerPointer;
                     bool changedReadyManager = _readyViewManager != managerPointer;
-                    if (current) _readyViewManager = managerPointer;
+                    if (current)
+                    {
+                        _readyViewManager = managerPointer;
+                        _readySnapshot = snapshot;
+                        _nextViewDeepCheckMs = Environment.TickCount64 + _viewDeepCheckIntervalMs;
+                    }
                     _currentViewsReady=current;
                     if(!current) { ReportViewWait(4, "global wrapper resolution"); return; }
-                    EnemyRestorationVoiceRepair.ResumeAfterViewPublication();
-                    try
-                    {
-                        if (EnemyRestorationFireVfx.Ensure(ctx))
-                            EnemyRestorationFireVfx.Pump();
-                    }
-                    catch (Exception vfxError) { EnemyRestorationFireVfx.ReportError(vfxError); }
+                    PumpReadyViewCompanions(ctx);
                     if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager)
                     {
                         _lastReadyViewContext = ctx.Pointer;
@@ -389,6 +428,18 @@ namespace CrucibleUnlock
             catch (Exception error) { FailViews("Unity view resolution", error); }
         }
 
+        // Per-frame work that follows a ready pump, on both the full and the signature path.
+        private static void PumpReadyViewCompanions(RuntimeAssetResolutionContext ctx)
+        {
+            EnemyRestorationVoiceRepair.ResumeAfterViewPublication();
+            try
+            {
+                if (EnemyRestorationFireVfx.Ensure(ctx))
+                    EnemyRestorationFireVfx.Pump();
+            }
+            catch (Exception vfxError) { EnemyRestorationFireVfx.ReportError(vfxError); }
+        }
+
         // T-043: a Unity view failure stops only the view pump and view repairs on this peer.
         // It never clears _enabled, which simulation-side registration (EnsureSimulationAssets
         // in the next game's OnInit) requires; otherwise this peer's later games would skip
@@ -399,6 +450,7 @@ namespace CrucibleUnlock
             _viewsFailed = true;
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
+            _readySnapshot = null;
             int failures = Interlocked.Increment(ref _viewFailures);
             if (failures <= MaxViewFailures)
                 TrialRepairLog.Write("[enemy-restoration] VIEWS DISABLED during " + stage +
@@ -419,6 +471,7 @@ namespace CrucibleUnlock
             _enabled = false;
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
+            _readySnapshot = null;
             if (Interlocked.Exchange(ref _reportedFailure, 1) == 0)
                 TrialRepairLog.Write("[enemy-restoration] DISABLED during " + stage + ": " + error);
         }
@@ -460,6 +513,7 @@ namespace CrucibleUnlock
             _enabled = false;
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
+            _readySnapshot = null;
             lock (ViewSnapshotGate) ViewSnapshots.Clear();
             EnemyRestorationViews.StopWithoutUnityReads();
             EnemyRestorationWeaponViews.StopWithoutUnityReads();

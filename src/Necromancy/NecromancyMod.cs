@@ -89,6 +89,7 @@ namespace Necromancy
             if (_enabled) InstallMinionFriendlyFire();
             if (_enabled) InstallRaisedMinionDamageProtection();
             if (_enabled) InstallMinionLifecycle(category);
+            if (_enabled) InstallSpawnedMinionAllies(category);
             if (_enabled) InstallRoarCommand(category);
             if (_enabled) InstallBossRunes(category);
             if (_enabled) InstallMinionGroundRise(category);
@@ -150,15 +151,20 @@ namespace Necromancy
             if (_enabled && _bossEnabled) TryInstallMenuHooks();
             if (_enabled && _bossEnabled) PumpBossViews();
             SaveBossGrants();
+            try { RunPendingVisualRestore(); } catch (Exception e) { Write("visual restore ERROR " + e.GetType().Name + ": " + e.Message); }
             if (_enabled && !_visualsDisabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
             if (_enabled && !_visualsDisabled)
                 try { UpdateMinionGroundRiseVisuals(); } catch (Exception e) { VisualError("rise update", e); }
             if (_grantDone && _grantedEntry != null && _grantRequested)
             {
-                _grantRequested = false;
-                _grantedEntry.Value = NecromancyPolicy.AddCharacter(_grantedEntry.Value, _grantedName);
-                MelonPreferences.Save();
-                Write("granted_characters = \"" + _grantedEntry.Value + "\" saved");
+                _grantRequested = false;   // one save attempt per grant, even if it throws
+                try
+                {
+                    _grantedEntry.Value = NecromancyPolicy.AddCharacter(_grantedEntry.Value, _grantedName);
+                    MelonPreferences.Save();
+                    Write("granted_characters = \"" + _grantedEntry.Value + "\" saved");
+                }
+                catch (Exception e) { Write("grant save ERROR " + e.GetType().Name + ": " + e.Message); }
             }
             Flush();
         }
@@ -177,9 +183,10 @@ namespace Necromancy
             if (__result == null) return;
             ResetMinionGroundRiseSim();
             ResetSummonOverrides();
-            if (!_enabled) return;
-            MarkWorldSimulationStarted();
+            ResetWorldBreakers();
             ResetCoopSession();
+            // T-142: the old world's entities are gone whether or not the simulation is still enabled, so the session
+            // tables are cleared before the enabled check. Only the system tree work below needs the plugin enabled.
             try
             {
                 Found.Clear(); Added.Clear(); _enableChecks = 0; _heroFrames = 0;
@@ -187,6 +194,8 @@ namespace Necromancy
                 BossStorages.Clear();
                 _bossReadWithoutSession = 0;
                 RaisedDamageOwners.Clear();
+                FollowStartRestore.Clear();
+                Minions.Clear();
                 MinionBirth.Clear();
                 Expired.Clear();
                 TeamChecked.Clear();
@@ -228,6 +237,12 @@ namespace Necromancy
                 LastReaction.Clear();
                 ReactionCycle.Clear();
                 ReactionActionMissing.Clear();
+            }
+            catch (Exception e) { Error("world-reset", e); }
+            if (!_enabled) return;
+            MarkWorldSimulationStarted();
+            try
+            {
                 LoadReactions(force: false);
                 var present = new HashSet<string>();
                 foreach (var system in __result) Collect(system, present, 0);
@@ -267,6 +282,9 @@ namespace Necromancy
             if (!_enabled)
             {
                 TickMinionGroundRiseSim(__0); // Restore outstanding offline flags; do not start new rises.
+                // T-142: TickEntrances no longer runs, so undo Boss entrance guards (invincible, AI paused) here too.
+                try { RestoreEntrancesAfterCutoff(__0); }
+                catch (Exception e) { Write("entrance cutoff restore ERROR " + e.GetType().Name + ": " + e.Message); }
                 return;
             }
             try
@@ -1042,6 +1060,9 @@ namespace Necromancy
                     return;
                 }
                 foreach (string err in table.Errors) Write("reactions rule REJECTED " + err);
+                table = GestureReactions.WithMissingDefaults(table, GestureReactions.Default(gesture, action), out string[] supplemented);
+                if (supplemented.Length > 0)
+                    Write("reactions supplemented " + supplemented.Length + " missing default rule(s): " + string.Join(", ", supplemented));
                 _reactions = table;
                 var parts = new List<string>();
                 foreach (var r in table.Rules)
@@ -1123,15 +1144,19 @@ namespace Necromancy
                     // Advance before resolving: an unresolvable GUID in a cycle list is skipped next time instead of
                     // being picked forever.
                     ReactionCycle[cycleKey] = cycle + 1;
-                    if (!resolved.TryGetValue(actionGuid, out var action)) resolved[actionGuid] = action = ResolveReactionAction(__0, actionGuid);
-                    if (action == null) { seen.Add(who + "(action " + actionGuid + " unresolved)"); continue; }
+                    long effectiveActionGuid = actionGuid == GestureReactions.ExecutionerShieldDetachAction
+                        ? GestureReactions.ResolveExecutionerShieldAction(actionGuid, HasAliveChildMinion(__0, minion))
+                        : actionGuid;
+                    if (!resolved.TryGetValue(effectiveActionGuid, out var action)) resolved[effectiveActionGuid] = action = ResolveReactionAction(__0, effectiveActionGuid);
+                    if (action == null) { seen.Add(who + "(action " + effectiveActionGuid + " unresolved)"); continue; }
                     ++commanded;
                     LastReaction[minion.Raw] = now;
                     try
                     {
                         int result = ForceExecute(__0, actions, action, out bool running, out int layer);
+                        string note = effectiveActionGuid != actionGuid ? " (shield-toggle: attach)" : "";
                         Write("reaction minion entity=" + minion.Raw + " npc=" + who + " rule=" + rule.Label + " action GUID=" + action.Guid.Value +
-                              " layer=" + layer + " -> " + result + " executingNow=" + running);
+                              note + " layer=" + layer + " -> " + result + " executingNow=" + running);
                         RoarTraces.Add((minion.Raw, action.Guid.Value, now, 0));
                     }
                     catch (Exception e) { Write("reaction Execute FAILED entity=" + minion.Raw + " " + e.GetType().Name + ": " + e.Message); }
@@ -2264,7 +2289,7 @@ namespace Necromancy
                     if (data.MinionNpcData.Id.Value == written.Npc) data.MinionNpcData = written.OriginalNpc;
                     if (data.MaxActiveMinions == written.Max) data.MaxActiveMinions = written.OriginalMax;
                 }
-                catch (Exception e) { Error("summon reset", e); }
+                catch (Exception e) { Write("summon reset ERROR " + e.GetType().Name + ": " + e.Message); }
             }
             SummonWritten.Clear();
             SummonSkipLogged.Clear();
@@ -2715,7 +2740,47 @@ namespace Necromancy
             if (count != 5) return;
             _visualsDisabled = true;
             StopGroundRiseVisuals();
+            // T-142: undo the looks already applied (tint, VFX clones and their materials, owned tint components)
+            // once, on the next main-thread update, so the cutoff does not leave minions tinted until restart.
+            RequestVisualRestore("visual-cutoff");
             Write("minion visuals disabled after repeated errors; simulation continues");
+        }
+
+        // T-142: error budgets and visual latches are per world. The simulation cutoff itself stays latched until
+        // restart (its log says so); a new world only clears the counters. Visual and damage-feature latches are
+        // local and bounded, so a new world gets a fresh budget for them.
+        private static void ResetWorldBreakers()
+        {
+            Interlocked.Exchange(ref _errors, 0);
+            Interlocked.Exchange(ref _visualErrors, 0);
+            Interlocked.Exchange(ref _riseVisualsStopped, 0);
+            _visualsDisabled = false;
+            ResetDamageBreaker();
+            RequestVisualRestore("world-reset");
+        }
+
+        // Main thread only (OnUpdate), outside every loop over the look tables: a restore removes entries.
+        private static volatile string _visualRestoreReason;
+
+        private static void RequestVisualRestore(string reason) => _visualRestoreReason = reason;
+
+        private static void RunPendingVisualRestore()
+        {
+            string reason = _visualRestoreReason;
+            if (reason == null) return;
+            _visualRestoreReason = null;
+            int effects = AddedEffects.Count, looks = LookStates.Count;
+            if (effects == 0 && looks == 0) return;
+            foreach (ulong minion in new List<ulong>(AddedEffects.Keys))
+                RemoveAddedEffect(minion, reason);
+            foreach (IntPtr key in new List<IntPtr>(LookStates.Keys))
+            {
+                try { RestoreMinionLook(key, reason); }
+                catch (Exception e) { Write("visual restore look ERROR " + e.GetType().Name + ": " + e.Message); }
+            }
+            RecentlyBoundLookViews.Clear();
+            Write("visual restore source=" + reason + " effects=" + effects + "->" + AddedEffects.Count +
+                  " looks=" + looks + "->" + LookStates.Count);
         }
 
         private static void Error(string stage, Exception e)
