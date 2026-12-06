@@ -86,7 +86,7 @@ namespace Arsenal
     // Every GUID below exists in quantumDatabase.bin and has 0 overlap with StrippedAssetGuidsSet.
     internal static class ArsenalCatalog
     {
-        internal const string Version = "0.1.2-t126.1";
+        internal const string Version = "0.1.3-t126.1";
         internal const string PluginName = "NRFW Arsenal";
         internal const string TargetBuildId = "22928553";
 

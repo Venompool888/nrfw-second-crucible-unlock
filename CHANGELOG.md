@@ -1,5 +1,13 @@
 # Version history
 
+## NRFW Arsenal 0.1.3 — 2026-12-06 (excavation line)
+
+- T-131 (PR #277, merge `92e5a99`): Aligned `shield_throw` (buckler boomerang throw) damage pipeline and ricochet balance with Fire-Throw-tier scaling and added live JSON tuning hot-reload in `NRFWArsenal` (`0.1.3`) on the `excavation` line:
+  - Mainhand weapon damage binding (R8): Rebound `ProjectileComponent.FiringWeaponData` (`+0x28`) via `EquipmentAPI.GetEquippedMainhand(f, proj->InstigatorRef)`, cleared `DamageFlags.IgnoreEntityBaseDamage`, and provided a `25.0` unarmed `BaseDamage` fallback so buckler throws scale cleanly with equipped mainhand weapon stats, hero physical modifiers, and critical multipliers instead of dealing pure poise damage.
+  - Fire-Throw-tier ricochet balance & maintainer-confirmed tuning (R9 + `0.1.3` defaults): Upgraded defaults to `RicochetMaxBounces = 7`, `RicochetMaxHitsPerEntity = 3`, `openerScale = 1.20`, `bounceDecayBase = 0.82`, `bounceDecayFloor = 0.24`, `distanceFalloffStart = 2.5m`, `initialDistanceSlope = 0.085`, `ricochetDistanceSlope = 0.045`, `bossScale = 1.00`, `bossReturnScale = 0.60`, `returnSoloScale = 0.75`, `returnPackScale = 0.55`, bounded multiplier `[0.25, 1.35]`, and `basePoiseOffset = 12.0`.
+  - Live tuning & optional damage telemetry (`ArsenalBucklerTuning` / `ArsenalBucklerRepair`): Added 250ms JSON hot-reload (`UserData/NRFWBucklerTuning.json`) and Hook `#15` (`CharacterViewEffects.OnDamageResolved`) with per-hit JSONL telemetry (`UserData/NRFWBucklerHits.jsonl`, `LogDamageHits = false` and `LogAllHeroHits = false` by default in release, live-toggleable via `NRFWBucklerTuning.json`).
+  - Verified on `0.1.3`: `ArsenalRuntimeHarnessTests` (`28/28`), `ArsenalTests`, `ArsenalHookAudit` (`406` interop calls, `0` stubs), `ExcavationIcfAudit` (`icfHooks=23 failures=0`), R9 playtest `26-12-6_11-28-11.log` (`0` MelonLoader errors, normal exit, `NRFWArsenal.log` verified live config), and maintainer-approved trunk merge.
+
 ## NRFW Exotics 0.1.1 — 2026-12-06 (excavation line)
 
 - T-138 (PR #254, merge `0dd06c4`): Restored native-grade unreleased weapon `plagueWhip` (`2232192930848503959`, 「瘟疫之鞭」) in `NRFWExotics` (`0.1.1`) on the `excavation` line:
