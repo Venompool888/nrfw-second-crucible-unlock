@@ -152,9 +152,15 @@ namespace Necromancy
             return expected;
         }
 
+        // T-145: without any raised minion in the frame, and without a retired minion source that offline play could
+        // still credit (RaisedDamageOwners; safe co-op mode never reads it), neither actor classifies as a raised
+        // minion, so nothing is blocked or recorded: pass straight to native code without building a Frame.
+        private static bool NoRaisedDamageActors(IntPtr frame) =>
+            (CoopSafeNow || RaisedDamageOwners.IsEmpty) && FrameHasNoMinions(frame, null);
+
         private static unsafe void BeforeResolveRaisedDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
         {
-            if (_damageProtectionActive && frame != IntPtr.Zero && damage != null && response != null)
+            if (_damageProtectionActive && frame != IntPtr.Zero && damage != null && response != null && !NoRaisedDamageActors(frame))
             {
                 try
                 {
@@ -193,7 +199,7 @@ namespace Necromancy
         private static void BeforeRaisedProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
         {
-            if (_damageProtectionActive && frame != IntPtr.Zero)
+            if (_damageProtectionActive && frame != IntPtr.Zero && !NoRaisedDamageActors(frame))
             {
                 try
                 {

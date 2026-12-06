@@ -180,6 +180,7 @@ namespace Necromancy
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            InvalidateMinionPresence();   // T-145: a new world starts with no cached minion answer
             if (__result == null) return;
             ResetMinionGroundRiseSim();
             ResetSummonOverrides();
@@ -278,6 +279,7 @@ namespace Necromancy
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            InvalidateMinionPresence();   // T-145: every simulated frame (predicted too) ends its cached minion answer
             if (__0 == null || !__0.IsVerified) return;
             if (!_enabled)
             {
@@ -1265,13 +1267,21 @@ namespace Necromancy
             }
             catch (Exception e) { Write("expired-minion corpse hook FAILED " + e.GetType().Name + ": " + e.Message); }
             Write("minion_lifetime_seconds=" + _lifetimeSeconds);
-            try
+            // T-145: the probe only logs (the SearchPath guard below does the protecting) and runs for every nav-data
+            // lookup of every agent, so it is installed only when asked for.
+            bool navProbe = category.CreateEntry("minion_nav_probe_diagnostics", false,
+                description: "Log entities that reach AttachmentAPI.ResolveNavDataAttachment without UseNavDataComponent (diagnostics only; the path-search guard works either way).").Value;
+            if (navProbe)
             {
-                PatchPrefix(h, typeof(AttachmentAPI), "ResolveNavDataAttachment", new[] { typeof(Frame), typeof(EntityRef) },
-                    nameof(BeforeResolveNavData), typeof(RuntimeNavigationData));
-                Write("nav-attachment probe installed");
+                try
+                {
+                    PatchPrefix(h, typeof(AttachmentAPI), "ResolveNavDataAttachment", new[] { typeof(Frame), typeof(EntityRef) },
+                        nameof(BeforeResolveNavData), typeof(RuntimeNavigationData));
+                    Write("nav-attachment probe installed");
+                }
+                catch (Exception e) { Write("nav-attachment probe FAILED " + e.GetType().Name + ": " + e.Message); }
             }
-            catch (Exception e) { Write("nav-attachment probe FAILED " + e.GetType().Name + ": " + e.Message); }
+            else Write("nav-attachment probe off (minion_nav_probe_diagnostics=false)");
             var stuckEntry = category.CreateEntry("minion_stuck_teleport_in_combat", false,
                 description: "true = vanilla stuck teleports; false = hold near the owner and while off-follow within teleport range, subject to the hold cap outside the near radius; each minion's profile stuck= mode refines this.");
             _stuckTeleportInCombat = stuckEntry.Value;
@@ -1333,6 +1343,7 @@ namespace Necromancy
                 Patch(h, typeof(Frame.FrameEvents), "RaisedMinionSpawned",
                     new[] { typeof(EntityRef), typeof(Il2CppPhoton.Deterministic.FPVector3), typeof(AssetGuid) },
                     nameof(AfterMinionSpawned), typeof(EventRaisedMinionSpawned));
+                _minionPresenceArmed = true;   // T-145: the no-minion fast path needs this spawn postfix
                 Write("minion spawn registration installed");
             }
             catch (Exception e) { Write("minion spawn registration FAILED " + e.GetType().Name + ": " + e.Message); }
@@ -2110,6 +2121,7 @@ namespace Necromancy
         // the frame (no __instance: binding the FrameEvents interop struct instance in a Harmony patch is not proven).
         private static void AfterMinionSpawned(EntityRef __0, Il2CppPhoton.Deterministic.FPVector3 __1, AssetGuid __2)
         {
+            InvalidateMinionPresence();   // T-145: the frame that raised this minion may have cached "no minions"
             try
             {
                 FirstHit(ref _minionSpawnedHit, nameof(AfterMinionSpawned));
@@ -2382,7 +2394,8 @@ namespace Necromancy
             try
             {
                 FirstHit(ref _enemyRegenHit, nameof(BeforeEnemyRegen));
-                if (!_enabled || __0 == null || !EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0)) return true;
+                // T-145: a frame without any raised minion cannot hold this one; same result as the Has check.
+                if (!_enabled || __0 == null || FrameHasNoMinions(__0) || !EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0)) return true;
                 if (__0.IsVerified && Interlocked.Increment(ref _regenLogs) <= 5) Write("regen SKIPPED for raised minion entity=" + __1.Raw);
                 return false;
             }
@@ -2538,6 +2551,8 @@ namespace Necromancy
             if (!_enabled || __0 == null || !__1.IsValid || !__2.IsValid) return;
             try
             {
+                // T-145: with no raised minion in the frame neither side can be one; same result as the two Has checks.
+                if (FrameHasNoMinions(__0)) return;
                 if (!EntityRefExtensions.Has<RaisedMinionComponent>(__1, __0) &&
                     !EntityRefExtensions.Has<RaisedMinionComponent>(__2, __0)) return;
                 var hit = ClassifyDamageActor(__0, __1);
@@ -2601,11 +2616,13 @@ namespace Necromancy
 
         private static void AfterCorpseUpdate(Frame __0)
         {
+            InvalidateMinionPresence();   // T-145: this system may run after EndOfFrameSystem (appended)
             if (__0 != null && __0.IsVerified && Interlocked.Increment(ref _corpseTicks) == 1) Write("CorpseMarkerSystem running");
         }
 
         private static void AfterRaisedUpdate(Frame __0)
         {
+            InvalidateMinionPresence();   // T-145: this system may run after EndOfFrameSystem (appended)
             _simFrame = null;
             FinishMinionLandings(__0);
             if (FollowStartRestore.Count > 0) RestoreFollowStartDistances(__0);
