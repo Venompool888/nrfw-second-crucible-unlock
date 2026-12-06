@@ -169,6 +169,17 @@ namespace CrucibleUnlock
         // repeated Ensure calls on the same resolver idempotent without native teardown reads.
         public static void StopWithoutUnityReads() => _validated = default;
 
+        // T-143: called by the root module after a resource manager reset, like
+        // EnemyRestorationViews.KeepContext. Only the reused resolver's record survives;
+        // a dropped record can no longer alias a recycled pointer because it is gone.
+        internal static void KeepContext(IntPtr context)
+        {
+            _validated = default;
+            Owners.TryGetValue(context, out var current);
+            Owners.Clear();
+            if (current != null) Owners.Add(context, current);
+        }
+
         private static ActionDataAsset CreateWrapper(ActionData data, string path)
         {
             // ActionDataAsset, CommonActionDataAsset, MeleeAttackDataBaseAsset, and

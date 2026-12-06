@@ -47,6 +47,7 @@
 | `granted_boss_runes` | `""` | 逗号分隔的 `角色名:@codex-chest`、`角色名:@codex` 或 `角色名:@tome` | 法典与 Boss 宝典领取记录；删掉一项可重试，旧的散装记录会忽略。 | 否 |
 | `minion_lifetime_seconds` | `600` | 整数，≥0 秒 | 到期后随从消失；`0` 不限时。 | 否 |
 | `minion_team` | `"players_noff"` | `players_noff` / `native` | 将玩家阵营随从放入无友伤阵营，或保留原阵营。 | 是 |
+| `minion_spawned_allies` | `true` | `true` / `false` | 随从自己的招式召出的小怪（背誓人的盾）改成随从阵营。无论开关，缺导航组件的都会补上，找不到来源的直接移除，不让游戏退出；背誓人重装存活的盾前会安全清理子怪，避免原生 `AttachShield` 空引用崩溃。 | 是 |
 | `minion_teleport_distance_multiplier` | `3` | 正数，上限 50；≤0 保持原版 | 传回距离倍数；原版 20 米，默认 60 米。 | 是 |
 | `minion_npc` | `"native"` | `native` / `warrick_boss` / `warrick_enemy` / `wildling` / 正整数 NPC 资产 GUID | 替换「起尸」召出的敌人，不影响「复活」或 Boss 符文。 | 否（0.27.2 起） |
 | `minion_max_active` | `1` | 整数 `0`–`5` | 只在替换起尸目标时生效；`0` 用原版上限 5。 | 否（0.27.2 起） |
@@ -71,7 +72,7 @@
 | `minion_profile_elite` | `"stuck=offfollow"` | 见下文 | 精英档跟随配置。 | 数值和 `stuck` 不生效 |
 | `minion_profile_normal` | `"stuck=offfollow"` | 见下文 | 普通档跟随配置。 | 数值和 `stuck` 不生效 |
 | `minion_profile_overrides` | `""` | `GUID:键=值,键=值;GUID:键=值` | 按 NPC 资产 GUID 整条替换分档配置。 | 数值和 `stuck` 不生效 |
-| `roar_enabled` | `true` | `true` / `false` | 让随从响应匹配的表情；默认是沃里克响应「凶残之力」。 | 0.27.2 起安全模式停用；旧版需手动关闭 |
+| `roar_enabled` | `true` | `true` / `false` | 让随从响应匹配的表情（默认包含沃里克响应「凶残之力」、背誓人响应「敬礼」放下/重装小盾等）。 | 0.27.2 起安全模式停用；旧版需手动关闭 |
 | `roar_gesture` | `"2126111680215882670"` | 十进制表情资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
 | `roar_action` | `"4386907888524794362"` | 十进制动作资产 GUID 字符串 | 只用于生成默认反应表。 | 同 `roar_enabled` |
 | `minion_rise_enabled` | `true` | `true` / `false` | 开启地底升起；已有专属出场的 Boss 不重复播放。仅开发版。 | 是，0.27.2 起仅视觉和音效 |
@@ -86,5 +87,5 @@
 ## 进阶文件
 
 - `UserData/NRFWNecromancyBossRunes.json` 是完整的 Boss 符文表，首次运行会生成。未改过的表含 21 枚；每种默认最多一只，可配置 `max_active`（`1`–`5`）。改完重启。**不要更改或复用已经进入存档的符文 `slot`**。可选图标包解压到 `UserData`，图片应位于 `UserData/NRFWNecromancyBossRunes/`；缺图时用原版图标。
-- `UserData/NRFWNecromancyReactions.json` 是表情反应表。已有文件时 `roar_gesture` 和 `roar_action` 不会覆盖它；先备份再移开文件，可按当前设置重新生成。
+- `UserData/NRFWNecromancyReactions.json` 是表情反应表。已有文件时 `roar_gesture` 和 `roar_action` 不会覆盖它；先备份再移开文件，可按当前设置重新生成。非空的已有配置会在内存中自动补齐缺失的内置默认规则（例如背誓人「敬礼」放盾/装盾），除非写成 `"rules": []` 或手动覆盖同 NPC 与表情。
 - `UserData/NRFWNecromancyLook.cfg` 调整随从外观：`look = ghost`（默认）或 `stock`，`blood = off`（默认）或 `on`，`vfx = on`（默认）或 `off`，`refresh_seconds = 5`（默认，`0` 关闭定时重写）。

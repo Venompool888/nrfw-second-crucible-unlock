@@ -106,6 +106,63 @@ static class Program
         Check(!EnemyRestorationRuntime.TryGetNpc(frame, p.Key, TrialContentOptions.WithoutPath, out _), "T-043: wrong asset type is rejected");
         Check(!EnemyRestorationRuntime.TryGetNpc(frame, "unknown_profile", TrialContentOptions.WithoutPath, out _), "T-043: unknown key is rejected");
     }
+    // T-143: the legacy checks below expect a full revalidation on every update. They run
+    // with a zero deep-check interval; ReadySignatureSkipsFullValidation covers the cached path.
+    static void DeepCheckInterval(long milliseconds) =>
+        typeof(EnemyRestorationRuntime).GetField("_viewDeepCheckIntervalMs", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, milliseconds);
+    static (int Views, int Weapons, int Actions, int Keepers, int Reactions) EnsureCalls() =>
+        (EnemyRestorationViews.Calls, EnemyRestorationWeaponViews.Calls, EnemyRestorationActionViews.Calls,
+            EnemyRestorationKeeperWeaponViews.Calls, EnemyRestorationReactionViews.Calls);
+    static void ReadySignatureSkipsFullValidation(RuntimeAssetResolutionContext ctx, EnemyRestorationProfile[] profiles)
+    {
+        var interval = typeof(EnemyRestorationRuntime).GetField("_viewDeepCheckIntervalMs", BindingFlags.Static | BindingFlags.NonPublic);
+        var deadline = typeof(EnemyRestorationRuntime).GetField("_nextViewDeepCheckMs", BindingFlags.Static | BindingFlags.NonPublic);
+        Check(interval != null && deadline != null, "T-143: runtime has a deep-check interval and deadline");
+        if (interval == null || deadline == null) return;
+        var manager = Core.ResourceManager;
+        DeepCheckInterval(60_000);
+        LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady, "T-143: full pass leaves the runtime ready and arms the signature");
+        var before = EnsureCalls(); int pumps = EnemyRestorationFireVfx.PumpCalls, signatures = EnemyRestorationViews.SignatureChecks;
+        for (int i = 0; i < 5; ++i) LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnsureCalls() == before,
+            "T-143: unchanged ready signature skips character/weapon/action/keeper/reaction Ensure");
+        Check(EnemyRestorationViews.SignatureChecks == signatures + 5, "T-143: signature path still compares cache/pool pointers every update");
+        Check(EnemyRestorationFireVfx.PumpCalls == pumps + 5, "T-143: ready companions keep pumping on the signature path");
+        Global.Resolve = guid => guid.Value == profiles[9].ViewGuid ? new AssetObject { Guid = guid } : ctx.m_assetByGuid.GetValueOrDefault(guid);
+        LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnsureCalls() == before,
+            "T-143: a global wrapper change outside the signature waits for the deep check");
+        deadline.SetValue(null, 0L);
+        LoaderUpdate();
+        Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == before.Views + 1,
+            "T-143: a due deep check reruns full validation and withdraws readiness on the global mismatch");
+        Use(ctx); LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == before.Views + 2,
+            "T-143: an unready runtime always takes the full path and recovers");
+        before = EnsureCalls();
+        EnemyRestorationViews.SignatureStable = false; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == before.Views + 1 &&
+            EnemyRestorationReactionViews.Calls == before.Reactions + 1, "T-143: a changed cache/pool signature forces the full path at once");
+        EnemyRestorationViews.SignatureStable = true; LoaderUpdate();
+        Check(EnemyRestorationViews.Calls == before.Views + 1, "T-143: the full pass re-arms the signature");
+        var other = Context(); LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, other) &&
+            EnemyRestorationViews.Calls == before.Views + 2, "T-143: a new resolver is fully validated before it is ready");
+        Use(ctx); LoaderUpdate();
+        Check(ReferenceEquals(EnemyRestorationViews.LastContext, ctx) && EnemyRestorationViews.Calls == before.Views + 3,
+            "T-143: returning to the earlier resolver is fully validated again");
+        // A different manager's snapshot does not match this resolver's entries, so only a
+        // full pass (never the cached signature) can notice it.
+        var otherSimulation = Simulation(); Publish(otherSimulation); LoaderUpdate();
+        Check(!EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == before.Views + 4,
+            "T-143: a resource manager change is fully validated instead of reusing the signature");
+        Core.ResourceManager = manager; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationViews.Calls == before.Views + 5,
+            "T-143: switching the manager back is fully validated again");
+        DeepCheckInterval(0);
+        deadline.SetValue(null, 0L);
+    }
     static int Main(string[] args)
     {
         string source = args.Length == 0 ? "src/CrucibleUnlock/EnemyRestorationRuntime.cs" : args[0];
@@ -117,6 +174,7 @@ static class Program
             "Install must not depend on the uncalled RuntimeAssetResolutionContext.Update hook");
         Check(TrialRepairLog.Hooks.Count(h => h.TargetType == typeof(Il2CppMoon.Playmode.InitializeQuantumAssetDatabase) && h.Method == "InitializeResourceManager") == 1,
             "Exact ResourceManager reset hook retained");
+        DeepCheckInterval(0);
 
         Use(null); EnemyRestorationViews.LutReady = false;
         LoaderUpdate();
@@ -231,6 +289,9 @@ static class Program
             .GetField("ViewSnapshots", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
         Check(snapshots.Count == 1 && snapshots.Contains(simulation.Context.ResourceManager.Pointer),
             "T-108: reset drops retired snapshots but preserves an already published incoming snapshot");
+        Check(EnemyRestorationWeaponViews.Keeps == 1 && EnemyRestorationActionViews.Keeps == 1 &&
+            EnemyRestorationWeaponViews.LastKept == racedCurrent.Pointer && EnemyRestorationActionViews.LastKept == racedCurrent.Pointer,
+            "T-143: reset keeps only the incoming resolver's weapon/action ownership, like character views");
         EnemyRestorationViews.LutReady = false;
         var second = Context(); LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, second), "Resolver swap reads new Core.AssetCtx and waits for LUT");
@@ -294,6 +355,9 @@ static class Program
         Check(RejectsPublication(badActionType), "T-077: incorrect repaired action asset type rejected");
         Core.ResourceManager=nextSimulation.Context.ResourceManager;
         Use(nextContext);
+        ReadySignatureSkipsFullValidation(nextContext, profiles);
+        Core.ResourceManager=nextSimulation.Context.ResourceManager;
+        Use(nextContext);
 
         EnemyRestorationViews.ThrowEnsure = true; LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady, "Strict view validation failure disables readiness");
@@ -315,7 +379,16 @@ static class Program
         FakeRuntime.Reads.Forbidden = false;
 
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);
-        TrialRepairLog.ResetResourceManager();
+        // T-143 (M6): a failing live VFX cleanup must not escape the reset prefix or skip later stops.
+        EnemyRestorationFireVfx.ThrowReset = true;
+        int vfxStops = EnemyRestorationFireVfx.Stops, vfxErrors = EnemyRestorationFireVfx.ErrorReports, voiceStops = EnemyRestorationVoiceRepair.Stops;
+        bool resetEscaped = false;
+        try { TrialRepairLog.ResetResourceManager(); } catch (TargetInvocationException) { resetEscaped = true; }
+        EnemyRestorationFireVfx.ThrowReset = false;
+        Check(!resetEscaped, "T-143: reset prefix exceptions never reach the game's resource manager reset");
+        Check(EnemyRestorationFireVfx.Stops == vfxStops + 1 && EnemyRestorationFireVfx.ErrorReports == vfxErrors + 1 &&
+            EnemyRestorationVoiceRepair.Stops == voiceStops + 1,
+            "T-143: failed VFX reset still drops managed VFX state, reports once and stops voice repair");
         var recovery = Simulation(); Context(); Publish(recovery); LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady, "T-108: a new manager recovers view readiness after a failure");
         EnemyRestorationViews.ThrowEnsure = true;
@@ -329,10 +402,31 @@ static class Program
         EnemyRestorationViews.ThrowEnsure = false;
         calls = EnemyRestorationViews.Calls;
         LoaderUpdate();
-        Check(EnemyRestorationViews.Calls == calls && !EnemyRestorationRuntime.CurrentViewsReady,
-            "T-108: three failed view attempts exhaust the process budget even across reset/reinstall");
+        Check(EnemyRestorationViews.Calls == calls + 1 && EnemyRestorationRuntime.CurrentViewsReady,
+            "T-143: each resource manager reset restores the view failure budget, so a later manager recovers");
         Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS DISABLED")) == 3,
-            "T-108: view error logs are bounded by the process budget");
+            "T-108: each failed view attempt is logged once");
+        // Without a resource manager reset the T-108 process budget still holds across reinstall.
+        EnemyRestorationViews.ThrowEnsure = true;
+        for (int i = 0; i < 3; ++i)
+        {
+            LoaderUpdate();
+            Check(!EnemyRestorationRuntime.CurrentViewsReady, "T-108: an attempt that fails remains unready");
+            EnemyRestorationRuntime.StopWithoutUnityReads();
+            EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);
+            recovery = Simulation(); Context(); Publish(recovery);
+        }
+        EnemyRestorationViews.ThrowEnsure = false;
+        calls = EnemyRestorationViews.Calls;
+        LoaderUpdate();
+        Check(EnemyRestorationViews.Calls == calls && !EnemyRestorationRuntime.CurrentViewsReady,
+            "T-108: three failed view attempts without a reset exhaust the process budget even across reinstall");
+        Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS DISABLED")) == 6,
+            "T-108: view error logs are bounded by the budget");
+        TrialRepairLog.ResetResourceManager();
+        recovery = Simulation(); Context(); Publish(recovery); LoaderUpdate();
+        Check(EnemyRestorationViews.Calls == calls + 1 && EnemyRestorationRuntime.CurrentViewsReady,
+            "T-143: the next resource manager reset reopens views after an exhausted budget");
         reads = FakeRuntime.Reads.Unity;
         EnemyRestorationRuntime.StopWithoutUnityReads();
         FakeRuntime.Reads.Forbidden = true; LoaderUpdate();
