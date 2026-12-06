@@ -29,6 +29,10 @@ namespace NRFWExotics
         private static bool _nameMsgFailed, _nameMsgWaitLogged;
         private static IntPtr _plagueWhipViewCtxPtr;
         private static bool _plagueWhipViewPatched;
+        private static IntPtr _jawGutterActionViewsCtxPtr;
+        private static bool _jawGutterViewsPatched;
+        private static ViewOwnership _jawGutterActionRows;
+        private static readonly List<UnityObject> JawGutterOwnedViewObjects = new();
 
         private static IntPtr _orderMapPtr;
         private static int _orderRegisteredCount;
@@ -56,11 +60,25 @@ namespace NRFWExotics
                 Releases.Retire(_viewSession.WhipViewRows, () => { });
                 _viewSession.PlagueWhipArmamentViewMapped = false;
             }
+            if (_jawGutterActionRows != null)
+            {
+                var owned = JawGutterOwnedViewObjects.ToArray();
+                JawGutterOwnedViewObjects.Clear();
+                Releases.Retire(_jawGutterActionRows, () =>
+                {
+                    foreach (var o in owned)
+                        if (o != null) UnityObject.Destroy(o);
+                });
+                _jawGutterActionRows = null;
+            }
             PipeViews.Clear();
             PipeViewFailures.Clear();
             _pipeTemplateWaitLogged = false;
             _plagueWhipViewPatched = false;
+            _jawGutterViewsPatched = false;
+            _jawGutterActionViewsCtxPtr = IntPtr.Zero;
             DisposeAllPlagueWhipRigs(clearMeshCache: true);
+            DisposeAllJawGutterRigs();
             _orderRegisteredCount = 0;
             _viewContext = null;
             _viewSession = null;
@@ -131,6 +149,7 @@ namespace NRFWExotics
                 }
 
                 EnsurePlagueWhipView(ctx);
+                EnsureJawGutterActionViews(ctx);
                 EnsureShippedNameMessages(ctx);
                 EnsureItemSortOrder();
             }
@@ -261,6 +280,109 @@ namespace NRFWExotics
                 _plagueWhipViewPatched = true;
                 Write("module-A plagueWhip VIEW FAILED: " + e.GetType().Name + ": " + e.Message);
             }
+        }
+
+        private static void EnsureJawGutterActionViews(RuntimeAssetResolutionContext ctx)
+        {
+            if (ctx == null || !_config.EnableJawGutterRestoration) return;
+            if (_jawGutterActionViewsCtxPtr != ctx.Pointer)
+            {
+                _jawGutterActionViewsCtxPtr = ctx.Pointer;
+                _jawGutterViewsPatched = false;
+            }
+            if (_jawGutterViewsPatched) return;
+
+            try
+            {
+                if (!ctx.TryFindWrapperImpl(MakeGuid(ExoticsPolicy.JawGutterSkill2Guid), out var tplActionBase, true)) return;
+                var actionWrapperTpl = tplActionBase?.TryCast<MeleeAttackDataAsset>();
+                if (actionWrapperTpl == null) return;
+
+                if (!ctx.TryFindWrapperImpl(MakeGuid(ExoticsPolicy.TomeOfHealingItemGuid), out var tomeBase, true)) return;
+                var msgTpl = tomeBase?.TryCast<HeroItemDataAsset>()?.ItemNameMsg;
+                if (msgTpl == null) return;
+
+                ActionData hookAction = null;
+                if (_config.EnableJawGutterHookshot &&
+                    !TryGetPublishedJawGutterAction(JawGutterPolicy.HookshotActionGuid, out hookAction))
+                    return;
+
+                ActionData reflectAction = null;
+                if (_config.EnableJawGutterReflect &&
+                    !TryGetPublishedJawGutterAction(JawGutterPolicy.ReflectActionGuid, out reflectAction))
+                    return;
+
+                _jawGutterActionRows ??= new ViewOwnership();
+                int inserted = 0;
+
+                if (hookAction != null &&
+                    InsertJawGutterActionView(ctx, actionWrapperTpl, msgTpl, JawGutterPolicy.HookshotActionGuid, hookAction,
+                        JawGutterPolicy.HookshotIconResourceName, "hookshot", "钩爪飞索", "Jaw Hookshot"))
+                    ++inserted;
+
+                if (reflectAction != null &&
+                    InsertJawGutterActionView(ctx, actionWrapperTpl, msgTpl, JawGutterPolicy.ReflectActionGuid, reflectAction,
+                        JawGutterPolicy.SpinIconResourceName, "reflect", "链钩回旋", "Lasso Spin"))
+                    ++inserted;
+
+                // Keep native uiIconSkillHookTentackle on JawGutterSkill2Guid; localize its display title cleanly.
+                {
+                    var title = _config.UseEnglishText ? "Tentacle Slam" : "触手重砸";
+                    var msg = CloneLocalizedMessage(msgTpl, "nrfw.exotics.jawGutter.skill.tentacle", "触手重砸", "Tentacle Slam");
+                    JawGutterOwnedViewObjects.Add(msg);
+                    var info = actionWrapperTpl.Info;
+                    info.LocalizedLegacyName = msg;
+                    info.NameString = title;
+                    actionWrapperTpl.Info = info;
+                }
+
+                _jawGutterViewsPatched = true;
+                Write("module-A jawGutter VIEW actionWrappers=" + inserted + " tentacleTitle=True");
+            }
+            catch (Exception e)
+            {
+                _jawGutterViewsPatched = true;
+                Write("module-A jawGutter VIEW FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static bool InsertJawGutterActionView(
+            RuntimeAssetResolutionContext ctx,
+            MeleeAttackDataAsset template,
+            LocalizedMessage msgTpl,
+            long actionGuidValue,
+            ActionData simAction,
+            string iconResource,
+            string key,
+            string nameZh,
+            string nameEn)
+        {
+            var guid = MakeGuid(actionGuidValue);
+            if (!Releases.CanInsert(ctx, guid)) return false;
+
+            var cloned = UnityObject.Instantiate(template);
+            if (cloned == null) throw new InvalidOperationException("jawGutter MeleeAttackDataAsset clone failed: " + key);
+            cloned.AssetGuid = guid;
+            cloned.hideFlags = HideFlags.DontSave;
+            cloned.View = null;
+
+            string title = _config.UseEnglishText ? nameEn : nameZh;
+            cloned.name = title;
+
+            var sprite = LoadEmbeddedIcon(actionGuidValue, iconResource, "jawGutter_" + key);
+            if (sprite != null) cloned.Icon = sprite;
+
+            var msg = CloneLocalizedMessage(msgTpl, "nrfw.exotics.jawGutter.skill." + key, nameZh, nameEn);
+            var info = cloned.Info;
+            info.LocalizedLegacyName = msg;
+            info.NameString = title;
+            cloned.Info = info;
+
+            JawGutterOwnedViewObjects.Add(cloned);
+            JawGutterOwnedViewObjects.Add(msg);
+
+            ResolverViews.Insert(_jawGutterActionRows, ctx, guid, simAction, cloned);
+            return true;
         }
 
         private static bool ApplyEmbeddedIcon(HeroItemDataAsset wrapper, long cacheKey, string resourceName, string label)

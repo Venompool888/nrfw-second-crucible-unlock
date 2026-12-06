@@ -27,6 +27,7 @@ string[] coreAssemblies =
     "Il2Cppmoon.quantum.forsaken",
     "Il2Cppmoon.common",
     "Il2Cpp__forsaken",
+    "Il2Cpp__animation",
     "Il2Cpp__moonCore",
     "Il2Cpp__moonCoreCommon",
     "Il2Cpp__moonType",
@@ -127,7 +128,7 @@ const string Storage = Q + "InstanceDataStorageSystem";
 const string Resolver = "Il2Cpp.RuntimeAssetResolutionContext";
 
 // 1. Audit all declared Harmony hook targets against generated IL2CPP assemblies
-Check(ExoticsPolicy.Hooks.Length == 11, "11 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
+Check(ExoticsPolicy.Hooks.Length == 14, "14 unique Harmony hook targets declared in ExoticsPolicy.Hooks");
 foreach (var h in ExoticsPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -404,11 +405,15 @@ using (var ppe = new PEReader(ps))
             }
         }
     }
-    Check(patchHelperCalls == 12, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 12 (10 sim + 2 text across 11 hook targets)");
+    Check(patchHelperCalls == 15, $"ExoticsMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == 15 (13 sim + 2 text across 14 hook targets)");
 
     var manifestResources = pr.ManifestResources.Select(mrh => pr.GetString(pr.GetManifestResource(mrh).Name)).ToHashSet(StringComparer.Ordinal);
     Check(manifestResources.Contains(ExoticsPolicy.PlagueWhipIconResourceName),
         $"embedded resource {ExoticsPolicy.PlagueWhipIconResourceName} present in NRFWExotics.dll");
+    Check(manifestResources.Contains(JawGutterPolicy.HookshotIconResourceName),
+        $"embedded resource {JawGutterPolicy.HookshotIconResourceName} present in NRFWExotics.dll");
+    Check(manifestResources.Contains(JawGutterPolicy.SpinIconResourceName),
+        $"embedded resource {JawGutterPolicy.SpinIconResourceName} present in NRFWExotics.dll");
 
     // IL unstripping-stub scanner with negative self-check
     Check(interopStubs.TryGetValue(("UnityEngine.Transform", "SetParent", "Void", "UnityEngine.Transform,System.Boolean"), out bool knownStub) && knownStub,
