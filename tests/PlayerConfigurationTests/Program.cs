@@ -242,6 +242,24 @@ internal static class Program
                 Assert(!Boundary.Calls.Contains("floor-shuffler-stop") && !Boundary.Calls.Contains("offering-gate-stop"), "T-042 parts stopped");
                 Assert(mod.LoggerInstance.Errors.Count == 1 && mod.LoggerInstance.Errors[0].Contains(upstream.Message), "upstream failure not reported once");
             });
+        // T-144: each module installs in its own try; one failure is reported once and every other module still installs, in order.
+        foreach (var isolated in new[]
+        {
+            (Name: "broken vow", Set: (Action)(() => Boundary.RejectBrokenVow = true), Tag: "[broken-vow] installation failed", Message: "fixture broken vow installation failed"),
+            (Name: "ritual animator", Set: (Action)(() => Boundary.RejectRitualAnimator = true), Tag: "[ritual-animator] installation failed", Message: "fixture ritual animator installation failed"),
+        })
+            Run("T-144 a failing " + isolated.Name + " install leaves every other module installed in order", () =>
+            {
+                isolated.Set();
+                var mod = Initialize();
+                mod.OnLateInitializeMelon();
+                Equal(string.Join(",", ExpectedInstall), string.Join(",", Boundary.Calls));
+                Assert(mod.LoggerInstance.Errors.Count == 1 && mod.LoggerInstance.Errors[0].StartsWith(isolated.Tag) &&
+                    mod.LoggerInstance.Errors[0].Contains(isolated.Message), "module failure not reported once under its own tag");
+                Assert(mod.LoggerInstance.Messages.Any(m => m.Contains("[runtime-unlock]")), "loader did not finish after an isolated module failure");
+                mod.OnLateUpdate();
+                Assert(Boundary.Calls.Contains("phase2-tick") && Boundary.Calls.Contains("ground-tick"), "later repairs not active after an isolated failure");
+            });
         Run("T-042 heal and gate are not installed when the runtime unlock fails", () =>
         {
             Boundary.RejectRuntime = true;

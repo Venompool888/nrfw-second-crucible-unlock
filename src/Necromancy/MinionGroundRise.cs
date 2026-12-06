@@ -180,6 +180,9 @@ namespace Necromancy
             if (CoopSkips(f, CoopFeature.GroundRiseSim, "ground rise is visual only outside offline games"))
             {
                 while (PendingSimRises.TryDequeue(out _)) { }
+                // T-142: rises only start offline; if the offline flag is no longer readable (no game, or it threw),
+                // end the ones in progress so no minion keeps its rise invincibility or paused AI.
+                if (ActiveSimRises.Count > 0) RestoreActiveSimRises(f);
                 return;
             }
             if (!_enabled)

@@ -61,8 +61,15 @@ namespace EchoCombo
         private static MelonPreferences_Entry<bool> _enabledEntry;
         // Serialize unload with the simulation hooks. Never retain a Frame or component pointer.
         private static readonly object SimLock = new();
-        private static MoonQuantumGame _session;
-        private static readonly Dictionary<MoonQuantumGame, PendingRestores<ActiveComboState>> Restores = new();
+        // Keyed by the native game pointer: f.Game hands out a fresh wrapper each call, so wrapper keys never match again.
+        private static IntPtr _sessionPtr;
+        private static readonly Dictionary<IntPtr, PendingRestores<ActiveComboState>> Restores = new();
+        private static readonly object LogLock = new();
+        private static int _backgroundFlushQueued;
+        private static int _vfxRetryRequested;
+        private static bool _layerGuardLogged;
+        private static int _viewRescanCountdown;
+        private static readonly HashSet<ulong> UnresolvedHiddenViews = new();
         private const int RuntimeErrorLimit = 10;
         private static bool _onlineSkipLogged;
         private static MelonPreferences_Entry<bool> _logActionsEntry;
@@ -73,7 +80,7 @@ namespace EchoCombo
         private static readonly Dictionary<long, List<ComboRule>> RulesByOpener = new();
 
         private static volatile bool _enabled = true;
-        private static volatile bool _logActions = true;
+        private static volatile bool _logActions;
         private static volatile bool _blinkVfxEnabled = true;
         private static float _blinkVfxScale = EchoComboPolicy.DefaultBlinkVfxScale;
         private static string _configPath;
@@ -87,7 +94,7 @@ namespace EchoCombo
             NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
             var category = MelonPreferences.CreateCategory("NRFWEchoCombo", PluginName);
             _enabledEntry = category.CreateEntry("enabled", true, "Enable custom Echo Knight AI combos");
-            _logActionsEntry = category.CreateEntry("log_all_echo_actions", true, "Log observed Echo Knight actions for playtest verification");
+            _logActionsEntry = category.CreateEntry("log_all_echo_actions", false, "Log observed Echo Knight actions for playtest verification");
             _blinkVfxEnabledEntry = category.CreateEntry("blink_vfx_enabled", true, "Spawn Blink smoke, flash, and audio VFX on vanish/reappear");
             _blinkVfxScaleEntry = category.CreateEntry("blink_vfx_scale", EchoComboPolicy.DefaultBlinkVfxScale, "Scale multiplier for Echo Knight Blink smoke VFX");
 
@@ -100,6 +107,7 @@ namespace EchoCombo
 
             _configPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, EchoComboPolicy.ConfigFileName);
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, EchoComboPolicy.LogFileName);
+            RotateLogIfLarge();
             _vfx = new EchoComboVfx(Write);
 
             LoadConfig();
@@ -115,6 +123,7 @@ namespace EchoCombo
                     new[] { typeof(Frame) }, nameof(AfterEndOfFrame), typeof(void));
                 Write("installed " + NrfwPluginVersion.Value + "; enabled=" + _enabled +
                     " minions=excluded blink_vfx=" + _blinkVfxEnabled +
+                    " log_all_echo_actions=" + _logActions +
                     " rules=" + _table.Rules.Length);
             }
             catch (Exception ex)
@@ -130,7 +139,7 @@ namespace EchoCombo
         {
             lock (SimLock)
             {
-                QueueSessionCleanup("unload");
+                QueueSessionCleanup("unload", worldGone: false);
                 _enabled = false;
             }
             RestoreAllHiddenViews();
@@ -178,15 +187,10 @@ namespace EchoCombo
             }
             catch (Exception ex)
             {
-                _table = EchoComboPolicy.ParseConfig(EchoComboPolicy.DefaultConfigJson);
+                // Safe default is "no custom combos", never the built-in 100% test combo.
+                _table = new ComboTable(Array.Empty<ComboRule>(), Array.Empty<string>());
                 RulesByOpener.Clear();
-                foreach (var rule in _table.Rules)
-                {
-                    if (!RulesByOpener.TryGetValue(rule.OpenerGuid, out var list))
-                        RulesByOpener[rule.OpenerGuid] = list = new List<ComboRule>();
-                    list.Add(rule);
-                }
-                Write("config load failed (" + ex.GetType().Name + ": " + ex.Message + "); fell back to built-in default");
+                Write("config load failed (" + ex.GetType().Name + ": " + ex.Message + "); custom combos OFF until the config is fixed");
             }
         }
 
@@ -195,6 +199,7 @@ namespace EchoCombo
             try
             {
                 SyncHiddenViews();
+                if (System.Threading.Interlocked.Exchange(ref _vfxRetryRequested, 0) != 0) _vfx?.RetryExhausted();
                 _vfx?.Pump(_enabled && _blinkVfxEnabled, _blinkVfxScale);
             }
             catch (Exception ex)
@@ -215,8 +220,9 @@ namespace EchoCombo
             lock (SimLock)
             try
             {
-                if (!_enabled || !executed || action == null || f == null || !PrepareFrame(f, out long nowRaw) ||
-                    _runtimeErrorCount >= RuntimeErrorLimit || !entity.IsValid || !IsEligibleEchoKnight(f, entity, out long npcGuid)) return;
+                // Cheap managed checks first; PrepareFrame touches f.Game and the session state.
+                if (!_enabled || !executed || action == null || f == null || _runtimeErrorCount >= RuntimeErrorLimit ||
+                    !entity.IsValid || !PrepareFrame(f, out long nowRaw) || !IsEligibleEchoKnight(f, entity, out long npcGuid)) return;
 
                 long actionGuid = action.Guid.Value;
                 if (_logActions && ++_actionLogCount <= 200)
@@ -226,7 +232,7 @@ namespace EchoCombo
                 }
 
                 if (ActiveRuns.ContainsKey(entity.Raw) ||
-                    (Restores.TryGetValue(_session, out var pending) && pending.Contains(entity.Raw))) return;
+                    (Restores.TryGetValue(_sessionPtr, out var pending) && pending.Contains(entity.Raw))) return;
                 if (!RulesByOpener.TryGetValue(actionGuid, out var candidates) || candidates.Count == 0) return;
 
                 foreach (var rule in candidates)
@@ -309,7 +315,7 @@ namespace EchoCombo
                 // Also handles failures in frame getters and the Unity update hook.
                 if (_enabled && _runtimeErrorCount >= RuntimeErrorLimit)
                 {
-                    QueueSessionCleanup("runtime error limit");
+                    QueueSessionCleanup("runtime error limit", worldGone: false);
                     _enabled = false;
                     Write("DISABLED runtime error limit");
                 }
@@ -329,61 +335,93 @@ namespace EchoCombo
             if (!EchoComboPolicy.AllowsSimulation(game?.IsOffline))
             {
                 if (!_onlineSkipLogged) { Write("[echo-combo] ONLINE_SKIP"); _onlineSkipLogged = true; }
-                if (_session != null) QueueSessionCleanup("offline session ended");
+                if (_sessionPtr != IntPtr.Zero) QueueSessionCleanup("offline session ended", worldGone: true);
                 return false;
             }
             if (!f.IsVerified) return false;
             nowRaw = f.TimeSinceStart.RawValue;
-            if (_session != null && _session.Pointer != game.Pointer) QueueSessionCleanup("session changed");
-            else if (nowRaw < _lastSimRaw) QueueSessionCleanup("clock went backwards");
-            _session = game;
+            IntPtr gamePtr = game.Pointer;
+            if (_sessionPtr != IntPtr.Zero && _sessionPtr != gamePtr) QueueSessionCleanup("session changed", worldGone: true);
+            else if (nowRaw < _lastSimRaw) QueueSessionCleanup("clock went backwards", worldGone: true);
+            _sessionPtr = gamePtr;
             _lastSimRaw = nowRaw;
             return true;
         }
 
-        private static void QueueSessionCleanup(string reason)
+        // worldGone: the frames the saved flags belong to no longer exist (new game, reloaded world, went online).
+        // Writing old values into the new world could hit a different entity, so pending restores are dropped instead.
+        private static void QueueSessionCleanup(string reason, bool worldGone)
         {
-            foreach (var state in ActiveRuns.Values) QueueRestore(state);
-            if (ActiveRuns.Count != 0) Write("queued combo cleanup: " + reason);
+            if (worldGone)
+            {
+                int dropped = ActiveRuns.Count;
+                foreach (var pending in Restores.Values) dropped += pending.Count;
+                Restores.Clear();
+                if (dropped != 0) Write("dropped combo state on world reset: " + reason + " entries=" + dropped);
+                // Let the main thread give exhausted Blink VFX loading a bounded fresh attempt.
+                System.Threading.Interlocked.Exchange(ref _vfxRetryRequested, 1);
+            }
+            else
+            {
+                foreach (var state in ActiveRuns.Values) QueueRestore(state);
+                if (ActiveRuns.Count != 0) Write("queued combo cleanup: " + reason);
+            }
             ActiveRuns.Clear();
             CooldownEnds.Clear();
             HiddenEntities.Clear();
-            _session = null;
+            _sessionPtr = IntPtr.Zero;
             _lastSimRaw = 0;
         }
 
         private static void QueueRestore(ActiveComboState state)
         {
-            if (!state.NeedsRestore) return;
-            if (!Restores.TryGetValue(_session, out var pending))
-                Restores.Add(_session, pending = new PendingRestores<ActiveComboState>());
+            if (state == null || !state.NeedsRestore) return;
+            if (_sessionPtr == IntPtr.Zero)
+            {
+                Write("restore dropped (no session) entity=" + state.Entity.Raw);
+                return;
+            }
+            if (!Restores.TryGetValue(_sessionPtr, out var pending))
+                Restores.Add(_sessionPtr, pending = new PendingRestores<ActiveComboState>());
             pending.Add(state.Entity.Raw, state);
         }
 
         private static void DrainRestores(Frame f)
         {
-            if (_session == null) return;
-            if (Restores.Count > 1)
-            {
-                // Frames of an ended session are gone; their pending restores can never apply.
-                var stale = new List<MoonQuantumGame>();
-                foreach (var key in Restores.Keys) if (!ReferenceEquals(key, _session)) stale.Add(key);
-                foreach (var key in stale) Restores.Remove(key);
-            }
-            if (!Restores.TryGetValue(_session, out var pending)) return;
+            if (_sessionPtr == IntPtr.Zero) return;
+            // Frames of an ended session are gone; their pending restores can never apply (a lone stale entry included).
+            EchoComboPolicy.RemoveOtherKeys(Restores, _sessionPtr);
+            if (!Restores.TryGetValue(_sessionPtr, out var pending)) return;
             pending.Drain(state =>
             {
                 RestoreHiddenFlags(f, state);
                 RestoreAiDisabled(f, state);
                 return !state.NeedsRestore;
             }, state => Write("restore ERROR entity=" + state.Entity.Raw + " giving up after " + PendingRestores<ActiveComboState>.MaxAttempts + " verified frames"));
-            if (pending.Count == 0) Restores.Remove(_session);
-            // OnUpdate may no longer run after unload; write off the simulation thread.
-            if (!_enabled && !PendingLogs.IsEmpty) System.Threading.ThreadPool.QueueUserWorkItem(_ => FlushLogs());
+            if (pending.Count == 0) Restores.Remove(_sessionPtr);
+            // OnUpdate may no longer run after unload; write off the simulation thread, one flush in flight at a time.
+            if (!_enabled && !PendingLogs.IsEmpty &&
+                System.Threading.Interlocked.CompareExchange(ref _backgroundFlushQueued, 1, 0) == 0)
+            {
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { FlushLogs(); }
+                    finally { System.Threading.Interlocked.Exchange(ref _backgroundFlushQueued, 0); }
+                });
+            }
         }
 
-        private static unsafe int LayerRequest(ActionComponent* ac) =>
-            ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
+        // null when the layer index is outside the audited request slots (see EchoComboPolicy.RequestLayerSlots).
+        private static unsafe int? LayerRequest(ActionComponent* ac)
+        {
+            int layer = ActionComponent.ActionLayer;
+            if (!EchoComboPolicy.IsValidRequestLayer(layer))
+            {
+                if (!_layerGuardLogged) { _layerGuardLogged = true; Write("action-layer guard: layer=" + layer + " outside audited request slots; opener/follow-up cuts disabled"); }
+                return null;
+            }
+            return ((int*)&ac->CurrentExecutionRequestId)[layer];
+        }
 
         private static unsafe void TickState(Frame f, ActiveComboState state, long nowRaw)
         {
@@ -649,11 +687,12 @@ namespace EchoCombo
             }
 
             var startTime = new FP { RawValue = startRaw };
-            int previousRequest = LayerRequest(ac);
+            int? previousRequest = LayerRequest(ac);
             int result = ac->Execute(f, action, null, false, startTime, ActionComponent.ActionLayer, false, true, default);
             bool running = ac->IsExecutingAction(f, action);
-            int request = LayerRequest(ac);
-            state.ActionRequest = running && result >= 0 && result == request && previousRequest != request && ac->ActionLayerData.Id.Value == actionGuid
+            int? request = LayerRequest(ac);
+            state.ActionRequest = running && result >= 0 && request.HasValue && previousRequest.HasValue &&
+                result == request.Value && previousRequest.Value != request.Value && ac->ActionLayerData.Id.Value == actionGuid
                 ? request : null;
             state.ActiveActionGuid = actionGuid;
             Write("combo FOLLOWUP entity=" + entity.Raw + " rule=" + state.Rule.Label +
@@ -673,6 +712,8 @@ namespace EchoCombo
             Write("combo END entity=" + entity.Raw + " rule=" + state.Rule.Label + " reason=" + reason + " at=" + SecondsText(nowRaw));
         }
 
+        // Each flag is written back only while it still holds the value EnterHidden wrote (blocked / disabled / immune);
+        // if the game changed it meanwhile, its value wins and we just drop ownership.
         private static unsafe void RestoreHiddenFlags(Frame f, ActiveComboState state)
         {
             var entity = state.Entity;
@@ -680,25 +721,36 @@ namespace EchoCombo
             {
                 var ac = GetActions(f, entity);
                 if (ac == null) throw new InvalidOperationException("action component unavailable");
+                if (ac->BlockActionExecution.Value == 0) return false;
                 ac->BlockActionExecution = value;
+                return true;
             });
             Restore("cc", entity, ref state.SavedCcEnabled, value =>
             {
                 var cc = EntityRefExtensions.Has<CharacterControllerComponent>(entity, f) ? EntityRefExtensions.Get<CharacterControllerComponent>(entity, f) : null;
                 if (cc == null) throw new InvalidOperationException("character controller unavailable");
+                if (cc->Enabled) return false;
                 cc->Enabled = value;
+                return true;
             });
             Restore("immunity", entity, ref state.SavedIgnoreDamage, value =>
             {
                 var dmg = EntityRefExtensions.Has<DamageResolverComponent>(entity, f) ? EntityRefExtensions.Get<DamageResolverComponent>(entity, f) : null;
                 if (dmg == null) throw new InvalidOperationException("damage resolver unavailable");
+                if (dmg->IgnoreDamage.Value == 0) return false;
                 dmg->IgnoreDamage = value;
+                return true;
             });
         }
 
-        private static void Restore<T>(string flag, EntityRef entity, ref T? saved, Action<T> restore) where T : struct
+        private static void Restore<T>(string flag, EntityRef entity, ref T? saved, Func<T, bool> restoreIfOwned) where T : struct
         {
-            try { EchoComboPolicy.RestoreSaved(ref saved, restore); }
+            if (!saved.HasValue) return;
+            try
+            {
+                if (!EchoComboPolicy.RestoreOwned(ref saved, restoreIfOwned))
+                    Write("cleanup-" + flag + " skipped entity=" + entity.Raw + " (game changed it meanwhile)");
+            }
             catch (Exception ex) { Write("cleanup-" + flag + " warning entity=" + entity.Raw + " " + ex.Message); }
         }
 
@@ -709,7 +761,9 @@ namespace EchoCombo
             {
                 var ai = EntityRefExtensions.Has<AiControllerComponent>(host, f) ? EntityRefExtensions.Get<AiControllerComponent>(host, f) : null;
                 if (ai == null) throw new InvalidOperationException("AI controller unavailable");
+                if (ai->IsDisabled.Value == 0) return false;
                 ai->IsDisabled = value;
+                return true;
             });
         }
 
@@ -873,36 +927,39 @@ namespace EchoCombo
         };
 
         // Unity main thread visibility sync (zero cost when nothing is hidden).
+        // Hidden entities are resolved through EntityViewTracker; the scene-wide scan is only a throttled fallback.
         private static void SyncHiddenViews()
         {
-            if (HiddenEntities.IsEmpty && HiddenViews.Count == 0) return;
+            if (HiddenEntities.IsEmpty)
+            {
+                _viewRescanCountdown = 0;
+                if (HiddenViews.Count == 0) return;
+            }
 
             if (!HiddenEntities.IsEmpty)
             {
-                var views = UnityEngine.Object.FindObjectsOfType<CharacterView>();
-                if (views != null)
+                UnresolvedHiddenViews.Clear();
+                foreach (var kv in HiddenEntities)
                 {
-                    foreach (var view in views)
-                    {
-                        if (view == null || !view.IsBoundToEntity) continue;
-                        ulong raw = view.EntityRef.Raw;
-                        if (!HiddenEntities.ContainsKey(raw)) continue;
-                        if (HiddenViews.TryGetValue(raw, out var existing) && existing.ViewPtr == view.Pointer) continue;
+                    ulong raw = kv.Key;
+                    if (Il2CppMoon.Forsaken.EntityViewTracker.TryGetByEntityRef(new EntityRef { Raw = raw }, out Il2CppMoon.Forsaken.EntityView ev) &&
+                        ev != null && ev.IsBoundToEntity && ev.EntityRef.Raw == raw)
+                        HideView(raw, ev.Pointer, ev.gameObject);
+                    else
+                        UnresolvedHiddenViews.Add(raw);
+                }
 
-                        if (existing != null) RestoreViewState(existing);
-                        var hv = new HiddenViewState { ViewPtr = view.Pointer };
-                        HiddenViews[raw] = hv;
-                        try
+                if (UnresolvedHiddenViews.Count > 0 && EchoComboPolicy.TakeViewRescan(ref _viewRescanCountdown))
+                {
+                    var views = UnityEngine.Object.FindObjectsOfType<CharacterView>();
+                    if (views != null)
+                    {
+                        foreach (var view in views)
                         {
-                            var renderers = view.gameObject.GetComponentsInChildren<Renderer>(true);
-                            if (renderers != null)
-                                EchoComboPolicy.HideEnabled(renderers, hv.Renderers, r => r != null && r.enabled, r => r.enabled = false);
-                        }
-                        catch
-                        {
-                            RestoreViewState(hv);
-                            HiddenViews.Remove(raw);
-                            throw;
+                            if (view == null || !view.IsBoundToEntity) continue;
+                            ulong raw = view.EntityRef.Raw;
+                            if (!UnresolvedHiddenViews.Contains(raw) || !HiddenEntities.ContainsKey(raw)) continue;
+                            HideView(raw, view.Pointer, view.gameObject);
                         }
                     }
                 }
@@ -924,6 +981,27 @@ namespace EchoCombo
                         HiddenViews.Remove(raw);
                     }
                 }
+            }
+        }
+
+        private static void HideView(ulong raw, IntPtr viewPtr, GameObject go)
+        {
+            if (HiddenViews.TryGetValue(raw, out var existing) && existing.ViewPtr == viewPtr) return;
+
+            if (existing != null) RestoreViewState(existing);
+            var hv = new HiddenViewState { ViewPtr = viewPtr };
+            HiddenViews[raw] = hv;
+            try
+            {
+                var renderers = go.GetComponentsInChildren<Renderer>(true);
+                if (renderers != null)
+                    EchoComboPolicy.HideEnabled(renderers, hv.Renderers, r => r != null && r.enabled, r => r.enabled = false);
+            }
+            catch
+            {
+                RestoreViewState(hv);
+                HiddenViews.Remove(raw);
+                throw;
             }
         }
 
@@ -953,18 +1031,36 @@ namespace EchoCombo
         private static void Write(string line) =>
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + line);
 
+        // OnUpdate and the post-unload ThreadPool flush may overlap; serialize so lines keep their order
+        // and two appends never race for the file.
         private static void FlushLogs()
         {
             if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
+            lock (LogLock)
+            {
+                try
+                {
+                    var sb = new StringBuilder();
+                    while (PendingLogs.TryDequeue(out string line))
+                        sb.AppendLine(line);
+                    if (sb.Length > 0)
+                        File.AppendAllText(_logPath, sb.ToString(), Encoding.UTF8);
+                }
+                catch { /* log write best effort */ }
+            }
+        }
+
+        // Keep one previous run's log as <name>.old once the live log passes EchoComboPolicy.MaxLogBytes.
+        private static void RotateLogIfLarge()
+        {
             try
             {
-                var sb = new StringBuilder();
-                while (PendingLogs.TryDequeue(out string line))
-                    sb.AppendLine(line);
-                if (sb.Length > 0)
-                    File.AppendAllText(_logPath, sb.ToString(), Encoding.UTF8);
+                var info = new FileInfo(_logPath);
+                if (!info.Exists || !EchoComboPolicy.ShouldRotateLog(info.Length)) return;
+                File.Move(_logPath, _logPath + ".old", true);
+                Write("rotated previous log to " + EchoComboPolicy.LogFileName + ".old (" + info.Length + " bytes)");
             }
-            catch { /* log write best effort */ }
+            catch (Exception ex) { Write("log rotation skipped: " + ex.GetType().Name); }
         }
     }
 }

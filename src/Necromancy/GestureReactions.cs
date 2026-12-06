@@ -55,6 +55,17 @@ namespace Necromancy
         internal const int MaxActionsPerRule = 16;
         internal const int MaxRules = 256;
 
+        // T-139: Broken Vow Salute gesture binding (detach shield, or re-attach when the shield minion is still alive).
+        internal const long ExecutionerNpc = 1859337488004007071L;             // npcExecutioner (背誓人)
+        internal const long SaluteGesture = 1098964258206622719L;              // saluteGestureData (敬礼)
+        internal const long ExecutionerShieldDetachAction = 456445854451197738L; // executionerShieldDetachData
+        internal const long ExecutionerShieldAttachAction = 1414437477950141257L; // executionerShieldAttachData
+
+        internal static long ResolveExecutionerShieldAction(long actionGuid, bool hasAliveChildMinion) =>
+            actionGuid == ExecutionerShieldDetachAction && hasAliveChildMinion
+                ? ExecutionerShieldAttachAction
+                : actionGuid;
+
         // who keys, most specific first. A rule matches a minion with its most specific key that fits.
         internal const int SpecNpc = 3, SpecProfile = 2, SpecTier = 1, SpecAny = 0, NoMatch = -1;
 
@@ -390,6 +401,16 @@ namespace Necromancy
       ""who"": [""1859337488004007071""],
       ""gesture"": ""2294983198120055393"",
       ""action"": [""1565993152075053209""],
+      ""pick"": ""first"",
+      ""cooldown"": 3,
+      ""mode"": ""force""
+    },
+    {
+      // 背誓人「敬礼」：放下小盾怪物 executionerShieldDetachData（小盾存活时再次敬礼改放 executionerShieldAttachData 装回）
+      ""name"": ""executioner-salute-shield-detach"",
+      ""who"": [""1859337488004007071""],
+      ""gesture"": ""1098964258206622719"",
+      ""action"": [""456445854451197738""],
       ""pick"": ""first"",
       ""cooldown"": 3,
       ""mode"": ""force""
@@ -769,7 +790,7 @@ namespace Necromancy
             sb.Append("//              \"tier:boss\"            敌人档位 boss / giant / elite / normal\n");
             sb.Append("//              \"*\"                    任何随从\n");
             sb.Append("//   gesture  表情资产 GUID。已知：凶残之力 bestialPower = 2126111680215882670，\n");
-            sb.Append("//            fisticuffs = 1770795828947168763。不知道 GUID 时随便做个表情，日志会写出 gesture GUID=…\n");
+            sb.Append("//            fisticuffs = 1770795828947168763，敬礼 salute = 1098964258206622719。不知道 GUID 时随便做个表情，日志会写出 gesture GUID=…\n");
             sb.Append("//   action   动作（ActionData）GUID，一个或一组（最多 16 个）。招式生成的震波实体不是动作，填了日志会报实际类型。\n");
             sb.Append("//   pick     有多个 action 时怎么选：first（默认）/ random / cycle（轮流）\n");
             sb.Append("//   cooldown 每只随从的冷却秒数，默认 3，0 = 不冷却，最多 600\n");
@@ -797,6 +818,55 @@ namespace Necromancy
             sb.Append("  ]\n");
             sb.Append("}\n");
             return sb.ToString();
+        }
+
+        // Supplements missing built-in rules in memory when an existing non-empty file predates newer default bindings
+        // (such as T-139's executioner-salute-shield-detach). An intentionally emptied rules array ("rules": []) stays empty.
+        internal static ReactionTable WithMissingDefaults(ReactionTable loaded, ReactionTable defaults, out string[] added)
+        {
+            if (loaded == null || defaults == null || loaded.Rules.Length == 0)
+            {
+                added = Array.Empty<string>();
+                return loaded;
+            }
+            var existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in loaded.Rules)
+                if (!string.IsNullOrEmpty(r.Name)) existingNames.Add(r.Name);
+
+            var merged = new List<ReactionRule>(loaded.Rules);
+            var addedList = new List<string>();
+            foreach (var d in defaults.Rules)
+            {
+                if (!string.IsNullOrEmpty(d.Name) && existingNames.Contains(d.Name)) continue;
+                if (d.Npcs.Length > 0)
+                {
+                    bool allCovered = true;
+                    foreach (long npc in d.Npcs)
+                    {
+                        if (Match(loaded, d.Gesture, npc, null, null) == null) { allCovered = false; break; }
+                    }
+                    if (allCovered) continue;
+                }
+                var copy = new ReactionRule
+                {
+                    Index = merged.Count + 1,
+                    Name = d.Name,
+                    Who = d.Who,
+                    Npcs = d.Npcs,
+                    Profiles = d.Profiles,
+                    Tiers = d.Tiers,
+                    Any = d.Any,
+                    Gesture = d.Gesture,
+                    Actions = d.Actions,
+                    Pick = d.Pick,
+                    CooldownSeconds = d.CooldownSeconds,
+                };
+                merged.Add(copy);
+                if (!string.IsNullOrEmpty(copy.Name)) existingNames.Add(copy.Name);
+                addedList.Add(copy.Name.Length > 0 ? copy.Name : copy.Label);
+            }
+            added = addedList.ToArray();
+            return addedList.Count == 0 ? loaded : new ReactionTable(merged.ToArray(), loaded.Errors);
         }
 
         // ---- parsing ------------------------------------------------------------------------

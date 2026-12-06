@@ -74,6 +74,15 @@ internal static class BowgunInputPolicyTests
             int count = errors.Record("input", out bool disable);
             Check(count == i && disable == (i == 3), "functional errors keep their own three-strike budget");
         }
+        var observers = new BowgunErrorBudget();
+        observers.Record("hud-scope", out _);
+        observers.Record("controller-observer", out _);
+        Check(!observers.ObserversExhausted, "two observer errors keep observers running");
+        for (int i = 0; i < 3; ++i) observers.Record("input", out _);
+        Check(!observers.ObserversExhausted, "functional errors never stop observers");
+        observers.Record("poll-observer", out bool observerDisable);
+        Check(observers.ObserversExhausted && !observerDisable, "third observer error stops observers for the session, not firing");
+        Check(errors.ObserversExhausted, "four observer errors in the first budget also stop observers");
         Check(!BowgunInputPolicy.ParseDiagnosticsFlag(null) && !BowgunInputPolicy.ParseDiagnosticsFlag("") &&
               !BowgunInputPolicy.ParseDiagnosticsFlag("0") && !BowgunInputPolicy.ParseDiagnosticsFlag("false"),
             "bowgun diagnostics default off");

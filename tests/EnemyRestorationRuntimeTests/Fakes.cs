@@ -140,9 +140,10 @@ namespace CrucibleUnlock
     }
     static class EnemyRestorationVoiceRepair
     {
+        public static int Stops;
         public static void Install(HarmonyLib.Harmony owner) { }
         public static void ResumeAfterViewPublication() { }
-        public static void StopWithoutUnityReads() { }
+        public static void StopWithoutUnityReads() { ++Stops; }
     }
     static class EnemyRestorationKeeperWeaponViews
     {
@@ -178,7 +179,7 @@ namespace CrucibleUnlock
     static class EnemyRestorationFireVfx
     {
         public static bool Ready = true;
-        public static bool ThrowEnsure;
+        public static bool ThrowEnsure, ThrowReset;
         public static int EnsureCalls, PumpCalls, ErrorReports, Stops, Resets;
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx)
         {
@@ -188,7 +189,11 @@ namespace CrucibleUnlock
         }
         public static void Pump() { ++PumpCalls; }
         public static void ReportError(Exception error) { ++ErrorReports; }
-        public static void Reset() { ++Stops; ++Resets; }
+        public static void Reset()
+        {
+            if (ThrowReset) throw new InvalidOperationException("Injected live VFX destroy failure");
+            ++Stops; ++Resets;
+        }
         public static void StopWithoutUnityReads() { ++Stops; }
     }
     static class EnemyRestorationActionViews
@@ -196,6 +201,9 @@ namespace CrucibleUnlock
         public static bool Ready = true;
         public static int Calls, Stops;
         public static ActionData[] LastActions;
+        public static int Keeps;
+        public static IntPtr LastKept;
+        public static void KeepContext(IntPtr ctx) { ++Keeps; LastKept = ctx; }
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] actions, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastActions = actions;
@@ -222,7 +230,10 @@ namespace CrucibleUnlock
         public static bool Ready;
         public static int Calls;
         public static EnemyWeaponData[] LastWeapons;
+        public static int Keeps;
+        public static IntPtr LastKept;
         public static void StopWithoutUnityReads() { }
+        public static void KeepContext(IntPtr ctx) { ++Keeps; LastKept = ctx; }
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] weapons, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastWeapons = weapons;
@@ -247,6 +258,11 @@ namespace CrucibleUnlock
         public static EntityViewData[] LastViews;
         public static void StopWithoutUnityReads() { LastContext = null; LastViews = null; }
         public static void KeepContext(IntPtr ctx) { }
+        // T-143: stands in for the real cache/pool pointer comparison of the registered context.
+        public static bool SignatureStable = true;
+        public static int SignatureChecks;
+        public static bool SignatureUnchanged(Il2Cpp.RuntimeAssetResolutionContext ctx)
+        { FakeRuntime.Reads.Read(); ++SignatureChecks; return SignatureStable && ReferenceEquals(ctx, LastContext); }
         // Legacy overload only exists so the frozen R4 source remains runnable.
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog)
             => Ensure(ctx, catalog, null);

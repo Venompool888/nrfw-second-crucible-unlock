@@ -16,6 +16,11 @@ namespace CrucibleUnlock
     {
         private int _functional, _observer;
 
+        // T-144: observers (HUD scope, poll and controller logging) only change what this machine
+        // shows or logs. After three observer errors they stop running for the session instead of
+        // throwing and being swallowed on every call; the firing route keeps its own budget.
+        internal bool ObserversExhausted => Volatile.Read(ref _observer) >= 3;
+
         internal int Record(string stage, out bool disable)
         {
             if (stage is "poll-observer" or "controller-observer" or "hud-scope")

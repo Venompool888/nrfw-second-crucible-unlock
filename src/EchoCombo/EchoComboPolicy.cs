@@ -311,8 +311,14 @@ namespace EchoCombo
 
     internal static class EchoComboPolicy
     {
-        internal static bool SameExecution(long expectedGuid, long layerGuid, int? savedRequest, int currentRequest) =>
-            savedRequest.HasValue && savedRequest.Value == currentRequest && expectedGuid == layerGuid;
+        // null on either side means the action-layer request could not be read safely: never treat it as a match.
+        internal static bool SameExecution(long expectedGuid, long layerGuid, int? savedRequest, int? currentRequest) =>
+            savedRequest.HasValue && currentRequest.HasValue && savedRequest.Value == currentRequest.Value && expectedGuid == layerGuid;
+
+        // ActionLayer metadata: Invalid=-1, Base=0, Action=1 (T-012). CurrentExecutionRequestId is read as a raw int
+        // buffer indexed by layer, so a game update that moves the layer outside the audited slots must not read past it.
+        internal const int RequestLayerSlots = 2;
+        internal static bool IsValidRequestLayer(int layer) => layer >= 0 && layer < RequestLayerSlots;
 
         internal static bool AllowsSimulation(bool? offline) => offline == true;
 
@@ -322,6 +328,45 @@ namespace EchoCombo
             restore(saved.Value);
             saved = null;
         }
+
+        // restoreIfOwned writes the saved value only when the live value is still the one we wrote and returns
+        // whether it wrote. Either way ownership is relinquished; a throw (component unavailable) keeps it for a retry.
+        internal static bool RestoreOwned<T>(ref T? saved, Func<T, bool> restoreIfOwned) where T : struct
+        {
+            if (!saved.HasValue) return false;
+            bool wrote = restoreIfOwned(saved.Value);
+            saved = null;
+            return wrote;
+        }
+
+        // Pending restores are keyed by the owning game's native pointer; every other key belongs to a finished session.
+        internal static int RemoveOtherKeys<TKey, TValue>(Dictionary<TKey, TValue> map, TKey keep)
+        {
+            if (map.Count == 0) return 0;
+            List<TKey> stale = null;
+            var cmp = EqualityComparer<TKey>.Default;
+            foreach (var key in map.Keys) if (!cmp.Equals(key, keep)) (stale ??= new List<TKey>()).Add(key);
+            if (stale == null) return 0;
+            foreach (var key in stale) map.Remove(key);
+            return stale.Count;
+        }
+
+        // Fallback scene scan for hidden views the EntityViewTracker could not resolve:
+        // runs on the first unresolved frame, then at most once per interval. Reset the counter to 0 when nothing is hidden.
+        internal const int ViewRescanIntervalFrames = 30;
+        internal static bool TakeViewRescan(ref int framesUntilScan)
+        {
+            if (--framesUntilScan > 0) return false;
+            framesUntilScan = ViewRescanIntervalFrames;
+            return true;
+        }
+
+        // Blink VFX prefab loading gives up after every key failed; a world reset allows a few fresh attempts per run.
+        internal const int MaxVfxRetries = 3;
+
+        // The plugin log is appended to across runs; move it aside at startup once it grows past this size.
+        internal const long MaxLogBytes = 2L * 1024 * 1024;
+        internal static bool ShouldRotateLog(long currentBytes) => currentBytes > MaxLogBytes;
 
         internal static void HideEnabled<T>(IEnumerable<T> items, List<T> changed, Func<T, bool> enabled, Action<T> disable)
         {
@@ -787,13 +832,16 @@ namespace EchoCombo
                     {
                         if (pmEl.ValueKind != JsonValueKind.String) { error = "positionMode must be string"; return false; }
                         string pm = (pmEl.GetString() ?? "").Trim();
-                        mode = pm switch
+                        switch (pm)
                         {
-                            "target_relative" => BlinkPositionMode.TargetRelative,
-                            "vanish_relative" => BlinkPositionMode.VanishRelative,
-                            "absolute" => BlinkPositionMode.Absolute,
-                            _ => throw new InvalidOperationException(),
-                        };
+                            case "target_relative": mode = BlinkPositionMode.TargetRelative; break;
+                            case "vanish_relative": mode = BlinkPositionMode.VanishRelative; break;
+                            case "absolute": mode = BlinkPositionMode.Absolute; break;
+                            default:
+                                // Reject only this combo; never fall back to the built-in test combo.
+                                error = $"unknown positionMode '{pm}' (expected target_relative, vanish_relative or absolute)";
+                                return false;
+                        }
                     }
                     double ox = 0, oz = 2.8, yawDeg = 0, vfxDur = 0.22;
                     if (el.TryGetProperty("offsetX", out var oxEl) && !TryReadRange(oxEl, -50, 50, out ox)) { error = "invalid offsetX"; return false; }

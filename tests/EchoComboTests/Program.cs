@@ -28,6 +28,7 @@ internal static class Program
         TestStateMachineEdgeCases();
         TestRuntimeSafety();
         TestDeferredRestore();
+        TestRobustness();
         Console.WriteLine($"PASS: EchoComboTests {_passed}/{_passed} checks passed.");
         return 0;
     }
@@ -240,6 +241,75 @@ internal static class Program
         Check(EchoComboPolicy.SameExecution(123, 123, 7, 7), "cut matches exact action-layer request");
         Check(!EchoComboPolicy.SameExecution(123, 123, 7, 8), "same GUID restarted natively is not cut");
         Check(!EchoComboPolicy.SameExecution(123, 123, null, 7) && !EchoComboPolicy.SameExecution(123, 456, 7, 7), "unbound request or different layer action cannot be cut");
+    }
+
+    private static void TestRobustness()
+    {
+        // T-146: a bad positionMode rejects only that combo; it must never throw (which used to load the 100% test combo).
+        string badMode = @"{""combos"":[
+          {""name"":""good"",""nodes"":[{""type"":""move"",""clipName"":""attackB"",""startSec"":0,""endSec"":1}]},
+          {""name"":""bad"",""nodes"":[{""type"":""move"",""clipName"":""attackB"",""startSec"":0,""endSec"":1},{""type"":""blink_in"",""positionMode"":""behind""}]}
+        ]}";
+        ComboTable badTable = null;
+        bool threw = false;
+        try { badTable = EchoComboPolicy.ParseConfig(badMode); }
+        catch (Exception) { threw = true; }
+        Check(!threw, "unknown positionMode does not throw out of ParseConfig");
+        Check(badTable != null && badTable.Rules.Length == 1 && badTable.Rules[0].Name == "good", "unknown positionMode drops only its own combo");
+        Check(badTable != null && badTable.Errors.Length == 1 && badTable.Errors[0].Contains("positionMode"), "unknown positionMode is reported as a config warning");
+        var single = EchoComboPolicy.ParseConfig(@"{""nodes"":[{""type"":""move"",""clipName"":""attackB"",""startSec"":0,""endSec"":1},{""type"":""blink_in"",""positionMode"":""""}]}");
+        Check(single.Rules.Length == 0 && single.Errors.Length == 1, "empty positionMode leaves no combo rather than a fallback");
+        foreach (var mode in new[] { "target_relative", "vanish_relative", "absolute" })
+        {
+            var ok = EchoComboPolicy.ParseConfig(@"{""nodes"":[{""type"":""move"",""clipName"":""attackB"",""startSec"":0,""endSec"":1},{""type"":""blink_in"",""positionMode"":""" + mode + @"""}]}");
+            Check(ok.Errors.Length == 0 && ok.Rules.Length == 1, "valid positionMode still parses: " + mode);
+        }
+
+        // Restore only while the live value is still the one we wrote.
+        int? saved = 0;
+        int live = 1, writes = 0;
+        bool wrote = EchoComboPolicy.RestoreOwned(ref saved, v => { if (live != 1) return false; live = v; writes++; return true; });
+        Check(wrote && live == 0 && writes == 1 && saved == null, "unchanged flag is restored and ownership released");
+        saved = 0;
+        live = 5;
+        wrote = EchoComboPolicy.RestoreOwned(ref saved, v => { if (live != 1) return false; live = v; writes++; return true; });
+        Check(!wrote && live == 5 && writes == 1 && saved == null, "flag changed by the game keeps its value and ownership is dropped");
+        saved = 0;
+        try { EchoComboPolicy.RestoreOwned<int>(ref saved, _ => throw new InvalidOperationException()); }
+        catch (InvalidOperationException) { }
+        Check(saved == 0, "unavailable component keeps ownership for the next attempt");
+        saved = null;
+        int calls = 0;
+        Check(!EchoComboPolicy.RestoreOwned(ref saved, _ => { calls++; return true; }) && calls == 0, "nothing saved means nothing read or written");
+
+        // Pending restores keyed by game pointer: a lone stale session entry is purged too.
+        var restores = new System.Collections.Generic.Dictionary<IntPtr, PendingRestores<string>>();
+        restores[new IntPtr(0x1000)] = new PendingRestores<string>();
+        Check(EchoComboPolicy.RemoveOtherKeys(restores, new IntPtr(0x2000)) == 1 && restores.Count == 0, "lone stale session restore is purged");
+        restores[new IntPtr(0x1000)] = new PendingRestores<string>();
+        restores[new IntPtr(0x2000)] = new PendingRestores<string>();
+        Check(EchoComboPolicy.RemoveOtherKeys(restores, new IntPtr(0x2000)) == 1 && restores.Count == 1 && restores.ContainsKey(new IntPtr(0x2000)),
+            "current session restores survive the purge");
+        Check(EchoComboPolicy.RemoveOtherKeys(restores, new IntPtr(0x2000)) == 0 && restores.Count == 1, "purge is a no-op when only the current session is queued");
+
+        // Hidden-view fallback scan throttle.
+        int countdown = 0;
+        Check(EchoComboPolicy.TakeViewRescan(ref countdown), "first unresolved frame scans immediately");
+        int scans = 0;
+        for (int i = 1; i < EchoComboPolicy.ViewRescanIntervalFrames; i++) if (EchoComboPolicy.TakeViewRescan(ref countdown)) scans++;
+        Check(scans == 0, "no rescan inside the interval");
+        Check(EchoComboPolicy.TakeViewRescan(ref countdown), "rescan once the interval elapses");
+        Check(EchoComboPolicy.ViewRescanIntervalFrames > 1, "fallback scan is actually throttled");
+
+        // Raw action-layer request index guard.
+        Check(EchoComboPolicy.IsValidRequestLayer(0) && EchoComboPolicy.IsValidRequestLayer(1), "audited Base/Action layers are readable");
+        Check(!EchoComboPolicy.IsValidRequestLayer(-1) && !EchoComboPolicy.IsValidRequestLayer(EchoComboPolicy.RequestLayerSlots), "invalid or unaudited layer is never read");
+        Check(!EchoComboPolicy.SameExecution(123, 123, 7, null), "unreadable current request never matches a cut");
+
+        // Log rotation and VFX retry bounds.
+        Check(!EchoComboPolicy.ShouldRotateLog(0) && !EchoComboPolicy.ShouldRotateLog(EchoComboPolicy.MaxLogBytes), "small log is kept");
+        Check(EchoComboPolicy.ShouldRotateLog(EchoComboPolicy.MaxLogBytes + 1), "oversized log is rotated at startup");
+        Check(EchoComboPolicy.MaxVfxRetries > 0 && EchoComboPolicy.MaxVfxRetries <= 5, "VFX retry is allowed but bounded");
     }
 
     private static void TestStateMachineEdgeCases()
