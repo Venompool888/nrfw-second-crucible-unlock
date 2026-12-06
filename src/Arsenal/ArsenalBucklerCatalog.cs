@@ -79,8 +79,8 @@ namespace Arsenal
         internal const double BoomerangCatchRadius = 1.35;
         internal const float BoomerangSpinDegPerSec = 1800.0f;
 
-        internal const int RicochetMaxBounces = 4;
-        internal const int RicochetMaxHitsPerEntity = 2;
+        internal const int RicochetMaxBounces = 7;
+        internal const int RicochetMaxHitsPerEntity = 3;
         internal const double RicochetSearchRadius = 10.0;
         internal const double RicochetMaxOwnerRadius = 16.0;
         internal const double RicochetOutboundAssistRadius = 9.5;
@@ -98,7 +98,8 @@ namespace Arsenal
         internal const double RicochetDamageIdFallbackSeconds = 0.12;
         internal const double RicochetMinLegSeconds = 0.05;
         internal const double RicochetMaxLegSeconds = 0.70;
-        internal const double RicochetBaseDamageScale = 0.55;
+        internal const double RicochetBaseDamageScale = 1.20;
+        internal const double RicochetUnarmedFallbackBaseDamage = 25.0;
         internal const double RicochetBasePoiseOffset = 12.0;
 
         // NPC center-mass aim height (0.78m avoids overshooting short/crouching/staggered enemies).
@@ -204,6 +205,8 @@ namespace Arsenal
             new(Q + "ActionData", "GetProjectileData", Q + "ProjectileData", new[] { Q + "Frame", Q + "EntityRef", Q + "ActionProjectileEvent" }),
             // T-131 Round 5: re-time 22-record MoonTimeline audio/shake entries on start to match Bone 1006 / shockwave cues.
             new(F + "TimelineActionView", "OnStartView", "Void", Array.Empty<string>()),
+            // T-131 Round 9: read-only per-hit damage/poise telemetry for buckler & hero comparisons.
+            new(F + "CharacterViewEffects", "OnDamageResolved", "Void", new[] { Q + "EventDamageResolved" }),
         };
     }
 }

@@ -73,6 +73,7 @@ namespace Arsenal
                     ResetNames();
                 }
                 CaptureHero();
+                ArsenalBucklerRepair.TickUiTelemetry();
                 TryInstallMenuHooks();
                 EnsureItemOrderMap();
                 EnsureNameMessages();
