@@ -2,6 +2,7 @@ using Nrfw;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -272,16 +273,38 @@ namespace Necromancy
                 Sprite sprite = null;
                 try
                 {
-                    string path = Path.Combine(_bossIconDirectory, iconFile);
-                    if (!File.Exists(path)) throw new FileNotFoundException("PNG not found: " + iconFile);
-                    var bytes = File.ReadAllBytes(path);
+                    byte[] bytes = null;
+                    string source = null;
+                    if (!string.IsNullOrEmpty(_bossIconDirectory))
+                    {
+                        string path = Path.Combine(_bossIconDirectory, iconFile);
+                        if (File.Exists(path))
+                        {
+                            bytes = File.ReadAllBytes(path);
+                            source = "disk";
+                        }
+                    }
+                    if (bytes == null)
+                    {
+                        string resourceName = BossRunePolicy.EmbeddedIconResourceName(iconFile);
+                        using var stream = resourceName == null ? null : typeof(NecromancyMod).Assembly.GetManifestResourceStream(resourceName);
+                        if (stream != null)
+                        {
+                            using var buffer = new MemoryStream();
+                            stream.CopyTo(buffer);
+                            bytes = buffer.ToArray();
+                            source = "embedded";
+                        }
+                    }
+                    if (bytes == null || bytes.Length == 0)
+                        throw new FileNotFoundException("PNG not found on disk or embedded: " + iconFile);
                     texture = new Texture2D(2, 2) { hideFlags = HideFlags.DontSave };
                     if (!ImageConversion.LoadImage(texture, new Il2CppStructArray<byte>(bytes), false))
                         throw new InvalidOperationException("PNG decode failed");
                     sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100);
                     if (sprite == null) throw new InvalidOperationException("Sprite.Create returned null");
                     sprite.hideFlags = HideFlags.DontSave;
-                    Write(label + " ICON loaded " + iconFile + " " + texture.width + "x" + texture.height);
+                    Write(label + " ICON loaded " + iconFile + " " + texture.width + "x" + texture.height + " (" + source + ")");
                 }
                 catch (Exception e)
                 {
