@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><Compile Include="../../src/Necromancy/RuntimePolicy.cs;../../src/Necromancy/ResourceLifetime.cs;../../src/Necromancy/DistanceJournal.cs;../../src/Necromancy/MinionRetirement.cs;../../src/Necromancy/LookSlotLifetime.cs;../../src/Necromancy/RendererLookOwnership.cs" />
+    <Compile Include="../NecromancyRuntimeTests/Fakes.cs;../NecromancyRuntimeTests/SessionEdges.cs;../../src/Necromancy/MinionSession.cs" />
+  </ItemGroup>
+  <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+</Project>

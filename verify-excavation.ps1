@@ -53,6 +53,8 @@ $plugins = @(
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
 $tests = @(
     $modeTests,
+    'tests/NecromancyTests/NecromancyTests.csproj',
+    'tests/NecromancyRuntimeTests/NecromancyRuntimeTests.csproj',
     'tests/WorldExtrasTests/WorldExtrasTests.csproj',
     'tests/WorldExtrasRuntimeTests/WorldExtrasRuntimeTests.csproj',
     'tests/StealthTests/StealthTests.csproj',

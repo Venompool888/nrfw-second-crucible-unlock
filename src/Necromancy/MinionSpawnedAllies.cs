@@ -31,7 +31,7 @@ namespace Necromancy
         {
             _spawnedAlliesTeam = category.CreateEntry("minion_spawned_allies", true,
                 description: "true = entities a raised minion spawns (Broken Vow's shield, Siren splits, Boomer worms) join the minion's team and raised appearance; false = keep their own team. Missing nav data is always repaired.").Value;
-            var h = new HarmonyLib.Harmony("NRFW.Necromancy.SpawnedMinionAllies");
+            var h = Own("NRFW.Necromancy.SpawnedMinionAllies");
             try
             {
                 Patch(h, typeof(SpawningAPI), "SpawnMinion",

@@ -43,6 +43,7 @@ namespace Necromancy
             BossViews.Clear();
             BossViewFailures.Clear();
             _bossOrderCount = _bossNameCount = 0;
+            _bossOrderFailed = _bossNameFailed = false;
             _bossNameWaitLogged = _bossCodexViewFailed = _bossCodexWaitLogged = _bossViewWaitLogged = false;
             _bossViewContext = null;
             _bossViewSession = null;
@@ -144,8 +145,8 @@ namespace Necromancy
                 var map = InventoryHelper.s_hierarchicalItemTypeMap;
                 if (map == null || (map.Pointer == _bossOrderMap && ready == _bossOrderCount)) return;
                 int runeOrder = BossItemOrder(map, NecromancyPolicy.RaiseMinionRune), added = 0;
-                foreach (long id in BossViews.Keys) added += AddBossItemOrder(map, id, runeOrder);
-                if (_bossCodexView != null) added += AddBossItemOrder(map, NecromancyPolicy.CodexItemGuid, BossItemOrder(map, NecromancyPolicy.TomeOfHealing));
+                foreach (long id in BossViews.Keys) added += AddBossItemOrder(map, id, runeOrder, BossViews[id].Rows);
+                if (_bossCodexView != null) added += AddBossItemOrder(map, NecromancyPolicy.CodexItemGuid, BossItemOrder(map, NecromancyPolicy.TomeOfHealing), _bossCodexView.Rows);
                 _bossOrderMap = map.Pointer;
                 _bossOrderCount = ready;
                 Write("boss-runes item order: added=" + added + " of " + ready + " runeOrder=" + runeOrder + " entries=" + map.Count);
@@ -160,11 +161,11 @@ namespace Necromancy
         private static int BossItemOrder(Il2CppSystem.Collections.Generic.Dictionary<AssetRefHeroItemData, int> map, long template) =>
             map.TryGetValue(new AssetRefHeroItemData { Id = BossGuid(template) }, out int order) ? order : map.Count;
 
-        private static int AddBossItemOrder(Il2CppSystem.Collections.Generic.Dictionary<AssetRefHeroItemData, int> map, long item, int order)
+        private static int AddBossItemOrder(Il2CppSystem.Collections.Generic.Dictionary<AssetRefHeroItemData, int> map, long item, int order, ViewOwnership rows)
         {
             var key = new AssetRefHeroItemData { Id = BossGuid(item) };
             if (map.ContainsKey(key)) return 0;
-            map[key] = order;
+            rows.Insert(() => map.Add(key, order), () => map.TryGetValue(key, out int n) && n == order, () => map.Remove(key));
             return 1;
         }
 
