@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon.Forsaken;
 using UnityEngine;
+using GibSystem = Il2CppMoon.Forsaken.Effects.GibSystem;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 
@@ -20,7 +21,11 @@ namespace Necromancy
         private static Transform _vfxStagingHost;
         private static AsyncOperationHandle<GameObject> _vfxHandle;
         private static bool _vfxLoading, _vfxExhausted;
-        private static int _vfxKeyIndex, _idTintColor, _vfxAttachLogs, _vfxCleanupLogs, _vfxWarnLogs;
+        private static int _vfxKeyIndex, _idTintColor, _vfxAttachLogs, _vfxCleanupLogs, _vfxWarnLogs, _vfxGibLogs;
+
+        // T-095 round 4: clones parked after a failed gib forget or detach, retried by RetryParkedVfx.
+        private sealed class ParkedVfx { public GameObject Clone; public int Attempts; public int NextFrame; }
+        private static readonly List<ParkedVfx> _parkedVfx = new();
 
         private static Transform GetVfxStagingHost()
         {
@@ -84,6 +89,53 @@ namespace Necromancy
                     else AttachMinionVfx(state, ProfileFor(state.Profile));
                 }
             }
+            RetryParkedVfx();
+        }
+
+        private static void ParkVfxClone(GameObject clone)
+        {
+            try { clone.SetActive(false); }
+            catch (Exception e) { Error("look vfx park clone", e); }
+            if (_parkedVfx.Count >= MinionLookPolicy.MaxParkedVfx)
+            {
+                if (++_vfxGibLogs <= 150) Write($"look vfx PARK-FULL tracked={_parkedVfx.Count} (clone stays parked, not retried)");
+                return;
+            }
+            _parkedVfx.Add(new ParkedVfx { Clone = clone, NextFrame = Time.frameCount + MinionLookPolicy.ParkedVfxRetryFrames(0) });
+        }
+
+        private static void RetryParkedVfx()
+        {
+            if (_parkedVfx.Count == 0) return;
+            int frame = Time.frameCount, destroyed = 0, gaveUp = 0;
+            for (int i = _parkedVfx.Count - 1; i >= 0; --i)
+            {
+                var parked = _parkedVfx[i];
+                // A clone that went away with its skeleton needs nothing more.
+                if (parked.Clone == null) { _parkedVfx.RemoveAt(i); continue; }
+                if (frame < parked.NextFrame) continue;
+                bool forgotten = false;
+                try { ForgetVfxInGibSystems(new List<GameObject> { parked.Clone }, null, null); forgotten = true; }
+                catch (Exception e) { Error("look vfx parked forget", e); }
+                bool detached = forgotten && DetachVfxClone(parked.Clone);
+                switch (MinionLookPolicy.ParkedVfxNext(forgotten, detached, ++parked.Attempts))
+                {
+                    case MinionLookPolicy.ParkedVfxAction.Destroy:
+                        try { UnityEngine.Object.Destroy(parked.Clone); ++destroyed; }
+                        catch (Exception e) { Error("look vfx destroy parked clone", e); }
+                        _parkedVfx.RemoveAt(i);
+                        break;
+                    case MinionLookPolicy.ParkedVfxAction.GiveUp:
+                        _parkedVfx.RemoveAt(i);
+                        ++gaveUp;
+                        break;
+                    default:
+                        parked.NextFrame = frame + MinionLookPolicy.ParkedVfxRetryFrames(parked.Attempts);
+                        break;
+                }
+            }
+            if ((destroyed > 0 || gaveUp > 0) && ++_vfxGibLogs <= 150)
+                Write($"look vfx PARKED-RETRY destroyed={destroyed} gaveUp={gaveUp} stillTracked={_parkedVfx.Count}");
         }
 
         private static bool HasAnyVfx(MinionLookProfile p) =>
@@ -258,7 +310,13 @@ namespace Necromancy
             {
                 if (pendingClone != null)
                 {
-                    try { UnityEngine.Object.Destroy(pendingClone); } catch { }
+                    // T-095 round 3: the clone may already hang on a bone; take it off the skeleton before
+                    // the end-of-frame Destroy, or park it if that fails (see MayDestroyVfxClone).
+                    if (MinionLookPolicy.MayDestroyVfxClone(true, DetachVfxClone(pendingClone)))
+                    {
+                        try { UnityEngine.Object.Destroy(pendingClone); } catch { }
+                    }
+                    else ParkVfxClone(pendingClone);
                 }
                 foreach (var m in pendingMats)
                 {
@@ -341,15 +399,112 @@ namespace Necromancy
             toPlay.Add((label, ps));
         }
 
+        // T-048: once a minion is hit, native GibSystem.m_allBones holds every Transform under its
+        // skeleton, these clones included. Destroying the clones left dead entries there, so every later
+        // melee hit on the minion threw in GibSystem.MarkWound (122 exceptions in 26 s online) until the
+        // native ProblemWatchDog quit the game. Drop the clones (and anything already dead) first.
+        private static void ForgetVfxInGibSystems(LookState state) =>
+            ForgetVfxInGibSystems(state.VfxClones, state.Component, state.Component != null ? state.Component.gameObject.name : null);
+
+        // `component` (optional) adds the GibSystems under the minion's entity view; the bones the clones
+        // hang on are always searched. Throws if a GibSystem cannot be read (callers park the clones then).
+        private static void ForgetVfxInGibSystems(List<GameObject> clones, RaisedMinionVisualEffect component, string goName)
+        {
+            var owned = new HashSet<IntPtr>();
+            var gibs = new Dictionary<IntPtr, GibSystem>();
+            void AddGibs(Il2CppArrayBase<GibSystem> found)
+            {
+                if (found == null) return;
+                foreach (var gib in found)
+                    if (gib != null) gibs[gib.Pointer] = gib;
+            }
+
+            foreach (var clone in clones)
+            {
+                if (clone == null) continue;
+                var transforms = clone.GetComponentsInChildren<Transform>(true);
+                if (transforms != null)
+                    foreach (var t in transforms)
+                        if (t != null) owned.Add(t.Pointer);
+                var bone = clone.transform.parent;
+                if (bone != null) AddGibs(bone.GetComponentsInParent<GibSystem>(true));
+            }
+            if (owned.Count == 0) return;
+            var view = component != null ? component.m_entityView : null;
+            if (view != null) AddGibs(view.GetComponentsInChildren<GibSystem>(true));
+
+            int removed = 0, dead = 0;
+            foreach (var gib in gibs.Values)
+            {
+                var bones = gib.m_allBones;
+                if (bones == null || bones.Count == 0) continue;
+                var snapshot = new List<(IntPtr Pointer, bool Alive)>(bones.Count);
+                for (int i = 0; i < bones.Count; ++i)
+                {
+                    var bone = bones[i];
+                    // Unity's == reports a destroyed Transform as null while the wrapper still exists.
+                    snapshot.Add(bone is null ? (IntPtr.Zero, false) : (bone.Pointer, bone != null));
+                }
+                foreach (int i in MinionLookPolicy.GibBoneRemovals(snapshot, owned))
+                {
+                    if (!snapshot[i].Alive) ++dead;
+                    bones.RemoveAt(i);
+                    ++removed;
+                }
+            }
+            if (removed > 0 && ++_vfxGibLogs <= 150)
+                Write($"look vfx GIB-FORGET go={goName ?? "parked"} gibSystems={gibs.Count} removed={removed} alreadyDead={dead}");
+        }
+
+        // T-095 round 3: move a clone onto the inactive staging host so no GibSystem.Init that runs before
+        // the end-of-frame Destroy can snapshot its Transforms. Returns false if the move failed.
+        private static bool DetachVfxClone(GameObject clone)
+        {
+            try
+            {
+                // Under an inactive or deactivating skeleton (the OnDisable restore path, or a clone still on
+                // the staging host) nothing can hit it this frame, and Unity refuses hierarchy changes while
+                // a parent is deactivating, so the clone is left where it is.
+                var parent = clone.transform.parent;
+                if (parent == null || !parent.gameObject.activeInHierarchy) return true;
+                var host = GetVfxStagingHost();
+                clone.transform.SetParent(host);
+                return clone.transform.parent == host;
+            }
+            catch (Exception e)
+            {
+                Error("look vfx detach clone", e);
+                return false;
+            }
+        }
+
         private static void CleanupMinionVfx(LookState state)
         {
             int clones = 0, mats = 0;
+            bool forgotten = false;
+            try { ForgetVfxInGibSystems(state); forgotten = true; }
+            catch (Exception e) { Error("look vfx gib forget", e); }
+            int parked = 0;
             foreach (var clone in state.VfxClones)
             {
                 if (clone == null) continue;
+                // T-095 round 3: detach only after a successful forget; a parked clone stays on its bone.
+                bool detached = MinionLookPolicy.MayDestroyVfxAfterGibForget(forgotten) && DetachVfxClone(clone);
+                if (!MinionLookPolicy.MayDestroyVfxClone(forgotten, detached))
+                {
+                    // T-095 round 2: GibSystem.m_allBones may still hold these Transforms. Destroying them
+                    // would make every later melee hit throw in GibSystem.MarkWound until the native
+                    // watchdog quits (T-048). Keep them alive but inactive under the bone; they go away
+                    // with the minion's skeleton, or RetryParkedVfx destroys them later (round 4).
+                    ParkVfxClone(clone);
+                    ++parked;
+                    continue;
+                }
                 try { UnityEngine.Object.Destroy(clone); ++clones; }
                 catch (Exception e) { Error("look vfx destroy clone", e); }
             }
+            if (parked > 0 && ++_vfxGibLogs <= 150)
+                Write($"look vfx PARKED clones={parked} (gib forget or detach failed; kept alive and inactive instead of destroyed)");
             state.VfxClones.Clear();
 
             foreach (var mat in state.VfxMaterials)

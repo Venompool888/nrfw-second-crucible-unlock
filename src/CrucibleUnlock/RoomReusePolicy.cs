@@ -10,12 +10,22 @@ namespace CrucibleUnlock
         public static bool ShouldMaintainEntry(int cachedIndex, int nativeCurrentIndex, bool playerInActiveRun) =>
             playerInActiveRun && cachedIndex >= 0 && cachedIndex == nativeCurrentIndex;
 
-        public static int SelectEntry(bool verified, bool active, long playlist, int index, int count,
-            long previousChunk, long selectedChunk)
+        // chunks[i] is the generated playlist entry i's chunk; entries past index are never read.
+        // Native UpdateStreaming#53017 starts at CompletedFloors-1 (+1 when playlist[0] is an
+        // entrance floor) and gives each bucket the FIRST entry from there on that uses its chunk.
+        // So any earlier entry with this chunk can win, not only the directly previous one. In an
+        // online run the floor just cleared was not yet counted when the next teleport streamed,
+        // so the window for floor 6 began at floor 4 and plagued Darak replaced the Riven Twins
+        // behind the checkpoint, whose own chunk differs (T-048).
+        public static int SelectEntry(bool verified, bool active, long playlist, int index, long[] chunks)
         {
-            if (!verified || !active || playlist != TrialRepairPolicy.PlaylistGuid ||
-                index <= 0 || index >= count || selectedChunk == 0 || previousChunk != selectedChunk) return -1;
-            return index;
+            if (!verified || !active || playlist != TrialRepairPolicy.PlaylistGuid || chunks == null ||
+                index <= 0 || index >= chunks.Length) return -1;
+            long selectedChunk = chunks[index];
+            if (selectedChunk == 0) return -1;
+            for (int i = 0; i < index; ++i)
+                if (chunks[i] == selectedChunk) return index;
+            return -1;
         }
 
         public static int SelectNugget(long bucket, long[] candidateBuckets)
