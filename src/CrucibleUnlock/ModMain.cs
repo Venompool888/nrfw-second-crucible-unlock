@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.9.17-third-trial-candidate-r17", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.9.18-boss-order-r1", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -91,6 +91,7 @@ namespace CrucibleUnlock
         }
 
         private MelonPreferences_Entry<int> _bossTraceDropAmount;
+        private MelonPreferences_Entry<string> _bossOrder;
         private MotionTraceSink _motionSink;
         private bool _motionActive;
         private long _lastMotionHealth;
@@ -105,10 +106,12 @@ namespace CrucibleUnlock
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
+            _bossOrder = category.CreateEntry(BossOrderPolicy.PreferenceKey, BossOrderPolicy.DefaultValue,
+                "第二试炼每层 Boss", "按第1至第7场的顺序写7个Boss，英文逗号分隔，可重复；可用 warrick,bloated_warrick,darak,plagued_darak,riven_twins,spider_horse,executioner 或中文名；填错则保持原版顺序；联机时所有人必须相同；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.9.17-third-trial-candidate-r17 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.9.18-boss-order-r1 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -118,6 +121,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
+            LoggerInstance.Msg($"boss_order = {_bossOrder.Value}");
             LoggerInstance.Msg($"bowgun_weapon_class = {BowgunWeaponClass}（Crossbow，内置）");
             LoggerInstance.Msg($"目标：quest step GUID {StepGuid} / PrimeState GUID {PrimeStateGuid}");
             LoggerInstance.Msg("=====================================================");
@@ -152,6 +156,8 @@ namespace CrucibleUnlock
                 _phase2RepairActive = true;
                 // Detailed motion sampling is disabled in the player build.
                 BossRushProgressionRepair.Install();
+                ConfigureBossOrder();
+                BossOrderRepair.Install();
                 BossTraceDropRepair.Install();
                 BrokenVowBossRepair.Install();
                 BossTracePickupDiagnostics.Install();
@@ -191,6 +197,21 @@ namespace CrucibleUnlock
             }
         }
 
+        private void ConfigureBossOrder()
+        {
+            int[] order = BossOrderPolicy.Parse(_bossOrder.Value, out string error, out bool repeated);
+            if (order == null)
+            {
+                LoggerInstance.Warning("[boss-order] invalid boss_order (" + error + "); using native order " + BossOrderPolicy.DefaultValue);
+                BossOrderRepair.Configure(null);
+                return;
+            }
+            if (repeated)
+                LoggerInstance.Warning("[boss-order] boss_order repeats a boss; repeated encounters in one run are not verified in play");
+            LoggerInstance.Msg("[boss-order] configured " + BossOrderPolicy.Describe(order) + (BossOrderPolicy.IsNative(order) ? " (native)" : ""));
+            BossOrderRepair.Configure(order);
+        }
+
         public override void OnUpdate()
         {
             EnemyRestorationRuntime.PumpCurrentViews();
@@ -228,7 +249,7 @@ namespace CrucibleUnlock
             {
                 _motionSink = new MotionTraceSink(path);
                 var start = _motionSink.NewRecord("trace_started");
-                start.note = "CrucibleUnlock 0.9.17-third-trial-candidate-r17; build 22928553; hook-free motion sampling; ritual/progression hooks logged separately; phase2 target repair enabled=True; per-entity action target application reported in loader log; raw/interpolated/simulation-frame/teleport unknown";
+                start.note = "CrucibleUnlock 0.9.18-boss-order-r1; build 22928553; hook-free motion sampling; ritual/progression hooks logged separately; phase2 target repair enabled=True; per-entity action target application reported in loader log; raw/interpolated/simulation-frame/teleport unknown";
                 _motionSink.TryWrite(start);
                 BossMotionTrace.Install(_motionSink, message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                 _motionActive = true;

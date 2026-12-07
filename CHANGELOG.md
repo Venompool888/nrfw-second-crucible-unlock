@@ -1,5 +1,13 @@
 # Version history
 
+## 0.9.18-boss-order-r1 — configurable Second Crucible boss order (test build), 2026-11-22
+
+- New player preference `boss_order` in the existing `[CrucibleUnlock]` section: seven bosses for floors 1–7 of the Second Crucible, comma separated. Accepted names: `warrick`, `bloated_warrick`, `darak`, `plagued_darak`, `riven_twins`, `spider_horse`, `executioner` (aliases `husk`, `twins`, `echo_knight`, `broken_vow`, the Chinese names, or the native position 1–7). Default is the native order; an invalid value logs a warning and keeps the native order. Takes effect after restarting the game.
+- Implementation: after `InitializeContentSystem.OnInit`, the shipped playlist `1509816363606571268` is accepted only in its verified shape (seven fixed BossC entries `402881206395237272`, one known nugget each, then the randomized reward). Bosses are identified by nugget GUID. Only each slot's nugget changes; every slot keeps its own FloorType, SpecificFloor and other fields, the reward entry is untouched, and the native generator still inserts the checkpoint. A readback mismatch restores the native nuggets and disables the module.
+- Per-boss repairs (Broken Vow HUD/health, Wallowing Husk name and traces, Warrick phase two and music guard) match boss instance or scene identity, not floor number, so they follow the boss to its new floor.
+- Repeating a boss is accepted but logged as unverified. A boss whose static instance already died earlier in the run may not respawn; adjacent repeats share the same reused BossC content. All players in a co-op session must use the same order, because the playlist is simulation data.
+- Built from the r17 main source. Changes made after r17 in the lost local r18–r25 source (new dagger/staff/nunchaku weapons, weapon registry, extra restored-enemy diagnostics, third-trial spawn override) are **not** included.
+- Offline gates: both plugins build with 0 warnings; runtime policy suite incl. 30 boss-order checks against the static playlist extraction; 26/26 entry-point configuration tests; 42 BossOrderRepair checks on managed fakes; 423 third-trial runtime checks; bowgun 77 + hook audit 15 + input metadata 12. Not yet verified in play.
 ## Main source — Third Crucible R17 integration, 2026-10-11
 
 - Integrated the user-approved R17 Third Crucible on the 0.9.17 main baseline: ten ordinary-enemy combat rooms, first-Crucible arenas, and second-Crucible progression/rewards. Rooms 5 and 6 share a sword/shield configuration; the route has nine distinct combinations. The six additional R16 combinations are excluded.

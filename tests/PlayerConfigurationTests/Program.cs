@@ -11,7 +11,7 @@ internal static class Program
     private static readonly string[] ExpectedInstall =
     {
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
-        "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
+        "progression-repair", "boss-order", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
         "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "ritual-animator", "ritual-view",
     };
@@ -24,11 +24,36 @@ internal static class Program
             mod.OnLateInitializeMelon();
             AssertRuntime(mod, 300);
         });
-        Run("only boss trace quantity is exposed to player preferences", () =>
+        Run("only boss trace quantity and boss order are exposed to player preferences", () =>
         {
             Initialize();
-            Equal("boss_trace_drop_amount", string.Join(",", MelonPreferences.Registered));
+            Equal("boss_trace_drop_amount,boss_order", string.Join(",", MelonPreferences.Registered));
         });
+        Run("no boss order configured keeps the native order", () =>
+        {
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Equal("0,1,2,3,4,5,6", string.Join(",", Boundary.ConfiguredBossOrder));
+            Equal(0, mod.LoggerInstance.Warnings.Count);
+        });
+        foreach (var test in new[]
+        {
+            (Input: "executioner,spider_horse,riven_twins,plagued_darak,darak,bloated_warrick,warrick", Expected: "6,5,4,3,2,1,0", Warnings: 0),
+            (Input: "背誓人,背誓人,双子,沃里克,堕落外壳,达拉克,回声骑士", Expected: "6,6,4,0,1,2,5", Warnings: 1),
+            (Input: "warrick,darak", Expected: "native", Warnings: 1),
+            (Input: "warrick,darak,darak,darak,darak,darak,nobody", Expected: "native", Warnings: 1),
+            (Input: "", Expected: "native", Warnings: 1),
+        })
+            Run("boss order '" + test.Input + "' resolves to " + test.Expected, () =>
+            {
+                MelonPreferences.Existing["boss_order"] = test.Input;
+                var mod = Initialize();
+                mod.OnLateInitializeMelon();
+                AssertRuntime(mod, 300);
+                Equal(test.Expected, Boundary.ConfiguredBossOrder == null ? "native" : string.Join(",", Boundary.ConfiguredBossOrder));
+                Equal(test.Warnings, mod.LoggerInstance.Warnings.Count);
+                Equal(test.Input, MelonPreferences.Existing["boss_order"]);
+            });
         foreach (string mode in new[] { "probe", "runtime-unlock", "unknown", "unlock", "unlock-dry", "" })
             Run("legacy mode '" + mode + "' and disabled repairs cannot block release", () =>
             {

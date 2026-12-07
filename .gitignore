@@ -41,3 +41,6 @@ DataStore/
 !download/0.9.17/CrucibleUnlock.dll
 !download/0.9.17/NRFWBowgunAudioSync.dll
 !download/0.9.17/MelonPreferences.cfg
+
+# Portable .NET SDK
+.dotnet/

@@ -64,8 +64,9 @@ namespace CrucibleUnlock
         public static readonly List<string> Calls = new List<string>();
         public static bool RejectBuild, RejectRuntime, RejectHud;
         public static int ConfiguredWeaponClass;
+        public static int[] ConfiguredBossOrder;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; ConfiguredWeaponClass = -1; }
+        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; ConfiguredWeaponClass = -1; ConfiguredBossOrder = new[] { -1 }; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -97,6 +98,11 @@ namespace CrucibleUnlock
         public static void StopWithoutUnityReads() { Boundary.Calls.Add("phase2-stop"); }
     }
     internal static class BossRushProgressionRepair { public static void Install() { Boundary.Install("progression-repair"); } }
+    internal static class BossOrderRepair
+    {
+        public static void Configure(int[] order) { Boundary.ConfiguredBossOrder = order; }
+        public static void Install() { Boundary.Install("boss-order"); }
+    }
     internal static class BossTraceDropRepair { public static void Install() { Boundary.Install("trace-drop"); } }
     internal static class BrokenVowBossRepair { public static void Install() { Boundary.Install("broken-vow"); } }
     internal static class BossTracePickupDiagnostics { public static void Install() { Boundary.Install("trace-pickup"); } }

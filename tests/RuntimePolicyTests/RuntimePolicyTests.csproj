@@ -10,6 +10,8 @@
     <Compile Include="..\..\src\CrucibleUnlock\BossTraceDropApi.cs" Link="BossTraceDropApi.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\BossTraceDropPolicy.cs" Link="BossTraceDropPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\BrokenVowBossPolicy.cs" Link="BrokenVowBossPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\BossOrderPolicy.cs" Link="BossOrderPolicy.cs" />
+    <None Include="..\ThirdTrialRuntimeTests\SecondPlaylist.json" Link="SecondPlaylist.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\CrucibleUnlock\EchoCapPolicy.cs" Link="EchoCapPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\RitualBloodRouteData.cs" Link="RitualBloodRouteData.cs" />
     <EmbeddedResource Include="..\..\src\CrucibleUnlock\Assets\SecondBowlBlood\*" LogicalName="NRFW.SecondBowlBlood.%(Filename)%(Extension)" />

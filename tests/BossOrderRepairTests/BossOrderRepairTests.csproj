@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the production BossOrderRepair against minimal managed fakes. No game, loader or interop DLLs. -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/BossOrderRepair.cs" Link="BossOrderRepair.cs" />
+    <Compile Include="../../src/CrucibleUnlock/BossOrderPolicy.cs" Link="BossOrderPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
+    <None Include="../ThirdTrialRuntimeTests/SecondPlaylist.json" Link="SecondPlaylist.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
