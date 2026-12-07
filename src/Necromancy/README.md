@@ -32,12 +32,22 @@ grant_character = "你的角色名"
 granted_characters = ""
 minion_lifetime_seconds = 600
 minion_teleport_distance_multiplier = 3
+minion_stuck_teleport_in_combat = false
+minion_profile_boss = "stuck=offfollow"
+minion_profile_giant = "stuck=offfollow"
+minion_profile_elite = "stuck=offfollow"
+minion_profile_normal = "stuck=offfollow"
+minion_profile_overrides = ""
 ```
 
 - `grant_character` 默认为空，即不发放；填上角色名（不区分大小写）才会给这个角色发。
 - 想给已发过的角色再发一次，从 `granted_characters` 里删掉它的名字。
 - `minion_lifetime_seconds` 填 0 表示随从一直存在，直到被打死。
-- `minion_teleport_distance_multiplier`：随从离玩家多远才传送回来，乘在原版 20 米上（默认 3 = 60 米，1 = 原版）。
+- `minion_teleport_distance_multiplier`：没单独设 `teleport` 时，传回距离按原版 20 米乘此倍数（默认 3 = 60 米，1 = 原版）。
+- `minion_profile_boss` / `giant` / `elite` / `normal` 分别用于 Boss、巨型、精英和普通随从；NPC 数据暂时取不到时，重试后用普通档。
+- `minion_profile_overrides` 按十进制 NPC 资产 GUID 整条替换分档配置，例如 `"123:teleport=50,stuck=never;456:follow_start=6"`。
+- `teleport`、`follow_start`、`follow_stop`、`formation_radius`、`enemy_search_radius`、`avoid_radius` 的单位是米；`follow_speed` 和 `avoid_speed` 是速度倍数。没填的数值保持召唤时的值。
+- `stuck=vanilla` 用原版卡住传送（不填也是原版）；`offfollow` 只在未跟随且未超出传回距离时阻止卡住传送；`never` 在这个距离内不论是否跟随都阻止。`minion_stuck_teleport_in_combat=true` 强制所有随从使用原版卡住逻辑，不影响其他配置。
 
 ## 构建与离线核验
 
