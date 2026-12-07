@@ -7,6 +7,7 @@
   <meta name="description" content="《恶意不息》（No Rest for the Wicked）Steam 公测 Build 22928553 非官方 MelonLoader Mod：解锁第二至第四试炼、修复 Boss 遭遇战与重弩、恢复死灵法师玩法及双线安装指南。">
   <link rel="icon" href="data:,">
   <link rel="preload" href="assets/fonts/friz-quadrata-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/arcon-regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/noto-serif-sc-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/game/hero-sacrament.webp" as="image">
   <link rel="stylesheet" href="assets/style.css">
@@ -57,8 +58,9 @@
       <div class="hero-stage">
         <div class="hero-title-wrap">
           <img class="hero-smoke" src="assets/game/hero-smoke.webp" width="780" height="389" alt="" aria-hidden="true">
-          <h1>重燃塞里姆试炼</h1>
+          <h1 class="textured-heading">重燃塞里姆试炼</h1>
         </div>
+        <img class="hero-flourish" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
         <p class="hero-copy">
           面向 Steam 公测 <span class="num">Build 22928553</span> 与 <span class="num">MelonLoader 0.7.3</span>，解锁第二至第四试炼、修复 Boss 战与重弩，并恢复死灵法师及未放出战斗机制。
         </p>
@@ -66,11 +68,14 @@
       </div>
     </section>
 
-    <img class="realm-divider" src="assets/game/divider-realm.webp" width="1600" height="14" alt="" aria-hidden="true">
+    <img class="realm-divider" src="assets/game/divider-wicked.webp" width="1200" height="30" alt="" aria-hidden="true">
 
     <section id="trials" class="section section--stone reveal-on-scroll" data-tab-root>
       <div class="wrap">
-        <h2>重铸四重试炼与首领遭遇战</h2>
+        <div class="section-heading-block">
+          <h2 class="textured-heading">重铸四重试炼与首领遭遇战</h2>
+          <img class="heading-ornament" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+        </div>
         <p class="section-intro">
           所有解锁均在 Mod 加载时于内存中生效，不改写原始存档也不修改游戏本体文件；卸载后存档保持原貌。点击右侧典籍插画可放大检视原画。
         </p>
@@ -152,7 +157,7 @@
               <h3>第二试炼：完整首领连战与献祭修复</h3>
               <div class="boss-bar-wrap" aria-hidden="true">
                 <div class="boss-bar-label">
-                  <span>第二试炼首领序列 · 8 战接续</span>
+                  <span>第二试炼首领序列 · <span class="num">8</span> 战接续</span>
                   <span class="num">Echo 16 → 2000</span>
                 </div>
                 <div class="boss-bar-track">
@@ -163,15 +168,15 @@
                 <li><strong>不写存档解锁：</strong>补全第二座雕像献祭盆割血动作与地面血路贴图对齐，仅在插件加载时激活入口。</li>
                 <li><strong>完整房间推进：</strong>恢复沃里克 → 膨胀沃里克 → 达拉克 → 瘟疫达拉克 → 检查点 → 裂魂双子 → 蛛马 → 背誓人 → 奖励房顺序，修复沃里克二阶段跳劈与音乐时间轴。</li>
                 <li><strong>回声与痕迹调校：</strong>开商店前把第二、第四试炼回声上限从 <span class="num">16</span> 提至 <span class="num">2000</span>（离开即恢复）；符合条件的 Boss 痕迹掉落基数默认 <span class="num">300</span>（可配置 <span class="num">0</span> 至 <span class="num">1000</span>）。</li>
-                <li><strong>主干未发布修复：</strong>修正先后献祭不同雕像引发的闪退、试炼进行中的献祭锁，以及联机第 6 层刷回裂魂双子。</li>
+                <li><strong>主干未发布修复：</strong>修正先后献祭不同雕像引发的闪退、试炼进行中的献祭锁，以及联机第 <span class="num">6</span> 层刷回裂魂双子。</li>
               </ul>
             </div>
 
             <div id="panel-trial-3" class="trial-panel" role="tabpanel" aria-labelledby="tab-trial-3" hidden>
-              <h3>第三试炼：7 间双怪斗技场与 14 名恢复敌人</h3>
+              <h3>第三试炼：<span class="num">7</span> 间双怪斗技场与 <span class="num">14</span> 名恢复敌人</h3>
               <div class="boss-bar-wrap" aria-hidden="true">
                 <div class="boss-bar-label">
-                  <span>7 双怪战斗房 + 原生奖励房</span>
+                  <span><span class="num">7</span> 双怪战斗房 + 原生奖励房</span>
                   <span class="num">14 Restored Enemies</span>
                 </div>
                 <div class="boss-bar-track">
@@ -179,8 +184,8 @@
                 </div>
               </div>
               <ul class="feature-list">
-                <li><strong>4 名官方未放出精锐：</strong>包含法杖审判者（10 项法术与近战连击全部克隆修复）、刺剑决斗者、洞窟双手重锤手与女巨汉。</li>
-                <li><strong>完整战斗资产补全：</strong>修复 14 名敌人的服装外观、武器音效、第 3 房喷火巨锤特效，以及匕首、刺剑、长戟的弹反与格挡反应。</li>
+                <li><strong><span class="num">4</span> 名官方未放出精锐：</strong>包含法杖审判者（<span class="num">10</span> 项法术与近战连击全部克隆修复）、刺剑决斗者、洞窟双手重锤手与女巨汉。</li>
+                <li><strong>完整战斗资产补全：</strong>修复 <span class="num">14</span> 名敌人的服装外观、武器音效、第 <span class="num">3</span> 房喷火巨锤特效，以及匕首、刺剑、长戟的弹反与格挡反应。</li>
                 <li><strong>运行时稳定性加固：</strong>主干 <span class="ver">0.12.2</span> 进一步加入武器动作去重与重进世界后的视图资源清理。</li>
               </ul>
             </div>
@@ -197,8 +202,8 @@
                 </div>
               </div>
               <ul class="feature-list">
-                <li><strong>主干离线新增第一层：</strong>自未发布 <span class="ver">0.12.0</span> 起，离线第四试炼先迎战 2 剑盾 + 1 大剑组成的「守誓者三人议会」，全员按真 Boss 数值、免处决、12 种语言多 Boss 血条与单次痕迹掉落运行。</li>
-                <li><strong>恢复议会联合招式：</strong>恢复双闪现、双冲刺与大剑抓投连段，且 1.1 秒前摇期间支持翻滚躲避抓投。</li>
+                <li><strong>主干离线新增第一层：</strong>自未发布 <span class="ver">0.12.0</span> 起，离线第四试炼先迎战 <span class="num">2</span> 剑盾 + <span class="num">1</span> 大剑组成的「守誓者三人议会」，全员按真 Boss 数值、免处决、<span class="num">12</span> 种语言多 Boss 血条与单次痕迹掉落运行。</li>
+                <li><strong>恢复议会联合招式：</strong>恢复双闪现、双冲刺与大剑抓投连段，且 <span class="num">1.1</span> 秒前摇期间支持翻滚躲避抓投。</li>
                 <li><strong>联机与典籍兼容：</strong>联机世界保持「背誓人 → 奖励房」单层路线；装有核心与死灵插件时可从离线第四试炼宝箱获得死灵法典。</li>
               </ul>
             </div>
@@ -207,7 +212,7 @@
               <h3>背誓人首领化补完与强化重弩</h3>
               <div class="boss-bar-wrap" aria-hidden="true">
                 <div class="boss-bar-label">
-                  <span>背誓人 HP ×1.75 · 伤害 +15% · 强化重弩同步音效</span>
+                  <span>背誓人 HP <span class="num">×1.75</span> · 伤害 <span class="num">+15%</span> · 强化重弩同步音效</span>
                   <span class="num">Broken Vow + Bowgun</span>
                 </div>
                 <div class="boss-bar-track">
@@ -225,11 +230,14 @@
       </div>
     </section>
 
-    <img class="realm-divider" src="assets/game/divider-realm.webp" width="1600" height="14" alt="" aria-hidden="true">
+    <img class="realm-divider" src="assets/game/divider-quest.webp" width="1200" height="45" alt="" aria-hidden="true">
 
     <section id="plugins" class="section section--spectral reveal-on-scroll" data-tab-root>
       <div class="wrap">
-        <h2>死灵法师与未公开战斗系统</h2>
+        <div class="section-heading-block">
+          <h2 class="textured-heading">死灵法师与未公开战斗系统</h2>
+          <img class="heading-ornament" src="assets/game/underline-burn.webp" width="256" height="20" alt="" aria-hidden="true">
+        </div>
         <p class="section-intro">
           除试炼核心外，仓库已发布独立死灵法师插件，并在公开线主干完成回声骑士闪现连招与幽灵术持续隐身两个新插件（待后续打包发布）。
         </p>
@@ -263,12 +271,12 @@
         <div class="plugins-stage">
           <div>
             <div id="panel-plug-necro" class="plugin-panel" role="tabpanel" aria-labelledby="tab-plug-necro">
-              <h3><span class="sym">NRFWNecromancy.dll</span> · 召唤 21 名首领与亡灵随从</h3>
-              <p class="plugin-meta">v0.11.0 正式版已含 0.26.4 · 公开主干已推进至 0.27.6</p>
+              <h3><span class="sym">NRFWNecromancy.dll</span> · 召唤 <span class="num">21</span> 名首领与亡灵随从</h3>
+              <p class="plugin-meta"><span class="ver">v0.11.0</span> 正式版已含 <span class="ver">0.26.4</span> · 公开主干已推进至 <span class="ver">0.27.6</span></p>
               <ul class="feature-list">
                 <li><strong>三枚核心死灵符文：</strong>重新注册游戏内置但锁住的「起尸」「复活」「治疗随从」符文与随从系统，可镶嵌至长杖、魔杖与治疗宝典；支持 <span class="num">600</span> 秒在场、无友伤与 <span class="num">60</span> 米随行传回。</li>
-                <li><strong>21 枚 Boss 召唤符文与死灵法典：</strong>在埃莉诺附魔商店逐枚购入（可镶嵌至除盾、提灯、火把外的武器），并在离线第四试炼奖励宝箱获取预镶沃里克与回声骑士的「死灵法典」副手。</li>
-                <li><strong>幽魂视觉与地底破土：</strong>主干已实装半透明幽魂外观、回声骑士专属出场、随从地底破土升起特效、悬崖防摔重选落点，以及全局最多 5 名主动召唤随从上限与护盾拆装控制。</li>
+                <li><strong><span class="num">21</span> 枚 Boss 召唤符文与死灵法典：</strong>在埃莉诺附魔商店逐枚购入（可镶嵌至除盾、提灯、火把外的武器），并在离线第四试炼奖励宝箱获取预镶沃里克与回声骑士的「死灵法典」副手。</li>
+                <li><strong>幽魂视觉与地底破土：</strong>主干已实装半透明幽魂外观、回声骑士专属出场、随从地底破土升起特效、悬崖防摔重选落点，以及全局最多 <span class="num">5</span> 名主动召唤随从上限与全套原生高清符文图标内置。</li>
               </ul>
               <p class="panel-note">
                 完整参数与联机安全模式说明见 <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/src/Necromancy/README.md" target="_blank" rel="noopener">死灵法师完整指南</a>。
@@ -277,7 +285,7 @@
 
             <div id="panel-plug-echo" class="plugin-panel" role="tabpanel" aria-labelledby="tab-plug-echo" hidden>
               <h3><span class="sym">NRFWEchoCombo.dll</span> · 回声骑士闪现三连斩</h3>
-              <p class="plugin-meta">公开主干 0.1.1（尚未随 Release 打包 · 仅离线生效）</p>
+              <p class="plugin-meta">公开主干 <span class="ver">0.1.1</span>（尚未随 Release 打包 · 仅离线生效）</p>
               <ul class="feature-list">
                 <li><strong>敌对回声骑士新连招：</strong>当离线世界遭遇敌对回声骑士（二阶段步战或瘟疫变体）时，触发疾冲突刺 → 闪现隐匿 → 背后贴地现身 → 三连横扫连招。</li>
                 <li><strong>可自定义 JSON 连招表：</strong>首次运行自动生成 <span class="sym">UserData/NRFWEchoCombos.json</span>，兼容离线 3D 演播室导出格式，支持最多 <span class="num">32</span> 条连招与触发权重配置。</li>
@@ -287,9 +295,9 @@
 
             <div id="panel-plug-spectre" class="plugin-panel" role="tabpanel" aria-labelledby="tab-plug-spectre" hidden>
               <h3><span class="sym">NRFWSpectre.dll</span> · 唤醒官方未放出的潜行隐身符文</h3>
-              <p class="plugin-meta">公开主干 0.1.2（尚未随 Release 打包 · 持续隐身仅离线）</p>
+              <p class="plugin-meta">公开主干 <span class="ver">0.1.2</span>（尚未随 Release 打包 · 持续隐身仅离线）</p>
               <ul class="feature-list">
-                <li><strong>完整恢复隐身系统：</strong>补注册游戏数据里已有但未启用的 <span class="sym">spectre</span> 实用符文与隐身状态机，于埃莉诺商店各等级货架上架，与 21 枚 Boss 符文共存不冲突。</li>
+                <li><strong>完整恢复隐身系统：</strong>补注册游戏数据里已有但未启用的 <span class="sym">spectre</span> 实用符文与隐身状态机，于埃莉诺商店各等级货架上架，与 <span class="num">21</span> 枚 Boss 符文共存不冲突。</li>
                 <li><strong>可移动持续隐身：</strong>离线施放后以原生举手下拂动作与音效在 <span class="num">0.38</span> 秒内平滑淡出（身体、护甲与武器同步半透明），允许移动与奔跑并每秒消耗专注值。</li>
                 <li><strong>自然破隐与自愈：</strong>主动关闭、发起攻击、受到伤害、专注耗尽或死亡时立即解除隐身并恢复原生材质透明度。</li>
               </ul>
@@ -298,6 +306,8 @@
 
           <div class="eleanore-altar">
             <div class="eleanore-glow" aria-hidden="true"></div>
+            <img class="sigil-diamond" src="assets/game/sigil-diamond-bg.webp" width="420" height="420" alt="" aria-hidden="true">
+            <img class="sigil-brush" src="assets/game/sigil-brush-01.webp" width="360" height="360" alt="" aria-hidden="true">
             <img
               class="eleanore-portrait"
               src="assets/game/portrait-eleanore.webp"
@@ -305,20 +315,28 @@
               height="700"
               alt="圣礼镇附魔商人埃莉诺的游戏内对话立绘"
               loading="lazy">
+            <div class="npc-name-banner">埃莉诺 · 圣礼镇附魔师</div>
             <div class="relic-pair">
-              <img class="relic-item" src="assets/game/icon-codex.webp" width="280" height="280" alt="死灵法典图标" loading="lazy">
-              <img class="relic-item" src="assets/game/icon-echo-rune.webp" width="280" height="280" alt="回声骑士召唤符文图标" loading="lazy">
+              <div class="item-slot item-slot--plagued item-slot--exalted" title="死灵法典">
+                <img src="assets/game/icon-codex.webp" width="280" height="280" alt="死灵法典图标" loading="lazy">
+              </div>
+              <div class="item-slot item-slot--uniqued" title="回声骑士召唤符文">
+                <img src="assets/game/icon-echo-rune.webp" width="280" height="280" alt="回声骑士召唤符文图标" loading="lazy">
+              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <img class="realm-divider" src="assets/game/divider-realm.webp" width="1600" height="14" alt="" aria-hidden="true">
+    <img class="realm-divider" src="assets/game/divider-wicked.webp" width="1200" height="30" alt="" aria-hidden="true">
 
     <section id="versions" class="section section--stone reveal-on-scroll">
       <div class="wrap">
-        <h2>公开线、主干与挖掘线版图</h2>
+        <div class="section-heading-block">
+          <h2 class="textured-heading">公开线、主干与挖掘线版图</h2>
+          <img class="heading-ornament" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+        </div>
         <p class="section-intro">
           项目分两条互不合并的独立主干：公开线（<span class="sym">main</span>）面向玩家联机与发布；挖掘线（<span class="sym">excavation</span>）为维护者专用离线沙盒，各自独立维护版本号。
         </p>
@@ -340,7 +358,7 @@
                 <td><span class="sym">CrucibleUnlock.dll</span></td>
                 <td><span class="ver">0.11.0</span></td>
                 <td><span class="ver">0.12.2</span></td>
-                <td>独立运行；自带 Build 22928553 版本守卫</td>
+                <td>独立运行；自带 Build <span class="num">22928553</span> 版本守卫</td>
               </tr>
               <tr>
                 <td>死灵法师</td>
@@ -376,6 +394,7 @@
 
         <div class="vault-grid">
           <div class="vault-visual">
+            <img class="vault-sigil" src="assets/game/sigil-diamond-bg.webp" width="420" height="420" alt="" aria-hidden="true">
             <img
               class="arena-master-portrait"
               src="assets/game/portrait-arena-master.webp"
@@ -383,17 +402,24 @@
               height="640"
               alt="《恶意不息》竞技场大师 NPC 立绘"
               loading="lazy">
+            <div class="npc-name-banner">竞技场大师 · 挖掘版沙盒</div>
             <div class="shield-trio">
-              <img src="assets/game/icon-shield-throw.webp" width="160" height="160" alt="轻盾投掷符文图标" loading="lazy">
-              <img src="assets/game/icon-shield-smash.webp" width="160" height="160" alt="大盾猛砸符文图标" loading="lazy">
-              <img src="assets/game/icon-shield-rush.webp" width="160" height="160" alt="中盾冲锋符文图标" loading="lazy">
+              <div class="item-slot item-slot--masterwork" title="轻盾投掷符文">
+                <img src="assets/game/icon-shield-throw.webp" width="160" height="160" alt="轻盾投掷符文图标" loading="lazy">
+              </div>
+              <div class="item-slot item-slot--uniqued item-slot--masterwork" title="大盾猛砸符文">
+                <img src="assets/game/icon-shield-smash.webp" width="160" height="160" alt="大盾猛砸符文图标" loading="lazy">
+              </div>
+              <div class="item-slot item-slot--masterwork" title="中盾冲锋符文">
+                <img src="assets/game/icon-shield-rush.webp" width="160" height="160" alt="中盾冲锋符文图标" loading="lazy">
+              </div>
             </div>
           </div>
 
           <div class="vault-copy">
-            <h3>挖掘版沙盒：19 枚插件与未实装内容考古</h3>
+            <h3>挖掘版沙盒：<span class="num">19</span> 枚插件与未实装内容考古</h3>
             <p>
-              挖掘线通过独立副本目录强制离线与单向隔离存档运行，暂不提供下载包，涵盖第五试炼七大 Boss 连战与 13 个隐藏回声、82 件军械库未放出物品与 11 枚盾牌符文、双节棍/双手重弩/太刀、瘟疫之鞭、贴墙潜行敲墙引怪、城镇 4 级商人、家园种田、生存模式以及 <span class="sym">F11</span> 拍照模式。
+              挖掘线通过独立副本目录强制离线与单向隔离存档运行，暂不提供下载包，涵盖第五试炼七大 Boss 连战与 <span class="num">13</span> 个隐藏回声、<span class="num">82</span> 件军械库未放出物品与 <span class="num">11</span> 枚盾牌符文、双节棍/双手重弩/太刀、瘟疫之鞭、贴墙潜行敲墙引怪、城镇 <span class="num">4</span> 级商人、家园种田、生存模式以及 <span class="sym">F11</span> 拍照模式。
             </p>
             <div class="wiki-links">
               <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/docs/wiki/public-line.md" target="_blank" rel="noopener">查看公开版改动详表</a>
@@ -405,13 +431,16 @@
       </div>
     </section>
 
-    <img class="realm-divider" src="assets/game/divider-realm.webp" width="1600" height="14" alt="" aria-hidden="true">
+    <img class="realm-divider" src="assets/game/divider-quest.webp" width="1200" height="45" alt="" aria-hidden="true">
 
     <section id="install" class="section reveal-on-scroll">
       <div class="wrap">
         <div class="install-head">
           <div>
-            <h2>五步安装 <span class="ver">v0.11.0</span> 正式版</h2>
+            <div class="section-heading-block">
+              <h2 class="textured-heading">五步安装 <span class="ver">v0.11.0</span> 正式版</h2>
+              <img class="heading-ornament" src="assets/game/underline-burn.webp" width="256" height="20" alt="" aria-hidden="true">
+            </div>
             <p class="section-intro">
               当前可下载正式版为 <span class="ver">v0.11.0</span>（含试炼核心 <span class="ver">0.11.0</span>、死灵法师 <span class="ver">0.26.4</span>、弩枪组件 <span class="ver">0.3.3</span> 与 Boss 符文图标包）。装好即玩，无需手写配置。
             </p>
@@ -457,7 +486,7 @@
               <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/CrucibleUnlock.dll" target="_blank" rel="noopener"><span class="sym">CrucibleUnlock.dll</span></a>（核心插件，解锁并修复第二至第四试炼）</li>
               <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWBowgunAudioSync.dll" target="_blank" rel="noopener"><span class="sym">NRFWBowgunAudioSync.dll</span></a>（弩枪键鼠输入与开火同步音效，需与核心同装）</li>
               <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancy.dll" target="_blank" rel="noopener"><span class="sym">NRFWNecromancy.dll</span></a>（独立死灵法师插件，可单独安装）</li>
-              <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancyBossRunes-icons.zip" target="_blank" rel="noopener"><span class="sym">NRFWNecromancyBossRunes-icons.zip</span></a>（可选的死灵法典与 21 枚 Boss 符文高清图标包）</li>
+              <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancyBossRunes-icons.zip" target="_blank" rel="noopener"><span class="sym">NRFWNecromancyBossRunes-icons.zip</span></a>（可选的死灵法典与 <span class="num">21</span> 枚 Boss 符文高清图标包）</li>
             </ul>
           </li>
 
@@ -521,7 +550,7 @@
           <li><a href="https://www.youtube.com/watch?v=Rw-hCcjvWss" target="_blank" rel="noopener">YouTube 演示</a></li>
         </ul>
         <p class="footer-legal">
-          非官方社区开源 Mod 项目，与《恶意不息》开发商 Moon Studios 无官方关联。Mod 代码采用 MIT 开源许可；页面展示的游戏美术、UI 纹样与字体资产仅用于非商业社区技术展示。
+          非官方社区开源 Mod 项目，与《恶意不息》开发商 Moon Studios 无官方关联。Mod 代码采用 MIT 开源许可；页面展示的游戏美术、UI 线框与字体资产仅用于非商业社区技术展示。
         </p>
       </div>
     </div>
