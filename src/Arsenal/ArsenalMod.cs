@@ -26,11 +26,11 @@ namespace Arsenal
     // All distributed items use their shipped QDB AssetGuids (safe to uninstall without corrupting saves).
     public sealed partial class ArsenalMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private static volatile bool _enabled;
         private static ArsenalConfig _config = new();
-        private static int _compatLogs, _runeScreenLogs, _pendingCount;
+        private static int _compatLogs, _runeScreenLogs;
         private static int _itemCompIdx = -1;
         private static int _weaponCompIdx = -1;
 
@@ -40,8 +40,16 @@ namespace Arsenal
         private static bool _menuHooksInstalled, _menuHookSkipLogged;
         private static HarmonyLib.Harmony _simHarmony, _menuHarmony;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -388,6 +396,7 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByEntity(Frame __0, EntityRef __1, RuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
@@ -412,6 +421,7 @@ namespace Arsenal
 
         private static unsafe void AfterCompatibleByComponent(Frame __0, WeaponComponent* __1, HeroRuneData __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
@@ -442,6 +452,7 @@ namespace Arsenal
 
         private static void AfterRuneScreenFilter(RuneScreen.__c__DisplayClass160_0 __instance, Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_config.EnableShieldRunes) return;
             try
             {
@@ -524,22 +535,9 @@ namespace Arsenal
 
         internal static void WriteLog(string line) => Write(line);
 
-        private static void Write(string line)
-        {
-            if (Interlocked.Increment(ref _pendingCount) > 512) { Interlocked.Decrement(ref _pendingCount); return; }
+        private static void Write(string line) =>
             PendingLogs.Enqueue("[" + DateTime.UtcNow.ToString("HH:mm:ss.fff") + "] " + line);
-        }
 
-        private static void Flush(int limit = 64)
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            try
-            {
-                var batch = new List<string>();
-                while (batch.Count < limit && PendingLogs.TryDequeue(out string line)) { Interlocked.Decrement(ref _pendingCount); batch.Add(line); }
-                if (batch.Count > 0) File.AppendAllLines(_logPath, batch);
-            }
-            catch { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
     }
 }

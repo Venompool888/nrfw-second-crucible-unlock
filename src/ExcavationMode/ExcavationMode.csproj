@@ -2,8 +2,8 @@
   <PropertyGroup>
     <AssemblyName>NRFWExcavationMode</AssemblyName>
     <RootNamespace>ExcavationMode</RootNamespace>
-    <Version>0.1.3</Version>
-    <InformationalVersion>0.1.3</InformationalVersion>
+    <Version>0.1.3-t116.3</Version>
+    <InformationalVersion>0.1.3-t116.3</InformationalVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
   </PropertyGroup>

@@ -29,7 +29,7 @@ namespace Survival
         private const int HudSampleIntervalFrames = 15;
         private const int ExpectedHungerComponentSize = 0x28;
 
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static readonly object HudLock = new();
         private static readonly Dictionary<string, SystemBase> TrackedSystems = new(StringComparer.Ordinal);
 
@@ -53,8 +53,16 @@ namespace Survival
         private static int _errors;
         private static SurvivalHudSnapshot _hudSnapshot;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _installed = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -125,6 +133,7 @@ namespace Survival
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _sessionActive = false;
             _installed = false;
             Interlocked.Exchange(ref _boundHeroRaw, 0);
@@ -133,11 +142,13 @@ namespace Survival
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             FlushLogs();
         }
 
         public override void OnLateUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive)
             {
                 if (Interlocked.Read(ref _boundHeroRaw) != 0)
@@ -329,6 +340,7 @@ namespace Survival
 
         private static void AfterCreateRuntimeConfig(Session __instance, RealmContents __0, ref RuntimeConfig __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed) return;
             try
             {
@@ -374,6 +386,7 @@ namespace Survival
 
         private static void AfterCreateSystems(RuntimeConfig __0, SimulationConfig __1, ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive || __result == null) return;
             try
             {
@@ -418,12 +431,14 @@ namespace Survival
 
         private static void AfterIsSurvivalModeActiveNoArg(ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_installed && _sessionActive)
                 __result = true;
         }
 
         private static void AfterIsSurvivalModeActiveFrame(Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive) return;
             try
             {
@@ -439,6 +454,7 @@ namespace Survival
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive || __0 == null || !__0.IsVerified) return;
             try
             {
@@ -490,6 +506,7 @@ namespace Survival
 
         private static void AfterSurvivalPlayerDied(Frame __0, EntityRef __1, Damage __2, DamageResponse __3, int __4)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_sessionActive || __0 == null || !__0.IsVerified) return;
             try
             {
@@ -826,19 +843,6 @@ namespace Survival
             PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [NRFWSurvival] " + line);
         }
 
-        private static void FlushLogs()
-        {
-            if (string.IsNullOrEmpty(_logPath) || PendingLogs.IsEmpty) return;
-            try
-            {
-                using var sw = new StreamWriter(_logPath, append: true);
-                while (PendingLogs.TryDequeue(out string line))
-                    sw.WriteLine(line);
-            }
-            catch
-            {
-                // Avoid throwing from diagnostic log flushes.
-            }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

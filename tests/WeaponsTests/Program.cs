@@ -45,7 +45,7 @@ internal static class Program
     {
         ResolverRegression.Run(Check);
         // 1. Version & BuildGuard constants
-        Check(WeaponsPolicy.Version == "0.1.1", "version follows 0.1.1 release convention");
+        Check(WeaponsPolicy.Version == "0.1.1-t116.3", "version follows 0.1.1-t116.3 convention");
         Check(WeaponsPolicy.ExpectedBuildId == "22928553", "targets public build 22928553");
         Check(WeaponsPolicy.Weapons.Length == 6, "6 custom weapons defined (2 per restored class)");
         Check(WeaponsPolicy.Weapons.Count(w => w.Family == WeaponFamily.Nunchaku) == 2, "2 Nunchaku weapons");

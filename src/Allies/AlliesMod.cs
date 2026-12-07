@@ -18,7 +18,7 @@ namespace Allies
 {
     public sealed partial class AlliesMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(batch: 64, echo: line => MelonLogger.Msg("[allies] " + line));
         private static string _logPath;
         private static bool _enabled;
         private static bool _buildGuardPassed;
@@ -40,8 +40,16 @@ namespace Allies
 
         private static HarmonyLib.Harmony _harmony;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            FlushLogs();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -118,6 +126,7 @@ namespace Allies
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _enabled = false;
             StopDamageProtection();
             try { _harmony?.UnpatchSelf(); } catch (Exception) { }
@@ -127,6 +136,7 @@ namespace Allies
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_enabled)
             {
                 CaptureLocalHero();
@@ -200,20 +210,9 @@ namespace Allies
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void FlushLogs()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && PendingLogs.TryDequeue(out var line))
-            {
-                lines.Add(line);
-                MelonLogger.Msg("[allies] " + line);
-            }
-            try { File.AppendAllLines(_logPath, lines); } catch { }
-        }
+        private static void FlushLogs() => PendingLogs.Flush(_logPath);
     }
 }

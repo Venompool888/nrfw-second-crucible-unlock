@@ -25,7 +25,7 @@ namespace NRFWWeapons
     // Uninstall note: unequip/discard custom-GUID weapons or back up saves before removing this plugin (same contract as Necromancy Codex).
     public sealed partial class WeaponsMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new(batch: 64, echo: line => MelonLogger.Msg("[weapons] " + line));
         private static string _logPath;
         private static bool _enabled;
         private static bool _englishText;
@@ -53,6 +53,7 @@ namespace NRFWWeapons
 
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -161,19 +162,9 @@ namespace NRFWWeapons
             Flush();
         }
 
-        public override void OnDeinitializeMelon()
-        {
-            _enabled = false;
-            try { DisposeAllNunchakuSoftChains(clearMeshCache: true); } catch { }
-            RetireWeaponViews();
-            Releases.Finish();
-            try { _textHarmony?.UnpatchSelf(); } catch { }
-            try { _simHarmony?.UnpatchSelf(); } catch { }
-            Flush();
-        }
-
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled)
             {
                 Flush();
@@ -242,6 +233,7 @@ namespace NRFWWeapons
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             _worldSimSeen = true;
             ResetSession();
@@ -249,6 +241,7 @@ namespace NRFWWeapons
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __0 == null || !__0.IsVerified) return;
@@ -327,25 +320,9 @@ namespace NRFWWeapons
 
         private static void Write(string text)
         {
-            if (PendingLogs.Count < 512)
-                PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+            PendingLogs.Enqueue(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty) return;
-            var lines = new List<string>();
-            while (lines.Count < 64 && PendingLogs.TryDequeue(out var line))
-            {
-                lines.Add(line);
-                MelonLogger.Msg("[weapons] " + line);
-            }
-            try
-            {
-                if (!string.IsNullOrEmpty(_logPath))
-                    File.AppendAllLines(_logPath, lines);
-            }
-            catch { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
     }
 }

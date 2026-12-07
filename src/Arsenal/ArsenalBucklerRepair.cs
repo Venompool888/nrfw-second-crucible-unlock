@@ -147,18 +147,21 @@ namespace Arsenal
 
         private static void BeforeTimelineActionViewOnStartView(TimelineActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { ArsenalShieldFeedback.PrepareTimeline(__instance); }
             catch (Exception e) { ReportError("shield-timeline", e); }
         }
 
         private static void AfterHeroShieldOnEquip(HeroShieldView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { RegisterHeroShieldView(__instance); }
             catch (Exception e) { ReportError("shield-equip", e); }
         }
 
         private static void BeforeHeroShieldRemoved(HeroShieldView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null) return;
@@ -178,6 +181,7 @@ namespace Arsenal
 
         private static void AfterHeroShieldOnUpdate(HeroShieldView __instance, float __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null) return;
@@ -218,6 +222,7 @@ namespace Arsenal
 
         private static void AfterProjectileViewOnBound(ProjectileView __instance, Frame __0, EntityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null) return;
@@ -243,6 +248,7 @@ namespace Arsenal
 
         private static void AfterProjectileViewReleased(ProjectileView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null) return;
@@ -259,6 +265,7 @@ namespace Arsenal
             EntityRef __2,
             float __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null) return;
@@ -278,6 +285,7 @@ namespace Arsenal
 
         private static void BeforeProjectileViewCleanup(ProjectileView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try { if (__instance != null) CleanupBoomerangVisual(__instance.Pointer); }
             catch (Exception e) { ReportError("proj-view-cleanup", e); }
         }

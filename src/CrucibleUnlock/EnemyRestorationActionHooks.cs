@@ -59,6 +59,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool BeforeItemAssetResolved(HumanoidEnemyView __instance, EnemyItemDataBaseAsset __0, bool __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!EnemyRestorationRuntime.CurrentViewsReady || !__1 || __instance == null || __0 == null ||
                 __0.AssetGuid.Value != EnemyRestorationKeeperWeaponViews.WeaponGuid) return true;
             return Equip(__instance, __0, __1);
@@ -79,6 +80,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGetActionView(EntityView __instance, ActionData __0, ref ActionView __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!EnemyRestorationRuntime.CurrentViewsReady || __instance == null || __result != null ||
                 __0 == null || (__0.Guid.Value != EnemyRestorationReactionViews.ParryGuid &&
                 __0.Guid.Value != EnemyRestorationReactionViews.BlockedGuid)) return;
@@ -89,6 +91,7 @@ namespace CrucibleUnlock
         private static void AfterItemViewInstantiated(HumanoidEnemyView __instance, GameObject __0,
             EnemyItemDataBaseAsset __1, bool __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!EnemyRestorationRuntime.CurrentViewsReady || !__2 || __instance == null || __0 == null || __1 == null) return;
             Audio(__instance, __0, __1, __2);
         }
@@ -124,10 +127,18 @@ namespace CrucibleUnlock
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeHumanoidReturned(HumanoidEnemyView __instance) { Release(__instance); }
+        private static void BeforeHumanoidReturned(HumanoidEnemyView __instance)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            Release(__instance);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeEntityDestroyed(EntityView __instance) { Release(__instance); }
+        private static void BeforeEntityDestroyed(EntityView __instance)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            Release(__instance);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Release(EntityView owner)

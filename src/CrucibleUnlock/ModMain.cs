@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0-t050.1", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0-t116.3", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -108,6 +108,7 @@ namespace CrucibleUnlock
 
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
@@ -126,7 +127,7 @@ namespace CrucibleUnlock
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.11.0-t050.1 已加载");
+            LoggerInstance.Msg("Crucible Unlock 0.11.0-t116.3 已加载");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
@@ -145,6 +146,7 @@ namespace CrucibleUnlock
 
         public override void OnLateInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 // Keep the public build guard before every repair installation.
@@ -253,6 +255,7 @@ namespace CrucibleUnlock
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             EnemyRestorationRuntime.PumpCurrentViews();
             ThirdTrialEntry.Flush();
             FourthTrialEntry.Flush();
@@ -278,6 +281,7 @@ namespace CrucibleUnlock
 
         public override void OnLateUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_phase2RepairActive) WarrickPhase2TargetRepair.Tick();
             if (_motionActive) BossMotionTrace.LateUpdate();
             BrokenVowGroundMark.Tick();
@@ -307,6 +311,7 @@ namespace CrucibleUnlock
 
         public override void OnApplicationQuit()
         {
+            Nrfw.ProcessLifetime.BeginQuit();
             _phase2RepairActive = false;
             ThirdTrialHudRepair.StopWithoutUnityReads();
             ThirdTrialEntry.StopWithoutUnityReads();

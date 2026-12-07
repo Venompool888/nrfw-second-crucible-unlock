@@ -129,6 +129,7 @@ namespace Allies
 
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             ResetSimulationSession();
             Write("new simulation session started; total systems=" + __result.Length);
@@ -137,6 +138,7 @@ namespace Allies
         // Prevent any plugin-spawned companion or pet from being serialized into world saves.
         private static void AfterDoesSupportSerialization(EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!__result || !_hasTrackedCompanions) return;
             if (!IsTrackedCompanion(__1.Raw)) return;
             __result = false;
@@ -146,6 +148,7 @@ namespace Allies
 
         private static bool BeforePreSerialize(EntityRef __2, ref BaseEcsPersistentData __4, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_hasTrackedCompanions || !IsTrackedCompanion(__2.Raw))
                 return true;
             __4 = null;
@@ -157,6 +160,7 @@ namespace Allies
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || !__0.IsVerified) return;
             try
             {

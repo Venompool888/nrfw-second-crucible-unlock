@@ -336,6 +336,7 @@ namespace NRFWExotics
 
         private static void AfterHeroWeaponViewEquip(HeroWeaponView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_config.EnableExoticWeapons || __instance == null) return;
@@ -363,6 +364,7 @@ namespace NRFWExotics
 
         private static void AfterHeroWeaponViewUpdate(HeroWeaponView __instance, float __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_config.EnableExoticWeapons || __instance == null) return;
@@ -403,6 +405,7 @@ namespace NRFWExotics
 
         private static void BeforeHeroWeaponViewCleanUp(HeroWeaponView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null) return;
@@ -736,6 +739,7 @@ namespace NRFWExotics
         private static unsafe void AfterWeaponEnchantmentsGetActiveDamageSchool(
             WeaponEnchantments __instance, Frame __0, ref DamageSchool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_config.EnableExoticWeapons || !_config.EnablePlagueWhipInnatePlagueVfx ||
@@ -764,6 +768,7 @@ namespace NRFWExotics
 
         private static void AfterWeaponEnchantmentLateUpdate(WeaponEnchantmentEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || !_config.EnableExoticWeapons || __instance == null || !__instance.m_isAttached) return;

@@ -357,6 +357,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || __result == null) return;
             ResetSessionBaselines();
             Log("[world-events] new Quantum simulation detected; session baselines reset");
@@ -365,6 +366,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeUpdateTimeOfDay(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || __0 == null) return;
             WorldEventsConfig cfg = SnapshotConfig();
             if (!cfg.EnableDirector) return;
@@ -418,6 +420,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterUpdateTimeOfDay(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || __0 == null) return;
             if (_frozenTimeRaw < 0) return;
             WorldEventsConfig cfg = SnapshotConfig();
@@ -440,6 +443,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGameSystemUpdate(GameSystem __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || __instance == null || __0 == null) return;
 
             try
@@ -491,6 +495,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeExperienceResolve(Frame __0, ref ExperiencePayloadRequest __2)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || __0 == null) return;
             if (!IsFrameOffline(__0)) return;
 
@@ -511,6 +516,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGetLootCountModifier(Frame __0, ref FP __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || __0 == null) return;
             if (!IsFrameOffline(__0)) return;
 
@@ -531,6 +537,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGetActiveXpMultiplier(ref int __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || !_lastSessionOffline) return;
             WorldEventsConfig cfg = SnapshotConfig();
             if (!cfg.EnableDirector || WorldEventsPolicy.IsVanillaMultiplier(cfg.XpMultiplier)) return;
@@ -545,6 +552,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterIsEventActive(string __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || !_lastSessionOffline || __result) return;
             WorldEventsConfig cfg = SnapshotConfig();
             if (!cfg.EnableDirector || string.IsNullOrEmpty(cfg.EventSpawnTags)) return;
@@ -558,6 +566,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterWeatherManagerTick(WeatherManager __instance, Frame __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || !_enabled || __instance == null) return;
 
             try
@@ -622,6 +631,7 @@ namespace WorldEvents
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeWeatherManagerDispose(WeatherManager __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (ReferenceEquals(_weatherManager, __instance))
             {
                 _weatherManager = null;

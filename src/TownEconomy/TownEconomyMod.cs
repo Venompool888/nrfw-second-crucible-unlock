@@ -21,9 +21,10 @@ namespace TownEconomy
     //  C) Experimental native ORCA/RVO LocalAvoidanceSystem (default OFF).
     public sealed partial class TownEconomyMod : MelonMod
     {
-        private static readonly ConcurrentQueue<string> PendingLogs = new();
+        private static readonly Nrfw.PendingFileLog PendingLogs = new();
         private static string _logPath;
         private static bool _enabled;
+        private HarmonyLib.Harmony _harmony;
 
         // Feature toggles & settings
         private static bool _enableVendorTier4 = true;
@@ -54,8 +55,16 @@ namespace TownEconomy
         private static int _sessionVerifiedFrames;
         private static int _runtimeErrors;
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            _enabled = false;
+            Flush();
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
                 HarmonyInstance.UnpatchSelf();
@@ -105,7 +114,7 @@ namespace TownEconomy
                 return;
             }
 
-            var harmony = new HarmonyLib.Harmony("NRFW.TownEconomy");
+            var harmony = _harmony = new HarmonyLib.Harmony("NRFW.TownEconomy");
             try
             {
                 Patch(harmony, typeof(SystemSetup), "CreateSystems",
@@ -151,13 +160,24 @@ namespace TownEconomy
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             EnsureRuneIconOverrides();
             Flush();
         }
 
         public override void OnDeinitializeMelon()
         {
+            _enabled = false;
+            Nrfw.FrameWriteGate.RetireStock(Write);
+            if (Nrfw.ProcessLifetime.IsQuitting)
+            {
+                // Process exit: do not write rune wrapper icons back or destroy the cached
+                // sprites/textures (T-140); the engine tears those down.
+                Flush();
+                return;
+            }
             ResetRuneIconOverrides();
+            _harmony?.UnpatchSelf();
             Flush();
         }
 
@@ -241,22 +261,13 @@ namespace TownEconomy
             PendingLogs.Enqueue(stamped);
         }
 
-        private static void Flush()
-        {
-            if (PendingLogs.IsEmpty || string.IsNullOrEmpty(_logPath)) return;
-            try
-            {
-                using var writer = new StreamWriter(_logPath, append: true);
-                while (PendingLogs.TryDequeue(out string line))
-                    writer.WriteLine(line);
-            }
-            catch (Exception) { }
-        }
+        private static void Flush() => PendingLogs.Flush(_logPath);
 
         // ---- Harmony callbacks ----
 
         private static void AfterCreateSystems(RuntimeConfig __0, SimulationConfig __1, ref Il2CppReferenceArray<SystemBase> __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __result == null) return;
             ResetSessionState();
             try
@@ -271,6 +282,7 @@ namespace TownEconomy
 
         private static void BeforeSelectionInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || _sessionSelectionApplied != 0) return;
             try
             {
@@ -288,6 +300,7 @@ namespace TownEconomy
 
         private static void BeforeContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || _sessionContentApplied != 0) return;
             try
             {
@@ -310,6 +323,7 @@ namespace TownEconomy
 
         private static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null || _sessionTableStocked != 0) return;
             try
             {
@@ -326,6 +340,7 @@ namespace TownEconomy
 
         private static void BeforeCreateVendorUpgradeDirector(VendorUpgradeActivityDirectorStrategyData __instance, Frame __0, RuntimeActivityRef __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !_enableVendorTier4 || __instance == null || __0 == null) return;
             try
             {
@@ -340,6 +355,7 @@ namespace TownEconomy
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {

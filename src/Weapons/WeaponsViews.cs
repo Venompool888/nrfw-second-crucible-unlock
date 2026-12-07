@@ -18,7 +18,7 @@ namespace NRFWWeapons
 {
     public sealed partial class WeaponsMod
     {
-        private static readonly ResolverViews Releases = new(e => ReportError("resolver-release", e));
+        private static readonly ResolverViews Releases = new(e => ReportError("resolver-release", e), Write);
         private static RuntimeAssetResolutionContext _viewContext;
         private static WeaponSession _viewSession;
         private static readonly Dictionary<long, WeaponViewRecord> WeaponViews = new();
@@ -103,7 +103,7 @@ namespace NRFWWeapons
         {
             if (rec.Wrapper != null) UnityObject.Destroy(rec.Wrapper);
             if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
-        });
+        }, rec.Weapon.Spec.Key);
 
         private static void PumpWeaponViews()
         {
@@ -387,6 +387,7 @@ namespace NRFWWeapons
 
         private static void AfterWeaponName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 var spec = FindTextSpec(__instance);
@@ -397,6 +398,7 @@ namespace NRFWWeapons
 
         private static void AfterWeaponDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 var spec = FindTextSpec(__instance);
@@ -460,6 +462,7 @@ namespace NRFWWeapons
 
         private static void BeforeWeaponViewCleanUp(HeroWeaponView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null) return;
@@ -488,6 +491,7 @@ namespace NRFWWeapons
 
         private static void AfterWeaponViewEquip(HeroWeaponView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __instance == null) return;
@@ -518,6 +522,7 @@ namespace NRFWWeapons
 
         private static void AfterWeaponViewUpdate(HeroWeaponView __instance, float __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __instance == null) return;

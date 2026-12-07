@@ -38,7 +38,7 @@ namespace MelonLoader
     public class MelonMod
     {
         public Logger LoggerInstance = new(); public HarmonyLib.Harmony HarmonyInstance = new("fake"); public void Unregister(string msg, bool silent) { }
-        public virtual void OnInitializeMelon() { } public virtual void OnDeinitializeMelon() { } public virtual void OnUpdate() { }
+        public virtual void OnInitializeMelon() { } public virtual void OnDeinitializeMelon() { } public virtual void OnUpdate() { } public virtual void OnApplicationQuit() { }
     }
     public class MelonPreferences { public static Category CreateCategory(string key, string title) => new(); }
     public class Category { public Entry CreateEntry(string key, bool value, string description) => new() { Value = value }; }

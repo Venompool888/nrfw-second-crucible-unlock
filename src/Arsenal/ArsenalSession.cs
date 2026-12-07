@@ -26,6 +26,7 @@ namespace Arsenal
 
         private static void AfterCreateSystems()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _worldSimSeen = true;
             _session = null;
             ArsenalBucklerRepair.BeginSimulation();
@@ -50,6 +51,7 @@ namespace Arsenal
 
         private static void BeforeContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _worldSimSeen = true;
             if (!_enabled) return;
             try
@@ -66,6 +68,7 @@ namespace Arsenal
 
         private static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try
             {
@@ -82,6 +85,7 @@ namespace Arsenal
 
         private static void AfterEndOfFrame(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try { ArsenalBucklerRepair.TickQuarantine(__0); }
             catch (Exception e) { Error("buckler-quarantine", e); }

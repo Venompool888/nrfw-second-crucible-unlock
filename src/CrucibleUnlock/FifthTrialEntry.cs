@@ -102,6 +102,7 @@ namespace CrucibleUnlock
 
         private static bool QuestPrefix(Frame __0, AssetRefGameQuestStepData __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_installed || __1.Id.Value != TargetStepGuid) return true;
             try
             {
@@ -118,6 +119,7 @@ namespace CrucibleUnlock
 
         private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if (!_installed || __instance == null) return true;
             bool matched = false;
             bool invert = false;
@@ -140,6 +142,7 @@ namespace CrucibleUnlock
 
         private static void AfterSelectNextPlaylist(Frame __0, ref InfiniteDungeonPlaylist __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_installed || __0 == null) return;
             bool matched = false;
             try
@@ -161,6 +164,7 @@ namespace CrucibleUnlock
 
         private static void AfterHordeFloorStarted(InfiniteDungeonHordePlaylistRuleDirector __instance, Frame __0, int __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null || !__0.IsVerified) return;
             try
             {
@@ -181,6 +185,7 @@ namespace CrucibleUnlock
             int __2,
             QBoolean __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null || !__0.IsVerified) return;
             try
             {
@@ -208,6 +213,7 @@ namespace CrucibleUnlock
         // from blocking repeatable Fifth Trial BossHorde runs without touching player save flags.
         private static void AfterIsBossAlreadyDefeated(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || !__result || __instance == null || __0 == null) return;
             try
             {
@@ -224,6 +230,7 @@ namespace CrucibleUnlock
 
         private static void AfterActivateWaveBasedBoss(BossBattleDirector __instance, Frame __0, BossBattleDirectorStrategyData __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null || __0 == null || __1 == null || !__0.IsVerified) return;
             try
             {

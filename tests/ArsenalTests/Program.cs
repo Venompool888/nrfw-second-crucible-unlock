@@ -39,7 +39,7 @@ internal static class Program
 
     private static void TestCatalogCountsAndGuidUniqueness()
     {
-        Check(ArsenalCatalog.Version == "0.1.4", "plugin version matches 0.1.4");
+        Check(ArsenalCatalog.Version == "0.1.4-t116.6", "plugin version matches 0.1.4-t116.6");
         Check(ArsenalCatalog.AllShieldWeaponStaticGuids.Length == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Distinct().Count() == 35 &&
               ArsenalCatalog.AllShieldWeaponStaticGuids.Contains(3948978609797778990L) &&

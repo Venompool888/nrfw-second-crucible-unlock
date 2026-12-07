@@ -14,7 +14,7 @@ using Nrfw.Ui;
 using UnityEngine;
 using UnityEngine.UI;
 
-[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.3", "NRFW research")]
+[assembly: MelonInfo(typeof(ExcavationMode.ExcavationModeMod), "NRFW Excavation Mode", "0.1.3-t116.3", "NRFW research")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 [assembly: MelonPriority(-1000)]
@@ -57,8 +57,15 @@ public sealed partial class ExcavationModeMod : MelonMod
     private bool _overlayInitLogged;
     private bool _overlayInitFailed;
 
+    public override void OnApplicationQuit()
+    {
+        Nrfw.ProcessLifetime.BeginQuit();
+        RevokePermission();
+    }
+
     public override void OnInitializeMelon()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         RevokePermission();
         string reason;
         try { reason = InitializeMode(); }
@@ -136,6 +143,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     private static bool OverrideString(string __0, ref string __result)
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return true;
         string store = Volatile.Read(ref _expectedStore);
         if (store == null) return true;
         switch (__0)
@@ -148,6 +156,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     public override void OnUpdate()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         TrySyncOverlayUi();
 
         try
@@ -259,6 +268,8 @@ public sealed partial class ExcavationModeMod : MelonMod
     {
         RevokePermission();
         _overlayInitFailed = false;
+        // Process exit: the badge canvas belongs to a scene Unity is tearing down; skip Destroy.
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         DestroyOverlayUi();
     }
 
@@ -434,6 +445,7 @@ public sealed partial class ExcavationModeMod : MelonMod
 
     private void SyncOverlayUi()
     {
+        if (Nrfw.ProcessLifetime.IsQuitting) return;
         EnsureOverlayUi();
         if (_overlayCanvas == null || !_overlayCanvas.IsAlive) return;
 

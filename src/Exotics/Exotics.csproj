@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWExotics</AssemblyName>
     <RootNamespace>NRFWExotics</RootNamespace>
-    <Version>0.1.2</Version>
-    <InformationalVersion>0.1.2</InformationalVersion>
+    <Version>0.1.2-t116.4</Version>
+    <InformationalVersion>0.1.2-t116.4</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -46,4 +46,5 @@
     <Reference Include="UnityEngine.ImageConversionModule" Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')"><HintPath>../../vendor/generated/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ParticleSystemModule" Condition="Exists('../../vendor/generated/UnityEngine.ParticleSystemModule.dll')"><HintPath>../../vendor/generated/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/PendingFileLog.cs" /></ItemGroup>
 </Project>

@@ -123,6 +123,7 @@ namespace Arsenal
             // Native UpdateReleasedProjectile itself ends with StopProjectile (05B4FF46) and returns, so
             // "stop, then skip the original" mirrors the native terminal branch. Once a stop was attempted the
             // original must not run for this call, even if the stop threw.
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             bool stopAttempted = false;
             BoomerangSimState state = null;
             try
@@ -509,6 +510,7 @@ namespace Arsenal
 
         private static void AfterShouldMissileStop(ProjectileData __instance, Frame __0, EntityRef __1, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null || __0 == null || !__1.IsValid ||

@@ -26,8 +26,15 @@ namespace WorldExtras
         internal static bool WhisperHookActive { get; private set; }
         internal static bool CompendiumHookActive { get; private set; }
 
+        public override void OnApplicationQuit()
+        {
+            Nrfw.ProcessLifetime.BeginQuit();
+            try { Flush(); } catch { }
+        }
+
         public override void OnInitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (_lifecycleHarmony != null) return;
             if (!Nrfw.ExcavationModeGate.Check(message => LoggerInstance.Warning(message)))
             {
@@ -135,6 +142,7 @@ namespace WorldExtras
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (_update.Disabled) return;
@@ -145,6 +153,7 @@ namespace WorldExtras
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _whisperHarmony?.UnpatchSelf();
             _compendiumHarmony?.UnpatchSelf();
             _lifecycleHarmony?.UnpatchSelf();

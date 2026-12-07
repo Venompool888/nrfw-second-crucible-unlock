@@ -39,6 +39,7 @@ namespace CrucibleUnlock
 
         private static void FloorStarted(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0, int __1)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!Active(__instance, __0)) return;
@@ -60,6 +61,7 @@ namespace CrucibleUnlock
 
         private static void RefreshIntegration(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!Active(__instance, __0) || !RoomReuseStreamingRepair.MatchesCurrentFloor(__0, _floor) ||
@@ -84,6 +86,7 @@ namespace CrucibleUnlock
 
         private static void Observe(InfiniteDungeonBossRushPlaylistRuleDirector __instance, Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             long now = Stopwatch.GetTimestamp();
             if (now < _nextObservation) return;

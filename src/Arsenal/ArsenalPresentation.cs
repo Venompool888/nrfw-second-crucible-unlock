@@ -43,6 +43,7 @@ namespace Arsenal
 
         public override void OnDeinitializeMelon()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _enabled = false;
             try { _simHarmony?.UnpatchSelf(); } catch (Exception e) { Error("unpatch-sim", e); }
             try { _menuHarmony?.UnpatchSelf(); } catch (Exception e) { Error("unpatch-menu", e); }
@@ -52,11 +53,12 @@ namespace Arsenal
             _session = null;
             _uiGeneration = -1;
             ResetNames();
-            Flush(512);
+            Flush();
         }
 
         public override void OnUpdate()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try
             {
@@ -174,6 +176,7 @@ namespace Arsenal
 
         private static void AfterItemGetName(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try
             {
@@ -186,6 +189,7 @@ namespace Arsenal
 
         private static void AfterItemGetDescription(HeroItemDataAsset __instance, ref string __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled) return;
             try
             {

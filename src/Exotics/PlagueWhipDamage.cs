@@ -165,7 +165,7 @@ namespace NRFWExotics
 
         private static unsafe byte BeforeResolvePlagueWhipDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
         {
-            if (!_whipDamageHookActive || !_enabled || !_config.EnableExoticWeapons || !_config.EnablePlagueWhipTipBonus ||
+            if (Nrfw.ProcessLifetime.IsQuitting || !_whipDamageHookActive || !_enabled || !_config.EnableExoticWeapons || !_config.EnablePlagueWhipTipBonus ||
                 frame == IntPtr.Zero || damage == null)
                 return 0;
 

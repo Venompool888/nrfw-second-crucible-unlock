@@ -550,6 +550,7 @@ namespace NRFWWeapons
 
         private static void AfterWeaponEnchantmentLateUpdate(WeaponEnchantmentEffect __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (!_enabled || __instance == null || !__instance.m_isAttached) return;

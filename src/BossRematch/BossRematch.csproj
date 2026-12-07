@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWBossRematch</AssemblyName>
     <RootNamespace>BossRematch</RootNamespace>
-    <Version>0.1.0-t055.1</Version>
-    <InformationalVersion>0.1.0-t055.1</InformationalVersion>
+    <Version>0.1.0-t116.3</Version>
+    <InformationalVersion>0.1.0-t116.3</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -29,4 +29,5 @@
     <Reference Include="Il2Cpp__moonCore"><HintPath>../../vendor/generated/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/PendingFileLog.cs" /></ItemGroup>
 </Project>

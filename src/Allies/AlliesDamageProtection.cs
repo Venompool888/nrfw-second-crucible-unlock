@@ -208,7 +208,7 @@ namespace Allies
 
         private static unsafe byte BeforeResolveCompanionDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
         {
-            if (_damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero && damage != null && response != null)
+            if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero && damage != null && response != null)
             {
                 try
                 {
@@ -235,7 +235,7 @@ namespace Allies
         private static byte BeforeCompanionProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
         {
-            if (_damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero)
+            if (!Nrfw.ProcessLifetime.IsQuitting && _damageProtectionActive && _hasTrackedCompanions && frame != IntPtr.Zero)
             {
                 try
                 {
@@ -261,6 +261,7 @@ namespace Allies
 
         private static void AfterAreAllies(Frame __0, EntityRef __1, EntityRef __2, ref bool __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__result || !_enabled || !_hasTrackedCompanions || __0 == null || !__1.IsValid || !__2.IsValid)
                 return;
 

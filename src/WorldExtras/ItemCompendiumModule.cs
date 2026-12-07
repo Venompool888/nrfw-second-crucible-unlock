@@ -45,6 +45,7 @@ namespace WorldExtras
 
         internal static void BeforeCategoriesInitialize(CompendiumCategoriesContainer __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             var s = _session;
             try
             {
@@ -202,6 +203,7 @@ namespace WorldExtras
 
         internal static void AfterCompendiumShow(CompendiumScreen __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             var s = _session;
             try
             {

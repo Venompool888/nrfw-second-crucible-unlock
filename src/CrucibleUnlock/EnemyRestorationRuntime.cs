@@ -139,6 +139,7 @@ namespace CrucibleUnlock
 
         private static void BeforeResourceManagerReset()
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             _currentViewsReady=false;
             _readyViewManager=IntPtr.Zero;
             _lastReadyViewContext=IntPtr.Zero;
@@ -152,6 +153,7 @@ namespace CrucibleUnlock
 
         private static void AfterSimulationInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __0 == null) return;
             try
             {

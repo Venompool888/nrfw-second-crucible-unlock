@@ -59,6 +59,8 @@ static class Program {
   Test("stopped repair cannot expose old private array bounds again",()=>{var(h,f)=Setup();Run(h,f);ThirdTrialHudRepair.StopWithoutUnityReads();int calls=h.NativeCalls;Run(h,f);Check(h.NativeCalls==calls&&h.floorMessages.Length==11,"stopped private safety guard");f.Source=2;f.Completed=3;Run(h,f);Check(h.Text=="IV"&&h.NativeCalls==calls+1,"ordinary trials remain live after stop");});
   Test("diagnostic budget bounded under repeated corrupt state",()=>{var(h,f)=Setup(-1);for(int i=0;i<300;i++){f.Completed=-i-1;Prefix(h);}Check(TrialRepairLog.Lines.Count<=32,"log budget");});
   Test("native callback is short and helper prepared without inlining",()=>{Setup();var callback=typeof(ThirdTrialHudRepair).GetMethod("BeforeUpdateCurrentFloor",BindingFlags.NonPublic|BindingFlags.Static);Check(callback.GetMethodBody().GetILAsByteArray().Length<80,"short callback");var helper=typeof(ThirdTrialHudRepair).GetMethod("RepairCurrentFloor",BindingFlags.NonPublic|BindingFlags.Static);Check(helper!=null&&(helper.MethodImplementationFlags&MethodImplAttributes.NoInlining)!=0,"isolated full helper");});
-  ThirdTrialHudRepair.Dispose();Console.WriteLine($"TOTAL {pass} passed, {fail} failed");Environment.ExitCode=fail==0?0:1;
+  ThirdTrialHudRepair.Dispose();
+  Test("late disable and reset after quit never probe the owned HUD",()=>{var(h,f)=Setup();Run(h,f);var owned=h.floorMessages;int reads=UnityEngine.Object.PointerReads;Nrfw.ProcessLifetime.BeginQuit();Release(h);Release(h);Check(UnityEngine.Object.PointerReads==reads&&ReferenceEquals(h.floorMessages,owned),"no pointer reads or restoration");});
+  Console.WriteLine($"TOTAL {pass} passed, {fail} failed");Environment.ExitCode=fail==0?0:1;
  }
 }

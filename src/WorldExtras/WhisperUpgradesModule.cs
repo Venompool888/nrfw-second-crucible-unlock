@@ -63,6 +63,7 @@ namespace WorldExtras
 
         internal static void AfterDestroy(MoonQuantumGame __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (Owner)
@@ -86,6 +87,7 @@ namespace WorldExtras
 
         internal static void Reset(MoonQuantumGame expected, string reason)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (Owner)
@@ -109,6 +111,7 @@ namespace WorldExtras
 
         internal static void AfterContentInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (Owner)
@@ -160,6 +163,7 @@ namespace WorldExtras
 
         internal static void BeforeLoadPersistentData(Frame __0, EntityRef __2, BaseEcsPersistentData __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (Owner)
@@ -183,6 +187,7 @@ namespace WorldExtras
 
         internal static bool BeforeAddContributedItem(Frame __0, EntityRef __1, CerimWhisperInstanceData* __2, WhisperUpgradeContributedItem __3)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             bool committed = false;
             try
             {
@@ -217,6 +222,7 @@ namespace WorldExtras
 
         internal static void BeforeWhisperUpgradeScreenOnEnable(WhisperUpgradeScreen __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 lock (Owner)

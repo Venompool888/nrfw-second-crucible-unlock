@@ -47,6 +47,7 @@ namespace CrucibleUnlock
 
         private static void BeforeTimeline(TimelineActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (!_enabled || __instance == null) return;
             try
             {
@@ -99,6 +100,7 @@ namespace CrucibleUnlock
 
         private static void AfterTimeline(TimelineActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if (__instance == null) return;
             try
             {
@@ -112,9 +114,14 @@ namespace CrucibleUnlock
             catch (Exception e) { Error("observe", e); }
         }
 
-        private static void BeforeReturnToPool(ActionView __instance) { Restore(__instance?.Pointer ?? IntPtr.Zero); }
+        private static void BeforeReturnToPool(ActionView __instance)
+        {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
+            Restore(__instance?.Pointer ?? IntPtr.Zero);
+        }
         private static void PlaybackStopped(ForsakenAnimationPlayer __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null || Bindings.Count == 0) return;
@@ -130,6 +137,7 @@ namespace CrucibleUnlock
         }
         private static void PlaybackStarted(ForsakenAnimationPlayer __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__instance == null || Bindings.Count == 0) return;
@@ -145,6 +153,7 @@ namespace CrucibleUnlock
         }
         private static void KneelStarted(KneelTeleportActionView __instance)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 var asset = __instance?.QuantumAsset;

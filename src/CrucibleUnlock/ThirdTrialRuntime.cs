@@ -37,6 +37,7 @@ namespace CrucibleUnlock
         }
         private static bool BeforeRuleUpdate(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return true;
             if(__0==null) return true;
             if(_enabled && EnemyRestorationRuntime.CurrentViewsReady) return true;
             // This native method only advances enemy clear/progress. Dungeon death,
@@ -54,6 +55,7 @@ namespace CrucibleUnlock
         }
         private static void AfterInit(Frame __0)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             if(!_enabled || __0==null) return;
             try
             {

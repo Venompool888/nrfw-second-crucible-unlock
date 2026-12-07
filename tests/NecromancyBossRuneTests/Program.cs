@@ -11,7 +11,7 @@ internal static class Program
 
     private static int Main()
     {
-        Check(NecromancyPolicy.Version == "0.26.8", "release version");
+        Check(NecromancyPolicy.Version == "0.26.8-t116.5", "release version");
         var defaults = BossRunePolicy.Parse(BossRunePolicy.DefaultJson, out var errors, out var fallback);
         Check(!fallback && errors.Length == 0 && defaults.Length == 21 &&
               defaults.Select(r => r.Slot).SequenceEqual(Enumerable.Range(0, 21)) &&

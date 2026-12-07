@@ -161,7 +161,7 @@ namespace BossRematch
     /// </summary>
     public static class BossRematchPolicy
     {
-        public const string Version = "0.1.0-t055.1";
+        public const string Version = "0.1.0-t116.3";
         public const string ExpectedSteamBuildId = "22928553";
         public const long ExpectedGameAssemblySize = 217805824L;
         public const long ExpectedGlobalMetadataSize = 31206504L;

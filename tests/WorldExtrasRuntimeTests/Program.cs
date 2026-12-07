@@ -243,6 +243,24 @@ internal static unsafe class Program
         Mod.OnInitializeMelon(); Require(Harmony.Hooks == 8 && !W.ConfigPatched, "reinstall stale");
         Mod.OnDeinitializeMelon();
     }
+    // T-116: must run last. Process exit is one-way for the whole AppDomain.
+    static void ProcessExit()
+    {
+        Mod.OnInitializeMelon(); Require(Harmony.Hooks == 8, "reinstall before exit");
+        var f = Ready(); var cfg = f.SimulationConfig; var ready = cfg.WhisperUpgrades; int publishes = cfg.Publishes;
+        var next = new Frame(); var nextOriginal = next.SimulationConfig.WhisperUpgrades;
+        Mod.OnApplicationQuit();
+        Require(Nrfw.ProcessLifetime.IsQuitting, "quit published");
+        int writes = Writes; Steps = 0;
+        W.AfterDestroy(f.Game); W.BeforeGameStart(next.Game); W.AfterContentInit(next); Ui(f);
+        CerimWhisperInstanceData d = default;
+        Require(Contribute(f, ref d) && d.Level == 0, "late contribution must fall through to vanilla");
+        Mod.OnDeinitializeMelon(); Mod.OnApplicationQuit(); Mod.OnDeinitializeMelon(); Mod.OnUpdate();
+        Require(Writes == writes && Steps == 0 && cfg.WhisperUpgrades == ready && cfg.Publishes == publishes &&
+                next.SimulationConfig.WhisperUpgrades == nextOriginal && next.SimulationConfig.Publishes == 0,
+            "exit path restored or read Il2Cpp config");
+        Require(Harmony.Hooks == 8 && WorldExtrasMod.WhisperHookActive, "exit path must not unpatch (loader tears down)");
+    }
     static int Main()
     {
         Directory.CreateDirectory(Dir);
@@ -263,6 +281,7 @@ internal static unsafe class Program
             Scenario("predicted ViewFrame reports Whisper UI ready=True without writes", PredictedUiReadiness);
             Scenario("1800 host updates with unavailable sink and bounded backlog", FlushFailures);
             Scenario("repeated initialization, unload, reinstall with real hook registrations", Lifecycle);
+            Scenario("process exit: late destroy/start/init/UI/contribution and deinit touch no config (T-116)", ProcessExit);
             Console.WriteLine($"WorldExtrasRuntimeTests: {passed}/{passed} scenarios passed"); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }

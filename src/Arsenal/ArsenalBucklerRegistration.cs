@@ -146,6 +146,7 @@ namespace Arsenal
         // every tick.
         private static void AfterGetProjectileData(Frame __0, ActionProjectileEvent __2, ref ProjectileData __result)
         {
+            if (Nrfw.ProcessLifetime.IsQuitting) return;
             try
             {
                 if (__0 == null || __2 == null ||

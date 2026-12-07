@@ -10,7 +10,7 @@ namespace BossRematch
 {
     internal static class BossRematchLog
     {
-        private static readonly ConcurrentQueue<string> Pending = new();
+        private static readonly Nrfw.PendingFileLog Pending = new();
         private static string _logPath;
 
         internal static void Init(string userDataDirectory)
@@ -24,21 +24,7 @@ namespace BossRematch
             Pending.Enqueue(line);
         }
 
-        internal static void Flush()
-        {
-            if (string.IsNullOrEmpty(_logPath) || Pending.IsEmpty) return;
-            var sb = new StringBuilder();
-            while (Pending.TryDequeue(out string line))
-                sb.AppendLine(line);
-            if (sb.Length == 0) return;
-            try
-            {
-                File.AppendAllText(_logPath, sb.ToString());
-            }
-            catch (Exception)
-            {
-            }
-        }
+        internal static void Flush() => Pending.Flush(_logPath);
 
         internal static void Patch(
             HarmonyLib.Harmony owner,
