@@ -40,6 +40,7 @@
         </div>
       </nav>
     </div>
+    <div class="scroll-progress" aria-hidden="true"></div>
   </header>
 
   <main id="main">
@@ -59,11 +60,11 @@
           <img class="hero-smoke" src="assets/game/hero-smoke.webp" width="780" height="389" alt="" aria-hidden="true">
           <h1 class="textured-heading">Rekindle the Crucible</h1>
         </div>
-        <img class="hero-flourish" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+        <img class="hero-flourish" src="assets/game/divider-diamond-center.webp" width="1400" height="35" alt="" aria-hidden="true">
         <p class="hero-copy">
           For Steam public <span class="num">Build 22928553</span> with <span class="num">MelonLoader 0.7.3</span>: unlock Crucibles two through four, repair Boss encounters, and restore Necromancy.
         </p>
-        <a class="cta-primary" href="#install">Install <span class="ver">v0.11.0</span> Release</a>
+        <a class="cta-primary" href="#install"><span class="cta-surface" aria-hidden="true"></span>Install <span class="ver">v0.11.0</span> Release</a>
       </div>
     </section>
 
@@ -73,7 +74,7 @@
       <div class="wrap">
         <div class="section-heading-block">
           <h2 class="textured-heading">Four Crucibles and Restored Encounters</h2>
-          <img class="heading-ornament" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+          <img class="heading-ornament" src="assets/game/ornament-left-needle.webp" width="488" height="60" alt="" aria-hidden="true">
         </div>
         <p class="section-intro">
           Every trial unlock operates purely in memory while the mod is loaded, without writing flags into your save or altering game files. Click any compendium painting to inspect it full size.
@@ -131,6 +132,7 @@
                 class="painting-trigger"
                 type="button"
                 data-stage-zoom
+                data-lightbox-group="compendium"
                 data-lightbox-src="assets/game/art-warrick.webp"
                 data-lightbox-title="Compendium · Warrick the Torn"
                 data-lightbox-alt="No Rest for the Wicked compendium illustration: Warrick the Torn"
@@ -160,6 +162,7 @@
                   <span class="num">Echo 16 → 2000</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 84%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 84%;"></div>
                 </div>
               </div>
@@ -179,6 +182,7 @@
                   <span class="num">14 Restored Enemies</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 72%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 72%;"></div>
                 </div>
               </div>
@@ -197,6 +201,7 @@
                   <span class="num">Offline Council 0.12.0+</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 94%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 94%;"></div>
                 </div>
               </div>
@@ -215,6 +220,7 @@
                   <span class="num">Broken Vow + Bowgun</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 100%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 100%;"></div>
                 </div>
               </div>
@@ -316,12 +322,55 @@
               loading="lazy">
             <div class="npc-name-banner">Eleanor · Sacrament Enchanter</div>
             <div class="relic-pair">
-              <div class="item-slot item-slot--plagued item-slot--exalted" title="Necromancy Codex">
-                <img src="assets/game/icon-codex.webp" width="280" height="280" alt="Necromancy Codex item icon" loading="lazy">
+              <button
+                type="button"
+                class="item-slot item-slot--plagued item-slot--exalted"
+                popovertarget="item-card-codex"
+                style="anchor-name: --slot-codex;"
+                aria-label="Inspect Necromancy Codex details">
+                <img src="assets/game/icon-codex.webp" width="280" height="280" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--uniqued"
+                popovertarget="item-card-echo-rune"
+                style="anchor-name: --slot-echo-rune;"
+                aria-label="Inspect Echo Knight Summon Rune details">
+                <img src="assets/game/icon-echo-rune.webp" width="280" height="280" alt="" loading="lazy">
+              </button>
+            </div>
+            <p class="relic-hint">Select a slot to inspect item details</p>
+
+            <div id="item-card-codex" popover="auto" class="item-card item-card--plagued" style="position-anchor: --slot-codex;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Necromancy Codex</p>
+                  <p class="item-card-rarity item-card-rarity--plagued">Plagued · Exalted Offhand Tome</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-codex" popovertargetaction="hide" aria-label="Close Necromancy Codex details">Close</button>
               </div>
-              <div class="item-slot item-slot--uniqued" title="Echo Knight Summon Rune">
-                <img src="assets/game/icon-echo-rune.webp" width="280" height="280" alt="Echo Knight summon rune icon" loading="lazy">
+              <dl class="item-card-stats">
+                <div><dt>Pre-slotted</dt><dd>Warrick · Echo Knight</dd></div>
+                <div><dt>Duration &amp; Cap</dt><dd class="num">600s · Up to 5 minions</dd></div>
+                <div><dt>Source</dt><dd>Offline Fourth Crucible Chest (Core + Necromancy)</dd></div>
+              </dl>
+              <p class="item-card-desc">Zero friendly fire with 60m follow teleports; trunk 0.27.6 embeds native 512px icons.</p>
+            </div>
+
+            <div id="item-card-echo-rune" popover="auto" class="item-card item-card--uniqued" style="position-anchor: --slot-echo-rune;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Echo Knight Summon Rune</p>
+                  <p class="item-card-rarity item-card-rarity--uniqued">Unique · 1 of 21 Boss Summon Runes</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-echo-rune" popovertargetaction="hide" aria-label="Close Echo Knight rune details">Close</button>
               </div>
+              <dl class="item-card-stats">
+                <div><dt>Socket Rule</dt><dd>Non-shield / lantern / torch weapons</dd></div>
+                <div><dt>Duration &amp; Cap</dt><dd class="num">600s · Global 5 minions</dd></div>
+                <div><dt>Source</dt><dd>Eleanor's Sacrament Shop</dd></div>
+              </dl>
+              <p class="item-card-desc">Summons an Echo Knight ally with spectral shader tinting and custom entrance emerge animation.</p>
             </div>
           </div>
         </div>
@@ -334,7 +383,7 @@
       <div class="wrap">
         <div class="section-heading-block">
           <h2 class="textured-heading">Public Releases, Main Trunk, and Excavation</h2>
-          <img class="heading-ornament" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+          <img class="heading-ornament" src="assets/game/ornament-left-needle.webp" width="488" height="60" alt="" aria-hidden="true">
         </div>
         <p class="section-intro">
           The repository maintains two independent trunks that never merge: <span class="sym">main</span> for playable co-op releases, and <span class="sym">excavation</span> for the maintainer's offline cut-content sandbox.
@@ -346,7 +395,7 @@
               <tr>
                 <th scope="col">Plugin</th>
                 <th scope="col">DLL</th>
-                <th scope="col">Download v0.11.0</th>
+                <th scope="col">Download <span class="ver">v0.11.0</span></th>
                 <th scope="col">Public Trunk</th>
                 <th scope="col">Notes &amp; Dependencies</th>
               </tr>
@@ -403,15 +452,76 @@
               loading="lazy">
             <div class="npc-name-banner">Arena Master · Excavation Sandbox</div>
             <div class="shield-trio">
-              <div class="item-slot item-slot--masterwork" title="Light Shield Throw Rune">
-                <img src="assets/game/icon-shield-throw.webp" width="160" height="160" alt="Light shield throw rune icon" loading="lazy">
+              <button
+                type="button"
+                class="item-slot item-slot--masterwork"
+                popovertarget="item-card-shield-throw"
+                style="anchor-name: --slot-shield-throw;"
+                aria-label="Inspect Light Shield Throw Rune details">
+                <img src="assets/game/icon-shield-throw.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--uniqued item-slot--masterwork"
+                popovertarget="item-card-shield-smash"
+                style="anchor-name: --slot-shield-smash;"
+                aria-label="Inspect Greatshield Smash Rune details">
+                <img src="assets/game/icon-shield-smash.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--masterwork"
+                popovertarget="item-card-shield-rush"
+                style="anchor-name: --slot-shield-rush;"
+                aria-label="Inspect Medium Shield Rush Rune details">
+                <img src="assets/game/icon-shield-rush.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+            </div>
+            <p class="relic-hint">Select a shield slot to inspect rune details</p>
+
+            <div id="item-card-shield-throw" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-throw;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Light Shield Throw Rune</p>
+                  <p class="item-card-rarity item-card-rarity--masterwork">MasterWork · Excavation Shield Rune</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-throw" popovertargetaction="hide" aria-label="Close Light Shield Throw details">Close</button>
               </div>
-              <div class="item-slot item-slot--uniqued item-slot--masterwork" title="Greatshield Smash Rune">
-                <img src="assets/game/icon-shield-smash.webp" width="160" height="160" alt="Greatshield smash rune icon" loading="lazy">
+              <dl class="item-card-stats">
+                <div><dt>Trunk</dt><dd>excavation (forced offline sandbox)</dd></div>
+                <div><dt>Collection</dt><dd class="num">1 of 11 restored shield runes</dd></div>
+              </dl>
+              <p class="item-card-desc">Restored buckler throw combat rune reconstructed from unreleased Arsenal data; not packaged for public co-op.</p>
+            </div>
+
+            <div id="item-card-shield-smash" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-smash;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Greatshield Smash Rune</p>
+                  <p class="item-card-rarity item-card-rarity--uniqued">Unique MasterWork · Heavy Shield Slam</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-smash" popovertargetaction="hide" aria-label="Close Greatshield Smash details">Close</button>
               </div>
-              <div class="item-slot item-slot--masterwork" title="Medium Shield Rush Rune">
-                <img src="assets/game/icon-shield-rush.webp" width="160" height="160" alt="Medium shield rush rune icon" loading="lazy">
+              <dl class="item-card-stats">
+                <div><dt>Trunk</dt><dd>excavation (forced offline sandbox)</dd></div>
+                <div><dt>Class</dt><dd>Greatshield Weapon Class</dd></div>
+              </dl>
+              <p class="item-card-desc">Restores ground-impact animation views and hitboxes alongside 82 unreleased Arsenal items.</p>
+            </div>
+
+            <div id="item-card-shield-rush" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-rush;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Medium Shield Rush Rune</p>
+                  <p class="item-card-rarity item-card-rarity--masterwork">MasterWork · Shield Charge Skill</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-rush" popovertargetaction="hide" aria-label="Close Medium Shield Rush details">Close</button>
               </div>
+              <dl class="item-card-stats">
+                <div><dt>Trunk</dt><dd>excavation (forced offline sandbox)</dd></div>
+                <div><dt>Class</dt><dd>Medium Shield Weapon Class</dd></div>
+              </dl>
+              <p class="item-card-desc">Forward shield charge skill researched alongside the Fifth Crucible and 13 hidden echoes.</p>
             </div>
           </div>
 
@@ -444,7 +554,7 @@
               The latest packaged download is <span class="ver">v0.11.0</span> (Crucible Unlock <span class="ver">0.11.0</span>, Necromancy <span class="ver">0.26.4</span>, Bowgun Audio Sync <span class="ver">0.3.3</span>, and the Boss runes icon pack). No manual config edits are required to start.
             </p>
           </div>
-          <a class="cta-primary" href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0" target="_blank" rel="noopener">Open GitHub Releases (<span class="ver">v0.11.0</span>)</a>
+          <a class="cta-primary" href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0" target="_blank" rel="noopener"><span class="cta-surface" aria-hidden="true"></span>Open GitHub Releases (<span class="ver">v0.11.0</span>)</a>
         </div>
 
         <ol class="steps-list">
@@ -463,15 +573,15 @@
               Run <a href="https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.Installer.exe" target="_blank" rel="noopener">MelonLoader.Installer.exe (v0.7.3)</a>, select <strong>No Rest for the Wicked</strong> (or click Add Game Manually and pick <span class="sym">NoRestForTheWicked.exe</span>), choose version <span class="num">0.7.3</span>, and click Install.
             </p>
             <div class="shot-row">
-              <button class="shot-btn" type="button" data-lightbox-src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" data-lightbox-title="Step 2 · Select No Rest for the Wicked" data-lightbox-alt="Select No Rest for the Wicked in the MelonLoader installer">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" data-lightbox-title="Step 2 · Select No Rest for the Wicked" data-lightbox-alt="Select No Rest for the Wicked in the MelonLoader installer">
                 <img src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" width="650" height="940" alt="Select No Rest for the Wicked in the MelonLoader installer" loading="lazy">
                 <span>Select the game</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" data-lightbox-title="Step 2 · Choose 0.7.3 and Click Install" data-lightbox-alt="Click Install in the MelonLoader installer">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" data-lightbox-title="Step 2 · Choose 0.7.3 and Click Install" data-lightbox-alt="Click Install in the MelonLoader installer">
                 <img src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" width="1235" height="1820" alt="Click Install in the MelonLoader installer" loading="lazy">
                 <span>Click Install</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" data-lightbox-title="Step 2 · MelonLoader Installation Complete" data-lightbox-alt="MelonLoader installation complete dialog">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" data-lightbox-title="Step 2 · MelonLoader Installation Complete" data-lightbox-alt="MelonLoader installation complete dialog">
                 <img src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" width="1250" height="1820" alt="MelonLoader installation complete dialog" loading="lazy">
                 <span>Installation complete</span>
               </button>
@@ -496,17 +606,26 @@
               Exit the game, open Steam → <strong>Manage → Browse local files</strong>, and copy the chosen DLLs into the <span class="sym">Mods</span> folder (create it if missing). If you downloaded the icon pack, extract it into <span class="sym">UserData</span> so the PNGs sit inside <span class="sym">UserData/NRFWNecromancyBossRunes/</span>. Never drop the ZIP inside <span class="sym">Mods</span>.
             </p>
             <div class="shot-row">
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-RsPh.png" data-lightbox-title="Step 4 · Open the Game's Mods Folder" data-lightbox-alt="Open the Mods folder in the game directory">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-RsPh.png" data-lightbox-title="Step 4 · Open the Game's Mods Folder" data-lightbox-alt="Open the Mods folder in the game directory">
                 <img src="assets/image-RsPh.png" width="2148" height="1080" alt="Open the Mods folder in the game directory" loading="lazy">
                 <span>Open Mods folder</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-YALI.png" data-lightbox-title="Step 4 · Place Chosen Mod DLLs in Mods" data-lightbox-alt="Place mod DLL files inside the Mods folder">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-YALI.png" data-lightbox-title="Step 4 · Place Chosen Mod DLLs in Mods" data-lightbox-alt="Place mod DLL files inside the Mods folder">
                 <img src="assets/image-YALI.png" width="1701" height="762" alt="Place mod DLL files inside the Mods folder" loading="lazy">
                 <span>Place Mod DLLs</span>
               </button>
             </div>
             <div class="caution-callout">
-              <strong>Save &amp; Co-op Notice:</strong> Back up <span class="sym">%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore</span> before first launching with Necromancy. If Eleanor has stocked custom Boss runes, loading that world without a compatible Necromancy plugin may error. All co-op players must run identical plugin versions; set <span class="sym">roar_enabled = false</span> in Necromancy <span class="ver">0.26.4</span> for co-op, and note that <span class="ver">v0.11.0</span> cannot offer at the <span class="num">3rd</span> or <span class="num">4th</span> statues online (fixed in unreleased <span class="sym">main</span>).
+              <p>
+                <strong>Save &amp; Co-op Notice:</strong> Back up <span class="sym">%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore</span> before first launching with Necromancy. If Eleanor has stocked custom Boss runes, loading that world without a compatible Necromancy plugin may error. All co-op players must run identical plugin versions; set <span class="sym">roar_enabled = false</span> in Necromancy <span class="ver">0.26.4</span> for co-op, and note that <span class="ver">v0.11.0</span> cannot offer at the <span class="num">3rd</span> or <span class="num">4th</span> statues online (fixed in unreleased <span class="sym">main</span>).
+              </p>
+              <div class="callout-actions">
+                <button
+                  type="button"
+                  class="btn-ghost-sm copy-btn"
+                  data-copy="%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore"
+                  data-copied-label="Save path copied">Copy save path</button>
+              </div>
             </div>
           </li>
 
@@ -516,18 +635,26 @@
             <p>
               The first launch generates MelonLoader IL2CPP caches and takes a little longer; subsequent launches are fast. To adjust Boss trace drops (default <span class="num">300</span>, range <span class="num">0</span> to <span class="num">1000</span>), launch once, quit, and edit the existing <span class="sym">[CrucibleUnlock]</span> block in <span class="sym">UserData/MelonPreferences.cfg</span>.
             </p>
+            <div class="inline-actions">
+              <button
+                type="button"
+                class="btn-ghost-sm copy-btn"
+                data-copy="boss_trace_drop_amount = 300"
+                data-copied-label="Config key copied">Copy config key (<span class="num">300</span>)</button>
+            </div>
             <div class="shot-row">
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-cRVj.png" data-lightbox-title="Step 5 · First Launch via MelonLoader" data-lightbox-alt="Launching No Rest for the Wicked with MelonLoader">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-cRVj.png" data-lightbox-title="Step 5 · First Launch via MelonLoader" data-lightbox-alt="Launching No Rest for the Wicked with MelonLoader">
                 <img src="assets/image-cRVj.png" width="2373" height="1317" alt="Launching No Rest for the Wicked with MelonLoader" loading="lazy">
                 <span>Launch the game</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-hZaX.png" data-lightbox-title="Step 5 · Enter the Second Crucible" data-lightbox-alt="Entering the Crucible atrium in-game">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-hZaX.png" data-lightbox-title="Step 5 · Enter the Second Crucible" data-lightbox-alt="Entering the Crucible atrium in-game">
                 <img src="assets/image-hZaX.png" width="3840" height="2160" alt="Entering the Crucible atrium in-game" loading="lazy">
                 <span>Enjoy Boss Rush</span>
               </button>
             </div>
           </li>
         </ol>
+        <span class="sr-only" aria-live="polite" id="copy-status"></span>
       </div>
     </section>
 
@@ -535,9 +662,8 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <div class="ornament-row" aria-hidden="true">
-        <img src="assets/game/ornament-top-left.webp" width="620" height="40" alt="">
-        <img src="assets/game/ornament-bottom-right.webp" width="888" height="40" alt="">
+      <div class="footer-ornament" aria-hidden="true">
+        <img src="assets/game/divider-diamond-center.webp" width="1400" height="35" alt="">
       </div>
       <div class="footer-grid">
         <ul class="footer-links">
@@ -557,10 +683,15 @@
 
   <dialog id="lightbox" closedby="any" aria-labelledby="lightbox-title">
     <div class="lightbox-head">
-      <h1 id="lightbox-title">Image Preview</h1>
-      <form method="dialog">
-        <button class="btn-ghost-sm" type="submit" autofocus>Close</button>
-      </form>
+      <h2 id="lightbox-title">Image Preview</h2>
+      <div class="lightbox-controls">
+        <button id="lightbox-prev" class="btn-ghost-sm" type="button" aria-label="Previous image">Prev</button>
+        <span id="lightbox-counter" class="num lightbox-counter" aria-live="polite"></span>
+        <button id="lightbox-next" class="btn-ghost-sm" type="button" aria-label="Next image">Next</button>
+        <form method="dialog">
+          <button id="lightbox-close" class="btn-ghost-sm" type="submit" autofocus>Close</button>
+        </form>
+      </div>
     </div>
     <img id="lightbox-img" class="lightbox-img" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="">
   </dialog>

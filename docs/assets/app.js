@@ -3,14 +3,46 @@
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  // 1. Header scroll fallback for browsers without CSS scroll-driven animations
+  // 1. Header scroll & progress bar fallback for browsers without CSS scroll-driven animations
   const header = document.querySelector(".site-header");
-  if (header && !CSS.supports("(animation-timeline: scroll()) and (animation-range: 0% 100%)")) {
-    const syncHeader = () => {
-      header.classList.toggle("is-scrolled", window.scrollY > 40);
+  const progressBar = document.querySelector(".scroll-progress");
+  const supportsScrollTimeline = CSS.supports("(animation-timeline: scroll()) and (animation-range: 0% 100%)");
+  if ((header || progressBar) && !supportsScrollTimeline) {
+    const syncScrollUI = () => {
+      if (header) {
+        header.classList.toggle("is-scrolled", window.scrollY > 40);
+      }
+      if (progressBar && !reducedMotion.matches) {
+        const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+        progressBar.style.transform = `scaleX(${pct.toFixed(4)})`;
+      }
     };
-    syncHeader();
-    window.addEventListener("scroll", syncHeader, { passive: true });
+    syncScrollUI();
+    window.addEventListener("scroll", syncScrollUI, { passive: true });
+  }
+
+  // 1b. Active section highlight in top navigation
+  const navLinks = Array.from(document.querySelectorAll('.header-links a[href^="#"]'));
+  if ("IntersectionObserver" in window && navLinks.length) {
+    const sectionMap = new Map();
+    navLinks.forEach((link) => {
+      const target = document.getElementById(link.getAttribute("href").slice(1));
+      if (target) sectionMap.set(target, link);
+    });
+    const navObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            navLinks.forEach((l) => l.removeAttribute("aria-current"));
+            const active = sectionMap.get(entry.target);
+            if (active) active.setAttribute("aria-current", "location");
+          }
+        }
+      },
+      { rootMargin: "-35% 0px -55% 0px" }
+    );
+    sectionMap.forEach((_, sec) => navObserver.observe(sec));
   }
 
   // 2. Scroll reveal fallback when CSS view() timeline is unsupported
@@ -103,19 +135,90 @@
     });
   }
 
-  // 5. Native <dialog> Lightbox (with Safari closedby fallback)
+  // 5. Native <dialog> Lightbox Gallery (Prev/Next + keyboard navigation + Safari closedby fallback)
   const lightbox = document.getElementById("lightbox");
   const lightboxImg = document.getElementById("lightbox-img");
   const lightboxTitle = document.getElementById("lightbox-title");
+  const lightboxPrev = document.getElementById("lightbox-prev");
+  const lightboxNext = document.getElementById("lightbox-next");
+  const lightboxCounter = document.getElementById("lightbox-counter");
 
   if (lightbox && lightboxImg && lightboxTitle) {
+    let gallery = [];
+    let currentIndex = 0;
+
+    function buildGallery(trigger) {
+      const group = trigger.dataset.lightboxGroup;
+      if (group === "install") {
+        const items = Array.from(document.querySelectorAll('.shot-btn[data-lightbox-group="install"]'));
+        return {
+          items: items.map((el) => ({
+            src: el.dataset.lightboxSrc,
+            title: el.dataset.lightboxTitle || "",
+            alt: el.dataset.lightboxAlt || el.dataset.lightboxTitle || ""
+          })),
+          index: Math.max(0, items.indexOf(trigger))
+        };
+      }
+      if (group === "compendium") {
+        const trialTabs = Array.from(document.querySelectorAll('#trials [role="tab"][data-art]'));
+        const items = trialTabs.map((tab) => ({
+          src: tab.dataset.art,
+          title: (tab.dataset.caption || tab.textContent.trim()).replace(/（点击放大）|\(click to zoom\)/g, "").trim(),
+          alt: tab.dataset.alt || ""
+        }));
+        const activeSrc = trigger.dataset.lightboxSrc;
+        const foundIdx = items.findIndex((item) => item.src === activeSrc);
+        return { items, index: foundIdx >= 0 ? foundIdx : 0 };
+      }
+      return {
+        items: [
+          {
+            src: trigger.dataset.lightboxSrc,
+            title: trigger.dataset.lightboxTitle || "",
+            alt: trigger.dataset.lightboxAlt || trigger.dataset.lightboxTitle || ""
+          }
+        ],
+        index: 0
+      };
+    }
+
+    function showSlide(nextIdx) {
+      if (!gallery.length) return;
+      currentIndex = (nextIdx + gallery.length) % gallery.length;
+      const item = gallery[currentIndex];
+      lightboxImg.src = item.src;
+      lightboxImg.alt = item.alt;
+      lightboxTitle.textContent = item.title;
+      const hasMulti = gallery.length > 1;
+      if (lightboxPrev) lightboxPrev.hidden = !hasMulti;
+      if (lightboxNext) lightboxNext.hidden = !hasMulti;
+      if (lightboxCounter) {
+        lightboxCounter.textContent = hasMulti ? `${currentIndex + 1} / ${gallery.length}` : "";
+      }
+    }
+
     document.addEventListener("click", (e) => {
       const trigger = e.target.closest("[data-lightbox-src]");
       if (!trigger) return;
-      lightboxImg.src = trigger.dataset.lightboxSrc;
-      lightboxImg.alt = trigger.dataset.lightboxAlt || trigger.dataset.lightboxTitle || "";
-      lightboxTitle.textContent = trigger.dataset.lightboxTitle || "";
+      const built = buildGallery(trigger);
+      gallery = built.items;
+      showSlide(built.index);
       lightbox.showModal();
+    });
+
+    if (lightboxPrev) lightboxPrev.addEventListener("click", () => showSlide(currentIndex - 1));
+    if (lightboxNext) lightboxNext.addEventListener("click", () => showSlide(currentIndex + 1));
+
+    lightbox.addEventListener("keydown", (e) => {
+      if (!lightbox.open || gallery.length < 2) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        showSlide(currentIndex - 1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        showSlide(currentIndex + 1);
+      }
     });
 
     if (!("closedBy" in HTMLDialogElement.prototype)) {
@@ -131,6 +234,73 @@
         if (pressedOutside && outside(e)) lightbox.close();
       });
     }
+  }
+
+  // 5b. One-click copy helper for save backup path and config keys
+  const copyStatus = document.getElementById("copy-status");
+  document.querySelectorAll(".copy-btn[data-copy]").forEach((btn) => {
+    const origHTML = btn.innerHTML;
+    let resetTimer = 0;
+
+    async function writeText(value) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+        return;
+      }
+      const ta = document.createElement("textarea");
+      ta.value = value;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+
+    btn.addEventListener("click", async () => {
+      const text = btn.dataset.copy;
+      if (!text) return;
+      try {
+        await writeText(text);
+        const copiedLabel = btn.dataset.copiedLabel || "Copied";
+        btn.textContent = copiedLabel;
+        btn.dataset.copied = "true";
+        if (copyStatus) copyStatus.textContent = copiedLabel;
+        window.clearTimeout(resetTimer);
+        resetTimer = window.setTimeout(() => {
+          btn.innerHTML = origHTML;
+          delete btn.dataset.copied;
+          if (copyStatus) copyStatus.textContent = "";
+        }, 2200);
+      } catch (_) {
+        // Ignore clipboard denial silently
+      }
+    });
+  });
+
+  // 5c. Legacy Popover fallback for browsers lacking HTMLElement.prototype.popover
+  if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
+    const cards = Array.from(document.querySelectorAll("[popover].item-card"));
+    function closeAllCards() {
+      cards.forEach((c) => c.classList.remove("is-open"));
+    }
+    document.addEventListener("click", (e) => {
+      const trigger = e.target.closest("[popovertarget]");
+      if (trigger) {
+        const target = document.getElementById(trigger.getAttribute("popovertarget"));
+        if (!target) return;
+        const action = trigger.getAttribute("popovertargetaction");
+        const willOpen = action !== "hide" && !target.classList.contains("is-open");
+        closeAllCards();
+        if (willOpen) target.classList.add("is-open");
+        return;
+      }
+      if (!e.target.closest("[popover].item-card")) closeAllCards();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllCards();
+    });
   }
 
   // 6. Atmospheric Ember & Spectral Mote Canvas (WCAG 2.2.2 pause control + reduced-motion)

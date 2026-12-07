@@ -41,6 +41,7 @@
         </div>
       </nav>
     </div>
+    <div class="scroll-progress" aria-hidden="true"></div>
   </header>
 
   <main id="main">
@@ -60,11 +61,11 @@
           <img class="hero-smoke" src="assets/game/hero-smoke.webp" width="780" height="389" alt="" aria-hidden="true">
           <h1 class="textured-heading">重燃塞里姆试炼</h1>
         </div>
-        <img class="hero-flourish" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+        <img class="hero-flourish" src="assets/game/divider-diamond-center.webp" width="1400" height="35" alt="" aria-hidden="true">
         <p class="hero-copy">
           面向 Steam 公测 <span class="num">Build 22928553</span> 与 <span class="num">MelonLoader 0.7.3</span>，解锁第二至第四试炼、修复 Boss 战与重弩，并恢复死灵法师及未放出战斗机制。
         </p>
-        <a class="cta-primary" href="#install">下载 <span class="ver">v0.11.0</span> 正式版并安装</a>
+        <a class="cta-primary" href="#install"><span class="cta-surface" aria-hidden="true"></span>下载 <span class="ver">v0.11.0</span> 正式版并安装</a>
       </div>
     </section>
 
@@ -74,10 +75,10 @@
       <div class="wrap">
         <div class="section-heading-block">
           <h2 class="textured-heading">重铸四重试炼与首领遭遇战</h2>
-          <img class="heading-ornament" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+          <img class="heading-ornament" src="assets/game/ornament-left-needle.webp" width="488" height="60" alt="" aria-hidden="true">
         </div>
         <p class="section-intro">
-          所有解锁均在 Mod 加载时于内存中生效，不改写原始存档也不修改游戏本体文件；卸载后存档保持原貌。点击右侧典籍插画可放大检视原画。
+          所有解锁均在 Mod 加载时于内存中生效，不改写原始存档也不修改游戏本体文件；卸载后存档保持原貌。点击左侧典籍插画可放大检视原画。
         </p>
 
         <div class="tablist-wrap">
@@ -132,6 +133,7 @@
                 class="painting-trigger"
                 type="button"
                 data-stage-zoom
+                data-lightbox-group="compendium"
                 data-lightbox-src="assets/game/art-warrick.webp"
                 data-lightbox-title="典籍插画 · 撕裂者沃里克"
                 data-lightbox-alt="《恶意不息》典籍插画：撕裂者沃里克"
@@ -161,6 +163,7 @@
                   <span class="num">Echo 16 → 2000</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 84%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 84%;"></div>
                 </div>
               </div>
@@ -180,6 +183,7 @@
                   <span class="num">14 Restored Enemies</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 72%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 72%;"></div>
                 </div>
               </div>
@@ -198,6 +202,7 @@
                   <span class="num">Offline Council 0.12.0+</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 94%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 94%;"></div>
                 </div>
               </div>
@@ -216,6 +221,7 @@
                   <span class="num">Broken Vow + Bowgun</span>
                 </div>
                 <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 100%;"></div>
                   <div class="boss-bar-fill" style="--bar-pct: 100%;"></div>
                 </div>
               </div>
@@ -317,12 +323,55 @@
               loading="lazy">
             <div class="npc-name-banner">埃莉诺 · 圣礼镇附魔师</div>
             <div class="relic-pair">
-              <div class="item-slot item-slot--plagued item-slot--exalted" title="死灵法典">
-                <img src="assets/game/icon-codex.webp" width="280" height="280" alt="死灵法典图标" loading="lazy">
+              <button
+                type="button"
+                class="item-slot item-slot--plagued item-slot--exalted"
+                popovertarget="item-card-codex"
+                style="anchor-name: --slot-codex;"
+                aria-label="检视死灵法典物品详情">
+                <img src="assets/game/icon-codex.webp" width="280" height="280" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--uniqued"
+                popovertarget="item-card-echo-rune"
+                style="anchor-name: --slot-echo-rune;"
+                aria-label="检视回声骑士召唤符文详情">
+                <img src="assets/game/icon-echo-rune.webp" width="280" height="280" alt="" loading="lazy">
+              </button>
+            </div>
+            <p class="relic-hint">点击上方槽位检视物品属性</p>
+
+            <div id="item-card-codex" popover="auto" class="item-card item-card--plagued" style="position-anchor: --slot-codex;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">死灵法典</p>
+                  <p class="item-card-rarity item-card-rarity--plagued">瘟疫 · 升华副手魔典</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-codex" popovertargetaction="hide" aria-label="关闭死灵法典详情">关闭</button>
               </div>
-              <div class="item-slot item-slot--uniqued" title="回声骑士召唤符文">
-                <img src="assets/game/icon-echo-rune.webp" width="280" height="280" alt="回声骑士召唤符文图标" loading="lazy">
+              <dl class="item-card-stats">
+                <div><dt>预镶符文</dt><dd>沃里克 · 回声骑士</dd></div>
+                <div><dt>在场与上限</dt><dd class="num">600s · 最多 5 随从</dd></div>
+                <div><dt>获取途径</dt><dd>离线第四试炼奖励宝箱（核心 + 死灵）</dd></div>
+              </dl>
+              <p class="item-card-desc">兼备友方零误伤与 60 米脱战传回，主干 0.27.6 已内置全套高清图标。</p>
+            </div>
+
+            <div id="item-card-echo-rune" popover="auto" class="item-card item-card--uniqued" style="position-anchor: --slot-echo-rune;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">回声骑士召唤符文</p>
+                  <p class="item-card-rarity item-card-rarity--uniqued">独特 · 21 枚首领召唤符文之一</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-echo-rune" popovertargetaction="hide" aria-label="关闭回声骑士符文详情">关闭</button>
               </div>
+              <dl class="item-card-stats">
+                <div><dt>镶嵌限制</dt><dd>非盾牌 / 提灯 / 火把武器</dd></div>
+                <div><dt>随从上限</dt><dd class="num">600s · 全局 5 名</dd></div>
+                <div><dt>获取途径</dt><dd>圣礼镇埃莉诺附魔商店</dd></div>
+              </dl>
+              <p class="item-card-desc">召唤具备半透明幽魂着色与专属登场动画的回声骑士随从协同作战。</p>
             </div>
           </div>
         </div>
@@ -335,7 +384,7 @@
       <div class="wrap">
         <div class="section-heading-block">
           <h2 class="textured-heading">公开线、主干与挖掘线版图</h2>
-          <img class="heading-ornament" src="assets/game/ornament-boon-title.webp" width="598" height="120" alt="" aria-hidden="true">
+          <img class="heading-ornament" src="assets/game/ornament-left-needle.webp" width="488" height="60" alt="" aria-hidden="true">
         </div>
         <p class="section-intro">
           项目分两条互不合并的独立主干：公开线（<span class="sym">main</span>）面向玩家联机与发布；挖掘线（<span class="sym">excavation</span>）为维护者专用离线沙盒，各自独立维护版本号。
@@ -347,7 +396,7 @@
               <tr>
                 <th scope="col">插件</th>
                 <th scope="col">文件名</th>
-                <th scope="col">下载版 v0.11.0</th>
+                <th scope="col">下载版 <span class="ver">v0.11.0</span></th>
                 <th scope="col">公开线主干</th>
                 <th scope="col">联机与依赖说明</th>
               </tr>
@@ -404,15 +453,76 @@
               loading="lazy">
             <div class="npc-name-banner">竞技场大师 · 挖掘版沙盒</div>
             <div class="shield-trio">
-              <div class="item-slot item-slot--masterwork" title="轻盾投掷符文">
-                <img src="assets/game/icon-shield-throw.webp" width="160" height="160" alt="轻盾投掷符文图标" loading="lazy">
+              <button
+                type="button"
+                class="item-slot item-slot--masterwork"
+                popovertarget="item-card-shield-throw"
+                style="anchor-name: --slot-shield-throw;"
+                aria-label="检视轻盾投掷符文详情">
+                <img src="assets/game/icon-shield-throw.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--uniqued item-slot--masterwork"
+                popovertarget="item-card-shield-smash"
+                style="anchor-name: --slot-shield-smash;"
+                aria-label="检视大盾猛砸符文详情">
+                <img src="assets/game/icon-shield-smash.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--masterwork"
+                popovertarget="item-card-shield-rush"
+                style="anchor-name: --slot-shield-rush;"
+                aria-label="检视中盾冲锋符文详情">
+                <img src="assets/game/icon-shield-rush.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+            </div>
+            <p class="relic-hint">点击盾牌槽位检视挖掘版符文</p>
+
+            <div id="item-card-shield-throw" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-throw;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">轻盾投掷符文</p>
+                  <p class="item-card-rarity item-card-rarity--masterwork">杰作 · 挖掘版恢复盾牌符文</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-throw" popovertargetaction="hide" aria-label="关闭轻盾投掷详情">关闭</button>
               </div>
-              <div class="item-slot item-slot--uniqued item-slot--masterwork" title="大盾猛砸符文">
-                <img src="assets/game/icon-shield-smash.webp" width="160" height="160" alt="大盾猛砸符文图标" loading="lazy">
+              <dl class="item-card-stats">
+                <div><dt>所属主干</dt><dd>excavation（强制离线沙盒）</dd></div>
+                <div><dt>恢复规模</dt><dd class="num">11 枚盾牌符文之一</dd></div>
+              </dl>
+              <p class="item-card-desc">从军械库历史数据考据恢复的轻盾远程投掷战技，暂不随公开版打包发布。</p>
+            </div>
+
+            <div id="item-card-shield-smash" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-smash;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">大盾猛砸符文</p>
+                  <p class="item-card-rarity item-card-rarity--uniqued">独特杰作 · 重盾砸地战技</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-smash" popovertargetaction="hide" aria-label="关闭大盾猛砸详情">关闭</button>
               </div>
-              <div class="item-slot item-slot--masterwork" title="中盾冲锋符文">
-                <img src="assets/game/icon-shield-rush.webp" width="160" height="160" alt="中盾冲锋符文图标" loading="lazy">
+              <dl class="item-card-stats">
+                <div><dt>所属主干</dt><dd>excavation（强制离线沙盒）</dd></div>
+                <div><dt>对应武器</dt><dd>大盾类别</dd></div>
+              </dl>
+              <p class="item-card-desc">补全动作视图与冲击判定的未放出大盾震地重击符文，与 82 件军械库物品同线实验。</p>
+            </div>
+
+            <div id="item-card-shield-rush" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-rush;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">中盾冲锋符文</p>
+                  <p class="item-card-rarity item-card-rarity--masterwork">杰作 · 中盾突进战技</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-rush" popovertargetaction="hide" aria-label="关闭中盾冲锋详情">关闭</button>
               </div>
+              <dl class="item-card-stats">
+                <div><dt>所属主干</dt><dd>excavation（强制离线沙盒）</dd></div>
+                <div><dt>对应武器</dt><dd>中型盾牌类别</dd></div>
+              </dl>
+              <p class="item-card-desc">以持盾冲撞切入敌阵的恢复战技，与第五试炼及隐藏回声同存于挖掘线文档。</p>
             </div>
           </div>
 
@@ -445,7 +555,7 @@
               当前可下载正式版为 <span class="ver">v0.11.0</span>（含试炼核心 <span class="ver">0.11.0</span>、死灵法师 <span class="ver">0.26.4</span>、弩枪组件 <span class="ver">0.3.3</span> 与 Boss 符文图标包）。装好即玩，无需手写配置。
             </p>
           </div>
-          <a class="cta-primary" href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0" target="_blank" rel="noopener">打开 GitHub Releases (<span class="ver">v0.11.0</span>)</a>
+          <a class="cta-primary" href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0" target="_blank" rel="noopener"><span class="cta-surface" aria-hidden="true"></span>打开 GitHub Releases (<span class="ver">v0.11.0</span>)</a>
         </div>
 
         <ol class="steps-list">
@@ -464,15 +574,15 @@
               下载 <a href="https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.Installer.exe" target="_blank" rel="noopener">MelonLoader.Installer.exe (v0.7.3)</a>，在列表中选择《恶意不息》（若未列出则点击 Add Game Manually 指定 <span class="sym">NoRestForTheWicked.exe</span>），版本选择 <span class="num">0.7.3</span> 后点击 Install。
             </p>
             <div class="shot-row">
-              <button class="shot-btn" type="button" data-lightbox-src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" data-lightbox-title="步骤 2 · 选择游戏《恶意不息》" data-lightbox-alt="在 MelonLoader 安装器中选择《恶意不息》">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" data-lightbox-title="步骤 2 · 选择游戏《恶意不息》" data-lightbox-alt="在 MelonLoader 安装器中选择《恶意不息》">
                 <img src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" width="650" height="940" alt="在 MelonLoader 安装器中选择《恶意不息》" loading="lazy">
                 <span>选择《恶意不息》</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" data-lightbox-title="步骤 2 · 选择 0.7.3 并点击 Install" data-lightbox-alt="点击 Install 开始安装 MelonLoader">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" data-lightbox-title="步骤 2 · 选择 0.7.3 并点击 Install" data-lightbox-alt="点击 Install 开始安装 MelonLoader">
                 <img src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" width="1235" height="1820" alt="点击 Install 开始安装 MelonLoader" loading="lazy">
                 <span>点击 Install</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" data-lightbox-title="步骤 2 · MelonLoader 安装完成" data-lightbox-alt="MelonLoader 安装完毕提示">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" data-lightbox-title="步骤 2 · MelonLoader 安装完成" data-lightbox-alt="MelonLoader 安装完毕提示">
                 <img src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" width="1250" height="1820" alt="MelonLoader 安装完毕提示" loading="lazy">
                 <span>安装完毕</span>
               </button>
@@ -497,17 +607,26 @@
               先退出游戏，右键 Steam 游戏 → <strong>管理 → 浏览本地文件</strong>。把下载好的 DLL 直接放入 <span class="sym">Mods</span> 文件夹（没有则新建）；若下载了图标包，请将其解压至 <span class="sym">UserData</span> 文件夹，使图片位于 <span class="sym">UserData/NRFWNecromancyBossRunes/</span>，切勿把压缩包直接放进 <span class="sym">Mods</span>。
             </p>
             <div class="shot-row">
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-RsPh.png" data-lightbox-title="步骤 4 · 打开游戏根目录下的 Mods 文件夹" data-lightbox-alt="打开游戏根目录下的 Mods 文件夹">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-RsPh.png" data-lightbox-title="步骤 4 · 打开游戏根目录下的 Mods 文件夹" data-lightbox-alt="打开游戏根目录下的 Mods 文件夹">
                 <img src="assets/image-RsPh.png" width="2148" height="1080" alt="打开游戏根目录下的 Mods 文件夹" loading="lazy">
                 <span>进入 Mods 文件夹</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-YALI.png" data-lightbox-title="步骤 4 · 将所选 Mod DLL 放入 Mods 文件夹" data-lightbox-alt="把 CrucibleUnlock.dll 等插件放入 Mods 文件夹">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-YALI.png" data-lightbox-title="步骤 4 · 将所选 Mod DLL 放入 Mods 文件夹" data-lightbox-alt="把 CrucibleUnlock.dll 等插件放入 Mods 文件夹">
                 <img src="assets/image-YALI.png" width="1701" height="762" alt="把 CrucibleUnlock.dll 等插件放入 Mods 文件夹" loading="lazy">
                 <span>放入 Mod DLL</span>
               </button>
             </div>
             <div class="caution-callout">
-              <strong>存档与联机提醒：</strong>首次启用死灵法师前，请先备份 <span class="sym">%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore</span>。若埃莉诺已进货自制 Boss 符文，卸载死灵插件后读档可能报错。联机时所有玩家须保持相同 Mod 版本，且使用 <span class="ver">v0.11.0</span> 联机试用死灵时请先设 <span class="sym">roar_enabled = false</span>；<span class="ver">v0.11.0</span> 下载版暂不支持联机献祭第三、第四座雕像（该修复位于未发布主干）。
+              <p>
+                <strong>存档与联机提醒：</strong>首次启用死灵法师前，请先备份 <span class="sym">%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore</span>。若埃莉诺已进货自制 Boss 符文，卸载死灵插件后读档可能报错。联机时所有玩家须保持相同 Mod 版本，且使用 <span class="ver">v0.11.0</span> 联机试用死灵时请先设 <span class="sym">roar_enabled = false</span>；<span class="ver">v0.11.0</span> 下载版暂不支持联机献祭第三、第四座雕像（该修复位于未发布主干）。
+              </p>
+              <div class="callout-actions">
+                <button
+                  type="button"
+                  class="btn-ghost-sm copy-btn"
+                  data-copy="%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore"
+                  data-copied-label="已复制存档路径">复制存档路径</button>
+              </div>
             </div>
           </li>
 
@@ -517,18 +636,26 @@
             <p>
               首次启动会生成 IL2CPP 运行时缓存，耗时略长，后续将很快恢复正常。如需更改 Boss 痕迹掉落基数（默认 <span class="num">300</span>，允许 <span class="num">0</span> 至 <span class="num">1000</span>），请至少完整启动并退出一次游戏后，再编辑 <span class="sym">UserData/MelonPreferences.cfg</span> 中已有的 <span class="sym">[CrucibleUnlock]</span> 区块，切勿覆盖共享配置文件。
             </p>
+            <div class="inline-actions">
+              <button
+                type="button"
+                class="btn-ghost-sm copy-btn"
+                data-copy="boss_trace_drop_amount = 300"
+                data-copied-label="已复制配置项">复制配置项 (<span class="num">300</span>)</button>
+            </div>
             <div class="shot-row">
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-cRVj.png" data-lightbox-title="步骤 5 · 首次通过 MelonLoader 启动游戏" data-lightbox-alt="首次通过 MelonLoader 启动游戏画面">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-cRVj.png" data-lightbox-title="步骤 5 · 首次通过 MelonLoader 启动游戏" data-lightbox-alt="首次通过 MelonLoader 启动游戏画面">
                 <img src="assets/image-cRVj.png" width="2373" height="1317" alt="首次通过 MelonLoader 启动游戏画面" loading="lazy">
                 <span>启动游戏</span>
               </button>
-              <button class="shot-btn" type="button" data-lightbox-src="assets/image-hZaX.png" data-lightbox-title="步骤 5 · 进入试炼大厅第二雕像体验 Boss Rush" data-lightbox-alt="进入游戏试炼大厅画面">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-hZaX.png" data-lightbox-title="步骤 5 · 进入试炼大厅第二雕像体验 Boss Rush" data-lightbox-alt="进入游戏试炼大厅画面">
                 <img src="assets/image-hZaX.png" width="3840" height="2160" alt="进入游戏试炼大厅画面" loading="lazy">
                 <span>Boss Rush 愉快</span>
               </button>
             </div>
           </li>
         </ol>
+        <span class="sr-only" aria-live="polite" id="copy-status"></span>
       </div>
     </section>
 
@@ -536,9 +663,8 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <div class="ornament-row" aria-hidden="true">
-        <img src="assets/game/ornament-top-left.webp" width="620" height="40" alt="">
-        <img src="assets/game/ornament-bottom-right.webp" width="888" height="40" alt="">
+      <div class="footer-ornament" aria-hidden="true">
+        <img src="assets/game/divider-diamond-center.webp" width="1400" height="35" alt="">
       </div>
       <div class="footer-grid">
         <ul class="footer-links">
@@ -558,10 +684,15 @@
 
   <dialog id="lightbox" closedby="any" aria-labelledby="lightbox-title">
     <div class="lightbox-head">
-      <h1 id="lightbox-title">图片预览</h1>
-      <form method="dialog">
-        <button class="btn-ghost-sm" type="submit" autofocus>关闭</button>
-      </form>
+      <h2 id="lightbox-title">图片预览</h2>
+      <div class="lightbox-controls">
+        <button id="lightbox-prev" class="btn-ghost-sm" type="button" aria-label="上一张图片">上一张</button>
+        <span id="lightbox-counter" class="num lightbox-counter" aria-live="polite"></span>
+        <button id="lightbox-next" class="btn-ghost-sm" type="button" aria-label="下一张图片">下一张</button>
+        <form method="dialog">
+          <button id="lightbox-close" class="btn-ghost-sm" type="submit" autofocus>关闭</button>
+        </form>
+      </div>
     </div>
     <img id="lightbox-img" class="lightbox-img" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="">
   </dialog>
