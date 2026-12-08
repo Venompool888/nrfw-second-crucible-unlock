@@ -2,6 +2,7 @@
   "use strict";
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const supportsHover = window.matchMedia("(hover: hover)");
 
   // 1. Header scroll & progress bar fallback for browsers without CSS scroll-driven animations
   const header = document.querySelector(".site-header");
@@ -45,32 +46,120 @@
     sectionMap.forEach((_, sec) => navObserver.observe(sec));
   }
 
-  // 2. Scroll reveal fallback when CSS view() timeline is unsupported
-  if (!CSS.supports("(animation-timeline: view()) and (animation-range: entry)") && !reducedMotion.matches) {
-    const targets = document.querySelectorAll(".reveal-on-scroll");
-    if ("IntersectionObserver" in window && targets.length) {
-      const io = new IntersectionObserver(
+  // 1c. Dual-Atmosphere Hero Scene Switcher & Smooth Parallax
+  const hero = document.getElementById("top");
+  const sceneButtons = Array.from(document.querySelectorAll("[data-scene-btn]"));
+  if (hero && sceneButtons.length) {
+    sceneButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const scene = btn.dataset.sceneBtn;
+        if (!scene) return;
+        hero.dataset.activeScene = scene;
+        sceneButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      });
+    });
+  }
+
+  if (hero && supportsHover.matches && !reducedMotion.matches) {
+    let targetX = 0;
+    let targetY = 0;
+    let curX = 0;
+    let curY = 0;
+    let parallaxRaf = 0;
+
+    function tickParallax() {
+      curX += (targetX - curX) * 0.08;
+      curY += (targetY - curY) * 0.08;
+      hero.style.setProperty("--px", `${curX.toFixed(2)}px`);
+      hero.style.setProperty("--py", `${curY.toFixed(2)}px`);
+      if (Math.abs(targetX - curX) > 0.05 || Math.abs(targetY - curY) > 0.05) {
+        parallaxRaf = window.requestAnimationFrame(tickParallax);
+      } else {
+        parallaxRaf = 0;
+      }
+    }
+
+    hero.addEventListener(
+      "pointermove",
+      (e) => {
+        const rect = hero.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / (rect.width || 1) - 0.5;
+        const ny = (e.clientY - rect.top) / (rect.height || 1) - 0.5;
+        targetX = -nx * 18;
+        targetY = -ny * 12;
+        if (!parallaxRaf) parallaxRaf = window.requestAnimationFrame(tickParallax);
+      },
+      { passive: true }
+    );
+
+    hero.addEventListener(
+      "pointerleave",
+      () => {
+        targetX = 0;
+        targetY = 0;
+        if (!parallaxRaf) parallaxRaf = window.requestAnimationFrame(tickParallax);
+      },
+      { passive: true }
+    );
+  }
+
+  // 2. Fail-Safe Sub-Block Scroll Reveal (never leaves any visible or tall section stuck dimmed)
+  const revealTargets = Array.from(document.querySelectorAll("[data-reveal]"));
+  if (revealTargets.length && !reducedMotion.matches && "IntersectionObserver" in window) {
+    const revealEl = (el) => {
+      el.classList.remove("reveal-pending");
+      el.classList.add("is-revealed");
+    };
+
+    const viewportLimit = window.innerHeight * 0.96;
+    const pending = [];
+    for (const el of revealTargets) {
+      const rect = el.getBoundingClientRect();
+      if (rect.top <= viewportLimit) {
+        revealEl(el);
+      } else {
+        el.classList.add("reveal-pending");
+        pending.push(el);
+      }
+    }
+
+    if (pending.length) {
+      const revealIO = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
-            if (entry.isIntersecting) {
-              entry.target.animate(
-                [
-                  { opacity: 0.35, transform: "translateY(22px)" },
-                  { opacity: 1, transform: "translateY(0)" }
-                ],
-                { duration: 360, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "both" }
-              );
-              io.unobserve(entry.target);
+            if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight) {
+              revealEl(entry.target);
+              revealIO.unobserve(entry.target);
             }
           }
         },
-        { threshold: 0.12 }
+        { threshold: 0.04, rootMargin: "0px 0px -24px 0px" }
       );
-      targets.forEach((el) => io.observe(el));
+      pending.forEach((el) => revealIO.observe(el));
+
+      // Safety sweep when reaching bottom or jumping via hash links
+      const sweepReveals = () => {
+        const vh = window.innerHeight;
+        for (const el of pending) {
+          if (el.classList.contains("is-revealed")) continue;
+          const r = el.getBoundingClientRect();
+          if (r.top <= vh * 0.98) {
+            revealEl(el);
+            revealIO.unobserve(el);
+          }
+        }
+      };
+      window.addEventListener("scroll", sweepReveals, { passive: true });
+      window.addEventListener("hashchange", () => window.setTimeout(sweepReveals, 80));
     }
+  } else {
+    revealTargets.forEach((el) => el.classList.add("is-revealed"));
   }
 
-  // 3. Connected Tablists (Trials showcase + Necromancy/Plugins showcase)
+  // 3. Connected Tablists (Trials showcase + Necromancy/Plugins showcase with theme tinting)
+  const pluginsSection = document.getElementById("plugins");
+  let activePluginTheme = "necro";
+
   function initTablist(root) {
     const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
     const panels = tabs.map((t) => document.getElementById(t.getAttribute("aria-controls"))).filter(Boolean);
@@ -83,6 +172,11 @@
       panels.forEach((p) => {
         p.hidden = p.id !== tab.getAttribute("aria-controls");
       });
+
+      if (tab.dataset.theme && root === pluginsSection) {
+        activePluginTheme = tab.dataset.theme;
+        pluginsSection.dataset.pluginTheme = activePluginTheme;
+      }
 
       if (artworkImg && tab.dataset.art) {
         artworkImg.classList.remove("is-switching");
@@ -123,19 +217,46 @@
 
   document.querySelectorAll("[data-tab-root]").forEach(initTablist);
 
-  // 4. Pointer-driven torchlight specular sheen on framed compendium painting
+  // 4. Smooth rAF 3D Perspective Tilt & Torchlight Sheen on Compendium Painting
   const paintingFrame = document.querySelector(".painting-frame");
-  if (paintingFrame && window.matchMedia("(hover: hover)").matches && !reducedMotion.matches) {
+  if (paintingFrame && supportsHover.matches && !reducedMotion.matches) {
+    let aimRx = 0;
+    let aimRy = 0;
+    let curRx = 0;
+    let curRy = 0;
+    let tiltRaf = 0;
+
+    function tickTilt() {
+      curRx += (aimRx - curRx) * 0.14;
+      curRy += (aimRy - curRy) * 0.14;
+      paintingFrame.style.setProperty("--rx", `${curRx.toFixed(2)}deg`);
+      paintingFrame.style.setProperty("--ry", `${curRy.toFixed(2)}deg`);
+      if (Math.abs(aimRx - curRx) > 0.02 || Math.abs(aimRy - curRy) > 0.02) {
+        tiltRaf = window.requestAnimationFrame(tickTilt);
+      } else {
+        tiltRaf = 0;
+      }
+    }
+
     paintingFrame.addEventListener("pointermove", (e) => {
       const r = paintingFrame.getBoundingClientRect();
-      const x = ((e.clientX - r.left) / r.width) * 100;
-      const y = ((e.clientY - r.top) / r.height) * 100;
-      paintingFrame.style.setProperty("--mx", `${x.toFixed(1)}%`);
-      paintingFrame.style.setProperty("--my", `${y.toFixed(1)}%`);
+      const px = (e.clientX - r.left) / (r.width || 1);
+      const py = (e.clientY - r.top) / (r.height || 1);
+      paintingFrame.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
+      paintingFrame.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
+      aimRy = (px - 0.5) * 6;
+      aimRx = -(py - 0.5) * 5;
+      if (!tiltRaf) tiltRaf = window.requestAnimationFrame(tickTilt);
+    });
+
+    paintingFrame.addEventListener("pointerleave", () => {
+      aimRx = 0;
+      aimRy = 0;
+      if (!tiltRaf) tiltRaf = window.requestAnimationFrame(tickTilt);
     });
   }
 
-  // 5. Native <dialog> Lightbox Gallery (Prev/Next + keyboard navigation + Safari closedby fallback)
+  // 5. Native <dialog> Lightbox Gallery (compendium / mediakit / install groups)
   const lightbox = document.getElementById("lightbox");
   const lightboxImg = document.getElementById("lightbox-img");
   const lightboxTitle = document.getElementById("lightbox-title");
@@ -149,8 +270,8 @@
 
     function buildGallery(trigger) {
       const group = trigger.dataset.lightboxGroup;
-      if (group === "install") {
-        const items = Array.from(document.querySelectorAll('.shot-btn[data-lightbox-group="install"]'));
+      if (group === "install" || group === "mediakit") {
+        const items = Array.from(document.querySelectorAll(`[data-lightbox-group="${group}"]`));
         return {
           items: items.map((el) => ({
             src: el.dataset.lightboxSrc,
@@ -303,12 +424,37 @@
     });
   }
 
-  // 6. Atmospheric Ember & Spectral Mote Canvas (WCAG 2.2.2 pause control + reduced-motion)
+  // 5d. Illuminated Install Ritual Spine & Active Diamond Level Crests
+  const stepsList = document.querySelector(".steps-list");
+  const stepsRailFill = document.querySelector(".steps-rail-fill");
+  const stepItems = Array.from(document.querySelectorAll(".step-item"));
+  if (stepsList && stepItems.length) {
+    const syncRitualSpine = () => {
+      const rect = stepsList.getBoundingClientRect();
+      const focusY = window.innerHeight * 0.56;
+      const pct = Math.min(1, Math.max(0, (focusY - rect.top) / (rect.height || 1)));
+      if (stepsRailFill && !reducedMotion.matches) {
+        stepsRailFill.style.transform = `scaleY(${pct.toFixed(4)})`;
+      } else if (stepsRailFill) {
+        stepsRailFill.style.transform = "scaleY(1)";
+      }
+      stepItems.forEach((item) => {
+        const ir = item.getBoundingClientRect();
+        item.dataset.active = String(ir.top <= window.innerHeight * 0.68);
+      });
+    };
+    syncRitualSpine();
+    window.addEventListener("scroll", syncRitualSpine, { passive: true });
+    window.addEventListener("resize", syncRitualSpine, { passive: true });
+  }
+
+  // 6. Multi-Biome 60fps Atmospheric Ember & Spectral Mote Canvas (pre-rendered sprites)
   const canvas = document.getElementById("ember-canvas");
   const toggleBtn = document.getElementById("ember-toggle");
   if (canvas && toggleBtn) {
     const ctx = canvas.getContext("2d");
-    const spectralSection = document.getElementById("plugins");
+    const versionsSection = document.getElementById("versions");
+    const installSection = document.getElementById("install");
     let running = !reducedMotion.matches;
     let rafId = 0;
     let width = 0;
@@ -318,6 +464,33 @@
 
     const pauseLabel = toggleBtn.dataset.pauseLabel || "Pause embers";
     const resumeLabel = toggleBtn.dataset.resumeLabel || "Play embers";
+
+    function createGlowSprite(r, g, b, coreA) {
+      const size = 48;
+      const off = document.createElement("canvas");
+      off.width = size;
+      off.height = size;
+      const octx = off.getContext("2d");
+      const half = size / 2;
+      const grad = octx.createRadialGradient(half, half, 0, half, half, half);
+      grad.addColorStop(0, `rgba(255, 248, 232, ${coreA})`);
+      grad.addColorStop(0.24, `rgba(${r}, ${g}, ${b}, ${Math.min(1, coreA * 0.92).toFixed(2)})`);
+      grad.addColorStop(0.58, `rgba(${r}, ${g}, ${b}, 0.24)`);
+      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      octx.fillStyle = grad;
+      octx.fillRect(0, 0, size, size);
+      return off;
+    }
+
+    const sprites = {
+      crimson: createGlowSprite(224, 72, 46, 0.95),
+      gold: createGlowSprite(216, 170, 92, 0.9),
+      spectral: createGlowSprite(95, 192, 182, 0.9),
+      echo: createGlowSprite(192, 74, 96, 0.9),
+      spectre: createGlowSprite(174, 218, 240, 0.88),
+      sunbeam: createGlowSprite(234, 188, 108, 0.92),
+      ash: createGlowSprite(186, 178, 164, 0.42)
+    };
 
     function updateToggleText() {
       toggleBtn.textContent = running ? pauseLabel : resumeLabel;
@@ -332,80 +505,135 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    const COUNT = 38;
-    const motes = Array.from({ length: COUNT }, () => ({
-      x: Math.random() * (window.innerWidth || 1280),
-      y: Math.random() * (window.innerHeight || 800),
-      r: 1.1 + Math.random() * 2.1,
-      vy: -(0.22 + Math.random() * 0.52),
-      vx: (Math.random() - 0.5) * 0.25,
-      alpha: 0.22 + Math.random() * 0.45,
-      phase: Math.random() * Math.PI * 2,
-      kind: Math.random() < 0.28 ? "gold" : "ember"
-    }));
+    const isMobile = () => (window.innerWidth || 1280) < 900;
+    const MAX_COUNT = 54;
+    const motes = Array.from({ length: MAX_COUNT }, (_, idx) => {
+      const layer = idx % 3; // 0 = distant bokeh, 1 = mid bright spark, 2 = foreground/ash
+      const scale = layer === 0 ? 1.8 : layer === 1 ? 1.0 : 1.35;
+      return {
+        x: Math.random() * (window.innerWidth || 1280),
+        y: Math.random() * (window.innerHeight || 800),
+        size: (8 + Math.random() * 14) * scale,
+        vy: -(layer === 0 ? 0.14 + Math.random() * 0.22 : 0.28 + Math.random() * 0.55),
+        vx: (Math.random() - 0.5) * 0.24,
+        alpha: layer === 0 ? 0.22 + Math.random() * 0.22 : 0.36 + Math.random() * 0.44,
+        phase: Math.random() * Math.PI * 2,
+        freq: 0.014 + Math.random() * 0.015,
+        kind: layer === 0 && idx % 6 === 0 ? "ash" : idx % 3 === 0 ? "accent" : "primary"
+      };
+    });
 
-    function spectralFactor() {
-      if (!spectralSection) return 0;
-      const rect = spectralSection.getBoundingClientRect();
-      const mid = window.innerHeight * 0.55;
-      if (rect.top < mid && rect.bottom > mid * 0.3) return 1;
-      return 0;
+    function detectBiomeWeights() {
+      const mid = window.innerHeight * 0.52;
+      if (pluginsSection) {
+        const pr = pluginsSection.getBoundingClientRect();
+        if (pr.top < mid && pr.bottom > mid * 0.35) {
+          return { forge: 0, spectral: 1, sun: 0 };
+        }
+      }
+      if (versionsSection) {
+        const vr = versionsSection.getBoundingClientRect();
+        if (vr.top < mid && vr.bottom > mid * 0.35) {
+          return { forge: 0.2, spectral: 0, sun: 0.8 };
+        }
+      }
+      if (installSection) {
+        const ir = installSection.getBoundingClientRect();
+        if (ir.top < mid) {
+          return { forge: 0.55, spectral: 0, sun: 0.45 };
+        }
+      }
+      return { forge: 1, spectral: 0, sun: 0 };
     }
 
-    let spectralBlend = 0;
+    let curForge = 1;
+    let curSpectral = 0;
+    let curSun = 0;
 
     function tick() {
-      if (!running) return;
+      if (!running || document.hidden) {
+        rafId = 0;
+        return;
+      }
       ctx.clearRect(0, 0, width, height);
-      const targetBlend = spectralFactor();
-      spectralBlend += (targetBlend - spectralBlend) * 0.04;
+      const target = detectBiomeWeights();
+      curForge += (target.forge - curForge) * 0.045;
+      curSpectral += (target.spectral - curSpectral) * 0.045;
+      curSun += (target.sun - curSun) * 0.045;
 
-      for (const m of motes) {
-        m.phase += 0.018;
-        let dx = m.vx + Math.sin(m.phase) * 0.16;
+      const activeCount = isMobile() ? 28 : MAX_COUNT;
+      const specSprite =
+        activePluginTheme === "echo"
+          ? sprites.echo
+          : activePluginTheme === "spectre"
+            ? sprites.spectre
+            : sprites.spectral;
+
+      for (let i = 0; i < activeCount; i++) {
+        const m = motes[i];
+        m.phase += m.freq;
+        let dx = m.vx + Math.sin(m.phase) * 0.18;
         let dy = m.vy;
 
         const distX = m.x - pointerX;
         const distY = m.y - pointerY;
         const distSq = distX * distX + distY * distY;
-        if (distSq > 1 && distSq < 19600) {
-          const force = (1 - Math.sqrt(distSq) / 140) * 0.65;
-          dx += (distX / Math.sqrt(distSq)) * force;
-          dy += (distY / Math.sqrt(distSq)) * force;
+        if (distSq > 1 && distSq < 22500) {
+          const dist = Math.sqrt(distSq);
+          const force = (1 - dist / 150) * 0.72;
+          dx += (distX / dist) * force;
+          dy += (distY / dist) * force;
         }
 
         m.x += dx;
         m.y += dy;
 
-        if (m.y < -12) {
-          m.y = height + 10;
+        if (m.y < -24) {
+          m.y = height + 20;
           m.x = Math.random() * width;
         }
-        if (m.x < -12) m.x = width + 10;
-        if (m.x > width + 12) m.x = -10;
+        if (m.x < -24) m.x = width + 20;
+        if (m.x > width + 24) m.x = -20;
 
-        let color;
-        if (m.kind === "gold") {
-          color = `rgba(201, 162, 94, ${m.alpha.toFixed(2)})`;
+        const pulse = 0.82 + Math.sin(m.phase * 1.4) * 0.18;
+        const drawX = m.x - m.size * 0.5;
+        const drawY = m.y - m.size * 0.5;
+
+        if (m.kind === "ash") {
+          ctx.globalAlpha = m.alpha * pulse;
+          ctx.drawImage(sprites.ash, drawX, drawY, m.size, m.size);
+        } else if (m.kind === "accent") {
+          if (curSpectral > 0.05) {
+            ctx.globalAlpha = m.alpha * pulse * curSpectral;
+            ctx.drawImage(specSprite, drawX, drawY, m.size, m.size);
+          }
+          if (1 - curSpectral > 0.05) {
+            ctx.globalAlpha = m.alpha * pulse * (1 - curSpectral);
+            ctx.drawImage(sprites.gold, drawX, drawY, m.size, m.size);
+          }
         } else {
-          const r = Math.round(218 * (1 - spectralBlend) + 91 * spectralBlend);
-          const g = Math.round(78 * (1 - spectralBlend) + 168 * spectralBlend);
-          const b = Math.round(52 * (1 - spectralBlend) + 160 * spectralBlend);
-          color = `rgba(${r}, ${g}, ${b}, ${m.alpha.toFixed(2)})`;
+          if (curForge > 0.04) {
+            ctx.globalAlpha = m.alpha * pulse * curForge;
+            ctx.drawImage(sprites.crimson, drawX, drawY, m.size, m.size);
+          }
+          if (curSpectral > 0.04) {
+            ctx.globalAlpha = m.alpha * pulse * curSpectral;
+            ctx.drawImage(specSprite, drawX, drawY, m.size, m.size);
+          }
+          if (curSun > 0.04) {
+            ctx.globalAlpha = m.alpha * pulse * curSun;
+            ctx.drawImage(sprites.sunbeam, drawX, drawY, m.size, m.size);
+          }
         }
-
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
       }
+      ctx.globalAlpha = 1;
       rafId = window.requestAnimationFrame(tick);
     }
 
     function start() {
       running = true;
       updateToggleText();
-      if (!rafId) rafId = window.requestAnimationFrame(tick);
+      if (!rafId && !document.hidden) rafId = window.requestAnimationFrame(tick);
     }
 
     function stop() {
@@ -421,6 +649,11 @@
     resize();
     updateToggleText();
     window.addEventListener("resize", resize, { passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && running && !rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    });
     window.addEventListener(
       "pointermove",
       (e) => {

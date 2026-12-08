@@ -1,12 +1,12 @@
 /* ==========================================================================
-   NRFW Mod Portal — Authentic No Rest for the Wicked In-Game UI Fidelity
+   NRFW Mod Portal — Moon Studios Official Media Kit & In-Game UI Design System
    2 Font Families: "NRFW Display" (Friz Quadrata + Noto Serif SC Bold)
                     "NRFW UI"      (Arcon-Regular + Noto Serif SC)
-   3 Body Size Steps below hero, explicit compositor transitions.
+   Strict typographic hierarchy, compositor-only motion, accessible controls.
    ========================================================================== */
 
 @font-face {
-  font-family: "NRFW Display";
+  font-family: "NRFW Display Latin";
   src: url("fonts/friz-quadrata-medium.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
@@ -15,7 +15,7 @@
 }
 
 @font-face {
-  font-family: "NRFW Display";
+  font-family: "NRFW Display Latin";
   src: url("fonts/friz-quadrata-bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
@@ -24,7 +24,7 @@
 }
 
 @font-face {
-  font-family: "NRFW Display";
+  font-family: "NRFW Display Latin";
   src: url("fonts/friz-quadrata-italic.woff2") format("woff2");
   font-weight: 500;
   font-style: italic;
@@ -33,16 +33,16 @@
 }
 
 @font-face {
-  font-family: "NRFW Display";
+  font-family: "NRFW Display CJK";
   src: url("fonts/noto-serif-sc-bold.woff2") format("woff2");
-  font-weight: 500 700;
+  font-weight: 400 700;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+2E80-9FFF, U+3000-303F, U+FF00-FFEF;
+  unicode-range: U+2E80-9FFF, U+3000-303F, U+FF00-FFEF, U+00B7, U+2192;
 }
 
 @font-face {
-  font-family: "NRFW UI";
+  font-family: "NRFW UI Latin";
   src: url("fonts/arcon-regular.woff2") format("woff2");
   font-weight: 400 700;
   font-style: normal;
@@ -51,42 +51,43 @@
 }
 
 @font-face {
-  font-family: "NRFW UI";
+  font-family: "NRFW UI CJK";
   src: url("fonts/noto-serif-sc-regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+2E80-9FFF, U+3000-303F, U+FF00-FFEF;
+  unicode-range: U+2E80-9FFF, U+3000-303F, U+FF00-FFEF, U+00B7, U+2192;
 }
 
 @font-face {
-  font-family: "NRFW UI";
+  font-family: "NRFW UI CJK";
   src: url("fonts/noto-serif-sc-bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+2E80-9FFF, U+3000-303F, U+FF00-FFEF;
+  unicode-range: U+2E80-9FFF, U+3000-303F, U+FF00-FFEF, U+00B7, U+2192;
 }
 
 :root {
-  --bg-abyss: #0b0c0e;
-  --bg-stone: #121418;
-  --bg-elevated: #191c22;
-  --ink-primary: #ede6d8;
-  --ink-stat: #f0dfb8;
-  --ink-muted: #b3aa9d;
+  --bg-abyss: #08090c;
+  --bg-stone: #101217;
+  --bg-elevated: #171a21;
+  --ink-primary: #efe7d6;
+  --ink-stat: #f2e6bd;
+  --ink-muted: #b5ac9d;
   --ink-parchment: #1d1712;
   --accent-blood: #b83227;
   --accent-blood-hover: #cf3e32;
-  --accent-gold: #c9a25e;
-  --accent-spectral: #5ba8a0;
-  --line: rgba(201, 162, 94, 0.22);
-  --line-strong: rgba(201, 162, 94, 0.45);
+  --accent-ember: #e05336;
+  --accent-gold: #cfa560;
+  --accent-spectral: #5fb2a8;
+  --line: rgba(207, 165, 96, 0.22);
+  --line-strong: rgba(207, 165, 96, 0.45);
 
-  --font-display: "NRFW Display", Georgia, serif;
-  --font-body: "NRFW UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: "NRFW Display Latin", "NRFW Display CJK", Georgia, serif;
+  --font-body: "NRFW UI Latin", "NRFW UI CJK", "PingFang SC", "Microsoft YaHei", sans-serif;
 
-  /* Strictly 3 body size steps below the hero */
+  /* Strictly 3 body size steps below hero */
   --text-heading: clamp(1.625rem, 1.25rem + 1.4vw, 2.375rem);
   --text-body: 1.0625rem;
   --text-sm: 0.875rem;
@@ -115,6 +116,7 @@ html {
 }
 
 body {
+  position: relative;
   margin: 0;
   background-color: var(--bg-abyss);
   color: var(--ink-primary);
@@ -125,6 +127,18 @@ body {
   text-align: start;
   overflow-x: clip;
   overflow-wrap: break-word;
+}
+
+/* Subtle Oil-Canvas Film Grain Overlay */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
 }
 
 img {
@@ -170,20 +184,20 @@ a:hover {
   overflow-wrap: anywhere;
 }
 
-/* Textured Parchment / Stone Heading Treatment (friz-quadrata-std-bold-browndirt replica) */
+/* Textured Parchment / Stone Heading Treatment */
 .textured-heading {
   color: var(--ink-primary);
 }
 
 @supports ((background-clip: text) or (-webkit-background-clip: text)) {
   .textured-heading {
-    background-image: linear-gradient(180deg, rgba(247, 240, 226, 0.92) 0%, rgba(212, 192, 160, 0.9) 100%), url("game/text-parchment.webp");
+    background-image: linear-gradient(180deg, rgba(248, 241, 226, 0.96) 0%, rgba(214, 189, 146, 0.92) 100%), url("game/text-parchment.webp");
     background-size: 100% 100%, 420px auto;
     background-blend-mode: overlay;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.92));
+    filter: drop-shadow(0 3px 12px rgba(0, 0, 0, 0.94));
   }
 }
 
@@ -218,7 +232,7 @@ a:hover {
 }
 
 /* ==========================================================================
-   Fixed Borderless Header with Scroll Separation
+   Fixed Obsidian Header with Official Horizontal Gilded Logo
    ========================================================================== */
 .site-header {
   position: fixed;
@@ -226,30 +240,30 @@ a:hover {
   left: 0;
   right: 0;
   z-index: 100;
-  padding: 0.9rem 0;
+  padding: 0.85rem 0;
   border-bottom: 1px solid transparent;
-  background-color: rgba(11, 12, 14, 0);
+  background: linear-gradient(to bottom, rgba(8, 9, 12, 0.76) 0%, rgba(8, 9, 12, 0.22) 72%, rgba(8, 9, 12, 0) 100%);
   transition: background-color 220ms var(--ease-out), border-color 220ms var(--ease-out), padding 220ms var(--ease-out);
 }
 
 .site-header.is-scrolled {
-  background-color: rgba(11, 12, 14, 0.92);
+  background: rgba(8, 9, 12, 0.91);
   backdrop-filter: blur(12px);
   border-bottom-color: var(--line);
-  padding: 0.65rem 0;
+  padding: 0.6rem 0;
 }
 
 @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
   @keyframes header-solidify {
     from {
-      background-color: rgba(11, 12, 14, 0);
+      background-color: rgba(8, 9, 12, 0.12);
       border-bottom-color: transparent;
-      padding-block: 0.95rem;
+      padding-block: 0.85rem;
     }
     to {
-      background-color: rgba(11, 12, 14, 0.92);
+      background-color: rgba(8, 9, 12, 0.91);
       border-bottom-color: var(--line);
-      padding-block: 0.65rem;
+      padding-block: 0.6rem;
     }
   }
 
@@ -269,30 +283,53 @@ a:hover {
 }
 
 .brand {
-  font-family: var(--font-display);
-  font-size: 1.1875rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
   color: var(--ink-primary);
   text-decoration: none;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: opacity 180ms var(--ease-out);
 }
 
 .brand:hover {
+  opacity: 0.92;
   color: var(--accent-gold);
+}
+
+.brand-logo {
+  height: 1.75rem;
+  width: auto;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.85));
+}
+
+.brand-sep {
+  width: 1px;
+  height: 1rem;
+  background: var(--line-strong);
+  flex-shrink: 0;
+}
+
+.brand-sub {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent-gold);
+  text-transform: uppercase;
 }
 
 .header-nav {
   display: flex;
   align-items: center;
-  gap: 1.5rem;
+  gap: 1.4rem;
 }
 
 .header-links {
   display: flex;
   align-items: center;
-  gap: 1.35rem;
+  gap: 1.3rem;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -322,11 +359,23 @@ a:hover {
   right: 0;
   bottom: -1px;
   height: 2px;
-  background: linear-gradient(90deg, var(--accent-blood) 0%, var(--accent-gold) 100%);
+  background: linear-gradient(90deg, var(--accent-blood) 0%, var(--accent-ember) 52%, var(--accent-gold) 100%);
   transform-origin: 0 50%;
   transform: scaleX(0);
   pointer-events: none;
-  opacity: 0.9;
+  opacity: 0.94;
+}
+
+.scroll-progress::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffe9b8;
+  box-shadow: 0 0 8px 2px rgba(207, 165, 96, 0.85);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -345,13 +394,13 @@ a:hover {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.7rem;
   flex-shrink: 0;
 }
 
 .btn-ghost-sm {
   appearance: none;
-  background: rgba(18, 20, 24, 0.78);
+  background: rgba(16, 18, 23, 0.8);
   border: 1px solid var(--line);
   color: var(--ink-muted);
   font-family: var(--font-body);
@@ -367,7 +416,7 @@ a:hover {
 .btn-ghost-sm:hover {
   color: var(--ink-primary);
   border-color: var(--line-strong);
-  background: rgba(25, 28, 34, 0.92);
+  background: rgba(23, 26, 33, 0.94);
 }
 
 .lang-switch {
@@ -375,7 +424,7 @@ a:hover {
   align-items: center;
   border: 1px solid var(--line);
   border-radius: 2px;
-  background: rgba(18, 20, 24, 0.78);
+  background: rgba(16, 18, 23, 0.8);
   overflow: hidden;
 }
 
@@ -394,30 +443,101 @@ a:hover {
 }
 
 /* ==========================================================================
-   Section 1: Full-Bleed Atmospheric Hero (y = 0)
+   Section 1: Full-Bleed Dual-Atmosphere Moon Studios Hero
    ========================================================================== */
 .hero {
   position: relative;
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 6.5rem 0 4.5rem;
+  padding: 5.5rem 0 4.5rem;
   overflow: hidden;
   isolation: isolate;
+  --px: 0px;
+  --py: 0px;
+}
+
+/* Opening Veil Entrance (CSS-only, never permanently hides content) */
+.hero-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 44%, rgba(8, 9, 12, 0.65) 0%, #08090c 72%);
+  opacity: 0;
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes veil-lift {
+    0% {
+      opacity: 0.95;
+      visibility: visible;
+      transform: scale(1);
+    }
+    70% {
+      opacity: 0.25;
+      visibility: visible;
+      transform: scale(1.06);
+    }
+    100% {
+      opacity: 0;
+      visibility: hidden;
+      transform: scale(1.12);
+    }
+  }
+  .hero-veil {
+    animation: veil-lift 750ms var(--ease-out) forwards;
+  }
 }
 
 .hero-backdrop {
   position: absolute;
-  inset: 0;
+  inset: -2%;
   z-index: -4;
+  transform: translate3d(var(--px), var(--py), 0);
+  will-change: transform;
 }
 
-.hero-backdrop img {
+.hero-scene {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 640ms var(--ease-out);
+  pointer-events: none;
+}
+
+.hero[data-active-scene="keyart"] .hero-scene--keyart,
+.hero[data-active-scene="sacrament"] .hero-scene--sacrament {
+  opacity: 1;
+}
+
+.hero-scene > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transform-origin: center center;
+}
+
+.hero-scene--keyart > img {
   object-position: center 42%;
-  filter: saturate(0.92) contrast(1.06) brightness(0.72);
+  filter: brightness(0.84) contrast(1.06) saturate(1.05);
+}
+
+.hero-scene--sacrament > img {
+  object-position: center 40%;
+  filter: brightness(0.76) contrast(1.06) saturate(0.95);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ken-burns-breath {
+    0%, 100% { transform: scale(1.02); }
+    50% { transform: scale(1.07); }
+  }
+  .hero[data-active-scene="keyart"] .hero-scene--keyart > img,
+  .hero[data-active-scene="sacrament"] .hero-scene--sacrament > img {
+    animation: ken-burns-breath 28s ease-in-out infinite;
+  }
 }
 
 .hero-vignette {
@@ -425,8 +545,8 @@ a:hover {
   inset: 0;
   z-index: -3;
   background:
-    radial-gradient(ellipse 68% 58% at 50% 48%, rgba(11, 12, 14, 0.35) 0%, rgba(11, 12, 14, 0.78) 65%, rgba(11, 12, 14, 0.96) 100%),
-    linear-gradient(to bottom, rgba(11, 12, 14, 0.68) 0%, rgba(11, 12, 14, 0.1) 28%, rgba(11, 12, 14, 0.25) 68%, var(--bg-abyss) 100%);
+    radial-gradient(ellipse 56% 52% at 50% 48%, rgba(8, 9, 12, 0.48) 0%, rgba(8, 9, 12, 0.30) 48%, rgba(8, 9, 12, 0.84) 100%),
+    linear-gradient(to bottom, rgba(8, 9, 12, 0.7) 0%, rgba(8, 9, 12, 0.14) 24%, rgba(8, 9, 12, 0.22) 76%, var(--bg-abyss) 100%);
   pointer-events: none;
 }
 
@@ -441,8 +561,9 @@ a:hover {
 }
 
 .hero-wheel {
-  width: min(48rem, 88vw);
-  opacity: 0.25;
+  width: min(46rem, 86vw);
+  opacity: 0.22;
+  mix-blend-mode: screen;
   transform-origin: center center;
   will-change: transform;
 }
@@ -452,17 +573,14 @@ a:hover {
     from { transform: rotate(0deg) scale(1); }
     to { transform: rotate(360deg) scale(1); }
   }
-
   .hero-wheel {
     animation: wheel-drift 110s linear infinite;
   }
-
   @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
     @keyframes wheel-scroll-spin {
-      from { transform: rotate(-14deg) scale(0.96); opacity: 0.26; }
+      from { transform: rotate(-14deg) scale(0.96); opacity: 0.24; }
       to { transform: rotate(42deg) scale(1.08); opacity: 0.08; }
     }
-
     .hero-wheel {
       animation: wheel-scroll-spin auto linear both;
       animation-timeline: scroll(block root);
@@ -480,114 +598,252 @@ a:hover {
   pointer-events: none;
 }
 
+/* Seneschal strictly appears only in Sacrament scene */
 .hero-seneschal {
   position: absolute;
   right: max(1rem, 3vw);
   bottom: 0;
-  width: clamp(14rem, 22vw, 23rem);
+  width: clamp(14rem, 22vw, 22.5rem);
   z-index: -1;
   pointer-events: none;
-  opacity: 0.42;
+  opacity: 0;
+  transform: translateY(1rem);
+  transition: opacity 520ms var(--ease-out), transform 520ms var(--ease-out);
   mask-image: linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.85) 28%, rgba(0, 0, 0, 0.95) 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.85) 28%, rgba(0, 0, 0, 0.95) 100%);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
-    @keyframes seneschal-parallax {
-      from { transform: translateY(0); opacity: 0.44; }
-      to { transform: translateY(4.5rem); opacity: 0.1; }
-    }
-    .hero-seneschal {
-      animation: seneschal-parallax auto linear both;
-      animation-timeline: scroll(block root);
-      animation-range: 0px 700px;
-    }
-  }
+.hero[data-active-scene="sacrament"] .hero-seneschal {
+  opacity: 0.44;
+  transform: translateY(0);
 }
 
 .hero-stage {
   position: relative;
   z-index: 3;
   text-align: center;
-  max-width: 58rem;
+  max-width: 60rem;
   padding-inline: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
-.hero-title-wrap {
-  position: relative;
-  display: inline-block;
-  margin-bottom: 0.85rem;
-}
-
+/* Feathered smoke overlay — zero hard rectangle edge */
 .hero-smoke {
   position: absolute;
   left: 50%;
   top: 52%;
-  transform: translate(-50%, -44%);
-  width: min(44rem, 96vw);
-  opacity: 0.84;
+  transform: translate(-50%, -48%);
+  width: min(46rem, 96vw);
+  opacity: 0.68;
   z-index: -1;
   pointer-events: none;
+  mask-image: radial-gradient(ellipse 52% 48% at 50% 50%, #000 18%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse 52% 48% at 50% 50%, #000 18%, transparent 72%);
 }
 
-.hero h1 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(2.65rem, 1.5rem + 4.4vw, 5.25rem);
-  font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
+.hero-emblem-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 0.35rem;
+}
+
+.hero-logo {
+  position: relative;
+  z-index: 1;
+  width: clamp(16.5rem, 32vw, 26.5rem);
+  height: auto;
+  filter: drop-shadow(0 12px 36px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 28px rgba(184, 50, 39, 0.28));
+}
+
+.hero-ruby-pulse {
+  position: absolute;
+  left: 44.4%;
+  top: 56%;
+  width: 24%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(224, 83, 54, 0.72) 0%, rgba(184, 50, 39, 0.42) 38%, transparent 72%);
+  filter: blur(14px);
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+/* Masked Burnished Gold Glint (never flashes outside logo strokes) */
+.hero-logo-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  -webkit-mask-image: url("media-kit/logo-stacked.webp");
+  mask-image: url("media-kit/logo-stacked.webp");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  overflow: hidden;
+}
+
+.hero-logo-sheen::before {
+  content: "";
+  position: absolute;
+  inset: -15% -60%;
+  background: linear-gradient(
+    112deg,
+    transparent 38%,
+    rgba(255, 240, 198, 0.36) 49%,
+    rgba(255, 250, 232, 0.55) 50%,
+    rgba(255, 240, 198, 0.32) 51%,
+    transparent 62%
+  );
+  transform: translateX(-85%);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ruby-breath {
+    0%, 100% { opacity: 0.52; transform: translate(-50%, -50%) scale(0.94); }
+    50% { opacity: 0.96; transform: translate(-50%, -50%) scale(1.1); }
+  }
+  .hero-ruby-pulse {
+    animation: ruby-breath 4.5s ease-in-out infinite;
+  }
+  @keyframes logo-glint {
+    0%, 58% { transform: translateX(-85%); opacity: 0; }
+    64% { opacity: 0.85; }
+    88% { transform: translateX(85%); opacity: 0; }
+    100% { transform: translateX(85%); opacity: 0; }
+  }
+  .hero-logo-sheen::before {
+    animation: logo-glint 7.2s ease-in-out 1.4s infinite;
+  }
 }
 
 .hero-flourish {
-  width: min(36rem, 86vw);
+  width: min(32rem, 84vw);
   height: auto;
-  margin: 0.85rem auto 1.35rem;
+  margin: 0.35rem auto 0.8rem;
   opacity: 0.9;
 }
 
+.hero h1 {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.85rem, 1.15rem + 2.3vw, 3rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: 0.02em;
+  text-wrap: balance;
+}
+
 .hero-copy {
-  margin: 0 auto 2.15rem;
-  max-width: 54ch;
+  margin: 0 auto 1.35rem;
+  max-width: 56ch;
   font-size: var(--text-body);
   color: var(--ink-primary);
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.96), 0 0 12px rgba(11, 12, 14, 0.85);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.96), 0 0 12px rgba(8, 9, 12, 0.88);
   text-wrap: pretty;
 }
 
-/* Authentic In-Game Painted Button Frame (clip-path stays on inner surface so focus outline is never clipped) */
+/* Engraved HUD Telemetry Bar (Not Pill Badges) */
+.hero-telemetry {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  margin: 0 auto 1.75rem;
+  padding: 0.45rem 0.25rem;
+  background: rgba(8, 9, 12, 0.72);
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  backdrop-filter: blur(6px);
+}
+
+.telemetry-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.15rem 0.95rem;
+  font-size: var(--text-sm);
+  border-right: 1px solid var(--line);
+}
+
+.telemetry-item:last-child {
+  border-right: 0;
+}
+
+.telemetry-label {
+  color: var(--ink-muted);
+}
+
+.telemetry-val {
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-stat);
+  font-weight: 700;
+}
+
+.hero-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem 1.25rem;
+}
+
+/* Authentic In-Game Painted Button Frame (Non-distorting 9-slice end-caps + unclipped focus ring) */
 .cta-primary {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  min-block-size: 3.4rem;
-  padding: 0.85rem 3.4rem;
+  display: inline-block;
+  min-width: 17rem;
+  min-block-size: 3.55rem;
+  padding: 0.95rem clamp(3.6rem, 4.8vw, 4.6rem);
   background: transparent;
   border: 0;
   color: #fff;
   font-family: var(--font-display);
   font-size: var(--text-body);
   font-weight: 700;
+  line-height: 1.5;
   letter-spacing: 0.015em;
+  text-align: center;
   text-decoration: none;
-  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.7));
+  white-space: nowrap;
+  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.75));
   transition: transform 180ms var(--ease-out), filter 180ms var(--ease-out);
   isolation: isolate;
 }
 
 .cta-surface {
   position: absolute;
-  inset: 0;
+  inset: 2px 6px;
   z-index: -1;
+  overflow: hidden;
   background:
-    linear-gradient(180deg, rgba(196, 56, 44, 0.92) 0%, rgba(146, 34, 26, 0.95) 100%),
+    linear-gradient(180deg, rgba(196, 56, 44, 0.94) 0%, rgba(138, 30, 24, 0.96) 100%),
     url("game/btn-boon-selected.webp") center / 100% 100% no-repeat;
   background-blend-mode: multiply, normal;
-  clip-path: polygon(1.65rem 0%, calc(100% - 1.65rem) 0%, 100% 50%, calc(100% - 1.65rem) 100%, 1.65rem 100%, 0% 50%);
+  clip-path: polygon(1.75rem 0%, calc(100% - 1.75rem) 0%, 100% 50%, calc(100% - 1.75rem) 100%, 1.75rem 100%, 0% 50%);
   pointer-events: none;
+}
+
+.cta-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(108deg, transparent 30%, rgba(255, 224, 168, 0.34) 50%, transparent 70%);
+  transform: translateX(-110%);
+  transition: transform 520ms var(--ease-out);
+}
+
+.cta-primary:hover .cta-surface::after {
+  transform: translateX(110%);
 }
 
 .cta-primary:focus-visible {
@@ -599,18 +855,23 @@ a:hover {
   content: "";
   position: absolute;
   inset: 0;
-  background: url("game/btn-menu-frame.webp") center / 100% 100% no-repeat;
-  opacity: 0.95;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 12px 48px;
+  border-image: url("game/btn-menu-frame.webp") 26 96 26 96 / 12px 48px / 0 stretch;
+  opacity: 0.96;
   pointer-events: none;
   z-index: 1;
-  transition: opacity 180ms var(--ease-out);
 }
 
 .cta-primary::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: url("game/btn-highlight-arrows.webp") center / 100% 100% no-repeat;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 12px 48px;
+  border-image: url("game/btn-highlight-arrows.webp") 26 96 26 96 / 12px 48px / 0 stretch;
   opacity: 0;
   pointer-events: none;
   z-index: 2;
@@ -624,7 +885,7 @@ a:hover {
 .cta-primary:hover {
   color: #fff;
   transform: translateY(-2px);
-  filter: drop-shadow(0 16px 34px rgba(184, 50, 39, 0.45)) brightness(1.08);
+  filter: drop-shadow(0 16px 34px rgba(184, 50, 39, 0.48)) brightness(1.08);
 }
 
 .cta-primary:hover::after {
@@ -635,63 +896,261 @@ a:hover {
   transform: translateY(0);
 }
 
+.cta-secondary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-block-size: 3.35rem;
+  padding: 0.8rem 2rem;
+  background: rgba(16, 18, 23, 0.78);
+  border: 10px solid transparent;
+  border-image: url("game/frame-ink.webp") 64 / 12px / 0 stretch;
+  color: var(--ink-primary);
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: transform 180ms var(--ease-out), color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+}
+
+.cta-secondary::before {
+  content: "";
+  width: 0.65rem;
+  height: 0.65rem;
+  background: url("game/diamond-empty.webp") center / contain no-repeat;
+  flex-shrink: 0;
+  transition: background-image 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+
+.cta-secondary:hover {
+  color: var(--accent-gold);
+  background: rgba(24, 27, 34, 0.92);
+  transform: translateY(-2px);
+}
+
+.cta-secondary:hover::before {
+  background-image: url("game/diamond-filled.webp");
+  transform: scale(1.15);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @keyframes hero-enter {
     from { opacity: 0; transform: translateY(14px); }
     to { opacity: 1; transform: translateY(0); }
   }
-  .hero h1 {
-    animation: hero-enter 520ms var(--ease-out) both;
+  .hero-emblem-wrap {
+    animation: hero-enter 560ms var(--ease-out) 60ms both;
   }
   .hero-flourish {
-    animation: hero-enter 540ms var(--ease-out) 60ms both;
+    animation: hero-enter 540ms var(--ease-out) 120ms both;
+  }
+  .hero h1 {
+    animation: hero-enter 540ms var(--ease-out) 160ms both;
   }
   .hero-copy {
-    animation: hero-enter 560ms var(--ease-out) 110ms both;
+    animation: hero-enter 560ms var(--ease-out) 210ms both;
   }
-  .hero .cta-primary {
-    animation: hero-enter 560ms var(--ease-out) 170ms both;
+  .hero-telemetry {
+    animation: hero-enter 560ms var(--ease-out) 250ms both;
+  }
+  .hero-cta-row {
+    animation: hero-enter 560ms var(--ease-out) 290ms both;
+  }
+}
+
+/* Bottom-Right Dual Atmosphere Scene Switcher */
+.hero-scene-switch {
+  position: absolute;
+  right: max(1rem, 2.5vw);
+  bottom: 1.35rem;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem;
+  background: rgba(8, 9, 12, 0.76);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  backdrop-filter: blur(8px);
+}
+
+.scene-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: transparent;
+  border: 0;
+  color: var(--ink-muted);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  line-height: 1.2;
+  padding: 0.35rem 0.72rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+}
+
+.scene-btn::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  background: url("game/diamond-empty.webp") center / contain no-repeat;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+.scene-btn:hover {
+  color: var(--ink-primary);
+}
+
+.scene-btn[aria-pressed="true"] {
+  color: var(--ink-primary);
+  background: rgba(184, 50, 39, 0.34);
+  box-shadow: inset 0 -1px 0 var(--accent-gold);
+}
+
+.scene-btn[aria-pressed="true"]::before {
+  background-image: url("game/diamond-filled.webp");
+  opacity: 1;
+}
+
+/* Bottom-Center Scroll Cue */
+.hero-scroll-cue {
+  position: absolute;
+  left: 50%;
+  bottom: 1.15rem;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  text-decoration: none;
+  opacity: 0.8;
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+
+.hero-scroll-cue:hover {
+  opacity: 1;
+}
+
+.hero-scroll-cue img {
+  width: 0.95rem;
+  height: 0.95rem;
+  filter: drop-shadow(0 0 8px rgba(207, 165, 96, 0.75));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes cue-float {
+    0%, 100% { transform: translate(-50%, 0); opacity: 0.72; }
+    50% { transform: translate(-50%, 6px); opacity: 1; }
+  }
+  .hero-scroll-cue {
+    animation: cue-float 2.6s ease-in-out infinite;
   }
 }
 
 /* ==========================================================================
-   Engraved In-Game Section Dividers & Shared Section Layout
+   Engraved Dividers, Section Backdrops & Fail-Safe Reveals
    ========================================================================== */
 .realm-divider {
   width: min(var(--container-max), 100% - 2.5rem);
   margin: 0 auto;
   padding: 0.35rem 0;
   display: block;
-  opacity: 0.85;
+  opacity: 0.88;
 }
 
 .section {
   position: relative;
   z-index: 3;
   padding: 5.5rem 0;
+  overflow: hidden;
   isolation: isolate;
+}
+
+.section-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.section-backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Section 2 (#trials): Burning Forge Ruins */
+#trials .section-backdrop img {
+  object-position: center 45%;
+  opacity: 0.16;
+  filter: saturate(1.06) contrast(1.05);
+  mask-image: radial-gradient(ellipse 84% 72% at 68% 45%, #000 10%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 84% 72% at 68% 45%, #000 10%, transparent 78%);
 }
 
 #trials::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: url("game/bg-crucible-texture.webp") 88% 22% / min(44rem, 70vw) auto no-repeat;
+  background: url("game/bg-crucible-texture.webp") 92% 18% / min(42rem, 68vw) auto no-repeat;
   opacity: 0.11;
   mask-image: radial-gradient(circle at 75% 42%, #000 10%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle at 75% 42%, #000 10%, transparent 72%);
   pointer-events: none;
   z-index: -1;
 }
 
+/* Section 3 (#plugins): Lost Huntress Spectral Realm + Right-Weighted Contrast Scrim */
+#plugins .section-backdrop img {
+  object-position: 56% 32%;
+  opacity: 0.28;
+  filter: saturate(0.95) contrast(1.08);
+}
+
+#plugins .section-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(8, 9, 12, 0.96) 0%, rgba(8, 9, 12, 0.86) 48%, rgba(8, 9, 12, 0.36) 100%),
+    linear-gradient(to bottom, var(--bg-abyss) 0%, transparent 18%, transparent 82%, var(--bg-abyss) 100%);
+}
+
+/* Section 4 (#versions): Isola Sacra Golden Bridge Panorama */
+#versions .section-backdrop img {
+  object-position: center top;
+  opacity: 0.18;
+  filter: saturate(1.04);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 82%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 82%);
+}
+
+/* Section 5 (#install): Ancient Sanctum Statues */
+#install .section-backdrop img {
+  object-position: 76% 24%;
+  opacity: 0.16;
+  filter: saturate(1.05);
+  mask-image: radial-gradient(ellipse 78% 70% at 78% 24%, #000 10%, transparent 76%);
+  -webkit-mask-image: radial-gradient(ellipse 78% 70% at 78% 24%, #000 10%, transparent 76%);
+}
+
 .section--stone {
   background:
-    radial-gradient(ellipse 90% 60% at 50% 0%, rgba(201, 162, 94, 0.05) 0%, transparent 70%),
+    radial-gradient(ellipse 90% 60% at 50% 0%, rgba(207, 165, 96, 0.05) 0%, transparent 70%),
     var(--bg-stone);
 }
 
 .section--spectral {
   background:
-    radial-gradient(ellipse 75% 65% at 18% 50%, rgba(91, 168, 160, 0.09) 0%, transparent 70%),
+    radial-gradient(ellipse 75% 65% at 18% 50%, rgba(95, 178, 168, 0.08) 0%, transparent 70%),
     var(--bg-abyss);
 }
 
@@ -723,24 +1182,29 @@ a:hover {
   text-wrap: pretty;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @supports ((animation-timeline: view()) and (animation-range: entry)) {
-    @keyframes section-emerge {
-      entry 0% {
-        opacity: 0.25;
-        transform: translateY(28px);
-      }
-      entry 95% {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
+/* Fail-safe Sub-Block Reveal (CSS default stays opaque; JS gates only below-fold blocks) */
+[data-reveal] {
+  opacity: 1;
+  transform: none;
+  transition: opacity 520ms var(--ease-out), transform 520ms var(--ease-out);
+}
 
-    .reveal-on-scroll {
-      animation: section-emerge auto linear both;
-      animation-timeline: view(block);
-      animation-range: entry 0% entry 65%;
-    }
+[data-reveal].reveal-pending {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+[data-reveal].is-revealed {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal],
+  [data-reveal].reveal-pending {
+    opacity: 1;
+    transform: none;
+    transition: none;
   }
 }
 
@@ -828,12 +1292,12 @@ a:hover {
 
 .tab-btn--spectral[aria-selected="true"] {
   background:
-    linear-gradient(90deg, rgba(91, 168, 160, 0.18), rgba(91, 168, 160, 0.08)),
+    linear-gradient(90deg, rgba(95, 178, 168, 0.2), rgba(95, 178, 168, 0.08)),
     url("game/btn-boon-selected.webp") center / 100% 100% no-repeat;
 }
 
 /* ==========================================================================
-   Section 2: Interactive Crucible Trials Stage with Wireframe & Boss Dirt
+   Section 2: Interactive Crucible Trials Stage (3D Perspective + Torchlight)
    ========================================================================== */
 .trials-stage {
   display: grid;
@@ -848,16 +1312,30 @@ a:hover {
   min-width: 0;
 }
 
+.painting-stage-wrap {
+  perspective: 1100px;
+}
+
 .painting-frame {
   position: relative;
   background: var(--bg-abyss);
   border: 14px solid transparent;
   border-image: url("game/frame-menu-wire.webp") 78 / 20px / 4px stretch;
   padding: 0.25rem;
-  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.78);
   overflow: hidden;
   --mx: 50%;
   --my: 40%;
+  --rx: 0deg;
+  --ry: 0deg;
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition: transform 280ms var(--ease-out), box-shadow 280ms var(--ease-out);
+  will-change: transform;
+}
+
+.painting-frame:hover {
+  box-shadow: 0 34px 76px rgba(0, 0, 0, 0.88), 0 0 32px rgba(207, 165, 96, 0.14);
 }
 
 .painting-frame::before {
@@ -874,7 +1352,7 @@ a:hover {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle 220px at var(--mx) var(--my), rgba(237, 230, 216, 0.16), transparent 72%);
+  background: radial-gradient(circle 240px at var(--mx) var(--my), rgba(242, 224, 186, 0.2), transparent 72%);
   opacity: 0;
   pointer-events: none;
   z-index: 2;
@@ -886,6 +1364,7 @@ a:hover {
 }
 
 .painting-trigger {
+  position: relative;
   appearance: none;
   display: block;
   width: 100%;
@@ -894,6 +1373,28 @@ a:hover {
   background: transparent;
   cursor: zoom-in;
   overflow: hidden;
+}
+
+.painting-zoom-hint {
+  position: absolute;
+  right: 0.65rem;
+  bottom: 0.65rem;
+  z-index: 3;
+  padding: 0.24rem 0.62rem;
+  background: rgba(8, 9, 12, 0.82);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-stat);
+  font-size: var(--text-sm);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+  pointer-events: none;
+}
+
+.painting-trigger:hover .painting-zoom-hint,
+.painting-trigger:focus-visible .painting-zoom-hint {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .painting-img {
@@ -913,8 +1414,8 @@ a:hover {
   @keyframes art-unveil {
     from {
       opacity: 0.35;
-      clip-path: inset(0 0 12% 0);
-      transform: scale(1.03);
+      clip-path: inset(0 0 14% 0);
+      transform: scale(1.035);
     }
     to {
       opacity: 1;
@@ -923,7 +1424,7 @@ a:hover {
     }
   }
   .painting-img.is-switching {
-    animation: art-unveil 340ms var(--ease-out);
+    animation: art-unveil 360ms var(--ease-out);
   }
 }
 
@@ -951,7 +1452,6 @@ a:hover {
       transform: translateY(0);
     }
   }
-
   .trial-panel:not([hidden]),
   .plugin-panel:not([hidden]) {
     animation: panel-enter 260ms var(--ease-out) both;
@@ -969,7 +1469,7 @@ a:hover {
   color: var(--ink-primary);
 }
 
-/* Authentic In-Game Boss Health Bar with Delayed Trail, Dirt Backdrop & Border Overlay */
+/* Authentic In-Game Boss Health Bar with Delayed Trail, Glowing Edge & Dirt Backdrop */
 .boss-bar-wrap {
   margin: 0 0 1.75rem;
   padding: 0.35rem 0.5rem 0.55rem;
@@ -999,7 +1499,7 @@ a:hover {
   inset: 0;
   background: url("game/boss-bar-border.webp") center / 100% 100% no-repeat;
   pointer-events: none;
-  opacity: 0.9;
+  opacity: 0.92;
   z-index: 3;
 }
 
@@ -1008,7 +1508,7 @@ a:hover {
   inset: 1px auto 1px 0;
   width: var(--bar-pct, 82%);
   background:
-    linear-gradient(90deg, rgba(196, 146, 62, 0.82), rgba(242, 202, 118, 0.92)),
+    linear-gradient(90deg, rgba(196, 146, 62, 0.84), rgba(242, 202, 118, 0.94)),
     url("game/boss-bar-delay.webp") left center / 100% 100% no-repeat;
   background-blend-mode: multiply;
   transform-origin: left center;
@@ -1026,6 +1526,17 @@ a:hover {
   transform-origin: left center;
   z-index: 2;
   transition: width 420ms var(--ease-out);
+}
+
+.boss-bar-fill::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: linear-gradient(180deg, #fff0cc 0%, #e05336 65%, #741410 100%);
+  box-shadow: 0 0 10px 2px rgba(224, 83, 54, 0.78);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1084,7 +1595,7 @@ a:hover {
 }
 
 /* ==========================================================================
-   Section 3: Necromancy, Portrait Sigils, Parchment Banner & Rarity Slots
+   Section 3: Necromancy, Reactive Altar & Rarity Slots
    ========================================================================== */
 .plugins-stage {
   display: grid;
@@ -1129,6 +1640,7 @@ a:hover {
   filter: brightness(1.45) contrast(1.08);
   z-index: 0;
   pointer-events: none;
+  transition: filter 420ms var(--ease-out), opacity 420ms var(--ease-out);
 }
 
 .sigil-brush {
@@ -1157,12 +1669,32 @@ a:hover {
 
 .eleanore-glow {
   position: absolute;
-  inset: 8% 10%;
+  inset: 6% 8%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(91, 168, 160, 0.22) 0%, rgba(184, 50, 39, 0.08) 45%, transparent 72%);
-  filter: blur(18px);
+  background: radial-gradient(circle, rgba(95, 178, 168, 0.28) 0%, rgba(184, 50, 39, 0.08) 48%, transparent 74%);
+  filter: blur(20px);
   z-index: 0;
   pointer-events: none;
+  transition: background 480ms var(--ease-out), opacity 480ms var(--ease-out), transform 480ms var(--ease-out);
+}
+
+/* Reactive Aura Shifts Per Active Plugin Tab */
+#plugins[data-plugin-theme="echo"] .eleanore-glow {
+  background: radial-gradient(circle, rgba(184, 50, 39, 0.34) 0%, rgba(92, 108, 184, 0.16) 48%, transparent 74%);
+  transform: scale(1.05);
+}
+
+#plugins[data-plugin-theme="echo"] .sigil-diamond {
+  filter: brightness(1.5) contrast(1.1) drop-shadow(0 0 18px rgba(184, 50, 39, 0.35));
+}
+
+#plugins[data-plugin-theme="spectre"] .eleanore-glow {
+  background: radial-gradient(circle, rgba(164, 212, 232, 0.26) 0%, rgba(95, 178, 168, 0.14) 50%, transparent 74%);
+}
+
+#plugins[data-plugin-theme="spectre"] .eleanore-portrait {
+  opacity: 0.86;
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.85)) saturate(0.75) brightness(1.06);
 }
 
 .eleanore-portrait {
@@ -1171,6 +1703,7 @@ a:hover {
   max-height: 27rem;
   width: auto;
   filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.85));
+  transition: opacity 400ms var(--ease-out), filter 400ms var(--ease-out);
 }
 
 .npc-name-banner {
@@ -1217,7 +1750,7 @@ a:hover {
 
 .item-slot:hover {
   transform: translateY(-4px) scale(1.04);
-  filter: drop-shadow(0 16px 28px rgba(201, 162, 94, 0.25)) brightness(1.06);
+  filter: drop-shadow(0 16px 28px rgba(207, 165, 96, 0.28)) brightness(1.06);
 }
 
 .relic-hint {
@@ -1229,7 +1762,7 @@ a:hover {
   text-align: center;
 }
 
-/* Native Popover Item Inspection Cards (Dark Stone + Authentic Plagued / Unique Backing) */
+/* Native Popover Item Inspection Cards */
 @supports not selector(:popover-open) {
   [popover].item-card:not(.is-open) {
     display: none;
@@ -1411,7 +1944,7 @@ a:hover {
 }
 
 /* ==========================================================================
-   Section 4: Dual Lines Matrix & Excavation Vault
+   Section 4: Dual Lines Matrix, Excavation Vault & Official Art Archive
    ========================================================================== */
 .table-scroll {
   width: 100%;
@@ -1419,7 +1952,7 @@ a:hover {
   margin: 1.5rem 0 2.75rem;
   border: 12px solid transparent;
   border-image: url("game/frame-ink.webp") 64 / 16px / 0 stretch;
-  background: rgba(11, 12, 14, 0.72);
+  background: rgba(8, 9, 12, 0.8);
 }
 
 .matrix-table {
@@ -1436,7 +1969,7 @@ a:hover {
   color: var(--accent-gold);
   padding: 0.9rem 1rem;
   border-bottom: 1px solid var(--line-strong);
-  background: rgba(18, 20, 24, 0.82);
+  background: rgba(16, 18, 23, 0.88);
   text-wrap: balance;
 }
 
@@ -1453,7 +1986,25 @@ a:hover {
 }
 
 .matrix-table tbody tr:hover td {
-  background: rgba(201, 162, 94, 0.05);
+  background: rgba(207, 165, 96, 0.05);
+}
+
+.matrix-plugin-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-diamond {
+  width: 0.7rem;
+  height: 0.7rem;
+  background: url("game/diamond-filled.webp") center / contain no-repeat;
+  flex-shrink: 0;
+}
+
+.status-diamond--trunk {
+  background-image: url("game/diamond-empty.webp");
+  opacity: 0.75;
 }
 
 .vault-grid {
@@ -1468,7 +2019,7 @@ a:hover {
   border-image: url("game/frame-menu-wire.webp") 78 / 20px / 0 stretch;
   background:
     url("game/ornament-crucible-crest.webp") 92% center / min(22rem, 45%) auto no-repeat,
-    rgba(11, 12, 14, 0.56);
+    rgba(8, 9, 12, 0.7);
 }
 
 .vault-visual {
@@ -1528,8 +2079,86 @@ a:hover {
   font-size: var(--text-body);
 }
 
+/* Official Media Kit Visual Archive Strip */
+.art-archive {
+  margin-top: 3.5rem;
+}
+
+.art-archive-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.art-archive-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-heading);
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.art-archive-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.art-gallery {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+.art-card {
+  appearance: none;
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 10px solid transparent;
+  border-image: url("game/frame-ink.webp") 64 / 12px / 0 stretch;
+  background: var(--bg-abyss);
+  color: var(--ink-primary);
+  text-align: start;
+  cursor: zoom-in;
+  overflow: hidden;
+  transition: transform 220ms var(--ease-out), filter 220ms var(--ease-out);
+}
+
+.art-card:hover {
+  transform: translateY(-3px);
+  filter: brightness(1.08);
+}
+
+.art-card img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  transition: transform 360ms var(--ease-out);
+}
+
+.art-card:hover img {
+  transform: scale(1.04);
+}
+
+.art-card-cap {
+  display: block;
+  padding: 0.5rem 0.6rem;
+  background: rgba(8, 9, 12, 0.92);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-sm);
+  color: var(--ink-stat);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ==========================================================================
-   Section 5: Five-Step v0.11.0 Installation Ritual (Level Crests + Whisper Toast)
+   Section 5: Five-Step v0.11.0 Installation Ritual (Illuminated Spine + Crests)
    ========================================================================== */
 .install-head {
   display: flex;
@@ -1545,11 +2174,25 @@ a:hover {
 }
 
 .steps-list {
+  position: relative;
   list-style: none;
   padding: 0;
   margin: 0;
-  border-left: 1px solid var(--line-strong);
+  border-left: 1px solid var(--line);
   padding-left: 2.35rem;
+}
+
+.steps-rail-fill {
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(180deg, var(--accent-blood) 0%, var(--accent-gold) 100%);
+  transform-origin: top center;
+  transform: scaleY(0);
+  pointer-events: none;
+  box-shadow: 0 0 10px rgba(207, 165, 96, 0.45);
 }
 
 .step-item {
@@ -1561,7 +2204,7 @@ a:hover {
   padding-bottom: 0.5rem;
 }
 
-/* In-Game Diamond Level Crest for Genuine Step Sequence 1-5 */
+/* In-Game Diamond Level Crest for Step Sequence 1-5 */
 .step-num {
   position: absolute;
   left: -3.72rem;
@@ -1580,6 +2223,12 @@ a:hover {
   display: grid;
   place-items: center;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  transition: filter 260ms var(--ease-out), transform 260ms var(--ease-out);
+}
+
+.step-item[data-active="true"] .step-num {
+  filter: drop-shadow(0 0 10px rgba(207, 165, 96, 0.72)) brightness(1.12);
+  transform: scale(1.06);
 }
 
 .step-item h3 {
@@ -1600,12 +2249,38 @@ a:hover {
   list-style: none;
   padding: 0;
   margin: 0.75rem 0 1rem;
-  max-width: 65ch;
+  max-width: 68ch;
+  border-top: 1px solid var(--line);
 }
 
 .asset-list li {
-  padding: 0.62rem 0 0.7rem;
-  background: url("game/sep-panel.webp") left bottom / 100% 5px no-repeat;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.65rem;
+  padding: 0.72rem 0.75rem;
+  background:
+    linear-gradient(90deg, rgba(207, 165, 96, 0.04), transparent 65%),
+    url("game/sep-panel.webp") left bottom / 100% 5px no-repeat;
+  transition: background-color 180ms var(--ease-out);
+}
+
+.asset-list li:hover {
+  background-color: rgba(207, 165, 96, 0.06);
+}
+
+.asset-badge {
+  font-size: var(--text-sm);
+  color: var(--accent-gold);
+  border: 1px solid var(--line-strong);
+  padding: 0.05rem 0.45rem;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.asset-badge--opt {
+  color: var(--accent-spectral);
+  border-color: rgba(95, 178, 168, 0.4);
 }
 
 .shot-row {
@@ -1659,7 +2334,7 @@ a:hover {
   border: 12px solid transparent;
   border-image: url("game/frame-ink.webp") 64 / 14px / 0 stretch;
   background:
-    linear-gradient(90deg, rgba(184, 50, 39, 0.2), rgba(18, 22, 30, 0.88)),
+    linear-gradient(90deg, rgba(184, 50, 39, 0.22), rgba(16, 20, 28, 0.9)),
     url("game/toast-whisper-bg.webp") center / 100% 100% no-repeat;
   max-width: 65ch;
   font-size: var(--text-body);
@@ -1768,11 +2443,9 @@ dialog#lightbox[open] {
   dialog#lightbox {
     transform: scale(0.96);
   }
-
   dialog#lightbox[open] {
     transform: scale(1);
   }
-
   @starting-style {
     dialog#lightbox[open] {
       transform: scale(0.96);
@@ -1825,7 +2498,7 @@ dialog#lightbox[open] {
 }
 
 /* ==========================================================================
-   Footer with Centered Symmetrical In-Game Ornament
+   Footer with Official Horizontal Gilded Logo & Centered Diamond Ornament
    ========================================================================== */
 .site-footer {
   position: relative;
@@ -1837,14 +2510,23 @@ dialog#lightbox[open] {
 
 .footer-ornament {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
   margin-bottom: 2.25rem;
+}
+
+.footer-ornament-line {
+  width: min(46rem, 92%);
+  height: auto;
   opacity: 0.88;
 }
 
-.footer-ornament img {
-  width: min(46rem, 92%);
+.footer-logo {
+  width: min(17.5rem, 62vw);
   height: auto;
+  opacity: 0.92;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.85));
 }
 
 .footer-grid {
@@ -1876,6 +2558,12 @@ dialog#lightbox[open] {
 /* ==========================================================================
    Responsive Breakpoints (Desktop -> Tablet -> 390px Mobile)
    ========================================================================== */
+@media (max-width: 1080px) {
+  .art-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 960px) {
   .trials-stage,
   .plugins-stage,
@@ -1884,8 +2572,11 @@ dialog#lightbox[open] {
   }
 
   .hero-seneschal {
-    opacity: 0.22;
+    opacity: 0;
     width: 12rem;
+  }
+  .hero[data-active-scene="sacrament"] .hero-seneschal {
+    opacity: 0.24;
   }
 }
 
@@ -1896,14 +2587,16 @@ dialog#lightbox[open] {
 
   .header-inner {
     flex-wrap: wrap;
-    gap: 0.45rem 0.75rem;
+    gap: 0.45rem 0.65rem;
   }
 
-  .brand {
-    font-size: 1rem;
-    white-space: normal;
-    flex: 1 1 auto;
-    min-width: 0;
+  .brand-logo {
+    height: 1.35rem;
+  }
+
+  .brand-sep,
+  .brand-sub {
+    display: none;
   }
 
   .header-nav {
@@ -1924,11 +2617,55 @@ dialog#lightbox[open] {
   }
 
   .hero {
-    padding: 7.5rem 0 4rem;
+    padding: 5.5rem 0 5.5rem;
+  }
+
+  .hero-logo {
+    width: clamp(14.5rem, 68vw, 20rem);
   }
 
   .hero-seneschal {
     display: none;
+  }
+
+  .hero-telemetry {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    max-width: 24rem;
+  }
+
+  .telemetry-item {
+    justify-content: center;
+    border-right: 0;
+    padding: 0.28rem 0.45rem;
+  }
+
+  .cta-primary {
+    min-width: auto;
+    padding: 0.85rem 3.3rem;
+    font-size: var(--text-sm);
+  }
+
+  .cta-primary::before,
+  .cta-primary::after {
+    border-width: 10px 36px;
+    border-image-width: 10px 36px;
+  }
+
+  .cta-surface {
+    clip-path: polygon(1.3rem 0%, calc(100% - 1.3rem) 0%, 100% 50%, calc(100% - 1.3rem) 100%, 1.3rem 100%, 0% 50%);
+  }
+
+  .hero-scene-switch {
+    left: 50%;
+    right: auto;
+    bottom: 3.35rem;
+    transform: translateX(-50%);
+  }
+
+  .hero-scroll-cue {
+    bottom: 0.75rem;
   }
 
   .section {
@@ -1954,6 +2691,10 @@ dialog#lightbox[open] {
 
   .vault-grid {
     padding: 1.35rem 1rem;
+  }
+
+  .art-gallery {
+    grid-template-columns: 1fr;
   }
 
   .steps-list {
