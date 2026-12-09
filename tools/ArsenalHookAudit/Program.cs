@@ -600,11 +600,156 @@ if (File.Exists(pluginDll))
         (foundStubs.Count > 0 ? ": " + string.Join("; ", foundStubs) : ""));
     Check(bannedGenerics.Count == 0, "zero banned generic EntityRefExtensions/Frame calls" +
         (bannedGenerics.Count > 0 ? ": " + string.Join("; ", bannedGenerics) : ""));
+
+    // 7. T-163 CoreCLR startup crash regression gate (coreclr.dll+0x9685a):
+    // All recursive subclasses of virtual-hooked base types (TimelineActionView, HeroShieldView,
+    // HeroWeaponView, ProjectileView, ProjectileData) plus Arsenal-referenced EntityView subclasses
+    // (HeroView, ProjectileView) MUST be preloaded in OnInitializeMelon before ANY Harmony hook runs.
+    var preloadRequired = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Il2CppMoon.Forsaken.HeroView",
+        "Il2CppMoon.Forsaken.ProjectileView",
+    };
+    var virtualHookRoots = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Il2CppMoon.Forsaken.TimelineActionView",
+        "Il2CppMoon.Forsaken.HeroShieldView",
+        "Il2CppMoon.Forsaken.HeroWeaponView",
+        "Il2CppMoon.Forsaken.ProjectileView",
+        "Il2CppQuantum.ProjectileData",
+    };
+    var frontier = new HashSet<string>(virtualHookRoots, StringComparer.Ordinal);
+    bool added;
+    do
+    {
+        added = false;
+        foreach (var kv in interopBases)
+        {
+            if (frontier.Contains(kv.Value) && frontier.Add(kv.Key))
+            {
+                preloadRequired.Add(kv.Key);
+                added = true;
+            }
+        }
+    } while (added);
+
+    MethodDefinitionHandle FindPluginMethod(string typeFullName, string methodName)
+    {
+        foreach (var th in pr.TypeDefinitions)
+        {
+            if (p.GetTypeFromDefinition(pr, th, 0) != typeFullName) continue;
+            var td = pr.GetTypeDefinition(th);
+            var matches = td.GetMethods()
+                .Where(mh => pr.GetString(pr.GetMethodDefinition(mh).Name) == methodName)
+                .ToList();
+            if (matches.Count == 1) return matches[0];
+        }
+        return default;
+    }
+
+    var onInitHandle = FindPluginMethod("Arsenal.ArsenalMod", "OnInitializeMelon");
+    var preloadHandle = FindPluginMethod("Arsenal.ArsenalMod", "PreloadVirtualHookMetadata");
+    var installBucklerHandle = FindPluginMethod("Arsenal.ArsenalBucklerRepair", "InstallHooks");
+    var patchPrefixHandle = FindPluginMethod("Arsenal.ArsenalMod", "PatchPrefix");
+    var patchPostfixHandle = FindPluginMethod("Arsenal.ArsenalMod", "PatchPostfix");
+
+    Check(!onInitHandle.IsNil, "ArsenalMod.OnInitializeMelon exists uniquely");
+    Check(!preloadHandle.IsNil, "ArsenalMod.PreloadVirtualHookMetadata exists uniquely");
+    Check(!installBucklerHandle.IsNil, "ArsenalBucklerRepair.InstallHooks exists uniquely");
+
+    if (!preloadHandle.IsNil)
+    {
+        var preloadMd = pr.GetMethodDefinition(preloadHandle);
+        Check(preloadMd.Attributes.HasFlag(MethodAttributes.Static), "PreloadVirtualHookMetadata is static");
+
+        var preloadedTokens = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var ins in GetCilInstructions(ppe, preloadMd))
+        {
+            if (ins.Opcode == 0xD0 && ins.Handle.Kind == HandleKind.TypeReference)
+                preloadedTokens.Add(p.GetTypeFromReference(pr, (TypeReferenceHandle)ins.Handle, 0));
+        }
+        var missingPreloads = preloadRequired.Where(t => !preloadedTokens.Contains(t)).OrderBy(t => t, StringComparer.Ordinal).ToList();
+        Check(missingPreloads.Count == 0,
+            $"PreloadVirtualHookMetadata preloads all {preloadRequired.Count} required subclasses via ldtoken" +
+            (missingPreloads.Count > 0 ? " (missing: " + string.Join(", ", missingPreloads) + ")" : ""));
+    }
+
+    if (!onInitHandle.IsNil && !preloadHandle.IsNil && !installBucklerHandle.IsNil)
+    {
+        var initInsns = GetCilInstructions(ppe, pr.GetMethodDefinition(onInitHandle));
+        int preloadOffset = initInsns
+            .Where(ins => ins.Opcode == 0x28 && ins.Handle == preloadHandle)
+            .Select(ins => ins.Offset)
+            .DefaultIfEmpty(-1)
+            .First();
+        int bucklerOffset = initInsns
+            .Where(ins => ins.Opcode == 0x28 && ins.Handle == installBucklerHandle)
+            .Select(ins => ins.Offset)
+            .DefaultIfEmpty(-1)
+            .First();
+        int firstPatchOffset = initInsns
+            .Where(ins => ins.Opcode == 0x28 && (ins.Handle == patchPrefixHandle || ins.Handle == patchPostfixHandle))
+            .Select(ins => ins.Offset)
+            .DefaultIfEmpty(-1)
+            .Min();
+        Check(preloadOffset >= 0 && bucklerOffset > preloadOffset && firstPatchOffset > preloadOffset,
+            $"OnInitializeMelon calls PreloadVirtualHookMetadata (IL {preloadOffset}) before PatchPrefix/Postfix (IL {firstPatchOffset}) and InstallHooks (IL {bucklerOffset})");
+    }
 }
 
 Console.WriteLine(failures == 0 ? "ALL PASS (ArsenalHookAudit)" : $"FAILED: {failures} check(s)");
 return failures == 0 ? 0 : 1;
 
+static List<(int Offset, ushort Opcode, EntityHandle Handle)> GetCilInstructions(PEReader pe, MethodDefinition md)
+{
+    var list = new List<(int, ushort, EntityHandle)>();
+    if (md.RelativeVirtualAddress == 0) return list;
+    byte[] il = pe.GetMethodBody(md.RelativeVirtualAddress).GetILBytes();
+    int i = 0;
+    while (i < il.Length)
+    {
+        int offset = i;
+        byte op = il[i++];
+        if (op == 0xFE)
+        {
+            if (i >= il.Length) break;
+            byte op2 = il[i++];
+            ushort fullOp = (ushort)(0xFE00 | op2);
+            EntityHandle h = default;
+            if (op2 is 0x06 or 0x07 or 0x15 or 0x16 or 0x1C)
+            {
+                if (i + 4 <= il.Length)
+                    h = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, i));
+                i += 4;
+            }
+            else if (op2 is >= 0x09 and <= 0x0E) i += 2;
+            else if (op2 is 0x12 or 0x13 or 0x19) i += 1;
+            list.Add((offset, fullOp, h));
+            continue;
+        }
+        if (op == 0x45)
+        {
+            if (i + 4 > il.Length) break;
+            int count = BitConverter.ToInt32(il, i);
+            i += 4 + Math.Max(0, count) * 4;
+            list.Add((offset, op, default));
+            continue;
+        }
+        EntityHandle tokenHandle = default;
+        if (op is 0x27 or 0x28 or 0x29 or 0x6F or 0x70 or 0x71 or 0x73 or 0x74 or 0x75
+            or 0x79 or (>= 0x7B and <= 0x81) or 0x8C or 0x8D or 0x8F or 0xA3 or 0xA4 or 0xA5 or 0xC2 or 0xC6 or 0xD0)
+        {
+            if (i + 4 <= il.Length)
+                tokenHandle = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, i));
+            i += 4;
+        }
+        else if (op is 0x20 or 0x22 or (>= 0x38 and <= 0x44) or 0x72 or 0xDD) i += 4;
+        else if (op is 0x21 or 0x23) i += 8;
+        else if (op is (>= 0x0E and <= 0x13) or 0x1F or (>= 0x2B and <= 0x37) or 0xDE) i += 1;
+        list.Add((offset, op, tokenHandle));
+    }
+    return list;
+}
 static string StripGenericArgs(string t) { int lt = t.IndexOf('<'); return lt < 0 ? t : t[..lt]; }
 static bool HasUnstrippingFailedStub(PEReader pe, MetadataReader r, MethodDefinition md)
 {

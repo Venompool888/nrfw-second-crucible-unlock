@@ -139,6 +139,7 @@ namespace Arsenal
             }
 
             _nameTargets = ArsenalPolicy.GetAllNameMsgTargets(_config);
+            PreloadVirtualHookMetadata();
             _simHarmony = new HarmonyLib.Harmony("NRFW.Arsenal.Sim");
             try
             {
@@ -185,6 +186,70 @@ namespace Arsenal
                 Write("DISABLED sim hook install failed: " + e.GetType().Name + ": " + e.Message);
             }
             Flush();
+        }
+
+        // Preload CLR MethodTables for subclasses of virtual-hooked base types (TimelineActionView,
+        // HeroShieldView, ProjectileData) and Arsenal-referenced EntityView subclasses before any Harmony
+        // patch runs. Avoids .NET 6 CoreCLR 0xc0000005 at coreclr.dll+0x9685a when another plugin or
+        // later frame loads a derived type after parent vtable slots are detoured.
+        private static void PreloadVirtualHookMetadata()
+        {
+            Type[] preloadTypes =
+            {
+                // 26 recursive subclasses of Il2CppMoon.Forsaken.TimelineActionView
+                typeof(BurnEffigyActionView),
+                typeof(ContributeWhisperUpgradeItemActionView),
+                typeof(DeathReactionActionView),
+                typeof(DodgeRollView),
+                typeof(HitReactionActionView),
+                typeof(InteractionView),
+                typeof(InvisibilityActionView),
+                typeof(LeapAttackView),
+                typeof(LootContainerActionView),
+                typeof(MeleeAttackView),
+                typeof(MultiTimelineActionView),
+                typeof(ParryActionView),
+                typeof(PlayerTurnActionView),
+                typeof(PurchaseActionView),
+                typeof(QuickStepActionView),
+                typeof(RagdollDeathReactionActionView),
+                typeof(RangedAttackView),
+                typeof(SimpleRigidbodyDeathReactionActionView),
+                typeof(TeleportActionView),
+                typeof(WallClimbingJumpView),
+                typeof(BanditPulledMovementActionView),
+                typeof(AimedTentacleAttackView),
+                typeof(BrokenLeverInteractionView),
+                typeof(ChargerAttackView),
+                typeof(FarmToolInteractionView),
+                typeof(GrabAndThrowBarrelView),
+                // Subclass of Il2CppMoon.Forsaken.HeroShieldView
+                typeof(HeroSecondaryItemView),
+                // Subclass of Il2CppQuantum.ProjectileData
+                typeof(StingerProjectileData),
+                // EntityView subclasses referenced by Arsenal (before CrucibleUnlock patches EntityView)
+                typeof(HeroView),
+                typeof(ProjectileView),
+            };
+
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+            int loaded = 0;
+            int totalMethods = 0;
+            for (int i = 0; i < preloadTypes.Length; ++i)
+            {
+                Type t = preloadTypes[i];
+                try
+                {
+                    MethodInfo[] methods = t.GetMethods(flags);
+                    totalMethods += methods.Length;
+                    ++loaded;
+                }
+                catch (Exception e)
+                {
+                    Write("WARN metadata preload (" + t.Name + "): " + e.GetType().Name + ": " + e.Message);
+                }
+            }
+            Write($"metadata preload: ready types={loaded}/{preloadTypes.Length} methods={totalMethods}");
         }
 
         // ---- Deferred main-menu UI/text hooks -----------------------------------------------
