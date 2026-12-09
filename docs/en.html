@@ -1,79 +1,818 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>【No Rest for the Wicked】Second Crucible Unlock Mod Installation Guide</title>
-<meta name="description" content="Screenshot installation guide for the Second Crucible unlock mod for No Rest for the Wicked: install MelonLoader, place both mod DLLs; no manual configuration required. Chinese and English.">
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="assets/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>No Rest for the Wicked · Crucible Unlock &amp; Necromancy Mods</title>
+  <meta name="description" content="Unofficial MelonLoader mod collection for No Rest for the Wicked (Steam public Build 22928553): Second through Fourth Crucibles, encounter repairs, Reinforced Bowgun, Necromancy, and installation guide.">
+  <link rel="icon" type="image/png" href="assets/media-kit/favicon.png">
+  <link rel="preload" href="assets/fonts/friz-quadrata-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/arcon-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/media-kit/hero-keyart.webp" as="image">
+  <link rel="preload" href="assets/media-kit/logo-stacked.webp" as="image">
+  <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 
-<header class="site">
-  <div class="wrap">
-    <nav class="lang">
-      <a href="index.html">中文</a>
-      <a class="active" href="en.html">English</a>
-    </nav>
-    <h1>【No Rest for the Wicked】Second Crucible Unlock Mod Installation Guide</h1>
-    <p class="meta">Steam version of No Rest for the Wicked · Build 22928553 · Mod 0.9.17 stable release · latest stable · user reported no issues after an in-game trial on 2026-10-10</p>
-  </div>
-</header>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <canvas id="ember-canvas" class="ember-canvas" aria-hidden="true"></canvas>
 
-<main class="wrap">
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="No Rest for the Wicked · Crucible &amp; Necromancy Mod Portal">
+        <img class="brand-logo" src="assets/media-kit/logo-horizontal.webp" width="560" height="105" alt="No Rest for the Wicked">
+        <span class="brand-sep" aria-hidden="true"></span>
+        <span class="brand-sub">CRUCIBLE &amp; NECROMANCY</span>
+      </a>
+      <nav class="header-nav" aria-label="Main navigation">
+        <ul class="header-links">
+          <li><a href="#trials">Crucible Trials</a></li>
+          <li><a href="#plugins">Necromancy &amp; Plugins</a></li>
+          <li><a href="#versions">Two Lines</a></li>
+          <li><a href="#install">Install Guide</a></li>
+        </ul>
+        <div class="header-actions">
+          <button
+            id="ember-toggle"
+            class="btn-ghost-sm"
+            type="button"
+            data-pause-label="Pause embers"
+            data-resume-label="Play embers">Pause embers</button>
+          <div class="lang-switch" aria-label="Language switch">
+            <a href="index.html">中文</a>
+            <a href="en.html" aria-current="page">English</a>
+          </div>
+        </div>
+      </nav>
+    </div>
+    <div class="scroll-progress" aria-hidden="true"></div>
+  </header>
 
-  <section>
-    <h2><span class="n">1</span>Preparation</h2>
-    <ol class="downloads">
-      <li>Download <a href="https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.Installer.exe" target="_blank" rel="noopener"><strong><u>Melonloader</u></strong></a></li>
-      <li>Download <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.9.17/CrucibleUnlock.dll" target="_blank" rel="noopener"><strong><u>CrucibleUnlock.dll</u></strong></a></li>
-      <li>Download <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.9.17/NRFWBowgunAudioSync.dll" target="_blank" rel="noopener"><strong><u>NRFWBowgunAudioSync.dll</u></strong></a></li>
-    </ol>
-  </section>
+  <main id="main">
 
-  <section>
-    <h2><span class="n">2</span>Install Melonloader</h2>
-    <p>Select the game <strong>《No Rest for the Wicked》</strong></p>
-    <img class="shot-lg" src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" width="650" height="940" alt="Select No Rest for the Wicked in the MelonLoader installer">
-    <p>Click <strong>Install</strong></p>
-    <img class="shot-half" src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" width="1235" height="1820" alt="Click install">
-    <p>Installation complete</p>
-    <img class="shot-half" src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" width="1250" height="1820" alt="Installation complete">
-  </section>
+    <section id="top" class="hero" data-active-scene="keyart">
+      <div class="hero-veil" aria-hidden="true"></div>
 
-  <section>
-    <h2><span class="n">3</span>Place both mod DLLs</h2>
-    <p>Open the 📂 <strong>Mods folder</strong></p>
-    <img class="shot-half" src="assets/image-RsPh.png" width="2148" height="1080" alt="Open the Mods folder">
-    <p>Place <strong>CrucibleUnlock.dll</strong> and <strong>NRFWBowgunAudioSync.dll</strong> in the same <code>Mods</code> folder. The screenshot shows the core DLL; add the companion DLL beside it.</p>
-    <img class="shot-half" src="assets/image-YALI.png" width="1701" height="762" alt="Place CrucibleUnlock.dll">
-    <p>With a Reinforced Bowgun already equipped offhand, fire using the current block binding (Xbox LB or keyboard/mouse block). The companion DLL supplies bowgun keyboard/mouse input and audio. This release does not grant the weapon.</p>
-  </section>
+      <div class="hero-backdrop" aria-hidden="true">
+        <div class="hero-scene hero-scene--keyart">
+          <img src="assets/media-kit/hero-keyart.webp" width="2200" height="909" alt="" fetchpriority="high">
+        </div>
+        <div class="hero-scene hero-scene--sacrament">
+          <img src="assets/game/hero-sacrament.webp" width="2200" height="928" alt="">
+        </div>
+      </div>
 
-  <section>
-    <h2><span class="n">4</span>Optional settings</h2>
-    <p>A fresh install needs no hand-written configuration: the loader creates <code>UserData\MelonPreferences.cfg</code> on first launch, and the core enables its runtime behavior and accepted repairs by default. To change Boss trace quantity, edit only <code>boss_trace_drop_amount</code> in the existing <code>[CrucibleUnlock]</code> section. The range is 0–1000, the default is 300, and 0 means no target Boss traces drop. Close the game before editing and preserve other mods' sections. Legacy mode, repair toggles, and bowgun_weapon_class are ignored; bowgun class 30 is built in. The optional config example is not required and must not replace an existing shared preferences file.</p>
-    <div class="note">Version 0.9.17 passed offline checks, and the user reported no issues after trying it in-game on 2026-10-10. Other game builds, controllers, and multiplayer paths are not established by that feedback.</div>
-  </section>
+      <div class="hero-vignette" aria-hidden="true"></div>
+      <div class="hero-wheel-wrap" aria-hidden="true">
+        <img class="hero-wheel" src="assets/game/hero-wheel.webp" width="820" height="901" alt="">
+      </div>
+      <img class="hero-seneschal" src="assets/game/portrait-seneschal.webp" width="547" height="700" alt="" aria-hidden="true">
 
-  <section>
-    <h2><span class="n">5</span>Launch the game</h2>
-    <p>The first launch may be slow; later launches are fast</p>
-    <img class="shot-half" src="assets/image-cRVj.png" width="2373" height="1317" alt="Launch the game">
-    <p>Enjoy BOSS RUSH!</p>
-    <img class="shot-half" src="assets/image-hZaX.png" width="3840" height="2160" alt="Enjoy BOSS RUSH">
-  </section>
+      <div class="hero-stage">
+        <img class="hero-smoke" src="assets/game/hero-smoke.webp" width="780" height="389" alt="" aria-hidden="true">
+        <div class="hero-emblem-wrap">
+          <div class="hero-ruby-pulse" aria-hidden="true"></div>
+          <img class="hero-logo" src="assets/media-kit/logo-stacked.webp" width="1080" height="718" alt="No Rest for the Wicked" fetchpriority="high">
+          <div class="hero-logo-sheen" aria-hidden="true"></div>
+        </div>
+        <img class="hero-flourish" src="assets/game/divider-diamond-center.webp" width="1400" height="35" alt="" aria-hidden="true">
+        <h1 class="textured-heading">Rekindle the Crucible</h1>
+        <p class="hero-copy">
+          For Steam public <span class="num">Build 22928553</span> with <span class="num">MelonLoader 0.7.3</span>: unlock Crucibles two through four, repair Boss encounters, and restore Necromancy.
+        </p>
 
+        <div class="hero-telemetry" aria-label="Supported builds and versions">
+          <div class="telemetry-item">
+            <span class="telemetry-label">Target</span>
+            <span class="telemetry-val">Build 22928553</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Loader</span>
+            <span class="telemetry-val">MelonLoader 0.7.3</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Release</span>
+            <span class="telemetry-val">v0.11.0</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Public Trunk</span>
+            <span class="telemetry-val">0.12.2 / 0.27.6</span>
+          </div>
+        </div>
 
-</main>
+        <div class="hero-cta-row">
+          <a class="cta-primary" href="#install"><span class="cta-surface" aria-hidden="true"></span>Install <span class="ver">v0.11.0</span> Release</a>
+          <a class="cta-secondary" href="#trials">Explore Crucibles</a>
+        </div>
+      </div>
 
-<footer>
-  <div class="wrap">
-    <p>This page documents 0.9.17 stable installation and its optional setting. Original (Chinese): <a href="https://halo.rin.cool/archives/e-yi-bu-xi-di-er-hui-sheng-jie-suo-modan-zhuang-jiao-cheng" target="_blank" rel="noopener">halo.rin.cool</a></p>
-    <p><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock" target="_blank" rel="noopener">GitHub repository</a> · <a href="https://www.nexusmods.com/norestforthewicked/mods/108" target="_blank" rel="noopener">Nexus Mods</a> · Unofficial community mod</p>
-  </div>
-</footer>
+      <div class="hero-scene-switch" role="group" aria-label="Hero backdrop scene switch">
+        <button class="scene-btn" type="button" data-scene-btn="keyart" aria-pressed="true">Key Art</button>
+        <button class="scene-btn" type="button" data-scene-btn="sacrament" aria-pressed="false">Sacrament</button>
+      </div>
 
+      <a class="hero-scroll-cue" href="#trials" aria-label="Scroll down to explore Crucible Trials">
+        <img src="assets/game/diamond-filled.webp" width="32" height="32" alt="">
+      </a>
+    </section>
+
+    <img class="realm-divider" src="assets/game/divider-wicked.webp" width="1200" height="30" alt="" aria-hidden="true">
+
+    <section id="trials" class="section section--stone" data-tab-root>
+      <div class="section-backdrop" aria-hidden="true">
+        <img src="assets/media-kit/bg-forge-ruins.webp" width="1600" height="773" alt="" loading="lazy">
+      </div>
+      <div class="wrap">
+        <div class="section-heading-block" data-reveal>
+          <h2 class="textured-heading">Four Crucibles and Restored Encounters</h2>
+          <img class="heading-ornament" src="assets/game/ornament-left-needle.webp" width="488" height="60" alt="" aria-hidden="true">
+        </div>
+        <p class="section-intro" data-reveal>
+          Every trial unlock operates purely in memory while the mod is loaded, without writing flags into your save or altering game files. Click any compendium painting to inspect it full size.
+        </p>
+
+        <div class="tablist-wrap" data-reveal>
+          <div class="tablist" role="tablist" aria-label="Crucible stages">
+            <button
+              id="tab-trial-2"
+              class="tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-trial-2"
+              data-art="assets/game/art-warrick.webp"
+              data-alt="No Rest for the Wicked compendium illustration: Warrick the Torn"
+              data-caption="Compendium · Warrick the Torn (click to zoom)">Second Crucible</button>
+            <button
+              id="tab-trial-3"
+              class="tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-trial-3"
+              data-art="assets/game/art-inquisition.webp"
+              data-alt="No Rest for the Wicked compendium illustration: The Inquisition Arrives"
+              data-caption="Compendium · The Inquisition Arrives (click to zoom)">Third Crucible</button>
+            <button
+              id="tab-trial-4"
+              class="tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-trial-4"
+              data-art="assets/game/art-cerim-chamber.webp"
+              data-alt="No Rest for the Wicked compendium illustration: The Cerim Chamber"
+              data-caption="Compendium · The Cerim Chamber (click to zoom)">Fourth Crucible</button>
+            <button
+              id="tab-trial-bv"
+              class="tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-trial-bv"
+              data-art="assets/game/art-darak.webp"
+              data-alt="No Rest for the Wicked compendium illustration: Falstead Darak"
+              data-caption="Compendium · Darak &amp; Broken Vow (click to zoom)">Broken Vow &amp; Bowgun</button>
+          </div>
+        </div>
+
+        <div class="trials-stage">
+          <div class="painting-stage-wrap" data-reveal>
+            <div class="painting-frame">
+              <button
+                class="painting-trigger"
+                type="button"
+                data-stage-zoom
+                data-lightbox-group="compendium"
+                data-lightbox-src="assets/game/art-warrick.webp"
+                data-lightbox-title="Compendium · Warrick the Torn"
+                data-lightbox-alt="No Rest for the Wicked compendium illustration: Warrick the Torn"
+                aria-label="Inspect compendium artwork">
+                <img
+                  class="painting-img"
+                  data-stage-art
+                  src="assets/game/art-warrick.webp"
+                  width="680"
+                  height="1236"
+                  alt="No Rest for the Wicked compendium illustration: Warrick the Torn"
+                  loading="lazy">
+                <span class="painting-zoom-hint" aria-hidden="true">Inspect High-Res Art</span>
+              </button>
+            </div>
+            <div class="painting-caption">
+              <span data-stage-cap>Compendium · Warrick the Torn (click to zoom)</span>
+              <span class="num">Build 22928553</span>
+            </div>
+          </div>
+
+          <div data-reveal>
+            <div id="panel-trial-2" class="trial-panel" role="tabpanel" aria-labelledby="tab-trial-2">
+              <h3>Second Crucible: Full Boss Gauntlet and Ritual Repair</h3>
+              <div class="boss-bar-wrap" aria-hidden="true">
+                <div class="boss-bar-label">
+                  <span>Second Crucible Sequence · <span class="num">8</span> Boss Stages</span>
+                  <span class="num">Echo 16 → 2000</span>
+                </div>
+                <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 84%;"></div>
+                  <div class="boss-bar-fill" style="--bar-pct: 84%;"></div>
+                </div>
+              </div>
+              <ul class="feature-list">
+                <li><strong>Save-safe unlock:</strong> Restores the offering bowl sacrifice motion and ground blood path alignment strictly at runtime.</li>
+                <li><strong>Complete floor order:</strong> Warrick → Bloated Warrick → Darak → Plagued Darak → Checkpoint → Riven Twins → Spider Horse → Broken Vow → Reward Room, including Warrick phase-<span class="num">2</span> lunge targeting and music timeline fixes.</li>
+                <li><strong>Echoes and trace drops:</strong> Raises the Echo cap from <span class="num">16</span> to <span class="num">2000</span> inside the Second and Fourth Crucibles, with Boss trace drops defaulting to <span class="num">300</span> (configurable <span class="num">0</span> to <span class="num">1000</span>).</li>
+                <li><strong>Unreleased trunk fixes:</strong> Prevents shuffle crashes when offering at different statues, locks offerings mid-run, and restores floor <span class="num">6</span> Riven Twins in co-op.</li>
+              </ul>
+            </div>
+
+            <div id="panel-trial-3" class="trial-panel" role="tabpanel" aria-labelledby="tab-trial-3" hidden>
+              <h3>Third Crucible: Seven Dual-Enemy Rooms</h3>
+              <div class="boss-bar-wrap" aria-hidden="true">
+                <div class="boss-bar-label">
+                  <span><span class="num">7</span> Dual-Enemy Arenas + Native Reward Room</span>
+                  <span class="num">14 Restored Enemies</span>
+                </div>
+                <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 72%;"></div>
+                  <div class="boss-bar-fill" style="--bar-pct: 72%;"></div>
+                </div>
+              </div>
+              <ul class="feature-list">
+                <li><strong>Four unreleased elites:</strong> Features the Staff Inquisitor (all <span class="num">10</span> spells and melee combos cloned and repaired), Rapier Duelist, Cave Greathammer, and Female Brute alongside <span class="num">10</span> restored foes.</li>
+                <li><strong>Combat polish:</strong> Repairs outfits, weapon audio, floor-<span class="num">3</span> fire-hammer VFX, and canonical parry and block reaction views across daggers, rapiers, and halberds.</li>
+                <li><strong>Trunk hardening:</strong> <span class="ver">0.12.2</span> on <span class="sym">main</span> adds ActionView deduplication and world-switch view cleanup.</li>
+              </ul>
+            </div>
+
+            <div id="panel-trial-4" class="trial-panel" role="tabpanel" aria-labelledby="tab-trial-4" hidden>
+              <h3>Fourth Crucible: Keepers Council and Reward Chest</h3>
+              <div class="boss-bar-wrap" aria-hidden="true">
+                <div class="boss-bar-label">
+                  <span>Floor <span class="num">1</span> Keepers Council → Floor <span class="num">2</span> Broken Vow</span>
+                  <span class="num">Offline Council 0.12.0+</span>
+                </div>
+                <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 94%;"></div>
+                  <div class="boss-bar-fill" style="--bar-pct: 94%;"></div>
+                </div>
+              </div>
+              <ul class="feature-list">
+                <li><strong>New offline Floor <span class="num">1</span>:</strong> Starting in unreleased <span class="ver">0.12.0</span>, offline runs open with the three-Boss Keepers Council (<span class="num">2</span> sword-and-shield + <span class="num">1</span> greatsword) with Boss stats, finisher immunity, and <span class="num">12</span>-language multi-Boss HUD bars.</li>
+                <li><strong>Restored council combos:</strong> Unlocks dual-blink, dual-dash, and the greatsword grab combo with a <span class="num">1.1</span> second windup you can dodge with a well-timed roll.</li>
+                <li><strong>Online and Codex route:</strong> Online sessions keep the classic Broken Vow route; running Necromancy alongside Crucible Unlock awards the Necromancy Codex in the offline Fourth Crucible chest.</li>
+              </ul>
+            </div>
+
+            <div id="panel-trial-bv" class="trial-panel" role="tabpanel" aria-labelledby="tab-trial-bv" hidden>
+              <h3>Broken Vow Overhaul and Reinforced Bowgun</h3>
+              <div class="boss-bar-wrap" aria-hidden="true">
+                <div class="boss-bar-label">
+                  <span>Broken Vow <span class="num">1.75x</span> HP · <span class="num">+15%</span> Damage · Synced Bowgun Audio</span>
+                  <span class="num">Broken Vow + Bowgun</span>
+                </div>
+                <div class="boss-bar-track">
+                  <div class="boss-bar-delay" style="--bar-pct: 100%;"></div>
+                  <div class="boss-bar-fill" style="--bar-pct: 100%;"></div>
+                </div>
+              </div>
+              <ul class="feature-list">
+                <li><strong>True Boss treatment:</strong> Fixes Broken Vow's name plate, scales health to <span class="num">1.75x</span>, damage <span class="num">+15%</span>, stagger thresholds <span class="num">2x</span>, and restores ranged retaliation, potion punishes, shield combos, unarmed attacks, and phase-<span class="num">2</span> teleports.</li>
+                <li><strong>Persistent slam decals:</strong> Ground corruption marks stay lit for the full duration of each overlapping shield slam hitbox.</li>
+                <li><strong>Reinforced Bowgun:</strong> Restores offhand firing via your block binding (Xbox LB or keyboard/mouse block) paired with frame-synced audio in <span class="sym">NRFWBowgunAudioSync.dll</span>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <img class="realm-divider" src="assets/game/divider-quest.webp" width="1200" height="45" alt="" aria-hidden="true">
+
+    <section id="plugins" class="section section--spectral" data-tab-root data-plugin-theme="necro">
+      <div class="section-backdrop" aria-hidden="true">
+        <img src="assets/media-kit/bg-lost-huntress.webp" width="1920" height="832" alt="" loading="lazy">
+      </div>
+      <div class="wrap">
+        <div class="section-heading-block" data-reveal>
+          <h2 class="textured-heading">Necromancy and Cut Combat Systems</h2>
+          <img class="heading-ornament" src="assets/game/underline-burn.webp" width="256" height="20" alt="" aria-hidden="true">
+        </div>
+        <p class="section-intro" data-reveal>
+          Alongside the released Necromancy plugin, the public trunk now includes two upcoming standalone offline plugins: Echo Knight blink combos and the Spectre invisibility rune.
+        </p>
+
+        <div class="tablist-wrap" data-reveal>
+          <div class="tablist" role="tablist" aria-label="Standalone plugins">
+            <button
+              id="tab-plug-necro"
+              class="tab-btn tab-btn--spectral"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-plug-necro"
+              data-theme="necro">Necromancy</button>
+            <button
+              id="tab-plug-echo"
+              class="tab-btn tab-btn--spectral"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-plug-echo"
+              data-theme="echo">Echo Combo</button>
+            <button
+              id="tab-plug-spectre"
+              class="tab-btn tab-btn--spectral"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-plug-spectre"
+              data-theme="spectre">Spectre</button>
+          </div>
+        </div>
+
+        <div class="plugins-stage">
+          <div data-reveal>
+            <div id="panel-plug-necro" class="plugin-panel" role="tabpanel" aria-labelledby="tab-plug-necro">
+              <h3><span class="sym">NRFWNecromancy.dll</span> · <span class="num">21</span> Boss Runes and Undead Minions</h3>
+              <p class="plugin-meta">Included in <span class="ver">v0.11.0</span> (<span class="ver">0.26.4</span>) · Public trunk at <span class="ver">0.27.6</span></p>
+              <ul class="feature-list">
+                <li><strong>Three cut runes restored:</strong> Enables Raise, Revive, and Heal Minions for staves, wands, and healing tomes with <span class="num">600s</span> duration, zero friendly fire, and <span class="num">60m</span> follow teleports.</li>
+                <li><strong><span class="num">21</span> Boss summon runes and Codex:</strong> Sold by Eleanor in Sacrament (slotted into weapons other than shields, lanterns, and torches), paired with the Necromancy Codex offhand in the Fourth Crucible chest.</li>
+                <li><strong>Visuals and embedded icons:</strong> Public trunk adds spectral ghost shading, underground rise emergence, Echo Knight entrance animations, cliff-edge rescue, a <span class="num">5</span>-minion cap, and embedded <span class="num">512px</span> Boss rune icons.</li>
+              </ul>
+              <p class="panel-note">
+                Full settings and co-op safety options are documented in the <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/docs/necromancy.md" target="_blank" rel="noopener">Necromancy Guide</a>.
+              </p>
+            </div>
+
+            <div id="panel-plug-echo" class="plugin-panel" role="tabpanel" aria-labelledby="tab-plug-echo" hidden>
+              <h3><span class="sym">NRFWEchoCombo.dll</span> · Echo Knight Blink Follow-Ups</h3>
+              <p class="plugin-meta">Public trunk <span class="ver">0.1.1</span> (upcoming release · offline only)</p>
+              <ul class="feature-list">
+                <li><strong>Hostile Echo Knight blink AI:</strong> Adds a rush thrust into blink-out disappearance, <span class="num">1</span>-second ambush pause, behind-player emergence, and triple-sweep follow-up for offline Echo Knight fights.</li>
+                <li><strong>Editable JSON combo table:</strong> Generates <span class="sym">UserData/NRFWEchoCombos.json</span> compatible with offline 3D studio exports (up to <span class="num">32</span> combos and <span class="num">16</span> nodes each).</li>
+                <li><strong>Clean recovery guards:</strong> Uses native blink VFX and audio while restoring vanilla AI and visibility immediately on death, timeout, or interruption without touching raised minions.</li>
+              </ul>
+            </div>
+
+            <div id="panel-plug-spectre" class="plugin-panel" role="tabpanel" aria-labelledby="tab-plug-spectre" hidden>
+              <h3><span class="sym">NRFWSpectre.dll</span> · Restored Invisibility Utility Rune</h3>
+              <p class="plugin-meta">Public trunk <span class="ver">0.1.2</span> (upcoming release · lasting stealth offline only)</p>
+              <ul class="feature-list">
+                <li><strong>Shipped-but-locked rune enabled:</strong> Registers the missing <span class="sym">InvisibilitySystem</span> and stocks the <span class="sym">spectre</span> rune across Eleanor's shop tiers without conflicting with Boss summon runes.</li>
+                <li><strong>Movable Focus-draining stealth:</strong> Offline casts play native gesture animations and Wwise audio before fading body, armor, and weapons over <span class="num">0.38s</span> while allowing walking and sprinting.</li>
+                <li><strong>Natural break conditions:</strong> Cancels cleanly on manual toggle, attacking, taking damage, Focus depletion, or death.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="eleanore-altar" data-reveal>
+            <div class="eleanore-glow" aria-hidden="true"></div>
+            <img class="sigil-diamond" src="assets/game/sigil-diamond-bg.webp" width="420" height="420" alt="" aria-hidden="true">
+            <img class="sigil-brush" src="assets/game/sigil-brush-01.webp" width="360" height="360" alt="" aria-hidden="true">
+            <img
+              class="eleanore-portrait"
+              src="assets/game/portrait-eleanore.webp"
+              width="656"
+              height="700"
+              alt="In-game dialogue portrait of Eleanor in Sacrament"
+              loading="lazy">
+            <div class="npc-name-banner">Eleanor · Sacrament Enchanter</div>
+            <div class="relic-pair">
+              <button
+                type="button"
+                class="item-slot item-slot--plagued item-slot--exalted"
+                popovertarget="item-card-codex"
+                style="anchor-name: --slot-codex;"
+                aria-label="Inspect Necromancy Codex details">
+                <img src="assets/game/icon-codex.webp" width="280" height="280" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--uniqued"
+                popovertarget="item-card-echo-rune"
+                style="anchor-name: --slot-echo-rune;"
+                aria-label="Inspect Echo Knight Summon Rune details">
+                <img src="assets/game/icon-echo-rune.webp" width="280" height="280" alt="" loading="lazy">
+              </button>
+            </div>
+            <p class="relic-hint">Select a slot to inspect item details</p>
+
+            <div id="item-card-codex" popover="auto" class="item-card item-card--plagued" style="position-anchor: --slot-codex;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Necromancy Codex</p>
+                  <p class="item-card-rarity item-card-rarity--plagued">Plagued · Exalted Offhand Tome</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-codex" popovertargetaction="hide" aria-label="Close Necromancy Codex details">Close</button>
+              </div>
+              <dl class="item-card-stats">
+                <div><dt>Pre-slotted</dt><dd>Warrick · Echo Knight</dd></div>
+                <div><dt>Duration &amp; Cap</dt><dd class="num">600s · Up to 5 minions</dd></div>
+                <div><dt>Source</dt><dd>Offline Fourth Crucible Chest (Core + Necromancy)</dd></div>
+              </dl>
+              <p class="item-card-desc">Zero friendly fire with 60m follow teleports; trunk 0.27.6 embeds native 512px icons.</p>
+            </div>
+
+            <div id="item-card-echo-rune" popover="auto" class="item-card item-card--uniqued" style="position-anchor: --slot-echo-rune;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Echo Knight Summon Rune</p>
+                  <p class="item-card-rarity item-card-rarity--uniqued">Unique · 1 of 21 Boss Summon Runes</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-echo-rune" popovertargetaction="hide" aria-label="Close Echo Knight rune details">Close</button>
+              </div>
+              <dl class="item-card-stats">
+                <div><dt>Socket Rule</dt><dd>Non-shield / lantern / torch weapons</dd></div>
+                <div><dt>Duration &amp; Cap</dt><dd class="num">600s · Global 5 minions</dd></div>
+                <div><dt>Source</dt><dd>Eleanor's Sacrament Shop</dd></div>
+              </dl>
+              <p class="item-card-desc">Summons an Echo Knight ally with spectral shader tinting and custom entrance emerge animation.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <img class="realm-divider" src="assets/game/divider-wicked.webp" width="1200" height="30" alt="" aria-hidden="true">
+
+    <section id="versions" class="section section--stone">
+      <div class="section-backdrop" aria-hidden="true">
+        <img src="assets/media-kit/bg-sacra-bridge.webp" width="1920" height="950" alt="" loading="lazy">
+      </div>
+      <div class="wrap">
+        <div class="section-heading-block" data-reveal>
+          <h2 class="textured-heading">Public Releases, Main Trunk, and Excavation</h2>
+          <img class="heading-ornament" src="assets/game/ornament-left-needle.webp" width="488" height="60" alt="" aria-hidden="true">
+        </div>
+        <p class="section-intro" data-reveal>
+          The repository maintains two independent trunks that never merge: <span class="sym">main</span> for playable co-op releases, and <span class="sym">excavation</span> for the maintainer's offline cut-content sandbox.
+        </p>
+
+        <div class="table-scroll" data-reveal>
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th scope="col">Plugin</th>
+                <th scope="col">DLL</th>
+                <th scope="col">Download <span class="ver">v0.11.0</span></th>
+                <th scope="col">Public Trunk</th>
+                <th scope="col">Notes &amp; Dependencies</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="matrix-plugin-cell"><span class="status-diamond" aria-hidden="true"></span>Crucible Unlock</span></td>
+                <td><span class="sym">CrucibleUnlock.dll</span></td>
+                <td><span class="ver">0.11.0</span></td>
+                <td><span class="ver">0.12.2</span></td>
+                <td>Standalone; includes Build <span class="num">22928553</span> guard</td>
+              </tr>
+              <tr>
+                <td><span class="matrix-plugin-cell"><span class="status-diamond" aria-hidden="true"></span>Necromancy</span></td>
+                <td><span class="sym">NRFWNecromancy.dll</span></td>
+                <td><span class="ver">0.26.4</span></td>
+                <td><span class="ver">0.27.6</span></td>
+                <td>Standalone; pairs with Core for Fourth Crucible Codex</td>
+              </tr>
+              <tr>
+                <td><span class="matrix-plugin-cell"><span class="status-diamond" aria-hidden="true"></span>Bowgun Audio Sync</span></td>
+                <td><span class="sym">NRFWBowgunAudioSync.dll</span></td>
+                <td><span class="ver">0.3.3</span></td>
+                <td><span class="ver">0.3.6</span></td>
+                <td>Requires Crucible Unlock; supplies keyboard input &amp; shot audio</td>
+              </tr>
+              <tr>
+                <td><span class="matrix-plugin-cell"><span class="status-diamond status-diamond--trunk" aria-hidden="true"></span>Echo Combo</span></td>
+                <td><span class="sym">NRFWEchoCombo.dll</span></td>
+                <td>Unreleased</td>
+                <td><span class="ver">0.1.1</span></td>
+                <td>Standalone; offline only</td>
+              </tr>
+              <tr>
+                <td><span class="matrix-plugin-cell"><span class="status-diamond status-diamond--trunk" aria-hidden="true"></span>Spectre</span></td>
+                <td><span class="sym">NRFWSpectre.dll</span></td>
+                <td>Unreleased</td>
+                <td><span class="ver">0.1.2</span></td>
+                <td>Standalone; lasting stealth offline only</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="vault-grid" data-reveal>
+          <div class="vault-visual">
+            <img class="vault-sigil" src="assets/game/sigil-diamond-bg.webp" width="420" height="420" alt="" aria-hidden="true">
+            <img
+              class="arena-master-portrait"
+              src="assets/game/portrait-arena-master.webp"
+              width="675"
+              height="640"
+              alt="In-game dialogue portrait of the Arena Master"
+              loading="lazy">
+            <div class="npc-name-banner">Arena Master · Excavation Sandbox</div>
+            <div class="shield-trio">
+              <button
+                type="button"
+                class="item-slot item-slot--masterwork"
+                popovertarget="item-card-shield-throw"
+                style="anchor-name: --slot-shield-throw;"
+                aria-label="Inspect Light Shield Throw Rune details">
+                <img src="assets/game/icon-shield-throw.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--uniqued item-slot--masterwork"
+                popovertarget="item-card-shield-smash"
+                style="anchor-name: --slot-shield-smash;"
+                aria-label="Inspect Greatshield Smash Rune details">
+                <img src="assets/game/icon-shield-smash.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+              <button
+                type="button"
+                class="item-slot item-slot--masterwork"
+                popovertarget="item-card-shield-rush"
+                style="anchor-name: --slot-shield-rush;"
+                aria-label="Inspect Medium Shield Rush Rune details">
+                <img src="assets/game/icon-shield-rush.webp" width="160" height="160" alt="" loading="lazy">
+              </button>
+            </div>
+            <p class="relic-hint">Select a shield slot to inspect rune details</p>
+
+            <div id="item-card-shield-throw" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-throw;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Light Shield Throw Rune</p>
+                  <p class="item-card-rarity item-card-rarity--masterwork">MasterWork · Excavation Shield Rune</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-throw" popovertargetaction="hide" aria-label="Close Light Shield Throw details">Close</button>
+              </div>
+              <dl class="item-card-stats">
+                <div><dt>Trunk</dt><dd>excavation (forced offline sandbox)</dd></div>
+                <div><dt>Collection</dt><dd class="num">1 of 11 restored shield runes</dd></div>
+              </dl>
+              <p class="item-card-desc">Restored buckler throw combat rune reconstructed from unreleased Arsenal data; not packaged for public co-op.</p>
+            </div>
+
+            <div id="item-card-shield-smash" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-smash;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Greatshield Smash Rune</p>
+                  <p class="item-card-rarity item-card-rarity--uniqued">Unique MasterWork · Heavy Shield Slam</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-smash" popovertargetaction="hide" aria-label="Close Greatshield Smash details">Close</button>
+              </div>
+              <dl class="item-card-stats">
+                <div><dt>Trunk</dt><dd>excavation (forced offline sandbox)</dd></div>
+                <div><dt>Class</dt><dd>Greatshield Weapon Class</dd></div>
+              </dl>
+              <p class="item-card-desc">Restores ground-impact animation views and hitboxes alongside 82 unreleased Arsenal items.</p>
+            </div>
+
+            <div id="item-card-shield-rush" popover="auto" class="item-card item-card--unique" style="position-anchor: --slot-shield-rush;">
+              <div class="item-card-head">
+                <div>
+                  <p class="item-card-title">Medium Shield Rush Rune</p>
+                  <p class="item-card-rarity item-card-rarity--masterwork">MasterWork · Shield Charge Skill</p>
+                </div>
+                <button type="button" class="btn-ghost-sm" popovertarget="item-card-shield-rush" popovertargetaction="hide" aria-label="Close Medium Shield Rush details">Close</button>
+              </div>
+              <dl class="item-card-stats">
+                <div><dt>Trunk</dt><dd>excavation (forced offline sandbox)</dd></div>
+                <div><dt>Class</dt><dd>Medium Shield Weapon Class</dd></div>
+              </dl>
+              <p class="item-card-desc">Forward shield charge skill researched alongside the Fifth Crucible and 13 hidden echoes.</p>
+            </div>
+          </div>
+
+          <div class="vault-copy">
+            <h3>Excavation Sandbox: <span class="num">19</span> Plugins of Restored Content</h3>
+            <p>
+              Built into an isolated, forced-offline copy with no public download, the excavation trunk tests a Fifth Crucible <span class="num">7</span>-Boss gauntlet and <span class="num">13</span> hidden echoes, <span class="num">82</span> unreleased Arsenal items and <span class="num">11</span> shield runes, nunchaku/heavy crossbow/katana weapon classes, Plague Whip, wall-sneak stealth, vendor tier <span class="num">4</span>, whisper bonfires <span class="num">2</span> to <span class="num">4</span>, farming, survival mode, and <span class="sym">F11</span> photo mode.
+            </p>
+            <div class="wiki-links">
+              <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/docs/wiki/public-line.md" target="_blank" rel="noopener">Public line details (ZH)</a>
+              <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/docs/wiki/excavation-line.md" target="_blank" rel="noopener">Excavation line details (ZH)</a>
+              <a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full Changelog</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="art-archive" data-reveal>
+          <div class="art-archive-head">
+            <h3>Official Media Kit Visual Archive</h3>
+            <p class="art-archive-sub">Curated from Moon Studios Media Kit · Select any frame to inspect full gallery</p>
+          </div>
+          <div class="art-gallery">
+            <button
+              class="art-card"
+              type="button"
+              data-lightbox-group="mediakit"
+              data-lightbox-src="assets/media-kit/gallery-keyart-full.webp"
+              data-lightbox-title="Official Key Art · The Golden Spiral"
+              data-lightbox-alt="No Rest for the Wicked Official Key Art">
+              <img src="assets/media-kit/gallery-keyart-full.webp" width="1920" height="1080" alt="No Rest for the Wicked Official Key Art" loading="lazy">
+              <span class="art-card-cap">Key Art · The Golden Spiral</span>
+            </button>
+            <button
+              class="art-card"
+              type="button"
+              data-lightbox-group="mediakit"
+              data-lightbox-src="assets/media-kit/gallery-breach-keyart.webp"
+              data-lightbox-title="The Breach Key Art"
+              data-lightbox-alt="No Rest for the Wicked The Breach Official Key Art">
+              <img src="assets/media-kit/gallery-breach-keyart.webp" width="1920" height="1080" alt="No Rest for the Wicked The Breach Official Key Art" loading="lazy">
+              <span class="art-card-cap">The Breach · Key Art</span>
+            </button>
+            <button
+              class="art-card"
+              type="button"
+              data-lightbox-group="mediakit"
+              data-lightbox-src="assets/media-kit/gallery-huntress-full.webp"
+              data-lightbox-title="Lost Huntress Wallpaper"
+              data-lightbox-alt="No Rest for the Wicked Lost Huntress Official Wallpaper">
+              <img src="assets/media-kit/gallery-huntress-full.webp" width="1920" height="1080" alt="No Rest for the Wicked Lost Huntress Official Wallpaper" loading="lazy">
+              <span class="art-card-cap">Wallpaper · Lost Huntress</span>
+            </button>
+            <button
+              class="art-card"
+              type="button"
+              data-lightbox-group="mediakit"
+              data-lightbox-src="assets/media-kit/gallery-plague-colossus.webp"
+              data-lightbox-title="The Breach · Plague Colossus Teaser"
+              data-lightbox-alt="No Rest for the Wicked Plague Colossus Teaser Still">
+              <img src="assets/media-kit/gallery-plague-colossus.webp" width="1920" height="950" alt="No Rest for the Wicked Plague Colossus Teaser Still" loading="lazy">
+              <span class="art-card-cap">The Breach · Plague Colossus</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <img class="realm-divider" src="assets/game/divider-quest.webp" width="1200" height="45" alt="" aria-hidden="true">
+
+    <section id="install" class="section">
+      <div class="section-backdrop" aria-hidden="true">
+        <img src="assets/media-kit/bg-ancient-sanctum.webp" width="1600" height="773" alt="" loading="lazy">
+      </div>
+      <div class="wrap">
+        <div class="install-head" data-reveal>
+          <div>
+            <div class="section-heading-block">
+              <h2 class="textured-heading">Install <span class="ver">v0.11.0</span> in Five Steps</h2>
+              <img class="heading-ornament" src="assets/game/underline-burn.webp" width="256" height="20" alt="" aria-hidden="true">
+            </div>
+            <p class="section-intro">
+              The latest packaged download is <span class="ver">v0.11.0</span> (Crucible Unlock <span class="ver">0.11.0</span>, Necromancy <span class="ver">0.26.4</span>, Bowgun Audio Sync <span class="ver">0.3.3</span>, and the Boss runes icon pack). No manual config edits are required to start.
+            </p>
+          </div>
+          <a class="cta-primary" href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0" target="_blank" rel="noopener"><span class="cta-surface" aria-hidden="true"></span>Open GitHub Releases (<span class="ver">v0.11.0</span>)</a>
+        </div>
+
+        <ol class="steps-list">
+          <li class="steps-rail-fill" aria-hidden="true"></li>
+
+          <li class="step-item" data-reveal>
+            <span class="step-num" aria-hidden="true">1</span>
+            <h3>Verify Steam public Build <span class="num">22928553</span></h3>
+            <p>
+              Right-click No Rest for the Wicked in Steam → <strong>Properties → Installed Files</strong> and confirm Build ID <span class="num">22928553</span> (or check <span class="sym">buildid</span> inside <span class="sym">steamapps/appmanifest_1371980.acf</span> without editing the manifest). Other builds are not supported.
+            </p>
+          </li>
+
+          <li class="step-item" data-reveal>
+            <span class="step-num" aria-hidden="true">2</span>
+            <h3>Install <span class="ver">MelonLoader 0.7.3</span></h3>
+            <p>
+              Run <a href="https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.Installer.exe" target="_blank" rel="noopener">MelonLoader.Installer.exe (v0.7.3)</a>, select <strong>No Rest for the Wicked</strong> (or click Add Game Manually and pick <span class="sym">NoRestForTheWicked.exe</span>), choose version <span class="num">0.7.3</span>, and click Install.
+            </p>
+            <div class="shot-row">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" data-lightbox-title="Step 2 · Select No Rest for the Wicked" data-lightbox-alt="Select No Rest for the Wicked in the MelonLoader installer">
+                <img src="assets/5849120c-c66f-4a0b-b716-05729659feeb.png" width="650" height="940" alt="Select No Rest for the Wicked in the MelonLoader installer" loading="lazy">
+                <span>Select the game</span>
+              </button>
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" data-lightbox-title="Step 2 · Choose 0.7.3 and Click Install" data-lightbox-alt="Click Install in the MelonLoader installer">
+                <img src="assets/b7040e8a-8b84-492c-94f0-b49583c1c621.png" width="1235" height="1820" alt="Click Install in the MelonLoader installer" loading="lazy">
+                <span>Click Install</span>
+              </button>
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" data-lightbox-title="Step 2 · MelonLoader Installation Complete" data-lightbox-alt="MelonLoader installation complete dialog">
+                <img src="assets/b76815a0-cc89-48e9-b6f5-d1c84eb0786f.png" width="1250" height="1820" alt="MelonLoader installation complete dialog" loading="lazy">
+                <span>Installation complete</span>
+              </button>
+            </div>
+          </li>
+
+          <li class="step-item" data-reveal>
+            <span class="step-num" aria-hidden="true">3</span>
+            <h3>Download the <span class="ver">v0.11.0</span> Release Assets</h3>
+            <ul class="asset-list">
+              <li><span class="asset-badge">Core</span><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/CrucibleUnlock.dll" target="_blank" rel="noopener"><span class="sym">CrucibleUnlock.dll</span></a> (core plugin unlocking and repairing the Crucibles)</li>
+              <li><span class="asset-badge asset-badge--opt">Core Pair</span><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWBowgunAudioSync.dll" target="_blank" rel="noopener"><span class="sym">NRFWBowgunAudioSync.dll</span></a> (bowgun keyboard/mouse input and shot-synced audio; requires Core)</li>
+              <li><span class="asset-badge asset-badge--opt">Standalone</span><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancy.dll" target="_blank" rel="noopener"><span class="sym">NRFWNecromancy.dll</span></a> (standalone Necromancy plugin)</li>
+              <li><span class="asset-badge asset-badge--opt">Optional</span><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/download/v0.11.0/NRFWNecromancyBossRunes-icons.zip" target="_blank" rel="noopener"><span class="sym">NRFWNecromancyBossRunes-icons.zip</span></a> (optional custom Boss rune &amp; Codex icon pack)</li>
+            </ul>
+          </li>
+
+          <li class="step-item" data-reveal>
+            <span class="step-num" aria-hidden="true">4</span>
+            <h3>Place Files and Back Up Your Saves</h3>
+            <p>
+              Exit the game, open Steam → <strong>Manage → Browse local files</strong>, and copy the chosen DLLs into the <span class="sym">Mods</span> folder (create it if missing). If you downloaded the icon pack, extract it into <span class="sym">UserData</span> so the PNGs sit inside <span class="sym">UserData/NRFWNecromancyBossRunes/</span>. Never drop the ZIP inside <span class="sym">Mods</span>.
+            </p>
+            <div class="shot-row">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-RsPh.png" data-lightbox-title="Step 4 · Open the Game's Mods Folder" data-lightbox-alt="Open the Mods folder in the game directory">
+                <img src="assets/image-RsPh.png" width="2148" height="1080" alt="Open the Mods folder in the game directory" loading="lazy">
+                <span>Open Mods folder</span>
+              </button>
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-YALI.png" data-lightbox-title="Step 4 · Place Chosen Mod DLLs in Mods" data-lightbox-alt="Place mod DLL files inside the Mods folder">
+                <img src="assets/image-YALI.png" width="1701" height="762" alt="Place mod DLL files inside the Mods folder" loading="lazy">
+                <span>Place Mod DLLs</span>
+              </button>
+            </div>
+            <div class="caution-callout">
+              <p>
+                <strong>Save &amp; Co-op Notice:</strong> Back up <span class="sym">%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore</span> before first launching with Necromancy. If Eleanor has stocked custom Boss runes, loading that world without a compatible Necromancy plugin may error. All co-op players must run identical plugin versions; set <span class="sym">roar_enabled = false</span> in Necromancy <span class="ver">0.26.4</span> for co-op, and note that <span class="ver">v0.11.0</span> cannot offer at the <span class="num">3rd</span> or <span class="num">4th</span> statues online (fixed in unreleased <span class="sym">main</span>).
+              </p>
+              <div class="callout-actions">
+                <button
+                  type="button"
+                  class="btn-ghost-sm copy-btn"
+                  data-copy="%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked\DataStore"
+                  data-copied-label="Save path copied">Copy save path</button>
+              </div>
+            </div>
+          </li>
+
+          <li class="step-item" data-reveal>
+            <span class="step-num" aria-hidden="true">5</span>
+            <h3>Launch and Optional Settings</h3>
+            <p>
+              The first launch generates MelonLoader IL2CPP caches and takes a little longer; subsequent launches are fast. To adjust Boss trace drops (default <span class="num">300</span>, range <span class="num">0</span> to <span class="num">1000</span>), launch once, quit, and edit the existing <span class="sym">[CrucibleUnlock]</span> block in <span class="sym">UserData/MelonPreferences.cfg</span>.
+            </p>
+            <div class="inline-actions">
+              <button
+                type="button"
+                class="btn-ghost-sm copy-btn"
+                data-copy="boss_trace_drop_amount = 300"
+                data-copied-label="Config key copied">Copy config key (<span class="num">300</span>)</button>
+            </div>
+            <div class="shot-row">
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-cRVj.png" data-lightbox-title="Step 5 · First Launch via MelonLoader" data-lightbox-alt="Launching No Rest for the Wicked with MelonLoader">
+                <img src="assets/image-cRVj.png" width="2373" height="1317" alt="Launching No Rest for the Wicked with MelonLoader" loading="lazy">
+                <span>Launch the game</span>
+              </button>
+              <button class="shot-btn" type="button" data-lightbox-group="install" data-lightbox-src="assets/image-hZaX.png" data-lightbox-title="Step 5 · Enter the Second Crucible" data-lightbox-alt="Entering the Crucible atrium in-game">
+                <img src="assets/image-hZaX.png" width="3840" height="2160" alt="Entering the Crucible atrium in-game" loading="lazy">
+                <span>Enjoy Boss Rush</span>
+              </button>
+            </div>
+          </li>
+        </ol>
+        <span class="sr-only" aria-live="polite" id="copy-status"></span>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-ornament" aria-hidden="true">
+        <img class="footer-ornament-line" src="assets/game/divider-diamond-center.webp" width="1400" height="35" alt="">
+        <img class="footer-logo" src="assets/media-kit/logo-horizontal.webp" width="560" height="105" alt="No Rest for the Wicked" loading="lazy">
+      </div>
+      <div class="footer-grid">
+        <ul class="footer-links">
+          <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock" target="_blank" rel="noopener">GitHub Repository</a></li>
+          <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/releases" target="_blank" rel="noopener">Releases</a></li>
+          <li><a href="https://www.nexusmods.com/norestforthewicked/mods/108" target="_blank" rel="noopener">Nexus Mods</a></li>
+          <li><a href="https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/INSTALL-QUICK.md" target="_blank" rel="noopener">Quick Install Doc</a></li>
+          <li><a href="https://www.youtube.com/watch?v=Rw-hCcjvWss" target="_blank" rel="noopener">YouTube Showcase</a></li>
+          <li><a href="https://www.bilibili.com/video/BV1zbHH6EEGx" target="_blank" rel="noopener">Bilibili Showcase</a></li>
+          <li><a href="https://norestforthewicked.com/media-kit" target="_blank" rel="noopener">Official Media Kit</a></li>
+        </ul>
+        <p class="footer-legal">
+          Unofficial open-source community project, not affiliated with Moon Studios. Plugin code is MIT licensed; official Media Kit artwork, logos, in-game UI wireframes, and typography are displayed solely for non-commercial community presentation.
+        </p>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="lightbox" closedby="any" aria-labelledby="lightbox-title">
+    <div class="lightbox-head">
+      <h2 id="lightbox-title">Image Preview</h2>
+      <div class="lightbox-controls">
+        <button id="lightbox-prev" class="btn-ghost-sm" type="button" aria-label="Previous image">Prev</button>
+        <span id="lightbox-counter" class="num lightbox-counter" aria-live="polite"></span>
+        <button id="lightbox-next" class="btn-ghost-sm" type="button" aria-label="Next image">Next</button>
+        <form method="dialog">
+          <button id="lightbox-close" class="btn-ghost-sm" type="submit" autofocus>Close</button>
+        </form>
+      </div>
+    </div>
+    <img id="lightbox-img" class="lightbox-img" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="">
+  </dialog>
+
+  <script src="assets/app.js" defer></script>
 </body>
 </html>
