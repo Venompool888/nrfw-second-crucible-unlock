@@ -150,6 +150,7 @@ public static class Program
         Run("buckler throw rebinds FiringWeaponData to mainhand weapon and falls back cleanly when unarmed", BucklerMainhandWeaponBindingAndUnarmedFallback);
         Run("text hook exceptions and context recovery", M.TestPresentation);
         Run("owner teardown and active flight cleanup twice", M.TestUnload);
+        Run("online peer gate: default public v1 keeps online rooms vanilla", OnlinePeerGatePublicV1DefaultVanilla);
         Run("online peer gate: solo room allows & stocks deterministically without HeroRaw", OnlinePeerGateSoloDeterministic);
         Run("online peer gate: all matched peers allow & unmodded fails closed", OnlinePeerGateMatchedVsUnmodded);
         Run("online peer gate: mid-session unmodded join reverts QDB/Armament/Views; leave cleanly reapplies", OnlinePeerGateMidSessionRevertAndReapply);
@@ -452,9 +453,35 @@ public static class Program
         Check(b.Clone.Stops == 24 && b.Events.Count == 0 && M.Logs.Count(l => l.Contains("reason=capacity")) == 1, "eight live faults trip once");
     }
 
+    private static void OnlinePeerGatePublicV1DefaultVanilla()
+    {
+        string sig = ArsenalOnlinePeerGatePolicy.ComputeSimulationSignature(M.TestConfig);
+        ArsenalOnlinePeerGate.InOnlineRoom = true;
+        ArsenalOnlinePeerGate.Peers = new()
+        {
+            new OnlinePeerInfo(1, true, false, sig),
+            new OnlinePeerInfo(2, false, false, sig),
+        };
+
+        var w = new World();
+        w.F.Game = new() { Offline = false };
+        var vanillaTable = w.Table(ArsenalCatalog.Vendors[0].StockTables[0].TableGuid);
+        int origArmLen = w.F.ArmamentSystem.Armaments.Length;
+        AddShelf(w, 1, 10);
+        w.Init();
+        M.TickOnline(w.F, ArsenalPolicy.ShelfSettleFrames + 5);
+        Check(!M.CurrentModsApplied && vanillaTable.Items == null &&
+              w.F.Inventory.Count == 0 &&
+              w.F.ArmamentSystem.Armaments.Length == origArmLen &&
+              w.Events.Count == 0 &&
+              !M.IsViewActive(),
+            "default allow_online_coop=false keeps online room vanilla even when all peers match");
+    }
+
     private static void OnlinePeerGateSoloDeterministic()
     {
         string sig = ArsenalOnlinePeerGatePolicy.ComputeSimulationSignature(M.TestConfig);
+        ArsenalOnlinePeerGate.AllowOnlineCoop = true;
         ArsenalOnlinePeerGate.InOnlineRoom = true;
         ArsenalOnlinePeerGate.Peers = new() { new OnlinePeerInfo(1, true, false, sig) };
 
@@ -475,6 +502,7 @@ public static class Program
     private static void OnlinePeerGateMatchedVsUnmodded()
     {
         string sig = ArsenalOnlinePeerGatePolicy.ComputeSimulationSignature(M.TestConfig);
+        ArsenalOnlinePeerGate.AllowOnlineCoop = true;
         ArsenalOnlinePeerGate.InOnlineRoom = true;
         ArsenalOnlinePeerGate.Peers = new()
         {
@@ -496,6 +524,7 @@ public static class Program
 
         // Now all peers have matching signature
         ArsenalOnlinePeerGate.Reset();
+        ArsenalOnlinePeerGate.AllowOnlineCoop = true;
         ArsenalOnlinePeerGate.InOnlineRoom = true;
         ArsenalOnlinePeerGate.Peers = new()
         {
@@ -512,6 +541,7 @@ public static class Program
     private static void OnlinePeerGateMidSessionRevertAndReapply()
     {
         string sig = ArsenalOnlinePeerGatePolicy.ComputeSimulationSignature(M.TestConfig);
+        ArsenalOnlinePeerGate.AllowOnlineCoop = true;
         ArsenalOnlinePeerGate.InOnlineRoom = true;
         ArsenalOnlinePeerGate.Peers = new() { new OnlinePeerInfo(1, true, false, sig) };
 

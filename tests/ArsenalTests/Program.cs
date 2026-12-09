@@ -988,24 +988,42 @@ internal static class Program
 
         // Gate evaluation matrix
         Check(ArsenalOnlinePeerGatePolicy.Evaluate(isOffline: true, gateEnabled: true, roomPresent: false, peers: null, sig).Allowed,
-            "offline always allowed");
-        Check(ArsenalOnlinePeerGatePolicy.Evaluate(isOffline: false, gateEnabled: false, roomPresent: false, peers: null, sig).Allowed,
-            "online_peer_gate=false always allowed");
-        Check(!ArsenalOnlinePeerGatePolicy.Evaluate(isOffline: false, gateEnabled: true, roomPresent: false, peers: null, sig).Allowed,
+            "offline always allowed even with default allowOnlineCoop=false");
+
+        var publicV1SoloBlocked = ArsenalOnlinePeerGatePolicy.Evaluate(
+            isOffline: false, gateEnabled: true, roomPresent: true,
+            peers: new[] { new OnlinePeerInfo(1, true, false, sig) }, sig);
+        Check(!publicV1SoloBlocked.Allowed && publicV1SoloBlocked.Reason == "OnlineDisabledInPublicV1",
+            "default allowOnlineCoop=false disables online rooms even when solo");
+
+        var publicV1AllMatchedBlocked = ArsenalOnlinePeerGatePolicy.Evaluate(
+            isOffline: false, gateEnabled: true, roomPresent: true,
+            peers: new[] { new OnlinePeerInfo(1, true, false, sig), new OnlinePeerInfo(2, false, false, sig) }, sig);
+        Check(!publicV1AllMatchedBlocked.Allowed && publicV1AllMatchedBlocked.Reason == "OnlineDisabledInPublicV1",
+            "default allowOnlineCoop=false disables online rooms even when all peers match");
+
+        var gateBypassBlocked = ArsenalOnlinePeerGatePolicy.Evaluate(
+            isOffline: false, gateEnabled: false, roomPresent: true,
+            peers: new[] { new OnlinePeerInfo(1, true, false, sig), new OnlinePeerInfo(2, false, false, null) }, sig,
+            allowOnlineCoop: true);
+        Check(!gateBypassBlocked.Allowed && gateBypassBlocked.Reason == "OnlinePeerGateRequired",
+            "online_peer_gate=false cannot bypass unmodded peers even with allowOnlineCoop=true");
+
+        Check(!ArsenalOnlinePeerGatePolicy.Evaluate(isOffline: false, gateEnabled: true, roomPresent: false, peers: null, sig, allowOnlineCoop: true).Allowed,
             "online room missing fails closed");
-        Check(ArsenalOnlinePeerGatePolicy.Evaluate(false, true, true, new[] { new OnlinePeerInfo(1, true, false, sig) }, sig).Allowed,
-            "solo online room allowed");
+        Check(ArsenalOnlinePeerGatePolicy.Evaluate(false, true, true, new[] { new OnlinePeerInfo(1, true, false, sig) }, sig, allowOnlineCoop: true).Allowed,
+            "solo online room allowed when allowOnlineCoop=true");
         Check(ArsenalOnlinePeerGatePolicy.Evaluate(false, true, true, new[]
         {
             new OnlinePeerInfo(1, true, false, sig),
             new OnlinePeerInfo(2, false, false, sig),
-        }, sig).Allowed, "all active peers matched -> allowed");
+        }, sig, allowOnlineCoop: true).Allowed, "all active peers matched -> allowed when allowOnlineCoop=true");
 
         var missingVerdict = ArsenalOnlinePeerGatePolicy.Evaluate(false, true, true, new[]
         {
             new OnlinePeerInfo(1, true, false, sig),
             new OnlinePeerInfo(2, false, false, null),
-        }, sig);
+        }, sig, allowOnlineCoop: true);
         Check(!missingVerdict.Allowed && missingVerdict.MissingActors.SequenceEqual(new[] { 2 }),
             "unmodded peer blocks entire room and reports missing actor");
 
@@ -1013,7 +1031,7 @@ internal static class Program
         {
             new OnlinePeerInfo(1, true, false, sig),
             new OnlinePeerInfo(3, false, false, "v1:DEAD0000BEEF0000"),
-        }, sig);
+        }, sig, allowOnlineCoop: true);
         Check(!mismatchVerdict.Allowed && mismatchVerdict.MismatchActors.SequenceEqual(new[] { 3 }),
             "config/version mismatch peer blocks room and reports mismatch actor");
 
@@ -1021,7 +1039,7 @@ internal static class Program
         {
             new OnlinePeerInfo(1, true, false, sig),
             new OnlinePeerInfo(2, false, true, null),
-        }, sig).Allowed, "inactive unmodded player ignored while inactive");
+        }, sig, allowOnlineCoop: true).Allowed, "inactive unmodded player ignored while inactive");
     }
 
     private static void TestNativeDetourCoordinator()

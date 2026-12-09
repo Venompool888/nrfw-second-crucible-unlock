@@ -25,6 +25,7 @@ namespace Arsenal
         bool EnablePlagueWhipInnatePlagueVfx = true,
         bool EnablePlagueWhipTipBonus = true,
         bool EnablePlagueWhipTelemetry = false,
+        bool AllowOnlineCoop = false,
         bool OnlinePeerGate = true,
         bool UseEnglishText = false);
 

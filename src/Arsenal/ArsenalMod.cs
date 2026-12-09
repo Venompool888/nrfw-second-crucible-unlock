@@ -90,8 +90,10 @@ namespace Arsenal
                 description: "Enable tip-distance sweet-spot damage scaling (0.90x-1.55x) on Plague Whip melee hits.").Value;
             bool enablePlagueWhipTelemetry = category.CreateEntry("enable_plague_whip_telemetry", false,
                 description: "Diagnostic only: write Plague Whip soft-physics solver telemetry to NRFWArsenal_WhipTrace.log.").Value;
+            bool allowOnlineCoop = category.CreateEntry("allow_online_coop", false,
+                description: "Public v1 disables NRFWArsenal in all online rooms by default to prevent cross-frame desync. Set true only for experimental co-op when every peer uses the exact same mod and config.").Value;
             bool onlinePeerGate = category.CreateEntry("online_peer_gate", true,
-                description: "Co-op safety gate: in online rooms, enable Arsenal only when every active peer has matching NRFWArsenal; fail closed otherwise.").Value;
+                description: "Co-op safety gate: when allow_online_coop is true, online rooms remain fail-closed and require every active peer to match NRFWArsenal (setting false cannot bypass unmodded peers).").Value;
             string language = category.CreateEntry("text_language", "zh",
                 description: "Override text language for unnamed/placeholder runes and Plague Whip: zh or en.").Value;
             bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -117,6 +119,7 @@ namespace Arsenal
                 EnablePlagueWhipInnatePlagueVfx: enablePlagueWhipInnatePlagueVfx,
                 EnablePlagueWhipTipBonus: enablePlagueWhipTipBonus,
                 EnablePlagueWhipTelemetry: enablePlagueWhipTelemetry,
+                AllowOnlineCoop: allowOnlineCoop,
                 OnlinePeerGate: onlinePeerGate,
                 UseEnglishText: useEnglish);
 

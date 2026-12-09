@@ -69,13 +69,17 @@ namespace Arsenal
             bool gateEnabled,
             bool roomPresent,
             IReadOnlyList<OnlinePeerInfo> peers,
-            string localSignature)
+            string localSignature,
+            bool allowOnlineCoop = false)
         {
             if (isOffline)
                 return new OnlinePeerGateVerdict(true, "Offline", 0, 0, Array.Empty<int>(), Array.Empty<int>());
 
+            if (!allowOnlineCoop)
+                return new OnlinePeerGateVerdict(false, "OnlineDisabledInPublicV1", 0, 0, Array.Empty<int>(), Array.Empty<int>());
+
             if (!gateEnabled)
-                return new OnlinePeerGateVerdict(true, "GateDisabledByConfig", 0, 0, Array.Empty<int>(), Array.Empty<int>());
+                return new OnlinePeerGateVerdict(false, "OnlinePeerGateRequired", 0, 0, Array.Empty<int>(), Array.Empty<int>());
 
             if (!roomPresent || peers == null)
                 return new OnlinePeerGateVerdict(false, "RoomUnavailable", 0, 0, Array.Empty<int>(), Array.Empty<int>());

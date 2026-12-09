@@ -31,17 +31,22 @@ internal static class ArsenalOnlinePeerGate
     {
         RealtimeClient clientToUpdate;
         string signatureToPush;
+        bool allowCoop;
         lock (GateLock)
         {
             _config = config ?? new ArsenalConfig();
             _localSignature = ArsenalOnlinePeerGatePolicy.ComputeSimulationSignature(_config);
             clientToUpdate = _lastClient;
             signatureToPush = _localSignature;
+            allowCoop = _config.AllowOnlineCoop;
         }
 
         if (clientToUpdate != null)
         {
-            PublishLocalCapability(clientToUpdate, signatureToPush, sendIfInRoom: clientToUpdate.InRoom);
+            if (allowCoop)
+            {
+                PublishLocalCapability(clientToUpdate, signatureToPush, sendIfInRoom: clientToUpdate.InRoom);
+            }
             RefreshFromClient(clientToUpdate, "Configure");
         }
     }
@@ -120,9 +125,9 @@ internal static class ArsenalOnlinePeerGate
 
         lock (GateLock)
         {
-            if (!_config.OnlinePeerGate)
+            if (!_config.AllowOnlineCoop || !_config.OnlinePeerGate)
             {
-                return true;
+                return false;
             }
 
             return _inOnlineRoom && _lastVerdict.Allowed;
@@ -133,7 +138,17 @@ internal static class ArsenalOnlinePeerGate
     {
         lock (GateLock)
         {
-            return _inOnlineRoom && _config.OnlinePeerGate && !_lastVerdict.Allowed;
+            if (!_inOnlineRoom)
+            {
+                return false;
+            }
+
+            if (!_config.AllowOnlineCoop || !_config.OnlinePeerGate)
+            {
+                return true;
+            }
+
+            return !_lastVerdict.Allowed;
         }
     }
 
@@ -141,7 +156,7 @@ internal static class ArsenalOnlinePeerGate
     {
         lock (GateLock)
         {
-            return $"inRoom={_inOnlineRoom} gate={_config.OnlinePeerGate} allowed={_lastVerdict.Allowed} " +
+            return $"inRoom={_inOnlineRoom} onlineCoop={_config.AllowOnlineCoop} gate={_config.OnlinePeerGate} allowed={_lastVerdict.Allowed} " +
                    $"reason={_lastVerdict.Reason} active={_lastVerdict.ActivePeerCount} matched={_lastVerdict.MatchedPeerCount}";
         }
     }
@@ -181,13 +196,18 @@ internal static class ArsenalOnlinePeerGate
             }
 
             string signature;
+            bool allowCoop;
             lock (GateLock)
             {
                 _lastClient = __instance;
                 signature = _localSignature;
+                allowCoop = _config.AllowOnlineCoop;
             }
 
-            PublishLocalCapability(__instance, signature, sendIfInRoom: false);
+            if (allowCoop)
+            {
+                PublishLocalCapability(__instance, signature, sendIfInRoom: false);
+            }
         }
         catch (Exception ex)
         {
@@ -206,13 +226,18 @@ internal static class ArsenalOnlinePeerGate
             }
 
             string signature;
+            bool allowCoop;
             lock (GateLock)
             {
                 _lastClient = client;
                 signature = _localSignature;
+                allowCoop = _config.AllowOnlineCoop;
             }
 
-            PublishLocalCapability(client, signature, sendIfInRoom: false);
+            if (allowCoop)
+            {
+                PublishLocalCapability(client, signature, sendIfInRoom: false);
+            }
         }
         catch (Exception ex)
         {
@@ -231,14 +256,19 @@ internal static class ArsenalOnlinePeerGate
             }
 
             string signature;
+            bool allowCoop;
             lock (GateLock)
             {
                 _lastClient = client;
                 _inOnlineRoom = true;
                 signature = _localSignature;
+                allowCoop = _config.AllowOnlineCoop;
             }
 
-            PublishLocalCapability(client, signature, sendIfInRoom: true);
+            if (allowCoop)
+            {
+                PublishLocalCapability(client, signature, sendIfInRoom: true);
+            }
             RefreshFromClient(client, "OnJoinedRoom");
         }
         catch (Exception ex)
@@ -411,7 +441,8 @@ internal static class ArsenalOnlinePeerGate
                 gateEnabled: _config.OnlinePeerGate,
                 roomPresent: room != null,
                 peers: peers,
-                localSignature: _localSignature);
+                localSignature: _localSignature,
+                allowOnlineCoop: _config.AllowOnlineCoop);
             _lastVerdict = next;
 
             string summary = $"{next.Allowed}|{next.Reason}|{next.ActivePeerCount}|{next.MatchedPeerCount}|" +

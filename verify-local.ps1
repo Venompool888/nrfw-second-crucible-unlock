@@ -51,7 +51,9 @@ try {
     $audio = Join-Path $base 'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll'
     $necromancy = Join-Path $base 'src/Necromancy/bin/Release/NRFWNecromancy.dll'
     $spectre = Join-Path $base 'src/Spectre/bin/Release/NRFWSpectre.dll'
+    $arsenalProject = Join-Path $base 'src/Arsenal/Arsenal.csproj'
     $arsenal = Join-Path $base 'src/Arsenal/bin/Release/NRFWArsenal.dll'
+    $arsenalVersion = ([xml](Get-Content -LiteralPath $arsenalProject -Raw)).Project.PropertyGroup.Version
     $peArgs = @($core,$necromancy,$audio,$spectre,$arsenal,$echo)
     if (!$hasGit) { $peArgs = @('--no-git') + $peArgs }
     RunSdk (@('run','--project',(Join-Path $base 'tests/NrfwBuildInfoTests/NrfwBuildInfoTests.csproj'),'-c','Release','--') + $peArgs)
@@ -61,7 +63,7 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
     RunSdk @('run','--project',(Join-Path $base 'tools/EchoComboHookAudit/EchoComboHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$echo,$echoVersion)
     RunSdk @('run','--project',(Join-Path $base 'tools/SpectreHookAudit/SpectreHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$spectre)
-    RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal)
+    RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal,$arsenalVersion)
     if ($hasGit) { 'PASS: 6 plugin builds, 1 tool build, 12 managed test suites (including build metadata), 9 PowerShell regression suites, and 6 hook/IL metadata audits (no hash enforcement).' }
     else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 2 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }

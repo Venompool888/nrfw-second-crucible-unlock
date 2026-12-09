@@ -6,15 +6,16 @@ using System.Reflection.PortableExecutable;
 using Arsenal;
 
 // Pure System.Reflection.Metadata PE audit: never loads any inspected game or plugin assembly.
-// Usage: ArsenalHookAudit <vendor/generated dir> <built NRFWArsenal.dll>
+// Usage: ArsenalHookAudit <vendor/generated dir> <built NRFWArsenal.dll> [expectedVersion]
 if (args.Length < 2)
 {
-    Console.WriteLine("Usage: ArsenalHookAudit <vendor/generated dir> <built NRFWArsenal.dll>");
+    Console.WriteLine("Usage: ArsenalHookAudit <vendor/generated dir> <built NRFWArsenal.dll> [expectedVersion]");
     return 2;
 }
 
 string generatedDir = args[0];
 string pluginDll = args[1];
+string expectedVersion = args.Length >= 3 && !string.IsNullOrWhiteSpace(args[2]) ? args[2].Trim() : null;
 var p = new TypeNames();
 int failures = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS: " : "FAIL: ") + what); if (!ok) failures++; }
@@ -467,13 +468,20 @@ if (File.Exists(pluginDll))
             if (br.ReadUInt16() == 1)
             {
                 string ver = br.ReadSerializedString();
-                if (!string.IsNullOrEmpty(ver) && ver.StartsWith("0.1.0", StringComparison.Ordinal))
-                    hasInfoVersion = true;
+                if (!string.IsNullOrEmpty(ver))
+                {
+                    hasInfoVersion = !string.IsNullOrEmpty(expectedVersion)
+                        ? string.Equals(ver, expectedVersion, StringComparison.Ordinal) ||
+                          ver.StartsWith(expectedVersion + "-", StringComparison.Ordinal)
+                        : System.Text.RegularExpressions.Regex.IsMatch(ver, @"^\d+\.\d+\.\d+(-.+)?$");
+                }
             }
         }
     }
     Check(hasMelonInfo, "MelonInfoAttribute present on NRFWArsenal.dll");
-    Check(hasInfoVersion, "AssemblyInformationalVersion starts with 0.1.0");
+    Check(hasInfoVersion, !string.IsNullOrEmpty(expectedVersion)
+        ? $"AssemblyInformationalVersion matches {expectedVersion} (or {expectedVersion}-*)"
+        : "AssemblyInformationalVersion matches X.Y.Z (or X.Y.Z-*)");
 
     var embeddedResources = new HashSet<string>(StringComparer.Ordinal);
     foreach (var mrh in pr.ManifestResources)

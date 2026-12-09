@@ -22,6 +22,7 @@
 | `NRFWBowgunAudioSync.dll` | 独立的弩枪音效／输入组件；和核心一起装，获得完整的强化重弩支持。 |
 | `NRFWNecromancy.dll` | 独立死灵法师插件，不装前两个 DLL 也能用。 |
 | `NRFWNecromancyBossRunes-icons.zip` | 可选的死灵符文与法典图标包；不装则使用原版图标。 |
+| `NRFWArsenal.dll` *（未发布主干插件）* | 可选军械库（82 件未放出物品、15 枚符文图标、盾牌打磨）与瘟疫之鞭。**与 `NRFWNecromancy.dll` 同装时必须配套更新至含 `NativeDetourCoordinator` 的版本（`NRFWNecromancy > 0.27.6`）；混装旧版死灵插件（`<= 0.27.6`）可能引发 `0xc00000fd` 栈溢出闪退。** |
 
 ## 4 · 放好文件并启动游戏
 
@@ -35,12 +36,13 @@
 
 - `[CrucibleUnlock]`：`boss_trace_drop_amount` 默认 `300`（整数 `0`–`1000`；`0` 表示符合条件的 Boss 不掉痕迹）。在尚未发布的主干核心 **0.11.8** 中，此覆盖仅离线生效；强化重弩的 LB 特殊连段覆盖也仅对离线本机角色生效，联机沿用原版掉落数量与特殊连段。可下载的 `v0.11.0` 不含这两项限制。版本角标见[核心设置](README.zh-CN.md#核心设置)。
 - `[NRFWNecromancy]`：设置及符文、法典获取方式见[死灵法师说明](src/Necromancy/README.md)。推荐单机；联机安全模式 `coop_sync` 可用，但尚未实机验证。
+- `[NRFWArsenal]` *（未发布主干插件）*：初版在所有联机房间默认关闭（`allow_online_coop = false`），联机保持原版状态。若与 `NRFWNecromancy.dll` 同装，务必配套使用同一发布版的新版死灵插件（`> 0.27.6`）。
 - 联机时所有玩家必须使用同版本的 Mod；使用死灵法师时配置也必须相同。第三、第四试炼的联机玩法尚未实机验证。
 
 ## 卸载或回退
 
 1. **先退出游戏。** 在文件资源管理器打开 `%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked`，把整个 `DataStore` 文件夹复制到游戏目录和存档目录之外的安全位置。建议首次用死灵法师之前也备份一份，以便恢复到存档里没有自制物品的状态。
-2. 在 `Mods` 中删除已装的 `CrucibleUnlock.dll`、`NRFWBowgunAudioSync.dll`、`NRFWNecromancy.dll`。要回退就换成旧发布版对应的 DLL，不要并存两套。可另行删除可选的图标文件夹，别动其他 Mod 的文件。
+2. 在 `Mods` 中删除已装的 `CrucibleUnlock.dll`、`NRFWBowgunAudioSync.dll`、`NRFWNecromancy.dll`、`NRFWArsenal.dll`。要回退就换成旧发布版对应的 DLL，不要并存两套。可另行删除可选的图标文件夹，别动其他 Mod 的文件。
 3. **如果埃莉诺曾进货自制 Boss 符文，卸载或回退死灵法师可能导致读档报错。** 未加载插件时，自制符文和法典也可能消失。如果读档失败，退出游戏，恢复兼容的插件和符文配置后再试，或恢复一份加入自制物品之前的备份。回退 DLL 不会回退存档。
 
 [返回项目首页](README.zh-CN.md)

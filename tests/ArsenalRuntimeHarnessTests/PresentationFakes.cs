@@ -61,12 +61,14 @@ namespace Arsenal
     {
         public static bool InOnlineRoom;
         public static List<OnlinePeerInfo> Peers = new();
+        public static bool AllowOnlineCoop;
         public static bool GateEnabled = true;
 
         public static void Reset()
         {
             InOnlineRoom = false;
             Peers.Clear();
+            AllowOnlineCoop = false;
             GateEnabled = true;
         }
 
@@ -74,18 +76,19 @@ namespace Arsenal
         {
             if (isOffline) return true;
             string localSig = ArsenalOnlinePeerGatePolicy.ComputeSimulationSignature(ArsenalMod.TestConfig);
-            return ArsenalOnlinePeerGatePolicy.Evaluate(false, GateEnabled, InOnlineRoom, Peers, localSig).Allowed;
+            return ArsenalOnlinePeerGatePolicy.Evaluate(false, GateEnabled, InOnlineRoom, Peers, localSig, AllowOnlineCoop).Allowed;
         }
 
         public static bool IsViewBlockedInOnlineRoom()
         {
-            if (!InOnlineRoom || !GateEnabled) return false;
+            if (!InOnlineRoom) return false;
+            if (!AllowOnlineCoop || !GateEnabled) return true;
             string localSig = ArsenalOnlinePeerGatePolicy.ComputeSimulationSignature(ArsenalMod.TestConfig);
-            return !ArsenalOnlinePeerGatePolicy.Evaluate(false, GateEnabled, true, Peers, localSig).Allowed;
+            return !ArsenalOnlinePeerGatePolicy.Evaluate(false, GateEnabled, true, Peers, localSig, AllowOnlineCoop).Allowed;
         }
 
         public static string GetStatusSummary() =>
-            $"inRoom={InOnlineRoom} allowed={IsAllowedForFrame(false)} peers={Peers.Count}";
+            $"inRoom={InOnlineRoom} onlineCoop={AllowOnlineCoop} allowed={IsAllowedForFrame(false)} peers={Peers.Count}";
     }
 
     public abstract class TestMod { public abstract void OnUpdate(); public abstract void OnDeinitializeMelon(); public virtual void OnApplicationQuit() { } }

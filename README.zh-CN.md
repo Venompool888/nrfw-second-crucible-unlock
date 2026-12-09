@@ -57,6 +57,7 @@
 - **死灵法师**（[详](docs/wiki/public-line.md#死灵法师-necromancy) · [完整说明](src/Necromancy/README.md)）：恢复未放出的起尸、复活、治疗随从三枚符文和随从系统；21 枚 Boss 召唤符文由埃莉诺出售；死灵法典；幽魂外观、地底升起（未发布）、回声骑士专属出场。
 - **回声骑士连招**（[详](docs/wiki/public-line.md#回声骑士连招-echocombo)）：未发布的新插件。离线时敌对回声骑士会闪现到你背后接三连横扫，连招表可自己编。
 - **幽灵术**（[详](docs/wiki/public-line.md#幽灵术-spectre)）：未发布的新插件。官方本体里已有但没放出的隐身符文，埃莉诺出售；离线持续隐身、耗专注，可以移动。
+- **军械库与瘟疫之鞭**（`NRFWArsenal.dll`，[详](docs/wiki/public-line.md#军械库与瘟疫之鞭-arsenal)）：未发布的新插件（待实机试玩）。移植挖掘版 82 件未放出物品（11 枚盾牌符文与专属图标、9 枚通用符文、高阶盾牌/拳套/巨斧/弓/箭袋/照明副手、6 套防具+2散件、2 爆弹、7 颗 Lv41 宝石与流血系统）、小盾回旋弹射，以及**瘟疫之鞭**（第 83 件物品，32 骨 GPU 软鞭物理、自带瘟疫特效、鞭梢甜区增伤、瘟疫符文与处决兼容）。公开初版联机房间默认关闭（`allow_online_coop = false`）。
 
 ## 挖掘版相对官方公测版的改动
 
@@ -64,9 +65,9 @@
 
 - **挖掘模式**（[详](docs/wiki/excavation-line.md#挖掘模式强制离线--独立存档)）：游戏副本强制离线、独立存档；自检失败时所有叠加插件自动停用。
 - **试炼扩展**（[详](docs/wiki/excavation-line.md#核心插件挖掘线自己的一份)）：隐藏竞技场房、13 个隐藏回声和 5 个跳层回声、**第五试炼**（七个 Boss 连战）。
-- **军械库**（[详](docs/wiki/excavation-line.md#arsenal-军械库)）：82 件未放出物品进商店：11 枚盾牌符文、9 枚符文、整套护甲、弓、盾、拳套、炸弹、宝石、出血系统。
+- **军械库**（[详](docs/wiki/excavation-line.md#arsenal-军械库)）：82 件未放出物品进商店（已移植到公开线 `NRFWArsenal.dll`）：11 枚盾牌符文、9 枚符文、整套护甲、弓、盾、拳套、炸弹、宝石、出血系统。
 - **未实装武器类**（[详](docs/wiki/excavation-line.md#weapons-未实装武器类)）：双节棍、双手重弩、太刀，共 6 把。
-- **异种武器**（[详](docs/wiki/excavation-line.md#exotics-异种武器与烟斗)）：下颌钩、寒冰头骨、瘟疫之鞭、4 只烟斗、捕兽夹、3 个原型火焰法术。
+- **异种武器**（[详](docs/wiki/excavation-line.md#exotics-异种武器与烟斗)）：下颌钩、寒冰头骨、瘟疫之鞭（已移植进公开线 `NRFWArsenal.dll`）、4 只烟斗、捕兽夹、3 个原型火焰法术。
 - **潜行**（[详](docs/wiki/excavation-line.md#stealth-潜行与幽灵术)）：幽灵术隐身、贴墙潜行和敲墙引怪、群体警觉、全近战武器处决。
 - **城镇经济**（[详](docs/wiki/excavation-line.md#towneconomy-城镇经济)）：商人第 4 级、17 种未用附魔、8 枚未放出的戒指和护符、恢复符文的图标。
 - **篝火与图鉴**（[详](docs/wiki/excavation-line.md#worldextras-篝火与图鉴)）：低语篝火 2–4 级、隐藏的物品图鉴页。
@@ -86,6 +87,7 @@
 | 弩枪组件（需试炼核心） | `NRFWBowgunAudioSync.dll` | 0.3.3 | 0.3.5 | 0.3.3 |
 | 回声骑士连招 | `NRFWEchoCombo.dll` | — | 0.1.0 | — |
 | 幽灵术 | `NRFWSpectre.dll` | — | 0.1.1 | — |
+| 军械库与瘟疫之鞭 | `NRFWArsenal.dll` | — | 0.1.0（T-163） | `NRFWArsenal` + `NRFWExotics` |
 | 挖掘模式和 15 个叠加插件 | 见[挖掘版详表](docs/wiki/excavation-line.md#插件与版本) | — | — | 各自版本 |
 
 ## 联机
@@ -101,6 +103,7 @@
 - 试炼核心 `[CrucibleUnlock]`：[核心设置](docs/wiki/public-line.md#核心设置)
 - 死灵法师 `[NRFWNecromancy]`：[死灵设置](src/Necromancy/README.md)
 - 回声骑士连招 `[NRFWEchoCombo]`、幽灵术 `[NRFWSpectre]`：见各自小节（[连招](docs/wiki/public-line.md#回声骑士连招-echocombo) · [幽灵术](docs/wiki/public-line.md#幽灵术-spectre)）
+- 军械库 `[NRFWArsenal]`：离线启用，联机房间默认关闭（`allow_online_coop = false`），见[军械库与瘟疫之鞭](docs/wiki/public-line.md#军械库与瘟疫之鞭-arsenal)
 - 弩枪组件没有设置项。
 
 ## 卸载、回退与存档风险
