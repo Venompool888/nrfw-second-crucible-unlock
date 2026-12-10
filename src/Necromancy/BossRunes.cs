@@ -18,6 +18,8 @@ namespace Necromancy
         private const long RaiseMinionActionGuid = NecromancyPolicy.RaiseMinionAction;
         private static BossRuneRule[] _bossRules = Array.Empty<BossRuneRule>();
         private static HashSet<long> _bossActions = new();
+        private static HashSet<long> _bossItemGuids = new();
+        private static readonly List<(VendorTableData Table, List<VendorTableData.VendorTableItem> Added)> BossShopStock = new();
         private static readonly HashSet<IntPtr> BossStorages = new();
         private static volatile BossSession _bossSession;
         private static bool _bossEnabled, _bossEnglish, _bossAnyWeapon, _bossShop;
@@ -288,11 +290,13 @@ namespace Necromancy
                 if (!enabled) return;
                 _bossRules = LoadBossRules(Path.Combine(directory, BossRunePolicy.FileName)).OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
                 _bossActions = new HashSet<long>(_bossRules.Where(r => r.Enabled).Select(r => r.ActionGuid));
+                _bossItemGuids = new HashSet<long>(_bossRules.Select(r => r.ItemGuid));
                 // Simulation-only hooks at startup. Unity view classes (EntityView, HeroItemDataAsset, the
                 // resource manager) are NOT patched here: CrucibleUnlock JIT-compiles its view helpers before
                 // its own EntityView detours, and an earlier detour from this plugin made that compile crash
                 // the game at launch (0.18.0/0.18.1). Text hooks are installed later, once views are ready.
-                Patch(harmony, typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) }, nameof(AfterBossContentInit));
+                PatchPrefix(harmony, typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) }, nameof(BeforeBossContentInit), typeof(void), HarmonyLib.Priority.Last);
+                Patch(harmony, typeof(InitializeContentSystem), "OnInit", new[] { typeof(Frame) }, nameof(AfterBossContentInit), priority: HarmonyLib.Priority.Last);
                 PatchPrefix(harmony, typeof(RaiseMinionActionData), "CountActiveMinions", new[] { typeof(Frame), typeof(EntityRef) },
                     nameof(BeforeBossCount), typeof(int));
                 PatchPrefix(harmony, typeof(PlayerSerialization), "LoadHeroFromPlayerSerializedData",
@@ -342,6 +346,77 @@ namespace Necromancy
             }
         }
 
+        // T-163: Eleanor's static VendorTableData outlives Frame. Dynamic 0xC000... Boss rune rows appended in
+        // Session 1 must be stripped before Session 2's InitializeContentSystem.OnInit -> ValidateAssets runs
+        // (when Session 2's DynamicAssetDB does not contain those GUIDs yet). Only our own rows are removed so
+        // shipped rows and other plugins sharing Eleanor's tables are preserved.
+        private static void RetireBossShopStock()
+        {
+            for (int i = BossShopStock.Count - 1; i >= 0; --i)
+            {
+                try
+                {
+                    var (table, added) = BossShopStock[i];
+                    var items = table?.Items;
+                    if (items != null)
+                    {
+                        var keep = new List<VendorTableData.VendorTableItem>(items.Length);
+                        for (int j = 0; j < items.Length; ++j)
+                        {
+                            var row = items[j];
+                            if (row == null || !added.Exists(owned => owned.Pointer == row.Pointer)) keep.Add(row);
+                        }
+                        if (keep.Count != items.Length)
+                        {
+                            var shrunk = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<VendorTableData.VendorTableItem>(keep.Count);
+                            for (int j = 0; j < keep.Count; ++j) shrunk[j] = keep[j];
+                            table.Items = shrunk;
+                        }
+                    }
+                    BossShopStock.RemoveAt(i);
+                }
+                catch (Exception e) { Write("boss-runes stock retire pending: " + e.GetType().Name + ": " + e.Message); }
+            }
+        }
+
+        private static void StripEleanorBossRows(Frame f)
+        {
+            if (f?.Context?.ResourceManager == null || _bossItemGuids.Count == 0) return;
+            foreach (var (level, guid) in BossRunePolicy.EleanorStockTables)
+            {
+                try
+                {
+                    var table = Asset<VendorTableData>(f, guid);
+                    var old = table?.Items;
+                    if (old == null || old.Length == 0) continue;
+                    var kept = new List<VendorTableData.VendorTableItem>(old.Length);
+                    int removed = 0;
+                    for (int k = 0; k < old.Length; ++k)
+                    {
+                        var row = old[k];
+                        if (row?.Item != null && _bossItemGuids.Contains(row.Item.ItemData.Id.Value)) ++removed;
+                        else kept.Add(row);
+                    }
+                    if (removed == 0) continue;
+                    var shrunk = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count);
+                    for (int k = 0; k < kept.Count; ++k) shrunk[k] = kept[k];
+                    table.Items = shrunk;
+                    Write("boss-runes eleanor L" + level + " pre-init stripped " + removed + " stale boss row(s) before ValidateAssets");
+                }
+                catch (Exception e) { Write("boss-runes eleanor L" + level + " pre-init strip ERROR " + e.GetType().Name + ": " + e.Message); }
+            }
+        }
+
+        private static void BeforeBossContentInit(Frame __0)
+        {
+            try
+            {
+                RetireBossShopStock();
+                if (__0 != null) StripEleanorBossRows(__0);
+            }
+            catch (Exception e) { Write("boss-runes pre-init strip ERROR " + e.GetType().Name + ": " + e.Message); }
+        }
+
         private static void AfterBossContentInit(Frame __0)
         {
             try
@@ -371,7 +446,7 @@ namespace Necromancy
         // take effect on her next restock (daily), not on stock she already holds.
         private static void StockEleanor(Frame f, BossSession session, bool addRows)
         {
-            var mine = new HashSet<long>(_bossRules.Select(r => r.ItemGuid));
+            var mine = _bossItemGuids.Count > 0 ? _bossItemGuids : new HashSet<long>(_bossRules.Select(r => r.ItemGuid));
             // T-032: without rows this only strips what an earlier session of this process added.
             long[] ready = addRows ? _bossRules.Where(r => session.Runes.ContainsKey(r.ItemGuid)).Select(r => r.ItemGuid).ToArray() : Array.Empty<long>();
             ConditionCollection always;
@@ -392,10 +467,12 @@ namespace Necromancy
                             if (row?.Item != null && mine.Contains(row.Item.ItemData.Id.Value)) ++removed;
                             else kept.Add(row);
                         }
+                    var added = new List<VendorTableData.VendorTableItem>(ready.Length);
                     var items = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<VendorTableData.VendorTableItem>(kept.Count + ready.Length);
                     for (int k = 0; k < kept.Count; ++k) items[k] = kept[k];
                     for (int k = 0; k < ready.Length; ++k)
-                        items[kept.Count + k] = new VendorTableData.VendorTableItem
+                    {
+                        var row = new VendorTableData.VendorTableItem
                         {
                             // Same shape as the shipped rune rows in Ilaria's level-1 table.
                             Item = new PersistentItemInstance
@@ -405,7 +482,11 @@ namespace Necromancy
                             },
                             Conditions = always,
                         };
+                        items[kept.Count + k] = row;
+                        added.Add(row);
+                    }
                     table.Items = items;
+                    if (added.Count > 0) BossShopStock.Add((table, added));
                     var back = table.Items;
                     if (back == null || back.Length != kept.Count + ready.Length ||
                         (ready.Length > 0 && back[back.Length - 1].Item.ItemData.Id.Value != ready[ready.Length - 1]))

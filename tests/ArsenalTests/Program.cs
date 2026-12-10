@@ -38,6 +38,7 @@ internal static class Program
         TestOnlinePeerGatePolicy();
         TestNativeDetourCoordinator();
         TestBucklerViewWrapperPolicy();
+        TestStockItemRarityPolicy();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -1087,5 +1088,19 @@ internal static class Program
             "pending drain defers Insert");
         Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, true, false, false, false, false, true) == BucklerViewWrapperAction.Idle,
             "failed-for-ctx suppresses repeated Insert retries");
+    }
+
+    private static void TestStockItemRarityPolicy()
+    {
+        Check(ArsenalPolicy.ResolveStockItemRarity(isUnique: false, uniqueRarity: 1, defaultRarity: 0) == 0,
+            "non-unique item uses default White rarity (0)");
+        Check(ArsenalPolicy.ResolveStockItemRarity(isUnique: true, uniqueRarity: 0, defaultRarity: 0) == 0,
+            "unique White item keeps White rarity (0)");
+        Check(ArsenalPolicy.ResolveStockItemRarity(isUnique: true, uniqueRarity: 1, defaultRarity: 0) == 1,
+            "unique Blue item (e.g. Clear Gem / Bleed Spike) uses UniqueRarity Blue (1)");
+        Check(ArsenalPolicy.ResolveStockItemRarity(isUnique: true, uniqueRarity: 2, defaultRarity: 0) == 2,
+            "unique Purple item uses UniqueRarity Purple (2)");
+        Check(ArsenalPolicy.ResolveStockItemRarity(isUnique: true, uniqueRarity: 3, defaultRarity: 0) == 3,
+            "unique Gold item uses UniqueRarity Gold (3)");
     }
 }

@@ -22,14 +22,16 @@ namespace Il2CppQuantum
 {
     internal struct AssetRefHeroItemData { public AssetGuid Id; }
     internal struct AssetRefRewardVendorTableData { public AssetGuid Id; }
+    internal class UniqueItemConfig { public bool IsUnique; public ItemRarity UniqueRarity; }
     internal class HeroItemData : AssetObject
     {
         public bool ThomasApproved, CanBeSold, CanBeDestroyed, CanBeDropped;
         public int DropLevel, BaseItemValue;
         public FP DropFrequency;
         public Il2CppSystem.Collections.Generic.List<GameplayBalanceRegions> DropRegion = new();
+        public UniqueItemConfig UniqueItemConfig = new();
     }
-    internal class PersistentItemInstance { public AssetRefHeroItemData ItemData; public int Level; public PersistentStackData Stack; public PersistentDurabilityData Durability; }
+    internal class PersistentItemInstance { public AssetRefHeroItemData ItemData; public ItemRarity Rarity; public int Level; public PersistentStackData Stack; public PersistentDurabilityData Durability; }
     internal class PersistentStackData { public int Count; }
     internal class PersistentDurabilityData { public int Durability; }
     internal class ConditionCollection
@@ -51,12 +53,14 @@ namespace Il2CppQuantum
         public Storage<RuntimeActivity> m_storageRuntimeActivity;
         public RuntimeActivityRef Resolve(RuntimeActivityId id) => new() { Index = m_storageRuntimeActivity.m_lookup[id.InternalId] };
     }
-    internal enum ItemRarity { White }
+    internal enum ItemRarity { White = 0, Blue = 1, Purple = 2, Gold = 3 }
     internal enum NewInventoryItemSource { Loot }
     internal partial class Frame
     {
         public Dictionary<(ulong Shelf, long Item), int> Inventory = new();
-        public Dictionary<ulong, long> Created = new(); public long FailTransfer;
+        public Dictionary<ulong, long> Created = new();
+        public Dictionary<long, ItemRarity> CreatedRarities = new();
+        public long FailTransfer;
     }
     internal static class InventoryAPI
     {
@@ -74,7 +78,7 @@ namespace Il2CppQuantum
     {
         public static EntityRef Create(Frame f, HeroItemData data, int count, ItemRarity rarity, NewInventoryItemSource source)
         {
-            ulong raw = (ulong)(f.Created.Count + 1); f.Created.Add(raw, data.Guid.Value); f.Live.Add(raw); return new() { Raw = raw };
+            ulong raw = (ulong)(f.Created.Count + 1); f.Created.Add(raw, data.Guid.Value); f.CreatedRarities[data.Guid.Value] = rarity; f.Live.Add(raw); return new() { Raw = raw };
         }
     }
 }

@@ -248,6 +248,30 @@ internal static class ArsenalQdbSnapshot
         WeaponColliderRefs[guid] = ws.WeaponCollider;
     }
 
+    /// <summary>
+    /// Restores any static WeaponStaticData.WeaponCollider that still holds a dynamic-namespace GUID
+    /// (&lt; 0) missing from this session's DynamicAssetDB (e.g. Plague Whip's dynamic collider after
+    /// returning to main menu and starting a new simulation), before ValidateAssets runs.
+    /// </summary>
+    internal static int RestoreDanglingDynamicWeaponColliders(Frame f)
+    {
+        if (f == null || WeaponColliderRefs.Count == 0) return 0;
+        int restored = 0;
+        var dyn = f.DynamicAssetDB;
+        foreach (var kvp in WeaponColliderRefs)
+        {
+            var ws = ResolveAsset<WeaponStaticData>(f, kvp.Key);
+            if (ws == null) continue;
+            var current = ws.WeaponCollider;
+            if (current.Id.Value < 0 && dyn?.FindAsset(current.Id) == null)
+            {
+                ws.WeaponCollider = kvp.Value;
+                ++restored;
+            }
+        }
+        return restored;
+    }
+
     internal static void CaptureWeaponColliderData(WeaponColliderData data)
     {
         if (data == null || data.Colliders == null) return;
@@ -418,6 +442,7 @@ internal static class ArsenalQdbSnapshot
         {
             var table = ResolveAsset<VendorTableData>(f, kvp.Key);
             if (table == null) continue;
+            if (table.Items == null && kvp.Value.Items.Length == 0) continue;
             var arr = new Il2CppReferenceArray<VendorTableData.VendorTableItem>(kvp.Value.Items.Length);
             for (int i = 0; i < kvp.Value.Items.Length; ++i)
             {

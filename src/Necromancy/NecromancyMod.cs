@@ -75,6 +75,10 @@ namespace Necromancy
                     postfix: nameof(AfterCanRaise), returns: typeof(bool));
                 Patch(harmony, typeof(HealMinionsActionData), "Execute", new[] { typeof(Frame), typeof(EntityRef) },
                     postfix: nameof(AfterHealExecute), returns: typeof(bool));
+                Releases.Bind("Necromancy", () => { if (_bossEnabled) PumpBossViews(); },
+                    () => _enabled && _bossSession == _bossViewSession ? _bossSession?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _bossViewContext,
+                    visit => { foreach (var v in BossViews.Values) if (v.Rune.ViewReady) visit(v.Item, v.Rows.Insert);
+                        if (_bossCodexView?.Codex.ViewReady == true) visit(_bossCodexView.Item, _bossCodexView.Rows.Insert); });
                 _enabled = true;
                 Write("installed " + NrfwPluginVersion.Value + "; grant requested=" + _grantRequested + "; character=" + _targetCharacter);
             }
@@ -103,6 +107,8 @@ namespace Necromancy
         public override void OnDeinitializeMelon()
         {
             DisableSimulation();
+            RetireBossViews();
+            Releases.Finish();
             _minionVisualInstallPending = false;
             try
             {
@@ -149,7 +155,7 @@ namespace Necromancy
             }
             if (_enabled) CaptureHero();
             if (_enabled && _bossEnabled) TryInstallMenuHooks();
-            if (_enabled && _bossEnabled) PumpBossViews();
+            if (_bossEnabled) PumpBossViews();
             SaveBossGrants();
             try { RunPendingVisualRestore(); } catch (Exception e) { Write("visual restore ERROR " + e.GetType().Name + ": " + e.Message); }
             if (_enabled && !_visualsDisabled && _visualsOn && (++_visualTick % 20) == 0) EnsureMinionVisuals();
@@ -169,11 +175,13 @@ namespace Necromancy
             Flush();
         }
 
-        private static void Patch(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string postfix, Type returns = null)
+        private static void Patch(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string postfix, Type returns = null, int? priority = null)
         {
             var method = type.GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static, null, args, null);
             if (method == null || method.ReturnType != (returns ?? typeof(void))) throw new MissingMethodException(type.FullName, name);
-            harmony.Patch(method, postfix: new HarmonyMethod(typeof(NecromancyMod).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static)));
+            var hm = new HarmonyMethod(typeof(NecromancyMod).GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static));
+            if (priority.HasValue) hm.priority = priority.Value;
+            harmony.Patch(method, postfix: hm);
         }
 
         // ---- simulation tree -------------------------------------------------------------
@@ -183,6 +191,7 @@ namespace Necromancy
             if (__result == null) return;
             ResetMinionGroundRiseSim();
             ResetSummonOverrides();
+            RetireBossShopStock();
             ResetWorldBreakers();
             ResetCoopSession();
             // T-142: the old world's entities are gone whether or not the simulation is still enabled, so the session
@@ -2406,11 +2415,13 @@ namespace Necromancy
             return true;
         }
 
-        private static void PatchPrefix(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string prefix, Type returns)
+        private static void PatchPrefix(HarmonyLib.Harmony harmony, Type type, string name, Type[] args, string prefix, Type returns, int? priority = null)
         {
             var method = type.GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static, null, args, null);
             if (method == null || method.ReturnType != returns) throw new MissingMethodException(type.FullName, name);
-            harmony.Patch(method, prefix: new HarmonyMethod(typeof(NecromancyMod).GetMethod(prefix, BindingFlags.NonPublic | BindingFlags.Static)));
+            var hm = new HarmonyMethod(typeof(NecromancyMod).GetMethod(prefix, BindingFlags.NonPublic | BindingFlags.Static));
+            if (priority.HasValue) hm.priority = priority.Value;
+            harmony.Patch(method, prefix: hm);
         }
 
         private static bool BeforeEnemyRegen(Frame __0, EntityRef __1)

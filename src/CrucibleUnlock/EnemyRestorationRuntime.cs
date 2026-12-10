@@ -33,6 +33,11 @@ namespace CrucibleUnlock
         private static long _viewDeepCheckIntervalMs = 5000;
         private static long _nextViewDeepCheckMs;
         private static SimulationViewSnapshot _readySnapshot;
+        // Unity view side only: tracks which (manager, snapshot) each resolver currently owns
+        // so a new simulation session reusing the same ResourceManager and resolver can cleanly
+        // retire Session 1's view wrappers and bind Session 2's dynamic pointers.
+        private static readonly Dictionary<IntPtr, (IntPtr Manager, SimulationViewSnapshot Snapshot)> BoundViewContexts =
+            new Dictionary<IntPtr, (IntPtr Manager, SimulationViewSnapshot Snapshot)>();
         private static readonly object ViewSnapshotGate = new object();
         private static readonly Dictionary<IntPtr, SimulationViewSnapshot> ViewSnapshots = new Dictionary<IntPtr, SimulationViewSnapshot>();
         private sealed class SimulationViewSnapshot
@@ -77,6 +82,7 @@ namespace CrucibleUnlock
                 _viewsFailed = false;
                 _readyViewManager = IntPtr.Zero;
                 _readySnapshot = null;
+                BoundViewContexts.Clear();
                 lock (ViewSnapshotGate) ViewSnapshots.Clear();
                 _enabled = true;
                 TrialRepairLog.Write("[enemy-restoration] installed; profiles=" + catalog.Profiles.Length +
@@ -183,27 +189,80 @@ namespace CrucibleUnlock
             var actions = actionList.ToArray();
             var actionPointers = actionPointerList.ToArray();
             var managerPointer = manager.Pointer;
+            bool replaced = false;
             lock (ViewSnapshotGate)
             {
                 if (!_enabled) throw new InvalidOperationException("Enemy module stopped during view publication.");
                 if (ViewSnapshots.TryGetValue(managerPointer, out var existing))
                 {
-                    for (int i = 0; i < views.Length; i++)
-                        if (existing.ViewPointers[i] != viewPointers[i])
-                            throw new InvalidOperationException("Simulation view identity changed for the same resource manager.");
-                        else if (existing.WeaponPointers[i] != weaponPointers[i])
-                            throw new InvalidOperationException("Simulation private weapon identity changed for the same resource manager.");
-                    if (existing.ActionPointers.Length != actionPointers.Length)
-                        throw new InvalidOperationException("Simulation repaired action count changed for the same resource manager.");
-                    for (int i = 0; i < actionPointers.Length; i++)
-                        if (existing.ActionPointers[i] != actionPointers[i])
-                            throw new InvalidOperationException("Simulation repaired action identity changed for the same resource manager.");
-                    return;
+                    if (SnapshotMatches(existing, viewPointers, weaponPointers, actionPointers))
+                        return;
+                    // On exit-to-main-menu -> re-enter world, ResourceManager is reused across
+                    // simulation sessions while DynamicAssetDB creates all new dynamic assets.
+                    // Because `existing` strongly retains all previous dynamic assets, a fresh
+                    // session produces 100% disjoint pointers; any partial overlap is still
+                    // rejected as same-session corruption.
+                    if (SnapshotDisjoint(existing, viewPointers, weaponPointers, actionPointers))
+                    {
+                        ViewSnapshots[managerPointer] = new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers, actions, actionPointers);
+                        replaced = true;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < views.Length; i++)
+                            if (existing.ViewPointers[i] != viewPointers[i])
+                                throw new InvalidOperationException("Simulation view identity changed for the same resource manager.");
+                            else if (existing.WeaponPointers[i] != weaponPointers[i])
+                                throw new InvalidOperationException("Simulation private weapon identity changed for the same resource manager.");
+                        if (existing.ActionPointers.Length != actionPointers.Length)
+                            throw new InvalidOperationException("Simulation repaired action count changed for the same resource manager.");
+                        for (int i = 0; i < actionPointers.Length; i++)
+                            if (existing.ActionPointers[i] != actionPointers[i])
+                                throw new InvalidOperationException("Simulation repaired action identity changed for the same resource manager.");
+                        throw new InvalidOperationException("Simulation view identity changed for the same resource manager.");
+                    }
                 }
-                ViewSnapshots.Add(managerPointer, new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers, actions, actionPointers));
+                else
+                {
+                    ViewSnapshots.Add(managerPointer, new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers, actions, actionPointers));
+                }
             }
             TrialRepairLog.Write("[enemy-restoration] SIMULATION VIEWS PUBLISHED profiles=" + views.Length +
-                "; privateWeapons=" + privateWeapons + "; repairedActions=" + actions.Length + "; manager=" + managerPointer + "; storageChecked=" + requireStorage.ToString().ToLowerInvariant());
+                "; privateWeapons=" + privateWeapons + "; repairedActions=" + actions.Length + "; manager=" + managerPointer +
+                "; storageChecked=" + requireStorage.ToString().ToLowerInvariant() + (replaced ? "; replaced=true" : ""));
+        }
+
+        private static bool SnapshotMatches(SimulationViewSnapshot existing, IntPtr[] viewPointers, IntPtr[] weaponPointers, IntPtr[] actionPointers)
+        {
+            if (existing.ViewPointers.Length != viewPointers.Length ||
+                existing.WeaponPointers.Length != weaponPointers.Length ||
+                existing.ActionPointers.Length != actionPointers.Length)
+                return false;
+            for (int i = 0; i < viewPointers.Length; i++)
+                if (existing.ViewPointers[i] != viewPointers[i] || existing.WeaponPointers[i] != weaponPointers[i])
+                    return false;
+            for (int i = 0; i < actionPointers.Length; i++)
+                if (existing.ActionPointers[i] != actionPointers[i])
+                    return false;
+            return true;
+        }
+
+        private static bool SnapshotDisjoint(SimulationViewSnapshot existing, IntPtr[] viewPointers, IntPtr[] weaponPointers, IntPtr[] actionPointers)
+        {
+            if (viewPointers.Length == 0 ||
+                existing.ViewPointers.Length != viewPointers.Length ||
+                existing.WeaponPointers.Length != weaponPointers.Length ||
+                existing.ActionPointers.Length != actionPointers.Length)
+                return false;
+            for (int i = 0; i < viewPointers.Length; i++)
+            {
+                if (existing.ViewPointers[i] == viewPointers[i]) return false;
+                if ((existing.WeaponPointers[i] == IntPtr.Zero) != (weaponPointers[i] == IntPtr.Zero)) return false;
+                if (weaponPointers[i] != IntPtr.Zero && existing.WeaponPointers[i] == weaponPointers[i]) return false;
+            }
+            for (int i = 0; i < actionPointers.Length; i++)
+                if (existing.ActionPointers[i] == actionPointers[i]) return false;
+            return true;
         }
 
         internal static bool IsSimulationViewsReady(Frame frame) => CurrentViewsReady && frame != null &&
@@ -264,6 +323,15 @@ namespace CrucibleUnlock
                 // are dropped the same way, instead of being retained until process exit.
                 EnemyRestorationWeaponViews.KeepContext(ctx.Pointer);
                 EnemyRestorationActionViews.KeepContext(ctx.Pointer);
+                if (BoundViewContexts.TryGetValue(ctx.Pointer, out var keptBound))
+                {
+                    BoundViewContexts.Clear();
+                    BoundViewContexts.Add(ctx.Pointer, keptBound);
+                }
+                else
+                {
+                    BoundViewContexts.Clear();
+                }
             }
             catch (Exception error) { ReportViewWait(512, "resource manager reset cleanup: " + error.Message); }
         }
@@ -330,12 +398,19 @@ namespace CrucibleUnlock
                     PumpReadyViewCompanions(ctx);
                     return;
                 }
+                if (BoundViewContexts.TryGetValue(ctx.Pointer, out var bound) &&
+                    bound.Manager == managerPointer && !ReferenceEquals(bound.Snapshot, snapshot))
+                {
+                    RetireBoundViews(ctx, managerPointer);
+                }
                 if (!EnemyRestorationViews.Ensure(ctx, _catalog, snapshot.Views))
                 {
                     _currentViewsReady = false;
                     ReportViewWait(8, "official pooled prefab LUT");
                     return;
                 }
+                if (!BoundViewContexts.ContainsKey(ctx.Pointer))
+                    BoundViewContexts.Add(ctx.Pointer, (managerPointer, snapshot));
                 if (Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer ||
                     Il2CppMoon.Forsaken.Core.ResourceManager?.Pointer != managerPointer)
                 {
@@ -428,6 +503,34 @@ namespace CrucibleUnlock
             catch (Exception error) { FailViews("Unity view resolution", error); }
         }
 
+        // Unity main thread only: retire Session 1's view registrations on a reused
+        // RuntimeAssetResolutionContext before binding Session 2's new dynamic pointers.
+        private static void RetireBoundViews(RuntimeAssetResolutionContext ctx, IntPtr managerPointer)
+        {
+            _currentViewsReady = false;
+            _readyViewManager = IntPtr.Zero;
+            _readySnapshot = null;
+            _lastReadyViewContext = IntPtr.Zero;
+            EnemyRestorationActionViews.RetireContext(ctx);
+            EnemyRestorationWeaponViews.RetireContext(ctx);
+            EnemyRestorationViews.RetireContext(ctx);
+            EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
+            EnemyRestorationReactionViews.StopWithoutUnityReads();
+            EnemyRestorationActionViewBridge.StopWithoutUnityReads();
+            EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+            EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
+            try { EnemyRestorationFireVfx.Reset(); }
+            catch (Exception vfxError)
+            {
+                EnemyRestorationFireVfx.StopWithoutUnityReads();
+                EnemyRestorationFireVfx.ReportError(vfxError);
+            }
+            EnemyRestorationVoiceRepair.StopWithoutUnityReads();
+            BoundViewContexts.Remove(ctx.Pointer);
+            TrialRepairLog.Write("[enemy-restoration] VIEWS RETIRED for new simulation snapshot; context=" +
+                ctx.Pointer + "; manager=" + managerPointer);
+        }
+
         // Per-frame work that follows a ready pump, on both the full and the signature path.
         private static void PumpReadyViewCompanions(RuntimeAssetResolutionContext ctx)
         {
@@ -514,6 +617,7 @@ namespace CrucibleUnlock
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
             _readySnapshot = null;
+            BoundViewContexts.Clear();
             lock (ViewSnapshotGate) ViewSnapshots.Clear();
             EnemyRestorationViews.StopWithoutUnityReads();
             EnemyRestorationWeaponViews.StopWithoutUnityReads();

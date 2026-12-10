@@ -154,6 +154,8 @@ public static class Program
         Run("online peer gate: solo room allows & stocks deterministically without HeroRaw", OnlinePeerGateSoloDeterministic);
         Run("online peer gate: all matched peers allow & unmodded fails closed", OnlinePeerGateMatchedVsUnmodded);
         Run("online peer gate: mid-session unmodded join reverts QDB/Armament/Views; leave cleanly reapplies", OnlinePeerGateMidSessionRevertAndReapply);
+        Run("re-entry content validation: unique item rarities + PlagueWhip dynamic collider restored across shared-QDB sessions", ReentrySharedQdbValidation);
+        Run("offline-to-online re-entry reverts prior static QDB mutations before content validation", OfflineToOnlineReentryRevertsStaticQdb);
         Console.WriteLine($"ArsenalRuntimeHarnessTests: {passed}/{passed+failed} scenarios passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
@@ -595,5 +597,150 @@ public static class Program
               bal.Weapon.CoreStatModifiers.ContainsKey(WeaponType.Whip) &&
               M.IsViewActive() && M.RuneIconsApplied,
             "unmodded peer departure cleanly reapplies QDB, ArmamentSystem, Buckler, and Views");
+    }
+
+    private static List<string> SimulateValidateAssets(Frame f)
+    {
+        var errors = new List<string>();
+        foreach (var kvp in f.Context.ResourceManager.Static)
+        {
+            if (kvp.Key != ArsenalCatalog.IlariaLevel1StockTable && kvp.Value is VendorTableData table && table.Items != null)
+            {
+                for (int i = 0; i < table.Items.Length; ++i)
+                {
+                    var item = table.Items[i]?.Item;
+                    if (item == null) { errors.Add($"table {kvp.Key} row {i} null item"); continue; }
+                    long id = item.ItemData.Id.Value;
+                    var data = f.Context.ResourceManager.GetAsset(World.Id(id)) as HeroItemData;
+                    if (data == null) { errors.Add($"table {kvp.Key} item {id} missing"); continue; }
+                    if (data.UniqueItemConfig != null && data.UniqueItemConfig.IsUnique && item.Rarity != data.UniqueItemConfig.UniqueRarity)
+                        errors.Add($"table {kvp.Key} item {id} invalid rarity {item.Rarity} != {data.UniqueItemConfig.UniqueRarity}");
+                }
+            }
+            if (kvp.Value is WeaponStaticData ws && ws.WeaponCollider.Id.Value != 0)
+            {
+                long cid = ws.WeaponCollider.Id.Value;
+                bool exists = f.Context.ResourceManager.GetAsset(ws.WeaponCollider.Id) != null ||
+                              f.DynamicAssetDB.FindAsset(ws.WeaponCollider.Id) != null;
+                if (!exists)
+                    errors.Add($"WeaponStaticData {kvp.Key} WeaponCollider 0x{unchecked((ulong)cid):X} TargetAssetNotFound");
+            }
+            if (kvp.Value is ActionData act && act.TimelineData?.ProjectileEvents != null)
+            {
+                foreach (var evt in act.TimelineData.ProjectileEvents)
+                {
+                    long pid = evt?.OverrideProjectile.Id.Value ?? 0;
+                    if (pid == 0) continue;
+                    bool exists = f.Context.ResourceManager.GetAsset(evt.OverrideProjectile.Id) != null ||
+                                  f.DynamicAssetDB.FindAsset(evt.OverrideProjectile.Id) != null;
+                    if (!exists)
+                        errors.Add($"ActionData {kvp.Key} OverrideProjectile 0x{unchecked((ulong)pid):X} TargetAssetNotFound");
+                }
+            }
+        }
+        return errors;
+    }
+
+    private static World CreateSharedQdbNextSession(World previous, int pointer, bool offline)
+    {
+        M.Start();
+        var next = new World(pointer);
+        next.F.Context.ResourceManager = previous.F.Context.ResourceManager;
+        next.F.Game = new() { Offline = offline };
+        return next;
+    }
+
+    private static void ReentrySharedQdbValidation()
+    {
+        var s1 = new World(pointer: 10);
+        // Mirror public QDB: 7 clear gems + 2 bleed spikes are unique items with non-White UniqueRarity.
+        long[] uniqueEleanorGuids =
+        {
+            4477757756196945340L, 2248649211323206320L, 126400104735597409L,
+            4582487874410437966L, 2959059658305848422L, 384318304913998139L,
+            1376567887329157542L, 4080977350168865337L, 3416366013415042330L,
+        };
+        foreach (long g in uniqueEleanorGuids)
+        {
+            var data = (HeroItemData)s1.F.Context.ResourceManager.GetAsset(World.Id(g));
+            data.UniqueItemConfig = new UniqueItemConfig { IsUnique = true, UniqueRarity = ItemRarity.Blue };
+        }
+        // Also test a Gold unique weapon/item to prove general UniqueItemConfig handling.
+        var whipStatic = (WeaponStaticData)s1.F.Context.ResourceManager.GetAsset(World.Id(ArsenalCatalog.PlagueWhipItemGuid));
+        whipStatic.UniqueItemConfig = new UniqueItemConfig { IsUnique = true, UniqueRarity = ItemRarity.Gold };
+
+        // Session 1: Prefix -> ValidateAssets -> Postfix
+        M.Prefix(s1.F);
+        var s1Errors = SimulateValidateAssets(s1.F);
+        Check(s1Errors.Count == 0, "session 1 ValidateAssets passes cleanly");
+        M.Postfix(s1.F);
+
+        Check(whipStatic.WeaponCollider.Id.Value == ArsenalCatalog.PlagueWhipRuntimeColliderGuid,
+            "session 1 binds PlagueWhip WeaponCollider to dynamic collider");
+        foreach (var (_, tableGuid) in ArsenalCatalog.Vendors[0].StockTables)
+        {
+            var table = s1.Table(tableGuid);
+            foreach (long g in uniqueEleanorGuids)
+            {
+                PersistentItemInstance found = null;
+                for (int i = 0; i < table.Items.Length; ++i)
+                    if (table.Items[i].Item.ItemData.Id.Value == g) { found = table.Items[i].Item; break; }
+                Check(found != null && found.Rarity == ItemRarity.Blue, $"Eleanor table {tableGuid} item {g} has UniqueRarity Blue");
+            }
+        }
+        AddShelf(s1, 1, 55);
+        M.Tick(s1.F, ArsenalPolicy.ShelfSettleFrames + 2);
+        foreach (long g in uniqueEleanorGuids)
+            Check(s1.F.CreatedRarities.TryGetValue(g, out var r) && r == ItemRarity.Blue, $"live shelf creates unique item {g} with Blue rarity");
+
+        // Repeat OnInit in SAME session must keep dynamic collider intact (DynamicAssetDB already holds it)
+        M.Prefix(s1.F);
+        Check(whipStatic.WeaponCollider.Id.Value == ArsenalCatalog.PlagueWhipRuntimeColliderGuid,
+            "repeat OnInit in same session preserves live dynamic collider");
+        Check(SimulateValidateAssets(s1.F).Count == 0, "repeat OnInit in same session validates cleanly");
+
+        // Session 2 (exit to main menu -> re-enter): SAME static ResourceManager, FRESH DynamicAssetDB & Storage
+        var s2 = CreateSharedQdbNextSession(s1, pointer: 11, offline: true);
+        Check(s2.F.DynamicAssetDB.FindAsset(World.Id(ArsenalCatalog.PlagueWhipRuntimeColliderGuid)) == null,
+            "session 2 starts with fresh empty DynamicAssetDB");
+
+        M.Prefix(s2.F);
+        Check(whipStatic.WeaponCollider.Id.Value == 0,
+            "session 2 Prefix restores dangling dynamic WeaponCollider to vanilla before ValidateAssets");
+        var s2Errors = SimulateValidateAssets(s2.F);
+        Check(s2Errors.Count == 0, "session 2 ValidateAssets passes with 0 errors: " + string.Join("; ", s2Errors));
+
+        M.Postfix(s2.F);
+        Check(whipStatic.WeaponCollider.Id.Value == ArsenalCatalog.PlagueWhipRuntimeColliderGuid &&
+              s2.F.DynamicAssetDB.FindAsset(World.Id(ArsenalCatalog.PlagueWhipRuntimeColliderGuid)) != null,
+            "session 2 Postfix re-publishes dynamic PlagueWhip collider cleanly");
+        Check(SimulateValidateAssets(s2.F).Count == 0, "session 2 post-init state validates cleanly");
+    }
+
+    private static void OfflineToOnlineReentryRevertsStaticQdb()
+    {
+        var s1 = new World(pointer: 20);
+        var whipStatic = (WeaponStaticData)s1.F.Context.ResourceManager.GetAsset(World.Id(ArsenalCatalog.PlagueWhipItemGuid));
+        var eleanorTable = s1.Table(ArsenalCatalog.Vendors[0].StockTables[0].TableGuid);
+        var bal = (BalanceConfigData)s1.F.Context.ResourceManager.GetAsset(World.Id(ArsenalCatalog.BalanceConfigGuid));
+        s1.Init();
+        Check(whipStatic.WeaponCollider.Id.Value == ArsenalCatalog.PlagueWhipRuntimeColliderGuid &&
+              whipStatic.ThomasApproved && eleanorTable.Items.Length > 0 &&
+              bal.Weapon.CoreStatModifiers.ContainsKey(WeaponType.Whip),
+            "offline session 1 mutates static QDB");
+
+        // Session 2 enters online room with default allow_online_coop=false
+        var s2 = CreateSharedQdbNextSession(s1, pointer: 21, offline: false);
+        M.Prefix(s2.F);
+        var errors = SimulateValidateAssets(s2.F);
+        Check(errors.Count == 0, "online session 2 ValidateAssets passes with 0 errors: " + string.Join("; ", errors));
+        Check(whipStatic.WeaponCollider.Id.Value == 0 &&
+              !whipStatic.ThomasApproved &&
+              whipStatic.Class == WeaponClass.None &&
+              eleanorTable.Items.Length == 0 &&
+              !bal.Weapon.CoreStatModifiers.ContainsKey(WeaponType.Whip),
+            "online session 2 Prefix reverts prior offline static QDB mutations to vanilla");
+        M.Postfix(s2.F);
+        Check(!M.CurrentModsApplied, "online session 2 stays vanilla after Postfix");
     }
 }

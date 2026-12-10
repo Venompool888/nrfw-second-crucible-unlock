@@ -141,6 +141,10 @@ var checkedEnums = new (string Type, string Member, int Value)[]
     (Q + "FPEasing", "Linear", 0),
     (Q + "FPEasing", "InOutQuad", 6),
     (Q + "DamageFlags", "IgnoreEntityBaseDamage", 0x100000),
+    (Q + "ItemRarity", "White", 0),
+    (Q + "ItemRarity", "Blue", 1),
+    (Q + "ItemRarity", "Purple", 2),
+    (Q + "ItemRarity", "Gold", 3),
 };
 
 var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
@@ -248,6 +252,10 @@ RequireCall(Q + "HeroItemData", "set_CanBeSold", "Void", false, "System.Boolean"
 RequireCall(Q + "HeroItemData", "get_DropLevel", "System.Int32", false);
 RequireCall(Q + "HeroItemData", "set_DropLevel", "Void", false, "System.Int32");
 RequireCall(Q + "HeroItemData", "get_ItemType", Q + "ItemType", false);
+RequireCall(Q + "HeroItemData", "get_UniqueItemConfig", Q + "UniqueItemConfig", false);
+RequireCall(Q + "UniqueItemConfig", "get_IsUnique", "System.Boolean", false);
+RequireCall(Q + "UniqueItemConfig", "get_UniqueRarity", Q + "ItemRarity", false);
+RequireCall(Q + "PersistentItemInstance", "set_Rarity", "Void", false, Q + "ItemRarity");
 RequireCall(Q + "HeroRuneData", "set_CompatibleClasses", "Void", false, weaponClassesArr);
 RequireCall(Q + "RuneData", "set_CompatibleClasses", "Void", false, weaponClassesArr);
 RequireCall(Q + "ActionData", "get_Cost", "Il2Cpp.MultiHeroActionCostHelper", false);

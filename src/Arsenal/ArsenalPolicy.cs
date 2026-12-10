@@ -42,6 +42,13 @@ namespace Arsenal
         internal static int ClampSupportedDropLevel(int dropLevel) =>
             dropLevel > MaxSupportedDropLevel ? MaxSupportedDropLevel : dropLevel;
 
+        /// <summary>
+        /// Mirrors Quantum.PersistentItemInstance.AdditionalContentValidation: unique items MUST use their
+        /// authored UniqueItemConfig.UniqueRarity; non-unique items use the default vendor stock rarity.
+        /// </summary>
+        internal static int ResolveStockItemRarity(bool isUnique, int uniqueRarity, int defaultRarity) =>
+            isUnique ? uniqueRarity : defaultRarity;
+
         /// <summary>Converts an authored 60 FPS frame index to Quantum deterministic FP raw value.</summary>
         internal static long FrameToRawFP(int frame, int frameRate = ArsenalCatalog.ActionFrameRate) =>
             (long)frame * 65536L / frameRate;

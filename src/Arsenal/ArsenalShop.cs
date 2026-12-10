@@ -47,11 +47,13 @@ namespace Arsenal
                         for (int i = 0; i < direct.Count; ++i)
                         {
                             var entry = direct[i];
+                            var itemData = Asset<HeroItemData>(f, entry.ItemGuid);
                             items[kept.Count + i] = new VendorTableData.VendorTableItem
                             {
                                 Item = new PersistentItemInstance
                                 {
                                     ItemData = ItemRef(entry.ItemGuid),
+                                    Rarity = ResolveStockItemRarity(itemData),
                                     Level = 1,
                                     Stack = new PersistentStackData { Count = entry.Count },
                                     Durability = new PersistentDurabilityData { Durability = 100 },
@@ -135,7 +137,7 @@ namespace Arsenal
                                 {
                                     var itemData = Asset<HeroItemData>(f, entry.ItemGuid);
                                     if (itemData == null) { ++failed; continue; }
-                                    created = ItemsAPI.Create(f, itemData, deficit, ItemRarity.White, NewInventoryItemSource.Loot);
+                                    created = ItemsAPI.Create(f, itemData, deficit, ResolveStockItemRarity(itemData), NewInventoryItemSource.Loot);
                                     if (created.IsValid) session.PendingTransfers[key] = created;
                                 }
                                 if (created.IsValid)
@@ -161,6 +163,15 @@ namespace Arsenal
                 }
             }
             return complete;
+        }
+
+        private static ItemRarity ResolveStockItemRarity(HeroItemData itemData)
+        {
+            var unique = itemData?.UniqueItemConfig;
+            return (ItemRarity)ArsenalPolicy.ResolveStockItemRarity(
+                unique != null && unique.IsUnique,
+                unique != null ? (int)unique.UniqueRarity : (int)ItemRarity.White,
+                (int)ItemRarity.White);
         }
 
     }

@@ -64,6 +64,7 @@ namespace Arsenal
             _simHarmony = _menuHarmony = null;
             _menuHooksInstalled = _menuHookSkipLogged = _worldSimSeen = false;
             _session = null;
+            _staticQdbMutated = false;
             _uiGeneration = -1;
             ResetNames();
             FlushWhipTrace();

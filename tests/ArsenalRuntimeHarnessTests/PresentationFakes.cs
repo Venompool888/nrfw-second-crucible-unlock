@@ -154,6 +154,17 @@ namespace Arsenal
             grown[cur] = new RuntimeArmament { Id = new() { Value = ArsenalCatalog.PlagueWhipRuntimeArmamentGuid } };
             f.ArmamentSystem.Armaments = grown;
             f.ArmamentSystem.RebuildWeaponToArmamentLookup(f);
+
+            var colliderGuid = new AssetGuid { Value = ArsenalCatalog.PlagueWhipRuntimeColliderGuid };
+            if (f.DynamicAssetDB.FindAsset(colliderGuid) == null)
+            {
+                f.AddAsset(new WeaponColliderData { Path = "NRFW/Arsenal/plagueWhip/ColliderData" }, colliderGuid);
+            }
+            if (f.Context.ResourceManager.GetAsset(new() { Value = ArsenalCatalog.PlagueWhipItemGuid }) is WeaponStaticData whipStatic)
+            {
+                ArsenalQdbSnapshot.CaptureWeaponColliderRef(whipStatic);
+                whipStatic.WeaponCollider = new AssetRefWeaponColliderData { Id = colliderGuid };
+            }
             return true;
         }
         private static void VerifyRegisteredWhipArmament(ArmamentSystem a, Frame f) { }

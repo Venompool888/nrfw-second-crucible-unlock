@@ -415,7 +415,12 @@ foreach (var (type, name, result, isStatic, parameters) in new[]
     ("Il2CppMoon.Forsaken.Core", "get_AssetCtx", "Il2Cpp.IAssetWrapperResolver", true, ""),
     ("Il2CppMoon.Forsaken.Core", "get_ResourceManager", Q + "IResourceManager", true, ""),
     (Resolver, "TryFindWrapperImpl", "System.Boolean", false, Guid + ",Il2Cpp.AssetBase&,System.Boolean"),
-    (Resolver, "get_m_allAssets", Collections + "List`1<" + Asset + ">", false, ""),
+    ("Il2CppMoon.TheLoop.ViewFrame", "get_SessionHandler", "Il2CppSystem.ValueTuple`2<Il2Cppframeworks.session.SessionHandlerState,Il2Cppframeworks.session.SessionHandlerAPI>", false, ""),
+    ("Il2Cppframeworks.session.SessionHandlerState", "get_CurrentlyBoundHandle", "Il2Cppframeworks.session.Session", false, ""),
+    ("Il2Cppframeworks.session.Session", "SessionHasManualDestructionInProgress", "System.Boolean", false, ""),
+    ("Il2Cppframeworks.session.Session", "get_GameStarted", "System.Boolean", false, ""),
+    ("Il2Cppframeworks.session.Session", "get_Game", Q + "MoonQuantumGame", false, ""),
+    ("Il2CppMoon.TheLoop.ViewFrame", "GetQtnVerified", Frame, false, ""),
     (Resolver, "get_m_assetByGuid", Collections + "Dictionary`2<" + Guid + "," + Asset + ">", false, ""),
     (Resolver, "get_m_loadedWrappers", Collections + "Dictionary`2<" + Guid + ",Il2Cpp.AssetBase>", false, ""),
     (Resolver, "get_m_wrappersBeingLoaded", Collections + "Dictionary`2<" + Guid + ",Il2CppMoon.Collections.DenseStorageHandle>", false, ""),
@@ -928,6 +933,7 @@ using (var pe = new PEReader(s))
 
     foreach (var (name, result, parameters) in new[]
     {
+        ("BeforeBossContentInit", "Void", new[] { Frame }),
         ("AfterBossContentInit", "Void", new[] { Frame }),
         ("BeforeBossCount", "System.Boolean", new[] { Frame, Entity, Q + "RaiseMinionActionData", "System.Int32&" }),
         ("BeforeBossHeroLoad", "Void", new[] { Frame }),
@@ -961,6 +967,7 @@ using (var pe = new PEReader(s))
     }
     Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
     Check(!strings.Contains("PreviewAwardItemImmediate"), "no pickup-only loose rune grant");
+    Check(!strings.Contains("get_m_allAssets"), "T-163: plugin never writes dynamic assets into RuntimeAssetResolutionContext.m_allAssets");
     // T-025 round 2: Boss runes are sold, not granted loose; shelves are topped up with the native add path.
     Check(!userStrings.Any(u => u.Contains("GRANT NOT ADDED")), "plugin no longer grants Boss runes loose");
     Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),

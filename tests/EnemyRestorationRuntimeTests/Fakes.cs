@@ -201,9 +201,22 @@ namespace CrucibleUnlock
         public static bool Ready = true;
         public static int Calls, Stops;
         public static ActionData[] LastActions;
-        public static int Keeps;
+        public static int Keeps, Retires;
         public static IntPtr LastKept;
         public static void KeepContext(IntPtr ctx) { ++Keeps; LastKept = ctx; }
+        public static void RetireContext(Il2Cpp.RuntimeAssetResolutionContext ctx)
+        {
+            FakeRuntime.Reads.Read(); ++Retires;
+            if (ctx == null || EnemyRestorationRuntime.Catalog?.Profiles == null) return;
+            foreach (var p in EnemyRestorationRuntime.Catalog.Profiles)
+                if (p.ActionRepairs != null)
+                    foreach (var r in p.ActionRepairs)
+                    {
+                        var guid = new AssetGuid { Value = r.ClonedActionGuid };
+                        ctx.m_assetByGuid.Remove(guid);
+                        ctx.m_loadedWrappers.Remove(guid);
+                    }
+        }
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, ActionData[] actions, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastActions = actions;
@@ -230,10 +243,22 @@ namespace CrucibleUnlock
         public static bool Ready;
         public static int Calls;
         public static EnemyWeaponData[] LastWeapons;
-        public static int Keeps;
+        public static int Keeps, Retires;
         public static IntPtr LastKept;
         public static void StopWithoutUnityReads() { }
         public static void KeepContext(IntPtr ctx) { ++Keeps; LastKept = ctx; }
+        public static void RetireContext(Il2Cpp.RuntimeAssetResolutionContext ctx)
+        {
+            FakeRuntime.Reads.Read(); ++Retires;
+            if (ctx == null || EnemyRestorationRuntime.Catalog?.Profiles == null) return;
+            foreach (var p in EnemyRestorationRuntime.Catalog.Profiles)
+                if (p.HasPrivateWeapon)
+                {
+                    var guid = new AssetGuid { Value = p.PrivateWeaponGuid };
+                    ctx.m_assetByGuid.Remove(guid);
+                    ctx.m_loadedWrappers.Remove(guid);
+                }
+        }
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] weapons, bool publishedSnapshot = false)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastWeapons = weapons;
@@ -253,11 +278,22 @@ namespace CrucibleUnlock
     {
         public static bool LutReady;
         public static bool ThrowEnsure;
-        public static int Calls;
+        public static int Calls, Retires;
         public static Il2Cpp.RuntimeAssetResolutionContext LastContext;
         public static EntityViewData[] LastViews;
         public static void StopWithoutUnityReads() { LastContext = null; LastViews = null; }
         public static void KeepContext(IntPtr ctx) { }
+        public static void RetireContext(Il2Cpp.RuntimeAssetResolutionContext ctx)
+        {
+            FakeRuntime.Reads.Read(); ++Retires;
+            if (ctx == null || EnemyRestorationRuntime.Catalog?.Profiles == null) return;
+            foreach (var p in EnemyRestorationRuntime.Catalog.Profiles)
+            {
+                var guid = new AssetGuid { Value = p.ViewGuid };
+                ctx.m_assetByGuid.Remove(guid);
+                ctx.m_loadedWrappers.Remove(guid);
+            }
+        }
         // T-143: stands in for the real cache/pool pointer comparison of the registered context.
         public static bool SignatureStable = true;
         public static int SignatureChecks;

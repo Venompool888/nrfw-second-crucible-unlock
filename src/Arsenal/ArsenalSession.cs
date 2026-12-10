@@ -27,6 +27,7 @@ public sealed partial class ArsenalMod
 
     private static volatile ArsenalSession _session;
     private static int _generation;
+    private static bool _staticQdbMutated;
 
     internal static bool IsSimulationActiveForFrame(Frame f) =>
         _enabled && f != null && ArsenalOnlinePeerGate.IsAllowedForFrame(f.Game?.IsOffline == true);
@@ -65,6 +66,7 @@ public sealed partial class ArsenalMod
 
     private static void ApplyPrefixPatches(Frame f, ArsenalSession s)
     {
+        _staticQdbMutated = true;
         if (_config.EnablePlagueWhip) Once(s, "whip-balance", f, EnsureWhipBalanceFallback);
         if (_config.EnableShieldRunes) Once(s, "shield-templates", f, PatchShieldRuneTemplates);
         if (_config.EnablePlugAndPlayRunes) Once(s, "plug-templates", f, PatchPlugAndPlayRuneTemplates);
@@ -75,6 +77,7 @@ public sealed partial class ArsenalMod
 
     private static void ApplyPostfixPatches(Frame f, ArsenalSession s)
     {
+        _staticQdbMutated = true;
         if (_config.EnableShieldRunes)
         {
             Once(s, "shield-sync", f, SyncShieldRuneData);
@@ -103,6 +106,13 @@ public sealed partial class ArsenalMod
             if (s == null) return;
             if (!IsSimulationActiveForFrame(__0))
             {
+                if (_staticQdbMutated)
+                {
+                    int reverted = ArsenalQdbSnapshot.RevertAll(__0);
+                    ArsenalBucklerRepair.ResetRegistration();
+                    _staticQdbMutated = false;
+                    Write("online-gate: reverted prior-session static QDB before init (reverted=" + reverted + ")");
+                }
                 if (!s.OnlineWaitLogged)
                 {
                     s.OnlineWaitLogged = true;
@@ -110,6 +120,9 @@ public sealed partial class ArsenalMod
                 }
                 return;
             }
+            int restoredDynamic = ArsenalQdbSnapshot.RestoreDanglingDynamicWeaponColliders(__0);
+            if (restoredDynamic > 0)
+                Write("content-init-prefix: restored dangling dynamic WeaponCollider refs=" + restoredDynamic);
             ApplyPrefixPatches(__0, s);
         }
         catch (Exception e) { Error("content-init-prefix", e); }
@@ -163,6 +176,7 @@ public sealed partial class ArsenalMod
         {
             int reverted = ArsenalQdbSnapshot.RevertAll(f);
             ArsenalBucklerRepair.ResetRegistration();
+            _staticQdbMutated = false;
             s.Completed.Clear();
             s.ShelfResults.Clear();
             s.StockedActivities.Clear();
