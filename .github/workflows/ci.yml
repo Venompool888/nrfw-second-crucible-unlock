@@ -30,6 +30,7 @@ jobs:
           $tests = @(
             'tests/BowgunRepairTests/BowgunRepairTests.csproj',
             'tests/EchoComboTests/EchoComboTests.csproj',
+            'tests/EnemyMovesTests/EnemyMovesTests.csproj',
             'tests/EnemyRestorationActionHooksTests/EnemyRestorationActionHooksTests.csproj',
             'tests/EnemyRestorationAudioDiagnosticsTests/EnemyRestorationAudioDiagnosticsTests.csproj',
             'tests/EnemyRestorationKeeperWeaponViewsTests/EnemyRestorationKeeperWeaponViewsTests.csproj',
