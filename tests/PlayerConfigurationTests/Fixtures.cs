@@ -127,6 +127,11 @@ namespace CrucibleUnlock
         public static void StopWithoutUnityReads() { Boundary.Calls.Add("phase2-stop"); }
     }
     internal static class BossRushProgressionRepair { public static void Install() { Boundary.Install("progression-repair"); } }
+    internal static class CrucibleTeleportGuard
+    {
+        public static void Install() { Boundary.Install("crucible-teleport-guard"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("crucible-teleport-guard-stop"); }
+    }
     internal static class BossTraceDropRepair { public static void Install() { Boundary.Install("trace-drop"); } }
     internal static class BrokenVowBossRepair
     {
