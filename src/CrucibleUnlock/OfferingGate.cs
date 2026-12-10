@@ -103,7 +103,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool Gate(Frame frame, EntityRef hero, ref bool result)
         {
-            if (!_installed || frame == null) return true;
+            if (!_installed || frame == null || !CrucibleOnlineGate.IsAllowed(frame)) return true;
             Sample sample;
             try { sample = Read(frame, hero, true); }
             catch (Exception error)
@@ -209,6 +209,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void ViewGate(AltarAsset asset, Frame frame, EntityRef hero, ref bool result)
         {
+            if (!CrucibleOnlineGate.IsAllowed(frame)) return;
             try
             {
                 var sample = Read(frame, hero, _viewAreaAvailable);

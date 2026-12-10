@@ -211,7 +211,7 @@ namespace CrucibleUnlock
 
         private static void HandleAdjustStats(Frame frame, EntityRef entity, StatType statType, ref FP result)
         {
-            if (!_enabled || !FourthKeepersRuntime.RouteActive || frame == null) return;
+            if (!_enabled || !FourthKeepersRuntime.RouteActive || frame == null || !CrucibleOnlineGate.IsAllowed(frame)) return;
             try
             {
                 int stat = (int)statType;
@@ -282,7 +282,7 @@ namespace CrucibleUnlock
 
         private static void HandleIsBoss(Frame frame, EntityRef entity, ref bool result)
         {
-            if (!_enabled || result || !FourthKeepersRuntime.RouteActive || frame == null) return;
+            if (!_enabled || result || !FourthKeepersRuntime.RouteActive || frame == null || !CrucibleOnlineGate.IsAllowed(frame)) return;
             try
             {
                 if (IsKeepersBossEntity(frame, entity)) result = true;
@@ -296,7 +296,7 @@ namespace CrucibleUnlock
 
         private static void HandleCharacterAllowsFinisher(Frame frame, EntityRef entity, ref bool result)
         {
-            if (!_enabled || !result || !FourthKeepersRuntime.RouteActive || frame == null) return;
+            if (!_enabled || !result || !FourthKeepersRuntime.RouteActive || frame == null || !CrucibleOnlineGate.IsAllowed(frame)) return;
             try
             {
                 if (IsKeepersBossEntity(frame, entity)) result = false;
@@ -310,7 +310,7 @@ namespace CrucibleUnlock
 
         private static void HandleRequiresStaggerForBackstab(Frame frame, EntityRef entity, ref bool result)
         {
-            if (!_enabled || result || !FourthKeepersRuntime.RouteActive || frame == null) return;
+            if (!_enabled || result || !FourthKeepersRuntime.RouteActive || frame == null || !CrucibleOnlineGate.IsAllowed(frame)) return;
             try
             {
                 if (IsKeepersBossEntity(frame, entity)) result = true;
@@ -324,7 +324,7 @@ namespace CrucibleUnlock
 
         private static void HandleOverheadHealth(Frame frame, EntityRef entity, ref bool result)
         {
-            if (!_enabled || !result || !FourthKeepersRuntime.RouteActive || frame == null || ViewBudgetExhausted) return;
+            if (!_enabled || !result || !FourthKeepersRuntime.RouteActive || frame == null || ViewBudgetExhausted || !CrucibleOnlineGate.IsAllowed(frame)) return;
             try
             {
                 if (IsKeepersBossEntity(frame, entity)) result = false;
@@ -339,7 +339,7 @@ namespace CrucibleUnlock
         private static void HandleValidBosses(Frame frame, int zone, Il2CppSystem.Collections.Generic.List<EntityRef> validBosses)
         {
             if (!_enabled || !FourthKeepersRuntime.RouteActive || frame == null || validBosses == null ||
-                zone != FourthKeepersPolicy.BossRoomZoneGuid)
+                zone != FourthKeepersPolicy.BossRoomZoneGuid || !CrucibleOnlineGate.IsAllowed(frame))
                 return;
             try
             {
@@ -377,7 +377,7 @@ namespace CrucibleUnlock
 
         private static void HandleViewHud(BossStatsView view, Frame frame)
         {
-            if (!_enabled || !FourthKeepersRuntime.RouteActive || view == null || frame == null || ViewBudgetExhausted) return;
+            if (!_enabled || !FourthKeepersRuntime.RouteActive || view == null || frame == null || ViewBudgetExhausted || !CrucibleOnlineGate.IsAllowed(frame)) return;
             try
             {
                 var strategy = view.m_currentViewStrategy;

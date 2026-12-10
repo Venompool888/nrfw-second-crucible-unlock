@@ -75,6 +75,7 @@ namespace EchoCombo
         private static MelonPreferences_Entry<bool> _logActionsEntry;
         private static MelonPreferences_Entry<bool> _blinkVfxEnabledEntry;
         private static MelonPreferences_Entry<float> _blinkVfxScaleEntry;
+        private static MelonPreferences_Entry<bool> _onlineHotSlimEntry;
 
         private static ComboTable _table = new(Array.Empty<ComboRule>(), Array.Empty<string>());
         private static readonly Dictionary<long, List<ComboRule>> RulesByOpener = new();
@@ -97,6 +98,7 @@ namespace EchoCombo
             _logActionsEntry = category.CreateEntry("log_all_echo_actions", false, "Log observed Echo Knight actions for playtest verification");
             _blinkVfxEnabledEntry = category.CreateEntry("blink_vfx_enabled", true, "Spawn Blink smoke, flash, and audio VFX on vanish/reappear");
             _blinkVfxScaleEntry = category.CreateEntry("blink_vfx_scale", EchoComboPolicy.DefaultBlinkVfxScale, "Scale multiplier for Echo Knight Blink smoke VFX");
+            _onlineHotSlimEntry = category.CreateEntry("online_hot_slim", true, "Automatically report Echo Combo as disabled in online rooms");
 
             _enabled = _enabledEntry.Value;
             _runtimeErrorCount = 0;
@@ -124,7 +126,23 @@ namespace EchoCombo
                 Write("installed " + NrfwPluginVersion.Value + "; enabled=" + _enabled +
                     " minions=excluded blink_vfx=" + _blinkVfxEnabled +
                     " log_all_echo_actions=" + _logActions +
+                    " online_hot_slim=" + _onlineHotSlimEntry.Value +
                     " rules=" + _table.Rules.Length);
+                string slimSig = (_enabled && _table.Rules.Length > 0)
+                    ? OnlineSlimmingPolicy.ComputeSignature(
+                        OnlineSlimmingPolicy.ModEchoCombo,
+                        1,
+                        $"ver={NrfwPluginVersion.Value}|rules={_table.Rules.Length}")
+                    : string.Empty;
+                OnlineSlimmingCoordinator.RegisterMod(
+                    OnlineSlimmingPolicy.ModEchoCombo,
+                    "回声连招",
+                    slimSig,
+                    _onlineHotSlimEntry.Value,
+                    isOfflineOnly: true,
+                    (_, detail) => Write(detail),
+                    Write,
+                    Write);
             }
             catch (Exception ex)
             {
@@ -137,6 +155,7 @@ namespace EchoCombo
 
         public override void OnDeinitializeMelon()
         {
+            OnlineSlimmingCoordinator.UnregisterMod(OnlineSlimmingPolicy.ModEchoCombo, notifyRoom: false);
             lock (SimLock)
             {
                 QueueSessionCleanup("unload", worldGone: false);

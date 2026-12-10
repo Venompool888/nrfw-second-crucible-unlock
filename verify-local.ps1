@@ -39,6 +39,7 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyLookTests/NecromancyLookTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyProfileTests/NecromancyProfileTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/SpectreTests/SpectreTests.csproj'),'-c','Release')
+    RunSdk @('run','--project',(Join-Path $base 'tests/OnlineSlimmingTests/OnlineSlimmingTests.csproj'),'-c','Release')
     $echoProject = Join-Path $base 'src/EchoCombo/EchoCombo.csproj'
     RunSdk @('build',$echoProject,'-c','Release','-v','minimal')
     RunSdk @('run','--project',(Join-Path $base 'tests/EchoComboTests/EchoComboTests.csproj'),'-c','Release')
@@ -57,6 +58,7 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
     RunSdk @('run','--project',(Join-Path $base 'tools/EchoComboHookAudit/EchoComboHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$echo,$echoVersion)
     RunSdk @('run','--project',(Join-Path $base 'tools/SpectreHookAudit/SpectreHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$spectre)
-    if ($hasGit) { 'PASS: 5 plugin builds, 1 tool build, 10 managed test suites (including build metadata), 9 PowerShell regression suites, and 5 hook/IL metadata audits (no hash enforcement).' }
+    RunSdk @('run','--project',(Join-Path $base 'tools/OnlineSlimmingHookAudit/OnlineSlimmingHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core,$necromancy,$spectre,$echo)
+    if ($hasGit) { 'PASS: 5 plugin builds, 1 tool build, 11 managed test suites (including build metadata), 9 PowerShell regression suites, and 6 hook/IL metadata audits (no hash enforcement).' }
     else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 2 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }

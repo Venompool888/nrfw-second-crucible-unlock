@@ -133,7 +133,7 @@ var bases = new Dictionary<string, string>();
 var enemyTypes = new Dictionary<string, int>();
 var assemblies = new List<string> { "Il2Cppmoon.quantum.forsaken", "Il2Cpp__forsaken", "Il2Cpp__animation", "Il2Cpp__timeline",
     "Il2Cpp__moonType", "Il2CppQuantum.Engine", "Il2CppQuantum.Deterministic", "Il2CppInterop.Runtime", "Il2Cppmscorlib", "UnityEngine.CoreModule",
-    "Unity.Addressables", "Unity.ResourceManager", "UnityEngine.ParticleSystemModule" };
+    "Unity.Addressables", "Unity.ResourceManager", "UnityEngine.ParticleSystemModule", "Il2CppPhoton.Realtime", "Il2CppPhotonClient" };
 bool bossPng = File.Exists(Path.Combine(args[0], "UnityEngine.ImageConversionModule.dll"));
 if (bossPng) assemblies.Add("UnityEngine.ImageConversionModule");
 foreach (string assembly in assemblies)

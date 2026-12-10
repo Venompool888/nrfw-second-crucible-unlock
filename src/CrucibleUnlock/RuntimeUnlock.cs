@@ -90,10 +90,10 @@ namespace CrucibleUnlock
             return new HarmonyMethod(typeof(RuntimeUnlock).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static));
         }
 
-        // __1 selects the second original argument, avoiding generated parameter-name assumptions.
-        private static bool QuestPrefix(AssetRefGameQuestStepData __1, ref bool __result)
+        // __0 selects Frame, __1 selects the second original argument, avoiding generated parameter-name assumptions.
+        private static bool QuestPrefix(Frame __0, AssetRefGameQuestStepData __1, ref bool __result)
         {
-            if (!_enabled) return true;
+            if (!_enabled || !CrucibleOnlineGate.IsAllowed(__0)) return true;
             try
             {
                 if (__1.Id.Value != TargetStepGuid) return true;
@@ -104,9 +104,9 @@ namespace CrucibleUnlock
             catch (Exception error) { RecordPrefixError(error); return true; }
         }
 
-        private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, ref bool __result)
+        private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, Frame __0, ref bool __result)
         {
-            if (!_enabled) return true;
+            if (!_enabled || !CrucibleOnlineGate.IsAllowed(__0)) return true;
             try
             {
                 if (__instance == null || __instance.Step.Id.Value != TargetStepGuid) return true;

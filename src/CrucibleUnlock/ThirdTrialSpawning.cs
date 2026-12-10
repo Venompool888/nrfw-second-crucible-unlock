@@ -61,7 +61,7 @@ namespace CrucibleUnlock
         // __2 is an 8-byte AssetRefNpcData value, never an Il2Cpp array wrapper.
         private static bool BeforeSpawn(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref EntityRef __result)
         {
-            if (!_enabled || __0 == null) return true;
+            if (!_enabled || __0 == null || !CrucibleOnlineGate.IsAllowed(__0)) return true;
             bool privateSource = false;
             string phase = "source-playlist";
             EntityRef origin = default;
@@ -205,7 +205,7 @@ namespace CrucibleUnlock
 
         private static void AfterSpawn(Frame __0, EntityRef __1, AssetRefNpcData __2, ref EntityRef __result)
         {
-            if (!_enabled || __0 == null) return;
+            if (!_enabled || __0 == null || !CrucibleOnlineGate.IsAllowed(__0)) return;
             try
             {
                 if (InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != ThirdTrialPolicy.PlaylistGuid) return;

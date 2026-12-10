@@ -16,6 +16,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Compile Include="../Shared/OnlineSlimmingPolicy.cs" Link="OnlineSlimmingPolicy.cs" />
+    <Compile Include="../Shared/OnlineSlimmingCoordinator.cs" Link="OnlineSlimmingCoordinator.cs" />
+    <Reference Include="Il2CppPhoton.Realtime"><HintPath>../../vendor/generated/Il2CppPhoton.Realtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppPhotonClient"><HintPath>../../vendor/generated/Il2CppPhotonClient.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ImageConversionModule" Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')"><HintPath>../../vendor/generated/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>

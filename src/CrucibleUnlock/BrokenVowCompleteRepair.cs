@@ -15,7 +15,9 @@ namespace CrucibleUnlock
     // fixes broken AI conditions/weights, adds Phase 2 roar, and enforces shield-kill permanence.
     internal static class BrokenVowCompleteRepair
     {
+        private static readonly object RevertLock = new object();
         private static readonly HashSet<IntPtr> AppliedPointers = new HashSet<IntPtr>();
+        private static readonly List<Action> AppliedUndos = new List<Action>();
         private static bool _enabled;
         private static int _errors;
 
@@ -28,26 +30,59 @@ namespace CrucibleUnlock
             TrialRepairLog.Write("[broken-vow-complete] installed InitializeContentSystem.OnInit prefix for native boss/AI/director completion");
         }
 
+        internal static void RevertIfApplied()
+        {
+            lock (RevertLock)
+            {
+                if (AppliedUndos.Count == 0 && AppliedPointers.Count == 0) return;
+                int reverted = 0;
+                for (int i = AppliedUndos.Count - 1; i >= 0; --i)
+                {
+                    try { AppliedUndos[i]?.Invoke(); ++reverted; }
+                    catch (Exception e)
+                    {
+                        TrialRepairLog.Write("[broken-vow-complete] revert warning: " + e.GetType().Name + ": " + e.Message);
+                    }
+                }
+                AppliedUndos.Clear();
+                AppliedPointers.Clear();
+                TrialRepairLog.Write("[broken-vow-complete] REVERTED static QDB edits (" + reverted + ") for online hot-slim");
+            }
+        }
+
         private static void BeforeInit(Frame __0)
         {
             if (!_enabled || __0 == null) return;
+            if (!CrucibleOnlineGate.IsAllowed(__0))
+            {
+                RevertIfApplied();
+                return;
+            }
             try
             {
                 var rm = __0.Context?.ResourceManager;
                 var serializer = __0.Context?.AssetSerializer;
                 if (rm == null || serializer == null) return;
 
-                bool bossSet = ApplyEntityBossFlag(__0);
-                bool dirSet = ApplyDirectorPolygonAndEvent(__0);
-                bool execAiSet = ApplyExecutionerAi(__0, serializer);
-                bool shieldAiSet = ApplyShieldAi(__0, serializer);
-
-                if (bossSet || dirSet || execAiSet || shieldAiSet)
+                lock (RevertLock)
                 {
-                    TrialRepairLog.Write("[broken-vow-complete] APPLIED: IsBoss=" + bossSet +
-                        "; directorArenaAndEvent=" + dirSet +
-                        "; execAI=" + execAiSet +
-                        "; shieldAI=" + shieldAiSet);
+                    if (!CrucibleOnlineGate.IsAllowed(__0))
+                    {
+                        RevertIfApplied();
+                        return;
+                    }
+                    bool bossSet = ApplyEntityBossFlag(__0);
+                    bool dirSet = ApplyDirectorPolygonAndEvent(__0);
+                    bool execAiSet = ApplyExecutionerAi(__0, serializer);
+                    bool shieldAiSet = ApplyShieldAi(__0, serializer);
+
+                    if (bossSet || dirSet || execAiSet || shieldAiSet)
+                    {
+                        TrialRepairLog.Write("[broken-vow-complete] APPLIED: IsBoss=" + bossSet +
+                            "; directorArenaAndEvent=" + dirSet +
+                            "; execAI=" + execAiSet +
+                            "; shieldAI=" + shieldAiSet);
+                    }
                 }
             }
             catch (Exception error)
@@ -66,7 +101,9 @@ namespace CrucibleUnlock
         {
             var data = frame.Context.ResourceManager.GetAsset(new AssetGuid { Value = BrokenVowBossPolicy.EntityDataGuid })?.TryCast<NpcEntityData>();
             if (data == null || AppliedPointers.Contains(data.Pointer)) return false;
+            bool originalIsBoss = data.IsBoss;
             data.IsBoss = true;
+            AppliedUndos.Add(() => data.IsBoss = originalIsBoss);
             AppliedPointers.Add(data.Pointer);
             return true;
         }
@@ -103,6 +140,7 @@ namespace CrucibleUnlock
             if (target != null) edits.Add((() => exec.OnKilledWorldEventFlagDataLinks = target,
                 () => exec.OnKilledWorldEventFlagDataLinks = originalLinks));
             BrokenVowCompletePolicy.Commit(edits);
+            for (int i = 0; i < edits.Count; ++i) AppliedUndos.Add(edits[i].Undo);
             AppliedPointers.Add(exec.Pointer);
             return true;
         }
@@ -241,6 +279,7 @@ namespace CrucibleUnlock
             }
 
             BrokenVowCompletePolicy.Commit(edits);
+            for (int i = 0; i < edits.Count; ++i) AppliedUndos.Add(edits[i].Undo);
             AppliedPointers.Add(ai.Pointer);
             return true;
         }
@@ -260,7 +299,9 @@ namespace CrucibleUnlock
 
             var leftSwipe = BuildShieldSwipe(scratchActions[0], "Shield Left Swipe", BrokenVowCompletePolicy.ShieldLeftAttackGuid);
             var rightSwipe = BuildShieldSwipe(scratchActions[1], "Shield Right Swipe", BrokenVowCompletePolicy.ShieldRightAttackGuid);
-            SetGroupActions(groups, 0, AppendActions(groups[0].Actions, leftSwipe, rightSwipe));
+            var originalActions = groups[0].Actions;
+            SetGroupActions(groups, 0, AppendActions(originalActions, leftSwipe, rightSwipe));
+            AppliedUndos.Add(() => SetGroupActions(groups, 0, originalActions));
             AppliedPointers.Add(shieldAi.Pointer);
             return true;
         }

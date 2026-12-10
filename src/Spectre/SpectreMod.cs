@@ -46,6 +46,9 @@ namespace Spectre
         private static float _fadeInDuration = SpectrePolicy.DefaultSmoothFadeInDuration;
         private static bool _castAudioEnabled = true;
         private static bool _diagnosticsEnabled;
+        private static bool _onlineHotSlim = true;
+        private static volatile bool _hotSlimmedOnline;
+        private static bool _hotSlimSystemDisabledLogged;
         private static SpectreCoopMode _coopMode = SpectreCoopMode.Auto;
 
         // Per-session state
@@ -73,6 +76,8 @@ namespace Spectre
             string coopText = category.CreateEntry("coop_sync", SpectrePolicy.DefaultCoopMode,
                 description: "Co-op safety mode: auto = skip shop restock/shelf top-up in online sessions; on = always safe; off = never safe.").Value;
             _coopMode = SpectrePolicy.ParseCoopMode(coopText);
+            _onlineHotSlim = category.CreateEntry("online_hot_slim", true,
+                description: "T-165 online hot-slimming: in online rooms, automatically disable Spectre when any active peer lacks or mismatches it.").Value;
             _diagnosticsEnabled = category.CreateEntry("diagnostics_enabled", false,
                 description: "Diagnostic only: emit verbose per-cast, hero-binding, audio, and visual sync logs.").Value;
 
@@ -82,6 +87,7 @@ namespace Spectre
                   " fadeIn=" + _fadeInDuration.ToString("0.##", CultureInfo.InvariantCulture) + "s" +
                   " audio=" + _castAudioEnabled +
                   " coop=" + SpectrePolicy.CoopModeText(_coopMode) +
+                  " hotSlim=" + _onlineHotSlim +
                   " diag=" + _diagnosticsEnabled + "]");
 
             try
@@ -146,6 +152,21 @@ namespace Spectre
 
                 _enabled = true;
                 Write("installed all enabled hooks cleanly");
+                string slimSig = (!_invisibilityEnabled && !_spectreInShop)
+                    ? string.Empty
+                    : OnlineSlimmingPolicy.ComputeSignature(
+                        OnlineSlimmingPolicy.ModSpectre,
+                        1,
+                        $"ver={NrfwPluginVersion.Value}|invis={_invisibilityEnabled}|shop={_spectreInShop}");
+                OnlineSlimmingCoordinator.RegisterMod(
+                    OnlineSlimmingPolicy.ModSpectre,
+                    "幽灵术",
+                    slimSig,
+                    _onlineHotSlim,
+                    isOfflineOnly: false,
+                    OnHotSlimVerdictChanged,
+                    Write,
+                    Write);
             }
             catch (Exception e)
             {
@@ -162,11 +183,13 @@ namespace Spectre
         public override void OnApplicationQuit()
         {
             _quitting = true;
+            OnlineSlimmingCoordinator.UnregisterMod(OnlineSlimmingPolicy.ModSpectre, notifyRoom: false);
             Flush(force: true);
         }
 
         public override void OnDeinitializeMelon()
         {
+            OnlineSlimmingCoordinator.UnregisterMod(OnlineSlimmingPolicy.ModSpectre, notifyRoom: false);
             if (_quitting)
             {
                 Write("lifetime=process-exit cleanup=managed-only");
@@ -192,7 +215,7 @@ namespace Spectre
             if (_enabled)
             {
                 CaptureHero();
-                if (_invisibilityEnabled && !_visualDisabled)
+                if (_invisibilityEnabled && !_visualDisabled && !_hotSlimmedOnline)
                 {
                     EnsureHeroVisualEffectFromTracker();
                     UpdateSpectreCastAudioAndFade();
@@ -208,6 +231,11 @@ namespace Spectre
             if (_quitting || !_enabled || __result == null) return;
             ResetSessionState();
             if (!_invisibilityEnabled) return;
+            if (!OnlineSlimmingCoordinator.IsModAllowedForSystemSetup(OnlineSlimmingPolicy.ModSpectre))
+            {
+                Write("[hot-slim] SKIPPED appending InvisibilitySystem");
+                return;
+            }
             RegisterMissingInvisibilitySystem(ref __result);
         }
 
@@ -215,6 +243,11 @@ namespace Spectre
         {
             if (_quitting || !_enabled || __0 == null) return;
             if (!_invisibilityEnabled && !_spectreInShop) return;
+            if (IsHotSlimmed(__0))
+            {
+                Write("[hot-slim] SKIPPED InitSpectreAndShop");
+                return;
+            }
             try
             {
                 InitSpectreAndShop(__0);
@@ -225,6 +258,24 @@ namespace Spectre
         private static void AfterEndOfFrame(Frame __0)
         {
             if (_quitting || !_enabled || __0 == null || !__0.IsVerified) return;
+            if (IsHotSlimmed(__0))
+            {
+                try
+                {
+                    if (_invisibilitySystem != null && _invisibilitySystem.IsEnabledInHierarchy(__0))
+                    {
+                        _invisibilitySystem.Disable(__0);
+                        if (!_hotSlimSystemDisabledLogged)
+                        {
+                            _hotSlimSystemDisabledLogged = true;
+                            Write("[hot-slim] disabled InvisibilitySystem in online world");
+                        }
+                    }
+                    if (PersistentInvis.Count > 0) ClearPersistentInvisibility();
+                }
+                catch (Exception e) { Error("hot-slim-eof", e); }
+                return;
+            }
             try
             {
                 bool confirmedOffline = IsConfirmedOffline(__0);
@@ -274,13 +325,29 @@ namespace Spectre
         {
             _coopState = 0;
             _coopLocalSkipLogged = false;
+            _hotSlimSystemDisabledLogged = false;
             _heroSettleFrames = 0;
             _shelfPollCountdown = 0;
             Interlocked.Exchange(ref _heroRaw, 0L);
             ResetInvisibilitySession();
         }
 
-        // ---- Co-op safety detection -------------------------------------------------------------
+        // ---- Co-op safety & online hot-slimming -------------------------------------------------
+
+        private static void OnHotSlimVerdictChanged(bool allowed, string detail)
+        {
+            _hotSlimmedOnline = OnlineSlimmingCoordinator.IsInOnlineRoom() && !allowed;
+            Write(detail);
+        }
+
+        private static bool IsHotSlimmed(Frame f)
+        {
+            if (f != null)
+                return !OnlineSlimmingCoordinator.IsModAllowed(
+                    OnlineSlimmingPolicy.ModSpectre,
+                    OnlineSlimmingCoordinator.TryReadOffline(f));
+            return _hotSlimmedOnline;
+        }
 
         private static bool IsSessionCoopSafe(Frame f)
         {

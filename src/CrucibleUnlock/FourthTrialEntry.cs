@@ -86,7 +86,7 @@ namespace CrucibleUnlock
 
         private static bool QuestPrefix(Frame __0, AssetRefGameQuestStepData __1, ref bool __result)
         {
-            if (!_installed || __1.Id.Value != TargetStepGuid) return true;
+            if (!_installed || __1.Id.Value != TargetStepGuid || !CrucibleOnlineGate.IsAllowed(__0)) return true;
             try
             {
                 __result = ResolveReady(__0) != null;
@@ -102,7 +102,7 @@ namespace CrucibleUnlock
 
         private static bool ConditionPrefix(QuantumConditionQuestStepState __instance, Frame __0, ref bool __result)
         {
-            if (!_installed || __instance == null) return true;
+            if (!_installed || __instance == null || !CrucibleOnlineGate.IsAllowed(__0)) return true;
             bool matched = false;
             bool invert = false;
             try
@@ -124,7 +124,7 @@ namespace CrucibleUnlock
 
         private static void AfterSelectNextPlaylist(Frame __0, ref InfiniteDungeonPlaylist __result)
         {
-            if (!_installed || __0 == null || __result == null) return;
+            if (!_installed || __0 == null || __result == null || !CrucibleOnlineGate.IsAllowed(__0)) return;
             bool matched = false;
             try
             {

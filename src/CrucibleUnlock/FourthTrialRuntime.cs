@@ -76,10 +76,12 @@ namespace CrucibleUnlock
         {
             if (!_enabled || __0 == null) return;
             _initialized = false;
+            _keepersRoute = false;
             CreatedPlaylists.Clear(); // Drop the previous game's managed roots; the native DB owns its assets.
             Interlocked.Increment(ref _generation);
             Cache.Clear();
             LogGate.Reset();
+            if (!CrucibleOnlineGate.IsAllowed(__0)) return;
             try
             {
                 _keepersRoute = ProbeKeepersRoute(__0);
@@ -285,7 +287,7 @@ namespace CrucibleUnlock
         }
 
         internal static bool IsFrameReady(Frame frame) =>
-            frame != null && Evaluate(frame).State == TrialFrameReadiness.Ready;
+            frame != null && CrucibleOnlineGate.IsAllowed(frame) && Evaluate(frame).State == TrialFrameReadiness.Ready;
 
         internal static InfiniteDungeonPlaylist ResolveReadyPlaylist(Frame f) =>
             IsFrameReady(f)

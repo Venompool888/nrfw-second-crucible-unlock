@@ -103,12 +103,24 @@ namespace CrucibleUnlock
         private bool _phase2RepairActive;
         private string _versionLabelText;
         private bool _versionLabelRed;
+        private bool _showVersionLabel;
+        private bool _unsupportedBuildLabel;
+        private string _buildCommit;
+        private bool _buildDirty;
+        private string _buildLine;
+        private bool _buildMixed;
+        private bool _onlineHotSlim = true;
 
         public override void OnInitializeMelon()
         {
             var build = NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+            _buildCommit = build.Commit;
+            _buildDirty = build.Dirty;
+            _buildLine = build.Line;
+            _buildMixed = build.Mixed;
             MelonPreferences_Category category = MelonPreferences.CreateCategory(CategoryId, "Crucible Unlock");
-            if (category.CreateEntry("show_version_label", true, "显示版本角标", "重启生效").Value)
+            _showVersionLabel = category.CreateEntry("show_version_label", true, "显示版本角标", "重启生效").Value;
+            if (_showVersionLabel)
             {
                 _versionLabelRed = build.Mixed;
                 _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, build.Commit, build.Dirty, build.Line, build.Mixed);
@@ -120,6 +132,8 @@ namespace CrucibleUnlock
             }
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
+            _onlineHotSlim = category.CreateEntry("online_hot_slim", true, "联机热瘦身",
+                "联机进入世界时检测同房玩家是否安装并启用同一版本的试炼解锁，缺失或不一致时自动禁用本插件的联机模拟改动以维持联机稳定").Value;
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
@@ -136,6 +150,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
             LoggerInstance.Msg("floor_shuffler_heal = True; offering_gate = True（内置，T-042；联机各端须装同一版本）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
+            LoggerInstance.Msg($"online_hot_slim = {_onlineHotSlim}");
             LoggerInstance.Msg($"bowgun_weapon_class = {BowgunWeaponClass}（Crossbow，内置）");
             LoggerInstance.Msg($"目标：quest step GUID {StepGuid} / PrimeState GUID {PrimeStateGuid}");
             LoggerInstance.Msg("=====================================================");
@@ -182,7 +197,8 @@ namespace CrucibleUnlock
                 {
                     LoggerInstance.Error("[boss-traces] installation failed; native boss trace amount: " + traceError);
                 }
-                try { BrokenVowBossRepair.Install(); }
+                bool brokenVowInstalled = false;
+                try { BrokenVowBossRepair.Install(); brokenVowInstalled = true; }
                 catch (Exception brokenVowError)
                 {
                     LoggerInstance.Error("[broken-vow] installation failed; native Broken Vow HUD, identity and stats: " + brokenVowError);
@@ -211,6 +227,7 @@ namespace CrucibleUnlock
                 {
                     LoggerInstance.Error("[bowgun-lb] installation failed; native bowgun input: " + bowgunError);
                 }
+                bool thirdInstalled = false;
                 try
                 {
                     ThirdTrialEntry.Install(ThirdTrialRuntime.ResolveReadyPlaylist,
@@ -224,6 +241,7 @@ namespace CrucibleUnlock
                     ThirdTrialRuntime.Install();
                     ThirdTrialHudRepair.Install();
                     ThirdTrialSpawning.Install(message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
+                    thirdInstalled = true;
                 }
                 catch (Exception thirdError)
                 {
@@ -232,11 +250,13 @@ namespace CrucibleUnlock
                     EnemyRestorationRuntime.StopWithoutUnityReads();
                     LoggerInstance.Error("[third-trial] installation failed; third route sealed: " + thirdError);
                 }
+                bool fourthInstalled = false;
                 try
                 {
                     FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
                         message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                     FourthTrialRuntime.Install();
+                    fourthInstalled = true;
                     // T-089: the Keepers floor is optional. Its failure leaves the classic one-floor route.
                     try
                     {
@@ -292,6 +312,15 @@ namespace CrucibleUnlock
                         LoggerInstance.Error("[broken-vow-ground] installation failed; ground warning off: " + groundError);
                     }
                 }
+                string sig = OnlineSlimmingPolicy.ComputeSignature(
+                    OnlineSlimmingPolicy.ModCrucible,
+                    1,
+                    $"ver={NrfwPluginVersion.Value}|rt={_runtimeActive}|bv={brokenVowInstalled}|t3={thirdInstalled}|t4={fourthInstalled}");
+                CrucibleOnlineGate.Configure(
+                    _onlineHotSlim,
+                    sig,
+                    message => LoggerInstance.Msg(message),
+                    message => LoggerInstance.Warning(message));
                 LoggerInstance.Msg("[runtime-unlock] 本轮临时解锁；不调用完成任务或写入存档接口。先在城里测试动作，再献祭进入首Boss。");
             }
             catch (UnsupportedBuildException error)
@@ -299,6 +328,7 @@ namespace CrucibleUnlock
                 LoggerInstance.Error(error.Message);
                 if (_versionLabelText != null)
                 {
+                    _unsupportedBuildLabel = true;
                     _versionLabelText = VersionLabel.Format(NrfwPluginVersion.Value, null, false, "public", false, unsupportedBuild: true);
                     _versionLabelRed = true;
                 }
@@ -385,6 +415,7 @@ namespace CrucibleUnlock
         public override void OnApplicationQuit()
         {
             _phase2RepairActive = false;
+            CrucibleOnlineGate.Shutdown();
             ThirdTrialHudRepair.StopWithoutUnityReads();
             ThirdTrialEntry.StopWithoutUnityReads();
             ThirdTrialSpawning.StopWithoutNativeReads();

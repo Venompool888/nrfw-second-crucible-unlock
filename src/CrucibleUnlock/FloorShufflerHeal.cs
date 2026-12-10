@@ -123,7 +123,7 @@ namespace CrucibleUnlock
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterSelectNextPlaylist(Frame __0, ref InfiniteDungeonPlaylist __result)
         {
-            if (_installed && __0 != null) Heal(__0, __result);
+            if (_installed && __0 != null && CrucibleOnlineGate.IsAllowed(__0)) Heal(__0, __result);
         }
 
         // Never throws into native code and never disables itself; see the class note.

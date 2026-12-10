@@ -10,6 +10,7 @@
   <!-- Execute only our managed entry point. No loader, game, Unity or interop DLL references. -->
   <ItemGroup>
     <Compile Include="../../src/Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Compile Include="../../src/Shared/OnlineSlimmingPolicy.cs" Link="OnlineSlimmingPolicy.cs" />
     <Compile Include="../../src/CrucibleUnlock/ModMain.cs" Link="ModMain.cs" />
     <Compile Include="../../src/CrucibleUnlock/ModMain.VersionLabel.cs" Link="ModMain.VersionLabel.cs" />
     <Compile Include="../../src/CrucibleUnlock/VersionLabel.cs" Link="VersionLabel.cs" />

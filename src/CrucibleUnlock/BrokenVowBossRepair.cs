@@ -55,7 +55,7 @@ namespace CrucibleUnlock
 
         private static bool InTrial(Frame frame)
         {
-            return frame != null && InfiniteDungeonAPI.IsCrucibleRunInProgress(frame) &&
+            return frame != null && CrucibleOnlineGate.IsAllowed(frame) && InfiniteDungeonAPI.IsCrucibleRunInProgress(frame) &&
                    FourthTrialPolicy.IsBossRushPlaylist(InfiniteDungeonAPI.GetSourcePlaylist(frame).Id.Value);
         }
 

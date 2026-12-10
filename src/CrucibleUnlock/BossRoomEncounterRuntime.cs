@@ -196,7 +196,7 @@ namespace CrucibleUnlock
 
         private static unsafe bool HandleBeforeBossSpawnerUpdate(BossEnemySpawnerOverride spawnerData, Frame frame, EntityRef spawner)
         {
-            if (!_enabled || !_routeActive || spawnerData == null || frame == null || spawner.Raw == 0) return true;
+            if (!_enabled || !_routeActive || spawnerData == null || frame == null || spawner.Raw == 0 || !CrucibleOnlineGate.IsAllowed(frame)) return true;
             var specs = _activeSpecs;
             if (specs == null || specs.Length == 0) return true;
             try
@@ -253,7 +253,7 @@ namespace CrucibleUnlock
         private static unsafe bool HandleBeforeStaticTrySpawn(NpcSpawnerData spawnerData, Frame frame, EntityRef spawner,
             NpcSpawnerData.SpawnFlags flags, ref EntityRef spawnedEntity, ref bool result)
         {
-            if (!_enabled || !_routeActive || spawnerData == null || frame == null || spawner.Raw == 0) return true;
+            if (!_enabled || !_routeActive || spawnerData == null || frame == null || spawner.Raw == 0 || !CrucibleOnlineGate.IsAllowed(frame)) return true;
             var specs = _activeSpecs;
             if (specs == null || specs.Length == 0) return true;
             try
@@ -416,7 +416,7 @@ namespace CrucibleUnlock
 
         private static void HandleAfterBossEnterPending(BossBattleDirector director, Frame frame)
         {
-            if (!_enabled || !_routeActive || director == null || frame == null) return;
+            if (!_enabled || !_routeActive || director == null || frame == null || !CrucibleOnlineGate.IsAllowed(frame)) return;
             var specs = _activeSpecs;
             if (specs == null || specs.Length == 0) return;
             try
@@ -461,7 +461,7 @@ namespace CrucibleUnlock
 
         private static void HandleAfterAllAssociatedEnemiesDied(BossBattleDirector director, Frame frame, ref bool result)
         {
-            if (!_enabled || !_routeActive || !result || director == null || frame == null) return;
+            if (!_enabled || !_routeActive || !result || director == null || frame == null || !CrucibleOnlineGate.IsAllowed(frame)) return;
             var specs = _activeSpecs;
             if (specs == null || specs.Length == 0) return;
             try

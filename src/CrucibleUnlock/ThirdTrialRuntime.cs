@@ -74,7 +74,7 @@ namespace CrucibleUnlock
         // of this game's OnInit result, never of a sticky seal or of Unity view state.
         private static bool BeforeRuleUpdate(Frame __0)
         {
-            if(__0==null) return true;
+            if(__0==null || !CrucibleOnlineGate.IsAllowed(__0)) return true;
             long source;
             try { source=InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value; }
             catch
@@ -98,6 +98,7 @@ namespace CrucibleUnlock
             _initialized=false;
             Interlocked.Increment(ref _generation);
             Cache.Clear(); LogGate.Reset();
+            if(!CrucibleOnlineGate.IsAllowed(__0)) return;
             try
             {
                 if(__0.DynamicAssetDB.FindAsset(new AssetGuid {Value=ThirdTrialPolicy.PlaylistGuid})!=null)
@@ -299,7 +300,7 @@ namespace CrucibleUnlock
             if(verified) LogState(number,result);
             return result;
         }
-        internal static bool IsFrameReady(Frame frame) => frame!=null && Evaluate(frame).State==TrialFrameReadiness.Ready;
+        internal static bool IsFrameReady(Frame frame) => frame!=null && CrucibleOnlineGate.IsAllowed(frame) && Evaluate(frame).State==TrialFrameReadiness.Ready;
         internal static InfiniteDungeonPlaylist ResolveReadyPlaylist(Frame f) => IsFrameReady(f)?f.DynamicAssetDB.FindAsset(new AssetGuid {Value=ThirdTrialPolicy.PlaylistGuid}).Cast<InfiniteDungeonPlaylist>():null;
         // The spawn lookup uses the same Ready result and the same OnInit-chosen predicate
         // options as readiness, so a Frame that reads Ready can always resolve its restored
