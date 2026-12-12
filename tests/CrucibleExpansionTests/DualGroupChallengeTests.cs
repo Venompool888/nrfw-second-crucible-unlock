@@ -323,5 +323,15 @@ internal static class DualGroupChallengeTests
         assert(DualGroupChallengePolicy.ParseCommand("retry_b") == DualGroupChallengeCommandKind.StartOrRetryGroupB, "Parse retry_b");
         assert(DualGroupChallengePolicy.ParseCommand("safe_exit") == DualGroupChallengeCommandKind.SafeExit, "Parse safe_exit");
         assert(DualGroupChallengePolicy.ParseCommand("unknown") == DualGroupChallengeCommandKind.None, "Negative: unknown command");
+
+        // Request generation validation rejects pre-init ExpectedGeneration==0 once session rotates
+        assert(!DualGroupChallengePolicy.IsRequestGenerationValid(0L, 1L),
+            "Negative: pre-init generation=0 request must be rejected after session rotation");
+        assert(!DualGroupChallengePolicy.IsRequestGenerationValid(1L, 0L),
+            "Negative: request must be rejected when current generation is 0");
+        assert(DualGroupChallengePolicy.IsRequestGenerationValid(2L, 2L),
+            "Matching non-zero session generation must pass");
+        assert(!DualGroupChallengePolicy.IsExternalSoloStatusPassed("preflight_passed"),
+            "Negative: preflight_passed must be rejected");
     }
 }

@@ -328,6 +328,9 @@ namespace CrucibleUnlock
 
         public static bool ShouldInstallRuntime(DualGroupChallengeConfig config) => config != null && config.Enabled;
 
+        public static bool IsRequestGenerationValid(long expectedGeneration, long currentGeneration) =>
+            currentGeneration != 0L && expectedGeneration == currentGeneration;
+
         public static DualGroupChallengeCommandKind ParseCommand(string command)
         {
             if (string.IsNullOrWhiteSpace(command)) return DualGroupChallengeCommandKind.None;
@@ -355,7 +358,7 @@ namespace CrucibleUnlock
             if (string.IsNullOrWhiteSpace(status)) return false;
             string s = status.Trim().ToLowerInvariant();
             if (s.Contains("fail") || s.Contains("block") || s.Contains("error") ||
-                s.Contains("missing") || s.Contains("pending") || s == "preflight_pass" || s == "solo_active")
+                s.Contains("missing") || s.Contains("pending") || s.Contains("preflight") || s == "solo_active")
                 return false;
             return s == "solo_passed" || s == "passed" || s == "pass" || s == "ready";
         }

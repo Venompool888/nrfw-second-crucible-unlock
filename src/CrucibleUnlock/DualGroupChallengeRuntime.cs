@@ -290,9 +290,9 @@ namespace CrucibleUnlock
                 if (PendingRequests.TryDequeue(out SimRequest req))
                 {
                     long curGen = Interlocked.Read(ref _sessionGeneration);
-                    if (req.ExpectedGeneration != 0L && req.ExpectedGeneration != curGen)
+                    if (!DualGroupChallengePolicy.IsRequestGenerationValid(req.ExpectedGeneration, curGen))
                     {
-                        TrialRepairLog.Write("[dual-challenge] discarded stale request (" + req.Kind + ") from previous session");
+                        TrialRepairLog.Write("[dual-challenge] discarded stale request (" + req.Kind + ") expectedGen=" + req.ExpectedGeneration + " curGen=" + curGen);
                         return;
                     }
                     ConsumeRequest(__0, req, curGen);
