@@ -281,10 +281,7 @@ namespace SandboxTools
             list.Add(ActiveSolo.PrimaryEntityRaw);
 
             clearedKey = ActiveSolo.CandidateKey;
-            if (ActiveSolo.PrimaryWasAlive)
-            {
-                _candidateStates[clearedKey] = "solo_passed";
-            }
+            _candidateStates[clearedKey] = ActiveSolo.PrimaryDeadOrGone ? "solo_passed" : "solo_cleared";
             ActiveSolo = null;
             return list.ToArray();
         }

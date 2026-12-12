@@ -227,8 +227,8 @@ namespace SandboxTools
 
                     bool isHumanoidRoot = root.GetComponent(Il2CppType.Of<HumanoidEnemyView>()) != null;
                     bool isGenericRoot = root.GetComponent(Il2CppType.Of<GenericNpcEntityView>()) != null;
-                    if (isHumanoidRoot) avatarName = "HumanoidViewAvatar";
-                    else if (isGenericRoot) avatarName = "GenericNpcAvatar";
+                    if (isHumanoidRoot) avatarName = "humanoidAvatar";
+                    else if (isGenericRoot) avatarName = "genericNpcAvatar";
 
                     Transform rootTf = root.transform;
                     if (rootTf != null)
@@ -261,6 +261,7 @@ namespace SandboxTools
 
             string costumeSummary = "";
             int? costumeVariation = null;
+            int? costumeWearableCount = null;
             Il2CppReferenceArray<IEntityViewSettings> configs = wrapper.ViewConfigs;
             if (configs != null)
             {
@@ -294,7 +295,8 @@ namespace SandboxTools
 
                 if (hasCostumeSettings)
                 {
-                    if (string.IsNullOrEmpty(avatarName)) avatarName = "HumanoidViewAvatar";
+                    if (string.IsNullOrEmpty(avatarName)) avatarName = "humanoidAvatar";
+                    costumeWearableCount = itemCount + setCount;
                     string varStr = costumeVariation.HasValue ? costumeVariation.Value.ToString(CultureInfo.InvariantCulture) : "none";
                     costumeSummary = string.Create(
                         CultureInfo.InvariantCulture,
@@ -313,6 +315,7 @@ namespace SandboxTools
                 AvatarName = avatarName,
                 CostumeSummary = costumeSummary,
                 CostumeVariation = costumeVariation,
+                CostumeWearableCount = costumeWearableCount,
                 SubNodeNames = subNodes.ToArray(),
                 ActiveSubNodeNames = activeSubNodes.ToArray(),
             };

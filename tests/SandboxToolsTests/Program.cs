@@ -321,14 +321,14 @@ namespace SandboxToolsTests
             var strippedSpec = new CandidateSpec(
                 "bad_stripped", "Bad", "bad", CandidateBatch.Batch1A, CandidateKind.Humanoid,
                 CandidateRegistry.KnownStrippedGuids[0], CandidateRegistry.HumanoidDataEntityGuid, 1L, 2L, 0L, 0L, 1,
-                new CandidateCostumeRequirement("humanoidEnemyViewBase", "HumanoidViewAvatar", "x", -1));
+                new CandidateCostumeRequirement("humanoidEnemyViewBase", "humanoidAvatar", "x", -1));
             Check(!CandidateRegistry.ValidateRegistry(new[] { strippedSpec }, out _),
                 "negative: ValidateRegistry rejects known stripped GUID");
 
             var humanoidNoWeapon = new CandidateSpec(
                 "bad_no_weapon", "Bad", "bad", CandidateBatch.Batch1A, CandidateKind.Humanoid,
                 111L, CandidateRegistry.HumanoidDataEntityGuid, 222L, 0L, 0L, 0L, 1,
-                new CandidateCostumeRequirement("humanoidEnemyViewBase", "HumanoidViewAvatar", "x", -1));
+                new CandidateCostumeRequirement("humanoidEnemyViewBase", "humanoidAvatar", "x", -1));
             Check(!CandidateRegistry.ValidateRegistry(new[] { humanoidNoWeapon }, out _),
                 "negative: ValidateRegistry rejects Humanoid without MainWeaponGuid");
         }
@@ -409,9 +409,12 @@ namespace SandboxToolsTests
                 WrapperLoaded = true,
                 PrefabResolved = true,
                 PrefabName = "humanoidEnemyViewBase",
-                AvatarName = "HumanoidViewAvatar",
+                AvatarName = "humanoidAvatar",
                 CostumeSummary = "items=4,sets=0,var=-1",
                 CostumeVariation = -1,
+                CostumeWearableCount = 4,
+                SubNodeNames = new[] { "humanoidAvatar" },
+                ActiveSubNodeNames = new[] { "humanoidAvatar" },
             };
             r.Views[armoredViewGuid] = new PreflightViewInfo
             {
@@ -421,9 +424,12 @@ namespace SandboxToolsTests
                 WrapperLoaded = true,
                 PrefabResolved = true,
                 PrefabName = "humanoidEnemyViewBaseArmoredVariant",
-                AvatarName = "HumanoidViewAvatar",
+                AvatarName = "humanoidAvatar",
                 CostumeSummary = "items=4,sets=0,var=1",
                 CostumeVariation = 1,
+                CostumeWearableCount = 4,
+                SubNodeNames = new[] { "humanoidAvatar" },
+                ActiveSubNodeNames = new[] { "humanoidAvatar" },
             };
 
             long actionBase = 90000L;
@@ -504,7 +510,7 @@ namespace SandboxToolsTests
                 Check(logLine.Contains("key=" + spec.Key, StringComparison.Ordinal) &&
                       logLine.Contains("npc=" + spec.NpcAssetName + ":" + spec.NpcGuid, StringComparison.Ordinal) &&
                       logLine.Contains("view=", StringComparison.Ordinal) &&
-                      logLine.Contains("avatar=HumanoidViewAvatar", StringComparison.Ordinal) &&
+                      logLine.Contains("avatar=humanoidAvatar", StringComparison.Ordinal) &&
                       logLine.Contains("costume=", StringComparison.Ordinal) &&
                       logLine.Contains("result=pass", StringComparison.Ordinal) &&
                       logLine.Contains("reason=ok", StringComparison.Ordinal),
@@ -525,13 +531,33 @@ namespace SandboxToolsTests
                 WrapperLoaded = true,
                 PrefabResolved = true,
                 PrefabName = "humanoidEnemyViewBase", // expected humanoidEnemyViewBaseArmoredVariant
-                AvatarName = "HumanoidViewAvatar",
+                AvatarName = "humanoidAvatar",
                 CostumeSummary = "items=4,var=1",
                 CostumeVariation = 1,
+                CostumeWearableCount = 4,
             };
             var wrongRootRes = CandidatePreflightEngine.Verify(spear, wrongRootReader);
             Check(!wrongRootRes.Passed && wrongRootRes.FailedStage == PreflightStage.View && wrongRootRes.Reason.Contains("wrong-view-prefab-root"),
                 "negative: preflight rejects wrong view prefab root on bandit_spear_a");
+
+            // Negative 1b: Wrong Avatar child node on warm pool RootInstance
+            var wrongAvatarReader = BuildHealthyBatch1Reader();
+            wrongAvatarReader.Views[70002L] = new PreflightViewInfo
+            {
+                ViewGuid = 70002L,
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBaseArmoredVariant",
+                AvatarName = "wrongAvatar",
+                CostumeSummary = "items=4,var=1",
+                CostumeVariation = 1,
+                CostumeWearableCount = 4,
+                ActiveSubNodeNames = new[] { "wrongAvatar" },
+            };
+            var wrongAvatarRes = CandidatePreflightEngine.Verify(spear, wrongAvatarReader);
+            Check(!wrongAvatarRes.Passed && wrongAvatarRes.FailedStage == PreflightStage.View && wrongAvatarRes.Reason.Contains("wrong-avatar"),
+                "negative: preflight rejects wrong avatar node name on warm pool RootInstance");
 
             // Negative 2: Wrong costume variation
             var wrongVarReader = BuildHealthyBatch1Reader();
@@ -542,13 +568,32 @@ namespace SandboxToolsTests
                 WrapperLoaded = true,
                 PrefabResolved = true,
                 PrefabName = "humanoidEnemyViewBaseArmoredVariant",
-                AvatarName = "HumanoidViewAvatar",
+                AvatarName = "humanoidAvatar",
                 CostumeSummary = "items=4,var=-1",
                 CostumeVariation = -1, // expected 1
+                CostumeWearableCount = 4,
             };
             var wrongVarRes = CandidatePreflightEngine.Verify(spear, wrongVarReader);
             Check(!wrongVarRes.Passed && wrongVarRes.FailedStage == PreflightStage.View && wrongVarRes.Reason.Contains("wrong-costume-variation"),
                 "negative: preflight rejects wrong costume variation on bandit_spear_a");
+
+            // Negative 2b: Empty costume wearables on Humanoid
+            var emptyCostumeReader = BuildHealthyBatch1Reader();
+            emptyCostumeReader.Views[70002L] = new PreflightViewInfo
+            {
+                ViewGuid = 70002L,
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBaseArmoredVariant",
+                AvatarName = "humanoidAvatar",
+                CostumeSummary = "items=0,sets=0,var=1",
+                CostumeVariation = 1,
+                CostumeWearableCount = 0,
+            };
+            var emptyCostumeRes = CandidatePreflightEngine.Verify(spear, emptyCostumeReader);
+            Check(!emptyCostumeRes.Passed && emptyCostumeRes.FailedStage == PreflightStage.View && emptyCostumeRes.Reason.Contains("humanoid-empty-costume-wearables"),
+                "negative: preflight rejects empty costume wearables on Humanoid");
 
             // Negative 3: Missing follow-up action
             var missingFollowupReader = BuildHealthyBatch1Reader();
@@ -659,8 +704,8 @@ namespace SandboxToolsTests
             ulong[] toClear = sm.TakeEntitiesToClear(out string clearedKey);
             Check(clearedKey == "bandit_axe_a" && toClear.Length == 2 && toClear[0] == 50002UL && toClear[1] == 50001UL,
                 "TakeEntitiesToClear destroys derivative + primary only");
-            Check(sm.GetState("bandit_axe_a") == "solo_passed" && !sm.HasAnyActiveSolo,
-                "candidate transitions to solo_passed and releases solo slot after clean clear");
+            Check(sm.GetState("bandit_axe_a") == "solo_cleared" && !sm.HasAnyActiveSolo,
+                "negative: early TakeEntitiesToClear while alive marks solo_cleared (not solo_passed) and releases solo slot");
 
             // Next candidate can now spawn and complete via death prune
             Check(sm.TryBeginConsumeRequest(new CandidateSimRequest(8L, CandidateRequestKind.SoloSpawn, "bandit_bow", 1L), confirmedCtx, out _),

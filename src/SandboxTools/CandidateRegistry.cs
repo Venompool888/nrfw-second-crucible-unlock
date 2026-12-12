@@ -151,7 +151,7 @@ namespace SandboxTools
                 expectedMinControllerActions: 1,
                 costume: new CandidateCostumeRequirement(
                     prefabName: "humanoidEnemyViewBase",
-                    avatarName: "HumanoidViewAvatar",
+                    avatarName: "humanoidAvatar",
                     summary: "heroMaleRanger{BodyArmor,Gloves,Pants}(var=-1)",
                     expectedVariation: -1,
                     expectedWearablePrefixes: new[]
@@ -176,7 +176,7 @@ namespace SandboxTools
                 expectedMinControllerActions: 1,
                 costume: new CandidateCostumeRequirement(
                     prefabName: "humanoidEnemyViewBaseArmoredVariant",
-                    avatarName: "HumanoidViewAvatar",
+                    avatarName: "humanoidAvatar",
                     summary: "heroMaleRecklessTallbear{BodyArmor,Gloves,Helmet,Pants}(var=1)",
                     expectedVariation: 1,
                     expectedWearablePrefixes: new[]
@@ -203,7 +203,7 @@ namespace SandboxTools
                 expectedMinControllerActions: 1,
                 costume: new CandidateCostumeRequirement(
                     prefabName: "humanoidEnemyViewBase",
-                    avatarName: "HumanoidViewAvatar",
+                    avatarName: "humanoidAvatar",
                     summary: "heroMaleWretchedArcher{BodyArmor,Gloves,Helmet,Pants}(var=-1)",
                     expectedVariation: -1,
                     expectedWearablePrefixes: new[]
@@ -229,7 +229,7 @@ namespace SandboxTools
                 expectedMinControllerActions: 1,
                 costume: new CandidateCostumeRequirement(
                     prefabName: "humanoidEnemyViewBase",
-                    avatarName: "HumanoidViewAvatar",
+                    avatarName: "humanoidAvatar",
                     summary: "heroMaleRisenThief{BodyArmor,Pants,Helmet,Gloves}(var=-1)",
                     expectedVariation: -1,
                     expectedWearablePrefixes: new[]

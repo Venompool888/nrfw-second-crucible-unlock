@@ -74,6 +74,7 @@ namespace SandboxTools
         public string AvatarName { get; init; } = "";
         public string CostumeSummary { get; init; } = "";
         public int? CostumeVariation { get; init; }
+        public int? CostumeWearableCount { get; init; }
         public string[] SubNodeNames { get; init; } = Array.Empty<string>();
         public string[] ActiveSubNodeNames { get; init; } = Array.Empty<string>();
     }
@@ -299,6 +300,10 @@ namespace SandboxTools
                 if (string.IsNullOrWhiteSpace(view.CostumeSummary))
                 {
                     return Fail(spec, view, PreflightStage.View, "humanoid-missing-costume", effectiveViewGuid);
+                }
+                if (spec.Costume.ExpectedWearablePrefixes.Length > 0 && view.CostumeWearableCount == 0)
+                {
+                    return Fail(spec, view, PreflightStage.View, "humanoid-empty-costume-wearables", effectiveViewGuid);
                 }
                 if (spec.Costume.ExpectedVariation.HasValue &&
                     view.CostumeVariation != spec.Costume.ExpectedVariation.Value)
