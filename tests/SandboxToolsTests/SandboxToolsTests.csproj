@@ -13,5 +13,8 @@
   <ItemGroup>
     <Compile Include="../../src/SandboxTools/SandboxToolsPolicy.cs" Link="SandboxToolsPolicy.cs" />
     <Compile Include="../../src/SandboxTools/SandboxToolsHookPlan.cs" Link="SandboxToolsHookPlan.cs" />
+    <Compile Include="../../src/SandboxTools/CandidateRegistry.cs" Link="CandidateRegistry.cs" />
+    <Compile Include="../../src/SandboxTools/CandidatePreflightEngine.cs" Link="CandidatePreflightEngine.cs" />
+    <Compile Include="../../src/SandboxTools/CandidateSandboxPolicy.cs" Link="CandidateSandboxPolicy.cs" />
   </ItemGroup>
 </Project>
