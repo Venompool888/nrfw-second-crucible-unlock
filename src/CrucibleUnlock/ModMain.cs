@@ -97,6 +97,7 @@ namespace CrucibleUnlock
         private MelonPreferences_Entry<bool> _enableFifthTrial;
         private MelonPreferences_Entry<bool> _enableKeepersCoordinator;
         private MelonPreferences_Entry<bool> _enableBountyElitesExpansion;
+        private MelonPreferences_Entry<bool> _restoreDeadTideBruiserBody;
         private MotionTraceSink _motionSink;
         private bool _motionActive;
         private long _lastMotionHealth;
@@ -123,6 +124,8 @@ namespace CrucibleUnlock
                 "[考古/占位] 守誓者 3-Boss 协同器注册 (Keepers)", "[考古/占位] 仅动态注册 KeepersBossAiCoordinatorData (BossBattleType=110) 并核验依赖，当前尚未接入实际遭遇战；重启生效");
             _enableBountyElitesExpansion = category.CreateEntry("enable_bounty_elites_expansion", false,
                 "[考古/占位] 冥使/血红悬赏精英元数据核验", "[考古/占位] 仅核验冥使 (ReaperHammer) 与血红 (TheRedKnife) QDB 资产完整性，当前尚未注入刷怪表；重启生效");
+            _restoreDeadTideBruiserBody = category.CreateEntry("restore_dead_tide_bruiser_body", true,
+                "复原 7-1 巨斧死潮壮汉渔夫原身", "运行时从官方武器预览引用只读提取 bruiserDeadTideVariantBase 并做同骨架蒙皮重定向；关闭或异常时局部回退原貌");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
@@ -135,6 +138,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("third_trial = True（内置；7房双怪搭配，14种恢复敌人；沿用正式版固定修复）");
             LoggerInstance.Msg("fourth_trial = True（直通背誓人 BossRush 测试入口，T-027）；broken_vow_complete = True");
             LoggerInstance.Msg($"t050_expansion: arena_f1={_enableArenaF1.Value}; hidden_boons={_enableHiddenBoons.Value}; skip_boons={_enableSkipFloorBoons.Value}; fifth_trial={_enableFifthTrial.Value}; keepers={_enableKeepersCoordinator.Value}; bounty_elites={_enableBountyElitesExpansion.Value}");
+            LoggerInstance.Msg($"dead_tide_bruiser_body_restoration: dead_tide_bruiser={_restoreDeadTideBruiserBody.Value}");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
             LoggerInstance.Msg("repair_bossrush_progression = True; repair_ritual_animator = True（内置）");
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
@@ -188,6 +192,10 @@ namespace CrucibleUnlock
                     RitualViewRepair.PrepareHelpers(message => LoggerInstance.Msg(message));
                     ThirdTrialHudRepair.PrepareHelpers(message => LoggerInstance.Msg(message));
                     EnemyRestorationVoiceRepair.PrepareHelpers(message => LoggerInstance.Msg(message));
+                    EnemyRestorationDeadTideBruiserRepair.Configure(new DeadTideBruiserBodyConfig
+                    {
+                        RestoreDeadTideBruiserBody = _restoreDeadTideBruiserBody.Value,
+                    });
                     EnemyRestorationRuntime.Install(_baseDirectory, attachSimulationHook: false);
                     ThirdTrialRuntime.Install();
                     ThirdTrialHudRepair.Install();
