@@ -172,7 +172,7 @@ namespace CrucibleUnlock
             Actors.Add(owner.Pointer, actor);
 
             if (!_extracted && !_failed)
-                TryExtractFromWeaponObject(weaponClone, markMissingRigAsFatal: true);
+                TryExtractFromWeaponObject(weaponClone, markMissingRigAsFatal: _preflightAttempted);
 
             if (_extracted)
                 TryApplyToActor(actor);
@@ -193,29 +193,46 @@ namespace CrucibleUnlock
             {
                 var ptr = keys[i];
                 if (!Actors.TryGetValue(ptr, out var actor)) continue;
-                var owner = actor.Owner;
-                bool isBound = !ReferenceEquals(owner, null) && owner.Pointer != IntPtr.Zero && owner.IsBoundToEntity;
 
-                if (EnemyRestorationDeadTideBruiserPolicy.ShouldRevertInstance(
-                    runtimeReady, configEnabled, isBound, actor.ManagerPtr, currentManagerPtr))
+                try
                 {
-                    if (!configEnabled)
-                        LogOnce("disabled", "fallback", "disabled_by_config");
-                    RevertAndDestroyActor(actor);
+                    var owner = actor.Owner;
+                    if (owner == null || owner.Pointer == IntPtr.Zero)
+                    {
+                        RevertAndDestroyActor(actor, restoreOriginalRenderers: false);
+                        Actors.Remove(ptr);
+                        continue;
+                    }
+
+                    bool isBound = owner.IsBoundToEntity;
+
+                    if (EnemyRestorationDeadTideBruiserPolicy.ShouldRevertInstance(
+                        runtimeReady, configEnabled, isBound, actor.ManagerPtr, currentManagerPtr))
+                    {
+                        if (!configEnabled)
+                            LogOnce("disabled", "fallback", "disabled_by_config");
+                        RevertAndDestroyActor(actor);
+                        Actors.Remove(ptr);
+                        continue;
+                    }
+
+                    if (actor.Applied)
+                    {
+                        KeepOriginalRenderersHidden(actor);
+                        continue;
+                    }
+
+                    if (actor.FailedOrReverted) continue;
+
+                    if (_extracted) TryApplyToActor(actor);
+                    else if (_failed) actor.FailedOrReverted = true;
+                }
+                catch (Exception error)
+                {
+                    ReportError("pump_actor", error);
+                    try { RevertAndDestroyActor(actor, restoreOriginalRenderers: actor.Owner != null); } catch { }
                     Actors.Remove(ptr);
-                    continue;
                 }
-
-                if (actor.Applied)
-                {
-                    KeepOriginalRenderersHidden(actor);
-                    continue;
-                }
-
-                if (actor.FailedOrReverted) continue;
-
-                if (_extracted) TryApplyToActor(actor);
-                else if (_failed) actor.FailedOrReverted = true;
             }
         }
 
@@ -224,13 +241,14 @@ namespace CrucibleUnlock
         {
             if (ReferenceEquals(owner, null) || owner.Pointer == IntPtr.Zero) return;
             if (!Actors.TryGetValue(owner.Pointer, out var actor)) return;
-            RevertAndDestroyActor(actor);
+            RevertAndDestroyActor(actor, restoreOriginalRenderers: owner != null);
             Actors.Remove(owner.Pointer);
         }
 
         internal static void StopWithoutUnityReads()
         {
             ResetSourceCacheWithoutUnityReads();
+            Actors.Clear();
             LoggedResults.Clear();
             Interlocked.Exchange(ref _reportedError, 0);
         }
@@ -627,18 +645,19 @@ namespace CrucibleUnlock
             }
         }
 
-        private static void RevertAndDestroyActor(TrackedActor actor)
+        private static void RevertAndDestroyActor(TrackedActor actor, bool restoreOriginalRenderers = true)
         {
             actor.Applied = false;
-            RestoreOriginalRenderers(actor);
+            if (restoreOriginalRenderers)
+                RestoreOriginalRenderers(actor);
             actor.OriginalRenderers.Clear();
             if (actor.ModContainer != null && actor.ModContainer.Pointer != IntPtr.Zero)
             {
                 try { actor.ModContainer.SetActive(false); } catch { }
                 try { actor.ModContainer.transform.SetParent(null); } catch { }
                 try { UObject.Destroy(actor.ModContainer); } catch { }
-                actor.ModContainer = null;
             }
+            actor.ModContainer = null;
         }
 
         private static void MarkSourceFailed(string reason)
