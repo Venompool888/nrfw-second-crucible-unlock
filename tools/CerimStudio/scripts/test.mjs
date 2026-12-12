@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { AnimationClip, AnimationMixer, LoopOnce, Object3D, Quaternion, Vector3 } from 'three';
+import { NodeIO } from '@gltf-transform/core';
+import { sampleMovement } from './graph.mjs';
+import { retarget, defaults, pelvis } from '../web/motion.ts';
+import { rehearsal } from '../web/sample.ts';
+import { correct, readClip, retime } from '../web/clips.ts';
+import { tag, timingOf } from '../web/paths.ts';
+import { score, shoulderBeats } from '../web/score.ts';
+
+const file = name => JSON.parse(fs.readFileSync('work/' + name));
+const data = file('bindings.json');
+const profile = file('runtime/actor.json');
+const glb = await new NodeIO().read('work/runtime/actor.glb');
+assert(profile.name);
+if (!profile.demo) {
+  const graph = file('movement.json');
+  assert.equal(profile.outfit.length, 4);
+  assert.equal(graph[0].x, 'speed');
+  assert.deepEqual(sampleMovement(graph, { speed: 0, sneak: 1 }), { base: { sneakIdle: 1 } });
+  assert.deepEqual(sampleMovement(graph, { speed: .75 }), { base: { idle: .5, walk: .5 } });
+  assert.deepEqual(sampleMovement(graph, { speed: 6, lean: 1, headLook: -1 }), {
+    base: { runLeanL45: 1 }, 'base.1': { lookAdditiveRight: 1 },
+  });
+  assert(graph.every(n => n.clip || (n.inputs.length && n.inputs.every(i => graph[i.node]))));
+}
+assert.equal(glb.getRoot().listSkins().reduce((n, s) => n + s.listJoints().length, 0), profile.slots);
+for (const skin of glb.getRoot().listSkins()) {
+  assert.equal(skin.listJoints().length, skin.getInverseBindMatrices().getCount());
+  assert(skin.listJoints().every(n => !/missing_joint/.test(n.getName())));
+}
+for (const [name, expected] of Object.entries(data.bindings)) {
+  const part = glb.getRoot().listNodes().find(n => n.getMesh()?.getName() === name);
+  if (data.masks[name] & data.elements) assert(!part);
+  else assert.deepEqual(part.getSkin().listJoints().map(n => n.getName()), expected);
+}
+const rig = new Object3D();
+for (const n of data.bones) {
+  const part = new Object3D();
+  part.name = n.name;
+  part.quaternion.fromArray(n.rotation).normalize();
+  part.position.fromArray(n.position);
+  part.scale.fromArray(n.scale);
+  (n.parent ? rig.getObjectByName(n.parent) : rig).add(part);
+}
+const position = (r, name) => r.getObjectByName(name).getWorldPosition(new Vector3());
+const project = (clip, time) => {
+  const r = rig.clone();
+  const mixer = new AnimationMixer(r);
+  const action = mixer.clipAction(clip).setLoop(LoopOnce, 1).play();
+  action.paused = action.clampWhenFinished = true;
+  action.time = time;
+  mixer.update(0);
+  return r;
+};
+let maxLengthError = 0, maxFloorError = 0;
+for (const [arm, leg] of [[.18, .55], [.42, .29], [.29, .43]]) {
+  const frames = rehearsal(arm, leg);
+  const clip = retarget(rig, frames, defaults, 'test');
+  assert(clip.validate());
+  for (const t of clip.tracks) {
+    assert(t.name.endsWith('.quaternion') || t.name === pelvis + '.position');
+    assert(t.values.every(Number.isFinite));
+    if (!t.name.endsWith('.quaternion')) continue;
+    for (let i = 0; i < t.values.length; i += 4)
+      assert(Math.abs(new Quaternion().fromArray(t.values, i).length() - 1) < 1e-5);
+  }
+  for (const { time } of frames) {
+    const r = project(clip, time);
+    const floor = Math.min(...['L','R'].flatMap(s => ['heel','tip'].map(p => position(r, 'foot' + s + '1_' + p + 'Joint_JNT').y)));
+    maxFloorError = Math.max(maxFloorError, Math.abs(floor - .002));
+    for (const side of ['L','R']) for (const limb of ['arm','leg']) for (const segment of [1,2]) {
+      const bone = n => limb + side + '1_mainJoint' + n + '_JNT';
+      const length = root => position(root, bone(segment)).distanceTo(position(root, bone(segment + 1)));
+      maxLengthError = Math.max(maxLengthError, Math.abs(length(r) - length(rig)));
+    }
+  }
+}
+assert(maxLengthError < .00001 && maxFloorError < .00001);
+const frames = rehearsal();
+const test = (settings = defaults) => retarget(rig, frames, settings, 'test');
+const left = 'armL1_mainJoint3_JNT', right = 'armR1_mainJoint3_JNT';
+const wave = test();
+const raised = project(wave, 1.6);
+assert(position(raised, right).y > position(raised, left).y + .5);
+const flipped = project(test({ ...defaults, mirror: true }), 1.6);
+assert(position(flipped, left).y > position(flipped, right).y + .5);
+const edited = correct(wave, [{ time: 1.6, bone: right, angles: [20, 0, 0] }], rig);
+const load = clip => readClip(JSON.stringify({ format: 'cerim.motion/1', clip: AnimationClip.toJSON(clip) }), rig);
+const saved = load(edited);
+const hand = (clip, t) => project(clip, t).getObjectByName(right).quaternion;
+assert(hand(wave, 1.6).angleTo(hand(saved, 1.6)) > .34);
+assert(hand(wave, 2.5).angleTo(hand(saved, 2.5)) < .001);
+const master = tag(wave.clone(),{fps:60,chapters:[{name:'intro',time:.5}],bounces:[1]});
+const fast = retime(master,1.25);
+assert.equal(fast.duration,master.duration/1.25);
+assert.deepEqual(timingOf(fast),{fps:75,chapters:[{name:'intro',time:.4}],bounces:[.8]});
+assert.deepEqual(timingOf(master).bounces,[1]);
+assert(hand(master,1.6).angleTo(hand(fast,1.28))<.001);
+assert.throws(()=>retime(master,0));
+const bad = wave.clone();
+bad.tracks[0].name = 'armL1_mainJoint1_JNT.position';
+assert.throws(() => load(bad));
+for (const f of frames.slice(23,31)) f.points[16] = [300, 500, 400, 0];
+assert(position(project(test(), 1.15), right).y > 1.2);
+for (const f of frames.slice(55,65)) f.lift = .5;
+assert(position(project(test(), 2.5), pelvis).y > position(project(wave, 2.5), pelvis).y + .2);
+for (const f of frames) f.points[27][3] = 0;
+assert.throws(() => test());
+console.log('PASS · playerRig / wardrobe / scale / ground / mirror / occlusion / lift / correction / JSON',
+  { maxLengthError, maxFloorError });
+
+// Optional path and ball inputs stay outside the source tree.
+// Both the studio master and the retimed export must trigger one sound
+// per impact, independently of render rate, including across a ground hold.
+assert.deepEqual(score(retarget(rig, rehearsal(), defaults, 'test')), []);
+for (const duration of [15,12]) {
+  const times = [0,.052,.1,.116,.2,.35].map(t=>t*duration/15);
+  const path = {
+    name:'Basketball.position', times,
+    values:[-.1,.46,0, -.1,.22,0, -.1,.12,0, -.1,.12,0, .13,.60,0, .1,.12,0],
+  };
+  const mock = {name:'铁山靠', duration, tracks:[path]};
+  tag(mock,{fps:60,chapters:[],bounces:[times[2],times[3],times[5]]});
+  const hits=score(mock).filter(c=>c.sample.startsWith('hit'));
+  assert.equal(hits.length,4);
+  hits.forEach((c,i) => {
+    const peak=shoulderBeats[i][0]*duration/900;
+    assert(c.time<peak && peak-c.time<.13);
+  });
+  mock.name='Other';
+  assert.deepEqual(score(mock).map(c=>c.time),[times[2],times[5]]);
+  mock.tracks.push({name:'Basketball.scale',times:[0,times[4]],values:[.12,.12,.12,0,0,0]});
+  assert.deepEqual(score(mock).map(c=>c.time),[times[2]]);
+}
+console.log('PASS · sound cues / ground holds / ball visibility / retimed shoulders');
+
+if (process.argv[2] && process.argv[3]) {
+  const [raw, ball] = process.argv.slice(2,4).map(path => fs.readFileSync(path,'utf8'));
+  const source = JSON.parse(raw), trajectory = JSON.parse(ball);
+  const clip = readClip(raw, rig, 'test', ball);
+  const timing = timingOf(clip);
+  assert.equal(clip.duration, Math.fround(source.durationSeconds));
+  assert.equal(timing.fps, source.fps);
+  assert.deepEqual(timing.bounces, trajectory.frames.filter(f => f.floorContact).map(f => f.time));
+  assert.deepEqual(timing.chapters, source.chapters.map(({ name, time }) => ({ name, time })));
+  const redo = readClip(JSON.stringify({ format:'cerim.motion/1', timeline:timing, clip:AnimationClip.toJSON(clip) }), rig);
+  const backwards = readClip(ball, rig, 'test', raw);
+  const tweaked = correct(redo, [{ time: .2, bone: right, angles: [0,5,0] }], rig);
+  assert.deepEqual(timingOf(tweaked), timing);
+  assert.deepEqual(score(tweaked),score(clip));
+  assert.deepEqual(score(clip).filter(c=>c.channel==='ball').map(c=>c.time),timing.bounces);
+  for (const track of clip.tracks) {
+    assert(track.values.every(Number.isFinite));
+    for (const check of [redo,backwards]) {
+      const same = check.tracks.find(t => t.name === track.name);
+      // JSON encodes both signs of zero as 0.
+      assert.equal(same.values.length,track.values.length);
+      assert(same.values.every((n,i) => n === track.values[i]),track.name);
+      assert.deepEqual(same.times, track.times);
+      assert.equal(same.getInterpolation(),track.getInterpolation());
+    }
+  }
+  const find = attr => redo.tracks.find(t => t.name === 'Basketball.' + attr);
+  const scale = find('scale').InterpolantFactoryMethodDiscrete();
+  for (const [i,f] of trajectory.frames.entries()) {
+    const pos = new Vector3().fromArray(find('position').values, i * 3);
+    const spin = new Quaternion().fromArray(find('quaternion').values, i * 4);
+    assert(pos.distanceTo(new Vector3().fromArray(f.position)) < 1e-5);
+    assert(spin.normalize().angleTo(new Quaternion().fromArray(f.quaternion).normalize()) < 1e-5);
+    assert.equal(scale.evaluate(Math.fround(f.time))[0], f.visible ? Math.fround(source.basketball.radius) : 0);
+  }
+  trajectory.frames[1].time += 1;
+  assert.throws(() => readClip(raw, rig, 'test', JSON.stringify(trajectory)));
+  console.log('PASS · path / spin / visibility / events / paired import / round trip', source.sampleCount);
+}
