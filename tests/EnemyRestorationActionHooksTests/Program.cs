@@ -88,19 +88,23 @@ Check(EnemyRestorationWeaponAudioRepair.Calls==1 && ReferenceEquals(EnemyRestora
     "Weapon audio repair runs on mainhand instantiation");
 Check(EnemyRestorationFireVfx.RegisterCalls==1 && ReferenceEquals(EnemyRestorationFireVfx.LastCatalog,EnemyRestorationRuntime.Catalog),
     "Fire VFX owner registration runs on mainhand instantiation");
-EnemyRestorationWeaponAudioRepair.Throw=true; EnemyRestorationFireVfx.ThrowRegister=true;
+Check(EnemyRestorationDeadTideBruiserRepair.RegisterCalls==1 && ReferenceEquals(EnemyRestorationDeadTideBruiserRepair.LastCatalog,EnemyRestorationRuntime.Catalog),
+    "T-181: dead tide bruiser registration runs on mainhand instantiation");
+EnemyRestorationWeaponAudioRepair.Throw=true; EnemyRestorationFireVfx.ThrowRegister=true; EnemyRestorationDeadTideBruiserRepair.ThrowRegister=true;
 Audio(humanoid,clone,item,true);
-Check(EnemyRestorationAudioDiagnostics.Calls==2 && TrialRepairLog.Logs.Count(x=>x.Contains("[enemy-audio] weapon audio repair error"))==1,
-    "Audio repair and VFX registration failures do not block audio diagnostics");
-EnemyRestorationWeaponAudioRepair.Throw=false; EnemyRestorationFireVfx.ThrowRegister=false;
+Check(EnemyRestorationAudioDiagnostics.Calls==2 && TrialRepairLog.Logs.Count(x=>x.Contains("[enemy-audio] weapon audio repair error"))==1 && EnemyRestorationDeadTideBruiserRepair.ErrorReports==1,
+    "Audio repair, VFX and dead tide bruiser failures do not block audio diagnostics");
+EnemyRestorationWeaponAudioRepair.Throw=false; EnemyRestorationFireVfx.ThrowRegister=false; EnemyRestorationDeadTideBruiserRepair.ThrowRegister=false;
 EnemyRestorationAudioDiagnostics.Throw=true;
 Audio(humanoid,clone,item,true); Audio(humanoid,clone,item,true);
 Check(TrialRepairLog.Logs.Count(x=>x.Contains("audio wiring diagnostic error"))==1,
     "Diagnostic exceptions are bounded and cannot alter native equipment callback");
 EnemyRestorationFireVfx.ThrowRelease=true;
+EnemyRestorationDeadTideBruiserRepair.ThrowRelease=true;
 Call("BeforeHumanoidReturned",new object[]{humanoid});
-Check(EnemyRestorationFireVfx.ReleaseCalls>0,"Cleanup invokes FireVfx release and isolates its errors");
+Check(EnemyRestorationFireVfx.ReleaseCalls>0 && EnemyRestorationDeadTideBruiserRepair.ReleaseCalls>0,"Cleanup invokes FireVfx and DeadTideBruiser release and isolates their errors");
 EnemyRestorationFireVfx.ThrowRelease=false;
+EnemyRestorationDeadTideBruiserRepair.ThrowRelease=false;
 Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a=>a.GetName().Name.StartsWith("Il2Cpp")||a.GetName().Name.StartsWith("Unity")),"No game DLL loaded");
 if(args.Length>0) File.WriteAllText(args[0],JsonSerializer.Serialize(new {checks,failures,passed=failures.Count==0,actual_source_compiled=true,managed_fakes_only=true},new JsonSerializerOptions{WriteIndented=true}));
 foreach(var failure in failures) System.Console.WriteLine("FAIL: "+failure);
@@ -156,6 +160,16 @@ namespace CrucibleUnlock
   public static void Pump() { }
   public static void Release(EntityView owner)
   { ++ReleaseCalls;if(ThrowRelease)throw new InvalidOperationException("injected vfx release failure"); }
+ }
+ static class EnemyRestorationDeadTideBruiserRepair
+ {
+  public static int RegisterCalls,ReleaseCalls,ErrorReports; public static bool ThrowRegister,ThrowRelease; public static EnemyRestorationCatalog LastCatalog;
+  public static void RegisterOwner(HumanoidEnemyView owner,GameObject clone,EnemyItemDataBaseAsset item,bool mainHand,EnemyRestorationCatalog catalog)
+  { ++RegisterCalls;LastCatalog=catalog;if(ThrowRegister)throw new InvalidOperationException("injected dead tide bruiser register failure"); }
+  public static void Pump() { }
+  public static void Release(EntityView owner)
+  { ++ReleaseCalls;if(ThrowRelease)throw new InvalidOperationException("injected dead tide bruiser release failure"); }
+  public static void ReportError(string stage, Exception error) { ++ErrorReports; }
  }
  static class TrialRepairLog
  {

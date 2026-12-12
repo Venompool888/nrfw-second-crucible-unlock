@@ -32,6 +32,9 @@ namespace CrucibleUnlock
             Prepare(typeof(EnemyRestorationFireVfx), nameof(EnemyRestorationFireVfx.RegisterOwner));
             Prepare(typeof(EnemyRestorationFireVfx), nameof(EnemyRestorationFireVfx.Pump));
             Prepare(typeof(EnemyRestorationFireVfx), nameof(EnemyRestorationFireVfx.Release));
+            Prepare(typeof(EnemyRestorationDeadTideBruiserRepair), nameof(EnemyRestorationDeadTideBruiserRepair.RegisterOwner));
+            Prepare(typeof(EnemyRestorationDeadTideBruiserRepair), nameof(EnemyRestorationDeadTideBruiserRepair.Pump));
+            Prepare(typeof(EnemyRestorationDeadTideBruiserRepair), nameof(EnemyRestorationDeadTideBruiserRepair.Release));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Audio));
             TrialRepairLog.Patch(owner, typeof(HumanoidEnemyView), "OnItemAssetResolved",
                 new[] { typeof(EnemyItemDataBaseAsset), typeof(bool) },
@@ -104,6 +107,8 @@ namespace CrucibleUnlock
                 if (Interlocked.Exchange(ref _vfxFailure, 1) == 0)
                     TrialRepairLog.Write("[enemy-vfx] register error: " + error);
             }
+            try { EnemyRestorationDeadTideBruiserRepair.RegisterOwner(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
+            catch (Exception error) { EnemyRestorationDeadTideBruiserRepair.ReportError("register", error); }
             try { EnemyRestorationAudioDiagnostics.ObserveEquipment(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
             catch (Exception error)
             {
@@ -152,6 +157,8 @@ namespace CrucibleUnlock
                 if (Interlocked.Exchange(ref _cleanupFailure, 1) == 0)
                     TrialRepairLog.Write("[enemy-vfx] cleanup error: " + error);
             }
+            try { EnemyRestorationDeadTideBruiserRepair.Release(owner); }
+            catch (Exception error) { EnemyRestorationDeadTideBruiserRepair.ReportError("release", error); }
         }
     }
 }
