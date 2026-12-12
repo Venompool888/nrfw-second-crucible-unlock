@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using Necromancy;
+using Nrfw;
 
 internal static class Program
 {
@@ -536,13 +537,71 @@ internal static class Program
         Check(simRiseReset.Contains("_riseImmunityFailed = false;") && simRiseReset.Contains("_riseAiPauseFailed = false;") &&
               MethodSource("MinionGroundRise.cs", "void ResetMinionGroundRiseVisuals(").Contains("_riseSoundFailed = false;"),
             "T-118: new worlds retry rise simulation and sound after a runtime failure");
-        string removeWrapper = MethodSource("BossRuneViews.cs", "void RemoveBossWrapper(");
-        Check(removeWrapper.Contains("ctx.m_loadedWrappers.Remove(guid)") && removeWrapper.Contains("ctx.m_assetByGuid.Remove(guid)") &&
-              Before(removeWrapper, "if (listed) ctx.m_allAssets.Remove(data);", "UnityObject.Destroy(wrapper);"),
-            "T-118: retiring a boss wrapper also removes its data from the shared list when listed");
+        string bossViewsSource = File.ReadAllText(Path.Combine(NecromancySourceDir(), "BossRuneViews.cs"));
+        string bossCodexSource = File.ReadAllText(Path.Combine(NecromancySourceDir(), "BossCodex.cs"));
+        Check(!bossViewsSource.Contains("m_allAssets", StringComparison.Ordinal) &&
+              !bossCodexSource.Contains("m_allAssets", StringComparison.Ordinal),
+            "T-163: BossRuneViews and BossCodex never put dynamic assets into static ctx.m_allAssets");
+        string registerBossView = MethodSource("BossRuneViews.cs", "bool RegisterBossView(");
+        string pumpCodexView = MethodSource("BossCodex.cs", "void PumpBossCodexView(");
+        string pumpViews = MethodSource("BossRuneViews.cs", "void PumpBossViews(");
+        Check(registerBossView.Contains("ResolverViews.Insert(view.Rows, ctx, i, rune.Item, view.Item)") &&
+              registerBossView.Contains("ResolverViews.Insert(view.Rows, ctx, a, rune.Action, view.Action)") &&
+              pumpCodexView.Contains("Releases.CanInsert(ctx, codexGuid)") &&
+              pumpCodexView.Contains("ResolverViews.Insert(codexView.Rows, ctx, codexGuid, codex.Item, cloned)"),
+            "T-163: Boss runes and Codex register views through ResolverViews/ViewOwnership without m_allAssets");
+        Check(Before(pumpViews, "Releases.LiveStorage()", "RetireBossViews()") &&
+              Before(pumpViews, "RetireBossViews()", "Releases.CanInsert(ctx, BossGuid(id))"),
+            "T-163: PumpBossViews binds to live verified storage and retires stale views before Session 2 inserts");
         string retireViews = MethodSource("BossRuneViews.cs", "void RetireBossViews(");
-        Check(new[] { "_bossOrderFailed", "_bossNameFailed", "_bossCodexViewFailed" }.All(flag => retireViews.Contains(flag + " = false;")),
-            "T-118: retiring the boss views re-arms item sort, names and codex lookup for the next world");
+        Check(new[] { "_bossOrderFailed", "_bossNameFailed", "_bossCodexViewFailed" }.All(flag => retireViews.Contains(flag + " = false;")) &&
+              retireViews.Contains("QueueRelease(view);") && retireViews.Contains("RemoveBossCodexView();"),
+            "T-118/T-163: retiring boss views re-arms item sort, names and codex lookup and queues ownership release");
+        Check(MethodSource("NecromancyMod.cs", "void OnInitializeMelon(").Contains("Releases.Bind(\"Necromancy\"") &&
+              MethodSource("NecromancyMod.cs", "void OnDeinitializeMelon(").Contains("RetireBossViews();") &&
+              MethodSource("NecromancyMod.cs", "void OnDeinitializeMelon(").Contains("Releases.Finish();") &&
+              MethodSource("NecromancyMod.cs", "void OnUpdate(").Contains("if (_bossEnabled) PumpBossViews();"),
+            "T-163: NecromancyMod binds ResolverViews, drains/retires views even after cutoff, and finishes on deinit");
+        string installBoss = MethodSource("BossRunes.cs", "void InstallBossRunes(");
+        string beforeContentInit = MethodSource("BossRunes.cs", "void BeforeBossContentInit(");
+        string stockEleanor = MethodSource("BossRunes.cs", "void StockEleanor(");
+        Check(Before(worldReset, "RetireBossShopStock();", "if (!_enabled) return;") &&
+              installBoss.Contains("nameof(BeforeBossContentInit)") &&
+              installBoss.Contains("HarmonyLib.Priority.Last") &&
+              beforeContentInit.Contains("RetireBossShopStock();") &&
+              beforeContentInit.Contains("StripEleanorBossRows(__0);") &&
+              !beforeContentInit.Contains("if (!_enabled)") &&
+              stockEleanor.Contains("BossShopStock.Add((table, added));"),
+            "T-163: dynamic Boss rune rows in Eleanor's static VendorTableData are retired on world reset and stripped before ValidateAssets");
+        {
+            Check(ViewOwnership.LoadDecision(true, true, false, false) == WrapperLoad.Wait &&
+                  ViewOwnership.LoadDecision(false, true, false, false) == WrapperLoad.ReplaceNull &&
+                  ViewOwnership.LoadDecision(false, true, true, false) == WrapperLoad.Foreign &&
+                  ViewOwnership.LoadDecision(false, false, false, true) == WrapperLoad.Foreign &&
+                  ViewOwnership.LoadDecision(false, false, false, false) == WrapperLoad.Insert,
+                "T-163: ViewOwnership LoadDecision waits in-flight, recovers cached null, protects foreign/asset collisions");
+            Check(ViewOwnership.RetryDelay(0) == 100 && ViewOwnership.RetryDelay(20) == 30000,
+                "T-163: ViewOwnership RetryDelay backoff is bounded");
+            var oldTable = new Dictionary<int, int>();
+            var newTable = new Dictionary<int, int>();
+            var ownerA = new ViewOwnership();
+            ownerA.Keys.Add(((IntPtr)1, 42));
+            Check(ownerA.Conflicts((IntPtr)1, 42) && !ownerA.Conflicts((IntPtr)2, 42) && !ownerA.Conflicts((IntPtr)1, 43),
+                "T-163: ViewOwnership pending release conflicts only on matching (resolver, guid)");
+            bool blockRemove = true;
+            ownerA.Insert(() => oldTable.Add(1, 10), () => oldTable.TryGetValue(1, out int v) && v == 10, () => oldTable.Remove(1));
+            ownerA.Insert(() => oldTable.Add(2, 20), () => oldTable.TryGetValue(2, out int v) && v == 20, () => { if (!blockRemove) oldTable.Remove(2); });
+            Check(!ownerA.Release(_ => { }) && ownerA.Count == 1 && !oldTable.ContainsKey(1) && oldTable[2] == 20,
+                "T-163: failed removal stays queued while succeeded entries release");
+            blockRemove = false;
+            Check(ownerA.Release(_ => { }) && ownerA.Count == 0 && !oldTable.ContainsKey(2),
+                "T-163: queued removal succeeds on retry");
+            var ownerB = new ViewOwnership();
+            ownerB.Insert(() => newTable.Add(1, 11), () => newTable.TryGetValue(1, out int v) && v == 11, () => newTable.Remove(1));
+            newTable[1] = 99;
+            Check(ownerB.Release(_ => { }) && newTable[1] == 99,
+                "T-163: foreign replacement is never removed by stale owner");
+        }
         string targetValid = MethodSource("NecromancyMod.cs", "bool BeforeTargetStillValid(");
         Check(Before(targetValid, "if (!_enabled) return true;", "BossTargetSuppressed.") &&
               Before(targetValid, "if (!_enabled) return true;", "AssistRetarget."),
@@ -560,8 +619,8 @@ internal static class Program
         Check(Before(entranceCutoff, "RestoreEntrance(f, active);", "session.Entrances.Clear();") &&
               entranceCutoff.Contains("restored entrance overrides"),
             "T-142: the cutoff restore puts back each entrance guard before dropping the entrances");
-        string damageHooks = MethodSource("MinionDamage.cs", "void BeforeResolveRaisedDamage(") +
-                             MethodSource("MinionDamage.cs", "void BeforeRaisedProjectileImpact(") +
+        string damageHooks = MethodSource("MinionDamage.cs", "byte BeforeResolveRaisedDamage(") +
+                             MethodSource("MinionDamage.cs", "byte BeforeRaisedProjectileImpact(") +
                              MethodSource("MinionDamage.cs", "void RememberRaisedDamageSource(");
         string damageBreaker = MethodSource("MinionDamage.cs", "void DamageError(");
         Check(damageHooks.Contains("DamageError(\"minion-damage-resolve\"") && damageHooks.Contains("DamageError(\"minion-projectile-impact\"") &&

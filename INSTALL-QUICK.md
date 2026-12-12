@@ -22,6 +22,7 @@ Open [GitHub Releases](https://github.com/Venompool888/nrfw-second-crucible-unlo
 | `NRFWBowgunAudioSync.dll` | Separate bowgun audio/input component. Add it to the core for the full reinforced bowgun setup. |
 | `NRFWNecromancy.dll` | Standalone Necromancer plugin; it can be installed without either of the other DLLs. |
 | `NRFWNecromancyBossRunes-icons.zip` | Optional Necromancer rune and Codex icons; without it the plugin uses stock icons. |
+| `NRFWArsenal.dll` *(unreleased trunk)* | Optional Arsenal (82 unreleased items, 15 rune icons, shield polish) + Plague Whip. **If installed with `NRFWNecromancy.dll`, both must be the paired release (`NRFWNecromancy > 0.27.6` with `NativeDetourCoordinator`); pairing with an older Necromancy DLL (`<= 0.27.6`) can trigger a `0xc00000fd` stack overflow.** |
 
 ## 4 · Put the files in place and launch
 
@@ -35,12 +36,13 @@ No config edits are required to install. To change settings, launch once, quit, 
 
 - `[CrucibleUnlock]`: `boss_trace_drop_amount` defaults to `300` (integer `0`–`1000`; `0` disables the eligible Boss trace drops). On the unreleased mainline core (**0.11.8**), this override applies only offline. The reinforced bowgun LB special-combo override also applies only to the local hero offline; online uses the game's original drop amounts and special combos. The downloadable `v0.11.0` does not include these safeguards. See [core settings](README.md#core-settings) for the version label.
 - `[NRFWNecromancy]`: see the [Necromancy guide](docs/necromancy.md) for settings and how to get the runes and Codex. Solo play is recommended; `coop_sync` safe mode is available but hasn't been play-tested.
+- `[NRFWArsenal]` *(unreleased trunk)*: disabled in online rooms by default (`allow_online_coop = false`) so online sessions stay vanilla unless explicitly opted in with matching peers. When paired with `NRFWNecromancy.dll`, always keep both DLLs from the same release (`NRFWNecromancy > 0.27.6`).
 - Everyone in a modded multiplayer session must use the same mod versions and, for Necromancy, the same configuration. The Third and Fourth Crucibles have not been play-tested in multiplayer.
 
 ## Remove or roll back
 
 1. **Quit the game.** In File Explorer, open `%USERPROFILE%\AppData\LocalLow\Moon Studios\NoRestForTheWicked` and copy the entire `DataStore` folder somewhere safe outside the game and save folders. Back up before first using Necromancy too, so you have a copy from before any custom items entered the save.
-2. Delete the ones you installed from `Mods`: `CrucibleUnlock.dll`, `NRFWBowgunAudioSync.dll`, `NRFWNecromancy.dll`. For a rollback, put the matching DLLs from the older release in their place; don't leave both versions installed. You can remove the optional icon folder separately. Leave other mods' files alone.
+2. Delete the ones you installed from `Mods`: `CrucibleUnlock.dll`, `NRFWBowgunAudioSync.dll`, `NRFWNecromancy.dll`, `NRFWArsenal.dll`. For a rollback, put the matching DLLs from the older release in their place; don't leave both versions installed. You can remove the optional icon folder separately. Leave other mods' files alone.
 3. **If Eleanor stocked custom Boss runes, removing or downgrading Necromancy can cause save-loading errors.** Custom runes and the Codex may be missing when you load without the plugin. If loading fails, quit and restore the compatible plugin and rune configuration before trying again, or restore a backup from before the custom items were added. A DLL rollback doesn't roll back your save.
 
 [Back to the project](README.md)

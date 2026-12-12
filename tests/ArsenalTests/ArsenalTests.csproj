@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Arsenal/ArsenalCatalog.cs" Link="ArsenalCatalog.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalBucklerCatalog.cs" Link="ArsenalBucklerCatalog.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalBucklerPolicy.cs" Link="ArsenalBucklerPolicy.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalOnlinePeerGatePolicy.cs" Link="ArsenalOnlinePeerGatePolicy.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalPolicy.cs" Link="ArsenalPolicy.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalRuneIconCatalog.cs" Link="ArsenalRuneIconCatalog.cs" />
+    <Compile Include="../../src/Arsenal/ArsenalShieldPolishCatalog.cs" Link="ArsenalShieldPolishCatalog.cs" />
+    <Compile Include="../../src/Arsenal/PlagueWhipPolicy.cs" Link="PlagueWhipPolicy.cs" />
+    <Compile Include="../../src/Arsenal/PlagueWhipPhysicsPolicy.cs" Link="PlagueWhipPhysicsPolicy.cs" />
+    <Compile Include="../../src/Shared/NativeDetourCoordinator.cs" Link="Shared/NativeDetourCoordinator.cs" />
+    <ProjectReference Include="../ArsenalRuntimeHarnessTests/ArsenalRuntimeHarnessTests.csproj" Aliases="harness" />
+    <None Include="stripped_guids_22928553.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

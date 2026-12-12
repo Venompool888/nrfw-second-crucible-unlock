@@ -59,7 +59,8 @@ internal static class Program
         int created = ActionData.Created;
         Check(f.Actions.Length == 5, "embedded catalog has five repaired staff spell actions");
         Check(f.Ensure(), "all five repaired actions register cleanly");
-        Check(f.Ctx.m_assetByGuid.Count == 5 && f.Ctx.m_loadedWrappers.Count == 5 && f.Ctx.m_allAssets.Count == 5, "exact five action registrations");
+        Check(f.Ctx.m_assetByGuid.Count == 5 && f.Ctx.m_loadedWrappers.Count == 5 && f.Ctx.m_allAssets.Count == 0,
+            "exact five action registrations in resolver maps only, never m_allAssets");
         for (int i = 0; i < f.Actions.Length; ++i)
         {
             var data = f.Actions[i];
@@ -101,7 +102,7 @@ internal static class Program
         {
             "null", "length", "missing", "unsupportedActionType", "guid", "path", "pointer", "duplicatePointer", "profileIndex", "repairIndex",
             "assetCollision", "wrapperCollision", "pendingCollision", "listGuid", "listPath",
-            "dictionaryPostAdd", "wrapperPostAdd", "listPostAdd", "globalResolve"
+            "dictionaryPostAdd", "wrapperPostAdd", "globalResolve"
         })
         {
             f = new Fixture();
@@ -128,7 +129,6 @@ internal static class Program
                 case "listPath": f.Ctx.m_allAssets.Add(new MeleeAttackData { Guid = new AssetGuid { Value = 8 }, Path = f.Actions[0].Path }); break;
                 case "dictionaryPostAdd": f.Ctx.m_assetByGuid.FailAfterAdd = 2; break;
                 case "wrapperPostAdd": f.Ctx.m_loadedWrappers.FailAfterAdd = 2; break;
-                case "listPostAdd": f.Ctx.m_allAssets.FailAfterAdd = 2; break;
                 case "globalResolve": AssetBase.Resolve = _ => null; break;
             }
             Throws(() => f.Ensure(), failure);
@@ -138,12 +138,12 @@ internal static class Program
                 f.Empty("no partial registrations after rollback: " + failure);
             if (failure == "unsupportedActionType")
                 Check(UnityEngine.Object.Destroyed >= destroyedBefore + 2, "unsupported type failure rolls back earlier created wrappers");
-            if (failure == "dictionaryPostAdd" || failure == "wrapperPostAdd" || failure == "listPostAdd" || failure == "globalResolve")
+            if (failure == "dictionaryPostAdd" || failure == "wrapperPostAdd" || failure == "globalResolve")
                 Check(UnityEngine.Object.Destroyed >= destroyedBefore + 5, "rollback destroys all created ActionDataAsset wrappers: " + failure);
         }
 
         // 3. Post-registration mutation detection
-        foreach (string mutation in new[] { "canonical", "wrapperGuid", "globalResolve", "assets", "wrappers", "list", "catalog" })
+        foreach (string mutation in new[] { "canonical", "wrapperGuid", "globalResolve", "assets", "wrappers", "catalog" })
         {
             f = new Fixture();
             Check(f.Ensure(), "mutation fixture ready: " + mutation);
@@ -155,11 +155,40 @@ internal static class Program
                 case "globalResolve": AssetBase.Resolve = _ => null; break;
                 case "assets": f.Ctx.m_assetByGuid = new FakeDictionary<AssetGuid, AssetObject>(); break;
                 case "wrappers": f.Ctx.m_loadedWrappers = new FakeDictionary<AssetGuid, AssetBase>(); break;
-                case "list": f.Ctx.m_allAssets = new FakeList<AssetObject>(); break;
                 case "catalog": f.Catalog.Profiles = f.Catalog.Profiles.Take(1).ToArray(); break;
             }
             Throws(() => f.Ensure(), "mutation detected: " + mutation);
         }
+
+        // 3a. Multi-session re-entry & m_allAssets isolation
+        f = new Fixture();
+        var staticAction = new MeleeAttackData { Guid = new AssetGuid { Value = 77 }, Path = "static/action" };
+        var staticWrap = new MeleeAttackDataAsset { AssetGuid = staticAction.Guid };
+        f.Ctx.m_allAssets.Add(staticAction);
+        f.Ctx.m_assetByGuid.Add(staticAction.Guid, staticAction);
+        f.Ctx.m_loadedWrappers.Add(staticAction.Guid, staticWrap);
+        f.Ctx.m_allAssets.FailAfterAdd = 1;
+        Check(f.Ensure() && f.Ctx.m_allAssets.Count == 1, "action Ensure never writes to m_allAssets");
+        f.Ctx.m_allAssets.RemoveAt(0);
+        Check(f.Ensure(), "action ownership survives m_allAssets shifts/removals");
+        int destroyedRetire = UnityEngine.Object.Destroyed;
+        EnemyRestorationActionViews.RetireContext(f.Ctx);
+        Check(UnityEngine.Object.Destroyed - destroyedRetire == 5, "RetireContext destroys all 5 Session 1 action wrappers");
+        Check(f.Ctx.m_assetByGuid.Count == 1 && f.Ctx.m_assetByGuid[staticAction.Guid].Pointer == staticAction.Pointer &&
+            f.Ctx.m_loadedWrappers.Count == 1 && f.Ctx.m_loadedWrappers[staticAction.Guid].Pointer == staticWrap.Pointer,
+            "RetireContext preserves unrelated static action entries");
+        var session2Actions = f.Actions.Select(a => (ActionData)new MeleeAttackData { Guid = a.Guid, Path = a.Path }).ToArray();
+        Check(EnemyRestorationActionViews.Ensure(f.Ctx, f.Catalog, session2Actions, publishedSnapshot: true),
+            "Session 2 binds fresh repaired actions on reused context after RetireContext");
+        Check(f.Ctx.m_assetByGuid[session2Actions[0].Guid].Pointer == session2Actions[0].Pointer && f.Ctx.m_allAssets.Count == 0,
+            "Session 2 action resolves new pointer and leaves m_allAssets empty");
+        var foreignActionWrap = new MeleeAttackDataAsset { AssetGuid = session2Actions[0].Guid };
+        f.Ctx.m_loadedWrappers[session2Actions[0].Guid] = foreignActionWrap;
+        destroyedRetire = UnityEngine.Object.Destroyed;
+        Throws(() => EnemyRestorationActionViews.RetireContext(f.Ctx), "RetireContext refuses to remove foreign action wrapper");
+        Check(f.Ctx.m_loadedWrappers[session2Actions[0].Guid].Pointer == foreignActionWrap.Pointer &&
+            UnityEngine.Object.Destroyed - destroyedRetire == 4,
+            "RetireContext retains foreign action wrapper and destroys only the 4 still-owned wrappers");
 
         // 3b. T-143: a resource manager reset keeps only the incoming resolver's ownership record
         f = new Fixture();
@@ -173,8 +202,8 @@ internal static class Program
         Check(owners.Count == 1 && owners.Contains(incoming.Pointer), "T-143: reset drops retired resolvers' action ownership records");
         int wrappersBefore = ScriptableObject.Created;
         Check(EnemyRestorationActionViews.Ensure(incoming, f.Catalog, f.Actions) && ScriptableObject.Created == wrappersBefore &&
-            incoming.m_allAssets.Count == 5, "T-143: kept resolver stays idempotent after reset");
-        Check(f.Ctx.m_loadedWrappers.Count == 5 && f.Ctx.m_allAssets.Count == 5, "T-143: reset does not touch the retired resolver's native caches");
+            incoming.m_allAssets.Count == 0, "T-143: kept resolver stays idempotent after reset");
+        Check(f.Ctx.m_loadedWrappers.Count == 5 && f.Ctx.m_allAssets.Count == 0, "T-143: reset does not touch the retired resolver's native caches");
 
         // 4. ActionViewBridge hit, one-shot miss diagnostics, and teardown clear
         f = new Fixture();

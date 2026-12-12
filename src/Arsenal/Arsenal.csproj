@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 公开线军械库 + 盾牌符文全套打磨 + 15符文图标/HUD + 瘟疫之鞭 + 联机全员同Mod门控：独立 DLL，不依赖 CrucibleUnlock / NRFWNecromancy / NRFWSpectre。 -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>NRFWArsenal</AssemblyName>
+    <RootNamespace>Arsenal</RootNamespace>
+    <Version>0.1.0</Version>
+    <NrfwGenerateVersion>true</NrfwGenerateVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Icons\Runes\*.png" />
+    <EmbeddedResource Include="Icons\plague_whip.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Compile Include="../Shared/NativeDetourCoordinator.cs" Link="NativeDetourCoordinator.cs" />
+    <Compile Include="../Shared/ArmamentPublication.cs" Link="ArmamentPublication.cs" />
+    <Compile Include="../Shared/ViewOwnership.cs" Link="ViewOwnership.cs" />
+    <Compile Include="../Shared/ResolverViews.cs" Link="ResolverViews.cs" />
+    <Compile Include="../Shared/SelectionSlotPolicy.cs" Link="SelectionSlotPolicy.cs" />
+    <Compile Include="../Shared/SelectionMapWriter.cs" Link="SelectionMapWriter.cs" />
+    <Reference Include="0Harmony"><HintPath>../../vendor/refs/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MelonLoader"><HintPath>../../vendor/refs/MelonLoader.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>../../vendor/generated/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>../../vendor/generated/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppSystem"><HintPath>../../vendor/generated/Il2CppSystem.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Engine"><HintPath>../../vendor/generated/Il2CppQuantum.Engine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Deterministic"><HintPath>../../vendor/generated/Il2CppQuantum.Deterministic.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmoon.quantum.forsaken"><HintPath>../../vendor/generated/Il2Cppmoon.quantum.forsaken.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmoon.common"><HintPath>../../vendor/generated/Il2Cppmoon.common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__forsaken"><HintPath>../../vendor/generated/Il2Cpp__forsaken.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__timeline"><HintPath>../../vendor/generated/Il2Cpp__timeline.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__moonCore"><HintPath>../../vendor/generated/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>../../vendor/generated/Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__moonType"><HintPath>../../vendor/generated/Il2Cpp__moonType.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppPhoton.Realtime"><HintPath>../../vendor/generated/Il2CppPhoton.Realtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppPhotonClient"><HintPath>../../vendor/generated/Il2CppPhotonClient.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ImageConversionModule"><HintPath>../../vendor/generated/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>../../vendor/generated/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

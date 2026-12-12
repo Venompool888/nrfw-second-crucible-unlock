@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Il2CppQuantum;
 using MelonLoader.NativeUtils;
+using Nrfw;
 
 namespace Necromancy
 {
@@ -21,14 +22,30 @@ namespace Necromancy
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private unsafe delegate byte ResolveDamageFilterNative(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate byte ProjectileImpactFilterNative(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+            IntPtr hitPosition, IntPtr hitNormal, IntPtr method);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
         private delegate bool ProxyLookupNative(IntPtr group, ProxyTypeFlags kind, out EntityRef entity, IntPtr method);
 
-        private static unsafe readonly ResolveDamageNative ResolveDamageDetour = BeforeResolveRaisedDamage;
-        private static readonly ProjectileImpactNative ProjectileImpactDetour = BeforeRaisedProjectileImpact;
+        private static unsafe readonly ResolveDamageNative ResolveDamageDispatcher = DispatchResolveDamage;
+        private static readonly ProjectileImpactNative ProjectileImpactDispatcher = DispatchProjectileImpact;
+        private static unsafe readonly ResolveDamageFilterNative ResolveDamageFilter = BeforeResolveRaisedDamage;
+        private static readonly ProjectileImpactFilterNative ProjectileImpactFilter = BeforeRaisedProjectileImpact;
+        private static readonly IntPtr ResolveDamageFilterPtr = Marshal.GetFunctionPointerForDelegate(ResolveDamageFilter);
+        private static readonly IntPtr ProjectileImpactFilterPtr = Marshal.GetFunctionPointerForDelegate(ProjectileImpactFilter);
 
         private static NativeHook<ResolveDamageNative> _resolveDamageHook;
         private static NativeHook<ProjectileImpactNative> _projectileImpactHook;
+        private static IntPtr[][] _resolveHandlersBox;
+        private static IntPtr[][] _impactHandlersBox;
+        private static IntPtr _resolveTrampoline;
+        private static IntPtr _impactTrampoline;
+        private static IntPtr _resolveTargetAddress;
+        private static IntPtr _impactTargetAddress;
         private static ProxyLookupNative _proxyLookup;
         private static IntPtr _proxyLookupMethod;
         private static volatile bool _damageProtectionActive;
@@ -69,18 +86,46 @@ namespace Necromancy
                     false, typeof(bool), IntPtr.Add(gameAssembly, 0x5DCB8C0), out _proxyLookupMethod);
                 _proxyLookup = Marshal.GetDelegateForFunctionPointer<ProxyLookupNative>(lookup);
 
-                _resolveDamageHook = new NativeHook<ResolveDamageNative>(resolve, Marshal.GetFunctionPointerForDelegate(ResolveDamageDetour));
-                _projectileImpactHook = new NativeHook<ProjectileImpactNative>(impact, Marshal.GetFunctionPointerForDelegate(ProjectileImpactDetour));
-                _resolveDamageHook.Attach();
-                _projectileImpactHook.Attach();
-                if (!_resolveDamageHook.IsHooked || _resolveDamageHook.TrampolineHandle == IntPtr.Zero ||
-                    _resolveDamageHook.TrampolineHandle == resolve ||
-                    !_projectileImpactHook.IsHooked || _projectileImpactHook.TrampolineHandle == IntPtr.Zero ||
-                    _projectileImpactHook.TrampolineHandle == impact)
-                    throw new InvalidOperationException("MelonLoader did not provide both damage trampolines.");
+                var resolveAcquire = NativeDetourCoordinator.Acquire(
+                    resolve,
+                    ResolveDamageFilterPtr,
+                    NativeDetourCoordinator.IsNativeProloguePatched,
+                    handlersBox =>
+                    {
+                        Volatile.Write(ref _resolveHandlersBox, handlersBox);
+                        var hook = new NativeHook<ResolveDamageNative>(resolve, Marshal.GetFunctionPointerForDelegate(ResolveDamageDispatcher));
+                        hook.Attach();
+                        _resolveDamageHook = hook;
+                        Volatile.Write(ref _resolveTrampoline, hook.TrampolineHandle);
+                        return (hook.TrampolineHandle, () => hook.Detach());
+                    });
+                if (resolveAcquire.Kind == NativeDetourCoordinator.AcquireKind.Failed)
+                    throw new InvalidOperationException("ResolveDamage native hook failed: " + resolveAcquire.Error);
+                Volatile.Write(ref _resolveHandlersBox, resolveAcquire.HandlersBox);
+                Volatile.Write(ref _resolveTrampoline, resolveAcquire.Trampoline);
+                _resolveTargetAddress = resolve;
+
+                var impactAcquire = NativeDetourCoordinator.Acquire(
+                    impact,
+                    ProjectileImpactFilterPtr,
+                    NativeDetourCoordinator.IsNativeProloguePatched,
+                    handlersBox =>
+                    {
+                        Volatile.Write(ref _impactHandlersBox, handlersBox);
+                        var hook = new NativeHook<ProjectileImpactNative>(impact, Marshal.GetFunctionPointerForDelegate(ProjectileImpactDispatcher));
+                        hook.Attach();
+                        _projectileImpactHook = hook;
+                        Volatile.Write(ref _impactTrampoline, hook.TrampolineHandle);
+                        return (hook.TrampolineHandle, () => hook.Detach());
+                    });
+                if (impactAcquire.Kind == NativeDetourCoordinator.AcquireKind.Failed)
+                    throw new InvalidOperationException("ProjectileImpact native hook failed: " + impactAcquire.Error);
+                Volatile.Write(ref _impactHandlersBox, impactAcquire.HandlersBox);
+                Volatile.Write(ref _impactTrampoline, impactAcquire.Trampoline);
+                _impactTargetAddress = impact;
 
                 _damageProtectionActive = true;
-                Write("minion damage and projectile impact protection installed");
+                Write("minion damage and projectile impact protection installed (resolve=" + resolveAcquire.Kind + ", impact=" + impactAcquire.Kind + ")");
             }
             catch (Exception e)
             {
@@ -106,10 +151,18 @@ namespace Necromancy
         private static void StopRaisedMinionDamageProtection()
         {
             _damageProtectionActive = false;
-            try { _projectileImpactHook?.Detach(); }
-            catch (Exception e) { Write("minion-projectile-detach ERROR " + e.Message); }
-            try { _resolveDamageHook?.Detach(); }
-            catch (Exception e) { Write("minion-resolve-detach ERROR " + e.Message); }
+            var impact = Interlocked.Exchange(ref _impactTargetAddress, IntPtr.Zero);
+            if (impact != IntPtr.Zero)
+            {
+                try { NativeDetourCoordinator.Release(impact, ProjectileImpactFilterPtr); }
+                catch (Exception e) { Write("minion-projectile-detach ERROR " + e.Message); }
+            }
+            var resolve = Interlocked.Exchange(ref _resolveTargetAddress, IntPtr.Zero);
+            if (resolve != IntPtr.Zero)
+            {
+                try { NativeDetourCoordinator.Release(resolve, ResolveDamageFilterPtr); }
+                catch (Exception e) { Write("minion-resolve-detach ERROR " + e.Message); }
+            }
         }
 
         private static unsafe void CheckDamageLayouts()
@@ -152,7 +205,26 @@ namespace Necromancy
             return expected;
         }
 
-        private static unsafe void BeforeResolveRaisedDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
+        private static unsafe void DispatchResolveDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
+        {
+            var trampoline = Volatile.Read(ref _resolveTrampoline);
+            if (trampoline == IntPtr.Zero && _resolveDamageHook != null)
+                trampoline = _resolveDamageHook.TrampolineHandle;
+            NativeDetourCoordinator.DispatchResolveDamage(
+                Volatile.Read(ref _resolveHandlersBox), trampoline, frame, (IntPtr)damage, (IntPtr)response, method);
+        }
+
+        private static void DispatchProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+            IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
+        {
+            var trampoline = Volatile.Read(ref _impactTrampoline);
+            if (trampoline == IntPtr.Zero && _projectileImpactHook != null)
+                trampoline = _projectileImpactHook.TrampolineHandle;
+            NativeDetourCoordinator.DispatchProjectileImpact(
+                Volatile.Read(ref _impactHandlersBox), trampoline, self, frame, projectile, receiver, hitPosition, hitNormal, method);
+        }
+
+        private static unsafe byte BeforeResolveRaisedDamage(IntPtr frame, Damage* damage, DamageResponse* response, IntPtr method)
         {
             if (_damageProtectionActive && frame != IntPtr.Zero && damage != null && response != null)
             {
@@ -161,7 +233,7 @@ namespace Necromancy
                     var simulation = new Frame(frame);
                     bool hasOfflineSources = !CoopSafeNow && !RaisedDamageOwners.IsEmpty;
                     if (!NecromancyPolicy.ShouldRunMinionFrameHook(HasRaisedMinionsInFrame(simulation) ? 1 : 0, hasOfflineSources))
-                        goto CallTrampoline;
+                        return 0;
                     var target = ClassifyDamageActor(simulation, damage->HitEntity);
                     if (target.Player || target.RaisedByPlayer)
                     {
@@ -170,7 +242,7 @@ namespace Necromancy
                         {
                             // This is also the native resolver's response when it cannot resolve a hit.
                             *response = default;
-                            return;
+                            return 1;
                         }
                     }
                     else
@@ -190,11 +262,10 @@ namespace Necromancy
                 }
                 catch (Exception e) { DamageError("minion-damage-resolve", e); }
             }
-            CallTrampoline:
-            _resolveDamageHook.Trampoline(frame, damage, response, method);
+            return 0;
         }
 
-        private static void BeforeRaisedProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
+        private static byte BeforeRaisedProjectileImpact(IntPtr self, IntPtr frame, ulong projectile, ulong receiver,
             IntPtr hitPosition, IntPtr hitNormal, IntPtr method)
         {
             if (_damageProtectionActive && frame != IntPtr.Zero)
@@ -204,18 +275,17 @@ namespace Necromancy
                     var simulation = new Frame(frame);
                     bool hasOfflineSources = !CoopSafeNow && !RaisedDamageOwners.IsEmpty;
                     if (!NecromancyPolicy.ShouldRunMinionFrameHook(HasRaisedMinionsInFrame(simulation) ? 1 : 0, hasOfflineSources))
-                        goto CallTrampoline;
+                        return 0;
                     var target = ClassifyDamageActor(simulation, new EntityRef { Raw = receiver });
                     if (target.Player || target.RaisedByPlayer)
                     {
                         var source = ClassifyDamageActor(simulation, FindDamageCaster(simulation, new EntityRef { Raw = projectile }), true);
-                        if (BlocksRaisedDamage(source, target, "projectile-impact")) return;
+                        if (BlocksRaisedDamage(source, target, "projectile-impact")) return 1;
                     }
                 }
                 catch (Exception e) { DamageError("minion-projectile-impact", e); }
             }
-            CallTrampoline:
-            _projectileImpactHook.Trampoline(self, frame, projectile, receiver, hitPosition, hitNormal, method);
+            return 0;
         }
 
         private readonly record struct DamageActor(EntityRef Entity, bool Player, ulong RaisedOwner)

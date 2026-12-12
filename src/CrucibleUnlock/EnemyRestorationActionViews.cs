@@ -20,13 +20,12 @@ namespace CrucibleUnlock
             public long Guid, SourceGuid;
             public ActionData Data;
             public ActionDataAsset Wrapper;
-            public int ListIndex = -1;
         }
 
         private sealed class Owner
         {
             public RuntimeAssetResolutionContext Context;
-            public IntPtr Assets, Wrappers, List;
+            public IntPtr Assets, Wrappers;
             public int ProfileCount;
             public List<Entry> Entries;
         }
@@ -112,11 +111,14 @@ namespace CrucibleUnlock
                     (ctx.m_wrappersBeingLoaded != null && ctx.m_wrappersBeingLoaded.ContainsKey(guid)))
                     throw new InvalidOperationException("Enemy repaired action GUID already registered: " + entry.Path);
             }
-            for (int i = 0; i < ctx.m_allAssets.Count; ++i)
+            if (ctx.m_allAssets != null)
             {
-                var asset = ctx.m_allAssets[i];
-                if (asset != null && (guids.Contains(asset.Guid.Value) || paths.Contains(asset.Path)))
-                    throw new InvalidOperationException("Enemy repaired action asset list collision: " + asset.Path);
+                for (int i = 0; i < ctx.m_allAssets.Count; ++i)
+                {
+                    var asset = ctx.m_allAssets[i];
+                    if (asset != null && (guids.Contains(asset.Guid.Value) || paths.Contains(asset.Path)))
+                        throw new InvalidOperationException("Enemy repaired action asset list collision: " + asset.Path);
+                }
             }
             try
             {
@@ -135,17 +137,15 @@ namespace CrucibleUnlock
                 {
                     var entry = expected[i];
                     var guid = new AssetGuid { Value = entry.Guid };
+                    // Never insert dynamic repaired actions into ctx.m_allAssets (static QDB enumeration).
                     ctx.m_assetByGuid.Add(guid, entry.Data);
                     ctx.m_loadedWrappers.Add(guid, entry.Wrapper);
-                    entry.ListIndex = ctx.m_allAssets.Count;
-                    ctx.m_allAssets.Add(entry.Data);
                 }
                 owner = new Owner
                 {
                     Context = ctx,
                     Assets = ctx.m_assetByGuid.Pointer,
                     Wrappers = ctx.m_loadedWrappers.Pointer,
-                    List = ctx.m_allAssets.Pointer,
                     ProfileCount = catalog.Profiles.Length,
                     Entries = expected
                 };
@@ -180,6 +180,20 @@ namespace CrucibleUnlock
             if (current != null) Owners.Add(context, current);
         }
 
+        // Unity main thread only: retire owned repaired-action registrations from a reused
+        // resolver before binding a new simulation session's dynamic ActionData pointers.
+        internal static void RetireContext(RuntimeAssetResolutionContext ctx)
+        {
+            _validated = default;
+            if (ctx == null || !Owners.TryGetValue(ctx.Pointer, out var owner)) return;
+            RequireCaches(ctx);
+            var errors = new List<Exception>();
+            ReleaseEntries(ctx, owner.Entries, errors, pruneReleased: true, stage: "retirement");
+            if (owner.Entries.Count == 0) Owners.Remove(ctx.Pointer);
+            if (errors.Count == 1) throw errors[0];
+            if (errors.Count > 1) throw new AggregateException("Enemy repaired action view retirement failed.", errors);
+        }
+
         private static ActionDataAsset CreateWrapper(ActionData data, string path)
         {
             // ActionDataAsset, CommonActionDataAsset, MeleeAttackDataBaseAsset, and
@@ -198,7 +212,7 @@ namespace CrucibleUnlock
 
         private static void RequireCaches(RuntimeAssetResolutionContext ctx)
         {
-            if (ctx.m_assetByGuid == null || ctx.m_loadedWrappers == null || ctx.m_allAssets == null)
+            if (ctx.m_assetByGuid == null || ctx.m_loadedWrappers == null)
                 throw new InvalidOperationException("Enemy repaired action resolver caches are unavailable.");
         }
 
@@ -213,14 +227,12 @@ namespace CrucibleUnlock
         {
             var assets = ctx.m_assetByGuid;
             var wrappers = ctx.m_loadedWrappers;
-            var list = ctx.m_allAssets;
-            if (assets == null || wrappers == null || list == null)
+            if (assets == null || wrappers == null)
                 throw new InvalidOperationException("Enemy repaired action resolver caches are unavailable.");
             if (owner.Context.Pointer != ctx.Pointer || owner.Assets != assets.Pointer ||
-                owner.Wrappers != wrappers.Pointer || owner.List != list.Pointer ||
+                owner.Wrappers != wrappers.Pointer ||
                 owner.ProfileCount != count || expected != null && owner.Entries.Count != expected.Count)
                 throw new InvalidOperationException("Enemy repaired action context/catalog changed after registration.");
-            int listCount = list.Count;
             for (int i = 0; i < owner.Entries.Count; ++i)
             {
                 var e = owner.Entries[i];
@@ -234,21 +246,24 @@ namespace CrucibleUnlock
                 ValidateEntry(e);
                 var guid = new AssetGuid { Value = e.Guid };
                 if (!assets.TryGetValue(guid, out var data) || data?.Pointer != e.Data.Pointer ||
-                    !wrappers.TryGetValue(guid, out var wrapper) || wrapper?.Pointer != e.Wrapper.Pointer ||
-                    e.ListIndex < 0 || e.ListIndex >= listCount || list[e.ListIndex]?.Pointer != e.Data.Pointer)
+                    !wrappers.TryGetValue(guid, out var wrapper) || wrapper?.Pointer != e.Wrapper.Pointer)
                     throw new InvalidOperationException("Enemy repaired action registration ownership was lost: " + e.Path);
                 if (e.Wrapper.AssetObject?.Pointer != e.Data.Pointer)
                     throw new InvalidOperationException("Enemy repaired action resolver identity changed: " + e.Path);
             }
         }
 
-        private static void Rollback(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors)
+        private static void Rollback(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors) =>
+            ReleaseEntries(ctx, entries, errors, pruneReleased: false, stage: "rollback");
+
+        private static void ReleaseEntries(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors, bool pruneReleased, string stage)
         {
             for (int i = entries.Count - 1; i >= 0; --i)
             {
                 var e = entries[i];
                 var guid = new AssetGuid { Value = e.Guid };
                 bool released = false;
+                bool dataReleased = false;
                 try
                 {
                     if (!ctx.m_loadedWrappers.TryGetValue(guid, out var w)) released = true;
@@ -258,24 +273,28 @@ namespace CrucibleUnlock
                             throw new InvalidOperationException("Cannot remove owned enemy repaired action wrapper.");
                         released = true;
                     }
-                    else throw new InvalidOperationException("Foreign enemy repaired action wrapper retained during rollback.");
+                    else throw new InvalidOperationException("Foreign enemy repaired action wrapper retained during " + stage + ".");
                 }
                 catch (Exception error) { errors.Add(error); }
                 try
                 {
-                    if (ctx.m_assetByGuid.TryGetValue(guid, out var data))
+                    if (!ctx.m_assetByGuid.TryGetValue(guid, out var data)) dataReleased = true;
+                    else if (e.Data != null && data?.Pointer == e.Data.Pointer)
                     {
-                        if (data?.Pointer != e.Data.Pointer)
-                            throw new InvalidOperationException("Foreign enemy repaired action data retained during rollback.");
                         if (!ctx.m_assetByGuid.Remove(guid))
                             throw new InvalidOperationException("Cannot remove owned enemy repaired action data.");
+                        dataReleased = true;
                     }
-                    for (int j = ctx.m_allAssets.Count - 1; j >= 0; --j)
-                        if (ctx.m_allAssets[j]?.Pointer == e.Data.Pointer) ctx.m_allAssets.RemoveAt(j);
+                    else throw new InvalidOperationException("Foreign enemy repaired action data retained during " + stage + ".");
                 }
                 catch (Exception error) { errors.Add(error); }
                 if (released && e.Wrapper != null)
-                    try { UnityEngine.Object.Destroy(e.Wrapper); } catch (Exception error) { errors.Add(error); }
+                {
+                    try { UnityEngine.Object.Destroy(e.Wrapper); e.Wrapper = null; }
+                    catch (Exception error) { errors.Add(error); }
+                }
+                if (pruneReleased && released && dataReleased && e.Wrapper == null)
+                    entries.RemoveAt(i);
             }
         }
     }

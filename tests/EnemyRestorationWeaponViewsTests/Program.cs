@@ -53,7 +53,7 @@ internal static class Program
     {
         var f=new Fixture();int created=EnemyWeaponData.Created;
         Check(f.Ensure(),"all eight canonical weapons ready");
-        Check(f.Ctx.m_assetByGuid.Count==8 && f.Ctx.m_loadedWrappers.Count==8 && f.Ctx.m_allAssets.Count==8,"exact private8 registrations");
+        Check(f.Ctx.m_assetByGuid.Count==8 && f.Ctx.m_loadedWrappers.Count==8 && f.Ctx.m_allAssets.Count==0,"exact private8 registrations in resolver maps only, never m_allAssets");
         foreach(int i in new[]{0,1,5,8,9,10,11,12})
         {
             var p=f.Catalog.Profiles[i];var data=f.Weapons[i];var source=(EnemyWeaponDataAsset)f.Ctx.Sources[p.PrivateWeaponSourceGuid];
@@ -74,7 +74,7 @@ internal static class Program
         Throws(() => EnemyRestorationWeaponViews.Ensure(f.Ctx, f.Catalog, changedWeapons, publishedSnapshot: true), "changed weapon snapshot revalidated");
         f.Ctx.m_loadedWrappers.Remove(f.Weapons[1].Guid);
         Throws(() => EnemyRestorationWeaponViews.Ensure(f.Ctx, f.Catalog, f.Weapons, publishedSnapshot: true), "cached weapon still checks live ownership");
-        foreach(string failure in new[]{"null","length","missing","extra","guid","path","pointer","duplicatePointer","index","sourceType","sourceGuid","zeroPrefab","unpooled","root","warmRoot","childOnly","loadKey","assetFailure","assetCollision","wrapperCollision","pendingCollision","listGuid","listPath","dictionaryPostAdd","wrapperPostAdd","listPostAdd","globalResolve"})
+        foreach(string failure in new[]{"null","length","missing","extra","guid","path","pointer","duplicatePointer","index","sourceType","sourceGuid","zeroPrefab","unpooled","root","warmRoot","childOnly","loadKey","assetFailure","assetCollision","wrapperCollision","pendingCollision","listGuid","listPath","dictionaryPostAdd","wrapperPostAdd","globalResolve"})
         {
             f=new Fixture();var p=f.Catalog.Profiles[1];var guid=f.Weapons[1].Guid;var pool=PoolingSystem.Active;
             switch(failure)
@@ -104,7 +104,6 @@ internal static class Program
                 case "listPath":f.Ctx.m_allAssets.Add(new EnemyWeaponData{Guid=new AssetGuid{Value=8},Path=p.Path("weapon")});break;
                 case "dictionaryPostAdd":f.Ctx.m_assetByGuid.FailAfterAdd=2;break;
                 case "wrapperPostAdd":f.Ctx.m_loadedWrappers.FailAfterAdd=2;break;
-                case "listPostAdd":f.Ctx.m_allAssets.FailAfterAdd=2;break;
                 case "globalResolve":AssetBase.Resolve=g=>null;break;
             }
             Throws(()=>f.Ensure(),failure);
@@ -117,7 +116,7 @@ internal static class Program
         f=new Fixture();PoolingSystem.Active.Done=false;
         Check(!f.Ensure(),"resource pending returns waiting");f.Empty("waiting root has no partial cache");
         PoolingSystem.Active.Done=true;Check(f.Ensure(),"resource completion registers safely");
-        foreach(string mutation in new[]{"canonical","source","sourcePrefab","wrapperPrefab","wrapperGuid","root","loadKey","globalResolve","pool","assets","wrappers","list","catalog","unpruned"})
+        foreach(string mutation in new[]{"canonical","source","sourcePrefab","wrapperPrefab","wrapperGuid","root","loadKey","globalResolve","pool","assets","wrappers","catalog","unpruned"})
         {
             f=new Fixture();Check(f.Ensure(),"mutation fixture ready: "+mutation);
             var p=f.Catalog.Profiles[1];var source=(EnemyWeaponDataAsset)f.Ctx.Sources[p.PrivateWeaponSourceGuid];
@@ -135,12 +134,45 @@ internal static class Program
                 case "pool":PoolingSystem.Active=new PoolingSystem();break;
                 case "assets":f.Ctx.m_assetByGuid.Remove(f.Weapons[1].Guid);break;
                 case "wrappers":f.Ctx.m_loadedWrappers.Remove(f.Weapons[1].Guid);break;
-                case "list":f.Ctx.m_allAssets[0]=new EnemyWeaponData();break;
                 case "catalog":p.WeaponGuid=77;break;
                 case "unpruned":p.BlockedActions=Array.Empty<long>();break;
             }
             Throws(()=>f.Ensure(),"owned mutation refuses READY: "+mutation);
         }
+        // Bug B regression: m_allAssets is never written, and unrelated m_allAssets shifts never break ownership.
+        f=new Fixture();
+        var staticItem=new EnemyWeaponData{Guid=new AssetGuid{Value=42},Path="static/weapon"};
+        var staticWrap=new EnemyWeaponDataAsset{AssetGuid=staticItem.Guid};
+        f.Ctx.m_allAssets.Add(staticItem);
+        f.Ctx.m_assetByGuid.Add(staticItem.Guid,staticItem);
+        f.Ctx.m_loadedWrappers.Add(staticItem.Guid,staticWrap);
+        f.Ctx.m_allAssets.FailAfterAdd=1;
+        Check(f.Ensure()&&f.Ctx.m_allAssets.Count==1,"weapon Ensure never writes to m_allAssets");
+        f.Ctx.m_allAssets.RemoveAt(0);
+        Check(f.Ensure(),"weapon ownership survives m_allAssets shifts/removals (Bug B regression)");
+        // Multi-session re-entry: RetireContext removes owned weapons, destroys wrappers, and lets Session 2 bind new pointers.
+        int destroyedBefore=UnityEngine.Object.Destroyed;
+        EnemyRestorationWeaponViews.RetireContext(f.Ctx);
+        Check(UnityEngine.Object.Destroyed-destroyedBefore==8,"RetireContext destroys all 8 Session 1 weapon wrappers");
+        Check(f.Ctx.m_assetByGuid.Count==1&&f.Ctx.m_assetByGuid[staticItem.Guid].Pointer==staticItem.Pointer&&
+            f.Ctx.m_loadedWrappers.Count==1&&f.Ctx.m_loadedWrappers[staticItem.Guid].Pointer==staticWrap.Pointer,
+            "RetireContext preserves unrelated static entries");
+        var session2Weapons=new EnemyWeaponData[14];
+        for(int i=0;i<14;++i)
+            if(f.Catalog.Profiles[i].HasPrivateWeapon)
+                session2Weapons[i]=new EnemyWeaponData{Guid=new AssetGuid{Value=f.Catalog.Profiles[i].PrivateWeaponGuid},Path=f.Catalog.Profiles[i].Path("weapon")};
+        Check(EnemyRestorationWeaponViews.Ensure(f.Ctx,f.Catalog,session2Weapons,publishedSnapshot:true),
+            "Session 2 binds fresh private weapons on reused context after RetireContext");
+        Check(f.Ctx.m_assetByGuid[session2Weapons[1].Guid].Pointer==session2Weapons[1].Pointer&&f.Ctx.m_allAssets.Count==0,
+            "Session 2 weapon resolves new pointer and leaves m_allAssets empty");
+        // Foreign wrapper protection during RetireContext.
+        var foreignWrap=new EnemyWeaponDataAsset{AssetGuid=session2Weapons[1].Guid};
+        f.Ctx.m_loadedWrappers[session2Weapons[1].Guid]=foreignWrap;
+        destroyedBefore=UnityEngine.Object.Destroyed;
+        Throws(()=>EnemyRestorationWeaponViews.RetireContext(f.Ctx),"RetireContext refuses to remove foreign weapon wrapper");
+        Check(f.Ctx.m_loadedWrappers[session2Weapons[1].Guid].Pointer==foreignWrap.Pointer&&
+            UnityEngine.Object.Destroyed-destroyedBefore==7,
+            "RetireContext retains foreign weapon wrapper and destroys only the 7 still-owned wrappers");
         // T-143: a resource manager reset keeps only the incoming resolver's ownership and root loads.
         f=new Fixture();Check(f.Ensure(),"keep fixture: first resolver ready");
         var incoming=new RuntimeAssetResolutionContext();

@@ -57,6 +57,7 @@ Full details, status and settings: **[public line details](docs/wiki/public-line
 - **Necromancer:** restores the cut Raise, Revive and Heal Minions runes and the minion system, 21 Boss summon runes sold by Eleanor, the Necromancy Codex, a ghost look, ground rises (unreleased) and the Echo Knight entrance. Guide: [English](docs/necromancy.md) · [中文](src/Necromancy/README.md).
 - **Echo Combo:** unreleased new plugin. Offline, hostile Echo Knights blink behind you into a triple sweep; the combo table is editable.
 - **Spectre:** unreleased new plugin. The invisibility rune that ships in the game but was never released, sold by Eleanor. Offline it gives lasting invisibility that drains Focus and lets you move.
+- **Arsenal & Plague Whip (`NRFWArsenal.dll`):** unreleased new plugin (pending L3 playtest). Ports 82 unreleased items (11 shield-exclusive runes with custom icons & combat HUD icons, 9 plug-and-play runes, 7 shields, 4 gauntlets, 1 greataxe, 6 bows, 4 elemental quivers, 3 offhand lights, 6 armor sets + 2 headpieces, 2 bombs, 7 Lv41 clear gems, and the Bleed system), buckler boomerang ricochet, and the **Plague Whip** (83rd item, 32-bone GPU soft physics, innate plague VFX, tip-distance scaling, 4 plague runes & riposte support). Disabled in online rooms by default (`allow_online_coop = false`).
 
 ## What the excavation line changes
 
@@ -64,9 +65,9 @@ Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a sna
 
 - **Excavation mode:** the game copy is forced offline with its own save; if the self-check fails, every overlay plugin turns itself off.
 - **Crucible expansion:** a hidden arena room, 13 hidden echoes plus 5 floor-skip echoes, and a **Fifth Crucible** seven-Boss gauntlet.
-- **Arsenal:** 82 unreleased items in shops: 11 shield runes, 9 more runes, full armor sets, bows, shields, gauntlets, bombs, gems and a bleed system.
+- **Arsenal:** 82 unreleased items in shops (also ported to public trunk as `NRFWArsenal.dll`): 11 shield runes, 9 more runes, full armor sets, bows, shields, gauntlets, bombs, gems and a bleed system.
 - **Weapons:** three unimplemented weapon classes (nunchaku, two-handed heavy crossbow, katana), six weapons.
-- **Exotics:** Jaw Gutter, Frigid Skull, Plague Whip, four pipes, a snap trap and three prototype fire spells.
+- **Exotics:** Jaw Gutter, Frigid Skull, Plague Whip (also ported to public trunk in `NRFWArsenal.dll`), four pipes, a snap trap and three prototype fire spells.
 - **Stealth:** Spectre invisibility, wall sneaking with a knock-to-lure, group alerts and ripostes for every melee weapon.
 - **Town economy:** vendor level 4, 17 unused enchantments, 8 unreleased rings and medallions, icons for restored runes.
 - **Bonfires and compendium:** whisper bonfire tiers 2–4 and the hidden Items compendium tab.
@@ -86,6 +87,7 @@ Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a sna
 | Bowgun Audio Sync (needs Crucible Unlock) | `NRFWBowgunAudioSync.dll` | 0.3.3 | 0.3.5 | 0.3.3 |
 | Echo Combo | `NRFWEchoCombo.dll` | — | 0.1.0 | — |
 | Spectre | `NRFWSpectre.dll` | — | 0.1.1 | — |
+| Arsenal & Plague Whip | `NRFWArsenal.dll` | — | 0.1.0 (T-163) | `NRFWArsenal` + `NRFWExotics` |
 | Excavation mode and 15 overlays | see [excavation details](docs/wiki/excavation-line.md#插件与版本) | — | — | own versions |
 
 ## Multiplayer
@@ -101,6 +103,7 @@ Launch once, quit and edit the existing section in `UserData/MelonPreferences.cf
 - Crucible Unlock `[CrucibleUnlock]`: [core settings](docs/wiki/public-line.md#核心设置)
 - Necromancy `[NRFWNecromancy]`: [Necromancy guide](docs/necromancy.md)
 - Echo Combo `[NRFWEchoCombo]` and Spectre `[NRFWSpectre]`: in their sections ([Echo Combo](docs/wiki/public-line.md#回声骑士连招-echocombo) · [Spectre](docs/wiki/public-line.md#幽灵术-spectre))
+- Arsenal `[NRFWArsenal]`: offline-enabled; disabled in online rooms by default (`allow_online_coop = false`). See [Arsenal details](docs/wiki/public-line.md#军械库与瘟疫之鞭-arsenal).
 - Bowgun Audio Sync has no settings.
 
 ## Remove, roll back and save risks

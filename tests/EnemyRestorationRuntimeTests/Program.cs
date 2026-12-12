@@ -353,6 +353,76 @@ static class Program
         Check(RejectsPublication(badActionPath), "T-077: incorrect repaired action path rejected");
         var badActionType=Simulation(); badActionType.DynamicAssetDB.Assets[repairedActionGuid]=new EntityViewData {Guid=new(){Value=repairedActionGuid},Path=retainedAction.Path};
         Check(RejectsPublication(badActionType), "T-077: incorrect repaired action asset type rejected");
+        // T-163: exit-to-main-menu -> re-enter world reuses the exact same ResourceManager
+        // and RuntimeAssetResolutionContext without InitializeResourceManager running.
+        static void SameResolverSessionReentry(EnemyRestorationProfile[] profiles, EnemyActionRepair[] allRepairs)
+        {
+            var reusedCtx = Context();
+            var session1 = Simulation();
+            var sharedManager = session1.Context.ResourceManager;
+            foreach (var p in profiles)
+            {
+                var slot = session1.InstanceDataStorage.m_storageEntityViewData;
+                slot.m_storage.Add((EntityViewData)session1.DynamicAssetDB.Assets[p.ViewGuid]);
+                slot.m_lookup.Add(p.ViewGuid, slot.m_storage.Count);
+            }
+            DeepCheckInterval(60_000);
+            Check(Publish(session1, requireStorage: true), "T-163: Session 1 publishes views cleanly");
+            LoaderUpdate();
+            Check(EnemyRestorationRuntime.CurrentViewsReady, "T-163: Session 1 views ready with signature armed");
+            var session1View0 = session1.DynamicAssetDB.Assets[profiles[0].ViewGuid];
+            var session1Weapon1 = session1.DynamicAssetDB.Assets[profiles[1].PrivateWeaponGuid];
+            var session1Action0 = session1.DynamicAssetDB.Assets[allRepairs[0].ClonedActionGuid];
+            Check(reusedCtx.m_assetByGuid[session1View0.Guid].Pointer == session1View0.Pointer &&
+                reusedCtx.m_assetByGuid[session1Weapon1.Guid].Pointer == session1Weapon1.Pointer &&
+                reusedCtx.m_assetByGuid[session1Action0.Guid].Pointer == session1Action0.Pointer,
+                "T-163: Session 1 resolver bound Session 1 pointers");
+
+            // Session 2 reuses sharedManager and reusedCtx (no InitializeResourceManager!).
+            var session2 = new Frame();
+            session2.Context.ResourceManager = sharedManager;
+            EnemyRestorationRuntime.EnsureSimulationAssets(session2);
+            foreach (var p in profiles)
+            {
+                var slot = session2.InstanceDataStorage.m_storageEntityViewData;
+                slot.m_storage.Add((EntityViewData)session2.DynamicAssetDB.Assets[p.ViewGuid]);
+                slot.m_lookup.Add(p.ViewGuid, slot.m_storage.Count);
+            }
+            // Partial overlap (mixed Session 1 + Session 2 pointers) must still be rejected.
+            var session2View0 = session2.DynamicAssetDB.Assets[profiles[0].ViewGuid];
+            session2.DynamicAssetDB.Assets[profiles[0].ViewGuid] = session1View0;
+            Check(RejectsPublication(session2, storage: false), "T-163: partial overlap between Session 1 and Session 2 rejected");
+            session2.DynamicAssetDB.Assets[profiles[0].ViewGuid] = session2View0;
+
+            int retiresV = EnemyRestorationViews.Retires, retiresW = EnemyRestorationWeaponViews.Retires, retiresA = EnemyRestorationActionViews.Retires;
+            int readyLogsBefore = TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY"));
+            Check(Publish(session2, requireStorage: true), "T-163: Session 2 on same ResourceManager replaces published snapshot");
+            LoaderUpdate();
+            Check(EnemyRestorationRuntime.CurrentViewsReady, "T-163: Session 2 becomes ready immediately even when Session 1 signature interval had not elapsed");
+            Check(EnemyRestorationViews.Retires == retiresV + 1 && EnemyRestorationWeaponViews.Retires == retiresW + 1 && EnemyRestorationActionViews.Retires == retiresA + 1,
+                "T-163: Session 2 retired Session 1 view/weapon/action registrations on reused resolver");
+            var session2Weapon1 = session2.DynamicAssetDB.Assets[profiles[1].PrivateWeaponGuid];
+            var session2Action0 = session2.DynamicAssetDB.Assets[allRepairs[0].ClonedActionGuid];
+            Check(reusedCtx.m_assetByGuid[session2View0.Guid].Pointer == session2View0.Pointer &&
+                reusedCtx.m_assetByGuid[session2Weapon1.Guid].Pointer == session2Weapon1.Pointer &&
+                reusedCtx.m_assetByGuid[session2Action0.Guid].Pointer == session2Action0.Pointer &&
+                session2View0.Pointer != session1View0.Pointer,
+                "T-163: reused resolver now points to Session 2 dynamic views, weapons, and actions");
+            Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY")) == readyLogsBefore + 1,
+                "T-163: Session 2 logs a fresh VIEWS READY record");
+
+            // Session 3 on the same ResourceManager and resolver also succeeds cleanly.
+            var session3 = new Frame();
+            session3.Context.ResourceManager = sharedManager;
+            EnemyRestorationRuntime.EnsureSimulationAssets(session3);
+            Check(Publish(session3, requireStorage: false), "T-163: Session 3 replaces Session 2 snapshot on same ResourceManager");
+            LoaderUpdate();
+            Check(EnemyRestorationRuntime.CurrentViewsReady &&
+                reusedCtx.m_assetByGuid[new AssetGuid { Value = profiles[0].ViewGuid }].Pointer == session3.DynamicAssetDB.Assets[profiles[0].ViewGuid].Pointer,
+                "T-163: Session 3 binds fresh pointers cleanly");
+            DeepCheckInterval(0);
+        }
+
         Core.ResourceManager=nextSimulation.Context.ResourceManager;
         Use(nextContext);
         ReadySignatureSkipsFullValidation(nextContext, profiles);
@@ -441,6 +511,7 @@ static class Program
         LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady&&standaloneContext.m_assetByGuid.Count==27&&standalone.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==0,
             "Actual standalone AfterSimulationInit publishes registered views without requiring third-trial storage");
+        SameResolverSessionReentry(profiles, allRepairs);
         EnemyRestorationRuntime.StopWithoutUnityReads();
         Check(missingPumps == 0, "Actual runtime must expose the loader-driven PumpCurrentViews entry");
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name.StartsWith("Il2Cpp", StringComparison.OrdinalIgnoreCase) ||
