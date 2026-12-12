@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <LangVersion>10.0</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <DebugType>none</DebugType>
+    <!-- NrfwBuildInfo is shared with nullable-oblivious projects. Plugin files opt in. -->
+    <Nullable>disable</Nullable>
+    <AssemblyName>TieShanKao</AssemblyName>
+    <Version>1.1.1</Version>
+    <NrfwGenerateVersion>true</NrfwGenerateVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Loader>$(GameRoot)/MelonLoader/net6</Loader>
+    <Interop>$(GameRoot)/MelonLoader/Il2CppAssemblies</Interop>
+  </PropertyGroup>
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(Loader)/MelonLoader.dll') Or !Exists('$(Interop)/Il2Cpp__forsaken.dll')"
+           Text="Set GameRoot to the public game directory containing MelonLoader and the generated interop assemblies." />
+  </Target>
+  <ItemGroup>
+    <Compile Include="../Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Reference Include="$(Loader)/MelonLoader.dll;$(Loader)/0Harmony.dll;$(Loader)/Il2CppInterop.Runtime.dll;$(Loader)/Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(Interop)/Il2Cpp__forsaken.dll;$(Interop)/Il2Cppmscorlib.dll;$(Interop)/Il2CppSystem.dll;$(Interop)/Il2CppQuantum.Engine.dll;$(Interop)/Il2Cppmoon.quantum.forsaken.dll;$(Interop)/Il2Cpp__moonCore*.dll;$(Interop)/Il2Cpp__moonType.dll;$(Interop)/Il2Cppmoon.common.dll;$(Interop)/Il2Cpp__animation.dll;$(Interop)/Il2CppQuantum.Deterministic.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.CoreModule.dll;$(Interop)/UnityEngine.UI.dll;$(Interop)/UnityEngine.UIModule.dll;$(Interop)/Unity.TextMeshPro.dll;$(Interop)/UnityEngine.InputLegacyModule.dll;$(Interop)/UnityEngine.IMGUIModule.dll;$(Interop)/UnityEngine.ImageConversionModule.dll;$(Interop)/UnityEngine.PhysicsModule.dll;$(Interop)/UnityEngine.TextRenderingModule.dll;$(Interop)/UnityEngine.AnimationModule.dll;$(Interop)/UnityEngine.SharedInternalsModule.dll" Private="false" />
+    <EmbeddedResource Include="Assets/TieShanKaoGestureIcon.png" LogicalName="icon.png" />
+    <EmbeddedResource Include="Assets/Basketball.png" LogicalName="ball.png" />
+    <EmbeddedResource Include="Assets/TieShanKao.motion" LogicalName="dance.bin" />
+  </ItemGroup>
+</Project>

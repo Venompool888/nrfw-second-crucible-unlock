@@ -1,0 +1,235 @@
+#nullable enable
+using System;
+using System.IO;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken;
+using MelonLoader;
+using UnityEngine;
+using Obj = UnityEngine.Object;
+
+[assembly: MelonInfo(typeof(TieShanKao.TieMod),"Tie Shan Kao",Nrfw.NrfwPluginVersion.Value,"Cerim Studio")]
+[assembly: MelonGame("Moon Studios","NoRestForTheWicked")]
+[assembly: MelonAdditionalDependencies("0Harmony")]
+
+namespace TieShanKao;
+
+public sealed class TieMod : MelonMod
+{
+    private Motion? dance;
+    private Texture2D? leather, glyph;
+    private Sprite? icon;
+    private Wheel? wheel;
+    private Performance? player;
+    private HeroView? preferred;
+    private KeyCode key = KeyCode.F8;
+    private int requestFrame = -100, lastInput = -100;
+    private bool queued, noLegacyInput, hideItems;
+    private float queuedAt;
+    private int issues;
+    private string? notice;
+    private float noticeUntil;
+
+    private static Stream Data(string name) => typeof(TieMod).Assembly.GetManifestResourceStream(name)
+        ?? throw new InvalidDataException(name);
+
+    private static Texture2D Texture(string name)
+    {
+        using var stream = Data(name);
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        var tex = new Texture2D(2,2,TextureFormat.RGBA32,false);
+        tex.hideFlags = HideFlags.HideAndDontSave;
+        Il2CppStructArray<byte> bytes = buffer.ToArray();
+        if (!ImageConversion.LoadImage(tex,bytes,false))
+        {
+            Obj.Destroy(tex);
+            throw new InvalidDataException(name);
+        }
+        tex.name = "TieShanKao."+name;
+        tex.filterMode = FilterMode.Bilinear;
+        return tex;
+    }
+
+    internal Sprite Icon
+    {
+        get
+        {
+            if (icon == null)
+            {
+                if (glyph == null) glyph = Texture("icon.png");
+                icon = Sprite.Create(glyph,new Rect(0,0,glyph.width,glyph.height),new Vector2(.5f,.5f),100f);
+                icon.name = "TieShanKaoGestureIcon";
+                icon.hideFlags = HideFlags.HideAndDontSave;
+            }
+            return icon;
+        }
+    }
+
+    public override void OnInitializeMelon()
+    {
+        Nrfw.NrfwBuildInfo.LogStartup("Tie Shan Kao", msg => LoggerInstance.Msg(msg), msg => LoggerInstance.Warning(msg));
+        dance = new Motion(Data("dance.bin"));
+        var prefs = MelonPreferences.CreateCategory("CerimTieShanKao");
+        hideItems = prefs.CreateEntry("HideHeldItems",true,description:"Hide both hand items for the performance, then restore their prior visibility.").Value;
+        string shortcut = prefs.CreateEntry("Shortcut","F8",description:"Unity KeyCode for start / stop, None to disable.").Value;
+        if (Enum.TryParse<KeyCode>(shortcut,true,out var code) && Enum.IsDefined(typeof(KeyCode),code)) key = code;
+        if (prefs.CreateEntry("UseWheel",true,description:"Show in an empty gesture slot.").Value)
+        {
+            wheel = new Wheel(this);
+            try { wheel.Install(); }
+            catch (Exception ex)
+            {
+                try { wheel.Shutdown(); } catch { }
+                wheel = null;
+                LoggerInstance.Warning("Wheel hooks unavailable, using hotkey. "+ex.Message);
+            }
+        }
+        LoggerInstance.Msg($"Ready. 12s / 1.25x, {dance.Bones.Length} joints, shortcut={key}, wheel={wheel!=null}, local visuals only.");
+    }
+
+    internal void Request(HeroView? fromScreen)
+    {
+        if (queued || player != null) return;
+        notice = null;
+        queued = true;
+        preferred = fromScreen;
+        requestFrame = Time.frameCount;
+        queuedAt = Time.realtimeSinceStartup;
+    }
+
+    private void Toggle()
+    {
+        if (!Application.isFocused || Time.frameCount-lastInput < 2) return;
+        lastInput = Time.frameCount;
+        if (player != null || queued) { Stop("key"); return; }
+        if (wheel?.Open == true) wheel.Play();
+        else Request(null);
+    }
+
+    private static HeroView? LocalHero()
+    {
+        foreach (var hero in Obj.FindObjectsOfType<HeroView>())
+            if (Performance.IsLocal(hero)) return hero;
+        return null;
+    }
+
+    private void StartIfReady()
+    {
+        if (!queued || Time.frameCount <= requestFrame) return;
+        if (Time.realtimeSinceStartup-queuedAt > 1.5f)
+        {
+            Stop("menu still open");
+            Notify("请关闭菜单后重试");
+            return;
+        }
+        if (Time.timeScale <= 0 || wheel?.Open == true) return;
+        var target = preferred;
+        preferred = null;
+        queued = false;
+        if (target == null || !Performance.IsLocal(target)) target = LocalHero();
+        if (target == null) { Notify("请先进入世界并站稳"); return; }
+        if (leather == null) leather = Texture("ball.png");
+        player = new Performance(target,dance!,leather,hideItems,text=>LoggerInstance.Msg(text));
+        LoggerInstance.Msg("Started on display rig.");
+    }
+
+    public override void OnUpdate()
+    {
+        try
+        {
+            if (!Application.isFocused) { Stop("focus"); return; }
+            if (!noLegacyInput)
+            {
+                try
+                {
+                    if (key != KeyCode.None && Input.GetKeyDown(key)) Toggle();
+                    if (player != null && Input.GetKeyDown(KeyCode.Escape)) Stop("back");
+                }
+                catch (Exception e)
+                {
+                    noLegacyInput = true;
+                    LoggerInstance.Warning("Using GUI keyboard events. "+e.Message);
+                }
+            }
+            StartIfReady();
+        }
+        catch (Exception e) { Fail(e); }
+    }
+
+    public override void OnLateUpdate()
+    {
+        if (player == null) return;
+        try
+        {
+            var cause = player.Interrupted();
+            if (cause != null) { Stop(cause); return; }
+            if (!player.Draw(Time.deltaTime)) Stop("complete");
+        }
+        catch (Exception e) { Fail(e); }
+    }
+
+    public override void OnGUI()
+    {
+        if (key == KeyCode.None && notice == null) return;
+        try
+        {
+            var evt = Event.current;
+            if (notice != null && Time.realtimeSinceStartup >= noticeUntil) notice = null;
+            if (notice != null && evt.type == EventType.Repaint)
+                GUI.Box(new Rect((Screen.width-380)*.5f,Screen.height*.78f,380,32),notice);
+            if (key == KeyCode.None) return;
+            if (noLegacyInput && evt.type == EventType.KeyDown && evt.keyCode == key) Toggle();
+            if (evt.type != EventType.Repaint || wheel?.Open != true) return;
+            // Keep a shortcut hint even if every native slot is occupied.
+            float size = Mathf.Clamp(Screen.height*.055f,36f,80f);
+            float x = Screen.width*.83f, y = Screen.height*.75f;
+            GUI.Box(new Rect(x-6,y-6,size+12,size+34),"");
+            GUI.DrawTexture(new Rect(x,y,size,size),Icon.texture);
+            GUI.Label(new Rect(x+size*.5f-9,y+size+2,68,22),key.ToString());
+        }
+        catch (Exception e) { if (++issues<=3) LoggerInstance.Warning("Hint: "+e.Message); }
+    }
+
+    private void Stop(string reason)
+    {
+        queued = false;
+        preferred = null;
+        var p = player;
+        player = null;
+        if (p == null) return;
+        p.Dispose();
+        LoggerInstance.Msg("Stopped: "+reason);
+    }
+
+    private void Notify(string text)
+    {
+        notice = "铁山靠 · " + text;
+        noticeUntil = Time.realtimeSinceStartup+3;
+        LoggerInstance.Warning(text);
+    }
+
+    private void Fail(Exception e)
+    {
+        try { Stop("cancelled"); } catch { }
+        Notify("播放失败，请查看 MelonLoader/Latest.log");
+        if (++issues <= 5) LoggerInstance.Warning(e.ToString());
+    }
+
+    public override void OnSceneWasUnloaded(int buildIndex, string sceneName)
+    {
+        try { if (player != null && player.Interrupted() != null) Stop("scene changed"); }
+        catch (Exception e) { Fail(e); }
+    }
+
+    public override void OnDeinitializeMelon()
+    {
+        try { Stop("unload"); }
+        finally
+        {
+            wheel?.Shutdown();
+            if (icon != null) Obj.Destroy(icon);
+            if (glyph != null) Obj.Destroy(glyph);
+            if (leather != null) Obj.Destroy(leather);
+        }
+    }
+}
