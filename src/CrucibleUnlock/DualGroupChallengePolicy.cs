@@ -124,6 +124,53 @@ namespace CrucibleUnlock
         public int TotalCount => MainEntityRaws.Length + DerivativeEntityRaws.Length;
     }
 
+    public enum DualGroupChallengeCommandKind
+    {
+        None = 0,
+        StartOrRetryGroupA = 1,
+        StartOrRetryGroupB = 2,
+        SafeExit = 3,
+    }
+
+    public sealed class DualGroupChordEdgeDetector
+    {
+        private readonly long _cooldownMs;
+        private bool _wasDown;
+        private bool _wasFocused;
+        private long _lastTriggerMs = long.MinValue;
+
+        public DualGroupChordEdgeDetector(long cooldownMs = 300)
+        {
+            _cooldownMs = Math.Max(0L, cooldownMs);
+        }
+
+        public bool Update(bool chordDown, bool isFocused, long nowMs)
+        {
+            if (!isFocused)
+            {
+                _wasFocused = false;
+                _wasDown = chordDown;
+                return false;
+            }
+
+            if (!_wasFocused)
+            {
+                // Ignore a key held across window focus changes.
+                _wasFocused = true;
+                _wasDown = chordDown;
+                return false;
+            }
+
+            bool rising = chordDown && !_wasDown;
+            _wasDown = chordDown;
+            if (!rising) return false;
+            if (_lastTriggerMs != long.MinValue && nowMs - _lastTriggerMs < _cooldownMs)
+                return false;
+            _lastTriggerMs = nowMs;
+            return true;
+        }
+    }
+
     public static class DualGroupChallengePolicy
     {
         public const string SharedCandidateStateKey = "NRFW.SandboxTools.CandidateState";
@@ -132,6 +179,13 @@ namespace CrucibleUnlock
         public const long FixedSpawnRateRaw = 0L;
         public const bool DisableLootDrops = true;
         public const bool DisableWorldRandomSpawn = true;
+        public const int VkControl = 0x11;
+        public const int VkShift = 0x10;
+        public const int VkAlt = 0x12;
+        public const int VkGroupAChord = 0x31; // Ctrl+Shift+1 (avoids F6-F11)
+        public const int VkGroupBChord = 0x32; // Ctrl+Shift+2
+        public const int VkExitChord = 0x30;   // Ctrl+Shift+0
+        public const string HotkeyChordLabel = "Ctrl+Shift+1 (Group A) / Ctrl+Shift+2 (Group B) / Ctrl+Shift+0 (Safe Exit)";
 
         public const long HumanoidEntityGuid = 1508770382251668049L;
 
@@ -274,13 +328,36 @@ namespace CrucibleUnlock
 
         public static bool ShouldInstallRuntime(DualGroupChallengeConfig config) => config != null && config.Enabled;
 
+        public static DualGroupChallengeCommandKind ParseCommand(string command)
+        {
+            if (string.IsNullOrWhiteSpace(command)) return DualGroupChallengeCommandKind.None;
+            switch (command.Trim().ToLowerInvariant())
+            {
+                case "start_a":
+                case "retry_a":
+                case "group_a":
+                    return DualGroupChallengeCommandKind.StartOrRetryGroupA;
+                case "start_b":
+                case "retry_b":
+                case "group_b":
+                    return DualGroupChallengeCommandKind.StartOrRetryGroupB;
+                case "exit":
+                case "safe_exit":
+                case "abort":
+                    return DualGroupChallengeCommandKind.SafeExit;
+                default:
+                    return DualGroupChallengeCommandKind.None;
+            }
+        }
+
         public static bool IsExternalSoloStatusPassed(string status)
         {
             if (string.IsNullOrWhiteSpace(status)) return false;
             string s = status.Trim().ToLowerInvariant();
-            if (s.Contains("fail") || s.Contains("block") || s.Contains("error") || s.Contains("missing") || s.Contains("pending"))
+            if (s.Contains("fail") || s.Contains("block") || s.Contains("error") ||
+                s.Contains("missing") || s.Contains("pending") || s == "preflight_pass" || s == "solo_active")
                 return false;
-            return s.Contains("solo_pass") || s.Contains("passed") || s == "pass" || s == "ready";
+            return s == "solo_passed" || s == "passed" || s == "pass" || s == "ready";
         }
 
         public static string FormatStructuredLog(DualGroupMemberSpec spec, string result, string reason)
@@ -545,6 +622,13 @@ namespace CrucibleUnlock
             var plan = BuildCleanupAndClearTracking("session-changed");
             ActiveGroup = DualGroupId.None;
             ActiveSessionToken = newSessionToken;
+            GroupACleared = false;
+            GroupBCleared = false;
+            GroupAClearCount = 0;
+            GroupBClearCount = 0;
+            _soloPassedKeys.Clear();
+            PreflightReady = false;
+            PreflightFailureReason = "";
             State = DualGroupChallengeState.Locked;
             RefreshIdleState();
             return plan;

@@ -98,6 +98,7 @@ namespace CrucibleUnlock
         private MelonPreferences_Entry<bool> _enableKeepersCoordinator;
         private MelonPreferences_Entry<bool> _enableBountyElitesExpansion;
         private MelonPreferences_Entry<bool> _enableDualGroupChallenge;
+        private MelonPreferences_Entry<bool> _enableDualGroupHotkeys;
         private MotionTraceSink _motionSink;
         private bool _motionActive;
         private long _lastMotionHealth;
@@ -126,6 +127,8 @@ namespace CrucibleUnlock
                 "[考古/占位] 冥使/血红悬赏精英元数据核验", "[考古/占位] 仅核验冥使 (ReaperHammer) 与血红 (TheRedKnife) QDB 资产完整性，当前尚未注入刷怪表；重启生效");
             _enableDualGroupChallenge = category.CreateEntry("enable_dual_group_challenge", false,
                 "[可选/默认关] 挖掘线双组挑战遭遇（Group A 双盾 / Group B 弓手+太刀）", "默认关闭；仅离线挖掘模式 ready 且单人验证帧启用，需单体通过后依次解锁，无持久掉落与额外奖励；重启生效");
+            _enableDualGroupHotkeys = category.CreateEntry("dual_group_challenge_hotkeys", true,
+                "双组挑战遭遇组合快捷键（Ctrl+Shift+1/2/0）", "仅在 enable_dual_group_challenge=true 时生效：Ctrl+Shift+1 发起/重试 A 组，Ctrl+Shift+2 发起/重试 B 组，Ctrl+Shift+0 安全退出清场；不占用 F6-F11");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
@@ -245,6 +248,7 @@ namespace CrucibleUnlock
                     var dualConfig = new DualGroupChallengeConfig
                     {
                         Enabled = _enableDualGroupChallenge.Value,
+                        EnableHotkeys = _enableDualGroupHotkeys.Value,
                     };
                     DualGroupChallengeRuntime.Install(dualConfig);
                 }
@@ -274,7 +278,7 @@ namespace CrucibleUnlock
             FourthTrialEntry.Flush();
             FifthTrialEntry.Flush();
             BowgunInputRepair.UpdateLocalHero();
-            DualGroupChallengeRuntime.UpdateLocalHero();
+            DualGroupChallengeRuntime.TickMainThread();
             TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
             if (_runtimeActive) RuntimeUnlock.Flush();
             if (_motionSink != null && Stopwatch.GetTimestamp() - _lastMotionHealth >= 5L * Stopwatch.Frequency)

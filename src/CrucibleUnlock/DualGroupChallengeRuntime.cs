@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -17,9 +19,18 @@ namespace CrucibleUnlock
     //   - Group A: bandit_axe_a + bandit_spear_a (dual-shield pair)
     //   - Group B: bandit_bow + humanoid_katana_a (ranged + melee pair)
     // When Disabled (default), installs zero detours and keeps the baseline unchanged.
-    internal static class DualGroupChallengeRuntime
+    public static class DualGroupChallengeRuntime
     {
         internal const string OwnerId = "NRFW.CrucibleUnlock.DualGroupChallenge";
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
         private enum SimRequestKind
         {
@@ -27,6 +38,7 @@ namespace CrucibleUnlock
             StartGroup = 2,
             RetryGroup = 3,
             SafeExit = 4,
+            StartOrRetryGroup = 5,
         }
 
         private readonly struct SimRequest
@@ -53,17 +65,22 @@ namespace CrucibleUnlock
         private static IntPtr _lastGamePtr;
         private static IntPtr _lastStoragePtr;
         private static long _sessionGeneration;
+        private static long _startupCommandConsumedGeneration;
         private static int _transformCompIndex = -1;
+        private static readonly DualGroupChordEdgeDetector GroupAEdge = new DualGroupChordEdgeDetector();
+        private static readonly DualGroupChordEdgeDetector GroupBEdge = new DualGroupChordEdgeDetector();
+        private static readonly DualGroupChordEdgeDetector ExitEdge = new DualGroupChordEdgeDetector();
         private static readonly ConcurrentQueue<SimRequest> PendingRequests = new ConcurrentQueue<SimRequest>();
         private static readonly Dictionary<IntPtr, NpcHumanoidEnemyData> OwnedPrivateNpcs =
             new Dictionary<IntPtr, NpcHumanoidEnemyData>();
         private static readonly HashSet<IntPtr> VerifiedStorages = new HashSet<IntPtr>();
+        private static readonly HashSet<IntPtr> FailedPreflightStorages = new HashSet<IntPtr>();
         private static readonly List<ulong> LiveMainEntities = new List<ulong>();
         private static readonly List<ulong> LiveDerivativeEntities = new List<ulong>();
 
-        internal static bool Enabled => _enabled;
-        internal static DualGroupChallengeConfig Config => _config;
-        internal static DualGroupChallengeState CurrentState => _machine.State;
+        public static bool Enabled => _enabled;
+        public static DualGroupChallengeConfig Config => _config;
+        public static DualGroupChallengeState CurrentState => _machine.State;
 
         internal static void Configure(DualGroupChallengeConfig config)
         {
@@ -103,7 +120,8 @@ namespace CrucibleUnlock
                 _harmony = owner;
                 _enabled = true;
                 TrialRepairLog.Write("[dual-challenge] installed optional dual-group challenge runtime; enabled=true; requireSoloPasses=" +
-                    _config.RequireSoloPasses + "; extraRewards=" + DualGroupChallengePolicy.MaxExtraRewards);
+                    _config.RequireSoloPasses + "; hotkeys=" + (_config.EnableHotkeys ? DualGroupChallengePolicy.HotkeyChordLabel : "off") +
+                    "; extraRewards=" + DualGroupChallengePolicy.MaxExtraRewards);
             }
             catch
             {
@@ -111,6 +129,14 @@ namespace CrucibleUnlock
                 owner.UnpatchSelf();
                 throw;
             }
+        }
+
+        internal static void TickMainThread()
+        {
+            if (!_enabled || !_config.Enabled) return;
+            UpdateLocalHero();
+            if (_config.EnableHotkeys)
+                PollHotkeyChords();
         }
 
         internal static void UpdateLocalHero()
@@ -134,31 +160,31 @@ namespace CrucibleUnlock
             }
         }
 
-        internal static void RequestSoloPass(string key)
+        public static void RequestSoloPass(string key)
         {
             if (!_enabled || !_config.Enabled || string.IsNullOrWhiteSpace(key)) return;
             PendingRequests.Enqueue(new SimRequest(SimRequestKind.MarkSoloPass, DualGroupId.None, key.Trim(), Interlocked.Read(ref _sessionGeneration)));
         }
 
-        internal static void RequestStartGroup(DualGroupId group)
+        public static void RequestStartGroup(DualGroupId group)
         {
             if (!_enabled || !_config.Enabled) return;
             PendingRequests.Enqueue(new SimRequest(SimRequestKind.StartGroup, group, "", Interlocked.Read(ref _sessionGeneration)));
         }
 
-        internal static void RequestRetryGroup(DualGroupId group)
+        public static void RequestRetryGroup(DualGroupId group)
         {
             if (!_enabled || !_config.Enabled) return;
             PendingRequests.Enqueue(new SimRequest(SimRequestKind.RetryGroup, group, "", Interlocked.Read(ref _sessionGeneration)));
         }
 
-        internal static void RequestSafeExit()
+        public static void RequestSafeExit()
         {
             if (!_enabled || !_config.Enabled) return;
             PendingRequests.Enqueue(new SimRequest(SimRequestKind.SafeExit, DualGroupId.None, "", Interlocked.Read(ref _sessionGeneration)));
         }
 
-        internal static string GetStatusSummary()
+        public static string GetStatusSummary()
         {
             return string.Create(CultureInfo.InvariantCulture,
                 $"state={_machine.State}; activeGroup={_machine.ActiveGroup}; preflight={_machine.PreflightReady}; " +
@@ -172,36 +198,78 @@ namespace CrucibleUnlock
             while (PendingRequests.TryDequeue(out _)) { }
             LiveMainEntities.Clear();
             LiveDerivativeEntities.Clear();
+            OwnedPrivateNpcs.Clear();
+            VerifiedStorages.Clear();
+            FailedPreflightStorages.Clear();
+            _lastGamePtr = IntPtr.Zero;
+            _lastStoragePtr = IntPtr.Zero;
+            _startupCommandConsumedGeneration = 0L;
             _machine.SafeExit("shutdown");
         }
 
+        private static void PollHotkeyChords()
+        {
+            try
+            {
+                bool focused = IsCurrentProcessForegroundWindow();
+                bool ctrl = (GetAsyncKeyState(DualGroupChallengePolicy.VkControl) & 0x8000) != 0;
+                bool shift = (GetAsyncKeyState(DualGroupChallengePolicy.VkShift) & 0x8000) != 0;
+                bool alt = (GetAsyncKeyState(DualGroupChallengePolicy.VkAlt) & 0x8000) != 0;
+                bool mods = ctrl && shift && !alt;
+                long now = Environment.TickCount64;
+
+                bool aDown = mods && (GetAsyncKeyState(DualGroupChallengePolicy.VkGroupAChord) & 0x8000) != 0;
+                bool bDown = mods && (GetAsyncKeyState(DualGroupChallengePolicy.VkGroupBChord) & 0x8000) != 0;
+                bool exitDown = mods && (GetAsyncKeyState(DualGroupChallengePolicy.VkExitChord) & 0x8000) != 0;
+
+                if (GroupAEdge.Update(aDown, focused, now))
+                {
+                    PendingRequests.Enqueue(new SimRequest(SimRequestKind.StartOrRetryGroup, DualGroupId.GroupA, "", Interlocked.Read(ref _sessionGeneration)));
+                    TrialRepairLog.Write("[dual-challenge] hotkey requested Group A start/retry (" + GetStatusSummary() + ")");
+                }
+                if (GroupBEdge.Update(bDown, focused, now))
+                {
+                    PendingRequests.Enqueue(new SimRequest(SimRequestKind.StartOrRetryGroup, DualGroupId.GroupB, "", Interlocked.Read(ref _sessionGeneration)));
+                    TrialRepairLog.Write("[dual-challenge] hotkey requested Group B start/retry (" + GetStatusSummary() + ")");
+                }
+                if (ExitEdge.Update(exitDown, focused, now))
+                {
+                    RequestSafeExit();
+                    TrialRepairLog.Write("[dual-challenge] hotkey requested safe exit");
+                }
+            }
+            catch (Exception e)
+            {
+                TrialRepairLog.Write("[dual-challenge] hotkey poll error: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static bool IsCurrentProcessForegroundWindow()
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            return pid == (uint)Process.GetCurrentProcess().Id;
+        }
+
+        // OnInit runs while ExcavationMode is still 'pending' during initial world load.
+        // Clear old storage caches here and defer FrameWriteGate-protected preflight &
+        // private NPC registration to the first verified confirmed-ready EndOfFrame tick.
         private static void AfterInit(Frame __0)
         {
             if (!_enabled || !_config.Enabled || __0 == null) return;
             try
             {
-                if (!Nrfw.FrameWriteGate.Allows(__0) || !__0.IsVerified || __0.PlayerConnectedCount > 1)
-                    return;
-
-                RotateSessionIfChanged(__0);
-
-                if (!RunPreflight(__0, out string failReason))
-                {
-                    _machine.SetPreflightResult(false, failReason);
-                    TrialRepairLog.Write("[dual-challenge] PREFLIGHT FAILED: " + failReason);
-                    return;
-                }
-
-                EnsurePrivateNoLootNpcs(__0);
-                if (__0.InstanceDataStorage != null)
-                    VerifiedStorages.Add(__0.InstanceDataStorage.Pointer);
-                _machine.SetPreflightResult(true);
-                TrialRepairLog.Write("[dual-challenge] READY (4 members preflighted, private no-loot/no-world-spawn NPCs registered)");
+                VerifiedStorages.Clear();
+                FailedPreflightStorages.Clear();
+                OwnedPrivateNpcs.Clear();
+                LiveMainEntities.Clear();
+                LiveDerivativeEntities.Clear();
+                TrialRepairLog.Write("[dual-challenge] OnInit reset complete; awaiting confirmed ready offline frame");
             }
             catch (Exception e)
             {
-                _machine.SetPreflightResult(false, e.GetType().Name + ": " + e.Message);
-                TrialRepairLog.Write("[dual-challenge] INIT ERROR (isolated; baseline unaffected): " + e.GetType().Name + ": " + e.Message);
+                TrialRepairLog.Write("[dual-challenge] OnInit reset error: " + e.GetType().Name + ": " + e.Message);
             }
         }
 
@@ -214,7 +282,9 @@ namespace CrucibleUnlock
                     return;
 
                 RotateSessionIfChanged(__0);
+                EnsureReadyForCurrentStorage(__0);
                 SyncExternalSoloPasses();
+                EnqueueStartupCommandOnce();
                 MonitorActiveEncounter(__0);
 
                 if (PendingRequests.TryDequeue(out SimRequest req))
@@ -231,6 +301,47 @@ namespace CrucibleUnlock
             catch (Exception e)
             {
                 TrialRepairLog.Write("[dual-challenge] FRAME ERROR: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static void EnsureReadyForCurrentStorage(Frame frame)
+        {
+            IntPtr storagePtr = frame.InstanceDataStorage?.Pointer ?? IntPtr.Zero;
+            if (storagePtr == IntPtr.Zero || VerifiedStorages.Contains(storagePtr) || FailedPreflightStorages.Contains(storagePtr))
+                return;
+
+            if (!RunPreflight(frame, out string failReason))
+            {
+                FailedPreflightStorages.Add(storagePtr);
+                _machine.SetPreflightResult(false, failReason);
+                TrialRepairLog.Write("[dual-challenge] PREFLIGHT FAILED: " + failReason);
+                return;
+            }
+
+            EnsurePrivateNoLootNpcs(frame);
+            VerifiedStorages.Add(storagePtr);
+            _machine.SetPreflightResult(true);
+            TrialRepairLog.Write("[dual-challenge] READY (confirmed offline frame; 4 members preflighted, private no-loot/no-world-spawn NPCs registered)");
+        }
+
+        private static void EnqueueStartupCommandOnce()
+        {
+            if (!_machine.PreflightReady || string.IsNullOrWhiteSpace(_config.StartupCommand)) return;
+            long curGen = Interlocked.Read(ref _sessionGeneration);
+            if (_startupCommandConsumedGeneration == curGen) return;
+            _startupCommandConsumedGeneration = curGen;
+
+            switch (DualGroupChallengePolicy.ParseCommand(_config.StartupCommand))
+            {
+                case DualGroupChallengeCommandKind.StartOrRetryGroupA:
+                    PendingRequests.Enqueue(new SimRequest(SimRequestKind.StartOrRetryGroup, DualGroupId.GroupA, "", curGen));
+                    break;
+                case DualGroupChallengeCommandKind.StartOrRetryGroupB:
+                    PendingRequests.Enqueue(new SimRequest(SimRequestKind.StartOrRetryGroup, DualGroupId.GroupB, "", curGen));
+                    break;
+                case DualGroupChallengeCommandKind.SafeExit:
+                    PendingRequests.Enqueue(new SimRequest(SimRequestKind.SafeExit, DualGroupId.None, "", curGen));
+                    break;
             }
         }
 
@@ -297,11 +408,15 @@ namespace CrucibleUnlock
                 _lastGamePtr = gamePtr;
                 _lastStoragePtr = storagePtr;
                 long nextGen = Interlocked.Increment(ref _sessionGeneration);
-                // World/session changed: never touch stale EntityRefs from the previous world.
+                // World/session changed: release all prior pointers & entity refs without touching old frames.
                 LiveMainEntities.Clear();
                 LiveDerivativeEntities.Clear();
+                OwnedPrivateNpcs.Clear();
+                VerifiedStorages.Clear();
+                FailedPreflightStorages.Clear();
+                while (PendingRequests.TryDequeue(out _)) { }
                 _machine.OnSessionChanged(nextGen);
-                TrialRepairLog.Write("[dual-challenge] session rotated gen=" + nextGen + "; cleared prior entity tracking");
+                TrialRepairLog.Write("[dual-challenge] session rotated gen=" + nextGen + "; cleared prior tracking & progress");
             }
         }
 
@@ -348,6 +463,30 @@ namespace CrucibleUnlock
                         return;
                     }
                     ExecuteCleanupPlan(frame, retryPlan);
+                    SpawnGroupEncounter(frame, req.Group);
+                    break;
+
+                case SimRequestKind.StartOrRetryGroup:
+                    bool alreadyCleared = (req.Group == DualGroupId.GroupA && _machine.GroupACleared) ||
+                                          (req.Group == DualGroupId.GroupB && _machine.GroupBCleared) ||
+                                          _machine.State == DualGroupChallengeState.Active;
+                    if (alreadyCleared)
+                    {
+                        if (!_machine.TryRetryGroup(req.Group, gate, out DualGroupCleanupPlan rPlan, out string rErr))
+                        {
+                            TrialRepairLog.Write("[dual-challenge] retry rejected group=" + req.Group + " reason=" + rErr);
+                            return;
+                        }
+                        ExecuteCleanupPlan(frame, rPlan);
+                    }
+                    else
+                    {
+                        if (!_machine.TryStartGroup(req.Group, gate, out string sErr))
+                        {
+                            TrialRepairLog.Write("[dual-challenge] start rejected group=" + req.Group + " reason=" + sErr);
+                            return;
+                        }
+                    }
                     SpawnGroupEncounter(frame, req.Group);
                     break;
 
@@ -445,7 +584,7 @@ namespace CrucibleUnlock
             }
         }
 
-        private static unsafe void MonitorActiveEncounter(Frame frame)
+        private static void MonitorActiveEncounter(Frame frame)
         {
             if (_machine.State != DualGroupChallengeState.Active) return;
 
@@ -478,16 +617,30 @@ namespace CrucibleUnlock
                 DualGroupSessionGate gate = BuildCurrentGate(frame, _machine.ActiveSessionToken);
                 if (_machine.TryCompleteActive(gate, out DualGroupCleanupPlan cleanupPlan, out string reason))
                 {
-                    ExecuteCleanupPlan(frame, cleanupPlan);
+                    // Preserve native death presentation on already-dead entities; only retire tracking
+                    // and destroy any lingering alive derivatives (already dead bodies naturally despawn).
+                    DestroyAliveOnly(frame, cleanupPlan.DerivativeEntityRaws);
+                    LiveMainEntities.Clear();
+                    LiveDerivativeEntities.Clear();
                     TrialRepairLog.Write("[dual-challenge] CLEARED group=" + clearedGroup +
                         "; groupBUnlocked=" + _machine.GroupACleared +
                         "; extraRewards=" + DualGroupChallengePolicy.MaxExtraRewards +
-                        "; cleaned=" + cleanupPlan.TotalCount);
+                        "; retired=" + cleanupPlan.TotalCount);
                 }
                 else
                 {
                     TrialRepairLog.Write("[dual-challenge] completion deferred: " + reason);
                 }
+            }
+        }
+
+        private static void DestroyAliveOnly(Frame frame, ulong[] entityRaws)
+        {
+            for (int i = 0; i < entityRaws.Length; ++i)
+            {
+                var e = new EntityRef { Raw = entityRaws[i] };
+                if (e.IsValid && frame.Exists(e) && AiUtils.ExistsAlive(frame, e))
+                    frame.Destroy(e);
             }
         }
 
@@ -511,6 +664,7 @@ namespace CrucibleUnlock
 
         private static bool RunPreflight(Frame frame, out string failReason)
         {
+            var visitedActions = new HashSet<long>();
             for (int i = 0; i < DualGroupChallengePolicy.Members.Length; ++i)
             {
                 DualGroupMemberSpec spec = DualGroupChallengePolicy.Members[i];
@@ -553,9 +707,9 @@ namespace CrucibleUnlock
                     return false;
                 }
 
-                if (!PreflightWeaponAndActions(frame, spec.Key, spec.MainWeaponGuid, out string weaponErr) ||
-                    (spec.OffhandWeaponGuid != 0L && !PreflightWeaponAndActions(frame, spec.Key, spec.OffhandWeaponGuid, out weaponErr)) ||
-                    !PreflightControllerActions(frame, spec.Key, controller, out weaponErr))
+                if (!PreflightWeaponAndActions(frame, spec.Key, spec.MainWeaponGuid, visitedActions, out string weaponErr) ||
+                    (spec.OffhandWeaponGuid != 0L && !PreflightWeaponAndActions(frame, spec.Key, spec.OffhandWeaponGuid, visitedActions, out weaponErr)) ||
+                    !PreflightControllerActions(frame, spec.Key, controller, visitedActions, out weaponErr))
                 {
                     failReason = weaponErr;
                     TrialRepairLog.Write(DualGroupChallengePolicy.FormatStructuredLog(spec, "FAIL", weaponErr));
@@ -569,7 +723,7 @@ namespace CrucibleUnlock
             return true;
         }
 
-        private static bool PreflightWeaponAndActions(Frame frame, string key, long weaponGuid, out string err)
+        private static bool PreflightWeaponAndActions(Frame frame, string key, long weaponGuid, HashSet<long> visited, out string err)
         {
             var weapon = FindAssetSafe(frame, weaponGuid)?.TryCast<EnemyWeaponData>();
             if (weapon == null)
@@ -587,23 +741,23 @@ namespace CrucibleUnlock
                     return false;
                 }
             }
-            if (!PreflightActionContainer(frame, key, weapon.ActionList, out err) ||
-                !PreflightUnlockActions(frame, key, weapon.UnlockActions, out err) ||
-                !PreflightActionRef(frame, key, weapon.RecoilReaction.Id.Value, out err) ||
-                !PreflightActionRef(frame, key, weapon.ParriedHitReaction.Id.Value, out err))
+            if (!PreflightActionContainer(frame, key, weapon.ActionList, visited, out err) ||
+                !PreflightUnlockActions(frame, key, weapon.UnlockActions, visited, out err) ||
+                !PreflightActionRef(frame, key, weapon.RecoilReaction.Id.Value, visited, out err) ||
+                !PreflightActionRef(frame, key, weapon.ParriedHitReaction.Id.Value, visited, out err))
                 return false;
 
             err = "";
             return true;
         }
 
-        private static bool PreflightControllerActions(Frame frame, string key, AiControllerData controller, out string err)
+        private static bool PreflightControllerActions(Frame frame, string key, AiControllerData controller, HashSet<long> visited, out string err)
         {
-            return PreflightActionContainer(frame, key, controller.ActionList, out err) &&
-                   PreflightUnlockActions(frame, key, controller.UnlockActions, out err);
+            return PreflightActionContainer(frame, key, controller.ActionList, visited, out err) &&
+                   PreflightUnlockActions(frame, key, controller.UnlockActions, visited, out err);
         }
 
-        private static bool PreflightActionContainer(Frame frame, string key, ActionListContainer container, out string err)
+        private static bool PreflightActionContainer(Frame frame, string key, ActionListContainer container, HashSet<long> visited, out string err)
         {
             if (container?.ActionGroups == null) { err = ""; return true; }
             foreach (var group in container.ActionGroups)
@@ -612,11 +766,11 @@ namespace CrucibleUnlock
                 foreach (var sel in group.Actions)
                 {
                     if (sel == null) continue;
-                    if (!PreflightActionRef(frame, key, sel.Data.Id.Value, out err)) return false;
+                    if (!PreflightActionRef(frame, key, sel.Data.Id.Value, visited, out err)) return false;
                     if (sel.ComboParams != null)
                     {
                         foreach (var combo in sel.ComboParams)
-                            if (!PreflightActionRef(frame, key, combo.Action.Id.Value, out err)) return false;
+                            if (!PreflightActionRef(frame, key, combo.Action.Id.Value, visited, out err)) return false;
                     }
                 }
             }
@@ -624,19 +778,19 @@ namespace CrucibleUnlock
             return true;
         }
 
-        private static bool PreflightUnlockActions(Frame frame, string key, UnlockActionListContainer unlocks, out string err)
+        private static bool PreflightUnlockActions(Frame frame, string key, UnlockActionListContainer unlocks, HashSet<long> visited, out string err)
         {
             if (unlocks?.Actions == null) { err = ""; return true; }
             foreach (var u in unlocks.Actions)
             {
                 if (u?.Action == null) continue;
-                if (!PreflightActionRef(frame, key, u.Action.Data.Id.Value, out err)) return false;
+                if (!PreflightActionRef(frame, key, u.Action.Data.Id.Value, visited, out err)) return false;
             }
             err = "";
             return true;
         }
 
-        private static bool PreflightActionRef(Frame frame, string key, long actionGuid, out string err)
+        private static bool PreflightActionRef(Frame frame, string key, long actionGuid, HashSet<long> visited, out string err)
         {
             if (actionGuid == 0L) { err = ""; return true; }
             if (DualGroupChallengePolicy.IsKnownStrippedGuid(actionGuid))
@@ -644,6 +798,8 @@ namespace CrucibleUnlock
                 err = key + ":stripped-action:" + actionGuid;
                 return false;
             }
+            if (!visited.Add(actionGuid)) { err = ""; return true; }
+
             var action = FindAssetSafe(frame, actionGuid)?.TryCast<ActionData>();
             if (action == null)
             {
@@ -654,17 +810,27 @@ namespace CrucibleUnlock
             var melee = action.TryCast<MeleeAttackDataBase>();
             if (melee != null)
             {
-                long followup = melee.AutoFollowupAction.Id.Value;
-                if (followup != 0L && (DualGroupChallengePolicy.IsKnownStrippedGuid(followup) || FindAssetSafe(frame, followup)?.TryCast<ActionData>() == null))
-                {
-                    err = key + ":missing-followup-action:" + followup;
-                    return false;
-                }
+                if (!PreflightActionRef(frame, key, melee.AutoFollowupAction.Id.Value, visited, out err)) return false;
+                if (!PreflightActionRef(frame, key, melee.RecoilReaction.Id.Value, visited, out err)) return false;
+                if (!PreflightActionRef(frame, key, melee.ParriedHitReaction.Id.Value, visited, out err)) return false;
             }
 
             var timeline = action.TimelineData;
             if (timeline != null)
             {
+                if (timeline.WeaponColliders != null)
+                {
+                    foreach (var wc in timeline.WeaponColliders)
+                    {
+                        if (wc == null) continue;
+                        long colId = wc.ColliderIdRef.Id.Value;
+                        if (colId != 0L && (DualGroupChallengePolicy.IsKnownStrippedGuid(colId) || FindAssetSafe(frame, colId) == null))
+                        {
+                            err = key + ":missing-timeline-weapon-collider-id:" + colId;
+                            return false;
+                        }
+                    }
+                }
                 if (timeline.SpawnMinionEvents != null)
                 {
                     foreach (var evt in timeline.SpawnMinionEvents)
@@ -677,11 +843,7 @@ namespace CrucibleUnlock
                             err = key + ":missing-spawn-minion:" + minion;
                             return false;
                         }
-                        if (spawnAct != 0L && (DualGroupChallengePolicy.IsKnownStrippedGuid(spawnAct) || FindAssetSafe(frame, spawnAct)?.TryCast<ActionData>() == null))
-                        {
-                            err = key + ":missing-spawn-minion-action:" + spawnAct;
-                            return false;
-                        }
+                        if (!PreflightActionRef(frame, key, spawnAct, visited, out err)) return false;
                     }
                 }
                 if (timeline.SpawnEntityEvents != null)

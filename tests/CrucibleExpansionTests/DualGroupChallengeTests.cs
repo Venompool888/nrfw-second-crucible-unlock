@@ -16,6 +16,7 @@ internal static class DualGroupChallengeTests
         TestSessionGateAndExcavationModeStrictReady(assert);
         TestCrossWorldSessionRotationClearsStaleState(assert);
         TestExternalCandidateSnapshotSync(assert);
+        TestHotkeyChordEdgeDetectorAndCommands(assert);
     }
 
     private static void TestDefaultOffBaselineUnchanged(Action<bool, string> assert)
@@ -249,22 +250,26 @@ internal static class DualGroupChallengeTests
         assert(machine.TryStartGroup(DualGroupId.GroupA, session1, out _), "Start in session 1");
         machine.RegisterMainEntity(501UL);
         machine.RegisterDerivativeEntity(501UL, 601UL);
+        machine.MarkEntityEliminated(501UL, out _);
+        machine.MarkEntityEliminated(601UL, out _);
 
         // Negative: stale session token cannot complete session 1 encounter if rotated
         var staleGate = new DualGroupSessionGate(true, true, 1, 9999L);
-        machine.MarkEntityEliminated(501UL, out _);
-        machine.MarkEntityEliminated(601UL, out _);
         assert(!machine.TryCompleteActive(staleGate, out _, out string reason) && reason == "stale-session-token",
             "Negative: stale session token must be rejected");
 
-        // World/session switch clears old EntityRefs and returns to Ready
+        // World/session switch clears old EntityRefs and resets prior clear/solo/preflight state
+        assert(machine.TryCompleteActive(session1, out _, out _), "Complete in session 1");
+        assert(machine.GroupACleared && machine.GroupAClearCount == 1, "Session 1 clear recorded");
+
         var rotationPlan = machine.OnSessionChanged(1002L);
-        assert(rotationPlan.MainEntityRaws.Length == 1 && rotationPlan.DerivativeEntityRaws.Length == 1,
-            "Session change must capture old refs for tracking disposal");
+        assert(rotationPlan.TotalCount == 0, "Completed session 1 already retired refs");
         assert(machine.TrackedMainCount == 0 && machine.TrackedDerivativeCount == 0,
             "Session change must clear tracked entity counts");
-        assert(machine.State == DualGroupChallengeState.Ready && machine.ActiveGroup == DualGroupId.None,
-            "Session change must reset Active encounter back to Ready");
+        assert(!machine.GroupACleared && !machine.GroupBCleared && machine.GroupAClearCount == 0 && !machine.PreflightReady,
+            "Negative: cross-world session rotation must NOT carry over prior clear progress or preflight readiness");
+        assert(machine.State == DualGroupChallengeState.Locked && machine.ActiveGroup == DualGroupId.None,
+            "Session change must reset encounter back to Locked until re-preflighted");
     }
 
     private static void TestExternalCandidateSnapshotSync(Action<bool, string> assert)
@@ -276,17 +281,47 @@ internal static class DualGroupChallengeTests
         var external = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["bandit_axe_a"] = "solo_passed",
-            ["bandit_spear_a"] = "failed:missing-collider",
-            ["npcBanditBow_DONOTUSE"] = "passed",
-            ["humanoid_katana_a"] = "pending",
+            ["bandit_spear_a"] = "preflight_pass",
+            ["npcBanditBow_DONOTUSE"] = "solo_passed",
+            ["humanoid_katana_a"] = "solo_active",
         };
         int synced = machine.SyncExternalCandidateSnapshot(external);
-        assert(synced == 2, "Expected 2 valid solo passes synced (axe + bow); failed/pending must be ignored");
-        assert(!machine.AreGroupSolosPassed(DualGroupId.GroupA), "Group A must remain locked while spear failed");
+        assert(synced == 2, "Expected 2 valid solo passes synced (axe + bow); preflight_pass/solo_active must be ignored");
+        assert(!machine.AreGroupSolosPassed(DualGroupId.GroupA), "Group A must remain locked while spear is only preflight_pass");
+        assert(!machine.AreGroupSolosPassed(DualGroupId.GroupB), "Group B must remain locked while katana is solo_active");
 
-        external["bandit_spear_a"] = "ready";
+        external["bandit_spear_a"] = "solo_passed";
         synced = machine.SyncExternalCandidateSnapshot(external);
         assert(synced == 1 && machine.AreGroupSolosPassed(DualGroupId.GroupA),
-            "Group A should unlock once both external statuses pass");
+            "Group A should unlock once both external statuses are solo_passed");
+    }
+
+    private static void TestHotkeyChordEdgeDetectorAndCommands(Action<bool, string> assert)
+    {
+        // Hotkeys must NOT conflict with F6 (0x75) - F11 (0x7A)
+        int[] bannedFKeys = { 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A };
+        foreach (int fk in bannedFKeys)
+        {
+            assert(DualGroupChallengePolicy.VkGroupAChord != fk &&
+                   DualGroupChallengePolicy.VkGroupBChord != fk &&
+                   DualGroupChallengePolicy.VkExitChord != fk,
+                "Challenge hotkey must not collide with F6-F11");
+        }
+
+        var edge = new DualGroupChordEdgeDetector(300);
+        assert(!edge.Update(true, isFocused: false, nowMs: 1000), "Negative: unfocused chord ignored");
+        assert(!edge.Update(true, isFocused: true, nowMs: 1100), "Negative: held chord across focus transition ignored");
+        assert(!edge.Update(false, isFocused: true, nowMs: 1200), "Release resets edge");
+        assert(edge.Update(true, isFocused: true, nowMs: 1300), "Focused rising edge triggers");
+        assert(!edge.Update(true, isFocused: true, nowMs: 1350), "Held chord does not repeat");
+        assert(!edge.Update(false, isFocused: true, nowMs: 1400), "Release inside cooldown");
+        assert(!edge.Update(true, isFocused: true, nowMs: 1450), "Negative: chord inside 300ms cooldown blocked");
+        assert(!edge.Update(false, isFocused: true, nowMs: 1550), "Release before cooldown end");
+        assert(edge.Update(true, isFocused: true, nowMs: 1650), "Rising edge after cooldown succeeds");
+
+        assert(DualGroupChallengePolicy.ParseCommand("start_a") == DualGroupChallengeCommandKind.StartOrRetryGroupA, "Parse start_a");
+        assert(DualGroupChallengePolicy.ParseCommand("retry_b") == DualGroupChallengeCommandKind.StartOrRetryGroupB, "Parse retry_b");
+        assert(DualGroupChallengePolicy.ParseCommand("safe_exit") == DualGroupChallengeCommandKind.SafeExit, "Parse safe_exit");
+        assert(DualGroupChallengePolicy.ParseCommand("unknown") == DualGroupChallengeCommandKind.None, "Negative: unknown command");
     }
 }
