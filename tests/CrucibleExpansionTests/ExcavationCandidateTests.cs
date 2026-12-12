@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CrucibleUnlock;
+using Nrfw;
 
 internal static class ExcavationCandidateTests
 {
@@ -13,6 +14,7 @@ internal static class ExcavationCandidateTests
         TestLostVesselModRebuiltAndTurkeyIsolation(assert);
         TestMissingPrototypesNeverForged(assert);
         TestStandaloneActionStudiesAndUnusableViews(assert);
+        TestRuntimeSessionGateAndCrossWorldCleanup(assert);
     }
 
     private static void TestDefaultOffBaseline(Action<bool, string> assert)
@@ -165,5 +167,80 @@ internal static class ExcavationCandidateTests
         assert(ExcavationCandidateCatalog.UnusableSiblingActionGuids.Contains(1075010025090872013L) &&
                ExcavationCandidateCatalog.UnusableSiblingActionGuids.Contains(2710696161293466659L),
             "Unusable tornCrawler swipe actions without ActionView must be recorded");
+    }
+
+    private static void TestRuntimeSessionGateAndCrossWorldCleanup(Action<bool, string> assert)
+    {
+        // Strict ExcavationMode confirmed ready check rejects 'pending'
+        var prevState = AppDomain.CurrentDomain.GetData(ExcavationModeGate.StateKey);
+        try
+        {
+            AppDomain.CurrentDomain.SetData(ExcavationModeGate.StateKey, "pending");
+            ExcavationModeGate.PublishPermission("pending", true, true, new IntPtr(10), new IntPtr(20));
+            assert(!ExcavationModeGate.IsConfirmedOfflineSession(new IntPtr(10), new IntPtr(20), true),
+                "Negative: IsConfirmedOfflineSession must reject pending");
+
+            AppDomain.CurrentDomain.SetData(ExcavationModeGate.StateKey, "ready");
+            ExcavationModeGate.PublishPermission("ready", true, true, new IntPtr(10), new IntPtr(20));
+            assert(ExcavationModeGate.IsConfirmedOfflineSession(new IntPtr(10), new IntPtr(20), true),
+                "Confirmed ready offline session must pass");
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.SetData(ExcavationModeGate.StateKey, prevState);
+            ExcavationModeGate.PublishPermission(null, null, null, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        // Session gate negative checks + cross-world state reset
+        var session = new CandidateRuntimeSessionState();
+        var storage1 = new IntPtr(1001);
+        var storage2 = new IntPtr(1002);
+        var game1 = new IntPtr(5001);
+        var game2 = new IntPtr(5002);
+
+        assert(!session.ShouldProcessStorage(storage1, new CandidateSessionGate(false, true, 1, 1L), out _),
+            "Negative: unconfirmed session must block storage processing");
+        assert(!session.ShouldProcessStorage(storage1, new CandidateSessionGate(true, false, 1, 1L), out _),
+            "Negative: unverified frame must block storage processing");
+        assert(!session.ShouldProcessStorage(storage1, new CandidateSessionGate(true, true, 2, 1L), out _),
+            "Negative: multiplayer (playerCount > 1) must block storage processing");
+
+        var validGate = new CandidateSessionGate(true, true, 1, 5001L);
+        assert(session.RotateIfChanged(game1, storage1) && session.SessionGeneration == 1, "Initial session rotation");
+        assert(session.ShouldProcessStorage(storage1, validGate, out _), "Ready offline verified storage should process");
+        session.VerifiedStorages.Add(storage1);
+        session.RegisteredKeys.Add("spider_bat_boss_safe");
+        session.CandidateResults["plagued_humanoid_base"] = "gated-blocked:empty-runtime-action-list(count=0)";
+        assert(!session.ShouldProcessStorage(storage1, validGate, out _), "Already processed storage must not re-run");
+
+        // World/session switch clears old registered keys, results, and verified storages
+        assert(session.RotateIfChanged(game2, storage2) && session.SessionGeneration == 2, "Second world rotation");
+        assert(session.VerifiedStorages.Count == 0 && session.RegisteredKeys.Count == 0 && session.CandidateResults.Count == 0,
+            "Cross-world rotation must clear all prior registered keys, results, and storage caches");
+
+        session.RegisteredKeys.Add("lost_vessel_rebuilt");
+        session.ResetOnStop();
+        assert(session.RegisteredKeys.Count == 0 && session.LastGamePtr == IntPtr.Zero && session.LastStoragePtr == IntPtr.Zero,
+            "ResetOnStop must clear all tracking state and pointers");
+
+        // Actual filtered action list simulation for spider_bat_boss_safe
+        var spiderBat = ExcavationCandidateCatalog.Candidates.Single(x => x.Key == "spider_bat_boss_safe");
+        long[] originalActions =
+        {
+            ExcavationCandidateCatalog.SpiderBatSpawnParasitesActionGuid, // 2933707980425554764 (keep)
+            ExcavationCandidateCatalog.SpiderBatScreamActionGuid,         // 3012697206780692174 (filter out)
+            64114430064722272L,                                           // stripped (filter out)
+        };
+        long[] filtered = ExcavationCandidateCatalog.FilterControllerActions(spiderBat, originalActions);
+        assert(filtered.Length == 1 && filtered[0] == ExcavationCandidateCatalog.SpiderBatSpawnParasitesActionGuid,
+            "Controller filter must drop Scream (3012697206780692174) & stripped GUID while retaining 2933707980425554764");
+
+        // Runtime LostVessel view turkey node validation
+        assert(ExcavationCandidateCatalog.ValidateTurkeyNodeStates(
+            new[] { ("lostVesselAvatar", 0L, true), ("plaguedTurkeyAvatar", 0L, false) }, out _),
+            "Inactive plaguedTurkeyAvatar must pass isolation check");
+        assert(!ExcavationCandidateCatalog.ValidateTurkeyNodeStates(
+            new[] { ("lostVesselAvatar", 0L, true), ("plaguedTurkeyAvatar", 0L, true) }, out _),
+            "Negative: active plaguedTurkeyAvatar must fail isolation check");
     }
 }

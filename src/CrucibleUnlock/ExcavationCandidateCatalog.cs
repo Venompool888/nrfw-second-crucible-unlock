@@ -190,6 +190,81 @@ namespace CrucibleUnlock
         }
     }
 
+    public readonly struct CandidateSessionGate
+    {
+        public bool IsConfirmedReadyOffline { get; }
+        public bool IsVerifiedFrame { get; }
+        public int PlayerConnectedCount { get; }
+        public long SessionToken { get; }
+
+        public CandidateSessionGate(bool isConfirmedReadyOffline, bool isVerifiedFrame, int playerConnectedCount, long sessionToken)
+        {
+            IsConfirmedReadyOffline = isConfirmedReadyOffline;
+            IsVerifiedFrame = isVerifiedFrame;
+            PlayerConnectedCount = playerConnectedCount;
+            SessionToken = sessionToken;
+        }
+
+        public bool AllowsWrite(out string reason)
+        {
+            if (!IsConfirmedReadyOffline) { reason = "excavation-mode-not-confirmed-ready"; return false; }
+            if (!IsVerifiedFrame) { reason = "unverified-frame"; return false; }
+            if (PlayerConnectedCount > 1) { reason = "multiplayer-blocked"; return false; }
+            if (SessionToken == 0L) { reason = "missing-session-token"; return false; }
+            reason = "ok";
+            return true;
+        }
+    }
+
+    public sealed class CandidateRuntimeSessionState
+    {
+        public IntPtr LastGamePtr { get; private set; }
+        public IntPtr LastStoragePtr { get; private set; }
+        public long SessionGeneration { get; private set; }
+        public HashSet<IntPtr> VerifiedStorages { get; } = new HashSet<IntPtr>();
+        public HashSet<IntPtr> FailedStorages { get; } = new HashSet<IntPtr>();
+        public HashSet<string> RegisteredKeys { get; } = new HashSet<string>(StringComparer.Ordinal);
+        public Dictionary<string, string> CandidateResults { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        public void ResetForInit()
+        {
+            VerifiedStorages.Clear();
+            FailedStorages.Clear();
+            RegisteredKeys.Clear();
+            CandidateResults.Clear();
+        }
+
+        public void ResetOnStop()
+        {
+            ResetForInit();
+            LastGamePtr = IntPtr.Zero;
+            LastStoragePtr = IntPtr.Zero;
+        }
+
+        public bool RotateIfChanged(IntPtr gamePtr, IntPtr storagePtr)
+        {
+            if (gamePtr == LastGamePtr && storagePtr == LastStoragePtr) return false;
+            LastGamePtr = gamePtr;
+            LastStoragePtr = storagePtr;
+            SessionGeneration++;
+            ResetForInit();
+            return true;
+        }
+
+        public bool ShouldProcessStorage(IntPtr storagePtr, CandidateSessionGate gate, out string reason)
+        {
+            if (!gate.AllowsWrite(out reason)) return false;
+            if (storagePtr == IntPtr.Zero) { reason = "null-storage"; return false; }
+            if (VerifiedStorages.Contains(storagePtr) || FailedStorages.Contains(storagePtr))
+            {
+                reason = "already-processed";
+                return false;
+            }
+            reason = "ok";
+            return true;
+        }
+    }
+
     public static class ExcavationCandidateCatalog
     {
         public const long PrivateGuidOffsetBase = 4000000000000002000L;
@@ -597,6 +672,35 @@ namespace CrucibleUnlock
             if (string.IsNullOrWhiteSpace(nodeName)) return false;
             return nodeName.IndexOf("plaguedTurkeyAvatar", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    nodeName.IndexOf("turkeyMonsterRig", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static long[] FilterControllerActions(ExcavationCandidateSpec spec, IEnumerable<long> actionGuids)
+        {
+            if (actionGuids == null) return Array.Empty<long>();
+            var kept = new List<long>();
+            foreach (long g in actionGuids)
+            {
+                if (ShouldKeepActionOnFilteredController(spec, g))
+                    kept.Add(g);
+            }
+            return kept.ToArray();
+        }
+
+        public static bool ValidateTurkeyNodeStates(IEnumerable<(string Name, long Guid, bool IsActive)> nodes, out string error)
+        {
+            if (nodes != null)
+            {
+                foreach (var n in nodes)
+                {
+                    if (IsForbiddenTurkeyNode(n.Name, n.Guid) && n.IsActive)
+                    {
+                        error = "forbidden-turkey-node-active:" + n.Name;
+                        return false;
+                    }
+                }
+            }
+            error = "ok";
+            return true;
         }
 
         public static string FormatStructuredCandidateLog(ExcavationCandidateSpec spec, string result, string reason)

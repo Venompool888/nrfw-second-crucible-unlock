@@ -2,11 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using Il2Cpp;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken;
+using Il2CppMoon.Pooling;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using Il2CppQuantum.AiControl;
+using UnityEngine;
 using PatchOwner = HarmonyLib.Harmony;
 
 namespace CrucibleUnlock
@@ -21,13 +25,15 @@ namespace CrucibleUnlock
         private static PatchOwner _harmony;
         private static ExcavationCandidateConfig _config = new ExcavationCandidateConfig();
         private static volatile bool _enabled;
+        private static readonly CandidateRuntimeSessionState Session = new CandidateRuntimeSessionState();
         private static readonly Dictionary<IntPtr, AssetObject> OwnedAssets = new Dictionary<IntPtr, AssetObject>();
-        private static readonly HashSet<string> RegisteredKeys = new HashSet<string>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, string> CandidateResults = new Dictionary<string, string>(StringComparer.Ordinal);
+        private static volatile bool _lostVesselViewChecked;
+        private static volatile bool _lostVesselTurkeySafe = true;
+        private static volatile string _lostVesselTurkeyReason = "unchecked";
 
         internal static bool Enabled => _enabled;
         internal static ExcavationCandidateConfig Config => _config;
-        internal static IReadOnlyCollection<string> RegisteredCandidateKeys => RegisteredKeys;
+        internal static IReadOnlyCollection<string> RegisteredCandidateKeys => Session.RegisteredKeys;
 
         internal static void Configure(ExcavationCandidateConfig config)
         {
@@ -53,6 +59,8 @@ namespace CrucibleUnlock
             {
                 TrialRepairLog.Patch(owner, typeof(InitializeContentSystem), "OnInit",
                     new[] { typeof(Frame) }, typeof(ExcavationCandidateRuntime), postfix: nameof(AfterInit));
+                TrialRepairLog.Patch(owner, typeof(EndOfFrameSystem), "Update",
+                    new[] { typeof(Frame) }, typeof(ExcavationCandidateRuntime), postfix: nameof(AfterEndOfFrame));
                 TrialRepairLog.Patch(owner, typeof(ActionData), "SpawnMinion",
                     new[] { typeof(Frame), typeof(EntityRef), typeof(SpawnMinionEvent) },
                     typeof(ExcavationCandidateRuntime), prefix: nameof(BeforeActionSpawnMinion));
@@ -69,43 +77,126 @@ namespace CrucibleUnlock
             }
         }
 
+        internal static void PumpMainThreadViewChecks()
+        {
+            if (!_enabled || !_config.Enabled || _lostVesselViewChecked) return;
+            try
+            {
+                var pooling = PoolingSystem.Active;
+                if (pooling == null || pooling.m_prefabs == null) return;
+                for (int i = 0; i < pooling.m_prefabs.Count; ++i)
+                {
+                    var entry = pooling.m_prefabs[i];
+                    GameObject root = entry?.RootInstance;
+                    if (root == null) continue;
+                    string rootName = root.name ?? "";
+                    if (rootName.IndexOf("lostVessel", StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+                    var nodes = new List<(string Name, long Guid, bool IsActive)>();
+                    Transform rootTf = root.transform;
+                    if (rootTf != null)
+                    {
+                        for (int c = 0; c < rootTf.childCount; ++c)
+                        {
+                            Transform child = rootTf.GetChild(c);
+                            if (child != null && child.gameObject != null)
+                                nodes.Add((child.gameObject.name ?? "", 0L, child.gameObject.activeSelf));
+                        }
+                    }
+
+                    _lostVesselTurkeySafe = ExcavationCandidateCatalog.ValidateTurkeyNodeStates(nodes, out string reason);
+                    _lostVesselTurkeyReason = _lostVesselTurkeySafe ? "turkey-node-inactive-verified" : reason;
+                    _lostVesselViewChecked = true;
+                    TrialRepairLog.Write("[candidates-view] lostVesselView turkeyIsolation=" + _lostVesselTurkeySafe + " (" + _lostVesselTurkeyReason + ")");
+                    break;
+                }
+            }
+            catch (Exception e)
+            {
+                _lostVesselTurkeyReason = "view-check-error:" + e.GetType().Name;
+            }
+        }
+
         internal static void StopWithoutNativeReads()
         {
             _enabled = false;
+            OwnedAssets.Clear();
+            Session.ResetOnStop();
+            _lostVesselViewChecked = false;
+            _lostVesselTurkeySafe = true;
+            _lostVesselTurkeyReason = "unchecked";
         }
 
+        // OnInit executes while ExcavationMode is still 'pending' during world startup.
+        // Reset per-session caches here and perform FrameWriteGate-protected preflight &
+        // private registration on the first verified confirmed-ready EndOfFrame tick.
         private static void AfterInit(Frame __0)
         {
             if (!_enabled || !_config.Enabled || __0 == null) return;
             try
             {
-                if (!Nrfw.FrameWriteGate.Allows(__0) || !__0.IsVerified || __0.PlayerConnectedCount > 1)
-                    return;
-
-                RegisteredKeys.Clear();
-                CandidateResults.Clear();
-
-                for (int i = 0; i < ExcavationCandidateCatalog.Candidates.Length; ++i)
-                {
-                    var spec = ExcavationCandidateCatalog.Candidates[i];
-                    try
-                    {
-                        ProcessCandidate(__0, spec);
-                    }
-                    catch (Exception e)
-                    {
-                        string msg = "error:" + e.GetType().Name + ":" + e.Message;
-                        CandidateResults[spec.Key] = msg;
-                        TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", msg));
-                    }
-                }
-
-                LogMissingPrototypeGaps();
-                VerifyStandaloneActions(__0);
+                OwnedAssets.Clear();
+                Session.ResetForInit();
+                _lostVesselViewChecked = false;
+                _lostVesselTurkeySafe = true;
+                _lostVesselTurkeyReason = "unchecked";
+                TrialRepairLog.Write("[candidates] OnInit reset complete; awaiting confirmed ready offline frame");
             }
             catch (Exception e)
             {
-                TrialRepairLog.Write("[candidates] INIT ERROR (isolated; baseline unaffected): " + e.GetType().Name + ": " + e.Message);
+                TrialRepairLog.Write("[candidates] OnInit reset error: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static void AfterEndOfFrame(Frame __0)
+        {
+            if (!_enabled || !_config.Enabled || __0 == null) return;
+            try
+            {
+                IntPtr gamePtr = __0.Game?.Pointer ?? IntPtr.Zero;
+                IntPtr storagePtr = __0.InstanceDataStorage?.Pointer ?? IntPtr.Zero;
+                bool confirmed = Nrfw.FrameWriteGate.Allows(__0);
+                var gate = new CandidateSessionGate(confirmed, __0.IsVerified, __0.PlayerConnectedCount, gamePtr.ToInt64());
+                if (!gate.AllowsWrite(out _)) return;
+
+                if (Session.RotateIfChanged(gamePtr, storagePtr))
+                {
+                    OwnedAssets.Clear();
+                    TrialRepairLog.Write("[candidates] session rotated gen=" + Session.SessionGeneration + "; cleared prior owned assets");
+                }
+
+                if (!Session.ShouldProcessStorage(storagePtr, gate, out _)) return;
+
+                try
+                {
+                    for (int i = 0; i < ExcavationCandidateCatalog.Candidates.Length; ++i)
+                    {
+                        var spec = ExcavationCandidateCatalog.Candidates[i];
+                        try
+                        {
+                            ProcessCandidate(__0, spec);
+                        }
+                        catch (Exception e)
+                        {
+                            string msg = "error:" + e.GetType().Name + ":" + e.Message;
+                            Session.CandidateResults[spec.Key] = msg;
+                            TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", msg));
+                        }
+                    }
+
+                    LogMissingPrototypeGaps();
+                    VerifyStandaloneActions(__0);
+                    Session.VerifiedStorages.Add(storagePtr);
+                }
+                catch (Exception e)
+                {
+                    Session.FailedStorages.Add(storagePtr);
+                    TrialRepairLog.Write("[candidates] STORAGE PROCESSING ERROR: " + e.GetType().Name + ": " + e.Message);
+                }
+            }
+            catch (Exception e)
+            {
+                TrialRepairLog.Write("[candidates] FRAME ERROR (isolated; baseline unaffected): " + e.GetType().Name + ": " + e.Message);
             }
         }
 
@@ -134,7 +225,7 @@ namespace CrucibleUnlock
         {
             if (!ExcavationCandidateCatalog.ValidateCandidateSpec(spec, out string specErr))
             {
-                CandidateResults[spec.Key] = "rejected:" + specErr;
+                Session.CandidateResults[spec.Key] = "rejected:" + specErr;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", specErr));
                 return;
             }
@@ -146,13 +237,9 @@ namespace CrucibleUnlock
             }
 
             if (spec.IsGeneric)
-            {
                 ProcessGenericCandidate(frame, spec);
-            }
             else
-            {
                 ProcessHumanoidCandidate(frame, spec);
-            }
         }
 
         private static void ProcessHumanoidCandidate(Frame frame, ExcavationCandidateSpec spec)
@@ -163,7 +250,7 @@ namespace CrucibleUnlock
             if (templateNpc == null || host == null || controller == null)
             {
                 string reason = "missing-core-asset(npc=" + (templateNpc != null) + ",entity=" + (host != null) + ",ctrl=" + (controller != null) + ")";
-                CandidateResults[spec.Key] = reason;
+                Session.CandidateResults[spec.Key] = reason;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", reason));
                 return;
             }
@@ -171,17 +258,18 @@ namespace CrucibleUnlock
             long viewGuid = templateNpc.ViewDataOverride.Id.Value != 0L ? templateNpc.ViewDataOverride.Id.Value : host.ViewData.Id.Value;
             if (viewGuid == 0L || FindAssetSafe(frame, viewGuid)?.TryCast<EntityViewData>() == null)
             {
-                CandidateResults[spec.Key] = "missing-view:" + viewGuid;
+                Session.CandidateResults[spec.Key] = "missing-view:" + viewGuid;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "missing-view:" + viewGuid));
                 return;
             }
 
-            if (!VerifyWeaponAndActions(frame, spec.MainWeaponGuid, out string err) ||
-                (spec.OffhandWeaponGuid != 0L && !VerifyWeaponAndActions(frame, spec.OffhandWeaponGuid, out err)) ||
-                !VerifyActionContainer(frame, controller.ActionList, out _, out err) ||
-                !VerifyUnlockActions(frame, controller.UnlockActions, out _, out err))
+            var visited = new HashSet<long>();
+            if (!VerifyWeaponAndActions(frame, spec.MainWeaponGuid, visited, out string err) ||
+                (spec.OffhandWeaponGuid != 0L && !VerifyWeaponAndActions(frame, spec.OffhandWeaponGuid, visited, out err)) ||
+                !VerifyActionContainer(frame, controller.ActionList, visited, out _, out err) ||
+                !VerifyUnlockActions(frame, controller.UnlockActions, visited, out _, out err))
             {
-                CandidateResults[spec.Key] = err;
+                Session.CandidateResults[spec.Key] = err;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", err));
                 return;
             }
@@ -189,13 +277,13 @@ namespace CrucibleUnlock
             var clone = EnsurePrivateHumanoidNpc(frame, templateNpc, spec);
             if (clone == null)
             {
-                CandidateResults[spec.Key] = "clone-failed";
+                Session.CandidateResults[spec.Key] = "clone-failed";
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "clone-failed"));
                 return;
             }
 
-            RegisteredKeys.Add(spec.Key);
-            CandidateResults[spec.Key] = "registered";
+            Session.RegisteredKeys.Add(spec.Key);
+            Session.CandidateResults[spec.Key] = "registered";
             TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "REGISTERED",
                 spec.SharedControllerWithActiveNpc ? "shared-controller-readonly" : "preflight-ok"));
         }
@@ -208,7 +296,7 @@ namespace CrucibleUnlock
             if (templateNpc == null || host == null || controller == null)
             {
                 string reason = "missing-generic-asset";
-                CandidateResults[spec.Key] = reason;
+                Session.CandidateResults[spec.Key] = reason;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", reason));
                 return;
             }
@@ -216,20 +304,21 @@ namespace CrucibleUnlock
             long viewGuid = templateNpc.ViewDataOverride.Id.Value != 0L ? templateNpc.ViewDataOverride.Id.Value : host.ViewData.Id.Value;
             if (viewGuid == 0L || FindAssetSafe(frame, viewGuid)?.TryCast<EntityViewData>() == null)
             {
-                CandidateResults[spec.Key] = "missing-view:" + viewGuid;
+                Session.CandidateResults[spec.Key] = "missing-view:" + viewGuid;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "missing-view:" + viewGuid));
                 return;
             }
 
+            var visited = new HashSet<long>();
             if (spec.Disposition == CandidateSafetyDisposition.GatedRequiresRuntimeActionCheck)
             {
-                bool listOk = VerifyActionContainer(frame, controller.ActionList, out int groupActions, out string err);
-                bool unlockOk = VerifyUnlockActions(frame, controller.UnlockActions, out int unlockActions, out string uErr);
+                bool listOk = VerifyActionContainer(frame, controller.ActionList, visited, out int groupActions, out string err);
+                bool unlockOk = VerifyUnlockActions(frame, controller.UnlockActions, visited, out int unlockActions, out string uErr);
                 int totalActions = groupActions + unlockActions;
                 if (!listOk || !unlockOk || !ExcavationCandidateCatalog.IsPlaguedHumanoidPlayable(totalActions, true))
                 {
                     string gateReason = !listOk ? err : (!unlockOk ? uErr : "empty-runtime-action-list(count=" + totalActions + ")");
-                    CandidateResults[spec.Key] = "gated-blocked:" + gateReason;
+                    Session.CandidateResults[spec.Key] = "gated-blocked:" + gateReason;
                     TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "GATED_BLOCKED", gateReason));
                     return;
                 }
@@ -237,11 +326,11 @@ namespace CrucibleUnlock
                 var clone = EnsurePrivateGenericNpc(frame, templateNpc, spec.PrivateNpcGuid, spec.PrivateNpcPath, spec.ControllerGuid, viewGuid, spec.EntityGuid);
                 if (clone == null)
                 {
-                    CandidateResults[spec.Key] = "clone-failed";
+                    Session.CandidateResults[spec.Key] = "clone-failed";
                     return;
                 }
-                RegisteredKeys.Add(spec.Key);
-                CandidateResults[spec.Key] = "registered(actions=" + totalActions + ")";
+                Session.RegisteredKeys.Add(spec.Key);
+                Session.CandidateResults[spec.Key] = "registered(actions=" + totalActions + ")";
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "REGISTERED", "runtime-actions=" + totalActions));
                 return;
             }
@@ -251,7 +340,7 @@ namespace CrucibleUnlock
                 var privController = EnsureFilteredPrivateController(frame, controller, spec);
                 if (privController == null)
                 {
-                    CandidateResults[spec.Key] = "filtered-controller-failed";
+                    Session.CandidateResults[spec.Key] = "filtered-controller-failed";
                     TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "filtered-controller-failed"));
                     return;
                 }
@@ -260,12 +349,12 @@ namespace CrucibleUnlock
                     spec.PrivateControllerGuid, viewGuid, spec.EntityGuid);
                 if (clone == null)
                 {
-                    CandidateResults[spec.Key] = "clone-failed";
+                    Session.CandidateResults[spec.Key] = "clone-failed";
                     return;
                 }
 
-                RegisteredKeys.Add(spec.Key);
-                CandidateResults[spec.Key] = "registered-scream-filtered";
+                Session.RegisteredKeys.Add(spec.Key);
+                Session.CandidateResults[spec.Key] = "registered-scream-filtered";
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "REGISTERED",
                     "private-controller-filtered-scream=" + ExcavationCandidateCatalog.SpiderBatScreamActionGuid +
                     "; missingTargetBlocked=" + ExcavationCandidateCatalog.SpiderBatScreamMissingMinionGuid));
@@ -274,12 +363,19 @@ namespace CrucibleUnlock
 
         private static void ProcessLostVesselModRebuilt(Frame frame, ExcavationCandidateSpec spec)
         {
+            if (!_lostVesselTurkeySafe)
+            {
+                Session.CandidateResults[spec.Key] = _lostVesselTurkeyReason;
+                TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", _lostVesselTurkeyReason));
+                return;
+            }
+
             var host = FindAssetSafe(frame, spec.EntityGuid)?.TryCast<GenericNpcEntityData>();
             var controller = FindAssetSafe(frame, spec.ControllerGuid)?.TryCast<AiControllerData>();
-            var shellNpc = FindAssetSafe(frame, 70068404651252258L)?.TryCast<NpcGenericData>(); // Structural template only
+            var shellNpc = FindAssetSafe(frame, 70068404651252258L)?.TryCast<NpcGenericData>();
             if (host == null || controller == null || shellNpc == null)
             {
-                CandidateResults[spec.Key] = "missing-lost-vessel-core";
+                Session.CandidateResults[spec.Key] = "missing-lost-vessel-core";
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "missing-lost-vessel-core"));
                 return;
             }
@@ -287,7 +383,7 @@ namespace CrucibleUnlock
             long viewGuid = host.ViewData.Id.Value;
             if (viewGuid == 0L || FindAssetSafe(frame, viewGuid)?.TryCast<EntityViewData>() == null)
             {
-                CandidateResults[spec.Key] = "missing-lost-vessel-view:" + viewGuid;
+                Session.CandidateResults[spec.Key] = "missing-lost-vessel-view:" + viewGuid;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "missing-view:" + viewGuid));
                 return;
             }
@@ -297,18 +393,19 @@ namespace CrucibleUnlock
                 long sub = spec.RequiredSubAssetGuids[i];
                 if (ExcavationCandidateCatalog.IsKnownStrippedGuid(sub) || FindAssetSafe(frame, sub) == null)
                 {
-                    CandidateResults[spec.Key] = "missing-sub-asset:" + sub;
+                    Session.CandidateResults[spec.Key] = "missing-sub-asset:" + sub;
                     TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "missing-sub-asset:" + sub));
                     return;
                 }
             }
 
-            if (!VerifyActionContainer(frame, controller.ActionList, out int actCount, out string err) ||
-                !VerifyUnlockActions(frame, controller.UnlockActions, out int unlockCount, out err) ||
+            var visited = new HashSet<long>();
+            if (!VerifyActionContainer(frame, controller.ActionList, visited, out int actCount, out string err) ||
+                !VerifyUnlockActions(frame, controller.UnlockActions, visited, out int unlockCount, out err) ||
                 actCount + unlockCount <= 0)
             {
                 string reason = string.IsNullOrEmpty(err) ? "empty-controller-actions" : err;
-                CandidateResults[spec.Key] = reason;
+                Session.CandidateResults[spec.Key] = reason;
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", reason));
                 return;
             }
@@ -317,18 +414,18 @@ namespace CrucibleUnlock
                 spec.ControllerGuid, viewGuid, spec.EntityGuid);
             if (rebuiltNpc == null)
             {
-                CandidateResults[spec.Key] = "rebuild-failed";
+                Session.CandidateResults[spec.Key] = "rebuild-failed";
                 return;
             }
 
             rebuiltNpc.TeamData = new AssetRefTeamData { Id = new AssetGuid { Value = ExcavationCandidateCatalog.EnemiesTeamGuid } };
             rebuiltNpc.CharacterType = (CharacterType)ExcavationCandidateCatalog.LostVesselCharacterType;
 
-            RegisteredKeys.Add(spec.Key);
-            CandidateResults[spec.Key] = "registered-mod-rebuilt";
+            Session.RegisteredKeys.Add(spec.Key);
+            Session.CandidateResults[spec.Key] = "registered-mod-rebuilt";
             TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "REGISTERED",
                 "Mod 重建; actions=" + (actCount + unlockCount) + "; maggotProj=" + ExcavationCandidateCatalog.PlaguedRangerMaggotProjectileGuid +
-                "; turkeyIsolated=true"));
+                "; turkeyIsolated=" + _lostVesselTurkeySafe + " (" + _lostVesselTurkeyReason + ")"));
         }
 
         private static void LogMissingPrototypeGaps()
@@ -351,7 +448,8 @@ namespace CrucibleUnlock
                 var action = FindAssetSafe(frame, study.ActionGuid)?.TryCast<ActionData>();
                 var npc = FindAssetSafe(frame, study.TargetNpcGuid)?.TryCast<NpcData>();
                 var ctrl = FindAssetSafe(frame, study.TargetControllerGuid)?.TryCast<AiControllerData>();
-                bool ok = action != null && npc != null && ctrl != null;
+                bool deepOk = action != null && VerifyActionRef(frame, study.ActionGuid, new HashSet<long>(), out _);
+                bool ok = deepOk && npc != null && ctrl != null;
                 TrialRepairLog.Write("[candidate-action-study] action=" + study.ActionName + " (" + study.ActionGuid + ")" +
                     " target=" + study.TargetNpcName + " clip=" + study.ClipName + " dur=" + study.DurationSeconds + "s" +
                     " tracks=" + study.BoneTrackCount + " resolved=" + ok + " injectIntoAi=false note=" + study.Limitations);
@@ -559,7 +657,7 @@ namespace CrucibleUnlock
             IL2CPP.il2cpp_gc_wbarrier_set_field(groups.Pointer, target, actions.Pointer);
         }
 
-        private static bool VerifyWeaponAndActions(Frame frame, long weaponGuid, out string err)
+        private static bool VerifyWeaponAndActions(Frame frame, long weaponGuid, HashSet<long> visited, out string err)
         {
             var weapon = FindAssetSafe(frame, weaponGuid)?.TryCast<EnemyWeaponData>();
             if (weapon == null) { err = "missing-weapon:" + weaponGuid; return false; }
@@ -573,13 +671,13 @@ namespace CrucibleUnlock
                     return false;
                 }
             }
-            return VerifyActionContainer(frame, weapon.ActionList, out _, out err) &&
-                   VerifyUnlockActions(frame, weapon.UnlockActions, out _, out err) &&
-                   VerifyActionRef(frame, weapon.RecoilReaction.Id.Value, out err) &&
-                   VerifyActionRef(frame, weapon.ParriedHitReaction.Id.Value, out err);
+            return VerifyActionContainer(frame, weapon.ActionList, visited, out _, out err) &&
+                   VerifyUnlockActions(frame, weapon.UnlockActions, visited, out _, out err) &&
+                   VerifyActionRef(frame, weapon.RecoilReaction.Id.Value, visited, out err) &&
+                   VerifyActionRef(frame, weapon.ParriedHitReaction.Id.Value, visited, out err);
         }
 
-        private static bool VerifyActionContainer(Frame frame, ActionListContainer container, out int actionCount, out string err)
+        private static bool VerifyActionContainer(Frame frame, ActionListContainer container, HashSet<long> visited, out int actionCount, out string err)
         {
             actionCount = 0;
             if (container?.ActionGroups == null) { err = ""; return true; }
@@ -589,12 +687,12 @@ namespace CrucibleUnlock
                 foreach (var sel in group.Actions)
                 {
                     if (sel == null) continue;
-                    if (!VerifyActionRef(frame, sel.Data.Id.Value, out err)) return false;
+                    if (!VerifyActionRef(frame, sel.Data.Id.Value, visited, out err)) return false;
                     if (sel.Data.Id.Value != 0L) actionCount++;
                     if (sel.ComboParams != null)
                     {
                         foreach (var combo in sel.ComboParams)
-                            if (!VerifyActionRef(frame, combo.Action.Id.Value, out err)) return false;
+                            if (!VerifyActionRef(frame, combo.Action.Id.Value, visited, out err)) return false;
                     }
                 }
             }
@@ -602,21 +700,21 @@ namespace CrucibleUnlock
             return true;
         }
 
-        private static bool VerifyUnlockActions(Frame frame, UnlockActionListContainer unlocks, out int actionCount, out string err)
+        private static bool VerifyUnlockActions(Frame frame, UnlockActionListContainer unlocks, HashSet<long> visited, out int actionCount, out string err)
         {
             actionCount = 0;
             if (unlocks?.Actions == null) { err = ""; return true; }
             foreach (var u in unlocks.Actions)
             {
                 if (u?.Action == null) continue;
-                if (!VerifyActionRef(frame, u.Action.Data.Id.Value, out err)) return false;
+                if (!VerifyActionRef(frame, u.Action.Data.Id.Value, visited, out err)) return false;
                 if (u.Action.Data.Id.Value != 0L) actionCount++;
             }
             err = "";
             return true;
         }
 
-        private static bool VerifyActionRef(Frame frame, long actionGuid, out string err)
+        private static bool VerifyActionRef(Frame frame, long actionGuid, HashSet<long> visited, out string err)
         {
             if (actionGuid == 0L) { err = ""; return true; }
             if (ExcavationCandidateCatalog.IsKnownStrippedGuid(actionGuid))
@@ -624,12 +722,82 @@ namespace CrucibleUnlock
                 err = "stripped-action:" + actionGuid;
                 return false;
             }
+            if (!visited.Add(actionGuid)) { err = ""; return true; }
+
             var action = FindAssetSafe(frame, actionGuid)?.TryCast<ActionData>();
             if (action == null)
             {
                 err = "missing-action:" + actionGuid;
                 return false;
             }
+
+            var melee = action.TryCast<MeleeAttackDataBase>();
+            if (melee != null)
+            {
+                if (!VerifyActionRef(frame, melee.AutoFollowupAction.Id.Value, visited, out err)) return false;
+                if (!VerifyActionRef(frame, melee.RecoilReaction.Id.Value, visited, out err)) return false;
+                if (!VerifyActionRef(frame, melee.ParriedHitReaction.Id.Value, visited, out err)) return false;
+            }
+
+            var timeline = action.TimelineData;
+            if (timeline != null)
+            {
+                if (timeline.WeaponColliders != null)
+                {
+                    foreach (var wc in timeline.WeaponColliders)
+                    {
+                        if (wc == null) continue;
+                        long colId = wc.ColliderIdRef.Id.Value;
+                        if (colId != 0L && (ExcavationCandidateCatalog.IsKnownStrippedGuid(colId) || FindAssetSafe(frame, colId) == null))
+                        {
+                            err = "missing-timeline-weapon-collider-id:" + colId;
+                            return false;
+                        }
+                    }
+                }
+                if (timeline.SpawnMinionEvents != null)
+                {
+                    foreach (var evt in timeline.SpawnMinionEvents)
+                    {
+                        if (evt == null) continue;
+                        long minion = evt.MinionToSpawn.Id.Value;
+                        long spawnAct = evt.ActionToPlayOnSpawn.Id.Value;
+                        if (minion != 0L && (ExcavationCandidateCatalog.IsKnownStrippedGuid(minion) || FindAssetSafe(frame, minion)?.TryCast<NpcData>() == null))
+                        {
+                            err = "missing-spawn-minion:" + minion;
+                            return false;
+                        }
+                        if (!VerifyActionRef(frame, spawnAct, visited, out err)) return false;
+                    }
+                }
+                if (timeline.SpawnEntityEvents != null)
+                {
+                    foreach (var evt in timeline.SpawnEntityEvents)
+                    {
+                        if (evt == null) continue;
+                        long ent = evt.entityToSpawn.Id.Value;
+                        if (ent != 0L && (ExcavationCandidateCatalog.IsKnownStrippedGuid(ent) || FindAssetSafe(frame, ent) == null))
+                        {
+                            err = "missing-spawn-entity:" + ent;
+                            return false;
+                        }
+                    }
+                }
+                if (timeline.ProjectileEvents != null)
+                {
+                    foreach (var evt in timeline.ProjectileEvents)
+                    {
+                        if (evt == null) continue;
+                        long proj = evt.OverrideProjectile.Id.Value;
+                        if (proj != 0L && (ExcavationCandidateCatalog.IsKnownStrippedGuid(proj) || FindAssetSafe(frame, proj) == null))
+                        {
+                            err = "missing-projectile:" + proj;
+                            return false;
+                        }
+                    }
+                }
+            }
+
             err = "";
             return true;
         }

@@ -274,6 +274,7 @@ namespace CrucibleUnlock
             FourthTrialEntry.Flush();
             FifthTrialEntry.Flush();
             BowgunInputRepair.UpdateLocalHero();
+            ExcavationCandidateRuntime.PumpMainThreadViewChecks();
             TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
             if (_runtimeActive) RuntimeUnlock.Flush();
             if (_motionSink != null && Stopwatch.GetTimestamp() - _lastMotionHealth >= 5L * Stopwatch.Frequency)
