@@ -44,6 +44,8 @@ internal sealed class Performance : IDisposable
     internal IntPtr AnimatorPointer => animatorPointer;
     internal string? PendingStopReason { get; private set; }
 
+    private static IntPtr NativePtr(Obj? o) => o != null ? o.Pointer : IntPtr.Zero;
+
     internal static bool IsLocal(HeroView h) => h != null && h.gameObject.activeInHierarchy &&
         h.IsBoundToEntity && h.IsLocalPlayer && h.AvatarView != null && h.AvatarView.gameObject.activeInHierarchy;
 
@@ -58,15 +60,15 @@ internal sealed class Performance : IDisposable
         entity = hero.EntityRef.Raw;
         var view = hero.AvatarView;
         avatar = view.Pointer;
-        var animator = hero.Animator ?? view.Animator;
+        var animator = hero.Animator != null ? hero.Animator : view.Animator;
         if (animator == null || !animator.IsValid)
             throw new InvalidOperationException("Hero MoonAnimator unavailable.");
         animatorPointer = animator.Pointer;
 
-        leftItem = hero.LeftHandItemView?.Pointer ?? IntPtr.Zero;
-        rightItem = hero.RightHandItemView?.Pointer ?? IntPtr.Zero;
-        startAction = hero.CurrentActionLayerActionView?.Pointer ?? IntPtr.Zero;
-        startBase = hero.CurrentBaseActionLayerActionView?.Pointer ?? IntPtr.Zero;
+        leftItem = NativePtr(hero.LeftHandItemView);
+        rightItem = NativePtr(hero.RightHandItemView);
+        startAction = NativePtr(hero.CurrentActionLayerActionView);
+        startBase = NativePtr(hero.CurrentBaseActionLayerActionView);
         startPosition = hero.transform.position;
         motion = dance;
         texture = leather;
@@ -117,7 +119,7 @@ internal sealed class Performance : IDisposable
             int meshClothCount = hero.GetComponentsInChildren<MoonMeshCloth>(true)?.Length ?? 0;
             int clothCompCount = hero.GetComponentsInChildren<MoonClothComponent>(true)?.Length ?? 0;
             var costume = view.GetComponent<HumanoidCostumeConsumer>();
-            int attachableCount = costume?.AttachableRigItemsInstances?.Count ?? 0;
+            int attachableCount = costume != null && costume.AttachableRigItemsInstances != null ? costume.AttachableRigItemsInstances.Count : 0;
             string chainSummary = chainNames.Count > 0 ? $" [{string.Join(", ", chainNames)}]" : "";
             log($"Native pipeline: animator={animator.name}, postprocesses={chainCount}{chainSummary}, meshCloth={meshClothCount}, clothComp={clothCompCount}, attachables={attachableCount}.");
         }
@@ -132,8 +134,8 @@ internal sealed class Performance : IDisposable
         if (!IsLocal(hero) || hero.EntityRef.Raw != entity || hero.AvatarView.Pointer != avatar || root == null)
             return "player changed";
         if (hero.IsDead || hero.IsInteracting || hero.IsUsedOnCinematic) return "player state";
-        if ((hero.LeftHandItemView?.Pointer ?? IntPtr.Zero) != leftItem ||
-            (hero.RightHandItemView?.Pointer ?? IntPtr.Zero) != rightItem) return "equipment changed";
+        if (NativePtr(hero.LeftHandItemView) != leftItem ||
+            NativePtr(hero.RightHandItemView) != rightItem) return "equipment changed";
         if ((hero.transform.position - startPosition).sqrMagnitude > .0144f) return "moving";
         var action = hero.CurrentActionLayerActionView;
         var baseAction = hero.CurrentBaseActionLayerActionView;
@@ -186,6 +188,13 @@ internal sealed class Performance : IDisposable
         audioOut = null;
     }
 
+    internal void SyncPause(bool isPaused)
+    {
+        if (disposed || audioStopped) return;
+        mixer?.SetPaused(isPaused);
+        audioOut?.SetPaused(isPaused);
+    }
+
     internal void OnAnimatorEvaluated(float delta, bool viaPrimary)
     {
         if (disposed || PendingStopReason != null) return;
@@ -221,7 +230,7 @@ internal sealed class Performance : IDisposable
         {
             ReleaseBall();
         }
-        if (!advanced)
+        if (!advanced || delta <= 0f)
         {
             if (delta <= 0f)
             {
@@ -250,6 +259,7 @@ internal sealed class Performance : IDisposable
 
     private void CreateBall()
     {
+        if (material != null) { Obj.Destroy(material); material = null; }
         // Use the engine's sphere UVs and a private material. The sphere never
         // participates in gameplay, shadows from its mesh are purely visual.
         ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);

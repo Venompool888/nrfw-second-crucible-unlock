@@ -69,15 +69,16 @@ internal sealed class AnimatorHook
         active = null;
         onError = null;
         Installed = false;
-        patches.UnpatchSelf();
+        try { patches.UnpatchSelf(); } catch { }
     }
 
     private static void OnAfterEvaluatedPrefix(MoonAnimator __instance, float __0)
     {
         var perf = active;
-        if (perf == null || __instance == null || __instance.Pointer != perf.AnimatorPointer) return;
+        if (perf == null) return;
         try
         {
+            if (ReferenceEquals(__instance, null) || __instance.Pointer != perf.AnimatorPointer) return;
             perf.OnAnimatorEvaluated(__0, viaPrimary: true);
         }
         catch (Exception e)

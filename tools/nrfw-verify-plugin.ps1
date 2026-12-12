@@ -43,7 +43,7 @@ try {
     }
 
     if (-not $Dll) {
-        $Dll = switch ($Plugin) { 'CrucibleUnlock' { 'CrucibleUnlock.dll' } 'BowgunRepair' { 'NRFWBowgunAudioSync.dll' } default { "NRFW$Plugin.dll" } }
+        $Dll = switch ($Plugin) { 'CrucibleUnlock' { 'CrucibleUnlock.dll' } 'BowgunRepair' { 'NRFWBowgunAudioSync.dll' } 'TieShanKao' { 'TieShanKao.dll' } default { "NRFW$Plugin.dll" } }
     }
     $dllPath = Join-Path $Root "src/$Plugin/bin/Release/$Dll"
     Invoke-Step "build $Plugin" @('build', $project, '-c', 'Release', '-v', 'minimal')

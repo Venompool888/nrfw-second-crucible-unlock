@@ -27,10 +27,6 @@ foreach ($projectPath in $projectPaths) {
         $source = Join-Path $net6Root $name
     }
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-        if ($name -eq 'UnityEngine.ImageConversionModule.dll') {
-            Write-Warning "Optional reference missing: $source; Necromancy PNG icons disabled without it."
-            continue
-        }
         throw "Required reference missing: $source"
     }
     $targetDir = Join-Path $PSScriptRoot "vendor/$kind"

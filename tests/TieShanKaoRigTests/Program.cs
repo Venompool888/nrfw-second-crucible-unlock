@@ -6,7 +6,15 @@ using Bones = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Uni
 
 static void Check(bool ok, string text) { if (!ok) throw new Exception(text); }
 
-var take = new Motion(File.OpenRead("src/TieShanKao/Assets/TieShanKao.motion"));
+static string FindRepoRoot()
+{
+    for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        if (Directory.Exists(Path.Combine(dir.FullName, "src", "TieShanKao"))) return dir.FullName;
+    return Environment.CurrentDirectory;
+}
+
+string repoRoot = FindRepoRoot();
+var take = new Motion(File.OpenRead(Path.Combine(repoRoot, "src", "TieShanKao", "Assets", "TieShanKao.motion")));
 // A minimal synthetic rig exercises driving the real skeleton directly without shipping any game models.
 // With a local bindings export, replay its actual transforms and garment mappings instead.
 static JsonDocument SyntheticFixture(Motion take)

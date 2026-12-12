@@ -45,7 +45,7 @@ internal sealed class NativeRig : IDisposable
 
     private int CollectItems()
     {
-        int itemCount = 0;
+        if (!hideItems) return 0;
         Hand(hero.LeftHandItemView);
         Hand(hero.RightHandItemView);
 
@@ -59,7 +59,6 @@ internal sealed class NativeRig : IDisposable
             try { IncludeTree(avatar.LeftHandCrossbowSocket); } catch (Exception e) { log("Crossbow socket: " + e.Message); }
         }
         int socketHidden = hidden.Count - beforeSockets;
-        _ = itemCount;
         return socketHidden;
 
         void Hand(HeroItemView? item)
@@ -106,7 +105,6 @@ internal sealed class NativeRig : IDisposable
             if (r == null || !itemRenderers.Add(r.Pointer) || !hideItems || !r.enabled) return;
             hidden.Add(r);
             r.enabled = false;
-            itemCount++;
         }
     }
 

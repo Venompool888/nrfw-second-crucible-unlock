@@ -136,7 +136,7 @@ internal sealed class CueTimeline
                 throw new InvalidDataException($"Unsorted or negative cue time: {time}");
             if (!double.IsFinite(outputGain) || outputGain < 0 || !double.IsFinite(pan) || pan < -1 || pan > 1)
                 throw new InvalidDataException($"Invalid cue gain/pan for {sample}");
-            if (!double.IsFinite(pitch) || pitch <= 0 || !double.IsFinite(dur) || dur <= 0 || fadeStart < 0)
+            if (!double.IsFinite(pitch) || pitch <= 0 || !double.IsFinite(dur) || dur <= 0 || !double.IsFinite(fadeStart) || fadeStart < 0)
                 throw new InvalidDataException($"Invalid cue timing for {sample}");
 
             if (channel == "ball") balls++;
@@ -271,7 +271,7 @@ internal sealed class CueMixer
             active.Clear();
             nextCueIndex = 0;
             triggeredCount = 0;
-            masterVolume = Math.Clamp(volume, 0f, 1.5f);
+            masterVolume = float.IsFinite(volume) ? Math.Clamp(volume, 0f, 1.5f) : 1f;
             paused = false;
             running = true;
         }

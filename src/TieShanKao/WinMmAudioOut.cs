@@ -14,7 +14,7 @@ internal sealed class WinMmAudioOut : IDisposable
     private const uint WHDR_DONE = 0x00000001u;
     private const int BufferCount = 4;
     private const int FramesPerBuffer = 512;
-    private const int HeaderFlagsOffset = 24;
+    private static readonly int HeaderFlagsOffset = Marshal.OffsetOf<WAVEHDR>(nameof(WAVEHDR.dwFlags)).ToInt32();
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     internal struct WAVEFORMATEX
@@ -67,6 +67,7 @@ internal sealed class WinMmAudioOut : IDisposable
 
     private readonly CueMixer mixer;
     private readonly Action<string> log;
+    private readonly object deviceGate = new();
     private readonly short[][] pcmBuffers = new short[BufferCount][];
     private readonly GCHandle[] pcmHandles = new GCHandle[BufferCount];
     private readonly IntPtr[] headerPtrs = new IntPtr[BufferCount];
@@ -163,16 +164,19 @@ internal sealed class WinMmAudioOut : IDisposable
 
     internal void SetPaused(bool value)
     {
-        if (disposed || hWaveOut == IntPtr.Zero || paused == value) return;
-        paused = value;
-        try
+        lock (deviceGate)
         {
-            if (value) waveOutPause(hWaveOut);
-            else waveOutRestart(hWaveOut);
-        }
-        catch (Exception e)
-        {
-            log("Audio pause toggle failed: " + e.Message);
+            if (disposed || !running || hWaveOut == IntPtr.Zero || paused == value) return;
+            paused = value;
+            try
+            {
+                if (value) waveOutPause(hWaveOut);
+                else waveOutRestart(hWaveOut);
+            }
+            catch (Exception e)
+            {
+                log("Audio pause toggle failed: " + e.Message);
+            }
         }
     }
 
@@ -192,7 +196,17 @@ internal sealed class WinMmAudioOut : IDisposable
                     uint flags = unchecked((uint)Marshal.ReadInt32(hp, HeaderFlagsOffset));
                     if ((flags & WHDR_DONE) == 0) continue;
                     mixer.RenderStereoPcm16(pcmBuffers[i], FramesPerBuffer);
-                    waveOutWrite(hWaveOut, hp, hdrSize);
+                    lock (deviceGate)
+                    {
+                        if (!running || hWaveOut == IntPtr.Zero) break;
+                        int wr = waveOutWrite(hWaveOut, hp, hdrSize);
+                        if (wr != 0)
+                        {
+                            log($"Audio write failed ({wr}); stopping audio.");
+                            running = false;
+                            break;
+                        }
+                    }
                 }
             }
             catch (Exception e)
@@ -206,49 +220,87 @@ internal sealed class WinMmAudioOut : IDisposable
     internal void Stop()
     {
         mixer.Stop();
-        running = false;
-        paused = false;
-        var handle = hWaveOut;
-        if (handle != IntPtr.Zero)
+        lock (deviceGate)
         {
-            try { waveOutReset(handle); } catch { }
+            running = false;
+            paused = false;
+            var handle = hWaveOut;
+            if (handle != IntPtr.Zero)
+            {
+                try { waveOutReset(handle); } catch { }
+            }
         }
         try { doneEvent?.Set(); } catch { }
         var t = worker;
         worker = null;
+        bool exited = true;
         if (t != null && t.IsAlive && !ReferenceEquals(t, Thread.CurrentThread))
         {
-            try { t.Join(500); } catch { }
+            try { exited = t.Join(500); }
+            catch { exited = false; }
+        }
+        if (!exited)
+        {
+            log("Audio pump did not exit within 500ms; skipping native buffer free.");
+            return;
         }
         CleanupNative();
     }
 
     private void CleanupNative()
     {
-        var handle = hWaveOut;
-        hWaveOut = IntPtr.Zero;
-        uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
-        for (int i = 0; i < BufferCount; i++)
+        IntPtr handle;
+        lock (deviceGate)
         {
-            if (handle != IntPtr.Zero && prepared[i] && headerPtrs[i] != IntPtr.Zero)
-            {
-                try { waveOutUnprepareHeader(handle, headerPtrs[i], hdrSize); } catch { }
-            }
-            prepared[i] = false;
-            if (headerPtrs[i] != IntPtr.Zero)
-            {
-                Marshal.FreeHGlobal(headerPtrs[i]);
-                headerPtrs[i] = IntPtr.Zero;
-            }
-            if (pcmHandles[i].IsAllocated)
-                pcmHandles[i].Free();
-            pcmBuffers[i] = Array.Empty<short>();
+            handle = hWaveOut;
+            hWaveOut = IntPtr.Zero;
         }
         if (handle != IntPtr.Zero)
         {
-            try { waveOutClose(handle); } catch { }
+            try { waveOutReset(handle); } catch { }
         }
-        try { doneEvent?.Dispose(); } catch { }
+        uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
+        for (int i = 0; i < BufferCount; i++)
+        {
+            bool canFree = true;
+            if (handle != IntPtr.Zero && prepared[i] && headerPtrs[i] != IntPtr.Zero)
+            {
+                try
+                {
+                    int unprep = waveOutUnprepareHeader(handle, headerPtrs[i], hdrSize);
+                    if (unprep != 0)
+                    {
+                        log($"waveOutUnprepareHeader returned {unprep}; skipping buffer free.");
+                        canFree = false;
+                    }
+                }
+                catch
+                {
+                    canFree = false;
+                }
+            }
+            prepared[i] = false;
+            if (canFree)
+            {
+                if (headerPtrs[i] != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(headerPtrs[i]);
+                    headerPtrs[i] = IntPtr.Zero;
+                }
+                if (pcmHandles[i].IsAllocated)
+                    pcmHandles[i].Free();
+                pcmBuffers[i] = Array.Empty<short>();
+            }
+        }
+        bool closedOk = handle == IntPtr.Zero;
+        if (handle != IntPtr.Zero)
+        {
+            try { closedOk = waveOutClose(handle) == 0; } catch { closedOk = false; }
+        }
+        if (closedOk)
+        {
+            try { doneEvent?.Dispose(); } catch { }
+        }
         doneEvent = null;
     }
 

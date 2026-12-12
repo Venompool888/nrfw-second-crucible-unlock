@@ -172,7 +172,7 @@ internal sealed class Wheel
     internal void Play()
     {
         var view = screen;
-        var hero = view?.Context?.HeroView;
+        var hero = view != null ? view.Context?.HeroView : null;
         Clear();
         if (view != null) view.RequestBackClose();
         mod.Request(hero);

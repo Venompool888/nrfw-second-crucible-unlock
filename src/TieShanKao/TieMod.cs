@@ -6,7 +6,7 @@ using MelonLoader;
 using UnityEngine;
 using Obj = UnityEngine.Object;
 
-[assembly: MelonInfo(typeof(TieShanKao.TieMod),"Tie Shan Kao",Nrfw.NrfwPluginVersion.Value,"Cerim Studio")]
+[assembly: MelonInfo(typeof(TieShanKao.TieMod), "Tie Shan Kao", Nrfw.NrfwPluginVersion.Value, "NRFW research")]
 [assembly: MelonGame("Moon Studios","NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -205,6 +205,7 @@ public sealed class TieMod : MelonMod
             if (player.PendingStopReason != null) { Stop(player.PendingStopReason); return; }
             var cause = player.Interrupted();
             if (cause != null) { Stop(cause); return; }
+            player.SyncPause(Time.timeScale <= 0f);
             if (player.CheckHookStalled(Time.realtimeSinceStartup))
                 throw new InvalidOperationException("Native MoonAnimator hook did not fire.");
         }
@@ -221,7 +222,11 @@ public sealed class TieMod : MelonMod
             if (notice != null && evt.type == EventType.Repaint)
                 GUI.Box(new Rect((Screen.width-380)*.5f,Screen.height*.78f,380,32),notice);
             if (key == KeyCode.None) return;
-            if (noLegacyInput && evt.type == EventType.KeyDown && evt.keyCode == key) Toggle();
+            if (noLegacyInput && evt.type == EventType.KeyDown)
+            {
+                if (evt.keyCode == key) Toggle();
+                else if (player != null && evt.keyCode == KeyCode.Escape) Stop("back");
+            }
             if (evt.type != EventType.Repaint || wheel?.Open != true) return;
             // Keep a shortcut hint even if every native slot is occupied.
             float size = Mathf.Clamp(Screen.height*.055f,36f,80f);

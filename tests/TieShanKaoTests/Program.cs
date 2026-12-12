@@ -8,11 +8,20 @@ using UnityEngine;
 
 static void Test(bool ok, string label) { if (!ok) throw new Exception(label); }
 
+static string FindRepoRoot()
+{
+    for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        if (Directory.Exists(Path.Combine(dir.FullName, "src", "TieShanKao"))) return dir.FullName;
+    return Environment.CurrentDirectory;
+}
+
+string repoRoot = FindRepoRoot();
+
 // Optionally check the source export retained locally by the animator.
 using var export = args.Length == 0 ? null : JsonDocument.Parse(File.ReadAllBytes(args[0]));
 var source = export?.RootElement;
 var rows = source?.GetProperty("clip").GetProperty("tracks").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString()!, t => t.GetProperty("values").EnumerateArray().Select(x => x.GetSingle()).ToArray());
-var path = Path.GetFullPath("src/TieShanKao/bin/Release/TieShanKao.dll");
+var path = Path.Combine(repoRoot, "src", "TieShanKao", "bin", "Release", "TieShanKao.dll");
 var artifact = Assembly.LoadFile(path);
 Test(artifact.GetManifestResourceNames().OrderBy(n => n).SequenceEqual(new[] {
     "ball.png", "ball1.wav", "ball2.wav", "ball3.wav", "ball4.wav", "cues.json", "dance.bin", "icon.png"
@@ -69,7 +78,11 @@ Console.WriteLine($"PASS 901 keys, 21 rotation tracks, hip and ball, max deviati
 
 // Audio timeline, embedded ball samples, Win32 struct sizes, CueMixer & mix parity tests.
 Test(Marshal.SizeOf<WinMmAudioOut.WAVEFORMATEX>() == 18, "WAVEFORMATEX size");
-if (IntPtr.Size == 8) Test(Marshal.SizeOf<WinMmAudioOut.WAVEHDR>() == 48, "WAVEHDR x64 size");
+if (IntPtr.Size == 8)
+{
+    Test(Marshal.SizeOf<WinMmAudioOut.WAVEHDR>() == 48, "WAVEHDR x64 size");
+    Test(Marshal.OffsetOf<WinMmAudioOut.WAVEHDR>(nameof(WinMmAudioOut.WAVEHDR.dwFlags)).ToInt32() == 24, "WAVEHDR dwFlags x64 offset");
+}
 
 var logs = new List<string>();
 var ballOnlyBank = SoundBank.Load(name => artifact.GetManifestResourceStream(name), null, logs.Add);
@@ -123,9 +136,14 @@ Test(block.All(x => x == 0), "Stop immediately zeroes output");
 mixer.Start(1.0f);
 mixer.AdvanceTo(0f, 0.45f);
 Test(mixer.TriggeredCount == 1, "restart replays from zero");
+mixer.Start(float.NaN);
+mixer.AdvanceTo(0f, 0.45f);
+mixer.RenderStereoPcm16(block, 640);
+mixer.RenderStereoPcm16(block, 640);
+Test(block.Any(x => x != 0), "NaN volume falls back cleanly");
 
 // Optional local parity check against .tmp/T-172/audio-v2/mix.wav when present.
-string localAudioV2 = Path.GetFullPath(".tmp/T-172/audio-v2");
+string localAudioV2 = Path.Combine(repoRoot, ".tmp", "T-172", "audio-v2");
 if (Directory.Exists(Path.Combine(localAudioV2, "samples")) && File.Exists(Path.Combine(localAudioV2, "mix.wav")))
 {
     var fullBank = SoundBank.Load(name => artifact.GetManifestResourceStream(name), localAudioV2, logs.Add);
