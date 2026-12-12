@@ -206,7 +206,66 @@ internal static class Program
         Check(TrialRepairLog.Logs.Any(l => l.Contains("result=fallback;") && l.Contains("reason=preview_rig_missing")),
             "Null PreviewRig.Rig logs preview_rig_missing fallback");
 
-        // 8. StopWithoutUnityReads performs zero Unity reads
+        // 8. Async load pending + weaponClone missing PreviewRig does not permanently fail, and Pump completes restoration once Ensure finishes
+        ResetEnvironment();
+        ctx = new RuntimeAssetResolutionContext();
+        pool = new PoolingSystem { AllOpsDone = false };
+        PoolingSystem.Active = pool;
+        Core.ResourceManager = new FakeResourceManager();
+        rig = BuildOriginalRig(spec, includeSpine: true);
+        weaponRoot = BuildWeaponRoot(rig);
+        SetupWeaponPool(ctx, pool, spec.WeaponGuid, weaponRoot);
+        EnemyRestorationBruiserBodyRepair.Configure(new BruiserBodyConfig { RestoreInquisitorBruiserBody = true });
+        EnemyRestorationBruiserBodyRepair.Ensure(ctx, catalog);
+        var hostAsync = BuildHostBruiser(includeSpine: true, out var asyncBodySmr, out _);
+        var cloneMissingRig = new GameObject { name = "weaponCloneCleared" };
+        cloneMissingRig.ItemView = new EnemyItemView { PreviewRig = new CharacterPreviewRig { Rig = null } };
+        EnemyRestorationOwnerScope.ActiveProfile = profile;
+        EnemyRestorationBruiserBodyRepair.RegisterOwner(hostAsync, cloneMissingRig, itemAsset, true, catalog);
+        Check(asyncBodySmr.enabled, "Pending async source keeps original body visible before preflight");
+        Check(!TrialRepairLog.Logs.Any(l => l.Contains("reason=preview_rig_missing")),
+            "Pending async source does not permanently mark preview_rig_missing");
+        pool.AllOpsDone = true;
+        EnemyRestorationBruiserBodyRepair.Ensure(ctx, catalog);
+        EnemyRestorationBruiserBodyRepair.Pump();
+        Check(!asyncBodySmr.enabled, "Once Ensure finishes async load, Pump completes body replacement");
+        Check(FindModContainer(hostAsync.AvatarView.ModelGroup.transform) != null,
+            "Deferred Pump attaches active original-body container");
+        Check(TrialRepairLog.Logs.Any(l => l.Contains("result=restored;") && l.Contains("reason=rig_remapped_ok")),
+            "Deferred restoration emits restored log");
+
+        // 9. Pump safely removes natively destroyed UnityEngine.Object without throwing or touching destroyed host renderers, and isolates exceptions per actor
+        ResetEnvironment();
+        ctx = new RuntimeAssetResolutionContext();
+        pool = new PoolingSystem();
+        PoolingSystem.Active = pool;
+        Core.ResourceManager = new FakeResourceManager();
+        rig = BuildOriginalRig(spec, includeSpine: true);
+        weaponRoot = BuildWeaponRoot(rig);
+        SetupWeaponPool(ctx, pool, spec.WeaponGuid, weaponRoot);
+        EnemyRestorationBruiserBodyRepair.Configure(new BruiserBodyConfig { RestoreInquisitorBruiserBody = true });
+        EnemyRestorationBruiserBodyRepair.Ensure(ctx, catalog);
+
+        var hostDestroyed = BuildHostBruiser(includeSpine: true, out var destroyedBodySmr, out _);
+        var hostThrowing = BuildHostBruiser(includeSpine: true, out var throwingBodySmr, out _);
+        var hostSurvivor = BuildHostBruiser(includeSpine: true, out var survivorBodySmr, out _);
+        EnemyRestorationOwnerScope.ActiveProfile = profile;
+        EnemyRestorationBruiserBodyRepair.RegisterOwner(hostDestroyed, weaponClone, itemAsset, true, catalog);
+        EnemyRestorationBruiserBodyRepair.RegisterOwner(hostThrowing, weaponClone, itemAsset, true, catalog);
+        EnemyRestorationBruiserBodyRepair.RegisterOwner(hostSurvivor, weaponClone, itemAsset, true, catalog);
+
+        var destroyedContainer = FindModContainer(hostDestroyed.AvatarView.ModelGroup.transform).gameObject;
+        hostDestroyed.NativeDestroyed = true;
+        destroyedBodySmr.NativeDestroyed = true;
+        destroyedContainer.NativeDestroyed = true;
+        hostThrowing.ThrowOnIsBoundToEntity = true;
+        EnemyRestorationBruiserBodyRepair.Configure(new BruiserBodyConfig { RestoreInquisitorBruiserBody = false });
+        EnemyRestorationBruiserBodyRepair.Pump();
+        Check(survivorBodySmr.enabled, "Surviving third actor still reverted by Pump despite earlier destroyed and throwing actors");
+        Check(TrialRepairLog.Logs.Any(l => l.Contains("reason=pump_actor_exception:")),
+            "Per-actor exception isolated and logged without stopping Pump");
+
+        // 10. StopWithoutUnityReads performs zero Unity reads
         int readsBeforeStop = FakeReads.Count;
         FakeReads.Forbidden = true;
         EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
@@ -404,8 +463,14 @@ namespace UnityEngine
     {
         public virtual string name { get; set; }
         public HideFlags hideFlags;
+        public bool NativeDestroyed;
         public static int Destroyed;
         public static void Destroy(Object o) { ++Destroyed; }
+        private static bool IsFakeNull(Object o) => ReferenceEquals(o, null) || o.NativeDestroyed;
+        public static bool operator ==(Object a, Object b) => IsFakeNull(a) ? IsFakeNull(b) : (!IsFakeNull(b) && ReferenceEquals(a, b));
+        public static bool operator !=(Object a, Object b) => !(a == b);
+        public override bool Equals(object obj) => obj is Object other ? this == other : ReferenceEquals(this, obj);
+        public override int GetHashCode() => base.GetHashCode();
     }
 
     public class Mesh : Object { }
@@ -437,7 +502,12 @@ namespace UnityEngine
 
     public class Renderer : Component
     {
-        public bool enabled { get; set; } = true;
+        private bool _enabled = true;
+        public bool enabled
+        {
+            get => NativeDestroyed ? throw new NullReferenceException("Renderer destroyed") : _enabled;
+            set { if (NativeDestroyed) throw new NullReferenceException("Renderer destroyed"); _enabled = value; }
+        }
         public Il2CppReferenceArray<Material> sharedMaterials { get; set; }
         public Rendering.ShadowCastingMode shadowCastingMode { get; set; }
         public bool receiveShadows { get; set; }
@@ -526,9 +596,10 @@ namespace Il2CppMoon.Pooling
         public class Op { public GameObject Result; }
         public PrefabData[] m_prefabs;
         public int LoadOpResultCalls;
+        public bool AllOpsDone = true;
         public bool TryResolvePrefab(PooledPrefabRef r, out int index) { index = 0; return m_prefabs != null && m_prefabs.Length > 0; }
         public Op LoadOpCreate(string key) => new Op { Result = m_prefabs?.FirstOrDefault(x => x.LoadKey == key)?.RootInstance };
-        public bool LoadOpDone(Op op) => true;
+        public bool LoadOpDone(Op op) => AllOpsDone;
         public void LoadOpResult(Op op) { ++LoadOpResultCalls; }
     }
 }
@@ -546,7 +617,21 @@ namespace Il2CppMoon.Forsaken
     {
         public UnityEngine.Transform RightHandWeaponSocket;
     }
-    public class EntityView : UnityEngine.Component { public bool IsBoundToEntity; }
+    public class EntityView : UnityEngine.Component
+    {
+        private bool _isBoundToEntity;
+        public bool ThrowOnIsBoundToEntity;
+        public bool IsBoundToEntity
+        {
+            get
+            {
+                if (ThrowOnIsBoundToEntity) throw new InvalidOperationException("Injected IsBoundToEntity failure");
+                if (NativeDestroyed) throw new NullReferenceException("Native Object destroyed");
+                return _isBoundToEntity;
+            }
+            set => _isBoundToEntity = value;
+        }
+    }
     public class CharacterView : EntityView
     {
         public CharacterViewAvatar CharacterAvatarView;
