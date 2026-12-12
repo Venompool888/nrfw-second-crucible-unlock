@@ -482,6 +482,17 @@ internal static class Program
 
         ctx = Context();
         Check(Ensure(ctx, catalog), "new context registers independently");
+        var auditMethod = typeof(EnemyRestorationViews).GetMethod("TryGetAuditSnapshot", BindingFlags.Static | BindingFlags.NonPublic);
+        if (auditMethod != null)
+        {
+            object[] goodArgs = { ctx, "a", null, null };
+            Check((bool)auditMethod.Invoke(null, goodArgs) && goodArgs[2] != null && goodArgs[3] != null,
+                "T-174: TryGetAuditSnapshot returns owned root and wrapper");
+            object[] badArgs = { ctx, "unknown", null, null };
+            Check(!(bool)auditMethod.Invoke(null, badArgs), "T-174: TryGetAuditSnapshot rejects unknown key");
+            object[] nullCtxArgs = { null, "a", null, null };
+            Check(!(bool)auditMethod.Invoke(null, nullCtxArgs), "T-174: TryGetAuditSnapshot rejects null context");
+        }
         ctx.m_loadedWrappers.Remove(new AssetGuid { Value = catalog.Profiles[0].ViewGuid });
         Throws(() => Ensure(ctx, catalog), "ownership lost refuses re-add");
         Check(ctx.m_loadedWrappers.Count == 1 && ctx.m_assetByGuid.Count == 2, "lost ownership failure does not mutate caches");
