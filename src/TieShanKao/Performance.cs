@@ -1,6 +1,6 @@
-#nullable enable
 using System;
 using System.Collections.Generic;
+using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using UnityEngine;
 using Obj = UnityEngine.Object;
@@ -10,23 +10,34 @@ using NV = System.Numerics.Vector3;
 
 namespace TieShanKao;
 
-// Only the local player's visible skin is animated.
+// Only the local player's visible rig is animated, inside MoonAnimator's
+// native evaluation pass so clothing, postprocesses, and skinning follow.
 internal sealed class Performance : IDisposable
 {
     private readonly HeroView hero;
     private readonly ulong entity;
-    private readonly IntPtr avatar, startAction, startBase;
+    private readonly IntPtr avatar, animatorPointer, startAction, startBase;
     private readonly IntPtr leftItem, rightItem;
     private readonly Vector3 startPosition;
     private readonly Motion motion;
     private readonly Transform[] joints;
     private readonly Transform root;
     private readonly NQ[] pose;
-    private readonly DisplayRig rig;
+    private readonly NativeRig rig;
+    private readonly Texture2D texture;
+    private readonly Action<string> log;
+    private readonly float startedAtRealtime;
+    private readonly int startFrame;
     private float clock;
+    private float nextCheck = 0.35f;
+    private int reports;
+    private string? hookSource;
     private GameObject? ball;
     private Material? material;
-    private readonly Texture2D texture;
+    private bool disposed;
+
+    internal IntPtr AnimatorPointer => animatorPointer;
+    internal string? PendingStopReason { get; private set; }
 
     internal static bool IsLocal(HeroView h) => h != null && h.gameObject.activeInHierarchy &&
         h.IsBoundToEntity && h.IsLocalPlayer && h.AvatarView != null && h.AvatarView.gameObject.activeInHierarchy;
@@ -36,9 +47,15 @@ internal sealed class Performance : IDisposable
         if (!IsLocal(target) || target.IsDead || target.IsInteracting || target.IsUsedOnCinematic)
             throw new InvalidOperationException("Stand idle in the world before starting a gesture.");
         hero = target;
+        this.log = log;
         entity = hero.EntityRef.Raw;
         var view = hero.AvatarView;
         avatar = view.Pointer;
+        var animator = hero.Animator ?? view.Animator;
+        if (animator == null || !animator.IsValid)
+            throw new InvalidOperationException("Hero MoonAnimator unavailable.");
+        animatorPointer = animator.Pointer;
+
         leftItem = hero.LeftHandItemView?.Pointer ?? IntPtr.Zero;
         rightItem = hero.RightHandItemView?.Pointer ?? IntPtr.Zero;
         startAction = hero.CurrentActionLayerActionView?.Pointer ?? IntPtr.Zero;
@@ -50,13 +67,12 @@ internal sealed class Performance : IDisposable
         pose = new NQ[n];
         joints = new Transform[n];
 
-        // Resolve without changing or parenting anything into the rig.
         var tree = view.SkeletonGroup;
         if (tree == null) tree = view.transform;
         var nodes = new Dictionary<string, Transform>(StringComparer.Ordinal);
         foreach (var node in tree.GetComponentsInChildren<Transform>(true))
-            if (node != null) nodes.TryAdd(node.name,node);
-        for (int i=0; i<n; i++)
+            if (node != null) nodes.TryAdd(node.name, node);
+        for (int i = 0; i < n; i++)
         {
             string key = motion.Bones[i];
             if (!nodes.TryGetValue(key, out var joint)) joint = view.GetBoneByName(key);
@@ -66,9 +82,42 @@ internal sealed class Performance : IDisposable
         root = joints[0].parent;
         if (root == null || root.name != "root_JNT")
             throw new InvalidOperationException("Unexpected pelvis parent. Pose skipped.");
-        for (int i=1; i<n; i++)
-            if (!joints[i].IsChildOf(root)) throw new InvalidOperationException("Mixed rig: "+motion.Bones[i]);
-        rig = new DisplayRig(hero,root,joints,hideItems,log);
+        for (int i = 1; i < n; i++)
+            if (!joints[i].IsChildOf(root)) throw new InvalidOperationException("Mixed rig: " + motion.Bones[i]);
+
+        rig = new NativeRig(hero, root, joints, hideItems, log);
+        startedAtRealtime = Time.realtimeSinceStartup;
+        startFrame = Time.frameCount;
+        LogDiagnostics(animator, view);
+    }
+
+    private void LogDiagnostics(MoonAnimator animator, CharacterViewAvatar view)
+    {
+        try
+        {
+            var chainNames = new List<string>();
+            var chain = animator.PostprocessChain;
+            int chainCount = chain?.Length ?? 0;
+            if (chain != null)
+            {
+                int cap = Math.Min(chain.Length, 8);
+                for (int i = 0; i < cap; i++)
+                {
+                    var pp = chain[i];
+                    if (pp != null) chainNames.Add(pp.GetIl2CppType()?.Name ?? pp.GetType().Name);
+                }
+            }
+            int meshClothCount = hero.GetComponentsInChildren<MoonMeshCloth>(true)?.Length ?? 0;
+            int clothCompCount = hero.GetComponentsInChildren<MoonClothComponent>(true)?.Length ?? 0;
+            var costume = view.GetComponent<HumanoidCostumeConsumer>();
+            int attachableCount = costume?.AttachableRigItemsInstances?.Count ?? 0;
+            string chainSummary = chainNames.Count > 0 ? $" [{string.Join(", ", chainNames)}]" : "";
+            log($"Native pipeline: animator={animator.name}, postprocesses={chainCount}{chainSummary}, meshCloth={meshClothCount}, clothComp={clothCompCount}, attachables={attachableCount}.");
+        }
+        catch (Exception e)
+        {
+            log("Native diagnostics skipped: " + e.Message);
+        }
     }
 
     internal string? Interrupted()
@@ -86,25 +135,61 @@ internal sealed class Performance : IDisposable
         return null;
     }
 
-    private static Vector3 ToUnity(NV v) => new(v.X,v.Y,v.Z);
-    private static Quaternion ToUnity(NQ q) => new(q.X,q.Y,q.Z,q.W);
+    internal bool AppliedThisFrame(int frame) => rig.LastAppliedFrame == frame;
 
-    internal bool Draw(float delta)
+    internal bool CheckHookStalled(float currentRealtime) =>
+        rig.AppliedFrames == 0 &&
+        Time.frameCount - startFrame >= 10 &&
+        currentRealtime - startedAtRealtime >= 0.5f &&
+        Time.timeScale > 0f;
+
+    private static Vector3 ToUnity(NV v) => new(v.X, v.Y, v.Z);
+    private static Quaternion ToUnity(NQ q) => new(q.X, q.Y, q.Z, q.W);
+
+    internal void OnAnimatorEvaluated(float delta, bool viaPrimary)
     {
-        if (clock >= motion.Duration) return false;
-        var visible = motion.Sample(clock,pose,out var hip,out var center,out var spin);
-        float weight = Mathf.SmoothStep(0,1,Math.Min(clock/.10f,(motion.Duration-clock)/.16f));
-        rig.Apply(clock,weight,hip,pose);
+        if (disposed || PendingStopReason != null) return;
+        var cause = Interrupted();
+        if (cause != null)
+        {
+            PendingStopReason = cause;
+            return;
+        }
+        if (clock >= motion.Duration)
+        {
+            PendingStopReason = "complete";
+            return;
+        }
+        if (hookSource == null)
+        {
+            hookSource = viaPrimary ? "OnAfterPlayableGraphEvaluated" : "UpdateAnimations.Tick-fallback";
+            log("Native animator hook active: " + hookSource);
+        }
+        var visible = motion.Sample(clock, pose, out var hip, out var center, out var spin);
+        float weight = Mathf.SmoothStep(0f, 1f, Math.Min(clock / 0.12f, (motion.Duration - clock) / 0.18f));
+        bool advanced = rig.Apply(Time.frameCount, delta, weight, hip, pose);
         if (visible)
         {
             if (ball == null) CreateBall();
             var t = ball!.transform;
-            t.SetPositionAndRotation(root.TransformPoint(ToUnity(center)),root.rotation*ToUnity(spin));
-            t.localScale = Vector3.one*(2*motion.Radius*Math.Abs(root.lossyScale.y));
+            t.SetPositionAndRotation(root.TransformPoint(ToUnity(center)), root.rotation * ToUnity(spin));
+            t.localScale = Vector3.one * (2 * motion.Radius * Math.Abs(root.lossyScale.y));
         }
-        else if (ball != null) ReleaseBall();
+        else if (ball != null)
+        {
+            ReleaseBall();
+        }
+        if (!advanced) return;
+
         clock += delta;
-        return true;
+        if (clock < nextCheck) return;
+        nextCheck = clock + 0.4f;
+        if (reports == 0 || (reports == 1 && clock >= 5f) || (reports == 2 && clock >= 10f))
+        {
+            reports++;
+            float wall = Time.realtimeSinceStartup - startedAtRealtime;
+            log($"Pose {clock:F2}s (wall {wall:F2}s): hook={hookSource}, pelvis Y={hip.Y:F3}, frames={rig.AppliedFrames}, hidden={rig.HiddenCount}.");
+        }
     }
 
     private void CreateBall()
@@ -128,7 +213,7 @@ internal sealed class Performance : IDisposable
         if (material != null)
         {
             material.mainTexture = texture;
-            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap",texture);
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
             if (material.HasProperty("_Color")) material.color = Color.white;
         }
     }
@@ -143,7 +228,14 @@ internal sealed class Performance : IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         try { rig.Dispose(); }
-        finally { ReleaseBall(); }
+        finally
+        {
+            ReleaseBall();
+            float wall = Time.realtimeSinceStartup - startedAtRealtime;
+            log($"Cleaned up: clock={clock:F2}s, wall={wall:F2}s, frames={rig.AppliedFrames}, hook={hookSource ?? "none"}, restored={rig.RestoredCount}/{rig.HiddenCount} held renderers.");
+        }
     }
 }

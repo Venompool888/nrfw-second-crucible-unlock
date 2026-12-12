@@ -21,24 +21,36 @@ try {
             $pending.Enqueue($member)
         }
     }
-    # The wheel uses reflection. These four targets do not appear in MemberRefs.
-    $screen = $plugin.MainModule.GetTypeReferences() |
-        Where-Object FullName -eq 'Il2CppMoon.Forsaken.GestureScreen' | Select-Object -First 1
-    if (!$screen) { throw 'GestureScreen reference missing' }
-    $type = $screen.Resolve()
-    $hooks = @(
+    # Both Wheel and AnimatorHook use reflection for Harmony patching, so those targets
+    # do not appear in MemberRefs directly.
+    function Add-ReflectedHooks([string]$typeName, [bool]$isStatic, [string[]]$sigs) {
+        $typeRef = $plugin.MainModule.GetTypeReferences() |
+            Where-Object FullName -eq $typeName | Select-Object -First 1
+        if (!$typeRef) { throw "$typeName reference missing" }
+        $resolvedType = $typeRef.Resolve()
+        if (!$resolvedType) { throw "Failed to resolve $typeName" }
+        foreach ($hook in $sigs) {
+            $signature = "System.Void $($resolvedType.FullName)::$hook"
+            $matchesFound = @($resolvedType.Methods | Where-Object { $_.IsStatic -eq $isStatic -and $_.FullName -ceq $signature })
+            if ($matchesFound.Count -ne 1) { throw "Missing or ambiguous hook: $signature" }
+            $pending.Enqueue($matchesFound[0])
+        }
+        return $sigs.Count
+    }
+
+    $wheelCount = Add-ReflectedHooks 'Il2CppMoon.Forsaken.GestureScreen' $false @(
         'OnSlotPressed(Il2CppMoon.Forsaken.GestureSlot)',
         'ConfirmSelectedGesture()',
         'OnUpdateActiveScreen(System.Single)',
         'Hide()'
     )
-    foreach ($hook in $hooks) {
-        $signature = "System.Void $($type.FullName)::$hook"
-        $matchesFound = @($type.Methods | Where-Object { !$_.IsStatic -and $_.FullName -ceq $signature })
-        if ($matchesFound.Count -ne 1) { throw "Missing or ambiguous hook: $signature" }
-        $pending.Enqueue($matchesFound[0])
-    }
-    Write-Host "Checked $($hooks.Count) GestureScreen instance hook signatures."
+    $animCount = Add-ReflectedHooks 'Il2CppMoon.MoonAnimator' $false @(
+        'OnAfterPlayableGraphEvaluated(System.Single)'
+    )
+    $tickCount = Add-ReflectedHooks 'Il2CppMoon.AnimationControl.UpdateAnimations' $true @(
+        'Tick(Il2CppMoon.TheLoop.ViewFrame)'
+    )
+    Write-Host "Checked $($wheelCount + $animCount + $tickCount) Harmony hook signatures ($wheelCount GestureScreen, $($animCount + $tickCount) native animator)."
     $seen = [Collections.Generic.HashSet[string]]::new()
     $invalid = [Collections.Generic.List[string]]::new()
     while ($pending.Count) {

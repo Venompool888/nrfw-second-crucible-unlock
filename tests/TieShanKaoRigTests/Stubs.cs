@@ -24,7 +24,7 @@ namespace Il2CppMoon.Forsaken{
 }
 namespace UnityEngine{
  public class Object{
-  public static List<SkinnedMeshRenderer> World=new();
+  public static List<Object> World=new();
   static int id; public IntPtr Pointer=new(++id);
   public static T[] FindObjectsOfType<T>()=>World.OfType<T>().ToArray();
   public static void Destroy(GameObject go){go.activeInHierarchy=false;}
@@ -33,7 +33,7 @@ namespace UnityEngine{
  public class GameObject:Object{
    public Transform transform; public string name;
    public bool activeInHierarchy=true; public HideFlags hideFlags;
-   public GameObject(string n){transform=new Transform(this);name=n;}
+   public GameObject(string n){transform=new Transform(this);name=n;World.Add(this);}
  }
  public class Component:Object{
    public GameObject gameObject;public string name=>gameObject.name;

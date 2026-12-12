@@ -1,4 +1,3 @@
-#nullable enable
 using System;
 using System.IO;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -19,6 +18,7 @@ public sealed class TieMod : MelonMod
     private Texture2D? leather, glyph;
     private Sprite? icon;
     private Wheel? wheel;
+    private AnimatorHook? animatorHook;
     private Performance? player;
     private HeroView? preferred;
     private KeyCode key = KeyCode.F8;
@@ -73,6 +73,14 @@ public sealed class TieMod : MelonMod
         hideItems = prefs.CreateEntry("HideHeldItems",true,description:"Hide both hand items for the performance, then restore their prior visibility.").Value;
         string shortcut = prefs.CreateEntry("Shortcut","F8",description:"Unity KeyCode for start / stop, None to disable.").Value;
         if (Enum.TryParse<KeyCode>(shortcut,true,out var code) && Enum.IsDefined(typeof(KeyCode),code)) key = code;
+        animatorHook = new AnimatorHook();
+        try { animatorHook.Install(Fail); }
+        catch (Exception ex)
+        {
+            try { animatorHook.Shutdown(); } catch { }
+            animatorHook = null;
+            LoggerInstance.Error("Native animator hooks unavailable: " + ex);
+        }
         if (prefs.CreateEntry("UseWheel",true,description:"Show in an empty gesture slot.").Value)
         {
             wheel = new Wheel(this);
@@ -84,7 +92,7 @@ public sealed class TieMod : MelonMod
                 LoggerInstance.Warning("Wheel hooks unavailable, using hotkey. "+ex.Message);
             }
         }
-        LoggerInstance.Msg($"Ready. 12s / 1.25x, {dance.Bones.Length} joints, shortcut={key}, wheel={wheel!=null}, local visuals only.");
+        LoggerInstance.Msg($"Ready. 12s / 1.25x, {dance.Bones.Length} joints, shortcut={key}, wheel={wheel!=null}, nativeHook={animatorHook?.Installed == true}, local visuals only.");
     }
 
     internal void Request(HeroView? fromScreen)
@@ -123,6 +131,13 @@ public sealed class TieMod : MelonMod
             return;
         }
         if (Time.timeScale <= 0 || wheel?.Open == true) return;
+        if (animatorHook == null || !animatorHook.Installed)
+        {
+            queued = false;
+            preferred = null;
+            Notify("动画钩子未就绪，请查看日志");
+            return;
+        }
         var target = preferred;
         preferred = null;
         queued = false;
@@ -130,7 +145,8 @@ public sealed class TieMod : MelonMod
         if (target == null) { Notify("请先进入世界并站稳"); return; }
         if (leather == null) leather = Texture("ball.png");
         player = new Performance(target,dance!,leather,hideItems,text=>LoggerInstance.Msg(text));
-        LoggerInstance.Msg("Started on display rig.");
+        animatorHook.Attach(player);
+        LoggerInstance.Msg("Started on native MoonAnimator.");
     }
 
     public override void OnUpdate()
@@ -161,9 +177,11 @@ public sealed class TieMod : MelonMod
         if (player == null) return;
         try
         {
+            if (player.PendingStopReason != null) { Stop(player.PendingStopReason); return; }
             var cause = player.Interrupted();
             if (cause != null) { Stop(cause); return; }
-            if (!player.Draw(Time.deltaTime)) Stop("complete");
+            if (player.CheckHookStalled(Time.realtimeSinceStartup))
+                throw new InvalidOperationException("Native MoonAnimator hook did not fire.");
         }
         catch (Exception e) { Fail(e); }
     }
@@ -197,6 +215,7 @@ public sealed class TieMod : MelonMod
         var p = player;
         player = null;
         if (p == null) return;
+        animatorHook?.Detach(p);
         p.Dispose();
         LoggerInstance.Msg("Stopped: "+reason);
     }
@@ -226,6 +245,7 @@ public sealed class TieMod : MelonMod
         try { Stop("unload"); }
         finally
         {
+            animatorHook?.Shutdown();
             wheel?.Shutdown();
             if (icon != null) Obj.Destroy(icon);
             if (glyph != null) Obj.Destroy(glyph);
