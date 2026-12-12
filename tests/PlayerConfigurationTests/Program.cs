@@ -27,7 +27,7 @@ internal static class Program
         Run("player preferences expose boss trace quantity and T-050 expansion toggles", () =>
         {
             Initialize();
-            Equal("boss_trace_drop_amount,enable_arena_f1,enable_hidden_boons,enable_skip_floor_boons,enable_fifth_trial,enable_keepers_coordinator,enable_bounty_elites_expansion",
+            Equal("boss_trace_drop_amount,enable_arena_f1,enable_hidden_boons,enable_skip_floor_boons,enable_fifth_trial,enable_keepers_coordinator,enable_bounty_elites_expansion,enable_excavation_candidates",
                 string.Join(",", MelonPreferences.Registered));
         });
         foreach (string mode in new[] { "probe", "runtime-unlock", "unknown", "unlock", "unlock-dry", "" })
@@ -131,6 +131,26 @@ internal static class Program
             var mod = Initialize();
             mod.OnApplicationQuit();
             Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+        });
+        Run("excavation candidates default off and forward true when enabled", () =>
+        {
+            var defaultMod = Initialize();
+            defaultMod.OnLateInitializeMelon();
+            Assert(Boundary.ConfiguredCandidates != null && !Boundary.ConfiguredCandidates.Enabled, "candidates must default off");
+            Assert(!Boundary.Calls.Contains("candidates-install"), "disabled candidates must not install hooks");
+
+            Boundary.Reset();
+            MelonPreferences.Existing.Clear();
+            MelonPreferences.Registered.Clear();
+            MelonPreferences.Existing["enable_excavation_candidates"] = true;
+            var enabledMod = Initialize();
+            enabledMod.OnLateInitializeMelon();
+            Assert(Boundary.ConfiguredCandidates != null && Boundary.ConfiguredCandidates.Enabled, "enabled candidates flag not forwarded");
+            Assert(Boundary.Calls.Contains("candidates-install"), "enabled candidates did not install");
+            enabledMod.OnUpdate();
+            Assert(Boundary.Calls.Contains("candidates-view-pump"), "enabled candidates did not pump main-thread view check");
+            enabledMod.OnApplicationQuit();
+            Assert(Boundary.Calls.Contains("candidates-stop"), "enabled candidates did not stop");
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;
