@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <LangVersion>10.0</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <DebugType>none</DebugType>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TieShanKao</AssemblyName>
+    <Version>1.1.1</Version>
+    <NrfwGenerateVersion>true</NrfwGenerateVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <Target Name="CheckVendorReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('../../vendor/refs/MelonLoader.dll') Or !Exists('../../vendor/generated/Il2Cpp__forsaken.dll')"
+           Text="Run setup-local-refs.ps1 against the public game directory to populate vendor/refs and vendor/generated." />
+  </Target>
+  <ItemGroup>
+    <Compile Include="../Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Reference Include="MelonLoader"><HintPath>..\..\vendor\refs\MelonLoader.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>..\..\vendor\refs\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>..\..\vendor\generated\Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>..\..\vendor\generated\Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__forsaken"><HintPath>..\..\vendor\generated\Il2Cpp__forsaken.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>..\..\vendor\generated\Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppSystem"><HintPath>..\..\vendor\generated\Il2CppSystem.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Engine"><HintPath>..\..\vendor\generated\Il2CppQuantum.Engine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmoon.quantum.forsaken"><HintPath>..\..\vendor\generated\Il2Cppmoon.quantum.forsaken.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__moonCore"><HintPath>..\..\vendor\generated\Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>..\..\vendor\generated\Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__moonType"><HintPath>..\..\vendor\generated\Il2Cpp__moonType.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmoon.common"><HintPath>..\..\vendor\generated\Il2Cppmoon.common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__animation"><HintPath>..\..\vendor\generated\Il2Cpp__animation.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppQuantum.Deterministic"><HintPath>..\..\vendor\generated\Il2CppQuantum.Deterministic.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>..\..\vendor\generated\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>..\..\vendor\generated\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UIModule"><HintPath>..\..\vendor\generated\UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.TextMeshPro"><HintPath>..\..\vendor\generated\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>..\..\vendor\generated\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>..\..\vendor\generated\UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ImageConversionModule"><HintPath>..\..\vendor\generated\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>..\..\vendor\generated\UnityEngine.PhysicsModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>..\..\vendor\generated\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AnimationModule"><HintPath>..\..\vendor\generated\UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.SharedInternalsModule"><HintPath>..\..\vendor\generated\UnityEngine.SharedInternalsModule.dll</HintPath><Private>false</Private></Reference>
+    <EmbeddedResource Include="Assets/TieShanKaoGestureIcon.png" LogicalName="icon.png" />
+    <EmbeddedResource Include="Assets/Basketball.png" LogicalName="ball.png" />
+    <EmbeddedResource Include="Assets/TieShanKao.motion" LogicalName="dance.bin" />
+    <EmbeddedResource Include="Assets/cues.json" LogicalName="cues.json" />
+    <EmbeddedResource Include="Assets/ball1.wav" LogicalName="ball1.wav" />
+    <EmbeddedResource Include="Assets/ball2.wav" LogicalName="ball2.wav" />
+    <EmbeddedResource Include="Assets/ball3.wav" LogicalName="ball3.wav" />
+    <EmbeddedResource Include="Assets/ball4.wav" LogicalName="ball4.wav" />
+  </ItemGroup>
+</Project>
