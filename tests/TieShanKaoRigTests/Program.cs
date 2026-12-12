@@ -74,10 +74,35 @@ foreach (var binding in d.GetProperty("bindings").EnumerateObject())
     UnityEngine.Object.World.Add(mesh);
 }
 
-var left = hero.LeftHandItemView.LeftWeaponRenderer;
-var right = hero.RightHandItemView.RightWeaponRenderer;
+var rightWeaponView = (HeroWeaponView)hero.RightHandItemView;
+var leftShieldView = new HeroShieldView();
+hero.LeftHandItemView = leftShieldView;
+
+var left = rightWeaponView.LeftWeaponRenderer;
+var right = rightWeaponView.RightWeaponRenderer;
 var hidden = new Renderer { enabled = false };
-hero.LeftHandItemView.renderers.AddRange(new[] { left, hidden });
+rightWeaponView.renderers.AddRange(new[] { right, hidden });
+
+// Simulate a 2H weapon mesh re-parented onto RightHandWeaponSocket (outside HeroWeaponView)
+// plus an extra socket-only sub-renderer and a pre-hidden trail renderer.
+var reparentedWeaponRoot = new GameObject("greatswordRoot").transform;
+var reparentedWeaponMesh = new SkinnedMeshRenderer();
+var socketSubMesh = new Renderer();
+var socketPreHidden = new Renderer { enabled = false };
+reparentedWeaponRoot.renderers.AddRange(new Renderer[] { reparentedWeaponMesh, socketPreHidden });
+rightWeaponView.RightHandWeaponTransform = reparentedWeaponRoot;
+hero.RightHandWeaponSocket!.renderers.AddRange(new Renderer[] { reparentedWeaponMesh, socketSubMesh, socketPreHidden });
+
+// Simulate a shield mesh re-parented onto LeftHandShieldSocket + Shield/FxHook/m_meshRenderers.
+var shieldObj = new GameObject("shieldObj");
+var shieldMesh = new Renderer();
+var shieldFx = new Renderer();
+shieldObj.transform.renderers.Add(shieldMesh);
+leftShieldView.Shield = shieldObj;
+leftShieldView.FxHook = new GameObject("shieldFx");
+leftShieldView.FxHook.transform.renderers.Add(shieldFx);
+leftShieldView.m_meshRenderers = new BonesWrapper(shieldMesh).Array;
+hero.LeftHandShieldSocket!.renderers.Add(shieldMesh);
 
 var root = nodes["root_JNT"];
 var src = take.Bones.Select(k => nodes[k]).ToArray();
@@ -88,6 +113,9 @@ var armTip = nodes["armR1_mainJoint3_SKN"];
 var startArmPos = armTip.position;
 int baseGameObjects = UnityEngine.Object.World.OfType<GameObject>().Count();
 
+// Expected hidden renderers: left, right, reparentedWeaponMesh, socketSubMesh, shieldMesh, shieldFx = 6 (pre-hidden excluded).
+const int expectedHidden = 6;
+
 // 1. Full playback and early interruption runs on the REAL skeleton.
 foreach (var count in new[] { 901, 234 })
 {
@@ -96,8 +124,11 @@ foreach (var count in new[] { 901, 234 })
     using (var rig = new NativeRig(hero, root, src, true, Console.WriteLine))
     {
         rigRef = rig;
-        Check(!left.enabled && !right.enabled && !hidden.enabled, "hidden both");
-        Check(rig.HiddenCount == 4, "only previously-enabled renderers tracked");
+        Check(!left.enabled && !right.enabled && !hidden.enabled, "hidden weapon item renderers");
+        Check(!reparentedWeaponMesh.enabled && !socketSubMesh.enabled && !socketPreHidden.enabled, "hidden re-parented 2H weapon & socket");
+        Check(!shieldMesh.enabled && !shieldFx.enabled, "hidden shield & fx");
+        Check(skins["torso_MDL"].enabled && skins["pants_MDL"].enabled && skins["gloves_MDL"].enabled, "body & armor renderers stay visible");
+        Check(rig.HiddenCount == expectedHidden, $"expected {expectedHidden} hidden renderers, got {rig.HiddenCount}");
         Check(UnityEngine.Object.World.OfType<GameObject>().Count() == baseGameObjects, "no proxy GameObjects created");
         foreach (var (mesh, bones) in originals)
             Check(mesh.bones.Values.SequenceEqual(bones.Values), "mesh bones never swapped");
@@ -113,14 +144,21 @@ foreach (var count in new[] { 901, 234 })
             float seconds = i / 75f;
             float weight = Math.Clamp(seconds / 0.12f, 0f, 1f);
             take.Sample(seconds, buffer, out var hip, out _, out _);
-            if (i == 150) right.enabled = true;
+            if (i == 150)
+            {
+                right.enabled = true;
+                reparentedWeaponMesh.enabled = true;
+                shieldMesh.enabled = true;
+            }
 
             bool applied = rig.Apply(frame, 1f / 75f, weight, hip, buffer);
             Check(applied, "applied once for frame");
             // Same-frame duplicate call (primary + fallback hook) must be ignored.
             Check(!rig.Apply(frame, 1f / 75f, weight, hip, buffer), "deduplicate same frame");
 
-            Check(!left.enabled && !right.enabled && !hidden.enabled, "keep both hands empty");
+            Check(!left.enabled && !right.enabled && !hidden.enabled, "keep item renderers hidden");
+            Check(!reparentedWeaponMesh.enabled && !socketSubMesh.enabled && !socketPreHidden.enabled, "keep re-parented weapon hidden");
+            Check(!shieldMesh.enabled && !shieldFx.enabled, "keep shield hidden");
             Check(other.bones[0] == spare, "unrelated skin unchanged");
             if (weight >= 1f)
             {
@@ -134,27 +172,40 @@ foreach (var count in new[] { 901, 234 })
         int beforePauseFrames = rig.AppliedFrames;
         var pausedHip = src[0].localPosition;
         right.enabled = true;
+        reparentedWeaponMesh.enabled = true;
         take.Sample(0.06f, buffer, out var nextHip, out _, out _);
         Check(!rig.Apply(frame + 1, 0f, 0.5f, nextHip, buffer), "paused frame skipped");
         Check(rig.AppliedFrames == beforePauseFrames, "paused frame does not increment AppliedFrames");
         Check(src[0].localPosition == pausedHip, "paused frame does not double-lerp skeleton");
-        Check(!right.enabled, "paused frame still keeps held items hidden");
+        Check(!right.enabled && !reparentedWeaponMesh.enabled, "paused frame still keeps held items hidden");
 
         // Clothing skin bone references still point directly to the animated real skeleton joints!
         Check(skins["gloves_MDL"].bones[1] == armTip && skins["torso_MDL"].bones[0] == src[0], "armor/clothing uses real animated skeleton");
         Console.WriteLine($"Max real hand travel {max:F3}m over {rig.AppliedFrames} frames");
         Check(max > .4f, "real arm movement");
     }
-    Check(rigRef.RestoredCount == 4, "all hidden renderers restored");
-    Check(left.enabled && right.enabled && !hidden.enabled, "restore original visibility");
+    Check(rigRef.RestoredCount == expectedHidden, "all hidden renderers restored");
+    Check(left.enabled && right.enabled && !hidden.enabled, "restore item visibility");
+    Check(reparentedWeaponMesh.enabled && socketSubMesh.enabled && !socketPreHidden.enabled, "restore 2H weapon & socket visibility");
+    Check(shieldMesh.enabled && shieldFx.enabled, "restore shield & fx visibility");
     foreach (var (mesh, bones) in originals) Check(mesh.bones.Values.SequenceEqual(bones.Values), "bones intact after dispose");
 }
 
 // 2. Respect hideItems = false preference and idempotent Dispose.
 using (var rig = new NativeRig(hero, root, src, false, Console.WriteLine))
 {
-    Check(left.enabled && right.enabled && !hidden.enabled, "hideItems=false leaves held items visible");
+    Check(left.enabled && right.enabled && reparentedWeaponMesh.enabled && shieldMesh.enabled && !hidden.enabled, "hideItems=false leaves held items visible");
     Check(rig.HiddenCount == 0, "zero hidden when disabled");
 }
-Check(left.enabled && right.enabled && !hidden.enabled, "visibility intact after hideItems=false dispose");
-Console.WriteLine("PASS: real skeleton, zero proxy rig, dedupe, pause guard, visibility restore");
+Check(left.enabled && right.enabled && reparentedWeaponMesh.enabled && shieldMesh.enabled && !hidden.enabled, "visibility intact after hideItems=false dispose");
+Console.WriteLine("PASS: real skeleton, zero proxy rig, dedupe, pause guard, weapon/socket/shield visibility restore");
+
+sealed class BonesWrapper
+{
+    public readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Renderer> Array;
+    public BonesWrapper(Renderer r)
+    {
+        Array = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Renderer>(1);
+        Array[0] = r;
+    }
+}

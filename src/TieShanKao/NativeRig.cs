@@ -33,8 +33,8 @@ internal sealed class NativeRig : IDisposable
         this.log = log;
         try
         {
-            CollectItems();
-            log($"Native rig attached: root={root.name}, {joints.Length} joints, {hidden.Count} hidden held renderers.");
+            int socketHidden = CollectItems();
+            log($"Native rig attached: root={root.name}, {joints.Length} joints, {hidden.Count} hidden held renderers (sockets={socketHidden}).");
         }
         catch
         {
@@ -43,20 +43,60 @@ internal sealed class NativeRig : IDisposable
         }
     }
 
-    private void CollectItems()
+    private int CollectItems()
     {
+        int itemCount = 0;
         Hand(hero.LeftHandItemView);
         Hand(hero.RightHandItemView);
+
+        int beforeSockets = hidden.Count;
+        var avatar = hero.AvatarView;
+        if (avatar != null)
+        {
+            try { IncludeTree(avatar.RightHandWeaponSocket); } catch (Exception e) { log("Right socket: " + e.Message); }
+            try { IncludeTree(avatar.LeftHandWeaponSocket); } catch (Exception e) { log("Left socket: " + e.Message); }
+            try { IncludeTree(avatar.LeftHandShieldSocket); } catch (Exception e) { log("Shield socket: " + e.Message); }
+            try { IncludeTree(avatar.LeftHandCrossbowSocket); } catch (Exception e) { log("Crossbow socket: " + e.Message); }
+        }
+        int socketHidden = hidden.Count - beforeSockets;
+        _ = itemCount;
+        return socketHidden;
 
         void Hand(HeroItemView? item)
         {
             if (item == null) return;
             foreach (var r in item.GetComponentsInChildren<Renderer>(true)) Include(r);
+
             var held = item.TryCast<HeroWeaponView>();
-            if (held == null) return;
-            // Single handed and add-on views can omit one of the two links.
-            try { Include(held.LeftWeaponRenderer); } catch (Exception e) { log("Left item: " + e.Message); }
-            try { Include(held.RightWeaponRenderer); } catch (Exception e) { log("Right item: " + e.Message); }
+            if (held != null)
+            {
+                // Unsheathed weapons re-parent their mesh transforms onto hand sockets outside HeroWeaponView.
+                try { IncludeTree(held.RightHandWeaponTransform); } catch (Exception e) { log("Right weapon transform: " + e.Message); }
+                try { IncludeTree(held.LeftHandWeaponTransform); } catch (Exception e) { log("Left weapon transform: " + e.Message); }
+                // Single handed and add-on views can omit one of the two links.
+                try { Include(held.LeftWeaponRenderer); } catch (Exception e) { log("Left item: " + e.Message); }
+                try { Include(held.RightWeaponRenderer); } catch (Exception e) { log("Right item: " + e.Message); }
+            }
+
+            var shield = item.TryCast<HeroShieldView>();
+            if (shield != null)
+            {
+                try { if (shield.Shield != null) IncludeTree(shield.Shield.transform); } catch (Exception e) { log("Shield object: " + e.Message); }
+                try { if (shield.FxHook != null) IncludeTree(shield.FxHook.transform); } catch (Exception e) { log("Shield fx: " + e.Message); }
+                try
+                {
+                    var list = shield.m_meshRenderers;
+                    if (list != null)
+                        for (int i = 0; i < list.Length; i++) Include(list[i]);
+                }
+                catch (Exception e) { log("Shield renderers: " + e.Message); }
+            }
+        }
+
+        void IncludeTree(Transform? subtree)
+        {
+            if (subtree == null) return;
+            foreach (var r in subtree.GetComponentsInChildren<Renderer>(true)) Include(r);
         }
 
         void Include(Renderer? r)
@@ -66,6 +106,7 @@ internal sealed class NativeRig : IDisposable
             if (r == null || !itemRenderers.Add(r.Pointer) || !hideItems || !r.enabled) return;
             hidden.Add(r);
             r.enabled = false;
+            itemCount++;
         }
     }
 

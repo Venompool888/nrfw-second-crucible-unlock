@@ -14,13 +14,24 @@ namespace Il2CppInterop.Runtime.InteropTypes.Arrays {
 }
 namespace Il2CppMoon.Forsaken{
  public class HeroView{
-  public HeroWeaponView LeftHandItemView=new(), RightHandItemView=new();
+  public HeroItemView LeftHandItemView=new HeroWeaponView(), RightHandItemView=new HeroWeaponView();
   public HeroView AvatarView=>this;
   public Transform transform=new GameObject("hero").transform;
   public GameObject ModelGroup=>transform.gameObject;
+  public Transform? RightHandWeaponSocket=new GameObject("armR1_hand_weapon_socket").transform;
+  public Transform? LeftHandWeaponSocket=new GameObject("armL1_hand_weapon_socket").transform;
+  public Transform? LeftHandShieldSocket=new GameObject("armL1_forearm_shield_socket").transform;
+  public Transform? LeftHandCrossbowSocket=new GameObject("armL1_hand_crossbow_socket").transform;
  }
  public class HeroItemView:Component{public T? TryCast<T>() where T:class=>this as T;}
- public class HeroWeaponView: HeroItemView{ public Renderer LeftWeaponRenderer=new(),RightWeaponRenderer=new();}
+ public class HeroWeaponView: HeroItemView{
+  public Renderer LeftWeaponRenderer=new(),RightWeaponRenderer=new();
+  public Transform? RightHandWeaponTransform, LeftHandWeaponTransform;
+ }
+ public class HeroShieldView: HeroItemView{
+  public GameObject? Shield, FxHook;
+  public Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Renderer>? m_meshRenderers;
+ }
 }
 namespace UnityEngine{
  public class Object{
