@@ -315,9 +315,13 @@ namespace CrucibleUnlock
                 bool listOk = VerifyActionContainer(frame, controller.ActionList, visited, out int groupActions, out string err);
                 bool unlockOk = VerifyUnlockActions(frame, controller.UnlockActions, visited, out int unlockActions, out string uErr);
                 int totalActions = groupActions + unlockActions;
-                if (!listOk || !unlockOk || !ExcavationCandidateCatalog.IsPlaguedHumanoidPlayable(totalActions, true))
+                bool pairedClean = VerifyGenericPairedClosure(frame, host, out bool hasCombatAction, controller);
+                string closureReason = "";
+                bool playable = listOk && unlockOk && ExcavationCandidateCatalog.EvaluatePlaguedHumanoidClosure(
+                    totalActions, hasValidView: true, hasCombatAction, pairedClean, out closureReason);
+                if (!playable)
                 {
-                    string gateReason = !listOk ? err : (!unlockOk ? uErr : "empty-runtime-action-list(count=" + totalActions + ")");
+                    string gateReason = !listOk ? err : (!unlockOk ? uErr : closureReason);
                     Session.CandidateResults[spec.Key] = "gated-blocked:" + gateReason;
                     TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "GATED_BLOCKED", gateReason));
                     return;
@@ -337,11 +341,34 @@ namespace CrucibleUnlock
 
             if (spec.Disposition == CandidateSafetyDisposition.SafeWithPrivateActionFilter)
             {
+                for (int i = 0; i < spec.RequiredSubAssetGuids.Length; ++i)
+                {
+                    long reqGuid = spec.RequiredSubAssetGuids[i];
+                    if (ExcavationCandidateCatalog.IsKnownStrippedGuid(reqGuid) || FindAssetSafe(frame, reqGuid) == null)
+                    {
+                        string subErr = "missing-required-sub-asset:" + reqGuid;
+                        Session.CandidateResults[spec.Key] = subErr;
+                        TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", subErr));
+                        return;
+                    }
+                }
+
                 var privController = EnsureFilteredPrivateController(frame, controller, spec);
                 if (privController == null)
                 {
                     Session.CandidateResults[spec.Key] = "filtered-controller-failed";
                     TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", "filtered-controller-failed"));
+                    return;
+                }
+
+                var filteredVisited = new HashSet<long>();
+                if (!VerifyActionContainer(frame, privController.ActionList, filteredVisited, out int keptGroup, out string fErr) ||
+                    !VerifyUnlockActions(frame, privController.UnlockActions, filteredVisited, out int keptUnlock, out fErr) ||
+                    keptGroup + keptUnlock <= 0)
+                {
+                    string postErr = string.IsNullOrEmpty(fErr) ? "filtered-controller-empty" : fErr;
+                    Session.CandidateResults[spec.Key] = postErr;
+                    TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "FAIL", postErr));
                     return;
                 }
 
@@ -357,6 +384,7 @@ namespace CrucibleUnlock
                 Session.CandidateResults[spec.Key] = "registered-scream-filtered";
                 TrialRepairLog.Write(ExcavationCandidateCatalog.FormatStructuredCandidateLog(spec, "REGISTERED",
                     "private-controller-filtered-scream=" + ExcavationCandidateCatalog.SpiderBatScreamActionGuid +
+                    "; retainedActions=" + (keptGroup + keptUnlock) +
                     "; missingTargetBlocked=" + ExcavationCandidateCatalog.SpiderBatScreamMissingMinionGuid));
             }
         }
@@ -418,6 +446,19 @@ namespace CrucibleUnlock
                 return;
             }
 
+            rebuiltNpc.InteractionData = default;
+            rebuiltNpc.AttributeDistributionData = default;
+            rebuiltNpc.DefaultAffixGroupOverride = default;
+            rebuiltNpc.AppearsInDangerLevels = default;
+            rebuiltNpc.DynamicSpawningUnlocksAfter = null;
+            rebuiltNpc.DifficultyAffixes = null;
+            rebuiltNpc.AdditionalTags?.Clear();
+            rebuiltNpc.AdditionalAffixes = new Il2CppStructArray<AssetRefAffixData>(0);
+            rebuiltNpc.EnemyType = EnemyType.Normal;
+            rebuiltNpc.EnemyCombatStyle = default;
+            rebuiltNpc.EnemyFaction = default;
+            rebuiltNpc.IgnoreGlobalDefaultAffix = false;
+            rebuiltNpc.AffixGroupAdditive = default;
             rebuiltNpc.TeamData = new AssetRefTeamData { Id = new AssetGuid { Value = ExcavationCandidateCatalog.EnemiesTeamGuid } };
             rebuiltNpc.CharacterType = (CharacterType)ExcavationCandidateCatalog.LostVesselCharacterType;
 
@@ -523,7 +564,7 @@ namespace CrucibleUnlock
                     var group = groups[i];
                     if (group?.Actions == null) continue;
                     var before = group.Actions;
-                    var keep = before.Where(a => a != null && ExcavationCandidateCatalog.ShouldKeepActionOnFilteredController(spec, a.Data.Id.Value)).ToArray();
+                    var keep = before.Where(a => KeepSelection(spec, a)).ToArray();
                     if (keep.Length != before.Length)
                         SetGroupActions(groups, i, BuildActionArray(keep));
                 }
@@ -532,7 +573,7 @@ namespace CrucibleUnlock
             if (clone.UnlockActions?.Actions != null)
             {
                 var unlocks = clone.UnlockActions.Actions;
-                var keptUnlocks = unlocks.Where(u => u?.Action != null && ExcavationCandidateCatalog.ShouldKeepActionOnFilteredController(spec, u.Action.Data.Id.Value)).ToArray();
+                var keptUnlocks = unlocks.Where(u => u != null && KeepSelection(spec, u.Action)).ToArray();
                 if (keptUnlocks.Length != unlocks.Length)
                     clone.UnlockActions.Actions = BuildUnlockArray(keptUnlocks);
             }
@@ -546,6 +587,15 @@ namespace CrucibleUnlock
             return frame.DynamicAssetDB?.FindAsset(new AssetGuid { Value = spec.PrivateControllerGuid })?.TryCast<AiControllerData>();
         }
 
+        private static bool KeepSelection(ExcavationCandidateSpec spec, ActionSelection sel)
+        {
+            if (sel == null) return false;
+            var combos = sel.ComboParams == null
+                ? Array.Empty<long>()
+                : sel.ComboParams.Select(c => c.Action.Id.Value);
+            return ExcavationCandidateCatalog.ShouldKeepActionSelection(spec, sel.Data.Id.Value, combos);
+        }
+
         private static bool ContainsAnyFilteredAction(AiControllerData controller, ExcavationCandidateSpec spec)
         {
             if (controller.ActionList?.ActionGroups != null)
@@ -554,17 +604,50 @@ namespace CrucibleUnlock
                 {
                     if (group?.Actions == null) continue;
                     foreach (var a in group.Actions)
-                        if (a != null && !ExcavationCandidateCatalog.ShouldKeepActionOnFilteredController(spec, a.Data.Id.Value))
+                        if (a != null && !KeepSelection(spec, a))
                             return true;
                 }
             }
             if (controller.UnlockActions?.Actions != null)
             {
                 foreach (var u in controller.UnlockActions.Actions)
-                    if (u?.Action != null && !ExcavationCandidateCatalog.ShouldKeepActionOnFilteredController(spec, u.Action.Data.Id.Value))
+                    if (u?.Action != null && !KeepSelection(spec, u.Action))
                         return true;
             }
             return false;
+        }
+
+        private static bool VerifyGenericPairedClosure(
+            Frame frame, GenericNpcEntityData host, out bool hasCombatAction, AiControllerData controller)
+        {
+            hasCombatAction = false;
+            if (host == null) return false;
+
+            if (host.OptionalBackstabPairedActions.Id.Value != 0L &&
+                (ExcavationCandidateCatalog.IsKnownStrippedGuid(host.OptionalBackstabPairedActions.Id.Value) ||
+                 FindAssetSafe(frame, host.OptionalBackstabPairedActions.Id.Value) == null))
+                return false;
+            if (host.OptionalRipostePairedActions.Id.Value != 0L &&
+                (ExcavationCandidateCatalog.IsKnownStrippedGuid(host.OptionalRipostePairedActions.Id.Value) ||
+                 FindAssetSafe(frame, host.OptionalRipostePairedActions.Id.Value) == null))
+                return false;
+
+            if (controller?.ActionList?.ActionGroups != null)
+            {
+                foreach (var g in controller.ActionList.ActionGroups)
+                {
+                    if (g?.Actions == null) continue;
+                    foreach (var a in g.Actions)
+                        if (a != null && a.Data.Id.Value != 0L) { hasCombatAction = true; break; }
+                    if (hasCombatAction) break;
+                }
+            }
+            if (!hasCombatAction && controller?.UnlockActions?.Actions != null)
+            {
+                foreach (var u in controller.UnlockActions.Actions)
+                    if (u?.Action != null && u.Action.Data.Id.Value != 0L) { hasCombatAction = true; break; }
+            }
+            return true;
         }
 
         private static void ApplyNoLootNoWorldSpawn(NpcData npc)

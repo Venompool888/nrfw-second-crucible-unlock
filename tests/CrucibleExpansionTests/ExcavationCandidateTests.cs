@@ -235,6 +235,30 @@ internal static class ExcavationCandidateTests
         assert(filtered.Length == 1 && filtered[0] == ExcavationCandidateCatalog.SpiderBatSpawnParasitesActionGuid,
             "Controller filter must drop Scream (3012697206780692174) & stripped GUID while retaining 2933707980425554764");
 
+        // ComboParams filtering negative check
+        assert(!ExcavationCandidateCatalog.ShouldKeepActionSelection(
+                spiderBat,
+                ExcavationCandidateCatalog.SpiderBatSpawnParasitesActionGuid,
+                new[] { ExcavationCandidateCatalog.SpiderBatScreamActionGuid }),
+            "Negative: ShouldKeepActionSelection must reject entry whose ComboParams contains filtered Scream action");
+        assert(ExcavationCandidateCatalog.ShouldKeepActionSelection(
+                spiderBat,
+                ExcavationCandidateCatalog.SpiderBatSpawnParasitesActionGuid,
+                new[] { 123456789L }),
+            "Valid entry + valid combo should be kept");
+
+        // Plagued humanoid base closure checks (no hardcoded true)
+        assert(!ExcavationCandidateCatalog.EvaluatePlaguedHumanoidClosure(0, true, true, true, out _),
+            "Negative: empty runtime action list must remain gated-blocked");
+        assert(!ExcavationCandidateCatalog.EvaluatePlaguedHumanoidClosure(3, false, true, true, out _),
+            "Negative: missing view closure must remain gated-blocked");
+        assert(!ExcavationCandidateCatalog.EvaluatePlaguedHumanoidClosure(3, true, false, true, out _),
+            "Negative: missing combat/ability action must remain gated-blocked");
+        assert(!ExcavationCandidateCatalog.EvaluatePlaguedHumanoidClosure(3, true, true, false, out _),
+            "Negative: broken paired reaction closure must remain gated-blocked");
+        assert(ExcavationCandidateCatalog.EvaluatePlaguedHumanoidClosure(3, true, true, true, out _),
+            "Full runtime closure should pass");
+
         // Runtime LostVessel view turkey node validation
         assert(ExcavationCandidateCatalog.ValidateTurkeyNodeStates(
             new[] { ("lostVesselAvatar", 0L, true), ("plaguedTurkeyAvatar", 0L, false) }, out _),

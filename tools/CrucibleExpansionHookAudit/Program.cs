@@ -27,6 +27,7 @@ var hooks = new[]
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonHordePlaylistRuleDirector", "OnWaveSpawnCleared", "Void", new[] { Q + "Frame", Q + "EntityRef", "System.Int32", Q + "QBoolean" }, "FifthTrialEntry", "AfterHordeWaveCleared", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirectorStrategyData", "IsBossAlreadyDefeated", "System.Boolean", new[] { Q + "Frame" }, "FifthTrialEntry", "AfterIsBossAlreadyDefeated", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirector", "ActivateWaveBasedBoss", "Void", new[] { Q + "Frame", Q + "BossBattleDirectorStrategyData" }, "FifthTrialEntry", "AfterActivateWaveBasedBoss", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }, "ExcavationCandidateRuntime", "AfterInit", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "EndOfFrameSystem", "Update", "Void", new[] { Q + "Frame" }, "ExcavationCandidateRuntime", "AfterEndOfFrame", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "ActionData", "SpawnMinion", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "SpawnMinionEvent" }, "ExcavationCandidateRuntime", "BeforeActionSpawnMinion", true),
 };

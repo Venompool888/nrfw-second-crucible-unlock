@@ -639,6 +639,52 @@ namespace CrucibleUnlock
         public static bool IsPlaguedHumanoidPlayable(int runtimeActionCount, bool hitReactionValid) =>
             runtimeActionCount > 0 && hitReactionValid;
 
+        public static bool EvaluatePlaguedHumanoidClosure(
+            int runtimeActionCount,
+            bool hasValidView,
+            bool hasCombatOrAbilityAction,
+            bool pairedActionsClean,
+            out string reason)
+        {
+            if (runtimeActionCount <= 0)
+            {
+                reason = "empty-runtime-action-list(count=0)";
+                return false;
+            }
+            if (!hasValidView)
+            {
+                reason = "missing-view-for-hit-closure";
+                return false;
+            }
+            if (!hasCombatOrAbilityAction)
+            {
+                reason = "no-combat-or-ability-action";
+                return false;
+            }
+            if (!pairedActionsClean)
+            {
+                reason = "invalid-paired-hit-reaction-closure";
+                return false;
+            }
+            reason = "ok";
+            return true;
+        }
+
+        public static bool ShouldKeepActionSelection(ExcavationCandidateSpec spec, long mainActionGuid, IEnumerable<long> comboActionGuids)
+        {
+            if (!ShouldKeepActionOnFilteredController(spec, mainActionGuid))
+                return false;
+            if (comboActionGuids != null)
+            {
+                foreach (long comboGuid in comboActionGuids)
+                {
+                    if (comboGuid != 0L && !ShouldKeepActionOnFilteredController(spec, comboGuid))
+                        return false;
+                }
+            }
+            return true;
+        }
+
         public static bool ShouldBlockSpawnMinion(long minionGuid, long actionOnSpawnGuid) =>
             IsKnownStrippedGuid(minionGuid) || (actionOnSpawnGuid != 0L && IsKnownStrippedGuid(actionOnSpawnGuid));
 
