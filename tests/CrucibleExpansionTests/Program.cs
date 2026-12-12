@@ -17,6 +17,7 @@ internal static class Program
         Run("Module C1: FifthTrial defeat-flag bypass, fallback clear, and fifth ritual bowl isolation", TestFifthTrialRuntimePolicies);
         Run("Module C2: Keepers 3-boss coordinator parameter validation positive and negative cases", TestKeepersCoordinator);
         Run("Module C2: Keepers Third-Trial protection and Bounty Elites metadata verification", TestKeepersScopeAndBountyElites);
+        Run("Dual-Group Challenge (T-176): Default-off baseline, solo/GroupA->B gates, retry, derivative cleanup, session/mode isolation", () => DualGroupChallengeTests.RunAll(Assert));
 
         Console.WriteLine($"Crucible expansion tests: {_tests - _failures}/{_tests} passed (pure managed policy checks; no game DLL execution).");
         return _failures == 0 ? 0 : 1;

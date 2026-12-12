@@ -14,5 +14,8 @@
     <Compile Include="..\..\src\CrucibleUnlock\FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\RitualViewPolicy.cs" Link="RitualViewPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\DualGroupChallengeConfig.cs" Link="DualGroupChallengeConfig.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\DualGroupChallengePolicy.cs" Link="DualGroupChallengePolicy.cs" />
+    <Compile Include="..\..\src\Shared\ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
   </ItemGroup>
 </Project>
