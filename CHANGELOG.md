@@ -1,5 +1,19 @@
 # Version history
 
+## NRFW Arsenal 0.1.0 — 2026-12-12
+
+- **T-163** ([PR #299](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/299)): Initial public release of standalone plugin `NRFWArsenal.dll` for Steam build `22928553`, porting 82 unreleased Arsenal items (11 shield-exclusive runes with strict Light/Medium/Great tier matching, 9 plug-and-play runes with bow/Focus fixes, 7 shields, 4 gauntlets, 1 greataxe, 6 bows, 4 elemental quivers, 3 offhand lights, 26 armor pieces, 2 bombs, 7 clear gems, and 2 bleed spikes + 3 bleed enchantments) plus the 83rd item `Plague Whip` (Wakizashis combos, 3 plague specials, 32-bone GPU soft-body physics, innate plague VFX, and `0.90x–1.55x` tip-distance damage scaling), 15 embedded rune icons + combat HUD action icons, full 11-rune shield polish + 7-bounce light-shield boomerang ricochet, and Sacrament L1/L4/L5/L6 vendor stocking + L1–L6 live shelf top-up across Eleanor, Fillmore, Mira & Meri, and Markos.
+- **T-163**: Includes public v1 fail-closed online safety gate (`allow_online_coop = false` disables `NRFWArsenal` in online rooms by default; opt-in co-op requires all active peers to match the `nrfw_arsenal` simulation signature with `ArsenalQdbSnapshot` rollback/re-apply), CoreCLR virtual-hook subclass metadata preload (`PreloadVirtualHookMetadata`) before Harmony patching, `HeroItemData.UniqueItemConfig`-aware `PersistentItemInstance.Rarity` stocking, and `BeforeContentInit` dangling dynamic `WeaponCollider` / static QDB restoration for clean exit-to-main-menu re-entry. Requires pairing with `NRFWNecromancy.dll` `0.27.7+` (`Shared/NativeDetourCoordinator.cs`).
+
+## NRFW Necromancy 0.27.7 — 2026-12-12
+
+- **T-163** ([PR #299](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/299)): Routed `MinionDamage.cs` native detours (`DamageResolverSystem.ResolveDamage` and `OnCollisionWithDamageReceiver`) through `Shared/NativeDetourCoordinator.cs` so `NRFWNecromancy` and `NRFWArsenal` coexist safely without Dobby stack overflow.
+- **T-163**: Ported `Shared/ResolverViews.cs` + `Shared/ViewOwnership.cs` into `BossRuneViews.cs`, `BossCodex.cs`, and `NecromancyMod.cs` to remove all dynamic-asset writes to `ctx.m_allAssets` (eliminating Session-2 `SelectionSystem.GetLootSelectionPool` NRE on exit-to-main-menu re-entry while preserving `CoopSync` and T-169 embedded icons), and added `RetireBossShopStock` / `BeforeBossContentInit` cleanup for Eleanor's static `VendorTableData` before `ValidateAssets`.
+
+## Crucible Unlock 0.12.3 — 2026-12-12
+
+- **T-163** ([PR #299](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/299)): Removed `ctx.m_allAssets` writes and fragile `ListIndex` tracking from `EnemyRestorationViews.cs`, `EnemyRestorationWeaponViews.cs`, and `EnemyRestorationActionViews.cs` (resolving dynamic views/weapons/actions strictly via `m_assetByGuid` and `m_loadedWrappers`), and updated `EnemyRestorationRuntime` to replace disjoint Session-2 view snapshots on reused `ResourceManager` and cleanly retire prior-session wrappers before rebinding on main-menu re-entry.
+
 ## NRFW Necromancy 0.27.6 — 2026-12-07
 
 - **T-169** ([PR #311](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/311)): Embedded all 21 Boss summon rune icons and the `Necromancy Codex` icon (`512×512` RGBA PNGs under `src/Necromancy/Icons/`, including 13 freshly redrawn icons referenced against enhanced-lighting 3D Archive model captures: `darak`, `darak_mutant`, `ex_guard_mutant`, `plagued_leader`, `plagued_warrick`, `riven_twins`, `spider_bat`, `swamp_giant`, `winged_brood_big`, `winged_brood_small`, `winged_brood_chicken`, `balak_taw_champion`, and `lumberjack_giant`) directly into `NRFWNecromancy.dll`, keeping `UserData/NRFWNecromancyBossRunes/` as an optional disk override before falling back to embedded manifest resources (`Necromancy.Icons.<file>`).
