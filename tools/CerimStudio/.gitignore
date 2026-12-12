@@ -1,0 +1,12 @@
+node_modules/
+work/
+dist/
+studio.local.json
+*.local.*
+.env*
+*.cerimal*
+*.glb
+*.wav
+*.mp4
+*.webm
+*.task

@@ -1,0 +1,54 @@
+// Exercise the actual Vite UI in a separate Chromium process. No game launch.
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const server=await createServer({ root:resolve('web'), configFile:resolve('vite.config.mjs'),
+  server:{host:'127.0.0.1',port:5220,strictPort:false,hmr:false} });
+let browser;
+try {
+  await server.listen();
+  const base=server.resolvedUrls.local[0];
+  browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
+  const page=await browser.newPage({viewport:{width:1180,height:820},acceptDownloads:true});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(18000);
+  await page.goto(base);
+  await page.waitForSelector('.take');
+  await page.locator('.play').click();
+  for(const file of ['studio.local.json','work/wardrobe.json','work/bindings.json']){
+    const res=await page.request.get(base+'@fs/'+resolve(file).replaceAll('\\','/'));
+    assert(!res.ok() || res.headers()['content-type']?.includes('text/html'),'Unexpected file access: '+file);
+  }
+  await page.screenshot({path:'work/preview.png'});
+  await page.getByRole('button',{name:'校正',exact:true}).click();
+  await page.getByLabel('X 轴').fill('12');
+  assert.equal(await page.locator('.key').count(),1);
+  for(const ext of ['JSON','GLB']){
+    await page.locator('header .primary').click();
+    const pending=page.waitForEvent('download');
+    await page.locator('.saveMenu button').filter({hasText:ext}).click();
+    const file=await pending;
+    const bytes=await readFile(await file.path());
+    if (ext==='JSON') assert.equal(JSON.parse(bytes).format,'cerim.motion/1');
+    else assert.equal(bytes.subarray(0,4).toString(),'glTF');
+  }
+  await page.getByRole('button',{name:'动作',exact:true}).click();
+  if(process.argv[2]){
+    const count=await page.locator('.take').count();
+    await page.locator('input[type=file]').setInputFiles(process.argv.slice(2));
+    await page.waitForFunction(prev=>document.querySelectorAll('.take').length>prev ||
+      document.querySelector('.message'),count,{timeout:90000});
+    assert.deepEqual(await page.locator('.message').allTextContents(),[]);
+    assert.equal(await page.locator('.take').count(),count+1);
+    console.log('PASS · imported clip');
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS · local UI / file boundaries / correction / JSON and GLB downloads');
+}finally{
+  await browser?.close();
+  await server.close();
+}
