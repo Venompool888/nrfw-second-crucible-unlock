@@ -31,6 +31,8 @@
     <EmbeddedResource Include="Assets\ThirdBowlBlood\*" LogicalName="NRFW.ThirdBowlBlood.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\research\enemy-restoration\bindings.json" LogicalName="NRFW.EnemyRestoration.Bindings.json" />
     <EmbeddedResource Include="..\..\research\third-trial\rooms.json" LogicalName="NRFW.ThirdTrial.Rooms.json" />
+    <Compile Include="..\Shared\ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
+    <Compile Include="..\Shared\FrameWriteGate.cs" Link="FrameWriteGate.cs" />
     <Reference Include="Il2Cpp__moonType">
       <HintPath>..\..\vendor\generated\Il2Cpp__moonType.dll</HintPath>
       <Private>false</Private>
