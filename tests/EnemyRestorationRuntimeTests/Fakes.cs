@@ -175,6 +175,19 @@ namespace CrucibleUnlock
         public static void ReportError(Exception error) { ++ErrorReports; }
         public static void StopWithoutUnityReads() { ++Stops; }
     }
+    static class EnemyRestorationBruiserBodyRepair
+    {
+        public static bool ThrowEnsure;
+        public static int EnsureCalls, PumpCalls, ErrorReports, Stops;
+        public static void Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog)
+        {
+            FakeRuntime.Reads.Read(); ++EnsureCalls;
+            if (ThrowEnsure) throw new InvalidOperationException("Injected optional bruiser body failure");
+        }
+        public static void Pump() { ++PumpCalls; }
+        public static void ReportError(string stage, Exception error) { ++ErrorReports; }
+        public static void StopWithoutUnityReads() { ++Stops; }
+    }
     static class EnemyRestorationWeaponViews
     {
         public static bool Ready;

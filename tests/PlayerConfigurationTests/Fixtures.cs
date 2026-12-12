@@ -65,8 +65,9 @@ namespace CrucibleUnlock
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectExpansion;
         public static int ConfiguredWeaponClass;
         public static CrucibleExpansionConfig ConfiguredExpansion;
+        public static BruiserBodyConfig ConfiguredBruiserBody;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; }
+        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; ConfiguredBruiserBody = null; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -147,6 +148,10 @@ namespace CrucibleUnlock
     internal static class EnemyRestorationVoiceRepair
     {
         public static void PrepareHelpers(Action<string> log) { Boundary.Install("voice-preflight"); }
+    }
+    internal static class EnemyRestorationBruiserBodyRepair
+    {
+        public static void Configure(BruiserBodyConfig config) { Boundary.ConfiguredBruiserBody = config; }
     }
     internal static class EnemyRestorationRuntime
     {
