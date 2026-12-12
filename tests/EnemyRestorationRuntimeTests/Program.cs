@@ -106,6 +106,12 @@ static class Program
         EnemyRestorationFireVfx.ThrowEnsure = false; EnemyRestorationFireVfx.Ready = true; LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.PumpCalls >= 1,
             "Ready pump activates room3 fire VFX once template loads");
+        Check(EnemyRestorationAppearanceAudit.AuditCalls >= 1,
+            "T-174: appearance audit executes once views are ready");
+        EnemyRestorationAppearanceAudit.ThrowAudit = true; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationAppearanceAudit.ErrorReports == 1,
+            "T-174: optional appearance audit error is isolated and does not trigger Fail()");
+        EnemyRestorationAppearanceAudit.ThrowAudit = false;
         Check(first.m_assetByGuid.Count == 22 && first.m_loadedWrappers.Count == 22, "All fourteen character and eight private weapon wrappers available before ready");
         var publishedWeapons = EnemyRestorationWeaponViews.LastWeapons;
         Check(publishedWeapons != null && publishedWeapons.Length == 14 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>
@@ -159,8 +165,9 @@ static class Program
         TrialRepairLog.ResetResourceManager(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Actual reset hook clears readiness synchronously");
         Check(EnemyRestorationKeeperWeaponViews.Stops == 1 && EnemyRestorationReactionViews.Stops == 1,
             "R10: resolver reset withdraws both animation templates without retaining retired context");
-        Check(EnemyRestorationAudioDiagnostics.Stops == 1 && EnemyRestorationWeaponAudioRepair.Stops == 1 && EnemyRestorationFireVfx.Stops == 1,
-            "R13/T-038: resolver reset clears audio/vfx helpers without native reads");
+        Check(EnemyRestorationAudioDiagnostics.Stops == 1 && EnemyRestorationWeaponAudioRepair.Stops == 1 &&
+            EnemyRestorationFireVfx.Stops == 1 && EnemyRestorationAppearanceAudit.Stops == 1,
+            "R13/T-038/T-174: resolver reset clears audio/vfx/appearance helpers without native reads");
         EnemyRestorationViews.LutReady = false;
         var second = Context(); LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, second), "Resolver swap reads new Core.AssetCtx and waits for LUT");
@@ -228,8 +235,9 @@ static class Program
         LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "Explicit shutdown also performs no Unity reads");
         Check(EnemyRestorationKeeperWeaponViews.Stops == 2 && EnemyRestorationReactionViews.Stops == 2,
             "R10: shutdown withdraws helper readiness without native teardown reads");
-        Check(EnemyRestorationAudioDiagnostics.Stops == 2 && EnemyRestorationWeaponAudioRepair.Stops == 2 && EnemyRestorationFireVfx.Stops == 2,
-            "R13/T-038: shutdown clears audio/vfx helpers without native reads");
+        Check(EnemyRestorationAudioDiagnostics.Stops == 2 && EnemyRestorationWeaponAudioRepair.Stops == 2 &&
+            EnemyRestorationFireVfx.Stops == 2 && EnemyRestorationAppearanceAudit.Stops == 2,
+            "R13/T-038/T-174: shutdown clears audio/vfx/appearance helpers without native reads");
         FakeRuntime.Reads.Forbidden = false;
 
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);

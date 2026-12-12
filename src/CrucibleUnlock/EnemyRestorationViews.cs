@@ -457,5 +457,27 @@ namespace CrucibleUnlock
                     try { UnityEngine.Object.Destroy(entry.Wrapper); } catch (Exception error) { errors.Add(error); }
             }
         }
+
+        internal static bool TryGetAuditSnapshot(RuntimeAssetResolutionContext ctx, string profileKey,
+            out GameObject root, out EntityViewDataAsset wrapper)
+        {
+            root = null;
+            wrapper = null;
+            if (ctx == null || string.IsNullOrWhiteSpace(profileKey)) return false;
+            if (!Owned.TryGetValue(ctx.Pointer, out var owned) || owned?.Entries == null) return false;
+            for (int i = 0; i < owned.Entries.Count; ++i)
+            {
+                var entry = owned.Entries[i];
+                if (entry?.Profile == null || !string.Equals(entry.Profile.Key, profileKey, StringComparison.Ordinal))
+                    continue;
+                if (entry.Root == null || entry.Root.Pointer == IntPtr.Zero ||
+                    entry.Wrapper == null || entry.Wrapper.Pointer == IntPtr.Zero)
+                    return false;
+                root = entry.Root;
+                wrapper = entry.Wrapper;
+                return true;
+            }
+            return false;
+        }
     }
 }

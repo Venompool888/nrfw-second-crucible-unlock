@@ -175,6 +175,18 @@ namespace CrucibleUnlock
         public static void ReportError(Exception error) { ++ErrorReports; }
         public static void StopWithoutUnityReads() { ++Stops; }
     }
+    static class EnemyRestorationAppearanceAudit
+    {
+        public static bool ThrowAudit;
+        public static int AuditCalls, ErrorReports, Stops;
+        public static void EnsureAndAudit(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog)
+        {
+            FakeRuntime.Reads.Read(); ++AuditCalls;
+            if (ThrowAudit) throw new InvalidOperationException("Injected optional appearance audit failure");
+        }
+        public static void ReportError(Exception error) { ++ErrorReports; }
+        public static void StopWithoutUnityReads() { ++Stops; }
+    }
     static class EnemyRestorationWeaponViews
     {
         public static bool Ready;
