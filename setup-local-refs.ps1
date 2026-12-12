@@ -11,10 +11,11 @@ $net6Root = Join-Path $loaderRoot 'net6'
 if (-not (Test-Path -LiteralPath $interopRoot -PathType Container)) { throw "Missing generated interop directory: $interopRoot" }
 if (-not (Test-Path -LiteralPath $net6Root -PathType Container)) { throw "Missing MelonLoader net6 directory: $net6Root" }
 
-$projectPaths = @('src/CrucibleUnlock/CrucibleUnlock.csproj', 'src/BowgunRepair/BowgunRepair.csproj', 'src/Necromancy/Necromancy.csproj', 'src/EchoCombo/EchoCombo.csproj', 'src/Spectre/Spectre.csproj', 'src/Arsenal/Arsenal.csproj')
+$projectPaths = @('src/CrucibleUnlock/CrucibleUnlock.csproj', 'src/BowgunRepair/BowgunRepair.csproj', 'src/Necromancy/Necromancy.csproj', 'src/EchoCombo/EchoCombo.csproj', 'src/Spectre/Spectre.csproj', 'src/Arsenal/Arsenal.csproj', 'src/TieShanKao/TieShanKao.csproj')
 foreach ($projectPath in $projectPaths) {
   $project = [xml](Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $projectPath))
   foreach ($reference in $project.Project.ItemGroup.Reference) {
+    if (-not $reference) { continue }
     $relative = ([string]$reference.HintPath).Replace('/', '\')
     if (-not $relative.StartsWith('..\..\vendor\', [StringComparison]::OrdinalIgnoreCase)) {
         throw "Unexpected reference path in project: $relative"
