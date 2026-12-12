@@ -47,5 +47,10 @@
     <EmbeddedResource Include="Assets/TieShanKaoGestureIcon.png" LogicalName="icon.png" />
     <EmbeddedResource Include="Assets/Basketball.png" LogicalName="ball.png" />
     <EmbeddedResource Include="Assets/TieShanKao.motion" LogicalName="dance.bin" />
+    <EmbeddedResource Include="Assets/cues.json" LogicalName="cues.json" />
+    <EmbeddedResource Include="Assets/ball1.wav" LogicalName="ball1.wav" />
+    <EmbeddedResource Include="Assets/ball2.wav" LogicalName="ball2.wav" />
+    <EmbeddedResource Include="Assets/ball3.wav" LogicalName="ball3.wav" />
+    <EmbeddedResource Include="Assets/ball4.wav" LogicalName="ball4.wav" />
   </ItemGroup>
 </Project>

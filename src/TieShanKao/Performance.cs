@@ -25,6 +25,8 @@ internal sealed class Performance : IDisposable
     private readonly NQ[] pose;
     private readonly NativeRig rig;
     private readonly Texture2D texture;
+    private readonly SoundBank? soundBank;
+    private readonly float audioVolume;
     private readonly Action<string> log;
     private readonly float startedAtRealtime;
     private readonly int startFrame;
@@ -32,6 +34,9 @@ internal sealed class Performance : IDisposable
     private float nextCheck = 0.35f;
     private int reports;
     private string? hookSource;
+    private CueMixer? mixer;
+    private WinMmAudioOut? audioOut;
+    private bool audioStarted, audioStopped;
     private GameObject? ball;
     private Material? material;
     private bool disposed;
@@ -42,11 +47,13 @@ internal sealed class Performance : IDisposable
     internal static bool IsLocal(HeroView h) => h != null && h.gameObject.activeInHierarchy &&
         h.IsBoundToEntity && h.IsLocalPlayer && h.AvatarView != null && h.AvatarView.gameObject.activeInHierarchy;
 
-    internal Performance(HeroView target, Motion dance, Texture2D leather, bool hideItems, Action<string> log)
+    internal Performance(HeroView target, Motion dance, Texture2D leather, bool hideItems, SoundBank? soundBank, float audioVolume, Action<string> log)
     {
         if (!IsLocal(target) || target.IsDead || target.IsInteracting || target.IsUsedOnCinematic)
             throw new InvalidOperationException("Stand idle in the world before starting a gesture.");
         hero = target;
+        this.soundBank = soundBank;
+        this.audioVolume = audioVolume;
         this.log = log;
         entity = hero.EntityRef.Raw;
         var view = hero.AvatarView;
@@ -146,17 +153,52 @@ internal sealed class Performance : IDisposable
     private static Vector3 ToUnity(NV v) => new(v.X, v.Y, v.Z);
     private static Quaternion ToUnity(NQ q) => new(q.X, q.Y, q.Z, q.W);
 
+    private void StartAudioIfNeeded()
+    {
+        if (audioStarted || audioStopped || soundBank == null || audioVolume <= 0f) return;
+        audioStarted = true;
+        try
+        {
+            mixer = new CueMixer(soundBank);
+            mixer.Start(audioVolume);
+            audioOut = new WinMmAudioOut(mixer, log);
+            if (!audioOut.Start())
+            {
+                audioOut.Dispose();
+                audioOut = null;
+                mixer.Stop();
+                mixer = null;
+            }
+        }
+        catch (Exception e)
+        {
+            log("Audio startup skipped: " + e.Message);
+            StopAudioImmediate();
+        }
+    }
+
+    private void StopAudioImmediate()
+    {
+        if (audioStopped) return;
+        audioStopped = true;
+        try { audioOut?.Dispose(); } catch { }
+        try { mixer?.Stop(); } catch { }
+        audioOut = null;
+    }
+
     internal void OnAnimatorEvaluated(float delta, bool viaPrimary)
     {
         if (disposed || PendingStopReason != null) return;
         var cause = Interrupted();
         if (cause != null)
         {
+            StopAudioImmediate();
             PendingStopReason = cause;
             return;
         }
         if (clock >= motion.Duration)
         {
+            StopAudioImmediate();
             PendingStopReason = "complete";
             return;
         }
@@ -179,16 +221,30 @@ internal sealed class Performance : IDisposable
         {
             ReleaseBall();
         }
-        if (!advanced) return;
+        if (!advanced)
+        {
+            if (delta <= 0f)
+            {
+                mixer?.SetPaused(true);
+                audioOut?.SetPaused(true);
+            }
+            return;
+        }
 
+        StartAudioIfNeeded();
+        mixer?.SetPaused(false);
+        audioOut?.SetPaused(false);
+        float prevClock = clock;
         clock += delta;
+        mixer?.AdvanceTo(prevClock, clock);
+
         if (clock < nextCheck) return;
         nextCheck = clock + 0.4f;
         if (reports == 0 || (reports == 1 && clock >= 5f) || (reports == 2 && clock >= 10f))
         {
             reports++;
             float wall = Time.realtimeSinceStartup - startedAtRealtime;
-            log($"Pose {clock:F2}s (wall {wall:F2}s): hook={hookSource}, pelvis Y={hip.Y:F3}, frames={rig.AppliedFrames}, hidden={rig.HiddenCount}.");
+            log($"Pose {clock:F2}s (wall {wall:F2}s): hook={hookSource}, pelvis Y={hip.Y:F3}, frames={rig.AppliedFrames}, hidden={rig.HiddenCount}, audioCues={mixer?.TriggeredCount ?? 0}.");
         }
     }
 
@@ -230,12 +286,13 @@ internal sealed class Performance : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        StopAudioImmediate();
         try { rig.Dispose(); }
         finally
         {
             ReleaseBall();
             float wall = Time.realtimeSinceStartup - startedAtRealtime;
-            log($"Cleaned up: clock={clock:F2}s, wall={wall:F2}s, frames={rig.AppliedFrames}, hook={hookSource ?? "none"}, restored={rig.RestoredCount}/{rig.HiddenCount} held renderers.");
+            log($"Cleaned up: clock={clock:F2}s, wall={wall:F2}s, frames={rig.AppliedFrames}, hook={hookSource ?? "none"}, restored={rig.RestoredCount}/{rig.HiddenCount} held renderers, audioCues={mixer?.TriggeredCount ?? 0}.");
         }
     }
 }

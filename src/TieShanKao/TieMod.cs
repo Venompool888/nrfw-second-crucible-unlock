@@ -15,6 +15,7 @@ namespace TieShanKao;
 public sealed class TieMod : MelonMod
 {
     private Motion? dance;
+    private SoundBank? soundBank;
     private Texture2D? leather, glyph;
     private Sprite? icon;
     private Wheel? wheel;
@@ -23,14 +24,22 @@ public sealed class TieMod : MelonMod
     private HeroView? preferred;
     private KeyCode key = KeyCode.F8;
     private int requestFrame = -100, lastInput = -100;
-    private bool queued, noLegacyInput, hideItems;
-    private float queuedAt;
+    private bool queued, noLegacyInput, hideItems, enableAudio;
+    private float queuedAt, audioVolume = 1f;
     private int issues;
     private string? notice;
     private float noticeUntil;
 
-    private static Stream Data(string name) => typeof(TieMod).Assembly.GetManifestResourceStream(name)
-        ?? throw new InvalidDataException(name);
+    private static Stream? OpenEmbedded(string name) => typeof(TieMod).Assembly.GetManifestResourceStream(name);
+
+    private static Stream Data(string name) => OpenEmbedded(name) ?? throw new InvalidDataException(name);
+
+    private static string ResolveDefaultAudioDir()
+    {
+        string modDir = Path.GetDirectoryName(typeof(TieMod).Assembly.Location) ?? "";
+        string gameRoot = !string.IsNullOrEmpty(modDir) ? (Path.GetDirectoryName(modDir) ?? "") : "";
+        return !string.IsNullOrEmpty(gameRoot) ? Path.Combine(gameRoot, "UserData", "TieShanKao", "Audio") : "";
+    }
 
     private static Texture2D Texture(string name)
     {
@@ -73,6 +82,22 @@ public sealed class TieMod : MelonMod
         hideItems = prefs.CreateEntry("HideHeldItems",true,description:"Hide both hand items for the performance, then restore their prior visibility.").Value;
         string shortcut = prefs.CreateEntry("Shortcut","F8",description:"Unity KeyCode for start / stop, None to disable.").Value;
         if (Enum.TryParse<KeyCode>(shortcut,true,out var code) && Enum.IsDefined(typeof(KeyCode),code)) key = code;
+        enableAudio = prefs.CreateEntry("EnableAudio",true,description:"Play synchronized voice and basketball audio during the gesture.").Value;
+        audioVolume = Mathf.Clamp(prefs.CreateEntry("AudioVolume",1.0f,description:"Master volume multiplier for TieShanKao audio (0.0 to 1.5).").Value,0f,1.5f);
+        string audioDirPref = prefs.CreateEntry("AudioDir","",description:"Optional override directory for local voice WAVs; empty uses UserData/TieShanKao/Audio.").Value;
+        if (enableAudio)
+        {
+            try
+            {
+                string localAudioDir = !string.IsNullOrWhiteSpace(audioDirPref) ? audioDirPref.Trim() : ResolveDefaultAudioDir();
+                soundBank = SoundBank.Load(OpenEmbedded, localAudioDir, msg => LoggerInstance.Msg(msg));
+            }
+            catch (Exception ex)
+            {
+                soundBank = null;
+                LoggerInstance.Warning("Audio bank unavailable, continuing visual-only: " + ex.Message);
+            }
+        }
         animatorHook = new AnimatorHook();
         try { animatorHook.Install(Fail); }
         catch (Exception ex)
@@ -92,7 +117,7 @@ public sealed class TieMod : MelonMod
                 LoggerInstance.Warning("Wheel hooks unavailable, using hotkey. "+ex.Message);
             }
         }
-        LoggerInstance.Msg($"Ready. 12s / 1.25x, {dance.Bones.Length} joints, shortcut={key}, wheel={wheel!=null}, nativeHook={animatorHook?.Installed == true}, local visuals only.");
+        LoggerInstance.Msg($"Ready. 12s / 1.25x, {dance.Bones.Length} joints, shortcut={key}, wheel={wheel!=null}, nativeHook={animatorHook?.Installed == true}, audio={(soundBank != null ? $"{soundBank.ReadyCueCount}/{soundBank.Timeline.Events.Length}" : "off")}, local visuals only.");
     }
 
     internal void Request(HeroView? fromScreen)
@@ -144,7 +169,7 @@ public sealed class TieMod : MelonMod
         if (target == null || !Performance.IsLocal(target)) target = LocalHero();
         if (target == null) { Notify("请先进入世界并站稳"); return; }
         if (leather == null) leather = Texture("ball.png");
-        player = new Performance(target,dance!,leather,hideItems,text=>LoggerInstance.Msg(text));
+        player = new Performance(target,dance!,leather,hideItems,enableAudio ? soundBank : null,audioVolume,text=>LoggerInstance.Msg(text));
         animatorHook.Attach(player);
         LoggerInstance.Msg("Started on native MoonAnimator.");
     }
