@@ -1,5 +1,12 @@
 # Version history
 
+## Crucible Unlock 0.11.3 — 2026-12-14 (excavation line)
+
+- **T-180** ([PR #333](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/333), merge `ff83061`): Restored the original red-robe body (`bruiserInquisitorVariantViewBase` / `inquisitorBruiserAvatar` / `inquisitorBruiser_Material`) for Third Trial Room 3-1 `inquisitor_bruiser` in `CrucibleUnlock` (`0.11.3`) on the `excavation` line:
+  - Added read-only preview extraction (`EnemyRestorationBruiserBodyPolicy`, `EnemyRestorationBruiserBodyRepair`, `restore_inquisitor_bruiser_body` config toggle defaulting to `true`) with 33 secondary cloth/tentacle proxy bones and instance-level local fallback (never calling `EnemyRestorationRuntime.Fail()`).
+  - Swaps single-mesh bodies in-place onto the active host `body_MDL` `SkinnedMeshRenderer` (skipping inactive `body_DMS`), promotes `UnityEngine.Animator.cullingMode` to `AlwaysAnimate` while invalidating `MoonAnimator` visibility cache to prevent T-pose culling freeze, keeps dying/dead corpses restored while `activeInHierarchy`, and sanitizes child `GibSystem` (`ResetAndClear()` + null `m_skin` prune) strictly before restoring host mesh/bones and destroying proxy bones on pool return/revert.
+  - Verified with `EnemyRestorationBruiserBodyTests` (79/79), full 19-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`), independent `@verifier` review PASS, privacy scan (0 hits), and `combo/excavation-20261214-4` playtest confirmation (`result=restored; reason=rig_remapped_ok(proxy=33)`, 0 `GibSystem`/bruiser errors).
+
 ## Crucible Unlock 0.11.2 — 2026-12-13 (excavation line)
 
 - **T-186** ([PR #344](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/344), merge `15f0ca2`): Integrated and polished the offline Fourth Trial Keepers council encounter (`BossRoomEncounterRuntime`, `FourthKeepersRuntime`, `KeepersBossConfigRepair`, `KeepersCharacterViews`) in `CrucibleUnlock` (`0.11.2`) on the `excavation` line:
