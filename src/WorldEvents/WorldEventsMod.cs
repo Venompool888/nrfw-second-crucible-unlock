@@ -75,8 +75,14 @@ namespace WorldEvents
 
         public override void OnUpdate()
         {
-            if (!_active) return;
-            WorldEventsRuntime.PumpMainThread();
+            try
+            {
+                if (!_active) return;
+                WorldEventsRuntime.PumpMainThread();
+                var save = WorldEventsRuntime.Guard(WorldEventsRuntime.Site.Update);
+                if (!save.Disabled && WorldEventsRuntime.TakePreferenceSave()) { SaveRuntimeConfigToPreferences(); save.Success(); }
+            }
+            catch (Exception e) { WorldEventsRuntime.Failed(WorldEventsRuntime.Site.Update, e); }
         }
 
         public override void OnDeinitializeMelon()

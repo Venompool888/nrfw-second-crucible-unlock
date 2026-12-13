@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/WorldEvents/WorldEventsRuntime*.cs" />
+    <Compile Include="../../src/WorldEvents/WorldEventsPolicy.cs" />
+  </ItemGroup>
+</Project>
