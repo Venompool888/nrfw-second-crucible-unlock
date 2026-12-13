@@ -1,5 +1,5 @@
-# Build all 19 plugins (3 core + mode + 15 overlays), run 19 pure-managed suites and the mode DLL PE check,
-# 16 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
+# Build all 20 plugins (3 core + mode + 16 overlays), run 20 pure-managed suites and the mode DLL PE check,
+# 17 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
 # No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
 param([string]$Dotnet = '')
@@ -32,7 +32,7 @@ $plugins = @(
     'src/BowgunRepair/BowgunRepair.csproj',
     'src/Necromancy/Necromancy.csproj',
     'src/ExcavationMode/ExcavationMode.csproj',
-    # 15 independent excavation overlays
+    # 16 independent excavation overlays
     'src/WorldExtras/WorldExtras.csproj',
     'src/Stealth/Stealth.csproj',
     'src/Arsenal/Arsenal.csproj',
@@ -47,7 +47,8 @@ $plugins = @(
     'src/Classes/Classes.csproj',
     'src/Exotics/Exotics.csproj',
     'src/WorldEvents/WorldEvents.csproj',
-    'src/BountiesWillem/BountiesWillem.csproj'
+    'src/BountiesWillem/BountiesWillem.csproj',
+    'src/DarakDualBoss/DarakDualBoss.csproj'
 )
 
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
@@ -70,7 +71,8 @@ $tests = @(
     'tests/ClassesTests/ClassesTests.csproj',
     'tests/ExoticsTests/ExoticsTests.csproj',
     'tests/WorldEventsTests/WorldEventsTests.csproj',
-    'tests/BountiesWillemTests/BountiesWillemTests.csproj'
+    'tests/BountiesWillemTests/BountiesWillemTests.csproj',
+    'tests/DarakDualBossTests/DarakDualBossTests.csproj'
 )
 
 $audits = @(
@@ -89,7 +91,8 @@ $audits = @(
     @{ Tool = 'tools/ClassesHookAudit/ClassesHookAudit.csproj';                     Dll = 'src/Classes/bin/Release/NRFWClasses.dll' },
     @{ Tool = 'tools/ExoticsHookAudit/ExoticsHookAudit.csproj';                     Dll = 'src/Exotics/bin/Release/NRFWExotics.dll' },
     @{ Tool = 'tools/WorldEventsHookAudit/WorldEventsHookAudit.csproj';             Dll = 'src/WorldEvents/bin/Release/NRFWWorldEvents.dll' },
-    @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' }
+    @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' },
+    @{ Tool = 'tools/DarakDualBossHookAudit/DarakDualBossHookAudit.csproj';         Dll = 'src/DarakDualBoss/bin/Release/NRFWDarakDualBoss.dll' }
 )
 
 $allPluginDlls = @(
@@ -111,7 +114,8 @@ $allPluginDlls = @(
     'src/Classes/bin/Release/NRFWClasses.dll',
     'src/Exotics/bin/Release/NRFWExotics.dll',
     'src/WorldEvents/bin/Release/NRFWWorldEvents.dll',
-    'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll'
+    'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll',
+    'src/DarakDualBoss/bin/Release/NRFWDarakDualBoss.dll'
 )
 
 Write-Host "=== [1/4] Building all $($plugins.Count) plugins (Release) ==="
@@ -145,4 +149,4 @@ foreach ($relDll in $allPluginDlls) {
 }
 RunSdk $icfArgs
 
-"PASS: $($plugins.Count) plugin builds (3 core + mode + 15 overlays), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."
+"PASS: $($plugins.Count) plugin builds (3 core + mode + 16 overlays), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."
