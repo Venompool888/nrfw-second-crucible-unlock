@@ -113,11 +113,11 @@ namespace DarakDualBoss
                 {
                     _ready = false;
                     if (++_errors <= 3)
-                        DarakDualBossLog.Write("[ai-setup] ERROR " + error.GetType().Name + ": " + error.Message);
+                        DarakDualBossLog.Error("[ai-setup] ERROR " + error.GetType().Name + ": " + error.Message);
                     if (_errors >= 3)
                     {
                         _enabled = false;
-                        DarakDualBossLog.Write("[ai-setup] disabled after 3 errors; restart required");
+                        DarakDualBossLog.Error("[ai-setup] disabled after 3 errors; restart required");
                     }
                     return false;
                 }
@@ -136,6 +136,31 @@ namespace DarakDualBoss
             var swipeAction = FindShippedAsset<MeleeAttackData>(rm, DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid)
                 ?? throw new InvalidOperationException("Missing darakMutantHeadSwipeAttackData.");
 
+            // 1. Private cloned NpcEntityData for npcDarakMutantHead:
+            //    Shipped darakMutantHeadData has DamageReceiversConfigs=[], PhysicsColliderType.None,
+            //    Immovable=true, IsBoss=false, CullingBoundsExtents=(0,0,0), and broken CharCtrlData.
+            var headEntity = FindDynamicAsset<NpcEntityData>(frame, DarakDualBossPolicy.PrivateHeadEntityDataGuid);
+            if (headEntity == null)
+            {
+                var shippedHeadEntity = FindShippedAsset<NpcEntityData>(rm, DarakDualBossPolicy.DarakMutantHeadEntityDataGuid)
+                    ?? throw new InvalidOperationException("Missing shipped darakMutantHeadData.");
+                var shippedMutantEntity = FindShippedAsset<NpcEntityData>(rm, DarakDualBossPolicy.DarakMutantEntityDataGuid)
+                    ?? throw new InvalidOperationException("Missing shipped darakMutantData donor.");
+
+                headEntity = DeepCloneAsset<NpcEntityData>(serializer, shippedHeadEntity, "darakMutantHeadData");
+                // Transiently deep-clone darakMutantData (never registered) to steal valid PhysicsShapeConfig
+                // and DamageReceiverConfig templates with initialized internal subfields.
+                var donorMutantEntity = DeepCloneAsset<NpcEntityData>(serializer, shippedMutantEntity, "darakMutantData");
+
+                ConfigureHeadEntityData(headEntity, donorMutantEntity);
+                RegisterDynamicAsset(frame, owned, headEntity, DarakDualBossPolicy.PrivateHeadEntityDataGuid, DarakDualBossPolicy.PrivateHeadEntityDataPath);
+            }
+            else
+            {
+                owned.Assets[DarakDualBossPolicy.PrivateHeadEntityDataGuid] = headEntity;
+            }
+
+            // 2. Private cloned GenericBossAiControllerData trimmed to leapAttack + handSwipe.
             var headAi = FindDynamicAsset<GenericBossAiControllerData>(frame, DarakDualBossPolicy.SyntheticHeadControllerGuid);
             if (headAi == null)
             {
@@ -156,20 +181,22 @@ namespace DarakDualBoss
                 owned.Assets[DarakDualBossPolicy.SyntheticHeadControllerGuid] = headAi;
             }
 
+            // 3. Private cloned NpcGenericData wiring PrivateHeadEntityDataGuid + SyntheticHeadControllerGuid.
             var headNpc = FindDynamicAsset<NpcGenericData>(frame, DarakDualBossPolicy.PrivateHeadNpcGuid);
             if (headNpc == null)
             {
                 var shippedNpc = FindShippedAsset<NpcGenericData>(rm, DarakDualBossPolicy.NpcDarakMutantHeadGuid)
                     ?? throw new InvalidOperationException("Missing shipped npcDarakMutantHead.");
-                byte[] npcBytes = IAssetSerializerExtensions.AssetToByteArray(serializer, shippedNpc);
-                var clones = IAssetSerializerExtensions.AssetsFromByteArray(serializer, npcBytes);
-                headNpc = clones != null && clones.Length == 1 ? clones[0]?.TryCast<NpcGenericData>() : null;
-                if (headNpc == null || headNpc.Pointer == shippedNpc.Pointer)
-                    throw new InvalidOperationException("NpcGenericData clone failed for npcDarakMutantHead.");
+                headNpc = DeepCloneAsset<NpcGenericData>(serializer, shippedNpc, "npcDarakMutantHead");
+
+                var privateEntityRef = new AssetRefEntityData { Id = new AssetGuid { Value = DarakDualBossPolicy.PrivateHeadEntityDataGuid } };
+                headNpc.EntityData = privateEntityRef;
+                headNpc.EntityDataAssetRef = privateEntityRef;
 
                 var synthAiRef = new AssetRefAiControllerData { Id = new AssetGuid { Value = DarakDualBossPolicy.SyntheticHeadControllerGuid } };
                 headNpc.ControllerData = synthAiRef;
                 headNpc.ControllerDataAssetRef = synthAiRef;
+
                 RegisterDynamicAsset(frame, owned, headNpc, DarakDualBossPolicy.PrivateHeadNpcGuid, DarakDualBossPolicy.PrivateHeadNpcPath);
             }
             else
@@ -177,15 +204,62 @@ namespace DarakDualBoss
                 owned.Assets[DarakDualBossPolicy.PrivateHeadNpcGuid] = headNpc;
             }
 
-            RegisterHeadNpcGraphInStorage(frame, rm, storage, owned, headNpc, headAi);
+            RegisterHeadNpcGraphInStorage(frame, rm, storage, owned, headNpc, headEntity, headAi);
 
             if (_config.EnablePoisonPuddle.Value)
                 EnsureLeapPoisonPuddle(rm, leapAction);
 
-            DarakDualBossLog.Write("[ai-setup] READY privateNpc=" + DarakDualBossPolicy.PrivateHeadNpcGuid +
-                "; controller=" + DarakDualBossPolicy.SyntheticHeadControllerGuid +
+            DarakDualBossLog.Milestone("[ai-setup] READY privateNpc=0x" + DarakDualBossPolicy.PrivateHeadNpcGuid.ToString("X16") +
+                "; entityData=0x" + DarakDualBossPolicy.PrivateHeadEntityDataGuid.ToString("X16") +
+                "; controller=0x" + DarakDualBossPolicy.SyntheticHeadControllerGuid.ToString("X16") +
                 "; swipe=" + swipeAction.Guid.Value +
                 "; poisonPuddle=" + _config.EnablePoisonPuddle.Value);
+        }
+
+        private static void ConfigureHeadEntityData(NpcEntityData headEntity, NpcEntityData donorMutantEntity)
+        {
+            headEntity.IsBoss = true;
+            headEntity.Immovable = false;
+            headEntity.CullingBoundsExtents = new FPVector3
+            {
+                X = FP.FromRaw(DarakDualBossPolicy.HeadCullingBoundsRaw),
+                Y = FP.FromRaw(DarakDualBossPolicy.HeadCullingBoundsRaw),
+                Z = FP.FromRaw(DarakDualBossPolicy.HeadCullingBoundsRaw),
+            };
+            headEntity.CharacterControllerData = new AssetRefCharacterControllerData
+            {
+                Id = new AssetGuid { Value = DarakDualBossPolicy.DarakMutantCharCtrlDataGuid },
+            };
+
+            var colShape = donorMutantEntity.CollisionShapeConfig;
+            colShape.ColliderType = PhysicsColliderType.Cylinder;
+            colShape.Center = default;
+            colShape.Radius = FP.FromRaw(DarakDualBossPolicy.HeadColliderRadiusRaw);
+            colShape.CylinderHeight = FP.FromRaw(DarakDualBossPolicy.HeadColliderHeightRaw);
+            colShape.PlaceBottomOnGround = true;
+            headEntity.CollisionShapeConfig = colShape;
+
+            var donorRecvs = donorMutantEntity.DamageReceiversConfigs;
+            if (donorRecvs == null || donorRecvs.Length == 0 || donorRecvs[0] == null)
+                throw new InvalidOperationException("Donor darakMutantData has no DamageReceiversConfigs.");
+
+            var recv = donorRecvs[0];
+            recv.CanBeTargetLocked = true;
+            recv.TargetLockId = 0;
+            recv.LocalPosition = default;
+            recv.LocalRotation = default;
+            recv.RelativeToJointWithName = "";
+            var recvShape = recv.Shape;
+            recvShape.ColliderType = PhysicsColliderType.Cylinder;
+            recvShape.Center = default;
+            recvShape.Radius = FP.FromRaw(DarakDualBossPolicy.HeadDamageReceiverRadiusRaw);
+            recvShape.CylinderHeight = FP.FromRaw(DarakDualBossPolicy.HeadDamageReceiverHeightRaw);
+            recvShape.PlaceBottomOnGround = true;
+            recv.Shape = recvShape;
+
+            headEntity.DamageReceiversConfigs = donorRecvs.Length == 1
+                ? donorRecvs
+                : ToDamageReceiverArray(recv);
         }
 
         private static void RegisterDynamicAsset(
@@ -195,6 +269,9 @@ namespace DarakDualBoss
             long guid,
             string path)
         {
+            if (!DarakDualBossPolicy.IsDynamicExplicitGuid(guid) || !DarakDualBossPolicy.IsPrivateDynamicGuid(guid))
+                throw new InvalidOperationException("Refusing non-DynamicExplicit private GUID: 0x" + guid.ToString("X16"));
+
             asset.Path = path;
             // Native DynamicAssetDB.AddAsset(asset, explicitGuid) rejects assets whose Guid is nonzero.
             asset.Guid = new AssetGuid { Value = 0L };
@@ -202,7 +279,7 @@ namespace DarakDualBoss
 
             var readback = frame.DynamicAssetDB?.FindAsset(new AssetGuid { Value = guid });
             if (readback == null || readback.Pointer != asset.Pointer)
-                throw new InvalidOperationException("DynamicAssetDB AddAsset readback mismatch for guid=" + guid);
+                throw new InvalidOperationException("DynamicAssetDB AddAsset readback mismatch for guid=0x" + guid.ToString("X16"));
 
             owned.Assets[guid] = asset;
         }
@@ -213,19 +290,17 @@ namespace DarakDualBoss
             InstanceDataStorageSystem storage,
             StorageOwnership owned,
             NpcGenericData headNpc,
+            NpcEntityData headEntity,
             GenericBossAiControllerData headAi)
         {
             long npcGuid = headNpc.Guid.Value;
             long aiGuid = headAi.Guid.Value;
-            long entityDataGuid = DarakDualBossPolicy.DarakMutantHeadEntityDataGuid;
-
-            var entityData = FindAnyAsset<EntityData>(frame, rm, entityDataGuid)
-                ?? throw new InvalidOperationException("Missing EntityData for darakMutantHead: " + entityDataGuid);
+            long entityDataGuid = headEntity.Guid.Value;
 
             long viewGuid = headNpc.GetViewData().Id.Value;
             if (viewGuid == 0L)
             {
-                var withView = entityData.TryCast<EntityDataWithViewData>();
+                var withView = headEntity.TryCast<EntityDataWithViewData>();
                 if (withView != null) viewGuid = withView.ViewData.Id.Value;
             }
             if (viewGuid != 0L)
@@ -234,7 +309,7 @@ namespace DarakDualBoss
                 if (viewData != null) EnsureInStorage(viewGuid, viewData, LookupView, x => storage.Add(x), storage);
             }
 
-            EnsureInStorage(entityDataGuid, entityData, LookupEntityData, x => storage.Add(x), storage);
+            EnsureInStorage(entityDataGuid, (EntityData)headEntity, LookupEntityData, x => storage.Add(x), storage);
             EnsureInStorage(aiGuid, (ControllerData)headAi, LookupController, x => storage.Add(x), storage);
             EnsureInStorage(aiGuid, (EntityData)headAi, LookupEntityData, x => storage.Add(x), storage);
             EnsureInStorage(npcGuid, (NpcData)headNpc, LookupNpc, x => storage.Add(x), storage);
@@ -298,6 +373,16 @@ namespace DarakDualBoss
 
         private static T FindAnyAsset<T>(Frame frame, IResourceManager rm, long guid) where T : AssetObject
             => FindDynamicAsset<T>(frame, guid) ?? FindShippedAsset<T>(rm, guid);
+
+        private static T DeepCloneAsset<T>(IAssetSerializer serializer, T source, string label) where T : AssetObject
+        {
+            byte[] bytes = IAssetSerializerExtensions.AssetToByteArray(serializer, source);
+            var clones = IAssetSerializerExtensions.AssetsFromByteArray(serializer, bytes);
+            var copy = clones != null && clones.Length == 1 ? clones[0]?.TryCast<T>() : null;
+            if (copy == null || copy.Pointer == source.Pointer)
+                throw new InvalidOperationException("Deep clone failed for " + label + ".");
+            return copy;
+        }
 
         private static GenericBossAiControllerData CloneBossController(
             IAssetSerializer serializer,
@@ -370,6 +455,12 @@ namespace DarakDualBoss
 
             var emptyConditions = new Il2CppStructArray<ConditionData>(0);
             var emptyActions = new Il2CppReferenceArray<ActionSelection>(0);
+
+            if (groups[0].DebugParams != null)
+            {
+                groups[0].DebugParams.Mute = false;
+                groups[0].DebugParams.Solo = false;
+            }
 
             SetGroupField(groups, 0, "Conditions", emptyConditions.Pointer);
             SetGroupField(groups, 0, "Actions", ToRefArray(headActions).Pointer);
@@ -465,7 +556,7 @@ namespace DarakDualBoss
                 SpawnParams = new SpawnTransformParams
                 {
                     BoneId = (CharacterBoneId)0,
-                    PosType = SpawnPositioningType.PlayerPosition,
+                    PosType = SpawnPositioningType.ExplicitPivot,
                     OrientationType = SpawnOrientationType.PlayerOrientation,
                     LocalPos = new FPVector3 { X = FP._0, Y = FP._0, Z = forwardOffset },
                     LocalRot = new FPQuaternion { W = FP._1 },
@@ -587,6 +678,17 @@ namespace DarakDualBoss
         {
             var arr = new Il2CppStructArray<ConditionData>(items.Length);
             for (int i = 0; i < items.Length; ++i) arr[i] = items[i];
+            return arr;
+        }
+
+        private static Il2CppReferenceArray<CharacterData.DamageReceiverConfig> ToDamageReceiverArray(CharacterData.DamageReceiverConfig item)
+        {
+            var arr = new Il2CppReferenceArray<CharacterData.DamageReceiverConfig>(1);
+            var elementSize = IL2CPP.il2cpp_array_element_size(IL2CPP.il2cpp_object_get_class(arr.Pointer));
+            if (elementSize != IntPtr.Size)
+                throw new InvalidOperationException("DamageReceiverConfig reference array ABI is incompatible.");
+            var target = IntPtr.Add(arr.Pointer, checked(4 * IntPtr.Size));
+            IL2CPP.il2cpp_gc_wbarrier_set_field(arr.Pointer, target, item.Pointer);
             return arr;
         }
 

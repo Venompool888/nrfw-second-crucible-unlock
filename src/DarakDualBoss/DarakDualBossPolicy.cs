@@ -68,16 +68,38 @@ namespace DarakDualBoss
         public const long DarakMutantPlagueCoordinatorGuid = 2477050474038556132L;
         public const long NpcDarakMutantGuid = 3711191055483541011L;
         public const long NpcDarakMutantPlagueSystemGuid = 1224234026857907349L;
+        public const long DarakMutantEntityDataGuid = 3157231098325887256L;     // darakMutantData (physics/damage-receiver template donor)
+        public const long DarakMutantCharCtrlDataGuid = 574415004369790953L;    // darakMutantCharCtrlData
 
         // Donor GenericBossAiControllerData cloned before InitializeContentSystem.OnInit compiles behavior trees.
         public const long TemplateBossControllerGuid = 4391375725033184349L; // darakAiControllerData
 
-        // Private synthetic GUIDs for npcDarakMutantHead's cloned NPC & GenericBossAiControllerData.
-        // Verified non-colliding against QDB assets and stripped_guids_22928553.json.
-        public const long SyntheticHeadControllerGuid = 4901830000000001831L;
+        // Private DynamicAssetDB GUIDs: top 2 bits == 3 (AssetGuidType.DynamicExplicit), ASCII 'T183' (0x54313833).
+        // Verified non-colliding against QDB assets, stripped_guids_22928553.json, and all other excavation plugins.
+        public const ulong DynamicExplicitTypeBits = 3UL;
+        public const ulong PrivateGuidPrefixMask = 0xFFFFFFFFFFFF0000UL;
+        public const ulong PrivateGuidPrefixValue = 0xC000543138330000UL;
+        public const long SyntheticHeadControllerGuid = unchecked((long)0xC000543138330001UL);
         public const string SyntheticHeadControllerPath = "nrfw/darak_dual_boss/head_ai";
-        public const long PrivateHeadNpcGuid = 4901830000000001832L;
+        public const long PrivateHeadNpcGuid = unchecked((long)0xC000543138330002UL);
         public const string PrivateHeadNpcPath = "nrfw/darak_dual_boss/npc_darak_mutant_head";
+        public const long PrivateHeadEntityDataGuid = unchecked((long)0xC000543138330003UL);
+        public const string PrivateHeadEntityDataPath = "nrfw/darak_dual_boss/head_entity_data";
+
+        public static readonly long[] AllPrivateDynamicGuids =
+        {
+            SyntheticHeadControllerGuid,
+            PrivateHeadNpcGuid,
+            PrivateHeadEntityDataGuid,
+        };
+
+        // Il2CppMoon.Forsaken.Language enum values for Boss HUD TMP font matching.
+        public const int GameLanguageTraditionalChinese = 6;
+        public const int GameLanguageSimplifiedChinese = 7;
+
+        public const string SeveredHeadBossNameZhHans = "颠覆者达拉克（残躯）";
+        public const string SeveredHeadBossNameZhHant = "顛覆者達拉克（殘軀）";
+        public const string SeveredHeadBossNameEn = "Falstead Darak (Severed)";
 
         // Known Darak Phase-2 boss zone IDs.
         public const int SewerDarakZoneGuid = -1786011830;
@@ -130,8 +152,16 @@ namespace DarakDualBoss
         public const long HeadVisionRadiusRaw = 1966080L;     // 30.0 m
         public const long HeadVisionAngleRaw = 23592960L;     // 360.0 deg
 
-        // Poison puddle spawn window inside darakMutantHeadLeapAttackData (Duration = 2.483s / ~149 frames @ 60fps).
-        public const int LeapPoisonSpawnFrame = 78;
+        // Head physics collider, DamageReceiver hitbox, and culling bounds (shipped darakMutantHeadData has None / [] / (0,0,0)).
+        public const long HeadCullingBoundsRaw = 1966080L;         // 30.0 m (matches darakMutantData)
+        public const long HeadColliderRadiusRaw = 49152L;          // 0.75 m
+        public const long HeadColliderHeightRaw = 98304L;          // 1.50 m
+        public const long HeadDamageReceiverRadiusRaw = 55706L;    // 0.85 m
+        public const long HeadDamageReceiverHeightRaw = 104858L;   // 1.60 m
+
+        // Poison puddle spawn window inside darakMutantHeadLeapAttackData:
+        // Active hit window is 1.008s..1.117s (frames 60.5..67.0); Duration = 2.483s (~149 frames @ 60fps).
+        public const int LeapPoisonSpawnFrame = 66;
         public const int LeapPoisonUnspawnFrame = 138;
         public const int LeapClipMaxFrame = 148;
         public const float LeapPoisonForwardOffsetMeters = 0.6f;
@@ -194,6 +224,18 @@ namespace DarakDualBoss
             DarakEncounterScope.PlagueOutbreak => enablePlagueOutbreak,
             _ => false,
         };
+
+        public static bool IsDynamicExplicitGuid(long guid)
+            => ((ulong)guid >> 62) == DynamicExplicitTypeBits;
+
+        public static bool IsPrivateDynamicGuid(long guid)
+            => IsDynamicExplicitGuid(guid) && (((ulong)guid & PrivateGuidPrefixMask) == PrivateGuidPrefixValue);
+
+        public static bool ShouldMarkHeadAsMainBossProxy(bool trueDualBoss)
+            => trueDualBoss;
+
+        public static bool ShouldIndexEncounterByZone(int zoneGuid)
+            => zoneGuid != 0;
 
         public static bool ShouldBindHeadToCoordinator(bool trueDualBoss, int phase, bool headAlive, bool slot2Empty)
             => trueDualBoss && phase == 2 && headAlive && slot2Empty;
@@ -262,14 +304,29 @@ namespace DarakDualBoss
             return Math.Max(1L, (long)Math.Round(rawValue * SurvivorEnrageDamageMultiplier));
         }
 
+        public static string ResolveSeveredHeadBossNameForLanguage(int gameLanguage) => gameLanguage switch
+        {
+            GameLanguageSimplifiedChinese => SeveredHeadBossNameZhHans,
+            GameLanguageTraditionalChinese => SeveredHeadBossNameZhHant,
+            _ => SeveredHeadBossNameEn,
+        };
+
         public static string ResolveSeveredHeadBossName(string cultureName)
         {
-            if (!string.IsNullOrEmpty(cultureName) &&
-                cultureName.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(cultureName))
+                return SeveredHeadBossNameEn;
+            if (cultureName.Equals("zh-TW", StringComparison.OrdinalIgnoreCase) ||
+                cultureName.Equals("zh-HK", StringComparison.OrdinalIgnoreCase) ||
+                cultureName.Equals("zh-MO", StringComparison.OrdinalIgnoreCase) ||
+                cultureName.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase))
             {
-                return "颠覆者达拉克（残躯）";
+                return SeveredHeadBossNameZhHant;
             }
-            return "Falstead Darak (Severed)";
+            if (cultureName.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+            {
+                return SeveredHeadBossNameZhHans;
+            }
+            return SeveredHeadBossNameEn;
         }
     }
 }

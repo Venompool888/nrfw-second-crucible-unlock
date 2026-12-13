@@ -75,13 +75,18 @@ foreach (string asm in inspectedAssemblies)
 
             var dv = f.GetDefaultValue();
             if (!dv.IsNil && tn is "Il2CppQuantum.StatType" or "Il2CppQuantum.BossBattleState"
-                or "Il2CppQuantum.AiControl.ConditionType" or "Il2CppQuantum.SpawnPositioningType" or "Il2CppQuantum.SpawnOrientationType")
+                or "Il2CppQuantum.AiControl.ConditionType" or "Il2CppQuantum.SpawnPositioningType"
+                or "Il2CppQuantum.SpawnOrientationType" or "Il2CppQuantum.AssetGuidType"
+                or "Il2CppQuantum.PhysicsColliderType" or "Il2CppQuantum.ViewSidePickupIntegerContentsType"
+                or "Il2CppMoon.Forsaken.Language")
             {
                 var blob = r.GetBlobReader(r.GetConstant(dv).Value);
                 if (blob.Length == 4)
                     enumValues[(tn, fn)] = blob.ReadInt32();
                 else if (blob.Length == 2)
                     enumValues[(tn, fn)] = blob.ReadUInt16();
+                else if (blob.Length == 1)
+                    enumValues[(tn, fn)] = blob.ReadByte();
             }
         }
     }
@@ -139,6 +144,9 @@ var hooks = new[]
     (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetValidBossesInZone", IsPrefix: false,
         Asm: QAsm, Type: Q + "BossBattleAPI", Method: "GetValidBossesInZone", Ret: "Void",
         Args: new[] { Q + "Frame", "System.Int32", "Il2CppSystem.Collections.Generic.List`1<" + Q + "EntityRef>" }),
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetAmountForEnemy", IsPrefix: false,
+        Asm: QAsm, Type: Q + "InfiniteDungeonDirector", Method: "GetAmountForEnemy", Ret: "Il2CppPhoton.Deterministic.FP",
+        Args: new[] { Q + "Frame", Q + "EntityRef", Q + "ViewSidePickupIntegerContentsType", Q + "InfiniteDungeonBalanceData" }),
     (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterUpdateHud", IsPrefix: false,
         Asm: FAsm, Type: MF + "BossStatsView", Method: "UpdateHud", Ret: "Void",
         Args: new[] { Q + "Frame", "System.Single", Q + "EntityRef" }),
@@ -167,7 +175,19 @@ var requiredApis = new[]
     ("Il2CppQuantum.Engine", Q + "Core.FrameBase", "AddAsset", "Void", new[] { Q + "AssetObject", Q + "AssetGuid" }),
     ("Il2CppQuantum.Engine", Q + "IAssetSerializerExtensions", "AssetToByteArray", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<System.Byte>", new[] { Q + "IAssetSerializer", Q + "AssetObject" }),
     ("Il2CppQuantum.Engine", Q + "IAssetSerializerExtensions", "AssetsFromByteArray", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.AssetObject>", new[] { Q + "IAssetSerializer", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<System.Byte>" }),
+    (QAsm, Q + "AiControllerComponent", "SetAttackTarget", "Void", new[] { Q + "Frame", Q + "EntityRef" }),
+    (QAsm, Q + "CharacterData", "set_Immovable", "Void", new[] { "System.Boolean" }),
+    (QAsm, Q + "CharacterData", "set_CharacterControllerData", "Void", new[] { Q + "AssetRefCharacterControllerData" }),
+    (QAsm, Q + "CharacterData", "set_CullingBoundsExtents", "Void", new[] { "Il2CppPhoton.Deterministic.FPVector3" }),
+    (QAsm, Q + "CharacterData", "get_CollisionShapeConfig", Q + "PhysicsShapeConfig", Array.Empty<string>()),
+    (QAsm, Q + "CharacterData", "set_CollisionShapeConfig", "Void", new[] { Q + "PhysicsShapeConfig" }),
+    (QAsm, Q + "CharacterData", "get_DamageReceiversConfigs", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<" + Q + "CharacterData+DamageReceiverConfig>", Array.Empty<string>()),
+    (QAsm, Q + "CharacterData", "set_DamageReceiversConfigs", "Void", new[] { "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<" + Q + "CharacterData+DamageReceiverConfig>" }),
+    (QAsm, Q + "NpcEntityData", "set_IsBoss", "Void", new[] { "System.Boolean" }),
+    (QAsm, Q + "NpcGenericData", "set_EntityData", "Void", new[] { Q + "AssetRefEntityData" }),
+    (QAsm, Q + "NpcGenericData", "set_EntityDataAssetRef", "Void", new[] { Q + "AssetRefEntityData" }),
     (FAsm, MF + "BossStatsView", "ReleaseViewStrategy", "Void", Array.Empty<string>()),
+    (FAsm, MF + "MultipleHealthBarsForMultipleBossesStrategy", "UpdateHud", "Void", new[] { "System.Single" }),
 };
 
 foreach (var api in requiredApis)
@@ -200,8 +220,13 @@ var expectedEnums = new[]
     (Q + "BossBattleState", "Pending", 2),
     (Q + "AiControl.ConditionType", "Angle", 100),
     (Q + "AiControl.ConditionType", "Distance", 200),
-    (Q + "SpawnPositioningType", "PlayerPosition", 2),
+    (Q + "SpawnPositioningType", "ExplicitPivot", 0),
     (Q + "SpawnOrientationType", "PlayerOrientation", 0),
+    (Q + "AssetGuidType", "DynamicExplicit", 3),
+    (Q + "PhysicsColliderType", "Cylinder", 3),
+    (Q + "ViewSidePickupIntegerContentsType", "CrucibleTrace", 0),
+    (MF + "Language", "TraditionalChinese", 6),
+    (MF + "Language", "SimplifiedChinese", 7),
 };
 foreach (var e in expectedEnums)
 {
@@ -219,8 +244,10 @@ var expectedOffsets = new[]
     (Q + "AiCoordinatorComponent", "Owner", Q + "EntityRef", 0x40),
     (Q + "AiControllerComponent", "IsDisabled", "Il2CppQuantum.QBoolean", 0x14),
     (Q + "AiControllerComponent", "IsPerceptionDisabled", "Il2CppQuantum.QBoolean", 0x18),
+    (Q + "AiControllerComponent", "TreeRef", Q + "TreeRef", 0x20),
     (Q + "AiControllerComponent", "Data", Q + "AssetRefAiControllerData", 0x28),
     (Q + "AiControllerComponent", "AttackTargetRef", Q + "EntityRef", 0x30),
+    (Q + "TreeRef", "m_index", "System.Int32", 0x0),
     (Q + "ActionComponent", "_Data_", Q + "ActionComponent+__Data__e__FixedBuffer", 0x30),
     (Q + "AssetRefCommonActionData", "Id", Q + "AssetGuid", 0x0),
     (Q + "AssetGuid", "Value", "System.Int64", 0x0),
@@ -243,6 +270,8 @@ var pr = pluginPe.GetMetadataReader();
 
 string[] forbiddenWriteMembers = { "RemoveWorldEventFlags", "SetWorldEventFlags", "AddWorldEventFlags", "CompleteQuest", "ResetState" };
 bool hasGateCheck = false;
+bool hasLateInit = false;
+bool callsSetAttackTarget = false;
 foreach (var mh in pr.MemberReferences)
 {
     var mref = pr.GetMemberReference(mh);
@@ -251,20 +280,33 @@ foreach (var mh in pr.MemberReferences)
         throw new Exception($"FAIL: compiled plugin references forbidden persistent-progress mutation API: {memberName}");
     if (memberName == "TryGetAiControllerComponentFromPawn")
         throw new Exception("FAIL: compiled plugin calls AiUtils.TryGetAiControllerComponentFromPawn (UIntPtr..ctor MissingMethodException in .NET 6.0.36).");
+    if (memberName == "SetAttackTarget")
+        callsSetAttackTarget = true;
 }
 foreach (var mh in pr.MethodDefinitions)
 {
     var md = pr.GetMethodDefinition(mh);
-    if (pr.GetString(md.Name) == "Check" &&
+    string name = pr.GetString(md.Name);
+    if (name == "Check" &&
         !md.GetDeclaringType().IsNil &&
         pr.GetString(pr.GetTypeDefinition(md.GetDeclaringType()).Name) == "ExcavationModeGate")
     {
         hasGateCheck = true;
     }
+    if (name == "OnLateInitializeMelon" &&
+        !md.GetDeclaringType().IsNil &&
+        pr.GetString(pr.GetTypeDefinition(md.GetDeclaringType()).Name) == "DarakDualBossMod")
+    {
+        hasLateInit = true;
+    }
 }
 if (!hasGateCheck)
     throw new Exception("FAIL: compiled plugin missing ExcavationModeGate.Check.");
-Console.WriteLine("PASS: compiled plugin references ExcavationModeGate.Check and has zero WorldEvent/Quest mutation calls.");
+if (!hasLateInit)
+    throw new Exception("FAIL: DarakDualBossMod missing OnLateInitializeMelon (virtual view hooks must be deferred).");
+if (!callsSetAttackTarget)
+    throw new Exception("FAIL: compiled plugin does not call AiControllerComponent.SetAttackTarget.");
+Console.WriteLine("PASS: compiled plugin references ExcavationModeGate.Check, OnLateInitializeMelon deferred view hooks, SetAttackTarget, and has zero WorldEvent/Quest mutation calls.");
 
 foreach (var h in hooks)
 {

@@ -10,27 +10,70 @@ namespace DarakDualBoss
 {
     internal static class DarakDualBossLog
     {
-        private static readonly ConcurrentQueue<string> Pending = new();
-        private static string _logPath;
-
-        internal static void Init(string userDataDirectory)
+        private readonly struct LogEntry
         {
-            _logPath = Path.Combine(userDataDirectory, "NRFWDarakDualBoss.log");
+            public readonly string FileLine;
+            public readonly byte MelonLevel; // 0 = file only, 1 = Msg, 2 = Warning, 3 = Error
+            public readonly string MelonText;
+
+            public LogEntry(string fileLine, byte melonLevel, string melonText)
+            {
+                FileLine = fileLine;
+                MelonLevel = melonLevel;
+                MelonText = melonText;
+            }
         }
 
-        internal static void Write(string message)
+        private static readonly ConcurrentQueue<LogEntry> Pending = new();
+        private static string _logPath;
+        private static Action<string> _melonMsg;
+        private static Action<string> _melonWarn;
+        private static Action<string> _melonError;
+
+        internal static void Init(
+            string userDataDirectory,
+            Action<string> melonMsg = null,
+            Action<string> melonWarn = null,
+            Action<string> melonError = null)
         {
-            string line = DateTime.UtcNow.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [DarakDualBoss] " + message;
-            Pending.Enqueue(line);
+            _logPath = string.IsNullOrWhiteSpace(userDataDirectory)
+                ? null
+                : Path.Combine(userDataDirectory, "NRFWDarakDualBoss.log");
+            _melonMsg = melonMsg;
+            _melonWarn = melonWarn;
+            _melonError = melonError;
+        }
+
+        internal static void Write(string message) => Enqueue(message, 0);
+
+        internal static void Milestone(string message) => Enqueue(message, 1);
+
+        internal static void Warn(string message) => Enqueue(message, 2);
+
+        internal static void Error(string message) => Enqueue(message, 3);
+
+        private static void Enqueue(string message, byte melonLevel)
+        {
+            string safe = message ?? "";
+            string line = DateTime.UtcNow.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [DarakDualBoss] " + safe;
+            Pending.Enqueue(new LogEntry(line, melonLevel, melonLevel == 0 ? null : ("[NRFWDarakDualBoss] " + safe)));
         }
 
         internal static void Flush()
         {
-            if (string.IsNullOrEmpty(_logPath) || Pending.IsEmpty) return;
+            if (Pending.IsEmpty) return;
             var sb = new StringBuilder();
-            while (Pending.TryDequeue(out string line))
-                sb.AppendLine(line);
-            if (sb.Length == 0) return;
+            while (Pending.TryDequeue(out LogEntry entry))
+            {
+                sb.AppendLine(entry.FileLine);
+                if (entry.MelonLevel == 1)
+                    try { _melonMsg?.Invoke(entry.MelonText); } catch (Exception) { }
+                else if (entry.MelonLevel == 2)
+                    try { _melonWarn?.Invoke(entry.MelonText); } catch (Exception) { }
+                else if (entry.MelonLevel == 3)
+                    try { _melonError?.Invoke(entry.MelonText); } catch (Exception) { }
+            }
+            if (sb.Length == 0 || string.IsNullOrEmpty(_logPath)) return;
             try
             {
                 File.AppendAllText(_logPath, sb.ToString());
@@ -48,7 +91,8 @@ namespace DarakDualBoss
             Type patchHolder,
             string prefix = null,
             string postfix = null,
-            Type expectedReturnType = null)
+            Type expectedReturnType = null,
+            int? postfixPriority = null)
         {
             const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
             MethodInfo target = targetType.GetMethod(methodName, flags, null, parameterTypes, null)
@@ -60,6 +104,8 @@ namespace DarakDualBoss
                 ?? throw new MissingMethodException(patchHolder.FullName, prefix));
             HarmonyMethod post = string.IsNullOrEmpty(postfix) ? null : new HarmonyMethod(patchHolder.GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static)
                 ?? throw new MissingMethodException(patchHolder.FullName, postfix));
+            if (post != null && postfixPriority.HasValue)
+                post.priority = postfixPriority.Value;
 
             owner.Patch(target, prefix: pre, postfix: post);
         }
