@@ -103,6 +103,8 @@ CheckProperty(quantum, Q + "VendorUpgradeActivityDirectorStrategyData", "Upgrade
     Arr + "Il2CppReferenceArray`1<" + Q + "VendorUpgradeActivityDirectorStrategyData+UpgradeLevel>", true, true);
 CheckProperty(quantum, Q + "VendorUpgradeActivityDirectorStrategyData", "CachedActivityIdx",
     Arr + "Il2CppStructArray`1<System.Int32>", true, true);
+CheckMethod(quantum, Q + "ActivityAPI", "GetActivityIdx", "System.Int32",
+    new[] { Q + "Frame", Q + "AssetRefActivityData" }, isStatic: true);
 CheckProperty(quantum, Q + "VendorUpgradeActivityDirectorStrategyData+UpgradeLevel", "UpgradeActivity",
     Q + "AssetRefActivityData", true, true);
 CheckProperty(quantum, Q + "VendorUpgradeActivityDirectorStrategyData+UpgradeLevel", "UpgradeTasks",

@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.0-t050.1", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.2", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -95,6 +95,7 @@ namespace CrucibleUnlock
         private MelonPreferences_Entry<bool> _enableHiddenBoons;
         private MelonPreferences_Entry<bool> _enableSkipFloorBoons;
         private MelonPreferences_Entry<bool> _enableFifthTrial;
+        private MelonPreferences_Entry<bool> _enableFourthKeepers;
         private MelonPreferences_Entry<bool> _enableKeepersCoordinator;
         private MelonPreferences_Entry<bool> _enableBountyElitesExpansion;
         private MelonPreferences_Entry<bool> _restoreInquisitorBruiserBody;
@@ -120,8 +121,10 @@ namespace CrucibleUnlock
                 "启用安全跳层/直达试炼回声", "恢复 5 条经边界核查的 SkipRooms 回声权重（不含无边界 SetNextRoom 回声）；重启生效");
             _enableFifthTrial = category.CreateEntry("enable_fifth_trial", true,
                 "解锁第五试炼 BossHorde（7-Boss 车轮战）", "运行期解锁第五尊雕像并启用 BossHorde 波次诊断与可重复游玩保护；重启生效");
+            _enableFourthKeepers = category.CreateEntry("enable_fourth_keepers", true,
+                "第四试炼 · 守誓者议会", "离线挖掘副本中先挑战守誓者三人，再挑战背誓人。关闭后直通背誓人。重启生效");
             _enableKeepersCoordinator = category.CreateEntry("enable_keepers_coordinator", false,
-                "[考古/占位] 守誓者 3-Boss 协同器注册 (Keepers)", "[考古/占位] 仅动态注册 KeepersBossAiCoordinatorData (BossBattleType=110) 并核验依赖，当前尚未接入实际遭遇战；重启生效");
+                "守誓者协同器资源检查", "仅注册旧测试协同器并检查依赖。第四试炼使用独立设置。重启生效");
             _enableBountyElitesExpansion = category.CreateEntry("enable_bounty_elites_expansion", false,
                 "[考古/占位] 冥使/血红悬赏精英元数据核验", "[考古/占位] 仅核验冥使 (ReaperHammer) 与血红 (TheRedKnife) QDB 资产完整性，当前尚未注入刷怪表；重启生效");
             _restoreInquisitorBruiserBody = category.CreateEntry("restore_inquisitor_bruiser_body", true,
@@ -129,14 +132,17 @@ namespace CrucibleUnlock
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
-            LoggerInstance.Msg("Crucible Unlock 0.11.0-t050.1 已加载");
+            var metadata = typeof(ModMain).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToArray();
+            string Read(string key) => metadata.FirstOrDefault(a => a.Key == key)?.Value ?? "unknown";
+            LoggerInstance.Msg($"[nrfw-build] plugin={Info.Name} version={Info.Version} line={Read("NrfwLine")} " +
+                $"branch={Read("GitBranch")} commit={Read("GitCommit")}");
             LoggerInstance.Msg($"MelonLoader: {typeof(MelonMod).Assembly.GetName().Version}");
             LoggerInstance.Msg($"CLR: {Environment.Version}  64bit={Environment.Is64BitProcess}");
             LoggerInstance.Msg($"mode = {RuntimeMode}（内置）   目录 = {_baseDirectory}");
             LoggerInstance.Msg("guard_broken_warrick_music = True（内置）");
             LoggerInstance.Msg("trace_boss_motion = False（内置）");
             LoggerInstance.Msg("third_trial = True（内置；7房双怪搭配，14种恢复敌人；沿用正式版固定修复）");
-            LoggerInstance.Msg("fourth_trial = True（直通背誓人 BossRush 测试入口，T-027）；broken_vow_complete = True");
+            LoggerInstance.Msg($"fourth_trial = True; fourth_keepers={_enableFourthKeepers.Value}; broken_vow_complete=True");
             LoggerInstance.Msg($"t050_expansion: arena_f1={_enableArenaF1.Value}; hidden_boons={_enableHiddenBoons.Value}; skip_boons={_enableSkipFloorBoons.Value}; fifth_trial={_enableFifthTrial.Value}; keepers={_enableKeepersCoordinator.Value}; bounty_elites={_enableBountyElitesExpansion.Value}");
             LoggerInstance.Msg($"bruiser_body_restoration: inquisitor_bruiser={_restoreInquisitorBruiserBody.Value}");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
@@ -213,6 +219,19 @@ namespace CrucibleUnlock
                     FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
                         message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                     FourthTrialRuntime.Install();
+                    if (_enableFourthKeepers.Value)
+                    {
+                        try
+                        {
+                            FourthKeepersRuntime.Install();
+                            KeepersBossConfigRepair.InstallSimulationAndHud();
+                        }
+                        catch (Exception error)
+                        {
+                            FourthKeepersRuntime.StopWithoutNativeReads();
+                            LoggerInstance.Error("[fourth-keepers] installation failed; keeping Broken Vow direct: " + error);
+                        }
+                    }
                 }
                 catch (Exception fourthError)
                 {
@@ -248,6 +267,15 @@ namespace CrucibleUnlock
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
+                if (FourthKeepersRuntime.Installed)
+                {
+                    try { KeepersBossConfigRepair.InstallStandbyViewHooks(); }
+                    catch (Exception error)
+                    {
+                        KeepersBossConfigRepair.StopStandbyViewHooksWithoutUnityReads();
+                        LoggerInstance.Warning("[fourth-keepers] standby poses unavailable: " + error);
+                    }
+                }
                 // Binding a Unity view installs a detour on a type used by the offering JIT preflight.
                 LoggerInstance.Msg("[broken-vow-ground] offering preflight complete; installing view hooks");
                 BrokenVowGroundMark.Install();
@@ -323,6 +351,7 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.StopWithoutUnityReads();
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
+            FourthKeepersRuntime.StopWithoutNativeReads();
             FifthTrialEntry.StopWithoutUnityReads();
             CrucibleExpansionRuntime.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
