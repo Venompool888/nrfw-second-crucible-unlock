@@ -359,12 +359,21 @@ namespace CrucibleUnlock
             bool runtimeEnabled,
             bool configEnabled,
             bool isBoundToEntity,
+            bool isOwnerActiveInHierarchy,
             IntPtr actorManagerPtr,
             IntPtr currentManagerPtr) =>
             !runtimeEnabled ||
             !configEnabled ||
-            !isBoundToEntity ||
+            (!isBoundToEntity && !isOwnerActiveInHierarchy) ||
             (actorManagerPtr != IntPtr.Zero && actorManagerPtr != currentManagerPtr);
+
+        public static bool ShouldRevertInstance(
+            bool runtimeEnabled,
+            bool configEnabled,
+            bool isBoundToEntity,
+            IntPtr actorManagerPtr,
+            IntPtr currentManagerPtr) =>
+            ShouldRevertInstance(runtimeEnabled, configEnabled, isBoundToEntity, false, actorManagerPtr, currentManagerPtr);
 
         public static string FormatAppearanceLog(string key, string npc, string view, string avatar, string costume, string result, string reason) =>
             $"[enemy-appearance] key={SanitizeLogField(key, "unknown")}; npc={SanitizeLogField(npc, "unknown")}; view={SanitizeLogField(view, "unknown")}; avatar={SanitizeLogField(avatar, "unavailable")}; costume={SanitizeLogField(costume, "none")}; result={SanitizeLogField(result, "fallback")}; reason={SanitizeLogField(reason, "none")}";
