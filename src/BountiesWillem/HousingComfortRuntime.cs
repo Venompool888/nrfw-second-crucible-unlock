@@ -34,7 +34,7 @@ namespace BountiesWillem
         public int PointsToNextGrade;
         public bool IsMaxGrade;
 
-        public int[] CountsByCategory = new int[BountiesWillemPolicy.ComfortCategories.Length + 1];
+        public int[] CountsByCategory;
         public string StatusNote = "等待进入游戏世界...";
     }
 
@@ -46,7 +46,7 @@ namespace BountiesWillem
         private static int _entityComponentIndex = -1;
         private static bool _indicesResolved;
         private static int _sampleTick;
-        private static Il2CppSystem.Collections.Generic.List<EntityRef> _entityScanBuffer;
+
 
         internal static HousingComfortSnapshot CurrentSnapshot => _snapshot;
 
@@ -57,21 +57,25 @@ namespace BountiesWillem
             _houseItemComponentIndex = -1;
             _entityComponentIndex = -1;
             _sampleTick = 0;
-            _entityScanBuffer = null;
+
             _snapshot = new HousingComfortSnapshot();
         }
 
-        // Throttled live read on Quantum EndOfFrame (every ~15 frames) so UI stays responsive with near-zero overhead.
-        internal static unsafe void TickOnFrame(Frame frame, EntityRef hero, bool forceRefresh)
+        internal static void Sample(Frame frame, EntityRef hero, bool forceRefresh, FaultGate gate)
         {
             if (frame == null) return;
-            if (!forceRefresh && (++_sampleTick % 15) != 0) return;
+            if (!forceRefresh && (++_sampleTick % 60) != 0) return;
 
             var snap = new HousingComfortSnapshot();
+            try { Read(frame,hero,snap); gate.Success(); }
+            catch (Exception ex) { snap.StatusNote = "读取不完整，家具分类未知：" + ex.GetType().Name; throw; }
+            finally { _snapshot = snap; }
+        }
+        private static unsafe void Read(Frame frame, EntityRef hero, HousingComfortSnapshot snap)
+        {
             if (!hero.IsValid || !EntityRefExtensions.Exists(hero, frame))
             {
                 snap.StatusNote = "未绑定角色实体，进入世界后自动读取家园舒适度。";
-                _snapshot = snap;
                 return;
             }
 
@@ -107,15 +111,10 @@ namespace BountiesWillem
                 : (snap.ActiveRestedBonusGuid > 0 ? "RestedBonus GUID " + snap.ActiveRestedBonusGuid : "当前未激活休息增益");
 
             // Resolve live ComfortConfigData from SimulationConfig.Housing.ComfortConfig (fallback to verified GUID).
-            ComfortConfigData config = null;
-            try
-            {
-                var simCfg = frame.SimulationConfig;
-                long cfgGuid = simCfg?.Housing?.ComfortConfig.Id.Value ?? 0L;
-                if (cfgGuid <= 0) cfgGuid = BountiesWillemPolicy.ComfortConfigGuid;
-                config = BountiesWillemMod.FindAsset<ComfortConfigData>(frame, cfgGuid);
-            }
-            catch { }
+            var simCfg = frame.SimulationConfig;
+            long cfgGuid = simCfg?.Housing?.ComfortConfig.Id.Value ?? 0L;
+            if (cfgGuid <= 0) cfgGuid = BountiesWillemPolicy.ComfortConfigGuid;
+            var config = BountiesWillemMod.FindAsset<ComfortConfigData>(frame, cfgGuid);
 
             if (config != null)
             {
@@ -132,18 +131,15 @@ namespace BountiesWillem
                 snap.StatusNote = snap.IsInPlayerHouse
                     ? "处于房屋区域内，但 HeroComponent.HouseData 为空。"
                     : "角色当前不在已购房屋内（进入房屋后自动读取原生 ComfortAPI 实时分数与 8 类家具计数）。";
-                _snapshot = snap;
                 return;
             }
 
             if (config == null)
             {
                 snap.StatusNote = "未能解析 ComfortConfigData（1312849270673656856）。";
-                _snapshot = snap;
                 return;
             }
 
-            try
             {
                 var calc = ComfortAPI.CalculateHouseComfort(frame, houseRef, config);
                 snap.NativeComfortAvailable = true;
@@ -191,43 +187,31 @@ namespace BountiesWillem
 
                 // Count placed furniture items per ComfortCategory (1..8) for this house using IL2CPP-safe non-generic iteration.
                 var counts = new int[BountiesWillemPolicy.ComfortCategories.Length + 1];
-                try
+                if (_houseItemComponentIndex <= 0 || _entityComponentIndex <= 0)
+                    throw new InvalidOperationException("missing furniture component index");
+                var buffer = frame.GetDataBuffer(_houseItemComponentIndex);
+                if (buffer == null) throw new InvalidOperationException("missing furniture buffer");
+                int n = buffer->Count;
+                for (int i = 1; i <= n; ++i)
                 {
-                    if (_houseItemComponentIndex > 0 && _entityComponentIndex > 0)
-                    {
-                        _entityScanBuffer ??= new Il2CppSystem.Collections.Generic.List<EntityRef>(256);
-                        _entityScanBuffer.Clear();
-                        frame.GetAllEntityRefs(_entityScanBuffer);
-                        int n = _entityScanBuffer.Count;
-                        for (int i = 0; i < n; ++i)
-                        {
-                            var entity = _entityScanBuffer[i];
-                            if (!entity.IsValid || !frame.Has(entity, _houseItemComponentIndex)) continue;
-                            var hic = (HouseItemComponent*)frame.GetPointer(entity, _houseItemComponentIndex);
-                            if (hic == null || hic->HouseData.Id.Value != houseRef.Id.Value) continue;
-                            if (!EntityRefExtensions.ExistsAndNotPendingDestruction(entity, frame)) continue;
-                            if (!frame.Has(entity, _entityComponentIndex)) continue;
-                            var ec = (EntityComponent*)frame.GetPointer(entity, _entityComponentIndex);
-                            if (ec == null || ec->Data.IsDefault) continue;
-                            var itemData = ec->Data.Get(frame)?.TryCast<HouseItemData>();
-                            if (itemData == null || itemData.ComfortValue == 0) continue;
-                            int cat = (int)itemData.ComfortCategory;
-                            if (cat >= 1 && cat < counts.Length)
-                                counts[cat]++;
-                        }
-                    }
+                    var entity = buffer->GetEntityRefByIndex(i);
+                    if (!entity.IsValid || !EntityRefExtensions.ExistsAndNotPendingDestruction(entity, frame)) continue;
+                    if (!frame.Has(entity, _houseItemComponentIndex)) continue;
+                    var hic = (HouseItemComponent*)frame.GetPointer(entity, _houseItemComponentIndex);
+                    if (hic == null) throw new InvalidOperationException("missing furniture pointer");
+                    if (hic->HouseData.Id.Value != houseRef.Id.Value) continue;
+                    if (!frame.Has(entity, _entityComponentIndex)) throw new InvalidOperationException("missing furniture entity data");
+                    var ec = (EntityComponent*)frame.GetPointer(entity, _entityComponentIndex);
+                    var itemData = ec == null || ec->Data.IsDefault ? null : ec->Data.Get(frame)?.TryCast<HouseItemData>();
+                    if (itemData == null) throw new InvalidOperationException("unresolved furniture data");
+                    if (itemData.ComfortValue == 0) continue;
+                    int cat = (int)itemData.ComfortCategory;
+                    if (cat >= 1 && cat < counts.Length) counts[cat]++;
                 }
-                catch { }
 
                 snap.CountsByCategory = counts;
                 snap.StatusNote = "原生 ComfortAPI 实时读取正常（6 档全通，无隐藏截断）。";
             }
-            catch (Exception ex)
-            {
-                snap.StatusNote = "读取原生 ComfortAPI 异常：" + ex.GetType().Name + ": " + ex.Message;
-            }
-
-            _snapshot = snap;
         }
     }
 }

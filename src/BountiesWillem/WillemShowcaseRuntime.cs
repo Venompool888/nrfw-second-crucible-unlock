@@ -1,403 +1,126 @@
 using System;
-using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 
-namespace BountiesWillem
+namespace BountiesWillem;
+
+internal sealed record WillemShowcaseSnapshot(bool Probed = false, bool NpcWillemInFrame = false,
+    bool NpcWillemSewersInFrame = false, bool WillemViewInFrame = false, bool WillemSewersViewInFrame = false,
+    WillemMode ResolvedMode = WillemMode.DegradedReadOnly, string ActiveShowcaseKind = "无", string StatusMessage = "等待进入世界");
+
+internal static class WillemShowcaseRuntime
 {
-    internal sealed class WillemShowcaseSnapshot
+    private static volatile WillemShowcaseSnapshot snapshot = new();
+    internal static WillemShowcaseSnapshot CurrentSnapshot => snapshot;
+    private static ulong owned, shown;
+    private static int transform, attachment;
+    private static bool retiring;
+    internal static bool HasOwned => owned != 0;
+    internal static bool IsTrackedWillemEntity(ulong raw) => raw != 0 && raw == owned;
+
+    // Only these managed coordinates cross threads. Identity distinguishes successive loads of the same variant.
+    private sealed record Preview(SessionBinding Binding, WillemVariant Variant, float X, float Y, float Z);
+    private static Preview desired;
+    // Main-thread only (under the lifecycle lock, including final unload).
+    private static Preview loading;
+    private static bool hasHandle;
+    private static AsyncOperationHandle<GameObject> handle;
+    private static GameObject instance;
+    internal static void InvalidatePreview() { desired = null; }
+    internal static void ResetSession()
     {
-        public bool Probed;
-        public bool NpcWillemInFrame;
-        public bool NpcWillemSewersInFrame;
-        public bool WillemViewInFrame;
-        public bool WillemSewersViewInFrame;
-        public WillemMode ResolvedMode = WillemMode.DegradedReadOnly;
-        public bool ActiveShowcaseSpawned;
-        public string ActiveShowcaseKind = "无";
-        public ulong ActiveQuantumEntityRaw;
-        public string StatusMessage = "尚未探测资产（进入单机世界后自动核验）。";
+        InvalidatePreview(); owned = shown = 0; retiring = false; transform = attachment = 0; snapshot = new();
     }
-
-    internal static class WillemShowcaseRuntime
+    internal static void Tick(Frame f, Action<string> log)
     {
-        private static volatile bool _summonRequested;
-        private static volatile bool _dismissRequested;
-        private static volatile WillemVariant _requestedVariant = WillemVariant.SacramentFarmer;
-
-        private static readonly object Sync = new();
-        private static ulong _spawnedEntityRaw;
-        private static bool _probed;
-        private static bool _npcWillemOk;
-        private static bool _npcWillemSewersOk;
-        private static bool _viewWillemOk;
-        private static bool _viewSewersOk;
-        private static int _transformIdx = -1;
-        private static int _npcAttachmentIdx = -1;
-        private static bool _indicesResolved;
-
-        // Unity main-thread Addressables visual fallback state (only used if Quantum NPC showcase is unavailable).
-        private static bool _fallbackLoadRequested;
-        private static WillemVariant _fallbackVariant;
-        private static Vector3 _fallbackSpawnPosition;
-        private static bool _hasFallbackHandle;
-        private static AsyncOperationHandle<GameObject> _fallbackHandle;
-        private static GameObject _fallbackInstance;
-
-        private static volatile WillemShowcaseSnapshot _snapshot = new();
-        private static string _statusMessage = "尚未探测资产（进入单机世界后自动核验）。";
-
-        internal static WillemShowcaseSnapshot CurrentSnapshot => _snapshot;
-
-        internal static void RequestSummon(WillemVariant variant)
+        if (retiring) Dismiss(f,log);
+        if (owned != 0 && !EntityRefExtensions.Exists(new EntityRef { Raw = owned }, f))
         {
-            _requestedVariant = variant;
-            _summonRequested = true;
+            owned = shown = 0; snapshot = snapshot with { ActiveShowcaseKind = "无", StatusMessage = "展示实体已卸载" };
         }
-
-        internal static void RequestDismiss() => _dismissRequested = true;
-
-        internal static bool IsTrackedWillemEntity(ulong entityRaw)
+        if (snapshot.Probed) return;
+        bool npc = BountiesWillemMod.FindAsset<NpcData>(f,BountiesWillemPolicy.NpcWillemGuid) != null;
+        bool sewers = BountiesWillemMod.FindAsset<NpcData>(f,BountiesWillemPolicy.NpcWillemSewersGuid) != null;
+        bool view = BountiesWillemMod.FindAsset<AssetObject>(f,BountiesWillemPolicy.WillemViewDataGuid) != null;
+        bool sewerView = BountiesWillemMod.FindAsset<AssetObject>(f,BountiesWillemPolicy.WillemSewersViewDataGuid) != null;
+        snapshot = snapshot with { Probed = true, NpcWillemInFrame = npc, NpcWillemSewersInFrame = sewers,
+            WillemViewInFrame = view, WillemSewersViewInFrame = sewerView, ResolvedMode = BountiesWillemPolicy.EvaluateWillemMode(npc,view,true) };
+        log("willem probe npc=" + npc + " view=" + view + " sewers=" + sewers + "/" + sewerView);
+    }
+    internal static void Dismiss(Frame f, Action<string> log)
+    {
+        InvalidatePreview(); shown = 0; retiring = HasOwned;
+        snapshot = snapshot with { ActiveShowcaseKind = "无", StatusMessage = retiring ? "回收待确认；仍拦截存档" : "已收回" };
+        if (!retiring || !BountyHuntRuntime.DestroyAndVerify(f,owned)) return;
+        log("willem dismissed entity=" + owned); retiring = false; owned = 0;
+        snapshot = snapshot with { StatusMessage = "已确认展示实体消失" };
+    }
+    internal static unsafe void Summon(Frame f, EntityRef hero, WillemVariant variant, SessionBinding binding, Action<string> log)
+    {
+        Dismiss(f,log);
+        if (HasOwned) return;
+        if (transform <= 0) transform = ComponentTypeId.GetComponentIndex("TransformComponent");
+        if (attachment <= 0) attachment = ComponentTypeId.GetComponentIndex("NpcAttachmentComponent");
+        var pos = BountyHuntRuntime.Position(f,hero,transform,0,3);
+        long npc = BountiesWillemPolicy.ResolveWillemNpcGuid(variant);
+        var scope = BountyHuntRuntime.ResolveSpawnScopeEntity(f,hero);
+        var preview = new Preview(binding,variant,pos.X.RawValue/65536f,pos.Y.RawValue/65536f,pos.Z.RawValue/65536f);
+        if (attachment > 0 && scope.IsValid && BountiesWillemMod.FindAsset<NpcData>(f,npc) != null &&
+            BountiesWillemMod.FindAsset<AssetObject>(f,BountiesWillemPolicy.ResolveWillemViewGuid(variant)) != null)
         {
-            if (entityRaw == 0) return false;
-            lock (Sync) { return _spawnedEntityRaw == entityRaw; }
-        }
-
-        internal static void ResetSession()
-        {
-            _summonRequested = false;
-            _dismissRequested = false;
-            lock (Sync)
+            try
             {
-                _spawnedEntityRaw = 0;
-                _probed = false;
-                _npcWillemOk = false;
-                _npcWillemSewersOk = false;
-                _viewWillemOk = false;
-                _viewSewersOk = false;
-                _indicesResolved = false;
-                _transformIdx = -1;
-                _npcAttachmentIdx = -1;
-                _fallbackLoadRequested = false;
-                _statusMessage = "会话已重置，等待进入世界后探测 Willem 资产。";
-                PublishSnapshotLocked();
+                var e = SpawningAPI.SpawnEntity(f,new AssetRefNpcData(new AssetGuid(npc)),pos,default,scope,EnemyDifficulty.Normal);
+                owned = e.Raw;
+                if (!e.IsValid || !EntityRefExtensions.ExistsAndNotPendingDestruction(e,f) || !f.Has(e,attachment)) throw new InvalidOperationException("missing Willem attachment");
+                var ptr = (NpcAttachmentComponent*)f.GetPointer(e,attachment);
+                if (ptr == null) throw new InvalidOperationException("null Willem attachment");
+                ptr->InteractionController = default;
+                SpawningAPI.AddDespawnOnCulledComponent(f,e);
+                // A structural change can relocate a component; read back through a fresh pointer.
+                ptr = f.Has(e,attachment) ? (NpcAttachmentComponent*)f.GetPointer(e,attachment) : null;
+                if (ptr == null || !ptr->InteractionController.IsDefault) throw new InvalidOperationException("interaction readback failed");
+                shown = owned; snapshot = snapshot with { ActiveShowcaseKind = "Quantum 安全展示 NPC", StatusMessage = "已确认清除商店交互" };
+                log("willem shown entity=" + shown + " interaction=verified-zero"); return;
             }
+            catch
+            {
+                Dismiss(f,log);
+                if (!HasOwned) desired = preview;
+                throw;
+            }
+        }
+        desired = preview; snapshot = snapshot with { StatusMessage = "Quantum 条件不满足；请求只读模型" };
+    }
+    internal static void TickOnMainThread(SessionBinding current, Action<string> log)
+    {
+        if (desired != null && !desired.Binding.Accepts(current)) desired = null;
+        if (!ReferenceEquals(loading,desired))
+        {
             CleanupUnityFallback();
+            if (desired == null) return;
+            Il2CppSystem.Object key = BountiesWillemPolicy.ResolveWillemPrefabAddress(desired.Variant);
+            handle = Addressables.LoadAssetAsync<GameObject>(key); hasHandle = true; loading = desired;
         }
-
-        internal static unsafe void TickOnFrame(Frame frame, EntityRef hero, bool isOffline, Action<string> log)
+        try
         {
-            if (frame == null) return;
-
-            if (!_probed)
-                ProbeAssets(frame, log);
-
-            if (_dismissRequested)
-            {
-                _dismissRequested = false;
-                DismissQuantumWillem(frame, log);
-                _fallbackLoadRequested = false;
-            }
-
-            if (_summonRequested)
-            {
-                _summonRequested = false;
-                if (!isOffline)
-                {
-                    SetStatus("仅单机模式支持召唤 Willem 安全展示实体。");
-                    return;
-                }
-                if (!hero.IsValid || !EntityRefExtensions.Exists(hero, frame))
-                {
-                    SetStatus("未找到有效角色实体，请先进入游戏世界。");
-                    return;
-                }
-                TrySummonShowcase(frame, hero, _requestedVariant, log);
-            }
-
-            // Refresh survival of tracked Quantum showcase entity.
-            lock (Sync)
-            {
-                if (_spawnedEntityRaw != 0)
-                {
-                    var e = new EntityRef { Raw = _spawnedEntityRaw };
-                    if (!e.IsValid || !EntityRefExtensions.Exists(e, frame))
-                    {
-                        _spawnedEntityRaw = 0;
-                        _statusMessage = "Willem 展示实体已被卸载或回收。";
-                        PublishSnapshotLocked();
-                    }
-                }
-            }
+            if (!hasHandle || instance != null || !handle.IsDone) return;
+            if (handle.Status != AsyncOperationStatus.Succeeded || handle.Result == null) throw new InvalidOperationException("Willem preview load failed");
+            instance = UnityEngine.Object.Instantiate(handle.Result,new Vector3(loading.X,loading.Y,loading.Z),Quaternion.identity);
+            if (instance == null) throw new InvalidOperationException("Willem preview instance missing");
+            snapshot = snapshot with { ActiveShowcaseKind = "Addressables 只读预制体", StatusMessage = "已展示只读模型" };
+            log("willem preview shown epoch=" + loading.Binding.Epoch);
         }
-
-        // Main-thread Unity update for Addressables fallback preview (if Quantum showcase fell back).
-        internal static void TickOnMainThread(Action<string> log)
-        {
-            if (_dismissRequested)
-                CleanupUnityFallback();
-
-            bool startLoad = false;
-            WillemVariant variant = WillemVariant.SacramentFarmer;
-            Vector3 pos = Vector3.zero;
-            lock (Sync)
-            {
-                if (_fallbackLoadRequested)
-                {
-                    _fallbackLoadRequested = false;
-                    startLoad = true;
-                    variant = _fallbackVariant;
-                    pos = _fallbackSpawnPosition;
-                }
-            }
-
-            if (startLoad)
-            {
-                CleanupUnityFallback();
-                string address = BountiesWillemPolicy.ResolveWillemPrefabAddress(variant);
-                try
-                {
-                    Il2CppSystem.Object key = address;
-                    _fallbackHandle = Addressables.LoadAssetAsync<GameObject>(key);
-                    _hasFallbackHandle = true;
-                    _fallbackSpawnPosition = pos;
-                    SetStatus("正在通过 Addressables 只读加载 Willem 预制体：" + address);
-                    log?.Invoke("willem fallback Addressables load started: " + address);
-                }
-                catch (Exception ex)
-                {
-                    _hasFallbackHandle = false;
-                    SetStatus("Willem 预制体降级加载失败（安全保护已拦截）：" + ex.GetType().Name);
-                    log?.Invoke("willem fallback load failed safely: " + ex.GetType().Name + ": " + ex.Message);
-                }
-            }
-
-            if (_hasFallbackHandle && _fallbackInstance == null && _fallbackHandle.IsDone)
-            {
-                try
-                {
-                    if (_fallbackHandle.Status == AsyncOperationStatus.Succeeded && _fallbackHandle.Result != null)
-                    {
-                        _fallbackInstance = UnityEngine.Object.Instantiate(_fallbackHandle.Result, _fallbackSpawnPosition, Quaternion.identity);
-                        _fallbackInstance.name = "NRFW_Willem_SafeShowcase";
-                        SetStatus("已通过 Addressables 实例化只读 Willem 模型展示（无交互、无存档写入）。");
-                        log?.Invoke("willem fallback prefab instantiated safely");
-                    }
-                    else
-                    {
-                        CleanupUnityFallback();
-                        SetStatus("Addressables 未返回有效 Willem 预制体，已诚实降级为只读状态。");
-                        log?.Invoke("willem fallback handle did not succeed; degraded read-only");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    CleanupUnityFallback();
-                    SetStatus("Willem 预制体实例化异常，已诚实降级：" + ex.GetType().Name);
-                    log?.Invoke("willem fallback instantiate error: " + ex.GetType().Name + ": " + ex.Message);
-                }
-            }
-        }
-
-        private static void ProbeAssets(Frame frame, Action<string> log)
-        {
-            bool npcOk = false, sewersOk = false, viewOk = false, sewersViewOk = false;
-            try { npcOk = BountiesWillemMod.FindAsset<NpcData>(frame, BountiesWillemPolicy.NpcWillemGuid) != null; } catch { }
-            try { sewersOk = BountiesWillemMod.FindAsset<NpcData>(frame, BountiesWillemPolicy.NpcWillemSewersGuid) != null; } catch { }
-            try { viewOk = BountiesWillemMod.FindAsset<AssetObject>(frame, BountiesWillemPolicy.WillemViewDataGuid) != null; } catch { }
-            try { sewersViewOk = BountiesWillemMod.FindAsset<AssetObject>(frame, BountiesWillemPolicy.WillemSewersViewDataGuid) != null; } catch { }
-
-            lock (Sync)
-            {
-                _probed = true;
-                _npcWillemOk = npcOk;
-                _npcWillemSewersOk = sewersOk;
-                _viewWillemOk = viewOk;
-                _viewSewersOk = sewersViewOk;
-                var mode = BountiesWillemPolicy.EvaluateWillemMode(npcOk, viewOk, prefabAddressAvailable: true);
-                _statusMessage = mode == WillemMode.SafeShowcaseNpc
-                    ? "探测通过：npcWillem 与 willemViewData 均可解析（原生商店因 L1–L3 活动已剥离而保持禁用，仅开放安全展示）。"
-                    : "Quantum 资产未解析，将自动降级为 Addressables 只读展示或安全只读状态。";
-                PublishSnapshotLocked();
-            }
-            log?.Invoke("willem probe: npcWillem=" + npcOk + " npcWillemSewers=" + sewersOk +
-                        " view=" + viewOk + " sewersView=" + sewersViewOk);
-        }
-
-        private static unsafe void TrySummonShowcase(Frame frame, EntityRef hero, WillemVariant variant, Action<string> log)
-        {
-            DismissQuantumWillem(frame, log);
-            if (!_indicesResolved)
-            {
-                _transformIdx = ComponentTypeId.GetComponentIndex("TransformComponent");
-                _npcAttachmentIdx = ComponentTypeId.GetComponentIndex("NpcAttachmentComponent");
-                _indicesResolved = true;
-            }
-
-            if (_transformIdx <= 0 || !frame.Has(hero, _transformIdx))
-            {
-                SetStatus("无法读取角色坐标，暂不可召唤 Willem 展示。");
-                return;
-            }
-
-            var heroTf = (TransformComponent*)frame.GetPointer(hero, _transformIdx);
-            if (heroTf == null)
-            {
-                SetStatus("角色坐标指针为空。");
-                return;
-            }
-
-            FPVector3 heroPos = heroTf->RawPosition;
-            var fwd2 = heroTf->GetForward2D();
-            double fx = fwd2.X.RawValue / 65536.0;
-            double fz = fwd2.Y.RawValue / 65536.0;
-            double flen = Math.Sqrt(fx * fx + fz * fz);
-            if (flen < 0.001) { fx = 0.0; fz = 1.0; }
-            else { fx /= flen; fz /= flen; }
-
-            FPVector3 desired = new FPVector3
-            {
-                X = new FP { RawValue = heroPos.X.RawValue + (long)Math.Round(fx * 3.0 * 65536.0) },
-                Y = heroPos.Y,
-                Z = new FP { RawValue = heroPos.Z.RawValue + (long)Math.Round(fz * 3.0 * 65536.0) },
-            };
-            FPVector3 probe = new FPVector3
-            {
-                X = desired.X,
-                Y = new FP { RawValue = desired.Y.RawValue + 2L * 65536L },
-                Z = desired.Z,
-            };
-            FPVector3 grounded = Physics.TryProjectToFloor(frame, probe, new FP { RawValue = 8L * 65536L }, out var floorHit)
-                ? floorHit
-                : SpawningAPI.SnapPositionToGround(frame, desired);
-
-            long npcGuid = BountiesWillemPolicy.ResolveWillemNpcGuid(variant);
-            long viewGuid = BountiesWillemPolicy.ResolveWillemViewGuid(variant);
-            bool npcReady = BountiesWillemMod.FindAsset<NpcData>(frame, npcGuid) != null;
-            bool viewReady = BountiesWillemMod.FindAsset<AssetObject>(frame, viewGuid) != null;
-            EntityRef scopeEntity = BountyHuntRuntime.ResolveSpawnScopeEntity(frame, hero);
-
-            if (npcReady && viewReady && scopeEntity.IsValid && EntityRefExtensions.Exists(scopeEntity, frame))
-            {
-                try
-                {
-                    EntityRef spawned = SpawningAPI.SpawnEntity(
-                        frame,
-                        new AssetRefNpcData(new AssetGuid(npcGuid)),
-                        grounded,
-                        default(FP),
-                        scopeEntity,
-                        EnemyDifficulty.Normal);
-
-                    if (spawned.IsValid && EntityRefExtensions.Exists(spawned, frame))
-                    {
-                        // CRITICAL SAFETY: Strip InteractionController on spawned showcase Willem so the player
-                        // can NEVER trigger the stripped L1-L3 VendorRestock activities or empty L4-L6 loot tables.
-                        if (_npcAttachmentIdx > 0 && frame.Has(spawned, _npcAttachmentIdx))
-                        {
-                            var attach = (byte*)frame.GetPointer(spawned, _npcAttachmentIdx);
-                            if (attach != null)
-                                *(InteractionControllerDataRef*)(attach + BountiesWillemPolicy.NpcAttachmentInteractionControllerOffset) = default;
-                        }
-
-                        SpawningAPI.AddDespawnOnCulledComponent(frame, spawned);
-                        lock (Sync)
-                        {
-                            _spawnedEntityRaw = spawned.Raw;
-                            _statusMessage = "已召唤 Willem 安全展示实体（" +
-                                             (variant == WillemVariant.Sewers ? "下水道版" : "圣礼城农夫版") +
-                                             "，已屏蔽已剥离商店交互，非序列化）。";
-                            PublishSnapshotLocked();
-                        }
-                        log?.Invoke("willem safe showcase spawned: variant=" + variant + " entity=" + spawned.Raw + " (interaction cleared)");
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log?.Invoke("willem Quantum spawn failed, falling back to visual prefab: " + ex.GetType().Name + ": " + ex.Message);
-                }
-            }
-
-            // Graceful fallback to read-only Addressables prefab showcase.
-            lock (Sync)
-            {
-                _fallbackVariant = variant;
-                _fallbackSpawnPosition = new Vector3(
-                    (float)(grounded.X.RawValue / 65536.0),
-                    (float)(grounded.Y.RawValue / 65536.0),
-                    (float)(grounded.Z.RawValue / 65536.0));
-                _fallbackLoadRequested = true;
-                _statusMessage = "Quantum NPC 未能直接构造，切换至 Addressables 只读模型降级路径...";
-                PublishSnapshotLocked();
-            }
-        }
-
-        private static void DismissQuantumWillem(Frame frame, Action<string> log)
-        {
-            ulong existing;
-            lock (Sync)
-            {
-                existing = _spawnedEntityRaw;
-                _spawnedEntityRaw = 0;
-            }
-            if (existing != 0)
-            {
-                var e = new EntityRef { Raw = existing };
-                if (e.IsValid && EntityRefExtensions.Exists(e, frame))
-                {
-                    try { EntityRefExtensions.Destroy(e, frame); }
-                    catch { }
-                }
-                log?.Invoke("willem showcase entity dismissed: " + existing);
-            }
-            SetStatus("已收回 Willem 展示实体。");
-        }
-
-        private static void CleanupUnityFallback()
-        {
-            if (_fallbackInstance != null)
-            {
-                try { UnityEngine.Object.Destroy(_fallbackInstance); } catch { }
-                _fallbackInstance = null;
-            }
-            if (_hasFallbackHandle)
-            {
-                try { Addressables.Release(_fallbackHandle); } catch { }
-                _hasFallbackHandle = false;
-            }
-        }
-
-        private static void SetStatus(string msg)
-        {
-            lock (Sync)
-            {
-                _statusMessage = msg ?? "";
-                PublishSnapshotLocked();
-            }
-        }
-
-        private static void PublishSnapshotLocked()
-        {
-            var mode = BountiesWillemPolicy.EvaluateWillemMode(_npcWillemOk, _viewWillemOk, prefabAddressAvailable: true);
-            bool hasFallbackObj = _fallbackInstance != null;
-            _snapshot = new WillemShowcaseSnapshot
-            {
-                Probed = _probed,
-                NpcWillemInFrame = _npcWillemOk,
-                NpcWillemSewersInFrame = _npcWillemSewersOk,
-                WillemViewInFrame = _viewWillemOk,
-                WillemSewersViewInFrame = _viewSewersOk,
-                ResolvedMode = mode,
-                ActiveShowcaseSpawned = _spawnedEntityRaw != 0 || hasFallbackObj,
-                ActiveShowcaseKind = _spawnedEntityRaw != 0
-                    ? "Quantum 安全展示 NPC（无商店交互）"
-                    : (hasFallbackObj ? "Addressables 只读预制体" : "无"),
-                ActiveQuantumEntityRaw = _spawnedEntityRaw,
-                StatusMessage = _statusMessage,
-            };
-        }
+        catch { InvalidatePreview(); CleanupUnityFallback(); throw; }
+    }
+    internal static void CleanupUnityFallback()
+    {
+        if (instance != null) UnityEngine.Object.Destroy(instance);
+        instance = null;
+        if (hasHandle) { Addressables.Release(handle); hasHandle = false; }
+        if (loading != null && shown == 0) snapshot = snapshot with { ActiveShowcaseKind = "无", StatusMessage = "已收回只读模型" };
+        loading = null;
     }
 }
