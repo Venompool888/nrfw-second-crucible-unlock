@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NRFWJadeStaff;
 
 int passed = 0;
@@ -40,6 +41,7 @@ void AssertThrows<TException>(Action action, string message) where TException : 
 }
 
 bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
+bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
 // 1. .jmesh binary round-trip & validation
 {
@@ -55,27 +57,9 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
         Name = "jade_staff_classic",
         Bounds = Bounds3.FromPositions(positions),
         Positions = positions,
-        Normals = new[]
-        {
-            new Vec3(0f, 1f, 0f),
-            new Vec3(0f, 1f, 0f),
-            new Vec3(0f, 0f, 1f),
-            new Vec3(0f, 0f, -1f),
-        },
-        Tangents = new[]
-        {
-            new Vec4(1f, 0f, 0f, 1f),
-            new Vec4(1f, 0f, 0f, 1f),
-            new Vec4(1f, 0f, 0f, -1f),
-            new Vec4(1f, 0f, 0f, -1f),
-        },
-        Uv0 = new[]
-        {
-            new Vec2(0f, 0f),
-            new Vec2(1f, 0f),
-            new Vec2(0.5f, 1f),
-            new Vec2(0.5f, 0.5f),
-        },
+        Normals = new[] { new Vec3(0f, 1f, 0f), new Vec3(0f, 1f, 0f), new Vec3(0f, 0f, 1f), new Vec3(0f, 0f, -1f) },
+        Tangents = new[] { new Vec4(1f, 0f, 0f, 1f), new Vec4(1f, 0f, 0f, 1f), new Vec4(1f, 0f, 0f, -1f), new Vec4(1f, 0f, 0f, -1f) },
+        Uv0 = new[] { new Vec2(0f, 0f), new Vec2(1f, 0f), new Vec2(0.5f, 1f), new Vec2(0.5f, 0.5f) },
         ColorsRgba = new uint[] { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFF7CEBB3u, 0xFF24EB77u },
         Submeshes = new[]
         {
@@ -99,7 +83,6 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
     Assert(roundTrip.Submeshes[1].MaterialSlot == "staff_emissive", "jmesh submesh slot");
     Assert(Near(roundTrip.Bounds.Size.Z, 1.95f), "jmesh bounds Z size");
 
-    // Corrupt magic & trailing bytes must fail
     byte[] raw = ms.ToArray();
     raw[0] ^= 0xFF;
     AssertThrows<InvalidDataException>(() => JadeMeshFormat.Read(new MemoryStream(raw)), "jmesh rejects bad magic");
@@ -108,7 +91,6 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
     Buffer.BlockCopy(ms.ToArray(), 0, withTrail, 0, (int)ms.Length);
     AssertThrows<InvalidDataException>(() => JadeMeshFormat.Read(new MemoryStream(withTrail)), "jmesh rejects trailing byte");
 
-    // Out-of-range index must fail on write
     var badIndexMesh = new JadeMeshData
     {
         Name = "bad",
@@ -127,24 +109,14 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
         FrameRate = 60f,
         FrameCount = 3,
         BoneNames = new[] { "spineC1_mainJoint1_JNT", "armR1_mainJoint1_JNT" },
-        HipsLocalPosition = new[]
-        {
-            new Vec3(0f, 0.95f, 0f),
-            new Vec3(0f, 0.90f, 0.10f),
-            new Vec3(0f, 0.92f, 0.20f),
-        },
+        HipsLocalPosition = new[] { new Vec3(0f, 0.95f, 0f), new Vec3(0f, 0.90f, 0.10f), new Vec3(0f, 0.92f, 0.20f) },
         BoneLocalRotations = new[]
         {
             Quat.Identity, Quat.Identity,
             new Quat(0f, MathF.Sin(0.25f), 0f, MathF.Cos(0.25f)), new Quat(MathF.Sin(0.5f), 0f, 0f, MathF.Cos(0.5f)),
             new Quat(0f, MathF.Sin(0.5f), 0f, MathF.Cos(0.5f)), new Quat(MathF.Sin(1.0f), 0f, 0f, MathF.Cos(1.0f)),
         },
-        RootPosition = new[]
-        {
-            new Vec3(0f, 0f, 0f),
-            new Vec3(0f, 0f, 0.2f),
-            new Vec3(0f, 0f, 0.4f),
-        },
+        RootPosition = new[] { new Vec3(0f, 0f, 0f), new Vec3(0f, 0f, 0.2f), new Vec3(0f, 0f, 0.4f) },
         RootYawDeg = new[] { 0f, 10f, 20f },
         WeaponTrack = new[]
         {
@@ -177,7 +149,6 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
     Assert(Near(wp.LocalPosition.X, 0.25f) && wp.Visible, "jmotion sample weapon 6DoF");
     Assert(Near(pose[0].LengthSquared, 1f, 1e-3f), "jmotion sample unit quaternion");
 
-    // Duplicate bone name must fail
     var badClip = new JadeMotionClip
     {
         ClipId = "bad",
@@ -203,19 +174,7 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
                 Id = "classic",
                 DisplayNameZh = "经典翡翠长棍",
                 DisplayNameEn = "Classic Jade Staff",
-                Staff = new JadeModelAssetRef
-                {
-                    MeshPath = "skins/classic/staff.jmesh",
-                    Scale = 1f,
-                    Materials = new Dictionary<string, JadeMaterialTextures>
-                    {
-                        ["staff_body"] = new JadeMaterialTextures
-                        {
-                            BaseColor = "skins/classic/staff_color.png",
-                            Normal = "skins/classic/staff_normal.png",
-                        },
-                    },
-                },
+                Staff = new JadeModelAssetRef { MeshPath = "skins/classic/staff.jmesh", Scale = 1f },
                 Glaive = new JadeModelAssetRef { MeshPath = "skins/classic/glaive.jmesh" },
                 WeaponIcon = "skins/classic/weapon_icon.png",
                 RuneIcon = "skins/classic/rune_icon.png",
@@ -247,7 +206,7 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
     AssertThrows<InvalidDataException>(() => JadeAssetManifestIO.ValidateRelativePath("/abs/path.jmesh"), "manifest blocks rooted path");
 }
 
-// 4. Asset directory resolution priority & policy checks
+// 4. Asset directory resolution, skin normalization & GUID subspace uniqueness
 {
     var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -256,28 +215,309 @@ bool Near(float a, float b, float eps = 1e-4f) => MathF.Abs(a - b) <= eps;
         "overrideDir",
     };
 
-    string? r1 = JadeAssetPathResolver.ResolveAssetDirectory("overrideDir", "game", "local", existing.Contains);
-    string? r2 = JadeAssetPathResolver.ResolveAssetDirectory("", "game", "local", existing.Contains);
+    Assert(JadeAssetPathResolver.ResolveAssetDirectory("overrideDir", "game", "local", existing.Contains) == "overrideDir",
+        "asset resolver prioritizes explicit override");
+    Assert(JadeAssetPathResolver.ResolveAssetDirectory("", "game", "local", existing.Contains) == Path.Combine("game", "UserData", "JadeStaff"),
+        "asset resolver prioritizes GameDir/UserData/JadeStaff");
     existing.Remove(Path.Combine("game", "UserData", "JadeStaff"));
-    string? r3 = JadeAssetPathResolver.ResolveAssetDirectory("", "game", "local", existing.Contains);
+    Assert(JadeAssetPathResolver.ResolveAssetDirectory("", "game", "local", existing.Contains) == Path.Combine("local", "NRFW", "JadeStaffAssets"),
+        "asset resolver falls back to LOCALAPPDATA");
     existing.Clear();
-    string? r4 = JadeAssetPathResolver.ResolveAssetDirectory("", "game", "local", existing.Contains);
-
-    Assert(r1 == "overrideDir", "asset resolver prioritizes explicit override");
-    Assert(r2 == Path.Combine("game", "UserData", "JadeStaff"), "asset resolver prioritizes GameDir/UserData/JadeStaff");
-    Assert(r3 == Path.Combine("local", "NRFW", "JadeStaffAssets"), "asset resolver falls back to LOCALAPPDATA");
-    Assert(r4 == null, "asset resolver returns null when missing");
+    Assert(JadeAssetPathResolver.ResolveAssetDirectory("", "game", "local", existing.Contains) == null,
+        "asset resolver returns null when missing");
 
     Assert(JadeStaffPolicy.NormalizeSkinKey("EMISSIVE") == "emissive", "skin normalization emissive");
     Assert(JadeStaffPolicy.NormalizeSkinKey("classic") == "classic", "skin normalization classic");
     Assert(JadeStaffPolicy.NormalizeSkinKey("other") == "classic", "skin normalization fallback");
 
-    // Verify DynamicExplicit GUID subspace has top two bits set and is disjoint from T015/T049/T059
-    long g0 = JadeStaffPolicy.DynamicGuid(0, 1);
-    Assert((unchecked((ulong)g0) & 0xC000000000000000UL) == 0xC000000000000000UL, "DynamicExplicit high bits set");
-    Assert(JadeStaffPolicy.GuidSubspaceBase != 0x0000543031350000UL &&
-           JadeStaffPolicy.GuidSubspaceBase != 0x0000543034390000UL &&
-           JadeStaffPolicy.GuidSubspaceBase != 0x0000543035390000UL, "GUID subspace disjoint from existing plugins");
+    // GUID uniqueness & disjointness from all external plugins
+    var allGuids = JadeStaffPolicy.AllCustomDynamicGuids;
+    Assert(allGuids.Length == 13, "13 custom dynamic GUIDs declared");
+    Assert(allGuids.Distinct().Count() == allGuids.Length, "all custom GUIDs are unique");
+    foreach (long g in allGuids)
+    {
+        ulong ug = unchecked((ulong)g);
+        Assert((ug & 0x8000000000000000UL) != 0, "custom GUID has high dynamic bit set: 0x" + ug.ToString("X16"));
+        Assert(!JadeStaffPolicy.KnownExternalPluginGuids.Contains(g), "custom GUID disjoint from external plugins");
+    }
+    Assert(JadeStaffPolicy.GuidSubspaceBase == 0x00004A4144450000UL, "GUID subspace uses JADE ASCII prefix");
+    Assert(JadeStaffPolicy.Hooks.Length == 21, "21 hooks declared");
+
+    // Action GUID -> Clip ID queries
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2Guid, out string c1) && c1 == "jade_b2", "B2 clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2124Guid, out string c2) && c2 == "jade_b2124", "B2124 clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRazorRang1Guid, out string c3) && c3 == "jade_razorrang_1", "RazorRang1 clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRazorRang2Guid, out string c4) && c4 == "jade_razorrang_2", "RazorRang2 clip mapping");
+    Assert(!JadeStaffPolicy.TryGetClipIdForActionGuid(12345L, out _), "unknown action returns false");
+    Assert(JadeStaffPolicy.IsJadeStaffWeaponGuid(JadeStaffPolicy.WeaponItemGuid), "weapon GUID query");
+    Assert(JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.RazorRangProjectileGuid), "projectile GUID query");
+    Assert(JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang1Guid) &&
+           JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang2Guid) &&
+           !JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionJadeB2Guid), "razorRang action GUID query");
+}
+
+// 5. 2-stage combo timings (B2 113f 3-hit -> B2124 174f 4-hit) & .jmotion event override
+{
+    var b2 = JadeStaffPolicy.DefaultB2Spec;
+    Assert(b2.TotalFrames == 113 && b2.StartupFrames + b2.ActiveFrames + b2.RecoveryFrames == 113, "B2 segments sum to 113");
+    Assert(b2.HitWindows.Length == 3, "B2 has 3 hit windows");
+    Assert(b2.HitWindows.Select(h => h.SubDamageId).SequenceEqual(new[] { 0, 1, 2 }), "B2 distinct SubDamageIds 0,1,2");
+    Assert(b2.NextAttackStartFrame == 42 && b2.QueueStartFrame < b2.NextAttackStartFrame, "B2 seamless chain at frame 42");
+
+    var b2124 = JadeStaffPolicy.DefaultB2124Spec;
+    Assert(b2124.TotalFrames == 174 && b2124.StartupFrames + b2124.ActiveFrames + b2124.RecoveryFrames == 174, "B2124 segments sum to 174");
+    Assert(b2124.HitWindows.Length == 4, "B2124 has 4 hit windows");
+    Assert(b2124.HitWindows.Select(h => h.SubDamageId).SequenceEqual(new[] { 0, 1, 2, 3 }), "B2124 distinct SubDamageIds 0..3");
+    Assert(b2124.HitWindows[3].KnockDown, "B2124 4th hit leap finisher knocks down");
+
+    // Verify ResolveTimingFromClip honors .jmotion event overrides cleanly
+    var customClip = new JadeMotionClip
+    {
+        ClipId = "jade_b2",
+        FrameRate = 60f,
+        FrameCount = 115,
+        BoneNames = new[] { "spineC1_mainJoint1_JNT" },
+        HipsLocalPosition = Enumerable.Repeat(Vec3.Zero, 115).ToArray(),
+        BoneLocalRotations = Enumerable.Repeat(Quat.Identity, 115).ToArray(),
+        Events = new[]
+        {
+            new JadeMotionEvent(14, JadeMotionEventKind.HitStart, 0, 0f, "h1s"),
+            new JadeMotionEvent(18, JadeMotionEventKind.HitEnd, 0, 0f, "h1e"),
+            new JadeMotionEvent(44, JadeMotionEventKind.ComboWindowStart, 0, 0f, "combo"),
+            new JadeMotionEvent(50, JadeMotionEventKind.CancelWindowStart, 0, 0f, "cancel"),
+        },
+    };
+    var resolved = JadeStaffPolicy.ResolveTimingFromClip(customClip, b2);
+    Assert(resolved.TotalFrames == 115 && resolved.StartupFrames + resolved.ActiveFrames + resolved.RecoveryFrames == 115,
+        "resolved clip segments sum to 115");
+    Assert(resolved.HitWindows[0].StartFrame == 14 && resolved.HitWindows[0].EndFrame == 18, "resolved clip hit 1 override");
+    Assert(resolved.NextAttackStartFrame == 44 && resolved.InterruptActionFrame == 50, "resolved clip combo/cancel overrides");
+
+    // Verify exact MotionRetargeter 1-based SubId + queue_b2124 + seamless_chain_frame schema
+    var packerB2Clip = new JadeMotionClip
+    {
+        ClipId = "jade_b2",
+        FrameRate = 60f,
+        FrameCount = 113,
+        BoneNames = new[] { "spineC1_mainJoint1_JNT" },
+        HipsLocalPosition = Enumerable.Repeat(Vec3.Zero, 113).ToArray(),
+        BoneLocalRotations = Enumerable.Repeat(Quat.Identity, 113).ToArray(),
+        Events = new[]
+        {
+            new JadeMotionEvent(12, JadeMotionEventKind.HitStart, 1, 1.65f, "b2_hit1"),
+            new JadeMotionEvent(15, JadeMotionEventKind.HitEnd, 1, 1.75f, "b2_hit1"),
+            new JadeMotionEvent(18, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_b2124"),
+            new JadeMotionEvent(18, JadeMotionEventKind.HitStart, 2, 1.76f, "b2_hit2"),
+            new JadeMotionEvent(25, JadeMotionEventKind.HitEnd, 2, 1.71f, "b2_hit2"),
+            new JadeMotionEvent(30, JadeMotionEventKind.HitStart, 3, 1.88f, "b2_hit3"),
+            new JadeMotionEvent(38, JadeMotionEventKind.HitEnd, 3, 1.85f, "b2_hit3"),
+            new JadeMotionEvent(42, JadeMotionEventKind.Custom, 0, 0.700f, "seamless_chain_frame"),
+            new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+            new JadeMotionEvent(66, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_all"),
+        },
+    };
+    var resolvedPacker = JadeStaffPolicy.ResolveTimingFromClip(packerB2Clip, b2);
+    Assert(resolvedPacker.QueueStartFrame == 18 && resolvedPacker.NextAttackStartFrame == 42,
+        "packer queue_b2124(f18) and seamless_chain_frame(f42) stay distinct");
+    Assert(resolvedPacker.InterruptActionFrame == 46 && resolvedPacker.InterruptAllFrame == 66,
+        "packer cancel_action(f46) and cancel_all(f66) resolve accurately");
+    Assert(resolvedPacker.HitWindows[2].StartFrame == 30 && resolvedPacker.HitWindows[2].EndFrame == 38,
+        "packer 1-based hit3 maps to SubDamageId=2");
+}
+
+// 6. Razor-Rang Hold-to-Chain 2nd Throw State Machine (tap / hold+focus / hold+no-focus / mid-release / rollback)
+{
+    int branchFrame = JadeStaffPolicy.DefaultRazorRang1Spec.HoldBranchFrame; // 25
+
+    // Case A: Quick tap (held 4 frames then released before branch) -> FinishNotHeld
+    var tapState = new RazorRangHoldState();
+    RazorRangHoldOutcome last = RazorRangHoldOutcome.Wait;
+    for (int f = 0; f <= branchFrame + 2; ++f)
+    {
+        bool holding = f < 4;
+        var res = JadeStaffPolicy.StepRazorRangHold(tapState, 1, JadeStaffPolicy.FrameToRawFP(f), branchFrame, holding, hasEnoughFocusForSecond: true);
+        if (res != RazorRangHoldOutcome.Wait) last = res;
+    }
+    Assert(last == RazorRangHoldOutcome.FinishNotHeld, "quick tap finishes without 2nd throw");
+
+    // Case B: Continuous hold with enough Focus -> TriggerSecondThrow exactly once at branch frame
+    var holdOkState = new RazorRangHoldState();
+    int triggers = 0;
+    for (int f = 0; f <= branchFrame + 5; ++f)
+    {
+        var res = JadeStaffPolicy.StepRazorRangHold(holdOkState, 2, JadeStaffPolicy.FrameToRawFP(f), branchFrame, isHoldingInput: true, hasEnoughFocusForSecond: true);
+        if (res == RazorRangHoldOutcome.TriggerSecondThrow) ++triggers;
+    }
+    Assert(triggers == 1, "continuous hold with sufficient Focus triggers 2nd throw exactly once");
+
+    // Case C: Continuous hold with insufficient Focus -> FinishInsufficientFocus (recovers cleanly)
+    var holdNoFocusState = new RazorRangHoldState();
+    RazorRangHoldOutcome noFocusResult = RazorRangHoldOutcome.Wait;
+    for (int f = 0; f <= branchFrame + 2; ++f)
+    {
+        var res = JadeStaffPolicy.StepRazorRangHold(holdNoFocusState, 3, JadeStaffPolicy.FrameToRawFP(f), branchFrame, isHoldingInput: true, hasEnoughFocusForSecond: false);
+        if (res != RazorRangHoldOutcome.Wait) noFocusResult = res;
+    }
+    Assert(noFocusResult == RazorRangHoldOutcome.FinishInsufficientFocus, "hold with insufficient Focus skips 2nd throw safely");
+
+    // Case D: Released at frame 12 then re-pressed at frame 20 -> ReleaseSeen blocks accidental chain
+    var rePressState = new RazorRangHoldState();
+    RazorRangHoldOutcome rePressResult = RazorRangHoldOutcome.Wait;
+    for (int f = 0; f <= branchFrame + 1; ++f)
+    {
+        bool holding = f < 12 || f >= 20;
+        var res = JadeStaffPolicy.StepRazorRangHold(rePressState, 4, JadeStaffPolicy.FrameToRawFP(f), branchFrame, holding, hasEnoughFocusForSecond: true);
+        if (res != RazorRangHoldOutcome.Wait) rePressResult = res;
+    }
+    Assert(rePressResult == RazorRangHoldOutcome.FinishNotHeld, "mid-windup release prevents accidental chain");
+
+    // Case E: Quantum rollback resets state cleanly and still triggers on replay
+    var rollbackState = new RazorRangHoldState();
+    for (int f = 0; f < 15; ++f)
+        JadeStaffPolicy.StepRazorRangHold(rollbackState, 5, JadeStaffPolicy.FrameToRawFP(f), branchFrame, isHoldingInput: false, hasEnoughFocusForSecond: true);
+    Assert(rollbackState.ReleaseSeen, "pre-rollback state saw release");
+    int rollbackTriggers = 0;
+    for (int f = 0; f <= branchFrame + 1; ++f)
+    {
+        var res = JadeStaffPolicy.StepRazorRangHold(rollbackState, 5, JadeStaffPolicy.FrameToRawFP(f), branchFrame, isHoldingInput: true, hasEnoughFocusForSecond: true);
+        if (res == RazorRangHoldOutcome.TriggerSecondThrow) ++rollbackTriggers;
+    }
+    Assert(rollbackTriggers == 1, "Quantum rollback resets hold state and replays cleanly");
+
+    // Case F: 30Hz + high AttackSpeed (SpeedScalar = 1.6 -> ~3.2 frames per tick, only 8 ticks to f25) still chains
+    var fastState = new RazorRangHoldState();
+    int fastTriggers = 0;
+    for (int tick = 0; tick <= 9; ++tick)
+    {
+        double actionSec = tick * (1.0 / 30.0) * 1.6;
+        var res = JadeStaffPolicy.StepRazorRangHold(fastState, 6, JadeStaffPolicy.SecondsToRawFP(actionSec), branchFrame, isHoldingInput: true, hasEnoughFocusForSecond: true);
+        if (res == RazorRangHoldOutcome.TriggerSecondThrow) ++fastTriggers;
+    }
+    Assert(fastTriggers == 1, "30Hz + 1.6x attack speed hold triggers 2nd throw reliably");
+
+    // Case G: Single-tick jump directly at branch frame without prior hold is rejected
+    var singleTickState = new RazorRangHoldState();
+    var singleRes = JadeStaffPolicy.StepRazorRangHold(singleTickState, 7, JadeStaffPolicy.FrameToRawFP(branchFrame), branchFrame, isHoldingInput: true, hasEnoughFocusForSecond: true);
+    Assert(singleRes == RazorRangHoldOutcome.FinishNotHeld, "single-tick branch sample without continuous hold is rejected");
+}
+
+// 7. Two-phase Razor-Rang trajectory math (Orbit 360 deg -> Straight launch -> Expire) & dual concurrent isolation
+{
+    double dt = 1.0 / 60.0;
+    double orbitDur = JadeStaffPolicy.RazorRangOrbitDurationSeconds;
+    double radius = JadeStaffPolicy.RazorRangOrbitRadiusMeters;
+    double chestY = JadeStaffPolicy.RazorRangChestHeightOffsetMeters;
+    double speed = JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec;
+    double maxLife = JadeStaffPolicy.RazorRangMaxLifetimeSeconds;
+
+    // Simulate projectile 1 (orbiting around moving hero -> transitioning to straight flight)
+    double px = 10.0 + radius, py = chestY, pz = 5.0;
+    bool straight = false;
+    int enteredStraightCount = 0;
+    bool wallBlockedDuringOrbit = true;
+    for (int step = 0; step < 120; ++step)
+    {
+        double t = step * dt;
+        double heroX = 10.0 + t * 0.5; // hero walking slowly while glaive orbits
+        double heroZ = 5.0;
+        var res = JadeStaffPolicy.ComputeRazorRangFlightStep(
+            t, dt, orbitDur, radius, chestY, speed, maxLife,
+            orbitStartAngleRad: 0.0, alreadyStraight: straight,
+            px, py, pz, heroX, 0.0, heroZ, aimDirX: 0.0, aimDirZ: 1.0);
+
+        if (res.Phase == RazorRangFlightPhase.Orbit)
+        {
+            if (res.ShouldAllowWallStop) wallBlockedDuringOrbit = false;
+            px += res.VelocityX * dt;
+            py += res.VelocityY * dt;
+            pz += res.VelocityZ * dt;
+            double distFromHero = Math.Sqrt((px - heroX) * (px - heroX) + (pz - heroZ) * (pz - heroZ));
+            Assert(NearD(distFromHero, radius, 0.02), "orbit stays at radius R around moving hero at step " + step);
+        }
+        else if (res.Phase == RazorRangFlightPhase.Straight)
+        {
+            if (res.EnteredStraightThisTick)
+            {
+                ++enteredStraightCount;
+                straight = true;
+            }
+            Assert(res.ShouldAllowWallStop, "straight phase allows wall stop");
+            Assert(NearD(res.VelocityX, 0.0, 1e-3) && NearD(res.VelocityZ, speed, 1e-3), "straight phase flies along aim dir at straightSpeed");
+            px += res.VelocityX * dt;
+            pz += res.VelocityZ * dt;
+        }
+        else if (res.Phase == RazorRangFlightPhase.Expired)
+        {
+            Assert(res.ShouldExpire && t >= maxLife - 1e-6, "expires at maxLifetime");
+            break;
+        }
+    }
+    Assert(wallBlockedDuringOrbit, "orbit phase suppresses wall stop");
+    Assert(enteredStraightCount == 1, "orbit->straight transition fires exactly once");
+    Assert(pz > 20.0, "straight flight travels far along +Z aim");
+
+    // Verify dual concurrent flights (proj 1 in Straight while proj 2 in Orbit) produce independent phases
+    var p1 = JadeStaffPolicy.ComputeRazorRangFlightStep(0.60, dt, orbitDur, radius, chestY, speed, maxLife, 0.0, true, 0, chestY, 8, 0, 0, 0, 0, 1);
+    var p2 = JadeStaffPolicy.ComputeRazorRangFlightStep(0.10, dt, orbitDur, radius, chestY, speed, maxLife, 0.0, false, radius, chestY, 0, 0, 0, 0, 1, 0);
+    Assert(p1.Phase == RazorRangFlightPhase.Straight && p2.Phase == RazorRangFlightPhase.Orbit,
+        "two simultaneous projectiles operate independently in Straight and Orbit phases");
+
+    // Verify frame-0 orbit start angle matches actual spawn offset (no 90-deg / ~98 m/s first-frame snap)
+    double rightSideAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(10.0 + radius, 5.0, 10.0, 5.0, 0.0, 1.0);
+    Assert(NearD(rightSideAngle, 0.0, 1e-6), "right-side spawn computes exact 0 rad start angle");
+    var frame0Step = JadeStaffPolicy.ComputeRazorRangFlightStep(
+        0.0, dt, orbitDur, radius, chestY, speed, maxLife,
+        rightSideAngle, alreadyStraight: false,
+        10.0 + radius, chestY, 5.0,
+        10.0, 0.0, 5.0, 0.0, 1.0);
+    double frame0Speed = Math.Sqrt(frame0Step.VelocityX * frame0Step.VelocityX + frame0Step.VelocityZ * frame0Step.VelocityZ);
+    double expectedTangential = (2.0 * Math.PI * radius) / orbitDur;
+    Assert(NearD(frame0Speed, expectedTangential, 1.0), "frame-0 orbit speed is smooth tangential (~20.6 m/s, no snap)");
+
+    double fallbackAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(10.0, 5.0, 10.0, 5.0, 0.0, 1.0);
+    Assert(NearD(fallbackAngle, 0.0, 1e-6), "zero-offset fallback places orbit start at right side");
+}
+
+// 8. Staff OBB collider axis alignment (+Y -> staff +Z)
+{
+    static Vec3 RotateVec(Quat q, Vec3 v)
+    {
+        float tx = 2f * (q.Y * v.Z - q.Z * v.Y);
+        float ty = 2f * (q.Z * v.X - q.X * v.Z);
+        float tz = 2f * (q.X * v.Y - q.Y * v.X);
+        return new Vec3(
+            v.X + q.W * tx + (q.Y * tz - q.Z * ty),
+            v.Y + q.W * ty + (q.Z * tx - q.X * tz),
+            v.Z + q.W * tz + (q.X * ty - q.Y * tx));
+    }
+
+    Quat[] samples =
+    {
+        Quat.Identity,
+        new Quat(0f, 0.70710678f, 0f, 0.70710678f),
+        new Quat(0.25f, -0.5f, 0.35f, 0.75f).Normalized(),
+    };
+    for (int i = 0; i < samples.Length; ++i)
+    {
+        Quat aligned = JadeStaffPolicy.AlignStaffColliderRotation(samples[i]);
+        Vec3 obbAxis = RotateVec(aligned, new Vec3(0f, 1f, 0f));
+        Vec3 staffAxis = RotateVec(samples[i], new Vec3(0f, 0f, 1f));
+        Assert(Near(obbAxis.X, staffAxis.X, 1e-4f) &&
+               Near(obbAxis.Y, staffAxis.Y, 1e-4f) &&
+               Near(obbAxis.Z, staffAxis.Z, 1e-4f),
+            $"aligned OBB +Y axis matches staff +Z axis for sample {i}");
+    }
+}
+
+// 9. Grant & Riposte policy helpers
+{
+    Assert(JadeStaffPolicy.IsTargetCharacter("HeroA", "heroa"), "grant character match case-insensitive");
+    Assert(!JadeStaffPolicy.IsTargetCharacter("", "HeroA"), "empty grant character does not match");
+    string csv = JadeStaffPolicy.AddGrant("", "HeroA", JadeStaffPolicy.WeaponGrantKey);
+    Assert(JadeStaffPolicy.HasGrant(csv, "heroe", JadeStaffPolicy.WeaponGrantKey) == false, "grant miss on other char");
+    Assert(JadeStaffPolicy.HasGrant(csv, "HEROA", JadeStaffPolicy.WeaponGrantKey), "grant hit case-insensitive");
+    Assert(JadeStaffPolicy.ShouldAddBoStaffRiposteFinisher(new[] { JadeStaffPolicy.WeaponClassHalberd }), "adds BoStaff riposte when Halberd present");
+    Assert(!JadeStaffPolicy.ShouldAddBoStaffRiposteFinisher(new[] { JadeStaffPolicy.WeaponClassHalberd, JadeStaffPolicy.WeaponClassBoStaff }), "skips duplicate BoStaff riposte");
 }
 
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");

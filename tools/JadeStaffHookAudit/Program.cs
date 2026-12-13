@@ -17,6 +17,7 @@ string pluginDll = args[1];
 
 var p = new Names();
 var methods = new List<(string Type, string Method, string Return, string[] Args, bool Static)>();
+var fields = new Dictionary<(string Type, string Field), (string FieldType, int Offset, int? EnumInt)>();
 
 string[] assemblies =
 {
@@ -58,6 +59,22 @@ foreach (string asm in assemblies)
             methods.Add((tn, r.GetString(m.Name), sg.ReturnType, sg.ParameterTypes.ToArray(),
                 m.Attributes.HasFlag(MethodAttributes.Static)));
         }
+        foreach (var fh in td.GetFields())
+        {
+            var f = r.GetFieldDefinition(fh);
+            string fn = r.GetString(f.Name);
+            string ft = f.DecodeSignature(p, null);
+            int off = f.GetOffset();
+            int? enumInt = null;
+            var dv = f.GetDefaultValue();
+            if (!dv.IsNil)
+            {
+                var c = r.GetConstant(dv);
+                if (c.TypeCode == ConstantTypeCode.Int32)
+                    enumInt = r.GetBlobReader(c.Value).ReadInt32();
+            }
+            fields[(tn, fn)] = (ft, off, enumInt);
+        }
     }
 }
 
@@ -68,14 +85,92 @@ void Check(bool ok, string what)
     else { ++failures; Console.WriteLine("FAIL: " + what); }
 }
 
-// 1. Audit all declared Harmony hook targets against generated game assemblies.
+const string Q = "Il2CppQuantum.";
+const string FP = "Il2CppPhoton.Deterministic.FP";
+
+// 1. Audit all 21 declared Harmony hook targets against generated game assemblies.
+Check(JadeStaffPolicy.Hooks.Length == 21, $"21 Harmony hooks declared in JadeStaffPolicy.Hooks (actual={JadeStaffPolicy.Hooks.Length})");
 foreach (var h in JadeStaffPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
     Check(count == 1, $"hook {h.Type}.{h.Method}({string.Join(", ", h.Args)}) -> {h.Return} unique");
 }
 
-// 2. Audit built plugin PE: MelonInfo/Assembly name, zero embedded third-party assets, and hook call site parity.
+// 2. Audit enum constants relied upon by JadeStaffPolicy.
+var expectedEnums = new[]
+{
+    (Q + "WeaponClass", "BoStaff", JadeStaffPolicy.WeaponClassBoStaff),
+    (Q + "WeaponClass", "Spear", JadeStaffPolicy.WeaponClassSpear),
+    (Q + "WeaponClass", "Halberd", JadeStaffPolicy.WeaponClassHalberd),
+    (Q + "WeaponClass", "StraightSword", JadeStaffPolicy.WeaponClassStraightSword),
+    (Q + "WeaponType", "BoStaff", JadeStaffPolicy.WeaponTypeBoStaff),
+    (Q + "WeaponType", "Spear", JadeStaffPolicy.WeaponTypeSpear),
+    (Q + "WeaponType", "Halberd", JadeStaffPolicy.WeaponTypeHalberd),
+    (Q + "WeaponType", "Staff", JadeStaffPolicy.WeaponTypeStaff),
+    (Q + "HandType", "TwoHandedMeleeWeapon", JadeStaffPolicy.HandTypeTwoHandedMelee),
+    ("Il2Cpp.WeaponStaticDataAsset+MovesetLabel", "Polearm", JadeStaffPolicy.MovesetLabelPolearm),
+    ("Il2Cpp.ResourceType", "Stamina", JadeStaffPolicy.ResourceTypeStamina),
+    ("Il2Cpp.ResourceType", "Focus", JadeStaffPolicy.ResourceTypeFocus),
+    ("Il2Cpp.CostMode", "Flat", JadeStaffPolicy.CostModeFlat),
+    (Q + "ActionCostType", "MeleeAttack", JadeStaffPolicy.ActionCostTypeMeleeAttack),
+    (Q + "ActionCostType", "Special", JadeStaffPolicy.ActionCostTypeSpecial),
+    (Q + "ActionType", "Melee", JadeStaffPolicy.ActionTypeMelee),
+    (Q + "ActionType", "Special", JadeStaffPolicy.ActionTypeSpecial),
+    (Q + "ActionType", "Everything", JadeStaffPolicy.ActionTypeEverything),
+    (Q + "DamageSchool", "Physical", JadeStaffPolicy.DamageSchoolPhysical),
+    (Q + "DamageVisualType", "CrushLight", JadeStaffPolicy.DamageVisualCrushLight),
+    (Q + "DamageVisualType", "CrushHeavy", JadeStaffPolicy.DamageVisualCrushHeavy),
+    (Q + "DamageVisualType", "SlashLight", JadeStaffPolicy.DamageVisualSlashLight),
+    (Q + "DamageVisualType", "SlashHeavy", JadeStaffPolicy.DamageVisualSlashHeavy),
+    (Q + "CharacterBoneId", "RightHandWeaponSocket", JadeStaffPolicy.CharacterBoneRightHandWeaponSocket),
+    (Q + "CharacterBoneId", "LeftHandWeaponSocket", JadeStaffPolicy.CharacterBoneLeftHandWeaponSocket),
+    (Q + "QuantumActionSectionId", "InterruptibleByAll", JadeStaffPolicy.SectionInterruptibleByAll),
+    (Q + "QuantumActionSectionId", "InterruptibleByMovement", JadeStaffPolicy.SectionInterruptibleByMovement),
+    (Q + "QuantumActionSectionId", "InterruptibleByAction", JadeStaffPolicy.SectionInterruptibleByAction),
+    (Q + "QuantumActionSectionId", "InterruptibleByNextAttack", JadeStaffPolicy.SectionInterruptibleByNextAttack),
+    (Q + "QuantumActionSectionId", "AllowActionQueueing", JadeStaffPolicy.SectionAllowActionQueueing),
+    (Q + "InputModifier", "Special", JadeStaffPolicy.InputModifierSpecial),
+    (Q + "ProjectileMode", "Linear", JadeStaffPolicy.ProjectileModeLinear),
+    (Q + "ProjectileCollisionResponseType", "Pierce", JadeStaffPolicy.ProjectileCollisionPierce),
+    (Q + "ProjectileCollisionResponseType", "Stop", JadeStaffPolicy.ProjectileCollisionStop),
+    (Q + "ProjectileStopReason", "Expired", JadeStaffPolicy.ProjectileStopReasonExpired),
+    (Q + "DamageTargetGroup", "Enemies", JadeStaffPolicy.DamageTargetGroupEnemies),
+    (Q + "ActionProjectileTargetMode", "ActionTarget", JadeStaffPolicy.ProjectileTargetModeActionTarget),
+};
+foreach (var (t, f, val) in expectedEnums)
+    Check(fields.TryGetValue((t, f), out var info) && info.EnumInt == val, $"enum {t}.{f} == {val}");
+
+// 3. Audit native Quantum struct field offsets relied upon by unsafe simulation code.
+var expectedOffsets = new[]
+{
+    (Q + "ActionComponent", "CurrentExecutionRequestId", JadeStaffPolicy.ActionComponentCurrentRequestIdOffset),
+    (Q + "ActionComponent", "ActionCtx", JadeStaffPolicy.ActionComponentActionCtxOffset),
+    (Q + "ActionRuntime", "HoldingInput", JadeStaffPolicy.ActionRuntimeHoldingInputOffset),
+    (Q + "ActionRuntime", "Target", JadeStaffPolicy.ActionRuntimeTargetOffset),
+    (Q + "ActionRuntime", "Time", JadeStaffPolicy.ActionRuntimeTimeOffset),
+    (Q + "FocusComponent", "m_amount", JadeStaffPolicy.FocusComponentAmountOffset),
+    (Q + "FocusComponent", "m_maxAmount", JadeStaffPolicy.FocusComponentMaxAmountOffset),
+    (Q + "PawnComponent", "ControllerRef", JadeStaffPolicy.PawnControllerRefOffset),
+    (Q + "PlayerControllerComponent", "Player", JadeStaffPolicy.PlayerControllerPlayerOffset),
+    (Q + "PlayerControllerComponent", "LockedTargetInternal", JadeStaffPolicy.PlayerControllerLockedTargetOffset),
+    (Q + "PlayerControllerComponent", "SoftLockTargetInternal", JadeStaffPolicy.PlayerControllerSoftLockTargetOffset),
+    (Q + "PlayerControllerComponent", "CurrentActionInfo", JadeStaffPolicy.PlayerControllerCurrentActionInfoOffset),
+    (Q + "ProjectileComponent", "DamageFlags", JadeStaffPolicy.ProjectileDamageFlagsOffset),
+    (Q + "ProjectileComponent", "DamageId", JadeStaffPolicy.ProjectileDamageIdOffset),
+    (Q + "ProjectileComponent", "State", JadeStaffPolicy.ProjectileStateOffset),
+    (Q + "ProjectileComponent", "Data", JadeStaffPolicy.ProjectileDataOffset),
+    (Q + "ProjectileComponent", "FiringWeaponData", JadeStaffPolicy.ProjectileFiringWeaponOffset),
+    (Q + "ProjectileComponent", "InstigatorRef", JadeStaffPolicy.ProjectileInstigatorOffset),
+    (Q + "ProjectileComponent", "StateTime", JadeStaffPolicy.ProjectileStateTimeOffset),
+    (Q + "ProjectileComponent", "Velocity", JadeStaffPolicy.ProjectileVelocityOffset),
+    (Q + "TransformComponent", "RawPosition", JadeStaffPolicy.TransformRawPositionOffset),
+    (Q + "WeaponComponent", "_RuneSlots_", JadeStaffPolicy.WeaponComponentRuneSlotsOffset),
+    (FP, "RawValue", 0x0),
+};
+foreach (var (t, f, off) in expectedOffsets)
+    Check(fields.TryGetValue((t, f), out var info) && info.Offset == off, $"offset {t}.{f} == 0x{off:X}");
+
+// 4. Audit built plugin PE: assembly name, zero embedded third-party assets, and assembly-wide PatchPrefix/PatchPostfix call parity.
 Check(File.Exists(pluginDll), "plugin DLL exists");
 if (File.Exists(pluginDll))
 {
@@ -86,7 +181,6 @@ if (File.Exists(pluginDll))
     string asmName = pr.GetString(pr.GetAssemblyDefinition().Name);
     Check(asmName == "NRFWJadeStaff", $"assembly name == NRFWJadeStaff (actual={asmName})");
 
-    // Ensure no external third-party meshes/motions/audio are embedded in the DLL.
     int embeddedCount = pr.ManifestResources.Count;
     Check(embeddedCount == 0, $"zero embedded binary assets in NRFWJadeStaff.dll (actual={embeddedCount})");
 
@@ -94,7 +188,6 @@ if (File.Exists(pluginDll))
     foreach (var th in pr.TypeDefinitions)
     {
         var td = pr.GetTypeDefinition(th);
-        if (pr.GetString(td.Name) != "JadeStaffMod") continue;
         foreach (var mh in td.GetMethods())
         {
             var md = pr.GetMethodDefinition(mh);
@@ -111,8 +204,10 @@ if (File.Exists(pluginDll))
                     {
                         var targetHandle = System.Reflection.Metadata.Ecma335.MetadataTokens.MethodDefinitionHandle(token & 0x00FFFFFF);
                         if (targetHandle.IsNil) continue;
-                        string targetName = pr.GetString(pr.GetMethodDefinition(targetHandle).Name);
-                        if (targetName is "PatchPostfix" or "PatchPrefix")
+                        var targetDef = pr.GetMethodDefinition(targetHandle);
+                        string targetName = pr.GetString(targetDef.Name);
+                        string ownerName = pr.GetString(pr.GetTypeDefinition(targetDef.GetDeclaringType()).Name);
+                        if (ownerName == "JadeStaffMod" && targetName is "PatchPostfix" or "PatchPrefix")
                             ++patchHelperCalls;
                     }
                 }
@@ -120,7 +215,7 @@ if (File.Exists(pluginDll))
         }
     }
     Check(patchHelperCalls == JadeStaffPolicy.Hooks.Length,
-        $"JadeStaffMod IL PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == JadeStaffPolicy.Hooks.Length ({JadeStaffPolicy.Hooks.Length})");
+        $"assembly-wide JadeStaffMod.PatchPrefix/PatchPostfix call sites ({patchHelperCalls}) == JadeStaffPolicy.Hooks.Length ({JadeStaffPolicy.Hooks.Length})");
 }
 
 Console.WriteLine($"JadeStaffHookAudit: passed={passed} failures={failures}");

@@ -7,6 +7,7 @@
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/JadeStaff/AssetFormat.cs" Link="AssetFormat.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffPolicy.cs" Link="JadeStaffPolicy.cs" />
   </ItemGroup>
 </Project>
