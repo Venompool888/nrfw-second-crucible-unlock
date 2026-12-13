@@ -88,9 +88,6 @@ try {
     $digCommit = FixtureGit $repo @('rev-parse', '--short', 'excavation')
     [IO.Directory]::CreateDirectory($tools) | Out-Null
     Copy-Item "$sourceTools/NrfwInstall.*.ps1", "$sourceTools/NrfwGameplay.ps1", "$sourceTools/NrfwTicketSnapshot.ps1", "$sourceTools/NrfwEnv.ps1", "$sourceTools/nrfw-install.ps1", "$sourceTools/nrfw-status.ps1", "$sourceTools/nrfw-excavation-copy.ps1" -Destination $tools
-    # Isolate transaction tests from the desktop confirmation UI. The real guard
-    # and the complete browser-to-installer path are exercised in NrfwQueue.Tests.
-    Put "$tools/NrfwInstall.Approval.ps1" 'function Confirm-NrfwInstall {}'
     . "$tools/NrfwEnv.ps1"
     $shortPath = Get-NrfwShortPath
     $gitDir = Split-Path -Parent (Get-Command git -CommandType Application | Select-Object -First 1).Source

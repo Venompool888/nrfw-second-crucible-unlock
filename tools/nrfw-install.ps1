@@ -31,7 +31,11 @@ if ($Rollback) {
     $restoreFiles = $record.restore
 } else { $Line = $Line.ToLowerInvariant() }
 $game = $lines[$Line].gameRoot
-$approval = Confirm-NrfwInstall $MyInvocation.ScriptName
+# Direct invocations use the original manual pipeline. Keep the receipt and
+# frozen batch checks for jobs actually launched by the optional web worker.
+$approval = if ($MyInvocation.ScriptName -eq (Join-Path $PSScriptRoot 'queue/worker.ps1')) {
+    Confirm-NrfwInstall $MyInvocation.ScriptName
+}
 Assert-NrfwGameRoot $game
 $lock = Enter-NrfwGameLock $game
 try {

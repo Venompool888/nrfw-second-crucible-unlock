@@ -6,7 +6,7 @@
 
 - 不启动、不操作游戏。试玩只由维护者本人进行。游戏文件、存档、日志只读。
 - 不改游戏本体文件，不改源存档。不计算、不比对本地文件哈希。
-- **开发、协调和自动化会话只排队，禁止自行安装、覆盖、回滚或操作网页批准。** 只有维护者在本机试玩中心确认本轮后，才由工具调用唯一安装器 `tools/nrfw-install.ps1`。禁止手抄 DLL。目标游戏在运行就停下，不结束进程。
+- 临时恢复手动安装。维护者可直接运行 `tools/nrfw-install.ps1`，无需排队或网页批准。各会话仅在维护者明确指定本次安装时执行，不自行组包、安装、覆盖或回滚。禁止手抄 DLL。目标游戏在运行就停下，不结束进程。
 - 不在主检出里切分支，一单一分支一 worktree。
 
 ## 两条线：完全独立
@@ -58,9 +58,8 @@
 ## 安装与状态（在主检出里用 PowerShell 7 执行）
 
 ```powershell
-./tools/nrfw-queue.ps1 -Line public -Ticket T-xxx -Source t/T-xxx-slug -Note '在哪做什么，看到什么算正常'
-./tools/nrfw-queue.ps1 -Line excavation -Ticket T-yyy -Source x/T-yyy-slug -Note '在哪做什么，看到什么算正常'
-./tools/nrfw-queue.ps1                        # 查看待装队列。维护者双击桌面 NRFW 试玩中心或加 -Web
+./tools/nrfw-install.ps1 -Line public -Source main -Session '<你的会话标识>'
+./tools/nrfw-install.ps1 -Line excavation -Source excavation -Session '<你的会话标识>'
 ./tools/nrfw-status.ps1                       # 两份游戏并排：线、来源提交、工单、试玩情况
 ./tools/nrfw-status.ps1 -Report               # 当前安装的固定格式报告（转给维护者用）
 ./tools/nrfw-status.ps1 -Tree                 # 两条线的分支树：装在哪、领先/落后、依赖（-All 列出全部分支）
@@ -72,8 +71,11 @@
 - 每份游戏一个试玩槽。安装后 `Mods\NRFW-INSTALLED.json` 是这份游戏的唯一权威记录。本机路径只写在 `%LOCALAPPDATA%\NRFW\nrfw-lines.json`（样例 `tools/nrfw-lines.example.json`），细节见 [BUILD.md](BUILD.md#local-test-installation)。
 - `-Session` 用自己会话的唯一标识，不照抄示例或别的会话。
 - **安装报告**：安装成功后脚本打印「===== NRFW 安装报告 … =====」，把这段**原样**转给维护者，不要只说「装好了」。里面有安装时间、类型、来源分支和提交、包含的工单、依赖、会话。之后再看用 `-Report`。见开发流程 4.6。
-- **开发完成需要实机时立即排队**，每张单一行，最多 80 字。第 1/2 层与审查通过后提交干净分支。已合入时改用本线主干作为来源。相同线和编号重复提交会更新原申请。撤回用 `-Line public -Ticket T-xxx -Withdraw`。工具线无需实机时不排队。
-- **待试玩就排队，合入、空槽和释放槽均不授权安装。** 可能崩溃、改存档或联机协议的工单仍须先试玩再合入。网页确认后自动组包，保留未试玩版本的完整历史。新申请留到下一轮。不得用其他检出、旧脚本、接口或 -Force 绕过。详见开发流程第 4 节。
+- **依赖**：被依赖的工单的代码不在这次安装的提交历史里（没合入主干、本分支没同步主干、或没放进合测包），安装脚本会拒绝。先合入被依赖的工单并同步本分支，或把它放进合测包；`-AllowMissingDependencies` 只在确知不影响试玩时用，并写进工单进度记录。
+- **主干优先**：工单过了第 1/2 层和审查就尽快合入本线主干；槽平时装本线主干最新版，一次试玩验证所有「已合入·待试玩验证」的工单。
+- **高风险工单**（可能崩溃、改存档、改联机协议）先实机验证再合入：装单工单测试版；同线还有别的待测工单时，建合测包分支 `combo/<线>-YYYYMMDD-n`（从本线主干拉，依次合入各工单分支），版本 `<本线版本>-combo.YYYYMMDD-n`。
+- 合测包分支名必须带线：`combo/public-YYYYMMDD-n` 或 `combo/excavation-YYYYMMDD-n`，工具据此判定线。
+- 槽被别的会话「已安装未试玩」占用：不覆盖，不擅自 `-Force`。先 `./tools/nrfw-status.ps1` 看对方装了什么；等对方试玩结束，或新建**完整包含对方全部工单**的合测包后用 `-Force` 安装（只此一种情况可用 `-Force`），并在相关工单进度记录写明。见开发流程 4.4。
 
 ## 合入清单（协调会话可自主执行）
 

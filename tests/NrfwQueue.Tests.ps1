@@ -97,8 +97,8 @@ public class Fixture {}
 '@
     $cli="$tools/nrfw-queue.ps1"
     foreach($id in '661','662') { & $cli -Line public -Source "t/T-$id-queue" -Ticket "T-$id" -Note "操作 $id" | Out-Null }
-    $denied=try { & "$tools/nrfw-install.ps1" -Line public -Source main -Session other -Force; $false } catch { $_ -match '维护者' }
-    Check $denied 'direct force refused'
+    $stopped=try { & "$tools/nrfw-install.ps1" -Line public -Source 't/T-669-missing' -Session manual; $false } catch { $_ -match 'T-669-missing' }
+    Check $stopped 'direct installation reaches source checks without web approval'
     $wrong=try { & $cli -Line excavation -Source t/T-661-queue -Ticket T-661 -Note 'wrong'; $false } catch { $_ -match '不匹配' }
     Check $wrong 'cross-line refused'
     $node=Start-Process node.exe -ArgumentList ('"'+$tools+'/queue/server.mjs"') -WindowStyle Hidden -PassThru -RedirectStandardError "$root/node.err"
