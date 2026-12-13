@@ -1,5 +1,12 @@
 # Version history
 
+## Crucible Unlock 0.11.4 — 2026-12-14 (excavation line)
+
+- **T-181** ([PR #334](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/334), merge `d1d50a5`): Restored the original fisherman body (`bruiserDeadTideVariantBase` / `fishermanBruiserAvatar` / `fishermanBruiser_Material`) for Third Trial Room 7-1 `dead_tide_bruiser` in `CrucibleUnlock` (`0.11.4`) on the `excavation` line:
+  - Added read-only preview extraction (`EnemyRestorationDeadTideBruiserPolicy`, `EnemyRestorationDeadTideBruiserRepair`, `restore_dead_tide_bruiser_body` config toggle defaulting to `true`) with 36 secondary bag/tube/hat/string proxy bones while preserving GreatAxe, `69/69` `MoonSoundHost` repair, disabled crab spawn, and instance-level local fallback (never calling `EnemyRestorationRuntime.Fail()`).
+  - Swaps single-mesh bodies in-place onto the active host `heavyBruiserBandit_MDL` `SkinnedMeshRenderer` (skipping inactive `heavyBruiserBandit_DMS`), promotes `UnityEngine.Animator.cullingMode` to `AlwaysAnimate` while invalidating `MoonAnimator` visibility cache to prevent T-pose culling freeze, keeps dying/dead corpses restored while `activeInHierarchy`, and sanitizes child `GibSystem` (`ResetAndClear()` + null `m_skin` prune) strictly before restoring host mesh/bones and destroying proxy bones on pool return/revert.
+  - Verified with `EnemyRestorationDeadTideBruiserTests` (77/77), `EnemyRestorationBruiserBodyTests` (79/79), full 19-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`), independent `@verifier` review PASS, privacy scan (0 hits), and `combo/excavation-20261214-4` playtest confirmation (`result=restored; reason=rig_remapped_ok(proxy=36)`, 0 `GibSystem`/bruiser errors).
+
 ## Crucible Unlock 0.11.3 — 2026-12-14 (excavation line)
 
 - **T-180** ([PR #333](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/333), merge `ff83061`): Restored the original red-robe body (`bruiserInquisitorVariantViewBase` / `inquisitorBruiserAvatar` / `inquisitorBruiser_Material`) for Third Trial Room 3-1 `inquisitor_bruiser` in `CrucibleUnlock` (`0.11.3`) on the `excavation` line:
