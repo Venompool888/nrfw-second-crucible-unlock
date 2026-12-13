@@ -28,6 +28,7 @@ namespace DarakDualBoss
         public int ExtraConditionPackedBits { get; }
         public long ExtraConditionFp0Raw { get; }
         public long ExtraConditionFp1Raw { get; }
+        public int CooldownFlagsInt { get; }
 
         public bool HasCombo => ComboActionGuid > 0L;
         public bool HasExtraCondition => ExtraConditionType != 0;
@@ -48,7 +49,8 @@ namespace DarakDualBoss
             int extraConditionType = 0,
             int extraConditionPackedBits = 0,
             long extraConditionFp0Raw = 0L,
-            long extraConditionFp1Raw = 0L)
+            long extraConditionFp1Raw = 0L,
+            int cooldownFlagsInt = 0)
         {
             DebugName = debugName;
             ActionGuid = actionGuid;
@@ -66,6 +68,7 @@ namespace DarakDualBoss
             ExtraConditionPackedBits = extraConditionPackedBits;
             ExtraConditionFp0Raw = extraConditionFp0Raw;
             ExtraConditionFp1Raw = extraConditionFp1Raw;
+            CooldownFlagsInt = cooldownFlagsInt;
         }
     }
 
@@ -172,12 +175,18 @@ namespace DarakDualBoss
         public const long FpOne = 65536L;
         public const int CondAngle = 100;
         public const int CondDistance = 200;
+        public const int CondTargetHealthFrac = 410;
         public const int CondTimeKited = 505;
+        public const int CondTimeSinceLastActionEnded = 510;
+        public const int CondTimeSinceHitTakenFromEnemy = 520;
         public const int CondTargetPlayerIsHealing = 710;
+        // Verified PackedBits encodings from shipped QDB ActionSelectionParams (matching BrokenVowCompleteRepair & BossRematch):
+        // bit 0 (1) = min bound (>= Fp0), bit 1 (2) = max bound (<= Fp1), bit 2 (4) = inside-range AND (7 = 0b111).
         public const int CmpAngle = 0;
         public const int CmpGreaterOrEqual = 1;
         public const int CmpLessOrEqual = 2;
-        public const int CmpInRange = 3;
+        public const int CmpInRange = 7;
+        public const int CooldownFlagRangedRetaliation = 4;
 
         // StatType integer values verified from Il2CppQuantum.StatType.
         public const int StatMaxHealth = 0;
@@ -225,18 +234,20 @@ namespace DarakDualBoss
         // Zero-skating locomotion & snappy orientation tuning:
         // darakMutantHeadView has no walk/crawl clip (CharacterGroundMovementActionView plays a 1-frame deadLoop pose).
         // Keep translational speed = 0 and AcceptanceDist = 100m so BypassDecorator skips MoveToTask and drops into
-        // OrientToTask (10 deg bypass / 5 deg acceptance, 330 deg/s cloned MovementData in-place turning), while closing
+        // OrientToTask (10 deg bypass / 5 deg acceptance, 380 deg/s cloned MovementData in-place turning), while closing
         // distance exclusively via authentic 1:1 unstretched root-motion LeapAttack (6.30m) and HandSwipe (3.02m).
         public const long HeadMainCombatSpeedRaw = 0L;               // 0.00 m/s (zero ice-skating in deadLoop pose)
         public const long HeadMaxPlanarSpeedRaw = 0L;                // 0.00 m/s preserved on cloned MovementData
-        public const long HeadRotationChangeSpeedRaw = 21626880L;    // 330.0 deg/s (raised from shipped 180 deg/s)
+        public const long HeadRotationChangeSpeedRaw = 24903680L;    // 380.0 deg/s (raised from shipped 180 deg/s)
         public const long HeadAcceptanceDistRaw = 100L * FpOne;      // 100.0 m (always bypass MoveToTask -> OrientToTask)
         public const long HeadOrientBypassAngleRaw = 10L * FpOne;    // 10.0 deg (donor default 80 deg + curve)
         public const long HeadOrientAcceptanceAngleRaw = 5L * FpOne; // 5.0 deg
-        public const long HeadTargetPredictionLookaheadRaw = 16384L; // 0.25 s
+        public const long HeadTargetPredictionLookaheadRaw = 19661L; // 0.30 s (leads strafing/rolling players)
         public const long HeadCooldownVariationFracRaw = 7864L;      // 0.12 (down from 0.20)
         public const long HeadVisionRadiusRaw = 1966080L;            // 30.0 m
         public const long HeadVisionAngleRaw = 23592960L;            // 360.0 deg
+        public const int HeadRangedRetaliationMinHits = 3;
+        public const long HeadRangedRetaliationMaxDistRaw = 24L * FpOne; // 24.0 m
 
         // Head physics collider, DamageReceiver hitbox, and culling bounds (shipped darakMutantHeadData has None / [] / (0,0,0)).
         public const long HeadCullingBoundsRaw = 1966080L;         // 30.0 m (matches darakMutantData)
@@ -258,95 +269,170 @@ namespace DarakDualBoss
 
         // Cloned Sludge Spit Orb (PrivateHeadSludgeOrbGuid) tuning.
         public const long HeadSludgeOrbSpeedRaw = (long)(13.5 * FpOne);   // 13.5 m/s (884736)
+        public const double HeadSludgeOrbSpeedMetersPerSec = 13.5;
         public const long HeadSludgeOrbGravityRaw = 2L * FpOne;           // 2.0 m/s^2 (131072)
         public const long HeadSludgeOrbLifetimeRaw = 170394L;             // 2.6 s
-        public const double RangedSpitStartDistanceMeters = 5.5;
-        public const double RangedSpitReleaseMinDistanceMeters = 4.5;
+        public const double RangedSpitStartDistanceMeters = 4.4;
+        public const double RangedSpitReleaseMinDistanceMeters = 4.0;
         public const float RangedSpitReleaseTimeSec = 0.55f;
         public const double RangedSpitSpawnHeightMeters = 0.9;
         public const double RangedSpitSpawnForwardMeters = 0.7;
 
-        public static readonly double[] NormalSpitFanAnglesDeg = { -18.0, 0.0, 18.0 };
-        public static readonly double[] EnragedSpitFanAnglesDeg = { -30.0, -15.0, 0.0, 15.0, 30.0 };
+        public static readonly double[] NormalSpitFanAnglesDeg = { -16.0, 0.0, 16.0 };
+        public static readonly double[] EnragedSpitFanAnglesDeg = { -28.0, -14.0, 0.0, 14.0, 28.0 };
+
+        // Predictive lead aiming & dual-boss pincer coordination constants.
+        public const double MaxTrackedTargetSpeedMetersPerSec = 8.5;
+        public const double MinSpitLeadTimeSec = 0.06;
+        public const double MaxSpitLeadTimeSec = 0.35;
+        public const double MaxSpitLeadOffsetMeters = 2.4;
+        public const double TentacleAmbushLeadTimeSec = 0.25;
+        public const double MaxTentacleLeadOffsetMeters = 1.6;
+        public const double PincerBlindSpotCosThreshold = 0.2588;         // cos(75 deg): target facing away from head
+        public const double LongRangeTentacleAmbushMinDistMeters = 7.5;
+        public const int LongRangeTentacleAmbushCooldownFrames = 450;     // 7.5s @ 60fps
 
         // Cloned Eruption Ring (PrivateHeadEruptionRingGuid) & Enrage tuning.
         public const long HeadEruptionAnticipationRaw = 9830L;    // 0.15 s
         public const long HeadEruptionActiveRaw = 22938L;         // 0.35 s
         public const long HeadEruptionDamageRadiusRaw = 209715L;  // 3.20 m
         public const float LeapEruptionTriggerTimeSec = 1.05f;
-        public const long DoubleSwipeSpeedScaleRaw = 73400L;      // 1.12x
+        public const long DoubleSwipeSpeedScaleRaw = 74711L;      // 1.14x
+        public const long PincerLeapSpeedScalarRaw = 73400L;      // 1.12x (flank ambush when player faces mutant)
         public const long EnragedHeadSpeedScalarRaw = 83886L;     // 1.28x
-        public const long TimeKitedThresholdRaw = (long)(3.5 * FpOne); // 3.5 s (229376)
+        public const long EnragedMutantSpeedScalarRaw = 72090L;   // 1.10x (survivor enrage when head falls first)
+        public const long TimeKitedThresholdRaw = (long)(2.5 * FpOne);            // 2.5 s (163840)
+        public const long AntiIdleThresholdRaw = (long)(0.85 * FpOne);            // 0.85 s (55705)
+        public const long CounterSwipeHitWindowRaw = (long)(1.2 * FpOne);         // 1.2 s (78643)
+        public const long ExecutionTargetHealthFracRaw = 26214L;                  // 0.40 (40% player HP)
 
-        // Expanded 5-pattern tactical moveset (all backed by the 2 shipped ActionData GUIDs for 100% native animations & audio).
+        // Expanded 8-pattern zero-dead-zone tactical moveset (100% backed by the 2 shipped ActionData GUIDs).
+        // Continuous distance coverage from 0m..26m with reactive counter, heal-punish, anti-kite, execution, and anti-idle branches.
         public static readonly HeadMoveSpec[] HeadMoves =
         {
-            // 1. Double-Swipe Combo (Close 0..4.2m, 60 deg, CD 1.1s, Weight 9, SpeedScale 1.12x)
+            // 0. Double-Swipe Combo (Close 0..4.4m, 65 deg, CD 0.95s, Weight 9, SpeedScale 1.14x)
             new HeadMoveSpec(
                 debugName: "DarakHead Double Swipe",
                 actionGuid: DarakMutantHeadSwipeAttackGuid,
                 minDistanceRaw: 0L,
-                maxDistanceRaw: (long)(4.2 * FpOne),
-                maxAngleDegRaw: 60L * FpOne,
-                cooldownRaw: (long)(1.1 * FpOne),
+                maxDistanceRaw: (long)(4.4 * FpOne),
+                maxAngleDegRaw: 65L * FpOne,
+                cooldownRaw: (long)(0.95 * FpOne),
                 weightRaw: 9L * FpOne,
                 speedScaleRaw: DoubleSwipeSpeedScaleRaw,
                 comboActionGuid: DarakMutantHeadSwipeAttackGuid,
-                comboProbabilityRaw: (long)(0.65 * FpOne),
+                comboProbabilityRaw: (long)(0.70 * FpOne),
                 comboTimeoutRaw: (long)(0.25 * FpOne),
-                comboMaxDistanceRaw: (long)(4.5 * FpOne)),
+                comboMaxDistanceRaw: (long)(4.6 * FpOne)),
 
-            // 2. Plague Spit Volley (Mid/Long 5.5..24m, 40 deg, CD 3.4s, Weight 7)
+            // 1. Reactive Counter-Swipe (Close 0..4.6m, 90 deg, CD 1.4s, Weight 16, TimeSinceHitTakenFromEnemy <= 1.2s)
+            new HeadMoveSpec(
+                debugName: "DarakHead Counter Swipe",
+                actionGuid: DarakMutantHeadSwipeAttackGuid,
+                minDistanceRaw: 0L,
+                maxDistanceRaw: (long)(4.6 * FpOne),
+                maxAngleDegRaw: 90L * FpOne,
+                cooldownRaw: (long)(1.4 * FpOne),
+                weightRaw: 16L * FpOne,
+                speedScaleRaw: DoubleSwipeSpeedScaleRaw,
+                comboActionGuid: DarakMutantHeadSwipeAttackGuid,
+                comboProbabilityRaw: (long)(0.75 * FpOne),
+                comboTimeoutRaw: (long)(0.25 * FpOne),
+                comboMaxDistanceRaw: (long)(4.6 * FpOne),
+                extraConditionType: CondTimeSinceHitTakenFromEnemy,
+                extraConditionPackedBits: CmpLessOrEqual,
+                extraConditionFp0Raw: 0L,
+                extraConditionFp1Raw: CounterSwipeHitWindowRaw),
+
+            // 2. Plague Leap + Follow-Up Swipe + Eruption Slam (Mid/Long 3.0..24m, 40 deg, CD 1.35s, Weight 9, RangedRetaliation)
+            new HeadMoveSpec(
+                debugName: "DarakHead Plague Leap Slam",
+                actionGuid: DarakMutantHeadLeapAttackGuid,
+                minDistanceRaw: 3L * FpOne,
+                maxDistanceRaw: 24L * FpOne,
+                maxAngleDegRaw: 40L * FpOne,
+                cooldownRaw: (long)(1.35 * FpOne),
+                weightRaw: 9L * FpOne,
+                comboActionGuid: DarakMutantHeadSwipeAttackGuid,
+                comboProbabilityRaw: (long)(0.65 * FpOne),
+                comboTimeoutRaw: 0L,
+                comboMaxDistanceRaw: (long)(4.4 * FpOne),
+                cooldownFlagsInt: CooldownFlagRangedRetaliation),
+
+            // 3. Plague Spit Volley (Mid/Long 4.4..24m, 45 deg, CD 2.5s, Weight 8, RangedRetaliation)
             new HeadMoveSpec(
                 debugName: "DarakHead Plague Spit Volley",
                 actionGuid: DarakMutantHeadSwipeAttackGuid,
-                minDistanceRaw: (long)(5.5 * FpOne),
+                minDistanceRaw: (long)(4.4 * FpOne),
                 maxDistanceRaw: 24L * FpOne,
-                maxAngleDegRaw: 40L * FpOne,
-                cooldownRaw: (long)(3.4 * FpOne),
-                weightRaw: 7L * FpOne),
+                maxAngleDegRaw: 45L * FpOne,
+                cooldownRaw: (long)(2.5 * FpOne),
+                weightRaw: 8L * FpOne,
+                cooldownFlagsInt: CooldownFlagRangedRetaliation),
 
-            // 3a. Heal-Punish Reactive Leap (Mid 4.0..13.5m, 45 deg, CD 2.5s, Weight 14, TargetPlayerIsHealing)
+            // 4. Heal-Punish Reactive Leap (Mid 3.5..16.0m, 50 deg, CD 1.8s, Weight 18, TargetPlayerIsHealing)
             new HeadMoveSpec(
                 debugName: "DarakHead Heal Punish Leap",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
-                minDistanceRaw: 4L * FpOne,
-                maxDistanceRaw: (long)(13.5 * FpOne),
-                maxAngleDegRaw: 45L * FpOne,
-                cooldownRaw: (long)(2.5 * FpOne),
-                weightRaw: 14L * FpOne,
+                minDistanceRaw: (long)(3.5 * FpOne),
+                maxDistanceRaw: 16L * FpOne,
+                maxAngleDegRaw: 50L * FpOne,
+                cooldownRaw: (long)(1.8 * FpOne),
+                weightRaw: 18L * FpOne,
                 extraConditionType: CondTargetPlayerIsHealing,
                 extraConditionPackedBits: 0,
                 extraConditionFp0Raw: 0L,
                 extraConditionFp1Raw: 0L),
 
-            // 3b. Anti-Kite Reactive Spit (Long 13.5..26m, 45 deg, CD 2.5s, Weight 14, TimeKited >= 3.5s)
+            // 5. Anti-Kite Reactive Spit (Long 10.0..26m, 50 deg, CD 1.8s, Weight 16, TimeKited >= 2.5s)
             new HeadMoveSpec(
                 debugName: "DarakHead Anti Kite Spit",
                 actionGuid: DarakMutantHeadSwipeAttackGuid,
-                minDistanceRaw: (long)(13.5 * FpOne),
+                minDistanceRaw: 10L * FpOne,
                 maxDistanceRaw: 26L * FpOne,
-                maxAngleDegRaw: 45L * FpOne,
-                cooldownRaw: (long)(2.5 * FpOne),
-                weightRaw: 14L * FpOne,
+                maxAngleDegRaw: 50L * FpOne,
+                cooldownRaw: (long)(1.8 * FpOne),
+                weightRaw: 16L * FpOne,
                 extraConditionType: CondTimeKited,
                 extraConditionPackedBits: CmpGreaterOrEqual,
                 extraConditionFp0Raw: TimeKitedThresholdRaw,
                 extraConditionFp1Raw: 0L),
 
-            // 4. Plague Leap + Follow-Up Swipe + Eruption Slam (Mid/Long 3.2..24m, 35 deg, CD 1.6s, Weight 8)
+            // 6. Low-HP Execution Leap (Mid/Long 3.0..20.0m, 50 deg, CD 1.5s, Weight 15, TargetHealthFrac <= 0.40)
             new HeadMoveSpec(
-                debugName: "DarakHead Plague Leap Slam",
+                debugName: "DarakHead Execution Leap",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
-                minDistanceRaw: (long)(3.2 * FpOne),
-                maxDistanceRaw: 24L * FpOne,
-                maxAngleDegRaw: 35L * FpOne,
-                cooldownRaw: (long)(1.6 * FpOne),
-                weightRaw: 8L * FpOne,
+                minDistanceRaw: 3L * FpOne,
+                maxDistanceRaw: 20L * FpOne,
+                maxAngleDegRaw: 50L * FpOne,
+                cooldownRaw: (long)(1.5 * FpOne),
+                weightRaw: 15L * FpOne,
                 comboActionGuid: DarakMutantHeadSwipeAttackGuid,
-                comboProbabilityRaw: (long)(0.55 * FpOne),
+                comboProbabilityRaw: (long)(0.75 * FpOne),
                 comboTimeoutRaw: 0L,
-                comboMaxDistanceRaw: 4L * FpOne),
+                comboMaxDistanceRaw: (long)(4.6 * FpOne),
+                extraConditionType: CondTargetHealthFrac,
+                extraConditionPackedBits: CmpLessOrEqual,
+                extraConditionFp0Raw: 0L,
+                extraConditionFp1Raw: ExecutionTargetHealthFracRaw),
+
+            // 7. Anti-Idle Pressure Leap (Mid/Long 2.8..26.0m, 65 deg, CD 1.2s, Weight 14, TimeSinceLastActionEnded >= 0.85s)
+            new HeadMoveSpec(
+                debugName: "DarakHead Pressure Leap",
+                actionGuid: DarakMutantHeadLeapAttackGuid,
+                minDistanceRaw: (long)(2.8 * FpOne),
+                maxDistanceRaw: 26L * FpOne,
+                maxAngleDegRaw: 65L * FpOne,
+                cooldownRaw: (long)(1.2 * FpOne),
+                weightRaw: 14L * FpOne,
+                comboActionGuid: DarakMutantHeadSwipeAttackGuid,
+                comboProbabilityRaw: (long)(0.65 * FpOne),
+                comboTimeoutRaw: 0L,
+                comboMaxDistanceRaw: (long)(4.4 * FpOne),
+                extraConditionType: CondTimeSinceLastActionEnded,
+                extraConditionPackedBits: CmpGreaterOrEqual,
+                extraConditionFp0Raw: AntiIdleThresholdRaw,
+                extraConditionFp1Raw: 0L),
         };
 
         // Classic 2-move fallback used when enable_expanded_kit = false (no ranged swipes).
@@ -409,8 +495,78 @@ namespace DarakDualBoss
         public static bool ShouldTriggerLeapEruption(int leapLandingNumber, bool enraged)
             => enraged || (leapLandingNumber > 0 && (leapLandingNumber % 2) == 0);
 
-        public static long ResolveHeadActionSpeedScalarRaw(bool enraged)
-            => enraged ? EnragedHeadSpeedScalarRaw : FpOne;
+        public static bool ShouldSpawnTentacleAmbushOnLeap(
+            bool enraged,
+            int leapLandingNumber,
+            double targetDistanceMeters,
+            int framesSinceLastAmbush)
+        {
+            if (enraged)
+                return true;
+            return ShouldTriggerLeapEruption(leapLandingNumber, enraged: false) &&
+                   targetDistanceMeters >= LongRangeTentacleAmbushMinDistMeters &&
+                   framesSinceLastAmbush >= LongRangeTentacleAmbushCooldownFrames;
+        }
+
+        public static long ResolveHeadActionSpeedScalarRaw(bool enraged, bool pincerAmbush = false)
+        {
+            if (enraged) return EnragedHeadSpeedScalarRaw;
+            if (pincerAmbush) return PincerLeapSpeedScalarRaw;
+            return FpOne;
+        }
+
+        public static long ResolveMutantActionSpeedScalarRaw(bool enraged)
+            => enraged ? EnragedMutantSpeedScalarRaw : FpOne;
+
+        public static bool IsTargetBlindSpotPincer(
+            double targetForwardX,
+            double targetForwardZ,
+            double targetX,
+            double targetZ,
+            double headX,
+            double headZ)
+        {
+            double fwdLen = Math.Sqrt(targetForwardX * targetForwardX + targetForwardZ * targetForwardZ);
+            double toHeadX = headX - targetX;
+            double toHeadZ = headZ - targetZ;
+            double dist = Math.Sqrt(toHeadX * toHeadX + toHeadZ * toHeadZ);
+            if (fwdLen < 0.05 || dist < 1.5)
+                return false;
+            double dot = (targetForwardX * toHeadX + targetForwardZ * toHeadZ) / (fwdLen * dist);
+            return dot < PincerBlindSpotCosThreshold;
+        }
+
+        public static void ComputePredictiveLeadPoint(
+            double targetX,
+            double targetZ,
+            double velX,
+            double velZ,
+            double leadTimeSec,
+            double maxLeadOffsetMeters,
+            out double aimX,
+            out double aimZ)
+        {
+            aimX = targetX;
+            aimZ = targetZ;
+            if (leadTimeSec <= 0.0 || maxLeadOffsetMeters <= 0.0)
+                return;
+
+            double speed = Math.Sqrt(velX * velX + velZ * velZ);
+            if (speed < 0.15)
+                return;
+
+            double clampedSpeed = Math.Min(speed, MaxTrackedTargetSpeedMetersPerSec);
+            double offset = Math.Min(clampedSpeed * leadTimeSec, maxLeadOffsetMeters);
+            double scale = offset / speed;
+            aimX = targetX + velX * scale;
+            aimZ = targetZ + velZ * scale;
+        }
+
+        public static double ComputeSpitLeadTimeSec(double distanceMeters)
+        {
+            if (distanceMeters <= 0.0) return 0.0;
+            return Math.Clamp(distanceMeters / HeadSludgeOrbSpeedMetersPerSec, MinSpitLeadTimeSec, MaxSpitLeadTimeSec);
+        }
 
         public static float ClampHpMultiplier(float value)
             => float.IsNaN(value) || float.IsInfinity(value)
@@ -466,8 +622,14 @@ namespace DarakDualBoss
         public static int ComputeAliveBossCount(bool mutantAlive, bool headAlive)
             => (mutantAlive ? 1 : 0) + (headAlive ? 1 : 0);
 
-        public static bool ShouldTrimBossHudElements(bool hasCoordinatorRef, int groupCount, int aliveCount, bool extraGroupActive)
-            => hasCoordinatorRef && groupCount > aliveCount && extraGroupActive;
+        public static bool ShouldExpandBossHudElements(int groupCount, int aliveCount, bool secondGroupActive)
+            => aliveCount >= 2 && (groupCount < 2 || !secondGroupActive);
+
+        public static bool ShouldTrimBossHudElements(int groupCount, int aliveCount, bool extraGroupActive)
+            => aliveCount > 0 && groupCount > aliveCount && extraGroupActive;
+
+        public static bool ShouldRestoreSingleBossHudOnReset(bool hasActiveEncounter, bool isOwnedMultiStrategy, bool resetPending)
+            => !hasActiveEncounter && isOwnedMultiStrategy && resetPending;
 
         public static bool ShouldIndexEncounterByZone(int zoneGuid)
             => zoneGuid != 0;

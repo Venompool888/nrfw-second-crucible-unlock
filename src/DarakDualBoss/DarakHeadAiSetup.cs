@@ -508,12 +508,16 @@ namespace DarakDualBoss
             var activeMoves = DarakDualBossPolicy.GetActiveHeadMoves(enableExpandedKit);
 
             var scratchPool = CollectScratchActions(CloneBossController(serializer, bytes, donor.Pointer));
-            if (scratchPool.Count < activeMoves.Length)
+            int extraClones = 0;
+            while (scratchPool.Count < activeMoves.Length && extraClones < 4)
+            {
                 scratchPool.AddRange(CollectScratchActions(CloneBossController(serializer, bytes, donor.Pointer)));
+                extraClones++;
+            }
             if (scratchPool.Count < activeMoves.Length)
                 throw new InvalidOperationException("Insufficient ActionSelection templates in donor controller.");
 
-            ConfigureHeadLocomotionAndPerception(headAi);
+            ConfigureHeadLocomotionAndPerception(headAi, enableExpandedKit);
             RebuildHeadActionList(headAi, scratchPool, activeMoves);
             return headAi;
         }
@@ -833,14 +837,22 @@ namespace DarakDualBoss
             return copy;
         }
 
-        private static void ConfigureHeadLocomotionAndPerception(GenericBossAiControllerData headAi)
+        private static void ConfigureHeadLocomotionAndPerception(GenericBossAiControllerData headAi, bool enableExpandedKit)
         {
             headAi.EnableLod = false;
             headAi.AffixMoveset = default;
             headAi.TargetPredictionLookaheadTime = FP.FromRaw(DarakDualBossPolicy.HeadTargetPredictionLookaheadRaw);
 
             if (headAi.RangedRetaliationConfig != null)
-                headAi.RangedRetaliationConfig.Enabled = false;
+            {
+                headAi.RangedRetaliationConfig.Enabled = enableExpandedKit;
+                if (enableExpandedKit)
+                {
+                    headAi.RangedRetaliationConfig.MinRangedHits = DarakDualBossPolicy.HeadRangedRetaliationMinHits;
+                    headAi.RangedRetaliationConfig.MaxDistance = FP.FromRaw(DarakDualBossPolicy.HeadRangedRetaliationMaxDistRaw);
+                    headAi.RangedRetaliationConfig.RaycastCheck = false;
+                }
+            }
 
             if (headAi.UnlockActions != null)
                 headAi.UnlockActions.Actions = new Il2CppReferenceArray<UnlockActionSelection>(0);
@@ -861,6 +873,8 @@ namespace DarakDualBoss
 
             if (headAi.CombatConfig != null)
             {
+                // Clear donor humanoid Darak AggroAction so npcDarakMutantHead never stalls on an incompatible clip.
+                headAi.CombatConfig.AggroAction = default;
                 headAi.CombatConfig.FirstCombatActionDelay = default;
                 headAi.CombatConfig.MainCombatSpeed = FP.FromRaw(DarakDualBossPolicy.HeadMainCombatSpeedRaw);
                 headAi.CombatConfig.AcceptanceDist = FP.FromRaw(DarakDualBossPolicy.HeadAcceptanceDistRaw);
@@ -1032,7 +1046,7 @@ namespace DarakDualBoss
 
             if (sp.Cooldown != null)
             {
-                sp.Cooldown.Flags = CooldownFlags.None;
+                sp.Cooldown.Flags = (CooldownFlags)spec.CooldownFlagsInt;
                 sp.Cooldown.ReceiveChannels = CooldownChannel.None;
                 sp.Cooldown.CooldownEvents = new Il2CppStructArray<CooldownEventData>(0);
                 sp.Cooldown.BaseCooldown = new VariableCooldown

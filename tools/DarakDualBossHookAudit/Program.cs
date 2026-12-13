@@ -77,7 +77,8 @@ foreach (string asm in inspectedAssemblies)
 
             var dv = f.GetDefaultValue();
             if (!dv.IsNil && tn is "Il2CppQuantum.StatType" or "Il2CppQuantum.BossBattleState"
-                or "Il2CppQuantum.AiControl.ConditionType" or "Il2CppQuantum.SpawnPositioningType"
+                or "Il2CppQuantum.AiControl.ConditionType" or "Il2CppQuantum.AiControl.CooldownFlags"
+                or "Il2CppQuantum.SpawnPositioningType"
                 or "Il2CppQuantum.SpawnOrientationType" or "Il2CppQuantum.AssetGuidType"
                 or "Il2CppQuantum.PhysicsColliderType" or "Il2CppQuantum.ViewSidePickupIntegerContentsType"
                 or "Il2CppQuantum.DamageSchool" or "Il2CppQuantum.MeleeAttackTaskBase+RootMotionStretchModes"
@@ -228,7 +229,9 @@ var requiredApis = new[]
     (QAsm, Q + "MeleeAttackTaskBase", "set_RootMotionStretchMode", "Void", new[] { Q + "MeleeAttackTaskBase+RootMotionStretchModes" }),
     (FAsm, MF + "BossStatsView", "ReleaseViewStrategy", "Void", Array.Empty<string>()),
     (FAsm, MF + "BossStatsView", "SetElementsCount", "Void", new[] { "System.Int32" }),
+    (FAsm, MF + "BossStatsView", "get_m_bossBattleZoneId", "System.Int32", Array.Empty<string>()),
     (FAsm, MF + "MultipleHealthBarsForMultipleBossesStrategy", "UpdateHud", "Void", new[] { "System.Single" }),
+    (FAsm, MF + "SingleBossHealthBarStrategy", "UpdateHud", "Void", new[] { "System.Single" }),
     (FAsm, MF + "SettingsData", "get_Account", MF + "SettingsData+AccountSettings", Array.Empty<string>()),
     (FAsm, MF + "SettingsData+AccountSettings", "get_Language", MF + "Language", Array.Empty<string>()),
     (FAsm, MF + "SettingsData+AccountSettings", "get_LastKnownSteamLanguage", "System.String", Array.Empty<string>()),
@@ -240,8 +243,12 @@ var requiredApis = new[]
     (QAsm, Q + "MovementData", "set_MaxPlanarSpeed", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
     (QAsm, Q + "CharacterData", "set_MovementData", "Void", new[] { Q + "AssetRefMovementData" }),
     (QAsm, Q + "AiControllerData", "set_TargetPredictionLookaheadTime", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "AiControllerData+CombatSettings", "set_AggroAction", "Void", new[] { Q + "AssetRefAnimatedActionData" }),
     (QAsm, Q + "AiControllerData+CombatSettings", "set_OrientAnglesMulByDist", "Void", new[] { Q + "FPCurve" }),
     (QAsm, Q + "AiControllerData+CombatSettings", "set_FirstCombatActionDelay", "Void", new[] { "Il2CppPhoton.Deterministic.FPVector2" }),
+    (QAsm, Q + "AiControllerData+RangedRetaliationSettings", "set_MinRangedHits", "Void", new[] { "System.Int32" }),
+    (QAsm, Q + "AiControllerData+RangedRetaliationSettings", "set_MaxDistance", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "AiControllerData+RangedRetaliationSettings", "set_RaycastCheck", "Void", new[] { "System.Boolean" }),
     (QAsm, Q + "ActionTask", "set_SpeedScale", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
     (QAsm, Q + "ProjectileData", "set_ExplodeOnHit", "Void", new[] { Q + "ProjectileData+ExplodeOnHitFlags" }),
     (QAsm, Q + "ProjectileData", "set_ExplodeOnExpiration", "Void", new[] { "System.Boolean" }),
@@ -302,8 +309,12 @@ var expectedEnums = new[]
     (Q + "BossBattleState", "Pending", 2),
     (Q + "AiControl.ConditionType", "Angle", 100),
     (Q + "AiControl.ConditionType", "Distance", 200),
+    (Q + "AiControl.ConditionType", "TargetHealthFrac", 410),
     (Q + "AiControl.ConditionType", "TimeKited", 505),
+    (Q + "AiControl.ConditionType", "TimeSinceLastActionEnded", 510),
+    (Q + "AiControl.ConditionType", "TimeSinceHitTakenFromEnemy", 520),
     (Q + "AiControl.ConditionType", "TargetPlayerIsHealing", 710),
+    (Q + "AiControl.CooldownFlags", "RangedRetaliation", 4),
     (Q + "SpawnPositioningType", "ExplicitPivot", 0),
     (Q + "SpawnOrientationType", "PlayerOrientation", 0),
     (Q + "AssetGuidType", "DynamicExplicit", 3),
@@ -341,6 +352,7 @@ var expectedOffsets = new[]
     (Q + "AiControllerComponent", "TreeRef", Q + "TreeRef", 0x20),
     (Q + "AiControllerComponent", "Data", Q + "AssetRefAiControllerData", 0x28),
     (Q + "AiControllerComponent", "AttackTargetRef", Q + "EntityRef", 0x30),
+    (Q + "AiControllerComponent", "CombatActionAllowedTimestamp", "Il2CppPhoton.Deterministic.FP", 0x58),
     (Q + "TreeRef", "m_index", "System.Int32", 0x0),
     (Q + "ActionComponent", "CurrentExecutionRequestId", Q + "ActionComponent+_CurrentExecutionRequestId_e__FixedBuffer", 0x14),
     (Q + "ActionComponent", "_Data_", Q + "ActionComponent+__Data__e__FixedBuffer", 0x30),
