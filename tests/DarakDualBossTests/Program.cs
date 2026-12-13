@@ -21,6 +21,7 @@ long[] shippedGuids =
     DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid,
     DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid,
     DarakDualBossPolicy.DarakHeadPoisonPuddleGuid,
+    DarakDualBossPolicy.PlagueBearLaserPoisonPuddleViewDataGuid,
     DarakDualBossPolicy.DarakMutantCoordinatorGuid,
     DarakDualBossPolicy.DarakMutantPlagueCoordinatorGuid,
     DarakDualBossPolicy.NpcDarakMutantGuid,
@@ -33,7 +34,9 @@ Check(shippedGuids.All(g => g > 0L), "All shipped QDB GUIDs are positive.");
 Check(shippedGuids.All(g => !DarakDualBossPolicy.IsDynamicExplicitGuid(g)), "Shipped QDB GUIDs do not have DynamicExplicit top bits.");
 
 long[] privateGuids = DarakDualBossPolicy.AllPrivateDynamicGuids;
-Check(privateGuids.Length == 3, "Exactly 3 private DynamicExplicit GUIDs (controller, npc, entityData).");
+Check(privateGuids.Length == 4, "Exactly 4 private DynamicExplicit GUIDs (controller, npc, entityData, poisonPuddle).");
+Check(DarakDualBossPolicy.PrivateHeadPoisonPuddleGuid == unchecked((long)0xC000543138330004UL),
+    "PrivateHeadPoisonPuddleGuid matches 0xC000543138330004.");
 foreach (long pg in privateGuids)
 {
     Check(DarakDualBossPolicy.IsDynamicExplicitGuid(pg), $"Private GUID 0x{pg:X16} has AssetGuidType.DynamicExplicit (top 2 bits == 3).");
@@ -54,14 +57,36 @@ var strippedSet = new HashSet<long>(JsonSerializer.Deserialize<long[]>(File.Read
 foreach (long pg in privateGuids)
     Check(!strippedSet.Contains(pg), $"Private GUID 0x{pg:X16} does not collide with stripped 22928553 GUIDs.");
 
-// 1b. Head physics collider, DamageReceiver hitbox, and culling bounds invariants
+// 1b. Head physics collider, DamageReceiver hitbox, culling bounds, and poison puddle invariants
 Check(DarakDualBossPolicy.HeadCullingBoundsRaw == 30L * DarakDualBossPolicy.FpOne, "Head culling bounds match 30m boss extents.");
-Check(DarakDualBossPolicy.HeadColliderRadiusRaw > 0 && DarakDualBossPolicy.HeadColliderHeightRaw > 0, "Head physics cylinder dimensions positive.");
+Check(DarakDualBossPolicy.HeadColliderRadiusRaw == 49152L, "Head physics cylinder radius is 0.75m (49152).");
+Check(DarakDualBossPolicy.HeadColliderHeightRaw == 104858L, "Head physics cylinder height is 1.60m (104858).");
 Check(DarakDualBossPolicy.HeadDamageReceiverRadiusRaw >= DarakDualBossPolicy.HeadColliderRadiusRaw, "Head DamageReceiver radius >= physics collider radius.");
 Check(DarakDualBossPolicy.HeadDamageReceiverHeightRaw >= DarakDualBossPolicy.HeadColliderHeightRaw, "Head DamageReceiver height >= physics collider height.");
+Check(DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw == -131072L &&
+      DarakDualBossPolicy.LeapPoisonTerrainCheckMaxYRaw == 65536L &&
+      DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw < 0L &&
+      DarakDualBossPolicy.LeapPoisonTerrainCheckMaxYRaw > 0L,
+    "Poison puddle TerrainCheckHeight follows Quantum convention X=-2.0 < 0 < Y=+1.0.");
+Check(DarakDualBossPolicy.PlagueBearLaserPoisonPuddleViewDataGuid == 1585211975892662442L,
+    "PlagueBearLaserPoisonPuddleViewDataGuid matches polished shipped Plague Boss puddle VFX.");
+Check(DarakDualBossPolicy.HeadPoisonPuddleDamageRadiusRaw == 114688L, "Cloned poison puddle DamageRadius is 1.75m (114688).");
+Check(DarakDualBossPolicy.DamageSchoolPlague == 7, "DamageSchool.Plague verified enum value is 7.");
+Check(DarakDualBossPolicy.HeadMainCombatSpeedRaw == 0L, "Head MainCombatSpeed is 0 (zero deadLoop ice-skating).");
+Check(DarakDualBossPolicy.HeadAcceptanceDistRaw >= 100L * DarakDualBossPolicy.FpOne, "Head AcceptanceDist >= 100m so BypassDecorator skips MoveToTask into OrientToTask.");
+Check(DarakDualBossPolicy.HeadOrientBypassAngleRaw == 12L * DarakDualBossPolicy.FpOne, "Head OrientBypassAngle is 12 deg.");
+Check(DarakDualBossPolicy.HeadOrientAcceptanceAngleRaw == 6L * DarakDualBossPolicy.FpOne, "Head OrientAcceptanceAngle is 6 deg.");
 
 // 2. Head move specs & poison puddle window
 Check(DarakDualBossPolicy.HeadMoves.Length == 2, "Head has 2 curated combat moves (leap + swipe).");
+Check(DarakDualBossPolicy.HeadMoves[0].MinDistanceRaw == (long)(3.2 * DarakDualBossPolicy.FpOne), "Head leap minDistance is 3.2m.");
+Check(DarakDualBossPolicy.HeadMoves[0].MaxDistanceRaw == 30L * DarakDualBossPolicy.FpOne, "Head leap maxDistance is 30.0m.");
+Check(DarakDualBossPolicy.HeadMoves[0].MaxAngleDegRaw == 35L * DarakDualBossPolicy.FpOne, "Head leap maxAngle is 35 deg (orient in place before leaping).");
+Check(DarakDualBossPolicy.HeadMoves[0].CooldownRaw == (long)(2.2 * DarakDualBossPolicy.FpOne), "Head leap cooldown is 2.2s.");
+Check(DarakDualBossPolicy.HeadMoves[1].MinDistanceRaw == 0L, "Head swipe minDistance is 0.0m.");
+Check(DarakDualBossPolicy.HeadMoves[1].MaxDistanceRaw == (long)(3.8 * DarakDualBossPolicy.FpOne), "Head swipe maxDistance is 3.8m.");
+Check(DarakDualBossPolicy.HeadMoves[1].MaxAngleDegRaw == 55L * DarakDualBossPolicy.FpOne, "Head swipe maxAngle is 55 deg.");
+Check(DarakDualBossPolicy.HeadMoves[1].CooldownRaw == (long)(1.6 * DarakDualBossPolicy.FpOne), "Head swipe cooldown is 1.6s.");
 Check(DarakDualBossPolicy.HeadMoves.Select(m => m.ActionGuid).Distinct().Count() == 2, "Head move GUIDs are unique.");
 foreach (var move in DarakDualBossPolicy.HeadMoves)
 {
@@ -104,9 +129,20 @@ Check(DarakDualBossPolicy.ClampDamageMultiplier(float.PositiveInfinity) == Darak
 Check(DarakDualBossPolicy.ClampDamageMultiplier(0.05f) == DarakDualBossPolicy.MinStatMultiplier, "Damage multiplier clamps lower bound.");
 Check(DarakDualBossPolicy.ClampDamageMultiplier(20f) == DarakDualBossPolicy.MaxDamageMultiplier, "Damage multiplier clamps upper bound.");
 
-// 5. MainBossProxy, zone-0 safety, coordinator slot binding, subordinate kill & enrage state
+// 5. MainBossProxy, dual-HUD subordinate gating, World Plague Outbreak HUD trim, zone-0 safety, coordinator slot binding, subordinate kill & enrage state
 Check(DarakDualBossPolicy.ShouldMarkHeadAsMainBossProxy(true), "Marks head as isMainBossProxy=true in TrueDualBoss mode.");
 Check(!DarakDualBossPolicy.ShouldMarkHeadAsMainBossProxy(false), "Keeps head isMainBossProxy=false in subordinate mode.");
+Check(DarakDualBossPolicy.ShouldUseDualBossHud(true, true), "Uses dual boss HUD when TrueDualBoss && EnableDualBossHud.");
+Check(!DarakDualBossPolicy.ShouldUseDualBossHud(false, true), "Subordinate mode never suppresses head overhead bar or forces dual boss HUD.");
+Check(!DarakDualBossPolicy.ShouldUseDualBossHud(true, false), "Dual boss HUD stays off when EnableDualBossHud=false.");
+Check(DarakDualBossPolicy.ComputeAliveBossCount(true, true) == 2, "Alive count == 2 when both alive.");
+Check(DarakDualBossPolicy.ComputeAliveBossCount(true, false) == 1, "Alive count == 1 when only mutant alive.");
+Check(DarakDualBossPolicy.ComputeAliveBossCount(false, true) == 1, "Alive count == 1 when only head alive.");
+Check(DarakDualBossPolicy.ComputeAliveBossCount(false, false) == 0, "Alive count == 0 when both dead.");
+Check(DarakDualBossPolicy.ShouldTrimBossHudElements(true, 2, 1, true), "Trims ghost 2nd HUD bar in World Plague Outbreak after first kill.");
+Check(!DarakDualBossPolicy.ShouldTrimBossHudElements(true, 2, 2, true), "Does not trim when both bosses are alive.");
+Check(!DarakDualBossPolicy.ShouldTrimBossHudElements(true, 2, 1, false), "Does not trim when extra group is already inactive.");
+Check(!DarakDualBossPolicy.ShouldTrimBossHudElements(false, 2, 1, true), "Does not trim non-coordinator zone strategies.");
 Check(!DarakDualBossPolicy.ShouldIndexEncounterByZone(0), "Zone 0 (World Plague Outbreak) is never indexed into EncountersByZone.");
 Check(DarakDualBossPolicy.ShouldIndexEncounterByZone(DarakDualBossPolicy.SewerDarakZoneGuid), "Non-zero Sewer zone is indexed.");
 
@@ -159,6 +195,10 @@ Check(DarakDualBossPolicy.ResolveSeveredHeadBossNameForLanguage(DarakDualBossPol
     "Game language TraditionalChinese resolves ZH-Hant severed-head name.");
 Check(DarakDualBossPolicy.ResolveSeveredHeadBossNameForLanguage(0) == "Falstead Darak (Severed)",
     "Game language English resolves EN severed-head name.");
+Check(DarakDualBossPolicy.ResolveSeveredHeadBossNameForSteamLanguage("schinese") == "颠覆者达拉克（残躯）", "Steam schinese resolves ZH-Hans name.");
+Check(DarakDualBossPolicy.ResolveSeveredHeadBossNameForSteamLanguage("tchinese") == "顛覆者達拉克（殘軀）", "Steam tchinese resolves ZH-Hant name.");
+Check(DarakDualBossPolicy.ResolveSeveredHeadBossNameForSteamLanguage("english") == null, "Steam english defers to enum/default EN.");
+Check(DarakDualBossPolicy.ResolveSeveredHeadBossNameForSteamLanguage("") == null, "Empty Steam language returns null.");
 Check(DarakDualBossPolicy.ResolveSeveredHeadBossName("zh-CN") == "颠覆者达拉克（残躯）", "Culture zh-CN resolves Simplified Chinese name.");
 Check(DarakDualBossPolicy.ResolveSeveredHeadBossName("zh-TW") == "顛覆者達拉克（殘軀）", "Culture zh-TW resolves Traditional Chinese name.");
 Check(DarakDualBossPolicy.ResolveSeveredHeadBossName("zh-Hant-HK") == "顛覆者達拉克（殘軀）", "Culture zh-Hant-HK resolves Traditional Chinese name.");

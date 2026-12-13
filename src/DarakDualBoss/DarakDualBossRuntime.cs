@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -13,11 +14,14 @@ namespace DarakDualBoss
 {
     /// <summary>
     /// Runtime Phase-2 Darak severed-head dual-boss driver:
-    ///   - Tracks npcDarakMutantHead spawns from SpawningAPI.SpawnMinion.
+    ///   - Proactively warms up private DynamicAssetDB / InstanceDataStorageSystem assets on verified EndOfFrameSystem ticks.
+    ///   - Tracks npcDarakMutantHead spawns from SpawningAPI.SpawnMinion with Harmony Finalizers &amp; nesting-safe stacks.
+    ///   - Recovers from Quantum predicted-frame rollback desyncs on HeadEntityRaw without false mutant enrage.
     ///   - Binds head into AiCoordinatorComponent.Agents[2] (true dual-boss) or kills subordinate head when mutant dies.
     ///   - Wakes AiControllerComponent and syncs AttackTargetRef once darakMutantHeadSpawnActionData finishes.
-    ///   - Scales head stats & survivor enrage via StatsComponent.GetStat, sets IsBoss + finisher immunity.
-    ///   - Hides head overhead bar and drives dual Boss health bars in BossStatsView + BossBattleAPI.
+    ///   - Scales head stats &amp; survivor enrage via StatsComponent.GetStat, sets IsBoss + finisher immunity.
+    ///   - Drives dual Boss health bars in TrueDualBoss mode (trimming ghost 2nd bar in World Plague Outbreak)
+    ///     while preserving native overhead health bar in subordinate mode.
     /// </summary>
     internal static unsafe class DarakDualBossRuntime
     {
@@ -31,19 +35,53 @@ namespace DarakDualBoss
             public bool HeadBoundToCoordinator;
             public bool HeadWoken;
             public bool MissingTreeWarned;
+            public bool MissingControllerWarned;
             public bool SubordinateKilled;
             public volatile bool MutantEnraged;
             public volatile bool HeadEnraged;
         }
 
+        private readonly struct DarakUpdateScopeFrame
+        {
+            public readonly bool Active;
+            public readonly bool IsPlague;
+            public readonly ulong Darak1Raw;
+
+            public DarakUpdateScopeFrame(bool active, bool isPlague, ulong darak1Raw)
+            {
+                Active = active;
+                IsPlague = isPlague;
+                Darak1Raw = darak1Raw;
+            }
+        }
+
+        private readonly struct SpawnHeadScopeFrame
+        {
+            public readonly bool IsHead;
+            public readonly ulong ParentRaw;
+
+            public SpawnHeadScopeFrame(bool isHead, ulong parentRaw)
+            {
+                IsHead = isHead;
+                ParentRaw = parentRaw;
+            }
+        }
+
         private const int OffsetHealthFlag = 0x04;
         private const int OffsetHealthAmount = 0x10;
+        private const int OffsetCoordinatorAgents = 0x20;
         private const int OffsetControllerIsDisabled = 0x14;
         private const int OffsetControllerIsPerceptionDisabled = 0x18;
         private const int OffsetControllerTreeRef = 0x20;
         private const int OffsetControllerData = 0x28;
         private const int OffsetControllerAttackTarget = 0x30;
         private const int OffsetActionData = 0x30;
+
+        private const int MaxSimErrorStrikes = 10;
+        private const int MaxViewErrorStrikes = 10;
+        private const long ErrorStrikeCooldownMs = 1000L;
+        private const long ThrottledWarnCooldownMs = 10000L;
+        private const int VerifiedPruneIntervalTicks = 60;
 
         private static readonly ConcurrentDictionary<ulong, ulong> PendingHeadsByParent = new();
         private static readonly ConcurrentDictionary<ulong, DualBossEncounter> EncountersByCoordinator = new();
@@ -52,30 +90,51 @@ namespace DarakDualBoss
         private static readonly ConcurrentDictionary<ulong, DualBossEncounter> EncountersByMutant = new();
 
         private static DarakDualBossConfig _config;
+        private static volatile bool _simHooksInstalled;
+        private static volatile bool _viewHooksInstalled;
         private static volatile bool _enabled;
         private static volatile bool _viewHooksEnabled;
         private static int _simErrors;
         private static int _viewErrors;
+        private static long _lastSimErrorTick;
+        private static long _lastViewErrorTick;
+        private static int _simDisabledLogged;
+        private static int _viewDisabledLogged;
+        private static long _lastOfflineSkipLogTick;
+        private static long _lastCrucibleCheckWarnTick;
+        private static int _languageFallbackWarnLogged;
+        private static int _lastPruneFrameNumber = -1;
         private static int _healthIndex = -1;
         private static int _pawnIndex = -1;
         private static int _controllerIndex = -1;
         private static int _actionIndex = -1;
         private static int _lastLoggedHudCount = -1;
 
-        [ThreadStatic] private static bool _inEnabledDarakUpdate;
+        [ThreadStatic] private static Stack<DarakUpdateScopeFrame> _updateScopeStack;
+        [ThreadStatic] private static Stack<SpawnHeadScopeFrame> _spawnScopeStack;
+        [ThreadStatic] private static int _inEnabledDarakUpdateDepth;
         [ThreadStatic] private static bool _activeUpdateIsPlague;
         [ThreadStatic] private static ulong _activeUpdateDarak1Raw;
-        [ThreadStatic] private static bool _spawningEnabledHead;
+        [ThreadStatic] private static int _spawningHeadDepth;
+        [ThreadStatic] private static ulong _spawningHeadParentRaw;
 
         internal static void InstallSimulationHooks(HarmonyLib.Harmony owner, DarakDualBossConfig config)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
-            _simErrors = 0;
-            _viewErrors = 0;
-            _lastLoggedHudCount = -1;
+            _simHooksInstalled = false;
+            ResetSession();
 
             VerifyLayouts();
             PrepareHandlers();
+
+            DarakDualBossLog.Patch(
+                owner,
+                typeof(EndOfFrameSystem),
+                "Update",
+                new[] { typeof(Frame) },
+                typeof(DarakDualBossRuntime),
+                postfix: nameof(AfterEndOfFrame),
+                expectedReturnType: typeof(void));
 
             DarakDualBossLog.Patch(
                 owner,
@@ -85,6 +144,7 @@ namespace DarakDualBoss
                 typeof(DarakDualBossRuntime),
                 prefix: nameof(BeforeSpawnMinion),
                 postfix: nameof(AfterSpawnMinion),
+                finalizer: nameof(FinalizeSpawnMinion),
                 expectedReturnType: typeof(EntityRef));
 
             DarakDualBossLog.Patch(
@@ -95,6 +155,7 @@ namespace DarakDualBoss
                 typeof(DarakDualBossRuntime),
                 prefix: nameof(BeforeUpdateDarakMutant),
                 postfix: nameof(AfterUpdateDarakMutant),
+                finalizer: nameof(FinalizeUpdateDarakMutant),
                 expectedReturnType: typeof(void));
 
             DarakDualBossLog.Patch(
@@ -152,8 +213,9 @@ namespace DarakDualBoss
                 expectedReturnType: typeof(FP),
                 postfixPriority: HarmonyLib.Priority.Last);
 
+            _simHooksInstalled = true;
             _enabled = true;
-            DarakDualBossLog.Write("[runtime] installed 8 dual-boss simulation hooks");
+            DarakDualBossLog.Write("[runtime] installed 9 dual-boss simulation hooks (including EndOfFrame warmup & Harmony finalizers)");
         }
 
         internal static void InstallViewHooks(HarmonyLib.Harmony owner)
@@ -185,35 +247,53 @@ namespace DarakDualBoss
                 postfix: nameof(AfterUpdateHud),
                 expectedReturnType: typeof(void));
 
+            _viewHooksInstalled = true;
             _viewHooksEnabled = true;
             DarakDualBossLog.Write("[runtime] installed 3 deferred view & HUD hooks");
         }
 
+        internal static void Disable()
+        {
+            _simHooksInstalled = false;
+            _viewHooksInstalled = false;
+            _enabled = false;
+            _viewHooksEnabled = false;
+        }
+
         internal static void ResetSession(Frame frame = null)
         {
-            _inEnabledDarakUpdate = false;
+            _updateScopeStack?.Clear();
+            _spawnScopeStack?.Clear();
+            _inEnabledDarakUpdateDepth = 0;
             _activeUpdateIsPlague = false;
             _activeUpdateDarak1Raw = 0;
-            _spawningEnabledHead = false;
+            _spawningHeadDepth = 0;
+            _spawningHeadParentRaw = 0;
+
             PendingHeadsByParent.Clear();
             EncountersByCoordinator.Clear();
             EncountersByZone.Clear();
             EncountersByHead.Clear();
             EncountersByMutant.Clear();
+
+            Volatile.Write(ref _simErrors, 0);
+            Volatile.Write(ref _viewErrors, 0);
+            Volatile.Write(ref _lastSimErrorTick, 0L);
+            Volatile.Write(ref _lastViewErrorTick, 0L);
+            Volatile.Write(ref _simDisabledLogged, 0);
+            Volatile.Write(ref _viewDisabledLogged, 0);
+            Volatile.Write(ref _lastOfflineSkipLogTick, 0L);
+            Volatile.Write(ref _lastCrucibleCheckWarnTick, 0L);
+            Volatile.Write(ref _languageFallbackWarnLogged, 0);
+            Volatile.Write(ref _lastPruneFrameNumber, -1);
             Volatile.Write(ref _lastLoggedHudCount, -1);
+
+            if (_simHooksInstalled) _enabled = true;
+            if (_viewHooksInstalled) _viewHooksEnabled = true;
 
             if (frame != null)
             {
-                try
-                {
-                    Volatile.Write(ref _healthIndex, ComponentTypeId.GetComponentIndex("HealthComponent"));
-                    Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
-                    Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
-                    Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
-                }
-                catch (Exception)
-                {
-                }
+                ResolveComponentIndices(logFailure: true);
             }
             else
             {
@@ -222,6 +302,34 @@ namespace DarakDualBoss
                 Volatile.Write(ref _controllerIndex, -1);
                 Volatile.Write(ref _actionIndex, -1);
             }
+        }
+
+        private static void ResolveComponentIndices(bool logFailure)
+        {
+            try
+            {
+                Volatile.Write(ref _healthIndex, ComponentTypeId.GetComponentIndex("HealthComponent"));
+                Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
+                Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
+                Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
+            }
+            catch (Exception e)
+            {
+                if (logFailure)
+                    DarakDualBossLog.Error("[runtime] component index resolution failed: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static void EnsureComponentIndices()
+        {
+            if (Volatile.Read(ref _healthIndex) > 0 &&
+                Volatile.Read(ref _pawnIndex) > 0 &&
+                Volatile.Read(ref _controllerIndex) > 0 &&
+                Volatile.Read(ref _actionIndex) > 0)
+            {
+                return;
+            }
+            ResolveComponentIndices(logFailure: true);
         }
 
         internal static bool IsConfirmedOffline(Frame frame)
@@ -238,6 +346,7 @@ namespace DarakDualBoss
                 sizeof(AssetRefCommonActionData) != 8 ||
                 sizeof(AiCoordinatorComponent) != DarakDualBossPolicy.CoordinatorSize ||
                 AiCoordinatorComponent.SIZE != DarakDualBossPolicy.CoordinatorSize ||
+                Marshal.OffsetOf<AiCoordinatorComponent>("_Agents_").ToInt64() != OffsetCoordinatorAgents ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.IsDisabled)).ToInt64() != OffsetControllerIsDisabled ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.IsPerceptionDisabled)).ToInt64() != OffsetControllerIsPerceptionDisabled ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.TreeRef)).ToInt64() != OffsetControllerTreeRef ||
@@ -249,6 +358,10 @@ namespace DarakDualBoss
             }
 
             IntPtr healthClass = Il2CppClassPointerStore<HealthComponent>.NativeClassPtr;
+            IntPtr flagField = healthClass == IntPtr.Zero ? IntPtr.Zero : IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_infiniteEnabled");
+            if (flagField == IntPtr.Zero || (long)IL2CPP.il2cpp_field_get_offset(flagField) - 2 * IntPtr.Size != OffsetHealthFlag)
+                throw new InvalidOperationException("HealthComponent m_infiniteEnabled offset differs from verified build 22928553.");
+
             IntPtr amountField = healthClass == IntPtr.Zero ? IntPtr.Zero : IL2CPP.il2cpp_class_get_field_from_name(healthClass, "m_amount");
             if (amountField == IntPtr.Zero || (long)IL2CPP.il2cpp_field_get_offset(amountField) - 2 * IntPtr.Size != OffsetHealthAmount)
                 throw new InvalidOperationException("HealthComponent m_amount offset differs from verified build 22928553.");
@@ -258,10 +371,13 @@ namespace DarakDualBoss
         {
             foreach (string name in new[]
             {
+                nameof(HandleEndOfFrame),
                 nameof(HandleBeforeSpawnMinion),
                 nameof(HandleSpawnMinion),
+                nameof(HandleFinalizeSpawnMinion),
                 nameof(HandleBeforeUpdateDarakMutant),
                 nameof(HandleUpdateDarakMutant),
+                nameof(HandleFinalizeUpdateDarakMutant),
                 nameof(HandleGetStat),
                 nameof(HandleIsBoss),
                 nameof(HandleCharacterAllowsFinisher),
@@ -280,20 +396,67 @@ namespace DarakDualBoss
         // ---- Harmony trampolines ----
 
         [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AfterEndOfFrame(Frame __0) =>
+            HandleEndOfFrame(__0);
+
+        private static void HandleEndOfFrame(Frame frame)
+        {
+            if (!_enabled || frame == null || !frame.IsVerified || _config == null || !_config.Enabled.Value) return;
+            try
+            {
+                if (!IsConfirmedOffline(frame)) return;
+                EnsureComponentIndices();
+
+                // Proactively register all 4 private assets into FrameVerified.DynamicAssetDB + InstanceDataStorageSystem
+                // as soon as ExcavationMode confirms the offline session (well before entering the Darak arena).
+                if (!DarakHeadAiSetup.IsReadyForFrame(frame))
+                    DarakHeadAiSetup.EnsureReady(frame);
+
+                if (!EncountersByCoordinator.IsEmpty ||
+                    !EncountersByHead.IsEmpty ||
+                    !EncountersByMutant.IsEmpty ||
+                    !EncountersByZone.IsEmpty ||
+                    !PendingHeadsByParent.IsEmpty)
+                {
+                    int frameNum = frame.Number;
+                    int lastPrune = Volatile.Read(ref _lastPruneFrameNumber);
+                    if (lastPrune < 0 || frameNum < lastPrune || frameNum - lastPrune >= VerifiedPruneIntervalTicks)
+                    {
+                        Volatile.Write(ref _lastPruneFrameNumber, frameNum);
+                        PruneStaleEncounters(frame);
+                    }
+                }
+            }
+            catch (Exception e) { SimError("end-of-frame", e); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static void BeforeSpawnMinion(Frame __0, EntityRef __1, ref AssetRefNpcData __2, ref bool __3) =>
             HandleBeforeSpawnMinion(__0, __1, ref __2, ref __3);
 
         private static void HandleBeforeSpawnMinion(Frame frame, EntityRef parentNpc, ref AssetRefNpcData npcDataRef, ref bool isMainBossProxy)
         {
-            _spawningEnabledHead = false;
-            if (!_enabled || !_inEnabledDarakUpdate || !DarakHeadAiSetup.ReadyForCurrentGame) return;
-            if (frame == null || parentNpc.Raw == 0) return;
-            if (npcDataRef.Id.Value != DarakDualBossPolicy.NpcDarakMutantHeadGuid) return;
+            var stack = _spawnScopeStack ??= new Stack<SpawnHeadScopeFrame>(4);
+            bool isHead = _enabled &&
+                          _inEnabledDarakUpdateDepth > 0 &&
+                          frame != null &&
+                          parentNpc.Raw != 0 &&
+                          npcDataRef.Id.Value == DarakDualBossPolicy.NpcDarakMutantHeadGuid &&
+                          DarakHeadAiSetup.IsReadyForFrame(frame);
 
-            npcDataRef = new AssetRefNpcData { Id = new AssetGuid { Value = DarakDualBossPolicy.PrivateHeadNpcGuid } };
-            if (DarakDualBossPolicy.ShouldMarkHeadAsMainBossProxy(_config != null && _config.TrueDualBoss.Value))
-                isMainBossProxy = true;
-            _spawningEnabledHead = true;
+            if (isHead)
+            {
+                npcDataRef = new AssetRefNpcData { Id = new AssetGuid { Value = DarakDualBossPolicy.PrivateHeadNpcGuid } };
+                if (DarakDualBossPolicy.ShouldMarkHeadAsMainBossProxy(_config != null && _config.TrueDualBoss.Value))
+                    isMainBossProxy = true;
+                stack.Push(new SpawnHeadScopeFrame(isHead: true, parentRaw: parentNpc.Raw));
+                _spawningHeadDepth++;
+                _spawningHeadParentRaw = parentNpc.Raw;
+            }
+            else
+            {
+                stack.Push(new SpawnHeadScopeFrame(isHead: false, parentRaw: 0));
+            }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -302,10 +465,10 @@ namespace DarakDualBoss
 
         private static void HandleSpawnMinion(Frame frame, EntityRef parentNpc, AssetRefNpcData npcDataRef, bool isMainBossProxy, EntityRef spawned)
         {
-            bool wasEnabledHead = _spawningEnabledHead;
-            _spawningEnabledHead = false;
+            var stack = _spawnScopeStack;
+            if (stack == null || stack.Count == 0 || !stack.Peek().IsHead) return;
 
-            if (!wasEnabledHead || !_enabled || frame == null || _config == null || !_config.Enabled.Value) return;
+            if (!_enabled || frame == null || _config == null || !_config.Enabled.Value) return;
             long spawnedNpcGuid = npcDataRef.Id.Value;
             if (spawnedNpcGuid != DarakDualBossPolicy.PrivateHeadNpcGuid &&
                 spawnedNpcGuid != DarakDualBossPolicy.NpcDarakMutantHeadGuid)
@@ -319,9 +482,44 @@ namespace DarakDualBoss
                 DarakDualBossLog.Milestone("[spawn] tracked private Darak head entity=" + spawned.Raw +
                     " npcGuid=0x" + spawnedNpcGuid.ToString("X16") +
                     " isMainBossProxy=" + isMainBossProxy +
-                    " from parent=" + parentNpc.Raw + " frame=" + frame.Number);
+                    " from parent=" + parentNpc.Raw +
+                    " frame=" + frame.Number +
+                    " isVerified=" + frame.IsVerified);
             }
             catch (Exception e) { SimError("spawn-minion", e); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Exception FinalizeSpawnMinion(Exception __exception)
+        {
+            HandleFinalizeSpawnMinion();
+            return __exception;
+        }
+
+        private static void HandleFinalizeSpawnMinion()
+        {
+            var stack = _spawnScopeStack;
+            if (stack == null || stack.Count == 0) return;
+
+            var popped = stack.Pop();
+            if (!popped.IsHead) return;
+
+            if (_spawningHeadDepth > 0)
+                _spawningHeadDepth--;
+
+            ulong outerParent = 0;
+            if (_spawningHeadDepth > 0)
+            {
+                foreach (var entry in stack)
+                {
+                    if (entry.IsHead)
+                    {
+                        outerParent = entry.ParentRaw;
+                        break;
+                    }
+                }
+            }
+            _spawningHeadParentRaw = outerParent;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -330,31 +528,47 @@ namespace DarakDualBoss
 
         private static void HandleBeforeUpdateDarakMutant(Frame frame, AiCoordinatorComponent* coordinator)
         {
-            _inEnabledDarakUpdate = false;
-            _activeUpdateIsPlague = false;
-            _activeUpdateDarak1Raw = 0;
+            var stack = _updateScopeStack ??= new Stack<DarakUpdateScopeFrame>(4);
+            bool active = false;
+            bool isPlague = false;
+            ulong darak1Raw = 0;
 
-            if (!_enabled || frame == null || coordinator == null || _config == null || !_config.Enabled.Value) return;
-
-            try
+            if (_enabled && frame != null && coordinator != null && _config != null && _config.Enabled.Value)
             {
-                long staticGuid = coordinator->StaticData.Id.Value;
-                if (!DarakDualBossPolicy.IsDarakCoordinatorGuid(staticGuid)) return;
-                if (!IsConfirmedOffline(frame)) return;
-
-                bool isCrucible = false;
-                try { isCrucible = InfiniteDungeonAPI.IsCrucibleRunInProgress(frame); } catch (Exception) { }
-                var scope = DarakDualBossPolicy.ClassifyEncounter(staticGuid, coordinator->ZoneGuid, isCrucible);
-                if (!_config.IsScopeEnabled(scope)) return;
-
-                if (!DarakHeadAiSetup.EnsureReady(frame)) return;
-
-                EntityRef* agents = (EntityRef*)((byte*)coordinator + 0x20);
-                _inEnabledDarakUpdate = true;
-                _activeUpdateIsPlague = DarakDualBossPolicy.IsPlagueSystemCoordinator(staticGuid);
-                _activeUpdateDarak1Raw = agents[0].Raw;
+                try
+                {
+                    long staticGuid = coordinator->StaticData.Id.Value;
+                    if (DarakDualBossPolicy.IsDarakCoordinatorGuid(staticGuid))
+                    {
+                        if (!IsConfirmedOffline(frame))
+                        {
+                            LogThrottledOfflineSkip(frame, staticGuid);
+                        }
+                        else
+                        {
+                            EnsureComponentIndices();
+                            bool isCrucible = TryIsCrucibleRunInProgress(frame);
+                            var scope = DarakDualBossPolicy.ClassifyEncounter(staticGuid, coordinator->ZoneGuid, isCrucible);
+                            if (_config.IsScopeEnabled(scope) && DarakHeadAiSetup.EnsureReady(frame))
+                            {
+                                EntityRef* agents = (EntityRef*)((byte*)coordinator + OffsetCoordinatorAgents);
+                                active = true;
+                                isPlague = DarakDualBossPolicy.IsPlagueSystemCoordinator(staticGuid);
+                                darak1Raw = agents[0].Raw;
+                            }
+                        }
+                    }
+                }
+                catch (Exception e) { SimError("before-update-darak", e); }
             }
-            catch (Exception e) { SimError("before-update-darak", e); }
+
+            stack.Push(new DarakUpdateScopeFrame(active, isPlague, darak1Raw));
+            if (active)
+            {
+                _inEnabledDarakUpdateDepth++;
+                _activeUpdateIsPlague = isPlague;
+                _activeUpdateDarak1Raw = darak1Raw;
+            }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -364,10 +578,14 @@ namespace DarakDualBoss
         private static void HandleUpdateDarakMutant(Frame frame, AiCoordinatorComponent* coordinator)
         {
             ulong darak1Raw = _activeUpdateDarak1Raw;
+            var stack = _updateScopeStack;
+            if (stack != null && stack.Count > 0)
+                darak1Raw = stack.Peek().Darak1Raw;
+
             try
             {
                 if (!_enabled || frame == null || coordinator == null || _config == null || !_config.Enabled.Value) return;
-                if (!DarakHeadAiSetup.ReadyForCurrentGame) return;
+                if (!DarakHeadAiSetup.IsReadyForFrame(frame)) return;
 
                 long staticGuid = coordinator->StaticData.Id.Value;
                 if (!DarakDualBossPolicy.IsDarakCoordinatorGuid(staticGuid)) return;
@@ -387,21 +605,16 @@ namespace DarakDualBoss
 
                 if (!IsConfirmedOffline(frame)) return;
 
-                bool isCrucible = false;
-                try { isCrucible = InfiniteDungeonAPI.IsCrucibleRunInProgress(frame); } catch (Exception) { }
+                bool isCrucible = TryIsCrucibleRunInProgress(frame);
                 var scope = DarakDualBossPolicy.ClassifyEncounter(staticGuid, coordinator->ZoneGuid, isCrucible);
                 if (!_config.IsScopeEnabled(scope)) return;
 
-                EntityRef* agents = (EntityRef*)((byte*)coordinator + 0x20);
+                EntityRef* agents = (EntityRef*)((byte*)coordinator + OffsetCoordinatorAgents);
                 EntityRef mutant = agents[DarakDualBossPolicy.MutantAgentIndex];
 
                 if (!EncountersByCoordinator.TryGetValue(owner.Raw, out var encounter))
                 {
-                    ulong headRaw = 0;
-                    bool claimed = darak1Raw != 0 && PendingHeadsByParent.TryRemove(darak1Raw, out headRaw);
-                    if (!claimed)
-                        claimed = agents[0].Raw != 0 && PendingHeadsByParent.TryRemove(agents[0].Raw, out headRaw);
-                    if (!claimed && !TryClaimAnyPendingHead(frame, mutant, out headRaw))
+                    if (!TryClaimHeadForEncounter(frame, darak1Raw, agents[0].Raw, mutant, out ulong headRaw))
                         return;
 
                     encounter = new DualBossEncounter
@@ -420,7 +633,8 @@ namespace DarakDualBoss
                     EncountersByHead[headRaw] = encounter;
 
                     DarakDualBossLog.Milestone("[encounter] ACTIVE scope=" + scope + "; zone=" + encounter.ZoneGuid +
-                        "; coordinator=" + owner.Raw + "; mutant=" + mutant.Raw + "; head=" + headRaw);
+                        "; coordinator=" + owner.Raw + "; mutant=" + mutant.Raw + "; head=" + headRaw +
+                        "; frame=" + frame.Number + "; isVerified=" + frame.IsVerified);
                 }
                 else
                 {
@@ -429,6 +643,30 @@ namespace DarakDualBoss
                         EncountersByMutant.TryRemove(encounter.MutantEntityRaw, out _);
                         encounter.MutantEntityRaw = mutant.Raw;
                         EncountersByMutant[mutant.Raw] = encounter;
+                    }
+
+                    // Rollback/resync recovery: if predicted-frame head no longer exists OR a fresh verified head
+                    // arrived in PendingHeadsByParent for this coordinator's Darak parent, re-claim and re-bind it.
+                    bool trackedHeadExists = Exists(frame, new EntityRef { Raw = encounter.HeadEntityRaw });
+                    if (TryClaimReplacementHead(frame, encounter, darak1Raw, agents[0].Raw, mutant, trackedHeadExists, out ulong newHeadRaw))
+                    {
+                        ulong oldHeadRaw = encounter.HeadEntityRaw;
+                        if (oldHeadRaw != 0) EncountersByHead.TryRemove(oldHeadRaw, out _);
+                        encounter.HeadEntityRaw = newHeadRaw;
+                        EncountersByHead[newHeadRaw] = encounter;
+                        encounter.HeadBoundToCoordinator = false;
+                        encounter.HeadWoken = false;
+                        encounter.MissingTreeWarned = false;
+                        encounter.MissingControllerWarned = false;
+                        encounter.SubordinateKilled = false;
+                        encounter.MutantEnraged = false;
+                        encounter.HeadEnraged = false;
+
+                        if (agents[DarakDualBossPolicy.HeadAgentIndex].Raw == oldHeadRaw && !trackedHeadExists)
+                            agents[DarakDualBossPolicy.HeadAgentIndex] = default;
+
+                        DarakDualBossLog.Milestone("[encounter] re-claimed head after rollback/resync: old=" + oldHeadRaw +
+                            " -> new=" + newHeadRaw + "; frame=" + frame.Number + "; isVerified=" + frame.IsVerified);
                     }
                 }
 
@@ -445,11 +683,13 @@ namespace DarakDualBoss
                 }
 
                 bool trueDualBoss = _config.TrueDualBoss.Value;
+                EntityRef slot2 = agents[DarakDualBossPolicy.HeadAgentIndex];
+                bool slot2EmptyOrStale = slot2.Raw == 0 || !Exists(frame, slot2);
                 if (DarakDualBossPolicy.ShouldBindHeadToCoordinator(
                     trueDualBoss,
                     phase,
                     headAlive,
-                    agents[DarakDualBossPolicy.HeadAgentIndex].Raw == 0))
+                    slot2EmptyOrStale))
                 {
                     agents[DarakDualBossPolicy.HeadAgentIndex] = headEntity;
                     if (!encounter.HeadBoundToCoordinator)
@@ -483,20 +723,104 @@ namespace DarakDualBoss
                     encounter.MutantEnraged = true;
                     DarakDualBossLog.Milestone("[encounter] mutant enraged after head fell: entity=" + mutantEntity.Raw);
                 }
+                else if (!mutantEnraged && encounter.MutantEnraged)
+                {
+                    encounter.MutantEnraged = false;
+                }
+
                 if (headEnraged && !encounter.HeadEnraged)
                 {
                     encounter.HeadEnraged = true;
                     DarakDualBossLog.Milestone("[encounter] head enraged after mutant fell: entity=" + headEntity.Raw);
                 }
+                else if (!headEnraged && encounter.HeadEnraged)
+                {
+                    encounter.HeadEnraged = false;
+                }
             }
             catch (Exception e) { SimError("update-darak", e); }
-            finally
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Exception FinalizeUpdateDarakMutant(Exception __exception)
+        {
+            HandleFinalizeUpdateDarakMutant();
+            return __exception;
+        }
+
+        private static void HandleFinalizeUpdateDarakMutant()
+        {
+            var stack = _updateScopeStack;
+            if (stack == null || stack.Count == 0) return;
+
+            var popped = stack.Pop();
+            if (!popped.Active) return;
+
+            if (_inEnabledDarakUpdateDepth > 0)
+                _inEnabledDarakUpdateDepth--;
+
+            bool outerIsPlague = false;
+            ulong outerDarak1 = 0;
+            if (_inEnabledDarakUpdateDepth > 0)
             {
-                _inEnabledDarakUpdate = false;
-                _activeUpdateIsPlague = false;
-                _activeUpdateDarak1Raw = 0;
-                _spawningEnabledHead = false;
+                foreach (var entry in stack)
+                {
+                    if (entry.Active)
+                    {
+                        outerIsPlague = entry.IsPlague;
+                        outerDarak1 = entry.Darak1Raw;
+                        break;
+                    }
+                }
             }
+            _activeUpdateIsPlague = outerIsPlague;
+            _activeUpdateDarak1Raw = outerDarak1;
+        }
+
+        private static bool TryClaimHeadForEncounter(Frame frame, ulong darak1Raw, ulong agent0Raw, EntityRef mutant, out ulong headRaw)
+        {
+            headRaw = 0;
+            if (darak1Raw != 0 && PendingHeadsByParent.TryRemove(darak1Raw, out headRaw) && Exists(frame, new EntityRef { Raw = headRaw }))
+                return true;
+            if (agent0Raw != 0 && agent0Raw != darak1Raw && PendingHeadsByParent.TryRemove(agent0Raw, out headRaw) && Exists(frame, new EntityRef { Raw = headRaw }))
+                return true;
+            return TryClaimAnyPendingHead(frame, mutant, out headRaw);
+        }
+
+        private static bool TryClaimReplacementHead(
+            Frame frame,
+            DualBossEncounter encounter,
+            ulong darak1Raw,
+            ulong agent0Raw,
+            EntityRef mutant,
+            bool trackedHeadExists,
+            out ulong newHeadRaw)
+        {
+            newHeadRaw = 0;
+            if (PendingHeadsByParent.IsEmpty) return false;
+
+            if (darak1Raw != 0 && PendingHeadsByParent.TryRemove(darak1Raw, out ulong cand) &&
+                cand != 0 && cand != encounter.HeadEntityRaw && Exists(frame, new EntityRef { Raw = cand }))
+            {
+                newHeadRaw = cand;
+                return true;
+            }
+
+            if (agent0Raw != 0 && agent0Raw != darak1Raw && PendingHeadsByParent.TryRemove(agent0Raw, out cand) &&
+                cand != 0 && cand != encounter.HeadEntityRaw && Exists(frame, new EntityRef { Raw = cand }))
+            {
+                newHeadRaw = cand;
+                return true;
+            }
+
+            if (!trackedHeadExists && TryClaimAnyPendingHead(frame, mutant, out cand) &&
+                cand != 0 && cand != encounter.HeadEntityRaw)
+            {
+                newHeadRaw = cand;
+                return true;
+            }
+
+            return false;
         }
 
         private static bool TryClaimAnyPendingHead(Frame frame, EntityRef mutant, out ulong headRaw)
@@ -512,6 +836,37 @@ namespace DarakDualBoss
                 }
             }
             return false;
+        }
+
+        private static bool TryIsCrucibleRunInProgress(Frame frame)
+        {
+            try
+            {
+                return InfiniteDungeonAPI.IsCrucibleRunInProgress(frame);
+            }
+            catch (Exception e)
+            {
+                long now = Environment.TickCount64;
+                long prev = Volatile.Read(ref _lastCrucibleCheckWarnTick);
+                if (prev == 0L || now - prev >= ThrottledWarnCooldownMs)
+                {
+                    if (Interlocked.CompareExchange(ref _lastCrucibleCheckWarnTick, now, prev) == prev)
+                        DarakDualBossLog.Warn("[runtime] InfiniteDungeonAPI.IsCrucibleRunInProgress failed (defaulting false): " +
+                            e.GetType().Name + ": " + e.Message);
+                }
+                return false;
+            }
+        }
+
+        private static void LogThrottledOfflineSkip(Frame frame, long staticGuid)
+        {
+            long now = Environment.TickCount64;
+            long prev = Volatile.Read(ref _lastOfflineSkipLogTick);
+            if (prev != 0L && now - prev < ThrottledWarnCooldownMs) return;
+            if (Interlocked.CompareExchange(ref _lastOfflineSkipLogTick, now, prev) != prev) return;
+            DarakDualBossLog.Warn("[runtime] skipped Darak coordinator " + staticGuid +
+                ": ExcavationModeGate offline session not confirmed (frame=" + frame.Number +
+                ", isVerified=" + frame.IsVerified + ")");
         }
 
         // Resolves AiControllerComponent via PawnComponent->ControllerRef (avoiding AiUtils.TryGetAiControllerComponentFromPawn
@@ -552,7 +907,17 @@ namespace DarakDualBoss
             }
 
             var headCtrl = TryResolveAiController(frame, head);
-            if (headCtrl == null) return;
+            if (headCtrl == null)
+            {
+                if (!encounter.MissingControllerWarned)
+                {
+                    encounter.MissingControllerWarned = true;
+                    DarakDualBossLog.Warn("[wake] head AiControllerComponent unavailable; head=" + head.Raw +
+                        " pawnIdx=" + Volatile.Read(ref _pawnIndex) +
+                        " ctrlIdx=" + Volatile.Read(ref _controllerIndex));
+                }
+                return;
+            }
 
             if (headCtrl->TreeRef.m_index == 0 && !encounter.MissingTreeWarned)
             {
@@ -594,7 +959,7 @@ namespace DarakDualBoss
         private static void HandleGetStat(Frame frame, EntityRef entity, StatType statType, ref FP result)
         {
             if (!_enabled || frame == null || entity.Raw == 0) return;
-            bool spawningHead = _spawningEnabledHead;
+            bool spawningHead = _spawningHeadDepth > 0 && entity.Raw != _spawningHeadParentRaw;
             if (!spawningHead && EncountersByHead.IsEmpty && EncountersByMutant.IsEmpty) return;
 
             try
@@ -701,7 +1066,10 @@ namespace DarakDualBoss
         private static void HandleOverheadHealth(Frame frame, EntityRef entity, ref bool result)
         {
             if (!_enabled || !result || !_viewHooksEnabled || frame == null || entity.Raw == 0) return;
-            if (_config == null || !_config.EnableDualBossHud.Value || EncountersByHead.IsEmpty) return;
+            if (_config == null ||
+                !DarakDualBossPolicy.ShouldUseDualBossHud(_config.TrueDualBoss.Value, _config.EnableDualBossHud.Value) ||
+                EncountersByHead.IsEmpty)
+                return;
             if (!IsConfirmedOffline(frame)) return;
             try
             {
@@ -717,7 +1085,8 @@ namespace DarakDualBoss
 
         private static void HandleValidBossesInZone(Frame frame, int zone, Il2CppSystem.Collections.Generic.List<EntityRef> validBosses)
         {
-            if (!_enabled || frame == null || validBosses == null || _config == null || !_config.EnableDualBossHud.Value) return;
+            if (!_enabled || frame == null || validBosses == null || _config == null) return;
+            if (!DarakDualBossPolicy.ShouldUseDualBossHud(_config.TrueDualBoss.Value, _config.EnableDualBossHud.Value)) return;
             if (!DarakDualBossPolicy.ShouldIndexEncounterByZone(zone)) return;
             if (!EncountersByZone.TryGetValue(zone, out var enc)) return;
             if (!IsConfirmedOffline(frame)) return;
@@ -728,7 +1097,11 @@ namespace DarakDualBoss
                 var head = new EntityRef { Raw = enc.HeadEntityRaw };
                 bool mutantAlive = IsAlive(frame, mutant);
                 bool headAlive = IsAlive(frame, head);
-                if (!mutantAlive && !headAlive) return;
+                if (!mutantAlive && !headAlive)
+                {
+                    RemoveEncounter(enc);
+                    return;
+                }
 
                 validBosses.Clear();
                 if (mutantAlive) validBosses.Add(mutant);
@@ -770,7 +1143,9 @@ namespace DarakDualBoss
         private static void HandleUpdateHud(BossStatsView view, Frame frame, float dt)
         {
             if (!_enabled || !_viewHooksEnabled || view == null || frame == null) return;
-            if (_config == null || !_config.EnableDualBossHud.Value) return;
+            if (_config == null ||
+                !DarakDualBossPolicy.ShouldUseDualBossHud(_config.TrueDualBoss.Value, _config.EnableDualBossHud.Value))
+                return;
             if (EncountersByCoordinator.IsEmpty && EncountersByZone.IsEmpty) return;
             if (!IsConfirmedOffline(frame)) return;
 
@@ -779,11 +1154,14 @@ namespace DarakDualBoss
                 var strategy = view.m_currentViewStrategy;
                 if (strategy == null) return;
 
+                EntityRef activeCoordinatorRef = strategy.AiCoordinatorRef;
+                int activeZoneId = strategy.BossBattleZoneId;
+
                 DualBossEncounter enc = null;
-                if (strategy.AiCoordinatorRef.Raw != 0)
-                    EncountersByCoordinator.TryGetValue(strategy.AiCoordinatorRef.Raw, out enc);
-                if (enc == null && DarakDualBossPolicy.ShouldIndexEncounterByZone(strategy.BossBattleZoneId))
-                    EncountersByZone.TryGetValue(strategy.BossBattleZoneId, out enc);
+                if (activeCoordinatorRef.Raw != 0)
+                    EncountersByCoordinator.TryGetValue(activeCoordinatorRef.Raw, out enc);
+                if (enc == null && DarakDualBossPolicy.ShouldIndexEncounterByZone(activeZoneId))
+                    EncountersByZone.TryGetValue(activeZoneId, out enc);
                 if (enc == null)
                     return;
 
@@ -791,13 +1169,15 @@ namespace DarakDualBoss
                 var head = new EntityRef { Raw = enc.HeadEntityRaw };
                 bool mutantAlive = IsAlive(frame, mutant);
                 bool headAlive = IsAlive(frame, head);
-                if (!mutantAlive && !headAlive) return;
+                if (!mutantAlive && !headAlive)
+                {
+                    RemoveEncounter(enc);
+                    return;
+                }
 
                 var multi = strategy.TryCast<MultipleHealthBarsForMultipleBossesStrategy>();
                 if (multi == null)
                 {
-                    int zoneId = strategy.BossBattleZoneId;
-                    var coordinatorRef = strategy.AiCoordinatorRef;
                     multi = new MultipleHealthBarsForMultipleBossesStrategy
                     {
                         CountAliveOnly = true,
@@ -805,14 +1185,30 @@ namespace DarakDualBoss
                     };
                     view.ReleaseViewStrategy();
                     view.m_currentViewStrategy = multi;
-                    multi.Initialize(view, zoneId, coordinatorRef);
+                    multi.Initialize(view, activeZoneId, activeCoordinatorRef);
                     multi.UpdateHud(dt);
                     DarakDualBossLog.Milestone("[hud] switched strategy -> MultipleHealthBarsForMultipleBossesStrategy zone=" +
-                        zoneId + " coord=" + coordinatorRef.Raw);
+                        activeZoneId + " coord=" + activeCoordinatorRef.Raw);
                 }
 
                 var groups = view.ViewElementGroups;
                 if (groups == null || groups.Count == 0) return;
+
+                // World Plague Outbreak (AiCoordinatorRef != 0) takes native Path A, which passes unfiltered
+                // Agents.Count (including dead corpses) to SetElementsCount instead of alive count. Trim any
+                // ghost extra bar immediately once one boss dies so no frozen duplicate bar remains on screen.
+                int aliveCount = DarakDualBossPolicy.ComputeAliveBossCount(mutantAlive, headAlive);
+                if (activeCoordinatorRef.Raw != 0 && groups.Count > aliveCount)
+                {
+                    var extraGroup = groups[aliveCount];
+                    bool extraActive = extraGroup != null && extraGroup.gameObject != null && extraGroup.gameObject.activeSelf;
+                    if (DarakDualBossPolicy.ShouldTrimBossHudElements(true, groups.Count, aliveCount, extraActive))
+                    {
+                        view.SetElementsCount(aliveCount);
+                        groups = view.ViewElementGroups;
+                        if (groups == null || groups.Count == 0) return;
+                    }
+                }
 
                 int headGroupIndex = mutantAlive ? 1 : 0;
                 if (headAlive && headGroupIndex < groups.Count)
@@ -837,16 +1233,32 @@ namespace DarakDualBoss
 
         private static string ResolveLocalizedHeadBossName()
         {
-            // Match MaterialFromLanguage's active TMP_FontAsset by querying the game's UI language first.
+            // Match MaterialFromLanguage.Localize via non-generic SettingsData.Account.Language
+            // (avoiding broken private generic PlayerSettingOptions<Language>.GetIntValue()).
             try
             {
-                var settings = Il2CppMoon.Forsaken.Core.SettingsData;
-                var langSetting = settings != null ? settings.Language : null;
-                if (langSetting != null)
-                    return DarakDualBossPolicy.ResolveSeveredHeadBossNameForLanguage(langSetting.GetIntValue());
+                var account = Il2CppMoon.Forsaken.Core.SettingsData?.Account;
+                if (account != null)
+                {
+                    Il2CppMoon.Forsaken.Language activeLang = account.Language;
+                    if (activeLang == Il2CppMoon.Forsaken.Language.TraditionalChinese)
+                        return DarakDualBossPolicy.SeveredHeadBossNameZhHant;
+                    if (activeLang == Il2CppMoon.Forsaken.Language.SimplifiedChinese)
+                        return DarakDualBossPolicy.SeveredHeadBossNameZhHans;
+                    int rawLang = (int)activeLang;
+                    if (rawLang >= DarakDualBossPolicy.GameLanguageEnglish && rawLang <= DarakDualBossPolicy.GameLanguagePolish)
+                        return DarakDualBossPolicy.SeveredHeadBossNameEn;
+
+                    string steamResolved = DarakDualBossPolicy.ResolveSeveredHeadBossNameForSteamLanguage(account.LastKnownSteamLanguage);
+                    if (steamResolved != null)
+                        return steamResolved;
+                }
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                if (Interlocked.Exchange(ref _languageFallbackWarnLogged, 1) == 0)
+                    DarakDualBossLog.Warn("[hud] SettingsData.Account.Language read failed; using system fallback: " +
+                        e.GetType().Name + ": " + e.Message);
             }
 
             try
@@ -874,6 +1286,38 @@ namespace DarakDualBoss
             if (enc.HeadEntityRaw != 0) EncountersByHead.TryRemove(enc.HeadEntityRaw, out _);
         }
 
+        private static void PruneStaleEncounters(Frame frame)
+        {
+            foreach (var kv in EncountersByCoordinator)
+            {
+                var enc = kv.Value;
+                if (enc == null)
+                {
+                    EncountersByCoordinator.TryRemove(kv.Key, out _);
+                    continue;
+                }
+                bool mutantAlive = IsAlive(frame, new EntityRef { Raw = enc.MutantEntityRaw });
+                bool headAlive = IsAlive(frame, new EntityRef { Raw = enc.HeadEntityRaw });
+                if (!mutantAlive && !headAlive)
+                    RemoveEncounter(enc);
+            }
+
+            foreach (var kv in EncountersByHead)
+            {
+                if (!Exists(frame, new EntityRef { Raw = kv.Key }))
+                    EncountersByHead.TryRemove(kv.Key, out _);
+            }
+
+            foreach (var kv in EncountersByMutant)
+            {
+                if (!Exists(frame, new EntityRef { Raw = kv.Key }))
+                    EncountersByMutant.TryRemove(kv.Key, out _);
+            }
+
+            if (!PendingHeadsByParent.IsEmpty)
+                PruneDeadPendingHeads(frame);
+        }
+
         private static void PruneDeadPendingHeads(Frame frame)
         {
             foreach (var kv in PendingHeadsByParent)
@@ -898,23 +1342,39 @@ namespace DarakDualBoss
 
         private static void SimError(string stage, Exception error)
         {
-            if (Interlocked.Increment(ref _simErrors) <= 3)
-                DarakDualBossLog.Error("[runtime] ERROR " + stage + ": " + error.GetType().Name + ": " + error.Message);
-            if (Volatile.Read(ref _simErrors) >= 3)
+            long now = Environment.TickCount64;
+            long prev = Volatile.Read(ref _lastSimErrorTick);
+            if (prev != 0L && now - prev < ErrorStrikeCooldownMs)
+                return;
+            if (Interlocked.CompareExchange(ref _lastSimErrorTick, now, prev) != prev)
+                return;
+
+            int count = Interlocked.Increment(ref _simErrors);
+            if (count <= MaxSimErrorStrikes)
+                DarakDualBossLog.Error("[runtime] ERROR (" + count + "/" + MaxSimErrorStrikes + ") " + stage + ": " + error.GetType().Name + ": " + error.Message);
+            if (count >= MaxSimErrorStrikes && Interlocked.Exchange(ref _simDisabledLogged, 1) == 0)
             {
                 _enabled = false;
-                DarakDualBossLog.Error("[runtime] disabled simulation hooks after 3 errors; restart required");
+                DarakDualBossLog.Error("[runtime] disabled simulation hooks after " + MaxSimErrorStrikes + " errors; reloads cleanly on next session");
             }
         }
 
         private static void ViewError(string stage, Exception error)
         {
-            if (Interlocked.Increment(ref _viewErrors) <= 10)
-                DarakDualBossLog.Error("[view] ERROR " + stage + ": " + error.GetType().Name + ": " + error.Message);
-            if (Volatile.Read(ref _viewErrors) >= 10)
+            long now = Environment.TickCount64;
+            long prev = Volatile.Read(ref _lastViewErrorTick);
+            if (prev != 0L && now - prev < ErrorStrikeCooldownMs)
+                return;
+            if (Interlocked.CompareExchange(ref _lastViewErrorTick, now, prev) != prev)
+                return;
+
+            int count = Interlocked.Increment(ref _viewErrors);
+            if (count <= MaxViewErrorStrikes)
+                DarakDualBossLog.Error("[view] ERROR (" + count + "/" + MaxViewErrorStrikes + ") " + stage + ": " + error.GetType().Name + ": " + error.Message);
+            if (count >= MaxViewErrorStrikes && Interlocked.Exchange(ref _viewDisabledLogged, 1) == 0)
             {
                 _viewHooksEnabled = false;
-                DarakDualBossLog.Error("[view] disabled HUD/overhead hooks after 10 errors");
+                DarakDualBossLog.Error("[view] disabled HUD/overhead hooks after " + MaxViewErrorStrikes + " errors; reloads cleanly on next session");
             }
         }
     }

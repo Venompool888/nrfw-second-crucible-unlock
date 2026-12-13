@@ -63,6 +63,7 @@ namespace DarakDualBoss
         public const long DarakMutantHeadLeapAttackGuid = 267877945282115981L;
         public const long DarakMutantHeadSwipeAttackGuid = 2140943383552410167L;
         public const long DarakHeadPoisonPuddleGuid = 225826693308041918L;
+        public const long PlagueBearLaserPoisonPuddleViewDataGuid = 1585211975892662442L; // polished Plague Boss puddle VFX (replaces untextured green-quad darakHeadPoisonPuddleView)
 
         public const long DarakMutantCoordinatorGuid = 4509566759746115499L;
         public const long DarakMutantPlagueCoordinatorGuid = 2477050474038556132L;
@@ -85,17 +86,25 @@ namespace DarakDualBoss
         public const string PrivateHeadNpcPath = "nrfw/darak_dual_boss/npc_darak_mutant_head";
         public const long PrivateHeadEntityDataGuid = unchecked((long)0xC000543138330003UL);
         public const string PrivateHeadEntityDataPath = "nrfw/darak_dual_boss/head_entity_data";
+        public const long PrivateHeadPoisonPuddleGuid = unchecked((long)0xC000543138330004UL);
+        public const string PrivateHeadPoisonPuddlePath = "nrfw/darak_dual_boss/head_poison_puddle";
 
         public static readonly long[] AllPrivateDynamicGuids =
         {
             SyntheticHeadControllerGuid,
             PrivateHeadNpcGuid,
             PrivateHeadEntityDataGuid,
+            PrivateHeadPoisonPuddleGuid,
         };
 
         // Il2CppMoon.Forsaken.Language enum values for Boss HUD TMP font matching.
+        public const int GameLanguageEnglish = 0;
         public const int GameLanguageTraditionalChinese = 6;
         public const int GameLanguageSimplifiedChinese = 7;
+        public const int GameLanguagePolish = 11;
+
+        // Il2CppQuantum.DamageSchool verified value.
+        public const int DamageSchoolPlague = 7;
 
         public const string SeveredHeadBossNameZhHans = "颠覆者达拉克（残躯）";
         public const string SeveredHeadBossNameZhHant = "顛覆者達拉克（殘軀）";
@@ -145,45 +154,54 @@ namespace DarakDualBoss
         public const long HeadPoiseDefenseBonusRaw = 65536L;  // +1.0
         public const long HeadPoiseDamageBonusRaw = 22938L;   // +0.35
 
-        // Locomotion tuning: npcDarakMutantHead ships no walk/idle clip, so keep combat creep slow
-        // and rely primarily on leapAttack (2.48s) and handSwipe (1.98s).
-        public const long HeadMainCombatSpeedRaw = 49152L;    // 0.75 m/s
-        public const long HeadAcceptanceDistRaw = 157286L;    // 2.40 m
-        public const long HeadVisionRadiusRaw = 1966080L;     // 30.0 m
-        public const long HeadVisionAngleRaw = 23592960L;     // 360.0 deg
+        // Zero-skating locomotion tuning:
+        // darakMutantHeadView has no walk/crawl clip (CharacterGroundMovementActionView plays a 1-frame deadLoop pose).
+        // Keep translational speed = 0 and AcceptanceDist = 100m so BypassDecorator skips MoveToTask and drops into
+        // OrientToTask (12° bypass / 6° acceptance, 180°/s in-place turning), while closing distance exclusively via
+        // authentic 1:1 unstretched root-motion LeapAttack (6.30m hop) and HandSwipe (3.02m lunge).
+        public const long HeadMainCombatSpeedRaw = 0L;             // 0.00 m/s (zero ice-skating in deadLoop pose)
+        public const long HeadAcceptanceDistRaw = 100L * FpOne;    // 100.0 m (always bypass MoveToTask -> OrientToTask)
+        public const long HeadOrientBypassAngleRaw = 12L * FpOne;  // 12.0 deg (donor default 80 deg)
+        public const long HeadOrientAcceptanceAngleRaw = 6L * FpOne; // 6.0 deg
+        public const long HeadVisionRadiusRaw = 1966080L;          // 30.0 m
+        public const long HeadVisionAngleRaw = 23592960L;          // 360.0 deg
 
         // Head physics collider, DamageReceiver hitbox, and culling bounds (shipped darakMutantHeadData has None / [] / (0,0,0)).
         public const long HeadCullingBoundsRaw = 1966080L;         // 30.0 m (matches darakMutantData)
         public const long HeadColliderRadiusRaw = 49152L;          // 0.75 m
-        public const long HeadColliderHeightRaw = 98304L;          // 1.50 m
+        public const long HeadColliderHeightRaw = 104858L;         // 1.60 m
         public const long HeadDamageReceiverRadiusRaw = 55706L;    // 0.85 m
         public const long HeadDamageReceiverHeightRaw = 104858L;   // 1.60 m
 
-        // Poison puddle spawn window inside darakMutantHeadLeapAttackData:
+        // Poison puddle spawn window & cloned ContinuousAreaDamageData tuning:
         // Active hit window is 1.008s..1.117s (frames 60.5..67.0); Duration = 2.483s (~149 frames @ 60fps).
+        // TerrainCheckHeight follows Quantum convention X < 0 < Y (-2.0m .. +1.0m) for FindFreeSpot & downward raycast.
         public const int LeapPoisonSpawnFrame = 66;
         public const int LeapPoisonUnspawnFrame = 138;
         public const int LeapClipMaxFrame = 148;
         public const float LeapPoisonForwardOffsetMeters = 0.6f;
+        public const long HeadPoisonPuddleDamageRadiusRaw = 114688L; // 1.75 m (shipped 0.70 m)
+        public const long LeapPoisonTerrainCheckMinYRaw = -131072L;  // -2.0 m
+        public const long LeapPoisonTerrainCheckMaxYRaw = 65536L;    // +1.0 m
 
         public static readonly HeadMoveSpec[] HeadMoves =
         {
             new HeadMoveSpec(
                 debugName: "DarakHead Leap Attack",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
-                minDistanceRaw: (long)(1.8 * FpOne),
-                maxDistanceRaw: 12L * FpOne,
-                maxAngleDegRaw: 120L * FpOne,
-                cooldownRaw: 2L * FpOne,
+                minDistanceRaw: (long)(3.2 * FpOne),
+                maxDistanceRaw: 30L * FpOne,
+                maxAngleDegRaw: 35L * FpOne,
+                cooldownRaw: (long)(2.2 * FpOne),
                 weightRaw: 6L * FpOne),
             new HeadMoveSpec(
                 debugName: "DarakHead Hand Swipe",
                 actionGuid: DarakMutantHeadSwipeAttackGuid,
                 minDistanceRaw: 0L,
-                maxDistanceRaw: (long)(3.2 * FpOne),
-                maxAngleDegRaw: 135L * FpOne,
-                cooldownRaw: (long)(1.4 * FpOne),
-                weightRaw: 7L * FpOne),
+                maxDistanceRaw: (long)(3.8 * FpOne),
+                maxAngleDegRaw: 55L * FpOne,
+                cooldownRaw: (long)(1.6 * FpOne),
+                weightRaw: 8L * FpOne),
         };
 
         public static float ClampHpMultiplier(float value)
@@ -233,6 +251,15 @@ namespace DarakDualBoss
 
         public static bool ShouldMarkHeadAsMainBossProxy(bool trueDualBoss)
             => trueDualBoss;
+
+        public static bool ShouldUseDualBossHud(bool trueDualBoss, bool enableDualBossHud)
+            => trueDualBoss && enableDualBossHud;
+
+        public static int ComputeAliveBossCount(bool mutantAlive, bool headAlive)
+            => (mutantAlive ? 1 : 0) + (headAlive ? 1 : 0);
+
+        public static bool ShouldTrimBossHudElements(bool hasCoordinatorRef, int groupCount, int aliveCount, bool extraGroupActive)
+            => hasCoordinatorRef && groupCount > aliveCount && extraGroupActive;
 
         public static bool ShouldIndexEncounterByZone(int zoneGuid)
             => zoneGuid != 0;
@@ -310,6 +337,17 @@ namespace DarakDualBoss
             GameLanguageTraditionalChinese => SeveredHeadBossNameZhHant,
             _ => SeveredHeadBossNameEn,
         };
+
+        public static string ResolveSeveredHeadBossNameForSteamLanguage(string steamLanguage)
+        {
+            if (string.IsNullOrWhiteSpace(steamLanguage))
+                return null;
+            if (steamLanguage.Equals("tchinese", StringComparison.OrdinalIgnoreCase))
+                return SeveredHeadBossNameZhHant;
+            if (steamLanguage.Equals("schinese", StringComparison.OrdinalIgnoreCase))
+                return SeveredHeadBossNameZhHans;
+            return null;
+        }
 
         public static string ResolveSeveredHeadBossName(string cultureName)
         {

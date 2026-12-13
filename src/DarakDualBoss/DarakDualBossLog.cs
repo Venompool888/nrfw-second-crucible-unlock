@@ -92,7 +92,8 @@ namespace DarakDualBoss
             string prefix = null,
             string postfix = null,
             Type expectedReturnType = null,
-            int? postfixPriority = null)
+            int? postfixPriority = null,
+            string finalizer = null)
         {
             const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
             MethodInfo target = targetType.GetMethod(methodName, flags, null, parameterTypes, null)
@@ -104,10 +105,12 @@ namespace DarakDualBoss
                 ?? throw new MissingMethodException(patchHolder.FullName, prefix));
             HarmonyMethod post = string.IsNullOrEmpty(postfix) ? null : new HarmonyMethod(patchHolder.GetMethod(postfix, BindingFlags.NonPublic | BindingFlags.Static)
                 ?? throw new MissingMethodException(patchHolder.FullName, postfix));
+            HarmonyMethod fin = string.IsNullOrEmpty(finalizer) ? null : new HarmonyMethod(patchHolder.GetMethod(finalizer, BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new MissingMethodException(patchHolder.FullName, finalizer));
             if (post != null && postfixPriority.HasValue)
                 post.priority = postfixPriority.Value;
 
-            owner.Patch(target, prefix: pre, postfix: post);
+            owner.Patch(target, prefix: pre, postfix: post, finalizer: fin);
         }
     }
 }

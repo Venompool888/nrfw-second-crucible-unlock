@@ -60,10 +60,10 @@ namespace DarakDualBoss
                 return;
             }
 
-            _config = new DarakDualBossConfig();
-            _simHarmony = new HarmonyLib.Harmony("NRFW.DarakDualBoss.Sim");
             try
             {
+                _config = new DarakDualBossConfig();
+                _simHarmony = new HarmonyLib.Harmony("NRFW.DarakDualBoss.Sim");
                 DarakHeadAiSetup.Install(_simHarmony, _config);
                 DarakDualBossRuntime.InstallSimulationHooks(_simHarmony, _config);
                 _active = true;
@@ -75,7 +75,9 @@ namespace DarakDualBoss
             }
             catch (Exception e)
             {
-                _simHarmony.UnpatchSelf();
+                DarakHeadAiSetup.Disable();
+                DarakDualBossRuntime.Disable();
+                try { _simHarmony?.UnpatchSelf(); } catch (Exception) { }
                 _simHarmony = null;
                 _active = false;
                 DarakDualBossLog.Error("DISABLED sim hook install failed: " + e.GetType().Name + ": " + e.Message);
@@ -104,12 +106,14 @@ namespace DarakDualBoss
         {
             _active = false;
             _deferredViewHooksPending = false;
-            DarakHeadAiSetup.ResetSession();
-            DarakDualBossRuntime.ResetSession();
+            DarakHeadAiSetup.Disable();
+            DarakDualBossRuntime.Disable();
             try { _viewHarmony?.UnpatchSelf(); } catch (Exception) { }
             _viewHarmony = null;
             try { _simHarmony?.UnpatchSelf(); } catch (Exception) { }
             _simHarmony = null;
+            DarakHeadAiSetup.ResetSession();
+            DarakDualBossRuntime.ResetSession();
             DarakDualBossLog.Flush();
         }
 

@@ -78,6 +78,7 @@ foreach (string asm in inspectedAssemblies)
                 or "Il2CppQuantum.AiControl.ConditionType" or "Il2CppQuantum.SpawnPositioningType"
                 or "Il2CppQuantum.SpawnOrientationType" or "Il2CppQuantum.AssetGuidType"
                 or "Il2CppQuantum.PhysicsColliderType" or "Il2CppQuantum.ViewSidePickupIntegerContentsType"
+                or "Il2CppQuantum.DamageSchool" or "Il2CppQuantum.MeleeAttackTaskBase+RootMotionStretchModes"
                 or "Il2CppMoon.Forsaken.Language")
             {
                 var blob = r.GetBlobReader(r.GetConstant(dv).Value);
@@ -101,53 +102,62 @@ if (CountMethod("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.AiCoordinatorSyste
     throw new Exception("FAIL: metadata gate failed negative regression check.");
 Console.WriteLine("PASS: metadata gate rejects mismatched parameter signature.");
 
-// 2. Verify all 10 Harmony hook target signatures uniquely exist.
+// 2. Verify all Harmony hook target signatures uniquely exist (prefixes, postfixes, and finalizers).
 const string QAsm = "Il2Cppmoon.quantum.forsaken";
 const string FAsm = "Il2Cpp__forsaken";
 const string Q = "Il2CppQuantum.";
 const string MF = "Il2CppMoon.Forsaken.";
 var hooks = new[]
 {
-    (Holder: "DarakDualBoss.DarakHeadAiSetup", Callback: "AfterContentInit", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakHeadAiSetup", Callback: "AfterContentInit", Kind: "postfix",
         Asm: QAsm, Type: Q + "InitializeContentSystem", Method: "OnInit", Ret: "Void",
         Args: new[] { Q + "Frame" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "BeforeSpawnMinion", IsPrefix: true,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterEndOfFrame", Kind: "postfix",
+        Asm: QAsm, Type: Q + "EndOfFrameSystem", Method: "Update", Ret: "Void",
+        Args: new[] { Q + "Frame" }),
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "BeforeSpawnMinion", Kind: "prefix",
         Asm: QAsm, Type: Q + "SpawningAPI", Method: "SpawnMinion", Ret: Q + "EntityRef",
         Args: new[] { Q + "Frame", Q + "EntityRef", Q + "AssetRefNpcData", "System.Boolean" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterSpawnMinion", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterSpawnMinion", Kind: "postfix",
         Asm: QAsm, Type: Q + "SpawningAPI", Method: "SpawnMinion", Ret: Q + "EntityRef",
         Args: new[] { Q + "Frame", Q + "EntityRef", Q + "AssetRefNpcData", "System.Boolean" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "BeforeUpdateDarakMutant", IsPrefix: true,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "FinalizeSpawnMinion", Kind: "finalizer",
+        Asm: QAsm, Type: Q + "SpawningAPI", Method: "SpawnMinion", Ret: Q + "EntityRef",
+        Args: new[] { Q + "Frame", Q + "EntityRef", Q + "AssetRefNpcData", "System.Boolean" }),
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "BeforeUpdateDarakMutant", Kind: "prefix",
         Asm: QAsm, Type: Q + "AiCoordinatorSystem", Method: "UpdateDarakMutant", Ret: "Void",
         Args: new[] { Q + "Frame", Q + "AiCoordinatorComponent*" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterUpdateDarakMutant", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterUpdateDarakMutant", Kind: "postfix",
         Asm: QAsm, Type: Q + "AiCoordinatorSystem", Method: "UpdateDarakMutant", Ret: "Void",
         Args: new[] { Q + "Frame", Q + "AiCoordinatorComponent*" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetStat", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "FinalizeUpdateDarakMutant", Kind: "finalizer",
+        Asm: QAsm, Type: Q + "AiCoordinatorSystem", Method: "UpdateDarakMutant", Ret: "Void",
+        Args: new[] { Q + "Frame", Q + "AiCoordinatorComponent*" }),
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetStat", Kind: "postfix",
         Asm: QAsm, Type: Q + "StatsComponent", Method: "GetStat", Ret: "Il2CppPhoton.Deterministic.FP",
         Args: new[] { Q + "Frame", Q + "EntityRef", Q + "StatType", Q + "StatModification" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterIsBoss", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterIsBoss", Kind: "postfix",
         Asm: QAsm, Type: Q + "NpcAPI", Method: "IsBoss", Ret: "System.Boolean",
         Args: new[] { Q + "Frame", Q + "EntityRef" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterCharacterAllowsFinisher", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterCharacterAllowsFinisher", Kind: "postfix",
         Asm: QAsm, Type: Q + "FinisherPairedActionData", Method: "CharacterAllowsFinisher", Ret: "System.Boolean",
         Args: new[] { Q + "Frame", Q + "EntityRef" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterRequiresStaggerForBackstab", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterRequiresStaggerForBackstab", Kind: "postfix",
         Asm: QAsm, Type: Q + "FinisherPairedActionData", Method: "RequiresStaggerForBackstab", Ret: "System.Boolean",
         Args: new[] { Q + "Frame", Q + "EntityRef" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterOverheadHealth", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterOverheadHealth", Kind: "postfix",
         Asm: QAsm, Type: Q + "NpcEntityData", Method: "ShouldShowHealthBar", Ret: "System.Boolean",
         Args: new[] { Q + "Frame", Q + "EntityRef" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterOverheadHealth", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterOverheadHealth", Kind: "postfix",
         Asm: QAsm, Type: Q + "GenericNpcEntityData", Method: "ShouldShowHealthBar", Ret: "System.Boolean",
         Args: new[] { Q + "Frame", Q + "EntityRef" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetValidBossesInZone", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetValidBossesInZone", Kind: "postfix",
         Asm: QAsm, Type: Q + "BossBattleAPI", Method: "GetValidBossesInZone", Ret: "Void",
         Args: new[] { Q + "Frame", "System.Int32", "Il2CppSystem.Collections.Generic.List`1<" + Q + "EntityRef>" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetAmountForEnemy", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterGetAmountForEnemy", Kind: "postfix",
         Asm: QAsm, Type: Q + "InfiniteDungeonDirector", Method: "GetAmountForEnemy", Ret: "Il2CppPhoton.Deterministic.FP",
         Args: new[] { Q + "Frame", Q + "EntityRef", Q + "ViewSidePickupIntegerContentsType", Q + "InfiniteDungeonBalanceData" }),
-    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterUpdateHud", IsPrefix: false,
+    (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterUpdateHud", Kind: "postfix",
         Asm: FAsm, Type: MF + "BossStatsView", Method: "UpdateHud", Ret: "Void",
         Args: new[] { Q + "Frame", "System.Single", Q + "EntityRef" }),
 };
@@ -186,8 +196,26 @@ var requiredApis = new[]
     (QAsm, Q + "NpcEntityData", "set_IsBoss", "Void", new[] { "System.Boolean" }),
     (QAsm, Q + "NpcGenericData", "set_EntityData", "Void", new[] { Q + "AssetRefEntityData" }),
     (QAsm, Q + "NpcGenericData", "set_EntityDataAssetRef", "Void", new[] { Q + "AssetRefEntityData" }),
+    (QAsm, Q + "QuantumGame", "get_Frames", Q + "QuantumGame+FramesContainer", Array.Empty<string>()),
+    (QAsm, Q + "QuantumGame+FramesContainer", "get_Verified", Q + "Frame", Array.Empty<string>()),
+    (QAsm, Q + "ContinuousAreaDamageData", "set_ApplyDamageOnce", "Void", new[] { "System.Boolean" }),
+    (QAsm, Q + "ContinuousAreaDamageData", "set_DamageRadius", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "ContinuousAreaDamageData", "get_StrikeData", Q + "DamageBalanceData", Array.Empty<string>()),
+    (QAsm, Q + "ContinuousAreaDamageData", "set_StrikeData", "Void", new[] { Q + "DamageBalanceData" }),
+    (QAsm, Q + "GenericEntityData", "get_ViewData", Q + "AssetRefEntityViewData", Array.Empty<string>()),
+    (QAsm, Q + "GenericEntityData", "set_ViewData", "Void", new[] { Q + "AssetRefEntityViewData" }),
+    (QAsm, Q + "AiControllerData+CombatSettings", "set_OrientBypassAngle", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "AiControllerData+CombatSettings", "set_OrientAcceptanceAngle", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "AiControllerData+CombatSettings", "set_ForceOrientToVelocity", "Void", new[] { "System.Boolean" }),
+    (QAsm, Q + "Tree", "get_m_nodes", "Il2CppSystem.Collections.Generic.List`1<" + Q + "Node>", Array.Empty<string>()),
+    (QAsm, Q + "MeleeAttackTask", "get_MeleeAttack", Q + "ActionData", Array.Empty<string>()),
+    (QAsm, Q + "MeleeAttackTaskBase", "set_RootMotionStretchMode", "Void", new[] { Q + "MeleeAttackTaskBase+RootMotionStretchModes" }),
     (FAsm, MF + "BossStatsView", "ReleaseViewStrategy", "Void", Array.Empty<string>()),
+    (FAsm, MF + "BossStatsView", "SetElementsCount", "Void", new[] { "System.Int32" }),
     (FAsm, MF + "MultipleHealthBarsForMultipleBossesStrategy", "UpdateHud", "Void", new[] { "System.Single" }),
+    (FAsm, MF + "SettingsData", "get_Account", MF + "SettingsData+AccountSettings", Array.Empty<string>()),
+    (FAsm, MF + "SettingsData+AccountSettings", "get_Language", MF + "Language", Array.Empty<string>()),
+    (FAsm, MF + "SettingsData+AccountSettings", "get_LastKnownSteamLanguage", "System.String", Array.Empty<string>()),
 };
 
 foreach (var api in requiredApis)
@@ -225,8 +253,12 @@ var expectedEnums = new[]
     (Q + "AssetGuidType", "DynamicExplicit", 3),
     (Q + "PhysicsColliderType", "Cylinder", 3),
     (Q + "ViewSidePickupIntegerContentsType", "CrucibleTrace", 0),
+    (Q + "DamageSchool", "Plague", 7),
+    (Q + "MeleeAttackTaskBase+RootMotionStretchModes", "None", 0),
+    (MF + "Language", "English", 0),
     (MF + "Language", "TraditionalChinese", 6),
     (MF + "Language", "SimplifiedChinese", 7),
+    (MF + "Language", "Polish", 11),
 };
 foreach (var e in expectedEnums)
 {
@@ -272,6 +304,20 @@ string[] forbiddenWriteMembers = { "RemoveWorldEventFlags", "SetWorldEventFlags"
 bool hasGateCheck = false;
 bool hasLateInit = false;
 bool callsSetAttackTarget = false;
+bool callsSetElementsCount = false;
+bool callsSettingsAccount = false;
+bool callsAccountLanguage = false;
+bool callsSetCollisionShape = false;
+bool callsSetApplyDamageOnce = false;
+bool callsSetDamageRadius = false;
+bool callsSetStrikeData = false;
+bool callsSetViewData = false;
+bool callsSetOrientBypass = false;
+bool callsSetOrientAccept = false;
+bool callsSetForceOrient = false;
+bool callsGetTreeNodes = false;
+bool callsSetRootMotionStretch = false;
+bool callsGetVerified = false;
 foreach (var mh in pr.MemberReferences)
 {
     var mref = pr.GetMemberReference(mh);
@@ -280,8 +326,23 @@ foreach (var mh in pr.MemberReferences)
         throw new Exception($"FAIL: compiled plugin references forbidden persistent-progress mutation API: {memberName}");
     if (memberName == "TryGetAiControllerComponentFromPawn")
         throw new Exception("FAIL: compiled plugin calls AiUtils.TryGetAiControllerComponentFromPawn (UIntPtr..ctor MissingMethodException in .NET 6.0.36).");
-    if (memberName == "SetAttackTarget")
-        callsSetAttackTarget = true;
+    if (memberName == "GetIntValue")
+        throw new Exception("FAIL: compiled plugin calls broken private generic PlayerSettingOptions<T>.GetIntValue() instead of non-generic SettingsData.Account.Language.");
+    if (memberName == "SetAttackTarget") callsSetAttackTarget = true;
+    if (memberName == "SetElementsCount") callsSetElementsCount = true;
+    if (memberName == "get_Account") callsSettingsAccount = true;
+    if (memberName == "get_Language") callsAccountLanguage = true;
+    if (memberName == "set_CollisionShapeConfig") callsSetCollisionShape = true;
+    if (memberName == "set_ApplyDamageOnce") callsSetApplyDamageOnce = true;
+    if (memberName == "set_DamageRadius") callsSetDamageRadius = true;
+    if (memberName == "set_StrikeData") callsSetStrikeData = true;
+    if (memberName == "set_ViewData") callsSetViewData = true;
+    if (memberName == "set_OrientBypassAngle") callsSetOrientBypass = true;
+    if (memberName == "set_OrientAcceptanceAngle") callsSetOrientAccept = true;
+    if (memberName == "set_ForceOrientToVelocity") callsSetForceOrient = true;
+    if (memberName == "get_m_nodes") callsGetTreeNodes = true;
+    if (memberName == "set_RootMotionStretchMode") callsSetRootMotionStretch = true;
+    if (memberName == "get_Verified") callsGetVerified = true;
 }
 foreach (var mh in pr.MethodDefinitions)
 {
@@ -306,7 +367,19 @@ if (!hasLateInit)
     throw new Exception("FAIL: DarakDualBossMod missing OnLateInitializeMelon (virtual view hooks must be deferred).");
 if (!callsSetAttackTarget)
     throw new Exception("FAIL: compiled plugin does not call AiControllerComponent.SetAttackTarget.");
-Console.WriteLine("PASS: compiled plugin references ExcavationModeGate.Check, OnLateInitializeMelon deferred view hooks, SetAttackTarget, and has zero WorldEvent/Quest mutation calls.");
+if (!callsSetElementsCount)
+    throw new Exception("FAIL: compiled plugin does not call BossStatsView.SetElementsCount (World Plague Outbreak ghost bar trim).");
+if (!callsSettingsAccount || !callsAccountLanguage)
+    throw new Exception("FAIL: compiled plugin does not use non-generic SettingsData.Account.Language.");
+if (!callsSetCollisionShape)
+    throw new Exception("FAIL: compiled plugin does not configure CharacterData.CollisionShapeConfig.");
+if (!callsSetApplyDamageOnce || !callsSetDamageRadius || !callsSetStrikeData || !callsSetViewData)
+    throw new Exception("FAIL: compiled plugin does not configure cloned ContinuousAreaDamageData (ApplyDamageOnce / DamageRadius / StrikeData / ViewData).");
+if (!callsSetOrientBypass || !callsSetOrientAccept || !callsSetForceOrient || !callsGetTreeNodes || !callsSetRootMotionStretch)
+    throw new Exception("FAIL: compiled plugin missing zero-skating locomotion / BT RootMotionStretchMode.None configuration.");
+if (!callsGetVerified)
+    throw new Exception("FAIL: compiled plugin does not access QuantumGame.Frames.Verified.");
+Console.WriteLine("PASS: compiled plugin verifies ExcavationModeGate, deferred view hooks, FrameVerified, CollisionShapeConfig, cloned poison puddle + polished VFX, zero-skating OrientToTask + RootMotionStretchMode.None, SetElementsCount, SettingsData.Account.Language (no GetIntValue), and zero WorldEvent/Quest writes.");
 
 foreach (var h in hooks)
 {
@@ -315,6 +388,8 @@ foreach (var h in hooks)
         .Single(m => pr.GetString(pr.GetMethodDefinition(m).Name) == h.Callback);
     var cbMethod = pr.GetMethodDefinition(cbHandle);
     var cbSig = cbMethod.DecodeSignature(provider, null);
+    bool isPrefix = h.Kind == "prefix";
+    bool isFinalizer = h.Kind == "finalizer";
 
     foreach (var ph in cbMethod.GetParameters())
     {
@@ -326,17 +401,22 @@ foreach (var h in hooks)
             ? h.Type
             : pname == "__result"
                 ? h.Ret + (actualType.EndsWith("&") ? "&" : "")
-                : pname.StartsWith("__") && int.TryParse(pname.Substring(2), out int idx)
-                    ? h.Args[idx] + (h.IsPrefix && actualType.EndsWith("&") ? "&" : "")
-                    : throw new Exception("Unexpected Harmony parameter name: " + pname);
+                : pname == "__exception" && isFinalizer
+                    ? "System.Exception"
+                    : pname.StartsWith("__") && int.TryParse(pname.Substring(2), out int idx)
+                        ? h.Args[idx] + (isPrefix && actualType.EndsWith("&") ? "&" : "")
+                        : throw new Exception("Unexpected Harmony parameter name: " + pname);
         if (actualType != expectedType)
             throw new Exception($"FAIL: callback {h.Callback} param {pname} has {actualType}; expected {expectedType}");
     }
 
-    if (cbSig.ReturnType != "Void" && !(h.IsPrefix && cbSig.ReturnType == "System.Boolean"))
+    bool validRet = isFinalizer
+        ? (cbSig.ReturnType == "Void" || cbSig.ReturnType == "System.Exception")
+        : (cbSig.ReturnType == "Void" || (isPrefix && cbSig.ReturnType == "System.Boolean"));
+    if (!validRet)
         throw new Exception($"FAIL: invalid Harmony callback return type on {h.Callback}: {cbSig.ReturnType}");
 
-    Console.WriteLine($"PASS: compiled callback {h.Holder}.{h.Callback} matches target signature.");
+    Console.WriteLine($"PASS: compiled {h.Kind} callback {h.Holder}.{h.Callback} matches target signature.");
 }
 
 // 5. IL unstripping-stub scanner: verify zero referenced UnityEngine.*/Il2Cpp* methods are unstripping stubs!
