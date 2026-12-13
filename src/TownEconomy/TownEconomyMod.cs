@@ -330,7 +330,7 @@ namespace TownEconomy
             try
             {
                 if (!IsSessionAllowed(__0, "VendorUpgradeDirector.CreateDirector")) return;
-                EnsureVendorDirectorTier4(__instance);
+                EnsureVendorDirectorTier4(__0, __instance);
             }
             catch (Exception e)
             {

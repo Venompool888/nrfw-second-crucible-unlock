@@ -150,6 +150,10 @@ namespace CrucibleUnlock
                 // The two-argument overload is a throwing unstripping stub in
                 // this build. Use the shipped native overload with messages on.
                 clone.transform.SetParent(view.transform, false, false);
+                // The shipped keeper weapon prefab has duplicate ActionViews under one GUID
+                // (thrust + scissorAttack). Prune duplicates on this private clone before
+                // native registration populates m_actionViewMap and throws ArgumentException.
+                int dedupedActions = DeduplicateCloneActionViews(clone, cloneWeapon);
                 // The official pool callback performs this single state write.
                 cloneWeapon.OnInstantiatedFromPool();
                 if (!clone.activeSelf) clone.SetActive(true);
@@ -163,7 +167,7 @@ namespace CrucibleUnlock
                 int effectCount = VerifyMeleeEffects(view, cloneWeapon);
                 if (Interlocked.Exchange(ref _reportedSuccess, 1) == 0)
                     TrialRepairLog.Write("[enemy-restoration] keeper weapon view equipped through native item callback; profile=" + owner.Key +
-                        "; meleeEffects=" + effectCount + "; character=" + view.Pointer +
+                        "; meleeEffects=" + effectCount + "; dedupedActions=" + dedupedActions + "; character=" + view.Pointer +
                         "; audio=" + (cloneWeapon.AudioCompanion?.Pointer ?? IntPtr.Zero) +
                         "; soundHost=" + (cloneWeapon.AudioCompanion?.WeaponSoundHost?.Pointer ?? IntPtr.Zero));
             }
@@ -221,6 +225,76 @@ namespace CrucibleUnlock
                     _actions[i].View.transform.root.gameObject.Pointer != _root.Pointer)
                     throw new InvalidOperationException("Keeper action source changed: " + AttackGuids[i]);
             VerifyRoot(_root, profile);
+        }
+
+        private static int DeduplicateCloneActionViews(GameObject clone, EnemyWeaponView cloneWeapon)
+        {
+            var seenPointers = new HashSet<IntPtr>();
+            var allViews = new List<ActionView>();
+            var childComponents = clone.GetComponentsInChildren(Il2CppType.Of<ActionView>(), true);
+            if (childComponents != null)
+            {
+                for (int i = 0; i < childComponents.Length; ++i)
+                {
+                    var av = childComponents[i]?.TryCast<ActionView>();
+                    if (av != null && seenPointers.Add(av.Pointer))
+                        allViews.Add(av);
+                }
+            }
+            var preList = cloneWeapon.m_actionViews;
+            if (preList != null)
+            {
+                for (int i = 0; i < preList.Count; ++i)
+                {
+                    var av = preList[i];
+                    if (av != null && seenPointers.Add(av.Pointer))
+                        allViews.Add(av);
+                }
+            }
+
+            var winners = new Dictionary<long, ActionView>();
+            for (int i = 0; i < allViews.Count; ++i)
+            {
+                var av = allViews[i];
+                long guid = av.QuantumAsset?.AssetGuid.Value ?? 0;
+                if (guid == 0) continue;
+                if (!winners.TryGetValue(guid, out var current))
+                {
+                    winners[guid] = av;
+                    continue;
+                }
+                bool avIsThrust = string.Equals(av.transform?.gameObject?.name, "thrust", StringComparison.OrdinalIgnoreCase);
+                bool currentIsThrust = string.Equals(current.transform?.gameObject?.name, "thrust", StringComparison.OrdinalIgnoreCase);
+                if (avIsThrust && !currentIsThrust)
+                    winners[guid] = av;
+            }
+
+            int removed = 0;
+            for (int i = 0; i < allViews.Count; ++i)
+            {
+                var av = allViews[i];
+                long guid = av.QuantumAsset?.AssetGuid.Value ?? 0;
+                if (guid == 0 || av.Pointer == winners[guid].Pointer) continue;
+
+                if (preList != null)
+                {
+                    for (int k = preList.Count - 1; k >= 0; --k)
+                    {
+                        if (preList[k]?.Pointer == av.Pointer)
+                            preList.RemoveAt(k);
+                    }
+                }
+
+                var dupGo = av.transform?.gameObject;
+                if (dupGo != null && dupGo.Pointer != clone.Pointer)
+                {
+                    av.transform.SetParent(null, false, false);
+                    if (dupGo.activeSelf) dupGo.SetActive(false);
+                    UnityEngine.Object.Destroy(dupGo);
+                }
+                ++removed;
+            }
+            return removed;
         }
 
         private static void VerifyRoot(GameObject root, EnemyRestorationProfile profile)

@@ -1,4 +1,4 @@
-# Build all 19 plugins (3 core + mode + 15 overlays), run 19 pure-managed suites and the mode DLL PE check,
+# Build all 19 plugins (3 core + mode + 15 overlays), run 20 pure-managed suites and the mode DLL PE check,
 # 16 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
 # No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
@@ -60,7 +60,9 @@ $tests = @(
     'tests/ArsenalRuntimeHarnessTests/ArsenalRuntimeHarnessTests.csproj',
     'tests/WeaponsTests/WeaponsTests.csproj',
     'tests/CrucibleExpansionTests/CrucibleExpansionTests.csproj',
+    'tests/EnemyRestorationBruiserBodyTests/EnemyRestorationBruiserBodyTests.csproj',
     'tests/EnemyRestorationDeadTideBruiserTests/EnemyRestorationDeadTideBruiserTests.csproj',
+    'tests/FourthKeepersCombatTests/FourthKeepersCombatTests.csproj',
     'tests/SurvivalTests/SurvivalTests.csproj',
     'tests/FarmingTests/FarmingTests.csproj',
     'tests/PvpArenaTests/PvpArenaTests.csproj',

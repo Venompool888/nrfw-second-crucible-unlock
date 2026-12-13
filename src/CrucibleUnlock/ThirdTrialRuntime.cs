@@ -134,9 +134,12 @@ namespace CrucibleUnlock
             }
             return p.Entries[stageCount].RandomizedFromType && (int)p.Entries[stageCount].FloorType==4;
         }
-        internal static bool IsFrameReady(Frame frame)
+        internal static bool IsFrameReady(Frame frame) =>
+            _enabled && EnemyRestorationRuntime.IsSimulationViewsReady(frame) && IsStorageReady(frame);
+
+        internal static bool IsStorageReady(Frame frame)
         {
-            if(!_enabled || !EnemyRestorationRuntime.IsSimulationViewsReady(frame) || frame?.InstanceDataStorage==null || !ReadyStorages.Contains(frame.InstanceDataStorage.Pointer)) return false;
+            if(!_enabled || frame?.InstanceDataStorage==null || !ReadyStorages.Contains(frame.InstanceDataStorage.Pointer)) return false;
             var playlist=frame.DynamicAssetDB.FindAsset(new AssetGuid {Value=ThirdTrialPolicy.PlaylistGuid})?.TryCast<InfiniteDungeonPlaylist>();
             if(playlist==null || !OwnedPlaylists.ContainsKey(playlist.Pointer) || !MatchesPlaylist(playlist)) return false;
             foreach(var profile in EnemyRestorationRuntime.Catalog.Profiles)
