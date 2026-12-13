@@ -70,6 +70,21 @@ internal static class FourthTrialOpeningConfigTests
         Check(keepersFallback.RouteKind == FourthTrialRouteKind.ClassicBrokenVow && !string.IsNullOrEmpty(keepersNote),
             "keepers preset falls back to classic Broken Vow when keepers runtime unavailable");
 
+        string keepersDefaultJson = FourthTrialOpeningConfigPolicy.SerializeDefaultJson(defaultToKeepers: true);
+        var keepersDefaultCfg = FourthTrialOpeningConfigPolicy.ParseJson(keepersDefaultJson, defaultToKeepers: true, out string warnKeepers);
+        Check(warnKeepers == null && keepersDefaultCfg.Enabled && keepersDefaultCfg.Preset == "keepers" && keepersDefaultCfg.IncludeBrokenVow,
+            "keepers default JSON round-trips cleanly");
+
+        var keepersPlan = FourthTrialOpeningConfigPolicy.ResolvePlan(
+            keepersDefaultCfg, isOffline: true, keepersAvailable: true, null, out _);
+        Check(keepersPlan.RouteKind == FourthTrialRouteKind.KeepersCouncil &&
+            keepersPlan.PlaylistPath == FourthKeepersPolicy.Path &&
+            keepersPlan.OpeningNuggetGuids.Length == 1 &&
+            keepersPlan.OpeningNuggetGuids[0] == FourthKeepersPolicy.BossRoomNuggetGuid &&
+            keepersPlan.IncludeBrokenVow &&
+            keepersPlan.TotalFloorCount == 3,
+            "keepers preset resolves to KeepersCouncil + Broken Vow when keepers runtime available");
+
         // 5. Native BossRush presets.
         foreach (var nativeCase in new[]
         {

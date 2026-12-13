@@ -13,11 +13,18 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "boss-room-encounter", "fourth-custom-boss", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "broken-vow-ground",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "boss-room-encounter", "fourth-custom-boss", "keepers", "keepers-hud", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "keepers-standby", "broken-vow-ground",
     };
 
     private static int Main()
     {
+        Run("startup identifies the plugin, version, build line and source revision", () =>
+        {
+            var mod = Initialize();
+            string banner = mod.LoggerInstance.Messages.Single(message => message.StartsWith("[nrfw-build] "));
+            Assert(banner.StartsWith($"[nrfw-build] plugin=Crucible Unlock version={mod.Info.Version} line=") &&
+                banner.Contains(" branch=") && banner.Contains(" commit="), "incomplete build banner");
+        });
         Run("no configuration activates all accepted repairs with 300 traces", () =>
         {
             var mod = Initialize();
@@ -27,7 +34,7 @@ internal static class Program
         Run("player preferences expose boss trace quantity and T-050 expansion toggles", () =>
         {
             Initialize();
-            Equal("boss_trace_drop_amount,enable_arena_f1,enable_hidden_boons,enable_skip_floor_boons,enable_fifth_trial,enable_keepers_coordinator,enable_bounty_elites_expansion",
+            Equal("boss_trace_drop_amount,enable_arena_f1,enable_hidden_boons,enable_skip_floor_boons,enable_fifth_trial,enable_fourth_keepers,enable_keepers_coordinator,enable_bounty_elites_expansion,restore_inquisitor_bruiser_body,restore_dead_tide_bruiser_body",
                 string.Join(",", MelonPreferences.Registered));
         });
         foreach (string mode in new[] { "probe", "runtime-unlock", "unknown", "unlock", "unlock-dry", "" })
@@ -117,6 +124,24 @@ internal static class Program
             Assert(Boundary.Calls.Contains("fourth-runtime") && Boundary.Calls.Contains("ritual-view"), "existing trials skipped");
             Assert(mod.LoggerInstance.Errors.Any(message => message.Contains("fixture expansion installation failed")), "expansion install failure not reported");
         });
+        Run("disabling fourth keepers preserves classic route and independent diagnostics", () =>
+        {
+            MelonPreferences.Existing["enable_fourth_keepers"] = false;
+            MelonPreferences.Existing["enable_keepers_coordinator"] = true;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.ConfiguredFourthDefaultToKeepers == false, "fourth config defaultToKeepers should follow enable_fourth_keepers=false");
+            Assert(Boundary.Calls.Contains("fourth-runtime") && Boundary.Calls.Contains("boss-room-encounter") && Boundary.Calls.Contains("fourth-custom-boss") && Boundary.ConfiguredExpansion.EnableKeepersCoordinator, "classic/custom route or diagnostics lost");
+            Assert(!Boundary.Calls.Any(call => call.StartsWith("keepers")), "disabled keepers hooks installed");
+        });
+        Run("optional HUD failure stops replacement hooks without sealing fourth or fifth", () =>
+        {
+            Boundary.RejectKeepers = true;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(!FourthKeepersRuntime.Installed && !Boundary.Calls.Contains("keepers-standby"), "standby installed after failure");
+            Assert(!Boundary.Calls.Contains("fourth-fail") && Boundary.Calls.Contains("fifth-entry"), "other routes changed");
+        });
         Run("disabling enable_fifth_trial skips fifth entry installation", () =>
         {
             MelonPreferences.Existing["enable_fifth_trial"] = false;
@@ -126,11 +151,27 @@ internal static class Program
             Assert(!Boundary.Calls.Contains("fifth-entry"), "fifth entry installed while disabled");
             Assert(Boundary.ConfiguredExpansion != null && !Boundary.ConfiguredExpansion.EnableFifthTrial, "config flag not propagated");
         });
+        Run("disabling restore_inquisitor_bruiser_body propagates false to EnemyRestorationBruiserBodyRepair", () =>
+        {
+            MelonPreferences.Existing["restore_inquisitor_bruiser_body"] = false;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.ConfiguredBruiserBody != null && !Boundary.ConfiguredBruiserBody.RestoreInquisitorBruiserBody,
+                "bruiser body disable flag not propagated");
+        });
+        Run("disabling restore_dead_tide_bruiser_body propagates false to EnemyRestorationDeadTideBruiserRepair", () =>
+        {
+            MelonPreferences.Existing["restore_dead_tide_bruiser_body"] = false;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.ConfiguredDeadTideBruiserBody != null && !Boundary.ConfiguredDeadTideBruiserBody.RestoreDeadTideBruiserBody,
+                "dead tide bruiser body disable flag not propagated");
+        });
         Run("quit stops new helpers without native cleanup calls", () =>
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,fourth-custom-boss-stop,boss-room-encounter-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,keepers-stop,fourth-custom-boss-stop,boss-room-encounter-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;

@@ -185,7 +185,6 @@ namespace CrucibleUnlock
             return !string.IsNullOrEmpty(uiCultureName) &&
                    uiCultureName.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
         }
-
         public static bool HasPlaylistSpec(BossRoomEncounterSpec[] specs, long sourcePlaylist)
         {
             if (specs == null || sourcePlaylist == 0) return false;

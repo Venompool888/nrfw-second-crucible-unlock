@@ -26,6 +26,8 @@ internal static class RoomReusePolicyTests
             int selected = RoomReusePolicy.SelectEntry(true, true, source, index, rooms.Length, rooms[index - 1], rooms[index]);
             Check(selected == index && bossNuggets[selected] != bossNuggets[index - 1], "reused BossC selects its own generated entry " + index);
         }
+        Check(RoomReusePolicy.SelectEntry(true, true, FourthTrialPolicy.PrivatePlaylistGuid, 2, 4, 20, 20) == 2, "fourth trial loads Broken Vow into the reused boss room");
+        Check(RoomReusePolicy.SelectEntry(true, true, FourthTrialPolicy.PrivatePlaylistGuid, 3, 4, 20, 30) == -1, "fourth reward uses native streaming");
         Check(RoomReusePolicy.SelectEntry(true, true, source, 1, 10, 10, 20) == -1, "first boss uses normal different-chunk path");
         Check(RoomReusePolicy.SelectEntry(true, true, FourthTrialPolicy.PrivatePlaylistGuid, 1, 3, 20, 20) == 1,
             "fourth trial repeated BossC selects floor 1 Broken Vow entry");

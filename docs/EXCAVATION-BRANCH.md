@@ -24,6 +24,7 @@
 | [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.3` | 符文商人与战斗触发 | `StealthTests` / `StealthHookAudit` |
 | [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展 | `NRFWArsenal.dll` | `0.1.2` | 城镇商人商店 | `ArsenalTests` / `ArsenalHookAudit` |
 | [T-049](tickets/T-049.md) | 三大未实装武器大类复原（双节棍 / 双手重弩 / 太刀） | `NRFWWeapons.dll` | `0.1.1` | 城镇商人商店 | `WeaponsTests` / `WeaponsHookAudit` |
+| [T-186](tickets/T-186.md) | 第四试炼守誓者议会、背誓人、奖励房 | `CrucibleUnlock.dll` | `0.11.2` | 第四尊雕像，`enable_fourth_keepers` 默认开启 | `FourthKeepersCombatTests` / `RuntimePolicyTests` / `ThirdTrialRuntimeTests` |
 | [T-050](tickets/T-050.md) | 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 第五试炼 BossHorde） | `CrucibleUnlock.dll`（扩展核心插件） | `0.11.0-t050.1` | 试炼祭坛 | `CrucibleExpansionTests` / `CrucibleExpansionHookAudit` |
 | [T-051](tickets/T-051.md) | 官方硬核生存模式（饥饿/口渴/体温，默认安全待机） | `NRFWSurvival.dll` | `0.1.0-t051.2` | 配置文件 | `SurvivalTests` / `SurvivalHookAudit` |
 | [T-052](tickets/T-052.md) | 家园种田系统复原（可耕种农田地块与作物生长） | `NRFWFarming.dll` | `0.1.0` | `F9`（摆放农田） | `FarmingTests` / `FarmingHookAudit` |
@@ -62,7 +63,7 @@
 
 `NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。插件校验 CSV 的 `Path,Configuration,Override` 表头、独立存档路径和 `ForceOfflineMode=true`，并拒绝存档根及其所有祖先、直属子目录、构建号目录下一级的 junction／symlink；通过后才加装 Harmony 兜底。
 
-查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 15 个叠加插件、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件；三个核心插件不受此门控。
+查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 15 个叠加插件、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件；第四试炼的守誓者路线也要求当前离线会话和独立存档已通过检查。其余核心功能保持原有行为。
 
 左下角仅保留基于 uGUI `ScreenSpaceOverlay` Canvas 渲染的 `NRFW 挖掘版` 隔离状态角标（插件版本、短提交号，以及离线／独立存档的 `✓`、`?` 或 `✗`）。绿＝就绪，黄＝等待确认，红＝失败。在副本的 `UserData/MelonPreferences.cfg` 将 `[NRFWExcavationMode]` 下的 `show_version_label` 设为 `false` 可关闭角标；失败红框仍会显示。
 
@@ -81,10 +82,10 @@
 > 下列构建与验证命令在仓库根目录或本分支 worktree 执行；它们不启动游戏、不安装插件、不校验本地文件哈希。测试版安装另从 `main` 主检出运行统一脚本，遵守退出检查与试玩槽规则。
 
 ```powershell
-# 1. 全量编译解决方案（19 插件 + 42 纯托管测试 + 22 工具，要求 0 Warning / 0 Error）
+# 1. 全量编译解决方案（19 插件 + 43 纯托管测试 + 22 工具，要求 0 Warning / 0 Error）
 .\.dotnet\dotnet.exe build NRFWMods.sln -c Release
 
-# 2. 一键运行 excavation 全量验证（19 插件构建 + 19 套纯托管测试 + 模式 DLL PE 元数据检查 + 16 套 PE Hook 审计 + ExcavationIcfAudit）
+# 2. 一键运行 excavation 全量验证（19 插件构建 + 20 套纯托管测试 + 模式 DLL PE 元数据检查 + 16 套 PE Hook 审计 + ExcavationIcfAudit）
 powershell -ExecutionPolicy Bypass -File .\verify-excavation.ps1
 
 # 3. 运行原有核心插件与第三/第四试炼离线验证

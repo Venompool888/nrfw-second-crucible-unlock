@@ -70,7 +70,31 @@ namespace CrucibleUnlock
 
         internal static unsafe void Install()
         {
-            if (_harmony != null) throw new InvalidOperationException("Boss-room encounter hooks are already installed.");
+            if (_enabled || _harmony != null)
+                throw new InvalidOperationException("Boss-room encounter hooks are already installed.");
+            var owner = new PatchOwner("NRFW.CrucibleUnlock.BossRoomEncounter");
+            try
+            {
+                InstallCore(owner, ownsHarmony: true);
+            }
+            catch
+            {
+                _enabled = false;
+                owner.UnpatchSelf();
+                throw;
+            }
+        }
+
+        internal static unsafe void Install(PatchOwner owner)
+        {
+            if (owner == null) throw new ArgumentNullException(nameof(owner));
+            if (_enabled || _harmony != null)
+                throw new InvalidOperationException("Boss-room encounter hooks are already installed.");
+            InstallCore(owner, ownsHarmony: false);
+        }
+
+        private static unsafe void InstallCore(PatchOwner owner, bool ownsHarmony)
+        {
             if (sizeof(EntityRef) != 8 || sizeof(NpcContainer) != ExpectedNpcContainerSize ||
                 NpcContainer.SIZE != ExpectedNpcContainerSize ||
                 Marshal.OffsetOf<NpcContainer>(nameof(NpcContainer.EntityInstanceRef)).ToInt64() != ExpectedNpcContainerEntityOffset ||
@@ -121,34 +145,24 @@ namespace CrucibleUnlock
                     ?? throw new MissingMethodException(typeof(BossRoomEncounterRuntime).FullName, method));
             }
 
-            var owner = new PatchOwner("NRFW.CrucibleUnlock.BossRoomEncounter");
-            try
-            {
-                TrialRepairLog.Patch(owner, typeof(BossEnemySpawnerOverride), "OnUpdateEntityInstance",
-                    new[] { typeof(Frame), typeof(FP), typeof(EntityRef) },
-                    typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeBossSpawnerUpdate));
-                TrialRepairLog.Patch(owner, typeof(NpcSpawnerData), "TrySpawnEntityForSpawner",
-                    new[] { typeof(Frame), typeof(EntityRef), typeof(NpcSpawnerData.SpawnFlags), typeof(EntityRef).MakeByRefType() },
-                    typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeStaticTrySpawn), returnType: typeof(bool));
-                TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "OnEnterPending",
-                    new[] { typeof(Frame) },
-                    typeof(BossRoomEncounterRuntime), postfix: nameof(AfterBossEnterPending));
-                TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "AllAssociatedEnemiesHaveDied",
-                    new[] { typeof(Frame) },
-                    typeof(BossRoomEncounterRuntime), postfix: nameof(AfterAllAssociatedEnemiesDied), returnType: typeof(bool));
+            TrialRepairLog.Patch(owner, typeof(BossEnemySpawnerOverride), "OnUpdateEntityInstance",
+                new[] { typeof(Frame), typeof(FP), typeof(EntityRef) },
+                typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeBossSpawnerUpdate));
+            TrialRepairLog.Patch(owner, typeof(NpcSpawnerData), "TrySpawnEntityForSpawner",
+                new[] { typeof(Frame), typeof(EntityRef), typeof(NpcSpawnerData.SpawnFlags), typeof(EntityRef).MakeByRefType() },
+                typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeStaticTrySpawn), returnType: typeof(bool));
+            TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "OnEnterPending",
+                new[] { typeof(Frame) },
+                typeof(BossRoomEncounterRuntime), postfix: nameof(AfterBossEnterPending));
+            TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "AllAssociatedEnemiesHaveDied",
+                new[] { typeof(Frame) },
+                typeof(BossRoomEncounterRuntime), postfix: nameof(AfterAllAssociatedEnemiesDied), returnType: typeof(bool));
 
-                _harmony = owner;
-                _routeActive = false;
-                _activeSpecs = null;
-                _enabled = true;
-                TrialRepairLog.Write("[boss-room] installed BossEnemySpawnerOverride.OnUpdateEntityInstance, NpcSpawnerData.TrySpawnEntityForSpawner, BossBattleDirector.OnEnterPending and AllAssociatedEnemiesHaveDied hooks");
-            }
-            catch
-            {
-                _enabled = false;
-                owner.UnpatchSelf();
-                throw;
-            }
+            if (ownsHarmony) _harmony = owner;
+            _routeActive = false;
+            _activeSpecs = null;
+            _enabled = true;
+            TrialRepairLog.Write("[boss-room] installed BossEnemySpawnerOverride.OnUpdateEntityInstance, NpcSpawnerData.TrySpawnEntityForSpawner, BossBattleDirector.OnEnterPending and AllAssociatedEnemiesHaveDied hooks");
         }
 
         private const System.Reflection.BindingFlags BindingFlagsAccess =
@@ -216,7 +230,7 @@ namespace CrucibleUnlock
                 var resolvedGuids = new long[spec.Members.Length];
                 for (int m = 0; m < spec.Members.Length; ++m)
                 {
-                    if (!TryResolveMemberNpc(frame, spec.Members[m], out var npc, out long resolvedGuid, out bool usedFallback) || npc.Id.Value == 0)
+                    if (!TryResolveMemberNpc(frame, spec.Members[m], requireReadyViews: false, out var npc, out long resolvedGuid, out bool usedFallback) || npc.Id.Value == 0)
                         throw new InvalidOperationException(
                             $"Boss room '{spec.Id}' member[{m}] not ready (profile='{spec.Members[m].ProfileKey}', npcGuid={spec.Members[m].NpcGuid}, fallback={spec.Members[m].FallbackNpcGuid})");
                     if (usedFallback)
@@ -233,7 +247,7 @@ namespace CrucibleUnlock
             TrialRepairLog.Write("[boss-room] prepared " + specs.Length + " encounter replacement spec(s)");
         }
 
-        private static bool TryResolveMemberNpc(Frame frame, BossRoomMemberPlacement member, out AssetRefNpcData npc, out long resolvedGuid, out bool usedFallback)
+        private static bool TryResolveMemberNpc(Frame frame, BossRoomMemberPlacement member, bool requireReadyViews, out AssetRefNpcData npc, out long resolvedGuid, out bool usedFallback)
         {
             npc = default;
             resolvedGuid = 0;
@@ -241,7 +255,10 @@ namespace CrucibleUnlock
             if (frame == null || member == null) return false;
             if (!string.IsNullOrWhiteSpace(member.ProfileKey))
             {
-                if (!ThirdTrialRuntime.TryGetNpc(frame, member.ProfileKey, out npc)) return false;
+                bool found = requireReadyViews
+                    ? ThirdTrialRuntime.TryGetNpc(frame, member.ProfileKey, out npc)
+                    : EnemyRestorationRuntime.TryGetRegisteredNpc(frame, member.ProfileKey, out npc);
+                if (!found) return false;
                 resolvedGuid = npc.Id.Value;
                 return resolvedGuid != 0;
             }
@@ -267,7 +284,6 @@ namespace CrucibleUnlock
             resolvedGuid = guid;
             return true;
         }
-
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static unsafe bool BeforeBossSpawnerUpdate(BossEnemySpawnerOverride __instance, Frame __0, FP __1, EntityRef __2) =>
             HandleBeforeBossSpawnerUpdate(__instance, __0, __2);
@@ -386,53 +402,61 @@ namespace CrucibleUnlock
             out EntityRef firstSpawned)
         {
             firstSpawned = default;
+            if (spec.HudMode == BossRoomHudMode.KeepersDynamicMultiBar && !FourthTrialRuntime.KeepersReadyForEntry(frame))
+                return false;
             int count = spec.Members.Length;
             var npcRefs = new AssetRefNpcData[count];
             var resolvedGuids = new long[count];
             for (int i = 0; i < count; ++i)
             {
-                if (!TryResolveMemberNpc(frame, spec.Members[i], out npcRefs[i], out resolvedGuids[i], out _))
+                if (!TryResolveMemberNpc(frame, spec.Members[i], requireReadyViews: true, out npcRefs[i], out resolvedGuids[i], out _))
                 {
                     ReportError(frame, $"ERROR boss-room '{spec.Id}' member[{i}] not ready at spawner={spawner.Raw}; native kept");
                     return false;
                 }
             }
 
-            NpcSpawnerData.DestroyAllMinions(frame, spawner);
-            *(EntityRef*)(spawnerPtr + _offsetNpcSpawnerMainNpcEntity) = default;
-            *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) = spawnerNpcGuid;
-            *(int*)(spawnerPtr + _offsetNpcSpawnerState) = BossRoomEncounterPolicy.BossSpawnerNativeSpawnedState;
-            *(long*)(spawnerPtr + _offsetNpcSpawnerSpawningTime) = 0;
-
             var spawned = new EntityRef[count];
-            for (int i = 0; i < count; ++i)
-            {
-                spawned[i] = SpawningAPI.SpawnEntity(frame, spawner, npcRefs[i], difficulty, i > 0);
-                if (spawned[i].Raw == 0)
-                {
-                    NpcSpawnerData.DestroyAllSpawnedEntities(frame, spawner);
-                    *(int*)(spawnerPtr + _offsetNpcSpawnerState) = 0;
-                    *(int*)(spawnerPtr + _offsetNpcSpawnerSpawned) = 0;
-                    ReportError(frame, $"ERROR boss-room '{spec.Id}' spawn incomplete at index {i}/{count} spawner={spawner.Raw}; native fallback");
-                    return false;
-                }
-            }
-
             var finalPositions = new FPVector3[count];
-            for (int i = 0; i < count; ++i)
+            try
             {
-                var placement = spec.Members[i];
-                if (placement.UseCustomPosition)
-                    finalPositions[i] = PositionMember(frame, spawned[i], placement.XRaw, placement.YRaw, placement.ZRaw, placement.FacingRaw);
-                try { frame.Signals.OnNpcSpawned(spawned[i]); } catch (Exception) { }
-                try { frame.Events.NpcSpawned(spawned[i]); } catch (Exception) { }
-                if (spawnUnavailable)
-                    BossBattleDirector.SetAvailableForFightStateOnEnemy(frame, spawned[i], false);
-            }
+                NpcSpawnerData.DestroyAllMinions(frame, spawner);
+                *(EntityRef*)(spawnerPtr + _offsetNpcSpawnerMainNpcEntity) = default;
+                *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) = spawnerNpcGuid;
+                *(int*)(spawnerPtr + _offsetNpcSpawnerState) = BossRoomEncounterPolicy.BossSpawnerNativeSpawnedState;
+                *(long*)(spawnerPtr + _offsetNpcSpawnerSpawningTime) = 0;
 
-            *(int*)(spawnerPtr + _offsetNpcSpawnerSpawned) = 1;
-            *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) = spawnerNpcGuid;
-            *(int*)(spawnerPtr + _offsetNpcSpawnerWasTriggered) = *(int*)(spawnerPtr + _offsetNpcSpawnerTriggered);
+                for (int i = 0; i < count; ++i)
+                {
+                    spawned[i] = SpawningAPI.SpawnEntity(frame, spawner, npcRefs[i], difficulty, i > 0);
+                    if (spawned[i].Raw == 0)
+                        throw new InvalidOperationException($"Incomplete boss group at {i}/{count}.");
+                }
+
+                for (int i = 0; i < count; ++i)
+                {
+                    var placement = spec.Members[i];
+                    if (placement.UseCustomPosition)
+                        finalPositions[i] = PositionMember(frame, spawned[i], placement.XRaw, placement.YRaw, placement.ZRaw, placement.FacingRaw);
+                    try { frame.Signals.OnNpcSpawned(spawned[i]); } catch (Exception) { }
+                    try { frame.Events.NpcSpawned(spawned[i]); } catch (Exception) { }
+                    if (spawnUnavailable)
+                        BossBattleDirector.SetAvailableForFightStateOnEnemy(frame, spawned[i], false);
+                }
+
+                *(int*)(spawnerPtr + _offsetNpcSpawnerSpawned) = 1;
+                *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) = spawnerNpcGuid;
+                *(int*)(spawnerPtr + _offsetNpcSpawnerWasTriggered) = *(int*)(spawnerPtr + _offsetNpcSpawnerTriggered);
+            }
+            catch
+            {
+                // Failed positioning or activation must not leave a partial group
+                // alongside the donor when the caller falls back to native spawning.
+                NpcSpawnerData.DestroyAllSpawnedEntities(frame, spawner);
+                *(int*)(spawnerPtr + _offsetNpcSpawnerState) = 0;
+                *(int*)(spawnerPtr + _offsetNpcSpawnerSpawned) = 0;
+                throw;
+            }
 
             Volatile.Write(ref _activeMemberCount, 0);
             _activeSpawnedSpec = spec;
@@ -488,20 +512,7 @@ namespace CrucibleUnlock
             var desired = new FPVector3 { X = FP.FromRaw(xRaw), Y = FP.FromRaw(yRaw), Z = FP.FromRaw(zRaw) };
             int transformIndex = Volatile.Read(ref _transformIndex);
             if (transformIndex <= 0 || !Exists(frame, entity) || !frame.Has(entity, transformIndex)) return desired;
-            var highProbe = new FPVector3 { X = desired.X, Y = FP.FromRaw(yRaw + BossRoomEncounterPolicy.GroundSnapHighLiftRaw), Z = desired.Z };
-            FPVector3 highSnapped = highProbe;
-            try { highSnapped = SpawningAPI.SnapPositionToGround(frame, highProbe); }
-            catch (Exception) { }
-            var lowProbe = new FPVector3 { X = desired.X, Y = FP.FromRaw(yRaw + BossRoomEncounterPolicy.GroundSnapLowLiftRaw), Z = desired.Z };
-            FPVector3 lowSnapped = lowProbe;
-            if (highSnapped.Y.RawValue >= highProbe.Y.RawValue)
-            {
-                try { lowSnapped = SpawningAPI.SnapPositionToGround(frame, lowProbe); }
-                catch (Exception) { }
-            }
-            int stage = BossRoomEncounterPolicy.SelectGroundSnapStage(
-                highProbe.Y.RawValue, highSnapped.Y.RawValue, lowProbe.Y.RawValue, lowSnapped.Y.RawValue);
-            FPVector3 snapped = stage == 1 ? highSnapped : (stage == 2 ? lowSnapped : desired);
+            BossRoomGround.TrySnap(frame, desired, out var snapped);
             var transform = (TransformComponent*)frame.GetPointer(entity, transformIndex);
             if (transform == null) return snapped;
             transform->Position = snapped;
@@ -547,7 +558,6 @@ namespace CrucibleUnlock
                     }
                     ReportSpawn(frame, $"WOKE_MINIONS id={spec.Id} zone={zone} woken={woken}");
                 }
-
                 if (spec.HudMode != BossRoomHudMode.KeepersDynamicMultiBar &&
                     Interlocked.CompareExchange(ref _pendingNotified, 1, 0) == 0)
                 {
@@ -803,7 +813,9 @@ namespace CrucibleUnlock
         {
             if (!_enabled || !_routeActive || frame == null || victim.Raw == 0) return false;
             if (!TryLookupSpawnedMember(victim.Raw, out var spec, out _, out _)) return false;
-            if (spec == null || !spec.DeferBossTracesUntilAllDead) return false;
+            if (spec == null || !spec.DeferBossTracesUntilAllDead ||
+                spec.HudMode == BossRoomHudMode.KeepersDynamicMultiBar)
+                return false;
             long spawnerRaw = Volatile.Read(ref _activeSpawnerHint);
             if (spawnerRaw == 0) return false;
             if (!TryReadPresentSpawnerEntities(frame, new EntityRef { Raw = unchecked((ulong)spawnerRaw) },
@@ -846,7 +858,6 @@ namespace CrucibleUnlock
             }
             return true;
         }
-
         internal static void StopWithoutNativeReads()
         {
             _enabled = false;
