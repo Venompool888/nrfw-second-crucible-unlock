@@ -64,6 +64,8 @@ internal static class Program
         BrokenVowGroundMarkTests.Run();
         BrokenVowCompletePolicyTests.Run();
         FourthTrialPolicyTests.Run();
+        FourthTrialOpeningConfigTests.Run();
+        BossRoomEncounterPolicyTests.Run();
         EchoCapPolicyTests.Run();
         EnemyRestorationPolicyTests.Run();
     }

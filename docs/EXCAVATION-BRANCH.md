@@ -10,6 +10,10 @@
 
 ---
 
+| 文档与说明 | 内容 |
+| --- | --- |
+| [第四试炼外部配置说明](FOURTH-TRIAL-CONFIG.md) | `UserData/NRFWFourthTrial.json` 自定义开局 Boss 与 `FourthTrialBossApi` 扩展接口 |
+
 ## 全部模块清单（3 核心 + 模式检查 + 15 挖掘工单）
 
 > 说明：本分支共包含 **19 个插件**（3 个核心插件、15 个独立挖掘叠加插件和隔离检查 `NRFWExcavationMode.dll`）。自 **T-135** 起移除 `F2` 总控台（`NRFWExcavationHub.dll`）与各插件按 `F` 键呼出的独立面板，仅保留 `NRFWExcavationMode.dll` 左下角 uGUI 隔离状态角标与失败告警；自 **T-127** 起移除越肩相机插件（`NRFWThirdPerson.dll` / T-044）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。

@@ -13,7 +13,7 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "broken-vow-ground",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "boss-room-encounter", "fourth-custom-boss", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "broken-vow-ground",
     };
 
     private static int Main()
@@ -130,7 +130,7 @@ internal static class Program
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,fourth-custom-boss-stop,boss-room-encounter-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;

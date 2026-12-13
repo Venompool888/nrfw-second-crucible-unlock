@@ -64,9 +64,10 @@ namespace CrucibleUnlock
         public static readonly List<string> Calls = new List<string>();
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectExpansion;
         public static int ConfiguredWeaponClass;
+        public static bool? ConfiguredFourthDefaultToKeepers;
         public static CrucibleExpansionConfig ConfiguredExpansion;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; }
+        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredFourthDefaultToKeepers = null; ConfiguredExpansion = null; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -171,6 +172,21 @@ namespace CrucibleUnlock
         public static void Install() { Boundary.Install("fourth-runtime"); }
         public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
+    }
+    internal static class FourthTrialConfigRuntime
+    {
+        public static void Initialize(string modsDir, bool defaultToKeepers, Action<string> log, Action<string> warn)
+        { Boundary.ConfiguredFourthDefaultToKeepers = defaultToKeepers; }
+    }
+    internal static class BossRoomEncounterRuntime
+    {
+        public static void Install() { Boundary.Install("boss-room-encounter"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("boss-room-encounter-stop"); }
+    }
+    internal static class FourthTrialCustomBossRepair
+    {
+        public static void Install() { Boundary.Install("fourth-custom-boss"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("fourth-custom-boss-stop"); }
     }
     internal static class CrucibleExpansionRuntime
     {

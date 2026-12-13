@@ -124,6 +124,9 @@ namespace CrucibleUnlock
             _enableBountyElitesExpansion = category.CreateEntry("enable_bounty_elites_expansion", false,
                 "[考古/占位] 冥使/血红悬赏精英元数据核验", "[考古/占位] 仅核验冥使 (ReaperHammer) 与血红 (TheRedKnife) QDB 资产完整性，当前尚未注入刷怪表；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
+            FourthTrialConfigRuntime.Initialize(_baseDirectory, defaultToKeepers: false,
+                message => LoggerInstance.Msg(message),
+                message => LoggerInstance.Warning(message));
 
             LoggerInstance.Msg("=====================================================");
             LoggerInstance.Msg("Crucible Unlock 0.11.1 已加载");
@@ -205,6 +208,17 @@ namespace CrucibleUnlock
                     FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
                         message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                     FourthTrialRuntime.Install();
+                    try
+                    {
+                        BossRoomEncounterRuntime.Install();
+                        FourthTrialCustomBossRepair.Install();
+                    }
+                    catch (Exception bossRoomError)
+                    {
+                        BossRoomEncounterRuntime.StopWithoutNativeReads();
+                        FourthTrialCustomBossRepair.StopWithoutNativeReads();
+                        LoggerInstance.Error("[fourth-custom-boss] installation failed; custom boss-room replacement disabled: " + bossRoomError);
+                    }
                 }
                 catch (Exception fourthError)
                 {
@@ -315,6 +329,8 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.StopWithoutUnityReads();
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
+            FourthTrialCustomBossRepair.StopWithoutNativeReads();
+            BossRoomEncounterRuntime.StopWithoutNativeReads();
             FifthTrialEntry.StopWithoutUnityReads();
             CrucibleExpansionRuntime.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
