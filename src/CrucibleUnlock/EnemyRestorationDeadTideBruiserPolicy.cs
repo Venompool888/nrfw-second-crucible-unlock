@@ -13,9 +13,40 @@ namespace CrucibleUnlock
         };
     }
 
+    public readonly struct DeadTideProxyBoneSpec
+    {
+        public string Name { get; }
+        public string ParentName { get; }
+        public bool IsParentHostBone { get; }
+
+        public DeadTideProxyBoneSpec(string name, string parentName, bool isParentHostBone)
+        {
+            Name = name;
+            ParentName = parentName;
+            IsParentHostBone = isParentHostBone;
+        }
+    }
+
+    public sealed class DeadTideSkeletonMappingPlan
+    {
+        public int RootBoneHostIndex { get; }
+        public int DirectMatchCount { get; }
+        public int ProxyBoneCount => ProxyBones.Count;
+        public IReadOnlyList<DeadTideProxyBoneSpec> ProxyBones { get; }
+
+        public DeadTideSkeletonMappingPlan(int rootBoneHostIndex, int directMatchCount, IReadOnlyList<DeadTideProxyBoneSpec> proxyBones)
+        {
+            RootBoneHostIndex = rootBoneHostIndex;
+            DirectMatchCount = directMatchCount;
+            ProxyBones = proxyBones;
+        }
+    }
+
     public static class EnemyRestorationDeadTideBruiserPolicy
     {
         public const string ProfileKey = "dead_tide_bruiser";
+        public const int MaxProxyBones = 64;
+        public const int MaxParentChainDepth = 16;
         public const string NpcTemplateName = "npcRisenBruiserMaulerGreatAxeA";
         public const long NpcTemplateGuid = 231941218437941599L;
         public const long WeaponGuid = 1270271798566006226L;
@@ -143,6 +174,111 @@ namespace CrucibleUnlock
             mappedIndices = indices;
             return true;
         }
+
+        public static bool TryPlanSkeletonMapping(
+            IReadOnlyDictionary<string, int> hostBones,
+            string rootBoneName,
+            IReadOnlyList<string> boneNames,
+            IReadOnlyDictionary<string, string> sourceBoneParents,
+            out DeadTideSkeletonMappingPlan plan,
+            out string failureReason)
+        {
+            plan = null;
+            failureReason = null;
+
+            if (hostBones == null || hostBones.Count == 0)
+            {
+                failureReason = "host_skeleton_empty";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(rootBoneName) || !hostBones.TryGetValue(rootBoneName, out int rootBoneIndex))
+            {
+                failureReason = "rootBone:" + (string.IsNullOrWhiteSpace(rootBoneName) ? "<empty>" : rootBoneName);
+                return false;
+            }
+            if (boneNames == null || boneNames.Count == 0)
+            {
+                failureReason = "bones_empty";
+                return false;
+            }
+
+            int directCount = 0;
+            var plannedNames = new HashSet<string>(StringComparer.Ordinal);
+            var proxyBones = new List<DeadTideProxyBoneSpec>();
+
+            for (int i = 0; i < boneNames.Count; ++i)
+            {
+                string name = boneNames[i];
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    failureReason = "<empty>";
+                    return false;
+                }
+                if (hostBones.ContainsKey(name))
+                {
+                    ++directCount;
+                    continue;
+                }
+                if (plannedNames.Contains(name))
+                    continue;
+                if (sourceBoneParents == null)
+                {
+                    failureReason = name;
+                    return false;
+                }
+
+                var chain = new List<(string Name, string ParentName)>();
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                string cur = name;
+                bool anchored = false;
+                while (chain.Count < MaxParentChainDepth)
+                {
+                    if (!visited.Add(cur)) break;
+                    if (!sourceBoneParents.TryGetValue(cur, out string parentName) ||
+                        string.IsNullOrWhiteSpace(parentName))
+                        break;
+
+                    chain.Add((cur, parentName));
+                    if (hostBones.ContainsKey(parentName) || plannedNames.Contains(parentName))
+                    {
+                        anchored = true;
+                        break;
+                    }
+                    cur = parentName;
+                }
+
+                if (!anchored)
+                {
+                    failureReason = name;
+                    return false;
+                }
+
+                for (int c = chain.Count - 1; c >= 0; --c)
+                {
+                    var link = chain[c];
+                    if (!plannedNames.Add(link.Name)) continue;
+                    proxyBones.Add(new DeadTideProxyBoneSpec(
+                        link.Name, link.ParentName, hostBones.ContainsKey(link.ParentName)));
+                }
+            }
+
+            if (directCount * 2 < boneNames.Count)
+            {
+                failureReason = $"skeleton_direct_match_too_low:{directCount}/{boneNames.Count}";
+                return false;
+            }
+            if (proxyBones.Count > MaxProxyBones)
+            {
+                failureReason = $"proxy_bone_limit_exceeded:{proxyBones.Count}";
+                return false;
+            }
+
+            plan = new DeadTideSkeletonMappingPlan(rootBoneIndex, directCount, proxyBones);
+            return true;
+        }
+
+        public static string FormatRemapSuccessReason(int proxyBoneCount) =>
+            proxyBoneCount > 0 ? $"rig_remapped_ok(proxy={proxyBoneCount})" : "rig_remapped_ok";
 
         public static bool CanHideOriginalBody(bool modRenderersCreated, int expectedCount, int verifiedReadyCount) =>
             modRenderersCreated && expectedCount > 0 && verifiedReadyCount == expectedCount;

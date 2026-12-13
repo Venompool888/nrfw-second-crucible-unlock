@@ -21,7 +21,19 @@ namespace CrucibleUnlock
     internal static class EnemyRestorationDeadTideBruiserRepair
     {
         private const int MaxNodes = 1024;
-        private const string ModContainerName = "NRFW_DeadTideBody_dead_tide_bruiser";
+        private const int MaxBoneHierarchyDepth = 32;
+        private const string ModObjectPrefix = "NRFW_DeadTideBody_";
+        private const string ModContainerName = ModObjectPrefix + "dead_tide_bruiser";
+        private const string ModProxyBonePrefix = ModObjectPrefix + "Bone_";
+
+        private sealed class SourceBoneTransform
+        {
+            internal string Name;
+            internal string ParentName;
+            internal Vector3 LocalPosition;
+            internal Quaternion LocalRotation;
+            internal Vector3 LocalScale;
+        }
 
         private sealed class SourceMeshTemplate
         {
@@ -29,6 +41,8 @@ namespace CrucibleUnlock
             internal Il2CppReferenceArray<Material> SharedMaterials;
             internal string RootBoneName;
             internal string[] BoneNames;
+            internal Dictionary<string, SourceBoneTransform> BoneTransforms;
+            internal Dictionary<string, string> BoneParents;
             internal Vector3 LocalPosition;
             internal Quaternion LocalRotation;
             internal Vector3 LocalScale;
@@ -50,6 +64,7 @@ namespace CrucibleUnlock
             internal HumanoidEnemyView Owner;
             internal IntPtr ManagerPtr;
             internal GameObject ModContainer;
+            internal readonly List<GameObject> ProxyBoneRoots = new List<GameObject>();
             internal readonly List<SavedRendererState> OriginalRenderers = new List<SavedRendererState>();
             internal bool Applied;
             internal bool FailedOrReverted;
@@ -293,7 +308,7 @@ namespace CrucibleUnlock
             string avatarName = rigAvatar?.name;
 
             var searchRoot = rigAvatar?.ModelGroup?.transform ?? rigAvatar?.transform ?? rigRoot.transform;
-            var collected = CollectEnabledSourceSkinnedMeshes(searchRoot, out var materialNames);
+            var collected = CollectEnabledSourceSkinnedMeshes(searchRoot, rigRoot.transform, out var materialNames);
 
             if (!EnemyRestorationDeadTideBruiserPolicy.ValidateExtractedRigMetadata(
                 rigRoot.name, hasHumanoidView, quantumGuid, avatarName,
@@ -335,7 +350,7 @@ namespace CrucibleUnlock
             var boneIndexMap = new Dictionary<string, int>(StringComparer.Ordinal);
             BuildHostSkeletonIndex(hostAvatar, boneNames, boneTransforms, boneIndexMap);
 
-            var plannedMappings = new List<(Transform RootBone, Il2CppReferenceArray<Transform> Bones)>(_meshes.Count);
+            var plannedMeshes = new List<DeadTideSkeletonMappingPlan>(_meshes.Count);
             for (int i = 0; i < _meshes.Count; ++i)
             {
                 var tmpl = _meshes[i];
@@ -345,27 +360,33 @@ namespace CrucibleUnlock
                     LogOnce(EnemyRestorationDeadTideBruiserPolicy.ExpectedOriginalAvatarName, "fallback", "source_mesh_null");
                     return;
                 }
-                if (!EnemyRestorationDeadTideBruiserPolicy.TryMapSkeletonBones(
-                    boneIndexMap, tmpl.RootBoneName, tmpl.BoneNames,
-                    out int rootIdx, out int[] mappedIndices, out string missingBone))
+                if (!EnemyRestorationDeadTideBruiserPolicy.TryPlanSkeletonMapping(
+                    boneIndexMap, tmpl.RootBoneName, tmpl.BoneNames, tmpl.BoneParents,
+                    out var plan, out string failureReason))
                 {
                     actor.FailedOrReverted = true;
-                    LogOnce(EnemyRestorationDeadTideBruiserPolicy.ExpectedOriginalAvatarName, "fallback", "missing_bone:" + missingBone);
+                    string reason = failureReason != null &&
+                        (failureReason.StartsWith("skeleton_direct_match_too_low:", StringComparison.Ordinal) ||
+                         failureReason.StartsWith("proxy_bone_limit_exceeded:", StringComparison.Ordinal))
+                        ? failureReason
+                        : "missing_bone:" + failureReason;
+                    LogOnce(EnemyRestorationDeadTideBruiserPolicy.ExpectedOriginalAvatarName, "fallback", reason);
                     return;
                 }
-
-                var ilBones = new Il2CppReferenceArray<Transform>(mappedIndices.Length);
-                for (int b = 0; b < mappedIndices.Length; ++b)
-                    ilBones[b] = boneTransforms[mappedIndices[b]];
-                plannedMappings.Add((boneTransforms[rootIdx], ilBones));
+                plannedMeshes.Add(plan);
             }
 
             var hostModelParent = hostAvatar.ModelGroup?.transform ?? hostAvatar.transform;
             CollectHostBodyRenderers(owner, hostModelParent, actor.OriginalRenderers);
 
             GameObject container = null;
+            var createdProxyRoots = new List<GameObject>();
             try
             {
+                var resolvedBones = new Dictionary<string, Transform>(boneIndexMap.Count + 64, StringComparer.Ordinal);
+                for (int i = 0; i < boneNames.Count; ++i)
+                    resolvedBones[boneNames[i]] = boneTransforms[i];
+
                 container = new GameObject(ModContainerName) { hideFlags = HideFlags.DontSave };
                 container.SetActive(false);
                 container.layer = hostModelParent.gameObject.layer;
@@ -377,10 +398,44 @@ namespace CrucibleUnlock
 
                 var skinnedType = Il2CppType.Of<SkinnedMeshRenderer>();
                 int readyCount = 0;
+                int totalCreatedProxies = 0;
                 for (int i = 0; i < _meshes.Count; ++i)
                 {
                     var tmpl = _meshes[i];
-                    var mapping = plannedMappings[i];
+                    var plan = plannedMeshes[i];
+
+                    for (int p = 0; p < plan.ProxyBones.Count; ++p)
+                    {
+                        var step = plan.ProxyBones[p];
+                        if (resolvedBones.ContainsKey(step.Name)) continue;
+                        if (!resolvedBones.TryGetValue(step.ParentName, out var parentTf) ||
+                            parentTf == null || parentTf.Pointer == IntPtr.Zero ||
+                            tmpl.BoneTransforms == null ||
+                            !tmpl.BoneTransforms.TryGetValue(step.Name, out var sourceTf))
+                            throw new InvalidOperationException("Proxy bone parent/transform missing: " + step.Name);
+
+                        var proxyGo = new GameObject(ModProxyBonePrefix + step.Name) { hideFlags = HideFlags.DontSave };
+                        proxyGo.layer = parentTf.gameObject.layer;
+                        var proxyTf = proxyGo.transform;
+                        proxyTf.SetParent(parentTf);
+                        proxyTf.localPosition = sourceTf.LocalPosition;
+                        proxyTf.localRotation = sourceTf.LocalRotation;
+                        proxyTf.localScale = sourceTf.LocalScale;
+                        resolvedBones.Add(step.Name, proxyTf);
+                        ++totalCreatedProxies;
+                        if (step.IsParentHostBone)
+                            createdProxyRoots.Add(proxyGo);
+                    }
+
+                    var ilBones = new Il2CppReferenceArray<Transform>(tmpl.BoneNames.Length);
+                    for (int b = 0; b < tmpl.BoneNames.Length; ++b)
+                    {
+                        if (!resolvedBones.TryGetValue(tmpl.BoneNames[b], out var boneTf) ||
+                            boneTf == null || boneTf.Pointer == IntPtr.Zero)
+                            throw new InvalidOperationException("Resolved bone missing: " + tmpl.BoneNames[b]);
+                        ilBones[b] = boneTf;
+                    }
+
                     var childGo = new GameObject("Mesh_" + i) { hideFlags = HideFlags.DontSave };
                     childGo.layer = container.layer;
                     var childTf = childGo.transform;
@@ -394,8 +449,8 @@ namespace CrucibleUnlock
                     smr.sharedMesh = tmpl.SharedMesh;
                     if (tmpl.SharedMaterials != null && tmpl.SharedMaterials.Length > 0)
                         smr.sharedMaterials = tmpl.SharedMaterials;
-                    smr.rootBone = mapping.RootBone;
-                    smr.bones = mapping.Bones;
+                    smr.rootBone = boneTransforms[plan.RootBoneHostIndex];
+                    smr.bones = ilBones;
                     smr.localBounds = tmpl.LocalBounds;
                     smr.quality = tmpl.Quality;
                     smr.updateWhenOffscreen = tmpl.UpdateWhenOffscreen;
@@ -414,6 +469,8 @@ namespace CrucibleUnlock
 
                 // Activate new fisherman body BEFORE hiding host body renderers.
                 actor.ModContainer = container;
+                for (int i = 0; i < createdProxyRoots.Count; ++i)
+                    actor.ProxyBoneRoots.Add(createdProxyRoots[i]);
                 container.SetActive(true);
                 for (int i = 0; i < actor.OriginalRenderers.Count; ++i)
                 {
@@ -422,7 +479,8 @@ namespace CrucibleUnlock
                         orig.Renderer.enabled = false;
                 }
                 actor.Applied = true;
-                LogOnce(EnemyRestorationDeadTideBruiserPolicy.ExpectedOriginalAvatarName, "restored", "rig_remapped_ok");
+                LogOnce(EnemyRestorationDeadTideBruiserPolicy.ExpectedOriginalAvatarName, "restored",
+                    EnemyRestorationDeadTideBruiserPolicy.FormatRemapSuccessReason(totalCreatedProxies));
             }
             catch (Exception error)
             {
@@ -430,6 +488,8 @@ namespace CrucibleUnlock
                 actor.Applied = false;
                 actor.ModContainer = null;
                 RestoreOriginalRenderers(actor);
+                DestroyProxyRoots(createdProxyRoots);
+                actor.ProxyBoneRoots.Clear();
                 if (container != null && container.Pointer != IntPtr.Zero)
                 {
                     try { container.SetActive(false); } catch { }
@@ -470,7 +530,7 @@ namespace CrucibleUnlock
             return null;
         }
 
-        private static List<SourceMeshTemplate> CollectEnabledSourceSkinnedMeshes(Transform root, out List<string> materialNames)
+        private static List<SourceMeshTemplate> CollectEnabledSourceSkinnedMeshes(Transform root, Transform rigRoot, out List<string> materialNames)
         {
             var result = new List<SourceMeshTemplate>();
             materialNames = new List<string>();
@@ -506,8 +566,14 @@ namespace CrucibleUnlock
                         }
                         var bones = smr.bones;
                         var boneNames = new string[bones?.Length ?? 0];
+                        var boneTransforms = new Dictionary<string, SourceBoneTransform>(StringComparer.Ordinal);
+                        var boneParents = new Dictionary<string, string>(StringComparer.Ordinal);
                         for (int b = 0; b < boneNames.Length; ++b)
-                            boneNames[b] = bones[b]?.name;
+                        {
+                            var boneObj = bones[b];
+                            boneNames[b] = boneObj?.name;
+                            RecordBoneHierarchy(boneObj, rigRoot, boneTransforms, boneParents);
+                        }
 
                         bool isRoot = current.Pointer == root.Pointer;
                         result.Add(new SourceMeshTemplate
@@ -516,6 +582,8 @@ namespace CrucibleUnlock
                             SharedMaterials = mats,
                             RootBoneName = smr.rootBone?.name,
                             BoneNames = boneNames,
+                            BoneTransforms = boneTransforms,
+                            BoneParents = boneParents,
                             LocalPosition = isRoot ? Vector3.zero : current.localPosition,
                             LocalRotation = isRoot ? Quaternion.identity : current.localRotation,
                             LocalScale = isRoot ? Vector3.one : current.localScale,
@@ -536,6 +604,44 @@ namespace CrucibleUnlock
                 }
             }
             return result;
+        }
+
+        private static void RecordBoneHierarchy(
+            Transform bone,
+            Transform rigRoot,
+            Dictionary<string, SourceBoneTransform> boneTransforms,
+            Dictionary<string, string> boneParents)
+        {
+            var rigRootPtr = rigRoot != null ? rigRoot.Pointer : IntPtr.Zero;
+            var cur = bone;
+            for (int depth = 0; depth < MaxBoneHierarchyDepth && cur != null && cur.Pointer != IntPtr.Zero; ++depth)
+            {
+                if (rigRootPtr != IntPtr.Zero && cur.Pointer == rigRootPtr) break;
+                string name = cur.name;
+                if (string.IsNullOrWhiteSpace(name)) break;
+
+                var parent = cur.parent;
+                bool stopAtParent = parent == null || parent.Pointer == IntPtr.Zero ||
+                    (rigRootPtr != IntPtr.Zero && parent.Pointer == rigRootPtr);
+                string parentName = stopAtParent ? null : parent.name;
+
+                if (!boneTransforms.ContainsKey(name))
+                {
+                    boneTransforms.Add(name, new SourceBoneTransform
+                    {
+                        Name = name,
+                        ParentName = parentName,
+                        LocalPosition = cur.localPosition,
+                        LocalRotation = cur.localRotation,
+                        LocalScale = cur.localScale,
+                    });
+                }
+                if (!string.IsNullOrWhiteSpace(parentName) && !boneParents.ContainsKey(name))
+                    boneParents.Add(name, parentName);
+
+                if (stopAtParent) break;
+                cur = parent;
+            }
         }
 
         private static void BuildHostSkeletonIndex(HumanoidViewAvatar avatar,
@@ -560,7 +666,7 @@ namespace CrucibleUnlock
                 string name = current.name;
                 if (!string.IsNullOrEmpty(name))
                 {
-                    if (string.Equals(name, ModContainerName, StringComparison.Ordinal))
+                    if (name.StartsWith(ModObjectPrefix, StringComparison.Ordinal))
                         continue;
                     if (!indexByName.ContainsKey(name))
                     {
@@ -600,7 +706,8 @@ namespace CrucibleUnlock
                 if (ptr == mainWeaponPtr || ptr == offHandPtr || ptr == rightSocketPtr ||
                     ptr == leftSocketPtr || ptr == shieldSocketPtr)
                     continue;
-                if (string.Equals(current.name, ModContainerName, StringComparison.Ordinal))
+                if (!string.IsNullOrEmpty(current.name) &&
+                    current.name.StartsWith(ModObjectPrefix, StringComparison.Ordinal))
                     continue;
 
                 var comps = current.gameObject.GetComponents(smrType);
@@ -645,12 +752,29 @@ namespace CrucibleUnlock
             }
         }
 
+        private static void DestroyProxyRoots(List<GameObject> proxyRoots)
+        {
+            if (proxyRoots == null) return;
+            for (int i = 0; i < proxyRoots.Count; ++i)
+            {
+                var proxyRoot = proxyRoots[i];
+                if (proxyRoot != null && proxyRoot.Pointer != IntPtr.Zero)
+                {
+                    try { proxyRoot.SetActive(false); } catch { }
+                    try { proxyRoot.transform.SetParent(null); } catch { }
+                    try { UObject.Destroy(proxyRoot); } catch { }
+                }
+            }
+        }
+
         private static void RevertAndDestroyActor(TrackedActor actor, bool restoreOriginalRenderers = true)
         {
             actor.Applied = false;
             if (restoreOriginalRenderers)
                 RestoreOriginalRenderers(actor);
             actor.OriginalRenderers.Clear();
+            DestroyProxyRoots(actor.ProxyBoneRoots);
+            actor.ProxyBoneRoots.Clear();
             if (actor.ModContainer != null && actor.ModContainer.Pointer != IntPtr.Zero)
             {
                 try { actor.ModContainer.SetActive(false); } catch { }
