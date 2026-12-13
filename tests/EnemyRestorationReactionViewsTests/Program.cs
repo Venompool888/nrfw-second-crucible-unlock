@@ -191,12 +191,13 @@ internal static class Program
  }
  private static readonly AssetGuid Blink=new AssetGuid{Value=3343704259559081122L};
  private static ActionView RepairBlink(Fixture f)=>EnemyRestorationReactionViews.TryRepair(f.Owner,new ActionData{Guid=Blink},f.Catalog);
- private static TimelineActionView AddBlink(Fixture f)
+ private static TimelineActionView AddBlink(Fixture f,bool right=false)
  {
-  var go=new GameObject("blinkDodgeLeft");
+  var go=new GameObject(right?"blinkDodgeRight":"blinkDodgeLeft");
   var view=new TimelineActionView{gameObject=go,Timeline=new MoonTimeline(),MainAnimatorRef=f.Template.MainAnimatorRef};go.Component=view;
-  f.Ctx.BlinkSource=view.QuantumAsset=new AnimatedActionDataAsset{AssetGuid=Blink,View=view};
-  foreach(var item in new Component[]{new ForsakenAnimationPlayer{Animator=f.Template.MainAnimatorRef,Animation=new ClipAnimation{name="inquisitionSwordShieldBlinkDodgeLeft",AnimatorDefinition=f.Owner.CharacterAnimator.Definition}},new QuantumActionSectionAnimator(),new QuantumActionSectionAnimator(),new WwiseVoiceAnimator{MoonCharacterView=new MoonReference<CharacterView>(new HumanoidEnemyView())}})
+  view.QuantumAsset=new AnimatedActionDataAsset{AssetGuid=right?new AssetGuid{Value=2303651043286609196L}:Blink,View=view};
+  if(right)f.Ctx.RightBlinkSource=view.QuantumAsset;else f.Ctx.BlinkSource=view.QuantumAsset;
+  foreach(var item in new Component[]{new ForsakenAnimationPlayer{Animator=f.Template.MainAnimatorRef,Animation=new ClipAnimation{name=right?"inquisitionSwordShieldBlinkDodgeRight":"inquisitionSwordShieldBlinkDodgeLeft",AnimatorDefinition=f.Owner.CharacterAnimator.Definition}},new QuantumActionSectionAnimator(),new QuantumActionSectionAnimator(),new WwiseVoiceAnimator{MoonCharacterView=new MoonReference<CharacterView>(new HumanoidEnemyView())}})
   {
    item.gameObject=new GameObject();item.transform.SetParent(go.transform,false,false);
    view.Timeline.EntityRecords.Add(new TimelineRecord{TimelineItem=item});
@@ -218,6 +219,35 @@ internal static class Program
    Check(RepairBlink(f)==copy,"repeat blink returns own copy");EnemyRestorationReactionViews.Release(f.Owner);
    Check(copy.Returned&&!f.Owner.m_actionViewMap.ContainsKey(Blink),"blink cleanup removes owned map entry");
   }
+  {
+   var f=new Fixture("keeper_sword_shield_left"); AddBlink(f);
+   Check(f.Ensure()&&f.Ctx.RightRequests==0,"normal readiness does not request the optional right clip");
+   Check(!EnemyRestorationReactionViews.TryPrimeShieldBlink()&&f.Ctx.RightRequests==1,"request a late shield clip without blocking");
+   AddBlink(f,true);
+   Check(EnemyRestorationReactionViews.TryPrimeShieldBlink()&&f.Ctx.RightRequests==2,"late right source is ready for the first use");
+   Core.AssetCtx=new RuntimeAssetResolutionContext();
+   Check(!EnemyRestorationReactionViews.TryPrimeShieldBlink()&&Core.AssetCtx.RightRequests==0,"never prewarm a mismatched resolver");
+  }
+  foreach(string variant in new[]{"pair","otherTrial","greatsword","missing","wrongClip","badRig","badVoice"})
+  {
+   var f=new Fixture(variant=="greatsword"?"keeper_greatsword":"keeper_sword_shield_left");
+   var left=AddBlink(f);
+   var right=variant=="missing"?null:AddBlink(f,true);
+   if(variant=="wrongClip")((ForsakenAnimationPlayer)right.Timeline.EntityRecords[0].TimelineItem).Animation.name="notTheRightClip";
+   if(variant=="badRig")((ForsakenAnimationPlayer)right.Timeline.EntityRecords[0].TimelineItem).Animation.AnimatorDefinition=
+      new MoonAnimatorDefinition{name="playerMoonAnimatorDefinition"};
+   if(variant=="badVoice")right.Timeline.EntityRecords[3]=right.Timeline.EntityRecords[2];
+   KeepersBossConfigRepair.InCouncil=variant!="otherTrial";
+   Check(f.Ensure(),"base view remains available "+variant);
+   var copy=(TimelineActionView)RepairBlink(f);
+   string expected=variant=="pair"?"inquisitionSwordShieldBlinkDodgeRight":"inquisitionSwordShieldBlinkDodgeLeft";
+   Check(copy!=null&&((ForsakenAnimationPlayer)copy.Timeline.EntityRecords[0].TimelineItem).EffectiveAnimation.name==expected,"directional blink "+variant);
+   Check(copy.QuantumAsset==left.QuantumAsset&&f.Owner.m_actionViewMap[Blink]==copy,"native blink identity "+variant);
+   Check(right==null||right.QuantumAsset.AssetGuid.Value==2303651043286609196L,"never edit a donor "+variant);
+   Check(((WwiseVoiceAnimator)copy.Timeline.EntityRecords[3].TimelineItem).MoonCharacterView.SafeResolve(null)==f.Owner,"voice bound "+variant);
+   EnemyRestorationReactionViews.Release(f.Owner);
+  }
+  KeepersBossConfigRepair.InCouncil=true;
   foreach(var fault in new[]{"missing","wrongSection","wrongName"})
   {
    var f=new Fixture();if(fault!="missing"){var v=AddBlink(f);if(fault=="wrongName")v.gameObject.name="other";else v.Timeline.EntityRecords[1]=v.Timeline.EntityRecords[3];}

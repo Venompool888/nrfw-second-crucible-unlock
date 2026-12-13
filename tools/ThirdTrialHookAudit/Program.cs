@@ -638,7 +638,10 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
  "CrucibleUnlock.FourthKeepersRuntime._guardLogs","CrucibleUnlock.FourthKeepersRuntime._errorLogs",
  "CrucibleUnlock.FourthKeepersRuntime._diagLogs","CrucibleUnlock.FourthKeepersRuntime._lastDiagTimeRaw",
  "CrucibleUnlock.FourthKeepersRuntime._moveLogs","CrucibleUnlock.FourthKeepersRuntime._grabLogs",
- "CrucibleUnlock.FourthKeepersRuntime._activeGrabOutcomeLogged",
+ "CrucibleUnlock.FourthKeepersRuntime._blinkLogs","CrucibleUnlock.FourthKeepersRuntime._grabWaitLogs",
+ "CrucibleUnlock.FourthKeepersRuntime._nextGrabWaitLog","CrucibleUnlock.FourthKeepersRuntime._gsOutcome",
+ "CrucibleUnlock.FourthKeepersRuntime._ssOutcome","CrucibleUnlock.FourthKeepersRuntime._relayDirector",
+ "CrucibleUnlock.FourthKeepersRuntime._relayReported",
  "CrucibleUnlock.FourthKeepersRuntime._ss2Action","CrucibleUnlock.FourthKeepersRuntime._gsAction",
  "CrucibleUnlock.FourthKeepersRuntime._lastObservedPhase","CrucibleUnlock.FourthKeepersRuntime._hudLogs"};
 // T-089: the Keepers floor exists in offline games only (FourthKeepersPolicy.UseKeepersRoute), where
@@ -648,7 +651,7 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
 // online requires removing this exemption first.
 // The phase-two grab clocks and failure limit are likewise reset for each offline game.
 var offlineRouteOnly=new HashSet<string>(StringComparer.Ordinal){"CrucibleUnlock.FourthKeepersRuntime._faults",
- "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._activeGrabDirectorRaw","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
+ "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._nextGrabCheck","CrucibleUnlock.FourthKeepersRuntime._soloKeeperRaw","CrucibleUnlock.FourthKeepersRuntime._ssBlink","CrucibleUnlock.FourthKeepersRuntime._gsBlink","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
 bool IsLogSink(string field)=>field.StartsWith("CrucibleUnlock.TrialRepairLog.",StringComparison.Ordinal);
 var decisionAccess=StaticAccess(simulationVisited);
 var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!offlineRouteOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();

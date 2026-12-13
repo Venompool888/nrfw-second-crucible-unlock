@@ -55,8 +55,11 @@ namespace CrucibleUnlock
         public const long GreatSwordDashGuid = 2661299930784519690L;    // enemyKeeperGreatSwordDualDashData
         public const long SwordShieldDashGuid = 2239564534238500356L;   // enemySwordKeeperDualDashData
         public const long SwordShieldGrabGuid = 2830999542154224409L;   // keeperSwordShieldGrabPairedActionData
+        internal const long SwordShieldWeaponGuid = 717510086814971040L;
 
         public const long GreatSwordGrabGuid = 1484833376915808628L;
+        internal const long GreatSwordContactRaw = 72089, SwordShieldContactRaw = 56797;
+        internal const long HeldDurationRaw = 139810;
         internal const int BlinkDuration = 53885, TeleportStart = 26214, TeleportEnd = 29491, SectionStart = 27525;
         internal const int SectionId = 5, SectionMask = -1, SearchSource = 0, SearchMode = 1;
         internal const bool SearchOrient = true;
@@ -76,29 +79,44 @@ namespace CrucibleUnlock
             return BlinkTimelineShape.Unknown;
         }
 
-        // Greatsword grab gate: tighten initiation range/cone and re-validate live ShouldLockVictim
+        // The disabled Stab and Throw selection allows 4.50 m and a 120° cone.
+        // The actor lunges 2.52 m. Re-evaluate ShouldLockVictim
         // during the 1.100 s windup so stepping back, flanking, or dodge-rolling causes a clean whiff.
-        internal const long GrabMinDistRaw = 26214, GrabMaxDistRaw = 157286, GrabMinCosRaw = 53684; // 0.40 m, 2.40 m, cos 35 deg
+        internal const long GrabMinDistRaw = 32768, GrabMaxDistRaw = 294912, GrabMinCosRaw = 32768; // 0.50 .. 4.50 m, cos 60 deg
         internal const long GrabLockMinDistRaw = 16384, GrabLockMaxDistRaw = 140902, GrabLockMinCosRaw = 53684; // 0.25 m, 2.15 m, cos 35 deg
         internal const long GrabMinDyRaw = -SimulationSecondRaw, GrabMaxDyRaw = 98304; // -1.0 m .. +1.5 m
-        internal const long GrabEntryDelayRaw = 6 * SimulationSecondRaw, GrabCooldownRaw = 15 * SimulationSecondRaw,
-            GrabRejectRetryRaw = 3 * SimulationSecondRaw;
-        // Release window handed to the native relay (ctor default 3..4 s). The greatsword grab keeps the
-        // victim locked until about 3.23 s and the patched blink reaches section 5 0.42 s after it starts,
-        // so the sword-shield must start its blink by about 2.8 s to arrive while the victim is still held.
-        internal const long ReleaseWindowMinRaw = 157286, ReleaseWindowMaxRaw = 183501; // 2.4 s, 2.8 s
+        internal const long GrabEntryDelayRaw = 2 * SimulationSecondRaw, GrabCooldownRaw = 12 * SimulationSecondRaw,
+            GrabRejectRetryRaw = 3 * SimulationSecondRaw, GrabRecoveryRaw = SimulationSecondRaw;
+
+        // Native paired coordination ends immediately on the first loss in phase 2.
+        // Only the surviving greatsword may continue its own move, never a relay.
+        internal static bool ContinueSoloGrab(int phase, bool firstAlive, bool secondAlive, bool thirdAlive, bool broken) =>
+            phase == 2 && !firstAlive && !secondAlive && thirdAlive && !broken;
+
+        internal static bool IsJointMove(long action) =>
+            action == KeepersBlinkGuid || action == GreatSwordDashGuid || action == SwordShieldDashGuid;
+
+        internal static long NextGrabWindow(long now, bool refused) =>
+            now + (refused ? GrabRejectRetryRaw : GrabRecoveryRaw);
+
+        // Native relay checks VictimLocked twice. Let the shield finish blinking after
+        // the last greatsword strike (2.533 s) but before release (3.233 s). Its
+        // own 0.867 s windup then leaves a short dodge window. On level ground the
+        // throw travels about 9 m and the shield advances 1.1 m during the catch.
+        internal const long ReleaseWindowMinRaw = 141558, ReleaseWindowMaxRaw = 154665; // 2.16 .. 2.36 s
+        internal const long RelayOffsetRaw = 737280; // 11.25 m along the throw
         // Circular Crucible boss room (infiniteDungeonBossC, X in [-3632.6,-3598.0], Z in [-1544.4,-1504.6], Y ~ 55.33).
         // 22 m covers the playable circle while rejecting out-of-bounds relay points.
         internal const long ArenaRadiusRaw = 22 * SimulationSecondRaw;
 
         internal static bool GrabClocksReady(long now, long entry, long last) =>
-            now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
+            entry >= 0 && now - entry >= GrabEntryDelayRaw && (last < 0 || now - last >= GrabCooldownRaw);
 
         // Distance squared uses raw X/Z differences (32 fractional bits); cosine, height and clocks are 16.16.
         internal static bool CanStartGrab(long distanceSquared, long dy, long cosine, long now, long entry, long last, bool victimInvincible = false) =>
             !victimInvincible &&
             distanceSquared >= GrabMinDistRaw * GrabMinDistRaw && distanceSquared <= GrabMaxDistRaw * GrabMaxDistRaw &&
-            dy >= GrabMinDyRaw && dy <= GrabMaxDyRaw &&
+            dy >= GrabMinDyRaw && dy <= SimulationSecondRaw &&
             cosine >= GrabMinCosRaw && GrabClocksReady(now, entry, last);
 
         internal static bool CanLockGrabVictim(long distanceSquared, long dy, long cosine, bool victimInvincible) =>
@@ -106,6 +124,13 @@ namespace CrucibleUnlock
             distanceSquared >= GrabLockMinDistRaw * GrabLockMinDistRaw && distanceSquared <= GrabLockMaxDistRaw * GrabLockMaxDistRaw &&
             dy >= GrabMinDyRaw && dy <= GrabMaxDyRaw &&
             cosine >= GrabLockMinCosRaw;
+
+        // Sword-shield catches a moving target. Allow the QDB's full reach,
+        // but reject a roll, a target behind the shield or a disconnected throw.
+        internal const long RelayReachRaw = 3 * SimulationSecondRaw;
+        internal static bool CanCatchRelay(long distanceSquared, long dy, long cosine, bool invincible) =>
+            !invincible && distanceSquared >= 0 && distanceSquared <= RelayReachRaw * RelayReachRaw &&
+            dy >= -SimulationSecondRaw && dy <= 2 * SimulationSecondRaw && cosine >= GrabLockMinCosRaw;
 
         // Boss room centre & initial trio formation in raw FP (16.16), facing 2.88 rad toward the fog gate.
         public const long ArenaCenterXRaw = -237010944L; // -3616.5

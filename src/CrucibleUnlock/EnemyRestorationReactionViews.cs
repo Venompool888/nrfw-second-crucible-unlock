@@ -17,6 +17,7 @@ namespace CrucibleUnlock
         public const long ParryGuid = 2122162585542657617L;
         internal const long BlockedGuid = 1496781608746759672L;
         internal const long KeeperBlinkGuid = EnemyRestorationActionRepairPolicy.KeeperBlinkGuid;
+        private const long KeeperBlinkRightGuid = 2303651043286609196L;
         private sealed class Ready
         {
             public RuntimeAssetResolutionContext Context;
@@ -102,7 +103,7 @@ namespace CrucibleUnlock
         private static Ready Resolve(RuntimeAssetResolutionContext ctx, long guid)
         {
             if (!ctx.TryFindWrapperImpl(new Il2CppQuantum.AssetGuid { Value = guid }, out var wrapper, true)) return null;
-            AnimatedActionDataCommonAsset source = guid == KeeperBlinkGuid ? wrapper?.TryCast<AnimatedActionDataAsset>() : wrapper?.TryCast<HitReactionDataAsset>();
+            AnimatedActionDataCommonAsset source = IsBlink(guid) ? wrapper?.TryCast<AnimatedActionDataAsset>() : wrapper?.TryCast<HitReactionDataAsset>();
             var template = source?.View?.TryCast<TimelineActionView>();
             if (source == null || source.AssetGuid.Value != guid || template == null)
                 throw new InvalidOperationException("Reaction source wrapper/view type or GUID mismatch: " + guid);
@@ -152,6 +153,10 @@ namespace CrucibleUnlock
                 return existing.View;
             }
             if (occupied) throw new InvalidOperationException("Parry action map is owned by a foreign view.");
+            // The coordinator checks a single Quantum action on both sides. The
+            // opposite step has its own clip, compensation curves and voice track.
+            // Clone it intact and keep the left action as its registration key.
+            var donor = blink && profile.Key == "keeper_sword_shield_left" ? ShieldBlink(ready, owner, animator) : ready;
             GameObject root = null;
             TimelineActionView clone = null;
             bool registered = false;
@@ -160,11 +165,17 @@ namespace CrucibleUnlock
                 root = new GameObject(blink ? "NRFW_PrivateKeeperBlink" : guid == ParryGuid ? "NRFW_PrivateSwordParryReaction" : "NRFW_PrivateSwordBlockedReaction");
                 root.SetActive(false);
                 root.transform.SetParent(owner.transform, false, false);
-                var copy = UObject.Instantiate(ready.Template.gameObject, root.transform, false);
+                var copy = UObject.Instantiate(donor.Template.gameObject, root.transform, false);
                 clone = copy.GetComponent(Il2CppType.Of<TimelineActionView>())?.TryCast<TimelineActionView>();
-                if (clone == null || clone.Pointer == ready.Template.Pointer || clone.QuantumAsset?.AssetGuid.Value != guid ||
-                    clone.EffectiveTimeline == null || clone.EffectiveTimeline.Pointer == ready.Template.EffectiveTimeline.Pointer)
+                if (clone == null || clone.Pointer == donor.Template.Pointer || clone.QuantumAsset?.AssetGuid.Value != donor.Guid ||
+                    clone.EffectiveTimeline == null || clone.EffectiveTimeline.Pointer == donor.Template.EffectiveTimeline.Pointer)
                     throw new InvalidOperationException("Parry reaction subtree/timeline was not independently cloned.");
+                if (donor.Guid != guid)
+                {
+                    clone.QuantumAsset = ready.Source;
+                    if (clone.QuantumAsset?.AssetGuid.Value != guid || donor.Template.QuantumAsset?.AssetGuid.Value != donor.Guid)
+                        throw new InvalidOperationException("Directional blink registration could not be isolated.");
+                }
                 var records = clone.EffectiveTimeline.EntityRecords;
                 if (records == null || records.Count != TrackCount(guid)) throw new InvalidOperationException("Parry clone timeline shape changed.");
                 int animations = 0, previews = 0, sounds = 0, weapons = 0;
@@ -178,7 +189,7 @@ namespace CrucibleUnlock
                     if (animation != null)
                     {
                         var clip = animation.EffectiveAnimation?.TryCast<ClipAnimation>();
-                        if (clip?.Clip == null || clip.name != ClipName(guid) || clip.AnimatorDefinition == null ||
+                        if (clip?.Clip == null || clip.name != ClipName(donor.Guid) || clip.AnimatorDefinition == null ||
                             clip.AnimatorDefinition.Pointer != animator.Definition?.Pointer)
                             throw new InvalidOperationException("Parry clip is incompatible with the private actor rig.");
                         var reference = animation.Animator?.Copy();
@@ -290,9 +301,43 @@ namespace CrucibleUnlock
             return clone;
         }
 
-        private static int TrackCount(long guid) => guid == KeeperBlinkGuid ? 4 : 13;
-        private static string ClipName(long guid) => guid == KeeperBlinkGuid ? "inquisitionSwordShieldBlinkDodgeLeft" : guid == ParryGuid ? "parriedHitReact" : "blockedHitReact";
-        private static string Label(long guid) => guid == KeeperBlinkGuid ? "KEEPER BLINK" : guid == ParryGuid ? "SWORD PARRY" : "SWORD BLOCKED";
+        private static bool IsBlink(long guid) => guid == KeeperBlinkGuid || guid == KeeperBlinkRightGuid;
+        private static int TrackCount(long guid) => IsBlink(guid) ? 4 : 13;
+        private static string ClipName(long guid) => guid == KeeperBlinkGuid ? "inquisitionSwordShieldBlinkDodgeLeft" :
+            guid == KeeperBlinkRightGuid ? "inquisitionSwordShieldBlinkDodgeRight" :
+            guid == ParryGuid ? "parriedHitReact" : "blockedHitReact";
+        private static string Label(long guid) => IsBlink(guid) ? "KEEPER BLINK" : guid == ParryGuid ? "SWORD PARRY" : "SWORD BLOCKED";
+
+        // Ask the current resolver to stream the optional right-hand clip
+        // while the rear shield waits. Never publish it as a standalone action.
+        internal static bool TryPrimeShieldBlink()
+        {
+            var ctx = Core.AssetCtx;
+            if (ctx == null || _ready == null || !_ready.TryGetValue(ParryGuid, out var known) ||
+                known.Context.Pointer != ctx.Pointer) return false;
+            return known.Context.TryFindWrapperImpl(new Il2CppQuantum.AssetGuid { Value = KeeperBlinkRightGuid }, out var wrapper, true) &&
+                wrapper?.AssetGuid.Value == KeeperBlinkRightGuid;
+        }
+
+        private static Ready ShieldBlink(Ready left, EntityView owner, MoonAnimator animator)
+        {
+            try
+            {
+                if (!KeepersBossConfigRepair.IsKeepersBossEntity(owner.PredictedFrame, owner.EntityRef)) return left;
+                var right = Resolve(left.Context, KeeperBlinkRightGuid);
+                if (right == null) return left;
+                var tracks = right.Template.EffectiveTimeline.EntityRecords;
+                for (int i = 0; i < tracks.Count; ++i)
+                {
+                    var player = tracks[i].TimelineItem.TryCast<ForsakenAnimationPlayer>();
+                    if (player != null && player.EffectiveAnimation?.TryCast<ClipAnimation>()?.AnimatorDefinition?.Pointer == animator.Definition?.Pointer)
+                        return right;
+                }
+            }
+            catch (Exception) { } // A missing or incompatible alternative never blocks the shared blink.
+            return left;
+        }
+
         private static bool NeedsReaction(EnemyRestorationProfile p, long guid, EnemyWeaponView weapon)
         {
             if (p == null || p.IsGeneric) return false;
@@ -319,8 +364,9 @@ namespace CrucibleUnlock
         }
         private static void VerifyTemplate(TimelineActionView template, long guid)
         {
-            bool blink = guid == KeeperBlinkGuid;
-            if (template.QuantumAsset?.AssetGuid.Value != guid || template.gameObject?.name != (blink ? "blinkDodgeLeft" : guid == ParryGuid ? "parriedAttackHitReact" : "blockedAttackHitReaction") ||
+            bool blink = IsBlink(guid);
+            if (template.QuantumAsset?.AssetGuid.Value != guid ||
+                template.gameObject?.name != (guid == KeeperBlinkGuid ? "blinkDodgeLeft" : guid == KeeperBlinkRightGuid ? "blinkDodgeRight" : guid == ParryGuid ? "parriedAttackHitReact" : "blockedAttackHitReaction") ||
                 template.EntityOwner != null || template.OwningEntityView != null || template.CharacterView != null ||
                 template.EffectiveTimeline == null || template.EffectiveTimeline.EntityRecords == null || template.EffectiveTimeline.EntityRecords.Count != TrackCount(guid))
                 throw new InvalidOperationException("Parry source timeline identity/shape changed.");
