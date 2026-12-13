@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWExotics</AssemblyName>
     <RootNamespace>NRFWExotics</RootNamespace>
-    <Version>0.1.2</Version>
-    <InformationalVersion>0.1.2</InformationalVersion>
+    <Version>0.1.2-t082.6</Version>
+    <InformationalVersion>0.1.2-t082.6</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -18,6 +18,10 @@
     <EmbeddedResource Include="Icons\plague_whip.png" />
     <EmbeddedResource Include="Icons\jaw_gutter_hookshot.png" />
     <EmbeddedResource Include="Icons\jaw_gutter_spin.png" />
+    <EmbeddedResource Include="Icons\pipe_stolen_wisdom.png" />
+    <EmbeddedResource Include="Icons\pipe_calabash_vitality.png" />
+    <EmbeddedResource Include="Icons\pipe_golden_ember.png" />
+    <EmbeddedResource Include="Icons\pipe_rangers_gale.png" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/ArmamentPublication.cs" />

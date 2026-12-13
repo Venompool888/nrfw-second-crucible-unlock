@@ -86,10 +86,16 @@ namespace NRFWExotics
 
                 if (_config.EnableExoticWeapons)
                 {
+                    try { RepairSpearProjectile(__0); }
+                    catch (Exception spearEx) { ReportError("frigidSkull-spear", spearEx); }
                     try { PatchJawGutterPrefix(__0); }
                     catch (Exception jgEx) { ReportError("jawGutter-prefix", jgEx); }
                     PatchFrigidSkullPrefix(__0);
                     PatchPlagueWhipPrefix(__0);
+                }
+                if (_config.EnableOffhandPipes)
+                {
+                    StripHealAuraPlaceholderRunes(__0, null);
                 }
                 if (_config.EnableSnapTrap)
                 {
@@ -137,6 +143,7 @@ namespace NRFWExotics
 
                 if (_config.EnableOffhandPipes)
                 {
+                    StripHealAuraPlaceholderRunes(__0, storage);
                     foreach (var spec in ExoticsPolicy.CustomPipes)
                     {
                         try
@@ -222,6 +229,26 @@ namespace NRFWExotics
         }
 
         // ---- Module A1: Jaw Gutter (991199166842806880) ---------------------------------------
+
+        private static void RepairSpearProjectile(Frame f)
+        {
+            var spear = Asset<RangedAttackData>(f, ExoticsPolicy.FrostOrbSkillAirSpearGuid)
+                ?? throw new InvalidOperationException("missing frostOrbSkillAirSpear");
+            var donor = Asset<ActionData>(f, ExoticsPolicy.IceDartActionGuid)?.TimelineData?.ProjectileEvents;
+            const long dart = ExoticsPolicy.IceDartProjectileGuid;
+            bool Exists(long id) => Asset<ProjectileData>(f, id) != null;
+            if (donor?.Count != 1 || donor[0]?.OverrideProjectile.Id.Value != dart || !Exists(dart))
+                throw new InvalidOperationException("iceDart projectile donor mismatch");
+            long target = ExoticsPolicy.ResolveTarget(spear.ProjectileData.Id.Value, Exists, dart);
+            spear.ProjectileData = new AssetRefProjectileData { Id = MakeGuid(target) };
+            // Reuse the shipped timeline event (including bone, spawn and release parameters); never edit the donor.
+            spear.TimelineData.ProjectileEvents = donor;
+            var read = spear.TimelineData.ProjectileEvents;
+            long actual = spear.ProjectileData.Id.Value;
+            if (actual != target || read?.Count != 1 || read[0]?.Pointer != donor[0].Pointer || read[0].OverrideProjectile.Id.Value != dart)
+                throw new InvalidOperationException("frostOrbSkillAirSpear projectile readback mismatch");
+            Write("frigidSkull spear verified default=" + actual + " events=" + read.Count + " override=" + read[0].OverrideProjectile.Id.Value);
+        }
 
         private static void PatchJawGutterPrefix(Frame f) => PatchJawGutterFullPrefix(f);
 
@@ -573,6 +600,42 @@ namespace NRFWExotics
         }
 
         // ---- Module B: 4 Dynamic Offhand Pipes cloned from TomeOfHealing ----------------------
+
+        // Prevent Weapon.InitializeStaticRunes from binding unreleased placeholder runes (e.g. eagleEye) to pipe_calabash_vitality.
+        private static void StripHealAuraPlaceholderRunes(Frame f, InstanceDataStorageSystem storage)
+        {
+            static bool HasCollidingAction(long runeGuid, Il2CppStructArray<AssetRefActionData> actions)
+            {
+                if (actions == null || actions.Length == 0) return false;
+                var ids = new long[actions.Length];
+                for (int i = 0; i < ids.Length; ++i) ids[i] = actions[i].Id.Value;
+                return ExoticsPolicy.ShouldStripPlaceholderHealAuraAction(runeGuid, ids);
+            }
+
+            int cleared = 0;
+            var empty = new Il2CppStructArray<AssetRefActionData>(0);
+            foreach (long runeGuid in ExoticsPolicy.HealAuraPlaceholderRuneGuids)
+            {
+                var heroRune = Asset<HeroRuneData>(f, runeGuid);
+                if (heroRune != null && HasCollidingAction(runeGuid, heroRune.Actions))
+                {
+                    heroRune.Actions = empty;
+                    ++cleared;
+                }
+                if (storage != null && storage.m_storageRuneData?.m_lookup?.ContainsKey(runeGuid) == true)
+                {
+                    var runtimeRune = storage.Resolve(new RuneDataId { InternalId = runeGuid }).Get(f);
+                    if (runtimeRune != null && HasCollidingAction(runeGuid, runtimeRune.Actions))
+                    {
+                        runtimeRune.Actions = empty;
+                        ++cleared;
+                    }
+                }
+            }
+            if (cleared > 0)
+                Write("module-B healAura placeholder rune collision guard cleared=" + cleared +
+                      " (stage=" + (storage == null ? "prefix" : "storage") + ")");
+        }
 
         private static RegisteredPipe RegisterCustomPipe(Frame f, InstanceDataStorageSystem storage, CustomPipeSpec spec)
         {

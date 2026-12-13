@@ -173,13 +173,19 @@ namespace NRFWExotics
                 PatchPrefix(_simHarmony, typeof(HeroPlagueWhipView), "OnUnequip",
                     Type.EmptyTypes, nameof(BeforeHeroPlagueWhipViewUnequip), typeof(void));
 
+                // T-082 guard: shipped jawGutterView(Clone)/actions/reflect has no Quantum asset (NRE noted in T-153 playtest).
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.ActionView), "RegisterToParentOwner",
+                    Type.EmptyTypes, nameof(BeforeJawGutterReflect), typeof(void));
+                PatchPrefix(_simHarmony, typeof(Il2CppMoon.Forsaken.ActionView), "OnInstantiatedFromPool",
+                    Type.EmptyTypes, nameof(BeforeJawGutterReflect), typeof(void));
+
                 if (_config.EnableExoticWeapons && _config.EnablePlagueWhipTipBonus)
                     InstallPlagueWhipDamageHook();
 
                 Releases.Bind("Exotics", PumpExoticsViews, () => _session == _viewSession ? _session?.Storage ?? IntPtr.Zero : IntPtr.Zero, () => _viewContext,
                     visit => { foreach (var v in PipeViews.Values) if (v.Pipe.ViewReady) visit(v.Wrapper, v.Rows.Insert); });
                 _enabled = true;
-                Write("sim hooks installed (12 targets / 13 patches)");
+                Write("sim hooks installed (14 targets / 15 patches)");
             }
             catch (Exception e)
             {
