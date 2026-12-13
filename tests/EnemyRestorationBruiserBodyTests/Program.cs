@@ -85,6 +85,84 @@ internal static class Program
         Check(!EnemyRestorationBruiserBodyPolicy.CanHideOriginalBody(false, 1, 1), "cannot hide before creation");
         Check(!EnemyRestorationBruiserBodyPolicy.CanHideOriginalBody(true, 2, 1), "cannot hide on partial creation");
         Check(EnemyRestorationBruiserBodyPolicy.CanHideOriginalBody(true, 2, 2), "can hide only when all created");
+
+        // Multi-level secondary cloth bone chain under matched host ancestor succeeds
+        var clothHostMap = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["Pelvis"] = 0, ["Spine1"] = 1, ["headC1_base1_JNT"] = 2
+        };
+        var clothParents = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["beardClothC1_base1_SKN"] = "headC1_base1_JNT",
+            ["beardClothC1_base2_SKN"] = "beardClothC1_base1_SKN",
+        };
+        Check(EnemyRestorationBruiserBodyPolicy.TryPlanSkeletonMapping(
+            clothHostMap, "Pelvis",
+            new[] { "Pelvis", "Spine1", "headC1_base1_JNT", "beardClothC1_base1_SKN", "beardClothC1_base2_SKN" },
+            clothParents, out var clothPlan, out _) &&
+            clothPlan.RootBoneHostIndex == 0 &&
+            clothPlan.DirectMatchCount == 3 &&
+            clothPlan.ProxyBoneCount == 2 &&
+            clothPlan.ProxyBones[0].Name == "beardClothC1_base1_SKN" &&
+            clothPlan.ProxyBones[0].ParentName == "headC1_base1_JNT" &&
+            clothPlan.ProxyBones[0].IsParentHostBone &&
+            clothPlan.ProxyBones[1].Name == "beardClothC1_base2_SKN" &&
+            clothPlan.ProxyBones[1].ParentName == "beardClothC1_base1_SKN" &&
+            !clothPlan.ProxyBones[1].IsParentHostBone,
+            "multi-level secondary cloth bone chain plans top-down proxy bones");
+
+        // Unparented missing bone rejected
+        Check(!EnemyRestorationBruiserBodyPolicy.TryPlanSkeletonMapping(
+            clothHostMap, "Pelvis",
+            new[] { "Pelvis", "Spine1", "orphanCloth_SKN" },
+            clothParents, out _, out string orphanReason) && orphanReason == "orphanCloth_SKN",
+            "unparented missing bone rejected");
+
+        // Cycle in source bone parent map rejected
+        var cycleParents = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["cycleA"] = "cycleB",
+            ["cycleB"] = "cycleA",
+        };
+        Check(!EnemyRestorationBruiserBodyPolicy.TryPlanSkeletonMapping(
+            clothHostMap, "Pelvis",
+            new[] { "Pelvis", "Spine1", "cycleA" },
+            cycleParents, out _, out string cycleReason) && cycleReason == "cycleA",
+            "cycle in parent map rejected");
+
+        // Low direct-match ratio (<50%) rejected even if all remaining bones have parents
+        var mostlyProxyParents = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["p1"] = "headC1_base1_JNT",
+            ["p2"] = "p1",
+            ["p3"] = "p2",
+        };
+        Check(!EnemyRestorationBruiserBodyPolicy.TryPlanSkeletonMapping(
+            clothHostMap, "Pelvis",
+            new[] { "Pelvis", "headC1_base1_JNT", "p1", "p2", "p3" },
+            mostlyProxyParents, out _, out string lowRatioReason) && lowRatioReason == "skeleton_direct_match_too_low:2/5",
+            "low direct-match ratio rejected");
+
+        // Proxy count above MaxProxyBones rejected
+        var manyHost = new Dictionary<string, int>(StringComparer.Ordinal) { ["Pelvis"] = 0 };
+        var manyBones = new List<string> { "Pelvis" };
+        var manyParents = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < 66; ++i)
+        {
+            string hName = "Host_" + i;
+            manyHost[hName] = i + 1;
+            manyBones.Add(hName);
+        }
+        for (int i = 0; i < EnemyRestorationBruiserBodyPolicy.MaxProxyBones + 1; ++i)
+        {
+            string pName = "Proxy_" + i;
+            manyBones.Add(pName);
+            manyParents[pName] = "Pelvis";
+        }
+        Check(!EnemyRestorationBruiserBodyPolicy.TryPlanSkeletonMapping(
+            manyHost, "Pelvis", manyBones, manyParents, out _, out string capReason) &&
+            capReason == $"proxy_bone_limit_exceeded:{EnemyRestorationBruiserBodyPolicy.MaxProxyBones + 1}",
+            "proxy count above MaxProxyBones rejected");
     }
 
     private static void RunRuntimeTests(EnemyRestorationCatalog catalog)
@@ -265,7 +343,50 @@ internal static class Program
         Check(TrialRepairLog.Logs.Any(l => l.Contains("reason=pump_actor_exception:")),
             "Per-actor exception isolated and logged without stopping Pump");
 
-        // 10. StopWithoutUnityReads performs zero Unity reads
+        // 10. Secondary cloth/tentacle bones missing on host get local-transform proxies and are cleaned up on Release and rollback
+        ResetEnvironment();
+        ctx = new RuntimeAssetResolutionContext();
+        pool = new PoolingSystem();
+        PoolingSystem.Active = pool;
+        Core.ResourceManager = new FakeResourceManager();
+        var rigWithCloth = BuildOriginalRigWithClothChain(spec, out var expectedCloth1Pos, out var expectedCloth2Rot, out var expectedCloth2Scale);
+        SetupWeaponPool(ctx, pool, spec.WeaponGuid, BuildWeaponRoot(rigWithCloth));
+        EnemyRestorationBruiserBodyRepair.Configure(new BruiserBodyConfig { RestoreInquisitorBruiserBody = true });
+        EnemyRestorationBruiserBodyRepair.Ensure(ctx, catalog);
+
+        var hostMissingCloth = BuildHostBruiser(includeSpine: true, out var clothHostBodySmr, out _, out var hostHeadBone);
+        EnemyRestorationOwnerScope.ActiveProfile = profile;
+        EnemyRestorationBruiserBodyRepair.RegisterOwner(hostMissingCloth, weaponClone, itemAsset, true, catalog);
+        Check(!clothHostBodySmr.enabled, "Secondary cloth bones swap original body via proxies");
+        Check(TrialRepairLog.Logs.Any(l => l.Contains("key=inquisitor_bruiser;") && l.Contains("result=restored;") && l.Contains("reason=rig_remapped_ok(proxy=2)")),
+            "Proxy swap emits proxy count in restored log");
+        Check(hostHeadBone.childCount == 1 && hostHeadBone.GetChild(0).name == "NRFW_OriginalBody_Bone_beardClothC1_base1_SKN",
+            "Proxy root attached under matched host head bone");
+        var proxy1 = hostHeadBone.GetChild(0);
+        Check(Math.Abs(proxy1.localPosition.x - expectedCloth1Pos.x) < 1e-4f && Math.Abs(proxy1.localPosition.y - expectedCloth1Pos.y) < 1e-4f,
+            "Proxy root preserves source localPosition");
+        Check(proxy1.childCount == 1 && proxy1.GetChild(0).name == "NRFW_OriginalBody_Bone_beardClothC1_base2_SKN",
+            "Second-level proxy bone attached under first proxy bone");
+        var proxy2 = proxy1.GetChild(0);
+        Check(Math.Abs(proxy2.localRotation.w - expectedCloth2Rot.w) < 1e-4f && Math.Abs(proxy2.localScale.x - expectedCloth2Scale.x) < 1e-4f,
+            "Nested proxy bone preserves localRotation and localScale");
+        var clothContainer = FindModContainer(hostMissingCloth.AvatarView.ModelGroup.transform);
+        var clothModMesh = clothContainer.GetChild(0).gameObject.GetComponent(typeof(SkinnedMeshRenderer)) as SkinnedMeshRenderer;
+        Check(clothModMesh.bones.Length == 5 && clothModMesh.bones[3] == proxy1 && clothModMesh.bones[4] == proxy2,
+            "Mod SkinnedMeshRenderer binds to created proxy Transforms");
+
+        EnemyRestorationBruiserBodyRepair.Release(hostMissingCloth);
+        Check(clothHostBodySmr.enabled, "Release restores host body after proxy swap");
+        Check(hostHeadBone.childCount == 0, "Release detaches and destroys proxy bone roots under host head bone");
+
+        var hostRollbackCloth = BuildHostBruiser(includeSpine: true, out var rollbackClothSmr, out _, out var rollbackHeadBone);
+        GameObject.ThrowOnAddComponent = true;
+        EnemyRestorationBruiserBodyRepair.RegisterOwner(hostRollbackCloth, weaponClone, itemAsset, true, catalog);
+        GameObject.ThrowOnAddComponent = false;
+        Check(rollbackClothSmr.enabled, "AddComponent failure with proxy bones keeps host body visible");
+        Check(rollbackHeadBone.childCount == 0, "AddComponent failure cleans up created proxy bone roots");
+
+        // 11. StopWithoutUnityReads performs zero Unity reads
         int readsBeforeStop = FakeReads.Count;
         FakeReads.Forbidden = true;
         EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
@@ -335,7 +456,70 @@ internal static class Program
         return rig;
     }
 
-    private static HumanoidEnemyView BuildHostBruiser(bool includeSpine, out SkinnedMeshRenderer bodySmr, out SkinnedMeshRenderer weaponSmr)
+    private static GameObject BuildOriginalRigWithClothChain(
+        BruiserBodyTargetSpec spec,
+        out Vector3 cloth1Pos,
+        out Quaternion cloth2Rot,
+        out Vector3 cloth2Scale)
+    {
+        var rig = new GameObject { name = spec.ExpectedOriginalRootName };
+        var avatarGo = new GameObject { name = spec.ExpectedOriginalAvatarName };
+        var skeleton = new GameObject { name = "Skeleton" };
+        skeleton.transform.SetParent(avatarGo.transform);
+        var pelvis = new GameObject { name = "Pelvis" };
+        pelvis.transform.SetParent(skeleton.transform);
+        var spine = new GameObject { name = "Spine1" };
+        spine.transform.SetParent(pelvis.transform);
+        var head = new GameObject { name = "headC1_base1_JNT" };
+        head.transform.SetParent(spine.transform);
+
+        cloth1Pos = new Vector3 { x = 0.12f, y = -0.05f, z = 0.08f };
+        var cloth1 = new GameObject { name = "beardClothC1_base1_SKN" };
+        cloth1.transform.SetParent(head.transform);
+        cloth1.transform.localPosition = cloth1Pos;
+
+        cloth2Rot = new Quaternion { x = 0.1f, y = 0.2f, z = 0.3f, w = 0.9f };
+        cloth2Scale = new Vector3 { x = 1.25f, y = 1.25f, z = 1.25f };
+        var cloth2 = new GameObject { name = "beardClothC1_base2_SKN" };
+        cloth2.transform.SetParent(cloth1.transform);
+        cloth2.transform.localRotation = cloth2Rot;
+        cloth2.transform.localScale = cloth2Scale;
+
+        var modelGroup = new GameObject { name = "ModelGroup" };
+        modelGroup.transform.SetParent(avatarGo.transform);
+        avatarGo.transform.SetParent(rig.transform);
+
+        var bones = new Il2CppReferenceArray<Transform>(5);
+        bones[0] = pelvis.transform;
+        bones[1] = spine.transform;
+        bones[2] = head.transform;
+        bones[3] = cloth1.transform;
+        bones[4] = cloth2.transform;
+
+        modelGroup.AddSkinnedMesh(new SkinnedMeshRenderer
+        {
+            enabled = true,
+            sharedMesh = new Mesh { name = "inquisitorBruiserMesh" },
+            sharedMaterials = MakeMaterials(spec.ExpectedOriginalMaterialName + " (Instance)"),
+            rootBone = pelvis.transform,
+            bones = bones,
+        });
+
+        var avatar = new HumanoidViewAvatar { name = spec.ExpectedOriginalAvatarName, ModelGroup = modelGroup };
+        avatarGo.AvatarComp = avatar;
+        rig.Humanoid = new HumanoidEnemyView
+        {
+            AvatarView = avatar,
+            QuantumAsset = new CharacterDataAsset { AssetGuid = new AssetGuid { Value = spec.ExpectedOriginalDataGuid } }
+        };
+        rig.AvatarComp = avatar;
+        return rig;
+    }
+
+    private static HumanoidEnemyView BuildHostBruiser(bool includeSpine, out SkinnedMeshRenderer bodySmr, out SkinnedMeshRenderer weaponSmr) =>
+        BuildHostBruiser(includeSpine, out bodySmr, out weaponSmr, out _);
+
+    private static HumanoidEnemyView BuildHostBruiser(bool includeSpine, out SkinnedMeshRenderer bodySmr, out SkinnedMeshRenderer weaponSmr, out Transform headBone)
     {
         var hostGo = new GameObject { name = "bruiserViewBase(Clone)" };
         var avatarGo = new GameObject { name = "bruiserAvatar" };
@@ -344,10 +528,14 @@ internal static class Program
         skeleton.transform.SetParent(avatarGo.transform);
         var pelvis = new GameObject { name = "Pelvis" };
         pelvis.transform.SetParent(skeleton.transform);
+        headBone = null;
         if (includeSpine)
         {
             var spine = new GameObject { name = "Spine1" };
             spine.transform.SetParent(pelvis.transform);
+            var head = new GameObject { name = "headC1_base1_JNT" };
+            head.transform.SetParent(spine.transform);
+            headBone = head.transform;
         }
         var modelGroup = new GameObject { name = "ModelGroup" };
         modelGroup.transform.SetParent(avatarGo.transform);
@@ -487,6 +675,7 @@ namespace UnityEngine
     {
         public readonly List<Transform> Children = new List<Transform>();
         public Transform Parent { get; private set; }
+        public Transform parent => Parent;
         public Vector3 localPosition;
         public Quaternion localRotation;
         public Vector3 localScale = Vector3.one;
