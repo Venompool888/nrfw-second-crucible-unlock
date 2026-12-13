@@ -28,6 +28,8 @@
     <Reference Include="Il2Cppmoon.common"><HintPath>../../vendor/generated/Il2Cppmoon.common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__forsaken"><HintPath>../../vendor/generated/Il2Cpp__forsaken.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonCore"><HintPath>../../vendor/generated/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__wwise"><HintPath>../../vendor/generated/Il2Cpp__wwise.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppAK.Wwise.Unity.API"><HintPath>../../vendor/generated/Il2CppAK.Wwise.Unity.API.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.TextMeshPro"><HintPath>../../vendor/generated/Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UI"><HintPath>../../vendor/generated/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>

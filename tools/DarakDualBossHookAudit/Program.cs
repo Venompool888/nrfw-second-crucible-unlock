@@ -24,6 +24,8 @@ string[] inspectedAssemblies =
 {
     "Il2Cppmoon.quantum.forsaken",
     "Il2Cpp__forsaken",
+    "Il2Cpp__wwise",
+    "Il2CppAK.Wwise.Unity.API",
     "Il2CppQuantum.Engine",
     "Il2CppQuantum.Deterministic",
     "Il2CppInterop.Runtime",
@@ -79,7 +81,9 @@ foreach (string asm in inspectedAssemblies)
                 or "Il2CppQuantum.SpawnOrientationType" or "Il2CppQuantum.AssetGuidType"
                 or "Il2CppQuantum.PhysicsColliderType" or "Il2CppQuantum.ViewSidePickupIntegerContentsType"
                 or "Il2CppQuantum.DamageSchool" or "Il2CppQuantum.MeleeAttackTaskBase+RootMotionStretchModes"
-                or "Il2CppMoon.Forsaken.Language")
+                or "Il2CppQuantum.ProjectileMode" or "Il2CppQuantum.ProjectileData+ExplodeOnHitFlags"
+                or "Il2CppQuantum.DamageTargetGroup" or "Il2CppQuantum.PredictedSpawnSource"
+                or "Il2Cpp.AkCurveInterpolation" or "Il2CppMoon.Forsaken.Language")
             {
                 var blob = r.GetBlobReader(r.GetConstant(dv).Value);
                 if (blob.Length == 4)
@@ -105,8 +109,11 @@ Console.WriteLine("PASS: metadata gate rejects mismatched parameter signature.")
 // 2. Verify all Harmony hook target signatures uniquely exist (prefixes, postfixes, and finalizers).
 const string QAsm = "Il2Cppmoon.quantum.forsaken";
 const string FAsm = "Il2Cpp__forsaken";
+const string WAsm = "Il2Cpp__wwise";
+const string AkAsm = "Il2CppAK.Wwise.Unity.API";
 const string Q = "Il2CppQuantum.";
 const string MF = "Il2CppMoon.Forsaken.";
+const string MW = "Il2CppMoon.Wwise.";
 var hooks = new[]
 {
     (Holder: "DarakDualBoss.DarakHeadAiSetup", Callback: "AfterContentInit", Kind: "postfix",
@@ -160,6 +167,15 @@ var hooks = new[]
     (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "AfterUpdateHud", Kind: "postfix",
         Asm: FAsm, Type: MF + "BossStatsView", Method: "UpdateHud", Ret: "Void",
         Args: new[] { Q + "Frame", "System.Single", Q + "EntityRef" }),
+    (Holder: "DarakDualBoss.DarakHeadAudio", Callback: "AfterBoundToEntity", Kind: "postfix",
+        Asm: FAsm, Type: MF + "CharacterView", Method: "OnBoundToEntity", Ret: "Void",
+        Args: new[] { Q + "Frame", Q + "EntityRef" }),
+    (Holder: "DarakDualBoss.DarakHeadAudio", Callback: "BeforeReturnedToPool", Kind: "prefix",
+        Asm: FAsm, Type: MF + "CharacterView", Method: "OnReturnedToPool", Ret: "Void",
+        Args: Array.Empty<string>()),
+    (Holder: "DarakDualBoss.DarakHeadAudio", Callback: "BeforeEntityViewDestroy", Kind: "prefix",
+        Asm: FAsm, Type: MF + "EntityView", Method: "OnDestroy", Ret: "Void",
+        Args: Array.Empty<string>()),
 };
 
 foreach (var h in hooks)
@@ -216,6 +232,44 @@ var requiredApis = new[]
     (FAsm, MF + "SettingsData", "get_Account", MF + "SettingsData+AccountSettings", Array.Empty<string>()),
     (FAsm, MF + "SettingsData+AccountSettings", "get_Language", MF + "Language", Array.Empty<string>()),
     (FAsm, MF + "SettingsData+AccountSettings", "get_LastKnownSteamLanguage", "System.String", Array.Empty<string>()),
+    (QAsm, Q + "ProjectileUtils", "Spawn", Q + "EntityRef", new[] { Q + "Frame", Q + "SpawnProjectileParameters", Q + "PredictedSpawnId" }),
+    (QAsm, Q + "ProjectileUtils", "Release", "Void", new[] { Q + "Frame", Q + "ReleaseProjectileParameters" }),
+    (QAsm, Q + "InstantiationAPI", "Create", Q + "EntityRef", new[] { Q + "Frame", Q + "EntityRef", Q + "EntityData", "Il2CppPhoton.Deterministic.FPVector3", "Il2CppPhoton.Deterministic.FP", "Il2CppSystem.Nullable`1<System.Int64>", "System.Boolean", Q + "PredictedSpawnId" }),
+    (QAsm, Q + "PredictedSpawnId", "New", Q + "PredictedSpawnId", new[] { Q + "Frame", Q + "PredictedSpawnSource" }),
+    (QAsm, Q + "MovementData", "set_RotationChangeSpeed", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "MovementData", "set_MaxPlanarSpeed", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "CharacterData", "set_MovementData", "Void", new[] { Q + "AssetRefMovementData" }),
+    (QAsm, Q + "AiControllerData", "set_TargetPredictionLookaheadTime", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "AiControllerData+CombatSettings", "set_OrientAnglesMulByDist", "Void", new[] { Q + "FPCurve" }),
+    (QAsm, Q + "AiControllerData+CombatSettings", "set_FirstCombatActionDelay", "Void", new[] { "Il2CppPhoton.Deterministic.FPVector2" }),
+    (QAsm, Q + "ActionTask", "set_SpeedScale", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "ProjectileData", "set_ExplodeOnHit", "Void", new[] { Q + "ProjectileData+ExplodeOnHitFlags" }),
+    (QAsm, Q + "ProjectileData", "set_ExplodeOnExpiration", "Void", new[] { "System.Boolean" }),
+    (QAsm, Q + "ProjectileData", "set_OnStopInstantiation", "Void", new[] { Q + "AssetRefEntityData" }),
+    (QAsm, Q + "ProjectileData", "set_Mode", "Void", new[] { Q + "ProjectileMode" }),
+    (QAsm, Q + "ProjectileData", "set_Speed", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "ProjectileData", "set_Gravity", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "ProjectileData", "set_Lifetime", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "ContinuousAreaDamageData", "set_AnticipationDuration", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "ContinuousAreaDamageData", "set_ActiveDuration", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
+    (QAsm, Q + "ContinuousAreaDamageData", "set_DisableFriendlyFire", "Void", new[] { "System.Boolean" }),
+    (QAsm, Q + "ContinuousAreaDamageData", "OnPlace", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "EntityRef", Q + "EntityRef" }),
+    (QAsm, Q + "TimelineColliderData", "OnPlace", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "EntityRef", Q + "EntityRef" }),
+    (QAsm, Q + "TrapData", "OnPlace", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "EntityRef", Q + "EntityRef" }),
+    (QAsm, Q + "IEntityPlaceable", "OnPlace", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "EntityRef", Q + "EntityRef" }),
+    (AkAsm, "Il2Cpp.AkSoundEngine", "IsInitialized", "System.Boolean", Array.Empty<string>()),
+    (AkAsm, "Il2Cpp.AkSoundEngine", "PostEvent", "System.UInt32", new[] { "System.UInt32", "System.UInt64" }),
+    (AkAsm, "Il2Cpp.AkSoundEngine", "StopAll", "Void", new[] { "System.UInt64" }),
+    (WAsm, MW + "SoundHost", "set_SyncPosition", "Void", new[] { "System.Boolean" }),
+    (WAsm, MW + "SoundHost", "set_StartEvents", "Void", new[] { "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<" + MW + "MoonWwiseTypes.EventReference>" }),
+    (WAsm, MW + "SoundHost", "set_StopFadeCurve", "Void", new[] { "Il2Cpp.AkCurveInterpolation" }),
+    (WAsm, MW + "SoundHost", "set_StopFadeTime", "Void", new[] { "System.Single" }),
+    (WAsm, MW + "SoundHost", "set_Offset", "Void", new[] { "UnityEngine.Vector3" }),
+    (WAsm, MW + "SoundHost", "set_UseSpatialRoomReverb", "Void", new[] { "System.Boolean" }),
+    (WAsm, MW + "SoundHost", "get_IsActive", "System.Boolean", Array.Empty<string>()),
+    (WAsm, MW + "SoundHost", "get_Id", "System.UInt64", Array.Empty<string>()),
+    (WAsm, MW + "SoundHost", "get_GameObject", "System.UInt64", Array.Empty<string>()),
+    ("UnityEngine.CoreModule", "UnityEngine.Transform", "SetParent", "Void", new[] { "UnityEngine.Transform", "System.Boolean", "System.Boolean" }),
 };
 
 foreach (var api in requiredApis)
@@ -248,12 +302,20 @@ var expectedEnums = new[]
     (Q + "BossBattleState", "Pending", 2),
     (Q + "AiControl.ConditionType", "Angle", 100),
     (Q + "AiControl.ConditionType", "Distance", 200),
+    (Q + "AiControl.ConditionType", "TimeKited", 505),
+    (Q + "AiControl.ConditionType", "TargetPlayerIsHealing", 710),
     (Q + "SpawnPositioningType", "ExplicitPivot", 0),
     (Q + "SpawnOrientationType", "PlayerOrientation", 0),
     (Q + "AssetGuidType", "DynamicExplicit", 3),
     (Q + "PhysicsColliderType", "Cylinder", 3),
     (Q + "ViewSidePickupIntegerContentsType", "CrucibleTrace", 0),
     (Q + "DamageSchool", "Plague", 7),
+    (Q + "ProjectileMode", "Linear", 1),
+    (Q + "ProjectileData+ExplodeOnHitFlags", "None", 0),
+    (Q + "DamageTargetGroup", "Enemies", 0),
+    (Q + "PredictedSpawnSource", "Projectile", 2),
+    (Q + "PredictedSpawnSource", "SpawnFromAction", 3),
+    ("Il2Cpp.AkCurveInterpolation", "AkCurveInterpolation_Linear", 4),
     (Q + "MeleeAttackTaskBase+RootMotionStretchModes", "None", 0),
     (MF + "Language", "English", 0),
     (MF + "Language", "TraditionalChinese", 6),
@@ -280,7 +342,13 @@ var expectedOffsets = new[]
     (Q + "AiControllerComponent", "Data", Q + "AssetRefAiControllerData", 0x28),
     (Q + "AiControllerComponent", "AttackTargetRef", Q + "EntityRef", 0x30),
     (Q + "TreeRef", "m_index", "System.Int32", 0x0),
+    (Q + "ActionComponent", "CurrentExecutionRequestId", Q + "ActionComponent+_CurrentExecutionRequestId_e__FixedBuffer", 0x14),
     (Q + "ActionComponent", "_Data_", Q + "ActionComponent+__Data__e__FixedBuffer", 0x30),
+    (Q + "ActionComponent", "ActionCtx", Q + "ActionRuntime", 0x70),
+    (Q + "ActionRuntime", "SpeedScalar", "Il2CppPhoton.Deterministic.FP", 0x50),
+    (Q + "ActionRuntime", "Time", "Il2CppPhoton.Deterministic.FP", 0x68),
+    (Q + "TransformComponent", "RawPosition", "Il2CppPhoton.Deterministic.FPVector3", 0x08),
+    (Q + "RuntimeDamageBalanceData", "KickbackMulti", "Il2CppPhoton.Deterministic.FP", 0x40),
     (Q + "AssetRefCommonActionData", "Id", Q + "AssetGuid", 0x0),
     (Q + "AssetGuid", "Value", "System.Int64", 0x0),
     (Q + "EntityRef", "Raw", "System.UInt64", 0x0),
@@ -318,6 +386,18 @@ bool callsSetForceOrient = false;
 bool callsGetTreeNodes = false;
 bool callsSetRootMotionStretch = false;
 bool callsGetVerified = false;
+bool callsProjectileSpawn = false;
+bool callsProjectileRelease = false;
+bool callsInstantiationCreate = false;
+bool callsOnPlace = false;
+bool callsPredictedSpawnNew = false;
+bool callsPostEvent = false;
+bool callsStopAll = false;
+bool callsIsInitialized = false;
+bool callsSetParent = false;
+bool callsSetRotationChangeSpeed = false;
+bool callsSetOrientAnglesMul = false;
+bool callsSetSpeedScale = false;
 foreach (var mh in pr.MemberReferences)
 {
     var mref = pr.GetMemberReference(mh);
@@ -343,6 +423,18 @@ foreach (var mh in pr.MemberReferences)
     if (memberName == "get_m_nodes") callsGetTreeNodes = true;
     if (memberName == "set_RootMotionStretchMode") callsSetRootMotionStretch = true;
     if (memberName == "get_Verified") callsGetVerified = true;
+    if (memberName == "Spawn") callsProjectileSpawn = true;
+    if (memberName == "Release") callsProjectileRelease = true;
+    if (memberName == "Create") callsInstantiationCreate = true;
+    if (memberName == "OnPlace") callsOnPlace = true;
+    if (memberName == "New") callsPredictedSpawnNew = true;
+    if (memberName == "PostEvent") callsPostEvent = true;
+    if (memberName == "StopAll") callsStopAll = true;
+    if (memberName == "IsInitialized") callsIsInitialized = true;
+    if (memberName == "SetParent") callsSetParent = true;
+    if (memberName == "set_RotationChangeSpeed") callsSetRotationChangeSpeed = true;
+    if (memberName == "set_OrientAnglesMulByDist") callsSetOrientAnglesMul = true;
+    if (memberName == "set_SpeedScale") callsSetSpeedScale = true;
 }
 foreach (var mh in pr.MethodDefinitions)
 {
@@ -379,7 +471,13 @@ if (!callsSetOrientBypass || !callsSetOrientAccept || !callsSetForceOrient || !c
     throw new Exception("FAIL: compiled plugin missing zero-skating locomotion / BT RootMotionStretchMode.None configuration.");
 if (!callsGetVerified)
     throw new Exception("FAIL: compiled plugin does not access QuantumGame.Frames.Verified.");
-Console.WriteLine("PASS: compiled plugin verifies ExcavationModeGate, deferred view hooks, FrameVerified, CollisionShapeConfig, cloned poison puddle + polished VFX, zero-skating OrientToTask + RootMotionStretchMode.None, SetElementsCount, SettingsData.Account.Language (no GetIntValue), and zero WorldEvent/Quest writes.");
+if (!callsProjectileSpawn || !callsProjectileRelease || !callsInstantiationCreate || !callsOnPlace || !callsPredictedSpawnNew)
+    throw new Exception("FAIL: compiled plugin missing expanded-kit ProjectileUtils/InstantiationAPI/OnPlace/PredictedSpawnId calls.");
+if (!callsPostEvent || !callsStopAll || !callsIsInitialized || !callsSetParent)
+    throw new Exception("FAIL: compiled plugin missing 3D Wwise SoundHost/AkSoundEngine/3-arg SetParent calls.");
+if (!callsSetRotationChangeSpeed || !callsSetOrientAnglesMul || !callsSetSpeedScale)
+    throw new Exception("FAIL: compiled plugin missing MovementData.RotationChangeSpeed / OrientAnglesMulByDist / ActionTask.SpeedScale configuration.");
+Console.WriteLine("PASS: compiled plugin verifies ExcavationModeGate, deferred view/audio hooks, FrameVerified, CollisionShapeConfig, 7 private assets (incl. SludgeOrb/EruptionRing/MovementData), 3D Wwise SoundHost, ProjectileUtils/InstantiationAPI, zero-skating + SpeedScale, SetElementsCount, SettingsData.Account.Language, and zero WorldEvent/Quest writes.");
 
 foreach (var h in hooks)
 {

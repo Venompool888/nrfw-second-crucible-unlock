@@ -9,6 +9,7 @@ using Il2CppInterop.Runtime;
 using Il2CppMoon.Forsaken;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
+using Math = System.Math;
 
 namespace DarakDualBoss
 {
@@ -28,6 +29,8 @@ namespace DarakDualBoss
         private sealed class DualBossEncounter
         {
             public int ZoneGuid;
+            public int SpawnFrame;
+            public int BothDeadFrame = -1;
             public ulong CoordinatorOwnerRaw;
             public ulong MutantEntityRaw;
             public ulong HeadEntityRaw;
@@ -39,6 +42,14 @@ namespace DarakDualBoss
             public bool SubordinateKilled;
             public volatile bool MutantEnraged;
             public volatile bool HeadEnraged;
+            public int LastObservedCastId;
+            public long LastObservedActionGuid;
+            public bool RangedSpitLatched;
+            public int LastSpitCastId;
+            public int LastLeapEruptionCastId;
+            public int LastSpeedBoostedCastId;
+            public int LeapLandingCount;
+            public bool EnrageBurstTriggered;
         }
 
         private readonly struct DarakUpdateScopeFrame
@@ -75,7 +86,12 @@ namespace DarakDualBoss
         private const int OffsetControllerTreeRef = 0x20;
         private const int OffsetControllerData = 0x28;
         private const int OffsetControllerAttackTarget = 0x30;
+        private const int OffsetActionRequestId = 0x14;
         private const int OffsetActionData = 0x30;
+        private const int OffsetActionCtx = 0x70;
+        private const int OffsetActionRuntimeSpeedScalar = 0x50;
+        private const int OffsetActionRuntimeTime = 0x68;
+        private const int OffsetTransformPosition = 0x08;
 
         private const int MaxSimErrorStrikes = 10;
         private const int MaxViewErrorStrikes = 10;
@@ -108,6 +124,7 @@ namespace DarakDualBoss
         private static int _pawnIndex = -1;
         private static int _controllerIndex = -1;
         private static int _actionIndex = -1;
+        private static int _transformIndex = -1;
         private static int _lastLoggedHudCount = -1;
 
         [ThreadStatic] private static Stack<DarakUpdateScopeFrame> _updateScopeStack;
@@ -301,7 +318,10 @@ namespace DarakDualBoss
                 Volatile.Write(ref _pawnIndex, -1);
                 Volatile.Write(ref _controllerIndex, -1);
                 Volatile.Write(ref _actionIndex, -1);
+                Volatile.Write(ref _transformIndex, -1);
             }
+
+            DarakHeadAudio.ResetSession();
         }
 
         private static void ResolveComponentIndices(bool logFailure)
@@ -312,6 +332,7 @@ namespace DarakDualBoss
                 Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
                 Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
                 Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
+                Volatile.Write(ref _transformIndex, ComponentTypeId.GetComponentIndex("TransformComponent"));
             }
             catch (Exception e)
             {
@@ -325,11 +346,21 @@ namespace DarakDualBoss
             if (Volatile.Read(ref _healthIndex) > 0 &&
                 Volatile.Read(ref _pawnIndex) > 0 &&
                 Volatile.Read(ref _controllerIndex) > 0 &&
-                Volatile.Read(ref _actionIndex) > 0)
+                Volatile.Read(ref _actionIndex) > 0 &&
+                Volatile.Read(ref _transformIndex) > 0)
             {
                 return;
             }
             ResolveComponentIndices(logFailure: true);
+        }
+
+        internal static bool IsKnownHeadEntity(ulong entityRaw)
+        {
+            if (entityRaw == 0UL) return false;
+            if (EncountersByHead.ContainsKey(entityRaw)) return true;
+            foreach (var kv in PendingHeadsByParent)
+                if (kv.Value == entityRaw) return true;
+            return false;
         }
 
         internal static bool IsConfirmedOffline(Frame frame)
@@ -352,7 +383,12 @@ namespace DarakDualBoss
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.TreeRef)).ToInt64() != OffsetControllerTreeRef ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.Data)).ToInt64() != OffsetControllerData ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.AttackTargetRef)).ToInt64() != OffsetControllerAttackTarget ||
-                Marshal.OffsetOf<ActionComponent>("_Data_").ToInt64() != OffsetActionData)
+                Marshal.OffsetOf<ActionComponent>(nameof(ActionComponent.CurrentExecutionRequestId)).ToInt64() != OffsetActionRequestId ||
+                Marshal.OffsetOf<ActionComponent>("_Data_").ToInt64() != OffsetActionData ||
+                Marshal.OffsetOf<ActionComponent>(nameof(ActionComponent.ActionCtx)).ToInt64() != OffsetActionCtx ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.SpeedScalar)).ToInt64() != OffsetActionRuntimeSpeedScalar ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Time)).ToInt64() != OffsetActionRuntimeTime ||
+                Marshal.OffsetOf<TransformComponent>(nameof(TransformComponent.RawPosition)).ToInt64() != OffsetTransformPosition)
             {
                 throw new InvalidOperationException("Quantum component layout differs from verified build 22928553.");
             }
@@ -596,8 +632,11 @@ namespace DarakDualBoss
 
                 if (phase < 2)
                 {
-                    if (EncountersByCoordinator.TryGetValue(owner.Raw, out var stale))
+                    if (DarakDualBossPolicy.ShouldRemoveEncounterBeforePhase2(frame.IsVerified) &&
+                        EncountersByCoordinator.TryGetValue(owner.Raw, out var stale))
+                    {
                         RemoveEncounter(stale);
+                    }
                     if (!PendingHeadsByParent.IsEmpty)
                         PruneDeadPendingHeads(frame);
                     return;
@@ -620,6 +659,7 @@ namespace DarakDualBoss
                     encounter = new DualBossEncounter
                     {
                         ZoneGuid = coordinator->ZoneGuid,
+                        SpawnFrame = frame.Number,
                         CoordinatorOwnerRaw = owner.Raw,
                         MutantEntityRaw = mutant.Raw,
                         HeadEntityRaw = headRaw,
@@ -634,7 +674,7 @@ namespace DarakDualBoss
 
                     DarakDualBossLog.Milestone("[encounter] ACTIVE scope=" + scope + "; zone=" + encounter.ZoneGuid +
                         "; coordinator=" + owner.Raw + "; mutant=" + mutant.Raw + "; head=" + headRaw +
-                        "; frame=" + frame.Number + "; isVerified=" + frame.IsVerified);
+                        "; spawnFrame=" + encounter.SpawnFrame + "; isVerified=" + frame.IsVerified);
                 }
                 else
                 {
@@ -653,6 +693,8 @@ namespace DarakDualBoss
                         ulong oldHeadRaw = encounter.HeadEntityRaw;
                         if (oldHeadRaw != 0) EncountersByHead.TryRemove(oldHeadRaw, out _);
                         encounter.HeadEntityRaw = newHeadRaw;
+                        encounter.SpawnFrame = frame.Number;
+                        encounter.BothDeadFrame = -1;
                         EncountersByHead[newHeadRaw] = encounter;
                         encounter.HeadBoundToCoordinator = false;
                         encounter.HeadWoken = false;
@@ -661,6 +703,14 @@ namespace DarakDualBoss
                         encounter.SubordinateKilled = false;
                         encounter.MutantEnraged = false;
                         encounter.HeadEnraged = false;
+                        encounter.LastObservedCastId = 0;
+                        encounter.LastObservedActionGuid = 0L;
+                        encounter.RangedSpitLatched = false;
+                        encounter.LastSpitCastId = 0;
+                        encounter.LastLeapEruptionCastId = 0;
+                        encounter.LastSpeedBoostedCastId = 0;
+                        encounter.LeapLandingCount = 0;
+                        encounter.EnrageBurstTriggered = false;
 
                         if (agents[DarakDualBossPolicy.HeadAgentIndex].Raw == oldHeadRaw && !trackedHeadExists)
                             agents[DarakDualBossPolicy.HeadAgentIndex] = default;
@@ -678,9 +728,34 @@ namespace DarakDualBoss
 
                 if (!mutantAlive && !headAlive)
                 {
-                    RemoveEncounter(encounter);
+                    if (frame.IsVerified && encounter.BothDeadFrame < 0)
+                        encounter.BothDeadFrame = frame.Number;
+
+                    bool headExists = Exists(frame, headEntity);
+                    long deadActionGuid = 0L;
+                    float deadActionTimeSec = 0f;
+                    // Keep publishing ActionComponent while corpse plays darakMutantHeadDeathReactionData so
+                    // EvtDeathScreech (0ms) and EvtDeathHeadDrop (650ms) both fire before encounter teardown.
+                    if (headExists)
+                        PumpHeadCombatAndAudio(frame, encounter, mutantEntity, headEntity, headAlive: false, out deadActionGuid, out deadActionTimeSec);
+
+                    bool holdForDeathAudio = DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(
+                        headExists,
+                        deadActionGuid,
+                        deadActionTimeSec,
+                        frame.Number,
+                        encounter.BothDeadFrame);
+
+                    if (!holdForDeathAudio &&
+                        DarakDualBossPolicy.ShouldRemoveEncounter(frame.IsVerified, frame.Number, encounter.SpawnFrame, mutantAlive, headAlive))
+                    {
+                        RemoveEncounter(encounter);
+                    }
                     return;
                 }
+
+                if (encounter.BothDeadFrame >= 0)
+                    encounter.BothDeadFrame = -1;
 
                 bool trueDualBoss = _config.TrueDualBoss.Value;
                 EntityRef slot2 = agents[DarakDualBossPolicy.HeadAgentIndex];
@@ -737,6 +812,17 @@ namespace DarakDualBoss
                 {
                     encounter.HeadEnraged = false;
                 }
+
+                if (frame.IsVerified && encounter.HeadEnraged && headAlive && !encounter.EnrageBurstTriggered)
+                {
+                    encounter.EnrageBurstTriggered = true;
+                    DarakHeadAudio.EnqueueOneShots(headEntity.Raw, DarakHeadAudioCatalog.EnrageOneShotEvents);
+                    if (_config.EnableExpandedKit.Value)
+                        TryTriggerEnrageShockwave(frame, headEntity);
+                }
+
+                if (Exists(frame, headEntity))
+                    PumpHeadCombatAndAudio(frame, encounter, mutantEntity, headEntity, headAlive, out _, out _);
             }
             catch (Exception e) { SimError("update-darak", e); }
         }
@@ -952,6 +1038,360 @@ namespace DarakDualBoss
             }
         }
 
+        private static void PumpHeadCombatAndAudio(
+            Frame frame,
+            DualBossEncounter encounter,
+            EntityRef mutant,
+            EntityRef head,
+            bool headAlive,
+            out long actionGuid,
+            out float actionTimeSec)
+        {
+            actionGuid = 0L;
+            actionTimeSec = 0f;
+            int actionIndex = Volatile.Read(ref _actionIndex);
+            if (actionIndex <= 0 || !frame.Has(head, actionIndex)) return;
+
+            var actionCmp = (ActionComponent*)frame.GetPointer(head, actionIndex);
+            if (actionCmp == null) return;
+
+            var layers = (AssetRefCommonActionData*)((byte*)actionCmp + OffsetActionData);
+            var reqIds = (int*)((byte*)actionCmp + OffsetActionRequestId);
+
+            int castId;
+            if (layers[1].Id.Value != 0L)
+            {
+                actionGuid = layers[1].Id.Value;
+                castId = reqIds[1];
+            }
+            else
+            {
+                actionGuid = layers[0].Id.Value;
+                castId = reqIds[0];
+            }
+
+            long timeRaw = *(long*)((byte*)actionCmp + OffsetActionCtx + OffsetActionRuntimeTime);
+            actionTimeSec = timeRaw / (float)DarakDualBossPolicy.FpOne;
+
+            EntityRef targetEntity = ResolveAttackTarget(frame, mutant, head);
+            bool haveHeadPos = TryGetEntityPosition(frame, head, out FPVector3 headPos);
+            FPVector3 targetPos = default;
+            bool haveTargetPos = targetEntity.Raw != 0 && TryGetEntityPosition(frame, targetEntity, out targetPos);
+            double targetDist = haveHeadPos && haveTargetPos ? ComputeHorizontalDistanceMeters(headPos, targetPos) : 0.0;
+
+            bool expandedKit = _config != null && _config.EnableExpandedKit.Value;
+            bool isNewCast = actionGuid != encounter.LastObservedActionGuid || castId != encounter.LastObservedCastId;
+            if (isNewCast)
+            {
+                encounter.LastObservedActionGuid = actionGuid;
+                encounter.LastObservedCastId = castId;
+                encounter.RangedSpitLatched = expandedKit &&
+                    actionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
+                    haveHeadPos && haveTargetPos &&
+                    DarakDualBossPolicy.ShouldLatchRangedSpitAtCastStart(targetDist);
+            }
+
+            int nextLeapNumber = encounter.LeapLandingCount + (castId == encounter.LastLeapEruptionCastId ? 0 : 1);
+            bool useEruptionLeapAudio = expandedKit &&
+                actionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
+                DarakDualBossPolicy.ShouldTriggerLeapEruption(nextLeapNumber, encounter.HeadEnraged);
+
+            DarakHeadAudio.PublishSimState(
+                head.Raw,
+                actionGuid,
+                castId,
+                actionTimeSec,
+                headAlive,
+                encounter.RangedSpitLatched,
+                useEruptionLeapAudio);
+
+            if (!frame.IsVerified || !headAlive || !expandedKit) return;
+
+            // 1. True Survivor Enrage dynamic speed boost (1.28x = 83886 raw) on start of each head attack cast.
+            if (encounter.HeadEnraged &&
+                castId != encounter.LastSpeedBoostedCastId &&
+                (actionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid ||
+                 actionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid))
+            {
+                *(long*)((byte*)actionCmp + OffsetActionCtx + OffsetActionRuntimeSpeedScalar) =
+                    DarakDualBossPolicy.ResolveHeadActionSpeedScalarRaw(enraged: true);
+                encounter.LastSpeedBoostedCastId = castId;
+            }
+
+            // 2. Plague Spit Volley: handSwipe at range -> 3 orbs (-18/0/+18 deg), upgraded to 5 orbs (-30/-15/0/+15/+30) when enraged.
+            if (actionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
+                actionTimeSec >= DarakDualBossPolicy.RangedSpitReleaseTimeSec &&
+                castId != encounter.LastSpitCastId &&
+                haveHeadPos &&
+                DarakDualBossPolicy.ShouldFireRangedSpitVolley(encounter.RangedSpitLatched, haveTargetPos ? targetDist : 0.0))
+            {
+                encounter.LastSpitCastId = castId;
+                TryFireSludgeSpitVolley(frame, head, targetEntity, headPos, haveTargetPos, targetPos, encounter.HeadEnraged);
+            }
+
+            // 3. Plague Leap Eruption Slam + Enraged Tentacle Ground-Spike Ambush at landing (t >= 1.05s).
+            if (actionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
+                actionTimeSec >= DarakDualBossPolicy.LeapEruptionTriggerTimeSec &&
+                castId != encounter.LastLeapEruptionCastId &&
+                haveHeadPos)
+            {
+                encounter.LastLeapEruptionCastId = castId;
+                encounter.LeapLandingCount++;
+                TryTriggerLeapEruptionAndAmbush(frame, encounter, head, headPos, targetEntity, haveTargetPos, targetPos);
+            }
+        }
+
+        private static void TryTriggerEnrageShockwave(Frame frame, EntityRef head)
+        {
+            if (!TryGetEntityPosition(frame, head, out FPVector3 headPos)) return;
+            var ringData = DarakHeadAiSetup.ResolveHeadEruptionRingData(frame);
+            if (ringData == null) return;
+
+            EntityRef spawned = InstantiationAPI.Create(
+                frame,
+                head,
+                ringData,
+                headPos,
+                FP._0,
+                default,
+                false,
+                PredictedSpawnId.New(frame, PredictedSpawnSource.SpawnFromAction));
+            if (spawned.Raw != 0)
+                ringData.OnPlace(frame, spawned, head, default);
+
+            DarakHeadAudio.EnqueueOneShots(head.Raw, DarakHeadAudioCatalog.EruptionRingOneShotEvents);
+            DarakDualBossLog.Milestone("[enrage] head survivor enrage shockwave spawned head=" + head.Raw + " entity=" + spawned.Raw + " frame=" + frame.Number);
+        }
+
+        private static void TryFireSludgeSpitVolley(
+            Frame frame,
+            EntityRef head,
+            EntityRef target,
+            FPVector3 headPos,
+            bool haveTargetPos,
+            FPVector3 targetPos,
+            bool enraged)
+        {
+            var orbData = DarakHeadAiSetup.ResolveHeadSludgeOrbData(frame);
+            if (orbData == null) return;
+
+            double headX = headPos.X.RawValue / (double)DarakDualBossPolicy.FpOne;
+            double headY = headPos.Y.RawValue / (double)DarakDualBossPolicy.FpOne;
+            double headZ = headPos.Z.RawValue / (double)DarakDualBossPolicy.FpOne;
+
+            double aimDx = 0.0;
+            double aimDz = 1.0;
+            double aimPitchY = 0.02;
+
+            if (haveTargetPos)
+            {
+                double tx = targetPos.X.RawValue / (double)DarakDualBossPolicy.FpOne;
+                double ty = targetPos.Y.RawValue / (double)DarakDualBossPolicy.FpOne;
+                double tz = targetPos.Z.RawValue / (double)DarakDualBossPolicy.FpOne;
+                double dx = tx - headX;
+                double dz = tz - headZ;
+                double horiz = Math.Sqrt(dx * dx + dz * dz);
+                if (horiz > 0.05)
+                {
+                    aimDx = dx / horiz;
+                    aimDz = dz / horiz;
+                    aimPitchY = Math.Clamp((ty - headY) / horiz + 0.04, -0.25, 0.25);
+                }
+            }
+            else if (TryGetEntityForward(frame, head, out FPVector3 fwd))
+            {
+                double fx = fwd.X.RawValue / (double)DarakDualBossPolicy.FpOne;
+                double fz = fwd.Z.RawValue / (double)DarakDualBossPolicy.FpOne;
+                double horiz = Math.Sqrt(fx * fx + fz * fz);
+                if (horiz > 0.05)
+                {
+                    aimDx = fx / horiz;
+                    aimDz = fz / horiz;
+                }
+            }
+
+            double baseYaw = Math.Atan2(aimDx, aimDz);
+            double[] fanAngles = DarakDualBossPolicy.GetSpitFanAnglesDeg(enraged);
+
+            for (int i = 0; i < fanAngles.Length; ++i)
+            {
+                double yaw = baseYaw + fanAngles[i] * (Math.PI / 180.0);
+                double dx = Math.Sin(yaw);
+                double dz = Math.Cos(yaw);
+                double dy = aimPitchY;
+                double len = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (len < 1e-6) len = 1.0;
+                dx /= len;
+                dy /= len;
+                dz /= len;
+
+                var spawnPos = new FPVector3
+                {
+                    X = FP.FromRaw((long)Math.Round((headX + dx * DarakDualBossPolicy.RangedSpitSpawnForwardMeters) * DarakDualBossPolicy.FpOne)),
+                    Y = FP.FromRaw((long)Math.Round((headY + DarakDualBossPolicy.RangedSpitSpawnHeightMeters) * DarakDualBossPolicy.FpOne)),
+                    Z = FP.FromRaw((long)Math.Round((headZ + dz * DarakDualBossPolicy.RangedSpitSpawnForwardMeters) * DarakDualBossPolicy.FpOne)),
+                };
+                var dir = new FPVector3
+                {
+                    X = FP.FromRaw((long)Math.Round(dx * DarakDualBossPolicy.FpOne)),
+                    Y = FP.FromRaw((long)Math.Round(dy * DarakDualBossPolicy.FpOne)),
+                    Z = FP.FromRaw((long)Math.Round(dz * DarakDualBossPolicy.FpOne)),
+                };
+
+                var spawnParams = new SpawnProjectileParameters
+                {
+                    Owner = head,
+                    ProjectileData = orbData,
+                    Weapon = default,
+                    WorldPosition = spawnPos,
+                    Direction = dir,
+                    TargetRef = target,
+                    BalanceData = new RuntimeDamageBalanceData { KickbackMulti = FP._1 },
+                    EnforceFocusGain = false,
+                };
+                var projRef = ProjectileUtils.Spawn(
+                    frame,
+                    spawnParams,
+                    PredictedSpawnId.New(frame, PredictedSpawnSource.Projectile));
+
+                if (projRef.Raw != 0)
+                {
+                    var releaseParams = new ReleaseProjectileParameters
+                    {
+                        Projectile = projRef,
+                        WorldStartPosition = spawnPos,
+                        InstigatorRef = head,
+                        TargetGroup = DamageTargetGroup.Enemies,
+                        Direction = dir,
+                        TargetRef = target,
+                        ForceLinearMode = true,
+                        DisableHoming = true,
+                    };
+                    ProjectileUtils.Release(frame, releaseParams);
+                }
+            }
+        }
+
+        private static void TryTriggerLeapEruptionAndAmbush(
+            Frame frame,
+            DualBossEncounter encounter,
+            EntityRef head,
+            FPVector3 headPos,
+            EntityRef target,
+            bool haveTargetPos,
+            FPVector3 targetPos)
+        {
+            if (DarakDualBossPolicy.ShouldTriggerLeapEruption(encounter.LeapLandingCount, encounter.HeadEnraged))
+            {
+                var ringData = DarakHeadAiSetup.ResolveHeadEruptionRingData(frame);
+                if (ringData != null)
+                {
+                    EntityRef spawned = InstantiationAPI.Create(
+                        frame,
+                        head,
+                        ringData,
+                        headPos,
+                        FP._0,
+                        default,
+                        false,
+                        PredictedSpawnId.New(frame, PredictedSpawnSource.SpawnFromAction));
+                    if (spawned.Raw != 0)
+                        ringData.OnPlace(frame, spawned, head, default);
+
+                    // LeapEruptionCues already posts EvtEruptionExplode (2630136485u) at 1.080s;
+                    // enqueue EvtEruptionImpact (505169536u) without double-posting EvtEruptionExplode.
+                    DarakHeadAudio.EnqueueOneShot(head.Raw, DarakHeadAudioCatalog.EvtEruptionImpact);
+                }
+            }
+
+            if (encounter.HeadEnraged && target.Raw != 0 && haveTargetPos)
+            {
+                var popupData = DarakHeadAiSetup.ResolveTentaclePopupData(frame);
+                if (popupData != null)
+                {
+                    EntityRef spawned = InstantiationAPI.Create(
+                        frame,
+                        head,
+                        popupData,
+                        targetPos,
+                        FP._0,
+                        default,
+                        false,
+                        PredictedSpawnId.New(frame, PredictedSpawnSource.SpawnFromAction));
+                    if (spawned.Raw != 0)
+                        InvokeEntityOnPlace(frame, popupData, spawned, head);
+                }
+            }
+        }
+
+        private static void InvokeEntityOnPlace(Frame frame, EntityData entityData, EntityRef spawned, EntityRef owner)
+        {
+            if (spawned.Raw == 0 || entityData == null) return;
+            var continuous = entityData.TryCast<ContinuousAreaDamageData>();
+            if (continuous != null)
+            {
+                continuous.OnPlace(frame, spawned, owner, default);
+                return;
+            }
+            var timelineCollider = entityData.TryCast<TimelineColliderData>();
+            if (timelineCollider != null)
+            {
+                timelineCollider.OnPlace(frame, spawned, owner, default);
+                return;
+            }
+            var trap = entityData.TryCast<TrapData>();
+            if (trap != null)
+            {
+                trap.OnPlace(frame, spawned, owner, default);
+                return;
+            }
+            var placeable = entityData.TryCast<IEntityPlaceable>();
+            if (placeable != null)
+                placeable.OnPlace(frame, spawned, owner, default);
+        }
+
+        private static EntityRef ResolveAttackTarget(Frame frame, EntityRef mutant, EntityRef head)
+        {
+            var headCtrl = TryResolveAiController(frame, head);
+            if (headCtrl != null && headCtrl->AttackTargetRef.Raw != 0)
+                return headCtrl->AttackTargetRef;
+
+            var mutantCtrl = TryResolveAiController(frame, mutant);
+            if (mutantCtrl != null && mutantCtrl->AttackTargetRef.Raw != 0)
+                return mutantCtrl->AttackTargetRef;
+
+            return default;
+        }
+
+        private static bool TryGetEntityPosition(Frame frame, EntityRef entity, out FPVector3 pos)
+        {
+            pos = default;
+            int txIdx = Volatile.Read(ref _transformIndex);
+            if (txIdx <= 0 || !Exists(frame, entity) || !frame.Has(entity, txIdx)) return false;
+            var tx = (TransformComponent*)frame.GetPointer(entity, txIdx);
+            if (tx == null) return false;
+            pos = tx->RawPosition;
+            return true;
+        }
+
+        private static bool TryGetEntityForward(Frame frame, EntityRef entity, out FPVector3 fwd)
+        {
+            fwd = default;
+            int txIdx = Volatile.Read(ref _transformIndex);
+            if (txIdx <= 0 || !Exists(frame, entity) || !frame.Has(entity, txIdx)) return false;
+            var tx = (TransformComponent*)frame.GetPointer(entity, txIdx);
+            if (tx == null) return false;
+            fwd = tx->Forward;
+            return true;
+        }
+
+        private static double ComputeHorizontalDistanceMeters(FPVector3 a, FPVector3 b)
+        {
+            double dx = (a.X.RawValue - b.X.RawValue) / (double)DarakDualBossPolicy.FpOne;
+            double dz = (a.Z.RawValue - b.Z.RawValue) / (double)DarakDualBossPolicy.FpOne;
+            return Math.Sqrt(dx * dx + dz * dz);
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void AfterGetStat(Frame __0, EntityRef __1, StatType __2, ref FP __result) =>
             HandleGetStat(__0, __1, __2, ref __result);
@@ -1098,10 +1538,7 @@ namespace DarakDualBoss
                 bool mutantAlive = IsAlive(frame, mutant);
                 bool headAlive = IsAlive(frame, head);
                 if (!mutantAlive && !headAlive)
-                {
-                    RemoveEncounter(enc);
                     return;
-                }
 
                 validBosses.Clear();
                 if (mutantAlive) validBosses.Add(mutant);
@@ -1170,10 +1607,7 @@ namespace DarakDualBoss
                 bool mutantAlive = IsAlive(frame, mutant);
                 bool headAlive = IsAlive(frame, head);
                 if (!mutantAlive && !headAlive)
-                {
-                    RemoveEncounter(enc);
                     return;
-                }
 
                 var multi = strategy.TryCast<MultipleHealthBarsForMultipleBossesStrategy>();
                 if (multi == null)
@@ -1283,11 +1717,17 @@ namespace DarakDualBoss
             if (DarakDualBossPolicy.ShouldIndexEncounterByZone(enc.ZoneGuid))
                 EncountersByZone.TryRemove(enc.ZoneGuid, out _);
             if (enc.MutantEntityRaw != 0) EncountersByMutant.TryRemove(enc.MutantEntityRaw, out _);
-            if (enc.HeadEntityRaw != 0) EncountersByHead.TryRemove(enc.HeadEntityRaw, out _);
+            if (enc.HeadEntityRaw != 0)
+            {
+                EncountersByHead.TryRemove(enc.HeadEntityRaw, out _);
+                DarakHeadAudio.NotifyEncounterEnded(enc.HeadEntityRaw);
+            }
         }
 
         private static void PruneStaleEncounters(Frame frame)
         {
+            if (frame == null || !frame.IsVerified) return;
+
             foreach (var kv in EncountersByCoordinator)
             {
                 var enc = kv.Value;
@@ -1296,20 +1736,42 @@ namespace DarakDualBoss
                     EncountersByCoordinator.TryRemove(kv.Key, out _);
                     continue;
                 }
+                var headEntity = new EntityRef { Raw = enc.HeadEntityRaw };
                 bool mutantAlive = IsAlive(frame, new EntityRef { Raw = enc.MutantEntityRaw });
-                bool headAlive = IsAlive(frame, new EntityRef { Raw = enc.HeadEntityRaw });
+                bool headAlive = IsAlive(frame, headEntity);
                 if (!mutantAlive && !headAlive)
-                    RemoveEncounter(enc);
+                {
+                    if (enc.BothDeadFrame < 0)
+                        enc.BothDeadFrame = frame.Number;
+
+                    bool headExists = Exists(frame, headEntity);
+                    long actionGuid = 0L;
+                    float actionTimeSec = 0f;
+                    if (headExists)
+                        TryReadHeadActionState(frame, headEntity, out actionGuid, out actionTimeSec);
+
+                    if (!DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists, actionGuid, actionTimeSec, frame.Number, enc.BothDeadFrame) &&
+                        DarakDualBossPolicy.ShouldRemoveEncounter(frame.IsVerified, frame.Number, enc.SpawnFrame, mutantAlive, headAlive))
+                    {
+                        RemoveEncounter(enc);
+                    }
+                }
             }
 
             foreach (var kv in EncountersByHead)
             {
+                var enc = kv.Value;
+                if (enc != null && frame.Number < enc.SpawnFrame + DarakDualBossPolicy.EncounterRemovalGraceFrames)
+                    continue;
                 if (!Exists(frame, new EntityRef { Raw = kv.Key }))
                     EncountersByHead.TryRemove(kv.Key, out _);
             }
 
             foreach (var kv in EncountersByMutant)
             {
+                var enc = kv.Value;
+                if (enc != null && frame.Number < enc.SpawnFrame + DarakDualBossPolicy.EncounterRemovalGraceFrames)
+                    continue;
                 if (!Exists(frame, new EntityRef { Raw = kv.Key }))
                     EncountersByMutant.TryRemove(kv.Key, out _);
             }
@@ -1327,6 +1789,21 @@ namespace DarakDualBoss
                 if (!Exists(frame, parent) || !Exists(frame, head))
                     PendingHeadsByParent.TryRemove(kv.Key, out _);
             }
+        }
+
+        private static bool TryReadHeadActionState(Frame frame, EntityRef head, out long actionGuid, out float actionTimeSec)
+        {
+            actionGuid = 0L;
+            actionTimeSec = 0f;
+            int actionIndex = Volatile.Read(ref _actionIndex);
+            if (actionIndex <= 0 || !frame.Has(head, actionIndex)) return false;
+            var actionCmp = (ActionComponent*)frame.GetPointer(head, actionIndex);
+            if (actionCmp == null) return false;
+            var layers = (AssetRefCommonActionData*)((byte*)actionCmp + OffsetActionData);
+            actionGuid = layers[1].Id.Value != 0L ? layers[1].Id.Value : layers[0].Id.Value;
+            long timeRaw = *(long*)((byte*)actionCmp + OffsetActionCtx + OffsetActionRuntimeTime);
+            actionTimeSec = timeRaw / (float)DarakDualBossPolicy.FpOne;
+            return true;
         }
 
         private static bool Exists(Frame frame, EntityRef entity)

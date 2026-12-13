@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using DarakDualBoss;
 
@@ -17,11 +18,22 @@ long[] shippedGuids =
     DarakDualBossPolicy.NpcDarakMutantHeadGuid,
     DarakDualBossPolicy.DarakMutantHeadEntityDataGuid,
     DarakDualBossPolicy.DarakMutantHeadMovementDataGuid,
+    DarakDualBossPolicy.DarakMutantHeadGroundMovementGuid,
     DarakDualBossPolicy.DarakMutantHeadSpawnActionGuid,
     DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid,
     DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid,
+    DarakDualBossPolicy.DarakMutantHeadLightHitReactionGuid,
+    DarakDualBossPolicy.DarakMutantHeadMediumHitReactionGuid,
+    DarakDualBossPolicy.DarakMutantHeadHeavyHitReactionGuid,
+    DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid,
     DarakDualBossPolicy.DarakHeadPoisonPuddleGuid,
     DarakDualBossPolicy.PlagueBearLaserPoisonPuddleViewDataGuid,
+    DarakDualBossPolicy.SpikedSludgeProjectileDataGuid,
+    DarakDualBossPolicy.SpikedSludgeProjectileViewDataGuid,
+    DarakDualBossPolicy.TentacleAoeSmallDataGuid,
+    DarakDualBossPolicy.TentacleAoeSmallViewDataGuid,
+    DarakDualBossPolicy.TentaclePopupEntityDataGuid,
+    DarakDualBossPolicy.TentaclePopupViewDataGuid,
     DarakDualBossPolicy.DarakMutantCoordinatorGuid,
     DarakDualBossPolicy.DarakMutantPlagueCoordinatorGuid,
     DarakDualBossPolicy.NpcDarakMutantGuid,
@@ -34,9 +46,14 @@ Check(shippedGuids.All(g => g > 0L), "All shipped QDB GUIDs are positive.");
 Check(shippedGuids.All(g => !DarakDualBossPolicy.IsDynamicExplicitGuid(g)), "Shipped QDB GUIDs do not have DynamicExplicit top bits.");
 
 long[] privateGuids = DarakDualBossPolicy.AllPrivateDynamicGuids;
-Check(privateGuids.Length == 4, "Exactly 4 private DynamicExplicit GUIDs (controller, npc, entityData, poisonPuddle).");
-Check(DarakDualBossPolicy.PrivateHeadPoisonPuddleGuid == unchecked((long)0xC000543138330004UL),
-    "PrivateHeadPoisonPuddleGuid matches 0xC000543138330004.");
+Check(privateGuids.Length == 7, "Exactly 7 private DynamicExplicit GUIDs (controller, npc, entityData, poisonPuddle, sludgeOrb, eruptionRing, movementData).");
+Check(DarakDualBossPolicy.SyntheticHeadControllerGuid == unchecked((long)0xC000543138330001UL), "SyntheticHeadControllerGuid == 0xC000543138330001.");
+Check(DarakDualBossPolicy.PrivateHeadNpcGuid == unchecked((long)0xC000543138330002UL), "PrivateHeadNpcGuid == 0xC000543138330002.");
+Check(DarakDualBossPolicy.PrivateHeadEntityDataGuid == unchecked((long)0xC000543138330003UL), "PrivateHeadEntityDataGuid == 0xC000543138330003.");
+Check(DarakDualBossPolicy.PrivateHeadPoisonPuddleGuid == unchecked((long)0xC000543138330004UL), "PrivateHeadPoisonPuddleGuid == 0xC000543138330004.");
+Check(DarakDualBossPolicy.PrivateHeadSludgeOrbGuid == unchecked((long)0xC000543138330005UL), "PrivateHeadSludgeOrbGuid == 0xC000543138330005.");
+Check(DarakDualBossPolicy.PrivateHeadEruptionRingGuid == unchecked((long)0xC000543138330006UL), "PrivateHeadEruptionRingGuid == 0xC000543138330006.");
+Check(DarakDualBossPolicy.PrivateHeadMovementDataGuid == unchecked((long)0xC000543138330008UL), "PrivateHeadMovementDataGuid == 0xC000543138330008.");
 foreach (long pg in privateGuids)
 {
     Check(DarakDualBossPolicy.IsDynamicExplicitGuid(pg), $"Private GUID 0x{pg:X16} has AssetGuidType.DynamicExplicit (top 2 bits == 3).");
@@ -57,7 +74,7 @@ var strippedSet = new HashSet<long>(JsonSerializer.Deserialize<long[]>(File.Read
 foreach (long pg in privateGuids)
     Check(!strippedSet.Contains(pg), $"Private GUID 0x{pg:X16} does not collide with stripped 22928553 GUIDs.");
 
-// 1b. Head physics collider, DamageReceiver hitbox, culling bounds, and poison puddle invariants
+// 1b. Physics collider, DamageReceiver hitbox, snappy locomotion, poison puddle, sludge orb, eruption ring, and enrage invariants
 Check(DarakDualBossPolicy.HeadCullingBoundsRaw == 30L * DarakDualBossPolicy.FpOne, "Head culling bounds match 30m boss extents.");
 Check(DarakDualBossPolicy.HeadColliderRadiusRaw == 49152L, "Head physics cylinder radius is 0.75m (49152).");
 Check(DarakDualBossPolicy.HeadColliderHeightRaw == 104858L, "Head physics cylinder height is 1.60m (104858).");
@@ -68,38 +85,233 @@ Check(DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw == -131072L &&
       DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw < 0L &&
       DarakDualBossPolicy.LeapPoisonTerrainCheckMaxYRaw > 0L,
     "Poison puddle TerrainCheckHeight follows Quantum convention X=-2.0 < 0 < Y=+1.0.");
-Check(DarakDualBossPolicy.PlagueBearLaserPoisonPuddleViewDataGuid == 1585211975892662442L,
-    "PlagueBearLaserPoisonPuddleViewDataGuid matches polished shipped Plague Boss puddle VFX.");
+Check(DarakDualBossPolicy.PlagueBearLaserPoisonPuddleViewDataGuid == 1585211975892662442L, "PlagueBearLaserPoisonPuddleViewDataGuid verified.");
+Check(DarakDualBossPolicy.SpikedSludgeProjectileViewDataGuid == 2932509416740954746L, "SpikedSludgeProjectileViewDataGuid verified (20/20 textured).");
+Check(DarakDualBossPolicy.TentacleAoeSmallViewDataGuid == 4236665518916754509L, "TentacleAoeSmallViewDataGuid verified (14/14 textured).");
+Check(DarakDualBossPolicy.TentaclePopupEntityDataGuid == 1999764700697118155L, "TentaclePopupEntityDataGuid verified.");
+Check(DarakDualBossPolicy.TentaclePopupViewDataGuid == 2065042340752511473L, "TentaclePopupViewDataGuid verified.");
 Check(DarakDualBossPolicy.HeadPoisonPuddleDamageRadiusRaw == 114688L, "Cloned poison puddle DamageRadius is 1.75m (114688).");
 Check(DarakDualBossPolicy.DamageSchoolPlague == 7, "DamageSchool.Plague verified enum value is 7.");
 Check(DarakDualBossPolicy.HeadMainCombatSpeedRaw == 0L, "Head MainCombatSpeed is 0 (zero deadLoop ice-skating).");
+Check(DarakDualBossPolicy.HeadMaxPlanarSpeedRaw == 0L, "Cloned MovementData keeps MaxPlanarSpeed = 0.");
+Check(DarakDualBossPolicy.HeadRotationChangeSpeedRaw == 21626880L, "Cloned MovementData raises RotationChangeSpeed to 330 deg/s (21626880).");
 Check(DarakDualBossPolicy.HeadAcceptanceDistRaw >= 100L * DarakDualBossPolicy.FpOne, "Head AcceptanceDist >= 100m so BypassDecorator skips MoveToTask into OrientToTask.");
-Check(DarakDualBossPolicy.HeadOrientBypassAngleRaw == 12L * DarakDualBossPolicy.FpOne, "Head OrientBypassAngle is 12 deg.");
-Check(DarakDualBossPolicy.HeadOrientAcceptanceAngleRaw == 6L * DarakDualBossPolicy.FpOne, "Head OrientAcceptanceAngle is 6 deg.");
+Check(DarakDualBossPolicy.HeadOrientBypassAngleRaw == 10L * DarakDualBossPolicy.FpOne, "Head OrientBypassAngle is 10 deg.");
+Check(DarakDualBossPolicy.HeadOrientAcceptanceAngleRaw == 5L * DarakDualBossPolicy.FpOne, "Head OrientAcceptanceAngle is 5 deg.");
+Check(DarakDualBossPolicy.HeadTargetPredictionLookaheadRaw == 16384L, "Head TargetPredictionLookaheadTime is 0.25s (16384).");
+Check(DarakDualBossPolicy.HeadCooldownVariationFracRaw == 7864L, "Head cooldown VariationFrac is 0.12 (7864).");
+Check(DarakDualBossPolicy.HeadSludgeOrbSpeedRaw == (long)(13.5 * DarakDualBossPolicy.FpOne), "Sludge orb speed is 13.5 m/s.");
+Check(DarakDualBossPolicy.HeadSludgeOrbGravityRaw == 2L * DarakDualBossPolicy.FpOne, "Sludge orb gravity is 2.0 m/s^2.");
+Check(DarakDualBossPolicy.HeadSludgeOrbLifetimeRaw == 170394L, "Sludge orb lifetime is 2.6s.");
+Check(DarakDualBossPolicy.HeadEruptionAnticipationRaw == 9830L, "Eruption ring anticipation is 0.15s.");
+Check(DarakDualBossPolicy.HeadEruptionActiveRaw == 22938L, "Eruption ring active duration is 0.35s.");
+Check(DarakDualBossPolicy.HeadEruptionDamageRadiusRaw == 209715L, "Eruption ring radius is 3.2m.");
+Check(DarakDualBossPolicy.DoubleSwipeSpeedScaleRaw == 73400L, "Double-Swipe Combo SpeedScale is 1.12x (73400).");
+Check(DarakDualBossPolicy.EnragedHeadSpeedScalarRaw == 83886L, "Enraged ActionRuntime.SpeedScalar is 1.28x (83886).");
+Check(DarakDualBossPolicy.ResolveHeadActionSpeedScalarRaw(false) == DarakDualBossPolicy.FpOne, "Non-enraged SpeedScalar stays 1.0x.");
+Check(DarakDualBossPolicy.ResolveHeadActionSpeedScalarRaw(true) == 83886L, "Enraged SpeedScalar resolves to 1.28x (83886).");
 
-// 2. Head move specs & poison puddle window
-Check(DarakDualBossPolicy.HeadMoves.Length == 2, "Head has 2 curated combat moves (leap + swipe).");
-Check(DarakDualBossPolicy.HeadMoves[0].MinDistanceRaw == (long)(3.2 * DarakDualBossPolicy.FpOne), "Head leap minDistance is 3.2m.");
-Check(DarakDualBossPolicy.HeadMoves[0].MaxDistanceRaw == 30L * DarakDualBossPolicy.FpOne, "Head leap maxDistance is 30.0m.");
-Check(DarakDualBossPolicy.HeadMoves[0].MaxAngleDegRaw == 35L * DarakDualBossPolicy.FpOne, "Head leap maxAngle is 35 deg (orient in place before leaping).");
-Check(DarakDualBossPolicy.HeadMoves[0].CooldownRaw == (long)(2.2 * DarakDualBossPolicy.FpOne), "Head leap cooldown is 2.2s.");
-Check(DarakDualBossPolicy.HeadMoves[1].MinDistanceRaw == 0L, "Head swipe minDistance is 0.0m.");
-Check(DarakDualBossPolicy.HeadMoves[1].MaxDistanceRaw == (long)(3.8 * DarakDualBossPolicy.FpOne), "Head swipe maxDistance is 3.8m.");
-Check(DarakDualBossPolicy.HeadMoves[1].MaxAngleDegRaw == 55L * DarakDualBossPolicy.FpOne, "Head swipe maxAngle is 55 deg.");
-Check(DarakDualBossPolicy.HeadMoves[1].CooldownRaw == (long)(1.6 * DarakDualBossPolicy.FpOne), "Head swipe cooldown is 1.6s.");
-Check(DarakDualBossPolicy.HeadMoves.Select(m => m.ActionGuid).Distinct().Count() == 2, "Head move GUIDs are unique.");
+// 2. 5-pattern tactical moveset & classic 2-move fallback
+Check(DarakDualBossPolicy.HeadMoves.Length == 5, "Expanded tactical moveset has 5 distinct ActionSelection specs.");
+Check(DarakDualBossPolicy.ClassicHeadMoves.Length == 2, "Classic fallback moveset has 2 specs.");
+Check(ReferenceEquals(DarakDualBossPolicy.GetActiveHeadMoves(true), DarakDualBossPolicy.HeadMoves), "GetActiveHeadMoves(true) selects 5-pattern kit.");
+Check(ReferenceEquals(DarakDualBossPolicy.GetActiveHeadMoves(false), DarakDualBossPolicy.ClassicHeadMoves), "GetActiveHeadMoves(false) selects 2-move classic kit.");
+
+// Verify every single move in the 5-pattern kit uses ONLY the 2 shipped ActionData GUIDs (zero broken animations)
 foreach (var move in DarakDualBossPolicy.HeadMoves)
 {
+    Check(move.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid ||
+          move.ActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid,
+        $"{move.DebugName} uses shipped Leap/Swipe ActionData GUID.");
     Check(move.MaxDistanceRaw > move.MinDistanceRaw, $"{move.DebugName} maxDistance > minDistance.");
     Check(move.MaxAngleDegRaw > 0 && move.MaxAngleDegRaw <= 180 * DarakDualBossPolicy.FpOne, $"{move.DebugName} angle valid.");
     Check(move.CooldownRaw > 0 && move.WeightRaw > 0, $"{move.DebugName} cooldown & weight positive.");
+    if (move.HasCombo)
+    {
+        Check(move.ComboActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid, $"{move.DebugName} combo follow-up uses shipped HandSwipe GUID.");
+        Check(move.ComboProbabilityRaw > 0 && move.ComboProbabilityRaw <= DarakDualBossPolicy.FpOne, $"{move.DebugName} combo probability valid.");
+        Check(move.ComboMaxDistanceRaw > 0, $"{move.DebugName} combo maxDistance positive.");
+    }
 }
+
+// Move 0: Double-Swipe Combo
+var m0 = DarakDualBossPolicy.HeadMoves[0];
+Check(m0.ActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
+      m0.MinDistanceRaw == 0L && m0.MaxDistanceRaw == (long)(4.2 * DarakDualBossPolicy.FpOne) &&
+      m0.MaxAngleDegRaw == 60L * DarakDualBossPolicy.FpOne && m0.CooldownRaw == (long)(1.1 * DarakDualBossPolicy.FpOne) &&
+      m0.WeightRaw == 9L * DarakDualBossPolicy.FpOne && m0.SpeedScaleRaw == DarakDualBossPolicy.DoubleSwipeSpeedScaleRaw &&
+      m0.HasCombo && m0.ComboProbabilityRaw == (long)(0.65 * DarakDualBossPolicy.FpOne) &&
+      m0.ComboTimeoutRaw == (long)(0.25 * DarakDualBossPolicy.FpOne) && m0.ComboMaxDistanceRaw == (long)(4.5 * DarakDualBossPolicy.FpOne),
+    "Move 0 matches Double-Swipe Combo spec.");
+
+// Move 1: Plague Spit Volley
+var m1 = DarakDualBossPolicy.HeadMoves[1];
+Check(m1.ActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
+      m1.MinDistanceRaw == (long)(5.5 * DarakDualBossPolicy.FpOne) && m1.MaxDistanceRaw == 24L * DarakDualBossPolicy.FpOne &&
+      m1.MaxAngleDegRaw == 40L * DarakDualBossPolicy.FpOne && m1.CooldownRaw == (long)(3.4 * DarakDualBossPolicy.FpOne) &&
+      m1.WeightRaw == 7L * DarakDualBossPolicy.FpOne && !m1.HasCombo,
+    "Move 1 matches Plague Spit Volley spec.");
+
+// Move 2: Heal-Punish Reactive Leap
+var m2 = DarakDualBossPolicy.HeadMoves[2];
+Check(m2.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
+      m2.MinDistanceRaw == 4L * DarakDualBossPolicy.FpOne && m2.MaxDistanceRaw == (long)(13.5 * DarakDualBossPolicy.FpOne) &&
+      m2.MaxAngleDegRaw == 45L * DarakDualBossPolicy.FpOne && m2.CooldownRaw == (long)(2.5 * DarakDualBossPolicy.FpOne) &&
+      m2.WeightRaw == 14L * DarakDualBossPolicy.FpOne && m2.ExtraConditionType == DarakDualBossPolicy.CondTargetPlayerIsHealing,
+    "Move 2 matches Heal-Punish Reactive Leap spec (TargetPlayerIsHealing = 710).");
+
+// Move 3: Anti-Kite Reactive Spit
+var m3 = DarakDualBossPolicy.HeadMoves[3];
+Check(m3.ActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
+      m3.MinDistanceRaw == (long)(13.5 * DarakDualBossPolicy.FpOne) && m3.MaxDistanceRaw == 26L * DarakDualBossPolicy.FpOne &&
+      m3.MaxAngleDegRaw == 45L * DarakDualBossPolicy.FpOne && m3.CooldownRaw == (long)(2.5 * DarakDualBossPolicy.FpOne) &&
+      m3.WeightRaw == 14L * DarakDualBossPolicy.FpOne && m3.ExtraConditionType == DarakDualBossPolicy.CondTimeKited &&
+      m3.ExtraConditionPackedBits == DarakDualBossPolicy.CmpGreaterOrEqual && m3.ExtraConditionFp0Raw == DarakDualBossPolicy.TimeKitedThresholdRaw,
+    "Move 3 matches Anti-Kite Reactive Spit spec (TimeKited = 505 >= 3.5s).");
+
+// Move 4: Plague Leap + Follow-Up Swipe + Eruption Slam
+var m4 = DarakDualBossPolicy.HeadMoves[4];
+Check(m4.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
+      m4.MinDistanceRaw == (long)(3.2 * DarakDualBossPolicy.FpOne) && m4.MaxDistanceRaw == 24L * DarakDualBossPolicy.FpOne &&
+      m4.MaxAngleDegRaw == 35L * DarakDualBossPolicy.FpOne && m4.CooldownRaw == (long)(1.6 * DarakDualBossPolicy.FpOne) &&
+      m4.WeightRaw == 8L * DarakDualBossPolicy.FpOne && m4.HasCombo &&
+      m4.ComboProbabilityRaw == (long)(0.55 * DarakDualBossPolicy.FpOne) && m4.ComboMaxDistanceRaw == 4L * DarakDualBossPolicy.FpOne,
+    "Move 4 matches Plague Leap + Follow-Up Swipe spec.");
+
 Check(DarakDualBossPolicy.LeapPoisonSpawnFrame >= 60 && DarakDualBossPolicy.LeapPoisonSpawnFrame <= 68,
     "Poison puddle spawn frame aligns with leap landing active window (1.008s..1.117s @ 60fps).");
 Check(DarakDualBossPolicy.LeapPoisonSpawnFrame > 0 &&
       DarakDualBossPolicy.LeapPoisonSpawnFrame < DarakDualBossPolicy.LeapPoisonUnspawnFrame &&
       DarakDualBossPolicy.LeapPoisonUnspawnFrame <= DarakDualBossPolicy.LeapClipMaxFrame,
     "Poison puddle spawn/unspawn window fits strictly within 2.48s leap clip.");
+
+// 2b. Spit fan angles (3-orb normal vs 5-orb enraged), ranged spit latching, and leap eruption cadence
+var normalFan = DarakDualBossPolicy.GetSpitFanAnglesDeg(enraged: false);
+var enragedFan = DarakDualBossPolicy.GetSpitFanAnglesDeg(enraged: true);
+Check(normalFan.SequenceEqual(new[] { -18.0, 0.0, 18.0 }), "Normal spit fan is 3 orbs (-18, 0, +18 deg).");
+Check(enragedFan.SequenceEqual(new[] { -30.0, -15.0, 0.0, 15.0, 30.0 }), "Enraged spit fan upgrades to 5 orbs (-30, -15, 0, +15, +30 deg).");
+Check(!DarakDualBossPolicy.ShouldLatchRangedSpitAtCastStart(4.0), "Close swipe (< 5.5m) does not latch ranged spit.");
+Check(DarakDualBossPolicy.ShouldLatchRangedSpitAtCastStart(5.5), "Swipe at >= 5.5m latches ranged spit.");
+Check(DarakDualBossPolicy.ShouldFireRangedSpitVolley(rangedCastLatched: true, targetDistanceMeters: 2.0), "Latched ranged cast still fires spit if player rolled closer.");
+Check(DarakDualBossPolicy.ShouldFireRangedSpitVolley(rangedCastLatched: false, targetDistanceMeters: 4.5), "Unlatched swipe fires spit when target is >= 4.5m at release.");
+Check(!DarakDualBossPolicy.ShouldFireRangedSpitVolley(rangedCastLatched: false, targetDistanceMeters: 3.0), "Melee swipe (< 4.5m, unlatched) does not fire spit.");
+
+Check(!DarakDualBossPolicy.ShouldTriggerLeapEruption(leapLandingNumber: 1, enraged: false), "Normal 1st leap does not spawn eruption ring.");
+Check(DarakDualBossPolicy.ShouldTriggerLeapEruption(leapLandingNumber: 2, enraged: false), "Normal 2nd leap spawns eruption ring.");
+Check(!DarakDualBossPolicy.ShouldTriggerLeapEruption(leapLandingNumber: 3, enraged: false), "Normal 3rd leap does not spawn eruption ring.");
+Check(DarakDualBossPolicy.ShouldTriggerLeapEruption(leapLandingNumber: 4, enraged: false), "Normal 4th leap spawns eruption ring.");
+Check(DarakDualBossPolicy.ShouldTriggerLeapEruption(leapLandingNumber: 1, enraged: true), "Enraged leap spawns eruption ring on EVERY leap (1st).");
+Check(DarakDualBossPolicy.ShouldTriggerLeapEruption(leapLandingNumber: 3, enraged: true), "Enraged leap spawns eruption ring on EVERY leap (3rd).");
+
+// 2c. SpawnFrame grace-window removal policy (Part 1 regression guard)
+Check(DarakDualBossPolicy.EncounterRemovalGraceFrames == 30, "Encounter removal grace window is 30 frames.");
+Check(!DarakDualBossPolicy.ShouldRemoveEncounter(isVerified: false, frameNumber: 500, spawnFrame: 100, mutantAlive: false, headAlive: false),
+    "Predicted/view frame NEVER removes encounter even after grace window.");
+Check(!DarakDualBossPolicy.ShouldRemoveEncounter(isVerified: true, frameNumber: 129, spawnFrame: 100, mutantAlive: false, headAlive: false),
+    "Verified frame inside SpawnFrame + 30 grace window does NOT remove encounter.");
+Check(DarakDualBossPolicy.ShouldRemoveEncounter(isVerified: true, frameNumber: 130, spawnFrame: 100, mutantAlive: false, headAlive: false),
+    "Verified frame at SpawnFrame + 30 with both dead removes encounter.");
+Check(!DarakDualBossPolicy.ShouldRemoveEncounter(isVerified: true, frameNumber: 200, spawnFrame: 100, mutantAlive: true, headAlive: false),
+    "Encounter stays alive while mutant is alive.");
+Check(!DarakDualBossPolicy.ShouldRemoveEncounter(isVerified: true, frameNumber: 200, spawnFrame: 100, mutantAlive: false, headAlive: true),
+    "Encounter stays alive while head is alive.");
+Check(!DarakDualBossPolicy.ShouldRemoveEncounterBeforePhase2(isVerified: false), "Predicted frame cannot remove stale encounter on phase < 2.");
+Check(DarakDualBossPolicy.ShouldRemoveEncounterBeforePhase2(isVerified: true), "Verified frame can remove stale encounter on phase < 2.");
+
+// 2c-ii. Head dies last -> hold encounter until both death cues (0ms + 650ms) finish, with hard frame ceiling
+Check(DarakDualBossPolicy.DeathAudioHoldTimeSec == 0.75f, "Death audio hold threshold is 0.75s (> 0.65s head-drop cue).");
+Check(DarakDualBossPolicy.DeathAudioMaxHoldFrames == 90, "Death audio hold has a 90-frame hard ceiling.");
+Check(!DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists: false, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 0.10f, 500, 495),
+    "Never holds encounter when head entity no longer exists.");
+Check(DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists: true, actionGuid: DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid, 0.40f, frameNumber: 502, bothDeadFrame: 500),
+    "Holds briefly (entry grace < 6 frames) right as head dies before DeathReaction starts.");
+Check(!DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists: true, actionGuid: DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid, 0.40f, frameNumber: 506, bothDeadFrame: 500),
+    "Stops holding after entry grace if head never entered DeathReaction.");
+Check(DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists: true, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 0.00f, frameNumber: 501, bothDeadFrame: 500),
+    "Holds encounter at DeathReaction t=0.00s so EvtDeathScreech plays.");
+Check(DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists: true, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 0.65f, frameNumber: 540, bothDeadFrame: 500),
+    "Holds encounter through DeathReaction t=0.65s so EvtDeathHeadDrop plays.");
+Check(!DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists: true, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 0.75f, frameNumber: 546, bothDeadFrame: 500),
+    "Releases encounter once DeathReaction reaches 0.75s.");
+Check(!DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(headExists: true, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 0.20f, frameNumber: 590, bothDeadFrame: 500),
+    "Hard 90-frame ceiling prevents stalled cleanup even if actionTimeSec stops advancing.");
+
+// End-to-end simulation: Head dies last (Mutant already dead) -> both death cues fire before encounter removal
+{
+    var deathSched = new DarakHeadAudioScheduler();
+    Span<uint> deathBuf = stackalloc uint[8];
+    var fired = new List<uint>();
+    int spawnFrame = 100;
+    int bothDeadFrame = 500;
+    bool removed = false;
+    float[] simTimes = { 0.00f, 0.20f, 0.65f, 0.76f };
+    int[] simFrames = { 500, 512, 539, 546 };
+    for (int i = 0; i < simTimes.Length; ++i)
+    {
+        if (removed) break;
+        int c = deathSched.EvaluateDueCues(777UL, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 42, simTimes[i], false, false, deathBuf);
+        for (int j = 0; j < c; ++j) fired.Add(deathBuf[j]);
+        bool hold = DarakDualBossPolicy.ShouldHoldEncounterForDeathAudio(true, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, simTimes[i], simFrames[i], bothDeadFrame);
+        if (!hold && DarakDualBossPolicy.ShouldRemoveEncounter(true, simFrames[i], spawnFrame, mutantAlive: false, headAlive: false))
+            removed = true;
+    }
+    Check(fired.SequenceEqual(new[] { DarakHeadAudioCatalog.EvtDeathScreech, DarakHeadAudioCatalog.EvtDeathHeadDrop }),
+        "Head dies last -> both EvtDeathScreech (0ms) and EvtDeathHeadDrop (650ms) fire before encounter removal.");
+    Check(deathSched.SawDeathReaction, "Head dies last -> SawDeathReaction latched so StopAll preserves death screech.");
+    Check(removed, "Head dies last -> encounter cleanly removed once DeathReaction passes 0.75s.");
+}
+
+// 2d. DarakHeadAudioCatalog & DarakHeadAudioScheduler tests (Part 2)
+Check(DarakHeadAudioCatalog.CharacterSoundBankId == 436743010u, "All curated events come from global Character SoundBank (436743010).");
+Check(DarakHeadAudioCatalog.AllCuratedEventIds.All(id => id != 0u), "All curated Wwise event IDs are non-zero.");
+Check(DarakHeadAudioCatalog.AllCuratedEventIds.Distinct().Count() == DarakHeadAudioCatalog.AllCuratedEventIds.Length,
+    "All 21 curated Wwise event IDs in AllCuratedEventIds are distinct.");
+Check(DarakHeadAudioCatalog.EnrageOneShotEvents.SequenceEqual(new[] { 1903996439u, 2047945809u }), "Enrage one-shots match #38.");
+Check(DarakHeadAudioCatalog.EruptionRingOneShotEvents.SequenceEqual(new[] { 2630136485u, 505169536u }), "Eruption ring one-shots match #38.");
+
+var sched = new DarakHeadAudioScheduler();
+Span<uint> buf = stackalloc uint[8];
+
+// Spawn cues: 250ms, 1600ms, 3200ms
+Check(sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadSpawnActionGuid, 1, 0.10f, false, false, buf) == 0, "Spawn t=0.10s -> 0 cues.");
+int n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadSpawnActionGuid, 1, 0.25f, false, false, buf);
+Check(n == 1 && buf[0] == 2047945810u, "Spawn t=0.25s fires gore/blood 2047945810u.");
+Check(sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadSpawnActionGuid, 1, 0.30f, false, false, buf) == 0, "Spawn cue does not double-fire on same castId.");
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadSpawnActionGuid, 1, 3.25f, false, false, buf);
+Check(n == 2 && buf[0] == 4291226109u && buf[1] == 2518805293u, "Spawn t=3.25s fires tentacle drop + wake shriek.");
+
+// Leap normal vs eruption cues
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid, 2, 1.10f, false, false, buf);
+Check(n == 4 && buf[0] == 779784167u && buf[1] == 3344079476u && buf[2] == 1468519151u && buf[3] == 2917826531u,
+    "Normal leap fires telegraph, whoosh, impact, suction slap (2917826531u).");
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid, 3, 1.10f, false, true, buf);
+Check(n == 4 && buf[0] == 779784167u && buf[1] == 3344079476u && buf[2] == 1468519151u && buf[3] == 2630136485u,
+    "Eruption/enraged leap swaps 1080ms cue to DarakCombatSludgeBlastExplode (2630136485u).");
+
+// Swipe melee vs ranged spit cues
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid, 4, 0.60f, rangedSpitMode: false, useEruptionLeapAudio: false, buf);
+Check(n == 3 && buf[0] == 3539112778u && buf[1] == 2856515848u && buf[2] == 1033008447u,
+    "Melee handSwipe fires grunt, sharp whoosh, heavy sweep.");
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid, 5, 0.50f, rangedSpitMode: true, useEruptionLeapAudio: false, buf);
+Check(n == 2 && buf[0] == 2641046335u && buf[1] == 3480849533u,
+    "Ranged spit handSwipe fires spit antic + sludge pump.");
+
+// Hit reactions (Light / Medium / Heavy)
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadLightHitReactionGuid, 6, 0.0f, false, false, buf);
+Check(n == 1 && buf[0] == 4251020015u, "Light hit reaction fires 4251020015u at 0ms.");
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadMediumHitReactionGuid, 7, 0.0f, false, false, buf);
+Check(n == 1 && buf[0] == 4251020012u, "Medium hit reaction fires 4251020012u at 0ms.");
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadHeavyHitReactionGuid, 8, 0.0f, false, false, buf);
+Check(n == 1 && buf[0] == 1650446479u, "Heavy hit reaction fires 1650446479u at 0ms.");
+
+// Death cues + SawDeathReaction flag
+Check(!sched.SawDeathReaction, "SawDeathReaction false before death action.");
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 9, 0.0f, false, false, buf);
+Check(n == 1 && buf[0] == 2023201644u && sched.SawDeathReaction, "Death reaction fires screech (2023201644u) at 0ms and latches SawDeathReaction.");
+n = sched.EvaluateDueCues(100UL, DarakDualBossPolicy.DarakMutantHeadDeathReactionGuid, 9, 0.65f, false, false, buf);
+Check(n == 1 && buf[0] == 1539467028u, "Death reaction fires wet head-drop (1539467028u) at 650ms.");
+sched.Reset();
+Check(!sched.SawDeathReaction && sched.FiredMask == 0u && sched.LastHeadRaw == 0UL, "Scheduler Reset clears state.");
 
 // 3. Encounter scope classification & toggle filtering
 Check(DarakDualBossPolicy.IsDarakCoordinatorGuid(DarakDualBossPolicy.DarakMutantCoordinatorGuid), "Normal coordinator recognized.");

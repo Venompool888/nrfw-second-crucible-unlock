@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/DarakDualBoss/DarakDualBossPolicy.cs" Link="DarakDualBossPolicy.cs" />
+    <Compile Include="../../src/DarakDualBoss/DarakHeadAudioPolicy.cs" Link="DarakHeadAudioPolicy.cs" />
   </ItemGroup>
 </Project>

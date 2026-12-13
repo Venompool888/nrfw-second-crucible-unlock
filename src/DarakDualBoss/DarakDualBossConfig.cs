@@ -14,6 +14,8 @@ namespace DarakDualBoss
         public MelonPreferences_Entry<bool> EnableDualBossHud { get; }
         public MelonPreferences_Entry<bool> EnablePoisonPuddle { get; }
         public MelonPreferences_Entry<bool> EnableSurvivorEnrage { get; }
+        public MelonPreferences_Entry<bool> EnableHeadAudio { get; }
+        public MelonPreferences_Entry<bool> EnableExpandedKit { get; }
         public MelonPreferences_Entry<float> HeadHpMultiplier { get; }
         public MelonPreferences_Entry<float> HeadDamageMultiplier { get; }
 
@@ -67,7 +69,19 @@ namespace DarakDualBoss
                 "enable_survivor_enrage",
                 true,
                 "真双 Boss 残余狂暴",
-                "真双 Boss 模式下任一方先倒下后，存活一方伤害提升 15%。");
+                "真双 Boss 模式下任一方先倒下后，存活一方伤害提升 15%，残肢进入狂暴阶段。");
+
+            EnableHeadAudio = _category.CreateEntry(
+                "enable_head_audio",
+                true,
+                "残肢 3D 空间音效",
+                "通过私有子 SoundHost 播放原包 Character 音库中的残肢生成、飞扑、挥击、受击、死亡及狂暴空间音效。");
+
+            EnableExpandedKit = _category.CreateEntry(
+                "enable_expanded_kit",
+                true,
+                "残肢拓展战术招式",
+                "启用 5 招式战术 AI（连段挥击、瘟疫毒球齐射、喝药/放风筝反制、飞扑震荡环与狂暴触手突袭）。");
 
             HeadHpMultiplier = _category.CreateEntry(
                 "head_hp_multiplier",

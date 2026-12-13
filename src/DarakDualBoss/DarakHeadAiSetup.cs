@@ -13,16 +13,18 @@ using Tree = Il2CppQuantum.Tree;
 namespace DarakDualBoss
 {
     /// <summary>
-    /// Registers private DynamicAssetDB clones and InstanceDataStorageSystem entries for the
-    /// Darak Phase-2 severed head (npcDarakMutantHead) without mutating shipped QDB NPC/puddle assets:
-    ///   1. Clones darakMutantHeadData -> PrivateHeadEntityDataGuid (Cylinder collider + hurtbox + boss flags).
-    ///   2. Clones darakHeadPoisonPuddleData -> PrivateHeadPoisonPuddleGuid (continuous Plague DoT, 1.75m radius).
-    ///   3. Clones darakAiControllerData -> SyntheticHeadControllerGuid, trimmed to leapAttack + handSwipe.
-    ///   4. Clones npcDarakMutantHead -> PrivateHeadNpcGuid wiring PrivateHeadEntityDataGuid + SyntheticHeadControllerGuid.
-    ///   5. Registers all 4 assets into FrameVerified.DynamicAssetDB first (plus temporary fresh clones on an in-flight
-    ///      FramePredicted if needed) so FramePredicted.CopyFrom(FrameVerified) preserves them across every tick.
-    ///   6. Compiles BehaviorTree and registers RuntimeNpcAttachments + EntityData/ViewData dependencies in InstanceDataStorageSystem.
-    ///   7. Syncs leapAttack TimelineData.SpawnEntityEvents with PrivateHeadPoisonPuddleGuid according to EnablePoisonPuddle.
+    /// Registers 7 private DynamicAssetDB clones and InstanceDataStorageSystem entries for the
+    /// Darak Phase-2 severed head (npcDarakMutantHead) without mutating shipped QDB assets:
+    ///   1. Clones darakMutantHeadMovementData -> PrivateHeadMovementDataGuid (330 deg/s turning, MaxPlanarSpeed = 0).
+    ///   2. Clones darakMutantHeadData -> PrivateHeadEntityDataGuid (Cylinder collider + hurtbox + boss flags + fast MovementData).
+    ///   3. Clones darakHeadPoisonPuddleData -> PrivateHeadPoisonPuddleGuid (continuous Plague DoT, 1.75m radius, polished VFX).
+    ///   4. Clones spikedSludgeProjectileData -> PrivateHeadSludgeOrbGuid (100% textured linear plague spit orb, no untextured explosion/puddle).
+    ///   5. Clones tentacleAoESmallData -> PrivateHeadEruptionRingGuid (100% textured 3.2m plague shockwave ring).
+    ///   6. Clones darakAiControllerData -> SyntheticHeadControllerGuid (snappy turning, 5-pattern tactical moveset or 2-move classic).
+    ///   7. Clones npcDarakMutantHead -> PrivateHeadNpcGuid wiring PrivateHeadEntityDataGuid + SyntheticHeadControllerGuid.
+    ///   8. Registers all 7 assets into FrameVerified.DynamicAssetDB first (plus temporary fresh bridge clones on an in-flight
+    ///      FramePredicted if needed) + registers EntityData/ViewData (including shipped tentaclePopupEntityData) in InstanceDataStorageSystem.
+    ///   9. Compiles BehaviorTree (disabling RootMotionStretchMode on all MeleeAttackTasks and setting 1.12x SpeedScale on Double-Swipe Combo).
     /// </summary>
     internal static class DarakHeadAiSetup
     {
@@ -47,6 +49,7 @@ namespace DarakDualBoss
         private static volatile bool _ready;
         private static long _activeStoragePtr;
         private static int _lastPoisonPuddleEnabled = -1;
+        private static int _lastExpandedKitEnabled = -1;
         private static int _errors;
         private static long _lastErrorTick;
         private static int _disabledLogged;
@@ -88,6 +91,7 @@ namespace DarakDualBoss
                 _ready = false;
                 Volatile.Write(ref _activeStoragePtr, 0L);
                 Volatile.Write(ref _lastPoisonPuddleEnabled, -1);
+                Volatile.Write(ref _lastExpandedKitEnabled, -1);
                 Volatile.Write(ref _errors, 0);
                 Volatile.Write(ref _lastErrorTick, 0L);
                 Volatile.Write(ref _disabledLogged, 0);
@@ -106,6 +110,18 @@ namespace DarakDualBoss
             if (storage == null || storage.Pointer == IntPtr.Zero) return false;
             if (Volatile.Read(ref _activeStoragePtr) != storage.Pointer.ToInt64()) return false;
             return HasAllPrivateAssets(frame);
+        }
+
+        internal static ProjectileData ResolveHeadSludgeOrbData(Frame frame)
+            => FindDynamicAsset<ProjectileData>(frame, DarakDualBossPolicy.PrivateHeadSludgeOrbGuid);
+
+        internal static ContinuousAreaDamageData ResolveHeadEruptionRingData(Frame frame)
+            => FindDynamicAsset<ContinuousAreaDamageData>(frame, DarakDualBossPolicy.PrivateHeadEruptionRingGuid);
+
+        internal static EntityData ResolveTentaclePopupData(Frame frame)
+        {
+            var rm = frame?.Context?.ResourceManager;
+            return FindShippedAsset<EntityData>(rm, DarakDualBossPolicy.TentaclePopupEntityDataGuid);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -131,11 +147,13 @@ namespace DarakDualBoss
             if (storage == null || storage.Pointer == IntPtr.Zero) return false;
             long storagePtr = storage.Pointer.ToInt64();
             int wantPoisonPuddle = _config.EnablePoisonPuddle.Value ? 1 : 0;
+            int wantExpandedKit = _config.EnableExpandedKit.Value ? 1 : 0;
 
             Frame verifiedFrame = ResolveVerifiedFrame(frame);
             if (_ready &&
                 Volatile.Read(ref _activeStoragePtr) == storagePtr &&
                 Volatile.Read(ref _lastPoisonPuddleEnabled) == wantPoisonPuddle &&
+                Volatile.Read(ref _lastExpandedKitEnabled) == wantExpandedKit &&
                 HasAllPrivateAssets(verifiedFrame) &&
                 (frame.Pointer == verifiedFrame.Pointer || HasAllPrivateAssets(frame)))
             {
@@ -148,6 +166,7 @@ namespace DarakDualBoss
                 if (_ready &&
                     Volatile.Read(ref _activeStoragePtr) == storagePtr &&
                     Volatile.Read(ref _lastPoisonPuddleEnabled) == wantPoisonPuddle &&
+                    Volatile.Read(ref _lastExpandedKitEnabled) == wantExpandedKit &&
                     HasAllPrivateAssets(verifiedFrame) &&
                     (frame.Pointer == verifiedFrame.Pointer || HasAllPrivateAssets(frame)))
                 {
@@ -162,13 +181,14 @@ namespace DarakDualBoss
                         OwnersByStorage[storage.Pointer] = owned;
                     }
 
-                    RegisterAllAssetsLocked(frame, verifiedFrame, storage, owned, wantPoisonPuddle != 0);
+                    RegisterAllAssetsLocked(frame, verifiedFrame, storage, owned, wantPoisonPuddle != 0, wantExpandedKit != 0);
 
                     if (!HasAllPrivateAssets(verifiedFrame) || !HasAllPrivateAssets(frame))
                         throw new InvalidOperationException("DynamicAssetDB post-registration verification failed.");
 
                     Volatile.Write(ref _activeStoragePtr, storagePtr);
                     Volatile.Write(ref _lastPoisonPuddleEnabled, wantPoisonPuddle);
+                    Volatile.Write(ref _lastExpandedKitEnabled, wantExpandedKit);
                     _ready = true;
                     return true;
                 }
@@ -243,7 +263,8 @@ namespace DarakDualBoss
             Frame verifiedFrame,
             InstanceDataStorageSystem storage,
             StorageOwnership owned,
-            bool enablePoisonPuddle)
+            bool enablePoisonPuddle,
+            bool enableExpandedKit)
         {
             var rm = verifiedFrame.Context?.ResourceManager
                 ?? activeFrame.Context?.ResourceManager
@@ -257,13 +278,26 @@ namespace DarakDualBoss
             var swipeAction = FindShippedAsset<MeleeAttackData>(rm, DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid)
                 ?? throw new InvalidOperationException("Missing darakMutantHeadSwipeAttackData.");
 
-            // Register all 4 canonical private assets on FrameVerified FIRST so every subsequent
+            // Register all 7 canonical private assets on FrameVerified FIRST so every subsequent
             // FramePredicted.CopyFrom(FrameVerified) preserves them instead of wiping DynamicAssetDB.
             bool verifiedChanged = false;
 
-            // 1. Private cloned NpcEntityData for npcDarakMutantHead:
+            // 1. Private cloned MovementData (330 deg/s turning, MaxPlanarSpeed = 0 preserved).
+            var headMovement = FindDynamicAsset<MovementData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadMovementDataGuid);
+            if (headMovement == null)
+            {
+                headMovement = BuildHeadMovementDataClone(rm, serializer);
+                RegisterDynamicAsset(verifiedFrame, owned, headMovement, DarakDualBossPolicy.PrivateHeadMovementDataGuid, DarakDualBossPolicy.PrivateHeadMovementDataPath);
+                verifiedChanged = true;
+            }
+            else
+            {
+                owned.Assets[DarakDualBossPolicy.PrivateHeadMovementDataGuid] = headMovement;
+            }
+
+            // 2. Private cloned NpcEntityData for npcDarakMutantHead:
             //    Shipped darakMutantHeadData has DamageReceiversConfigs=[], PhysicsColliderType.None,
-            //    Immovable=true, IsBoss=false, CullingBoundsExtents=(0,0,0), and broken CharCtrlData.
+            //    Immovable=true, IsBoss=false, CullingBoundsExtents=(0,0,0), broken CharCtrlData, and 180 deg/s MovementData.
             var headEntity = FindDynamicAsset<NpcEntityData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadEntityDataGuid);
             if (headEntity == null)
             {
@@ -276,8 +310,7 @@ namespace DarakDualBoss
                 owned.Assets[DarakDualBossPolicy.PrivateHeadEntityDataGuid] = headEntity;
             }
 
-            // 2. Private cloned ContinuousAreaDamageData for darakHeadPoisonPuddleData (zero mutation of shipped asset):
-            //    Shipped puddle has ApplyDamageOnce=true, DamageRadius=0.70m, StrikeData.DamageSchool=None.
+            // 3. Private cloned ContinuousAreaDamageData for darakHeadPoisonPuddleData (zero mutation of shipped asset).
             var headPuddle = FindDynamicAsset<ContinuousAreaDamageData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadPoisonPuddleGuid);
             if (headPuddle == null)
             {
@@ -290,11 +323,37 @@ namespace DarakDualBoss
                 owned.Assets[DarakDualBossPolicy.PrivateHeadPoisonPuddleGuid] = headPuddle;
             }
 
-            // 3. Private cloned GenericBossAiControllerData trimmed to leapAttack + handSwipe.
+            // 4. Private cloned ProjectileData for plague sludge spit volley (20/20 textured, ExplodeOnHit=None).
+            var headSludgeOrb = FindDynamicAsset<ProjectileData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadSludgeOrbGuid);
+            if (headSludgeOrb == null)
+            {
+                headSludgeOrb = BuildHeadSludgeOrbClone(rm, serializer);
+                RegisterDynamicAsset(verifiedFrame, owned, headSludgeOrb, DarakDualBossPolicy.PrivateHeadSludgeOrbGuid, DarakDualBossPolicy.PrivateHeadSludgeOrbPath);
+                verifiedChanged = true;
+            }
+            else
+            {
+                owned.Assets[DarakDualBossPolicy.PrivateHeadSludgeOrbGuid] = headSludgeOrb;
+            }
+
+            // 5. Private cloned ContinuousAreaDamageData for sludge-flesh eruption shockwave ring (14/14 textured, 3.2m).
+            var headEruptionRing = FindDynamicAsset<ContinuousAreaDamageData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadEruptionRingGuid);
+            if (headEruptionRing == null)
+            {
+                headEruptionRing = BuildHeadEruptionRingClone(rm, serializer);
+                RegisterDynamicAsset(verifiedFrame, owned, headEruptionRing, DarakDualBossPolicy.PrivateHeadEruptionRingGuid, DarakDualBossPolicy.PrivateHeadEruptionRingPath);
+                verifiedChanged = true;
+            }
+            else
+            {
+                owned.Assets[DarakDualBossPolicy.PrivateHeadEruptionRingGuid] = headEruptionRing;
+            }
+
+            // 6. Private cloned GenericBossAiControllerData configured with 5-pattern tactical moveset (or 2-move classic).
             var headAi = FindDynamicAsset<GenericBossAiControllerData>(verifiedFrame, DarakDualBossPolicy.SyntheticHeadControllerGuid);
             if (headAi == null)
             {
-                headAi = BuildHeadControllerClone(rm, serializer);
+                headAi = BuildHeadControllerClone(rm, serializer, enableExpandedKit);
                 RegisterDynamicAsset(verifiedFrame, owned, headAi, DarakDualBossPolicy.SyntheticHeadControllerGuid, DarakDualBossPolicy.SyntheticHeadControllerPath);
                 verifiedChanged = true;
             }
@@ -303,7 +362,7 @@ namespace DarakDualBoss
                 owned.Assets[DarakDualBossPolicy.SyntheticHeadControllerGuid] = headAi;
             }
 
-            // 4. Private cloned NpcGenericData wiring PrivateHeadEntityDataGuid + SyntheticHeadControllerGuid.
+            // 7. Private cloned NpcGenericData wiring PrivateHeadEntityDataGuid + SyntheticHeadControllerGuid.
             var headNpc = FindDynamicAsset<NpcGenericData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadNpcGuid);
             if (headNpc == null)
             {
@@ -316,16 +375,19 @@ namespace DarakDualBoss
                 owned.Assets[DarakDualBossPolicy.PrivateHeadNpcGuid] = headNpc;
             }
 
-            // 5. Register canonical asset graph, BehaviorTree, RuntimeNpcAttachments, and poison puddle EntityData/ViewData in InstanceDataStorageSystem.
-            RegisterHeadNpcGraphInStorage(verifiedFrame, rm, storage, owned, headNpc, headEntity, headAi, headPuddle);
+            // 8. Register canonical asset graph, BehaviorTree, RuntimeNpcAttachments, and all hazard/projectile EntityData + ViewData in InstanceDataStorageSystem.
+            RegisterHeadNpcGraphInStorage(verifiedFrame, rm, storage, owned, headNpc, headEntity, headAi, headPuddle, headSludgeOrb, headEruptionRing);
 
-            // 6. If called mid-tick on an in-flight FramePredicted whose DynamicAssetDB was copied before verifiedFrame
-            //    registered our assets, populate fresh independent bridge clones into activeFrame so this single tick
-            //    resolves cleanly and the next FramePredicted.CopyFrom(FrameVerified) disposes only the bridge clones
-            //    without touching verifiedFrame's canonical instances.
+            // 9. Bridge fresh independent clones into an in-flight FramePredicted if needed.
             int predictedBridged = 0;
             if (activeFrame.Pointer != verifiedFrame.Pointer)
             {
+                if (FindDynamicAsset<MovementData>(activeFrame, DarakDualBossPolicy.PrivateHeadMovementDataGuid) == null)
+                {
+                    RegisterPredictedBridgeAsset(activeFrame, BuildHeadMovementDataClone(rm, serializer),
+                        DarakDualBossPolicy.PrivateHeadMovementDataGuid, DarakDualBossPolicy.PrivateHeadMovementDataPath);
+                    predictedBridged++;
+                }
                 if (FindDynamicAsset<NpcEntityData>(activeFrame, DarakDualBossPolicy.PrivateHeadEntityDataGuid) == null)
                 {
                     RegisterPredictedBridgeAsset(activeFrame, BuildHeadEntityDataClone(rm, serializer),
@@ -338,9 +400,21 @@ namespace DarakDualBoss
                         DarakDualBossPolicy.PrivateHeadPoisonPuddleGuid, DarakDualBossPolicy.PrivateHeadPoisonPuddlePath);
                     predictedBridged++;
                 }
+                if (FindDynamicAsset<ProjectileData>(activeFrame, DarakDualBossPolicy.PrivateHeadSludgeOrbGuid) == null)
+                {
+                    RegisterPredictedBridgeAsset(activeFrame, BuildHeadSludgeOrbClone(rm, serializer),
+                        DarakDualBossPolicy.PrivateHeadSludgeOrbGuid, DarakDualBossPolicy.PrivateHeadSludgeOrbPath);
+                    predictedBridged++;
+                }
+                if (FindDynamicAsset<ContinuousAreaDamageData>(activeFrame, DarakDualBossPolicy.PrivateHeadEruptionRingGuid) == null)
+                {
+                    RegisterPredictedBridgeAsset(activeFrame, BuildHeadEruptionRingClone(rm, serializer),
+                        DarakDualBossPolicy.PrivateHeadEruptionRingGuid, DarakDualBossPolicy.PrivateHeadEruptionRingPath);
+                    predictedBridged++;
+                }
                 if (FindDynamicAsset<GenericBossAiControllerData>(activeFrame, DarakDualBossPolicy.SyntheticHeadControllerGuid) == null)
                 {
-                    RegisterPredictedBridgeAsset(activeFrame, BuildHeadControllerClone(rm, serializer),
+                    RegisterPredictedBridgeAsset(activeFrame, BuildHeadControllerClone(rm, serializer, enableExpandedKit),
                         DarakDualBossPolicy.SyntheticHeadControllerGuid, DarakDualBossPolicy.SyntheticHeadControllerPath);
                     predictedBridged++;
                 }
@@ -352,7 +426,7 @@ namespace DarakDualBoss
                 }
             }
 
-            // 7. Wire or cleanly remove PrivateHeadPoisonPuddleGuid on leapAttack according to EnablePoisonPuddle.
+            // 10. Wire or cleanly remove PrivateHeadPoisonPuddleGuid on leapAttack according to EnablePoisonPuddle.
             SyncLeapPoisonPuddle(leapAction, enablePoisonPuddle);
 
             if (verifiedChanged || predictedBridged > 0)
@@ -361,11 +435,25 @@ namespace DarakDualBoss
                     " (isVerified=" + verifiedFrame.IsVerified + ", predictedBridged=" + predictedBridged + ")" +
                     "; privateNpc=0x" + DarakDualBossPolicy.PrivateHeadNpcGuid.ToString("X16") +
                     "; entityData=0x" + DarakDualBossPolicy.PrivateHeadEntityDataGuid.ToString("X16") +
+                    "; movementData=0x" + DarakDualBossPolicy.PrivateHeadMovementDataGuid.ToString("X16") +
                     "; controller=0x" + DarakDualBossPolicy.SyntheticHeadControllerGuid.ToString("X16") +
                     "; poisonPuddle=0x" + DarakDualBossPolicy.PrivateHeadPoisonPuddleGuid.ToString("X16") +
                     " (enabled=" + enablePoisonPuddle + ")" +
+                    "; sludgeOrb=0x" + DarakDualBossPolicy.PrivateHeadSludgeOrbGuid.ToString("X16") +
+                    "; eruptionRing=0x" + DarakDualBossPolicy.PrivateHeadEruptionRingGuid.ToString("X16") +
+                    "; expandedKit=" + enableExpandedKit +
                     "; swipe=" + swipeAction.Guid.Value);
             }
+        }
+
+        private static MovementData BuildHeadMovementDataClone(IResourceManager rm, IAssetSerializer serializer)
+        {
+            var shippedMovement = FindShippedAsset<MovementData>(rm, DarakDualBossPolicy.DarakMutantHeadMovementDataGuid)
+                ?? throw new InvalidOperationException("Missing shipped darakMutantHeadMovementData.");
+            var movement = DeepCloneAsset<MovementData>(serializer, shippedMovement, "darakMutantHeadMovementData");
+            movement.RotationChangeSpeed = FP.FromRaw(DarakDualBossPolicy.HeadRotationChangeSpeedRaw); // 330 deg/s
+            movement.MaxPlanarSpeed = FP.FromRaw(DarakDualBossPolicy.HeadMaxPlanarSpeedRaw);           // 0 m/s (zero skating)
+            return movement;
         }
 
         private static NpcEntityData BuildHeadEntityDataClone(IResourceManager rm, IAssetSerializer serializer)
@@ -376,8 +464,6 @@ namespace DarakDualBoss
                 ?? throw new InvalidOperationException("Missing shipped darakMutantData donor.");
 
             var headEntity = DeepCloneAsset<NpcEntityData>(serializer, shippedHeadEntity, "darakMutantHeadData");
-            // Transiently deep-clone darakMutantData (never registered) to steal valid PhysicsShapeConfig
-            // and DamageReceiverConfig templates with initialized internal subfields.
             var donorMutantEntity = DeepCloneAsset<NpcEntityData>(serializer, shippedMutantEntity, "darakMutantData");
             ConfigureHeadEntityData(headEntity, donorMutantEntity);
             return headEntity;
@@ -392,18 +478,43 @@ namespace DarakDualBoss
             return headPuddle;
         }
 
-        private static GenericBossAiControllerData BuildHeadControllerClone(IResourceManager rm, IAssetSerializer serializer)
+        private static ProjectileData BuildHeadSludgeOrbClone(IResourceManager rm, IAssetSerializer serializer)
+        {
+            var shippedOrb = FindShippedAsset<ProjectileData>(rm, DarakDualBossPolicy.SpikedSludgeProjectileDataGuid)
+                ?? throw new InvalidOperationException("Missing shipped spikedSludgeProjectileData.");
+            var orb = DeepCloneAsset<ProjectileData>(serializer, shippedOrb, "spikedSludgeProjectileData");
+            ConfigureHeadSludgeOrb(orb);
+            return orb;
+        }
+
+        private static ContinuousAreaDamageData BuildHeadEruptionRingClone(IResourceManager rm, IAssetSerializer serializer)
+        {
+            var shippedRing = FindShippedAsset<ContinuousAreaDamageData>(rm, DarakDualBossPolicy.TentacleAoeSmallDataGuid)
+                ?? throw new InvalidOperationException("Missing shipped tentacleAoESmallData.");
+            var ring = DeepCloneAsset<ContinuousAreaDamageData>(serializer, shippedRing, "tentacleAoESmallData");
+            ConfigureHeadEruptionRing(ring);
+            return ring;
+        }
+
+        private static GenericBossAiControllerData BuildHeadControllerClone(
+            IResourceManager rm,
+            IAssetSerializer serializer,
+            bool enableExpandedKit)
         {
             var donor = FindShippedAsset<GenericBossAiControllerData>(rm, DarakDualBossPolicy.TemplateBossControllerGuid)
                 ?? throw new InvalidOperationException("Missing donor darakAiControllerData.");
             byte[] bytes = IAssetSerializerExtensions.AssetToByteArray(serializer, donor);
             var headAi = CloneBossController(serializer, bytes, donor.Pointer);
+            var activeMoves = DarakDualBossPolicy.GetActiveHeadMoves(enableExpandedKit);
+
             var scratchPool = CollectScratchActions(CloneBossController(serializer, bytes, donor.Pointer));
-            if (scratchPool.Count < DarakDualBossPolicy.HeadMoves.Length)
+            if (scratchPool.Count < activeMoves.Length)
+                scratchPool.AddRange(CollectScratchActions(CloneBossController(serializer, bytes, donor.Pointer)));
+            if (scratchPool.Count < activeMoves.Length)
                 throw new InvalidOperationException("Insufficient ActionSelection templates in donor controller.");
 
             ConfigureHeadLocomotionAndPerception(headAi);
-            RebuildHeadActionList(headAi, scratchPool);
+            RebuildHeadActionList(headAi, scratchPool, activeMoves);
             return headAi;
         }
 
@@ -437,6 +548,8 @@ namespace DarakDualBoss
             {
                 Id = new AssetGuid { Value = DarakDualBossPolicy.DarakMutantCharCtrlDataGuid },
             };
+            headEntity.MovementData = new AssetRefMovementData(
+                new AssetGuid { Value = DarakDualBossPolicy.PrivateHeadMovementDataGuid });
 
             var colShape = donorMutantEntity.CollisionShapeConfig;
             colShape.ColliderType = PhysicsColliderType.Cylinder;
@@ -480,6 +593,49 @@ namespace DarakDualBoss
             var strike = puddle.StrikeData;
             strike.DamageSchool = DamageSchool.Plague;
             puddle.StrikeData = strike;
+        }
+
+        private static void ConfigureHeadSludgeOrb(ProjectileData orb)
+        {
+            // Block untextured plagueBearFastProjectileExplosionView and puddle spam on multi-orb volleys.
+            orb.ExplodeOnHit = ProjectileData.ExplodeOnHitFlags.None;
+            orb.ExplodeOnExpiration = false;
+            orb.OnStopInstantiation = default;
+            orb.Mode = ProjectileMode.Linear;
+            orb.Speed = FP.FromRaw(DarakDualBossPolicy.HeadSludgeOrbSpeedRaw);
+            orb.Gravity = FP.FromRaw(DarakDualBossPolicy.HeadSludgeOrbGravityRaw);
+            orb.Lifetime = FP.FromRaw(DarakDualBossPolicy.HeadSludgeOrbLifetimeRaw);
+            orb.ViewData = new AssetRefEntityViewData
+            {
+                Id = new AssetGuid { Value = DarakDualBossPolicy.SpikedSludgeProjectileViewDataGuid },
+            };
+
+            var strikes = orb.StrikeDamageData;
+            if (strikes != null && strikes.Length > 0)
+            {
+                for (int i = 0; i < strikes.Length; ++i)
+                {
+                    var s = strikes[i];
+                    s.DamageSchool = DamageSchool.Plague;
+                    strikes[i] = s;
+                }
+            }
+        }
+
+        private static void ConfigureHeadEruptionRing(ContinuousAreaDamageData ring)
+        {
+            ring.AnticipationDuration = FP.FromRaw(DarakDualBossPolicy.HeadEruptionAnticipationRaw);
+            ring.ActiveDuration = FP.FromRaw(DarakDualBossPolicy.HeadEruptionActiveRaw);
+            ring.ApplyDamageOnce = true;
+            ring.DamageRadius = FP.FromRaw(DarakDualBossPolicy.HeadEruptionDamageRadiusRaw);
+            ring.DisableFriendlyFire = true;
+            ring.ViewData = new AssetRefEntityViewData
+            {
+                Id = new AssetGuid { Value = DarakDualBossPolicy.TentacleAoeSmallViewDataGuid },
+            };
+            var strike = ring.StrikeData;
+            strike.DamageSchool = DamageSchool.Plague;
+            ring.StrikeData = strike;
         }
 
         private static void RegisterDynamicAsset(
@@ -529,12 +685,16 @@ namespace DarakDualBoss
             NpcGenericData headNpc,
             NpcEntityData headEntity,
             GenericBossAiControllerData headAi,
-            ContinuousAreaDamageData headPuddle)
+            ContinuousAreaDamageData headPuddle,
+            ProjectileData headSludgeOrb,
+            ContinuousAreaDamageData headEruptionRing)
         {
             long npcGuid = headNpc.Guid.Value;
             long aiGuid = headAi.Guid.Value;
             long entityDataGuid = headEntity.Guid.Value;
             long puddleGuid = headPuddle.Guid.Value;
+            long orbGuid = headSludgeOrb.Guid.Value;
+            long ringGuid = headEruptionRing.Guid.Value;
 
             long viewGuid = headNpc.GetViewData().Id.Value;
             if (viewGuid == 0L)
@@ -548,18 +708,19 @@ namespace DarakDualBoss
                 if (viewData != null) EnsureInStorage(viewGuid, viewData, LookupView, x => storage.Add(x), storage);
             }
 
-            // Register private poison puddle EntityData + ViewData so InstantiationAPI.Create resolves it natively.
-            EnsureInStorage(puddleGuid, (EntityData)headPuddle, LookupEntityData, x => storage.Add(x), storage);
-            var resolvedPuddle = storage.Resolve(new EntityDataId { InternalId = puddleGuid }).Get(frame);
-            if (resolvedPuddle == null || resolvedPuddle.Pointer != headPuddle.Pointer)
-                throw new InvalidOperationException("Native Resolve readback mismatch for PrivateHeadPoisonPuddleGuid.");
+            // Register private poison puddle EntityData + ViewData and verify Resolve readback.
+            RegisterEntityAndViewInStorage(frame, rm, storage, puddleGuid, headPuddle, headPuddle.ViewData.Id.Value, "PrivateHeadPoisonPuddleGuid");
 
-            long puddleViewGuid = headPuddle.ViewData.Id.Value;
-            if (puddleViewGuid == 0L)
-                throw new InvalidOperationException("Private head poison puddle has empty ViewData GUID.");
-            var puddleViewData = FindAnyAsset<EntityViewData>(frame, rm, puddleViewGuid)
-                ?? throw new InvalidOperationException("Missing shipped EntityViewData for head poison puddle: " + puddleViewGuid);
-            EnsureInStorage(puddleViewGuid, puddleViewData, LookupView, x => storage.Add(x), storage);
+            // Register private sludge spit orb EntityData + ViewData (2932509416740954746L) and verify Resolve readback.
+            RegisterEntityAndViewInStorage(frame, rm, storage, orbGuid, headSludgeOrb, DarakDualBossPolicy.SpikedSludgeProjectileViewDataGuid, "PrivateHeadSludgeOrbGuid");
+
+            // Register private eruption ring EntityData + ViewData (4236665518916754509L) and verify Resolve readback.
+            RegisterEntityAndViewInStorage(frame, rm, storage, ringGuid, headEruptionRing, DarakDualBossPolicy.TentacleAoeSmallViewDataGuid, "PrivateHeadEruptionRingGuid");
+
+            // Ensure shipped tentaclePopupEntityData (1999764700697118155L) + ViewData (2065042340752511473L) are registered for enraged ground-spike ambush.
+            var popupData = FindShippedAsset<EntityData>(rm, DarakDualBossPolicy.TentaclePopupEntityDataGuid)
+                ?? throw new InvalidOperationException("Missing shipped tentaclePopupEntityData.");
+            RegisterEntityAndViewInStorage(frame, rm, storage, DarakDualBossPolicy.TentaclePopupEntityDataGuid, popupData, DarakDualBossPolicy.TentaclePopupViewDataGuid, "TentaclePopupEntityDataGuid");
 
             EnsureInStorage(entityDataGuid, (EntityData)headEntity, LookupEntityData, x => storage.Add(x), storage);
             EnsureInStorage(aiGuid, (ControllerData)headAi, LookupController, x => storage.Add(x), storage);
@@ -593,7 +754,7 @@ namespace DarakDualBoss
                 var tree = headAi.CreateBehaviorTree(frame.Cast<IAssetResolutionContext>());
                 if (tree == null || tree.RootNode == null || tree.InstanceMemorySize <= 0)
                     throw new InvalidOperationException("BehaviorTree build failed for Darak head AI.");
-                int leapPatched = DisableHeadAttackRootMotionStretch(tree);
+                int leapPatched = ConfigureCompiledHeadBehaviorTree(tree);
                 if (leapPatched < 1)
                     throw new InvalidOperationException("Compiled Darak head BehaviorTree contains no Leap Attack MeleeAttackTask.");
                 tree.OwnerGuid = new AssetGuid { Value = aiGuid };
@@ -618,6 +779,27 @@ namespace DarakDualBoss
             {
                 owned.Blocks[npcGuid] = existingBlock;
             }
+        }
+
+        private static void RegisterEntityAndViewInStorage(
+            Frame frame,
+            IResourceManager rm,
+            InstanceDataStorageSystem storage,
+            long entityGuid,
+            EntityData entityData,
+            long viewGuid,
+            string label)
+        {
+            EnsureInStorage(entityGuid, entityData, LookupEntityData, x => storage.Add(x), storage);
+            var resolved = storage.Resolve(new EntityDataId { InternalId = entityGuid }).Get(frame);
+            if (resolved == null || resolved.Pointer != entityData.Pointer)
+                throw new InvalidOperationException("Native Resolve readback mismatch for " + label + ".");
+
+            if (viewGuid == 0L)
+                throw new InvalidOperationException(label + " has empty ViewData GUID.");
+            var viewData = FindAnyAsset<EntityViewData>(frame, rm, viewGuid)
+                ?? throw new InvalidOperationException("Missing shipped EntityViewData for " + label + ": " + viewGuid);
+            EnsureInStorage(viewGuid, viewData, LookupView, x => storage.Add(x), storage);
         }
 
         private static T FindDynamicAsset<T>(Frame frame, long guid) where T : AssetObject
@@ -655,6 +837,7 @@ namespace DarakDualBoss
         {
             headAi.EnableLod = false;
             headAi.AffixMoveset = default;
+            headAi.TargetPredictionLookaheadTime = FP.FromRaw(DarakDualBossPolicy.HeadTargetPredictionLookaheadRaw);
 
             if (headAi.RangedRetaliationConfig != null)
                 headAi.RangedRetaliationConfig.Enabled = false;
@@ -678,10 +861,12 @@ namespace DarakDualBoss
 
             if (headAi.CombatConfig != null)
             {
+                headAi.CombatConfig.FirstCombatActionDelay = default;
                 headAi.CombatConfig.MainCombatSpeed = FP.FromRaw(DarakDualBossPolicy.HeadMainCombatSpeedRaw);
                 headAi.CombatConfig.AcceptanceDist = FP.FromRaw(DarakDualBossPolicy.HeadAcceptanceDistRaw);
                 headAi.CombatConfig.OrientBypassAngle = FP.FromRaw(DarakDualBossPolicy.HeadOrientBypassAngleRaw);
                 headAi.CombatConfig.OrientAcceptanceAngle = FP.FromRaw(DarakDualBossPolicy.HeadOrientAcceptanceAngleRaw);
+                headAi.CombatConfig.OrientAnglesMulByDist = null;
                 headAi.CombatConfig.ForceOrientToVelocity = false;
                 headAi.CombatConfig.AllowActionBasedTurns = false;
                 if (headAi.CombatConfig.StrafeConfig != null)
@@ -691,13 +876,14 @@ namespace DarakDualBoss
             }
         }
 
-        private static int DisableHeadAttackRootMotionStretch(Tree tree)
+        private static int ConfigureCompiledHeadBehaviorTree(Tree tree)
         {
             var nodes = tree?.m_nodes;
             if (nodes == null) return 0;
 
             int leapPatched = 0;
             int swipePatched = 0;
+            int comboSpeedPatched = 0;
             for (int i = 0; i < nodes.Count; ++i)
             {
                 var task = nodes[i]?.TryCast<MeleeAttackTask>();
@@ -712,17 +898,32 @@ namespace DarakDualBoss
                 {
                     task.RootMotionStretchMode = MeleeAttackTaskBase.RootMotionStretchModes.None;
                     swipePatched++;
+
+                    // Double-Swipe Combo runs inside an ActionComboSequence whose first child is handSwipe;
+                    // set native ActionTask.SpeedScale = 1.12x so close combos feel fast and punish single-roll counterattacks.
+                    var seq = task.Parent?.TryCast<ActionComboSequence>();
+                    if (seq != null && seq.Children != null && seq.Children.Count > 0)
+                    {
+                        var first = seq.Children[0]?.TryCast<MeleeAttackTask>();
+                        if (first?.MeleeAttack != null &&
+                            first.MeleeAttack.Guid.Value == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid)
+                        {
+                            task.SpeedScale = FP.FromRaw(DarakDualBossPolicy.DoubleSwipeSpeedScaleRaw);
+                            comboSpeedPatched++;
+                        }
+                    }
                 }
             }
 
-            DarakDualBossLog.Write("[ai-setup] disabled RootMotionStretchMode on head BT MeleeAttackTasks: leap=" +
-                leapPatched + " swipe=" + swipePatched + " totalNodes=" + nodes.Count);
+            DarakDualBossLog.Write("[ai-setup] configured compiled head BT MeleeAttackTasks: leap=" +
+                leapPatched + " swipe=" + swipePatched + " doubleSwipeSpeedBoosted=" + comboSpeedPatched + " totalNodes=" + nodes.Count);
             return leapPatched;
         }
 
         private static void RebuildHeadActionList(
             GenericBossAiControllerData headAi,
-            List<ActionSelection> scratchPool)
+            List<ActionSelection> scratchPool,
+            HeadMoveSpec[] moves)
         {
             var actionList = headAi.ActionList
                 ?? throw new InvalidOperationException("Cloned controller has null ActionList.");
@@ -732,11 +933,11 @@ namespace DarakDualBoss
             if (groups == null || groups.Length == 0)
                 throw new InvalidOperationException("Cloned controller has no ActionGroups.");
 
-            var headActions = new ActionSelection[DarakDualBossPolicy.HeadMoves.Length];
-            for (int i = 0; i < DarakDualBossPolicy.HeadMoves.Length; ++i)
+            var headActions = new ActionSelection[moves.Length];
+            for (int i = 0; i < moves.Length; ++i)
             {
                 var template = scratchPool[i];
-                ConfigureActionSelection(template, DarakDualBossPolicy.HeadMoves[i]);
+                ConfigureActionSelection(template, moves[i]);
                 headActions[i] = template;
             }
 
@@ -776,7 +977,27 @@ namespace DarakDualBoss
 
             selection.Data = new AssetRefCommonActionData { Id = new AssetGuid { Value = spec.ActionGuid } };
             selection.ActionId = ActionId.Default;
-            selection.ComboParams = new Il2CppReferenceArray<ComboParams>(0);
+
+            if (spec.HasCombo)
+            {
+                var follow = (selection.ComboParams != null && selection.ComboParams.Length > 0 && selection.ComboParams[0] != null)
+                    ? selection.ComboParams[0]
+                    : new ComboParams();
+                follow.Action = new AssetRefCommonActionData { Id = new AssetGuid { Value = spec.ComboActionGuid } };
+                follow.Probability = FP.FromRaw(spec.ComboProbabilityRaw);
+                follow.IgnoreTarget = false;
+                follow.Skippable = false;
+                follow.Timeout = spec.ComboTimeoutRaw > 0L
+                    ? (NullableFP)FP.FromRaw(spec.ComboTimeoutRaw)
+                    : default;
+                follow.Conditions = MakeConditions(
+                    Cond(DarakDualBossPolicy.CondDistance, DarakDualBossPolicy.CmpLessOrEqual, 0L, spec.ComboMaxDistanceRaw));
+                selection.ComboParams = BuildComboArray(follow);
+            }
+            else
+            {
+                selection.ComboParams = new Il2CppReferenceArray<ComboParams>(0);
+            }
 
             var sp = selection.SelectionParams;
             if (sp == null)
@@ -790,13 +1011,24 @@ namespace DarakDualBoss
             sp.Additives = new Il2CppStructArray<WeightData>(0);
             sp.Multipliers = new Il2CppStructArray<WeightData>(0);
 
+            var angleCond = Cond(DarakDualBossPolicy.CondAngle, DarakDualBossPolicy.CmpAngle, spec.MaxAngleDegRaw, 0L);
             var distCond = spec.MinDistanceRaw > 0L
                 ? Cond(DarakDualBossPolicy.CondDistance, DarakDualBossPolicy.CmpInRange, spec.MinDistanceRaw, spec.MaxDistanceRaw)
                 : Cond(DarakDualBossPolicy.CondDistance, DarakDualBossPolicy.CmpLessOrEqual, 0L, spec.MaxDistanceRaw);
 
-            sp.Conditions = MakeConditions(
-                Cond(DarakDualBossPolicy.CondAngle, DarakDualBossPolicy.CmpAngle, spec.MaxAngleDegRaw, 0L),
-                distCond);
+            if (spec.HasExtraCondition)
+            {
+                var extraCond = Cond(
+                    spec.ExtraConditionType,
+                    spec.ExtraConditionPackedBits,
+                    spec.ExtraConditionFp0Raw,
+                    spec.ExtraConditionFp1Raw);
+                sp.Conditions = MakeConditions(angleCond, distCond, extraCond);
+            }
+            else
+            {
+                sp.Conditions = MakeConditions(angleCond, distCond);
+            }
 
             if (sp.Cooldown != null)
             {
@@ -806,7 +1038,7 @@ namespace DarakDualBoss
                 sp.Cooldown.BaseCooldown = new VariableCooldown
                 {
                     BaseValue = FP.FromRaw(spec.CooldownRaw),
-                    VariationFrac = FP.FromRaw(13107L), // 0.2
+                    VariationFrac = FP.FromRaw(DarakDualBossPolicy.HeadCooldownVariationFracRaw),
                 };
             }
         }
@@ -1029,6 +1261,23 @@ namespace DarakDualBoss
             var target = IntPtr.Add(arr.Pointer, checked(4 * IntPtr.Size));
             IL2CPP.il2cpp_gc_wbarrier_set_field(arr.Pointer, target, item.Pointer);
             GC.KeepAlive(item);
+            GC.KeepAlive(arr);
+            return arr;
+        }
+
+        private static Il2CppReferenceArray<ComboParams> BuildComboArray(params ComboParams[] items)
+        {
+            var arr = new Il2CppReferenceArray<ComboParams>(items.Length);
+            var elementSize = IL2CPP.il2cpp_array_element_size(IL2CPP.il2cpp_object_get_class(arr.Pointer));
+            if (elementSize != IntPtr.Size)
+                throw new InvalidOperationException("ComboParams reference array ABI is incompatible.");
+            for (int i = 0; i < items.Length; ++i)
+            {
+                if (items[i] == null) throw new InvalidOperationException("Null ComboParams.");
+                var target = IntPtr.Add(arr.Pointer, checked(4 * IntPtr.Size + i * elementSize));
+                IL2CPP.il2cpp_gc_wbarrier_set_field(arr.Pointer, target, items[i].Pointer);
+                GC.KeepAlive(items[i]);
+            }
             GC.KeepAlive(arr);
             return arr;
         }

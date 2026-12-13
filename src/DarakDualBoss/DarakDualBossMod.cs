@@ -67,11 +67,13 @@ namespace DarakDualBoss
                 DarakHeadAiSetup.Install(_simHarmony, _config);
                 DarakDualBossRuntime.InstallSimulationHooks(_simHarmony, _config);
                 _active = true;
-                DarakDualBossLog.Milestone("ready (sim hooks active; view/HUD hooks deferred to first OnUpdate): " + stamp +
+                DarakDualBossLog.Milestone("ready (sim hooks active; view/HUD/audio hooks deferred to first OnUpdate): " + stamp +
                     "; enabled=" + _config.Enabled.Value +
                     "; trueDualBoss=" + _config.TrueDualBoss.Value +
                     "; dualHud=" + _config.EnableDualBossHud.Value +
-                    "; poisonPuddle=" + _config.EnablePoisonPuddle.Value);
+                    "; poisonPuddle=" + _config.EnablePoisonPuddle.Value +
+                    "; headAudio=" + _config.EnableHeadAudio.Value +
+                    "; expandedKit=" + _config.EnableExpandedKit.Value);
             }
             catch (Exception e)
             {
@@ -99,6 +101,7 @@ namespace DarakDualBoss
                 _deferredViewHooksPending = false;
                 InstallDeferredViewHooks();
             }
+            DarakHeadAudio.PumpOnUpdate();
             DarakDualBossLog.Flush();
         }
 
@@ -108,12 +111,14 @@ namespace DarakDualBoss
             _deferredViewHooksPending = false;
             DarakHeadAiSetup.Disable();
             DarakDualBossRuntime.Disable();
+            DarakHeadAudio.ShutdownOnMainThread();
             try { _viewHarmony?.UnpatchSelf(); } catch (Exception) { }
             _viewHarmony = null;
             try { _simHarmony?.UnpatchSelf(); } catch (Exception) { }
             _simHarmony = null;
             DarakHeadAiSetup.ResetSession();
             DarakDualBossRuntime.ResetSession();
+            DarakHeadAudio.ResetSession();
             DarakDualBossLog.Flush();
         }
 
@@ -125,11 +130,13 @@ namespace DarakDualBoss
             try
             {
                 DarakDualBossRuntime.InstallViewHooks(viewOwner);
+                DarakHeadAudio.InstallViewHooks(viewOwner, _config);
                 _viewHarmony = viewOwner;
-                DarakDualBossLog.Milestone("[mod] deferred view & HUD hooks installed on first OnUpdate");
+                DarakDualBossLog.Milestone("[mod] deferred view, HUD & 3D audio hooks installed on first OnUpdate");
             }
             catch (Exception e)
             {
+                DarakHeadAudio.Disable();
                 try { viewOwner.UnpatchSelf(); } catch (Exception) { }
                 _viewHarmony = null;
                 DarakDualBossLog.Error("deferred view & HUD hook install failed (sim hooks remain active): " + e.GetType().Name + ": " + e.Message);
