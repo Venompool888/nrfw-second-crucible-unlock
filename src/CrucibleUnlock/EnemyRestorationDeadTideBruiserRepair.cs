@@ -5,7 +5,9 @@ using System.Threading;
 using Il2Cpp;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon;
 using Il2CppMoon.Forsaken;
+using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.Pooling;
 using Il2CppQuantum;
 using UnityEngine;
@@ -57,6 +59,16 @@ namespace CrucibleUnlock
         {
             internal SkinnedMeshRenderer Renderer;
             internal bool OriginalEnabled;
+            internal bool SwappedInPlace;
+            internal UnityEngine.Mesh OriginalSharedMesh;
+            internal Il2CppReferenceArray<Material> OriginalSharedMaterials;
+            internal Transform OriginalRootBone;
+            internal Il2CppReferenceArray<Transform> OriginalBones;
+            internal Bounds OriginalLocalBounds;
+            internal SkinQuality OriginalQuality;
+            internal bool OriginalUpdateWhenOffscreen;
+            internal UnityEngine.Rendering.ShadowCastingMode OriginalShadowCastingMode;
+            internal uint OriginalRenderingLayerMaskExt;
         }
 
         private sealed class TrackedActor
@@ -64,6 +76,13 @@ namespace CrucibleUnlock
             internal HumanoidEnemyView Owner;
             internal IntPtr ManagerPtr;
             internal GameObject ModContainer;
+            internal MoonAnimator MoonAnimator;
+            internal Animator UnityAnimator;
+            internal AnimatorCullingMode OriginalCullingMode;
+            internal bool SavedCullingMode;
+            internal Il2CppReferenceArray<Renderer> OriginalVisibilityRenderers;
+            internal bool SavedVisibilityRenderers;
+            internal readonly List<SkinnedMeshRenderer> ActiveSwappedRenderers = new List<SkinnedMeshRenderer>();
             internal readonly List<GameObject> ProxyBoneRoots = new List<GameObject>();
             internal readonly List<SavedRendererState> OriginalRenderers = new List<SavedRendererState>();
             internal bool Applied;
@@ -220,9 +239,12 @@ namespace CrucibleUnlock
                     }
 
                     bool isBound = owner.IsBoundToEntity;
+                    bool isActiveInHierarchy = owner.gameObject != null &&
+                        owner.gameObject.Pointer != IntPtr.Zero &&
+                        owner.gameObject.activeInHierarchy;
 
                     if (EnemyRestorationDeadTideBruiserPolicy.ShouldRevertInstance(
-                        runtimeReady, configEnabled, isBound, actor.ManagerPtr, currentManagerPtr))
+                        runtimeReady, configEnabled, isBound, isActiveInHierarchy, actor.ManagerPtr, currentManagerPtr))
                     {
                         if (!configEnabled)
                             LogOnce("disabled", "fallback", "disabled_by_config");
@@ -233,11 +255,12 @@ namespace CrucibleUnlock
 
                     if (actor.Applied)
                     {
-                        KeepOriginalRenderersHidden(actor);
+                        KeepNonSwappedOriginalRenderersHidden(actor);
+                        KeepAnimatorUnculled(actor);
                         continue;
                     }
 
-                    if (actor.FailedOrReverted) continue;
+                    if (actor.FailedOrReverted || !isBound) continue;
 
                     if (_extracted) TryApplyToActor(actor);
                     else if (_failed) actor.FailedOrReverted = true;
@@ -383,22 +406,21 @@ namespace CrucibleUnlock
             var createdProxyRoots = new List<GameObject>();
             try
             {
+                // Clear any stale GibSystem state left over from a previous pooled spawn
+                // before mutating SkinnedMeshRenderer mesh/bones or creating proxy bones.
+                SanitizeGibSystems(owner);
+
                 var resolvedBones = new Dictionary<string, Transform>(boneIndexMap.Count + 64, StringComparer.Ordinal);
                 for (int i = 0; i < boneNames.Count; ++i)
                     resolvedBones[boneNames[i]] = boneTransforms[i];
 
-                container = new GameObject(ModContainerName) { hideFlags = HideFlags.DontSave };
-                container.SetActive(false);
-                container.layer = hostModelParent.gameObject.layer;
-                var containerTf = container.transform;
-                containerTf.SetParent(hostModelParent);
-                containerTf.localPosition = Vector3.zero;
-                containerTf.localRotation = Quaternion.identity;
-                containerTf.localScale = Vector3.one;
-
-                var skinnedType = Il2CppType.Of<SkinnedMeshRenderer>();
+                actor.ActiveSwappedRenderers.Clear();
                 int readyCount = 0;
                 int totalCreatedProxies = 0;
+
+                // Create all required secondary proxy bones first so any bone-resolution
+                // failure aborts cleanly before touching any host SkinnedMeshRenderer.
+                var resolvedBoneArrays = new Il2CppReferenceArray<Transform>[_meshes.Count];
                 for (int i = 0; i < _meshes.Count; ++i)
                 {
                     var tmpl = _meshes[i];
@@ -435,22 +457,25 @@ namespace CrucibleUnlock
                             throw new InvalidOperationException("Resolved bone missing: " + tmpl.BoneNames[b]);
                         ilBones[b] = boneTf;
                     }
+                    resolvedBoneArrays[i] = ilBones;
+                }
 
-                    var childGo = new GameObject("Mesh_" + i) { hideFlags = HideFlags.DontSave };
-                    childGo.layer = container.layer;
-                    var childTf = childGo.transform;
-                    childTf.SetParent(containerTf);
-                    childTf.localPosition = tmpl.LocalPosition;
-                    childTf.localRotation = tmpl.LocalRotation;
-                    childTf.localScale = tmpl.LocalScale;
+                // Prefer in-place swap on the host's primary active SkinnedMeshRenderer so
+                // UnityEngine.Animator culling, MoonAnimator.RenderersForVisibility,
+                // FaderGroup, and GibSystem keep their native renderer reference alive.
+                SavedRendererState primaryHost = _meshes.Count == 1 ? FindPrimaryHostRenderer(actor.OriginalRenderers) : null;
+                if (primaryHost != null)
+                {
+                    var tmpl = _meshes[0];
+                    var plan = plannedMeshes[0];
+                    var smr = primaryHost.Renderer;
+                    primaryHost.SwappedInPlace = true;
 
-                    var smr = childGo.AddComponent(skinnedType)?.TryCast<SkinnedMeshRenderer>()
-                        ?? throw new InvalidOperationException("Failed to add SkinnedMeshRenderer.");
                     smr.sharedMesh = tmpl.SharedMesh;
                     if (tmpl.SharedMaterials != null && tmpl.SharedMaterials.Length > 0)
                         smr.sharedMaterials = tmpl.SharedMaterials;
                     smr.rootBone = boneTransforms[plan.RootBoneHostIndex];
-                    smr.bones = ilBones;
+                    smr.bones = resolvedBoneArrays[0];
                     smr.localBounds = tmpl.LocalBounds;
                     smr.quality = tmpl.Quality;
                     smr.updateWhenOffscreen = tmpl.UpdateWhenOffscreen;
@@ -460,24 +485,73 @@ namespace CrucibleUnlock
                     smr.enabled = true;
 
                     if (smr.sharedMesh == null || smr.rootBone == null || !smr.enabled)
-                        throw new InvalidOperationException("Created SkinnedMeshRenderer failed readiness check.");
-                    ++readyCount;
+                        throw new InvalidOperationException("In-place SkinnedMeshRenderer failed readiness check.");
+
+                    actor.ActiveSwappedRenderers.Add(smr);
+                    readyCount = 1;
+                }
+                else
+                {
+                    container = new GameObject(ModContainerName) { hideFlags = HideFlags.DontSave };
+                    container.SetActive(false);
+                    container.layer = hostModelParent.gameObject.layer;
+                    var containerTf = container.transform;
+                    containerTf.SetParent(hostModelParent);
+                    containerTf.localPosition = Vector3.zero;
+                    containerTf.localRotation = Quaternion.identity;
+                    containerTf.localScale = Vector3.one;
+
+                    var skinnedType = Il2CppType.Of<SkinnedMeshRenderer>();
+                    for (int i = 0; i < _meshes.Count; ++i)
+                    {
+                        var tmpl = _meshes[i];
+                        var plan = plannedMeshes[i];
+
+                        var childGo = new GameObject("Mesh_" + i) { hideFlags = HideFlags.DontSave };
+                        childGo.layer = container.layer;
+                        var childTf = childGo.transform;
+                        childTf.SetParent(containerTf);
+                        childTf.localPosition = tmpl.LocalPosition;
+                        childTf.localRotation = tmpl.LocalRotation;
+                        childTf.localScale = tmpl.LocalScale;
+
+                        var smr = childGo.AddComponent(skinnedType)?.TryCast<SkinnedMeshRenderer>()
+                            ?? throw new InvalidOperationException("Failed to add SkinnedMeshRenderer.");
+                        smr.sharedMesh = tmpl.SharedMesh;
+                        if (tmpl.SharedMaterials != null && tmpl.SharedMaterials.Length > 0)
+                            smr.sharedMaterials = tmpl.SharedMaterials;
+                        smr.rootBone = boneTransforms[plan.RootBoneHostIndex];
+                        smr.bones = resolvedBoneArrays[i];
+                        smr.localBounds = tmpl.LocalBounds;
+                        smr.quality = tmpl.Quality;
+                        smr.updateWhenOffscreen = tmpl.UpdateWhenOffscreen;
+                        smr.shadowCastingMode = tmpl.ShadowCastingMode;
+                        smr.receiveShadows = true;
+                        smr.renderingLayerMaskExt = tmpl.RenderingLayerMaskExt;
+                        smr.enabled = true;
+
+                        if (smr.sharedMesh == null || smr.rootBone == null || !smr.enabled)
+                            throw new InvalidOperationException("Created SkinnedMeshRenderer failed readiness check.");
+                        actor.ActiveSwappedRenderers.Add(smr);
+                        ++readyCount;
+                    }
                 }
 
                 if (!EnemyRestorationDeadTideBruiserPolicy.CanHideOriginalBody(true, _meshes.Count, readyCount))
                     throw new InvalidOperationException("New dead-tide bruiser renderers incomplete before swap.");
 
-                // Activate new fisherman body BEFORE hiding host body renderers.
                 actor.ModContainer = container;
                 for (int i = 0; i < createdProxyRoots.Count; ++i)
                     actor.ProxyBoneRoots.Add(createdProxyRoots[i]);
-                container.SetActive(true);
+                if (container != null)
+                    container.SetActive(true);
                 for (int i = 0; i < actor.OriginalRenderers.Count; ++i)
                 {
                     var orig = actor.OriginalRenderers[i];
-                    if (orig.Renderer != null && orig.Renderer.Pointer != IntPtr.Zero)
+                    if (!orig.SwappedInPlace && orig.Renderer != null && orig.Renderer.Pointer != IntPtr.Zero)
                         orig.Renderer.enabled = false;
                 }
+                ConfigureAnimatorVisibility(owner, hostAvatar, actor);
                 actor.Applied = true;
                 LogOnce(EnemyRestorationDeadTideBruiserPolicy.ExpectedOriginalAvatarName, "restored",
                     EnemyRestorationDeadTideBruiserPolicy.FormatRemapSuccessReason(totalCreatedProxies));
@@ -487,14 +561,17 @@ namespace CrucibleUnlock
                 actor.FailedOrReverted = true;
                 actor.Applied = false;
                 actor.ModContainer = null;
+                RestoreAnimatorVisibility(actor);
                 RestoreOriginalRenderers(actor);
-                DestroyProxyRoots(createdProxyRoots);
-                actor.ProxyBoneRoots.Clear();
+                actor.ActiveSwappedRenderers.Clear();
                 if (container != null && container.Pointer != IntPtr.Zero)
                 {
                     try { container.SetActive(false); } catch { }
+                    try { container.transform.SetParent(null); } catch { }
                     try { UObject.Destroy(container); } catch { }
                 }
+                DestroyProxyRoots(createdProxyRoots);
+                actor.ProxyBoneRoots.Clear();
                 LogOnce(EnemyRestorationDeadTideBruiserPolicy.ExpectedOriginalAvatarName, "fallback",
                     "apply_exception:" + error.GetType().Name + ":" + error.Message);
             }
@@ -702,6 +779,8 @@ namespace CrucibleUnlock
             {
                 var current = stack.Pop();
                 if (current == null || current.Pointer == IntPtr.Zero) continue;
+                var go = current.gameObject;
+                if (go == null || !go.activeSelf) continue;
                 var ptr = current.Pointer;
                 if (ptr == mainWeaponPtr || ptr == offHandPtr || ptr == rightSocketPtr ||
                     ptr == leftSocketPtr || ptr == shieldSocketPtr)
@@ -710,14 +789,29 @@ namespace CrucibleUnlock
                     current.name.StartsWith(ModObjectPrefix, StringComparison.Ordinal))
                     continue;
 
-                var comps = current.gameObject.GetComponents(smrType);
+                var comps = go.GetComponents(smrType);
                 if (comps != null)
                 {
                     for (int i = 0; i < comps.Length; ++i)
                     {
                         var smr = comps[i]?.TryCast<SkinnedMeshRenderer>();
                         if (smr != null && smr.Pointer != IntPtr.Zero)
-                            output.Add(new SavedRendererState { Renderer = smr, OriginalEnabled = smr.enabled });
+                        {
+                            output.Add(new SavedRendererState
+                            {
+                                Renderer = smr,
+                                OriginalEnabled = smr.enabled,
+                                OriginalSharedMesh = smr.sharedMesh,
+                                OriginalSharedMaterials = smr.sharedMaterials,
+                                OriginalRootBone = smr.rootBone,
+                                OriginalBones = smr.bones,
+                                OriginalLocalBounds = smr.localBounds,
+                                OriginalQuality = smr.quality,
+                                OriginalUpdateWhenOffscreen = smr.updateWhenOffscreen,
+                                OriginalShadowCastingMode = smr.shadowCastingMode,
+                                OriginalRenderingLayerMaskExt = smr.renderingLayerMaskExt,
+                            });
+                        }
                     }
                 }
 
@@ -730,12 +824,250 @@ namespace CrucibleUnlock
             }
         }
 
-        private static void KeepOriginalRenderersHidden(TrackedActor actor)
+        private static SavedRendererState FindPrimaryHostRenderer(List<SavedRendererState> candidates)
+        {
+            if (candidates == null) return null;
+            for (int i = 0; i < candidates.Count; ++i)
+            {
+                var item = candidates[i];
+                if (item.Renderer != null && item.Renderer.Pointer != IntPtr.Zero && item.OriginalEnabled)
+                    return item;
+            }
+            return null;
+        }
+
+        private static void ConfigureAnimatorVisibility(HumanoidEnemyView owner, HumanoidViewAvatar hostAvatar, TrackedActor actor)
+        {
+            MoonAnimator moonAnimator = null;
+            try
+            {
+                moonAnimator = hostAvatar?.Animator ?? hostAvatar?.m_animator ?? owner?.CharacterAnimator;
+            }
+            catch { }
+
+            Animator unityAnimator = null;
+            try
+            {
+                unityAnimator = moonAnimator?.UnityAnimator ?? moonAnimator?.m_unityAnimator;
+                if ((unityAnimator == null || unityAnimator.Pointer == IntPtr.Zero) &&
+                    hostAvatar?.RigGameObject != null && hostAvatar.RigGameObject.Pointer != IntPtr.Zero)
+                {
+                    unityAnimator = hostAvatar.RigGameObject.GetComponent(Il2CppType.Of<Animator>())?.TryCast<Animator>();
+                }
+            }
+            catch { }
+
+            if (unityAnimator != null && unityAnimator.Pointer != IntPtr.Zero)
+            {
+                try
+                {
+                    actor.UnityAnimator = unityAnimator;
+                    actor.OriginalCullingMode = unityAnimator.cullingMode;
+                    actor.SavedCullingMode = true;
+                    if (unityAnimator.cullingMode != AnimatorCullingMode.AlwaysAnimate)
+                        unityAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                }
+                catch { }
+            }
+
+            if (moonAnimator != null && moonAnimator.Pointer != IntPtr.Zero)
+            {
+                try
+                {
+                    actor.MoonAnimator = moonAnimator;
+                    var existing = moonAnimator.RenderersForVisibility;
+                    if (actor.ActiveSwappedRenderers.Count > 0 && !VisibilityArrayContainsAll(existing, actor.ActiveSwappedRenderers))
+                    {
+                        actor.OriginalVisibilityRenderers = existing;
+                        actor.SavedVisibilityRenderers = true;
+                        moonAnimator.RenderersForVisibility = BuildVisibilityRenderers(existing, actor);
+                    }
+                    moonAnimator.m_isVisibleCachedFrame = -1;
+                    moonAnimator.m_isVisibleCached = true;
+                }
+                catch { }
+            }
+        }
+
+        private static bool VisibilityArrayContainsAll(Il2CppReferenceArray<Renderer> existing, List<SkinnedMeshRenderer> required)
+        {
+            if (existing == null || existing.Length == 0) return false;
+            for (int r = 0; r < required.Count; ++r)
+            {
+                var req = required[r];
+                if (req == null || req.Pointer == IntPtr.Zero) continue;
+                bool found = false;
+                for (int e = 0; e < existing.Length; ++e)
+                {
+                    var item = existing[e];
+                    if (item != null && item.Pointer == req.Pointer)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) return false;
+            }
+            return true;
+        }
+
+        private static Il2CppReferenceArray<Renderer> BuildVisibilityRenderers(Il2CppReferenceArray<Renderer> existing, TrackedActor actor)
+        {
+            var hiddenPtrs = new HashSet<IntPtr>();
+            for (int i = 0; i < actor.OriginalRenderers.Count; ++i)
+            {
+                var orig = actor.OriginalRenderers[i];
+                if (!orig.SwappedInPlace && orig.Renderer != null && orig.Renderer.Pointer != IntPtr.Zero)
+                    hiddenPtrs.Add(orig.Renderer.Pointer);
+            }
+
+            var list = new List<Renderer>(actor.ActiveSwappedRenderers.Count + (existing?.Length ?? 0));
+            var seen = new HashSet<IntPtr>();
+            for (int i = 0; i < actor.ActiveSwappedRenderers.Count; ++i)
+            {
+                var smr = actor.ActiveSwappedRenderers[i];
+                if (smr != null && smr.Pointer != IntPtr.Zero && seen.Add(smr.Pointer))
+                    list.Add(smr);
+            }
+            if (existing != null)
+            {
+                for (int i = 0; i < existing.Length; ++i)
+                {
+                    var item = existing[i];
+                    if (item != null && item.Pointer != IntPtr.Zero &&
+                        !hiddenPtrs.Contains(item.Pointer) && seen.Add(item.Pointer))
+                        list.Add(item);
+                }
+            }
+
+            var arr = new Il2CppReferenceArray<Renderer>(list.Count);
+            for (int i = 0; i < list.Count; ++i)
+                arr[i] = list[i];
+            return arr;
+        }
+
+        private static void KeepAnimatorUnculled(TrackedActor actor)
+        {
+            if (actor.SavedCullingMode && actor.UnityAnimator != null && actor.UnityAnimator.Pointer != IntPtr.Zero)
+            {
+                try
+                {
+                    if (actor.UnityAnimator.cullingMode != AnimatorCullingMode.AlwaysAnimate)
+                        actor.UnityAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                }
+                catch { }
+            }
+        }
+
+        private static void RestoreAnimatorVisibility(TrackedActor actor)
+        {
+            if (actor.MoonAnimator != null && actor.MoonAnimator.Pointer != IntPtr.Zero)
+            {
+                try
+                {
+                    if (actor.SavedVisibilityRenderers)
+                        actor.MoonAnimator.RenderersForVisibility = actor.OriginalVisibilityRenderers;
+                    actor.MoonAnimator.m_isVisibleCachedFrame = -1;
+                }
+                catch { }
+            }
+            if (actor.SavedCullingMode && actor.UnityAnimator != null && actor.UnityAnimator.Pointer != IntPtr.Zero)
+            {
+                try { actor.UnityAnimator.cullingMode = actor.OriginalCullingMode; } catch { }
+            }
+            actor.MoonAnimator = null;
+            actor.UnityAnimator = null;
+            actor.OriginalVisibilityRenderers = null;
+            actor.SavedVisibilityRenderers = false;
+            actor.SavedCullingMode = false;
+        }
+
+        private static void SanitizeGibSystems(HumanoidEnemyView owner)
+        {
+            if (owner == null || owner.Pointer == IntPtr.Zero) return;
+
+            var seen = new HashSet<IntPtr>();
+            var gibSystems = new List<GibSystem>();
+            try
+            {
+                var direct = owner.GibSystem;
+                if (direct != null && direct.Pointer != IntPtr.Zero && seen.Add(direct.Pointer))
+                    gibSystems.Add(direct);
+            }
+            catch { }
+
+            try
+            {
+                var root = owner.transform;
+                if (root != null && root.Pointer != IntPtr.Zero)
+                {
+                    var gibType = Il2CppType.Of<GibSystem>();
+                    var stack = new Stack<Transform>();
+                    stack.Push(root);
+                    int visited = 0;
+                    while (stack.Count > 0 && ++visited <= MaxNodes)
+                    {
+                        var current = stack.Pop();
+                        if (current == null || current.Pointer == IntPtr.Zero) continue;
+                        var go = current.gameObject;
+                        if (go != null && go.Pointer != IntPtr.Zero)
+                        {
+                            var comps = go.GetComponents(gibType);
+                            if (comps != null)
+                            {
+                                for (int i = 0; i < comps.Length; ++i)
+                                {
+                                    var gib = comps[i]?.TryCast<GibSystem>();
+                                    if (gib != null && gib.Pointer != IntPtr.Zero && seen.Add(gib.Pointer))
+                                        gibSystems.Add(gib);
+                                }
+                            }
+                        }
+                        int childCount = current.childCount;
+                        for (int i = 0; i < childCount; ++i)
+                        {
+                            var child = current.GetChild(i);
+                            if (child != null && child.Pointer != IntPtr.Zero) stack.Push(child);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            for (int i = 0; i < gibSystems.Count; ++i)
+            {
+                var gib = gibSystems[i];
+                if (gib == null || gib.Pointer == IntPtr.Zero) continue;
+                try
+                {
+                    bool hasMeshes = false;
+                    var meshes = gib.m_meshes;
+                    if (meshes != null && meshes.Pointer != IntPtr.Zero)
+                    {
+                        for (int m = meshes.Count - 1; m >= 0; --m)
+                        {
+                            var entry = meshes[m];
+                            if (entry == null || entry.Pointer == IntPtr.Zero ||
+                                entry.m_skin == null || entry.m_skin.Pointer == IntPtr.Zero)
+                            {
+                                meshes.RemoveAt(m);
+                            }
+                        }
+                        hasMeshes = meshes.Count > 0;
+                    }
+                    if (gib.m_Inited || gib.isGibbed || hasMeshes)
+                        gib.ResetAndClear();
+                }
+                catch { }
+            }
+        }
+
+        private static void KeepNonSwappedOriginalRenderersHidden(TrackedActor actor)
         {
             for (int i = 0; i < actor.OriginalRenderers.Count; ++i)
             {
                 var saved = actor.OriginalRenderers[i];
-                if (saved.Renderer != null && saved.Renderer.Pointer != IntPtr.Zero && saved.Renderer.enabled)
+                if (!saved.SwappedInPlace && saved.Renderer != null && saved.Renderer.Pointer != IntPtr.Zero && saved.Renderer.enabled)
                     saved.Renderer.enabled = false;
             }
         }
@@ -745,10 +1077,20 @@ namespace CrucibleUnlock
             for (int i = 0; i < actor.OriginalRenderers.Count; ++i)
             {
                 var saved = actor.OriginalRenderers[i];
-                if (saved.Renderer != null && saved.Renderer.Pointer != IntPtr.Zero)
+                if (saved.Renderer == null || saved.Renderer.Pointer == IntPtr.Zero) continue;
+                if (saved.SwappedInPlace)
                 {
-                    try { saved.Renderer.enabled = saved.OriginalEnabled; } catch { }
+                    try { saved.Renderer.sharedMesh = saved.OriginalSharedMesh; } catch { }
+                    try { if (saved.OriginalSharedMaterials != null) saved.Renderer.sharedMaterials = saved.OriginalSharedMaterials; } catch { }
+                    try { saved.Renderer.rootBone = saved.OriginalRootBone; } catch { }
+                    try { if (saved.OriginalBones != null) saved.Renderer.bones = saved.OriginalBones; } catch { }
+                    try { saved.Renderer.localBounds = saved.OriginalLocalBounds; } catch { }
+                    try { saved.Renderer.quality = saved.OriginalQuality; } catch { }
+                    try { saved.Renderer.updateWhenOffscreen = saved.OriginalUpdateWhenOffscreen; } catch { }
+                    try { saved.Renderer.shadowCastingMode = saved.OriginalShadowCastingMode; } catch { }
+                    try { saved.Renderer.renderingLayerMaskExt = saved.OriginalRenderingLayerMaskExt; } catch { }
                 }
+                try { saved.Renderer.enabled = saved.OriginalEnabled; } catch { }
             }
         }
 
@@ -771,10 +1113,21 @@ namespace CrucibleUnlock
         {
             actor.Applied = false;
             if (restoreOriginalRenderers)
+            {
+                SanitizeGibSystems(actor.Owner);
+                RestoreAnimatorVisibility(actor);
                 RestoreOriginalRenderers(actor);
+            }
+            else
+            {
+                actor.MoonAnimator = null;
+                actor.UnityAnimator = null;
+                actor.OriginalVisibilityRenderers = null;
+                actor.SavedVisibilityRenderers = false;
+                actor.SavedCullingMode = false;
+            }
             actor.OriginalRenderers.Clear();
-            DestroyProxyRoots(actor.ProxyBoneRoots);
-            actor.ProxyBoneRoots.Clear();
+            actor.ActiveSwappedRenderers.Clear();
             if (actor.ModContainer != null && actor.ModContainer.Pointer != IntPtr.Zero)
             {
                 try { actor.ModContainer.SetActive(false); } catch { }
@@ -782,6 +1135,8 @@ namespace CrucibleUnlock
                 try { UObject.Destroy(actor.ModContainer); } catch { }
             }
             actor.ModContainer = null;
+            DestroyProxyRoots(actor.ProxyBoneRoots);
+            actor.ProxyBoneRoots.Clear();
         }
 
         private static void MarkSourceFailed(string reason)
