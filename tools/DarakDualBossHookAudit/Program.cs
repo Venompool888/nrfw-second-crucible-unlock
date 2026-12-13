@@ -245,6 +245,7 @@ var requiredApis = new[]
     (QAsm, Q + "AiControllerData", "set_TargetPredictionLookaheadTime", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
     (QAsm, Q + "AiControllerData+CombatSettings", "set_AggroAction", "Void", new[] { Q + "AssetRefAnimatedActionData" }),
     (QAsm, Q + "AiControllerData+CombatSettings", "set_OrientAnglesMulByDist", "Void", new[] { Q + "FPCurve" }),
+    (QAsm, Q + "BalanceCurve", "CreateSingleValueCurve", Q + "BalanceCurve", new[] { "Il2CppPhoton.Deterministic.FP" }),
     (QAsm, Q + "AiControllerData+CombatSettings", "set_FirstCombatActionDelay", "Void", new[] { "Il2CppPhoton.Deterministic.FPVector2" }),
     (QAsm, Q + "AiControllerData+RangedRetaliationSettings", "set_MinRangedHits", "Void", new[] { "System.Int32" }),
     (QAsm, Q + "AiControllerData+RangedRetaliationSettings", "set_MaxDistance", "Void", new[] { "Il2CppPhoton.Deterministic.FP" }),
@@ -409,7 +410,9 @@ bool callsIsInitialized = false;
 bool callsSetParent = false;
 bool callsSetRotationChangeSpeed = false;
 bool callsSetOrientAnglesMul = false;
+bool callsCreateSingleValueCurve = false;
 bool callsSetSpeedScale = false;
+bool callsNullableLongCtor = false;
 foreach (var mh in pr.MemberReferences)
 {
     var mref = pr.GetMemberReference(mh);
@@ -446,7 +449,14 @@ foreach (var mh in pr.MemberReferences)
     if (memberName == "SetParent") callsSetParent = true;
     if (memberName == "set_RotationChangeSpeed") callsSetRotationChangeSpeed = true;
     if (memberName == "set_OrientAnglesMulByDist") callsSetOrientAnglesMul = true;
+    if (memberName == "CreateSingleValueCurve") callsCreateSingleValueCurve = true;
     if (memberName == "set_SpeedScale") callsSetSpeedScale = true;
+    if (memberName == ".ctor" && mref.Parent.Kind == HandleKind.TypeSpecification)
+    {
+        string ts = provider.GetTypeFromSpecification(pr, null, (TypeSpecificationHandle)mref.Parent, 0);
+        if (ts == "Il2CppSystem.Nullable`1<System.Int64>")
+            callsNullableLongCtor = true;
+    }
 }
 foreach (var mh in pr.MethodDefinitions)
 {
@@ -487,9 +497,11 @@ if (!callsProjectileSpawn || !callsProjectileRelease || !callsInstantiationCreat
     throw new Exception("FAIL: compiled plugin missing expanded-kit ProjectileUtils/InstantiationAPI/OnPlace/PredictedSpawnId calls.");
 if (!callsPostEvent || !callsStopAll || !callsIsInitialized || !callsSetParent)
     throw new Exception("FAIL: compiled plugin missing 3D Wwise SoundHost/AkSoundEngine/3-arg SetParent calls.");
-if (!callsSetRotationChangeSpeed || !callsSetOrientAnglesMul || !callsSetSpeedScale)
-    throw new Exception("FAIL: compiled plugin missing MovementData.RotationChangeSpeed / OrientAnglesMulByDist / ActionTask.SpeedScale configuration.");
-Console.WriteLine("PASS: compiled plugin verifies ExcavationModeGate, deferred view/audio hooks, FrameVerified, CollisionShapeConfig, 7 private assets (incl. SludgeOrb/EruptionRing/MovementData), 3D Wwise SoundHost, ProjectileUtils/InstantiationAPI, zero-skating + SpeedScale, SetElementsCount, SettingsData.Account.Language, and zero WorldEvent/Quest writes.");
+if (!callsSetRotationChangeSpeed || !callsSetOrientAnglesMul || !callsCreateSingleValueCurve || !callsSetSpeedScale)
+    throw new Exception("FAIL: compiled plugin missing MovementData.RotationChangeSpeed / non-null BalanceCurve.CreateSingleValueCurve OrientAnglesMulByDist / ActionTask.SpeedScale configuration.");
+if (!callsNullableLongCtor)
+    throw new Exception("FAIL: compiled plugin must construct non-null Il2CppSystem.Nullable<long>() for InstantiationAPI.Create (passing C# default/null throws NRE in Il2CppInterop unbox).");
+Console.WriteLine("PASS: compiled plugin verifies ExcavationModeGate, deferred view/audio hooks, FrameVerified, CollisionShapeConfig, 7 private assets, non-null BalanceCurve OrientAnglesMulByDist, non-null Nullable<long> InstantiationAPI.Create, 3D Wwise SoundHost, ProjectileUtils/InstantiationAPI, zero-skating + SpeedScale, SetElementsCount, SettingsData.Account.Language, and zero WorldEvent/Quest writes.");
 
 foreach (var h in hooks)
 {

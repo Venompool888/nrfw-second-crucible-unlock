@@ -1071,8 +1071,15 @@ namespace DarakDualBoss
                     headCtrl->SetAttackTarget(frame, desiredTarget);
             }
 
-            // Remove any artificial post-wake or enraged combat delay gate so the head attacks promptly.
-            if (!encounter.HeadWoken || encounter.HeadEnraged)
+            // Remove any artificial post-wake, enraged, or long-range pursuit combat delay gate so the head attacks/chases promptly.
+            double chaseDist = 0.0;
+            if (headCtrl->AttackTargetRef.Raw != 0 &&
+                TryGetEntityPosition(frame, head, out FPVector3 headPos) &&
+                TryGetEntityPosition(frame, headCtrl->AttackTargetRef, out FPVector3 tgtPos))
+            {
+                chaseDist = ComputeHorizontalDistanceMeters(headPos, tgtPos);
+            }
+            if (DarakDualBossPolicy.ShouldClearCombatActionDelayGate(encounter.HeadWoken, encounter.HeadEnraged, chaseDist))
             {
                 long nowRaw = frame.TimeSinceStart.RawValue;
                 long* allowedPtr = (long*)((byte*)headCtrl + OffsetControllerCombatActionAllowed);
@@ -1264,13 +1271,14 @@ namespace DarakDualBoss
             var ringData = DarakHeadAiSetup.ResolveHeadEruptionRingData(frame);
             if (ringData == null) return;
 
+            // Pass an explicit empty Il2CppSystem.Nullable<long>() (NEVER C# default/null, which throws NRE in Il2CppInterop unbox).
             EntityRef spawned = InstantiationAPI.Create(
                 frame,
                 head,
                 ringData,
                 headPos,
                 FP._0,
-                default,
+                new Il2CppSystem.Nullable<long>(),
                 false,
                 PredictedSpawnId.New(frame, PredictedSpawnSource.SpawnFromAction));
             if (spawned.Raw != 0)
@@ -1427,7 +1435,7 @@ namespace DarakDualBoss
                         ringData,
                         headPos,
                         FP._0,
-                        default,
+                        new Il2CppSystem.Nullable<long>(),
                         false,
                         PredictedSpawnId.New(frame, PredictedSpawnSource.SpawnFromAction));
                     if (spawned.Raw != 0)
@@ -1475,7 +1483,7 @@ namespace DarakDualBoss
                         popupData,
                         spikePos,
                         FP._0,
-                        default,
+                        new Il2CppSystem.Nullable<long>(),
                         false,
                         PredictedSpawnId.New(frame, PredictedSpawnSource.SpawnFromAction));
                     if (spawned.Raw != 0)
@@ -2065,7 +2073,8 @@ namespace DarakDualBoss
 
             int count = Interlocked.Increment(ref _simErrors);
             if (count <= MaxSimErrorStrikes)
-                DarakDualBossLog.Error("[runtime] ERROR (" + count + "/" + MaxSimErrorStrikes + ") " + stage + ": " + error.GetType().Name + ": " + error.Message);
+                DarakDualBossLog.Error("[runtime] ERROR (" + count + "/" + MaxSimErrorStrikes + ") " + stage + ": " +
+                    error.GetType().Name + ": " + error.Message + FormatTopStackFrame(error));
             if (count >= MaxSimErrorStrikes && Interlocked.Exchange(ref _simDisabledLogged, 1) == 0)
             {
                 _enabled = false;
@@ -2084,12 +2093,22 @@ namespace DarakDualBoss
 
             int count = Interlocked.Increment(ref _viewErrors);
             if (count <= MaxViewErrorStrikes)
-                DarakDualBossLog.Error("[view] ERROR (" + count + "/" + MaxViewErrorStrikes + ") " + stage + ": " + error.GetType().Name + ": " + error.Message);
+                DarakDualBossLog.Error("[view] ERROR (" + count + "/" + MaxViewErrorStrikes + ") " + stage + ": " +
+                    error.GetType().Name + ": " + error.Message + FormatTopStackFrame(error));
             if (count >= MaxViewErrorStrikes && Interlocked.Exchange(ref _viewDisabledLogged, 1) == 0)
             {
                 _viewHooksEnabled = false;
                 DarakDualBossLog.Error("[view] disabled HUD/overhead hooks after " + MaxViewErrorStrikes + " errors; reloads cleanly on next session");
             }
+        }
+
+        private static string FormatTopStackFrame(Exception error)
+        {
+            string st = error?.StackTrace;
+            if (string.IsNullOrEmpty(st)) return "";
+            int nl = st.IndexOf('\n');
+            string first = (nl >= 0 ? st.Substring(0, nl) : st).Trim();
+            return first.Length > 0 ? " @ " + first : "";
         }
     }
 }

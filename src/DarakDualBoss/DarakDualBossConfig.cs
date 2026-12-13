@@ -81,7 +81,7 @@ namespace DarakDualBoss
                 "enable_expanded_kit",
                 true,
                 "残肢拓展战术招式",
-                "启用 8 招式零盲区战术 AI（双连挥击、受击反击、飞扑震荡环、预判瘟疫毒球、喝药/放风筝/斩杀/防发呆反制与狂暴触手突袭）。");
+                "启用 9 招式全场地零盲区战术 AI（双连挥击、受击反击、远距追击飞扑、飞扑震荡环、预判瘟疫毒球、喝药/放风筝/斩杀/防发呆反制与狂暴触手突袭）。");
 
             HeadHpMultiplier = _category.CreateEntry(
                 "head_hp_multiplier",

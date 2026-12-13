@@ -75,7 +75,9 @@ foreach (long pg in privateGuids)
     Check(!strippedSet.Contains(pg), $"Private GUID 0x{pg:X16} does not collide with stripped 22928553 GUIDs.");
 
 // 1b. Physics collider, DamageReceiver hitbox, snappy locomotion, poison puddle, sludge orb, eruption ring, and enrage invariants
-Check(DarakDualBossPolicy.HeadCullingBoundsRaw == 30L * DarakDualBossPolicy.FpOne, "Head culling bounds match 30m boss extents.");
+Check(DarakDualBossPolicy.HeadCullingBoundsRaw == 60L * DarakDualBossPolicy.FpOne, "Head culling bounds match 60m arena-wide extents.");
+Check(DarakDualBossPolicy.HeadVisionRadiusRaw == 60L * DarakDualBossPolicy.FpOne, "Head VisionRadius is 60m so long-range pursuit never drops aggro.");
+Check(DarakDualBossPolicy.HeadAcceptanceDistRaw > DarakDualBossPolicy.HeadMaxPursuitDistanceRaw, "Head AcceptanceDist (100m) > MaxPursuitDistance (60m) so BypassDecorator always skips MoveToTask (zero skating).");
 Check(DarakDualBossPolicy.HeadColliderRadiusRaw == 49152L, "Head physics cylinder radius is 0.75m (49152).");
 Check(DarakDualBossPolicy.HeadColliderHeightRaw == 104858L, "Head physics cylinder height is 1.60m (104858).");
 Check(DarakDualBossPolicy.HeadDamageReceiverRadiusRaw >= DarakDualBossPolicy.HeadColliderRadiusRaw, "Head DamageReceiver radius >= physics collider radius.");
@@ -103,7 +105,7 @@ Check(DarakDualBossPolicy.HeadCooldownVariationFracRaw == 7864L, "Head cooldown 
 Check(DarakDualBossPolicy.CmpInRange == 7, "CmpInRange PackedBits == 7 (0b111: min + max + inside-range AND, matching QDB).");
 Check(DarakDualBossPolicy.CmpGreaterOrEqual == 1 && DarakDualBossPolicy.CmpLessOrEqual == 2 && DarakDualBossPolicy.CmpAngle == 0, "PackedBits comparison constants match QDB.");
 Check(DarakDualBossPolicy.CooldownFlagRangedRetaliation == 4, "CooldownFlagRangedRetaliation == 4.");
-Check(DarakDualBossPolicy.HeadRangedRetaliationMinHits == 3 && DarakDualBossPolicy.HeadRangedRetaliationMaxDistRaw == 24L * DarakDualBossPolicy.FpOne, "RangedRetaliation triggers after 3 hits up to 24m.");
+Check(DarakDualBossPolicy.HeadRangedRetaliationMinHits == 3 && DarakDualBossPolicy.HeadRangedRetaliationMaxDistRaw == 45L * DarakDualBossPolicy.FpOne, "RangedRetaliation triggers after 3 hits up to 45m.");
 Check(DarakDualBossPolicy.HeadSludgeOrbSpeedRaw == (long)(13.5 * DarakDualBossPolicy.FpOne), "Sludge orb speed is 13.5 m/s.");
 Check(DarakDualBossPolicy.HeadSludgeOrbGravityRaw == 2L * DarakDualBossPolicy.FpOne, "Sludge orb gravity is 2.0 m/s^2.");
 Check(DarakDualBossPolicy.HeadSludgeOrbLifetimeRaw == 170394L, "Sludge orb lifetime is 2.6s.");
@@ -121,13 +123,14 @@ Check(DarakDualBossPolicy.ResolveHeadActionSpeedScalarRaw(true, true) == 83886L,
 Check(DarakDualBossPolicy.ResolveMutantActionSpeedScalarRaw(false) == DarakDualBossPolicy.FpOne, "Non-enraged mutant SpeedScalar stays 1.0x.");
 Check(DarakDualBossPolicy.ResolveMutantActionSpeedScalarRaw(true) == 72090L, "Enraged mutant SpeedScalar resolves to 1.10x (72090).");
 
-// 2. 8-pattern zero-dead-zone tactical moveset & classic 2-move fallback
-Check(DarakDualBossPolicy.HeadMoves.Length == 8, "Expanded tactical moveset has 8 distinct ActionSelection specs.");
+// 2. 9-pattern arena-wide zero-dead-zone tactical moveset & classic 2-move fallback
+Check(DarakDualBossPolicy.HeadMoves.Length == 9, "Expanded tactical moveset has 9 distinct ActionSelection specs (including long-range pursuit leap).");
 Check(DarakDualBossPolicy.ClassicHeadMoves.Length == 2, "Classic fallback moveset has 2 specs.");
-Check(ReferenceEquals(DarakDualBossPolicy.GetActiveHeadMoves(true), DarakDualBossPolicy.HeadMoves), "GetActiveHeadMoves(true) selects 8-pattern kit.");
+Check(DarakDualBossPolicy.ClassicHeadMoves[0].MaxDistanceRaw == 60L * DarakDualBossPolicy.FpOne, "Classic Leap Attack also supports 60m arena-wide pursuit.");
+Check(ReferenceEquals(DarakDualBossPolicy.GetActiveHeadMoves(true), DarakDualBossPolicy.HeadMoves), "GetActiveHeadMoves(true) selects 9-pattern kit.");
 Check(ReferenceEquals(DarakDualBossPolicy.GetActiveHeadMoves(false), DarakDualBossPolicy.ClassicHeadMoves), "GetActiveHeadMoves(false) selects 2-move classic kit.");
 
-// Verify every single move in the 8-pattern kit uses ONLY the 2 shipped ActionData GUIDs (zero broken animations)
+// Verify every single move in the 9-pattern kit uses ONLY the 2 shipped ActionData GUIDs (zero broken animations)
 foreach (var move in DarakDualBossPolicy.HeadMoves)
 {
     Check(move.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid ||
@@ -144,13 +147,32 @@ foreach (var move in DarakDualBossPolicy.HeadMoves)
     }
 }
 
-// Verify ZERO unconditional distance dead zone from 0.5m..24.0m (every 0.5m step has at least one unconditional move)
-for (double d = 0.5; d <= 24.0; d += 0.5)
+// Verify ZERO unconditional distance dead zone across the full 0.5m..60.0m arena span (including 25m..50m long-range chase!)
+for (double d = 0.5; d <= 60.0; d += 0.5)
 {
     long dRaw = (long)Math.Round(d * DarakDualBossPolicy.FpOne);
     bool covered = DarakDualBossPolicy.HeadMoves.Any(m => !m.HasExtraCondition && dRaw >= m.MinDistanceRaw && dRaw <= m.MaxDistanceRaw);
     Check(covered, $"Zero unconditional distance dead zone at {d:F1}m.");
 }
+
+// Verify long-range pursuit (25m..55m) always has >= 2 distinct unconditional leap gap-closers ready
+foreach (double farDist in new[] { 15.0, 25.0, 35.0, 45.0, 55.0 })
+{
+    long farRaw = (long)Math.Round(farDist * DarakDualBossPolicy.FpOne);
+    int leapCount = DarakDualBossPolicy.HeadMoves.Count(m =>
+        !m.HasExtraCondition &&
+        m.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
+        farRaw >= m.MinDistanceRaw &&
+        farRaw <= m.MaxDistanceRaw);
+    Check(leapCount >= 2, $"Long-range {farDist:F0}m has {leapCount} (>= 2) unconditional leap pursuit options.");
+}
+
+// Combat action delay gate clearing policy (wake, enraged, and long-range pursuit >= 12m)
+Check(DarakDualBossPolicy.ShouldClearCombatActionDelayGate(headWoken: false, headEnraged: false, targetDistanceMeters: 3.0), "Clears delay gate on initial wake.");
+Check(DarakDualBossPolicy.ShouldClearCombatActionDelayGate(headWoken: true, headEnraged: true, targetDistanceMeters: 3.0), "Clears delay gate when head is enraged.");
+Check(DarakDualBossPolicy.ShouldClearCombatActionDelayGate(headWoken: true, headEnraged: false, targetDistanceMeters: 12.0), "Clears delay gate when chasing at >= 12m.");
+Check(DarakDualBossPolicy.ShouldClearCombatActionDelayGate(headWoken: true, headEnraged: false, targetDistanceMeters: 40.0), "Clears delay gate when chasing at 40m.");
+Check(!DarakDualBossPolicy.ShouldClearCombatActionDelayGate(headWoken: true, headEnraged: false, targetDistanceMeters: 6.0), "Preserves normal cadence when woken, non-enraged, and close (< 12m).");
 
 // Move 0: Double-Swipe Combo
 var m0 = DarakDualBossPolicy.HeadMoves[0];
@@ -173,42 +195,42 @@ Check(m1.ActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
       m1.ExtraConditionFp1Raw == DarakDualBossPolicy.CounterSwipeHitWindowRaw,
     "Move 1 matches Reactive Counter-Swipe spec (TimeSinceHitTakenFromEnemy = 520 <= 1.2s).");
 
-// Move 2: Plague Leap + Follow-Up Swipe + Eruption Slam (RangedRetaliation)
+// Move 2: Plague Leap + Follow-Up Swipe + Eruption Slam (3..60m, RangedRetaliation)
 var m2 = DarakDualBossPolicy.HeadMoves[2];
 Check(m2.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
-      m2.MinDistanceRaw == 3L * DarakDualBossPolicy.FpOne && m2.MaxDistanceRaw == 24L * DarakDualBossPolicy.FpOne &&
-      m2.MaxAngleDegRaw == 40L * DarakDualBossPolicy.FpOne && m2.CooldownRaw == (long)(1.35 * DarakDualBossPolicy.FpOne) &&
+      m2.MinDistanceRaw == 3L * DarakDualBossPolicy.FpOne && m2.MaxDistanceRaw == 60L * DarakDualBossPolicy.FpOne &&
+      m2.MaxAngleDegRaw == 45L * DarakDualBossPolicy.FpOne && m2.CooldownRaw == (long)(1.35 * DarakDualBossPolicy.FpOne) &&
       m2.WeightRaw == 9L * DarakDualBossPolicy.FpOne && m2.HasCombo &&
       m2.CooldownFlagsInt == DarakDualBossPolicy.CooldownFlagRangedRetaliation,
-    "Move 2 matches Plague Leap Slam + RangedRetaliation spec.");
+    "Move 2 matches Plague Leap Slam (3..60m) + RangedRetaliation spec.");
 
-// Move 3: Plague Spit Volley (RangedRetaliation, starts at 4.4m -> zero dead zone with Double Swipe)
+// Move 3: Plague Spit Volley (4.4..36m, RangedRetaliation)
 var m3 = DarakDualBossPolicy.HeadMoves[3];
 Check(m3.ActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
-      m3.MinDistanceRaw == (long)(4.4 * DarakDualBossPolicy.FpOne) && m3.MaxDistanceRaw == 24L * DarakDualBossPolicy.FpOne &&
+      m3.MinDistanceRaw == (long)(4.4 * DarakDualBossPolicy.FpOne) && m3.MaxDistanceRaw == 36L * DarakDualBossPolicy.FpOne &&
       m3.MaxAngleDegRaw == 45L * DarakDualBossPolicy.FpOne && m3.CooldownRaw == (long)(2.5 * DarakDualBossPolicy.FpOne) &&
       m3.WeightRaw == 8L * DarakDualBossPolicy.FpOne && !m3.HasCombo &&
       m3.CooldownFlagsInt == DarakDualBossPolicy.CooldownFlagRangedRetaliation,
-    "Move 3 matches Plague Spit Volley + RangedRetaliation spec.");
+    "Move 3 matches Plague Spit Volley (4.4..36m) + RangedRetaliation spec.");
 
-// Move 4: Heal-Punish Reactive Leap
+// Move 4: Heal-Punish Reactive Leap (3.5..32m)
 var m4 = DarakDualBossPolicy.HeadMoves[4];
 Check(m4.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
-      m4.MinDistanceRaw == (long)(3.5 * DarakDualBossPolicy.FpOne) && m4.MaxDistanceRaw == 16L * DarakDualBossPolicy.FpOne &&
-      m4.MaxAngleDegRaw == 50L * DarakDualBossPolicy.FpOne && m4.CooldownRaw == (long)(1.8 * DarakDualBossPolicy.FpOne) &&
+      m4.MinDistanceRaw == (long)(3.5 * DarakDualBossPolicy.FpOne) && m4.MaxDistanceRaw == 32L * DarakDualBossPolicy.FpOne &&
+      m4.MaxAngleDegRaw == 55L * DarakDualBossPolicy.FpOne && m4.CooldownRaw == (long)(1.8 * DarakDualBossPolicy.FpOne) &&
       m4.WeightRaw == 18L * DarakDualBossPolicy.FpOne && m4.ExtraConditionType == DarakDualBossPolicy.CondTargetPlayerIsHealing,
     "Move 4 matches Heal-Punish Reactive Leap spec (TargetPlayerIsHealing = 710).");
 
-// Move 5: Anti-Kite Reactive Spit
+// Move 5: Anti-Kite Reactive Spit (10..48m)
 var m5 = DarakDualBossPolicy.HeadMoves[5];
 Check(m5.ActionGuid == DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid &&
-      m5.MinDistanceRaw == 10L * DarakDualBossPolicy.FpOne && m5.MaxDistanceRaw == 26L * DarakDualBossPolicy.FpOne &&
-      m5.MaxAngleDegRaw == 50L * DarakDualBossPolicy.FpOne && m5.CooldownRaw == (long)(1.8 * DarakDualBossPolicy.FpOne) &&
+      m5.MinDistanceRaw == 10L * DarakDualBossPolicy.FpOne && m5.MaxDistanceRaw == 48L * DarakDualBossPolicy.FpOne &&
+      m5.MaxAngleDegRaw == 55L * DarakDualBossPolicy.FpOne && m5.CooldownRaw == (long)(1.8 * DarakDualBossPolicy.FpOne) &&
       m5.WeightRaw == 16L * DarakDualBossPolicy.FpOne && m5.ExtraConditionType == DarakDualBossPolicy.CondTimeKited &&
       m5.ExtraConditionPackedBits == DarakDualBossPolicy.CmpGreaterOrEqual && m5.ExtraConditionFp0Raw == DarakDualBossPolicy.TimeKitedThresholdRaw,
     "Move 5 matches Anti-Kite Reactive Spit spec (TimeKited = 505 >= 2.5s).");
 
-// Move 6: Low-HP Execution Leap
+// Move 6: Low-HP Execution Leap (3..36m)
 var m6 = DarakDualBossPolicy.HeadMoves[6];
 Check(m6.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
       m6.ExtraConditionType == DarakDualBossPolicy.CondTargetHealthFrac &&
@@ -216,13 +238,23 @@ Check(m6.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
       m6.ExtraConditionFp1Raw == DarakDualBossPolicy.ExecutionTargetHealthFracRaw && m6.HasCombo,
     "Move 6 matches Low-HP Execution Leap spec (TargetHealthFrac = 410 <= 0.40).");
 
-// Move 7: Anti-Idle Pressure Leap
+// Move 7: Anti-Idle Pressure Leap (2.8..60m, 90 deg, >= 0.75s)
 var m7 = DarakDualBossPolicy.HeadMoves[7];
 Check(m7.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
+      m7.MaxDistanceRaw == 60L * DarakDualBossPolicy.FpOne && m7.MaxAngleDegRaw == 90L * DarakDualBossPolicy.FpOne &&
       m7.ExtraConditionType == DarakDualBossPolicy.CondTimeSinceLastActionEnded &&
       m7.ExtraConditionPackedBits == DarakDualBossPolicy.CmpGreaterOrEqual &&
       m7.ExtraConditionFp0Raw == DarakDualBossPolicy.AntiIdleThresholdRaw && m7.HasCombo,
-    "Move 7 matches Anti-Idle Pressure Leap spec (TimeSinceLastActionEnded = 510 >= 0.85s).");
+    "Move 7 matches Anti-Idle Pressure Leap spec (2.8..60m, 90 deg, TimeSinceLastActionEnded >= 0.75s).");
+
+// Move 8: Relentless Long-Range Pursuit Leap (12..60m, 75 deg, CD 0.85s, Weight 20, RangedRetaliation)
+var m8 = DarakDualBossPolicy.HeadMoves[8];
+Check(m8.ActionGuid == DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid &&
+      m8.MinDistanceRaw == 12L * DarakDualBossPolicy.FpOne && m8.MaxDistanceRaw == 60L * DarakDualBossPolicy.FpOne &&
+      m8.MaxAngleDegRaw == 75L * DarakDualBossPolicy.FpOne && m8.CooldownRaw == (long)(0.85 * DarakDualBossPolicy.FpOne) &&
+      m8.WeightRaw == 20L * DarakDualBossPolicy.FpOne && !m8.HasExtraCondition && m8.HasCombo &&
+      m8.CooldownFlagsInt == DarakDualBossPolicy.CooldownFlagRangedRetaliation,
+    "Move 8 matches Relentless Long-Range Pursuit Leap spec (12..60m, CD 0.85s, Weight 20).");
 
 Check(DarakDualBossPolicy.LeapPoisonSpawnFrame >= 60 && DarakDualBossPolicy.LeapPoisonSpawnFrame <= 68,
     "Poison puddle spawn frame aligns with leap landing active window (1.008s..1.117s @ 60fps).");

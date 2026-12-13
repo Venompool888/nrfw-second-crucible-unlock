@@ -244,13 +244,13 @@ namespace DarakDualBoss
         public const long HeadOrientAcceptanceAngleRaw = 5L * FpOne; // 5.0 deg
         public const long HeadTargetPredictionLookaheadRaw = 19661L; // 0.30 s (leads strafing/rolling players)
         public const long HeadCooldownVariationFracRaw = 7864L;      // 0.12 (down from 0.20)
-        public const long HeadVisionRadiusRaw = 1966080L;            // 30.0 m
+        public const long HeadVisionRadiusRaw = 3932160L;            // 60.0 m (covers full Sewer / Crucible / World Outbreak arenas)
         public const long HeadVisionAngleRaw = 23592960L;            // 360.0 deg
         public const int HeadRangedRetaliationMinHits = 3;
-        public const long HeadRangedRetaliationMaxDistRaw = 24L * FpOne; // 24.0 m
+        public const long HeadRangedRetaliationMaxDistRaw = 45L * FpOne; // 45.0 m
 
         // Head physics collider, DamageReceiver hitbox, and culling bounds (shipped darakMutantHeadData has None / [] / (0,0,0)).
-        public const long HeadCullingBoundsRaw = 1966080L;         // 30.0 m (matches darakMutantData)
+        public const long HeadCullingBoundsRaw = 3932160L;         // 60.0 m (never culled across large boss arenas)
         public const long HeadColliderRadiusRaw = 49152L;          // 0.75 m
         public const long HeadColliderHeightRaw = 104858L;         // 1.60 m
         public const long HeadDamageReceiverRadiusRaw = 55706L;    // 0.85 m
@@ -301,13 +301,16 @@ namespace DarakDualBoss
         public const long PincerLeapSpeedScalarRaw = 73400L;      // 1.12x (flank ambush when player faces mutant)
         public const long EnragedHeadSpeedScalarRaw = 83886L;     // 1.28x
         public const long EnragedMutantSpeedScalarRaw = 72090L;   // 1.10x (survivor enrage when head falls first)
+        public const long HeadMaxPursuitDistanceRaw = 60L * FpOne;                // 60.0 m arena-wide leap pursuit cap
+        public const double LongRangePursuitDelayClearMinDistMeters = 12.0;       // Clear combat action delay gate when chasing >= 12m
         public const long TimeKitedThresholdRaw = (long)(2.5 * FpOne);            // 2.5 s (163840)
-        public const long AntiIdleThresholdRaw = (long)(0.85 * FpOne);            // 0.85 s (55705)
+        public const long AntiIdleThresholdRaw = (long)(0.75 * FpOne);            // 0.75 s (49152)
         public const long CounterSwipeHitWindowRaw = (long)(1.2 * FpOne);         // 1.2 s (78643)
         public const long ExecutionTargetHealthFracRaw = 26214L;                  // 0.40 (40% player HP)
 
-        // Expanded 8-pattern zero-dead-zone tactical moveset (100% backed by the 2 shipped ActionData GUIDs).
-        // Continuous distance coverage from 0m..26m with reactive counter, heal-punish, anti-kite, execution, and anti-idle branches.
+        // Expanded 9-pattern arena-wide zero-dead-zone tactical moveset (100% backed by the 2 shipped ActionData GUIDs).
+        // Continuous distance coverage from 0m..60m with reactive counter, long-range relentless pursuit, heal-punish,
+        // anti-kite, execution, and anti-idle branches.
         public static readonly HeadMoveSpec[] HeadMoves =
         {
             // 0. Double-Swipe Combo (Close 0..4.4m, 65 deg, CD 0.95s, Weight 9, SpeedScale 1.14x)
@@ -344,13 +347,13 @@ namespace DarakDualBoss
                 extraConditionFp0Raw: 0L,
                 extraConditionFp1Raw: CounterSwipeHitWindowRaw),
 
-            // 2. Plague Leap + Follow-Up Swipe + Eruption Slam (Mid/Long 3.0..24m, 40 deg, CD 1.35s, Weight 9, RangedRetaliation)
+            // 2. Plague Leap + Follow-Up Swipe + Eruption Slam (Mid/Long 3.0..60m, 45 deg, CD 1.35s, Weight 9, RangedRetaliation)
             new HeadMoveSpec(
                 debugName: "DarakHead Plague Leap Slam",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
                 minDistanceRaw: 3L * FpOne,
-                maxDistanceRaw: 24L * FpOne,
-                maxAngleDegRaw: 40L * FpOne,
+                maxDistanceRaw: HeadMaxPursuitDistanceRaw,
+                maxAngleDegRaw: 45L * FpOne,
                 cooldownRaw: (long)(1.35 * FpOne),
                 weightRaw: 9L * FpOne,
                 comboActionGuid: DarakMutantHeadSwipeAttackGuid,
@@ -359,24 +362,24 @@ namespace DarakDualBoss
                 comboMaxDistanceRaw: (long)(4.4 * FpOne),
                 cooldownFlagsInt: CooldownFlagRangedRetaliation),
 
-            // 3. Plague Spit Volley (Mid/Long 4.4..24m, 45 deg, CD 2.5s, Weight 8, RangedRetaliation)
+            // 3. Plague Spit Volley (Mid/Long 4.4..36m, 45 deg, CD 2.5s, Weight 8, RangedRetaliation)
             new HeadMoveSpec(
                 debugName: "DarakHead Plague Spit Volley",
                 actionGuid: DarakMutantHeadSwipeAttackGuid,
                 minDistanceRaw: (long)(4.4 * FpOne),
-                maxDistanceRaw: 24L * FpOne,
+                maxDistanceRaw: 36L * FpOne,
                 maxAngleDegRaw: 45L * FpOne,
                 cooldownRaw: (long)(2.5 * FpOne),
                 weightRaw: 8L * FpOne,
                 cooldownFlagsInt: CooldownFlagRangedRetaliation),
 
-            // 4. Heal-Punish Reactive Leap (Mid 3.5..16.0m, 50 deg, CD 1.8s, Weight 18, TargetPlayerIsHealing)
+            // 4. Heal-Punish Reactive Leap (Mid/Long 3.5..32.0m, 55 deg, CD 1.8s, Weight 18, TargetPlayerIsHealing)
             new HeadMoveSpec(
                 debugName: "DarakHead Heal Punish Leap",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
                 minDistanceRaw: (long)(3.5 * FpOne),
-                maxDistanceRaw: 16L * FpOne,
-                maxAngleDegRaw: 50L * FpOne,
+                maxDistanceRaw: 32L * FpOne,
+                maxAngleDegRaw: 55L * FpOne,
                 cooldownRaw: (long)(1.8 * FpOne),
                 weightRaw: 18L * FpOne,
                 extraConditionType: CondTargetPlayerIsHealing,
@@ -384,13 +387,13 @@ namespace DarakDualBoss
                 extraConditionFp0Raw: 0L,
                 extraConditionFp1Raw: 0L),
 
-            // 5. Anti-Kite Reactive Spit (Long 10.0..26m, 50 deg, CD 1.8s, Weight 16, TimeKited >= 2.5s)
+            // 5. Anti-Kite Reactive Spit (Long 10.0..48m, 55 deg, CD 1.8s, Weight 16, TimeKited >= 2.5s)
             new HeadMoveSpec(
                 debugName: "DarakHead Anti Kite Spit",
                 actionGuid: DarakMutantHeadSwipeAttackGuid,
                 minDistanceRaw: 10L * FpOne,
-                maxDistanceRaw: 26L * FpOne,
-                maxAngleDegRaw: 50L * FpOne,
+                maxDistanceRaw: 48L * FpOne,
+                maxAngleDegRaw: 55L * FpOne,
                 cooldownRaw: (long)(1.8 * FpOne),
                 weightRaw: 16L * FpOne,
                 extraConditionType: CondTimeKited,
@@ -398,13 +401,13 @@ namespace DarakDualBoss
                 extraConditionFp0Raw: TimeKitedThresholdRaw,
                 extraConditionFp1Raw: 0L),
 
-            // 6. Low-HP Execution Leap (Mid/Long 3.0..20.0m, 50 deg, CD 1.5s, Weight 15, TargetHealthFrac <= 0.40)
+            // 6. Low-HP Execution Leap (Mid/Long 3.0..36.0m, 55 deg, CD 1.5s, Weight 15, TargetHealthFrac <= 0.40)
             new HeadMoveSpec(
                 debugName: "DarakHead Execution Leap",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
                 minDistanceRaw: 3L * FpOne,
-                maxDistanceRaw: 20L * FpOne,
-                maxAngleDegRaw: 50L * FpOne,
+                maxDistanceRaw: 36L * FpOne,
+                maxAngleDegRaw: 55L * FpOne,
                 cooldownRaw: (long)(1.5 * FpOne),
                 weightRaw: 15L * FpOne,
                 comboActionGuid: DarakMutantHeadSwipeAttackGuid,
@@ -416,14 +419,14 @@ namespace DarakDualBoss
                 extraConditionFp0Raw: 0L,
                 extraConditionFp1Raw: ExecutionTargetHealthFracRaw),
 
-            // 7. Anti-Idle Pressure Leap (Mid/Long 2.8..26.0m, 65 deg, CD 1.2s, Weight 14, TimeSinceLastActionEnded >= 0.85s)
+            // 7. Anti-Idle Pressure Leap (Mid/Long 2.8..60.0m, 90 deg, CD 1.1s, Weight 14, TimeSinceLastActionEnded >= 0.75s)
             new HeadMoveSpec(
                 debugName: "DarakHead Pressure Leap",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
                 minDistanceRaw: (long)(2.8 * FpOne),
-                maxDistanceRaw: 26L * FpOne,
-                maxAngleDegRaw: 65L * FpOne,
-                cooldownRaw: (long)(1.2 * FpOne),
+                maxDistanceRaw: HeadMaxPursuitDistanceRaw,
+                maxAngleDegRaw: 90L * FpOne,
+                cooldownRaw: (long)(1.1 * FpOne),
                 weightRaw: 14L * FpOne,
                 comboActionGuid: DarakMutantHeadSwipeAttackGuid,
                 comboProbabilityRaw: (long)(0.65 * FpOne),
@@ -433,6 +436,22 @@ namespace DarakDualBoss
                 extraConditionPackedBits: CmpGreaterOrEqual,
                 extraConditionFp0Raw: AntiIdleThresholdRaw,
                 extraConditionFp1Raw: 0L),
+
+            // 8. Relentless Long-Range Pursuit Leap (Long 12.0..60.0m, 75 deg, CD 0.85s, Weight 20, RangedRetaliation)
+            // Guarantees relentless arena-wide chase via authentic unstretched root-motion leaps whenever target flees >= 12m.
+            new HeadMoveSpec(
+                debugName: "DarakHead Pursuit Leap",
+                actionGuid: DarakMutantHeadLeapAttackGuid,
+                minDistanceRaw: 12L * FpOne,
+                maxDistanceRaw: HeadMaxPursuitDistanceRaw,
+                maxAngleDegRaw: 75L * FpOne,
+                cooldownRaw: (long)(0.85 * FpOne),
+                weightRaw: 20L * FpOne,
+                comboActionGuid: DarakMutantHeadSwipeAttackGuid,
+                comboProbabilityRaw: (long)(0.65 * FpOne),
+                comboTimeoutRaw: 0L,
+                comboMaxDistanceRaw: (long)(4.4 * FpOne),
+                cooldownFlagsInt: CooldownFlagRangedRetaliation),
         };
 
         // Classic 2-move fallback used when enable_expanded_kit = false (no ranged swipes).
@@ -442,9 +461,9 @@ namespace DarakDualBoss
                 debugName: "DarakHead Leap Attack",
                 actionGuid: DarakMutantHeadLeapAttackGuid,
                 minDistanceRaw: (long)(3.2 * FpOne),
-                maxDistanceRaw: 30L * FpOne,
-                maxAngleDegRaw: 35L * FpOne,
-                cooldownRaw: (long)(2.2 * FpOne),
+                maxDistanceRaw: HeadMaxPursuitDistanceRaw,
+                maxAngleDegRaw: 45L * FpOne,
+                cooldownRaw: (long)(1.8 * FpOne),
                 weightRaw: 6L * FpOne),
             new HeadMoveSpec(
                 debugName: "DarakHead Hand Swipe",
@@ -507,6 +526,9 @@ namespace DarakDualBoss
                    targetDistanceMeters >= LongRangeTentacleAmbushMinDistMeters &&
                    framesSinceLastAmbush >= LongRangeTentacleAmbushCooldownFrames;
         }
+
+        public static bool ShouldClearCombatActionDelayGate(bool headWoken, bool headEnraged, double targetDistanceMeters)
+            => !headWoken || headEnraged || targetDistanceMeters >= LongRangePursuitDelayClearMinDistMeters;
 
         public static long ResolveHeadActionSpeedScalarRaw(bool enraged, bool pincerAmbush = false)
         {

@@ -880,7 +880,12 @@ namespace DarakDualBoss
                 headAi.CombatConfig.AcceptanceDist = FP.FromRaw(DarakDualBossPolicy.HeadAcceptanceDistRaw);
                 headAi.CombatConfig.OrientBypassAngle = FP.FromRaw(DarakDualBossPolicy.HeadOrientBypassAngleRaw);
                 headAi.CombatConfig.OrientAcceptanceAngle = FP.FromRaw(DarakDualBossPolicy.HeadOrientAcceptanceAngleRaw);
-                headAi.CombatConfig.OrientAnglesMulByDist = null;
+                // NEVER set OrientAnglesMulByDist to null: Quantum.OrientToTask.GetAngleMultiplier dereferences it
+                // without a null check and triggers a 60Hz NullReferenceException watchdog crash on every OrientToTask.OnEnter!
+                // Use a valid constant-1.0 BalanceCurve (inherits FPCurve) so orient thresholds stay exact at all distances.
+                var flatOrientCurve = BalanceCurve.CreateSingleValueCurve(FP._1);
+                if (flatOrientCurve != null)
+                    headAi.CombatConfig.OrientAnglesMulByDist = flatOrientCurve;
                 headAi.CombatConfig.ForceOrientToVelocity = false;
                 headAi.CombatConfig.AllowActionBasedTurns = false;
                 if (headAi.CombatConfig.StrafeConfig != null)
