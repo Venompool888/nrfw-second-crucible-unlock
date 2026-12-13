@@ -8,7 +8,12 @@ namespace MelonLoader
 {
     [AttributeUsage(AttributeTargets.Assembly)]
     public sealed class MelonInfoAttribute : Attribute
-    { public MelonInfoAttribute(Type type, string name, string version, string author, string url) { } }
+    {
+        public string Name { get; }
+        public string Version { get; }
+        public MelonInfoAttribute(Type type, string name, string version, string author, string url)
+        { Name = name; Version = version; }
+    }
     [AttributeUsage(AttributeTargets.Assembly)]
     public sealed class MelonGameAttribute : Attribute
     { public MelonGameAttribute(string author, string game) { } }
@@ -17,6 +22,8 @@ namespace MelonLoader
     { public MelonAdditionalDependenciesAttribute(string name) { } }
     public class MelonMod
     {
+        public MelonInfoAttribute Info { get; } = (MelonInfoAttribute)Attribute.GetCustomAttribute(
+            typeof(MelonMod).Assembly, typeof(MelonInfoAttribute));
         public MelonLogger.Instance LoggerInstance { get; } = new MelonLogger.Instance();
         public virtual void OnInitializeMelon() { }
         public virtual void OnLateInitializeMelon() { }
@@ -62,11 +69,11 @@ namespace CrucibleUnlock
     internal static class Boundary
     {
         public static readonly List<string> Calls = new List<string>();
-        public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectExpansion;
+        public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectKeepers, RejectExpansion;
         public static int ConfiguredWeaponClass;
         public static CrucibleExpansionConfig ConfiguredExpansion;
         public static void Reset()
-        { Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; }
+        { FourthKeepersRuntime.StopWithoutNativeReads(); Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectKeepers = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -171,6 +178,22 @@ namespace CrucibleUnlock
         public static void Install() { Boundary.Install("fourth-runtime"); }
         public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
+    }
+    internal static class FourthKeepersRuntime
+    {
+        public static bool Installed { get; private set; }
+        public static void Install() { Boundary.Install("keepers"); Installed = true; }
+        public static void StopWithoutNativeReads() { Boundary.Install("keepers-stop"); Installed = false; }
+    }
+    internal static class KeepersBossConfigRepair
+    {
+        public static void InstallSimulationAndHud()
+        {
+            Boundary.Install("keepers-hud");
+            if (Boundary.RejectKeepers) throw new InvalidOperationException("fixture keepers install failure");
+        }
+        public static void InstallStandbyViewHooks() => Boundary.Install("keepers-standby");
+        public static void StopStandbyViewHooksWithoutUnityReads() => Boundary.Install("standby-stop");
     }
     internal static class CrucibleExpansionRuntime
     {
