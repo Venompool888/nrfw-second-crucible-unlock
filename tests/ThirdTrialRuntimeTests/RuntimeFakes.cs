@@ -93,8 +93,10 @@ namespace Il2CppQuantum
         public RuntimeRef<NpcData> Resolve(NpcDataId id)=>m_storageNpcData.m_lookup.TryGetValue(id.InternalId,out int i)?new RuntimeRef<NpcData>{Guid=id.InternalId,Index=i}:new();
         public RuntimeRef<RuntimeNpcAttachments> Resolve(RuntimeNpcAttachmentsId id)=>m_storageRuntimeNpcAttachments.m_lookup.TryGetValue(id.InternalId,out int i)?new RuntimeRef<RuntimeNpcAttachments>{Guid=id.InternalId,Index=i}:new();
     }
+    class FakeGame : Il2CppObjectBase { public bool IsOffline = true; }
     partial class Frame
     {
+        public FakeGame Game = new();
         public readonly FakeDynamicDB DynamicAssetDB=new();public readonly FakeContext Context=new();
         public long SourcePlaylist;public bool FailPlaylistAdd,FailPlaylistAfterAdd,WrongPlaylistReadback,DifferentPointerReadback;
         public int PlaylistAdds,PrivateAssetsPrepared;
@@ -149,6 +151,15 @@ namespace CrucibleUnlock
             foreach(var hook in Hooks.Where(h=>h.TargetType==type&&h.Method==method&&h.Postfix!=null))
                 hook.PatchType.GetMethod(hook.Postfix,System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).Invoke(null,new object[]{frame});
         }
+    }
+    // Stub only the native coordinator. Exercise the live playlist and permission checks.
+    static class FourthKeepersRuntime
+    {
+        public static bool Installed;
+        public static bool RouteActive;
+        public static bool PrepareGame(Frame frame) => RouteActive = FourthKeepersPolicy.UseKeepersRoute(
+            Installed, frame.Game?.IsOffline, ThirdTrialRuntime.IsStorageReady(frame)) &&
+            frame.FindAsset<NuggetData>(new AssetGuid { Value = FourthKeepersPolicy.BossRoomNuggetGuid }) != null;
     }
     static class EnemyRestorationRuntime
     {
