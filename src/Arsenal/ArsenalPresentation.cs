@@ -41,11 +41,18 @@ namespace Arsenal
         private static int _uiGeneration = -1;
         private static IReadOnlyList<(long ItemGuid, string Key, string NameZh, string NameEn)> _nameTargets;
 
+        public override void OnApplicationQuit()
+        {
+            _quitting = true;
+            FinishBucklerViewsPipeline();
+        }
+
         public override void OnDeinitializeMelon()
         {
             _enabled = false;
             try { _simHarmony?.UnpatchSelf(); } catch (Exception e) { Error("unpatch-sim", e); }
             try { _menuHarmony?.UnpatchSelf(); } catch (Exception e) { Error("unpatch-menu", e); }
+            FinishBucklerViewsPipeline();
             ArsenalBucklerRepair.ResetRuntimeState();
             _simHarmony = _menuHarmony = null;
             _menuHooksInstalled = _menuHookSkipLogged = _worldSimSeen = false;
@@ -57,7 +64,7 @@ namespace Arsenal
 
         public override void OnUpdate()
         {
-            if (!_enabled) return;
+            if (!_enabled || _quitting) return;
             try
             {
                 int generation = Volatile.Read(ref _generation);
@@ -69,11 +76,14 @@ namespace Arsenal
                     _orderMapPtr = _nameMsgCtxPtr = IntPtr.Zero;
                     _nameRetryAt = 0;
                     ResetNames();
+                    RetireBucklerProjectileView();
+                    _bucklerViewFailedCtxPtr = IntPtr.Zero;
                 }
                 CaptureHero();
                 TryInstallMenuHooks();
                 EnsureItemOrderMap();
                 EnsureNameMessages();
+                PumpBucklerProjectileView();
             }
             catch (Exception e) { Error("ui-update", e); }
             finally { Flush(); }

@@ -9,9 +9,25 @@ namespace Arsenal
     {
         private static Action<string> _log = _ => { };
 
-        private sealed record Registration(IntPtr Storage, IntPtr ClonePointer, TimelineActionData Timeline);
+        private sealed record Registration(IntPtr Storage, IntPtr ClonePointer, ProjectileData Projectile, TimelineActionData Timeline);
         private static volatile Registration _ready;
         private static ProjectileData _ownedClone;
+
+        internal static bool TryGetReadyClone(out IntPtr storage, out IntPtr clonePointer, out ProjectileData clone)
+        {
+            var r = _ready;
+            if (r != null && r.Storage != IntPtr.Zero && r.ClonePointer != IntPtr.Zero && r.Projectile != null)
+            {
+                storage = r.Storage;
+                clonePointer = r.ClonePointer;
+                clone = r.Projectile;
+                return true;
+            }
+            storage = IntPtr.Zero;
+            clonePointer = IntPtr.Zero;
+            clone = null;
+            return false;
+        }
 
         internal static void ResetRegistration()
         {
@@ -55,7 +71,7 @@ namespace Arsenal
                          RegisterCloneInStorage(f, storage, out var clone, out reason) &&
                          EnsureBoomerangEventAttached(f, out var timeline, out reason))
                 {
-                    _ready = new Registration(pointer, clone.Pointer, timeline);
+                    _ready = new Registration(pointer, clone.Pointer, clone, timeline);
                     ok = true;
                 }
             }
@@ -102,8 +118,13 @@ namespace Arsenal
             if (viaNative == null || viaNative.Pointer != clone.Pointer) { reason = "native Resolve readback mismatch"; return false; }
 
             long viewData = clone.ViewData.Id.Value;
+            if (viewData != ArsenalBucklerCatalog.ThrowAxeViewDataGuid)
+            {
+                reason = "unexpected ViewData=" + viewData;
+                return false;
+            }
             _log("buckler EntityData registered index=" + idx + " added=" + (action == BucklerRegistrationAction.Add) +
-                 " viewData=" + viewData + (viewData == ArsenalBucklerCatalog.ThrowAxeViewDataGuid ? "" : " (UNEXPECTED)"));
+                 " viewData=" + viewData);
             reason = "";
             return true;
         }

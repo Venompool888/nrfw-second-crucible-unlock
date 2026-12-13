@@ -219,7 +219,7 @@ var expectedLayouts = new[]
     (Q + "Damage", "Amount", FP, 0x30),
     (Q + "Damage", "HitPosition", "Il2CppPhoton.Deterministic.FPVector3", 0xA0),
     (Q + "Damage", "Proxy", Q + "PayloadProxyGroup", 0xB8),
-    (Q + "Transform3D", "Position", "Il2CppPhoton.Deterministic.FPVector3", 0x0),
+    (Q + "TransformComponent", "RawPosition", "Il2CppPhoton.Deterministic.FPVector3", 0x8),
     (Q + "ItemComponent", "Data", Q + "AssetRefHeroItemData", 0x18),
     (Q + "WeaponComponent", "_RuneSlots_", Q + "WeaponComponent+__RuneSlots__e__FixedBuffer", 0x8),
     (Q + "HeroRuneSlot", "IsStaticSlot", Q + "QBoolean", 0x0),
@@ -463,6 +463,11 @@ using (var ppe = new PEReader(ps))
         (unresolvedInterop.Count > 0 ? ": " + string.Join("; ", unresolvedInterop.Take(5)) : ""));
     Check(foundStubs.Count == 0, "compiled NRFWExotics.dll calls zero 'Method unstripping failed' stubs" +
         (foundStubs.Count > 0 ? ": " + string.Join("; ", foundStubs) : ""));
+
+    bool referencesTransform3D = pr.TypeReferences
+        .Select(trh => p.GetTypeFromReference(pr, trh, 0))
+        .Any(t => t == Q + "Transform3D");
+    Check(!referencesTransform3D, "compiled NRFWExotics.dll never references Il2CppQuantum.Transform3D (must use TransformComponent)");
 }
 
 Console.WriteLine($"ExoticsHookAudit: passed={passed} failures={failures}");

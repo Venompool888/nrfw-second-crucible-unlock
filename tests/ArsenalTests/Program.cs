@@ -33,6 +33,7 @@ internal static class Program
         TestSmoothBoomerangTrajectory();
         TestCaptainAmericaRicochetPolicy();
         TestShieldFeedbackTracker();
+        TestBucklerViewWrapperPolicy();
         Console.WriteLine(_failures == 0 ? "ALL PASS (ArsenalTests)" : $"FAILED: {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -842,5 +843,31 @@ internal static class Program
               muteSec >= threeHitSpec.TotalFrames / 60.0f + 3.0f &&
               f89Lead >= 0.12 * expectedScale - 0.002,
             $"ComputeTimelineAudioRetiming aligns 3 swings + voice shout in Quantum frame/60s (f89Lead={f89Lead:F3}s, localScale={expectedScale:F2})");
+    }
+
+    private static void TestBucklerViewWrapperPolicy()
+    {
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(false, true, true, true, false, false, false, false, false) == BucklerViewWrapperAction.Idle,
+            "inactive view stays Idle when no active buckler wrapper exists");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(false, true, true, true, false, false, true, false, false) == BucklerViewWrapperAction.Retire,
+            "inactive view retires existing buckler wrapper");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, false, true, true, false, false, true, false, false) == BucklerViewWrapperAction.Retire,
+            "disabled boomerang retires existing buckler wrapper");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, false, false, false, false, false, false, false) == BucklerViewWrapperAction.Idle,
+            "missing ready ticket keeps wrapper Idle");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, false, true, true, true, false, false) == BucklerViewWrapperAction.Retire,
+            "live storage mismatch retires active buckler wrapper");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, true, false, false, false, false, false) == BucklerViewWrapperAction.Insert,
+            "ready storage/clone triggers Insert when idle");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, true, true, true, true, false, false) == BucklerViewWrapperAction.Keep,
+            "matching ctx and clone pointer keeps wrapper");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, true, false, true, true, false, false) == BucklerViewWrapperAction.Retire,
+            "clone pointer change across session retires stale wrapper before re-insert");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, true, true, false, true, false, false) == BucklerViewWrapperAction.Retire,
+            "AssetCtx pointer change retires stale wrapper");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, true, false, false, false, true, false) == BucklerViewWrapperAction.Idle,
+            "pending drain defers Insert");
+        Check(ArsenalBucklerViewPolicy.DecideBucklerViewWrapper(true, true, true, true, false, false, false, false, true) == BucklerViewWrapperAction.Idle,
+            "failed-for-ctx suppresses repeated Insert retries");
     }
 }

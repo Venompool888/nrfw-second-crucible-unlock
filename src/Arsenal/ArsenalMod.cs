@@ -29,6 +29,7 @@ namespace Arsenal
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
         private static volatile bool _enabled;
+        private static volatile bool _quitting;
         private static ArsenalConfig _config = new();
         private static int _compatLogs, _runeScreenLogs, _pendingCount;
         private static int _itemCompIdx = -1;
@@ -127,7 +128,10 @@ namespace Arsenal
                 PatchPostfix(_simHarmony, typeof(RunesAPI.Weapon), "IsRuneCompatible",
                     new[] { typeof(Frame), typeof(WeaponComponent).MakePointerType(), typeof(HeroRuneData) }, nameof(AfterCompatibleByComponent), typeof(bool));
                 if (_config.EnableShieldRunes)
+                {
                     ArsenalBucklerRepair.InstallHooks(_simHarmony, Write);
+                    if (ArsenalBucklerRepair.BoomerangEnabled) InitBucklerViewsPipeline();
+                }
                 _enabled = true;
                 Write("installed " + ArsenalCatalog.Version + "; modules: shieldRunes=" + _config.EnableShieldRunes +
                       "(anyShield=" + _config.ShieldRunesAnyShield + ") plugRunes=" + _config.EnablePlugAndPlayRunes +
