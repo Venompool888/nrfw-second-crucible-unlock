@@ -55,6 +55,7 @@ namespace DarakDualBoss
         private static int _simErrors;
         private static int _viewErrors;
         private static int _healthIndex = -1;
+        private static int _pawnIndex = -1;
         private static int _controllerIndex = -1;
         private static int _actionIndex = -1;
         private static int _lastLoggedHudCount = -1;
@@ -183,6 +184,7 @@ namespace DarakDualBoss
                 try
                 {
                     Volatile.Write(ref _healthIndex, ComponentTypeId.GetComponentIndex("HealthComponent"));
+                    Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
                     Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
                     Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
                 }
@@ -193,15 +195,13 @@ namespace DarakDualBoss
             else
             {
                 Volatile.Write(ref _healthIndex, -1);
+                Volatile.Write(ref _pawnIndex, -1);
                 Volatile.Write(ref _controllerIndex, -1);
                 Volatile.Write(ref _actionIndex, -1);
             }
         }
 
-        internal static bool IsContentInitAllowed()
-            => AppDomain.CurrentDomain.GetData(Nrfw.ExcavationModeGate.StateKey) is "pending" or "ready";
-
-        private static bool IsConfirmedOffline(Frame frame)
+        internal static bool IsConfirmedOffline(Frame frame)
         {
             var game = frame?.Game;
             var storage = frame?.InstanceDataStorage;
@@ -255,16 +255,18 @@ namespace DarakDualBoss
         // ---- Harmony trampolines ----
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeSpawnMinion(Frame __0, EntityRef __1, AssetRefNpcData __2) =>
-            HandleBeforeSpawnMinion(__0, __1, __2);
+        private static void BeforeSpawnMinion(Frame __0, EntityRef __1, ref AssetRefNpcData __2) =>
+            HandleBeforeSpawnMinion(__0, __1, ref __2);
 
-        private static void HandleBeforeSpawnMinion(Frame frame, EntityRef parentNpc, AssetRefNpcData npcDataRef)
+        private static void HandleBeforeSpawnMinion(Frame frame, EntityRef parentNpc, ref AssetRefNpcData npcDataRef)
         {
-            _spawningEnabledHead = _enabled &&
-                                   _inEnabledDarakUpdate &&
-                                   frame != null &&
-                                   parentNpc.Raw != 0 &&
-                                   npcDataRef.Id.Value == DarakDualBossPolicy.NpcDarakMutantHeadGuid;
+            _spawningEnabledHead = false;
+            if (!_enabled || !_inEnabledDarakUpdate || !DarakHeadAiSetup.ReadyForCurrentGame) return;
+            if (frame == null || parentNpc.Raw == 0) return;
+            if (npcDataRef.Id.Value != DarakDualBossPolicy.NpcDarakMutantHeadGuid) return;
+
+            npcDataRef = new AssetRefNpcData { Id = new AssetGuid { Value = DarakDualBossPolicy.PrivateHeadNpcGuid } };
+            _spawningEnabledHead = true;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -277,15 +279,18 @@ namespace DarakDualBoss
             _spawningEnabledHead = false;
 
             if (!wasEnabledHead || !_enabled || frame == null || _config == null || !_config.Enabled.Value) return;
-            if (npcDataRef.Id.Value != DarakDualBossPolicy.NpcDarakMutantHeadGuid) return;
+            long spawnedNpcGuid = npcDataRef.Id.Value;
+            if (spawnedNpcGuid != DarakDualBossPolicy.PrivateHeadNpcGuid &&
+                spawnedNpcGuid != DarakDualBossPolicy.NpcDarakMutantHeadGuid)
+                return;
             if (parentNpc.Raw == 0 || spawned.Raw == 0) return;
             if (!IsConfirmedOffline(frame)) return;
 
             try
             {
                 PendingHeadsByParent[parentNpc.Raw] = spawned.Raw;
-                DarakDualBossLog.Write("[spawn] tracked npcDarakMutantHead entity=" + spawned.Raw +
-                    " from parent=" + parentNpc.Raw + " frame=" + frame.Number);
+                DarakDualBossLog.Write("[spawn] tracked private Darak head entity=" + spawned.Raw +
+                    " npcGuid=" + spawnedNpcGuid + " from parent=" + parentNpc.Raw + " frame=" + frame.Number);
             }
             catch (Exception e) { SimError("spawn-minion", e); }
         }
@@ -301,7 +306,6 @@ namespace DarakDualBoss
             _activeUpdateDarak1Raw = 0;
 
             if (!_enabled || frame == null || coordinator == null || _config == null || !_config.Enabled.Value) return;
-            if (!DarakHeadAiSetup.ReadyForCurrentGame) return;
 
             try
             {
@@ -313,6 +317,8 @@ namespace DarakDualBoss
                 try { isCrucible = InfiniteDungeonAPI.IsCrucibleRunInProgress(frame); } catch (Exception) { }
                 var scope = DarakDualBossPolicy.ClassifyEncounter(staticGuid, coordinator->ZoneGuid, isCrucible);
                 if (!_config.IsScopeEnabled(scope)) return;
+
+                if (!DarakHeadAiSetup.EnsureReady(frame)) return;
 
                 EntityRef* agents = (EntityRef*)((byte*)coordinator + 0x20);
                 _inEnabledDarakUpdate = true;
@@ -476,6 +482,28 @@ namespace DarakDualBoss
             return false;
         }
 
+        // Resolves AiControllerComponent via PawnComponent->ControllerRef (avoiding AiUtils.TryGetAiControllerComponentFromPawn
+        // whose Il2CppInterop out-pointer wrapper emits UIntPtr..ctor(IntPtr) missing in .NET 6.0.36).
+        private static AiControllerComponent* TryResolveAiController(Frame frame, EntityRef npc)
+        {
+            int ctrlIndex = Volatile.Read(ref _controllerIndex);
+            if (frame == null || ctrlIndex <= 0 || !Exists(frame, npc)) return null;
+
+            int pawnIndex = Volatile.Read(ref _pawnIndex);
+            if (pawnIndex > 0 && frame.Has(npc, pawnIndex))
+            {
+                var pawn = (PawnComponent*)frame.GetPointer(npc, pawnIndex);
+                if (pawn != null)
+                {
+                    EntityRef ctrl = pawn->ControllerRef;
+                    if (Exists(frame, ctrl) && frame.Has(ctrl, ctrlIndex))
+                        return (AiControllerComponent*)frame.GetPointer(ctrl, ctrlIndex);
+                }
+            }
+
+            return frame.Has(npc, ctrlIndex) ? (AiControllerComponent*)frame.GetPointer(npc, ctrlIndex) : null;
+        }
+
         private static void TryWakeAndSyncHead(Frame frame, DualBossEncounter encounter, EntityRef mutant, EntityRef head)
         {
             int actionIndex = Volatile.Read(ref _actionIndex);
@@ -491,10 +519,7 @@ namespace DarakDualBoss
                 }
             }
 
-            int ctrlIndex = Volatile.Read(ref _controllerIndex);
-            if (ctrlIndex <= 0 || !frame.Has(head, ctrlIndex)) return;
-
-            var headCtrl = (AiControllerComponent*)frame.GetPointer(head, ctrlIndex);
+            var headCtrl = TryResolveAiController(frame, head);
             if (headCtrl == null) return;
 
             if (headCtrl->Data.Id.Value == 0)
@@ -505,9 +530,9 @@ namespace DarakDualBoss
             if ((bool)headCtrl->IsPerceptionDisabled)
                 headCtrl->IsPerceptionDisabled = false;
 
-            if (headCtrl->AttackTargetRef.Raw == 0 && Exists(frame, mutant) && frame.Has(mutant, ctrlIndex))
+            if (headCtrl->AttackTargetRef.Raw == 0)
             {
-                var mutantCtrl = (AiControllerComponent*)frame.GetPointer(mutant, ctrlIndex);
+                var mutantCtrl = TryResolveAiController(frame, mutant);
                 if (mutantCtrl != null && mutantCtrl->AttackTargetRef.Raw != 0)
                     headCtrl->AttackTargetRef = mutantCtrl->AttackTargetRef;
             }

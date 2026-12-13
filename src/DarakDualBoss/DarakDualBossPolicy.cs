@@ -72,10 +72,12 @@ namespace DarakDualBoss
         // Donor GenericBossAiControllerData cloned before InitializeContentSystem.OnInit compiles behavior trees.
         public const long TemplateBossControllerGuid = 4391375725033184349L; // darakAiControllerData
 
-        // Private synthetic GUID for npcDarakMutantHead's synthesized GenericBossAiControllerData.
+        // Private synthetic GUIDs for npcDarakMutantHead's cloned NPC & GenericBossAiControllerData.
         // Verified non-colliding against QDB assets and stripped_guids_22928553.json.
         public const long SyntheticHeadControllerGuid = 4901830000000001831L;
-        public const string SyntheticHeadControllerPath = "Assets/quantumAssetDatabase/entities/npcs/enemies/bosses/darak/darakData/darakMutantHead/darakMutantHeadAiControllerData.asset";
+        public const string SyntheticHeadControllerPath = "nrfw/darak_dual_boss/head_ai";
+        public const long PrivateHeadNpcGuid = 4901830000000001832L;
+        public const string PrivateHeadNpcPath = "nrfw/darak_dual_boss/npc_darak_mutant_head";
 
         // Known Darak Phase-2 boss zone IDs.
         public const int SewerDarakZoneGuid = -1786011830;

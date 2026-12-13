@@ -103,7 +103,7 @@ const string Q = "Il2CppQuantum.";
 const string MF = "Il2CppMoon.Forsaken.";
 var hooks = new[]
 {
-    (Holder: "DarakDualBoss.DarakHeadAiSetup", Callback: "BeforeContentInit", IsPrefix: true,
+    (Holder: "DarakDualBoss.DarakHeadAiSetup", Callback: "AfterContentInit", IsPrefix: false,
         Asm: QAsm, Type: Q + "InitializeContentSystem", Method: "OnInit", Ret: "Void",
         Args: new[] { Q + "Frame" }),
     (Holder: "DarakDualBoss.DarakDualBossRuntime", Callback: "BeforeSpawnMinion", IsPrefix: true,
@@ -156,6 +156,9 @@ foreach (var h in hooks)
 var requiredApis = new[]
 {
     (QAsm, Q + "AiControllerData", "get_ActionList", Q + "AiControl.ActionListContainer", Array.Empty<string>()),
+    (QAsm, Q + "AiControllerData", "CreateBehaviorTree", Q + "Tree", new[] { Q + "IAssetResolutionContext" }),
+    (QAsm, Q + "NpcGenericData", "ExportNpcBlock", "Void", new[] { Q + "Frame", Q + "SerializedNpcAttachments" }),
+    (QAsm, Q + "RuntimeNpcAttachments", "FromSerializedNpcBlock", Q + "RuntimeNpcAttachments", new[] { Q + "Frame", Q + "SerializedNpcAttachments" }),
     (QAsm, Q + "InfiniteDungeonAPI", "IsCrucibleRunInProgress", "System.Boolean", new[] { Q + "Frame" }),
     (QAsm, Q + "DamageAPI", "Kill", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "AnonymousProxyTypeFlags", Q + "DamageTransform", Q + "PoiseLevel", "System.Boolean", Q + "DamageFlags", Q + "DamageVisualType" }),
     ("Il2CppQuantum.Engine", Q + "ComponentTypeId", "GetComponentIndex", "System.Int32", new[] { "System.String" }),
@@ -173,7 +176,13 @@ foreach (var api in requiredApis)
     if (c != 1)
         throw new Exception($"FAIL: required API missing ({c}): {api.Item2}.{api.Item3}");
 }
-Console.WriteLine($"PASS: all {requiredApis.Length} required native APIs verified.");
+foreach (string storageArg in new[] { Q + "Tree", Q + "RuntimeNpcAttachments" })
+{
+    int c = methods.Count(m => m.Assembly == QAsm && m.Type == Q + "InstanceDataStorageSystem" && m.Method == "Add" && m.Args.SequenceEqual(new[] { storageArg }));
+    if (c != 1)
+        throw new Exception($"FAIL: InstanceDataStorageSystem.Add({storageArg}) missing ({c}).");
+}
+Console.WriteLine($"PASS: all {requiredApis.Length + 2} required native APIs verified.");
 
 if (baseTypes.GetValueOrDefault(Q + "GenericBossAiControllerData") != Q + "AiControllerData")
     throw new Exception("FAIL: GenericBossAiControllerData no longer inherits AiControllerData.");
@@ -236,9 +245,12 @@ string[] forbiddenWriteMembers = { "RemoveWorldEventFlags", "SetWorldEventFlags"
 bool hasGateCheck = false;
 foreach (var mh in pr.MemberReferences)
 {
-    string memberName = pr.GetString(pr.GetMemberReference(mh).Name);
+    var mref = pr.GetMemberReference(mh);
+    string memberName = pr.GetString(mref.Name);
     if (forbiddenWriteMembers.Contains(memberName))
         throw new Exception($"FAIL: compiled plugin references forbidden persistent-progress mutation API: {memberName}");
+    if (memberName == "TryGetAiControllerComponentFromPawn")
+        throw new Exception("FAIL: compiled plugin calls AiUtils.TryGetAiControllerComponentFromPawn (UIntPtr..ctor MissingMethodException in .NET 6.0.36).");
 }
 foreach (var mh in pr.MethodDefinitions)
 {
@@ -273,7 +285,7 @@ foreach (var h in hooks)
             : pname == "__result"
                 ? h.Ret + (actualType.EndsWith("&") ? "&" : "")
                 : pname.StartsWith("__") && int.TryParse(pname.Substring(2), out int idx)
-                    ? h.Args[idx]
+                    ? h.Args[idx] + (h.IsPrefix && actualType.EndsWith("&") ? "&" : "")
                     : throw new Exception("Unexpected Harmony parameter name: " + pname);
         if (actualType != expectedType)
             throw new Exception($"FAIL: callback {h.Callback} param {pname} has {actualType}; expected {expectedType}");

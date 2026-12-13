@@ -1,37 +1,51 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
 using Il2CppQuantum.AiControl;
+using Tree = Il2CppQuantum.Tree;
 
 namespace DarakDualBoss
 {
     /// <summary>
-    /// Hooks InitializeContentSystem.OnInit (Prefix, before behavior trees compile) to:
-    ///   1. Clone darakAiControllerData into a standalone GenericBossAiControllerData for npcDarakMutantHead,
-    ///      trimmed strictly to leapAttack + handSwipe with low combat creep (avoiding walk-clip sliding).
-    ///   2. Register the synthesized controller in DynamicAssetDB and bind it to npcDarakMutantHead.
-    ///   3. Optionally attach darakHeadPoisonPuddleData onto darakMutantHeadLeapAttackData.TimelineData.SpawnEntityEvents.
+    /// Registers private DynamicAssetDB clones and InstanceDataStorageSystem entries for the
+    /// Darak Phase-2 severed head (npcDarakMutantHead) without mutating shipped QDB NPC assets:
+    ///   1. Clones darakAiControllerData -> SyntheticHeadControllerGuid, trimmed to leapAttack + handSwipe.
+    ///   2. Clones npcDarakMutantHead -> PrivateHeadNpcGuid with ControllerData pointing to SyntheticHeadControllerGuid.
+    ///   3. Compiles BehaviorTree and registers RuntimeNpcAttachments + dependencies into InstanceDataStorageSystem.
+    ///   4. Optionally wires darakHeadPoisonPuddleData onto darakMutantHeadLeapAttackData.TimelineData.SpawnEntityEvents.
     /// </summary>
     internal static class DarakHeadAiSetup
     {
-        private static readonly List<AssetObject> CreatedAssets = new();
+        private sealed class StorageOwnership
+        {
+            public readonly Dictionary<long, AssetObject> Assets = new();
+            public readonly Dictionary<long, Tree> Trees = new();
+            public readonly Dictionary<long, RuntimeNpcAttachments> Blocks = new();
+        }
+
+        private static readonly object Sync = new();
+        private static readonly Dictionary<IntPtr, StorageOwnership> OwnersByStorage = new();
         private static readonly HashSet<IntPtr> AppliedLeapAssets = new();
+
         private static DarakDualBossConfig _config;
-        private static bool _enabled;
+        private static volatile bool _enabled;
+        private static volatile bool _ready;
+        private static long _activeStoragePtr;
         private static int _errors;
 
-        internal static bool ReadyForCurrentGame { get; private set; }
+        internal static bool ReadyForCurrentGame => _ready;
 
         internal static void Install(HarmonyLib.Harmony owner, DarakDualBossConfig config)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _errors = 0;
-            ReadyForCurrentGame = false;
-            CreatedAssets.Clear();
-            AppliedLeapAssets.Clear();
+            ResetSession();
 
             DarakDualBossLog.Patch(
                 owner,
@@ -39,101 +53,250 @@ namespace DarakDualBoss
                 "OnInit",
                 new[] { typeof(Frame) },
                 typeof(DarakHeadAiSetup),
-                prefix: nameof(BeforeContentInit),
+                postfix: nameof(AfterContentInit),
                 expectedReturnType: typeof(void));
 
             _enabled = true;
-            DarakDualBossLog.Write("[ai-setup] installed InitializeContentSystem.OnInit prefix");
+            DarakDualBossLog.Write("[ai-setup] installed InitializeContentSystem.OnInit postfix");
         }
 
         internal static void ResetSession()
         {
-            ReadyForCurrentGame = false;
+            lock (Sync)
+            {
+                _ready = false;
+                Volatile.Write(ref _activeStoragePtr, 0L);
+                OwnersByStorage.Clear();
+            }
         }
 
-        private static void BeforeContentInit(Frame __0)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AfterContentInit(Frame __0)
         {
-            ReadyForCurrentGame = false;
             DarakDualBossRuntime.ResetSession(__0);
-
             if (!_enabled || __0 == null || _config == null || !_config.Enabled.Value) return;
-            if (!DarakDualBossRuntime.IsContentInitAllowed()) return;
+            EnsureReady(__0);
+        }
 
-            try
+        internal static bool EnsureReady(Frame frame)
+        {
+            if (!_enabled || frame == null || _config == null || !_config.Enabled.Value) return false;
+            if (!DarakDualBossRuntime.IsConfirmedOffline(frame)) return false;
+
+            var storage = frame.InstanceDataStorage;
+            if (storage == null || storage.Pointer == IntPtr.Zero) return false;
+            long storagePtr = storage.Pointer.ToInt64();
+
+            if (_ready && Volatile.Read(ref _activeStoragePtr) == storagePtr)
+                return true;
+
+            lock (Sync)
             {
-                var rm = __0.Context?.ResourceManager;
-                var serializer = __0.Context?.AssetSerializer;
-                if (rm == null || serializer == null) return;
+                if (_ready && Volatile.Read(ref _activeStoragePtr) == storagePtr)
+                    return true;
 
-                var npcHead = rm.GetAsset(new AssetGuid { Value = DarakDualBossPolicy.NpcDarakMutantHeadGuid })?.TryCast<NpcGenericData>();
-                var donor = rm.GetAsset(new AssetGuid { Value = DarakDualBossPolicy.TemplateBossControllerGuid })?.TryCast<GenericBossAiControllerData>();
-                var leapAction = rm.GetAsset(new AssetGuid { Value = DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid })?.TryCast<MeleeAttackData>();
-                var swipeAction = rm.GetAsset(new AssetGuid { Value = DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid })?.TryCast<MeleeAttackData>();
-                if (npcHead == null || donor == null || leapAction == null || swipeAction == null)
+                try
                 {
-                    DarakDualBossLog.Write("[ai-setup] SKIP missing required Darak head QDB assets");
-                    return;
+                    if (!OwnersByStorage.TryGetValue(storage.Pointer, out var owned))
+                    {
+                        owned = new StorageOwnership();
+                        OwnersByStorage[storage.Pointer] = owned;
+                    }
+
+                    RegisterAllAssetsLocked(frame, storage, owned);
+                    Volatile.Write(ref _activeStoragePtr, storagePtr);
+                    _ready = true;
+                    return true;
                 }
-
-                EnsureHeadController(__0, rm, serializer, npcHead, donor);
-                if (_config.EnablePoisonPuddle.Value)
-                    EnsureLeapPoisonPuddle(rm, leapAction);
-
-                ReadyForCurrentGame = true;
-                DarakDualBossLog.Write("[ai-setup] READY controller=" + DarakDualBossPolicy.SyntheticHeadControllerGuid +
-                    "; npc=" + DarakDualBossPolicy.NpcDarakMutantHeadGuid +
-                    "; poisonPuddle=" + _config.EnablePoisonPuddle.Value);
-            }
-            catch (Exception error)
-            {
-                ReadyForCurrentGame = false;
-                if (++_errors <= 3)
-                    DarakDualBossLog.Write("[ai-setup] ERROR " + error.GetType().Name + ": " + error.Message);
-                if (_errors >= 3)
+                catch (Exception error)
                 {
-                    _enabled = false;
-                    DarakDualBossLog.Write("[ai-setup] disabled after 3 errors; restart required");
+                    _ready = false;
+                    if (++_errors <= 3)
+                        DarakDualBossLog.Write("[ai-setup] ERROR " + error.GetType().Name + ": " + error.Message);
+                    if (_errors >= 3)
+                    {
+                        _enabled = false;
+                        DarakDualBossLog.Write("[ai-setup] disabled after 3 errors; restart required");
+                    }
+                    return false;
                 }
             }
         }
 
-        private static void EnsureHeadController(
-            Frame frame,
-            IResourceManager rm,
-            IAssetSerializer serializer,
-            NpcGenericData npcHead,
-            GenericBossAiControllerData donor)
+        private static void RegisterAllAssetsLocked(Frame frame, InstanceDataStorageSystem storage, StorageOwnership owned)
         {
-            var synthGuid = new AssetGuid { Value = DarakDualBossPolicy.SyntheticHeadControllerGuid };
-            var existing = frame.DynamicAssetDB?.FindAsset(synthGuid)?.TryCast<GenericBossAiControllerData>();
-            if (existing == null)
-                existing = rm.GetAsset(synthGuid)?.TryCast<GenericBossAiControllerData>();
+            var rm = frame.Context?.ResourceManager
+                ?? throw new InvalidOperationException("Frame ResourceManager unavailable.");
+            var serializer = frame.Context?.AssetSerializer
+                ?? throw new InvalidOperationException("Frame AssetSerializer unavailable.");
 
-            GenericBossAiControllerData headAi = existing;
+            var leapAction = FindShippedAsset<MeleeAttackData>(rm, DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid)
+                ?? throw new InvalidOperationException("Missing darakMutantHeadLeapAttackData.");
+            var swipeAction = FindShippedAsset<MeleeAttackData>(rm, DarakDualBossPolicy.DarakMutantHeadSwipeAttackGuid)
+                ?? throw new InvalidOperationException("Missing darakMutantHeadSwipeAttackData.");
+
+            var headAi = FindDynamicAsset<GenericBossAiControllerData>(frame, DarakDualBossPolicy.SyntheticHeadControllerGuid);
             if (headAi == null)
             {
+                var donor = FindShippedAsset<GenericBossAiControllerData>(rm, DarakDualBossPolicy.TemplateBossControllerGuid)
+                    ?? throw new InvalidOperationException("Missing donor darakAiControllerData.");
                 byte[] bytes = IAssetSerializerExtensions.AssetToByteArray(serializer, donor);
                 headAi = CloneBossController(serializer, bytes, donor.Pointer);
                 var scratchPool = CollectScratchActions(CloneBossController(serializer, bytes, donor.Pointer));
                 if (scratchPool.Count < DarakDualBossPolicy.HeadMoves.Length)
                     throw new InvalidOperationException("Insufficient ActionSelection templates in donor controller.");
 
-                headAi.Guid = synthGuid;
-                headAi.Path = DarakDualBossPolicy.SyntheticHeadControllerPath;
                 ConfigureHeadLocomotionAndPerception(headAi);
                 RebuildHeadActionList(headAi, scratchPool);
-
-                CreatedAssets.Add(headAi);
-                frame.AddAsset(headAi, synthGuid);
-
-                var readback = frame.DynamicAssetDB?.FindAsset(synthGuid)?.TryCast<GenericBossAiControllerData>();
-                if (readback == null || readback.Pointer != headAi.Pointer)
-                    throw new InvalidOperationException("DynamicAssetDB AddAsset readback mismatch for head controller.");
+                RegisterDynamicAsset(frame, owned, headAi, DarakDualBossPolicy.SyntheticHeadControllerGuid, DarakDualBossPolicy.SyntheticHeadControllerPath);
+            }
+            else
+            {
+                owned.Assets[DarakDualBossPolicy.SyntheticHeadControllerGuid] = headAi;
             }
 
-            npcHead.ControllerData = new AssetRefAiControllerData { Id = synthGuid };
-            npcHead.ControllerDataAssetRef = new AssetRefAiControllerData { Id = synthGuid };
+            var headNpc = FindDynamicAsset<NpcGenericData>(frame, DarakDualBossPolicy.PrivateHeadNpcGuid);
+            if (headNpc == null)
+            {
+                var shippedNpc = FindShippedAsset<NpcGenericData>(rm, DarakDualBossPolicy.NpcDarakMutantHeadGuid)
+                    ?? throw new InvalidOperationException("Missing shipped npcDarakMutantHead.");
+                byte[] npcBytes = IAssetSerializerExtensions.AssetToByteArray(serializer, shippedNpc);
+                var clones = IAssetSerializerExtensions.AssetsFromByteArray(serializer, npcBytes);
+                headNpc = clones != null && clones.Length == 1 ? clones[0]?.TryCast<NpcGenericData>() : null;
+                if (headNpc == null || headNpc.Pointer == shippedNpc.Pointer)
+                    throw new InvalidOperationException("NpcGenericData clone failed for npcDarakMutantHead.");
+
+                var synthAiRef = new AssetRefAiControllerData { Id = new AssetGuid { Value = DarakDualBossPolicy.SyntheticHeadControllerGuid } };
+                headNpc.ControllerData = synthAiRef;
+                headNpc.ControllerDataAssetRef = synthAiRef;
+                RegisterDynamicAsset(frame, owned, headNpc, DarakDualBossPolicy.PrivateHeadNpcGuid, DarakDualBossPolicy.PrivateHeadNpcPath);
+            }
+            else
+            {
+                owned.Assets[DarakDualBossPolicy.PrivateHeadNpcGuid] = headNpc;
+            }
+
+            RegisterHeadNpcGraphInStorage(frame, rm, storage, owned, headNpc, headAi);
+
+            if (_config.EnablePoisonPuddle.Value)
+                EnsureLeapPoisonPuddle(rm, leapAction);
+
+            DarakDualBossLog.Write("[ai-setup] READY privateNpc=" + DarakDualBossPolicy.PrivateHeadNpcGuid +
+                "; controller=" + DarakDualBossPolicy.SyntheticHeadControllerGuid +
+                "; swipe=" + swipeAction.Guid.Value +
+                "; poisonPuddle=" + _config.EnablePoisonPuddle.Value);
         }
+
+        private static void RegisterDynamicAsset(
+            Frame frame,
+            StorageOwnership owned,
+            AssetObject asset,
+            long guid,
+            string path)
+        {
+            asset.Path = path;
+            // Native DynamicAssetDB.AddAsset(asset, explicitGuid) rejects assets whose Guid is nonzero.
+            asset.Guid = new AssetGuid { Value = 0L };
+            frame.AddAsset(asset, new AssetGuid { Value = guid });
+
+            var readback = frame.DynamicAssetDB?.FindAsset(new AssetGuid { Value = guid });
+            if (readback == null || readback.Pointer != asset.Pointer)
+                throw new InvalidOperationException("DynamicAssetDB AddAsset readback mismatch for guid=" + guid);
+
+            owned.Assets[guid] = asset;
+        }
+
+        private static void RegisterHeadNpcGraphInStorage(
+            Frame frame,
+            IResourceManager rm,
+            InstanceDataStorageSystem storage,
+            StorageOwnership owned,
+            NpcGenericData headNpc,
+            GenericBossAiControllerData headAi)
+        {
+            long npcGuid = headNpc.Guid.Value;
+            long aiGuid = headAi.Guid.Value;
+            long entityDataGuid = DarakDualBossPolicy.DarakMutantHeadEntityDataGuid;
+
+            var entityData = FindAnyAsset<EntityData>(frame, rm, entityDataGuid)
+                ?? throw new InvalidOperationException("Missing EntityData for darakMutantHead: " + entityDataGuid);
+
+            long viewGuid = headNpc.GetViewData().Id.Value;
+            if (viewGuid == 0L)
+            {
+                var withView = entityData.TryCast<EntityDataWithViewData>();
+                if (withView != null) viewGuid = withView.ViewData.Id.Value;
+            }
+            if (viewGuid != 0L)
+            {
+                var viewData = FindAnyAsset<EntityViewData>(frame, rm, viewGuid);
+                if (viewData != null) EnsureInStorage(viewGuid, viewData, LookupView, x => storage.Add(x), storage);
+            }
+
+            EnsureInStorage(entityDataGuid, entityData, LookupEntityData, x => storage.Add(x), storage);
+            EnsureInStorage(aiGuid, (ControllerData)headAi, LookupController, x => storage.Add(x), storage);
+            EnsureInStorage(aiGuid, (EntityData)headAi, LookupEntityData, x => storage.Add(x), storage);
+            EnsureInStorage(npcGuid, (NpcData)headNpc, LookupNpc, x => storage.Add(x), storage);
+
+            var raw = new SerializedNpcAttachments();
+            headNpc.ExportNpcBlock(frame, raw);
+            raw.Id = npcGuid;
+            raw.NpcData = new AssetRefNpcData { Id = new AssetGuid { Value = npcGuid } };
+
+            if (raw.TeamData.Id.Value != 0L)
+            {
+                var team = FindAnyAsset<TeamData>(frame, rm, raw.TeamData.Id.Value);
+                if (team != null) EnsureInStorage(raw.TeamData.Id.Value, team, LookupTeam, x => storage.Add(x), storage);
+            }
+            if (raw.InteractionController.Id.Value != 0L)
+            {
+                var ic = FindAnyAsset<InteractionControllerData>(frame, rm, raw.InteractionController.Id.Value);
+                if (ic != null) EnsureInStorage(raw.InteractionController.Id.Value, ic, LookupInteraction, x => storage.Add(x), storage);
+            }
+            if (raw.Spawner.Id.Value != 0L)
+            {
+                var sp = FindAnyAsset<NpcSpawnerData>(frame, rm, raw.Spawner.Id.Value);
+                if (sp != null) EnsureInStorage(raw.Spawner.Id.Value, sp, LookupSpawner, x => storage.Add(x), storage);
+            }
+
+            var existingTree = LookupTree(storage, aiGuid);
+            if (existingTree == null)
+            {
+                var tree = headAi.CreateBehaviorTree(frame.Cast<IAssetResolutionContext>());
+                if (tree == null || tree.RootNode == null || tree.InstanceMemorySize <= 0)
+                    throw new InvalidOperationException("BehaviorTree build failed for Darak head AI.");
+                tree.OwnerGuid = new AssetGuid { Value = aiGuid };
+                owned.Trees[aiGuid] = tree;
+                storage.Add(tree);
+            }
+            else
+            {
+                owned.Trees[aiGuid] = existingTree;
+            }
+
+            var existingBlock = LookupBlock(storage, npcGuid);
+            if (existingBlock == null)
+            {
+                var block = RuntimeNpcAttachments.FromSerializedNpcBlock(frame, raw);
+                if (block == null)
+                    throw new InvalidOperationException("RuntimeNpcAttachments build failed for private Darak head NPC.");
+                owned.Blocks[npcGuid] = block;
+                storage.Add(block);
+            }
+            else
+            {
+                owned.Blocks[npcGuid] = existingBlock;
+            }
+        }
+
+        private static T FindDynamicAsset<T>(Frame frame, long guid) where T : AssetObject
+            => frame?.DynamicAssetDB?.FindAsset(new AssetGuid { Value = guid })?.TryCast<T>();
+
+        private static T FindShippedAsset<T>(IResourceManager rm, long guid) where T : AssetObject
+            => rm?.GetAsset(new AssetGuid { Value = guid })?.TryCast<T>();
+
+        private static T FindAnyAsset<T>(Frame frame, IResourceManager rm, long guid) where T : AssetObject
+            => FindDynamicAsset<T>(frame, guid) ?? FindShippedAsset<T>(rm, guid);
 
         private static GenericBossAiControllerData CloneBossController(
             IAssetSerializer serializer,
@@ -313,6 +476,86 @@ namespace DarakDualBoss
 
             DarakDualBossLog.Write("[ai-setup] wired poison puddle " + DarakDualBossPolicy.DarakHeadPoisonPuddleGuid +
                 " onto leapAttack (" + DarakDualBossPolicy.DarakMutantHeadLeapAttackGuid + ")");
+        }
+
+        private static void EnsureInStorage<T>(
+            long id,
+            T data,
+            Func<InstanceDataStorageSystem, long, T> lookup,
+            Action<T> add,
+            InstanceDataStorageSystem storage) where T : Il2CppObjectBase
+        {
+            var existing = lookup(storage, id);
+            if (existing != null)
+            {
+                if (existing.Pointer != data.Pointer)
+                    throw new InvalidOperationException("Storage identity collision for guid=" + id + " type=" + typeof(T).Name);
+                return;
+            }
+            add(data);
+        }
+
+        private static NpcData LookupNpc(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageNpcData;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static ControllerData LookupController(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageControllerData;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static EntityData LookupEntityData(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageEntityData;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static EntityViewData LookupView(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageEntityViewData;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static TeamData LookupTeam(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageTeamData;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static InteractionControllerData LookupInteraction(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageInteractionControllerData;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static NpcSpawnerData LookupSpawner(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageNpcSpawnerData;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static Tree LookupTree(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageTree;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
+        }
+
+        private static RuntimeNpcAttachments LookupBlock(InstanceDataStorageSystem s, long id)
+        {
+            var st = s?.m_storageRuntimeNpcAttachments;
+            if (st == null || st.m_lookup == null || st.m_storage == null) return null;
+            return st.m_lookup.TryGetValue(id, out int idx) && idx >= 1 && idx <= st.m_storage.Count ? st.m_storage[idx - 1] : null;
         }
 
         private static List<ActionSelection> CollectScratchActions(GenericBossAiControllerData copy)

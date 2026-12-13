@@ -27,6 +27,7 @@ long[] allGuids =
     DarakDualBossPolicy.NpcDarakMutantPlagueSystemGuid,
     DarakDualBossPolicy.TemplateBossControllerGuid,
     DarakDualBossPolicy.SyntheticHeadControllerGuid,
+    DarakDualBossPolicy.PrivateHeadNpcGuid,
 };
 Check(allGuids.All(g => g > 0L), "All QDB and synthetic GUIDs are positive.");
 Check(allGuids.Distinct().Count() == allGuids.Length, "All Darak dual-boss GUIDs are distinct.");
@@ -36,8 +37,9 @@ if (!File.Exists(strippedPath))
     strippedPath = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "tests", "ArsenalTests", "stripped_guids_22928553.json"));
 Check(File.Exists(strippedPath), "stripped_guids_22928553.json exists for collision check.");
 var strippedSet = new HashSet<long>(JsonSerializer.Deserialize<long[]>(File.ReadAllText(strippedPath))!);
-Check(!strippedSet.Contains(DarakDualBossPolicy.SyntheticHeadControllerGuid),
-    "SyntheticHeadControllerGuid does not collide with any stripped 22928553 GUID.");
+Check(!strippedSet.Contains(DarakDualBossPolicy.SyntheticHeadControllerGuid) &&
+      !strippedSet.Contains(DarakDualBossPolicy.PrivateHeadNpcGuid),
+    "Private synthetic GUIDs do not collide with any stripped 22928553 GUID.");
 
 // 2. Head move specs & poison puddle window
 Check(DarakDualBossPolicy.HeadMoves.Length == 2, "Head has 2 curated combat moves (leap + swipe).");
