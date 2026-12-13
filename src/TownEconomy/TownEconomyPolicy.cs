@@ -66,7 +66,7 @@ namespace TownEconomy
 
     internal static class TownEconomyPolicy
     {
-        internal const string Version = "0.1.3";
+        internal const string Version = "0.1.3-t182.1";
         internal const int MaxSupportedDropLevel = 21;
 
         internal static int ClampSupportedDropLevel(int dropLevel) =>
@@ -371,6 +371,27 @@ namespace TownEconomy
             for (int realmTier = 1; realmTier <= clamped; ++realmTier)
                 rows[realmTier - 1] = (realmTier, clamped);
             return rows;
+        }
+
+        // VendorUpgradeActivityDirector.Update reads CachedActivityIdx[i] unconditionally for every UpgradeLevel and never lazily rebuilds it.
+        internal static bool NeedsCachedActivityIdxRepair(int upgradeLevelCount, int? cachedLength) =>
+            upgradeLevelCount > 0 && (!cachedLength.HasValue || cachedLength.Value < upgradeLevelCount);
+
+        internal static int[] BuildCachedActivityIndices(int targetLength, int[] existingCache, Func<int, int> resolveIndex)
+        {
+            if (targetLength <= 0) return Array.Empty<int>();
+            var result = new int[targetLength];
+            for (int i = 0; i < targetLength; ++i)
+            {
+                int resolved = resolveIndex != null ? resolveIndex(i) : -1;
+                if (resolved >= 0)
+                    result[i] = resolved;
+                else if (existingCache != null && i < existingCache.Length && existingCache[i] >= 0)
+                    result[i] = existingCache[i];
+                else
+                    result[i] = -1;
+            }
+            return result;
         }
 
         // Enchantment drop weight scaling (clamped to [0.05, 5.0], finite, >= 1 raw FP).
