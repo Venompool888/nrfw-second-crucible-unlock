@@ -1,5 +1,9 @@
 # Version history
 
+## Playtest tools — 2026-12-13
+
+- **T-188** ([PR #348](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/348)) adds a local playtest queue for each line. The maintainer selects a batch and confirms installation in the desktop page. The installer checks revisions and dependencies, preserves unplayed work, runs verification, and reports the result. Developer sessions can queue requests without replacing the current build. Plugin versions are unchanged.
+
 ## Crucible Unlock 0.12.4 — 2026-12-13
 
 - **T-187** ([PR #346](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/346)): Ported the Fourth Trial Floor 1 Keepers Council combat & presentation polish from `excavation` `T-186` onto the `public` line (while preserving `public` line isolation, `CoordinatorGuid = -611686018427287900L`, `ThirdTrialRuntime` restored-enemy lookups, and all 9 existing reaction-view weapon profiles + T-041/T-077 aliases):
