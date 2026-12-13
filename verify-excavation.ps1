@@ -47,7 +47,8 @@ $plugins = @(
     'src/Classes/Classes.csproj',
     'src/Exotics/Exotics.csproj',
     'src/WorldEvents/WorldEvents.csproj',
-    'src/BountiesWillem/BountiesWillem.csproj'
+    'src/BountiesWillem/BountiesWillem.csproj',
+    'src/JadeStaff/JadeStaff.csproj'
 )
 
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
@@ -73,7 +74,8 @@ $tests = @(
     'tests/ClassesTests/ClassesTests.csproj',
     'tests/ExoticsTests/ExoticsTests.csproj',
     'tests/WorldEventsTests/WorldEventsTests.csproj',
-    'tests/BountiesWillemTests/BountiesWillemTests.csproj'
+    'tests/BountiesWillemTests/BountiesWillemTests.csproj',
+    'tests/JadeStaffTests/JadeStaffTests.csproj'
 )
 
 $audits = @(
@@ -92,7 +94,8 @@ $audits = @(
     @{ Tool = 'tools/ClassesHookAudit/ClassesHookAudit.csproj';                     Dll = 'src/Classes/bin/Release/NRFWClasses.dll' },
     @{ Tool = 'tools/ExoticsHookAudit/ExoticsHookAudit.csproj';                     Dll = 'src/Exotics/bin/Release/NRFWExotics.dll' },
     @{ Tool = 'tools/WorldEventsHookAudit/WorldEventsHookAudit.csproj';             Dll = 'src/WorldEvents/bin/Release/NRFWWorldEvents.dll' },
-    @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' }
+    @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' },
+    @{ Tool = 'tools/JadeStaffHookAudit/JadeStaffHookAudit.csproj';                 Dll = 'src/JadeStaff/bin/Release/NRFWJadeStaff.dll' }
 )
 
 $allPluginDlls = @(
@@ -114,7 +117,8 @@ $allPluginDlls = @(
     'src/Classes/bin/Release/NRFWClasses.dll',
     'src/Exotics/bin/Release/NRFWExotics.dll',
     'src/WorldEvents/bin/Release/NRFWWorldEvents.dll',
-    'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll'
+    'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll',
+    'src/JadeStaff/bin/Release/NRFWJadeStaff.dll'
 )
 
 Write-Host "=== [1/4] Building all $($plugins.Count) plugins (Release) ==="
