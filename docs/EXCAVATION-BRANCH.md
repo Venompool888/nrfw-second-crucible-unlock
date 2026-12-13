@@ -20,7 +20,7 @@
 | [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.3` | 符文商人与战斗触发 | `StealthTests` / `StealthHookAudit` |
 | [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展 | `NRFWArsenal.dll` | `0.1.2` | 城镇商人商店 | `ArsenalTests` / `ArsenalHookAudit` |
 | [T-049](tickets/T-049.md) | 三大未实装武器大类复原（双节棍 / 双手重弩 / 太刀） | `NRFWWeapons.dll` | `0.1.1` | 城镇商人商店 | `WeaponsTests` / `WeaponsHookAudit` |
-| [T-186](tickets/T-186.md) | 第四试炼守誓者议会、背誓人、奖励房 | `CrucibleUnlock.dll` | `0.11.1-t186.1` | 第四尊雕像，`enable_fourth_keepers` 默认开启 | `FourthKeepersCombatTests` / `RuntimePolicyTests` / `ThirdTrialRuntimeTests` |
+| [T-186](tickets/T-186.md) | 第四试炼守誓者议会、背誓人、奖励房 | `CrucibleUnlock.dll` | `0.11.2` | 第四尊雕像，`enable_fourth_keepers` 默认开启 | `FourthKeepersCombatTests` / `RuntimePolicyTests` / `ThirdTrialRuntimeTests` |
 | [T-050](tickets/T-050.md) | 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 第五试炼 BossHorde） | `CrucibleUnlock.dll`（扩展核心插件） | `0.11.0-t050.1` | 试炼祭坛 | `CrucibleExpansionTests` / `CrucibleExpansionHookAudit` |
 | [T-051](tickets/T-051.md) | 官方硬核生存模式（饥饿/口渴/体温，默认安全待机） | `NRFWSurvival.dll` | `0.1.0-t051.2` | 配置文件 | `SurvivalTests` / `SurvivalHookAudit` |
 | [T-052](tickets/T-052.md) | 家园种田系统复原（可耕种农田地块与作物生长） | `NRFWFarming.dll` | `0.1.0` | `F9`（摆放农田） | `FarmingTests` / `FarmingHookAudit` |

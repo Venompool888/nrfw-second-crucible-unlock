@@ -1,5 +1,12 @@
 # Version history
 
+## Crucible Unlock 0.11.2 — 2026-12-13 (excavation line)
+
+- **T-186** ([PR #344](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/344), merge `15f0ca2`): Integrated and polished the offline Fourth Trial Keepers council encounter (`BossRoomEncounterRuntime`, `FourthKeepersRuntime`, `KeepersBossConfigRepair`, `KeepersCharacterViews`) in `CrucibleUnlock` (`0.11.2`) on the `excavation` line:
+  - Added Phase-2 greatsword grab opening and paired sword-shield throw-relay handoff (`FourthKeepersCoordination`, `FourthKeepersMoves`, `BossRoomGround`) with safe solo-keeper fallback when landing geometry is unsafe or the partner falls.
+  - Restored directional paired blink animation (`FourthKeepersBlink`, `EnemyRestorationReactionViews` right-blink clip preload/clone fallback), sword-shield 11-attack Wwise audio cues & straight-sword impact switch (`FourthKeeperCues`, `FourthKeeperBlade`), portal/grab VFX (`FourthKeeperEffects`), and dash afterimages (`FourthKeepersPresentation`), plus `FourthKeepersCombatTests` and expanded `RuntimePolicyTests` / `ThirdTrialRuntimeTests` / `EnemyRestorationReactionViewsTests` / `PlayerConfigurationTests`.
+  - Verified with full `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`), independent code review (0 High), and privacy scan (0 hits).
+
 ## Crucible Unlock 0.11.1 — 2026-12-13 (excavation line)
 
 - **T-090** ([PR #157](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/157), merge `5a4bd5f`): Ported `T-077` Round 1 (`498900f`) to the `excavation` line: added the 5 `inquisitor_staff` spell actions whose `SpawnEntityEvents.entityToSpawn` prototypes were stripped from build `22928553` (`3356984145834573191`, `1551878732143769872`, `276077059702575896`, `1980494871944493826`, `231513580776679527`) to `blocked_actions` in `research/enemy-restoration/bindings.json`, preventing the `ActionData.SpawnEntity` `NullReferenceException` watchdog crash in Third Trial Room 2 (`inquisitor_staff`). Verified with `CrucibleUnlock` Release build, `EnemyRestorationTests`, `TownEconomyTests`, and `verify-excavation.ps1`.
