@@ -34,7 +34,7 @@ internal static class Program
         Run("player preferences expose boss trace quantity and T-050 expansion toggles", () =>
         {
             Initialize();
-            Equal("boss_trace_drop_amount,enable_arena_f1,enable_hidden_boons,enable_skip_floor_boons,enable_fifth_trial,enable_fourth_keepers,enable_keepers_coordinator,enable_bounty_elites_expansion,restore_inquisitor_bruiser_body",
+            Equal("boss_trace_drop_amount,enable_arena_f1,enable_hidden_boons,enable_skip_floor_boons,enable_fifth_trial,enable_fourth_keepers,enable_keepers_coordinator,enable_bounty_elites_expansion,restore_inquisitor_bruiser_body,restore_dead_tide_bruiser_body",
                 string.Join(",", MelonPreferences.Registered));
         });
         foreach (string mode in new[] { "probe", "runtime-unlock", "unknown", "unlock", "unlock-dry", "" })
@@ -157,6 +157,14 @@ internal static class Program
             mod.OnLateInitializeMelon();
             Assert(Boundary.ConfiguredBruiserBody != null && !Boundary.ConfiguredBruiserBody.RestoreInquisitorBruiserBody,
                 "bruiser body disable flag not propagated");
+        });
+        Run("disabling restore_dead_tide_bruiser_body propagates false to EnemyRestorationDeadTideBruiserRepair", () =>
+        {
+            MelonPreferences.Existing["restore_dead_tide_bruiser_body"] = false;
+            var mod = Initialize();
+            mod.OnLateInitializeMelon();
+            Assert(Boundary.ConfiguredDeadTideBruiserBody != null && !Boundary.ConfiguredDeadTideBruiserBody.RestoreDeadTideBruiserBody,
+                "dead tide bruiser body disable flag not propagated");
         });
         Run("quit stops new helpers without native cleanup calls", () =>
         {

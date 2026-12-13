@@ -61,6 +61,7 @@ $tests = @(
     'tests/WeaponsTests/WeaponsTests.csproj',
     'tests/CrucibleExpansionTests/CrucibleExpansionTests.csproj',
     'tests/EnemyRestorationBruiserBodyTests/EnemyRestorationBruiserBodyTests.csproj',
+    'tests/EnemyRestorationDeadTideBruiserTests/EnemyRestorationDeadTideBruiserTests.csproj',
     'tests/FourthKeepersCombatTests/FourthKeepersCombatTests.csproj',
     'tests/SurvivalTests/SurvivalTests.csproj',
     'tests/FarmingTests/FarmingTests.csproj',

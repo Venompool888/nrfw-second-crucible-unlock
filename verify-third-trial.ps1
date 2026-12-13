@@ -44,6 +44,7 @@ try {
     foreach ($name in @('RuntimePolicyTests','BowgunRepairTests','PlayerConfigurationTests','CrucibleExpansionTests',
         'EnemyRestorationTests','EnemyRestorationViewsTests','EnemyRestorationWeaponViewsTests',
         'EnemyRestorationBruiserBodyTests',
+        'EnemyRestorationDeadTideBruiserTests',
         'EnemyRestorationKeeperWeaponViewsTests','EnemyRestorationActionHooksTests','EnemyRestorationReactionViewsTests',
         'EnemyRestorationAudioDiagnosticsTests','EnemyRestorationRuntimeTests','EnemyRestorationVoiceRepairTests',
         'ThirdTrialEntryTests','ThirdTrialStorageTests','ThirdTrialNativeStorageTests','ThirdTrialRuntimeTests',

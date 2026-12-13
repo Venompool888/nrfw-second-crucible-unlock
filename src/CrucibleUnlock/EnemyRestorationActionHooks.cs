@@ -35,6 +35,9 @@ namespace CrucibleUnlock
             Prepare(typeof(EnemyRestorationBruiserBodyRepair), nameof(EnemyRestorationBruiserBodyRepair.RegisterOwner));
             Prepare(typeof(EnemyRestorationBruiserBodyRepair), nameof(EnemyRestorationBruiserBodyRepair.Pump));
             Prepare(typeof(EnemyRestorationBruiserBodyRepair), nameof(EnemyRestorationBruiserBodyRepair.Release));
+            Prepare(typeof(EnemyRestorationDeadTideBruiserRepair), nameof(EnemyRestorationDeadTideBruiserRepair.RegisterOwner));
+            Prepare(typeof(EnemyRestorationDeadTideBruiserRepair), nameof(EnemyRestorationDeadTideBruiserRepair.Pump));
+            Prepare(typeof(EnemyRestorationDeadTideBruiserRepair), nameof(EnemyRestorationDeadTideBruiserRepair.Release));
             Prepare(typeof(EnemyRestorationActionHooks), nameof(Audio));
             TrialRepairLog.Patch(owner, typeof(HumanoidEnemyView), "OnItemAssetResolved",
                 new[] { typeof(EnemyItemDataBaseAsset), typeof(bool) },
@@ -110,6 +113,8 @@ namespace CrucibleUnlock
             }
             try { EnemyRestorationBruiserBodyRepair.RegisterOwner(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
             catch (Exception error) { EnemyRestorationBruiserBodyRepair.ReportError("register", error); }
+            try { EnemyRestorationDeadTideBruiserRepair.RegisterOwner(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
+            catch (Exception error) { EnemyRestorationDeadTideBruiserRepair.ReportError("register", error); }
             try { EnemyRestorationAudioDiagnostics.ObserveEquipment(view, clone, item, mainHand, EnemyRestorationRuntime.Catalog); }
             catch (Exception error)
             {
@@ -165,6 +170,8 @@ namespace CrucibleUnlock
             }
             try { EnemyRestorationBruiserBodyRepair.Release(owner); }
             catch (Exception error) { EnemyRestorationBruiserBodyRepair.ReportError("release", error); }
+            try { EnemyRestorationDeadTideBruiserRepair.Release(owner); }
+            catch (Exception error) { EnemyRestorationDeadTideBruiserRepair.ReportError("release", error); }
         }
     }
 }

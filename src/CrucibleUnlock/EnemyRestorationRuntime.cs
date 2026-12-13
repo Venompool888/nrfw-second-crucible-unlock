@@ -148,6 +148,7 @@ namespace CrucibleUnlock
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
             EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
+            EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
         }
 
@@ -268,6 +269,12 @@ namespace CrucibleUnlock
                         EnemyRestorationBruiserBodyRepair.Pump();
                     }
                     catch (Exception bruiserError) { EnemyRestorationBruiserBodyRepair.ReportError("pump", bruiserError); }
+                    try
+                    {
+                        EnemyRestorationDeadTideBruiserRepair.Ensure(ctx, _catalog);
+                        EnemyRestorationDeadTideBruiserRepair.Pump();
+                    }
+                    catch (Exception deadTideError) { EnemyRestorationDeadTideBruiserRepair.ReportError("pump", deadTideError); }
                     if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager)
                     {
                         _lastReadyViewContext = ctx.Pointer;
@@ -341,6 +348,7 @@ namespace CrucibleUnlock
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
             EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
+            EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
             // Do not touch native objects or unpatch hooks during process teardown.
         }

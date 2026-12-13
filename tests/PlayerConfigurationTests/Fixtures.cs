@@ -73,8 +73,9 @@ namespace CrucibleUnlock
         public static int ConfiguredWeaponClass;
         public static CrucibleExpansionConfig ConfiguredExpansion;
         public static BruiserBodyConfig ConfiguredBruiserBody;
+        public static DeadTideBruiserBodyConfig ConfiguredDeadTideBruiserBody;
         public static void Reset()
-        { FourthKeepersRuntime.StopWithoutNativeReads(); Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectKeepers = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; ConfiguredBruiserBody = null; }
+        { FourthKeepersRuntime.StopWithoutNativeReads(); Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectKeepers = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; ConfiguredBruiserBody = null; ConfiguredDeadTideBruiserBody = null; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -159,6 +160,10 @@ namespace CrucibleUnlock
     internal static class EnemyRestorationBruiserBodyRepair
     {
         public static void Configure(BruiserBodyConfig config) { Boundary.ConfiguredBruiserBody = config; }
+    }
+    internal static class EnemyRestorationDeadTideBruiserRepair
+    {
+        public static void Configure(DeadTideBruiserBodyConfig config) { Boundary.ConfiguredDeadTideBruiserBody = config; }
     }
     internal static class EnemyRestorationRuntime
     {
