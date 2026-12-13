@@ -243,6 +243,17 @@ internal static class BossRoomEncounterPolicyTests
             nativeAllDead: true, livingPresentMembers: 2, spec: spec),
             "wrong zone does not override boss death check");
 
+        // Direct NpcGuid member validation (without Third Trial ProfileKey).
+        Check(BossRoomEncounterPolicy.ValidateSpec(new BossRoomEncounterSpec
+        {
+            Id = "direct-npc-guid",
+            SourcePlaylistGuid = FourthTrialPolicy.PrivatePlaylistGuid,
+            DonorSpawnerNpcGuid = FourthKeepersPolicy.BossRoomSpawnerNpcGuid,
+            DonorZoneGuid = FourthKeepersPolicy.BossRoomZoneGuid,
+            HudMode = BossRoomHudMode.CustomSingleBar,
+            Members = new[] { new BossRoomMemberPlacement { NpcGuid = 123456789L } }
+        }, out _), "direct NpcGuid member without ProfileKey passes validation");
+
         Console.WriteLine("PASS: " + _checks + " boss-room encounter policy checks.");
     }
 }

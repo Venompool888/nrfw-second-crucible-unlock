@@ -29,6 +29,15 @@ var hooks=new[] {
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"GenericNpcEntityData","ShouldShowHealthBar","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"KeepersBossConfigRepair","AfterOverheadHealth",false),
  new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossBattleAPI","GetValidBossesInZone","Void",new[]{Q+"Frame","System.Int32","Il2CppSystem.Collections.Generic.List`1<"+Q+"EntityRef>"},"KeepersBossConfigRepair","AfterGetValidBossesInZone",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.BossStatsView","UpdateHud","Void",new[]{Q+"Frame","System.Single",Q+"EntityRef"},"KeepersBossConfigRepair","AfterUpdateHud",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"StatsComponent","GetStat","Il2CppPhoton.Deterministic.FP",new[]{Q+"Frame",Q+"EntityRef",Q+"StatType",Q+"StatModification"},"FourthTrialCustomBossRepair","AfterGetStat",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"NpcAPI","IsBoss","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"FourthTrialCustomBossRepair","AfterIsBoss",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"FinisherPairedActionData","CharacterAllowsFinisher","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"FourthTrialCustomBossRepair","AfterCharacterAllowsFinisher",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"FinisherPairedActionData","RequiresStaggerForBackstab","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"FourthTrialCustomBossRepair","AfterRequiresStaggerForBackstab",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"NpcEntityData","ShouldShowHealthBar","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"FourthTrialCustomBossRepair","AfterOverheadHealth",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"GenericNpcEntityData","ShouldShowHealthBar","System.Boolean",new[]{Q+"Frame",Q+"EntityRef"},"FourthTrialCustomBossRepair","AfterOverheadHealth",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossBattleAPI","GetValidBossesInZone","Void",new[]{Q+"Frame","System.Int32","Il2CppSystem.Collections.Generic.List`1<"+Q+"EntityRef>"},"FourthTrialCustomBossRepair","AfterGetValidBossesInZone",false),
+ new Spec("Il2Cppmoon.quantum.forsaken",Q+"BossBattleAPI","GetFirstValidBossInZone",Q+"EntityRef",new[]{Q+"Frame","System.Int32"},"FourthTrialCustomBossRepair","AfterGetFirstValidBossInZone",false),
+ new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.BossStatsView","UpdateHud","Void",new[]{Q+"Frame","System.Single",Q+"EntityRef"},"FourthTrialCustomBossRepair","AfterUpdateHud",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.HumanoidEnemyView","OnUpdateCharacterView","Void",new[]{"Il2CppMoon.TheLoop.ViewFrame",Q+"Frame",Q+"EntityRef","System.Single"},"KeepersBossConfigRepair","AfterUpdateCharacterView",false),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.HumanoidEnemyView","OnReturnedToPool","Void",Array.Empty<string>(),"KeepersBossConfigRepair","BeforeHumanoidReturned",true),
  new Spec("Il2Cpp__forsaken","Il2CppMoon.Forsaken.CharacterView","OnUnboundFromEntity","Void",Array.Empty<string>(),"KeepersBossConfigRepair","BeforeCharacterUnbound",true),
@@ -648,7 +657,8 @@ var diagnosticOnly=new HashSet<string>(StringComparer.Ordinal){
 // online requires removing this exemption first.
 // The phase-two grab clocks and failure limit are likewise reset for each offline game.
 var offlineRouteOnly=new HashSet<string>(StringComparer.Ordinal){"CrucibleUnlock.FourthKeepersRuntime._faults",
- "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._activeGrabDirectorRaw","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
+ "CrucibleUnlock.BossRoomEncounterRuntime._activeSpawnerHint","CrucibleUnlock.BossRoomEncounterRuntime._pendingNotified","CrucibleUnlock.FourthTrialBossApi._activeMemberNpcGuids",
+ "CrucibleUnlock.FourthKeepersRuntime._phaseTwoStart","CrucibleUnlock.FourthKeepersRuntime._lastGrab","CrucibleUnlock.FourthKeepersRuntime._activeGrabDirectorRaw","CrucibleUnlock.FourthKeepersRuntime._grabFaults"};
 bool IsLogSink(string field)=>field.StartsWith("CrucibleUnlock.TrialRepairLog.",StringComparison.Ordinal);
 var decisionAccess=StaticAccess(simulationVisited);
 var latches=decisionAccess.Writes.Where(f=>decisionAccess.Reads.Contains(f)&&!diagnosticOnly.Contains(f)&&!offlineRouteOnly.Contains(f)&&!IsLogSink(f)).OrderBy(f=>f,StringComparer.Ordinal).ToList();
