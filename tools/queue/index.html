@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NRFW 试玩中心</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body><div id="wicked-queue" lang="zh-CN" aria-label="NRFW 试玩中心">
+  <header>
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>NRFW</div>
+    <span class="divider"></span><strong>试玩中心</strong>
+    <span class="demo" id="sync">连接中</span>
+  </header>
+  <main>
+    <div class="toolbar">
+      <div class="switcher" role="group" aria-label="选择游戏版本">
+        <button data-line="0" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21L17 7M6 4Q20 3 21 18L14 10Z"/></svg>挖掘版<span class="count"></span></button>
+        <button data-line="1" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>公开版<span class="count"></span></button>
+      </div>
+      <span class="mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L3 6Q3 18 12 22Q21 18 21 6ZM8 12l3 3 5-6"/></svg>仅手动同步</span>
+    </div>
+    <section class="now" aria-label="当前安装">
+      <div class="scene" aria-hidden="true"><div class="moon"></div><div class="ridge"></div><div class="spire"></div><div class="cliff"></div></div>
+      <div class="onTop">
+        <div class="current"><span class="light"></span>当前安装<span class="locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0110 0v3M12 15v2"/></svg><span id="locked">本轮已锁定</span></span></div>
+        <h2 id="w-build"></h2>
+        <button id="w-list" aria-expanded="false" aria-controls="w-tasks"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+    </section>
+    <div id="w-tasks" hidden></div>
+    <section id="job" hidden aria-live="polite"><strong id="stage"></strong><details><summary>执行记录与安装报告</summary><pre></pre></details></section><section class="next" aria-label="下一轮申请">
+      <div class="heading"><h2>等待同步</h2><span id="w-total"></span><span class="add">自动刷新</span></div>
+      <div class="sheet">
+        <div class="legend"><label><input type="checkbox" id="w-all">全选</label><span>按申请时间排队</span><span>等待时间</span></div>
+        <div id="w-rows"></div>
+        <div id="w-review" hidden></div>
+        <div class="foot">
+          <div id="w-choice" aria-live="polite"></div>
+          <div class="buttons"><button id="w-back" hidden>返回</button><button disabled class="primary" id="w-submit"><span>安装所选工单</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button></div>
+        </div>
+      </div>
+    </section>
+    <div class="note" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7v1"/></svg><span>排队不会安装。只有你确认后才会更换版本。</span></div>
+  </main>
+</div>
+</body></html>

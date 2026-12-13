@@ -15,7 +15,7 @@ function Get-NrfwShortPath {
     if (-not $windows) { $windows = [Environment]::GetFolderPath('Windows') }
     $dirs = [Collections.Generic.List[string]]::new()
     foreach ($d in @("$windows\system32", $windows, "$windows\System32\Wbem", "$windows\System32\WindowsPowerShell\v1.0")) { $dirs.Add($d) }
-    foreach ($tool in 'git', 'pwsh', 'gh') {
+    foreach ($tool in 'git', 'pwsh', 'gh', 'node') {
         $cmd = Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($cmd) { $dirs.Add((Split-Path -Parent $cmd.Source)) }
         elseif ($tool -eq 'git') { Write-Warning 'Git not found on PATH; public builds will use the -dev fallback.' }

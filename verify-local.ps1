@@ -19,11 +19,12 @@ try {
     if ($hasGit) {
         & (Join-Path $base 'tests/WorkflowGate.Tests.ps1') -Dotnet $Dotnet
         & (Join-Path $base 'tests/NrfwInstall.Tests.ps1')
+        & (Join-Path $base 'tests/NrfwQueue.Tests.ps1')
         & (Join-Path $base 'tests/NrfwPlaytestScan.Tests.ps1')
         & (Join-Path $base 'tests/NrfwTree.Tests.ps1')
         & (Join-Path $base 'tests/NrfwTicketSnapshot.Tests.ps1')
         & (Join-Path $base 'tests/NrfwWorkflowTools.Tests.ps1')
-    } else { Write-Warning 'Seven regression suites require Git fixtures; running the remaining checks.' }
+    } else { Write-Warning 'Eight regression suites require Git fixtures; running the remaining checks.' }
     & (Join-Path $base 'tests/NewTicket.Tests.ps1')
     & (Join-Path $base 'tests/TicketStatus.Tests.ps1')
     RunSdk @('build',(Join-Path $base 'tools/MetaQuery/MetaQuery.csproj'),'-c','Release','-v','minimal')
@@ -70,6 +71,6 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tools/SpectreHookAudit/SpectreHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$spectre)
     RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal,$arsenalVersion)
     RunSdk @('run','--project',(Join-Path $base 'tools/TieShanKaoHookAudit/TieShanKaoHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$tieShanKao)
-    if ($hasGit) { 'PASS: 7 plugin builds, 1 tool build, 15 managed test suites (including build metadata), 9 PowerShell regression suites, and 7 hook/IL metadata audits (no hash enforcement).' }
+    if ($hasGit) { 'PASS: 7 plugin builds, 1 tool build, 15 managed test suites (including build metadata), 10 PowerShell regression suites, and 7 hook/IL metadata audits (no hash enforcement).' }
     else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 2 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }
