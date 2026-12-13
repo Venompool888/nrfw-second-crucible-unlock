@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 
 if ($Web) {
     try {
-        $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+        $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         $entry = "$queueRoot/desktop.json"
         $mutex = Enter-NrfwQueueLock 'launcher'
         try {
