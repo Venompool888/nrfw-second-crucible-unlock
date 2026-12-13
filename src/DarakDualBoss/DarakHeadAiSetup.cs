@@ -74,6 +74,7 @@ namespace DarakDualBoss
         private static void AfterContentInit(Frame __0)
         {
             DarakDualBossRuntime.ResetSession(__0);
+            ResetSession();
             if (!_enabled || __0 == null || _config == null || !_config.Enabled.Value) return;
             EnsureReady(__0);
         }

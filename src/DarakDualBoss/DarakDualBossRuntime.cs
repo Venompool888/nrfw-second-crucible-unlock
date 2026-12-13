@@ -349,8 +349,10 @@ namespace DarakDualBoss
 
                 if (phase < 2)
                 {
-                    if (PendingHeadsByParent.IsEmpty && EncountersByCoordinator.TryGetValue(owner.Raw, out var stale))
+                    if (EncountersByCoordinator.TryGetValue(owner.Raw, out var stale))
                         RemoveEncounter(stale);
+                    if (!PendingHeadsByParent.IsEmpty)
+                        PruneDeadPendingHeads(frame);
                     return;
                 }
 
@@ -662,6 +664,7 @@ namespace DarakDualBoss
         {
             if (!_enabled || !result || !_viewHooksEnabled || frame == null || entity.Raw == 0) return;
             if (_config == null || !_config.EnableDualBossHud.Value || EncountersByHead.IsEmpty) return;
+            if (!IsConfirmedOffline(frame)) return;
             try
             {
                 if (EncountersByHead.ContainsKey(entity.Raw))
@@ -712,6 +715,7 @@ namespace DarakDualBoss
         {
             if (!_enabled || !_viewHooksEnabled || view == null || frame == null) return;
             if (_config == null || !_config.EnableDualBossHud.Value || EncountersByZone.IsEmpty) return;
+            if (!IsConfirmedOffline(frame)) return;
 
             try
             {
@@ -728,6 +732,8 @@ namespace DarakDualBoss
                 var multi = strategy.TryCast<MultipleHealthBarsForMultipleBossesStrategy>();
                 if (multi == null)
                 {
+                    int zoneId = strategy.BossBattleZoneId;
+                    var coordinatorRef = strategy.AiCoordinatorRef;
                     multi = new MultipleHealthBarsForMultipleBossesStrategy
                     {
                         CountAliveOnly = true,
@@ -735,8 +741,8 @@ namespace DarakDualBoss
                     };
                     view.ReleaseViewStrategy();
                     view.m_currentViewStrategy = multi;
-                    multi.Initialize(view, strategy.BossBattleZoneId, default);
-                    DarakDualBossLog.Write("[hud] switched strategy -> MultipleHealthBarsForMultipleBossesStrategy zone=" + strategy.BossBattleZoneId);
+                    multi.Initialize(view, zoneId, coordinatorRef);
+                    DarakDualBossLog.Write("[hud] switched strategy -> MultipleHealthBarsForMultipleBossesStrategy zone=" + zoneId);
                 }
 
                 var groups = view.ViewElementGroups;
@@ -770,6 +776,17 @@ namespace DarakDualBoss
             EncountersByZone.TryRemove(enc.ZoneGuid, out _);
             if (enc.MutantEntityRaw != 0) EncountersByMutant.TryRemove(enc.MutantEntityRaw, out _);
             if (enc.HeadEntityRaw != 0) EncountersByHead.TryRemove(enc.HeadEntityRaw, out _);
+        }
+
+        private static void PruneDeadPendingHeads(Frame frame)
+        {
+            foreach (var kv in PendingHeadsByParent)
+            {
+                var parent = new EntityRef { Raw = kv.Key };
+                var head = new EntityRef { Raw = kv.Value };
+                if (!Exists(frame, parent) || !Exists(frame, head))
+                    PendingHeadsByParent.TryRemove(kv.Key, out _);
+            }
         }
 
         private static bool Exists(Frame frame, EntityRef entity)

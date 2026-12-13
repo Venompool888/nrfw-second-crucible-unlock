@@ -180,8 +180,6 @@ namespace DarakDualBoss
                 return DarakEncounterScope.Crucible;
             if (coordinatorStaticGuid == DarakMutantPlagueCoordinatorGuid)
                 return DarakEncounterScope.PlagueOutbreak;
-            if (zoneGuid == SewerDarakZoneGuid)
-                return DarakEncounterScope.Sewer;
             return DarakEncounterScope.Sewer;
         }
 
