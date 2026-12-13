@@ -75,7 +75,7 @@ internal static class Program
     {
         var rings = TownEconomyPolicy.UnreleasedRingSpecs;
         Assert(rings.Single(r => r.Key == "deathDefianceRing").EnchantmentGuids.SequenceEqual(new[] { 1661531910291572730L, 2109608512654201310L }), "death defiance restores rebirth and healing");
-        Assert(TownEconomyPolicy.Version == "0.1.3", "ticket version");
+        Assert(TownEconomyPolicy.Version == "0.1.3-t182.1", "ticket version");
         Assert(TownEconomyPolicy.ClampSupportedDropLevel(0) == 0 &&
                TownEconomyPolicy.ClampSupportedDropLevel(1) == 1 &&
                TownEconomyPolicy.ClampSupportedDropLevel(11) == 11 &&
@@ -233,6 +233,41 @@ internal static class Program
         Assert(tLow.Length == 1 && tLow[0] == (1, 1), "negative tier clamps to 1");
         var tHigh = TownEconomyPolicy.BuildLootTierMappings(99);
         Assert(tHigh.Length == 6 && tHigh[5] == (6, 6), "oversized tier clamps to 6");
+
+        // CachedActivityIdx rebuild and repair guards (Update reads CachedActivityIdx[i] unconditionally and skips only -1).
+        Assert(TownEconomyPolicy.NeedsCachedActivityIdxRepair(4, null), "null CachedActivityIdx needs repair");
+        Assert(TownEconomyPolicy.NeedsCachedActivityIdxRepair(4, 3), "shorter CachedActivityIdx needs repair");
+        Assert(!TownEconomyPolicy.NeedsCachedActivityIdxRepair(4, 4), "matching CachedActivityIdx length is healthy");
+        Assert(!TownEconomyPolicy.NeedsCachedActivityIdxRepair(0, null), "empty UpgradeLevels needs no repair");
+
+        int[] resolvedAll = TownEconomyPolicy.BuildCachedActivityIndices(
+            4,
+            new[] { 5, 6, 7 },
+            i => i == 0 ? 0 : (10 + i * 11));
+        Assert(resolvedAll.SequenceEqual(new[] { 0, 21, 32, 43 }),
+            "all 4 indices resolved including 0 as a valid activity index");
+
+        int[] partialFallback = TownEconomyPolicy.BuildCachedActivityIndices(
+            4,
+            new[] { 5, 6, 7 },
+            _ => -1);
+        Assert(partialFallback.SequenceEqual(new[] { 5, 6, 7, -1 }),
+            "unresolved slots preserve valid existing cache and fall back to -1 for new L4 slot");
+
+        int[] overrideStale = TownEconomyPolicy.BuildCachedActivityIndices(
+            4,
+            new[] { 5, 6, 7 },
+            i => 10 + i);
+        Assert(overrideStale.SequenceEqual(new[] { 10, 11, 12, 13 }),
+            "newly resolved indices override stale existing cache");
+
+        int[] nullCacheUnresolved = TownEconomyPolicy.BuildCachedActivityIndices(4, null, null);
+        Assert(nullCacheUnresolved.SequenceEqual(new[] { -1, -1, -1, -1 }),
+            "null existing cache and missing resolver still produce non-null length-4 array of -1");
+
+        int[] emptyTarget = TownEconomyPolicy.BuildCachedActivityIndices(0, new[] { 1, 2 }, i => i);
+        Assert(emptyTarget != null && emptyTarget.Length == 0,
+            "zero targetLength returns non-null empty array");
     }
 
     private static void TestLocalAvoidanceClamping()
