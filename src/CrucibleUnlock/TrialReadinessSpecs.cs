@@ -78,6 +78,57 @@ namespace CrucibleUnlock
             return classic;
         }
 
+        public static TrialDependency[] FourthCustomStaticDependencies(FourthTrialResolvedPlan plan)
+        {
+            if (plan == null || plan.RouteKind == FourthTrialRouteKind.ClassicBrokenVow)
+                return FourthStaticDependencies();
+            if (plan.RouteKind == FourthTrialRouteKind.KeepersCouncil && plan.IncludeBrokenVow)
+                return FourthKeepersStaticDependencies();
+
+            var result = new List<TrialDependency>();
+            if (plan.IncludeBrokenVow)
+                result.AddRange(FourthStaticDependencies());
+            else
+                result.Add(new TrialDependency(FourthTrialPolicy.SpawnPointGuid, TrialDependencyKind.SpawnPoint));
+
+            if (plan.OpeningFloorGuid != 0)
+                result.Add(new TrialDependency(plan.OpeningFloorGuid, TrialDependencyKind.Floor));
+            if (plan.OpeningNuggetGuids != null)
+            {
+                foreach (long nugget in plan.OpeningNuggetGuids)
+                    if (nugget != 0) result.Add(new TrialDependency(nugget, TrialDependencyKind.Nugget));
+            }
+            return result.ToArray();
+        }
+
+        public static TrialPlaylistSpec FourthCustomPlaylist(FourthTrialResolvedPlan plan)
+        {
+            if (plan == null || plan.RouteKind == FourthTrialRouteKind.ClassicBrokenVow)
+                return FourthPlaylist();
+            if (plan.RouteKind == FourthTrialRouteKind.KeepersCouncil && plan.IncludeBrokenVow)
+                return FourthKeepersPlaylist();
+
+            var classic = FourthPlaylist();
+            var entries = new List<TrialPlaylistEntrySpec>();
+            if (plan.OpeningNuggetGuids != null && plan.OpeningNuggetGuids.Length > 0)
+            {
+                entries.Add(new TrialPlaylistEntrySpec
+                {
+                    RandomizedFromType = false,
+                    FloorType = 4,
+                    SpecificFloor = plan.OpeningFloorGuid != 0 ? plan.OpeningFloorGuid : FourthTrialPolicy.BossFloorGuid,
+                    Nuggets = (long[])plan.OpeningNuggetGuids.Clone()
+                });
+            }
+            if (plan.IncludeBrokenVow)
+                entries.Add(classic.Entries[0]);
+            entries.Add(classic.Entries[1]);
+
+            classic.Path = string.IsNullOrWhiteSpace(plan.PlaylistPath) ? FourthTrialPolicy.Path : plan.PlaylistPath;
+            classic.Entries = entries.ToArray();
+            return classic;
+        }
+
         // Seven fixed dual-enemy Arena entries (full ordered nugget lists) plus the
         // native randomized reward. Roguelite type, third spawn point, respite 5/5.
         public static TrialPlaylistSpec ThirdPlaylist(ThirdTrialCatalog rooms)

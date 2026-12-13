@@ -215,7 +215,6 @@ namespace CrucibleUnlock
             var owner = new PatchOwner(OwnerId);
             try
             {
-                BossRoomEncounterRuntime.Install(owner);
                 TrialRepairLog.Patch(owner, typeof(AiCoordinatorSystem), "UpdateKeepers",
                     new[] { typeof(Frame), typeof(AiCoordinatorComponent).MakePointerType() },
                     typeof(FourthKeepersRuntime), prefix: nameof(BeforeUpdateKeepers), postfix: nameof(AfterUpdateKeepers));
@@ -225,14 +224,13 @@ namespace CrucibleUnlock
                 _harmony = owner;
                 _routeActive = false;
                 _enabled = true;
-                TrialRepairLog.Write("[fourth-keepers] installed BossRoomEncounterRuntime, UpdateKeepers and BossRush rule hooks; chunk=" +
+                TrialRepairLog.Write("[fourth-keepers] installed UpdateKeepers and BossRush rule hooks; chunk=" +
                     FourthKeepersPolicy.BossChunkGuid + "; nugget=" + FourthKeepersPolicy.BossRoomNuggetGuid +
                     "; keepers NPC gs=" + _greatSwordNpcGuid + " ss=" + _swordShieldNpcGuid);
             }
             catch
             {
                 _enabled = false;
-                BossRoomEncounterRuntime.StopWithoutNativeReads();
                 owner.UnpatchSelf();
                 throw;
             }
@@ -245,13 +243,9 @@ namespace CrucibleUnlock
             throw new InvalidOperationException("Restored enemy profile is missing: " + key);
         }
 
-        // InitializeContentSystem.OnInit (fresh Frame, before the first frame of the game).
-        // Returns whether THIS game runs the two-combat-floor route. Any failure keeps the
-        // classic one-floor route; the fourth trial itself stays available.
-        internal static bool PrepareGame(Frame f)
+        internal static void ResetGame()
         {
             _routeActive = false;
-            BossRoomEncounterRuntime.ResetGame();
             Volatile.Write(ref _faults, 0);
             _councilLogs = 0; _guardLogs = 0; _errorLogs = 0; _diagLogs = 0;
             _lastObservedPhase = 0;
@@ -261,6 +255,15 @@ namespace CrucibleUnlock
             _activeGrabOutcomeLogged = 0;
             _ss2Action = _gsAction = 0;
             _grabFaults = _grabLogs = _moveLogs = 0;
+        }
+
+        // InitializeContentSystem.OnInit (fresh Frame, before the first frame of the game).
+        // Returns whether THIS game runs the two-combat-floor route. Any failure keeps the
+        // classic one-floor route; the fourth trial itself stays available.
+        internal static bool PrepareGame(Frame f)
+        {
+            ResetGame();
+            BossRoomEncounterRuntime.ResetGame();
             if (!_enabled || f == null) return false;
             try
             {
@@ -805,7 +808,6 @@ namespace CrucibleUnlock
         {
             _enabled = false;
             _routeActive = false;
-            BossRoomEncounterRuntime.StopWithoutNativeReads();
             KeepersBossConfigRepair.StopWithoutNativeReads();
         }
     }

@@ -82,6 +82,7 @@ namespace CrucibleUnlock
         public static bool RejectBuild, RejectRuntime, RejectHud, RejectFourth, RejectHeal, RejectGate;
         public static bool RejectRitualView, RejectGround, RejectPhase2, RejectBrokenVow, RejectRitualAnimator;
         public static int ConfiguredWeaponClass;
+        public static bool? ConfiguredFourthDefaultToKeepers;
         public static void Reset()
         {
             UnsupportedBuild = null;
@@ -90,6 +91,7 @@ namespace CrucibleUnlock
             RejectBrokenVow = false; RejectRitualAnimator = false;
             FourthTrialRuntime.KeepersRouteProbe = null;
             ConfiguredWeaponClass = -1;
+            ConfiguredFourthDefaultToKeepers = null;
         }
         public static void Install(string name) { Calls.Add(name); }
     }
@@ -223,6 +225,21 @@ namespace CrucibleUnlock
         public static void Install() { Boundary.Install("fourth-runtime"); }
         public static void Fail(string stage) { Boundary.Install("fourth-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("fourth-runtime-stop"); }
+    }
+    internal static class FourthTrialConfigRuntime
+    {
+        public static void Initialize(string modsDir, bool defaultToKeepers, Action<string> log, Action<string> warn)
+        { Boundary.ConfiguredFourthDefaultToKeepers = defaultToKeepers; }
+    }
+    internal static class BossRoomEncounterRuntime
+    {
+        public static void Install() { Boundary.Install("boss-room-encounter"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("boss-room-encounter-stop"); }
+    }
+    internal static class FourthTrialCustomBossRepair
+    {
+        public static void Install() { Boundary.Install("fourth-custom-boss"); }
+        public static void StopWithoutNativeReads() { Boundary.Install("fourth-custom-boss-stop"); }
     }
     internal static class FourthKeepersRuntime
     {

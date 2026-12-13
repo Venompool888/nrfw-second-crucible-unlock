@@ -28,9 +28,16 @@ namespace CrucibleUnlock
         private const int OffsetHealthAmount = 0x10;
         private const int MaxLogs = 40;
 
+        private static PatchOwner _harmony;
         private static volatile bool _enabled;
         private static volatile bool _routeActive;
         private static BossRoomEncounterSpec[] _activeSpecs;
+        private static BossRoomEncounterSpec _activeSpawnedSpec;
+        private static readonly ulong[] _activeMemberRaws = new ulong[BossRoomEncounterPolicy.MainBossCountMax];
+        private static readonly long[] _activeMemberNpcGuids = new long[BossRoomEncounterPolicy.MainBossCountMax];
+        private static int _activeMemberCount;
+        private static int _pendingNotified;
+        private static int _battleClearedNotified;
 
         private static int _npcSpawnerIndex = -1;
         private static int _transformIndex = -1;
@@ -61,10 +68,9 @@ namespace CrucibleUnlock
         internal static long ActiveSpawnerHint => Volatile.Read(ref _activeSpawnerHint);
         internal static BossRoomEncounterSpec[] ActiveSpecs => _activeSpecs;
 
-        internal static unsafe void Install(PatchOwner owner)
+        internal static unsafe void Install()
         {
-            if (owner == null) throw new ArgumentNullException(nameof(owner));
-            if (_enabled) throw new InvalidOperationException("Boss-room encounter hooks are already installed.");
+            if (_harmony != null) throw new InvalidOperationException("Boss-room encounter hooks are already installed.");
             if (sizeof(EntityRef) != 8 || sizeof(NpcContainer) != ExpectedNpcContainerSize ||
                 NpcContainer.SIZE != ExpectedNpcContainerSize ||
                 Marshal.OffsetOf<NpcContainer>(nameof(NpcContainer.EntityInstanceRef)).ToInt64() != ExpectedNpcContainerEntityOffset ||
@@ -98,9 +104,14 @@ namespace CrucibleUnlock
                 nameof(HandleAfterAllAssociatedEnemiesDied),
                 nameof(IsEntityAlive),
                 nameof(TrySpawnReplacementGroup),
+                nameof(TryResolveMemberNpc),
+                nameof(TryResolveDirectNpc),
                 nameof(PositionMember),
                 nameof(TryReadReplacementGroup),
                 nameof(TryReadPresentSpawnerEntities),
+                nameof(TryLookupSpawnedMember),
+                nameof(HasOtherLivingDeferringMember),
+                nameof(CollectLivingPresentMembers),
                 nameof(PushUniqueEntity),
                 nameof(ReportUnreplacedIfNeeded)
             })
@@ -110,23 +121,34 @@ namespace CrucibleUnlock
                     ?? throw new MissingMethodException(typeof(BossRoomEncounterRuntime).FullName, method));
             }
 
-            TrialRepairLog.Patch(owner, typeof(BossEnemySpawnerOverride), "OnUpdateEntityInstance",
-                new[] { typeof(Frame), typeof(FP), typeof(EntityRef) },
-                typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeBossSpawnerUpdate));
-            TrialRepairLog.Patch(owner, typeof(NpcSpawnerData), "TrySpawnEntityForSpawner",
-                new[] { typeof(Frame), typeof(EntityRef), typeof(NpcSpawnerData.SpawnFlags), typeof(EntityRef).MakeByRefType() },
-                typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeStaticTrySpawn), returnType: typeof(bool));
-            TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "OnEnterPending",
-                new[] { typeof(Frame) },
-                typeof(BossRoomEncounterRuntime), postfix: nameof(AfterBossEnterPending));
-            TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "AllAssociatedEnemiesHaveDied",
-                new[] { typeof(Frame) },
-                typeof(BossRoomEncounterRuntime), postfix: nameof(AfterAllAssociatedEnemiesDied), returnType: typeof(bool));
+            var owner = new PatchOwner("NRFW.CrucibleUnlock.BossRoomEncounter");
+            try
+            {
+                TrialRepairLog.Patch(owner, typeof(BossEnemySpawnerOverride), "OnUpdateEntityInstance",
+                    new[] { typeof(Frame), typeof(FP), typeof(EntityRef) },
+                    typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeBossSpawnerUpdate));
+                TrialRepairLog.Patch(owner, typeof(NpcSpawnerData), "TrySpawnEntityForSpawner",
+                    new[] { typeof(Frame), typeof(EntityRef), typeof(NpcSpawnerData.SpawnFlags), typeof(EntityRef).MakeByRefType() },
+                    typeof(BossRoomEncounterRuntime), prefix: nameof(BeforeStaticTrySpawn), returnType: typeof(bool));
+                TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "OnEnterPending",
+                    new[] { typeof(Frame) },
+                    typeof(BossRoomEncounterRuntime), postfix: nameof(AfterBossEnterPending));
+                TrialRepairLog.Patch(owner, typeof(BossBattleDirector), "AllAssociatedEnemiesHaveDied",
+                    new[] { typeof(Frame) },
+                    typeof(BossRoomEncounterRuntime), postfix: nameof(AfterAllAssociatedEnemiesDied), returnType: typeof(bool));
 
-            _routeActive = false;
-            _activeSpecs = null;
-            _enabled = true;
-            TrialRepairLog.Write("[boss-room] installed BossEnemySpawnerOverride.OnUpdateEntityInstance, NpcSpawnerData.TrySpawnEntityForSpawner, BossBattleDirector.OnEnterPending and AllAssociatedEnemiesHaveDied hooks");
+                _harmony = owner;
+                _routeActive = false;
+                _activeSpecs = null;
+                _enabled = true;
+                TrialRepairLog.Write("[boss-room] installed BossEnemySpawnerOverride.OnUpdateEntityInstance, NpcSpawnerData.TrySpawnEntityForSpawner, BossBattleDirector.OnEnterPending and AllAssociatedEnemiesHaveDied hooks");
+            }
+            catch
+            {
+                _enabled = false;
+                owner.UnpatchSelf();
+                throw;
+            }
         }
 
         private const System.Reflection.BindingFlags BindingFlagsAccess =
@@ -146,20 +168,32 @@ namespace CrucibleUnlock
         internal static void ResetGame()
         {
             _routeActive = false;
+            Volatile.Write(ref _activeMemberCount, 0);
             _activeSpecs = null;
+            _activeSpawnedSpec = null;
+            for (int i = 0; i < _activeMemberRaws.Length; ++i)
+            {
+                _activeMemberRaws[i] = 0;
+                _activeMemberNpcGuids[i] = 0;
+            }
             Volatile.Write(ref _activeSpawnerHint, 0L);
             _spawnLogs = 0;
             _errorLogs = 0;
             _mismatchLogs = 0;
             Volatile.Write(ref _mismatchReported, 0);
+            Volatile.Write(ref _pendingNotified, 0);
+            Volatile.Write(ref _battleClearedNotified, 0);
             _keepAliveLogs = 0;
             Volatile.Write(ref _lastKeepAliveLiving, -1);
+            FourthTrialCustomBossRepair.ResetGame();
+            FourthTrialBossApi.NotifyReset();
         }
 
         internal static void PrepareGame(Frame frame, BossRoomEncounterSpec[] specs)
         {
             ResetGame();
-            if (!_enabled || frame == null || specs == null || specs.Length == 0) return;
+            if (frame == null || specs == null || specs.Length == 0) return;
+            if (!_enabled) throw new InvalidOperationException("BossRoomEncounterRuntime is disabled.");
 
             int spawnerIndex = ComponentTypeId.GetComponentIndex("NpcSpawnerComponent");
             if (spawnerIndex <= 0) throw new InvalidOperationException("NpcSpawnerComponent index unavailable.");
@@ -173,21 +207,65 @@ namespace CrucibleUnlock
             if (healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
             Volatile.Write(ref _healthIndex, healthIndex);
 
+            long[] firstSpecGuids = null;
             for (int s = 0; s < specs.Length; ++s)
             {
                 var spec = specs[s];
                 if (!BossRoomEncounterPolicy.ValidateSpec(spec, out string err))
                     throw new InvalidOperationException("Invalid BossRoomEncounterSpec: " + err);
+                var resolvedGuids = new long[spec.Members.Length];
                 for (int m = 0; m < spec.Members.Length; ++m)
                 {
-                    if (!ThirdTrialRuntime.TryGetNpc(frame, spec.Members[m].ProfileKey, out var npc) || npc.Id.Value == 0)
-                        throw new InvalidOperationException($"Boss room '{spec.Id}' member profile not ready: {spec.Members[m].ProfileKey}");
+                    if (!TryResolveMemberNpc(frame, spec.Members[m], out var npc, out long resolvedGuid, out bool usedFallback) || npc.Id.Value == 0)
+                        throw new InvalidOperationException(
+                            $"Boss room '{spec.Id}' member[{m}] not ready (profile='{spec.Members[m].ProfileKey}', npcGuid={spec.Members[m].NpcGuid}, fallback={spec.Members[m].FallbackNpcGuid})");
+                    if (usedFallback)
+                        TrialRepairLog.Write($"[boss-room] primary npcGuid={spec.Members[m].NpcGuid} unavailable; using fallbackNpcGuid={resolvedGuid}");
+                    resolvedGuids[m] = resolvedGuid;
                 }
+                if (s == 0) firstSpecGuids = resolvedGuids;
             }
 
             _activeSpecs = specs;
             _routeActive = true;
+            if (specs.Length == 1 && specs[0].HudMode != BossRoomHudMode.KeepersDynamicMultiBar)
+                FourthTrialBossApi.NotifyPrepared(frame, specs[0], firstSpecGuids);
             TrialRepairLog.Write("[boss-room] prepared " + specs.Length + " encounter replacement spec(s)");
+        }
+
+        private static bool TryResolveMemberNpc(Frame frame, BossRoomMemberPlacement member, out AssetRefNpcData npc, out long resolvedGuid, out bool usedFallback)
+        {
+            npc = default;
+            resolvedGuid = 0;
+            usedFallback = false;
+            if (frame == null || member == null) return false;
+            if (!string.IsNullOrWhiteSpace(member.ProfileKey))
+            {
+                if (!ThirdTrialRuntime.TryGetNpc(frame, member.ProfileKey, out npc)) return false;
+                resolvedGuid = npc.Id.Value;
+                return resolvedGuid != 0;
+            }
+            if (member.NpcGuid != 0 && TryResolveDirectNpc(frame, member.NpcGuid, out npc, out resolvedGuid))
+                return true;
+            if (member.FallbackNpcGuid != 0 && TryResolveDirectNpc(frame, member.FallbackNpcGuid, out npc, out resolvedGuid))
+            {
+                usedFallback = true;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool TryResolveDirectNpc(Frame frame, long guid, out AssetRefNpcData npc, out long resolvedGuid)
+        {
+            npc = default;
+            resolvedGuid = 0;
+            if (frame == null || guid == 0) return false;
+            var asset = frame.FindAsset<AssetObject>(new AssetGuid { Value = guid });
+            var npcData = asset?.TryCast<NpcData>();
+            if (npcData == null) return false;
+            npc = new AssetRefNpcData { Id = new AssetGuid { Value = guid } };
+            resolvedGuid = guid;
+            return true;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -310,11 +388,12 @@ namespace CrucibleUnlock
             firstSpawned = default;
             int count = spec.Members.Length;
             var npcRefs = new AssetRefNpcData[count];
+            var resolvedGuids = new long[count];
             for (int i = 0; i < count; ++i)
             {
-                if (!ThirdTrialRuntime.TryGetNpc(frame, spec.Members[i].ProfileKey, out npcRefs[i]))
+                if (!TryResolveMemberNpc(frame, spec.Members[i], out npcRefs[i], out resolvedGuids[i], out _))
                 {
-                    ReportError(frame, $"ERROR boss-room '{spec.Id}' profile '{spec.Members[i].ProfileKey}' not ready at spawner={spawner.Raw}; native kept");
+                    ReportError(frame, $"ERROR boss-room '{spec.Id}' member[{i}] not ready at spawner={spawner.Raw}; native kept");
                     return false;
                 }
             }
@@ -355,8 +434,27 @@ namespace CrucibleUnlock
             *(long*)(spawnerPtr + _offsetNpcSpawnerNpcGuid) = spawnerNpcGuid;
             *(int*)(spawnerPtr + _offsetNpcSpawnerWasTriggered) = *(int*)(spawnerPtr + _offsetNpcSpawnerTriggered);
 
+            Volatile.Write(ref _activeMemberCount, 0);
+            _activeSpawnedSpec = spec;
+            var spawnedRaws = new ulong[count];
+            for (int i = 0; i < count; ++i)
+            {
+                _activeMemberRaws[i] = spawned[i].Raw;
+                _activeMemberNpcGuids[i] = resolvedGuids[i];
+                spawnedRaws[i] = spawned[i].Raw;
+            }
+            for (int i = count; i < BossRoomEncounterPolicy.MainBossCountMax; ++i)
+            {
+                _activeMemberRaws[i] = 0;
+                _activeMemberNpcGuids[i] = 0;
+            }
+            Volatile.Write(ref _activeMemberCount, count);
             Volatile.Write(ref _activeSpawnerHint, unchecked((long)spawner.Raw));
             Volatile.Write(ref _mismatchReported, 0);
+            Volatile.Write(ref _pendingNotified, 0);
+            Volatile.Write(ref _battleClearedNotified, 0);
+            if (spec.HudMode != BossRoomHudMode.KeepersDynamicMultiBar)
+                FourthTrialBossApi.NotifySpawned(frame, spec, spawner.Raw, spawnedRaws, resolvedGuids);
 
             var sb = new StringBuilder();
             sb.Append("SPAWNED id=").Append(spec.Id)
@@ -369,6 +467,7 @@ namespace CrucibleUnlock
             {
                 if (i > 0) sb.Append(',');
                 sb.Append(spawned[i].Raw);
+                sb.Append("(npc=").Append(resolvedGuids[i]).Append(')');
                 if (spec.Members[i].UseCustomPosition)
                 {
                     var pos = finalPositions[i];
@@ -448,6 +547,14 @@ namespace CrucibleUnlock
                     }
                     ReportSpawn(frame, $"WOKE_MINIONS id={spec.Id} zone={zone} woken={woken}");
                 }
+
+                if (spec.HudMode != BossRoomHudMode.KeepersDynamicMultiBar &&
+                    Interlocked.CompareExchange(ref _pendingNotified, 1, 0) == 0)
+                {
+                    var raws = new ulong[members.Length];
+                    for (int i = 0; i < members.Length; ++i) raws[i] = members[i].Raw;
+                    FourthTrialBossApi.NotifyEnteredPending(frame, spec, unchecked((ulong)spawnerRaw), raws);
+                }
             }
             catch (Exception error)
             {
@@ -485,7 +592,13 @@ namespace CrucibleUnlock
                 }
 
                 if (!BossRoomEncounterPolicy.ShouldKeepBossBattleAlive(true, source, zone, result, living, spec))
+                {
+                    if (living == 0 && frame.IsVerified &&
+                        spec.HudMode != BossRoomHudMode.KeepersDynamicMultiBar &&
+                        Interlocked.CompareExchange(ref _battleClearedNotified, 1, 0) == 0)
+                        FourthTrialBossApi.NotifyBattleCleared(frame, spec, unchecked((ulong)spawnerRaw));
                     return;
+                }
 
                 result = false;
                 if (frame.IsVerified && living != Volatile.Read(ref _lastKeepAliveLiving) &&
@@ -661,11 +774,86 @@ namespace CrucibleUnlock
             catch (Exception) { }
         }
 
+        internal static bool TryLookupSpawnedMember(
+            ulong entityRaw,
+            out BossRoomEncounterSpec spec,
+            out BossRoomMemberPlacement member,
+            out int memberIndex)
+        {
+            member = null;
+            memberIndex = -1;
+            int activeCount = Volatile.Read(ref _activeMemberCount);
+            spec = _activeSpawnedSpec;
+            if (!_enabled || !_routeActive || entityRaw == 0 || activeCount <= 0 || spec == null || spec.Members == null)
+                return false;
+            int count = activeCount < spec.Members.Length ? activeCount : spec.Members.Length;
+            for (int i = 0; i < count; ++i)
+            {
+                if (_activeMemberRaws[i] == entityRaw)
+                {
+                    member = spec.Members[i];
+                    memberIndex = i;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal static bool HasOtherLivingDeferringMember(Frame frame, EntityRef victim)
+        {
+            if (!_enabled || !_routeActive || frame == null || victim.Raw == 0) return false;
+            if (!TryLookupSpawnedMember(victim.Raw, out var spec, out _, out _)) return false;
+            if (spec == null || !spec.DeferBossTracesUntilAllDead) return false;
+            long spawnerRaw = Volatile.Read(ref _activeSpawnerHint);
+            if (spawnerRaw == 0) return false;
+            if (!TryReadPresentSpawnerEntities(frame, new EntityRef { Raw = unchecked((ulong)spawnerRaw) },
+                spec.DonorSpawnerNpcGuid, out var m0, out var m1, out var m2, out var m3, out int count))
+                return false;
+            for (int i = 0; i < count; ++i)
+            {
+                EntityRef candidate = i == 0 ? m0 : (i == 1 ? m1 : (i == 2 ? m2 : m3));
+                if (candidate.Raw != 0 && candidate.Raw != victim.Raw && IsEntityAlive(frame, candidate))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool CollectLivingPresentMembers(
+            Frame frame,
+            out EntityRef a0,
+            out EntityRef a1,
+            out EntityRef a2,
+            out EntityRef a3,
+            out int activeCount)
+        {
+            a0 = default; a1 = default; a2 = default; a3 = default; activeCount = 0;
+            if (!_enabled || !_routeActive || frame == null) return false;
+            var spec = _activeSpawnedSpec;
+            long spawnerRaw = Volatile.Read(ref _activeSpawnerHint);
+            if (spec == null || spawnerRaw == 0) return false;
+            if (!TryReadPresentSpawnerEntities(frame, new EntityRef { Raw = unchecked((ulong)spawnerRaw) },
+                spec.DonorSpawnerNpcGuid, out var m0, out var m1, out var m2, out var m3, out int presentCount))
+                return false;
+            for (int i = 0; i < presentCount; ++i)
+            {
+                EntityRef candidate = i == 0 ? m0 : (i == 1 ? m1 : (i == 2 ? m2 : m3));
+                if (!IsEntityAlive(frame, candidate)) continue;
+                if (activeCount == 0) a0 = candidate;
+                else if (activeCount == 1) a1 = candidate;
+                else if (activeCount == 2) a2 = candidate;
+                else if (activeCount == 3) a3 = candidate;
+                activeCount++;
+            }
+            return true;
+        }
+
         internal static void StopWithoutNativeReads()
         {
             _enabled = false;
             _routeActive = false;
             _activeSpecs = null;
+            _activeSpawnedSpec = null;
+            _activeMemberCount = 0;
         }
     }
 }

@@ -121,6 +121,9 @@ namespace CrucibleUnlock
             _bossTraceDropAmount = category.CreateEntry("boss_trace_drop_amount", BossTraceDropApi.DefaultAmount,
                 "第二试炼 Boss 痕迹掉落数量", "每个 Boss 原生痕迹掉落基数，0关闭，允许0至1000；多人修正沿用原生规则；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
+            FourthTrialConfigRuntime.Initialize(_baseDirectory, defaultToKeepers: true,
+                message => LoggerInstance.Msg(message),
+                message => LoggerInstance.Warning(message));
 
             LoggerInstance.Msg("=====================================================");
             LoggerInstance.Msg($"{PluginName} {NrfwPluginVersion.Value} 已加载");
@@ -237,6 +240,17 @@ namespace CrucibleUnlock
                     FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
                         message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                     FourthTrialRuntime.Install();
+                    try
+                    {
+                        BossRoomEncounterRuntime.Install();
+                        FourthTrialCustomBossRepair.Install();
+                    }
+                    catch (Exception bossRoomError)
+                    {
+                        BossRoomEncounterRuntime.StopWithoutNativeReads();
+                        FourthTrialCustomBossRepair.StopWithoutNativeReads();
+                        LoggerInstance.Error("[fourth-custom-boss] installation failed; custom boss-room replacement disabled: " + bossRoomError);
+                    }
                     // T-089: the Keepers floor is optional. Its failure leaves the classic one-floor route.
                     try
                     {
@@ -392,6 +406,8 @@ namespace CrucibleUnlock
             EnemyRestorationRuntime.StopWithoutUnityReads();
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
+            FourthTrialCustomBossRepair.StopWithoutNativeReads();
+            BossRoomEncounterRuntime.StopWithoutNativeReads();
             FloorShufflerHeal.StopWithoutNativeReads();
             OfferingGate.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
