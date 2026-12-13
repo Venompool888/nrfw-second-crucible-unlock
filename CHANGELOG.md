@@ -1,5 +1,11 @@
 # Version history
 
+## Crucible Unlock 0.12.4 — 2026-12-13
+
+- **T-187** ([PR #346](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/346)): Ported the Fourth Trial Floor 1 Keepers Council combat & presentation polish from `excavation` `T-186` onto the `public` line (while preserving `public` line isolation, `CoordinatorGuid = -611686018427287900L`, `ThirdTrialRuntime` restored-enemy lookups, and all 9 existing reaction-view weapon profiles + T-041/T-077 aliases):
+  - Tuned Phase 2 greatsword grab initiation range/cone (`0.50–4.50 m`, `120°`), entry/cooldown timings (`2 s / 12 s`), `SwordShieldGrabOffsetZ` (`11.25 m`), and release window (`2.16–2.36 s`), with solo greatsword cleanup (`ContinueSoloGrab`) and strict verified-frame/serializer checks (`EnsureBlinkPatched`, `IAssetSerializerExtensions` round-trip, `CreatedAssets` ownership).
+  - Added `BossRoomGround`, `FourthKeeperBlade`, `FourthKeeperCues`, `FourthKeeperEffects`, `FourthKeepersBlink`, `FourthKeepersCoordination`, `FourthKeepersPresentation`, `KeepersCharacterViews`, and `EnemyRestorationReactionViews.TryPrimeShieldBlink` / directional right-blink (`2303651043286609196`) cloning, plus `BossRoomEncounterRuntime` partial-spawn rollback and linked `FourthKeepersCombatTests` (263 checks) + updated `ThirdTrialHookAudit` `T-043` field lists.
+
 ## Tie Shan Kao 1.2.0 — 2026-12-13
 
 - **T-172** ([PR #319](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/319)): Initial public-line release of `TieShanKao.dll` (`1.2.0`), replacing proxy-rig `DisplayRig` with native `MoonAnimator.OnAfterPlayableGraphEvaluated(float)` (`AnimatorHook.cs`) + `UpdateAnimations.Tick` fallback driving the hero's real `Skeleton_GRP/root_JNT/...` 21 joints (`NativeRig.cs`) so all stitched armor (`HeroArmourView` / `AttachableRigItem`) and cloth physics (`MoonMeshCloth` / `MoonClothComponent` / `ParentConstraintPostprocess`) follow the 12-second (1.25× pre-baked) performance natively.
