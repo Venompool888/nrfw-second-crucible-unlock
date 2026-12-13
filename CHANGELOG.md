@@ -1,5 +1,13 @@
 # Version history
 
+## Crucible Unlock 0.11.1 — 2026-12-13 (excavation line)
+
+- **T-090** ([PR #157](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/157), merge `5a4bd5f`): Ported `T-077` Round 1 (`498900f`) to the `excavation` line: added the 5 `inquisitor_staff` spell actions whose `SpawnEntityEvents.entityToSpawn` prototypes were stripped from build `22928553` (`3356984145834573191`, `1551878732143769872`, `276077059702575896`, `1980494871944493826`, `231513580776679527`) to `blocked_actions` in `research/enemy-restoration/bindings.json`, preventing the `ActionData.SpawnEntity` `NullReferenceException` watchdog crash in Third Trial Room 2 (`inquisitor_staff`). Verified with `CrucibleUnlock` Release build, `EnemyRestorationTests`, `TownEconomyTests`, and `verify-excavation.ps1`.
+
+## NRFW Town Economy 0.1.4 — 2026-12-13 (excavation line)
+
+- **T-182** ([PR #336](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/336), merge `10907ed`): Fixed the Sacrament world-entry `VendorUpgradeActivityDirector.Update` `NullReferenceException` storm (`0xc0000409` watchdog crash ~18 s after load) caused by `PatchVendorUpgradeDirector` setting `CachedActivityIdx = null` during `EndOfFrame.LateInit` (after `FrameWriteGate` waited for `NRFWExcavationMode` ready). Replaced nulling with eager `ActivityAPI.GetActivityIdx(f, actRef)` resolution (validating index `0`, `-1` fallback on miss/exception), writing `CachedActivityIdx` before `UpgradeLevels`, and refreshing/repairing `CachedActivityIdx` on idempotent reloads. Playtest-verified on `combo/excavation-20261213-2` (`26-12-13_16-15-19.log`: 10/10 Sacrament vendors resolved valid non-negative `cachedIdx`, 0 `VendorUpgradeActivityDirector.Update` NREs).
+
 ## NRFW Necromancy 0.26.8 — 2026-12-07 (excavation line)
 
 - **T-170** ([PR #313](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/313), merge `13cb8285`): Ported `T-169` to the `excavation` line: embedded all 21 Boss summon rune icons and the `Necromancy Codex` icon (`512×512` RGBA PNGs under `src/Necromancy/Icons/`, including 13 freshly redrawn icons referenced against enhanced-lighting 3D Archive model captures) directly into `NRFWNecromancy.dll`, keeping `UserData/NRFWNecromancyBossRunes/` as an optional disk override before falling back to `Necromancy.Icons.<file>` while preserving `ResolverViews` view retirement. Verified with `nrfw-verify-plugin.ps1 -Plugin Necromancy`, PE manifest resource check (22/22 embedded), and full 19-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=19 passed=23 failures=0`).
