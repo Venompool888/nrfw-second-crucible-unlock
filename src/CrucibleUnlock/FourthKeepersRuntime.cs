@@ -25,10 +25,9 @@ namespace CrucibleUnlock
     // crosses the fog gate (BossBattleState.Pending) and all three keepers stand alive in the Frame,
     // and is destroyed when nobody is left or phase 2 pair breaks, so the floor clears cleanly.
     //
-    // Spawn and council guards prove entity state from the current Frame. Only the offline
-    // phase-two grab keeps its entry/cooldown clocks and failure count between ticks. The boss
-    // spawner hint kept between callbacks says where to look and is re-proved from the Frame on
-    // every use. The Keepers route runs in offline games only.
+    // Re-prove the spawner, actor, target and controller on the current frame.
+    // Commit offline cooldowns, the surviving keeper and pending blink orders
+    // only on verified frames. Never retain component pointers across ticks.
     internal static partial class FourthKeepersRuntime
     {
         private const string OwnerId = "NRFW.CrucibleUnlock.FourthKeepersRuntime";
@@ -42,12 +41,6 @@ namespace CrucibleUnlock
         // AiControllerComponent.IsDisabled (QBoolean @0x14), LastCombatActivityTimestamp (FP @0x78).
         private const int OffsetControllerIsDisabled = 0x14;
         private const int OffsetControllerCombatTimestamp = 0x78;
-        // PairedActionComponent: Data (AssetRefPairedActionData @0x00), InstanceData (PairedActionInstanceData @0x08).
-        // PairedActionInstanceData: FailedLockVictim (+0x10), ShouldLockVictim (+0x18), VictimLocked (+0x1C),
-        // Attacker (+0x28), Victim (+0x38).
-        private const int OffsetPairedData = 0x00, OffsetPairedInstance = 0x08;
-        private const int OffsetPairedFailedLock = 0x10, OffsetPairedShouldLock = 0x18, OffsetPairedVictimLocked = 0x1C,
-            OffsetPairedAttacker = 0x28, OffsetPairedVictim = 0x38;
         private const int MaxLogs = 40; // per kind and per game
         private const int MaxDiagLogs = 240; // per game
         // A coordinator that cannot be created or guarded is not retried in the same game:
@@ -83,6 +76,7 @@ namespace CrucibleUnlock
         private static int _councilLogs, _guardLogs, _errorLogs, _diagLogs;
         private static int _lastObservedPhase;
         private static long _lastDiagTimeRaw;
+        private static ulong _soloKeeperRaw;
 
         internal static bool Installed => _enabled;
         internal static bool RouteActive => _enabled && _routeActive;
@@ -170,21 +164,41 @@ namespace CrucibleUnlock
             _greatSwordNpcGuid = NpcGuidOf(profiles, FourthKeepersPolicy.GreatSwordProfileKey);
             _swordShieldNpcGuid = NpcGuidOf(profiles, FourthKeepersPolicy.SwordShieldProfileKey);
 
-            if (sizeof(EntityRef) != 8 || sizeof(AiCoordinatorComponent) != 0x58 || AiCoordinatorComponent.SIZE != 0x58 ||
+            if (ActionComponent.ActionLayer != 1 || sizeof(EntityRef) != 8 || sizeof(AiCoordinatorComponent) != 0x58 || AiCoordinatorComponent.SIZE != 0x58 ||
                 sizeof(NativeCoordinatorSettings) != 16 || sizeof(NativeEntitySpan) != 16 ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.BossBattle)).ToInt64() != OffsetBossBattle ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Phase)).ToInt64() != OffsetPhase ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.StaticData)).ToInt64() != OffsetStaticData ||
                 Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.Owner)).ToInt64() != OffsetOwner ||
+                Marshal.OffsetOf<AiCoordinatorComponent>(nameof(AiCoordinatorComponent.RuntimeData)).ToInt64() != 0x48 ||
+                Marshal.OffsetOf(typeof(AiCoordinatorRuntimeData), nameof(AiCoordinatorRuntimeData._Keepers)).ToInt64() != 0x08 ||
+                Marshal.OffsetOf(typeof(RuntimeDataKeepers), nameof(RuntimeDataKeepers.CoordinatedDashTimestamp)).ToInt64() != 0 ||
+                Marshal.OffsetOf(typeof(PawnComponent), nameof(PawnComponent.ControllerRef)).ToInt64() != 0 ||
+                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.ControlledEntityRef)).ToInt64() != 0x40 ||
+                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.AttackTargetRef)).ToInt64() != 0x30 ||
+                Marshal.OffsetOf(typeof(ActionComponent), nameof(ActionComponent.ExclusiveLayerMask)).ToInt64() != 0 ||
+                Marshal.OffsetOf(typeof(ActionComponent), nameof(ActionComponent.BlockActionExecution)).ToInt64() != 0x2c ||
+                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.OverrideDestination)).ToInt64() != 0xb8 ||
+                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.OverrideOrientation)).ToInt64() != 0x90 ||
+                Marshal.OffsetOf(typeof(ActionComponent), nameof(ActionComponent.CurrentExecutionRequestId)).ToInt64() != 0x14 ||
+                Marshal.OffsetOf(typeof(ActionComponent), nameof(ActionComponent.ActionCtx)).ToInt64() != 0x70 ||
+                Marshal.OffsetOf(typeof(ActionRuntime), nameof(ActionRuntime.RootMotionScale)).ToInt64() != 0x1e8 ||
+                Marshal.OffsetOf(typeof(ActionRuntime), nameof(ActionRuntime.StartPosition)).ToInt64() != 0x200 ||
+                Marshal.OffsetOf(typeof(ActionRuntime), nameof(ActionRuntime.StateTimeCursor)).ToInt64() != 0x60 ||
+                Marshal.OffsetOf(typeof(ActionRuntime), nameof(ActionRuntime.Time)).ToInt64() != 0x68 ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.IsDisabled)).ToInt64() != OffsetControllerIsDisabled ||
+                Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.CombatActionAllowedTimestamp)).ToInt64() != 0x58 ||
                 Marshal.OffsetOf<AiControllerComponent>(nameof(AiControllerComponent.LastCombatActivityTimestamp)).ToInt64() != OffsetControllerCombatTimestamp ||
-                Marshal.OffsetOf(typeof(PairedActionComponent), nameof(PairedActionComponent.Data)).ToInt64() != OffsetPairedData ||
-                Marshal.OffsetOf(typeof(PairedActionComponent), nameof(PairedActionComponent.InstanceData)).ToInt64() != OffsetPairedInstance ||
-                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.FailedLockVictim)).ToInt64() != OffsetPairedFailedLock ||
-                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.ShouldLockVictim)).ToInt64() != OffsetPairedShouldLock ||
-                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.VictimLocked)).ToInt64() != OffsetPairedVictimLocked ||
-                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.Attacker)).ToInt64() != OffsetPairedAttacker ||
-                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.Victim)).ToInt64() != OffsetPairedVictim)
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.AttackerLocked)).ToInt64() != 0x0c ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.WasVictimLocked)).ToInt64() != 0x24 ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.Time)).ToInt64() != 0x48 ||
+                Marshal.OffsetOf(typeof(PairedActionComponent), nameof(PairedActionComponent.Data)).ToInt64() != 0x00 ||
+                Marshal.OffsetOf(typeof(PairedActionComponent), nameof(PairedActionComponent.InstanceData)).ToInt64() != 0x08 ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.FailedLockVictim)).ToInt64() != 0x10 ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.ShouldLockVictim)).ToInt64() != 0x18 ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.VictimLocked)).ToInt64() != 0x1c ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.Attacker)).ToInt64() != 0x28 ||
+                Marshal.OffsetOf(typeof(PairedActionInstanceData), nameof(PairedActionInstanceData.Victim)).ToInt64() != 0x38)
                 throw new InvalidOperationException("Coordinator/controller/container/paired-action component layout differs from the verified build.");
             // HealthComponent is a boxed wrapper in the generated interop, so its
             // field offsets come from the native field table (offsets there include the 16-byte object header).
@@ -205,8 +219,10 @@ namespace CrucibleUnlock
             foreach (string method in new[] { nameof(GuardUpdateKeepers), nameof(HandlePhaseTwoWake),
                 nameof(WakePair), nameof(WakeOne), nameof(SetActive), nameof(IsKeeperDisabled), nameof(ReportDiagnostics),
                 nameof(DescribeKeeper), nameof(FindKeeperController), nameof(EnsureBlinkPatched), nameof(ReadBlinkShape),
-                nameof(UpdateActiveGrabLock), nameof(TryMeasureTargetGeometry), nameof(TryGreatSwordGrab), nameof(ReportMove),
-                nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer),
+                nameof(UpdateActiveGrabLock), nameof(TryMeasureTargetGeometry), nameof(TryGreatSwordGrab), nameof(TickSoloKeeper), nameof(ReportMove),
+                nameof(ActionGuid), nameof(HasActionComponent), nameof(ComponentPointer), nameof(AcceptsAction),
+                nameof(PrepareKeeperPairs), nameof(KeeperDriver), nameof(CanPlayVictim), nameof(ReadyForCoordinator), nameof(TryReadKeeperPair), nameof(ActionRequest),
+                nameof(AllowRelay), nameof(CanPlaceRelay), nameof(UpdateBlink), nameof(TryBlinkLanding), nameof(TryGroundedPoint),
                 nameof(TryReadBossRoomCouncil), nameof(TryReadPresentCouncil), nameof(CollectActiveFightingKeepers),
                 nameof(CollectKeepersMatchingStandby), nameof(HasOtherLivingCouncilMember), nameof(HandleBeforeRuleUpdate), nameof(TryFormCouncil) })
                 RuntimeHelpers.PrepareMethod(typeof(FourthKeepersRuntime)
@@ -252,15 +268,15 @@ namespace CrucibleUnlock
         {
             _routeActive = false;
             BossRoomEncounterRuntime.ResetGame();
+            BeginViewSession();
+            KeepersBossConfigRepair.ResetSimulationCache();
             Volatile.Write(ref _faults, 0);
             _councilLogs = 0; _guardLogs = 0; _errorLogs = 0; _diagLogs = 0;
             _lastObservedPhase = 0;
             _lastDiagTimeRaw = 0;
-            _phaseTwoStart = _lastGrab = -1;
-            _activeGrabDirectorRaw = 0;
-            _activeGrabOutcomeLogged = 0;
+            ResetGrabState();
             _ss2Action = _gsAction = 0;
-            _grabFaults = _grabLogs = _moveLogs = 0;
+            _grabFaults = _grabLogs = _moveLogs = _grabWaitLogs = _blinkLogs = 0;
             if (!_enabled || f == null) return false;
             try
             {
@@ -278,12 +294,14 @@ namespace CrucibleUnlock
                 int healthIndex = ComponentTypeId.GetComponentIndex("HealthComponent");
                 if (healthIndex <= 0) throw new InvalidOperationException("HealthComponent index unavailable.");
                 Volatile.Write(ref _healthIndex, healthIndex);
-                // Optional (used only to reset a combat timestamp): missing indices just skip that step.
+                // The configured indices must exist before accepting the two-phase encounter.
                 Volatile.Write(ref _pawnIndex, ComponentTypeId.GetComponentIndex("PawnComponent"));
                 Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
                 Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
                 Volatile.Write(ref _damageIndex, ComponentTypeId.GetComponentIndex("DamageResolverComponent"));
                 Volatile.Write(ref _pairedActionIndex, ComponentTypeId.GetComponentIndex("PairedActionComponent"));
+                if (_controllerIndex <= 0 || _actionIndex <= 0 || _pairedActionIndex <= 0 || _pawnIndex <= 0)
+                    throw new InvalidOperationException("Keeper action or controller components unavailable.");
                 RequireStatic<InfiniteDungeonFloorData>(f, FourthKeepersPolicy.BossFloorGuid);
                 foreach (long nugget in FourthKeepersPolicy.EntryNuggetGuids) RequireStatic<NuggetData>(f, nugget);
                 foreach (long action in FourthKeepersPolicy.RequiredActionGuids) RequireStatic<AssetObject>(f, action);
@@ -291,14 +309,10 @@ namespace CrucibleUnlock
                     !ThirdTrialRuntime.TryGetNpc(f, FourthKeepersPolicy.SwordShieldProfileKey, out var swordShield) ||
                     greatSword.Id.Value != _greatSwordNpcGuid || swordShield.Id.Value != _swordShieldNpcGuid)
                     throw new InvalidOperationException("Restored keeper NPC assets are not ready in this Frame.");
+                PrepareKeeperPairs(f);
                 EnsureCoordinatorAsset(f);
                 BossRoomEncounterRuntime.PrepareGame(f, new[] { FourthKeepersPolicy.KeepersBossRoomSpec });
-                try { EnsureBlinkPatched(f); }
-                catch (Exception error)
-                {
-                    _grabFaults = 3;
-                    TrialRepairLog.Write("[fourth-keepers] BLINK PATCH unavailable: " + error.Message);
-                }
+                EnsureBlinkPatched(f);
                 _routeActive = true;
                 TrialRepairLog.Write("[fourth-keepers] route=keepers for this game: floor 1 Keepers council boss room (chunk " +
                     FourthKeepersPolicy.BossChunkGuid + ", nugget " + FourthKeepersPolicy.BossRoomNuggetGuid +
@@ -326,8 +340,9 @@ namespace CrucibleUnlock
             var existing = f.DynamicAssetDB.FindAsset(guid);
             if (existing != null)
             {
-                // Equal content is ours, whatever object holds it.
-                if (!MatchesCoordinator(existing.TryCast<KeepersBossAiCoordinatorData>()))
+                // Do not adopt an asset registered by another expansion.
+                if (!CreatedAssets.Exists(asset => asset.Pointer == existing.Pointer) ||
+                    !MatchesCoordinator(existing.TryCast<KeepersBossAiCoordinatorData>()))
                     throw new InvalidOperationException("Keepers coordinator GUID collision.");
                 return;
             }
@@ -348,12 +363,17 @@ namespace CrucibleUnlock
             data.SwordShieldDash = new AssetRefActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldDashGuid } };
             data.SwordShieldGrab = new AssetRefPairedActionData { Id = new AssetGuid { Value = FourthKeepersPolicy.SwordShieldGrabGuid } };
             data.ArenaRadius = FP.FromRaw(FourthKeepersPolicy.ArenaRadiusRaw);
+            data.SwordShieldGrabOffsetZ = FP.FromRaw(FourthKeepersPolicy.RelayOffsetRaw);
             data.GreatSwordGrabReleaseWindow = new FPVector2(FP.FromRaw(FourthKeepersPolicy.ReleaseWindowMinRaw),
                 FP.FromRaw(FourthKeepersPolicy.ReleaseWindowMaxRaw));
             if (!MatchesCoordinator(data)) throw new InvalidOperationException("Prepared Keepers coordinator mismatch.");
             // This asset type has never been a dynamic asset in the shipped game. Prove that it
             // survives the game's asset serializer BEFORE it enters the Frame.
-            if (!MatchesCoordinator(TrialFrameContent.RoundTrip(f, data)?.TryCast<KeepersBossAiCoordinatorData>()))
+            var serializer = f.Context.AssetSerializer;
+            var copies = IAssetSerializerExtensions.AssetsFromByteArray(serializer,
+                IAssetSerializerExtensions.AssetToByteArray(serializer, data));
+            if (copies?.Length != 1 || copies[0]?.Pointer == data.Pointer ||
+                !MatchesCoordinator(copies[0]?.TryCast<KeepersBossAiCoordinatorData>()))
                 throw new InvalidOperationException("Keepers coordinator does not survive the asset serializer.");
             CreatedAssets.Add(data);
             f.AddAsset(data, guid);
@@ -376,6 +396,7 @@ namespace CrucibleUnlock
                 data.GreatSwordDash.Id.Value == FourthKeepersPolicy.GreatSwordDashGuid &&
                 data.SwordShieldDash.Id.Value == FourthKeepersPolicy.SwordShieldDashGuid &&
                 data.SwordShieldGrab.Id.Value == FourthKeepersPolicy.SwordShieldGrabGuid &&
+                data.SwordShieldGrabOffsetZ.RawValue == FourthKeepersPolicy.RelayOffsetRaw &&
                 data.GreatSwordGrabReleaseWindow.X.RawValue == FourthKeepersPolicy.ReleaseWindowMinRaw &&
                 data.GreatSwordGrabReleaseWindow.Y.RawValue == FourthKeepersPolicy.ReleaseWindowMaxRaw;
         }
@@ -396,7 +417,12 @@ namespace CrucibleUnlock
                     InfiniteDungeonAPI.GetSourcePlaylist(__0).Id.Value != FourthTrialPolicy.PrivatePlaylistGuid) return;
                 bool battleFound = BossBattleAPI.TryGetBossBattle(__0, FourthKeepersPolicy.BossRoomZoneGuid, out var director);
                 int battleState = battleFound && director != null ? (int)director.GetBattleState(__0) : -1;
-                if (!FourthKeepersPolicy.ShouldFormCouncilInBossRoom(battleFound, battleState)) return;
+                if (!FourthKeepersPolicy.ShouldFormCouncilInBossRoom(battleFound, battleState))
+                {
+                    if (_soloKeeperRaw != 0 && __0.IsVerified) ResetGrabState();
+                    return;
+                }
+                if (_soloKeeperRaw != 0 && __0.IsVerified && TickSoloKeeper(__0)) return;
 
                 if (spawnerRaw == 0)
                 {
@@ -420,7 +446,7 @@ namespace CrucibleUnlock
             }
             catch (Exception error)
             {
-                Interlocked.Increment(ref _faults);
+                if (__0.IsVerified) Interlocked.Increment(ref _faults);
                 Report(ref _errorLogs, __0, "ERROR council formation; no coordinator this tick: " + error);
                 if (spawnerRaw != 0)
                 {
@@ -445,7 +471,7 @@ namespace CrucibleUnlock
             EntityRef coordinator = CreateCoordinator(frame, first, second, third);
             if (coordinator.Raw == 0)
             {
-                Interlocked.Increment(ref _faults);
+                if (frame.IsVerified) Interlocked.Increment(ref _faults);
                 WakePair(frame, second, third);
             }
             Report(ref _councilLogs, frame, (coordinator.Raw != 0 ? "COUNCIL FORMED" : "COUNCIL NOT FORMED (native create returned no entity)") +
@@ -498,185 +524,6 @@ namespace CrucibleUnlock
             if (boxed == IntPtr.Zero) return default;
             IntPtr value = IL2CPP.il2cpp_object_unbox(boxed);
             return value == IntPtr.Zero ? default : *(EntityRef*)value;
-        }
-
-        // ---- coordinator guard: one call of native UpdateKeepers ----
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static unsafe bool BeforeUpdateKeepers(Frame __0, AiCoordinatorComponent* __1, out int __state)
-        {
-            __state = -1;
-            if (!_enabled || __0 == null || __1 == null) return true;
-            if (*(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return true; // not ours
-            __state = *(int*)((byte*)__1 + OffsetPhase);
-            __1->ZoneGuid = FourthKeepersPolicy.TargetingZoneGuid; // native target selection reads it
-            return GuardUpdateKeepers(__0, __1);
-        }
-
-        // Back to the private zone before UpdateBossBattle re-reads it: no zone-0 culling, targeting or
-        // inactivity pass for this coordinator (see FourthKeepersPolicy.CoordinatorZoneGuid).
-        // When native UpdateKeepers just woke the pair (phase 1 -> 2), also re-enable their fight state
-        // through BossBattleDirector.SetAvailableForFightStateOnEnemy so child DamageReceiver colliders
-        // disabled during phase-1 unculling are turned back on.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static unsafe void AfterUpdateKeepers(Frame __0, AiCoordinatorComponent* __1, int __state)
-        {
-            if (!_enabled || __1 == null) return;
-            if (*(long*)((byte*)__1 + OffsetStaticData) != FourthKeepersPolicy.CoordinatorGuid) return;
-            __1->ZoneGuid = FourthKeepersPolicy.CoordinatorZoneGuid;
-            if (__0 != null && FourthKeepersPolicy.ShouldEnablePairFightState(__state, *(int*)((byte*)__1 + OffsetPhase)))
-                HandlePhaseTwoWake(__0, __1);
-        }
-
-        private static unsafe void HandlePhaseTwoWake(Frame frame, AiCoordinatorComponent* coordinator)
-        {
-            try
-            {
-                byte* component = (byte*)coordinator;
-                EntityRef owner = *(EntityRef*)(component + OffsetOwner);
-                EntityRef* agents = (EntityRef*)(component + OffsetAgents);
-                WakePair(frame, agents[1], agents[2]);
-                Report(ref _guardLogs, frame, "PHASE 2 FIGHT-STATE ENABLED: ss2=" + agents[1].Raw +
-                    " gs=" + agents[2].Raw + "; coordinator=" + owner.Raw);
-            }
-            catch (Exception error)
-            {
-                Report(ref _errorLogs, frame, "ERROR phase-2 wake: " + error.Message);
-            }
-        }
-
-
-        private static unsafe bool GuardUpdateKeepers(Frame frame, AiCoordinatorComponent* coordinator)
-        {
-            byte* component = (byte*)coordinator;
-            EntityRef owner = *(EntityRef*)(component + OffsetOwner);
-            int phase = *(int*)(component + OffsetPhase);
-            EntityRef* agents = (EntityRef*)(component + OffsetAgents);
-            EntityRef first = agents[0], second = agents[1], third = agents[2];
-            try
-            {
-                // Destruction is only queued: a coordinator this guard already removed can be
-                // visited again before the engine frees it. Nothing more to do with it.
-                if (!Exists(frame, owner)) return false;
-                bool firstAlive = Probe(frame, first, out bool firstBroken);
-                bool secondAlive = Probe(frame, second, out bool secondBroken);
-                bool thirdAlive = Probe(frame, third, out bool thirdBroken);
-                var action = FourthKeepersPolicy.DecideGuard(phase, firstAlive, secondAlive, thirdAlive,
-                    firstBroken || secondBroken || thirdBroken);
-                switch (action)
-                {
-                    case FourthKeepersGuardAction.RunNative:
-                        if (phase == 2)
-                        {
-                            UpdateActiveGrabLock(frame, third);
-                            TryGreatSwordGrab(frame, third);
-                        }
-                        else
-                        {
-                            _phaseTwoStart = -1;
-                            _activeGrabDirectorRaw = 0;
-                            _activeGrabOutcomeLogged = 0;
-                        }
-                        ReportDiagnostics(frame, coordinator, owner, phase, agents);
-                        return true;
-                    case FourthKeepersGuardAction.EnterPhaseOne:
-                        // Native phase 0 = sort by instance id, switch the pair off, phase 1, signal.
-                        // The agents were created in native order, so the sort is not needed. Ensure ss1
-                        // has active fight-state before switching ss2 and gs off.
-                        SetActive(frame, first, true);
-                        SetActive(frame, second, false);
-                        SetActive(frame, third, false);
-                        *(int*)(component + OffsetPhase) = 1;
-                        _lastObservedPhase = 0;
-                        _phaseTwoStart = -1;
-                        _lastGrab = -1;
-                        _activeGrabDirectorRaw = 0;
-                        _activeGrabOutcomeLogged = 0;
-                        _ss2Action = 0;
-                        _gsAction = 0;
-                        try { frame.Signals.OnAiCoordinatorPhaseChanged(owner, 1); }
-                        catch (Exception signalError) { Report(ref _errorLogs, frame, "phase signal failed (ignored): " + signalError.Message); }
-                        Report(ref _guardLogs, frame, "PHASE 1: sword-shield keeper " + first.Raw + " fights alone; pair " +
-                            second.Raw + "/" + third.Raw + " waits; coordinator=" + owner.Raw);
-                        return false;
-                    default:
-                        // A keeper with health but no controller is not a state the fight can recover
-                        // from: no second coordinator in this game.
-                        if (firstBroken || secondBroken || thirdBroken) Volatile.Write(ref _faults, MaxFaultsPerGame);
-                        if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(frame, second, third);
-                        _activeGrabDirectorRaw = 0;
-                        _activeGrabOutcomeLogged = 0;
-                        ReleaseAgents(agents);
-                        DestroyCoordinator(frame, owner);
-                        Report(ref _guardLogs, frame, "COORDINATOR DESTROYED phase=" + phase + "; alive=" + firstAlive + "/" +
-                            secondAlive + "/" + thirdAlive + "; coordinator=" + owner.Raw);
-                        return false;
-                }
-            }
-            catch (Exception error)
-            {
-                // Never let native code run on a coordinator this guard could not validate:
-                // its unchecked agent reads throw every tick. Wake whoever may have been switched
-                // off and remove the coordinator instead.
-                Volatile.Write(ref _faults, MaxFaultsPerGame);
-                if (FourthKeepersPolicy.ShouldWakePairOnDestroy(phase)) WakePair(frame, second, third);
-                _activeGrabDirectorRaw = 0;
-                _activeGrabOutcomeLogged = 0;
-                ReleaseAgents(agents);
-                try { DestroyCoordinator(frame, owner); } catch (Exception) { }
-                Report(ref _errorLogs, frame, "ERROR guard phase=" + phase + "; coordinator=" + owner.Raw + " destroyed: " + error);
-                return false;
-            }
-        }
-
-        // The engine's per-tick agent pass still runs once on a coordinator queued for destruction.
-        // With no agents listed it has nothing to read.
-        private static unsafe void ReleaseAgents(EntityRef* agents)
-        {
-            for (int i = 0; i < 4; ++i) agents[i] = default;
-        }
-
-        // A keeper about to be switched off must not carry an old combat timestamp: its AI no
-        // longer refreshes it, and the engine would read that as "the fight went idle" and heal
-        // all three keepers every tick. Best effort; a keeper that never fought already has 0.
-        private static unsafe byte* FindKeeperController(Frame frame, EntityRef keeper)
-        {
-            int pawnIndex = Volatile.Read(ref _pawnIndex), controllerIndex = Volatile.Read(ref _controllerIndex);
-            if (controllerIndex <= 0) return null;
-            EntityRef host = keeper;
-            if (pawnIndex > 0 && frame.Has(keeper, pawnIndex))
-            {
-                var pawn = (PawnComponent*)frame.GetPointer(keeper, pawnIndex);
-                if (pawn != null && Exists(frame, pawn->ControllerRef)) host = pawn->ControllerRef;
-            }
-            return frame.Has(host, controllerIndex) ? (byte*)frame.GetPointer(host, controllerIndex) : null;
-        }
-
-        // alive: exists, AI controlled, health left. broken: health left but no AI controller.
-        private static bool Probe(Frame frame, EntityRef entity, out bool broken)
-        {
-            broken = false;
-            if (!IsAlive(frame, entity)) return false;
-            if (AiUtils.IsAiControlled(frame, entity)) return true;
-            broken = true;
-            return false;
-        }
-
-        // Best effort, one keeper at a time: native SetActive writes the AI flag first, so even a
-        // call that then throws has switched the AI back on.
-        private static void WakePair(Frame frame, EntityRef second, EntityRef third)
-        {
-            WakeOne(frame, second);
-            WakeOne(frame, third);
-        }
-
-        private static void WakeOne(Frame frame, EntityRef keeper)
-        {
-            try
-            {
-                if (Exists(frame, keeper) && AiUtils.IsAiControlled(frame, keeper)) SetActive(frame, keeper, true);
-            }
-            catch (Exception) { }
         }
 
         private static void DestroyCoordinator(Frame frame, EntityRef owner)
@@ -805,6 +652,7 @@ namespace CrucibleUnlock
         {
             _enabled = false;
             _routeActive = false;
+            ResetGrabState();
             BossRoomEncounterRuntime.StopWithoutNativeReads();
             KeepersBossConfigRepair.StopWithoutNativeReads();
         }

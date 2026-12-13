@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0169;CS0649;CS0414</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/BossRoomGround.cs" Link="BossRoomGround.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeepersBlink.cs" Link="FourthKeepersBlink.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeepersMoves.cs" Link="FourthKeepersMoves.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeepersPolicy.cs" Link="FourthKeepersPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/BossRoomEncounterPolicy.cs" Link="BossRoomEncounterPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/KeepersCharacterViews.cs" Link="KeepersCharacterViews.cs" />
+    <Compile Include="../../src/CrucibleUnlock/KeepersBossConfigPolicy.cs" Link="KeepersBossConfigPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeeperCues.cs" Link="FourthKeeperCues.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeepersPresentation.cs" Link="FourthKeepersPresentation.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeeperEffects.cs" Link="FourthKeeperEffects.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeeperBlade.cs" Link="FourthKeeperBlade.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeepersCoordination.cs" Link="FourthKeepersCoordination.cs" />
+  </ItemGroup>
+</Project>

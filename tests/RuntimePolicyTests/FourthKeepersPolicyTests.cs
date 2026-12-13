@@ -34,21 +34,37 @@ internal static class FourthKeepersPolicyTests
             BlinkShape(53885, new[] { 2, 7, 5 }, 1, false, true) == BlinkTimelineShape.Unknown &&
             BlinkShape(53885, new[] { 2, 7, 5 }, 1, true, false) == BlinkTimelineShape.Unknown, "reject divergent or partial patches");
         Check(RequiredActionGuids.Contains(1484833376915808628L), "greatsword paired action dependency");
-        const long minDist = 26214L, maxDist = 157286L, minSq = minDist * minDist, radiusSq = maxDist * maxDist;
+        const long minDist = 32768L, maxDist = 294912L, minSq = minDist * minDist, radiusSq = maxDist * maxDist;
         const long lockMinDist = 16384L, lockMaxDist = 140902L, lockMinSq = lockMinDist * lockMinDist, lockMaxSq = lockMaxDist * lockMaxDist;
-        Check(GrabMinCosRaw == 53684 && GrabLockMinCosRaw == 53684, "35-degree half angle (grab initiation & lock span 70 degrees)");
-        bool Grab(long d = radiusSq, long y = 98304L, long cos = 53684, long now = 21 * secondRaw,
-            long entry = 15 * secondRaw, long last = 6 * secondRaw, bool invincible = false) =>
+        Check(CanStartGrab(268304L * 268304L, 0, 65536, 131072, 0, -1) &&
+            CanLockGrabVictim(103028L * 103028L, 0, 65536, false), "QDB 4.094 m approach and 1.572 m contact are both usable");
+        bool Grab(long d = radiusSq, long y = 65536L, long cos = 32768, long now = 21 * secondRaw,
+            long entry = 19 * secondRaw, long last = 9 * secondRaw, bool invincible = false) =>
             CanStartGrab(d, y, cos, now, entry, last, invincible);
-        Check(Grab() && Grab(y: -secondRaw) && Grab(d: minSq), "inclusive 0.40..2.40 m, height -1.0..+1.5 m, 35-degree half angle and clocks");
-        Check(!Grab(d: radiusSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 53683), "outside horizontal initiation range or cone");
+        Check(Grab() && Grab(y: -secondRaw) && Grab(d: minSq), "inclusive 0.50..4.50 m, height -1.0..+1.0 m, 60-degree half angle and clocks");
+        Check(Grab(d: 188744L * 188744L) && CanLockGrabVictim(23593L * 23593L, 0, 65536, false),
+            "a still target at 2.88 m is within reach following the 2.52 m lunge");
+        Check(!Grab(d: radiusSq + 1) && !Grab(d: minSq - 1) && !Grab(cos: 32767), "outside horizontal initiation range or cone");
+        Check(Grab() && !CanLockGrabVictim(radiusSq, 0, 65536, false), "full reach telegraphs a miss unless the player closes distance");
+        Check(Grab(d: secondRaw * secondRaw) && !CanLockGrabVictim(secondRaw * secondRaw, 0, 46341, false),
+            "windup at the edge of the cone does not pull in a flanking player");
+        Check(ContinueSoloGrab(2, false, false, true, false), "greatsword can finish the windup after shield death");
+        Check(!ContinueSoloGrab(2, false, true, false, false) && !ContinueSoloGrab(1, false, false, true, false) &&
+            !ContinueSoloGrab(2, false, false, true, true) && !ContinueSoloGrab(2, false, true, true, false), "solo requires healthy final greatsword");
+        Check(IsJointMove(KeepersBlinkGuid) && IsJointMove(SwordShieldDashGuid) && IsJointMove(GreatSwordDashGuid) &&
+            !IsJointMove(0) && !IsJointMove(GreatSwordGrabGuid), "both partners grant blink and dash recovery");
+        Check(NextGrabWindow(6 * secondRaw, false) == 7 * secondRaw &&
+            NextGrabWindow(6 * secondRaw, true) == 9 * secondRaw, "recovery and early refusal use absolute deadlines");
+        Check(!GrabClocksReady(30 * secondRaw, -1, -1), "uninitialized phase does not admit a grab");
         Check(!Grab(invincible: true), "reject grab initiation while victim is invincible");
-        Check(GrabClocksReady(6 * secondRaw, 0, -1) && !GrabClocksReady(6 * secondRaw - 1, 0, -1) &&
-            !GrabClocksReady(20 * secondRaw, 0, 5 * secondRaw + 1), "clock gate checked before any interop");
+        Check(GrabClocksReady(2 * secondRaw, 0, -1) && !GrabClocksReady(2 * secondRaw - 1, 0, -1),
+            "a close idle opening can fit in a six-second pair phase, never on the wake tick");
+        Check(GrabClocksReady(17 * secondRaw, 0, 5 * secondRaw) &&
+            !GrabClocksReady(17 * secondRaw - 1, 0, 5 * secondRaw), "cooldown gives space after a successful relay");
         Check(CanLockGrabVictim(lockMaxSq, 98304L, 53684, false) && CanLockGrabVictim(lockMinSq, -secondRaw, 53684, false),
             "live windup lock allows 0.25..2.15 m, height -1.0..+1.5 m, 35-degree half angle");
         Check(!CanLockGrabVictim(lockMaxSq + 1, 0, 65536, false) && !CanLockGrabVictim(lockMinSq - 1, 0, 65536, false),
-            "live windup lock rejects step-back beyond 2.15 m (even inside 2.40 m start range)");
+            "live windup lock rejects step-back beyond 2.15 m (even inside 4.50 m start range)");
         Check(!CanLockGrabVictim(secondRaw * secondRaw, 0, 53683, false) &&
             !CanLockGrabVictim(secondRaw * secondRaw, 98305L, 65536, false) &&
             !CanLockGrabVictim(secondRaw * secondRaw, -secondRaw - 1, 65536, false),
@@ -57,10 +73,18 @@ internal static class FourthKeepersPolicyTests
             "live windup lock rejects point-blank invincible/dodging victim so grab cleanly whiffs");
         Check(ArenaRadiusRaw == 22 * secondRaw,
             "arena radius covers the playable BossC circle while rejecting out-of-bounds relay points");
-        Check(ReleaseWindowMinRaw == 157286 && ReleaseWindowMaxRaw == 183501 &&
-            ReleaseWindowMaxRaw + SectionStart < 211833, "relay blink reaches section 5 before the ~3.23 s victim lock ends");
-        Check(!Grab(y: 98304L + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");
-        Check(!Grab(entry: 15 * secondRaw + 1) && !Grab(last: 6 * secondRaw + 1), "early phase or cooldown");
+        // The shield must reach section 5 while the greatsword still holds the victim.
+        // Its own lock follows the release, with a small gap to roll free, at 30 and 60 Hz.
+        foreach (long step in new[] { 1092L, 2185L })
+        {
+            long ready = ((27525 + step - 1) / step) * step;
+            Check(ReleaseWindowMinRaw + ready > 166024 && ReleaseWindowMaxRaw + ready + step < 211790,
+                "relay arrives after the last greatsword damage starts and before release");
+            Check(ReleaseWindowMinRaw + ready + 56797 > 211900 + 9000 &&
+                ReleaseWindowMaxRaw + ready + 56797 + step < 211900 + 33500, "handoff leaves a short escape window");
+        }
+        Check(!Grab(y: 65536L + 1) && !Grab(y: -secondRaw - 1), "outside either height limit");
+        Check(!Grab(entry: 19 * secondRaw + 1) && !Grab(last: 9 * secondRaw + 1), "early phase or cooldown");
         Check(Grab(now: 6 * secondRaw, entry: 0, last: -1), "first grab needs only the entry delay");
         Check(!IsDiagnosticDue(secondRaw - 1, 0), "no sample before one second since reset");
         Check(IsDiagnosticDue(secondRaw, 0), "sample at one second since reset");

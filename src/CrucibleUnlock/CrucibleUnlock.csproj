@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <Compile Include="../Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Reference Include="Il2CppAK.Wwise.Unity.API"><HintPath>..\..\vendor\generated\Il2CppAK.Wwise.Unity.API.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__wwise"><HintPath>..\..\vendor\generated\Il2Cpp__wwise.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.ResourceManager"><HintPath>..\..\vendor\generated\Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.TextMeshPro"><HintPath>..\..\vendor\generated\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>

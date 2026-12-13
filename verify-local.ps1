@@ -34,6 +34,7 @@ try {
     RunSdk @('build',(Join-Path $base 'src/Arsenal/Arsenal.csproj'),'-c','Release','-v','minimal')
     RunSdk @('build',(Join-Path $base 'src/TieShanKao/TieShanKao.csproj'),'-c','Release','-v','minimal')
     RunSdk @('run','--project',(Join-Path $base 'tests/RuntimePolicyTests/RuntimePolicyTests.csproj'),'-c','Release')
+    RunSdk @('run','--project',(Join-Path $base 'tests/FourthKeepersCombatTests/FourthKeepersCombatTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/BowgunRepairTests/BowgunRepairTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/PlayerConfigurationTests/PlayerConfigurationTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/NecromancyReactionTests/NecromancyReactionTests.csproj'),'-c','Release')
@@ -69,6 +70,6 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tools/SpectreHookAudit/SpectreHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$spectre)
     RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal,$arsenalVersion)
     RunSdk @('run','--project',(Join-Path $base 'tools/TieShanKaoHookAudit/TieShanKaoHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$tieShanKao)
-    if ($hasGit) { 'PASS: 7 plugin builds, 1 tool build, 14 managed test suites (including build metadata), 9 PowerShell regression suites, and 7 hook/IL metadata audits (no hash enforcement).' }
+    if ($hasGit) { 'PASS: 7 plugin builds, 1 tool build, 15 managed test suites (including build metadata), 9 PowerShell regression suites, and 7 hook/IL metadata audits (no hash enforcement).' }
     else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 2 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }

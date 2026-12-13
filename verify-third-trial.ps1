@@ -37,7 +37,7 @@ try {
     try {
     RunOffline 'build-core' @('build','src/CrucibleUnlock/CrucibleUnlock.csproj','-c','Release','-v','minimal')
     RunOffline 'build-audio' @('build','src/BowgunRepair/BowgunRepair.csproj','-c','Release','-v','minimal')
-    foreach ($name in @('RuntimePolicyTests','BowgunRepairTests','PlayerConfigurationTests',
+    foreach ($name in @('RuntimePolicyTests','FourthKeepersCombatTests','BowgunRepairTests','PlayerConfigurationTests',
         'EnemyRestorationTests','EnemyRestorationViewsTests','EnemyRestorationWeaponViewsTests',
         'EnemyRestorationActionViewsTests','EnemyRestorationKeeperWeaponViewsTests','EnemyRestorationActionHooksTests','EnemyRestorationReactionViewsTests',
         'EnemyRestorationAudioDiagnosticsTests','EnemyRestorationRuntimeTests','EnemyRestorationVoiceRepairTests',
