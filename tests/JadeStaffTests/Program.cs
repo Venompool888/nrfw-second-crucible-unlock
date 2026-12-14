@@ -350,14 +350,16 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     var hips = Vec3.Zero;
     var joints = new Quat[1];
     follow.SampleFollowThrough(3f / 60, joints, ref hips);
-    Assert(Near(hips.Z, 32) && Near(follow.Source.LocalPosition.X, 32) && Near(follow.Weight(3f / 60), 0),
+    Assert(Near(follow.TargetPoseTime(0), 5f / 60) && Near(follow.TargetPoseTime(10f / 60), 10f / 60) &&
+        Near(follow.TargetPoseTime(12f / 60), 12f / 60), "B2 grip converges before the first hit");
+    Assert(Near(hips.Z, 30.2f) && Near(follow.Source.LocalPosition.X, 30.2f) && Near(follow.Weight(0), 0),
         "B1 keeps returning through B2 frame 3, with both skeleton and staff advancing");
     follow.SampleFollowThrough(3f / 60, joints, ref hips);
-    Assert(Near(hips.Z, 32) && Near(follow.Weight(6f / 60), 0.5f) && Near(follow.Weight(9f / 60), 1),
+    Assert(Near(hips.Z, 30.2f) && Near(follow.Weight(5f / 60), 0.5f) && Near(follow.Weight(10f / 60), 1),
         "hit-stop is stable and B2 takes over before the charge decision");
     follow.Begin(WeaponPose6DoF.Hidden);
     follow.SampleFollowThrough(4f / 60, joints, ref hips);
-    Assert(Near(hips.Z, 32) && !follow.Source.Visible, "cancelling B2 cannot leak the previous B1 pose");
+    Assert(Near(hips.Z, 30.2f) && Near(follow.TargetPoseTime(0), 0) && !follow.Source.Visible, "cancelling B2 cannot leak the previous B1 pose");
 
     string sibling = Path.Combine("pkg", "motions", "jade_b1.jmotion");
     string studio = Path.Combine("local", "NRFW", "CerimStudio", "exports", "JadeStaff", "jade_b1.jmotion");

@@ -346,7 +346,7 @@ namespace NRFWJadeStaff
                     bool followB1 = actionChanged && !state.Blend.Releasing && state.LastWeight >= 0.999f &&
                         prevActionGuid == JadeStaffPolicy.ActionJadeB1Guid && actionGuid == JadeStaffPolicy.ActionJadeB2Guid;
                     state.Snapshot(boneCount, actionChanged ? 0 : actionTimeSec);
-                    if (followB1 && state.LastClip != null)
+                    if (followB1 && !state.AlignedStart && state.LastClip != null)
                         state.Blend.ContinueB1(state.LastClip, state.LastClipTime);
                 }
                 else
@@ -358,8 +358,9 @@ namespace NRFWJadeStaff
                 JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame, holdingInput);
 
             float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha);
+            float poseTime = state.Blend.TargetPoseTime(renderTime);
             clip.Sample(
-                renderTime,
+                poseTime,
                 state.SampleBuffer,
                 out Vec3 hipsPos,
                 out _,
@@ -368,7 +369,7 @@ namespace NRFWJadeStaff
             if (clip.HasWeaponTrack && weaponPose.Visible)
                 weaponPose = weaponPose with
                 {
-                    LocalRotation = JadePoseBlend.StaffRotation(clip.WeaponTrack, renderTime * clip.FrameRate)
+                    LocalRotation = JadePoseBlend.StaffRotation(clip.WeaponTrack, poseTime * clip.FrameRate)
                 };
 
             float duration = clip.DurationSeconds;

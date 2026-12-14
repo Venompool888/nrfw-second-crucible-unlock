@@ -53,10 +53,17 @@ namespace NRFWJadeStaff
             _followFrom = lastTime;
         }
 
+        // B2's first five frames move away from B1's retracting wrists. Start
+        // the visual target at f5 and converge at f10, before hold (11) or hit (12).
+        private const float B2GripTime = 10f / 60f;
+        internal float TargetPoseTime(float seconds) =>
+            _followThrough != null && seconds < B2GripTime ? (seconds + B2GripTime) * 0.5f : seconds;
+
         internal void SampleFollowThrough(float seconds, Quat[] rotations, ref Vec3 hips)
         {
             if (_followThrough == null) return;
-            float t = _followFrom + seconds;
+            // Carry the initial velocity, then ease out within two source frames.
+            float t = _followFrom + seconds / (1f + 30f * seconds);
             _followThrough.Sample(t, rotations, out hips, out _, out _, out var staff);
             Source = staff with { LocalRotation = StaffRotation(_followThrough.WeaponTrack, t * _followThrough.FrameRate) };
         }
@@ -105,7 +112,7 @@ namespace NRFWJadeStaff
         internal float Weight(float seconds, long action = 0)
         {
             if (_followThrough != null)
-                return Smooth((seconds * 60f - 3f) / 6f);
+                return Smooth(seconds / B2GripTime);
             // The finisher can end nearly 180 degrees from the next opener.
             float length = JadeStaffPolicy.SupportsChargeHold(action) && _resumeSeconds == 0
                 ? 8f / 60f : Handoff;
