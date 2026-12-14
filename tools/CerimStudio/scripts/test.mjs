@@ -8,6 +8,10 @@ import { rehearsal } from '../web/sample.ts';
 import { correct, readClip, retime } from '../web/clips.ts';
 import { tag, timingOf } from '../web/paths.ts';
 import { score, shoulderBeats } from '../web/score.ts';
+import {
+  buildChainTimeline, computeEffectiveDuration, defaultAttachment,
+  mapPlaybackToClipTime, parseBlueprint, sampleChainSegment, serializeBlueprint,
+} from '../web/weapon.ts';
 
 const file = name => JSON.parse(fs.readFileSync('work/' + name));
 const data = file('bindings.json');
@@ -135,6 +139,77 @@ for (const duration of [15,12]) {
   assert.deepEqual(score(mock).map(c=>c.time),[times[2]]);
 }
 console.log('PASS · sound cues / ground holds / ball visibility / retimed shoulders');
+
+{
+  const regions = [{ start: 0.2, end: 0.6, scale: 2 }, { start: 0.6, end: 1.0, scale: 0.5 }];
+  const eff = computeEffectiveDuration(0, 1.0, regions);
+  // [0..0.2]@1 = 0.2 + [0.2..0.6]@2 = 0.2 + [0.6..1.0]@0.5 = 0.8 -> 1.2s
+  assert(Math.abs(eff - 1.2) < 1e-6);
+  assert(Math.abs(mapPlaybackToClipTime(0.3, 0, 1.0, regions) - 0.4) < 1e-6);
+  assert(Math.abs(mapPlaybackToClipTime(0.8, 0, 1.0, regions) - 0.8) < 1e-6);
+
+  const a1 = {
+    slot: 'normal1',
+    clipId: 'c1',
+    sourceAnim: 'Attacks.Hit1',
+    trimStart: 0.1,
+    trimEnd: 1.0,
+    hitStart: 0.2,
+    hitEnd: 0.4,
+    cancelTime: 0.5,
+    timeScaleRegions: [],
+    primaryWeapon: defaultAttachment('w1', 'rightHand', 1.0),
+    edits: [],
+  };
+  const a2 = {
+    ...a1,
+    slot: 'normal2',
+    clipId: 'c2',
+    sourceAnim: 'Attacks.Hit2',
+    trimStart: 0,
+    trimEnd: 0.8,
+    cancelTime: 0.4,
+  };
+  const chain = buildChainTimeline([a1, a2]);
+  // Non-final segment cuts at cancelTime (0.5 - 0.1 = 0.4s); final segment runs to trimEnd (0.8s).
+  assert(Math.abs(chain.totalDuration - 1.2) < 1e-6);
+  const s1 = sampleChainSegment(chain, 0.2);
+  assert.equal(s1.segment?.assignment.slot, 'normal1');
+  assert(Math.abs(s1.localClipTime - 0.3) < 1e-6);
+  const s2 = sampleChainSegment(chain, 0.7);
+  assert.equal(s2.segment?.assignment.slot, 'normal2');
+  assert(Math.abs(s2.localClipTime - 0.3) < 1e-6);
+
+  const bp = {
+    format: 'cerim.weapon-blueprint/1',
+    charCode: 'TST',
+    name: 'Test Blueprint',
+    defaultPrimaryGear: 'w1',
+    slots: { normal1: a1, normal2: a2 },
+  };
+  const parsed = parseBlueprint(serializeBlueprint(bp));
+  assert.equal(parsed.charCode, 'TST');
+  assert.equal(Object.keys(parsed.slots).length, 2);
+  assert.throws(() => parseBlueprint('{"format":"bad"}'));
+
+  // Synthetic cerim.motion/1 with mk11 metadata must load and edit cleanly in CerimStudio
+  const syn = {
+    format: 'cerim.motion/1',
+    clip: {
+      name: 'Attacks_Test',
+      duration: 0.5,
+      tracks: [
+        { name: `${pelvis}.position`, type: 'vector', times: [0, 0.5], values: [0, 1, 0, 0, 1.05, 0] },
+        { name: `${right}.quaternion`, type: 'quaternion', times: [0, 0.5], values: [0, 0, 0, 1, 0, 0.2588, 0, 0.9659] },
+      ],
+    },
+    mk11: { char: 'TST', sourceAnim: 'Attacks.Test', category: 'Attacks', fps: 60 },
+  };
+  const synClip = readClip(JSON.stringify(syn), rig, 'Test');
+  const synEdited = correct(synClip, [{ time: 0.25, bone: right, angles: [0, 10, 0] }], rig);
+  assert.equal(synEdited.duration, 0.5);
+  console.log('PASS · weapon workshop / speed regions / combo chain / blueprint / mk11 motion');
+}
 
 if (process.argv[2] && process.argv[3]) {
   const [raw, ball] = process.argv.slice(2,4).map(path => fs.readFileSync(path,'utf8'));

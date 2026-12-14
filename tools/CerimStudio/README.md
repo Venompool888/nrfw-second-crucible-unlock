@@ -64,6 +64,7 @@ npm run studio:sound
 ### 扩展和验证
 
 - `web/capture.ts` 识别视频，`web/motion.ts` 适配比例，`web/paths.ts` 处理双轨迹，`web/clips.ts` 负责校正、变速和导出。
+- `web/weapon.ts` 与 `mk11/` 支持「武器工坊」模式：先在 `studio.local.json` 配置本地资源目录，再运行 `npm run studio:mk11 -- --char <角色代码>` 导出武器 GLB 与重定向到 `playerRig` 的动作包（只写入被忽略的 `work/runtime/mk11/`，不入库）。在前端切换「武器工坊」即可切换俯视角/战斗网格、调试武器挂点/6DoF 伴随轨、裁剪命中与取消帧、配置分段变速、串播连段并导出 `cerim.weapon-blueprint/1` 蓝图。
 - `web/score.ts` 按触地事件和分段编排音效。铁山靠专用的四次右肩发力与人声共用拍点。新增动作请按自己的片段匹配和编排。普通动作不会自动套用铁山靠人声。
 - `node scripts/tieshankao.mjs work/original.json work/accent.json` 只对未校正的 15 秒、60 fps 铁山靠母版使用一次。预载动作若已加强右肩，无需再执行。
 

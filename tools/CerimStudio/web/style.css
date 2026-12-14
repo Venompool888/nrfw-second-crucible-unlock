@@ -37,8 +37,34 @@ h1 span{font:500 16px/1 "Microsoft YaHei UI",sans-serif;letter-spacing:.1em;colo
 .identity b{font:500 28px Georgia,serif;letter-spacing:.035em}
 .identity span{color:#bac4c0;font-size:13px;letter-spacing:.14em}
 .viewbar button{pointer-events:auto;backdrop-filter:blur(6px);background:#11191b90;border:1px solid #ffffff16;height:33px;font-size:13px}
-.viewbar button:has(.lucide-scan-line),.viewbar .soundToggle{padding-inline:12px}
+.viewbar button:has(.lucide-scan-line),.viewbar .soundToggle,.viewbar .camBtn{padding-inline:10px}
 .viewbar button:hover,.viewbar .active{background:#343b38;color:var(--gold);border-color:#e9c79077}
+.camGroup{display:flex;gap:4px;pointer-events:auto}
+.workshopFilter{display:grid;gap:8px;margin-bottom:10px}
+.workshopSearch{width:100%;padding:7px 10px;border-radius:6px;border:1px solid var(--line);background:#1f272a;font-size:13px}
+.chipRow{display:flex;flex-wrap:wrap;gap:5px}
+.chip{padding:4px 9px;font-size:12px;border-radius:5px;background:var(--soft);border:1px solid var(--line);color:#c4d0ce}
+.chip.chosen{background:#cda46120;border-color:var(--gold);color:var(--gold)}
+.chip.assigned{border-color:#94c3af77;color:#c9eadc}
+.chip.assigned.chosen{border-color:var(--gold);color:var(--gold)}
+.slotGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.slotBtn{padding:7px 8px;border-radius:6px;background:var(--soft);border:1px solid var(--line);display:grid;justify-items:start;gap:2px;text-align:left}
+.slotBtn strong{font-size:12px;font-weight:600}
+.slotBtn small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.slotBtn.assigned{border-color:#94c3af66;background:#94c3af12}
+.slotBtn.chosen{border-color:var(--gold);background:#cda46118}
+.slotBtn.chosen strong{color:var(--gold)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.miniBtn{padding:5px 9px;font-size:12px;border-radius:5px;border:1px solid var(--line);background:#20282b;color:var(--gold)}
+.miniBtn:hover{background:#2c363a}
+.numField{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:#cbd3d1}
+.numField input{width:74px;padding:4px 6px;border-radius:4px;border:1px solid var(--line);background:#20282b;font:12px Consolas,monospace;text-align:right}
+.regionRow{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:5px;align-items:center;margin-bottom:6px}
+.regionRow input{width:100%;padding:4px 5px;border-radius:4px;border:1px solid var(--line);background:#20282b;font:12px Consolas,monospace;text-align:right}
+.hitBand{position:absolute;top:0;bottom:0;background:#f7c85c40;border-inline:1px solid #f7c85c;pointer-events:none}
+.cancelTick{position:absolute;top:-2px;bottom:-2px;width:2px;background:#94ffea;pointer-events:none}
+.trimMask{position:absolute;top:0;bottom:0;background:#0a0e10aa;pointer-events:none}
+.chainBanner{position:absolute;top:62px;left:24px;padding:6px 12px;border-radius:6px;background:#11191bd9;border:1px solid #e9c79066;color:var(--gold);font-size:12px;display:flex;align-items:center;gap:10px}
 .tip{bottom:16px;left:24px;gap:8px;font-size:12px;color:#b9c6c3;opacity:.78;pointer-events:none}
 .mini{bottom:52px;left:20px;box-shadow:0 6px 22px #0006;border:1px solid #ffffff26;border-radius:8px;overflow:hidden;background:#11191b}
 .mini video{max-width:clamp(110px,19vw,340px);max-height:36vh;display:block}

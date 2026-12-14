@@ -37,6 +37,22 @@ try {
     else assert.equal(bytes.subarray(0,4).toString(),'glTF');
   }
   await page.getByRole('button',{name:'动作',exact:true}).click();
+  await page.getByRole('button',{name:'俯视角',exact:true}).click();
+  await page.getByRole('button',{name:'网格',exact:true}).click();
+  await page.getByRole('button',{name:'武器工坊',exact:true}).click();
+  const hasMk11Pack = await page.locator('select[aria-label="选择角色包"]').count();
+  if (hasMk11Pack > 0) {
+    await page.locator('.library .take').first().click();
+    await page.getByRole('button',{name:/指派当前动作到/}).click();
+    const bpPending = page.waitForEvent('download');
+    await page.getByRole('button',{name:'导出蓝图 JSON',exact:true}).click();
+    const bpFile = await bpPending;
+    const bpJson = JSON.parse(await readFile(await bpFile.path(),'utf8'));
+    assert.equal(bpJson.format,'cerim.weapon-blueprint/1');
+    assert(Object.keys(bpJson.slots).length >= 1);
+    console.log('PASS · weapon workshop E2E (camera / grid / slot assign / blueprint export)');
+  }
+  await page.getByRole('button',{name:'动作',exact:true}).click();
   if(process.argv[2]){
     const count=await page.locator('.take').count();
     await page.locator('input[type=file]').setInputFiles(process.argv.slice(2));

@@ -4,6 +4,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { pelvis } from './motion.ts';
 import { createBall, hasBall } from './basketball.ts';
+import { createWeaponRig, sampleVec3Track, type Mk11TrackVec3, type WeaponRigConfig } from './weapon.ts';
+
+export type CameraPreset = 'studio' | 'isometric' | 'side' | 'top';
 
 export type Profile = {
   name: string; mapped: number; transforms: number; slots: number;
@@ -112,7 +115,7 @@ export async function loadStage(host: HTMLDivElement) {
   const camera = new T.PerspectiveCamera(30, 1, .015, 100);
   const controls = new OrbitControls(camera, canvas);
   controls.minDistance = .45;
-  controls.maxDistance = 12;
+  controls.maxDistance = 16;
   controls.maxPolarAngle = Math.PI * .53;
   controls.enableDamping = true;
   const floor = lighting(scene);
@@ -120,6 +123,24 @@ export async function loadStage(host: HTMLDivElement) {
   const hip = actor.getObjectByName(pelvis)!;
   bones.group.visible = false;
   scene.add(actor, bones.group);
+
+  const combatGrid = new T.Group();
+  const gridHelper = new T.GridHelper(10, 10, 0xe2cb97, 0x4b5c5b);
+  gridHelper.position.y = .003;
+  (gridHelper.material as T.Material).transparent = true;
+  (gridHelper.material as T.Material).opacity = .36;
+  const fwdArrow = new T.ArrowHelper(new T.Vector3(0, 0, 1), new T.Vector3(0, .01, 0), 1.6, 0x94ffea, .28, .14);
+  const trailAttr = new T.BufferAttribute(new Float32Array(6), 3);
+  const trailLine = new T.Line(
+    new T.BufferGeometry().setAttribute('position', trailAttr),
+    new T.LineBasicMaterial({ color: 0xe9c790, transparent: true, opacity: .85 }),
+  );
+  trailLine.frustumCulled = false;
+  combatGrid.add(gridHelper, fwdArrow, trailLine);
+  combatGrid.visible = false;
+  scene.add(combatGrid);
+
+  const weaponRig = createWeaponRig(actor);
   actor.traverse(node => {
     if (node instanceof T.Mesh) {
       node.castShadow = node.receiveShadow = true;
@@ -137,11 +158,37 @@ export async function loadStage(host: HTMLDivElement) {
   let fixed = false;
   let action: T.AnimationAction | undefined;
   let priorX = 0;
+  let priorRootX = 0;
+  let priorRootZ = 0;
+  let rootTrack: Mk11TrackVec3 | null = null;
+  let applyRootTravel = true;
+  const tmpRoot = new T.Vector3();
+
   function home(angle = .24) {
-    const x = fixed ? 0 : hip.position.x;
-    controls.target.set(x, 1.045, 0);
+    const x = actor.position.x + (fixed ? 0 : hip.position.x);
+    const z = actor.position.z;
+    controls.target.set(x, 1.045, z);
     const d = 4.95 / Math.min(1, camera.aspect / .84);
-    camera.position.set(x + Math.sin(angle) * d, 1.75, Math.cos(angle) * d);
+    camera.position.set(x + Math.sin(angle) * d, 1.75, z + Math.cos(angle) * d);
+    controls.update();
+  }
+  function setCamera(preset: CameraPreset) {
+    if (preset === 'studio') {
+      home();
+      return;
+    }
+    const tx = actor.position.x + (fixed ? 0 : hip.position.x);
+    const tz = actor.position.z;
+    if (preset === 'isometric') {
+      controls.target.set(tx, .88, tz + .35);
+      camera.position.set(tx - 4.4, 5.4, tz - 4.4);
+    } else if (preset === 'side') {
+      controls.target.set(tx, 1.0, tz + .3);
+      camera.position.set(tx + 4.8, 1.45, tz + .3);
+    } else {
+      controls.target.set(tx, .4, tz + .3);
+      camera.position.set(tx, 7.2, tz - 1.1);
+    }
     controls.update();
   }
   const resize = new ResizeObserver(() => {
@@ -155,7 +202,26 @@ export async function loadStage(host: HTMLDivElement) {
   resize.observe(host);
   home();
   return {
-    canvas, profile, rest, clips: gltf.animations, floor, bones: bones.group, home,
+    canvas, profile, rest, clips: gltf.animations, floor, bones: bones.group, home, setCamera,
+    setCombatGrid(visible: boolean) {
+      combatGrid.visible = visible;
+    },
+    setRootMotion(track: Mk11TrackVec3 | null, applyTravel: boolean) {
+      rootTrack = track;
+      applyRootTravel = applyTravel;
+      if (!track || !applyTravel) {
+        controls.target.x -= actor.position.x;
+        controls.target.z -= actor.position.z;
+        camera.position.x -= actor.position.x;
+        camera.position.z -= actor.position.z;
+        actor.position.set(0, 0, 0);
+        priorRootX = 0;
+        priorRootZ = 0;
+      }
+    },
+    setWeaponConfig(cfg: WeaponRigConfig) {
+      weaponRig.setConfig(cfg);
+    },
     setClip(clip: T.AnimationClip) {
       if (action) {
         action.stop();
@@ -176,11 +242,28 @@ export async function loadStage(host: HTMLDivElement) {
         action.time = time;
         mixer.update(0);
       }
+      if (rootTrack && applyRootTravel && rootTrack.times.length) {
+        sampleVec3Track(rootTrack.times, rootTrack.positions, time, tmpRoot);
+        actor.position.set(tmpRoot.x, 0, tmpRoot.z);
+      } else {
+        actor.position.set(0, 0, 0);
+      }
+      weaponRig.update(time);
       ball.visible = fixed && ball.scale.x > 0;
-      const dx = fixed ? 0 : hip.position.x - priorX;
+      const dx = (fixed ? 0 : hip.position.x - priorX) + (actor.position.x - priorRootX);
+      const dz = actor.position.z - priorRootZ;
       controls.target.x += dx;
+      controls.target.z += dz;
       camera.position.x += dx;
+      camera.position.z += dz;
       priorX = hip.position.x;
+      priorRootX = actor.position.x;
+      priorRootZ = actor.position.z;
+      if (combatGrid.visible) {
+        trailAttr.setXYZ(0, 0, .015, 0);
+        trailAttr.setXYZ(1, actor.position.x, .015, actor.position.z);
+        trailAttr.needsUpdate = true;
+      }
       controls.update();
       if (bones.group.visible) bones.update();
       renderer.render(scene, camera);
@@ -189,11 +272,15 @@ export async function loadStage(host: HTMLDivElement) {
       resize.disconnect();
       mixer.stopAllAction();
       controls.dispose();
+      weaponRig.dispose();
       scene.traverse(n => {
         if (n instanceof T.Mesh || n instanceof T.Line || n instanceof T.Points) {
           n.geometry.dispose();
-          n.material.map?.dispose();
-          n.material.dispose();
+          const mats = Array.isArray(n.material) ? n.material : [n.material];
+          for (const m of mats) {
+            m?.map?.dispose();
+            m?.dispose();
+          }
         }
         if (n instanceof T.SkinnedMesh) n.skeleton.dispose();
         if (n instanceof T.DirectionalLight) n.shadow.dispose();
