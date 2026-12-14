@@ -1,5 +1,11 @@
 # Version history
 
+## Crucible Unlock 0.11.5 — 2026-12-15 (excavation line)
+
+- **T-185** ([PR #343](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/343), merge `bf88434`): Added external Fourth Trial opening Boss configuration (`UserData/NRFWFourthTrial.json`, `schema_version = 2`), generic encounter base (`BossRoomEncounterPolicy` / `BossRoomEncounterRuntime`, `FourthTrialCustomBossRepair`, same-arena `BossC` `RoomReusePolicy`, multi-member `BossTraceDropRepair`), and cross-plugin `CrucibleUnlock.FourthTrialBossApi` v1 in `CrucibleUnlock` (`0.11.5`) on the `excavation` line:
+  - Defaults `enable_fourth_keepers = true` on excavation to `preset = "winged_mother"` + `include_broken_vow = true` (Floor 1 Winged Mother -> Floor 2 Broken Vow -> Reward Room) with safe one-time migration of untouched legacy v1 `"keepers"` defaults, while preserving full `T-186` Keepers council coexistence (`preset = "keepers"`), `broken_vow`, 6 native BossRush presets (`warrick`, `bloated_warrick`, `darak`, `plagued_darak`, `riven_twins`, `echo_knight`), and `custom` 1–4 member encounters.
+  - Verified with full 20-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=20 passed=24 failures=0`), `RuntimePolicyTests` (36 config/API + 32 encounter checks), `PlayerConfigurationTests` (28/28), `ThirdTrialRuntimeTests` (466), `FourthKeepersCombatTests` (263), `ThirdTrialHookAudit`, privacy scan (0 hits), and live `combo/excavation-20261215-2` playtest confirmation.
+
 ## NRFW Darak Dual Boss 0.1.0 — 2026-12-15 (excavation line)
 
 - **T-183** ([PR #338](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/338), merge `65b5379`): Added standalone offline overlay plugin `NRFWDarakDualBoss.dll` (`0.1.0`) on the `excavation` line restoring Falstead Darak Phase-2's severed head (`npcDarakMutantHead`, `3446874345664778689`) as an active dual-boss combatant across Sewer, Crucible Floor 4, and World Plague Outbreak encounters:
