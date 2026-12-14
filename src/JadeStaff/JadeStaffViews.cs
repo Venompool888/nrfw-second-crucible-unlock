@@ -304,6 +304,7 @@ namespace NRFWJadeStaff
         private static void RetireAllViews()
         {
             JadeStaffRegistry.WeaponViewReady = false;
+            JadeStaffAnimator.ResetForWorldChange();
 
             if (_weaponRows != null || _weaponWrapper != null || _weaponNameMsg != null)
             {
@@ -596,7 +597,7 @@ namespace NRFWJadeStaff
                         rec.ParryWrapper = cloned;
                         cloned.AssetGuid = guid;
                         cloned.hideFlags = HideFlags.DontSave;
-                        cloned.View = null;
+                        // Preserve ParryActionDataAsset.View so native parry sparks, deflect SFX, and hit-stop work while JadeStaffAnimator overrides bones.
                         cloned.name = title;
                         if (sprite != null) cloned.Icon = sprite;
                         if (msg != null)
@@ -615,6 +616,9 @@ namespace NRFWJadeStaff
                         rec.MeleeWrapper = cloned;
                         cloned.AssetGuid = guid;
                         cloned.hideFlags = HideFlags.DontSave;
+                        // Clear cloned rune_doubleSlash View (matching ExoticsViews.cs:375) so foreign template
+                        // voice shouts, sword swings, and double-slash VFX never collide with our MK11 JadeStaffAudio
+                        // cues and JadeStaffAnimator; native hit sparks/poise/knockdown still come from DamageBalanceData.
                         cloned.View = null;
                         cloned.name = title;
                         if (sprite != null) cloned.Icon = sprite;

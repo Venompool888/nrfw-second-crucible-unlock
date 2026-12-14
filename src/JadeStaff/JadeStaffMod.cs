@@ -38,6 +38,7 @@ namespace NRFWJadeStaff
         private static bool _useEnglishText;
         private static int _focusCost = JadeStaffPolicy.DefaultFocusCost;
         private static float _attackSpeedScale = 1.0f;
+        private static float _audioVolume = JadeStaffPolicy.DefaultAudioVolume;
         private static string _starterGrant = JadeStaffPolicy.DefaultStarterGrant;
         private static volatile string _grantedCharacters = "";
         private static int _grantDirty;
@@ -52,6 +53,7 @@ namespace NRFWJadeStaff
         internal static bool StockFillmoreEnabled => _stockFillmore;
         internal static int ConfiguredFocusCost => _focusCost;
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
+        internal static float ConfiguredAudioVolume => _audioVolume;
         internal static string ConfiguredStarterGrant => _starterGrant;
         internal static string ActiveSkinKey => _skinKey;
         internal static ulong BoundHeroRaw => unchecked((ulong)Interlocked.Read(ref _heroRaw));
@@ -84,6 +86,8 @@ namespace NRFWJadeStaff
                 description: "Focus cost per Razor-Rang throw (10..100). Hold-to-chain 2nd throw consumes a second equal Focus cost.").Value);
             _attackSpeedScale = JadeStaffPolicy.ClampAttackSpeedMultiplier(category.CreateEntry("attack_speed_scale", 1.0f,
                 description: "Global combat pacing multiplier for all Jade Staff moves (0.75..1.50; default 1.0 applies calibrated NRFW pacing via TimeScaleRegions).").Value);
+            _audioVolume = JadeStaffPolicy.ClampAudioVolume(category.CreateEntry("audio_volume", JadeStaffPolicy.DefaultAudioVolume,
+                description: "External Jade Staff combat SFX volume (0.0..1.0; 0.0 mutes external WAV playback).").Value);
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,
                 description: "Stock Golden Unique Jade Bo Staff at Fillmore's shop in offline mode.").Value;
             string lang = (category.CreateEntry("text_language", "zh",
@@ -94,7 +98,7 @@ namespace NRFWJadeStaff
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + JadeStaffPolicy.Version + " branch=" + branch + " commit=" + commit +
                   " skin=" + _skinKey + " focusCost=" + _focusCost + " speedScale=" + _attackSpeedScale.ToString("0.00") +
-                  " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
+                  " audioVol=" + _audioVolume.ToString("0.00") + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
             Write("UNINSTALL NOTICE: custom-GUID Jade Staff lives in your save while carried/equipped; unequip & discard it or back up your save before uninstalling NRFWJadeStaff.");
 
             if (!masterEnabled)
@@ -120,6 +124,7 @@ namespace NRFWJadeStaff
 
             try
             {
+                JadeStaffAudio.SetMasterVolume(_audioVolume);
                 JadeStaffAssets.Initialize(_configuredAssetDir, _skinKey);
                 Write("external assets initialized: ready=" + JadeStaffAssets.IsReady + " skin=" + JadeStaffAssets.ActiveSkinId);
             }
@@ -158,6 +163,7 @@ namespace NRFWJadeStaff
             try { JadeRazorRangVisual.Shutdown(); } catch { }
             try { JadeStaffAnimator.Shutdown(); } catch { }
             try { JadeStaffViews.Shutdown(); } catch { }
+            try { JadeStaffAudio.Shutdown(); } catch { }
             try { JadeStaffAssets.Shutdown(); } catch { }
             try { JadeHeavyAndParryMoves.ResetChargeState(); } catch { }
             try { JadeRazorRangSim.ResetRuntime(); } catch { }

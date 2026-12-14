@@ -349,6 +349,8 @@ namespace NRFWJadeStaff
             clonedWeapon.CanBeDestroyed = true;
             clonedWeapon.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
             clonedWeapon.RequiredLearnedRecipe = default;
+            clonedWeapon.ExtractedCompatibleSpecials = new Il2CppStructArray<AssetRefActionData>(0);
+            EnsureWeaponBlockAndStats(f, clonedWeapon, existingArmaments);
             JadeBonusRunes.ApplyGoldUniqueConfig(f, clonedWeapon);
             publication.Publish(f, clonedWeapon, itemGuid);
 
@@ -449,28 +451,40 @@ namespace NRFWJadeStaff
             out RuntimeArmament armament)
         {
             var attLookup = storage.m_storageItemAttachments?.m_lookup;
-            for (int i = 0; i < armaments.Length; ++i)
+            // 3-pass curated template selection (mirroring WeaponsRegistry):
+            // Pass 0: ThomasApproved && valid Block && 2H Halberd/Spear/BoStaff
+            // Pass 1: ThomasApproved && 2H Halberd/Spear/BoStaff
+            // Pass 2: Any 2H Halberd/Spear/BoStaff
+            for (int pass = 0; pass < 3; ++pass)
             {
-                var cand = armaments[i];
-                if (cand == null || cand.Parent == null || cand.Weapons == null || cand.Weapons.Count == 0) continue;
-                for (int w = 0; w < cand.Weapons.Count; ++w)
+                for (int i = 0; i < armaments.Length; ++i)
                 {
-                    long wid = cand.Weapons[w].Id.Value;
-                    if (wid <= 0 || attLookup == null || !attLookup.ContainsKey(wid)) continue;
-                    var ws = JadeStaffMod.ResolveAsset<WeaponStaticData>(f, wid);
-                    if (ws == null || (int)ws.HandType != JadeStaffPolicy.HandTypeTwoHandedMelee) continue;
-                    int cls = (int)ws.Class;
-                    if (cls != JadeStaffPolicy.WeaponClassHalberd &&
-                        cls != JadeStaffPolicy.WeaponClassSpear &&
-                        cls != JadeStaffPolicy.WeaponClassBoStaff)
-                        continue;
+                    var cand = armaments[i];
+                    if (cand == null || cand.Parent == null || cand.Weapons == null || cand.Weapons.Count == 0) continue;
+                    for (int w = 0; w < cand.Weapons.Count; ++w)
+                    {
+                        long wid = cand.Weapons[w].Id.Value;
+                        if (wid <= 0 || attLookup == null || !attLookup.ContainsKey(wid)) continue;
+                        var ws = JadeStaffMod.ResolveAsset<WeaponStaticData>(f, wid);
+                        if (ws == null || (int)ws.HandType != JadeStaffPolicy.HandTypeTwoHandedMelee) continue;
+                        int cls = (int)ws.Class;
+                        if (cls != JadeStaffPolicy.WeaponClassHalberd &&
+                            cls != JadeStaffPolicy.WeaponClassSpear &&
+                            cls != JadeStaffPolicy.WeaponClassBoStaff)
+                            continue;
+                        if (pass <= 1 && !ws.ThomasApproved) continue;
+                        if (pass == 0 && ws.Block.Id.Value == 0) continue;
 
-                    weaponGuid = wid;
-                    armamentGuid = cand.Id.Value;
-                    weaponData = ws;
-                    armament = cand;
-                    JadeStaffMod.Write("selected 2H template weapon=" + wid + " class=" + cls + " arm=" + armamentGuid);
-                    return;
+                        weaponGuid = wid;
+                        armamentGuid = cand.Id.Value;
+                        weaponData = ws;
+                        armament = cand;
+                        JadeStaffMod.Write("selected 2H template pass=" + pass + " weapon=" + wid +
+                                           " path=" + (ws.Path ?? "(null)") + " class=" + cls +
+                                           " approved=" + ws.ThomasApproved + " dropLv=" + ws.DropLevel +
+                                           " block=" + ws.Block.Id.Value + " arm=" + armamentGuid);
+                        return;
+                    }
                 }
             }
 
@@ -482,6 +496,64 @@ namespace NRFWJadeStaff
             armament = FindArmament(armaments, armamentGuid)
                 ?? throw new InvalidOperationException("fallback RuntimeArmament missing");
             JadeStaffMod.Write("selected fallback template weapon=" + weaponGuid + " arm=" + armamentGuid);
+        }
+
+        private static void EnsureWeaponBlockAndStats(
+            Frame f,
+            WeaponStaticData weapon,
+            Il2CppReferenceArray<RuntimeArmament> armaments)
+        {
+            try
+            {
+                if (weapon.Block.Id.Value == 0 && armaments != null)
+                {
+                    for (int i = 0; i < armaments.Length; ++i)
+                    {
+                        var arm = armaments[i];
+                        if (arm?.Weapons == null) continue;
+                        for (int w = 0; w < arm.Weapons.Count; ++w)
+                        {
+                            long wid = arm.Weapons[w].Id.Value;
+                            if (wid <= 0) continue;
+                            var ws = JadeStaffMod.ResolveAsset<WeaponStaticData>(f, wid);
+                            if (ws == null || !ws.ThomasApproved || (int)ws.HandType != JadeStaffPolicy.HandTypeTwoHandedMelee)
+                                continue;
+                            if (ws.Block.Id.Value != 0)
+                            {
+                                weapon.Block = ws.Block;
+                                JadeStaffMod.Write("weapon Block backfilled from 2H template " + wid + " block=" + ws.Block.Id.Value);
+                                break;
+                            }
+                        }
+                        if (weapon.Block.Id.Value != 0) break;
+                    }
+                }
+
+                // Clear any leftover template WeaponStaticData.Specials so RuntimeArmament Specials[0..2] are authoritative.
+                try
+                {
+                    var sp = weapon.Specials;
+                    if (sp != null)
+                        weapon.Specials = null;
+                }
+                catch { }
+
+                // Apply Golden Unique damage tuning (mirroring WeaponsRegistry.ApplyWeaponStatScaling).
+                var mods = weapon.ItemCoreStatsModifiers;
+                if (mods != null && mods.ContainsKey(ItemStatType.Damage))
+                {
+                    var entry = mods[ItemStatType.Damage];
+                    long baseRaw = entry.ValueMultiplier.RawValue;
+                    if (baseRaw <= 0) baseRaw = JadeStaffPolicy.RawFpOne;
+                    double scaled = (baseRaw / (double)JadeStaffPolicy.RawFpOne) * JadeStaffPolicy.GoldUniqueDamageBonusMultiplier;
+                    entry.ValueMultiplier = MakeFp(scaled);
+                    mods[ItemStatType.Damage] = entry;
+                }
+            }
+            catch (Exception e)
+            {
+                JadeStaffMod.ReportError("weapon-block-stats", e);
+            }
         }
 
         private static RuntimeArmament? FindArmament(Il2CppReferenceArray<RuntimeArmament> armaments, long id)
@@ -663,18 +735,40 @@ namespace NRFWJadeStaff
                 segs[0].FrameCount = spec.StartupFrames; segs[0].RetimingFrames = 0;
                 segs[1].FrameCount = spec.ActiveFrames; segs[1].RetimingFrames = 0;
                 segs[2].FrameCount = spec.RecoveryFrames; segs[2].RetimingFrames = 0;
+                for (int k = 3; k < segs.Count; ++k)
+                {
+                    if (segs[k] == null) continue;
+                    segs[k].FrameCount = 0;
+                    segs[k].RetimingFrames = 0;
+                }
             }
 
             if (copy.Animations != null && copy.Animations.Count > 0 && copy.Animations[0] != null)
                 copy.Animations[0].FrameCount = spec.TotalFrames;
+
+            var meleeBase = copy.TryCast<MeleeAttackDataBase>();
+            if (meleeBase != null)
+                meleeBase.AutoFollowupAction = default;
 
             var td = copy.TimelineData;
             if (td != null)
             {
                 FP totalDuration = FrameFP(spec.TotalFrames);
                 td.Duration = totalDuration;
+                td.StartingStateIndex = 0;
+                td.Transitions = new Il2CppReferenceArray<ActionStateTransitionInfo>(0);
                 if (td.StateInfos != null && td.StateInfos.Length > 0 && td.StateInfos[0] != null)
-                    td.StateInfos[0].End = totalDuration;
+                {
+                    var s0 = td.StateInfos[0];
+                    s0.End = totalDuration;
+                    s0.Transitions = new Il2CppReferenceArray<ActionStateTransitionInfo>(0);
+                    if (td.StateInfos.Length > 1)
+                    {
+                        var single = new Il2CppReferenceArray<ActionStateInfo>(1);
+                        single[0] = s0;
+                        td.StateInfos = single;
+                    }
+                }
 
                 td.AttackSections = new AttackSections
                 {
@@ -688,6 +782,12 @@ namespace NRFWJadeStaff
                 td.TimeScaleRegions?.Clear();
                 td.ProjectileEvents?.Clear();
                 td.WeaponColliders?.Clear();
+                td.Hitcolliders?.Clear();
+                td.PhaseTransitions?.Clear();
+                td.TeleportRegions?.Clear();
+                if (td.Events != null)
+                    td.Events.EventsStorage = new Il2CppReferenceArray<TimedEvents.Event>(0);
+                try { td.ImmunitySections?.ImmunitySections?.Clear(); } catch { }
 
                 RebuildSections(td, spec, totalDuration);
                 RebuildSteeringCurve(td, spec, totalDuration);
@@ -951,11 +1051,13 @@ namespace NRFWJadeStaff
                     BoneId = (CharacterBoneId)JadeStaffPolicy.CharacterBoneRightHandWeaponSocket,
                     PosType = SpawnPositioningType.PlayerPosition,
                     OrientationType = SpawnOrientationType.PlayerOrientation,
+                    // Safe chest-front spawn (mirroring ArsenalBuckler) prevents spawning inside adjacent walls;
+                    // orbit smoothly expands from 0.35m -> 1.15m over the first 0.08s.
                     LocalPos = new FPVector3
                     {
-                        X = MakeFp(JadeStaffPolicy.RazorRangOrbitRadiusMeters),
+                        X = FP._0,
                         Y = MakeFp(JadeStaffPolicy.RazorRangChestHeightOffsetMeters),
-                        Z = FP._0,
+                        Z = MakeFp(JadeStaffPolicy.RazorRangSpawnForwardOffsetMeters),
                     },
                     LocalRot = new FPQuaternion { W = FP._1 },
                     UseSpawnDirection = true,
@@ -1118,18 +1220,50 @@ namespace NRFWJadeStaff
                 if (modifiers == null) return;
 
                 var target = (WeaponType)JadeStaffPolicy.WeaponTypeBoStaff;
-                if (modifiers.ContainsKey(target)) return;
-
                 var halberd = (WeaponType)JadeStaffPolicy.WeaponTypeHalberd;
                 var spear = (WeaponType)JadeStaffPolicy.WeaponTypeSpear;
-                if (modifiers.ContainsKey(halberd))
-                    modifiers[target] = modifiers[halberd];
-                else if (modifiers.ContainsKey(spear))
-                    modifiers[target] = modifiers[spear];
-                else
-                    return;
+                var donor = modifiers.ContainsKey(halberd) ? halberd : (modifiers.ContainsKey(spear) ? spear : (WeaponType)(-1));
+                if ((int)donor < 0) return;
 
-                JadeStaffMod.Write("balance fallback added for WeaponType.BoStaff(35)");
+                if (!modifiers.ContainsKey(target))
+                {
+                    modifiers[target] = modifiers[donor];
+                    JadeStaffMod.Write("balance fallback added for WeaponType.BoStaff(35) from " + donor);
+                    return;
+                }
+
+                // Vanilla QDB contains an unused BoStaff(35) row; verify its Damage multiplier is not stubbed or severely below Halberd.
+                var boRow = modifiers[target];
+                var donorRow = modifiers[donor];
+                bool boHasDmg = boRow != null && boRow.ContainsKey(WeaponCoreStatType.Damage);
+                bool donorHasDmg = donorRow != null && donorRow.ContainsKey(WeaponCoreStatType.Damage);
+                long boDmgRaw = 0L;
+                bool boIgnore = false;
+                if (boHasDmg && boRow != null)
+                {
+                    var boMod = boRow[WeaponCoreStatType.Damage];
+                    boIgnore = boMod.IgnoreValue;
+                    boDmgRaw = boMod.ValueMultiplier.RawValue;
+                }
+                long donorDmgRaw = JadeStaffPolicy.RawFpOne;
+                if (donorHasDmg && donorRow != null)
+                {
+                    donorDmgRaw = donorRow[WeaponCoreStatType.Damage].ValueMultiplier.RawValue;
+                }
+
+                if (boRow == null || boIgnore || boDmgRaw <= 0L || (donorDmgRaw > 0L && boDmgRaw < (long)(donorDmgRaw * 0.75)))
+                {
+                    modifiers[target] = donorRow;
+                    JadeStaffMod.Write("balance repaired for stub WeaponType.BoStaff(35): dmgMult " +
+                                       (boDmgRaw / (double)JadeStaffPolicy.RawFpOne).ToString("0.00") + " -> " +
+                                       (donorDmgRaw / (double)JadeStaffPolicy.RawFpOne).ToString("0.00") + " (donor=" + donor + ")");
+                }
+                else
+                {
+                    JadeStaffMod.Write("balance verified WeaponType.BoStaff(35) dmgMult=" +
+                                       (boDmgRaw / (double)JadeStaffPolicy.RawFpOne).ToString("0.00") +
+                                       " donorDmgMult=" + (donorDmgRaw / (double)JadeStaffPolicy.RawFpOne).ToString("0.00"));
+                }
             }
             catch (Exception e)
             {

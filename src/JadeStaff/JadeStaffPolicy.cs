@@ -431,12 +431,16 @@ namespace NRFWJadeStaff
         internal const int HoldMinTicks = 2; // minimum EndOfFrame samples (tick-rate & SpeedScalar agnostic)
         internal const double HoldMinActionSeconds = 0.15; // >= 0.15s continuous ActionCtx.Time hold before Razor-Rang branch
         internal const int ChargeHoldBranchFrame = 11; // strictly before B2 Hit 1 (f12): hold attack -> Charge D2 uppercut
-        internal const double ChargeHoldMinActionSeconds = 0.14; // >= 0.14s continuous hold (~147ms at 0.95x B2 windup)
-        internal const double ChargeWindupMaxTimeScale = 1.05; // cap B2 f0..f11 windup so light taps never misfire D2
+        internal const double ChargeHoldMinActionSeconds = 0.15; // >= 0.15s continuous hold (~195ms at 0.78x B2 windup)
+        internal const double ChargeWindupBaseTimeScale = 0.78; // ~235ms wall-clock hold window prevents Gamepad light-tap misfires
+        internal const double ChargeWindupMaxTimeScale = 0.85; // cap B2 f0..f11 windup <= 0.85x even at max attack_speed_scale
+        internal const double ChargeWindupMinTimeScale = 0.70;
         internal const int ChargeD2IncrementalStaminaCost = 10; // B2 opener (18) + D2 delta (10) = 28 total stamina
         internal const double DefaultCombatSpeedScale = 1.25;
         internal const double MinCombatSpeedScale = 0.85;
         internal const double MaxCombatSpeedScale = 1.60;
+        internal const float DefaultAudioVolume = 0.85f;
+        internal const double GoldUniqueDamageBonusMultiplier = 1.12;
 
         // Bo Staff collider bounds (1.95m staff centered at origin -> half-length 0.975m).
         internal const double StaffColliderExtentX = 0.14;
@@ -445,9 +449,12 @@ namespace NRFWJadeStaff
         internal const double StaffColliderOffsetY = 0.0;
 
         // Razor-Rang 2-phase projectile flight tuning.
+        internal const double RazorRangSpawnForwardOffsetMeters = 0.35; // safe chest-front spawn (prevents wall clip)
+        internal const double RazorRangOrbitRampSeconds = 0.08; // smooth 0.35m -> 1.15m radius expansion
         internal const double RazorRangOrbitDurationSeconds = 0.35;
         internal const double RazorRangOrbitRadiusMeters = 1.15;
         internal const double RazorRangChestHeightOffsetMeters = 1.05;
+        internal const double RazorRangMaxOrbitSpeedMetersPerSec = 36.0; // prevents velocity spikes if hero dashes/rolls
         internal const double RazorRangStraightSpeedMetersPerSec = 24.0;
         internal const double RazorRangMaxLifetimeSeconds = 1.85;
         internal const double RazorRangDamageCompoundingMod = 0.25; // 1.25x weapon damage per hit
@@ -885,14 +892,14 @@ namespace NRFWJadeStaff
 
         internal static JadeMoveFeelSpec GetMoveFeelSpec(long actionGuid) => actionGuid switch
         {
-            // B2 uses a 2-region TimeScale split: f0..f11 stays ~0.95x (<=1.05x cap) so real-time hold window
-            // stays ~180-195ms and quick light taps never misfire Charge D2, while f12..end accelerates at 1.30x.
+            // B2 uses a 2-region TimeScale split: f0..f11 stays ~0.78x (<=0.85x cap) so real-time hold window
+            // stays ~215-235ms and Gamepad light taps never misfire Charge D2, while f12..end accelerates at 1.32x.
             ActionJadeB2Guid => new(
-                1.30, 1.05, 2, IsChargedAttack: false, ActionArchetypeCombo,
+                1.32, 1.05, 2, IsChargedAttack: false, ActionArchetypeCombo,
                 TimeScaleRegions: new[]
                 {
-                    new JadeTimeScaleRegionSpec(0, ChargeHoldBranchFrame, 0.95, FPEasingLinear, 0, FPEasingLinear, 1),
-                    new JadeTimeScaleRegionSpec(ChargeHoldBranchFrame + 1, 113, 1.30, FPEasingLinear, 1, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(0, ChargeHoldBranchFrame, ChargeWindupBaseTimeScale, FPEasingLinear, 0, FPEasingLinear, 1),
+                    new JadeTimeScaleRegionSpec(ChargeHoldBranchFrame + 1, 113, 1.32, FPEasingLinear, 1, FPEasingLinear, 0),
                 }),
             ActionJadeB2124Guid => new(1.25, 1.30, 3, IsChargedAttack: false, ActionArchetypeCombo),
             ActionRunShadowKickGuid => new(1.30, 1.25, 3, IsChargedAttack: false, ActionArchetypeGapCloser),
@@ -922,6 +929,7 @@ namespace NRFWJadeStaff
                 {
                     var r = feel.TimeScaleRegions[i];
                     bool isChargeWindup = r.StartFrame == 0 && r.EndFrame <= ChargeHoldBranchFrame;
+                    double minScale = isChargeWindup ? ChargeWindupMinTimeScale : MinCombatSpeedScale;
                     double maxScale = isChargeWindup ? ChargeWindupMaxTimeScale : MaxCombatSpeedScale;
                     int endFrame = i == feel.TimeScaleRegions.Length - 1 && r.EndFrame > ChargeHoldBranchFrame
                         ? totalFrames
@@ -929,7 +937,7 @@ namespace NRFWJadeStaff
                     scaled[i] = r with
                     {
                         EndFrame = Math.Max(r.StartFrame + 1, endFrame),
-                        BaseLine = Math.Clamp(r.BaseLine * clampedMult, MinCombatSpeedScale, maxScale),
+                        BaseLine = Math.Clamp(r.BaseLine * clampedMult, minScale, maxScale),
                     };
                 }
                 return scaled;
@@ -983,6 +991,9 @@ namespace NRFWJadeStaff
 
         internal static float ClampAttackSpeedMultiplier(float raw) =>
             float.IsNaN(raw) || float.IsInfinity(raw) ? 1.0f : Math.Clamp(raw, 0.75f, 1.50f);
+
+        internal static float ClampAudioVolume(float raw) =>
+            float.IsNaN(raw) || float.IsInfinity(raw) ? DefaultAudioVolume : Math.Clamp(raw, 0.0f, 1.0f);
 
         internal static bool IsValidGoldenWeaponEnchantment(int enchantmentType, int enchantableItemTypeMask, bool hasModifierRef) =>
             enchantmentType == EnchantmentTypeGolden &&
@@ -1247,7 +1258,17 @@ namespace NRFWJadeStaff
             double oz = spawnZ - ownerZ;
             if (ox * ox + oz * oz > 1e-4)
                 return Math.Atan2(oz, ox);
-            return Math.Atan2(forwardZ, forwardX) - (Math.PI * 0.5);
+            return Math.Atan2(forwardZ, forwardX);
+        }
+
+        internal static double ComputeOrbitRadiusAtTime(double timeSec, double fullOrbitRadiusMeters)
+        {
+            double startR = Math.Min(RazorRangSpawnForwardOffsetMeters, fullOrbitRadiusMeters);
+            if (RazorRangOrbitRampSeconds <= 1e-4 || timeSec >= RazorRangOrbitRampSeconds)
+                return fullOrbitRadiusMeters;
+            double u = Math.Clamp(timeSec / RazorRangOrbitRampSeconds, 0.0, 1.0);
+            double smooth = u * u * (3.0 - 2.0 * u);
+            return startR + (fullOrbitRadiusMeters - startR) * smooth;
         }
 
         internal static RazorRangFlightStep ComputeRazorRangFlightStep(
@@ -1280,13 +1301,25 @@ namespace NRFWJadeStaff
             {
                 double nextTime = Math.Min(stateTimeSec + safeDt, safeOrbitDur);
                 double nextAngle = orbitStartAngleRad + (2.0 * Math.PI) * (nextTime / safeOrbitDur);
-                double targetX = ownerX + Math.Cos(nextAngle) * orbitRadiusMeters;
+                double effectiveRadius = ComputeOrbitRadiusAtTime(nextTime, orbitRadiusMeters);
+                double targetX = ownerX + Math.Cos(nextAngle) * effectiveRadius;
                 double targetY = ownerY + chestHeightOffsetMeters;
-                double targetZ = ownerZ + Math.Sin(nextAngle) * orbitRadiusMeters;
+                double targetZ = ownerZ + Math.Sin(nextAngle) * effectiveRadius;
 
                 double vx = (targetX - curX) / safeDt;
                 double vy = (targetY - curY) / safeDt;
                 double vz = (targetZ - curZ) / safeDt;
+
+                // Clamp orbit speed to prevent violent spikes if hero dashes, rolls, or teleports mid-orbit.
+                double speedSq = vx * vx + vy * vy + vz * vz;
+                double maxSpeed = RazorRangMaxOrbitSpeedMetersPerSec;
+                if (speedSq > maxSpeed * maxSpeed)
+                {
+                    double scale = maxSpeed / Math.Sqrt(speedSq);
+                    vx *= scale;
+                    vy *= scale;
+                    vz *= scale;
+                }
 
                 return new RazorRangFlightStep(
                     RazorRangFlightPhase.Orbit, vx, vy, vz,

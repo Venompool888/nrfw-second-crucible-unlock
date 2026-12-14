@@ -1,11 +1,14 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using Il2Cpp;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Forsaken.Effects;
+using Il2CppMoon.TheLoop;
+using Il2CppQuantum;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityObject = UnityEngine.Object;
@@ -13,12 +16,14 @@ using UnityObject = UnityEngine.Object;
 namespace NRFWJadeStaff
 {
     // Equips Jade's Bo Staff runtime mesh on HeroWeaponView:
-    // - Hides template weapon renderers (restored cleanly on unequip/cleanup)
-    // - Clones template URP weapon sharedMaterial and swaps BaseColor / Normal / Emissive textures (never pink)
-    // - Attaches emerald (#7cebb3 -> #24eb77) dual-tip TrailRenderers with external trail texture if available
+    // - Identifies custom Jade Staff via BOTH WeaponData.Id AND ItemEntity (ItemComponent / ItemsAPI.GetAttachments),
+    //   patching template prefab WeaponData.Id to WeaponItemGuid (same proven pattern as Nunchaku / PlagueWhip)
+    // - Hides all template weapon renderers across Right/Left weapon transforms (restored cleanly on unequip/cleanup)
+    // - Clones template URP weapon sharedMaterial and swaps BaseColor / Normal / Emissive / MetallicGlossMap textures
+    // - Attaches emerald (#7cebb3 -> #24eb77) dual-tip + Shadow Kick dash LineRenderer ribbon trails (zero stubs)
     // - Syncs WeaponEnchantmentEffect MaterialPropertyBlock so elemental weapon buffs render natively
-    // - Supports 6DoF weapon track takeover by JadeStaffAnimator during custom combat/rune actions
-    internal static class JadeStaffWeaponVisual
+    // - Supports drift-free 6DoF weapon track takeover by reparenting directly to root_JNT during custom actions
+    internal static unsafe class JadeStaffWeaponVisual
     {
         private const string CustomStaffRootName = "NRFW_JadeStaffRoot";
         private static readonly Color EmeraldStartColor = new Color(0.486f, 0.922f, 0.702f, 0.92f); // #7cebb3
@@ -26,9 +31,13 @@ namespace NRFWJadeStaff
         private static readonly Color EmeraldEndColor = new Color(0.000f, 0.439f, 0.220f, 0.00f);   // #007038 transparent
 
         private static bool _hooksInstalled;
+        private static int _itemCompIdx = -1;
         private static readonly Dictionary<IntPtr, StaffVisualState> StatesByView = new();
         private static readonly Dictionary<IntPtr, StaffVisualState> StatesByOriginalRenderer = new();
         private static readonly Dictionary<IntPtr, EquippedHeroBinding> BindingsByAnimator = new();
+        private static readonly Dictionary<IntPtr, HeroWeaponView> WeaponViewByHero = new();
+        private static readonly HashSet<IntPtr> CopyBindingsSeenHeroes = new();
+        private static readonly Dictionary<IntPtr, AssetRefWeaponStaticData> OriginalWeaponDataByView = new();
 
         // Cached shipped URP weapon material (shared across JadeStaffWeaponVisual & JadeRazorRangVisual).
         private static Material? _cachedTemplateWeaponMaterial;
@@ -42,8 +51,11 @@ namespace NRFWJadeStaff
             internal HeroWeaponView? View;
             internal HeroView? Hero;
             internal IntPtr ViewPtr;
-            internal IntPtr AnimatorPtr;
+            internal IntPtr HeroPtr;
+            internal IntPtr AnimatorPtrPrimary;
+            internal IntPtr AnimatorPtrSecondary;
             internal Transform? HandRoot;
+            internal Transform? RestParent;
             internal Transform? TrailStartLocator;
             internal Transform? TrailEndLocator;
             internal Transform? HeatTrailEndLocator;
@@ -104,12 +116,21 @@ namespace NRFWJadeStaff
                     PrimaryOriginalRendererPtr = IntPtr.Zero;
                 }
 
-                if (AnimatorPtr != IntPtr.Zero)
+                RemoveAnimatorBindingIfMatches(AnimatorPtrPrimary, ViewPtr);
+                RemoveAnimatorBindingIfMatches(AnimatorPtrSecondary, ViewPtr);
+                AnimatorPtrPrimary = IntPtr.Zero;
+                AnimatorPtrSecondary = IntPtr.Zero;
+
+                if (HeroPtr != IntPtr.Zero)
                 {
-                    if (BindingsByAnimator.TryGetValue(AnimatorPtr, out var b) && b.Weapon != null && b.Weapon.Pointer == ViewPtr)
-                        BindingsByAnimator.Remove(AnimatorPtr);
-                    AnimatorPtr = IntPtr.Zero;
+                    if (WeaponViewByHero.TryGetValue(HeroPtr, out var cur) && cur != null && cur.Pointer == ViewPtr)
+                        WeaponViewByHero.Remove(HeroPtr);
+                    HeroPtr = IntPtr.Zero;
                 }
+
+                // Restore template prefab's original serialized WeaponData before returning to pool so
+                // real shipped template weapons reusing this pooled HeroWeaponView are never hijacked.
+                RestoreOriginalWeaponData(View, ViewPtr);
 
                 for (int i = 0; i < HiddenRenderers.Count; ++i)
                 {
@@ -148,6 +169,7 @@ namespace NRFWJadeStaff
                 View = null;
                 Hero = null;
                 HandRoot = null;
+                RestParent = null;
                 TrailStartLocator = null;
                 TrailEndLocator = null;
                 HeatTrailEndLocator = null;
@@ -259,18 +281,32 @@ namespace NRFWJadeStaff
             return false;
         }
 
+        internal static bool TryGetWeaponViewForHero(IntPtr heroPtr, out HeroWeaponView weaponView)
+        {
+            weaponView = null!;
+            if (heroPtr == IntPtr.Zero) return false;
+            if (WeaponViewByHero.TryGetValue(heroPtr, out var found) && found != null)
+            {
+                weaponView = found;
+                return true;
+            }
+            return false;
+        }
+
         internal static void CopyActiveBindings(List<EquippedHeroBinding> destination)
         {
             destination.Clear();
+            if (BindingsByAnimator.Count == 0) return;
+            CopyBindingsSeenHeroes.Clear();
             foreach (var b in BindingsByAnimator.Values)
             {
-                if (b.Hero != null && b.Weapon != null)
+                if (b.Hero != null && b.Weapon != null && CopyBindingsSeenHeroes.Add(b.Hero.Pointer))
                     destination.Add(b);
             }
         }
 
-        // Called inside MoonAnimator evaluation window to drive the Bo Staff with the .jmotion 6DoF WeaponTrack
-        // and apply move-specific emerald VFX profiles (Spinning Bo, Charge D2, Staff Slam, Shadow Kick dash trail).
+        // Called inside MoonAnimator evaluation window to drive the Bo Staff directly under root_JNT
+        // (immune to PostprocessChain hand-socket drag!) with move-specific emerald VFX profiles.
         internal static void ApplyAnimatorWeaponPose(
             IntPtr heroWeaponViewPtr,
             Transform rootJnt,
@@ -295,24 +331,31 @@ namespace NRFWJadeStaff
 
             if (pose.Visible)
             {
-                Vector3 targetWorldPos = rootJnt.TransformPoint(new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z));
-                Quaternion targetWorldRot = rootJnt.rotation * new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
+                // Reparent directly to root_JNT (1-arg SetParent, Gate 2a safe) so PostprocessChain/hand socket
+                // updates never drag the 6DoF staff off its calibrated MK11 trajectory.
+                if (staffTf.parent == null || staffTf.parent.Pointer != rootJnt.Pointer)
+                    staffTf.SetParent(rootJnt);
 
-                if (blendWeight < 0.999f && state.HandRoot != null)
+                Vector3 targetLocalPos = new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z);
+                Quaternion targetLocalRot = new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
+
+                Transform? restRef = state.RestParent ?? state.HandRoot;
+                if (blendWeight < 0.999f && restRef != null)
                 {
-                    Vector3 restWorldPos = state.HandRoot.TransformPoint(state.RestLocalPosition);
-                    Quaternion restWorldRot = state.HandRoot.rotation * state.RestLocalRotation;
+                    Vector3 restLocalPos = rootJnt.InverseTransformPoint(restRef.TransformPoint(state.RestLocalPosition));
+                    Quaternion restLocalRot = Quaternion.Inverse(rootJnt.rotation) * (restRef.rotation * state.RestLocalRotation);
                     float w = Mathf.Clamp01(blendWeight);
-                    targetWorldPos = Vector3.Lerp(restWorldPos, targetWorldPos, w);
-                    targetWorldRot = Quaternion.Slerp(restWorldRot, targetWorldRot, w);
+                    targetLocalPos = Vector3.Lerp(restLocalPos, targetLocalPos, w);
+                    targetLocalRot = Quaternion.Slerp(restLocalRot, targetLocalRot, w);
                 }
 
-                staffTf.SetPositionAndRotation(targetWorldPos, targetWorldRot);
+                staffTf.localPosition = targetLocalPos;
+                staffTf.localRotation = targetLocalRot;
 
                 float sx = MathF.Max(0.01f, pose.LocalScale.X) * state.ModelScale;
                 float sy = MathF.Max(0.01f, pose.LocalScale.Y) * state.ModelScale;
                 float sz = MathF.Max(0.01f, pose.LocalScale.Z) * state.ModelScale;
-                staffTf.localScale = ComputeCompensatedLocalScale(state.HandRoot, new Vector3(sx, sy, sz));
+                staffTf.localScale = new Vector3(sx, sy, sz);
             }
 
             if (state.StaffRenderer != null)
@@ -394,7 +437,11 @@ namespace NRFWJadeStaff
             StatesByView.Clear();
             StatesByOriginalRenderer.Clear();
             BindingsByAnimator.Clear();
+            WeaponViewByHero.Clear();
+            CopyBindingsSeenHeroes.Clear();
+            OriginalWeaponDataByView.Clear();
             _cachedTemplateWeaponMaterial = null;
+            _itemCompIdx = -1;
         }
 
         // ---- Harmony Handlers -----------------------------------------------------------------
@@ -452,6 +499,14 @@ namespace NRFWJadeStaff
                 // Refresh hero/animator binding in case avatar was swapped or loaded after OnEquip.
                 RefreshHeroBinding(__instance, state);
 
+                // If template renderers were instantiated lazily after OnEquip, sweep and hide them now.
+                if (state.HiddenRenderers.Count == 0 && state.HandRoot != null)
+                {
+                    CollectTemplateRenderers(__instance, state.HandRoot, state);
+                    for (int i = 0; i < state.HiddenRenderers.Count; ++i)
+                        state.HiddenRenderers[i].enabled = false;
+                }
+
                 // Keep original template renderers hidden (game may re-enable on unsheathe).
                 for (int i = 0; i < state.HiddenRenderers.Count; ++i)
                 {
@@ -503,6 +558,8 @@ namespace NRFWJadeStaff
                 IntPtr ptr = __instance.Pointer;
                 if (StatesByView.Remove(ptr, out var state))
                     state?.Dispose();
+                else
+                    RestoreOriginalWeaponData(__instance, ptr);
                 RemoveAnimatorBindingsForView(ptr);
             }
             catch (Exception e)
@@ -551,24 +608,19 @@ namespace NRFWJadeStaff
                 return null;
             }
 
+            Transform restParent = ResolveRestParent(handRoot);
+
             // Clean up any stale container from an earlier instance.
-            var stale = handRoot.Find(CustomStaffRootName);
-            if (stale != null)
-            {
-                try
-                {
-                    stale.gameObject.SetActive(false);
-                    stale.SetParent(null);
-                    UnityObject.Destroy(stale.gameObject);
-                }
-                catch { }
-            }
+            DestroyStaleContainer(handRoot);
+            if (restParent.Pointer != handRoot.Pointer)
+                DestroyStaleContainer(restParent);
 
             var state = new StaffVisualState
             {
                 View = view,
                 ViewPtr = view.Pointer,
                 HandRoot = handRoot,
+                RestParent = restParent,
                 TrailStartLocator = handRoot.Find("trailStart"),
                 TrailEndLocator = handRoot.Find("trailEnd"),
                 HeatTrailEndLocator = handRoot.Find("heatTrailEnd"),
@@ -581,11 +633,11 @@ namespace NRFWJadeStaff
 
                 var rootGo = new GameObject(CustomStaffRootName) { hideFlags = HideFlags.DontSave };
                 state.CustomRootGo = rootGo;
-                rootGo.layer = handRoot.gameObject.layer;
+                rootGo.layer = restParent.gameObject.layer;
 
                 Transform rootTf = rootGo.transform;
                 state.CustomRoot = rootTf;
-                rootTf.SetParent(handRoot);
+                rootTf.SetParent(restParent);
 
                 var meshFilterType = Il2CppType.Of<MeshFilter>();
                 var meshRendererType = Il2CppType.Of<MeshRenderer>();
@@ -633,9 +685,11 @@ namespace NRFWJadeStaff
                 SyncMeleeTrailLocators(state);
 
                 StatesByView[view.Pointer] = state;
-                JadeStaffMod.Write("JadeStaff visual attached skin=" + bundle.SkinId +
-                    " hiddenTemplateRenderers=" + state.HiddenRenderers.Count +
-                    " hasTemplateMat=" + (state.TemplateMaterial != null));
+                string shaderName = state.TemplateMaterial?.shader != null ? state.TemplateMaterial.shader.name : "(fallback)";
+                JadeStaffMod.Write("JadeStaff visual attached: skin=" + bundle.SkinId +
+                    " hiddenRenderers=" + state.HiddenRenderers.Count +
+                    " shader=" + shaderName +
+                    " restParent=" + restParent.name);
                 return state;
             }
             catch (Exception e)
@@ -643,6 +697,34 @@ namespace NRFWJadeStaff
                 state.Dispose();
                 JadeStaffMod.ReportError("weapon-attach", e);
                 return null;
+            }
+        }
+
+        private static void DestroyStaleContainer(Transform parent)
+        {
+            var stale = parent.Find(CustomStaffRootName);
+            if (stale == null) return;
+            try
+            {
+                stale.gameObject.SetActive(false);
+                stale.SetParent(null);
+                UnityObject.Destroy(stale.gameObject);
+            }
+            catch { }
+        }
+
+        private static Transform ResolveRestParent(Transform handRoot)
+        {
+            try
+            {
+                return handRoot.Find("weaponRig")
+                    ?? handRoot.Find("weaponRigRight")
+                    ?? handRoot.Find("weaponRigLeft")
+                    ?? handRoot;
+            }
+            catch
+            {
+                return handRoot;
             }
         }
 
@@ -682,6 +764,9 @@ namespace NRFWJadeStaff
 
             if (!state.AnimatorControlled)
             {
+                Transform? restParent = state.RestParent ?? state.HandRoot;
+                if (restParent != null && (state.CustomRoot.parent == null || state.CustomRoot.parent.Pointer != restParent.Pointer))
+                    state.CustomRoot.SetParent(restParent);
                 state.CustomRoot.localPosition = state.RestLocalPosition;
                 state.CustomRoot.localRotation = state.RestLocalRotation;
                 state.CustomRoot.localScale = state.RestLocalScale;
@@ -873,7 +958,6 @@ namespace NRFWJadeStaff
                     _samples.Clear();
                 _wasEmitting = emitting;
 
-                // Prune expired points from tail.
                 for (int i = _samples.Count - 1; i >= 0; --i)
                 {
                     if (nowTime - _samples[i].Time > _lifetime)
@@ -957,7 +1041,10 @@ namespace NRFWJadeStaff
             }
 
             ScanTree(handRoot);
+            try { ScanTree(view.RightHandWeaponTransform); } catch { }
             try { ScanTree(view.LeftHandWeapon?.Transform); } catch { }
+            try { ScanTree(view.LeftHandWeaponTransform); } catch { }
+            try { ScanTree(view.transform); } catch { }
             try { ConsiderRenderer(view.RightWeaponRenderer, state); } catch { }
             try { ConsiderRenderer(view.LeftWeaponRenderer, state); } catch { }
         }
@@ -965,7 +1052,9 @@ namespace NRFWJadeStaff
         private static void ConsiderRenderer(Renderer? r, StaffVisualState state)
         {
             if (r == null) return;
-            if (r.TryCast<TrailRenderer>() != null || r.TryCast<ParticleSystemRenderer>() != null)
+            if (r.TryCast<TrailRenderer>() != null ||
+                r.TryCast<LineRenderer>() != null ||
+                r.TryCast<ParticleSystemRenderer>() != null)
                 return;
 
             // Skip any object already under our custom staff root.
@@ -986,7 +1075,8 @@ namespace NRFWJadeStaff
                 catch { }
             }
 
-            if (state.PrimaryOriginalRenderer == null && r.TryCast<MeshRenderer>() != null)
+            if (state.PrimaryOriginalRenderer == null &&
+                (r.TryCast<MeshRenderer>() != null || r.TryCast<SkinnedMeshRenderer>() != null))
                 state.PrimaryOriginalRenderer = r;
 
             if (r.enabled && state.HiddenRendererPtrs.Add(r.Pointer))
@@ -998,6 +1088,9 @@ namespace NRFWJadeStaff
             state.AnimatorControlled = false;
             if (state.CustomRoot != null)
             {
+                Transform? restParent = state.RestParent ?? state.HandRoot;
+                if (restParent != null && (state.CustomRoot.parent == null || state.CustomRoot.parent.Pointer != restParent.Pointer))
+                    state.CustomRoot.SetParent(restParent);
                 state.CustomRoot.localPosition = state.RestLocalPosition;
                 state.CustomRoot.localRotation = state.RestLocalRotation;
                 state.CustomRoot.localScale = state.RestLocalScale;
@@ -1065,19 +1158,32 @@ namespace NRFWJadeStaff
             try
             {
                 HeroView? hero = view.HeroView;
-                if (hero == null) return;
-                MoonAnimator? anim = hero.Animator != null ? hero.Animator : hero.AvatarView?.Animator;
-                if (anim == null || anim.Pointer == IntPtr.Zero) return;
+                if (hero == null || hero.Pointer == IntPtr.Zero) return;
 
-                if (state.AnimatorPtr != IntPtr.Zero && state.AnimatorPtr != anim.Pointer)
+                if (state.HeroPtr != IntPtr.Zero && state.HeroPtr != hero.Pointer)
                 {
-                    if (BindingsByAnimator.TryGetValue(state.AnimatorPtr, out var old) && old.Weapon.Pointer == view.Pointer)
-                        BindingsByAnimator.Remove(state.AnimatorPtr);
+                    if (WeaponViewByHero.TryGetValue(state.HeroPtr, out var oldWv) && oldWv != null && oldWv.Pointer == view.Pointer)
+                        WeaponViewByHero.Remove(state.HeroPtr);
                 }
-
                 state.Hero = hero;
-                state.AnimatorPtr = anim.Pointer;
-                BindingsByAnimator[anim.Pointer] = new EquippedHeroBinding(hero, view);
+                state.HeroPtr = hero.Pointer;
+                WeaponViewByHero[hero.Pointer] = view;
+
+                IntPtr p1 = hero.Animator != null ? hero.Animator.Pointer : IntPtr.Zero;
+                IntPtr p2 = hero.AvatarView?.Animator != null ? hero.AvatarView.Animator.Pointer : IntPtr.Zero;
+                if (p2 == p1) p2 = IntPtr.Zero;
+
+                if (state.AnimatorPtrPrimary != IntPtr.Zero && state.AnimatorPtrPrimary != p1)
+                    RemoveAnimatorBindingIfMatches(state.AnimatorPtrPrimary, view.Pointer);
+                if (state.AnimatorPtrSecondary != IntPtr.Zero && state.AnimatorPtrSecondary != p2)
+                    RemoveAnimatorBindingIfMatches(state.AnimatorPtrSecondary, view.Pointer);
+
+                state.AnimatorPtrPrimary = p1;
+                state.AnimatorPtrSecondary = p2;
+
+                var binding = new EquippedHeroBinding(hero, view);
+                if (p1 != IntPtr.Zero) BindingsByAnimator[p1] = binding;
+                if (p2 != IntPtr.Zero) BindingsByAnimator[p2] = binding;
             }
             catch { }
         }
@@ -1087,44 +1193,177 @@ namespace NRFWJadeStaff
             try
             {
                 HeroView? hero = view.HeroView;
-                if (hero == null) return;
-                MoonAnimator? anim = hero.Animator != null ? hero.Animator : hero.AvatarView?.Animator;
-                if (anim == null || anim.Pointer == IntPtr.Zero) return;
-                BindingsByAnimator[anim.Pointer] = new EquippedHeroBinding(hero, view);
+                if (hero == null || hero.Pointer == IntPtr.Zero) return;
+                WeaponViewByHero[hero.Pointer] = view;
+                var binding = new EquippedHeroBinding(hero, view);
+                if (hero.Animator != null && hero.Animator.Pointer != IntPtr.Zero)
+                    BindingsByAnimator[hero.Animator.Pointer] = binding;
+                if (hero.AvatarView?.Animator != null && hero.AvatarView.Animator.Pointer != IntPtr.Zero)
+                    BindingsByAnimator[hero.AvatarView.Animator.Pointer] = binding;
             }
             catch { }
         }
 
+        private static void RemoveAnimatorBindingIfMatches(IntPtr animatorPtr, IntPtr viewPtr)
+        {
+            if (animatorPtr == IntPtr.Zero) return;
+            if (BindingsByAnimator.TryGetValue(animatorPtr, out var old) &&
+                (old.Weapon == null || old.Weapon.Pointer == viewPtr))
+                BindingsByAnimator.Remove(animatorPtr);
+        }
+
         private static void RemoveAnimatorBindingsForView(IntPtr viewPtr)
         {
-            if (viewPtr == IntPtr.Zero || BindingsByAnimator.Count == 0) return;
-            List<IntPtr>? staleKeys = null;
-            foreach (var kv in BindingsByAnimator)
+            if (viewPtr == IntPtr.Zero) return;
+
+            if (BindingsByAnimator.Count > 0)
             {
-                if (kv.Value.Weapon == null || kv.Value.Weapon.Pointer == viewPtr)
+                List<IntPtr>? staleKeys = null;
+                foreach (var kv in BindingsByAnimator)
                 {
-                    staleKeys ??= new List<IntPtr>(2);
-                    staleKeys.Add(kv.Key);
+                    if (kv.Value.Weapon == null || kv.Value.Weapon.Pointer == viewPtr)
+                    {
+                        staleKeys ??= new List<IntPtr>(2);
+                        staleKeys.Add(kv.Key);
+                    }
+                }
+                if (staleKeys != null)
+                {
+                    for (int i = 0; i < staleKeys.Count; ++i)
+                        BindingsByAnimator.Remove(staleKeys[i]);
                 }
             }
-            if (staleKeys != null)
+
+            if (WeaponViewByHero.Count > 0)
             {
-                for (int i = 0; i < staleKeys.Count; ++i)
-                    BindingsByAnimator.Remove(staleKeys[i]);
+                List<IntPtr>? staleHeroes = null;
+                foreach (var kv in WeaponViewByHero)
+                {
+                    if (kv.Value == null || kv.Value.Pointer == viewPtr)
+                    {
+                        staleHeroes ??= new List<IntPtr>(2);
+                        staleHeroes.Add(kv.Key);
+                    }
+                }
+                if (staleHeroes != null)
+                {
+                    for (int i = 0; i < staleHeroes.Count; ++i)
+                        WeaponViewByHero.Remove(staleHeroes[i]);
+                }
             }
         }
 
+        // Authoritative check (pool-safe, matching WeaponsViews & PlagueWhipSoftRig):
+        // Whenever ItemEntity is valid and a Quantum Frame is available, ItemComponent / ItemsAPI.GetAttachments
+        // is the single source of truth — preventing a pooled HeroWeaponView previously patched to WeaponItemGuid
+        // from ever hijacking a real shipped template weapon on reuse.
         private static bool IsJadeStaffView(HeroWeaponView view)
         {
             if (view == null) return false;
             try
             {
-                return JadeStaffPolicy.IsJadeStaffWeaponGuid(view.WeaponData.Id.Value);
+                IntPtr ptr = view.Pointer;
+                AssetRefWeaponStaticData currentWeaponData = view.WeaponData;
+                long currentGuid = currentWeaponData.Id.Value;
+
+                EntityRef itemEntity = view.ItemEntity;
+                if (itemEntity.IsValid)
+                {
+                    Frame? frame = ViewFrame.Active?.GetQtnVerified()
+                        ?? ViewFrame.Active?.GetQtn()
+                        ?? view.HeroView?.VerifiedFrame
+                        ?? view.HeroView?.PredictedFrame;
+                    if (frame != null)
+                    {
+                        long actualGuid = ResolveActualItemGuid(frame, itemEntity);
+                        if (actualGuid != 0)
+                        {
+                            if (JadeStaffPolicy.IsJadeStaffWeaponGuid(actualGuid))
+                            {
+                                PatchWeaponDataToJade(view, ptr, currentWeaponData, currentGuid);
+                                return true;
+                            }
+
+                            // Definitely a different (shipped/other) weapon on a recycled pooled HeroWeaponView:
+                            // scrub any leftover WeaponItemGuid back to the real item GUID and return false.
+                            if (JadeStaffPolicy.IsJadeStaffWeaponGuid(currentGuid))
+                            {
+                                OriginalWeaponDataByView.Remove(ptr);
+                                view.WeaponData = new AssetRefWeaponStaticData
+                                {
+                                    Id = new AssetGuid { Value = actualGuid },
+                                };
+                            }
+                            return false;
+                        }
+                    }
+                }
+
+                // Fallback only when ItemEntity is invalid or Frame is unavailable (e.g. preview rig).
+                if (JadeStaffPolicy.IsJadeStaffWeaponGuid(currentGuid))
+                    return true;
+
+                var rav = view.RuntimeArmamentView;
+                if (rav != null &&
+                    (rav.Data.Id.Value == JadeStaffPolicy.ArmamentGuid ||
+                     JadeStaffPolicy.IsJadeStaffWeaponGuid(rav.Weapon.Id.Value)))
+                {
+                    PatchWeaponDataToJade(view, ptr, currentWeaponData, currentGuid);
+                    return true;
+                }
             }
             catch
             {
-                return false;
             }
+            return false;
+        }
+
+        private static long ResolveActualItemGuid(Frame frame, EntityRef itemEntity)
+        {
+            if (_itemCompIdx <= 0)
+                _itemCompIdx = ComponentTypeId.GetComponentIndex("ItemComponent");
+            if (_itemCompIdx > 0 && frame.Has(itemEntity, _itemCompIdx))
+            {
+                var itemComp = (ItemComponent*)frame.GetPointer(itemEntity, _itemCompIdx);
+                if (itemComp != null && itemComp->Data.Id.Value != 0)
+                    return itemComp->Data.Id.Value;
+            }
+
+            var attachments = ItemsAPI.GetAttachments(frame, itemEntity);
+            if (attachments != null && attachments.OldItemId.Id.Value != 0)
+                return attachments.OldItemId.Id.Value;
+
+            return 0;
+        }
+
+        private static void PatchWeaponDataToJade(
+            HeroWeaponView view,
+            IntPtr viewPtr,
+            AssetRefWeaponStaticData currentWeaponData,
+            long currentGuid)
+        {
+            if (JadeStaffPolicy.IsJadeStaffWeaponGuid(currentGuid))
+                return;
+
+            if (viewPtr != IntPtr.Zero && currentGuid != 0 && !OriginalWeaponDataByView.ContainsKey(viewPtr))
+                OriginalWeaponDataByView[viewPtr] = currentWeaponData;
+
+            view.WeaponData = new AssetRefWeaponStaticData
+            {
+                Id = new AssetGuid { Value = JadeStaffPolicy.WeaponItemGuid },
+            };
+        }
+
+        private static void RestoreOriginalWeaponData(HeroWeaponView? view, IntPtr viewPtr)
+        {
+            if (viewPtr == IntPtr.Zero) return;
+            if (!OriginalWeaponDataByView.Remove(viewPtr, out var original)) return;
+            try
+            {
+                if (view != null && JadeStaffPolicy.IsJadeStaffWeaponGuid(view.WeaponData.Id.Value))
+                    view.WeaponData = original;
+            }
+            catch { }
         }
 
         private static Transform? ResolveHandRoot(HeroWeaponView view)
@@ -1147,16 +1386,6 @@ namespace NRFWJadeStaff
         {
             try { return view.IsSheated; }
             catch { return false; }
-        }
-
-        private static Vector3 ComputeCompensatedLocalScale(Transform? parent, Vector3 desiredWorldScale)
-        {
-            if (parent == null) return desiredWorldScale;
-            Vector3 ps = parent.lossyScale;
-            float ix = MathF.Abs(ps.x) > 1e-4f ? 1f / ps.x : 1f;
-            float iy = MathF.Abs(ps.y) > 1e-4f ? 1f / ps.y : 1f;
-            float iz = MathF.Abs(ps.z) > 1e-4f ? 1f / ps.z : 1f;
-            return new Vector3(desiredWorldScale.x * ix, desiredWorldScale.y * iy, desiredWorldScale.z * iz);
         }
     }
 }

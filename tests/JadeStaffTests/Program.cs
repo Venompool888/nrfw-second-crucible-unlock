@@ -463,17 +463,37 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(singleRes == RazorRangHoldOutcome.FinishNotHeld, "single-tick branch sample without continuous hold is rejected");
 }
 
-// 7. Two-phase Razor-Rang trajectory math (Orbit 360 deg -> Straight launch -> Expire) & dual concurrent isolation
+// 7. Two-phase Razor-Rang trajectory math (Safe chest-front spawn + 0.08s radius ramp + Orbit 360 deg -> Straight launch -> Expire) & dual concurrent isolation
 {
     double dt = 1.0 / 60.0;
     double orbitDur = JadeStaffPolicy.RazorRangOrbitDurationSeconds;
     double radius = JadeStaffPolicy.RazorRangOrbitRadiusMeters;
+    double spawnFwd = JadeStaffPolicy.RazorRangSpawnForwardOffsetMeters;
+    double rampSec = JadeStaffPolicy.RazorRangOrbitRampSeconds;
+    double maxOrbitSpeed = JadeStaffPolicy.RazorRangMaxOrbitSpeedMetersPerSec;
     double chestY = JadeStaffPolicy.RazorRangChestHeightOffsetMeters;
     double speed = JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec;
     double maxLife = JadeStaffPolicy.RazorRangMaxLifetimeSeconds;
 
-    // Simulate projectile 1 (orbiting around moving hero -> transitioning to straight flight)
-    double px = 10.0 + radius, py = chestY, pz = 5.0;
+    // Verify monotonic 0.08s smooth radius ramp from chest-front 0.35m -> 1.15m
+    Assert(NearD(JadeStaffPolicy.ComputeOrbitRadiusAtTime(0.0, radius), spawnFwd, 1e-6),
+        "orbit radius starts at safe chest-front 0.35m");
+    Assert(NearD(JadeStaffPolicy.ComputeOrbitRadiusAtTime(rampSec, radius), radius, 1e-6),
+        "orbit radius reaches full 1.15m at 0.08s");
+    Assert(NearD(JadeStaffPolicy.ComputeOrbitRadiusAtTime(0.25, radius), radius, 1e-6),
+        "orbit radius holds 1.15m after ramp");
+    double prevR = 0.0;
+    for (int i = 0; i <= 8; ++i)
+    {
+        double ri = JadeStaffPolicy.ComputeOrbitRadiusAtTime(i * 0.01, radius);
+        Assert(ri >= prevR - 1e-9, "orbit radius ramp is monotonically non-decreasing at step " + i);
+        prevR = ri;
+    }
+
+    // Simulate projectile 1 starting at chest-front (0, +1.05, +0.35) orbiting around moving hero -> straight flight
+    double px = 10.0, py = chestY, pz = 5.0 + spawnFwd;
+    double startAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(px, pz, 10.0, 5.0, 0.0, 1.0);
+    Assert(NearD(startAngle, Math.PI * 0.5, 1e-6), "chest-front spawn computes pi/2 start angle along +Z");
     bool straight = false;
     int enteredStraightCount = 0;
     bool wallBlockedDuringOrbit = true;
@@ -484,17 +504,20 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         double heroZ = 5.0;
         var res = JadeStaffPolicy.ComputeRazorRangFlightStep(
             t, dt, orbitDur, radius, chestY, speed, maxLife,
-            orbitStartAngleRad: 0.0, alreadyStraight: straight,
+            orbitStartAngleRad: startAngle, alreadyStraight: straight,
             px, py, pz, heroX, 0.0, heroZ, aimDirX: 0.0, aimDirZ: 1.0);
 
         if (res.Phase == RazorRangFlightPhase.Orbit)
         {
             if (res.ShouldAllowWallStop) wallBlockedDuringOrbit = false;
+            double vMag = Math.Sqrt(res.VelocityX * res.VelocityX + res.VelocityY * res.VelocityY + res.VelocityZ * res.VelocityZ);
+            Assert(vMag <= maxOrbitSpeed + 1e-6, "orbit velocity respects <= 36 m/s clamp at step " + step);
             px += res.VelocityX * dt;
             py += res.VelocityY * dt;
             pz += res.VelocityZ * dt;
             double distFromHero = Math.Sqrt((px - heroX) * (px - heroX) + (pz - heroZ) * (pz - heroZ));
-            Assert(NearD(distFromHero, radius, 0.02), "orbit stays at radius R around moving hero at step " + step);
+            double expectedR = JadeStaffPolicy.ComputeOrbitRadiusAtTime(t + dt, radius);
+            Assert(NearD(distFromHero, expectedR, 0.03), "orbit tracks smooth ramped radius around moving hero at step " + step);
         }
         else if (res.Phase == RazorRangFlightPhase.Straight)
         {
@@ -518,26 +541,38 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(enteredStraightCount == 1, "orbit->straight transition fires exactly once");
     Assert(pz > 20.0, "straight flight travels far along +Z aim");
 
+    // Verify orbit velocity clamp <= 36 m/s even if hero teleports/dashes far away mid-orbit
+    var dashClampStep = JadeStaffPolicy.ComputeRazorRangFlightStep(
+        0.10, dt, orbitDur, radius, chestY, speed, maxLife,
+        orbitStartAngleRad: 0.0, alreadyStraight: false,
+        curX: 0.0, curY: chestY, curZ: 0.0,
+        ownerX: 25.0, ownerY: 2.0, ownerZ: -15.0,
+        aimDirX: 0.0, aimDirZ: 1.0);
+    double dashSpeed = Math.Sqrt(
+        dashClampStep.VelocityX * dashClampStep.VelocityX +
+        dashClampStep.VelocityY * dashClampStep.VelocityY +
+        dashClampStep.VelocityZ * dashClampStep.VelocityZ);
+    Assert(NearD(dashSpeed, maxOrbitSpeed, 1e-4) && dashSpeed <= 36.0 + 1e-6,
+        "orbit velocity hard-clamps to <= 36 m/s on extreme hero displacement");
+
     // Verify dual concurrent flights (proj 1 in Straight while proj 2 in Orbit) produce independent phases
     var p1 = JadeStaffPolicy.ComputeRazorRangFlightStep(0.60, dt, orbitDur, radius, chestY, speed, maxLife, 0.0, true, 0, chestY, 8, 0, 0, 0, 0, 1);
     var p2 = JadeStaffPolicy.ComputeRazorRangFlightStep(0.10, dt, orbitDur, radius, chestY, speed, maxLife, 0.0, false, radius, chestY, 0, 0, 0, 0, 1, 0);
     Assert(p1.Phase == RazorRangFlightPhase.Straight && p2.Phase == RazorRangFlightPhase.Orbit,
         "two simultaneous projectiles operate independently in Straight and Orbit phases");
 
-    // Verify frame-0 orbit start angle matches actual spawn offset (no 90-deg / ~98 m/s first-frame snap)
-    double rightSideAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(10.0 + radius, 5.0, 10.0, 5.0, 0.0, 1.0);
-    Assert(NearD(rightSideAngle, 0.0, 1e-6), "right-side spawn computes exact 0 rad start angle");
+    // Verify frame-0 orbit speed from chest-front spawn is smooth and bounded (no wall-tunneling snap)
     var frame0Step = JadeStaffPolicy.ComputeRazorRangFlightStep(
         0.0, dt, orbitDur, radius, chestY, speed, maxLife,
-        rightSideAngle, alreadyStraight: false,
-        10.0 + radius, chestY, 5.0,
+        startAngle, alreadyStraight: false,
+        10.0, chestY, 5.0 + spawnFwd,
         10.0, 0.0, 5.0, 0.0, 1.0);
     double frame0Speed = Math.Sqrt(frame0Step.VelocityX * frame0Step.VelocityX + frame0Step.VelocityZ * frame0Step.VelocityZ);
-    double expectedTangential = (2.0 * Math.PI * radius) / orbitDur;
-    Assert(NearD(frame0Speed, expectedTangential, 1.0), "frame-0 orbit speed is smooth tangential (~20.6 m/s, no snap)");
+    Assert(frame0Speed > 5.0 && frame0Speed <= maxOrbitSpeed + 1e-6,
+        "frame-0 orbit speed from chest-front spawn is smooth and <= 36 m/s");
 
     double fallbackAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(10.0, 5.0, 10.0, 5.0, 0.0, 1.0);
-    Assert(NearD(fallbackAngle, 0.0, 1e-6), "zero-offset fallback places orbit start at right side");
+    Assert(NearD(fallbackAngle, Math.PI * 0.5, 1e-6), "zero-offset fallback places orbit start at chest-front (+Z)");
 }
 
 // 8. Staff OBB collider axis alignment (+Y -> staff +Z)
@@ -620,18 +655,33 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
             Assert(regions.Length == 2 &&
                    regions[0].StartFrame == 0 &&
                    regions[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame &&
+                   NearD(regions[0].BaseLine, JadeStaffPolicy.ChargeWindupBaseTimeScale, 1e-4) &&
                    regions[0].BaseLine <= JadeStaffPolicy.ChargeWindupMaxTimeScale &&
                    regions[1].BaseLine >= 1.25,
-                "B2 uses 2-region TimeScale (calm f0..f11 windup <=1.05x + fast f12..end >=1.25x)");
+                "B2 uses 2-region TimeScale (0.78x f0..f11 gamepad anti-misfire windup <=0.85x + fast f12..end >=1.25x)");
             var fastRegions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.50);
-            Assert(fastRegions.Length == 2 && fastRegions[0].BaseLine <= JadeStaffPolicy.ChargeWindupMaxTimeScale,
-                "B2 windup stays <=1.05x even at max attack_speed_scale=1.50");
+            Assert(fastRegions.Length == 2 &&
+                   fastRegions[0].BaseLine <= JadeStaffPolicy.ChargeWindupMaxTimeScale &&
+                   fastRegions[0].BaseLine <= 0.85 + 1e-6,
+                "B2 windup stays <=0.85x even at max attack_speed_scale=1.50");
+            var slowRegions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 0.75);
+            Assert(slowRegions.Length == 2 &&
+                   slowRegions[0].BaseLine >= JadeStaffPolicy.ChargeWindupMinTimeScale - 1e-6,
+                "B2 windup stays >=0.70x at min attack_speed_scale=0.75");
         }
         else
         {
             Assert(regions.Length >= 1 && regions[0].BaseLine > 1.05, $"TimeScaleRegion scales pacing for {s.ClipId}");
         }
     }
+    Assert(NearD(JadeStaffPolicy.ChargeWindupBaseTimeScale, 0.78, 1e-6) &&
+           NearD(JadeStaffPolicy.ChargeWindupMaxTimeScale, 0.85, 1e-6) &&
+           NearD(JadeStaffPolicy.ChargeHoldMinActionSeconds, 0.15, 1e-6),
+        "Charge D2 gamepad anti-misfire constants (0.78x base, <=0.85x cap, 0.15s min hold)");
+    Assert(Near(JadeStaffPolicy.ClampAudioVolume(1.5f), 1.0f, 1e-4f) &&
+           Near(JadeStaffPolicy.ClampAudioVolume(-0.2f), 0.0f, 1e-4f) &&
+           Near(JadeStaffPolicy.ClampAudioVolume(float.NaN), JadeStaffPolicy.DefaultAudioVolume, 1e-4f),
+        "audio_volume clamps to [0, 1] with 0.85 NaN fallback");
     Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).IsChargedAttack, "Charge D2 marked IsChargedAttack");
     Assert(JadeStaffPolicy.DefaultChargeD2Spec.StaminaCost == JadeStaffPolicy.ChargeD2IncrementalStaminaCost &&
            JadeStaffPolicy.DefaultB2Spec.StaminaCost + JadeStaffPolicy.DefaultChargeD2Spec.StaminaCost == 28,
@@ -685,6 +735,16 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         if (r != JadeChargeHoldOutcome.Wait) chRelOut = r;
     }
     Assert(chRelOut == JadeChargeHoldOutcome.KeepNormalAttack, "mid-windup release blocks Charge D2");
+
+    // Late-start press (f4..f11 = 0.117s < 0.15s min hold) -> KeepNormalAttack (gamepad anti-misfire)
+    var chLate = new JadeChargeHoldState();
+    JadeChargeHoldOutcome chLateOut = JadeChargeHoldOutcome.Wait;
+    for (int f = 4; f <= chBranch + 1; ++f)
+    {
+        var r = JadeStaffPolicy.StepNormalChargeHold(chLate, 14, JadeStaffPolicy.FrameToRawFP(f), chBranch, isHoldingAttackInput: true);
+        if (r != JadeChargeHoldOutcome.Wait) chLateOut = r;
+    }
+    Assert(chLateOut == JadeChargeHoldOutcome.KeepNormalAttack, "late-start hold < 0.15s does not misfire Charge D2");
 }
 
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");

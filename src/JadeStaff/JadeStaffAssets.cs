@@ -96,6 +96,7 @@ namespace NRFWJadeStaff
         private static bool _unitySkinDirty;
         private static bool _unityVfxAttempted;
         private static int _skinGeneration;
+        private static bool _materialShaderLogged;
 
         // Unity main-thread GPU resources (DontSave, destroyed cleanly on skin reload or plugin shutdown).
         private static JadeLoadedModelBundle? _staffModel;
@@ -248,6 +249,7 @@ namespace NRFWJadeStaff
                     }
 
                     _isReady = true;
+                    JadeStaffAudio.Initialize(_assetDirectory, _manifest.Audio);
                     int matchedExpected = 0;
                     for (int i = 0; i < ExpectedMotionClipIds.Length; ++i)
                     {
@@ -318,6 +320,7 @@ namespace NRFWJadeStaff
 
         internal static void Shutdown()
         {
+            JadeStaffAudio.Shutdown();
             DestroyUnitySkinAssets();
             DestroyUnityVfxAssets();
             lock (Sync)
@@ -458,6 +461,24 @@ namespace NRFWJadeStaff
         {
             if (mat == null || texSet == null) return;
 
+            if (!_materialShaderLogged)
+            {
+                _materialShaderLogged = true;
+                try
+                {
+                    string shaderName = mat.shader != null ? mat.shader.name : "(null)";
+                    var propNames = mat.GetTexturePropertyNames();
+                    string props = propNames != null && propNames.Length > 0
+                        ? string.Join(",", propNames)
+                        : "(none)";
+                    JadeStaffMod.Write("cloned weapon material shader=" + shaderName + " texProps=[" + props + "]");
+                }
+                catch { }
+            }
+
+            // Clear template-specific UV maps (e.g. Halberd AO/detail/rust) so they never bleed onto Jade's UVs.
+            ClearInheritedTemplateMaps(mat);
+
             if (texSet.BaseColor != null)
             {
                 TrySetTexture(mat, "_BaseMap", texSet.BaseColor);
@@ -486,31 +507,35 @@ namespace NRFWJadeStaff
                 }
             }
 
+            // Bind mr.png (R=Metallic, A=Smoothness) strictly to URP _MetallicGlossMap (never _MaskMap).
             if (texSet.MetallicRoughness != null)
             {
                 if (TrySetTexture(mat, "_MetallicGlossMap", texSet.MetallicRoughness))
+                {
                     TryEnableKeyword(mat, "_METALLICSPECGLOSSMAP");
-                TrySetTexture(mat, "_MaskMap", texSet.MetallicRoughness);
+                    TrySetFloat(mat, "_Metallic", 1.0f);
+                    TrySetFloat(mat, "_Smoothness", 1.0f);
+                }
             }
 
             bool hasEmissiveTex = texSet.Emissive != null;
             if (hasEmissiveTex || forceEmissiveGlow)
             {
-                float intensity = MathF.Max(forceEmissiveGlow ? 1.5f : 1.0f, texSet.EmissiveIntensity);
+                float intensity = MathF.Max(forceEmissiveGlow ? 1.8f : 1.25f, texSet.EmissiveIntensity);
                 if (hasEmissiveTex)
                 {
                     TrySetTexture(mat, "_EmissionMap", texSet.Emissive!);
                     TrySetTexture(mat, "_EmissiveMap", texSet.Emissive!);
                     TrySetTexture(mat, "_EmissiveTex", texSet.Emissive!);
-                    // Emissive PNG already carries baked emerald color; drive HDR multiplier cleanly without double-darkening.
-                    Color hdr = new Color(intensity, intensity * 1.15f, intensity, 1.0f);
+                    // Emissive PNG carries baked emerald glow; apply clean HDR boost for isometric readability.
+                    Color hdr = new Color(intensity, intensity * 1.20f, intensity, 1.0f);
                     TrySetColor(mat, "_EmissionColor", hdr);
                     TrySetColor(mat, "_EmissiveColor", hdr);
                 }
                 else
                 {
                     Color c = texSet.EmissiveTint;
-                    Color hdr = new Color(c.r * intensity * 0.45f, c.g * intensity * 0.45f, c.b * intensity * 0.45f, 1.0f);
+                    Color hdr = new Color(c.r * intensity * 0.55f, c.g * intensity * 0.55f, c.b * intensity * 0.55f, 1.0f);
                     TrySetColor(mat, "_EmissionColor", hdr);
                     TrySetColor(mat, "_EmissiveColor", hdr);
                 }
@@ -519,6 +544,24 @@ namespace NRFWJadeStaff
                 TryEnableKeyword(mat, "_EMISSION");
                 TryEnableKeyword(mat, "_EMISSIVE");
             }
+        }
+
+        private static void ClearInheritedTemplateMaps(Material mat)
+        {
+            try
+            {
+                if (mat.HasProperty("_OcclusionMap"))
+                    mat.SetTexture("_OcclusionMap", Texture2D.whiteTexture);
+                if (mat.HasProperty("_OcclusionStrength"))
+                    mat.SetFloat("_OcclusionStrength", 0.0f);
+                if (mat.HasProperty("_DetailAlbedoMap"))
+                    mat.SetTexture("_DetailAlbedoMap", null);
+                if (mat.HasProperty("_DetailNormalMap"))
+                    mat.SetTexture("_DetailNormalMap", null);
+                if (mat.HasProperty("_DetailMask"))
+                    mat.SetTexture("_DetailMask", null);
+            }
+            catch { }
         }
 
         private static bool StageSkinDataLocked(string requestedSkinId)

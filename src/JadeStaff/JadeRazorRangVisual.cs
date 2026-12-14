@@ -24,6 +24,7 @@ namespace NRFWJadeStaff
         private const string SpinHostName = "NRFW_JadeRazorRangSpin";
 
         private static bool _hooksInstalled;
+        private static bool _firstAttachLogged;
         private static int _projectileCompIdx = -1;
         private static readonly Dictionary<IntPtr, RazorRangViewState> ActiveViews = new();
 
@@ -40,7 +41,7 @@ namespace NRFWJadeStaff
             internal JadeStaffWeaponVisual.JadeEmeraldRibbonTrail? RimTrailB;
             internal float RimRadius = 0.26f;
             internal readonly List<Material> OwnedMaterials = new();
-            internal readonly List<MeshRenderer> HiddenPhysicalRenderers = new();
+            internal readonly List<Renderer> HiddenPhysicalRenderers = new();
             internal Quaternion BaseAlignRotation = Quaternion.identity;
             internal float SpinAngleDeg;
             internal int AppliedSkinGeneration = -1;
@@ -195,6 +196,7 @@ namespace NRFWJadeStaff
             }
             ActiveViews.Clear();
             _projectileCompIdx = -1;
+            _firstAttachLogged = false;
         }
 
         // ---- Harmony Handlers -----------------------------------------------------------------
@@ -331,21 +333,28 @@ namespace NRFWJadeStaff
 
             var meshFilterType = Il2CppType.Of<MeshFilter>();
             var meshRendererType = Il2CppType.Of<MeshRenderer>();
+            var rendererType = Il2CppType.Of<Renderer>();
 
-            // Hide default PhysicalModel renderers (while harvesting a valid shipped URP material fallback).
+            // Hide all default PhysicalModel renderers (both MeshRenderer and SkinnedMeshRenderer) while
+            // harvesting a valid shipped URP material fallback.
             Material? fallbackTemplateMat = JadeStaffWeaponVisual.CachedTemplateWeaponMaterial;
             int layer = view.gameObject.layer;
             var pm = view.PhysicalModel;
             if (pm != null)
             {
                 layer = pm.layer;
-                var pmRenderers = pm.GetComponentsInChildren(meshRendererType, true);
+                var pmRenderers = pm.GetComponentsInChildren(rendererType, true);
                 if (pmRenderers != null)
                 {
                     for (int i = 0; i < pmRenderers.Length; ++i)
                     {
-                        var r = pmRenderers[i]?.TryCast<MeshRenderer>();
+                        var r = pmRenderers[i]?.TryCast<Renderer>();
                         if (r == null) continue;
+                        if (r.TryCast<TrailRenderer>() != null ||
+                            r.TryCast<LineRenderer>() != null ||
+                            r.TryCast<ParticleSystemRenderer>() != null)
+                            continue;
+
                         if (fallbackTemplateMat == null)
                         {
                             try
@@ -421,6 +430,17 @@ namespace NRFWJadeStaff
             float now = Time.unscaledTime;
             state.RimTrailA?.Sample(hostTf.TransformPoint(new Vector3(radius, 0f, 0f)), now, emitting: true);
             state.RimTrailB?.Sample(hostTf.TransformPoint(new Vector3(-radius, 0f, 0f)), now, emitting: true);
+
+            if (!_firstAttachLogged)
+            {
+                _firstAttachLogged = true;
+                string shaderName = state.TemplateMaterial?.shader != null ? state.TemplateMaterial.shader.name : "(fallback)";
+                JadeStaffMod.Write("razor-rang visual attached: skin=" + bundle.SkinId +
+                    " hiddenRenderers=" + state.HiddenPhysicalRenderers.Count +
+                    " shader=" + shaderName +
+                    " radius=" + radius.ToString("0.00") +
+                    " trailMat=" + (state.TrailMaterial != null));
+            }
         }
 
         private static void ApplyGlaiveBundle(RazorRangViewState state, JadeLoadedModelBundle bundle, int skinGen)
