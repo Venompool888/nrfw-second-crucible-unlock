@@ -154,7 +154,16 @@ internal static class JadeMotionRetargeter
     private const float DualHandSmearZCap = 1.025f;
     private const float SingleHandSmearZCap = 1.105f;
     private const float ShoulderCapsuleRadius = 0.095f;
-    private const float StaffHalfLen = JadeMeshBuilder.HeroicStaffTargetLength * 0.5f; // 1.275m
+    private const float StaffHalfLen = JadeMeshBuilder.HeroicStaffTargetLength * 0.5f; // 1.440m (2.880m Halberd-calibrated)
+
+    // Official Moon Studios Cerim palm grip center in armL1/R1_mainJoint3_JNT local space (glTF RH):
+    // Measured directly from bindings.json armL1_hand_weapon_socket = (+0.1223, -0.0225, +0.0176)
+    // and verified symmetric across index/middle/thumb/handArc finger bones on RightHand.
+    private static readonly Vector3 CerimPalmLocalL = new(+0.1223f, -0.0225f, +0.0176f);
+    private static readonly Vector3 CerimPalmLocalR = new(-0.1223f, +0.0225f, -0.0176f);
+    // MK11 Jade palm grip center in LeftHand/RightHand local space (0.85*Middle1 + 0.15*Thumb1 from JAD_SKIN_A.glb).
+    private static readonly Vector3 JadePalmLocalL = new(-0.0713f, +0.0049f, +0.0099f);
+    private static readonly Vector3 JadePalmLocalR = new(+0.0713f, -0.0049f, -0.0099f);
 
     // Moon Studios Top-Down 5-Stage Exaggeration & Dead-Tail Trimming table (#117 Section 二).
     internal static readonly Dictionary<string, ClipExagParams> ClipParams = new(StringComparer.Ordinal)
@@ -367,29 +376,69 @@ internal static class JadeMotionRetargeter
             baseWorldPos[f] = wPos;
             baseWorldRot[f] = wRot;
 
-            // 3. Hand-anchored 6DoF Bo Staff transform relative to root_JNT (glTF RH).
+            // 3. Palm-center anchored 6DoF Bo Staff transform relative to root_JNT (glTF RH).
+            // Anchors to Cerim's official fist/palm center (12.56cm distal from wrist) rather than the wrist bone,
+            // snapping the shaft dead-center through gripping palm(s) to eliminate hand-staff floating gap.
             if (staffVisible && staffRootTrack != null)
             {
                 Vector3 staffP = Mk11AnimDecoder.SampleVec3(staffRootTrack.TransTimes, staffRootTrack.TransValues, t, Vector3.Zero);
-                Quaternion staffQ = Mk11AnimDecoder.SampleQuat(staffRootTrack.RotTimes, staffRootTrack.RotValues, t, Quaternion.Identity);
+                Quaternion staffQ = Quaternion.Normalize(Mk11AnimDecoder.SampleQuat(staffRootTrack.RotTimes, staffRootTrack.RotValues, t, Quaternion.Identity));
                 Vector3 staffRelGltf = new(staffP.X - pl.X, staffP.Y, staffP.Z - pl.Z);
 
-                Vector3 jRH = jadeWorldPos[jadeRHIdx];
-                Vector3 jLH = jadeWorldPos[jadeLHIdx];
-                Vector3 cRH = wPos[cerimArmR3Idx];
-                Vector3 cLH = wPos[cerimArmL3Idx];
+                Vector3 jPalmR = jadeWorldPos[jadeRHIdx] + Vector3.Transform(JadePalmLocalR, jadeWorldRot[jadeRHIdx]);
+                Vector3 jPalmL = jadeWorldPos[jadeLHIdx] + Vector3.Transform(JadePalmLocalL, jadeWorldRot[jadeLHIdx]);
+                Vector3 cPalmR = wPos[cerimArmR3Idx] + Vector3.Transform(CerimPalmLocalR, wRot[cerimArmR3Idx]);
+                Vector3 cPalmL = wPos[cerimArmL3Idx] + Vector3.Transform(CerimPalmLocalL, wRot[cerimArmL3Idx]);
 
-                float dR = Vector3.Distance(staffRelGltf, jRH);
-                float dL = Vector3.Distance(staffRelGltf, jLH);
-                float wR = 1f / (dR + 0.08f);
-                float wL = 1f / (dL + 0.08f);
+                Quaternion invStaffQ = Quaternion.Conjugate(staffQ);
+                Vector3 jLocR = Vector3.Transform(jPalmR - staffRelGltf, invStaffQ);
+                Vector3 jLocL = Vector3.Transform(jPalmL - staffRelGltf, invStaffQ);
+
+                float holdRSrc = ComputePalmHoldWeight(jLocR);
+                float holdLSrc = ComputePalmHoldWeight(jLocL);
+                float zGripR = Math.Clamp(jLocR.Z, -0.95f, +0.95f);
+                float zGripL = Math.Clamp(jLocL.Z, -0.95f, +0.95f);
+
+                float dR = DistToStaffSegment(jLocR);
+                float dL = DistToStaffSegment(jLocL);
+                float wR = 1f / (dR + 0.06f);
+                float wL = 1f / (dL + 0.06f);
                 float wSum = wR + wL;
                 wR /= wSum; wL /= wSum;
 
-                Vector3 anchorSrc = jRH * wR + jLH * wL;
-                Vector3 anchorTgt = cRH * wR + cLH * wL;
-                baseWeaponPos[f] = anchorTgt + (staffRelGltf - anchorSrc);
-                baseWeaponRot[f] = Quaternion.Normalize(staffQ);
+                Vector3 anchorSrc = jPalmR * wR + jPalmL * wL;
+                Vector3 anchorTgt = cPalmR * wR + cPalmL * wL;
+                Vector3 outPos = anchorTgt + (staffRelGltf - anchorSrc);
+                Quaternion outRot = staffQ;
+
+                float dualW = holdRSrc * holdLSrc;
+                float singleW = MathF.Max(holdRSrc, holdLSrc);
+                if (dualW > 0.01f && MathF.Abs(zGripR - zGripL) > 0.10f)
+                {
+                    Vector3 origAxis = Vector3.Normalize(Vector3.Transform(Vector3.UnitZ, staffQ));
+                    Vector3 palmSpan = (cPalmR - cPalmL) * (zGripR >= zGripL ? 1f : -1f);
+                    if (palmSpan.LengthSquared() > 1e-4f)
+                    {
+                        Vector3 palmAxis = Vector3.Normalize(palmSpan);
+                        Quaternion qAlign = FromToRotation(origAxis, palmAxis);
+                        Quaternion snapRot = Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, qAlign, dualW) * staffQ);
+                        float zMid = 0.5f * (zGripR + zGripL);
+                        Vector3 snapPos = 0.5f * (cPalmR + cPalmL) - Vector3.Transform(new Vector3(0f, 0f, zMid), snapRot);
+                        outPos = Vector3.Lerp(outPos, snapPos, dualW);
+                        outRot = snapRot;
+                    }
+                }
+                else if (singleW > 0.01f)
+                {
+                    bool rightDominant = holdRSrc >= holdLSrc;
+                    Vector3 domPalm = rightDominant ? cPalmR : cPalmL;
+                    float domZ = rightDominant ? zGripR : zGripL;
+                    Vector3 snapPos = domPalm - Vector3.Transform(new Vector3(0f, 0f, domZ), staffQ);
+                    outPos = Vector3.Lerp(outPos, snapPos, singleW);
+                }
+
+                baseWeaponPos[f] = outPos;
+                baseWeaponRot[f] = outRot;
                 baseWeaponVis[f] = true;
             }
             else
@@ -485,10 +534,15 @@ internal static class JadeMotionRetargeter
                 if (baseWeaponVis[f])
                 {
                     Quaternion invW = Quaternion.Conjugate(baseWeaponRot[f]);
-                    gripLocalL[f] = Vector3.Transform(wp[cerimArmL3Idx] - baseWeaponPos[f], invW);
-                    gripLocalR[f] = Vector3.Transform(wp[cerimArmR3Idx] - baseWeaponPos[f], invW);
-                    holdL[f] = ComputeStaffHoldWeight(gripLocalL[f]);
-                    holdR[f] = ComputeStaffHoldWeight(gripLocalR[f]);
+                    Vector3 cPalmL = wp[cerimArmL3Idx] + Vector3.Transform(CerimPalmLocalL, wr[cerimArmL3Idx]);
+                    Vector3 cPalmR = wp[cerimArmR3Idx] + Vector3.Transform(CerimPalmLocalR, wr[cerimArmR3Idx]);
+                    Vector3 rawLocL = Vector3.Transform(cPalmL - baseWeaponPos[f], invW);
+                    Vector3 rawLocR = Vector3.Transform(cPalmR - baseWeaponPos[f], invW);
+                    holdL[f] = ComputeStaffHoldWeight(rawLocL);
+                    holdR[f] = ComputeStaffHoldWeight(rawLocR);
+                    // Snap palm target strictly onto staff centerline (0, 0, z) when firmly holding so hands never float off the shaft.
+                    gripLocalL[f] = Vector3.Lerp(rawLocL, new Vector3(0f, 0f, Math.Clamp(rawLocL.Z, -1.00f, +1.00f)), holdL[f]);
+                    gripLocalR[f] = Vector3.Lerp(rawLocR, new Vector3(0f, 0f, Math.Clamp(rawLocR.Z, -1.00f, +1.00f)), holdR[f]);
                 }
             }
 
@@ -642,14 +696,18 @@ internal static class JadeMotionRetargeter
                             {
                                 if (holdL[f] > 0.05f)
                                 {
-                                    Vector3 tgtL = Vector3.Lerp(workPos[cerimArmL3Idx], candWPos + Vector3.Transform(gripLocalL[f], candWRot), holdL[f]);
-                                    if (Vector3.Distance(workPos[cerimArmL1Idx], tgtL) > allowedArmL)
+                                    Vector3 curPalmL = workPos[cerimArmL3Idx] + Vector3.Transform(CerimPalmLocalL, workRot[cerimArmL3Idx]);
+                                    Vector3 tgtPalmL = Vector3.Lerp(curPalmL, candWPos + Vector3.Transform(gripLocalL[f], candWRot), holdL[f]);
+                                    Vector3 tgtWristL = tgtPalmL - Vector3.Transform(CerimPalmLocalL, workRot[cerimArmL3Idx]);
+                                    if (Vector3.Distance(workPos[cerimArmL1Idx], tgtWristL) > allowedArmL)
                                         ok = false;
                                 }
                                 if (ok && holdR[f] > 0.05f)
                                 {
-                                    Vector3 tgtR = Vector3.Lerp(workPos[cerimArmR3Idx], candWPos + Vector3.Transform(gripLocalR[f], candWRot), holdR[f]);
-                                    if (Vector3.Distance(workPos[cerimArmR1Idx], tgtR) > allowedArmR)
+                                    Vector3 curPalmR = workPos[cerimArmR3Idx] + Vector3.Transform(CerimPalmLocalR, workRot[cerimArmR3Idx]);
+                                    Vector3 tgtPalmR = Vector3.Lerp(curPalmR, candWPos + Vector3.Transform(gripLocalR[f], candWRot), holdR[f]);
+                                    Vector3 tgtWristR = tgtPalmR - Vector3.Transform(CerimPalmLocalR, workRot[cerimArmR3Idx]);
+                                    if (Vector3.Distance(workPos[cerimArmR1Idx], tgtWristR) > allowedArmR)
                                         ok = false;
                                 }
                             }
@@ -704,30 +762,36 @@ internal static class JadeMotionRetargeter
                     out float finalDeltaAbdL, out float finalDeltaAbdR);
                 Vector3 chosenWPos = finalWPosBeforeLift + new Vector3(0f, chosenLift, 0f);
 
-                // Analytical 2-Bone Wrist IK (L3 elbow pole 0.75*delta + exact cosine-law wrist lock <0.006m)
+                // Analytical 2-Bone Palm-Target IK (solves wrist so Cerim's PALM CENTER lands dead-on the staff centerline <0.006m)
                 if (baseWeaponVis[f])
                 {
                     Vector3 chestPos = workPos[cerimSpine4Idx];
                     if (holdL[f] > 1e-3f)
                     {
-                        Vector3 gripW = chosenWPos + Vector3.Transform(gripLocalL[f], chosenWRot);
-                        Vector3 tgtL = Vector3.Lerp(workPos[cerimArmL3Idx], gripW, holdL[f]);
                         Quaternion desiredHandW = workRot[cerimArmL3Idx];
+                        Vector3 curPalmL = workPos[cerimArmL3Idx] + Vector3.Transform(CerimPalmLocalL, desiredHandW);
+                        Vector3 gripW = chosenWPos + Vector3.Transform(gripLocalL[f], chosenWRot);
+                        Vector3 tgtPalmL = Vector3.Lerp(curPalmL, gripW, holdL[f]);
+                        Vector3 tgtWristL = tgtPalmL - Vector3.Transform(CerimPalmLocalL, desiredHandW);
                         SolveTwoBoneIK(cerimRig, workLocal, workPos, workRot, chosenHips, cerimHipsIdx,
                             cerimArmL1Idx, cerimArmL2Idx, cerimArmL3Idx,
-                            tgtL, 0.75f * finalDeltaAbdL * (MathF.PI / 180f), chestPos, desiredHandW, isLeg: false);
-                        float errL = Vector3.Distance(workPos[cerimArmL3Idx], tgtL);
+                            tgtWristL, 0.75f * finalDeltaAbdL * (MathF.PI / 180f), chestPos, desiredHandW, isLeg: false);
+                        Vector3 solvedPalmL = workPos[cerimArmL3Idx] + Vector3.Transform(CerimPalmLocalL, workRot[cerimArmL3Idx]);
+                        float errL = Vector3.Distance(solvedPalmL, tgtPalmL);
                         if (errL > maxWristIkErr) maxWristIkErr = errL;
                     }
                     if (holdR[f] > 1e-3f)
                     {
-                        Vector3 gripW = chosenWPos + Vector3.Transform(gripLocalR[f], chosenWRot);
-                        Vector3 tgtR = Vector3.Lerp(workPos[cerimArmR3Idx], gripW, holdR[f]);
                         Quaternion desiredHandW = workRot[cerimArmR3Idx];
+                        Vector3 curPalmR = workPos[cerimArmR3Idx] + Vector3.Transform(CerimPalmLocalR, desiredHandW);
+                        Vector3 gripW = chosenWPos + Vector3.Transform(gripLocalR[f], chosenWRot);
+                        Vector3 tgtPalmR = Vector3.Lerp(curPalmR, gripW, holdR[f]);
+                        Vector3 tgtWristR = tgtPalmR - Vector3.Transform(CerimPalmLocalR, desiredHandW);
                         SolveTwoBoneIK(cerimRig, workLocal, workPos, workRot, chosenHips, cerimHipsIdx,
                             cerimArmR1Idx, cerimArmR2Idx, cerimArmR3Idx,
-                            tgtR, 0.75f * finalDeltaAbdR * (MathF.PI / 180f), chestPos, desiredHandW, isLeg: false);
-                        float errR = Vector3.Distance(workPos[cerimArmR3Idx], tgtR);
+                            tgtWristR, 0.75f * finalDeltaAbdR * (MathF.PI / 180f), chestPos, desiredHandW, isLeg: false);
+                        Vector3 solvedPalmR = workPos[cerimArmR3Idx] + Vector3.Transform(CerimPalmLocalR, workRot[cerimArmR3Idx]);
+                        float errR = Vector3.Distance(solvedPalmR, tgtPalmR);
                         if (errR > maxWristIkErr) maxWristIkErr = errR;
                     }
 
@@ -988,8 +1052,11 @@ internal static class JadeMotionRetargeter
         float holdSum = holdL + holdR;
         if (holdSum > 1e-3f)
         {
-            Vector3 handDelta = ((workPos[armL3Idx] - baseWPos[armL3Idx]) * holdL
-                               + (workPos[armR3Idx] - baseWPos[armR3Idx]) * holdR) / holdSum;
+            Vector3 curPalmL = workPos[armL3Idx] + Vector3.Transform(CerimPalmLocalL, workRot[armL3Idx]);
+            Vector3 curPalmR = workPos[armR3Idx] + Vector3.Transform(CerimPalmLocalR, workRot[armR3Idx]);
+            Vector3 basePalmL = baseWPos[armL3Idx] + Vector3.Transform(CerimPalmLocalL, baseWRot[armL3Idx]);
+            Vector3 basePalmR = baseWPos[armR3Idx] + Vector3.Transform(CerimPalmLocalR, baseWRot[armR3Idx]);
+            Vector3 handDelta = ((curPalmL - basePalmL) * holdL + (curPalmR - basePalmR) * holdR) / holdSum;
             float handBlend = Math.Clamp(holdSum, 0f, 1f);
             outWepPos = baseWepPos + handDelta * handBlend;
             outWepRot = Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, torsoDelta, 0.65f * handBlend) * baseWepRot);
@@ -1166,12 +1233,23 @@ internal static class JadeMotionRetargeter
         return 2f * MathF.Atan2(q.Y / len, q.W / len) * (180f / MathF.PI);
     }
 
-    private static float ComputeStaffHoldWeight(Vector3 gripLocal)
+    private static float DistToStaffSegment(Vector3 gripLocal)
     {
         float rad = MathF.Sqrt(gripLocal.X * gripLocal.X + gripLocal.Y * gripLocal.Y);
-        float axial = MathF.Max(0f, MathF.Abs(gripLocal.Z) - 1.00f);
-        float d = MathF.Sqrt(rad * rad + axial * axial);
-        return 1f - Smoothstep((d - 0.14f) / 0.12f);
+        float axial = MathF.Max(0f, MathF.Abs(gripLocal.Z) - 1.05f);
+        return MathF.Sqrt(rad * rad + axial * axial);
+    }
+
+    private static float ComputePalmHoldWeight(Vector3 gripLocal)
+    {
+        float d = DistToStaffSegment(gripLocal);
+        return 1f - Smoothstep((d - 0.10f) / 0.10f);
+    }
+
+    private static float ComputeStaffHoldWeight(Vector3 gripLocal)
+    {
+        float d = DistToStaffSegment(gripLocal);
+        return 1f - Smoothstep((d - 0.12f) / 0.11f);
     }
 
     private static float[] ComputeFootLockWeights(Vector3[][] baseWorldPos, int footIdx, float groundY, float frameRate)
@@ -1335,7 +1413,8 @@ internal static class JadeMotionRetargeter
         }
     }
 
-    // Verified 60fps keyframe event tables matching MK11 script bytecode & kinematic analysis.
+    // Verified 60fps keyframe event tables matching MK11 script bytecode, kinematic analysis,
+    // and Moon Studios #118 cancel/combo windows in JadeStaffPolicy.Default*Spec.
     internal static JadeMotionEvent[] BuildB2Events() => new[]
     {
         new JadeMotionEvent(12, JadeMotionEventKind.HitStart, 1, 1.65f, "b2_hit1"),
@@ -1346,9 +1425,10 @@ internal static class JadeMotionRetargeter
         new JadeMotionEvent(30, JadeMotionEventKind.HitStart, 3, 1.88f, "b2_hit3"),
         new JadeMotionEvent(38, JadeMotionEventKind.HitEnd, 3, 1.85f, "b2_hit3"),
         new JadeMotionEvent(42, JadeMotionEventKind.Custom, 0, 0.700f, "seamless_chain_frame"),
-        new JadeMotionEvent(46, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_b2124"),
-        new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(66, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_all"),
+        new JadeMotionEvent(43, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_b2124"),
+        new JadeMotionEvent(43, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(49, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(56, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
     internal static JadeMotionEvent[] BuildB2124Events() => new[]
@@ -1363,101 +1443,129 @@ internal static class JadeMotionRetargeter
         new JadeMotionEvent(81, JadeMotionEventKind.HitStart, 4, 1.01f, "b2124_hit4_vaultkick"),
         new JadeMotionEvent(83, JadeMotionEventKind.Custom, 2, 1.01f, "vault_apex"),
         new JadeMotionEvent(85, JadeMotionEventKind.HitEnd, 4, 1.01f, "b2124_hit4_vaultkick"),
+        new JadeMotionEvent(90, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
         new JadeMotionEvent(92, JadeMotionEventKind.Custom, 3, 2.33f, "vault_landing"),
-        new JadeMotionEvent(95, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
-        new JadeMotionEvent(106, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(122, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
-        new JadeMotionEvent(122, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_all"),
+        new JadeMotionEvent(96, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(96, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(102, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(108, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(108, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
     internal static JadeMotionEvent[] BuildRazorRang1Events() => new[]
     {
         new JadeMotionEvent(19, JadeMotionEventKind.ProjectileSpawn, 1, 0.35f, "razorrang_1_spawn"),
         new JadeMotionEvent(25, JadeMotionEventKind.HoldBranchCheck, 1, 0.417f, "hold_branch_razorrang_2"),
+        new JadeMotionEvent(38, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
         new JadeMotionEvent(40, JadeMotionEventKind.ProjectileOrbitEnd, 1, 0.35f, "razorrang_1_straight"),
         new JadeMotionEvent(40, JadeMotionEventKind.ProjectileRelease, 1, 0f, "razorrang_1_release"),
-        new JadeMotionEvent(42, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(56, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_all"),
+        new JadeMotionEvent(43, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(43, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(48, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(54, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
     internal static JadeMotionEvent[] BuildRazorRang2Events() => new[]
     {
         new JadeMotionEvent(30, JadeMotionEventKind.ProjectileSpawn, 2, 0.35f, "razorrang_2_spawn"),
+        new JadeMotionEvent(48, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
         new JadeMotionEvent(51, JadeMotionEventKind.ProjectileOrbitEnd, 2, 0.35f, "razorrang_2_straight"),
         new JadeMotionEvent(51, JadeMotionEventKind.ProjectileRelease, 2, 0f, "razorrang_2_release"),
+        new JadeMotionEvent(54, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
         new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(66, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_all"),
+        new JadeMotionEvent(59, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(64, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(64, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
     // ---- 7 New Full-Moveset MK11 Jade Signature Moves (60fps kinematically verified) ----
 
-    // 1. Run Attack: Specialmoves.Specialmove_Shadow_Kick (117f, +2.84m flying lunge, staff tucked in hand)
+    // 1. Run Attack: Specialmoves.Specialmove_Shadow_Kick (trimmed 74f, +2.84m flying lunge, staff tucked in hand)
     internal static JadeMotionEvent[] BuildRunShadowKickEvents() => new[]
     {
         new JadeMotionEvent(9,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_shadow_kick_dash"),
         new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 2.60f, "shadow_kick_hit1"),
         new JadeMotionEvent(26, JadeMotionEventKind.HitEnd, 1, 2.84f, "shadow_kick_hit1"),
-        new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
-        new JadeMotionEvent(62, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+        new JadeMotionEvent(28, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
+        new JadeMotionEvent(34, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(34, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(40, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(46, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
-    // 2. Roll Attack: Specialmoves.Specialmove_Trip (94f, low 2-hit staff sweep, maxZ=1.40m)
+    // 2. Roll Attack: Specialmoves.Specialmove_Trip (trimmed 68f, low 2-hit staff sweep, maxZ=1.40m)
     internal static JadeMotionEvent[] BuildRollTripEvents() => new[]
     {
         new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 1.40f, "roll_trip_hit1"),
         new JadeMotionEvent(17, JadeMotionEventKind.HitEnd, 1, 1.40f, "roll_trip_hit1"),
         new JadeMotionEvent(22, JadeMotionEventKind.HitStart, 2, 1.33f, "roll_trip_hit2"),
         new JadeMotionEvent(28, JadeMotionEventKind.HitEnd, 2, 1.33f, "roll_trip_hit2"),
-        new JadeMotionEvent(36, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(44, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
-        new JadeMotionEvent(52, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
-    };
-
-    // 3. Quickstep Attack: Attacks.FrontPunch_3 (87f, snappy advancing staff strike, +0.54m lunge, maxZ=1.64m)
-    internal static JadeMotionEvent[] BuildQuickstepStrikeEvents() => new[]
-    {
-        new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 1.64f, "quickstep_hit1"),
-        new JadeMotionEvent(18, JadeMotionEventKind.HitEnd, 1, 1.64f, "quickstep_hit1"),
-        new JadeMotionEvent(30, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(38, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(28, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
+        new JadeMotionEvent(34, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(34, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(40, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(46, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
         new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
-    // 4. Charged Heavy Attack: Attacks.Duck_BackPunch_1 (93f, iconic D2 towering uppercut, y->2.55m)
+    // 3. Quickstep Attack: Attacks.FrontPunch_3 (trimmed 60f, snappy advancing staff strike, +0.54m lunge, maxZ=1.64m)
+    internal static JadeMotionEvent[] BuildQuickstepStrikeEvents() => new[]
+    {
+        new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 1.64f, "quickstep_hit1"),
+        new JadeMotionEvent(16, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
+        new JadeMotionEvent(18, JadeMotionEventKind.HitEnd, 1, 1.64f, "quickstep_hit1"),
+        new JadeMotionEvent(22, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(22, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(27, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(33, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(33, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
+
+    // 4. Charged Heavy Attack: Attacks.Duck_BackPunch_1 (trimmed 62f, iconic D2 towering uppercut, y->2.55m)
     internal static JadeMotionEvent[] BuildChargeD2Events() => new[]
     {
         new JadeMotionEvent(6,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_d2_uppercut"),
         new JadeMotionEvent(7,  JadeMotionEventKind.HitStart, 1, 1.12f, "charge_d2_uppercut"),
         new JadeMotionEvent(16, JadeMotionEventKind.HitEnd, 1, 1.12f, "charge_d2_uppercut"),
-        new JadeMotionEvent(28, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(36, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
-        new JadeMotionEvent(44, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+        new JadeMotionEvent(18, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
+        new JadeMotionEvent(25, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(25, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(30, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(36, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(36, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
-    // 5. Plunge Attack & Rune 3: Specialmoves.Specialmove_Staff_Slam (101f, ground-shattering staff slam)
+    // 5. Plunge Attack & Rune 3: Specialmoves.Specialmove_Staff_Slam (trimmed 76f, ground-shattering staff slam)
     internal static JadeMotionEvent[] BuildStaffSlamEvents() => new[]
     {
         new JadeMotionEvent(15, JadeMotionEventKind.HitStart, 1, 1.28f, "staff_slam_impact"),
         new JadeMotionEvent(18, JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_slam_shockwave"),
         new JadeMotionEvent(25, JadeMotionEventKind.HitEnd, 1, 1.28f, "staff_slam_impact"),
-        new JadeMotionEvent(38, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(48, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
-        new JadeMotionEvent(56, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+        new JadeMotionEvent(28, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
+        new JadeMotionEvent(35, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(35, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(42, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(48, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(48, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
-    // 6. Parry: Specialmoves.Specialmove_Reflect (131f, Bo Staff vertical spinning deflect shield)
+    // 6. Parry: Specialmoves.Specialmove_Reflect (trimmed 92f, Bo Staff vertical spinning deflect shield)
     internal static JadeMotionEvent[] BuildParryEvents() => new[]
     {
         new JadeMotionEvent(6,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_parry_shield"),
         new JadeMotionEvent(6,  JadeMotionEventKind.HitStart, 1, 1.25f, "parry_deflect_window"),
         new JadeMotionEvent(28, JadeMotionEventKind.HitEnd, 1, 1.25f, "parry_deflect_window"),
-        new JadeMotionEvent(42, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
-        new JadeMotionEvent(68, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+        new JadeMotionEvent(30, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
+        new JadeMotionEvent(35, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(35, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(42, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(50, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(50, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 
-    // 7. Rune 2: Specialmoves.Spinning_Bo_Miss (106f, advancing 4-hit helicopter windmill spin, +1.52m)
+    // 7. Rune 2: Specialmoves.Spinning_Bo_Miss (trimmed 86f, advancing 4-hit helicopter windmill spin, +1.52m)
     internal static JadeMotionEvent[] BuildSpinningBoEvents() => new[]
     {
         new JadeMotionEvent(6,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_spinning_bo_whirl"),
@@ -1469,8 +1577,11 @@ internal static class JadeMotionRetargeter
         new JadeMotionEvent(37, JadeMotionEventKind.HitEnd, 3, 1.40f, "spinning_bo_hit3"),
         new JadeMotionEvent(40, JadeMotionEventKind.HitStart, 4, 1.40f, "spinning_bo_hit4"),
         new JadeMotionEvent(52, JadeMotionEventKind.HitEnd, 4, 1.40f, "spinning_bo_hit4"),
-        new JadeMotionEvent(60, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
-        new JadeMotionEvent(66, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
-        new JadeMotionEvent(72, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+        new JadeMotionEvent(52, JadeMotionEventKind.ComboWindowStart, 0, 0f, "queue_next"),
+        new JadeMotionEvent(58, JadeMotionEventKind.ComboWindowStart, 1, 0f, "next_attack"),
+        new JadeMotionEvent(58, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(63, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(68, JadeMotionEventKind.ComboWindowEnd, 0, 0f, "queue_next"),
+        new JadeMotionEvent(68, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
     };
 }

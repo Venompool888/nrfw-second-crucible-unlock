@@ -354,7 +354,7 @@ static int PackAssets(string[] args)
 
     foreach (var spec in skinSpecs)
     {
-        Console.WriteLine($"[Pack] Skin '{spec.Id}': Staff={spec.StaffMesh} (heroic 2.55m tapered), Glaive={spec.GlaiveMesh} (0.78m dia, Y×1.85)...");
+        Console.WriteLine($"[Pack] Skin '{spec.Id}': Staff={spec.StaffMesh} (Halberd-calibrated 2.88m, 5.6cm grip -> 8.0cm tips), Glaive={spec.GlaiveMesh} (0.78m dia, Y×1.85)...");
 
         var staffRef = PackWeaponModel(
             gearPkg, gearPsf, surfaceIndex, surfacesRoot, outDir,
@@ -607,15 +607,15 @@ static int ValidatePackage(string root)
     {
         var skin = kv.Value;
 
-        // Heroic Bo Staff mesh validation (2.550m along Z, flared tip diameter ~0.105m)
+        // Halberd-calibrated Bo Staff mesh validation (2.880m along Z, 5.6cm fist-fit grip flaring to ~8.0cm tips)
         var staff = JadeMeshFormat.ReadFile(Path.Combine(root, skin.Staff.MeshPath));
         JadeMeshFormat.Validate(staff);
         var sSz = staff.Bounds.Size;
         float staffDia = MathF.Max(sSz.X, sSz.Y);
-        if (sSz.Z < 2.45f || sSz.Z > 2.65f)
-            throw new InvalidDataException($"Staff '{kv.Key}' length {sSz.Z:F3}m outside expected heroic [2.45, 2.65]m.");
-        if (staffDia < 0.085f || staffDia > 0.145f)
-            throw new InvalidDataException($"Staff '{kv.Key}' flared tip diameter {staffDia:F3}m outside expected [0.085, 0.145]m.");
+        if (sSz.Z < 2.78f || sSz.Z > 2.98f)
+            throw new InvalidDataException($"Staff '{kv.Key}' length {sSz.Z:F3}m outside expected Halberd-calibrated [2.78, 2.98]m.");
+        if (staffDia < 0.068f || staffDia > 0.110f)
+            throw new InvalidDataException($"Staff '{kv.Key}' flared tip diameter {staffDia:F3}m outside expected [0.068, 0.110]m.");
         foreach (var sub in staff.Submeshes)
             if (!skin.Staff.Materials.ContainsKey(sub.MaterialSlot))
                 throw new InvalidDataException($"Staff '{kv.Key}' missing material slot '{sub.MaterialSlot}'.");
@@ -656,6 +656,21 @@ static int ValidatePackage(string root)
     foreach (var kv in manifest.VfxTextures)
         CheckPng(kv.Value, requireNonBlack: true);
 
+    var policyDefaults = new Dictionary<string, JadeActionTimingSpec>(StringComparer.Ordinal)
+    {
+        [JadeStaffPolicy.ClipJadeB2] = JadeStaffPolicy.DefaultB2Spec,
+        [JadeStaffPolicy.ClipJadeB2124] = JadeStaffPolicy.DefaultB2124Spec,
+        [JadeStaffPolicy.ClipRazorRang1] = JadeStaffPolicy.DefaultRazorRang1Spec,
+        [JadeStaffPolicy.ClipRazorRang2] = JadeStaffPolicy.DefaultRazorRang2Spec,
+        [JadeStaffPolicy.ClipRunShadowKick] = JadeStaffPolicy.DefaultRunShadowKickSpec,
+        [JadeStaffPolicy.ClipRollTrip] = JadeStaffPolicy.DefaultRollTripSpec,
+        [JadeStaffPolicy.ClipQuickstepStrike] = JadeStaffPolicy.DefaultQuickstepStrikeSpec,
+        [JadeStaffPolicy.ClipChargeD2] = JadeStaffPolicy.DefaultChargeD2Spec,
+        [JadeStaffPolicy.ClipStaffSlam] = JadeStaffPolicy.DefaultStaffSlamSpec,
+        [JadeStaffPolicy.ClipParry] = JadeStaffPolicy.DefaultParrySpec,
+        [JadeStaffPolicy.ClipSpinningBo] = JadeStaffPolicy.DefaultSpinningBoSpec,
+    };
+
     var loadedMotions = new Dictionary<string, JadeMotionClip>(StringComparer.Ordinal);
     foreach (var kv in manifest.Motions)
     {
@@ -665,6 +680,23 @@ static int ValidatePackage(string root)
 
         if (JadeMotionRetargeter.ClipParams.TryGetValue(kv.Key, out var expected) && clip.FrameCount != expected.TrimmedFrames)
             throw new InvalidDataException($"Motion '{kv.Key}' frameCount={clip.FrameCount} != expected trimmed {expected.TrimmedFrames}f.");
+
+        string cancelSummary = "";
+        if (policyDefaults.TryGetValue(kv.Key, out var policySpec))
+        {
+            var resolved = JadeStaffPolicy.ResolveTimingFromClip(clip, policySpec);
+            if (resolved.QueueStartFrame != policySpec.QueueStartFrame ||
+                resolved.NextAttackStartFrame != policySpec.NextAttackStartFrame ||
+                resolved.InterruptActionFrame != policySpec.InterruptActionFrame ||
+                resolved.InterruptMoveFrame != policySpec.InterruptMoveFrame ||
+                resolved.InterruptAllFrame != policySpec.InterruptAllFrame)
+            {
+                throw new InvalidDataException(
+                    $"Motion '{kv.Key}' cancel/combo windows ({resolved.QueueStartFrame}/{resolved.NextAttackStartFrame}/{resolved.InterruptActionFrame}/{resolved.InterruptMoveFrame}/{resolved.InterruptAllFrame}) " +
+                    $"!= policy ({policySpec.QueueStartFrame}/{policySpec.NextAttackStartFrame}/{policySpec.InterruptActionFrame}/{policySpec.InterruptMoveFrame}/{policySpec.InterruptAllFrame}).");
+            }
+            cancelSummary = $" cancel={resolved.QueueStartFrame}/{resolved.NextAttackStartFrame}/{resolved.InterruptActionFrame}/{resolved.InterruptMoveFrame}/{resolved.InterruptAllFrame}";
+        }
 
         float maxQuatErr = 0f;
         for (int i = 0; i < clip.BoneLocalRotations.Length; i++)
@@ -703,7 +735,7 @@ static int ValidatePackage(string root)
         }
         motionsChecked++;
         var endR = clip.HasRootMotion ? clip.RootPosition[^1] : Vec3.Zero;
-        Console.WriteLine($"  [OK] Motion '{kv.Key}': {clip.FrameCount}f @{clip.FrameRate}fps, bones={clip.BoneNames.Length}, events={clip.Events.Length}, maxQuatErr={maxQuatErr:E1}, maxAbsYaw={maxAbsYaw:F1}, maxSmearZ={maxSmearZ:F3}, endRootZ={endR.Z:F3}m");
+        Console.WriteLine($"  [OK] Motion '{kv.Key}': {clip.FrameCount}f @{clip.FrameRate}fps, bones={clip.BoneNames.Length}, events={clip.Events.Length},{cancelSummary}, maxQuatErr={maxQuatErr:E1}, maxAbsYaw={maxAbsYaw:F1}, maxSmearZ={maxSmearZ:F3}, endRootZ={endR.Z:F3}m");
     }
 
     // Verify seamless chain-seam zero-envelope redlines (B2 f42 -> B2124 f0 and RR1 f25 -> RR2 f0)

@@ -665,11 +665,14 @@ internal static class JadeMeshBuilder
         "RightBlade_01", "RightBlade_02",
     };
 
-    internal const float HeroicStaffTargetLength = 2.550f;
+    // Calibrated directly against 16 shipped NRFW Halberds (2.888m-3.789m, grip shaft dia 4.9-6.5cm)
+    // and 14 Spears (3.03-3.26m): 2.880m matches regalCleft (2.888m) & crimsonPoleaxe (3.022m) while keeping
+    // symmetrical martial-arts Bo Staff balance (±1.440m) and fist-fitted 5.6cm grip flaring to 8.0cm tips.
+    internal const float HeroicStaffTargetLength = 2.880f;
     internal const float HeroicStaffOrigLengthRef = 1.950f;
-    internal const float HeroicStaffLengthScale = HeroicStaffTargetLength / HeroicStaffOrigLengthRef; // 1.30769231
-    internal const float HeroicStaffBaseRadius = 0.037f;   // 0.074m grip diameter
-    internal const float HeroicStaffTipFlareCoeff = 0.425f; // 0.10545m tip diameter
+    internal const float HeroicStaffLengthScale = HeroicStaffTargetLength / HeroicStaffOrigLengthRef; // 1.4769231
+    internal const float HeroicStaffBaseRadius = 0.028f;   // 0.056m grip diameter (matches official Halberds 4.9-5.7cm)
+    internal const float HeroicStaffTipFlareCoeff = 0.425f; // 0.0798m (~8.0cm) flared tip diameter
     internal const float HeroicGlaiveTargetDiameter = 0.780f;
     internal const float HeroicGlaiveThicknessScaleY = 1.85f;
 
