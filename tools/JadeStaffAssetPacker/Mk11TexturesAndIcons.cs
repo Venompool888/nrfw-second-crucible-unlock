@@ -129,6 +129,10 @@ internal static class Mk11DdsDecoder
         return (rgba, width, height);
     }
 
+    /// <summary>
+    /// Reconstructs unit-length OpenGL (+Y) RGB tangent-space normals from MK11 DirectX (-Y) BC5 normal maps,
+    /// replacing blank (0,0,0) UV margin texels with flat neutral normal (128,128,255).
+    /// </summary>
     internal static byte[] ReconstructNormalRgb(byte[] rawNormalRgba, int width, int height)
     {
         int pxCount = width * height;
@@ -143,20 +147,55 @@ internal static class Mk11DdsDecoder
         for (int i = 0; i < pxCount; i++)
         {
             int o = i * 4;
-            dst[o + 0] = rawNormalRgba[o + 0];
-            dst[o + 1] = rawNormalRgba[o + 1];
+            byte rx = rawNormalRgba[o + 0];
+            byte ry = rawNormalRgba[o + 1];
+            byte rz = rawNormalRgba[o + 2];
+            if (rx == 0 && ry == 0 && rz == 0)
+            {
+                dst[o + 0] = 128;
+                dst[o + 1] = 128;
+                dst[o + 2] = 255;
+                dst[o + 3] = 255;
+                continue;
+            }
+
+            // Flip DirectX (-Y) to Unity OpenGL (+Y)
+            byte gy = (byte)(255 - ry);
+            dst[o + 0] = rx;
+            dst[o + 1] = gy;
             if (rebuildZ)
             {
-                float nx = rawNormalRgba[o + 0] / 127.5f - 1.0f;
-                float ny = rawNormalRgba[o + 1] / 127.5f - 1.0f;
+                float nx = rx / 127.5f - 1.0f;
+                float ny = gy / 127.5f - 1.0f;
                 float zSq = Math.Max(0f, 1f - nx * nx - ny * ny);
                 dst[o + 2] = (byte)Math.Clamp((int)Math.Round((MathF.Sqrt(zSq) * 0.5f + 0.5f) * 255f), 0, 255);
             }
             else
             {
-                dst[o + 2] = rawNormalRgba[o + 2];
+                dst[o + 2] = rz;
             }
             dst[o + 3] = 255;
+        }
+        return dst;
+    }
+
+    /// <summary>
+    /// Converts unit-length OpenGL (+Y) RGB normals into Unity Desktop DXT5nm AG layout
+    /// (R=255, G=Ny, B=255, A=Nx), which decodes accurately under both UnpackNormalAG and UnpackNormalmapRGorAG.
+    /// </summary>
+    internal static byte[] PackUnityDesktopNormalAg(byte[] openGlNormalRgb, int width, int height)
+    {
+        int pxCount = width * height;
+        var dst = new byte[pxCount * 4];
+        for (int i = 0; i < pxCount; i++)
+        {
+            int o = i * 4;
+            byte nx = openGlNormalRgb[o + 0];
+            byte ny = openGlNormalRgb[o + 1];
+            dst[o + 0] = 255;
+            dst[o + 1] = ny;
+            dst[o + 2] = 255;
+            dst[o + 3] = nx;
         }
         return dst;
     }
@@ -687,12 +726,21 @@ internal sealed class Mk11SurfaceIndex
         var mrOut = new byte[pxCount * 4];
         byte[] normOut = Mk11DdsDecoder.ReconstructNormalRgb(rawNorm, nw, nh);
 
-        // Swatch 0 center (x = 8) in row 1 is MK11's weapon emissive light color (#007038 emerald green).
-        float lightLinR = SrgbToLinear(WeaponPaletteRowRgba[8 * 4 + 0] / 255f);
-        float lightLinG = SrgbToLinear(WeaponPaletteRowRgba[8 * 4 + 1] / 255f);
-        float lightLinB = SrgbToLinear(WeaponPaletteRowRgba[8 * 4 + 2] / 255f);
-        // Brighten slightly for vivid emerald glow in Unity URP while preserving Jade's exact hue.
-        float glowBoost = boostEmissive ? 2.4f : 1.6f;
+        // First pass: find actual peak emissive mask in RMA.R so dim MK11 mask ranges (~0.40) normalize cleanly to target emerald peak.
+        float maxEmisMask = 0f;
+        for (int i = 0; i < pxCount; i++)
+        {
+            int o = i * 4;
+            int rmO = (rw == w && rh == h) ? o : (((i / w) * rh / h) * rw + ((i % w) * rw / w)) * 4;
+            float m = rmaRgba[rmO + 0] / 255f;
+            if (m > maxEmisMask) maxEmisMask = m;
+        }
+        float invEmisScale = 1f / MathF.Max(maxEmisMask, 0.25f);
+
+        // Vivid emerald emissive target (classic peak G~195, emissive peak G~245) for crisp isometric readability.
+        float emisPeakR = boostEmissive ? 0.22f : 0.14f;
+        float emisPeakG = boostEmissive ? 0.96f : 0.77f;
+        float emisPeakB = boostEmissive ? 0.53f : 0.41f;
         bool hasEmissive = entry.Parent.Contains("Emissive", StringComparison.OrdinalIgnoreCase) ||
                            entry.Parent.Contains("Staff", StringComparison.OrdinalIgnoreCase) ||
                            entry.Name.Contains("Emissive", StringComparison.OrdinalIgnoreCase) ||
@@ -712,7 +760,8 @@ internal sealed class Mk11SurfaceIndex
 
             int band = Math.Min((int)MathF.Floor((idRgba[idO + 2] / 255f) * 16f), 15);
             float toneG = toneRgba[tnO + 1] / 255f;
-            float ao = toneRgba[tnO + 2] / 255f;
+            // MK11 tone DDS is 2-channel BC5 (B is always 0); never emit AO=0!
+            float ao = toneRgba[tnO + 2] > 4 ? toneRgba[tnO + 2] / 255f : 0.92f;
 
             float outLinR, outLinG, outLinB;
             if (band == 0)
@@ -738,10 +787,10 @@ internal sealed class Mk11SurfaceIndex
             float emisMask = rmaRgba[rmO + 0] / 255f;
             if (hasEmissive && emisMask > 0.02f)
             {
-                float e = emisMask * glowBoost;
-                emisOut[o + 0] = ToByteSrgb(Math.Clamp(lightLinR * e, 0f, 1f));
-                emisOut[o + 1] = ToByteSrgb(Math.Clamp(lightLinG * e, 0f, 1f));
-                emisOut[o + 2] = ToByteSrgb(Math.Clamp(lightLinB * e, 0f, 1f));
+                float e = MathF.Pow(Math.Clamp(emisMask * invEmisScale, 0f, 1f), 0.78f);
+                emisOut[o + 0] = (byte)Math.Clamp((int)Math.Round(emisPeakR * e * 255f), 0, 255);
+                emisOut[o + 1] = (byte)Math.Clamp((int)Math.Round(emisPeakG * e * 255f), 0, 255);
+                emisOut[o + 2] = (byte)Math.Clamp((int)Math.Round(emisPeakB * e * 255f), 0, 255);
                 emisOut[o + 3] = 255;
             }
             else
@@ -753,7 +802,7 @@ internal sealed class Mk11SurfaceIndex
             float roughness = Math.Clamp(rawNorm[nmO + 3] / 255f, 0.23f, 0.94f);
             float smoothness = 1.0f - roughness;
 
-            // R = Metallic, G = Roughness, B = AO, A = Smoothness (1 - Roughness, matches Unity URP _MetallicGlossMap).
+            // R = Metallic, G = Roughness, B = AO (~0.92), A = Smoothness (1 - Roughness, matches Unity URP _MetallicGlossMap).
             mrOut[o + 0] = (byte)Math.Clamp((int)Math.Round(metallic * 255f), 0, 255);
             mrOut[o + 1] = (byte)Math.Clamp((int)Math.Round(roughness * 255f), 0, 255);
             mrOut[o + 2] = (byte)Math.Clamp((int)Math.Round(ao * 255f), 0, 255);
@@ -767,6 +816,9 @@ internal sealed class Mk11SurfaceIndex
             (emisOut, _, _) = Mk11DdsDecoder.DownsampleBox2x(emisOut, w, h, false);
             (mrOut, w, h) = Mk11DdsDecoder.DownsampleBox2x(mrOut, w, h, false);
         }
+
+        // Pack final OpenGL (+Y) normals into Unity Desktop DXT5nm AG layout (R=255, G=Ny, B=255, A=Nx).
+        normOut = Mk11DdsDecoder.PackUnityDesktopNormalAg(normOut, w, h);
 
         return new BakedSurfaceTextures(
             baseOut, normOut, emisOut, mrOut, w, h,

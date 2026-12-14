@@ -44,7 +44,7 @@ static int Run(string[] args)
 static void PrintUsage()
 {
     Console.WriteLine("JadeStaffAssetPacker (T-190 offline external asset packager)");
-    Console.WriteLine("  --pack --mk11-game-dir <dir> --mk11-archive-dir <dir> --cerim-bindings <file> --out <dir> [--tex-max-res 1024]");
+    Console.WriteLine("  --pack --mk11-game-dir <dir> --mk11-archive-dir <dir> --cerim-bindings <file> --out <dir> [--tex-max-res 1024] [--vgmstream <exe>]");
     Console.WriteLine("  --validate <package-dir>");
 }
 
@@ -313,6 +313,7 @@ static int PackAssets(string[] args)
     int maxTexRes = opts.TryGetValue("tex-max-res", out string? resStr) && int.TryParse(resStr, out int parsedRes)
         ? Math.Clamp(parsedRes, 256, 2048)
         : 1024;
+    opts.TryGetValue("vgmstream", out string? vgmstreamPath);
 
     string oodlePath = Path.Combine(mk11GameDir, "Binaries", "Retail", "oo2core_5_win64.dll");
     string gearXxxPath = Path.Combine(mk11GameDir, "Asset", "GEARASSETS_JAD_ScriptAssets.xxx");
@@ -344,9 +345,9 @@ static int PackAssets(string[] args)
     var skinSpecs = new[]
     {
         (Id: "classic", Zh: "经典翡翠（原版长棍与回旋刃）", En: "Classic Jade (Original Staff & Razor-Rang)",
-         StaffMesh: "JAD_GEAR_C_005", GlaiveMesh: "JAD_GEAR_B_001", BoostEmissive: false),
+         StaffMesh: "JAD_GEAR_C_005", GlaiveMesh: "JAD_GEAR_B_001", BoostEmissive: false, StaffRadialScale: 1.55f, GlaiveScale: 1.15f),
         (Id: "emissive", Zh: "流光翡翠（高模金属自发光）", En: "Emissive Jade (High-Poly Metal Glow)",
-         StaffMesh: "JAD_GEAR_C_007", GlaiveMesh: "JAD_GEAR_B_006", BoostEmissive: true),
+         StaffMesh: "JAD_GEAR_C_007", GlaiveMesh: "JAD_GEAR_B_006", BoostEmissive: true, StaffRadialScale: 1.30f, GlaiveScale: 1.15f),
     };
 
     JadeMeshData? emissiveStaffMesh = null;
@@ -354,12 +355,12 @@ static int PackAssets(string[] args)
 
     foreach (var spec in skinSpecs)
     {
-        Console.WriteLine($"[Pack] Skin '{spec.Id}': Staff={spec.StaffMesh}, Glaive={spec.GlaiveMesh}...");
+        Console.WriteLine($"[Pack] Skin '{spec.Id}': Staff={spec.StaffMesh} (radial×{spec.StaffRadialScale:F2}), Glaive={spec.GlaiveMesh} (×{spec.GlaiveScale:F2})...");
 
         var staffRef = PackWeaponModel(
             gearPkg, gearPsf, surfaceIndex, surfacesRoot, outDir,
             spec.Id, "staff", spec.StaffMesh, isGlaive: false, glaiveSpinClip,
-            maxTexRes, spec.BoostEmissive, out var staffMesh, out var staffTextures);
+            maxTexRes, spec.BoostEmissive, spec.StaffRadialScale, out var staffMesh, out var staffTextures);
 
         if (spec.Id == "emissive")
         {
@@ -370,7 +371,7 @@ static int PackAssets(string[] args)
         var glaiveRef = PackWeaponModel(
             gearPkg, gearPsf, surfaceIndex, surfacesRoot, outDir,
             spec.Id, "glaive", spec.GlaiveMesh, isGlaive: true, glaiveSpinClip,
-            maxTexRes, spec.BoostEmissive, out var glaiveMesh, out var glaiveTextures);
+            maxTexRes, spec.BoostEmissive, spec.GlaiveScale, out var glaiveMesh, out var glaiveTextures);
 
         string weaponIconRel = $"icons/{spec.Id}/weapon_icon.png";
         string runeIconRel = $"icons/{spec.Id}/rune_icon.png";
@@ -474,6 +475,11 @@ static int PackAssets(string[] args)
         Console.WriteLine($"  Motion {ms.Id,-16}: {retargeted.FrameCount,3}f ({retargeted.DurationSeconds:F3}s) bones={retargeted.BoneNames.Length} events={retargeted.Events.Length} endRoot=({endRoot.X:F2},{endRoot.Y:F2},{endRoot.Z:F2})");
     }
 
+    // Extract 10 authentic MK11 Jade 48kHz mono 16-bit PCM WAV SFX/grunt cues when vgmstream-cli is available
+    var audioCues = Mk11AudioExtractor.ExtractJadeAudioCues(mk11GameDir, gearPkg, outDir, vgmstreamPath);
+    foreach (var kv in audioCues)
+        manifest.Audio[kv.Key] = kv.Value;
+
     JadeAssetManifestIO.SaveFile(Path.Combine(outDir, JadeAssetPathResolver.ManifestFileName), manifest);
     Console.WriteLine("[Pack] Done. Running built-in validation...");
     return ValidatePackage(outDir);
@@ -492,6 +498,7 @@ static JadeModelAssetRef PackWeaponModel(
     Mk11AnimClip glaiveSpinClip,
     int maxTexRes,
     bool boostEmissive,
+    float meshScaleParam,
     out JadeMeshData builtMesh,
     out Dictionary<string, BakedSurfaceTextures> bakedBySlot)
 {
@@ -501,8 +508,8 @@ static JadeModelAssetRef PackWeaponModel(
 
     string[] slotNames = surfaceMats.Select(m => m.Name).ToArray();
     builtMesh = isGlaive
-        ? JadeMeshBuilder.BuildUnfoldedGlaiveMesh(mkMesh, glaiveSpinClip, slotNames)
-        : JadeMeshBuilder.BuildStaffMesh(mkMesh, slotNames);
+        ? JadeMeshBuilder.BuildUnfoldedGlaiveMesh(mkMesh, glaiveSpinClip, slotNames, meshScaleParam)
+        : JadeMeshBuilder.BuildStaffMesh(mkMesh, slotNames, meshScaleParam);
 
     string meshRel = $"meshes/{skinId}/{kind}.jmesh";
     JadeMeshFormat.WriteFile(Path.Combine(outDir, meshRel), builtMesh);
@@ -612,13 +619,13 @@ static int ValidatePackage(string root)
         }
         meshesChecked++;
 
-        // Unfolded Glaive mesh validation (horizontal XZ diameter 0.50-0.65m, thickness Y < 0.08m)
+        // Unfolded Glaive mesh validation (horizontal XZ diameter 0.50-0.75m, thickness Y < 0.10m)
         var glaive = JadeMeshFormat.ReadFile(Path.Combine(root, skin.Glaive.MeshPath));
         JadeMeshFormat.Validate(glaive);
         var gSz = glaive.Bounds.Size;
         float horizDiag = MathF.Max(gSz.X, gSz.Z);
-        if (horizDiag < 0.50f || horizDiag > 0.65f || gSz.Y >= 0.08f)
-            throw new InvalidDataException($"Unfolded Glaive '{kv.Key}' bounds ({gSz.X:F3},{gSz.Y:F3},{gSz.Z:F3})m outside expected horizontal [0.50..0.65]m & thickness <0.08m.");
+        if (horizDiag < 0.50f || horizDiag > 0.75f || gSz.Y >= 0.10f)
+            throw new InvalidDataException($"Unfolded Glaive '{kv.Key}' bounds ({gSz.X:F3},{gSz.Y:F3},{gSz.Z:F3})m outside expected horizontal [0.50..0.75]m & thickness <0.10m.");
         foreach (var sub in glaive.Submeshes)
             if (!skin.Glaive.Materials.ContainsKey(sub.MaterialSlot))
                 throw new InvalidDataException($"Glaive '{kv.Key}' missing material slot '{sub.MaterialSlot}'.");
@@ -679,7 +686,22 @@ static int ValidatePackage(string root)
         Console.WriteLine($"  [OK] Motion '{kv.Key}': {clip.FrameCount}f @{clip.FrameRate}fps, bones={clip.BoneNames.Length}, events={clip.Events.Length}, maxQuatErr={maxQuatErr:E1}, maxAbsYaw={maxAbsYaw:F1}, endRootZ={endR.Z:F3}m");
     }
 
-    Console.WriteLine($"VALID: skins={manifest.Skins.Count} meshes={meshesChecked} motions={motionsChecked} pngs={pngsChecked}");
+    int audioChecked = 0;
+    if (manifest.Audio != null)
+    {
+        foreach (var kv in manifest.Audio)
+        {
+            JadeAssetManifestIO.ValidateRelativePath(kv.Value);
+            string full = Path.Combine(root, kv.Value);
+            if (!File.Exists(full))
+                throw new FileNotFoundException("Missing audio WAV referenced in manifest: " + kv.Value);
+            var (sr, ch, bits, samples) = Mk11AudioExtractor.ValidateMono16Bit48kWav(full);
+            audioChecked++;
+            Console.WriteLine($"  [OK] Audio '{kv.Key}': {samples / (float)sr:F2}s ({samples} samples, {sr}Hz {bits}-bit ch={ch})");
+        }
+    }
+
+    Console.WriteLine($"VALID: skins={manifest.Skins.Count} meshes={meshesChecked} motions={motionsChecked} pngs={pngsChecked} audio={audioChecked}");
     return 0;
 }
 

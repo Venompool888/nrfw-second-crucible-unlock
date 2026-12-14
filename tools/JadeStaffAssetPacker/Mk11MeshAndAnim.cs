@@ -666,17 +666,23 @@ internal static class JadeMeshBuilder
     };
 
     /// <summary>
-    /// Converts a Bo Staff MK11 SkeletalMesh (already extended in bind pose along Z, ~1.95m) into Unity LH .jmesh.
+    /// Converts a Bo Staff MK11 SkeletalMesh (already extended in bind pose along Z, ~1.95m) into Unity LH .jmesh,
+    /// applying radial X/Y heroic thickening for crisp isometric camera readability while preserving Z=1.95m length.
     /// </summary>
-    internal static JadeMeshData BuildStaffMesh(Mk11SkeletalMeshData src, string[] surfaceSlotNames)
+    internal static JadeMeshData BuildStaffMesh(Mk11SkeletalMeshData src, string[] surfaceSlotNames, float radialScale = 1.0f)
     {
         int n = src.Positions.Length;
         var gltfPos = new Vector3[n];
         var gltfNorm = new Vector3[n];
+        float invRadial = radialScale > 1e-4f ? 1f / radialScale : 1f;
         for (int i = 0; i < n; i++)
         {
-            gltfPos[i] = Mk11Coords.UePosToGltf(src.Positions[i]);
-            gltfNorm[i] = Mk11Coords.UeDirToGltf(src.Normals[i]);
+            var gp = Mk11Coords.UePosToGltf(src.Positions[i]);
+            var gn = Mk11Coords.UeDirToGltf(src.Normals[i]);
+            gltfPos[i] = new Vector3(gp.X * radialScale, gp.Y * radialScale, gp.Z);
+            var adjN = new Vector3(gn.X * invRadial, gn.Y * invRadial, gn.Z);
+            float nl = adjN.Length();
+            gltfNorm[i] = nl > 1e-6f ? adjN / nl : Vector3.UnitY;
         }
         return FinalizeToUnityMesh(src.Name, gltfPos, gltfNorm, src.UVs, src.Indices, src.Sections, surfaceSlotNames);
     }
@@ -684,12 +690,13 @@ internal static class JadeMeshBuilder
     /// <summary>
     /// Bakes Nav.Glaive_Spin_JAD_Glaive_A frame 0 onto a skinned Razor-Rang mesh to unfold all 3 blades,
     /// rotates +90° around Z so the 3-blade star lies flat in the horizontal XZ plane (spins around +Y in Unity),
-    /// and converts into Unity LH .jmesh.
+    /// applies uniform isometric scale, and converts into Unity LH .jmesh.
     /// </summary>
     internal static JadeMeshData BuildUnfoldedGlaiveMesh(
         Mk11SkeletalMeshData src,
         Mk11AnimClip glaiveSpinClip,
-        string[] surfaceSlotNames)
+        string[] surfaceSlotNames,
+        float uniformScale = 1.15f)
     {
         var sk = src.Skeleton;
         int nb = sk.BoneNames.Length;
@@ -753,7 +760,7 @@ internal static class JadeMeshBuilder
                 wSum += w;
             }
             if (wSum <= 0f) { outP = gp; outN = gn; }
-            outP = Vector3.Transform(outP, layFlat);
+            outP = Vector3.Transform(outP, layFlat) * uniformScale;
             outN = Vector3.TransformNormal(outN, layFlat);
             float nLen = outN.Length();
             gltfPos[v] = outP;
