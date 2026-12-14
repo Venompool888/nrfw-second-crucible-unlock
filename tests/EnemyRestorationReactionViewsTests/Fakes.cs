@@ -32,7 +32,8 @@ namespace UnityEngine
        c is WeaponPreviewAnimator p?new WeaponPreviewAnimator{WeaponRig=p.WeaponRig}:
        c is WwiseSoundAnimator s?new WwiseSoundAnimator{MoonSoundHost=s.MoonSoundHost}:
        c is WwiseWeaponAnimator w?new WwiseWeaponAnimator{MoonSoundHost=w.MoonSoundHost,UseWeaponSoundHost=w.UseWeaponSoundHost}:
-       c is WwiseFoleyAnimator?new WwiseFoleyAnimator():c is WwiseVoiceAnimator?new WwiseVoiceAnimator():
+       c is WwiseFoleyAnimator?new WwiseFoleyAnimator():c is WwiseVoiceAnimator v?new WwiseVoiceAnimator{MoonCharacterView=v.MoonCharacterView}:
+       c is QuantumActionSectionAnimator?new QuantumActionSectionAnimator():
        c is WwiseFootstepAnimator?new WwiseFootstepAnimator():c is QuantumTimeScaleAnimator?new QuantumTimeScaleAnimator():new Component();
      var child=new GameObject();n.gameObject=child;child.Component=n;child.transform.SetParent(ForeignTrack?source.transform:go.transform,false,false);
      copy.Timeline.EntityRecords.Add(new TimelineRecord{TimelineItem=n});
@@ -65,11 +66,14 @@ namespace Il2CppQuantum
 namespace Il2Cpp
 {
  public class AssetBase:FakeNative {public Il2CppQuantum.AssetGuid AssetGuid;}
- public class HitReactionDataAsset:AssetBase {public ActionView View;}
+ public class AnimatedActionDataCommonAsset:AssetBase {public ActionView View;}
+ public class HitReactionDataAsset:AnimatedActionDataCommonAsset {}
+ public class AnimatedActionDataAsset:AnimatedActionDataCommonAsset {}
  public class RuntimeAssetResolutionContext:FakeNative
  {
-  public AssetBase Source,BlockedSource;
-  public bool TryFindWrapperImpl(Il2CppQuantum.AssetGuid g,out AssetBase value,bool load){value=g.Value==1496781608746759672L?BlockedSource:Source;return value!=null;}
+  public AssetBase Source,BlockedSource,BlinkSource,RightBlinkSource;
+  public int RightRequests;
+  public bool TryFindWrapperImpl(Il2CppQuantum.AssetGuid g,out AssetBase value,bool load){if(load&&g.Value==2303651043286609196L) RightRequests++;value=g.Value==1496781608746759672L?BlockedSource:g.Value==3343704259559081122L?BlinkSource:g.Value==2303651043286609196L?RightBlinkSource:Source;return value!=null;}
  }
  public struct AssetRef {public Il2CppQuantum.AssetGuid Id;}
  public class EnemyWeaponView:UnityEngine.Component {public AssetRef WeaponData;public WwiseWeaponCompanion AudioCompanion=new WwiseWeaponCompanion();}
@@ -104,7 +108,7 @@ namespace Il2CppMoon.Timeline
   public Il2CppMoon.Wwise.SoundHost EffectiveSoundHost=>BadHost?null:m_cachedSoundHost??(m_cachedSoundHost=UseWeaponSoundHost?EffectiveWeaponCompanion?.WeaponSoundHost:MoonSoundHost?.SafeResolve(null));
  }
  public class WwiseFoleyAnimator:UnityEngine.Component {}
- public class WwiseVoiceAnimator:UnityEngine.Component {}
+ public class WwiseVoiceAnimator:UnityEngine.Component {public MoonReference<CharacterView> MoonCharacterView;}
  public class WwiseFootstepAnimator:UnityEngine.Component {}
 }
 namespace Il2CppMoon.Forsaken
@@ -112,13 +116,14 @@ namespace Il2CppMoon.Forsaken
  public static class Core {public static RuntimeAssetResolutionContext AssetCtx;}
  public class EntityView:UnityEngine.Component
  {
-  public Il2CppQuantum.EntityRef EntityRef;public bool FailUnregister,FailGuidUnregister;
+  public object PredictedFrame=new object();public Il2CppQuantum.EntityRef EntityRef;public bool FailUnregister,FailGuidUnregister;
   public Dictionary<Il2CppQuantum.AssetGuid,ActionView> m_actionViewMap=new Dictionary<Il2CppQuantum.AssetGuid,ActionView>();
   public ActionView Registered {get{m_actionViewMap.TryGetValue(new Il2CppQuantum.AssetGuid{Value=CrucibleUnlock.EnemyRestorationReactionViews.ParryGuid},out var value);return value;}set{var key=new Il2CppQuantum.AssetGuid{Value=CrucibleUnlock.EnemyRestorationReactionViews.ParryGuid};if(value==null)m_actionViewMap.Remove(key);else m_actionViewMap[key]=value;}}
   public void UnregisterActionView(ActionView view){if(FailUnregister)throw new InvalidOperationException("unregister");if(m_actionViewMap.TryGetValue(view.QuantumAsset.AssetGuid,out var current)&&current==view)m_actionViewMap.Remove(view.QuantumAsset.AssetGuid);}
   public void UnregisterActionView(Il2CppQuantum.AssetGuid guid){if(FailGuidUnregister)throw new InvalidOperationException("unregister guid");m_actionViewMap.Remove(guid);}
  }
- public class HumanoidEnemyView:EntityView
+ public class CharacterView:EntityView {}
+ public class HumanoidEnemyView:CharacterView
  {
   public EnemyWeaponView MainWeaponView;public MoonAnimator CharacterAnimator;
  }
@@ -138,6 +143,7 @@ namespace Il2CppMoon.Forsaken
  public class TimelineActionView:ActionView {public MoonTimeline Timeline;public MoonTimeline EffectiveTimeline=>Timeline;}
  public class ForsakenAnimationPlayer:UnityEngine.Component {public MoonReference<MoonAnimator> Animator;public ClipAnimation Animation;public ClipAnimation EffectiveAnimation=>Animation;}
  public class WeaponPreviewAnimator:UnityEngine.Component {public UnityEngine.Transform WeaponRig;}
+ public class QuantumActionSectionAnimator:UnityEngine.Component {}
  public class QuantumTimeScaleAnimator:UnityEngine.Component {}
 }
 namespace CrucibleUnlock
@@ -145,6 +151,11 @@ namespace CrucibleUnlock
  internal static class TrialRepairLog {public static bool FailReadyLog;public static List<string> Lines=new List<string>();public static void Write(string text){Lines.Add(text);if(FailReadyLog && text.Contains("SWORD PARRY READY profile="))throw new InvalidOperationException("log");}}
  // Scope is tested independently against native attachment/storage layouts.
  // This seam injects the verified profile to test only reaction orchestration.
+ internal static class KeepersBossConfigRepair
+ {
+  public static bool InCouncil=true;
+  public static bool IsKeepersBossEntity(object frame,Il2CppQuantum.EntityRef actor)=>frame!=null&&InCouncil;
+ }
  internal static class EnemyRestorationOwnerScope
  {
   public static EnemyRestorationProfile Profile;public static bool Allowed=true;

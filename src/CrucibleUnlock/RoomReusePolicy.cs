@@ -13,7 +13,7 @@ namespace CrucibleUnlock
         public static int SelectEntry(bool verified, bool active, long playlist, int index, int count,
             long previousChunk, long selectedChunk)
         {
-            if (!verified || !active || playlist != TrialRepairPolicy.PlaylistGuid ||
+            if (!verified || !active || !FourthTrialPolicy.IsBossRushPlaylist(playlist) ||
                 index <= 0 || index >= count || selectedChunk == 0 || previousChunk != selectedChunk) return -1;
             return index;
         }
