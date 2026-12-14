@@ -272,6 +272,7 @@ namespace NRFWJadeStaff
                     _manifest = JadeAssetManifestIO.LoadFile(manifestPath);
                     LoadAllMotionsLocked(_assetDirectory, _manifest);
                     LoadOptionalB1(_assetDirectory, localAppData, _manifest);
+                    LoadStudioCombo(localAppData);
 
                     if (!StageSkinDataLocked(_activeSkinId))
                     {
@@ -635,6 +636,25 @@ namespace NRFWJadeStaff
             _pendingGlaiveMesh = glaiveData;
             _unitySkinDirty = true;
             return true;
+        }
+
+        private static void LoadStudioCombo(string? localAppData)
+        {
+            if (string.IsNullOrWhiteSpace(localAppData)) return;
+            string folder = JadeStudioCombo.DirectoryFor(localAppData);
+            if (!Directory.Exists(folder)) return;
+            try
+            {
+                var combo = JadeStudioCombo.Load(folder, MotionClips[JadeStaffPolicy.ClipJadeB1],
+                    MotionClips[JadeStaffPolicy.ClipJadeB2], MotionClips[JadeStaffPolicy.ClipJadeB2124]);
+                foreach (var clip in combo) MotionClips[clip.ClipId] = clip;
+                JadeStaffMod.Write("Studio combo 254F active: B1>B2>B2124, staff x7 > rightFoot > leftFoot");
+            }
+            catch (Exception ex)
+            {
+                JadeStaffMod.Write("WARN Studio combo rejected, retaining base motions: " +
+                    (ex is InvalidDataException ? ex.Message : ex.GetType().Name));
+            }
         }
 
         private static void LoadOptionalB1(string root, string? localAppData, JadeAssetManifest manifest)

@@ -334,19 +334,23 @@ namespace NRFWJadeStaff
             // The cue cursor belongs to the execution. Keep it through render gaps,
             // rig changes and prediction corrections, independently of the pose cache.
             int clipFrame = (int)MathF.Floor(MathF.Max(0f, actionTimeSec * clip.FrameRate));
+            var studio = clip.StudioTiming?.Studio;
             long prevActionGuid = state.Cues.Action;
             bool actionChanged = state.Cues.Advance(actionGuid, reqId, clipFrame, out int previousFrame);
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
                 state.HasCrossfadeSource = state.ActiveLastFrame && state.HasLastAppliedPose;
+                bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
+                    prior.Start + previous.NextAttackStartFrame == studio.Start &&
+                    System.Math.Abs(state.LastClipTime * 60 - previous.NextAttackStartFrame) <= 3;
                 state.AlignedStart = state.HasCrossfadeSource && actionChanged &&
-                    JadePoseBlend.MatchesStart(clip, state.LastAppliedHips, state.LastAppliedRots, state.LastAppliedWeapon);
+                    (joined || JadePoseBlend.MatchesStart(clip, state.LastAppliedHips, state.LastAppliedRots, state.LastAppliedWeapon));
                 if (state.HasCrossfadeSource)
                 {
                     bool followB1 = actionChanged && !state.Blend.Releasing && state.LastWeight >= 0.999f &&
                         prevActionGuid == JadeStaffPolicy.ActionJadeB1Guid && actionGuid == JadeStaffPolicy.ActionJadeB2Guid;
                     state.Snapshot(boneCount, actionChanged ? 0 : actionTimeSec);
-                    if (followB1 && !state.AlignedStart && state.LastClip != null)
+                    if (studio == null && followB1 && !state.AlignedStart && state.LastClip != null)
                         state.Blend.ContinueB1(state.LastClip, state.LastClipTime);
                 }
                 else
@@ -355,7 +359,8 @@ namespace NRFWJadeStaff
             if (actionChanged)
                 JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
             if (clipFrame > previousFrame)
-                JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame, holdingInput);
+                JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
+                    holdingInput, clip.StudioTiming);
 
             float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha);
             float poseTime = state.Blend.TargetPoseTime(renderTime);
@@ -366,7 +371,7 @@ namespace NRFWJadeStaff
                 out _,
                 out _,
                 out WeaponPose6DoF weaponPose);
-            if (clip.HasWeaponTrack && weaponPose.Visible)
+            if (studio == null && clip.HasWeaponTrack && weaponPose.Visible)
                 weaponPose = weaponPose with
                 {
                     LocalRotation = JadePoseBlend.StaffRotation(clip.WeaponTrack, poseTime * clip.FrameRate)

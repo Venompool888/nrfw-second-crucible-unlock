@@ -353,7 +353,8 @@ namespace NRFWJadeStaff
             int reqId,
             int prevFrame,
             int curFrame,
-            bool holdingInput)
+            bool holdingInput,
+            JadeActionTimingSpec? studioTiming)
         {
             if (!_enabled || hero == null || hero.Pointer == IntPtr.Zero)
                 return;
@@ -364,6 +365,9 @@ namespace NRFWJadeStaff
 
             if (curFrame <= prevFrame)
                 return;
+
+            bool Crossed(int frame) => prevFrame < frame && frame <= curFrame;
+            int Cue(int source) => studioTiming?.Studio?.CueFrames[source] ?? source;
 
             var state = GetOrCreateHeroState(hero.Pointer);
             if (state.CurrentActionGuid != actionGuid || state.CurrentReqId != reqId)
@@ -387,7 +391,7 @@ namespace NRFWJadeStaff
                         state.DeferredB2VoicePending = false;
                         TryTriggerVoiceCue(hero, state, VoiceB2[0], now, fromB2: true);
                     }
-                    else if (VoiceB2[0].Frame > prevFrame && VoiceB2[0].Frame <= curFrame)
+                    else if (Crossed(Cue(VoiceB2[0].Frame)))
                     {
                         // If the player is holding attack near the f11 ChargeD2 branch frame, delay B2's
                         // light voice until f12 so branching to ChargeD2 cleanly cancels it.
@@ -403,7 +407,7 @@ namespace NRFWJadeStaff
                     for (int i = 0; i < voices.Length && state.VoiceCountInAction < maxVoices; ++i)
                     {
                         var vc = voices[i];
-                        if (vc.Frame > prevFrame && vc.Frame <= curFrame)
+                        if (Crossed(Cue(vc.Frame)))
                             TryTriggerVoiceCue(hero, state, vc, now, fromB2: false);
                     }
                 }
@@ -414,7 +418,13 @@ namespace NRFWJadeStaff
             for (int i = 0; i < weapons.Length; ++i)
             {
                 var wc = weapons[i];
-                if (wc.Frame > prevFrame && wc.Frame <= curFrame)
+                if (studioTiming != null && wc.EventId == FireKickFastHeavy)
+                {
+                    foreach (var hit in studioTiming.HitWindows)
+                        if (hit.Part != JadeHitPart.Staff && Crossed(hit.StartFrame))
+                            TryTriggerWeaponCue(hero, weaponView, state, wc, now);
+                }
+                else if (Crossed(Cue(wc.Frame)))
                     TryTriggerWeaponCue(hero, weaponView, state, wc, now);
             }
         }

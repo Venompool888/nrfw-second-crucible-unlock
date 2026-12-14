@@ -109,8 +109,8 @@ namespace NRFWJadeStaff
             {
                 ApplyTimeScaleRegions(action, td, spec, effectiveFeel, mult);
 
-                if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid ||
-                    actionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
+                if (spec.Studio == null && (actionGuid == JadeStaffPolicy.ActionJadeB2Guid ||
+                    actionGuid == JadeStaffPolicy.ActionJadeB2124Guid))
                 {
                     TightenNormalComboCancelWindows(td, actionGuid, spec);
                 }
@@ -398,6 +398,9 @@ namespace NRFWJadeStaff
 
             if (actionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
             {
+                if (hit?.Part == JadeHitPart.RightFoot)
+                    return new(hit.DamageCompoundingMod, 20.0, 12.5, 0.95, false, false,
+                        JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
                 // B2124 (#118 4.3): -0.45 / -0.38 / -0.32 / +0.15 (3.00x total), Poise 14 / 18 / 20 / 38.
                 return subDamageId switch
                 {

@@ -7,6 +7,12 @@ namespace NRFWJadeStaff
 {
     internal sealed record JadeHookSpec(string Type, string Method, string Return, string[] Args, bool IsDeferred);
 
+    internal enum JadeHitPart { Staff, RightFoot, LeftFoot }
+
+    internal sealed record JadeStudioTracks(
+        int Start, int[] CueFrames, JadeSteeringWindowSpec[] Steering,
+        WeaponPose6DoF[] RightFoot, WeaponPose6DoF[] LeftFoot);
+
     internal sealed record JadeHitWindowSpec(
         int StartFrame,
         int EndFrame,
@@ -15,7 +21,8 @@ namespace NRFWJadeStaff
         double BasePoiseOffset,
         double KickbackMulti,
         bool KnockDown,
-        int DamageVisualType);
+        int DamageVisualType,
+        JadeHitPart Part = JadeHitPart.Staff);
 
     internal sealed record JadeActionTimingSpec(
         string ClipId,
@@ -35,7 +42,8 @@ namespace NRFWJadeStaff
         int FocusCost,
         double FallbackRootDeltaZ,
         double FallbackRootPeakY,
-        JadeHitWindowSpec[] HitWindows);
+        JadeHitWindowSpec[] HitWindows,
+        JadeStudioTracks? Studio = null);
 
     internal enum RazorRangHoldOutcome
     {
@@ -141,7 +149,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.3";
+        internal const string Version = "0.1.0-t190.4";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -286,6 +294,8 @@ namespace NRFWJadeStaff
         internal const long FallbackTemplateActionSelectionGuid = 1915619474133158127L; // wakizashis.actions
         internal const long FallbackTemplateColliderGuid = 4300916674396351440L;      // chippedDaggers collider
         internal const long RightBladeColliderIdGuid = 4388869135888560572L;
+        // Second native collider slot on the same armament. Only the foot curves use this box.
+        internal const long FootColliderIdGuid = 2411375789850285290L;
         internal const long ThrowAxeProjectileTemplateGuid = 986322588293530617L;
         internal const long ThrowAxeViewDataGuid = 972739289946953892L;
         internal const long TemplateMeleeActionGuid = 2105226859076317425L;           // rune_doubleSlash 2H melee action
@@ -1175,6 +1185,9 @@ namespace NRFWJadeStaff
         {
             double clampedMult = Math.Clamp(globalMultiplier, 0.75, 1.50);
             int totalFrames = Math.Max(1, spec.TotalFrames);
+            // Studio already sampled the speed curve. Keep a single region even at 1x to clear template segments.
+            if (spec.Studio != null)
+                return new[] { new JadeTimeScaleRegionSpec(0, totalFrames, clampedMult, FPEasingLinear, 0, FPEasingLinear, 0) };
             if (feel.TimeScaleRegions != null && feel.TimeScaleRegions.Length > 0)
             {
                 var scaled = new JadeTimeScaleRegionSpec[feel.TimeScaleRegions.Length];
@@ -1343,6 +1356,8 @@ namespace NRFWJadeStaff
 
         internal static JadeActionTimingSpec ResolveTimingFromClip(JadeMotionClip? clip, JadeActionTimingSpec fallback)
         {
+            if (clip?.StudioTiming is { } studio && studio.ActionGuid == fallback.ActionGuid)
+                return studio;
             if (clip == null || clip.FrameCount < 10)
                 return fallback;
 

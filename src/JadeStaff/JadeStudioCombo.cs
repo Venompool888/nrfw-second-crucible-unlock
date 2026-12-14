@@ -1,0 +1,291 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text.Json;
+
+namespace NRFWJadeStaff
+{
+    // Import one complete, already retimed, 60 Hz Studio take. Only the two interrupted
+    // actions need recovery samples from the standalone clips. Never publish a partial take.
+    internal static class JadeStudioCombo
+    {
+        private const int Last = 254;
+        private const int SourceLast = 206;
+        private const double Epsilon = 1e-6;
+        internal const double FootHalfLength = 0.191;
+
+        internal static string DirectoryFor(string local) =>
+            Path.Combine(local, "NRFW", "CerimStudio", "exports", "JadeStaff", "T190-254F");
+
+        private static void Require(bool valid, string what)
+        {
+            if (!valid) throw new InvalidDataException(what);
+        }
+
+        private static JsonDocument Read(string path)
+        {
+            using var file = File.OpenRead(path);
+            Require(file.Length is > 0 and <= 4194304, "Studio file size");
+            return JsonDocument.Parse(file);
+        }
+
+        internal static JadeMotionClip[] Load(string folder, JadeMotionClip b1, JadeMotionClip b2, JadeMotionClip finisher)
+        {
+            using var motion = Read(Path.Combine(folder, "combo.motion.json"));
+            using var timing = Read(Path.Combine(folder, "combo.retime.json"));
+            using var rig = Read(Path.Combine(folder, "bindings.json"));
+            return Import(motion.RootElement, timing.RootElement, rig.RootElement, b1, b2, finisher);
+        }
+
+        internal static JadeMotionClip[] Import(JsonElement data, JsonElement timing, JsonElement rig,
+            JadeMotionClip b1, JadeMotionClip b2, JadeMotionClip finisher)
+        {
+            var templates = new[] { b1, b2, finisher };
+            var defaults = new[] { JadeStaffPolicy.DefaultB1Spec, JadeStaffPolicy.DefaultB2Spec, JadeStaffPolicy.DefaultB2124Spec };
+            for (int i = 0; i < 3; i++)
+            {
+                var c = templates[i];
+                Require(c.ClipId == defaults[i].ClipId && c.FrameRate == 60 && c.FrameCount == defaults[i].TotalFrames &&
+                    c.HasRootMotion && c.HasWeaponTrack && c.BoneNames.SequenceEqual(b1.BoneNames), "Studio base clip");
+            }
+
+            var clip = data.GetProperty("clip");
+            var mk = data.GetProperty("mk11");
+            Require(data.GetProperty("format").GetString() == "cerim.motion/1" &&
+                mk.GetProperty("char").GetString() == "JAD" && mk.GetProperty("sourceAnim").GetString() == "B1_B2_B2124" &&
+                mk.GetProperty("fps").GetInt32() == 60 && mk.GetProperty("frames").GetInt32() == Last + 1 &&
+                Math.Abs(clip.GetProperty("duration").GetDouble() * 60 - Last) < Epsilon, "Studio take");
+            var map = new Timeline(timing, data.GetProperty("cerimHitWindows"));
+            var names = b1.BoneNames;
+            var tracks = clip.GetProperty("tracks").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString()!);
+            Require(names.Length == 21 && tracks.Count == names.Length + 1 && names[0] == "spineC1_mainJoint1_JNT", "Studio skeleton");
+            var hip = Samples(tracks[names[0] + ".position"], "values", 3);
+            var joints = names.Select(n => Samples(tracks[n + ".quaternion"], "values", 4)).ToArray();
+            var root = Samples(mk.GetProperty("rootMotion"), "positions", 3);
+            var staff = mk.GetProperty("weaponTracks").GetProperty("jade_b1_b2_b2124_Staff");
+            Require(staff.GetProperty("bone").GetString() == "Root", "Studio staff space");
+            var pos = Samples(staff, "positions", 3);
+            var rot = Samples(staff, "rotations", 4);
+            var result = new JadeMotionClip[3];
+            for (int a = 0; a < 3; a++)
+            {
+                int start = map.Cuts[a], length = map.Cuts[a + 1] - start;
+                var src = templates[a];
+                int pivot = map.SourceCuts[a + 1] - map.SourceCuts[a];
+                int count = length + src.FrameCount - pivot;
+                var hips = new Vec3[count];
+                var roots = new Vec3[count];
+                var bones = new Quat[count * names.Length];
+                var weapon = new WeaponPose6DoF[count];
+                for (int i = 0; i <= length; i++)
+                {
+                    int f = start + i;
+                    hips[i] = Position(hip, f);
+                    roots[i] = Position(root, f);
+                    weapon[i] = new(Position(pos, f), Rotation(rot, f), Vec3.One, true);
+                    for (int j = 0; j < names.Length; j++)
+                        bones[i * names.Length + j] = Rotation(joints[j], f);
+                }
+
+                // A queued action takes over at length. Only an unqueued tap sees this tail.
+                for (int i = length + 1; i < count; i++)
+                {
+                    int k = pivot + i - length;
+                    float t = Math.Min(1f, (i - length) / 8f);
+                    t = t * t * (3 - 2 * t);
+                    var p = src.RootPosition[k];
+                    var o = src.RootPosition[pivot];
+                    var end = roots[length];
+                    roots[i] = new(end.X + p.X - o.X, end.Y + p.Y - o.Y, end.Z + p.Z - o.Z);
+                    hips[i] = Vec3.Lerp(hips[length], src.HipsLocalPosition[k], t);
+                    weapon[i] = WeaponPose6DoF.Lerp(weapon[length], src.WeaponTrack[k], t);
+                    for (int j = 0; j < names.Length; j++)
+                        bones[i * names.Length + j] = Quat.Slerp(bones[length * names.Length + j], src.BoneLocalRotations[k * names.Length + j], t);
+                }
+
+                WeaponPose6DoF[] Foot(string side) => a == 2
+                    ? FootTrack(rig, side, names, hips, bones) : Array.Empty<WeaponPose6DoF>();
+                result[a] = new JadeMotionClip
+                {
+                    ClipId = src.ClipId, FrameCount = count, BoneNames = names, HipsLocalPosition = hips,
+                    RootPosition = roots, RootYawDeg = new float[count], BoneLocalRotations = bones, WeaponTrack = weapon,
+                    StudioTiming = map.Spec(a, defaults[a], count - 1, Foot("R"), Foot("L")),
+                };
+                JadeMotionFormat.Validate(result[a]);
+            }
+            Require(JadeStaffPolicy.TryResolveB1(result[0], result[1], out _), "Studio B1 handoff");
+            return result;
+        }
+
+        private static float[] Samples(JsonElement track, string field, int width)
+        {
+            if (field == "values")
+                Require(track.GetProperty("type").GetString() == (width == 3 ? "vector" : "quaternion"), "Studio track type");
+            var times = track.GetProperty("times");
+            var values = track.GetProperty(field);
+            Require(times.GetArrayLength() == Last + 1 && values.GetArrayLength() == width * (Last + 1), "Studio track length");
+            int f = 0;
+            foreach (var t in times.EnumerateArray())
+                Require(Math.Abs(t.GetDouble() * 60 - f++) < Epsilon, "Studio track time");
+            var data = values.Deserialize<float[]>()!;
+            Require(data.All(n => float.IsFinite(n) && Math.Abs(n) < 32), "Studio sample");
+            return data;
+        }
+
+        // Studio RH -> Unity LH. Reflect once, including root displacement and both ends of a cut.
+        private static Vec3 Position(float[] v, int f) => new(-v[3*f], v[3*f+1], v[3*f+2]);
+
+        private static Quat Rotation(float[] v, int f)
+        {
+            var q = new Quat(v[4*f], -v[4*f+1], -v[4*f+2], v[4*f+3]);
+            Require(Math.Abs(q.LengthSquared - 1) < 0.01f, "Studio rotation");
+            return q.Normalized();
+        }
+
+        // Anchor the box to the actual heel/toe pair in the Studio bind rig. Work in
+        // root space: the engine already integrates root displacement once per action.
+        private static WeaponPose6DoF[] FootTrack(JsonElement rig, string side, string[] names, Vec3[] hips, Quat[] bones)
+        {
+            var bind = rig.GetProperty("bones").EnumerateArray().ToDictionary(b => b.GetProperty("name").GetString()!);
+            string leg = "leg" + side + "1_mainJoint", foot = "foot" + side + "1_";
+            string[] chain = { leg + "Holder_JNT", leg + "1_JNT", leg + "2_JNT", leg + "3_JNT", foot + "ankle_JNT" };
+            var offsets = new Vector3[chain.Length];
+            var rotations = new Quaternion[chain.Length];
+            var indices = new int[chain.Length];
+            static Vector3 V(Vec3 v) => new(v.X, v.Y, v.Z);
+            static Quaternion Q(Quat q) => new(q.X, q.Y, q.Z, q.W);
+            Vector3 Offset(string n, string parent)
+            {
+                var node = bind[n];
+                Require(node.GetProperty("parent").GetString() == parent &&
+                    node.GetProperty("scale").Deserialize<float[]>()!.SequenceEqual(new float[] { 1, 1, 1 }), "Studio leg binding");
+                var v = Position(node.GetProperty("position").Deserialize<float[]>()!, 0);
+                Require(v.IsFinite && V(v).Length() < 1, "Studio leg length");
+                return V(v);
+            }
+            Quaternion Rest(string n) => Q(Rotation(bind[n].GetProperty("rotation").Deserialize<float[]>()!, 0));
+            for (int j = 0; j < chain.Length; j++)
+            {
+                offsets[j] = Offset(chain[j], j == 0 ? names[0] : chain[j - 1]);
+                rotations[j] = Rest(chain[j]);
+                indices[j] = Array.IndexOf(names, chain[j]);
+                Require(j == 0 || j == 4 || indices[j] >= 0, "Studio leg track");
+            }
+            string toes = foot + "toesJoint_JNT";
+            var heel = Offset(foot + "heelJoint_JNT", chain[^1]);
+            var tip = Offset(toes, chain[^1]) + Vector3.Transform(Offset(foot + "tipJoint_JNT", toes), Rest(toes));
+            var center = (tip + heel) * 0.5f + Vector3.UnitY * 0.038f;
+            var axis = tip - heel;
+            Require(Math.Abs(axis.Length() / 2 + 0.059 - FootHalfLength) < 0.001 && axis.Z > 0, "Studio foot size");
+            axis = Vector3.Normalize(axis);
+            var align = Quaternion.Normalize(new Quaternion(Vector3.Cross(Vector3.UnitZ, axis), 1 + axis.Z));
+            var result = new WeaponPose6DoF[hips.Length];
+            for (int i = 0; i < hips.Length; i++)
+            {
+                var p = V(hips[i]);
+                var q = Q(bones[i * names.Length]);
+                for (int j = 0; j < chain.Length; j++)
+                {
+                    p += Vector3.Transform(offsets[j], q);
+                    q *= indices[j] < 0 ? rotations[j] : Q(bones[i * names.Length + indices[j]]);
+                }
+                p += Vector3.Transform(center, q);
+                q = Quaternion.Normalize(q * align);
+                result[i] = new(new Vec3(p.X, p.Y, p.Z), new Quat(q.X, q.Y, q.Z, q.W), Vec3.One, true);
+            }
+            return result;
+        }
+
+        private sealed class Timeline
+        {
+            private readonly (double S, double T)[] keys;
+            private readonly (int First, int Last)[] hits = new (int, int)[9];
+            internal readonly int[] SourceCuts = { 0, 29, 71, SourceLast };
+            internal readonly int[] Cuts;
+
+            internal Timeline(JsonElement retime, JsonElement exported)
+            {
+                Require(retime.GetProperty("format").GetString() == "cerim.retime/1" &&
+                    retime.GetProperty("preset").GetString() == "finish" &&
+                    exported.GetProperty("format").GetString() == "cerim.hit-windows/1" &&
+                    exported.GetProperty("fps").GetInt32() == 60, "Studio timing format");
+                keys = retime.GetProperty("keys").EnumerateArray()
+                    .Select(k => (k.GetProperty("s").GetDouble(), k.GetProperty("t").GetDouble())).ToArray();
+                Require(keys.Length is >= 2 and <= 255 && keys[0] == (0, 0) && keys[^1] == (SourceLast, Last), "Studio anchors");
+                for (int i = 1; i < keys.Length; i++)
+                    Require(keys[i].S > keys[i-1].S && keys[i].T > keys[i-1].T && keys[i].T == Math.Round(keys[i].T), "Studio anchor order");
+
+                var source = retime.GetProperty("hitWindows");
+                var output = exported.GetProperty("windows");
+                Require(source.GetArrayLength() == hits.Length && output.GetArrayLength() == hits.Length, "Studio hit count");
+                for (int i = 0; i < hits.Length; i++)
+                {
+                    string target = i < 7 ? "staff" : i == 7 ? "rightFoot" : "leftFoot";
+                    var w = output[i];
+                    double first = w.GetProperty("startFrame").GetDouble(), last = w.GetProperty("endFrame").GetDouble();
+                    Require(w.GetProperty("target").GetString() == target && source[i].GetProperty("target").GetString() == target &&
+                        Math.Abs(Project(source[i].GetProperty("a").GetDouble()) - first) < Epsilon &&
+                        Math.Abs(Project(source[i].GetProperty("b").GetDouble()) - last) < Epsilon, "Studio exports disagree");
+                    hits[i] = ((int)Math.Ceiling(first - Epsilon), (int)Math.Floor(last + Epsilon));
+                    Require(hits[i].First <= hits[i].Last && (i == 0 || hits[i-1].Last < hits[i].First), "Studio hit order");
+                }
+
+                // F94 is a pose boundary inside a live strike. Keep F94..100 on B2 so one
+                // target cannot be damaged twice by the same swing across two action requests.
+                Cuts = new[] { 0, (int)Math.Round(Project(29)), Math.Max((int)Math.Round(Project(71)), hits[3].Last + 1), Last };
+                Require(hits[0].First > JadeStaffPolicy.ChargeHoldBranchFrame && hits[0].Last < Cuts[1] &&
+                    hits[1].First - Cuts[1] > JadeStaffPolicy.ChargeHoldBranchFrame && hits[4].First > Cuts[2] &&
+                    hits[^1].Last + 14 < Last, "Studio handoff");
+            }
+
+            private double Project(double source)
+            {
+                Require(source >= 0 && source <= SourceLast, "Studio source time");
+                int i = Array.FindIndex(keys, 1, k => k.S >= source);
+                var a = keys[i-1];
+                var b = keys[i];
+                return a.T + (source - a.S) * (b.T - a.T) / (b.S - a.S);
+            }
+
+            internal JadeActionTimingSpec Spec(int a, JadeActionTimingSpec basis, int total,
+                WeaponPose6DoF[] right, WeaponPose6DoF[] left)
+            {
+                int start = Cuts[a], length = Cuts[a+1] - start;
+                int Local(int source) => Math.Max(0, (int)Math.Round(Project(SourceCuts[a] + source)) - start);
+                var steering = JadeStaffPolicy.GetMoveFeelSpec(basis.ActionGuid).SteeringWindows!
+                    .Select(w => new JadeSteeringWindowSpec(Local(w.StartFrame), Local(w.EndFrame), w.PeakMultiplier)).ToArray();
+                var cues = Enumerable.Range(0, SourceCuts[a+1] - SourceCuts[a] + 1).Select(Local).ToArray();
+
+                var windows = new JadeHitWindowSpec[a == 0 ? 1 : a == 1 ? 3 : 5];
+                for (int i = 0; i < windows.Length; i++)
+                {
+                    int index = (a == 0 ? 0 : a == 1 ? 1 : 4) + i;
+                    var hit = basis.HitWindows[Math.Min(i, basis.HitWindows.Length - 1)];
+                    // Split the original 1.15x ender across both contacts. Only the last kick launches.
+                    if (index == 7)
+                        hit = basis.HitWindows[2] with { Part = JadeHitPart.RightFoot, DamageCompoundingMod = -0.55 };
+                    if (index == 8)
+                        hit = hit with { Part = JadeHitPart.LeftFoot, DamageCompoundingMod = -0.30 };
+                    windows[i] = hit with { SubDamageId = i, StartFrame = hits[index].First - start, EndFrame = hits[index].Last - start };
+                }
+
+                int first = windows[0].StartFrame, recovery = windows[^1].EndFrame + 1;
+                int next = a == 2 ? Math.Max(recovery, Local(basis.NextAttackStartFrame)) : length;
+                int cancel = a == 2 ? next : next + 1;
+                Require(Local(basis.QueueStartFrame) < next && cancel + basis.InterruptAllFrame - basis.InterruptActionFrame < total,
+                    "Studio queue or cancel time");
+                return basis with
+                {
+                    TotalFrames = total, StartupFrames = first, ActiveFrames = recovery - first,
+                    RecoveryFrames = total - recovery, QueueStartFrame = Local(basis.QueueStartFrame),
+                    NextAttackStartFrame = next, InterruptActionFrame = cancel,
+                    InterruptMoveFrame = cancel + basis.InterruptMoveFrame - basis.InterruptActionFrame,
+                    InterruptAllFrame = cancel + basis.InterruptAllFrame - basis.InterruptActionFrame,
+                    HitWindows = windows, Studio = new JadeStudioTracks(start, cues, steering, right, left),
+                };
+            }
+        }
+    }
+}
