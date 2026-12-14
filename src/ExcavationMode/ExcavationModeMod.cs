@@ -26,7 +26,7 @@ public sealed partial class ExcavationModeMod : MelonMod
     private const string OverrideCsv = "config_overrides.csv";
     private static readonly HashSet<string> OverlayNames = new(StringComparer.Ordinal)
     {
-        "NRFW Allies", "NRFW Arsenal", "NRFW Boss Rematch", "NRFW Bounties & Willem", "NRFW Classes", "NRFW Exotics",
+        "NRFW Allies", "NRFW Arsenal", "NRFW Boss Rematch", "NRFW Bounties & Willem", "NRFW Classes", "NRFW Darak Dual Boss", "NRFW Exotics",
         "NRFW Farming", "NRFW PvP Arena", "NRFW Sandbox & Cinema Tools", "NRFW Stealth", "NRFW Survival Mode",
         "NRFW Town Economy", "NRFW Weapons", "NRFW World Events Director", "NRFW World Extras"
     };
