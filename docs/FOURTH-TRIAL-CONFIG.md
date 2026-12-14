@@ -2,7 +2,7 @@
 
 Crucible Unlock 现支持通过外部配置文件 `<游戏目录>/UserData/NRFWFourthTrial.json` 自定义**第四试炼开局 Boss**（仅离线单机模式生效；公开线联机对局始终自动回退到经典单层背誓人路线，防止联机不同步）。
 
-首次启动游戏并加载 `CrucibleUnlock.dll` 时，若该文件不存在，模组会自动按当前线的默认配置生成一份模板（不会覆盖你已有或修改过的配置文件）。修改配置后，**无需重启游戏**，返回主菜单重新进入离线世界（触发 `InitializeContentSystem.OnInit`）即可自动热重载生效。
+首次启动游戏并加载 `CrucibleUnlock.dll` 时，若该文件不存在，模组会自动按当前线的默认配置生成一份 `schema_version = 2` 模板（挖掘线 `enable_fourth_keepers = true` 时默认为 `preset = "winged_mother"` + `include_broken_vow = true`；若是未改动过的旧版 `schema_version = 1` 默认 `keepers` 模板，会自动一次性迁移至 `schema_version = 2` 的 `winged_mother`；任何已自定义文件或 `schema_version >= 2` 文件均不会被覆盖）。修改配置后，**无需重启游戏**，返回主菜单重新进入离线世界（触发 `InitializeContentSystem.OnInit`）即可自动热重载生效。
 
 ---
 
@@ -10,15 +10,15 @@ Crucible Unlock 现支持通过外部配置文件 `<游戏目录>/UserData/NRFWF
 
 | `preset` 值 | 含义 | 说明 |
 |---|---|---|
-| `keepers` | 守誓者三人议会（公开线默认） | `BossC` 场内守誓者 3 人组（仅公开线或含守誓者模块的构建可用；若不可用自动回退 `broken_vow`） |
-| `broken_vow` | 经典背誓人（挖掘线默认） | 原版第四试炼单层背誓人直通 |
+| `keepers` | 守誓者三人议会 | `BossC` 场内守誓者 3 人组（仅公开线或含守誓者模块的构建可用；若不可用自动回退 `broken_vow`） |
+| `broken_vow` | 经典背誓人 | 原版第四试炼单层背誓人直通 |
 | `warrick` | 堕落战士沃里克 | 原生 BossRush 第 1 层 |
 | `bloated_warrick` | 膨胀沃里克 / 堕落外壳 | 原生 BossRush 第 2 层 |
 | `darak` | 达拉克 | 原生 BossRush 第 3 层 |
 | `plagued_darak` | 瘟疫达拉克 | 原生 BossRush 第 4 层 |
 | `riven_twins` | 裂生双子 | 原生 BossRush 第 5 层 |
 | `echo_knight` | 回声骑士 | 原生 BossRush 第 6 层 |
-| `winged_mother` | 飞翼母虫（场景 Boss 预设） | 优先读取飞翼母虫插件私有 NPC（`0xC000543137350001`），未装插件时回退原包 `npcSpiderBatBoss`（`1782536985815069009`） |
+| `winged_mother` | 飞翼母虫（挖掘线默认） | 优先读取飞翼母虫插件私有 NPC（`0xC000543137350001`），未装插件时回退原包 `npcSpiderBatBoss`（`1782536985815069009`） |
 | `custom` | 完全自定义 | 读取 `custom_nugget_guid` 或 `members` 列表（1–4 名成员） |
 
 ---
@@ -27,9 +27,9 @@ Crucible Unlock 现支持通过外部配置文件 `<游戏目录>/UserData/NRFWF
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "enabled": true,
-  "preset": "keepers",
+  "preset": "winged_mother",
   "include_broken_vow": true,
   "encounter_id": "",
   "donor_floor_guid": 402881206395237272,

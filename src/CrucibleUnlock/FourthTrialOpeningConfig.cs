@@ -110,13 +110,13 @@ namespace CrucibleUnlock
     public sealed class FourthTrialOpeningConfig
     {
         [JsonPropertyName("schema_version")]
-        public int SchemaVersion { get; set; } = 1;
+        public int SchemaVersion { get; set; } = FourthTrialOpeningConfigPolicy.CurrentSchemaVersion;
 
         [JsonPropertyName("enabled")]
         public bool Enabled { get; set; } = true;
 
         [JsonPropertyName("preset")]
-        public string Preset { get; set; } = "keepers";
+        public string Preset { get; set; } = FourthTrialOpeningConfigPolicy.DefaultExcavationPreset;
 
         [JsonPropertyName("include_broken_vow")]
         public bool IncludeBrokenVow { get; set; } = true;
@@ -187,6 +187,8 @@ namespace CrucibleUnlock
 
     public static class FourthTrialOpeningConfigPolicy
     {
+        public const int CurrentSchemaVersion = 2;
+        public const string DefaultExcavationPreset = "winged_mother";
         public const string ConfigFileName = "NRFWFourthTrial.json";
         public const long BossFloorGuid = FourthTrialPolicy.BossFloorGuid;
         public const long ExecutionerNuggetGuid = FourthTrialPolicy.ExecutionerNuggetGuid;
@@ -223,9 +225,9 @@ namespace CrucibleUnlock
 
         public static FourthTrialOpeningConfig CreateDefault(bool defaultToKeepers) => new FourthTrialOpeningConfig
         {
-            SchemaVersion = 1,
+            SchemaVersion = CurrentSchemaVersion,
             Enabled = true,
-            Preset = defaultToKeepers ? "keepers" : "broken_vow",
+            Preset = defaultToKeepers ? DefaultExcavationPreset : "broken_vow",
             IncludeBrokenVow = defaultToKeepers,
             EncounterId = "",
             DonorFloorGuid = BossFloorGuid,
@@ -241,6 +243,34 @@ namespace CrucibleUnlock
 
         public static string SerializeDefaultJson(bool defaultToKeepers) =>
             JsonSerializer.Serialize(CreateDefault(defaultToKeepers), JsonOptions) + Environment.NewLine;
+
+        public static bool IsUntouchedLegacyKeepersDefaultJson(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return false;
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<FourthTrialOpeningConfig>(json, JsonOptions);
+                if (parsed == null) return false;
+                return parsed.SchemaVersion == 1 &&
+                    parsed.Enabled &&
+                    string.Equals(parsed.Preset?.Trim(), "keepers", StringComparison.OrdinalIgnoreCase) &&
+                    parsed.IncludeBrokenVow &&
+                    string.IsNullOrWhiteSpace(parsed.EncounterId) &&
+                    parsed.DonorFloorGuid == BossFloorGuid &&
+                    parsed.DonorNuggetGuid == DarakNuggetGuid &&
+                    parsed.DonorSpawnerNpcGuid == DefaultDonorSpawnerNpcGuid &&
+                    parsed.DonorZoneGuid == DefaultDonorZoneGuid &&
+                    parsed.CustomNuggetGuid == 0L &&
+                    string.Equals((parsed.HudMode ?? "auto").Trim(), "auto", StringComparison.OrdinalIgnoreCase) &&
+                    parsed.ForceIsBoss &&
+                    parsed.DeferBossTracesUntilAllDead &&
+                    (parsed.Members == null || parsed.Members.Count == 0);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         public static FourthTrialOpeningConfig ParseJson(string json, bool defaultToKeepers, out string warning)
         {
@@ -270,9 +300,9 @@ namespace CrucibleUnlock
 
         private static void NormalizeInPlace(FourthTrialOpeningConfig cfg, bool defaultToKeepers)
         {
-            if (cfg.SchemaVersion <= 0) cfg.SchemaVersion = 1;
+            if (cfg.SchemaVersion <= 0) cfg.SchemaVersion = CurrentSchemaVersion;
             cfg.Preset = string.IsNullOrWhiteSpace(cfg.Preset)
-                ? (defaultToKeepers ? "keepers" : "broken_vow")
+                ? (defaultToKeepers ? DefaultExcavationPreset : "broken_vow")
                 : cfg.Preset.Trim();
             cfg.EncounterId = (cfg.EncounterId ?? "").Trim();
             if (cfg.DonorFloorGuid == 0) cfg.DonorFloorGuid = BossFloorGuid;

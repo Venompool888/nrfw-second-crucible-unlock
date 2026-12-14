@@ -214,57 +214,71 @@ static class Program
         const long fourth = FourthTrialPolicy.PrivatePlaylistGuid;
         const long donor = FourthKeepersPolicy.BossRoomNuggetGuid;
         const long executioner = FourthTrialPolicy.ExecutionerNuggetGuid;
-        foreach (string mode in new[] { "keepers", "disabled", "missing", "online", "keepers" })
+        try
         {
-            var f = new Fixture();
-            var frame = f.Frame;
-            var game = frame.Game;
-            var storage = frame.InstanceDataStorage.Pointer;
-            var original = Snapshot(f.Original);
-            frame.Assets[FourthTrialPolicy.BossFloorGuid] = new InfiniteDungeonFloorData();
-            frame.Assets[FourthTrialPolicy.SpawnPointGuid] = new WorldSpawnPointData();
-            frame.Assets[executioner] = new NuggetData();
-            if (mode != "missing") frame.Assets[donor] = new NuggetData();
-            game.IsOffline = mode != "online";
-            f.Install();
-            FourthKeepersRuntime.Installed = mode != "disabled";
-            FourthTrialRuntime.Install();
-            EnemyRestorationRuntime.CurrentViewsReady = false;
-            f.Init();
-            bool keepers = mode == "keepers";
-            var playlist = frame.DynamicAssetDB.Assets[fourth].TryCast<InfiniteDungeonPlaylist>();
-            Check(FourthKeepersRuntime.RouteActive == keepers && FourthTrialRuntime.Enabled, mode + " route selected during content init");
-            Check(playlist.Entries.Count == (keepers ? 3 : 2) && playlist.Entries.Last().RandomizedFromType &&
-                playlist.Entries[^2].Nuggets[0].Id.Value == executioner, mode + " original final combat and native reward");
-            Check(Snapshot(f.Original) == original && frame.PlaylistAdds == 2, "second and third playlists unaffected");
-            if (!keepers)
+            FourthTrialConfigRuntime.OverrideConfig = new FourthTrialOpeningConfig
             {
-                Check(FourthTrialRuntime.ResolveReadyPlaylist(frame) == playlist, mode + " classic route is independent of keeper views");
-                continue;
+                SchemaVersion = 2,
+                Enabled = true,
+                Preset = "keepers",
+                IncludeBrokenVow = true
+            };
+            foreach (string mode in new[] { "keepers", "disabled", "missing", "online", "keepers" })
+            {
+                var f = new Fixture();
+                var frame = f.Frame;
+                var game = frame.Game;
+                var storage = frame.InstanceDataStorage.Pointer;
+                var original = Snapshot(f.Original);
+                frame.Assets[FourthTrialPolicy.BossFloorGuid] = new InfiniteDungeonFloorData();
+                frame.Assets[FourthTrialPolicy.SpawnPointGuid] = new WorldSpawnPointData();
+                frame.Assets[executioner] = new NuggetData();
+                if (mode != "missing") frame.Assets[donor] = new NuggetData();
+                game.IsOffline = mode != "online";
+                f.Install();
+                FourthKeepersRuntime.Installed = mode != "disabled";
+                FourthTrialRuntime.Install();
+                EnemyRestorationRuntime.CurrentViewsReady = false;
+                f.Init();
+                bool keepers = mode == "keepers";
+                var playlist = frame.DynamicAssetDB.Assets[fourth].TryCast<InfiniteDungeonPlaylist>();
+                Check(FourthKeepersRuntime.RouteActive == keepers && FourthTrialRuntime.Enabled, mode + " route selected during content init");
+                Check(playlist.Entries.Count == (keepers ? 3 : 2) && playlist.Entries.Last().RandomizedFromType &&
+                    playlist.Entries[^2].Nuggets[0].Id.Value == executioner, mode + " original final combat and native reward");
+                Check(Snapshot(f.Original) == original && frame.PlaylistAdds == 2, "second and third playlists unaffected");
+                if (!keepers)
+                {
+                    Check(FourthTrialRuntime.ResolveReadyPlaylist(frame) == playlist, mode + " classic route is independent of keeper views");
+                    continue;
+                }
+                Check(playlist.Entries[0].Nuggets[0].Id.Value == donor && playlist.Entries[0].SpecificFloor.Id.Value == FourthTrialPolicy.BossFloorGuid,
+                    "keepers boss room goes first");
+                Check(!FourthTrialRuntime.IsFrameReady(frame), "prior game permission cannot grant entry");
+                AppDomain.CurrentDomain.SetData(Nrfw.ExcavationModeGate.StateKey, "ready");
+                Nrfw.ExcavationModeGate.PublishPermission("ready", true, true, game.Pointer, storage);
+                Check(!FourthTrialRuntime.IsFrameReady(frame), "wait for Unity views");
+                EnemyRestorationRuntime.CurrentViewsReady = true;
+                Check(FourthTrialRuntime.ResolveReadyPlaylist(frame) == playlist, "confirmed offline session and late views grant entry");
+                game.IsOffline = false;
+                Check(!FourthTrialRuntime.IsFrameReady(frame), "live online state blocks entry");
+                game.IsOffline = true;
+                Nrfw.ExcavationModeGate.PublishPermission("ready", true, true, game.Pointer, storage + 1);
+                Check(!FourthTrialRuntime.IsFrameReady(frame), "wrong storage cannot borrow permission");
+                Nrfw.ExcavationModeGate.PublishPermission("ready", true, true, game.Pointer, storage);
+                var saved = playlist.Entries[0].Nuggets[0];
+                playlist.Entries[0].Nuggets[0] = playlist.Entries[1].Nuggets[0];
+                Check(!FourthTrialRuntime.IsFrameReady(frame), "duplicate executioner instead of keepers denied");
+                playlist.Entries[0].Nuggets[0] = saved;
+                typeof(FourthTrialRuntime).GetMethod("AfterInit", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[]{frame});
+                Check(FourthTrialRuntime.ResolveReadyPlaylist(frame) == playlist && frame.PlaylistAdds == 2, "repeated initialization is idempotent");
             }
-            Check(playlist.Entries[0].Nuggets[0].Id.Value == donor && playlist.Entries[0].SpecificFloor.Id.Value == FourthTrialPolicy.BossFloorGuid,
-                "keepers boss room goes first");
-            Check(!FourthTrialRuntime.IsFrameReady(frame), "prior game permission cannot grant entry");
-            AppDomain.CurrentDomain.SetData(Nrfw.ExcavationModeGate.StateKey, "ready");
-            Nrfw.ExcavationModeGate.PublishPermission("ready", true, true, game.Pointer, storage);
-            Check(!FourthTrialRuntime.IsFrameReady(frame), "wait for Unity views");
-            EnemyRestorationRuntime.CurrentViewsReady = true;
-            Check(FourthTrialRuntime.ResolveReadyPlaylist(frame) == playlist, "confirmed offline session and late views grant entry");
-            game.IsOffline = false;
-            Check(!FourthTrialRuntime.IsFrameReady(frame), "live online state blocks entry");
-            game.IsOffline = true;
-            Nrfw.ExcavationModeGate.PublishPermission("ready", true, true, game.Pointer, storage + 1);
-            Check(!FourthTrialRuntime.IsFrameReady(frame), "wrong storage cannot borrow permission");
-            Nrfw.ExcavationModeGate.PublishPermission("ready", true, true, game.Pointer, storage);
-            var saved = playlist.Entries[0].Nuggets[0];
-            playlist.Entries[0].Nuggets[0] = playlist.Entries[1].Nuggets[0];
-            Check(!FourthTrialRuntime.IsFrameReady(frame), "duplicate executioner instead of keepers denied");
-            playlist.Entries[0].Nuggets[0] = saved;
-            typeof(FourthTrialRuntime).GetMethod("AfterInit", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[]{frame});
-            Check(FourthTrialRuntime.ResolveReadyPlaylist(frame) == playlist && frame.PlaylistAdds == 2, "repeated initialization is idempotent");
         }
-        // Switching from Keepers to an external custom boss preset (e.g., winged_mother) must clear Keepers RouteActive,
-        // prepare BossRoomEncounterRuntime with the custom spec, and keep FourthTrialRuntime ready independently of Keepers views.
+        finally
+        {
+            FourthTrialConfigRuntime.OverrideConfig = null;
+        }
+        // Excavation default (OverrideConfig = null -> CreateDefault(defaultToKeepers: true) => preset="winged_mother", include_broken_vow=true)
+        // must clear Keepers RouteActive, prepare BossRoomEncounterRuntime with Winged Mother, and stay ready independently of Keepers views.
         try
         {
             var wm = new Fixture();
@@ -276,26 +290,21 @@ static class Program
             wmFrame.Game.IsOffline = true;
             wm.Install();
             FourthKeepersRuntime.Installed = true;
-            FourthTrialConfigRuntime.OverrideConfig = new FourthTrialOpeningConfig
-            {
-                Enabled = true,
-                Preset = "winged_mother",
-                IncludeBrokenVow = true
-            };
+            FourthTrialConfigRuntime.OverrideConfig = null;
             FourthTrialRuntime.Install();
             EnemyRestorationRuntime.CurrentViewsReady = false;
             wm.Init();
             var wmPlaylist = wmFrame.DynamicAssetDB.Assets[fourth].TryCast<InfiniteDungeonPlaylist>();
-            Check(!FourthKeepersRuntime.RouteActive && FourthTrialRuntime.Enabled, "winged_mother preset clears Keepers RouteActive");
+            Check(!FourthKeepersRuntime.RouteActive && FourthTrialRuntime.Enabled, "default winged_mother preset clears Keepers RouteActive");
             Check(BossRoomEncounterRuntime.PreparedSpecs != null && BossRoomEncounterRuntime.PreparedSpecs.Length == 1 &&
                 BossRoomEncounterRuntime.PreparedSpecs[0].PresetKey == "winged_mother" &&
                 BossRoomEncounterRuntime.PreparedSpecs[0].HudMode == BossRoomHudMode.CustomSingleBar,
-                "winged_mother preset prepares custom single-bar boss-room encounter");
+                "default winged_mother preset prepares custom single-bar boss-room encounter");
             Check(wmPlaylist.Entries.Count == 3 && wmPlaylist.Entries[0].Nuggets[0].Id.Value == donor &&
                 wmPlaylist.Entries[1].Nuggets[0].Id.Value == executioner && wmPlaylist.Entries[2].RandomizedFromType,
-                "winged_mother + Broken Vow builds 3-floor playlist");
+                "default winged_mother + Broken Vow builds 3-floor playlist");
             Check(FourthTrialRuntime.ResolveReadyPlaylist(wmFrame) == wmPlaylist,
-                "winged_mother route is ready without KeepersRouteActive");
+                "default winged_mother route is ready without KeepersRouteActive");
         }
         finally
         {

@@ -70,20 +70,66 @@ internal static class FourthTrialOpeningConfigTests
         Check(keepersFallback.RouteKind == FourthTrialRouteKind.ClassicBrokenVow && !string.IsNullOrEmpty(keepersNote),
             "keepers preset falls back to classic Broken Vow when keepers runtime unavailable");
 
-        string keepersDefaultJson = FourthTrialOpeningConfigPolicy.SerializeDefaultJson(defaultToKeepers: true);
-        var keepersDefaultCfg = FourthTrialOpeningConfigPolicy.ParseJson(keepersDefaultJson, defaultToKeepers: true, out string warnKeepers);
-        Check(warnKeepers == null && keepersDefaultCfg.Enabled && keepersDefaultCfg.Preset == "keepers" && keepersDefaultCfg.IncludeBrokenVow,
-            "keepers default JSON round-trips cleanly");
+        string excavationDefaultJson = FourthTrialOpeningConfigPolicy.SerializeDefaultJson(defaultToKeepers: true);
+        var excavationDefaultCfg = FourthTrialOpeningConfigPolicy.ParseJson(excavationDefaultJson, defaultToKeepers: true, out string warnExcDefault);
+        Check(warnExcDefault == null &&
+            excavationDefaultCfg.SchemaVersion == FourthTrialOpeningConfigPolicy.CurrentSchemaVersion &&
+            excavationDefaultCfg.Enabled &&
+            excavationDefaultCfg.Preset == "winged_mother" &&
+            excavationDefaultCfg.IncludeBrokenVow,
+            "excavation default JSON sets schema_version=2, preset=winged_mother, include_broken_vow=true");
 
+        var excavationDefaultPlan = FourthTrialOpeningConfigPolicy.ResolvePlan(
+            excavationDefaultCfg, isOffline: true, keepersAvailable: true, null, out _);
+        Check(excavationDefaultPlan.RouteKind == FourthTrialRouteKind.CustomBossRoom &&
+            excavationDefaultPlan.CustomEncounterSpec != null &&
+            excavationDefaultPlan.CustomEncounterSpec.Members.Length == 1 &&
+            excavationDefaultPlan.CustomEncounterSpec.Members[0].NpcGuid == FourthTrialOpeningConfigPolicy.WingedMotherPrivateNpcGuid &&
+            excavationDefaultPlan.CustomEncounterSpec.Members[0].FallbackNpcGuid == FourthTrialOpeningConfigPolicy.WingedMotherShippedNpcGuid &&
+            excavationDefaultPlan.CustomEncounterSpec.HudMode == BossRoomHudMode.CustomSingleBar &&
+            excavationDefaultPlan.IncludeBrokenVow &&
+            excavationDefaultPlan.TotalFloorCount == 3,
+            "excavation default config resolves to Winged Mother + Broken Vow 3-floor route");
+
+        var explicitKeepersCfg = new FourthTrialOpeningConfig { SchemaVersion = 2, Enabled = true, Preset = "keepers", IncludeBrokenVow = true };
         var keepersPlan = FourthTrialOpeningConfigPolicy.ResolvePlan(
-            keepersDefaultCfg, isOffline: true, keepersAvailable: true, null, out _);
+            explicitKeepersCfg, isOffline: true, keepersAvailable: true, null, out _);
         Check(keepersPlan.RouteKind == FourthTrialRouteKind.KeepersCouncil &&
             keepersPlan.PlaylistPath == FourthKeepersPolicy.Path &&
             keepersPlan.OpeningNuggetGuids.Length == 1 &&
             keepersPlan.OpeningNuggetGuids[0] == FourthKeepersPolicy.BossRoomNuggetGuid &&
             keepersPlan.IncludeBrokenVow &&
             keepersPlan.TotalFloorCount == 3,
-            "keepers preset resolves to KeepersCouncil + Broken Vow when keepers runtime available");
+            "explicit keepers preset resolves to KeepersCouncil + Broken Vow when keepers runtime available");
+
+        string untouchedLegacyV1Json = @"{
+            ""schema_version"": 1,
+            ""enabled"": true,
+            ""preset"": ""keepers"",
+            ""include_broken_vow"": true,
+            ""encounter_id"": """",
+            ""donor_floor_guid"": 402881206395237272,
+            ""donor_nugget_guid"": 1895530167724632230,
+            ""donor_spawner_npc_guid"": 92273670,
+            ""donor_zone_guid"": -874381071,
+            ""custom_nugget_guid"": 0,
+            ""hud_mode"": ""auto"",
+            ""force_is_boss"": true,
+            ""defer_boss_traces_until_all_dead"": true,
+            ""members"": []
+        }";
+        Check(FourthTrialOpeningConfigPolicy.IsUntouchedLegacyKeepersDefaultJson(untouchedLegacyV1Json),
+            "untouched legacy v1 keepers default JSON triggers one-time migration");
+        Check(!FourthTrialOpeningConfigPolicy.IsUntouchedLegacyKeepersDefaultJson(untouchedLegacyV1Json.Replace("\"schema_version\": 1", "\"schema_version\": 2")),
+            "explicit v2 keepers choice is never overwritten by migration");
+        Check(!FourthTrialOpeningConfigPolicy.IsUntouchedLegacyKeepersDefaultJson(untouchedLegacyV1Json.Replace("\"include_broken_vow\": true", "\"include_broken_vow\": false")),
+            "customized v1 keepers JSON (include_broken_vow=false) is never overwritten");
+        Check(!FourthTrialOpeningConfigPolicy.IsUntouchedLegacyKeepersDefaultJson(untouchedLegacyV1Json.Replace("\"preset\": \"keepers\"", "\"preset\": \"darak\"")),
+            "customized v1 darak JSON is never overwritten");
+        Check(!FourthTrialOpeningConfigPolicy.IsUntouchedLegacyKeepersDefaultJson(untouchedLegacyV1Json.Replace("\"members\": []", "\"members\": [ { \"npc_guid\": 123 } ]")),
+            "customized v1 members JSON is never overwritten");
+        Check(!FourthTrialOpeningConfigPolicy.IsUntouchedLegacyKeepersDefaultJson("{invalid"),
+            "invalid JSON is never treated as untouched legacy v1 default");
 
         // 5. Native BossRush presets.
         foreach (var nativeCase in new[]

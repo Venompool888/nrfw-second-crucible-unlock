@@ -91,12 +91,29 @@ namespace CrucibleUnlock
         {
             try
             {
-                if (File.Exists(path)) return;
-                string dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(path, FourthTrialOpeningConfigPolicy.SerializeDefaultJson(defaultToKeepers));
-                log?.Invoke("[fourth-config] created default config at UserData/" + FourthTrialOpeningConfigPolicy.ConfigFileName +
-                    " (preset=" + (defaultToKeepers ? "keepers" : "broken_vow") + ")");
+                if (!File.Exists(path))
+                {
+                    string dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(path, FourthTrialOpeningConfigPolicy.SerializeDefaultJson(defaultToKeepers));
+                    log?.Invoke("[fourth-config] created default config at UserData/" + FourthTrialOpeningConfigPolicy.ConfigFileName +
+                        " (preset=" + (defaultToKeepers ? FourthTrialOpeningConfigPolicy.DefaultExcavationPreset : "broken_vow") +
+                        ", schema_version=" + FourthTrialOpeningConfigPolicy.CurrentSchemaVersion + ")");
+                    return;
+                }
+
+                if (defaultToKeepers)
+                {
+                    string existingJson = File.ReadAllText(path);
+                    if (FourthTrialOpeningConfigPolicy.IsUntouchedLegacyKeepersDefaultJson(existingJson))
+                    {
+                        File.WriteAllText(path, FourthTrialOpeningConfigPolicy.SerializeDefaultJson(defaultToKeepers));
+                        log?.Invoke("[fourth-config] migrated untouched legacy v1 default config to UserData/" +
+                            FourthTrialOpeningConfigPolicy.ConfigFileName +
+                            " (preset=" + FourthTrialOpeningConfigPolicy.DefaultExcavationPreset +
+                            ", schema_version=" + FourthTrialOpeningConfigPolicy.CurrentSchemaVersion + ")");
+                    }
+                }
             }
             catch (Exception ex)
             {
