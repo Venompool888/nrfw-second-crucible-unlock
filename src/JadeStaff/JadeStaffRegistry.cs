@@ -641,7 +641,7 @@ namespace NRFWJadeStaff
             if (f.DynamicAssetDB.FindAsset(actionGuid) != null)
                 throw new InvalidOperationException("ActionData GUID collision for " + spec.ClipId);
 
-            var copy = CloneAsset(f, template, "NRFW/JadeStaff/Action_" + spec.ClipId);
+            var copy = CloneAsset(f, template, JadeStaffPolicy.GetUniqueActionAssetPath(spec.ActionGuid, spec.ClipId));
             copy.Conditions = new Il2CppReferenceArray<ActionExecutionCondition>(0);
             copy.ActionType = isSpecial
                 ? (ActionType)(JadeStaffPolicy.ActionTypeMelee | JadeStaffPolicy.ActionTypeSpecial)

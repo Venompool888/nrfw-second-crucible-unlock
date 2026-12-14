@@ -269,6 +269,23 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RuneSpinningBoItemGuid) &&
            JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RuneStaffSlamItemGuid) &&
            !JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.WeaponItemGuid), "all 3 rune item GUIDs recognized");
+
+    // Verify all 12 custom ActionData DynamicAssetDB paths are strictly unique and disjoint from the 3 rune paths
+    var actionPaths = JadeStaffPolicy.AllCustomActionGuids
+        .Select(g =>
+        {
+            JadeStaffPolicy.TryGetClipIdForActionGuid(g, out string clipId);
+            return JadeStaffPolicy.GetUniqueActionAssetPath(g, clipId);
+        })
+        .ToArray();
+    Assert(actionPaths.Length == 12 && actionPaths.All(p => !string.IsNullOrWhiteSpace(p)),
+        "all 12 custom action DynamicAssetDB paths non-empty");
+    Assert(actionPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 12,
+        "all 12 custom action DynamicAssetDB paths strictly unique (no Plunge/Rune3 jade_staff_slam collision)");
+    var runePaths = JadeStaffPolicy.AllRuneDescriptors.Select(d => "NRFW/JadeStaff/Rune_" + d.ClipId).ToArray();
+    Assert(runePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 3 &&
+           !actionPaths.Intersect(runePaths, StringComparer.OrdinalIgnoreCase).Any(),
+        "all 3 rune DynamicAssetDB paths unique and disjoint from action paths");
     Assert(JadeStaffPolicy.GrantedWeaponRarity == JadeStaffPolicy.ItemRarityGold && JadeStaffPolicy.BaseItemValue >= 400,
         "Golden Unique weapon rarity & base value");
     Assert(JadeStaffPolicy.IsValidGoldenWeaponEnchantment(3, 2, true), "valid Golden Weapon enchant accepted");

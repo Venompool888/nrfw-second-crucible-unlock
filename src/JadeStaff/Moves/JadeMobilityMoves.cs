@@ -290,7 +290,6 @@ namespace NRFWJadeStaff
             var action = JadeStaffRegistry.BuildCustomAction(
                 f, meleeTemplate, spec, clip,
                 isSpecial: false, attachProjectile: false, publication);
-            action.Path = "NRFW/JadeStaff/Action_jade_plunge_slam";
 
             // Pair the descending 6DoF staff slam collider (f15..25) with a wide 360-degree ground landing shockwave
             // triggered at the impact cue (f18) under the SAME SubDamageId so foes take one crushing AoE hit.

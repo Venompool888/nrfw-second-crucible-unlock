@@ -859,6 +859,16 @@ namespace NRFWJadeStaff
             }
         }
 
+        internal static string GetUniqueActionAssetPath(long actionGuid, string clipId) => actionGuid switch
+        {
+            ActionPlungeSlamGuid => "NRFW/JadeStaff/Action_jade_plunge_slam",
+            ActionRuneStaffSlamGuid => "NRFW/JadeStaff/Action_jade_rune_staff_slam",
+            ActionParryGuid => "NRFW/JadeStaff/Action_jade_parry",
+            _ => "NRFW/JadeStaff/Action_" + (string.IsNullOrWhiteSpace(clipId)
+                ? unchecked((ulong)actionGuid).ToString("X16")
+                : clipId),
+        };
+
         internal static bool TryGetRuneDescriptor(long runeItemGuid, out JadeRuneDescriptor descriptor)
         {
             for (int i = 0; i < AllRuneDescriptors.Length; ++i)
