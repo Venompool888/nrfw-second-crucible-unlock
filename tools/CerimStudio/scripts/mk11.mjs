@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
@@ -40,6 +40,8 @@ export function rebuildMk11Index(mk11Root = 'work/runtime/mk11') {
     if (cat.format !== 'cerim.mk11-workshop/1') continue;
     characters.push({
       code,
+      name: typeof cat.charName === 'string' ? cat.charName : code,
+      nameZh: typeof cat.charNameZh === 'string' ? cat.charNameZh : code,
       catalogUrl: `/mk11/${entry.name}/catalog.json`,
       weaponCount: Array.isArray(cat.weapons) ? cat.weapons.length : 0,
       motionCount: Array.isArray(cat.motions) ? cat.motions.length : 0,
@@ -96,6 +98,31 @@ if (import.meta.url === `file://${process.argv[1].replaceAll('\\', '/')}` ||
     if (args['tex-max-res']) cli.push('--tex-max-res', String(args['tex-max-res']));
 
     execFileSync(dotnet, cli, { stdio: 'inherit' });
+
+    // Copy original MK11 character & animation GLBs for synchronized 2D side-plane reference view
+    const archivePublic = join(resolve(mk11ArchiveDir), 'web', 'public');
+    const refDir = join(outDir, 'ref');
+    mkdirSync(refDir, { recursive: true });
+    const reference = {};
+    const refCandidates = [
+      ['bodyUrl', 'body.glb', join(archivePublic, 'assets', charCode, 'meshes', `${charCode}_SKIN_A.glb`)],
+      ['faceUrl', 'face.glb', join(archivePublic, 'assets', charCode, 'meshes', `${charCode}_FACE_A.glb`)],
+      ['maskUrl', 'mask.glb', join(archivePublic, 'assets', charCode, 'gear', `${charCode}_GEAR_A_001.glb`)],
+      ['animsUrl', 'anims.glb', join(archivePublic, 'assets', charCode, 'anims', `${charCode}_Anims.glb`)],
+    ];
+    for (const [key, fileName, srcFile] of refCandidates) {
+      if (existsSync(srcFile)) {
+        copyFileSync(srcFile, join(refDir, fileName));
+        reference[key] = `/mk11/${charCode}/ref/${fileName}`;
+      }
+    }
+    const catPath = join(outDir, 'catalog.json');
+    if (existsSync(catPath) && Object.keys(reference).length > 0) {
+      const cat = JSON.parse(readFileSync(catPath, 'utf8').replace(/^\uFEFF/, ''));
+      cat.reference = reference;
+      writeFileSync(catPath, JSON.stringify(cat, null, 2));
+    }
+
     const index = rebuildMk11Index();
     console.log(`Updated work/runtime/mk11/index.json (${index.characters.length} character(s)).`);
   }

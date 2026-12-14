@@ -43,6 +43,8 @@ try {
   const hasMk11Pack = await page.locator('select[aria-label="选择角色包"]').count();
   if (hasMk11Pack > 0) {
     await page.locator('.library .take').first().click();
+    await page.waitForSelector('.refTitle');
+    await page.screenshot({ path: 'work/preview-workshop.png' });
     await page.getByRole('button',{name:/指派当前动作到/}).click();
     const bpPending = page.waitForEvent('download');
     await page.getByRole('button',{name:'导出蓝图 JSON',exact:true}).click();
@@ -50,7 +52,7 @@ try {
     const bpJson = JSON.parse(await readFile(await bpFile.path(),'utf8'));
     assert.equal(bpJson.format,'cerim.weapon-blueprint/1');
     assert(Object.keys(bpJson.slots).length >= 1);
-    console.log('PASS · weapon workshop E2E (camera / grid / slot assign / blueprint export)');
+    console.log('PASS · weapon workshop E2E (movelist / 2D ref / camera / grid / slot assign / blueprint export)');
   }
   await page.getByRole('button',{name:'动作',exact:true}).click();
   if(process.argv[2]){

@@ -9,8 +9,8 @@ import { correct, readClip, retime } from '../web/clips.ts';
 import { tag, timingOf } from '../web/paths.ts';
 import { score, shoulderBeats } from '../web/score.ts';
 import {
-  buildChainTimeline, computeEffectiveDuration, defaultAttachment,
-  mapPlaybackToClipTime, parseBlueprint, sampleChainSegment, serializeBlueprint,
+  buildChainTimeline, computeEffectiveDuration, defaultAttachment, formatInputToken,
+  mapPlaybackToClipTime, MOVE_CATEGORY_LABELS, parseBlueprint, sampleChainSegment, serializeBlueprint,
 } from '../web/weapon.ts';
 
 const file = name => JSON.parse(fs.readFileSync('work/' + name));
@@ -208,6 +208,10 @@ console.log('PASS · sound cues / ground holds / ball visibility / retimed shoul
   const synClip = readClip(JSON.stringify(syn), rig, 'Test');
   const synEdited = correct(synClip, [{ time: 0.25, bone: right, angles: [0, 10, 0] }], rig);
   assert.equal(synEdited.duration, 0.5);
+  assert.equal(formatInputToken('B'), '←');
+  assert.equal(formatInputToken('F'), '→');
+  assert.equal(formatInputToken('BLK'), '格挡');
+  assert.equal(MOVE_CATEGORY_LABELS.special, '必杀技');
   console.log('PASS · weapon workshop / speed regions / combo chain / blueprint / mk11 motion');
 }
 

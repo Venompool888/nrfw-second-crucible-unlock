@@ -227,6 +227,100 @@ internal static class Program
         return primaryWeapons.Count > 0 ? primaryWeapons : candidates.Take(6).ToList();
     }
 
+    private sealed record MoveListEntry(
+        string Id,
+        string Name,
+        string? NameZh,
+        string Category,
+        string[] Inputs,
+        string AnimName,
+        string? WeaponSlot,
+        int Order);
+
+    private sealed record MoveListDoc(
+        string CharName,
+        string CharNameZh,
+        Dictionary<string, MoveListEntry> ByAnimName);
+
+    internal static string FormatMoveZh(string name, string? nameZh, string[] inputs)
+    {
+        if (!string.IsNullOrWhiteSpace(nameZh)) return nameZh.Trim();
+        string inputTag = inputs.Length > 0
+            ? string.Join("", inputs.Select(t => t switch
+            {
+                "F" => "→",
+                "B" => "←",
+                "D" => "↓",
+                "U" => "↑",
+                "UF" => "↗",
+                "UB" => "↖",
+                "DF" => "↘",
+                "DB" => "↙",
+                _ => t,
+            }))
+            : "";
+
+        if (name.StartsWith("Kombo ", StringComparison.OrdinalIgnoreCase))
+            return string.IsNullOrEmpty(inputTag) ? name : $"连段 {inputTag}";
+
+        string? prefix = null;
+        if (name.StartsWith("Standing Front Punch", StringComparison.OrdinalIgnoreCase)) prefix = "站立轻拳";
+        else if (name.StartsWith("Standing Back Punch", StringComparison.OrdinalIgnoreCase)) prefix = "站立重拳";
+        else if (name.StartsWith("Standing Front Kick", StringComparison.OrdinalIgnoreCase)) prefix = "站立轻踢";
+        else if (name.StartsWith("Standing Back Kick", StringComparison.OrdinalIgnoreCase)) prefix = "站立重踢";
+        else if (name.StartsWith("Back Front Punch", StringComparison.OrdinalIgnoreCase)) prefix = "后轻拳";
+        else if (name.StartsWith("Back Back Punch", StringComparison.OrdinalIgnoreCase)) prefix = "后重拳";
+        else if (name.StartsWith("Back Front Kick", StringComparison.OrdinalIgnoreCase)) prefix = "后轻踢";
+        else if (name.StartsWith("Back Back Kick", StringComparison.OrdinalIgnoreCase)) prefix = "后重踢";
+        else if (name.StartsWith("Forward Front Punch", StringComparison.OrdinalIgnoreCase)) prefix = "前轻拳";
+        else if (name.StartsWith("Forward Back Punch", StringComparison.OrdinalIgnoreCase)) prefix = "前重拳";
+        else if (name.StartsWith("Forward Front Kick", StringComparison.OrdinalIgnoreCase)) prefix = "前轻踢";
+        else if (name.StartsWith("Forward Back Kick", StringComparison.OrdinalIgnoreCase)) prefix = "前重踢";
+        else if (name.StartsWith("Crouching Front Punch", StringComparison.OrdinalIgnoreCase)) prefix = "下蹲轻拳";
+        else if (name.StartsWith("Crouching Back Punch", StringComparison.OrdinalIgnoreCase)) prefix = "下蹲重拳";
+        else if (name.StartsWith("Crouching Front Kick", StringComparison.OrdinalIgnoreCase)) prefix = "下蹲轻踢";
+        else if (name.StartsWith("Crouching Back Kick", StringComparison.OrdinalIgnoreCase)) prefix = "下蹲重踢";
+        else if (name.StartsWith("Jump Forward Front Punch", StringComparison.OrdinalIgnoreCase)) prefix = "前跳轻拳";
+        else if (name.StartsWith("Jump Forward Back Punch", StringComparison.OrdinalIgnoreCase)) prefix = "前跳重拳";
+        else if (name.StartsWith("Jump Forward Front Kick", StringComparison.OrdinalIgnoreCase)) prefix = "前跳轻踢";
+        else if (name.StartsWith("Jump Forward Back Kick", StringComparison.OrdinalIgnoreCase)) prefix = "前跳重踢";
+
+        if (prefix != null)
+            return string.IsNullOrEmpty(inputTag) ? prefix : $"{prefix} ({inputTag})";
+        return name;
+    }
+
+    private static MoveListDoc LoadMoveList(string webPublicDir, string charCode)
+    {
+        string path = Path.Combine(webPublicDir, "data", "moves", $"{charCode}.json");
+        var byAnim = new Dictionary<string, MoveListEntry>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(path)) return new MoveListDoc(charCode, charCode, byAnim);
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var root = doc.RootElement;
+        string charName = root.TryGetProperty("name", out var ne) ? (ne.GetString() ?? charCode) : charCode;
+        string charNameZh = root.TryGetProperty("nameZh", out var nze) ? (nze.GetString() ?? charName) : charName;
+        if (root.TryGetProperty("moves", out var movesEl) && movesEl.ValueKind == JsonValueKind.Array)
+        {
+            int order = 0;
+            foreach (var el in movesEl.EnumerateArray())
+            {
+                string id = el.TryGetProperty("id", out var ie) ? (ie.GetString() ?? "") : "";
+                string name = el.TryGetProperty("name", out var mne) ? (mne.GetString() ?? "") : "";
+                string? nameZh = el.TryGetProperty("nameZh", out var mnze) ? mnze.GetString() : null;
+                string cat = el.TryGetProperty("category", out var ce) ? (ce.GetString() ?? "normal") : "normal";
+                string animName = el.TryGetProperty("animName", out var ae) ? (ae.GetString() ?? "") : "";
+                string? weaponSlot = el.TryGetProperty("weaponSlot", out var we) ? we.GetString() : null;
+                var inputs = el.TryGetProperty("inputs", out var inpEl) && inpEl.ValueKind == JsonValueKind.Array
+                    ? inpEl.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray()
+                    : Array.Empty<string>();
+                if (!string.IsNullOrWhiteSpace(animName))
+                    byAnim.TryAdd(animName, new MoveListEntry(id, name, nameZh, cat, inputs, animName, weaponSlot, order++));
+            }
+        }
+        return new MoveListDoc(charName, charNameZh, byAnim);
+    }
+
     private static int ExportStudioPack(Dictionary<string, string> opts)
     {
         string charCode = RequireArg(opts, "char").ToUpperInvariant();
@@ -259,6 +353,7 @@ internal static class Program
         var gearPkg = new Mk11Package(gearXxxPath);
         using var gearPsf = new Mk11PsfArchive(gearPkg, gearPsfPath);
         var surfaceIndex = new Mk11SurfaceIndex(surfacesIndexPath, charCode);
+        var moveList = LoadMoveList(webPublicDir, charCode);
         var srcRig = RigHierarchy.LoadFromGlb(charGlbPath);
         var cerimRig = RigHierarchy.LoadFromCerimBindings(cerimBindingsPath);
 
@@ -323,13 +418,23 @@ internal static class Program
         var combatOuterSet = new HashSet<string>(DefaultCombatOuters, StringComparer.OrdinalIgnoreCase);
         var motionEntries = new List<object>();
         var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var matchedMoveAnims = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var entry in entries.Where(e => e.HasHips).OrderBy(e => e.Outer).ThenBy(e => e.Name))
+        var orderedEntries = entries
+            .Where(e => e.HasHips)
+            .OrderByDescending(e => moveList.ByAnimName.ContainsKey(e.Name))
+            .ThenBy(e => combatOuterSet.Contains(e.Outer) ? 0 : 1)
+            .ThenBy(e => e.Outer, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in orderedEntries)
         {
             string fullKey = string.IsNullOrEmpty(entry.Outer) ? entry.Name : $"{entry.Outer}.{entry.Name}";
-            if (!allAnims && !string.IsNullOrEmpty(entry.Outer) && !combatOuterSet.Contains(entry.Outer))
+            bool hasMove = moveList.ByAnimName.TryGetValue(entry.Name, out var moveEntry) && matchedMoveAnims.Add(entry.Name);
+            bool inCombatOuter = string.IsNullOrEmpty(entry.Outer) || combatOuterSet.Contains(entry.Outer);
+            if (!allAnims && !hasMove && !inCombatOuter)
                 continue;
-            if (filterRegex != null && !filterRegex.IsMatch(fullKey))
+            if (filterRegex != null && !filterRegex.IsMatch(fullKey) && !(hasMove && filterRegex.IsMatch(moveEntry!.Name)))
                 continue;
 
             var charClip = decodedByKey[fullKey];
@@ -363,6 +468,14 @@ internal static class Program
                 maxHipsLiftY = retargeted.MaxHipsLiftY,
                 weaponTrackKeys = retargeted.WeaponTracks.Select(w => w.CompanionKey).ToArray(),
                 peaks = retargeted.PeakTimes,
+                inMoveList = hasMove,
+                moveListId = hasMove ? moveEntry!.Id : null,
+                moveName = hasMove ? moveEntry!.Name : null,
+                moveNameZh = hasMove ? FormatMoveZh(moveEntry!.Name, moveEntry.NameZh, moveEntry.Inputs) : null,
+                moveCategory = hasMove ? moveEntry!.Category : null,
+                inputs = hasMove ? moveEntry!.Inputs : Array.Empty<string>(),
+                weaponSlot = hasMove ? moveEntry!.WeaponSlot : null,
+                moveOrder = hasMove ? moveEntry!.Order : (int?)null,
             });
         }
 
@@ -370,6 +483,8 @@ internal static class Program
         {
             format = "cerim.mk11-workshop/1",
             charCode,
+            charName = moveList.CharName,
+            charNameZh = moveList.CharNameZh,
             weapons = weaponEntries,
             motions = motionEntries,
         };
@@ -465,6 +580,11 @@ internal static class Program
             Check(Math.Abs(mdoc.RootElement.GetProperty("mk11").GetProperty("rootDisplacementZ").GetSingle() - 1.2f) < 0.01f,
                 "mk11 metadata preserves root displacement Z");
         }
+
+        // 4. Move-list Chinese formatter
+        Check(FormatMoveZh("Spear", "夺命飞镖", new[] { "B", "F", "1" }) == "夺命飞镖", "FormatMoveZh prefers explicit nameZh");
+        Check(FormatMoveZh("Kombo F,4,2", null, new[] { "F", "4", "2" }) == "连段 →42", "FormatMoveZh formats Kombo inputs");
+        Check(FormatMoveZh("Back Back Punch (B,2)", null, new[] { "B", "2" }) == "后重拳 (←2)", "FormatMoveZh formats normal attack");
 
         Console.WriteLine($"PASS · Mk11StudioTool self-test ({passed} assertions)");
         return 0;

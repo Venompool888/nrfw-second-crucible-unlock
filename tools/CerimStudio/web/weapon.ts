@@ -92,11 +92,29 @@ export type Mk11MotionInfo = {
   maxHipsLiftY: number;
   weaponTrackKeys: string[];
   peaks: number[];
+  inMoveList?: boolean;
+  moveListId?: string | null;
+  moveName?: string | null;
+  moveNameZh?: string | null;
+  moveCategory?: string | null;
+  inputs?: string[];
+  weaponSlot?: string | null;
+  moveOrder?: number | null;
+};
+
+export type Mk11RefUrls = {
+  bodyUrl: string;
+  faceUrl?: string;
+  maskUrl?: string;
+  animsUrl: string;
 };
 
 export type Mk11Catalog = {
   format: 'cerim.mk11-workshop/1';
   charCode: string;
+  charName?: string;
+  charNameZh?: string;
+  reference?: Mk11RefUrls;
   weapons: Mk11WeaponInfo[];
   motions: Mk11MotionInfo[];
 };
@@ -105,11 +123,41 @@ export type Mk11CharacterIndex = {
   format: 'cerim.mk11-index/1';
   characters: {
     code: string;
+    name?: string;
+    nameZh?: string;
     catalogUrl: string;
     weaponCount: number;
     motionCount: number;
   }[];
 };
+
+export const MOVE_CATEGORY_LABELS: Record<string, string> = {
+  special: '必杀技',
+  kombo: '连段',
+  normal: '普攻',
+  throw: '投技',
+  fatal_blow: '致命一击',
+  stance: '基础',
+  victory: '胜利/嘲讽',
+  intro: '开场',
+};
+
+export function formatInputToken(token: string): string {
+  switch (token.toUpperCase()) {
+    case 'F': return '→';
+    case 'B': return '←';
+    case 'D': return '↓';
+    case 'U': return '↑';
+    case 'UF': return '↗';
+    case 'UB': return '↖';
+    case 'DF': return '↘';
+    case 'DB': return '↙';
+    case 'BLK': return '格挡';
+    case 'THROW': return '投';
+    case 'STANCE': return '切架势';
+    default: return token;
+  }
+}
 
 export type Mk11TrackVec3 = { times: number[]; positions: number[] };
 export type Mk11WeaponTrack = { bone: string; times: number[]; positions: number[]; rotations: number[] };

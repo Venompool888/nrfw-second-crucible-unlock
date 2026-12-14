@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Activity, Check, ChevronDown, Crosshair, Diamond, Download,
+  Activity, Check, ChevronDown, Columns2, Crosshair, Diamond, Download,
   FileJson, Film, Footprints, Grid3x3, Hand, LoaderCircle, Maximize, Move3D, Navigation, Orbit, Pause, PersonStanding,
-  Play, Plus, Repeat2, RotateCcw, ScanLine, Shirt, SkipBack, SkipForward, SlidersHorizontal, Swords, Trash2, Upload, Volume2, VolumeX, X,
+  PictureInPicture2, Play, Plus, Repeat2, RotateCcw, ScanLine, Shirt, SkipBack, SkipForward, SlidersHorizontal, Swords, Trash2, Upload, Volume2, VolumeX, X,
 } from 'lucide-react';
 import type { AnimationClip } from 'three';
 import { loadStage, type CameraPreset, type Stage } from './stage.ts';
+import { loadMk11RefStage, type Mk11RefStage } from './mk11Ref.ts';
 import { correct, download, joints, readClip, saveClip, type Correction } from './clips.ts';
 import { defaults, retarget, type Pose, type Settings } from './motion.ts';
 import { rehearsal } from './sample.ts';
@@ -15,7 +16,7 @@ import { capture } from './capture.ts';
 import { defaults as defaultLevels, score, type Channel } from './score.ts';
 import { SoundDesk } from './sound.ts';
 import {
-  buildChainTimeline, defaultAttachment, parseBlueprint, sampleChainSegment, serializeBlueprint,
+  buildChainTimeline, defaultAttachment, formatInputToken, MOVE_CATEGORY_LABELS, parseBlueprint, sampleChainSegment, serializeBlueprint,
   WEAPON_SLOTS, type ChainTimeline, type Mk11Catalog, type Mk11CharacterIndex, type Mk11MotionInfo,
   type Mk11MotionMeta, type SlotAssignment, type TimeScaleRegion, type WeaponAttachMode,
   type WeaponAttachment, type WeaponBlueprint, type WeaponSlotId,
@@ -118,6 +119,13 @@ function App() {
   const blueprintInput = useRef<HTMLInputElement>(null);
 
   // Weapon workshop state
+  const refHost = useRef<HTMLDivElement>(null);
+  const [refStage, setRefStage] = useState<Mk11RefStage>();
+  const [showRef2D, setShowRef2D] = useState(true);
+  const [refLayout, setRefLayout] = useState<'split' | 'pip'>('split');
+  const [refHasClip, setRefHasClip] = useState(true);
+  const [moveMode, setMoveMode] = useState<'movelist' | 'all'>('movelist');
+  const [activeMotionInfo, setActiveMotionInfo] = useState<Mk11MotionInfo | null>(null);
   const [mk11Index, setMk11Index] = useState<Mk11CharacterIndex>();
   const [selectedChar, setSelectedChar] = useState('');
   const [catalog, setCatalog] = useState<Mk11Catalog>();
@@ -273,12 +281,49 @@ function App() {
     stage.setCombatGrid(combatGrid);
   }, [stage, combatGrid]);
 
+  const showRefView = !!(catalog?.reference && showRef2D && (tab === 3 || take?.workshop || activeChain));
+
+  useEffect(() => {
+    if (!showRefView || !catalog?.reference || !refHost.current) {
+      setRefStage(undefined);
+      return;
+    }
+    let active = true;
+    let instance: Mk11RefStage | undefined;
+    loadMk11RefStage(refHost.current, catalog.reference).then(s => {
+      if (!active) return s.dispose();
+      instance = s;
+      setRefStage(s);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      instance?.dispose();
+      setRefStage(undefined);
+    };
+  }, [showRefView, catalog?.reference]);
+
+  useEffect(() => {
+    if (!refStage || activeChain) return;
+    const animKey = activeMotionInfo?.name ?? catalog?.motions.find(m => m.inMoveList)?.name ?? catalog?.motions[0]?.name;
+    if (animKey) {
+      setRefHasClip(refStage.setMove(animKey));
+      refStage.draw(current.current);
+    }
+  }, [refStage, activeMotionInfo, catalog, activeChain]);
+
+  useEffect(() => {
+    if (!refStage) return;
+    const url = primaryWep.mode !== 'hidden' ? (weaponUrlById[primaryWep.gearId] ?? null) : null;
+    refStage.setWeapon(url, primaryWep.mode === 'leftHand' ? 'left' : 'right');
+  }, [refStage, primaryWep.gearId, primaryWep.mode, weaponUrlById]);
+
   useEffect(() => {
     if (!stage || !clip || activeChain) return;
     stage.setClip(clip);
     stage.setRootMotion(take?.mk11?.rootMotion ?? null, applyTravel);
     stage.draw(current.current);
-  }, [stage, clip, take?.mk11, applyTravel, activeChain]);
+    refStage?.draw(current.current);
+  }, [stage, refStage, clip, take?.mk11, applyTravel, activeChain]);
 
   useEffect(() => {
     if (!stage || activeChain) return;
@@ -322,6 +367,11 @@ function App() {
               chainClipRef.current = { key: segKey, clip: corrected, meta: cached.meta };
               stage.setClip(corrected);
               stage.setRootMotion(cached.meta?.rootMotion ?? null, applyTravel);
+              const segMeta = catalog?.motions.find(m => m.id === segment.assignment.clipId);
+              if (segMeta) {
+                setActiveMotionInfo(segMeta);
+                if (refStage) setRefHasClip(refStage.setMove(segMeta.name));
+              }
               stage.setWeaponConfig({
                 primary: segment.assignment.primaryWeapon,
                 secondary: segment.assignment.secondaryWeapon,
@@ -331,6 +381,7 @@ function App() {
               });
             }
             stage.draw(localClipTime);
+            refStage?.draw(localClipTime);
           }
         }
       } else {
@@ -354,6 +405,7 @@ function App() {
         }
         if (playing && current.current < duration) desk.tick(current.current,rate.current);
         stage.draw(current.current);
+        refStage?.draw(current.current);
       }
 
       const v = video.current;
@@ -372,7 +424,7 @@ function App() {
     };
     raf = requestAnimationFrame(paint);
     return () => cancelAnimationFrame(raf);
-  }, [stage, playing, loop, duration, overlay, recording, desk, activeChain, take?.workshop, trimStart, trimEnd, timeScaleRegions, applyTravel, weaponUrlById, showHitBox]);
+  }, [stage, refStage, catalog, playing, loop, duration, overlay, recording, desk, activeChain, take?.workshop, trimStart, trimEnd, timeScaleRegions, applyTravel, weaponUrlById, showHitBox]);
 
   function seek(t: number, play = false) {
     current.current = Math.max(0, Math.min(duration, t));
@@ -440,12 +492,13 @@ function App() {
     chainClipRef.current = null;
     try {
       const { clip: loadedClip, meta } = await ensureMotionLoaded(m);
+      setActiveMotionInfo(m);
       const dur = loadedClip.duration;
       const newTake: Take = {
         settings: defaults,
         edits: presetSlot?.edits ? [...presetSlot.edits] : [],
         original: loadedClip,
-        title: `${m.category} · ${m.name}`,
+        title: m.moveNameZh ? `${m.moveNameZh}${m.moveName ? ` · ${m.moveName}` : ''}` : `${m.category} · ${m.name}`,
         detail: `${m.frames}f · 位移 ${m.rootDisplacementZ.toFixed(2)}m`,
         workshop: true,
         motionId: m.id,
@@ -482,18 +535,28 @@ function App() {
         setTimeScaleRegions([]);
 
         const trackKeys = Object.keys(meta?.weaponTracks ?? {});
+        const preferredGear = m.weaponSlot === 'gear_c'
+          ? (catalog?.weapons.find(w => /_GEAR_C_/i.test(w.id))?.id ?? blueprint.defaultSecondaryGear ?? blueprint.defaultPrimaryGear)
+          : m.weaponSlot === 'gear_b'
+            ? (catalog?.weapons.find(w => /_GEAR_B_.*(Katana|Blade|Sword|Staff)/i.test(w.id))?.id ?? catalog?.weapons.find(w => /_GEAR_B_/i.test(w.id))?.id ?? blueprint.defaultPrimaryGear)
+            : undefined;
+        const preferredTrack = m.weaponSlot === 'gear_c'
+          ? (trackKeys.find(k => /Spear|Kunai|Chain|Dart/i.test(k)) ?? trackKeys[0])
+          : (trackKeys.find(k => /Sword|Katana|Blade/i.test(k)) ?? trackKeys[0]);
+
         if (trackKeys.length > 0) {
           setPrimaryWep(prev => ({
             ...prev,
-            gearId: prev.gearId || blueprint.defaultPrimaryGear || catalog?.weapons[0]?.id || '',
+            gearId: preferredGear || prev.gearId || blueprint.defaultPrimaryGear || catalog?.weapons[0]?.id || '',
             mode: 'track6dof',
-            companionKey: trackKeys[0],
+            companionKey: preferredTrack,
             showStart: 0,
             showEnd: Number(dur.toFixed(3)),
           }));
         } else {
           setPrimaryWep(prev => ({
             ...prev,
+            gearId: preferredGear || prev.gearId,
             mode: prev.mode === 'track6dof' ? 'rightHand' : prev.mode,
             companionKey: undefined,
             showStart: 0,
@@ -647,19 +710,36 @@ function App() {
   const filteredMotions = useMemo(() => {
     const list = catalog?.motions ?? [];
     const q = motionSearch.trim().toLowerCase();
-    return list.filter(m => {
-      if (motionCat === '持械' && !m.weaponTrackKeys.length) return false;
-      if (motionCat !== '全部' && motionCat !== '持械' && m.category !== motionCat) return false;
-      if (q && !m.name.toLowerCase().includes(q) && !m.sourceAnim.toLowerCase().includes(q)) return false;
+    const base = moveMode === 'movelist'
+      ? list.filter(m => m.inMoveList).sort((a, b) => (a.moveOrder ?? 9999) - (b.moveOrder ?? 9999))
+      : list;
+    return base.filter(m => {
+      if (moveMode === 'movelist') {
+        if (motionCat !== '全部' && (MOVE_CATEGORY_LABELS[m.moveCategory ?? ''] ?? m.moveCategory) !== motionCat) return false;
+      } else {
+        if (motionCat === '持械' && !m.weaponTrackKeys.length) return false;
+        if (motionCat !== '全部' && motionCat !== '持械' && m.category !== motionCat) return false;
+      }
+      if (q) {
+        const hay = `${m.moveNameZh ?? ''} ${m.moveName ?? ''} ${(m.inputs ?? []).join(',')} ${m.name} ${m.sourceAnim}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [catalog, motionSearch, motionCat]);
+  }, [catalog, moveMode, motionSearch, motionCat]);
 
   const categories = useMemo(() => {
+    if (moveMode === 'movelist') {
+      const set = new Set<string>(['全部']);
+      for (const m of catalog?.motions ?? []) {
+        if (m.inMoveList && m.moveCategory) set.add(MOVE_CATEGORY_LABELS[m.moveCategory] ?? m.moveCategory);
+      }
+      return [...set];
+    }
     const set = new Set<string>(['全部', '持械']);
     for (const m of catalog?.motions ?? []) if (m.category) set.add(m.category);
     return [...set];
-  }, [catalog]);
+  }, [catalog, moveMode]);
 
   const busy = !!progress || recording;
   return <main className={busy ? 'busy' : ''} onDragOver={e => e.preventDefault()}
@@ -686,8 +766,29 @@ function App() {
       </div>}
     </header>
     <section className="workspace">
-      <div className="view">
-        <div className="canvas" ref={host}/>
+      <div className={'view' + (showRefView && refLayout === 'split' ? ' split' : '')}>
+        {showRefView && <div className={'refPane ' + refLayout}>
+          <div className="refCanvas" ref={refHost}/>
+          <div className="refHeader">
+            <div className="refTitle">
+              <b>{catalog?.charNameZh ?? selectedChar} 原版 2D</b>
+              <span>{activeMotionInfo?.moveNameZh ?? activeMotionInfo?.name ?? '待机预览'}</span>
+              {activeMotionInfo?.moveName && activeMotionInfo.moveName !== activeMotionInfo.moveNameZh && (
+                <small>({activeMotionInfo.moveName})</small>
+              )}
+              {!!activeMotionInfo?.inputs?.length && (
+                <span className="inputPills">
+                  {activeMotionInfo.inputs.map((tok, idx) => <kbd className="keycap" key={idx}>{formatInputToken(tok)}</kbd>)}
+                </span>
+              )}
+            </div>
+            <button onClick={() => refStage?.reset2D()} title="还原2D正侧面">回正2D</button>
+          </div>
+          {!refHasClip && <div className="refEmpty">该原始动画片段未收录在原版 2D 招式合集中，可在上方切回「招式表」查看带原版对比的招式。</div>}
+        </div>}
+        <div className="cerimPane">
+          <div className="canvas" ref={host}/>
+        </div>
         <div className="viewbar">
           <div className="identity"><b>{stage?.profile.name ?? 'Cerim'}</b><span>塞利姆</span></div>
           {!!cues.length && <button className={'soundToggle'+(audible ? ' active':'')} disabled={busy}
@@ -695,6 +796,15 @@ function App() {
             onClick={() => audible ? setMuted(true) : void enableSound()}>
             {audible ? <Volume2/> : <VolumeX/>}{!audible && '开启音效'}
           </button>}
+          {!!catalog?.reference && (tab === 3 || take?.workshop || activeChain) && <>
+            <button className={showRef2D ? 'active' : ''} aria-pressed={showRef2D} title="原版 2D 平面对比"
+              onClick={() => setShowRef2D(v => !v)}><Columns2/>原版2D</button>
+            {showRef2D && <button title="切换分屏/画中画"
+              onClick={() => setRefLayout(l => l === 'split' ? 'pip' : 'split')}>
+              {refLayout === 'split' ? <PictureInPicture2/> : <Columns2/>}
+              {refLayout === 'split' ? '画中画' : '分屏'}
+            </button>}
+          </>}
           <div className="camGroup" role="group" aria-label="机位预设">
             {([['studio','演播室'], ['isometric','俯视角'], ['side','侧面'], ['top','顶视']] as const).map(([p, label]) =>
               <button key={p} className={'camBtn' + (camPreset === p ? ' active' : '')}
@@ -803,24 +913,41 @@ function App() {
               <p>本机尚未导出 MK11 武器包。请先填写 <code>studio.local.json</code> 并运行 <code>npm run studio:mk11 -- --char SCO</code>。</p>
             ) : <>
               <select aria-label="选择角色包" value={selectedChar} onChange={e => setSelectedChar(e.target.value)}>
-                {mk11Index.characters.map(c => <option key={c.code} value={c.code}>{c.code} · {c.motionCount} 动作 / {c.weaponCount} 武器</option>)}
+                {mk11Index.characters.map(c => <option key={c.code} value={c.code}>
+                  {c.nameZh && c.nameZh !== c.code ? `${c.nameZh} (${c.code})` : c.code} · {c.motionCount} 动作 / {c.weaponCount} 武器
+                </option>)}
               </select>
 
-              <div className="sectionTitle">招式库<small>{filteredMotions.length}</small></div>
+              <div className="modeTabs" role="tablist" aria-label="浏览模式">
+                <button className={moveMode === 'movelist' ? 'chosen' : ''}
+                  onClick={() => { setMoveMode('movelist'); setMotionCat('全部'); }}>招式表</button>
+                <button className={moveMode === 'all' ? 'chosen' : ''}
+                  onClick={() => { setMoveMode('all'); setMotionCat('全部'); }}>全部原始动画</button>
+              </div>
+
+              <div className="sectionTitle">{moveMode === 'movelist' ? '招式表' : '原始动画'}<small>{filteredMotions.length}</small></div>
               <div className="workshopFilter">
-                <input className="workshopSearch" placeholder="搜索招式名（如 Spear / BackPunch）" value={motionSearch}
+                <input className="workshopSearch" placeholder="搜索招名 / 指令 / 英文（如 飞镖 / Spear / 2,1,2）" value={motionSearch}
                   onChange={e => setMotionSearch(e.target.value)}/>
                 <div className="chipRow">
                   {categories.map(c => <button key={c} className={'chip' + (motionCat === c ? ' chosen' : '')}
                     onClick={() => setMotionCat(c)}>{c}</button>)}
                 </div>
               </div>
-              <div className="library" style={{ maxHeight: '24vh' }}>
+              <div className="library" style={{ maxHeight: '26vh' }}>
                 {filteredMotions.map(m => <button key={m.id}
                   className={'take' + (take.motionId === m.id ? ' chosen' : '')}
                   onClick={() => void selectWorkshopMotion(m)}>
                   <Swords/>
-                  <div><strong>{m.name}</strong><small>{m.category} · {m.rootDisplacementZ.toFixed(2)}m{m.weaponTrackKeys.length ? ' · 持械轨' : ''}</small></div>
+                  <div>
+                    <strong>{m.moveNameZh ?? m.name}</strong>
+                    <small>
+                      {m.moveName && m.moveName !== m.moveNameZh ? `${m.moveName} · ` : ''}
+                      {m.inputs?.length ? m.inputs.map(formatInputToken).join(' ') + ' · ' : ''}
+                      {m.rootDisplacementZ.toFixed(2)}m
+                      {m.weaponTrackKeys.length ? ' · 持械轨' : ''}
+                    </small>
+                  </div>
                   <small>{m.duration.toFixed(2)}s</small>
                 </button>)}
               </div>
