@@ -759,6 +759,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
             $"valid CombatSpeedScale for {s.ClipId}");
         var regions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.0);
         Assert(regions.Length >= 3, $"high-contrast multi-region TimeScaleRegions (>=3) for {s.ClipId}");
+        Assert(JadeStaffPolicy.ShouldClearSegmentsForTimeScaleRegions(regions),
+            $"TimeScaleRegions requires clearing Segments on {s.ClipId} so ActionSystem honors ActionCtx.SpeedScalar");
         if (s.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid)
         {
             Assert(regions.Length == 5 &&
@@ -800,11 +802,14 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
             Assert(steerKeys[k].Frame > steerKeys[k - 1].Frame, $"steering curve frames strictly increasing for {s.ClipId}");
     }
 
-    // Verify 2.55m hero staff collider bounds, focus ladder (30/25/40/50), balance threshold, Sturdy windows & damage budget
+    // Verify 2.88m halberd-calibrated staff collider bounds, focus ladder (30/25/40/50), balance threshold, Sturdy windows & damage budget
+    Assert(!JadeStaffPolicy.ShouldClearSegmentsForTimeScaleRegions(null) &&
+           !JadeStaffPolicy.ShouldClearSegmentsForTimeScaleRegions(Array.Empty<JadeTimeScaleRegionSpec>()),
+        "ShouldClearSegmentsForTimeScaleRegions returns false when no regions are configured");
     Assert(NearD(JadeStaffPolicy.StaffColliderExtentX, 0.18, 1e-6) &&
-           NearD(JadeStaffPolicy.StaffColliderExtentY, 1.26, 1e-6) &&
+           NearD(JadeStaffPolicy.StaffColliderExtentY, 1.42, 1e-6) &&
            NearD(JadeStaffPolicy.StaffColliderExtentZ, 0.18, 1e-6),
-        "2.55m hero staff collider extents == (0.18, 1.26, 0.18)");
+        "2.88m halberd-calibrated staff collider extents == (0.18, 1.42, 0.18)");
     Assert(JadeStaffPolicy.SectionImmunitySturdy == 45 &&
            JadeStaffPolicy.SeismicCrushCascadeGuid == 4114976018804110809L &&
            NearD(JadeStaffPolicy.BoStaffBalanceRepairRatioThreshold, 0.95, 1e-6) &&

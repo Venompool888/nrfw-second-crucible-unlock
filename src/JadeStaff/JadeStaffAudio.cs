@@ -118,8 +118,11 @@ namespace NRFWJadeStaff
 
         private static volatile bool _enabled = JadeStaffPolicy.DefaultEnableCustomWwiseAudio;
         private static bool _firstVoiceLogged;
-        private static bool _firstWeaponLogged;
-        private static bool _firstProjectileLogged;
+        private static bool _firstVoiceEmptyLogged;
+        private static bool _firstWeaponDlgLogged;
+        private static bool _firstWeaponFireLogged;
+        private static bool _firstProjectileOrbitLogged;
+        private static bool _firstProjectileStraightLogged;
 
         private static readonly Dictionary<IntPtr, HeroAudioState> HeroStates = new();
         private static readonly List<ActiveProjectileSound> ActiveProjectileSounds = new(4);
@@ -279,8 +282,11 @@ namespace NRFWJadeStaff
             _voiceArgs4 = null;
             _weaponArgs3 = null;
             _firstVoiceLogged = false;
-            _firstWeaponLogged = false;
-            _firstProjectileLogged = false;
+            _firstVoiceEmptyLogged = false;
+            _firstWeaponDlgLogged = false;
+            _firstWeaponFireLogged = false;
+            _firstProjectileOrbitLogged = false;
+            _firstProjectileStraightLogged = false;
         }
 
         internal static void OnActionChanged(
@@ -430,9 +436,9 @@ namespace NRFWJadeStaff
                 if (playingId != 0u)
                 {
                     ActiveProjectileSounds.Add(new ActiveProjectileSound(view.Pointer, playingId));
-                    if (!_firstProjectileLogged)
+                    if (!_firstProjectileOrbitLogged)
                     {
-                        _firstProjectileLogged = true;
+                        _firstProjectileOrbitLogged = true;
                         JadeStaffMod.Write("native Wwise projectile orbit audio active: event=" + FireFastSpinStutterWhoosh + " playingId=" + playingId);
                     }
                 }
@@ -463,7 +469,15 @@ namespace NRFWJadeStaff
                 EnforceProjectileConcurrencyLimit();
                 uint playingId = FireCombatEventOnHost(FireThrowAxeWhoosh, host);
                 if (playingId != 0u)
+                {
                     ActiveProjectileSounds.Add(new ActiveProjectileSound(view.Pointer, playingId));
+                    if (!_firstProjectileStraightLogged)
+                    {
+                        _firstProjectileStraightLogged = true;
+                        JadeStaffMod.Write("native Wwise projectile straight audio active: event=" + FireThrowAxeWhoosh +
+                            " playingId=" + playingId + " stoppedOrbit=" + previousOrbitPlayingId);
+                    }
+                }
                 return playingId;
             }
             catch (Exception e)
@@ -581,12 +595,28 @@ namespace NRFWJadeStaff
                     AkCurveInterpolation.AkCurveInterpolation_Linear,
                     false);
 
+                bool isValid = handle != null && handle.IsValid;
+                uint postId = handle != null ? handle.PostId : 0u;
+                var status = handle != null ? handle.Status : WwiseEventSystem.EventStatus.None;
+                if (!isValid && postId == 0u)
+                {
+                    if (!_firstVoiceEmptyLogged)
+                    {
+                        _firstVoiceEmptyLogged = true;
+                        JadeStaffMod.Write("WARN native Wwise Cerim voice returned empty handle: gender=" +
+                            (genderSwitch == VoiceGenderFeminine ? "Female" : "Male") +
+                            " voc=" + cue.VocalizationId + " char=" + voiceCharacterId +
+                            " helmetFutz=" + helmetFutzId + " status=" + status);
+                    }
+                    return;
+                }
+
                 state.VoiceCountInAction++;
                 state.LastVoiceTime = now;
                 state.LastVoiceWasHeavy = cue.IsHeavy;
                 state.LastVoiceId = cue.VocalizationId;
                 state.LastSameVoiceTime = now;
-                state.LastVoiceHandle = handle;
+                state.LastVoiceHandle = fromB2 ? handle : null;
                 state.LastVoiceWasFromB2 = fromB2;
 
                 if (!_firstVoiceLogged)
@@ -596,7 +626,10 @@ namespace NRFWJadeStaff
                         (genderSwitch == VoiceGenderFeminine ? "Female" : "Male") +
                         " voc=" + cue.VocalizationId +
                         " char=" + voiceCharacterId +
-                        " helmetFutz=" + (helmetFutzId != 0u));
+                        " helmetFutz=" + (helmetFutzId != 0u) +
+                        " postId=" + postId +
+                        " isValid=" + isValid +
+                        " status=" + status);
                 }
             }
             catch (Exception e)
@@ -630,9 +663,15 @@ namespace NRFWJadeStaff
                 if (host == null) return;
 
                 bool posted = false;
+                uint postId = 0u;
+                bool isValid = false;
+                var status = WwiseEventSystem.EventStatus.None;
+
                 if (cue.Channel == WeaponChannel.FireAndForget)
                 {
-                    posted = FireCombatEventOnHost(cue.EventId, host) != 0u;
+                    postId = FireCombatEventOnHost(cue.EventId, host);
+                    posted = postId != 0u;
+                    isValid = posted;
                 }
                 else
                 {
@@ -660,7 +699,10 @@ namespace NRFWJadeStaff
                         0,
                         AkCurveInterpolation.AkCurveInterpolation_Linear,
                         false);
-                    posted = handle != null && (handle.IsValid || handle.PostId != 0u);
+                    isValid = handle != null && handle.IsValid;
+                    postId = handle != null ? handle.PostId : 0u;
+                    status = handle != null ? handle.Status : WwiseEventSystem.EventStatus.None;
+                    posted = isValid || postId != 0u;
                 }
 
                 if (posted)
@@ -670,11 +712,21 @@ namespace NRFWJadeStaff
                     else
                         state.LastWhooshTime = now;
 
-                    if (!_firstWeaponLogged)
+                    if (cue.Channel == WeaponChannel.FireAndForget)
                     {
-                        _firstWeaponLogged = true;
+                        if (!_firstWeaponFireLogged)
+                        {
+                            _firstWeaponFireLogged = true;
+                            JadeStaffMod.Write("native Wwise weapon FireAndForget active: event=" + cue.EventId +
+                                " playingId=" + postId);
+                        }
+                    }
+                    else if (!_firstWeaponDlgLogged)
+                    {
+                        _firstWeaponDlgLogged = true;
                         JadeStaffMod.Write("native Wwise weapon audio active: channel=" + cue.Channel +
-                            " event=" + cue.EventId + " weaponType=" + cue.WeaponTypeId);
+                            " event=" + cue.EventId + " weaponType=" + cue.WeaponTypeId +
+                            " postId=" + postId + " isValid=" + isValid + " status=" + status);
                     }
                 }
             }

@@ -472,9 +472,9 @@ namespace NRFWJadeStaff
         internal const double GoldUniqueDamageBonusMultiplier = 1.12;
         internal const double BoStaffBalanceRepairRatioThreshold = 0.95;
 
-        // Hero-scale Bo Staff collider bounds (2.55m staff centered at origin -> half-length 1.275m, OBB ExtentY=1.26m).
+        // Halberd-calibrated Bo Staff collider bounds (2.88m staff centered at origin -> half-length 1.44m, OBB ExtentY=1.42m).
         internal const double StaffColliderExtentX = 0.18;
-        internal const double StaffColliderExtentY = 1.26;
+        internal const double StaffColliderExtentY = 1.42;
         internal const double StaffColliderExtentZ = 0.18;
         internal const double StaffColliderOffsetY = 0.0;
 
@@ -1160,6 +1160,13 @@ namespace NRFWJadeStaff
                 }),
             _ => new(DefaultCombatSpeedScale, 1.00, 2, IsChargedAttack: false, ActionArchetypeCombo),
         };
+
+        // Verified against ActionSystem.UpdateActionLayerAction (RVA 0x5B98A20) & ResolveSegmentedActionDeltaTime
+        // (RVA 0x5B997C0) + 425/425 shipped TimeScaleRegions actions in quantumDatabase.bin:
+        // when ActionData.Segments.Count > 0, ActionSystem replaces dt*ActionData.TimeScale() with segment-retiming dt,
+        // completely bypassing ActionCtx.SpeedScalar / TimeScaleRegions. Actions using TimeScaleRegions MUST clear Segments.
+        internal static bool ShouldClearSegmentsForTimeScaleRegions(JadeTimeScaleRegionSpec[]? resolvedRegions) =>
+            resolvedRegions != null && resolvedRegions.Length > 0;
 
         internal static JadeTimeScaleRegionSpec[] ResolveTimeScaleRegions(
             JadeActionTimingSpec spec,

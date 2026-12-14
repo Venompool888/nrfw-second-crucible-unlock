@@ -23,6 +23,7 @@ namespace NRFWJadeStaff
         private static int _staminaInfiniteOffset = -1;
         private static bool _staminaOffsetsValid;
         private static bool _staminaOffsetWarnLogged;
+        private static bool _timeScaleDiagLogged;
         private static bool _indicesResolved;
 
         // Per-hit impact feel overrides for light pressure vs heavy finishers.
@@ -46,6 +47,7 @@ namespace NRFWJadeStaff
             _staminaInfiniteOffset = -1;
             _staminaOffsetsValid = false;
             _staminaOffsetWarnLogged = false;
+            _timeScaleDiagLogged = false;
             _indicesResolved = false;
         }
 
@@ -105,7 +107,7 @@ namespace NRFWJadeStaff
             var td = action.TimelineData;
             if (td != null)
             {
-                ApplyTimeScaleRegions(td, spec, effectiveFeel, mult);
+                ApplyTimeScaleRegions(action, td, spec, effectiveFeel, mult);
 
                 if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid ||
                     actionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
@@ -133,6 +135,7 @@ namespace NRFWJadeStaff
         }
 
         private static void ApplyTimeScaleRegions(
+            ActionData action,
             TimelineActionData td,
             JadeActionTimingSpec spec,
             JadeMoveFeelSpec feel,
@@ -162,6 +165,29 @@ namespace NRFWJadeStaff
                     EaseOut = (FPEasing)r.EaseOut,
                     EaseOutDuration = JadeStaffRegistry.FrameFP(Math.Max(0, r.EaseOutFrames)),
                 });
+            }
+
+            // Critical Quantum engine invariant (ActionSystem.UpdateActionLayerAction + 425/425 shipped QDB actions):
+            // if ActionData.Segments is non-empty, ResolveSegmentedActionDeltaTime overwrites scaledDt with 1.00x
+            // segment-retiming dt and ignores ActionCtx.SpeedScalar / TimeScaleRegions completely.
+            // Clearing Segments switches the action onto the native ActionData.TimeScale(f, entity) path.
+            if (JadeStaffPolicy.ShouldClearSegmentsForTimeScaleRegions(resolved) && regions.Count > 0)
+            {
+                action.Segments?.Clear();
+                if (td.StateInfos != null && td.StateInfos.Length > 0 && td.StateInfos[0] != null)
+                    td.StateInfos[0].SegmentIndex = 0;
+
+                if (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid ||
+                    spec.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid)
+                {
+                    double r0 = resolved[0].BaseLine;
+                    double r1 = resolved.Length > 1 ? resolved[1].BaseLine : r0;
+                    JadeStaffMod.Write("timeScaleRegions active clip=" + spec.ClipId +
+                                       " regions=" + regions.Count +
+                                       " segments=" + (action.Segments?.Count ?? 0) +
+                                       " r0=" + r0.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                                       " r1=" + r1.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+                }
             }
         }
 
@@ -538,7 +564,19 @@ namespace NRFWJadeStaff
 
             int reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
             long curTimeRaw = ac->ActionCtx.Time.RawValue;
+            long speedScalarRaw = ac->ActionCtx.SpeedScalar.RawValue;
             bool isHoldingAttack = ReadIsHoldingNormalAttack(f, heroRef, ac);
+
+            if (!_timeScaleDiagLogged && curTimeRaw > 0L)
+            {
+                _timeScaleDiagLogged = true;
+                double speedScalar = speedScalarRaw / (double)JadeStaffPolicy.RawFpOne;
+                double timeMs = (curTimeRaw / (double)JadeStaffPolicy.RawFpOne) * 1000.0;
+                JadeStaffMod.Write("timeScaleRegions LIVE probe action=0x" +
+                                   unchecked((ulong)activeActionGuid).ToString("X16") +
+                                   " speedScalar=" + speedScalar.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) +
+                                   " timeMs=" + timeMs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+            }
 
             if (!ChargeStatesByHero.TryGetValue(heroRef.Raw, out var state))
                 ChargeStatesByHero[heroRef.Raw] = state = new JadeChargeHoldState();
@@ -569,8 +607,11 @@ namespace NRFWJadeStaff
             {
                 ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
                 ChargeStatesByHero.Remove(heroRef.Raw);
+                double windupSpeed = speedScalarRaw / (double)JadeStaffPolicy.RawFpOne;
                 JadeStaffMod.Write("chargeD2 hold-branch triggered hero=" + heroRef.Raw +
-                                   " heldTicks=" + state.HeldTicks + " exec=" + execResult);
+                                   " heldTicks=" + state.HeldTicks +
+                                   " windupSpeed=" + windupSpeed.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                                   " exec=" + execResult);
                 return true;
             }
 

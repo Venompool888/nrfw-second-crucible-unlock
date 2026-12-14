@@ -20,7 +20,7 @@ namespace NRFWJadeStaff
     //   patching template prefab WeaponData.Id to WeaponItemGuid (same proven pattern as Nunchaku / PlagueWhip)
     // - Hides all template weapon renderers across Right/Left weapon transforms (restored cleanly on unequip/cleanup)
     // - Clones template URP weapon sharedMaterial and swaps BaseColor / Normal / Emissive / _Specular textures
-    // - Attaches emerald (#7cebb3 -> #24eb77) ±1.24m dual-tip + Shadow Kick dash LineRenderer ribbon trails (zero stubs)
+    // - Attaches emerald (#7cebb3 -> #24eb77) ±1.40m dual-tip + Shadow Kick dash LineRenderer ribbon trails (zero stubs)
     // - Syncs WeaponEnchantmentEffect MaterialPropertyBlock so elemental weapon buffs render natively
     // - Supports drift-free 6DoF weapon track takeover by reparenting directly to root_JNT during custom actions
     internal static unsafe class JadeStaffWeaponVisual
@@ -409,7 +409,7 @@ namespace NRFWJadeStaff
         }
 
         // Per-move emerald ribbon profiles (widthScale / brightness / lifetime in seconds) calibrated
-        // for the 2.55m hero staff with ±1.24m dual-tip anchors.
+        // for the 2.88m halberd-matched staff with ±1.40m dual-tip anchors.
         private static void ResolveMoveTrailProfile(
             long actionGuid,
             out float widthScale,
@@ -785,20 +785,9 @@ namespace NRFWJadeStaff
             catch { }
         }
 
-        private static Transform ResolveRestParent(Transform handRoot)
-        {
-            try
-            {
-                return handRoot.Find("weaponRig")
-                    ?? handRoot.Find("weaponRigRight")
-                    ?? handRoot.Find("weaponRigLeft")
-                    ?? handRoot;
-            }
-            catch
-            {
-                return handRoot;
-            }
-        }
+        // Always parent directly under weaponRoot (handRoot), whose origin (0,0,0) is Cerim's palm grip center
+        // across all 16 shipped 2H halberds (avoids any (0,-0.50,0) offset from optional weaponRig children).
+        private static Transform ResolveRestParent(Transform handRoot) => handRoot;
 
         private static void ApplyBundleToState(StaffVisualState state, JadeLoadedModelBundle bundle, int skinGen)
         {
@@ -820,26 +809,27 @@ namespace NRFWJadeStaff
                 ilMats[i] = mats[i];
             state.StaffRenderer.sharedMaterials = ilMats;
 
-            // Compute rest grip orientation & ±1.24m dual-tip ribbon anchors for the 2.550m hero staff:
-            // - Staff mesh is symmetric along Z (-1.275..+1.275m); -90 deg X aligns +Z with weapon socket +Y.
-            // - Shift grip forward along shaft (+0.26m for 2.55m staff) and apply a subtle outward/forward cant
-            //   (-87 deg X, -3.5 deg Z) so the grip remains centered in Cerim's palm while giving >= 0.018m
-            //   shoulder capsule clearance on the thickened tapered shaft.
+            // Compute rest grip orientation & ±1.40m dual-tip ribbon anchors aligned to shipped 2H halberds:
+            // - All 16 shipped 2H halberds run strictly coaxial along +Y through weaponRoot (0,0,0) with zero X/Z tilt.
+            // - Staff mesh is symmetric along Z (-1.440..+1.440m, 2.880m total); -90 deg X maps +Z to weaponRoot +Y.
+            // - RestLocalPosition (0, +0.42, 0) puts grip ratio at 35.4% (matching crimsonPoleaxe 35.3%),
+            //   butt end at -1.02m (matching shipped halberds -1.03..-1.08m), and forward reach at +1.86m,
+            //   centered cleanly inside Cerim's palm with zero floating gap or shoulder clip.
             Vec3 size = bundle.SourceBounds.Size;
             bool isZAligned = size.Z >= size.Y && size.Z >= size.X;
             float rawHalfLen = (isZAligned ? size.Z : MathF.Max(size.Y, size.X)) * 0.5f;
-            bool isHeroLength = rawHalfLen >= 1.20f;
-            float tipOffset = isHeroLength
-                ? MathF.Min(1.24f, rawHalfLen - 0.035f)
-                : MathF.Max(0.45f, rawHalfLen * 0.97f);
+            float tipOffset = rawHalfLen >= 1.38f
+                ? MathF.Min(1.40f, rawHalfLen - 0.04f)
+                : (rawHalfLen >= 1.20f
+                    ? MathF.Min(1.24f, rawHalfLen - 0.035f)
+                    : MathF.Max(0.45f, rawHalfLen * 0.97f));
+            float restGripY = rawHalfLen >= 1.38f
+                ? 0.42f
+                : (rawHalfLen >= 1.20f ? 0.26f : 0.12f);
 
             state.ModelScale = bundle.Scale;
-            state.RestLocalPosition = isHeroLength
-                ? new Vector3(0.012f, 0.26f, 0.014f)
-                : new Vector3(0f, 0.12f, 0f);
-            state.RestLocalRotation = isZAligned
-                ? (isHeroLength ? Quaternion.Euler(-87f, 0f, -3.5f) : Quaternion.Euler(-90f, 0f, 0f))
-                : Quaternion.identity;
+            state.RestLocalPosition = new Vector3(0f, restGripY, 0f);
+            state.RestLocalRotation = isZAligned ? Quaternion.Euler(-90f, 0f, 0f) : Quaternion.identity;
             state.RestLocalScale = Vector3.one * bundle.Scale;
 
             state.TipLocalA = isZAligned ? new Vector3(0f, 0f, tipOffset) : new Vector3(0f, tipOffset, 0f);
