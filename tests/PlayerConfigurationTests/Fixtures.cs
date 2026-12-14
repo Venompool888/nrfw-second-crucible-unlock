@@ -74,8 +74,9 @@ namespace CrucibleUnlock
         public static CrucibleExpansionConfig ConfiguredExpansion;
         public static BruiserBodyConfig ConfiguredBruiserBody;
         public static DeadTideBruiserBodyConfig ConfiguredDeadTideBruiserBody;
+        public static DualGroupChallengeConfig ConfiguredDualGroupChallenge;
         public static void Reset()
-        { FourthKeepersRuntime.StopWithoutNativeReads(); Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectKeepers = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; ConfiguredBruiserBody = null; ConfiguredDeadTideBruiserBody = null; }
+        { FourthKeepersRuntime.StopWithoutNativeReads(); Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectKeepers = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; ConfiguredBruiserBody = null; ConfiguredDeadTideBruiserBody = null; ConfiguredDualGroupChallenge = null; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -216,6 +217,24 @@ namespace CrucibleUnlock
         }
         public static void Fail(string stage) { Boundary.Install("expansion-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("expansion-runtime-stop"); }
+    }
+    internal static class DualGroupChallengeRuntime
+    {
+        public static void Install(DualGroupChallengeConfig config)
+        {
+            Boundary.ConfiguredDualGroupChallenge = config;
+            if (config != null && config.Enabled) Boundary.Install("dual-challenge-install");
+        }
+        public static void TickMainThread()
+        {
+            if (Boundary.ConfiguredDualGroupChallenge != null && Boundary.ConfiguredDualGroupChallenge.Enabled)
+                Boundary.Install("dual-challenge-tick");
+        }
+        public static void StopWithoutNativeReads()
+        {
+            if (Boundary.ConfiguredDualGroupChallenge != null && Boundary.ConfiguredDualGroupChallenge.Enabled)
+                Boundary.Install("dual-challenge-stop");
+        }
     }
     internal static class FifthTrialEntry
     {
