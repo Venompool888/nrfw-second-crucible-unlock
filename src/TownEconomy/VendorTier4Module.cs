@@ -24,7 +24,7 @@ namespace TownEconomy
                         continue;
                     }
 
-                    if (PatchVendorUpgradeDirector(director, spec))
+                    if (PatchVendorUpgradeDirector(f, director, spec))
                         ++upgradedDirectors;
 
                     if (!spec.HasShopRestock) continue;
@@ -61,20 +61,20 @@ namespace TownEconomy
                 + " skipped=" + skipped);
         }
 
-        private static void EnsureVendorDirectorTier4(VendorUpgradeActivityDirectorStrategyData director)
+        private static void EnsureVendorDirectorTier4(Frame f, VendorUpgradeActivityDirectorStrategyData director)
         {
             long guid = director.Guid.Value;
             foreach (var spec in TownEconomyPolicy.VendorTier4Specs)
             {
                 if (spec.UpgradeDirectorGuid == guid)
                 {
-                    PatchVendorUpgradeDirector(director, spec);
+                    PatchVendorUpgradeDirector(f, director, spec);
                     return;
                 }
             }
         }
 
-        private static bool PatchVendorUpgradeDirector(VendorUpgradeActivityDirectorStrategyData director, VendorTier4Spec spec)
+        private static bool PatchVendorUpgradeDirector(Frame f, VendorUpgradeActivityDirectorStrategyData director, VendorTier4Spec spec)
         {
             var oldLevels = director.UpgradeLevels;
             if (oldLevels == null || oldLevels.Length < TownEconomyPolicy.ExpectedVanillaUpgradeLevels)
@@ -84,9 +84,13 @@ namespace TownEconomy
             }
             if (oldLevels.Length >= TownEconomyPolicy.TargetUpgradeLevels)
             {
-                // Already expanded (idempotent across reloads).
+                // Already expanded (idempotent across reloads): keep CachedActivityIdx populated for the active Frame.
                 if (oldLevels[3]?.UpgradeActivity.Id.Value == spec.Level4ActivityGuid)
+                {
+                    if (f != null || TownEconomyPolicy.NeedsCachedActivityIdxRepair(oldLevels.Length, director.CachedActivityIdx?.Length))
+                        RefreshCachedActivityIdx(f, spec.Key, director, oldLevels);
                     return false;
+                }
             }
 
             var l3 = oldLevels[2];
@@ -116,10 +120,82 @@ namespace TownEconomy
                 next[i] = oldLevels[i];
             next[3] = l4;
 
+            // Assign CachedActivityIdx before UpgradeLevels so VendorUpgradeActivityDirector.Update never observes a shorter/null cache.
+            var cached = BuildCachedActivityIdxArray(f, next, director.CachedActivityIdx);
+            director.CachedActivityIdx = cached;
             director.UpgradeLevels = next;
-            director.CachedActivityIdx = null; // Force fresh activity index lookup for all 4 levels.
-            Write("vendor-t4 " + spec.Key + ": UpgradeLevels 3 -> 4 (act=" + spec.Level4ActivityGuid + ", state=" + TownEconomyPolicy.Level4WorldEventState + ")");
+            Write("vendor-t4 " + spec.Key + ": UpgradeLevels 3 -> 4 (act=" + spec.Level4ActivityGuid
+                + ", state=" + TownEconomyPolicy.Level4WorldEventState
+                + ", cachedIdx=[" + FormatCachedIdx(cached) + "])");
             return true;
+        }
+
+        private static void RefreshCachedActivityIdx(
+            Frame f,
+            string vendorKey,
+            VendorUpgradeActivityDirectorStrategyData director,
+            Il2CppReferenceArray<VendorUpgradeActivityDirectorStrategyData.UpgradeLevel> levels)
+        {
+            var prev = director.CachedActivityIdx;
+            var cached = BuildCachedActivityIdxArray(f, levels, prev);
+            bool changed = prev == null || prev.Length != cached.Length;
+            if (!changed)
+            {
+                for (int i = 0; i < cached.Length; ++i)
+                {
+                    if (prev[i] != cached[i]) { changed = true; break; }
+                }
+            }
+            director.CachedActivityIdx = cached;
+            if (changed)
+                Write("vendor-t4 " + vendorKey + ": refreshed CachedActivityIdx=[" + FormatCachedIdx(cached) + "]");
+        }
+
+        private static Il2CppStructArray<int> BuildCachedActivityIdxArray(
+            Frame f,
+            Il2CppReferenceArray<VendorUpgradeActivityDirectorStrategyData.UpgradeLevel> levels,
+            Il2CppStructArray<int> existingCache)
+        {
+            int count = levels?.Length ?? 0;
+            // Only reuse prior CachedActivityIdx when Frame is unavailable; when f != null, misses must become -1 rather than retaining stale cross-session indices.
+            int[] existing = null;
+            if (f == null && existingCache != null && existingCache.Length > 0)
+            {
+                existing = new int[existingCache.Length];
+                for (int i = 0; i < existingCache.Length; ++i) existing[i] = existingCache[i];
+            }
+
+            int[] indices = TownEconomyPolicy.BuildCachedActivityIndices(
+                count,
+                existing,
+                i => TryResolveActivityIdx(f, levels[i]));
+
+            var result = new Il2CppStructArray<int>(indices.Length);
+            for (int i = 0; i < indices.Length; ++i) result[i] = indices[i];
+            return result;
+        }
+
+        private static int TryResolveActivityIdx(Frame f, VendorUpgradeActivityDirectorStrategyData.UpgradeLevel level)
+        {
+            if (f == null || level == null || level.Pointer == IntPtr.Zero) return -1;
+            try
+            {
+                var actRef = level.UpgradeActivity;
+                if (actRef.Id.Value == 0) return -1;
+                return ActivityAPI.GetActivityIdx(f, actRef);
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
+        private static string FormatCachedIdx(Il2CppStructArray<int> cached)
+        {
+            if (cached == null || cached.Length == 0) return string.Empty;
+            var parts = new string[cached.Length];
+            for (int i = 0; i < cached.Length; ++i) parts[i] = cached[i].ToString();
+            return string.Join(",", parts);
         }
 
         // Danos's main VendorRestockSetup only lists L1-L3 (L4-L6 sit on an unattached option). Append L4-L6 safely if missing.
