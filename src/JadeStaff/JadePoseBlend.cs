@@ -50,6 +50,21 @@ namespace NRFWJadeStaff
 
         private static float Dot(Quat a, Quat b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W;
 
+        // An already aligned cut needs no extra easing. Blending that pair
+        // would stall the first frames and then accelerate to catch up.
+        internal static bool MatchesStart(JadeMotionClip clip, Vec3 hips, Quat[] joints, WeaponPose6DoF staff)
+        {
+            static bool Close(Vec3 a, Vec3 b) =>
+                MathF.Abs(a.X - b.X) < 0.01f && MathF.Abs(a.Y - b.Y) < 0.01f && MathF.Abs(a.Z - b.Z) < 0.01f;
+            if (!Close(hips, clip.HipsLocalPosition[0])) return false;
+            for (int i = 0; i < clip.BoneNames.Length; i++)
+                if (MathF.Abs(Dot(joints[i], clip.BoneLocalRotations[i])) < 0.9998f) return false;
+            var first = clip.HasWeaponTrack ? clip.WeaponTrack[0] : WeaponPose6DoF.Hidden;
+            return first.Visible == staff.Visible && (!staff.Visible ||
+                (Close(first.LocalPosition, staff.LocalPosition) && Close(first.LocalScale, staff.LocalScale) &&
+                 MathF.Abs(Dot(first.LocalRotation, staff.LocalRotation)) >= 0.9998f));
+        }
+
         // A moving target can cross 180 degrees during a handoff. Independent
         // shortest-path slerps then switch sides. Near that boundary prefer the
         // arc continuous with the last displayed rotation, for both joints and staff.

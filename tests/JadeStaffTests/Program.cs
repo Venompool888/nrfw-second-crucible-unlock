@@ -142,6 +142,17 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(roundTrip.HasRootMotion && roundTrip.HasWeaponTrack, "jmotion optional tracks present");
     Assert(roundTrip.Events.Length == 3 && roundTrip.Events[1].Kind == JadeMotionEventKind.ComboWindowStart, "jmotion events round-trip");
 
+    var aligned = new[] { Quat.Identity, new Quat(0, 0, 0, -1) };
+    Assert(JadePoseBlend.MatchesStart(roundTrip, clip.HipsLocalPosition[0], aligned, clip.WeaponTrack[0]),
+        "matched pose including sign-equivalent joint preserves the incoming clip's original timing");
+    Assert(!JadePoseBlend.MatchesStart(roundTrip, clip.HipsLocalPosition[0], aligned, clip.WeaponTrack[1]),
+        "displaced staff requires a handoff despite matching joints");
+    Assert(!JadePoseBlend.MatchesStart(roundTrip, clip.HipsLocalPosition[1], aligned, clip.WeaponTrack[0]),
+        "pelvis mismatch requires a handoff");
+    aligned[1] = clip.BoneLocalRotations[3];
+    Assert(!JadePoseBlend.MatchesStart(roundTrip, clip.HipsLocalPosition[0], aligned, clip.WeaponTrack[0]),
+        "one misaligned arm still requires a handoff");
+
     var pose = new Quat[roundTrip.BoneNames.Length];
     roundTrip.Sample(0.5f / 60f, pose, out Vec3 hips, out Vec3 rootPos, out float rootYaw, out WeaponPose6DoF wp);
     Assert(Near(hips.Z, 0.05f), "jmotion sample hips lerp");

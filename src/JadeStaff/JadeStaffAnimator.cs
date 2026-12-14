@@ -64,6 +64,7 @@ namespace NRFWJadeStaff
             internal WeaponPose6DoF LastAppliedWeapon = WeaponPose6DoF.Hidden;
             internal readonly JadePoseBlend Blend = new();
             internal bool HasCrossfadeSource;
+            internal bool AlignedStart;
             internal float LastWeight;
 
             internal void Snapshot(int count, float resumeSeconds = 0)
@@ -336,6 +337,8 @@ namespace NRFWJadeStaff
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
                 state.HasCrossfadeSource = state.ActiveLastFrame && state.HasLastAppliedPose;
+                state.AlignedStart = state.HasCrossfadeSource && actionChanged &&
+                    JadePoseBlend.MatchesStart(clip, state.LastAppliedHips, state.LastAppliedRots, state.LastAppliedWeapon);
                 if (state.HasCrossfadeSource)
                     state.Snapshot(boneCount, actionChanged ? 0 : actionTimeSec);
                 else
@@ -371,7 +374,7 @@ namespace NRFWJadeStaff
                 : 1.0f;
             float weight = MathF.Min(inWeight, outWeight);
 
-            if (state.HasCrossfadeSource)
+            if (state.HasCrossfadeSource && !state.AlignedStart)
             {
                 float xfT = state.Blend.Weight(clampedTime, actionGuid);
                 if (xfT < 0.999f)
