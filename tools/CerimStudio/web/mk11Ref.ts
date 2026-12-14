@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export type Mk11RefAssets = {
   bodyUrl: string;
+  parts?: string[];
   faceUrl?: string;
   maskUrl?: string;
   animsUrl: string;
@@ -11,6 +12,17 @@ export type Mk11RefAssets = {
 
 function rebindPart(root: T.Object3D, partScene: T.Object3D, boneMap: Map<string, T.Bone>) {
   partScene.updateMatrixWorld(true);
+  // Face, hair and clothing can have extra joints not present on the body.
+  // Keep those subtrees on the animated parent instead of their static rig.
+  const extra: T.Bone[] = [];
+  partScene.traverse(node => {
+    if (node instanceof T.Bone && !boneMap.has(node.name)) extra.push(node);
+  });
+  for (const bone of extra) {
+    const parent=bone.parent && boneMap.get(bone.parent.name);
+    if (parent) parent.attach(bone);
+  }
+  for (const bone of extra) boneMap.set(bone.name,bone);
   const toAttach: T.Object3D[] = [];
   partScene.traverse(node => {
     if (node instanceof T.SkinnedMesh) {
@@ -26,15 +38,16 @@ function rebindPart(root: T.Object3D, partScene: T.Object3D, boneMap: Map<string
   for (const mesh of toAttach) root.add(mesh);
 }
 
-export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAssets) {
+export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAssets, signal?: AbortSignal) {
   const loader = new GLTFLoader();
-  const [bodyGltf, animsGltf, faceGltf, maskGltf] = await Promise.all([
+  const [bodyGltf, animsGltf, ...parts] = await Promise.all([
     loader.loadAsync(assets.bodyUrl),
     loader.loadAsync(assets.animsUrl),
-    assets.faceUrl ? loader.loadAsync(assets.faceUrl).catch(() => undefined) : Promise.resolve(undefined),
-    assets.maskUrl ? loader.loadAsync(assets.maskUrl).catch(() => undefined) : Promise.resolve(undefined),
+    ...[assets.faceUrl, assets.maskUrl, ...(assets.parts ?? [])].flatMap(url =>
+      url ? [loader.loadAsync(url).catch(() => undefined)] : []),
   ]);
 
+  signal?.throwIfAborted();
   const body = bodyGltf.scene;
   const scene = new T.Scene();
   const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -102,8 +115,8 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
       node.frustumCulled = false;
     }
   });
-  if (faceGltf) rebindPart(body, faceGltf.scene, boneMap);
-  if (maskGltf) rebindPart(body, maskGltf.scene, boneMap);
+  body.updateMatrixWorld(true);
+  for (const part of parts) if (part) rebindPart(body, part.scene, boneMap);
   scene.add(body);
 
   const weaponGroup = new T.Group();
@@ -113,6 +126,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
   const weaponCache = new Map<string, Promise<T.Group>>();
   let currentWeaponUrl = '';
   let weaponGen = 0;
+  let disposed = false;
 
   const hips = boneMap.get('Hips');
   const clipsByName = new Map<string, T.AnimationClip>();
@@ -132,10 +146,10 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
 
   function reset2D() {
     const hz = hips ? hips.getWorldPosition(new T.Vector3()).z : 0;
-    const zFocus = hz + 0.35;
+    const zFocus = hz + 0.08;
     controls.target.set(0, 1.0, zFocus);
     // Camera on -X looking toward +X: +Z facing direction points right (2D Player-1 view)
-    camera.position.set(-5.3, 1.12, zFocus);
+    camera.position.set(-5.8, 1.12, zFocus);
     controls.update();
   }
 
@@ -143,6 +157,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
     camera.aspect = w / h;
+    camera.fov = 2 * Math.atan(Math.tan(13 * Math.PI / 180) / Math.min(1, camera.aspect / .86)) * 180 / Math.PI;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   });
@@ -155,6 +170,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
       return clipsByName.has(animName.toLowerCase());
     },
     setMove(animName: string): boolean {
+      if (disposed) return false;
       const keyName = animName.toLowerCase();
       const clip = clipsByName.get(keyName);
       if (!clip) {
@@ -179,6 +195,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
       return true;
     },
     setWeapon(url: string | null, hand: 'right' | 'left' = 'right') {
+      if (disposed) return;
       const targetBone = hand === 'left' ? leftHand : rightHand;
       if (weaponGroup.parent !== targetBone) targetBone.add(weaponGroup);
       const next = url ?? '';
@@ -212,6 +229,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
       }).catch(() => {});
     },
     draw(time: number) {
+      if (disposed) return;
       if (activeAction) {
         const clipDur = activeAction.getClip().duration;
         activeAction.time = Math.max(0, Math.min(clipDur, time));
@@ -228,6 +246,9 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
       renderer.render(scene, camera);
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      weaponGen++;
       resize.disconnect();
       mixer.stopAllAction();
       controls.dispose();
@@ -245,7 +266,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
               m?.dispose();
             }
           }
-        }));
+        })).catch(() => {});
       });
       weaponCache.clear();
       scene.traverse(n => {
@@ -261,6 +282,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
         if (n instanceof T.DirectionalLight) n.shadow.dispose();
       });
       renderer.dispose();
+      renderer.forceContextLoss();
       canvas.remove();
     },
   };

@@ -2,7 +2,7 @@ import {
   Box3, Box3Helper, Euler, Group, Mesh, Object3D, Quaternion, Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { Correction } from './clips.ts';
+import { joints, type Correction } from './clips.ts';
 
 export type WeaponSlotId =
   | 'normal1' | 'normal2' | 'normal3' | 'charge'
@@ -47,6 +47,7 @@ export type TimeScaleRegion = {
 export type SlotAssignment = {
   slot: WeaponSlotId;
   clipId: string;
+  moveListId?: string;
   sourceAnim: string;
   trimStart: number;
   trimEnd: number;
@@ -73,12 +74,15 @@ export type Mk11WeaponInfo = {
   id: string;
   name: string;
   url: string;
-  vertices: number;
-  triangles: number;
-  size: [number, number, number];
+  slot?: string;
+  hand?: 'left' | 'right';
+  vertices?: number;
+  triangles?: number;
+  size?: [number, number, number];
 };
 
 export type Mk11MotionInfo = {
+  archive?: boolean;
   id: string;
   name: string;
   sourceAnim: string;
@@ -87,9 +91,9 @@ export type Mk11MotionInfo = {
   frames: number;
   fps: number;
   duration: number;
-  rootDisplacementZ: number;
-  maxDisplacement: number;
-  maxHipsLiftY: number;
+  rootDisplacementZ?: number;
+  maxDisplacement?: number;
+  maxHipsLiftY?: number;
   weaponTrackKeys: string[];
   peaks: number[];
   inMoveList?: boolean;
@@ -104,6 +108,7 @@ export type Mk11MotionInfo = {
 
 export type Mk11RefUrls = {
   bodyUrl: string;
+  parts?: string[];
   faceUrl?: string;
   maskUrl?: string;
   animsUrl: string;
@@ -117,12 +122,16 @@ export type Mk11Catalog = {
   reference?: Mk11RefUrls;
   weapons: Mk11WeaponInfo[];
   motions: Mk11MotionInfo[];
+  moves?: Mk11MotionInfo[];
 };
 
 export type Mk11CharacterIndex = {
   format: 'cerim.mk11-index/1';
+  unavailable?: string[];
   characters: {
     code: string;
+    portrait?: string;
+    moveCount?: number;
     name?: string;
     nameZh?: string;
     catalogUrl: string;
@@ -189,7 +198,7 @@ export function defaultAttachment(gearId = '', mode: WeaponAttachMode = 'hidden'
 
 type SpeedSpan = { rawStart: number; rawEnd: number; scale: number; effStart: number; effEnd: number };
 
-function buildSpeedSpans(trimStart: number, trimEnd: number, regions: TimeScaleRegion[]): SpeedSpan[] {
+export function buildSpeedSpans(trimStart: number, trimEnd: number, regions: TimeScaleRegion[]): SpeedSpan[] {
   const s = Math.max(0, trimStart);
   const e = Math.max(s + 1e-4, trimEnd);
   const pts = new Set<number>([s, e]);
@@ -225,6 +234,21 @@ function buildSpeedSpans(trimStart: number, trimEnd: number, regions: TimeScaleR
 export function computeEffectiveDuration(trimStart: number, trimEnd: number, regions: TimeScaleRegion[] = []): number {
   const spans = buildSpeedSpans(trimStart, trimEnd, regions);
   return spans.length ? spans[spans.length - 1].effEnd : 0;
+}
+
+// Integrate through region boundaries even if a render takes longer than a
+// short speed region. Use the very same time map as the combo preview.
+export function advanceClip(t: number, elapsed: number, start: number, end: number, regions: TimeScaleRegion[], repeat: boolean) {
+  if (end <= start) return start;
+  if (!regions.length) {
+    const offset = Math.max(0, t - start) + elapsed;
+    return repeat ? start + offset % (end - start) : Math.min(end, start + offset);
+  }
+  const spans = buildSpeedSpans(start, end, regions);
+  const total = spans.at(-1)!.effEnd;
+  const span = spans.find(s => t < s.rawEnd);
+  const at = span ? span.effStart + Math.max(0, t - span.rawStart) / span.scale : total;
+  return mapPlaybackToClipTime(repeat ? (at + elapsed) % total : Math.min(total, at + elapsed), start, end, regions);
 }
 
 export function mapPlaybackToClipTime(
@@ -268,8 +292,8 @@ export function buildChainTimeline(assignments: SlotAssignment[]): ChainTimeline
     const a = assignments[i];
     const isLast = i === assignments.length - 1;
     const segStart = Math.max(0, a.trimStart);
-    const hasCancel = !isLast && a.cancelTime > segStart + 0.02 && a.cancelTime < a.trimEnd;
-    const segEnd = hasCancel ? a.cancelTime : Math.max(segStart + 0.02, a.trimEnd);
+    const hasCancel = !isLast && a.cancelTime > segStart && a.cancelTime < a.trimEnd;
+    const segEnd = hasCancel ? a.cancelTime : Math.max(segStart + .0001, a.trimEnd);
     const effDuration = computeEffectiveDuration(segStart, segEnd, a.timeScaleRegions);
     segments.push({
       assignment: a,
@@ -291,7 +315,7 @@ export function sampleChainSegment(chain: ChainTimeline, globalTime: number): {
   if (!chain.segments.length) return { localClipTime: 0 };
   const clamped = Math.max(0, Math.min(chain.totalDuration, globalTime));
   for (const seg of chain.segments) {
-    if (clamped <= seg.endTime + 1e-6 || seg === chain.segments[chain.segments.length - 1]) {
+    if (clamped < seg.endTime || seg === chain.segments[chain.segments.length - 1]) {
       const localEff = Math.max(0, clamped - seg.startTime);
       const localClipTime = mapPlaybackToClipTime(
         localEff,
@@ -313,19 +337,35 @@ export function serializeBlueprint(bp: WeaponBlueprint): string {
   return JSON.stringify(bp, null, 2);
 }
 
+function triple(value:unknown) {
+  return Array.isArray(value) && value.length===3 && value.every(Number.isFinite);
+}
+
+function validAttachment(a: WeaponAttachment) {
+  return a && VALID_MODES.has(a.mode) && typeof a.gearId==='string' &&
+    triple(a.pos) && triple(a.rotDeg) && Number.isFinite(a.scale) && a.scale>0 &&
+    Number.isFinite(a.showStart) && Number.isFinite(a.showEnd) &&
+    (a.companionKey===undefined || typeof a.companionKey==='string');
+}
+
 export function parseBlueprint(raw: string): WeaponBlueprint {
   const data = JSON.parse(raw);
   if (!data || data.format !== 'cerim.weapon-blueprint/1' || typeof data.charCode !== 'string' ||
-      typeof data.name !== 'string' || typeof data.slots !== 'object' || !data.slots) {
+      !/^[A-Z0-9]{2,8}$/.test(data.charCode) || typeof data.name !== 'string' ||
+      typeof data.slots !== 'object' || !data.slots || Array.isArray(data.slots)) {
     throw new Error('需要 cerim.weapon-blueprint/1 格式的武器蓝图 JSON');
   }
   const cleanSlots: Partial<Record<WeaponSlotId, SlotAssignment>> = {};
   for (const [k, v] of Object.entries(data.slots)) {
-    if (!VALID_SLOTS.has(k) || !v || typeof v !== 'object') continue;
+    if (!VALID_SLOTS.has(k) || !v || typeof v !== 'object') throw new Error('蓝图中存在未知槽位');
     const s = v as SlotAssignment;
-    if (typeof s.clipId !== 'string' || typeof s.sourceAnim !== 'string' ||
-        !Number.isFinite(s.trimStart) || !Number.isFinite(s.trimEnd) ||
-        !s.primaryWeapon || !VALID_MODES.has(s.primaryWeapon.mode)) {
+    if (s.slot !== k || typeof s.clipId !== 'string' || typeof s.sourceAnim !== 'string' ||
+        ![s.trimStart,s.trimEnd,s.hitStart,s.hitEnd,s.cancelTime].every(Number.isFinite) ||
+        s.trimStart<0 || s.trimEnd<=s.trimStart || s.hitStart<0 || s.hitEnd<s.hitStart ||
+        !Array.isArray(s.timeScaleRegions) || !s.timeScaleRegions.every(r=>r &&
+          [r.start,r.end,r.scale].every(Number.isFinite) && r.start>=0 && r.end>r.start && r.scale>=.1 && r.scale<=4) ||
+        !Array.isArray(s.edits) || !s.edits.every(e=>e && joints.has(e.bone) && Number.isFinite(e.time) && triple(e.angles)) ||
+        !validAttachment(s.primaryWeapon) || (s.secondaryWeapon!==undefined && !validAttachment(s.secondaryWeapon))) {
       throw new Error(`蓝图槽位 ${k} 数据无效`);
     }
     cleanSlots[k as WeaponSlotId] = s;
@@ -415,7 +455,22 @@ export function createWeaponRig(actor: Object3D) {
 
   let currentConfig: WeaponRigConfig = { weaponUrlById: {} };
   const loadedUrls: [string, string] = ['', ''];
-  let generation = 0;
+  let disposed = false;
+
+  function releaseMesh(p: Promise<Group>) {
+    void p.then(g => g.traverse(n => {
+      if (!(n instanceof Mesh)) return;
+      n.geometry.dispose();
+      for (const m of Array.isArray(n.material) ? n.material : [n.material]) {
+        m?.map?.dispose();
+        m?.normalMap?.dispose();
+        m?.roughnessMap?.dispose();
+        m?.metalnessMap?.dispose();
+        m?.emissiveMap?.dispose();
+        m?.dispose();
+      }
+    })).catch(() => {});
+  }
 
   function loadWeaponUrl(url: string) {
     let p = meshCache.get(url);
@@ -436,7 +491,7 @@ export function createWeaponRig(actor: Object3D) {
     return p;
   }
 
-  function applyAttachmentSlot(slotIdx: number, att: WeaponAttachment | undefined, urlById: Record<string, string>, gen: number) {
+  function applyAttachmentSlot(slotIdx: number, att: WeaponAttachment | undefined, urlById: Record<string, string>) {
     const outer = slotNodes[slotIdx];
     const inner = innerNodes[slotIdx];
     const url = att && att.mode !== 'hidden' ? (urlById[att.gearId] ?? '') : '';
@@ -453,10 +508,13 @@ export function createWeaponRig(actor: Object3D) {
       loadedUrls[slotIdx] = url;
       while (inner.children.length) inner.remove(inner.children[0]);
       void loadWeaponUrl(url).then(proto => {
-        if (gen !== generation || loadedUrls[slotIdx] !== url) return;
+        if (disposed || loadedUrls[slotIdx] !== url) return;
         while (inner.children.length) inner.remove(inner.children[0]);
         inner.add(proto.clone(true));
-      }).catch(() => {});
+      }).catch(() => {
+        meshCache.delete(url);
+        if (loadedUrls[slotIdx] === url) loadedUrls[slotIdx] = '';
+      });
     }
   }
 
@@ -466,10 +524,20 @@ export function createWeaponRig(actor: Object3D) {
 
   return {
     setConfig(cfg: WeaponRigConfig) {
+      if (cfg.weaponUrlById !== currentConfig.weaponUrlById) {
+        const keep = new Set(Object.values(cfg.weaponUrlById));
+        for (const [url,promise] of meshCache) if (!keep.has(url)) {
+          for (const i of [0,1]) if (loadedUrls[i]===url) {
+            loadedUrls[i]='';
+            innerNodes[i].clear();
+          }
+          meshCache.delete(url);
+          releaseMesh(promise);
+        }
+      }
       currentConfig = cfg;
-      generation++;
-      applyAttachmentSlot(0, cfg.primary, cfg.weaponUrlById, generation);
-      applyAttachmentSlot(1, cfg.secondary, cfg.weaponUrlById, generation);
+      applyAttachmentSlot(0, cfg.primary, cfg.weaponUrlById);
+      applyAttachmentSlot(1, cfg.secondary, cfg.weaponUrlById);
     },
     update(time: number) {
       const pairs: [WeaponAttachment | undefined, number][] = [
@@ -491,8 +559,8 @@ export function createWeaponRig(actor: Object3D) {
             outer.position.copy(sampleVec3Track(track.times, track.positions, time, posTmp));
             outer.quaternion.copy(sampleQuatTrack(track.times, track.rotations, time, quatTmp));
           } else {
-            outer.position.set(0, 0, 0);
-            outer.quaternion.identity();
+            outer.visible = false;
+            continue;
           }
         } else {
           outer.position.set(0, 0, 0);
@@ -524,22 +592,8 @@ export function createWeaponRig(actor: Object3D) {
       }
     },
     dispose() {
-      meshCache.forEach(p => {
-        void p.then(g => g.traverse(n => {
-          if (n instanceof Mesh) {
-            n.geometry.dispose();
-            const mats = Array.isArray(n.material) ? n.material : [n.material];
-            for (const m of mats) {
-              m?.map?.dispose();
-              m?.normalMap?.dispose();
-              m?.roughnessMap?.dispose();
-              m?.metalnessMap?.dispose();
-              m?.emissiveMap?.dispose();
-              m?.dispose();
-            }
-          }
-        }));
-      });
+      disposed = true;
+      meshCache.forEach(releaseMesh);
       meshCache.clear();
       hitHelper.geometry.dispose();
       (hitHelper.material as any)?.dispose?.();

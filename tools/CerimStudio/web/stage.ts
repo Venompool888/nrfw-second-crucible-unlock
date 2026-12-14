@@ -168,7 +168,7 @@ export async function loadStage(host: HTMLDivElement) {
     const x = actor.position.x + (fixed ? 0 : hip.position.x);
     const z = actor.position.z;
     controls.target.set(x, 1.045, z);
-    const d = 4.95 / Math.min(1, camera.aspect / .84);
+    const d = 4.95;
     camera.position.set(x + Math.sin(angle) * d, 1.75, z + Math.cos(angle) * d);
     controls.update();
   }
@@ -195,9 +195,10 @@ export async function loadStage(host: HTMLDivElement) {
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
     camera.aspect = w / h;
+    // Resize a split viewport without resetting a selected camera preset.
+    camera.fov = 2 * Math.atan(Math.tan(15 * Math.PI / 180) / Math.min(1, camera.aspect / .84)) * 180 / Math.PI;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    if (w / h < .84 && controls.getDistance() < 4.95 * .84 / camera.aspect) home();
   });
   resize.observe(host);
   home();

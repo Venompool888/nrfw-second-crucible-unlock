@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+import { archivePlugin } from './scripts/archive.mjs';
 
 const local = (path) => fileURLToPath(new URL(path, import.meta.url));
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), archivePlugin(local('.'))],
   cacheDir: local('./work/vite-cache'),
   optimizeDeps: { include: ['@gltf-transform/core','@mediapipe/tasks-vision'] },
   publicDir: local('./work/runtime'),

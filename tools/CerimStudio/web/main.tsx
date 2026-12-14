@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, Check, ChevronDown, Columns2, Crosshair, Diamond, Download,
   FileJson, Film, Footprints, Grid3x3, Hand, LoaderCircle, Maximize, Move3D, Navigation, Orbit, Pause, PersonStanding,
-  PictureInPicture2, Play, Plus, Repeat2, RotateCcw, ScanLine, Shirt, SkipBack, SkipForward, SlidersHorizontal, Swords, Trash2, Upload, Volume2, VolumeX, X,
+  PictureInPicture2, Play, Repeat2, Undo2, Redo2, Expand, Minimize2, RotateCcw, ScanLine, Shirt, SkipBack, SkipForward, SlidersHorizontal, Swords, Trash2, Upload, Volume2, VolumeX, X,
 } from 'lucide-react';
 import type { AnimationClip } from 'three';
 import { loadStage, type CameraPreset, type Stage } from './stage.ts';
@@ -16,12 +16,17 @@ import { capture } from './capture.ts';
 import { defaults as defaultLevels, score, type Channel } from './score.ts';
 import { SoundDesk } from './sound.ts';
 import {
-  buildChainTimeline, defaultAttachment, formatInputToken, MOVE_CATEGORY_LABELS, parseBlueprint, sampleChainSegment, serializeBlueprint,
-  WEAPON_SLOTS, type ChainTimeline, type Mk11Catalog, type Mk11CharacterIndex, type Mk11MotionInfo,
-  type Mk11MotionMeta, type SlotAssignment, type TimeScaleRegion, type WeaponAttachMode,
-  type WeaponAttachment, type WeaponBlueprint, type WeaponSlotId,
+  advanceClip, buildChainTimeline, defaultAttachment, parseBlueprint, sampleChainSegment, serializeBlueprint,
+  type ChainTimeline, type Mk11Catalog, type Mk11CharacterIndex, type Mk11MotionInfo,
+  type Mk11MotionMeta, type SlotAssignment, type WeaponAttachment, type WeaponBlueprint, type WeaponSlotId,
 } from './weapon.ts';
+import { FrameEditor, FrameNumber, FrameTimeline } from './FrameEditor.tsx';
+import { MotionLibrary } from './MotionLibrary.tsx';
+import { WorkshopPanel } from './WorkshopPanel.tsx';
+import { commandList, motionKey, motionTitle, remember, slotMotion, stored } from './library.ts';
+import { bakeMotion, initialTiming, type Timing } from './timing.ts';
 import './style.css';
+import './workshop.css';
 
 type Take = {
   title: string; detail: string; frames?: Pose[]; video?: string; original?: AnimationClip;
@@ -40,6 +45,7 @@ function savedTake(original: AnimationClip, title: string): Take {
 
 const minRate = .1, maxRate = 4;
 const requestedRate = Number(new URLSearchParams(location.search).get('speed'));
+const startInWorkshop = new URLSearchParams(location.search).has('workshop');
 const startRate = requestedRate>=minRate && requestedRate<=maxRate ? Math.round(requestedRate*100)/100 : 1;
 
 async function prepareRecorder(stream: MediaStream) {
@@ -91,13 +97,14 @@ function App() {
   const [stage, setStage] = useState<Stage>();
   const [library, setLibrary] = useState<Take[]>([]);
   const [index, setIndex] = useState(0);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(startInWorkshop ? 3 : 0);
+  const [focus, setFocus] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
   const [overlay, setOverlay] = useState(false);
-  const [combatGrid, setCombatGrid] = useState(false);
+  const [combatGrid, setCombatGrid] = useState(startInWorkshop);
   const [applyTravel, setApplyTravel] = useState(true);
-  const [camPreset, setCamPreset] = useState<CameraPreset>('studio');
+  const [camPreset, setCamPreset] = useState<CameraPreset>(startInWorkshop?'isometric':'studio');
   const [playing, setPlaying] = useState(true);
   const [loop, setLoop] = useState(true);
   const rate = useRef(startRate);
@@ -116,7 +123,7 @@ function App() {
   const video = useRef<HTMLVideoElement>(null);
   const urls = useRef(new Set<string>());
   const fileInput = useRef<HTMLInputElement>(null);
-  const blueprintInput = useRef<HTMLInputElement>(null);
+
 
   // Weapon workshop state
   const refHost = useRef<HTMLDivElement>(null);
@@ -124,26 +131,49 @@ function App() {
   const [showRef2D, setShowRef2D] = useState(true);
   const [refLayout, setRefLayout] = useState<'split' | 'pip'>('split');
   const [refHasClip, setRefHasClip] = useState(true);
-  const [moveMode, setMoveMode] = useState<'movelist' | 'all'>('movelist');
-  const [activeMotionInfo, setActiveMotionInfo] = useState<Mk11MotionInfo | null>(null);
+  const [refError, setRefError] = useState(false);
+  const [pending, setPending] = useState('');
+  const job = useRef<AbortController | null>(null);
+  function startJob(key:string) {
+    job.current?.abort();
+    setPending(key);
+    job.current=new AbortController();
+    return job.current.signal;
+  }
+  function finishJob(signal:AbortSignal) { if (!signal.aborted) setPending(''); }
+  const [saved, setSaved] = useState(false);
+  const [takeInfo,setTakeInfo] = useState<Mk11MotionInfo|null>(null);
+  const [chainInfo, setChainInfo] = useState<Mk11MotionInfo | null>(null);
   const [mk11Index, setMk11Index] = useState<Mk11CharacterIndex>();
   const [selectedChar, setSelectedChar] = useState('');
   const [catalog, setCatalog] = useState<Mk11Catalog>();
-  const [motionSearch, setMotionSearch] = useState('');
-  const [motionCat, setMotionCat] = useState('全部');
   const [activeSlot, setActiveSlot] = useState<WeaponSlotId>('normal1');
   const [primaryWep, setPrimaryWep] = useState<WeaponAttachment>(() => defaultAttachment('', 'hidden', 10));
   const [secondaryWep, setSecondaryWep] = useState<WeaponAttachment>(() => defaultAttachment('', 'hidden', 10));
   const [showHitBox, setShowHitBox] = useState(true);
-  const [trimStart, setTrimStart] = useState(0);
-  const [trimEnd, setTrimEnd] = useState(0);
-  const [hitStart, setHitStart] = useState(0);
-  const [hitEnd, setHitEnd] = useState(0);
-  const [cancelTime, setCancelTime] = useState(0);
-  const [timeScaleRegions, setTimeScaleRegions] = useState<TimeScaleRegion[]>([]);
+  const [timing,setTiming] = useState<Timing>(()=>initialTiming(0,0,60));
+  const {trimStart,trimEnd,hitStart,hitEnd,cancelTime,timeScaleRegions}=timing;
+  const history=useRef<{past:Timing[];future:Timing[];group?:string}>({past:[],future:[]});
+  function changeTiming(next:Timing,group?:string) {
+    const h=history.current;
+    if (!group || group!==h.group) h.past=[...h.past.slice(-49),timing];
+    h.group=group;
+    h.future=[];
+    setTiming(next);
+  }
+  function restoreTiming(redo=false) {
+    if (activeChain || !take?.workshop) return;
+    const h=history.current;
+    const from=redo?h.future:h.past;
+    const to=redo?h.past:h.future;
+    if (!from.length) return;
+    h.group=undefined;
+    to.push(timing); setTiming(from.pop()!);
+    seek(time);
+  }
   const [blueprint, setBlueprint] = useState<WeaponBlueprint>({
     format: 'cerim.weapon-blueprint/1',
-    charCode: 'SCO',
+    charCode: '',
     name: '新武器蓝图',
     slots: {},
   });
@@ -152,6 +182,10 @@ function App() {
   const motionCache = useRef(new Map<string, { clip: AnimationClip; meta?: Mk11MotionMeta }>());
 
   const take = library[index];
+  const editing=tab===3;
+  const activeMotionInfo=activeChain?chainInfo:take?.workshop?takeInfo:null;
+  const ready=!!take?.workshop && take.mk11?.char===selectedChar;
+  const peaks=take?.mk11?.peaks ?? [];
   const source = useMemo(() => {
     if (!stage || !take) return;
     return take.original ?? retarget(stage.rest, take.frames!, take.settings, take.title);
@@ -163,7 +197,7 @@ function App() {
   const timeline = timingOf(clip);
   const cues = useMemo(() => (clip && !take?.workshop && !activeChain) ? score(clip) : [], [clip, take?.workshop, activeChain]);
   const audible = unlocked && !muted;
-  const fps = take?.mk11?.fps ?? timeline?.fps ?? 24;
+  const fps = activeChain ? 60 : take?.mk11?.fps ?? timeline?.fps ?? 24;
   const chapter = timeline?.chapters.filter(c => c.time <= time + .00001).at(-1);
   const cursor = take?.edits.find(k => k.bone === bone && Math.abs(k.time - time) < .001);
   const angles = cursor?.angles ?? [0, 0, 0];
@@ -228,16 +262,19 @@ function App() {
         }
       } catch (e) { if (active) setError('预载动作失败。' + errorText(e)); }
 
-      try {
-        const idxRes = await fetch('/mk11/index.json', { cache: 'no-store' });
-        if (idxRes.ok && idxRes.headers.get('content-type')?.includes('application/json')) {
-          const idxData = await idxRes.json() as Mk11CharacterIndex;
-          if (active && idxData.format === 'cerim.mk11-index/1' && idxData.characters.length) {
-            setMk11Index(idxData);
-            setSelectedChar(idxData.characters[0].code);
+      for (const url of ['/__studio/index.json','/mk11/index.json']) {
+        try {
+          const res = await fetch(url, { cache:'no-store' });
+          if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) continue;
+          const data = await res.json() as Mk11CharacterIndex;
+          if (active && data.format==='cerim.mk11-index/1' && data.characters.length) {
+            setMk11Index(data);
+            const last=stored('character');
+            setSelectedChar(data.characters.find(c=>c.code===last)?.code ?? data.characters[0].code);
+            break;
           }
-        }
-      } catch { /* Optional local MK11 workshop data not exported yet */ }
+        } catch { /* the archive and standalone packs are optional */ }
+      }
 
       if (!active) return;
       setLibrary(library);
@@ -245,43 +282,80 @@ function App() {
     }).catch(e => setError('载入角色失败。请检查本机运行包，或重新启动示范模式。' + errorText(e)));
     return () => {
       active = false;
+      job.current?.abort();
       cancel.current?.abort();
       view?.dispose();
       urls.current.forEach(url => URL.revokeObjectURL(url));
     };
   }, []);
 
-  // Load selected MK11 character catalog
-  useEffect(() => {
-    if (!selectedChar || !mk11Index) return;
-    const entry = mk11Index.characters.find(c => c.code === selectedChar);
-    if (!entry) return;
-    let active = true;
-    fetch(entry.catalogUrl, { cache: 'no-store' }).then(async r => {
-      if (!r.ok) return;
-      const cat = await r.json() as Mk11Catalog;
-      if (!active || cat.format !== 'cerim.mk11-workshop/1') return;
-      setCatalog(cat);
-      const preferredPrimary = cat.weapons.find(w => /Katana|Staff|Axe|Nunchaku/i.test(w.id))?.id ?? cat.weapons[0]?.id ?? '';
-      const preferredSecondary = cat.weapons.find(w => /Tanto|Kunai|Spear|Glaive/i.test(w.id) && w.id !== preferredPrimary)?.id ?? '';
-      setPrimaryWep(prev => prev.gearId ? prev : defaultAttachment(preferredPrimary, preferredPrimary ? 'rightHand' : 'hidden', 10));
-      setSecondaryWep(prev => prev.gearId ? prev : defaultAttachment(preferredSecondary, 'hidden', 10));
-      setBlueprint(bp => ({
-        ...bp,
-        charCode: cat.charCode,
-        defaultPrimaryGear: bp.defaultPrimaryGear || preferredPrimary,
-        defaultSecondaryGear: bp.defaultSecondaryGear || preferredSecondary,
-      }));
-    }).catch(e => { if (active) setError('载入 MK11 目录失败：' + errorText(e)); });
-    return () => { active = false; };
-  }, [selectedChar, mk11Index]);
+  // A single request owns the preview. Changing character invalidates even
+  // already cached, asynchronously resolved move or combo requests.
+  const sessionBlueprints=useRef(new Map<string,WeaponBlueprint>());
+  useEffect(()=>{
+    if (!catalog || blueprint.charCode!==catalog.charCode) return;
+    sessionBlueprints.current.set(blueprint.charCode,blueprint);
+    setSaved(remember('blueprint.'+blueprint.charCode,serializeBlueprint(blueprint)));
+  },[blueprint,catalog]);
+  async function chooseCharacter(code:string, imported?:WeaponBlueprint) {
+    const entry=mk11Index?.characters.find(c=>c.code===code);
+    if (!entry || !stage) return;
+    const signal=startJob('catalog');
+    setError('');
+    setPlaying(false);
+    try {
+      const res=await fetch(entry.catalogUrl,{cache:'no-store',signal});
+      if (!res.ok) throw Error('无法读取角色目录');
+      const cat=await res.json() as Mk11Catalog;
+      if (signal.aborted) return;
+      if (cat.format!=='cerim.mk11-workshop/1' || cat.charCode!==code || !cat.motions?.length) throw Error('角色目录为空或不可用');
+      let bp=imported ?? sessionBlueprints.current.get(code);
+      const previous=stored('blueprint.'+code);
+      if (!bp && previous) {
+        try {
+          const data=parseBlueprint(previous);
+          if (data.charCode===code) bp=data;
+        } catch { /* older, incompatible drafts cannot become live settings */ }
+      }
+      bp ??= {format:'cerim.weapon-blueprint/1',charCode:code,name:entry.nameZh+' · 动作蓝图',slots:{}};
+      const slots=Object.values(bp.slots);
+      if (imported && slots.some(s=>{
+        const m=slotMotion(cat,s);
+        if (!m || s.sourceAnim!==m.sourceAnim || s.trimEnd>m.duration+.001) return true;
+        return [s.primaryWeapon,s.secondaryWeapon].some(a=>a && a.mode!=='hidden' && (
+          !cat.weapons.some(w=>w.id===a.gearId) ||
+          (a.mode==='track6dof' && !m.weaponTrackKeys.includes(a.companionKey ?? ''))));
+      })) throw Error('蓝图引用了缺失的动作、挂件或轨道，已保留原配置');
+      const preset=slots.find(s=>!!slotMotion(cat,s));
+      const commands=commandList(cat);
+      const last=stored('move.'+code);
+      const motion=(preset && slotMotion(cat,preset)) || commands.find(m=>motionKey(m)===last) ||
+        cat.motions.find(m=>motionKey(m)===last) || commands[0] || cat.motions[0];
+      // Do not swap out the previous character until the next clip is readable.
+      await selectWorkshopMotion(motion,preset,{cat,bp,signal});
+    } catch (e) { if(!signal.aborted) setError('载入角色失败。'+errorText(e)); }
+    finally { finishJob(signal); }
+  }
+  useEffect(()=>{
+    if (editing && selectedChar && stage && !ready) void chooseCharacter(selectedChar);
+  },[editing,selectedChar,stage,ready,mk11Index]);
+
+  async function importBlueprint(file:File) {
+    try {
+      const bp=parseBlueprint(await file.text());
+      if (!mk11Index?.characters.some(c=>c.code===bp.charCode)) throw Error('本机没有蓝图对应的角色包');
+      if (Object.keys(sessionBlueprints.current.get(bp.charCode)?.slots ?? {}).length &&
+        !window.confirm('导入会替换此角色已保存的槽位，继续导入？')) return;
+      await chooseCharacter(bp.charCode,bp);
+    } catch(e) {setError(errorText(e));}
+  }
 
   useEffect(() => {
     if (!stage) return;
     stage.setCombatGrid(combatGrid);
   }, [stage, combatGrid]);
 
-  const showRefView = !!(catalog?.reference && showRef2D && (tab === 3 || take?.workshop || activeChain));
+  const showRefView = !!(catalog?.reference && showRef2D && (ready || activeChain));
 
   useEffect(() => {
     if (!showRefView || !catalog?.reference || !refHost.current) {
@@ -290,13 +364,17 @@ function App() {
     }
     let active = true;
     let instance: Mk11RefStage | undefined;
-    loadMk11RefStage(refHost.current, catalog.reference).then(s => {
+    const controller=new AbortController();
+    setRefError(false);
+    setRefHasClip(true);
+    loadMk11RefStage(refHost.current, catalog.reference, controller.signal).then(s => {
       if (!active) return s.dispose();
       instance = s;
       setRefStage(s);
-    }).catch(() => {});
+    }).catch(() => { if (active) setRefError(true); });
     return () => {
       active = false;
+      controller.abort();
       instance?.dispose();
       setRefStage(undefined);
     };
@@ -312,10 +390,10 @@ function App() {
   }, [refStage, activeMotionInfo, catalog, activeChain]);
 
   useEffect(() => {
-    if (!refStage) return;
+    if (!refStage || activeChain) return;
     const url = primaryWep.mode !== 'hidden' ? (weaponUrlById[primaryWep.gearId] ?? null) : null;
     refStage.setWeapon(url, primaryWep.mode === 'leftHand' ? 'left' : 'right');
-  }, [refStage, primaryWep.gearId, primaryWep.mode, weaponUrlById]);
+  }, [refStage, primaryWep.gearId, primaryWep.mode, weaponUrlById, activeChain]);
 
   useEffect(() => {
     if (!stage || !clip || activeChain) return;
@@ -325,9 +403,16 @@ function App() {
     refStage?.draw(current.current);
   }, [stage, refStage, clip, take?.mk11, applyTravel, activeChain]);
 
+  // Entering a non-ball clip from a ball performance resets the stage camera.
+  // Restore the selected preset after setClip, without overriding manual orbit
+  // on every subsequent frame or move change.
+  useEffect(()=>{
+    if (ready && camPreset!=='studio') stage?.setCamera(camPreset);
+  },[stage,ready,camPreset]);
+
   useEffect(() => {
     if (!stage || activeChain) return;
-    const showWeapon = tab === 3 || !!take?.workshop;
+    const showWeapon = !!take?.workshop;
     stage.setWeaponConfig({
       primary: showWeapon ? primaryWep : undefined,
       secondary: showWeapon ? secondaryWep : undefined,
@@ -342,6 +427,7 @@ function App() {
     if (!stage || !duration) return;
     let raf = 0, last = performance.now(), lastDisplay = 0;
     stage.bones.visible = overlay;
+    if (activeChain) chainClipRef.current = null;
     const paint = (now: number) => {
       const dt = Math.max(0, now - last) / 1000;
       last = now;
@@ -359,7 +445,8 @@ function App() {
         }
         const { segment, localClipTime } = sampleChainSegment(activeChain.timeline, current.current);
         if (segment) {
-          const cached = motionCache.current.get(segment.assignment.clipId);
+          const segMeta = catalog && slotMotion(catalog,segment.assignment);
+          const cached = segMeta && motionCache.current.get(segMeta.url);
           if (cached) {
             const segKey = `${segment.assignment.slot}:${segment.assignment.clipId}`;
             if (chainClipRef.current?.key !== segKey) {
@@ -367,10 +454,11 @@ function App() {
               chainClipRef.current = { key: segKey, clip: corrected, meta: cached.meta };
               stage.setClip(corrected);
               stage.setRootMotion(cached.meta?.rootMotion ?? null, applyTravel);
-              const segMeta = catalog?.motions.find(m => m.id === segment.assignment.clipId);
-              if (segMeta) {
-                setActiveMotionInfo(segMeta);
-                if (refStage) setRefHasClip(refStage.setMove(segMeta.name));
+              setChainInfo(segMeta);
+              if (refStage) {
+                setRefHasClip(refStage.setMove(segMeta.name));
+                const w=segment.assignment.primaryWeapon;
+                refStage.setWeapon(w.mode==='hidden'?null:weaponUrlById[w.gearId], w.mode==='leftHand'?'left':'right');
               }
               stage.setWeaponConfig({
                 primary: segment.assignment.primaryWeapon,
@@ -388,19 +476,10 @@ function App() {
         const minT = take?.workshop ? Math.max(0, trimStart) : 0;
         const maxT = take?.workshop && trimEnd > minT ? Math.min(duration, trimEnd) : duration;
         if (playing) {
-          let localScale = 1;
-          if (take?.workshop && timeScaleRegions.length) {
-            for (const r of timeScaleRegions) {
-              if (current.current >= r.start && current.current <= r.end) localScale = r.scale;
-            }
-          }
-          current.current += dt * rate.current * Math.max(.1, Math.min(4, localScale));
-          if (current.current >= maxT) {
-            if (loop && !recording) current.current = minT + ((current.current - minT) % Math.max(1e-4, maxT - minT));
-            else {
-              current.current = maxT;
-              setPlaying(false);
-            }
+          current.current = advanceClip(current.current,dt*rate.current,minT,maxT,take?.workshop ? timeScaleRegions : [],loop && !recording);
+          if (current.current >= maxT && (!loop || recording)) {
+            setPlaying(false);
+            if (recording && recorder.current?.state === 'recording') recorder.current.stop();
           }
         }
         if (playing && current.current < duration) desk.tick(current.current,rate.current);
@@ -433,7 +512,8 @@ function App() {
     setPlaying(play);
   }
   function toggle() {
-    if (current.current >= duration) seek(0, true);
+    if (take?.workshop && !activeChain && (current.current >= trimEnd || current.current < trimStart)) seek(trimStart,true);
+    else if (current.current >= duration) seek(0, true);
     else setPlaying(v => !v);
   }
   function step(frames: number) {
@@ -441,8 +521,19 @@ function App() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (progress || recording) return;
+      if (progress || recording || document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement;
+      if (e.key==='Escape') { setShowSave(false); setFocus(false); }
+      if (editing && !/INPUT|TEXTAREA|SELECT/.test(target.tagName)) {
+        if (e.code==='KeyZ' && (e.ctrlKey || e.metaKey)) { e.preventDefault();restoreTiming(e.shiftKey);return; }
+        if (e.code==='KeyF' && !e.ctrlKey && !e.metaKey) {setFocus(v=>!v);return;}
+        if (e.shiftKey && (e.key==='ArrowLeft' || e.key==='ArrowRight') && !activeChain) {
+          e.preventDefault();
+          const stops=[0,trimStart,trimEnd,hitStart,hitEnd,cancelTime,...peaks,duration].sort((a,b)=>a-b);
+          const mark=e.key==='ArrowLeft' ? stops.filter(n=>n<current.current-.001).at(-1) : stops.find(n=>n>current.current+.001);
+          if(mark!==undefined) seek(mark);return;
+        }
+      }
       if (e.code === 'Space' && target.id === 'playback-rate') { e.preventDefault(); toggle(); return; }
       if (/INPUT|SELECT|TEXTAREA|BUTTON/.test(target.tagName)) return;
       if (e.code === 'Space') { e.preventDefault(); toggle(); }
@@ -456,7 +547,12 @@ function App() {
   function patch(data: Partial<Take>) {
     setLibrary(list => list.map((v, j) => j === index ? { ...v, ...data } : v));
   }
+  function stopChain() {
+    setActiveChain(null);chainClipRef.current=null;setChainInfo(null);
+    seek(take?.workshop?trimStart:0);
+  }
   function select(i: number) {
+    job.current?.abort();setPending('');
     setActiveChain(null);
     chainClipRef.current = null;
     setIndex(i);
@@ -471,115 +567,82 @@ function App() {
     patch({ edits: [...take.edits.filter(k => k !== cursor), next].sort((a, b) => a.time - b.time) });
   }
 
-  async function ensureMotionLoaded(m: Mk11MotionInfo) {
+  async function ensureMotionLoaded(m:Mk11MotionInfo, code:string, signal:AbortSignal) {
     if (!stage) throw new Error('角色尚未载入');
-    const cached = motionCache.current.get(m.id);
-    if (cached) return cached;
-    const res = await fetch(m.url, { cache: 'no-store' });
-    if (!res.ok) throw new Error('读取动作失败：' + m.sourceAnim);
-    const text = await res.text();
-    const parsed = JSON.parse(text) as { mk11?: Mk11MotionMeta };
-    const loadedClip = readClip(text, stage.rest, m.name);
-    const entry = { clip: loadedClip, meta: parsed.mk11 };
-    motionCache.current.set(m.id, entry);
+    signal.throwIfAborted();
+    const cached=motionCache.current.get(m.url);
+    if (cached?.meta?.char===code) return cached;
+    const res=await fetch(m.url,{cache:'no-store',signal});
+    if (!res.ok) throw new Error('读取动作失败。'+m.sourceAnim);
+    const text=await res.text();
+    signal.throwIfAborted();
+    const meta=(JSON.parse(text) as {mk11?:Mk11MotionMeta}).mk11;
+    if (!meta || meta.char!==code) throw Error('动作来源与当前角色不符');
+    const entry={clip:readClip(text,stage.rest,m.name),meta};
+    const cache=motionCache.current;
+    // Keep a whole combo resident, evicting older previews first.
+    cache.set(m.url,entry);
+    if (cache.size>40) cache.delete(cache.keys().next().value!);
     return entry;
   }
 
-  async function selectWorkshopMotion(m: Mk11MotionInfo, presetSlot?: SlotAssignment) {
-    if (!stage) return;
+  async function selectWorkshopMotion(m:Mk11MotionInfo, preset?:SlotAssignment,
+    context?:{cat:Mk11Catalog;bp:WeaponBlueprint;signal:AbortSignal}) {
+    const cat=context?.cat ?? catalog;
+    if (!stage || !cat) return;
+    const bp=context?.bp ?? blueprint;
+    const signal=context?.signal ?? startJob(motionKey(m));
     setError('');
-    setActiveChain(null);
-    chainClipRef.current = null;
     try {
-      const { clip: loadedClip, meta } = await ensureMotionLoaded(m);
-      setActiveMotionInfo(m);
-      const dur = loadedClip.duration;
-      const newTake: Take = {
-        settings: defaults,
-        edits: presetSlot?.edits ? [...presetSlot.edits] : [],
-        original: loadedClip,
-        title: m.moveNameZh ? `${m.moveNameZh}${m.moveName ? ` · ${m.moveName}` : ''}` : `${m.category} · ${m.name}`,
-        detail: `${m.frames}f · 位移 ${m.rootDisplacementZ.toFixed(2)}m`,
-        workshop: true,
-        motionId: m.id,
-        mk11: meta,
-      };
-      setLibrary(prev => {
-        const existingIdx = prev.findIndex(v => v.workshop);
-        if (existingIdx >= 0) {
-          const next = [...prev];
-          next[existingIdx] = newTake;
-          setIndex(existingIdx);
-          return next;
-        }
-        setIndex(0);
-        return [newTake, ...prev];
-      });
-
-      if (presetSlot) {
-        setTrimStart(presetSlot.trimStart);
-        setTrimEnd(presetSlot.trimEnd);
-        setHitStart(presetSlot.hitStart);
-        setHitEnd(presetSlot.hitEnd);
-        setCancelTime(presetSlot.cancelTime);
-        setTimeScaleRegions([...presetSlot.timeScaleRegions]);
-        setPrimaryWep({ ...presetSlot.primaryWeapon });
-        if (presetSlot.secondaryWeapon) setSecondaryWep({ ...presetSlot.secondaryWeapon });
-      } else {
-        setTrimStart(0);
-        setTrimEnd(Number(dur.toFixed(3)));
-        const pk = m.peaks?.[0] ?? dur * 0.35;
-        setHitStart(Number(Math.max(0, pk - 0.05).toFixed(3)));
-        setHitEnd(Number(Math.min(dur, pk + 0.12).toFixed(3)));
-        setCancelTime(Number(Math.max(0, dur - 0.12).toFixed(3)));
-        setTimeScaleRegions([]);
-
-        const trackKeys = Object.keys(meta?.weaponTracks ?? {});
-        const preferredGear = m.weaponSlot === 'gear_c'
-          ? (catalog?.weapons.find(w => /_GEAR_C_/i.test(w.id))?.id ?? blueprint.defaultSecondaryGear ?? blueprint.defaultPrimaryGear)
-          : m.weaponSlot === 'gear_b'
-            ? (catalog?.weapons.find(w => /_GEAR_B_.*(Katana|Blade|Sword|Staff)/i.test(w.id))?.id ?? catalog?.weapons.find(w => /_GEAR_B_/i.test(w.id))?.id ?? blueprint.defaultPrimaryGear)
-            : undefined;
-        const preferredTrack = m.weaponSlot === 'gear_c'
-          ? (trackKeys.find(k => /Spear|Kunai|Chain|Dart/i.test(k)) ?? trackKeys[0])
-          : (trackKeys.find(k => /Sword|Katana|Blade/i.test(k)) ?? trackKeys[0]);
-
-        if (trackKeys.length > 0) {
-          setPrimaryWep(prev => ({
-            ...prev,
-            gearId: preferredGear || prev.gearId || blueprint.defaultPrimaryGear || catalog?.weapons[0]?.id || '',
-            mode: 'track6dof',
-            companionKey: preferredTrack,
-            showStart: 0,
-            showEnd: Number(dur.toFixed(3)),
-          }));
-        } else {
-          setPrimaryWep(prev => ({
-            ...prev,
-            gearId: preferredGear || prev.gearId,
-            mode: prev.mode === 'track6dof' ? 'rightHand' : prev.mode,
-            companionKey: undefined,
-            showStart: 0,
-            showEnd: Number(dur.toFixed(3)),
-          }));
-        }
+      const {clip:loaded,meta}=await ensureMotionLoaded(m,cat.charCode,signal);
+      if (signal.aborted || !meta) return;
+      setActiveChain(null); chainClipRef.current=null;
+      if (context) {
+        setSelectedChar(cat.charCode);setCatalog(cat);setBlueprint(bp);
+        setActiveSlot(preset?.slot ?? 'normal1');
+        remember('character',cat.charCode);
       }
-      current.current = presetSlot?.trimStart ?? 0;
-      setTime(current.current);
-      setPlaying(true);
-    } catch (e) {
-      setError(errorText(e));
-    }
+      remember('move.'+cat.charCode,motionKey(m));
+      setTakeInfo(m);
+      const dur=loaded.duration;
+      const next:Take={settings:defaults,edits:preset?.edits ?? [],original:loaded,
+        title:motionTitle(m),detail:cat.charNameZh+' · '+m.frames+' F · 位移 '+meta.rootDisplacementZ.toFixed(2)+' m',
+        workshop:true,motionId:m.id,mk11:meta};
+      setLibrary(prev=>[next,...prev.filter(v=>!v.workshop)]);
+      setIndex(0);
+      history.current={past:[],future:[]};
+      if (preset) {
+        const {trimStart,trimEnd,hitStart,hitEnd,cancelTime,timeScaleRegions}=preset;
+        setTiming({trimStart,trimEnd:Math.min(dur,trimEnd),hitStart,hitEnd,cancelTime,timeScaleRegions});
+        setPrimaryWep(preset.primaryWeapon);
+        setSecondaryWep(preset.secondaryWeapon ?? defaultAttachment('','hidden',dur));
+      } else {
+        setTiming(initialTiming(dur,meta.peaks?.[0],meta.fps));
+        const keys=Object.keys(meta.weaponTracks ?? {});
+        const requested=m.weaponSlot?.toLowerCase();
+        const gear=cat.weapons.find(w=>requested && (w.slot===requested || w.id.toLowerCase().includes('_'+requested+'_'))) ??
+          cat.weapons.find(w=>w.id===bp.defaultPrimaryGear) ??
+          (keys.length ? cat.weapons[0] : undefined);
+        const key=keys.find(k=>! /Sheath/i.test(k) && (requested==='gear_c'?/Spear|Kunai|Chain|Dart/i.test(k):/Sword|Katana|Blade/i.test(k))) ?? keys[0];
+        const a=defaultAttachment(gear?.id,!gear?'hidden':key?'track6dof':gear.hand==='left'?'leftHand':'rightHand',dur);
+        setPrimaryWep({...a,companionKey:key});
+        setSecondaryWep(defaultAttachment(bp.defaultSecondaryGear,'hidden',dur));
+      }
+      current.current=preset?.trimStart ?? 0;
+      setTime(current.current);setPlaying(true);
+    } catch (e) { if (!signal.aborted) setError(errorText(e)); }
+    finally { finishJob(signal); }
   }
 
   function assignCurrentToSlot(slotId: WeaponSlotId) {
-    if (!take?.workshop || !take.motionId) {
+    if (!ready || !take.motionId || activeChain || pending) {
       setError('请先从动作列表选择一个 MK11 招式。');
       return;
     }
     const assignment: SlotAssignment = {
       slot: slotId,
       clipId: take.motionId,
+      moveListId: takeInfo?.moveListId ?? undefined,
       sourceAnim: take.mk11?.sourceAnim ?? take.title,
       trimStart,
       trimEnd: trimEnd > trimStart ? trimEnd : duration,
@@ -607,12 +670,17 @@ function App() {
       setError('该连段对应的槽位尚未指派动作。');
       return;
     }
+    if (!catalog) return;
+    const signal=startJob('chain');
     setError('');
     try {
       for (const s of seq) {
-        const info = catalog?.motions.find(m => m.id === s.clipId);
-        if (info) await ensureMotionLoaded(info);
-        else if (!motionCache.current.has(s.clipId)) throw new Error('连段动作未在当前角色目录中：' + s.clipId);
+        const info=slotMotion(catalog,s);
+        if (!info) throw Error('连段动作未在当前角色目录中。'+s.clipId);
+        const data=await ensureMotionLoaded(info,catalog.charCode,signal);
+        if (signal.aborted) return;
+        motionCache.current.delete(info.url);
+        motionCache.current.set(info.url,data);
       }
       const tl = buildChainTimeline(seq);
       chainClipRef.current = null;
@@ -621,8 +689,8 @@ function App() {
       setTime(0);
       setPlaying(true);
     } catch (e) {
-      setError(errorText(e));
-    }
+      if(!signal.aborted) setError(errorText(e));
+    } finally { finishJob(signal); }
   }
 
   async function add(files: FileList | null) {
@@ -636,8 +704,9 @@ function App() {
     setError('');
     setShowSave(false);
     setActiveChain(null);
-    const job = new AbortController();
-    cancel.current = job;
+    job.current?.abort(); setPending('');
+    const importJob = new AbortController();
+    cancel.current = importJob;
     try {
       let added: Take;
       const title = file.name.replace(/\.[^.]+$/, '') || '我的动作';
@@ -646,8 +715,8 @@ function App() {
         added = savedTake(original, title);
       } else {
         setProgress('正在读取视频…');
-        const { frames, hits, count } = await capture(file, job.signal, setProgress);
-        job.signal.throwIfAborted();
+        const { frames, hits, count } = await capture(file, importJob.signal, setProgress);
+        importJob.signal.throwIfAborted();
         retarget(stage.rest, frames, defaults, title);
         const url = URL.createObjectURL(file);
         urls.current.add(url);
@@ -656,10 +725,10 @@ function App() {
       setLibrary(list => [added, ...list]);
       select(0);
       setTab(0);
-    } catch (e) { if (!job.signal.aborted) setError(errorText(e)); }
+    } catch (e) { if (!importJob.signal.aborted) setError(errorText(e)); }
     finally { setProgress(''); cancel.current = null; }
   }
-  async function save(format: 'json' | 'glb' | 'webm') {
+  async function save(format: 'json' | 'glb' | 'webm', bake=false) {
     if (!stage || !clip) return;
     setShowSave(false);
     setError('');
@@ -667,13 +736,25 @@ function App() {
     try {
       if (format !== 'webm') {
         setProgress('正在导出…');
-        await saveClip(clip, format);
+        if (bake && catalog) {
+          const parts=activeChain ? activeChain.timeline.segments.map(segment=>{
+            const s=segment.assignment;
+            const m=slotMotion(catalog,s);
+            const item=m && motionCache.current.get(m.url);
+            if (!item) throw Error('请重新播放连段后导出');
+            return {clip:correct(item.clip,s.edits,stage.rest),start:segment.segmentTrimStart,
+              end:segment.segmentTrimEnd,regions:s.timeScaleRegions};
+          }) : [{clip,start:trimStart,end:trimEnd,regions:timeScaleRegions}];
+          const name=selectedChar+'-'+(activeChain?.label ?? clip.name)+'-edited';
+          await saveClip(bakeMotion(name,parts,fps),format);
+        } else await saveClip(clip, format);
         return;
       }
       setProgress('正在准备录制…');
-      seek(0);
+      const start=take.workshop && !activeChain?trimStart:0;
+      seek(start);
       if (cues.length && !muted) await desk.unlock();
-      stage.draw(0);
+      stage.draw(start);
       const captureStream = stream = stage.canvas.captureStream(30);
       if (!prepared.current) {
         await prepareRecorder(captureStream);
@@ -696,7 +777,7 @@ function App() {
         setRecording(false);
         if (chunks.length) download(new Blob(chunks, { type: 'video/webm' }), 'cerim-' + take.title + '.webm');
       };
-      seek(0, true);
+      seek(start, true);
       setRecording(true);
       rec.start();
     } catch (e) {
@@ -707,42 +788,23 @@ function App() {
     finally { setProgress(''); }
   }
 
-  const filteredMotions = useMemo(() => {
-    const list = catalog?.motions ?? [];
-    const q = motionSearch.trim().toLowerCase();
-    const base = moveMode === 'movelist'
-      ? list.filter(m => m.inMoveList).sort((a, b) => (a.moveOrder ?? 9999) - (b.moveOrder ?? 9999))
-      : list;
-    return base.filter(m => {
-      if (moveMode === 'movelist') {
-        if (motionCat !== '全部' && (MOVE_CATEGORY_LABELS[m.moveCategory ?? ''] ?? m.moveCategory) !== motionCat) return false;
-      } else {
-        if (motionCat === '持械' && !m.weaponTrackKeys.length) return false;
-        if (motionCat !== '全部' && motionCat !== '持械' && m.category !== motionCat) return false;
-      }
-      if (q) {
-        const hay = `${m.moveNameZh ?? ''} ${m.moveName ?? ''} ${(m.inputs ?? []).join(',')} ${m.name} ${m.sourceAnim}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [catalog, moveMode, motionSearch, motionCat]);
-
-  const categories = useMemo(() => {
-    if (moveMode === 'movelist') {
-      const set = new Set<string>(['全部']);
-      for (const m of catalog?.motions ?? []) {
-        if (m.inMoveList && m.moveCategory) set.add(MOVE_CATEGORY_LABELS[m.moveCategory] ?? m.moveCategory);
-      }
-      return [...set];
+  const frameProps={timing,change:changeTiming,duration,fps,time,seek,peaks};
+  // Time updates should not rebuild hundreds of search results.
+  const browser=useMemo(()=> <MotionLibrary index={mk11Index} catalog={catalog} selected={selectedChar} active={activeMotionInfo}
+    pending={pending} onCharacter={code=>void chooseCharacter(code)} onMotion={m=>void selectWorkshopMotion(m)}/>,
+    [mk11Index,catalog,selectedChar,activeMotionInfo,pending,blueprint,stage]);
+  function switchTab(i:number) {
+    if (i===tab) return;
+    job.current?.abort(); setPending('');
+    if (i!==3) {
+      setFocus(false);
+      if (activeChain) stopChain();
     }
-    const set = new Set<string>(['全部', '持械']);
-    for (const m of catalog?.motions ?? []) if (m.category) set.add(m.category);
-    return [...set];
-  }, [catalog, moveMode]);
+    setTab(i); setShowSave(false);
+  }
 
   const busy = !!progress || recording;
-  return <main className={busy ? 'busy' : ''} onDragOver={e => e.preventDefault()}
+  return <main className={[busy && 'busy',editing && 'workshop',focus && editing && 'focusMode'].filter(Boolean).join(' ')} onDragOver={e => e.preventDefault()}
     onDrop={e => { e.preventDefault(); void add(e.dataTransfer.files); }}>
     <header>
       <div className="brand">
@@ -752,42 +814,51 @@ function App() {
         </svg>
         <h1>塞利姆<span>骨骼演播室</span></h1>
       </div>
-      <div className="local"><i/>本机运行</div>
+      <nav aria-label="工作区">{['动作','校正','造型','武器工坊'].map((title,i)=>{
+        const Icon=[Activity,SlidersHorizontal,Shirt,Swords][i];
+        return <button key={title} aria-pressed={tab===i} disabled={busy} onClick={()=>switchTab(i)} className={tab===i?'chosen':''}><Icon/>{title}</button>;
+      })}</nav>
+      <div className="local"><i/>{editing && saved && Object.keys(blueprint.slots).length?'已存 '+Object.keys(blueprint.slots).length+' 个槽位':'本机运行'}</div>
+      {editing && <div className="undoGroup">
+        <button aria-label="撤销" title="撤销时间标记 Ctrl+Z" onClick={()=>restoreTiming()} disabled={busy||!!activeChain||!history.current.past.length}><Undo2/></button>
+        <button aria-label="重做" title="重做时间标记 Ctrl+Shift+Z" onClick={()=>restoreTiming(true)} disabled={busy||!!activeChain||!history.current.future.length}><Redo2/></button>
+      </div>}
       {recording ? <button className="primary" onClick={() => recorder.current?.stop()}>结束录制</button> :
       <div className="export">
-        <button className="primary" disabled={busy || !clip} onClick={() => setShowSave(!showSave)}>
+        <button className="primary" disabled={busy || !clip || !!pending} onClick={() => setShowSave(!showSave)}>
           <Download/> 导出 <ChevronDown/></button>
         {showSave && <><button className="backdrop" aria-label="关闭导出" onClick={() => setShowSave(false)}/>
           <div className="saveMenu">
+            {ready && <>
+              <button onClick={()=>save('json',true)}><FileJson/>{activeChain?'调速连段':'裁切与调速'} <small>JSON</small></button>
+              <button onClick={()=>save('glb',true)}><Move3D/>{activeChain?'调速连段':'裁切与调速'} <small>GLB</small></button>
+            </>}
             <button onClick={() => save('webm')}><Film/>录制当前视角 <small>WebM</small></button>
-            <button onClick={() => save('glb')}><Move3D/>角色与动画 <small>GLB</small></button>
-            <button onClick={() => save('json')}><FileJson/>保存动作 <small>JSON</small></button>
+            {!activeChain && <>
+              <button onClick={() => save('glb')}><Move3D/>{ready?'单招原片与角色':'角色与动画'} <small>GLB</small></button>
+              <button onClick={() => save('json')}><FileJson/>{ready?'保存单招原片':'保存动作'} <small>JSON</small></button>
+            </>}
           </div></>}
       </div>}
     </header>
     <section className="workspace">
+      {editing && browser}
       <div className={'view' + (showRefView && refLayout === 'split' ? ' split' : '')}>
         {showRefView && <div className={'refPane ' + refLayout}>
           <div className="refCanvas" ref={refHost}/>
           <div className="refHeader">
             <div className="refTitle">
-              <b>{catalog?.charNameZh ?? selectedChar} 原版 2D</b>
-              <span>{activeMotionInfo?.moveNameZh ?? activeMotionInfo?.name ?? '待机预览'}</span>
-              {activeMotionInfo?.moveName && activeMotionInfo.moveName !== activeMotionInfo.moveNameZh && (
-                <small>({activeMotionInfo.moveName})</small>
-              )}
-              {!!activeMotionInfo?.inputs?.length && (
-                <span className="inputPills">
-                  {activeMotionInfo.inputs.map((tok, idx) => <kbd className="keycap" key={idx}>{formatInputToken(tok)}</kbd>)}
-                </span>
-              )}
+              <b>{catalog?.charNameZh ?? selectedChar}</b><small>原版 2D</small>
             </div>
             <button onClick={() => refStage?.reset2D()} title="还原2D正侧面">回正2D</button>
           </div>
-          {!refHasClip && <div className="refEmpty">该原始动画片段未收录在原版 2D 招式合集中，可在上方切回「招式表」查看带原版对比的招式。</div>}
+          {refError ? <div className="refEmpty">参考模型不可用，仍可在 3D 视图编辑。</div> :
+            !refStage ? <div className="refEmpty"><LoaderCircle className="spin"/>正在载入参考…</div> :
+            !refHasClip && <div className="refEmpty">此片段没有原版对照，可关闭原版 2D 查看完整舞台。</div>}
         </div>}
         <div className="cerimPane">
           <div className="canvas" ref={host}/>
+          {editing && <span className="stageTag">塞利姆 <small>3D</small></span>}
         </div>
         <div className="viewbar">
           <div className="identity"><b>{stage?.profile.name ?? 'Cerim'}</b><span>塞利姆</span></div>
@@ -796,7 +867,7 @@ function App() {
             onClick={() => audible ? setMuted(true) : void enableSound()}>
             {audible ? <Volume2/> : <VolumeX/>}{!audible && '开启音效'}
           </button>}
-          {!!catalog?.reference && (tab === 3 || take?.workshop || activeChain) && <>
+          {!!catalog?.reference && (ready || activeChain) && <>
             <button className={showRef2D ? 'active' : ''} aria-pressed={showRef2D} title="原版 2D 平面对比"
               onClick={() => setShowRef2D(v => !v)}><Columns2/>原版2D</button>
             {showRef2D && <button title="切换分屏/画中画"
@@ -817,13 +888,17 @@ function App() {
           <button className={overlay ? 'active' : ''} aria-pressed={overlay} onClick={() => setOverlay(!overlay)}><ScanLine/>骨架</button>
           <button title="正面" aria-label="正面" onClick={() => { setCamPreset('studio'); stage?.home(0); }}><Crosshair/></button>
           <button title="还原视角" aria-label="还原视角" onClick={() => { setCamPreset('studio'); stage?.home(); }}><Maximize/></button>
+          {editing && <button title="放大预览 F" aria-label="放大预览" aria-pressed={focus} onClick={()=>setFocus(v=>!v)}>{focus?<Minimize2/>:<Expand/>}</button>}
         </div>
         {activeChain && <div className="chainBanner">
           <span>连段串播：{activeChain.label}</span>
-          <button className="miniBtn" onClick={() => { setActiveChain(null); chainClipRef.current = null; seek(0, false); }}>停止串播</button>
+          <button className="miniBtn" onClick={stopChain}>停止串播</button>
         </div>}
         {take?.video && <div className="mini"><video key={take.video} ref={video} muted playsInline src={take.video}/><small>参考视频</small></div>}
-        <div className="tip"><Orbit/>拖动旋转 · 滚轮缩放 · 右键平移</div>
+        {editing && activeMotionInfo ? <div className="tip"><b>{motionTitle(activeMotionInfo)}</b>
+          <span>{activeMotionInfo.moveName!==motionTitle(activeMotionInfo) ? activeMotionInfo.moveName : activeMotionInfo.name}</span></div>
+          : <div className="tip"><Orbit/>拖动旋转 · 滚轮缩放 · 右键平移</div>}
+        {!!pending && !error && <div className="waiting" role="status"><LoaderCircle className="spin"/> 正在载入动作</div>}
         {(!stage || progress) && !error && <div className="loading"><LoaderCircle className="spin"/>
           {progress || '正在装配角色…'}
           {cancel.current && <button onClick={() => cancel.current?.abort()}>取消</button>}</div>}
@@ -831,10 +906,6 @@ function App() {
         {recording && <div className="rec">● 录制中</div>}
       </div>
       <aside>
-        <nav>{['动作','校正','造型','武器工坊'].map((title, i) => {
-          const Icon = [Activity, SlidersHorizontal, Shirt, Swords][i];
-          return <button key={title} onClick={() => setTab(i)} className={tab === i ? 'chosen' : ''}><Icon/>{title}</button>;
-        })}</nav>
         {stage && take && <div className="panel">
           {tab === 0 && <>
             <input ref={fileInput} hidden type="file" multiple accept="video/*,.json" onChange={e => {
@@ -907,257 +978,43 @@ function App() {
             <div className="line">蒙皮槽<small>{stage.profile.slots}</small></div>
             <button className="wide" onClick={() => setOverlay(!overlay)}><ScanLine/>{overlay ? '隐藏' : '显示'}主关节</button>
           </>}
-          {tab === 3 && <>
-            <div className="sectionTitle">MK11 角色包<small>{catalog ? `${catalog.weapons.length} 武器 / ${catalog.motions.length} 招` : '未导出'}</small></div>
-            {!mk11Index?.characters.length ? (
-              <p>本机尚未导出 MK11 武器包。请先填写 <code>studio.local.json</code> 并运行 <code>npm run studio:mk11 -- --char SCO</code>。</p>
-            ) : <>
-              <select aria-label="选择角色包" value={selectedChar} onChange={e => setSelectedChar(e.target.value)}>
-                {mk11Index.characters.map(c => <option key={c.code} value={c.code}>
-                  {c.nameZh && c.nameZh !== c.code ? `${c.nameZh} (${c.code})` : c.code} · {c.motionCount} 动作 / {c.weaponCount} 武器
-                </option>)}
-              </select>
-
-              <div className="modeTabs" role="tablist" aria-label="浏览模式">
-                <button className={moveMode === 'movelist' ? 'chosen' : ''}
-                  onClick={() => { setMoveMode('movelist'); setMotionCat('全部'); }}>招式表</button>
-                <button className={moveMode === 'all' ? 'chosen' : ''}
-                  onClick={() => { setMoveMode('all'); setMotionCat('全部'); }}>全部原始动画</button>
-              </div>
-
-              <div className="sectionTitle">{moveMode === 'movelist' ? '招式表' : '原始动画'}<small>{filteredMotions.length}</small></div>
-              <div className="workshopFilter">
-                <input className="workshopSearch" placeholder="搜索招名 / 指令 / 英文（如 飞镖 / Spear / 2,1,2）" value={motionSearch}
-                  onChange={e => setMotionSearch(e.target.value)}/>
-                <div className="chipRow">
-                  {categories.map(c => <button key={c} className={'chip' + (motionCat === c ? ' chosen' : '')}
-                    onClick={() => setMotionCat(c)}>{c}</button>)}
-                </div>
-              </div>
-              <div className="library" style={{ maxHeight: '26vh' }}>
-                {filteredMotions.map(m => <button key={m.id}
-                  className={'take' + (take.motionId === m.id ? ' chosen' : '')}
-                  onClick={() => void selectWorkshopMotion(m)}>
-                  <Swords/>
-                  <div>
-                    <strong>{m.moveNameZh ?? m.name}</strong>
-                    <small>
-                      {m.moveName && m.moveName !== m.moveNameZh ? `${m.moveName} · ` : ''}
-                      {m.inputs?.length ? m.inputs.map(formatInputToken).join(' ') + ' · ' : ''}
-                      {m.rootDisplacementZ.toFixed(2)}m
-                      {m.weaponTrackKeys.length ? ' · 持械轨' : ''}
-                    </small>
-                  </div>
-                  <small>{m.duration.toFixed(2)}s</small>
-                </button>)}
-              </div>
-
-              <div className="sectionTitle">武器挂载（主手 / 副手）</div>
-              <label className="line">主武器
-                <select aria-label="主武器模型" value={primaryWep.gearId}
-                  onChange={e => setPrimaryWep(p => ({ ...p, gearId: e.target.value, mode: p.mode === 'hidden' && e.target.value ? 'rightHand' : p.mode }))}>
-                  <option value="">（无）</option>
-                  {catalog?.weapons.map(w => <option key={w.id} value={w.id}>{w.id}</option>)}
-                </select>
-              </label>
-              <label className="line">驱动方式
-                <select aria-label="主武器驱动方式" value={primaryWep.mode}
-                  onChange={e => setPrimaryWep(p => ({ ...p, mode: e.target.value as WeaponAttachMode }))}>
-                  <option value="track6dof">6DoF 伴随轨</option>
-                  <option value="rightHand">右手挂点</option>
-                  <option value="leftHand">左手挂点</option>
-                  <option value="hidden">隐藏</option>
-                </select>
-              </label>
-              {primaryWep.mode === 'track6dof' && !!Object.keys(take.mk11?.weaponTracks ?? {}).length && (
-                <label className="line">伴随轨
-                  <select aria-label="伴随武器轨道" value={primaryWep.companionKey ?? ''}
-                    onChange={e => setPrimaryWep(p => ({ ...p, companionKey: e.target.value }))}>
-                    {Object.keys(take.mk11?.weaponTracks ?? {}).map(k => <option key={k} value={k}>{k.split('.').at(-1)}</option>)}
-                  </select>
-                </label>
-              )}
-              {primaryWep.mode !== 'hidden' && <>
-                <div className="row2">
-                  {(['X', 'Y', 'Z'] as const).map((ax, i) => (
-                    <label className="numField" key={'pos' + ax}>位移{ax}
-                      <input type="number" step={0.01} value={primaryWep.pos[i]}
-                        onChange={e => {
-                          const v = e.currentTarget.valueAsNumber || 0;
-                          setPrimaryWep(p => {
-                            const pos: [number, number, number] = [...p.pos];
-                            pos[i] = v;
-                            return { ...p, pos };
-                          });
-                        }}/>
-                    </label>
-                  ))}
-                  {(['X', 'Y', 'Z'] as const).map((ax, i) => (
-                    <label className="numField" key={'rot' + ax}>旋转{ax}°
-                      <input type="number" step={5} value={primaryWep.rotDeg[i]}
-                        onChange={e => {
-                          const v = e.currentTarget.valueAsNumber || 0;
-                          setPrimaryWep(p => {
-                            const rotDeg: [number, number, number] = [...p.rotDeg];
-                            rotDeg[i] = v;
-                            return { ...p, rotDeg };
-                          });
-                        }}/>
-                    </label>
-                  ))}
-                  <label className="numField">缩放
-                    <input type="number" step={0.05} min={0.1} max={3} value={primaryWep.scale}
-                      onChange={e => setPrimaryWep(p => ({ ...p, scale: e.currentTarget.valueAsNumber || 1 }))}/>
-                  </label>
-                  <label className="numField">显示起(s)
-                    <input type="number" step={0.05} min={0} max={duration || 10} value={primaryWep.showStart}
-                      onChange={e => setPrimaryWep(p => ({ ...p, showStart: e.currentTarget.valueAsNumber || 0 }))}/>
-                  </label>
-                  <label className="numField">显示止(s)
-                    <input type="number" step={0.05} min={0} max={duration || 10} value={primaryWep.showEnd}
-                      onChange={e => setPrimaryWep(p => ({ ...p, showEnd: e.currentTarget.valueAsNumber || 0 }))}/>
-                  </label>
-                </div>
-              </>}
-              <label className="line">副手武器
-                <select aria-label="副武器模型" value={secondaryWep.gearId}
-                  onChange={e => setSecondaryWep(p => ({ ...p, gearId: e.target.value }))}>
-                  <option value="">（无）</option>
-                  {catalog?.weapons.map(w => <option key={w.id} value={w.id}>{w.id}</option>)}
-                </select>
-              </label>
-              <label className="line">副手方式
-                <select aria-label="副武器驱动方式" value={secondaryWep.mode}
-                  onChange={e => setSecondaryWep(p => ({ ...p, mode: e.target.value as WeaponAttachMode }))}>
-                  <option value="hidden">隐藏</option>
-                  <option value="leftHand">左手挂点</option>
-                  <option value="rightHand">右手挂点</option>
-                  <option value="track6dof">6DoF 伴随轨</option>
-                </select>
-              </label>
-
-              <div className="sectionTitle">帧裁切 / 命中 / 变速<small>{clock(time)}</small></div>
-              <div className="row2">
-                <label className="numField">起点(s)
-                  <input type="number" step={0.02} min={0} value={trimStart} onChange={e => setTrimStart(e.currentTarget.valueAsNumber || 0)}/>
-                </label>
-                <button className="miniBtn" onClick={() => setTrimStart(Number(time.toFixed(3)))}>设为当前帧</button>
-                <label className="numField">终点(s)
-                  <input type="number" step={0.02} min={0} value={trimEnd} onChange={e => setTrimEnd(e.currentTarget.valueAsNumber || 0)}/>
-                </label>
-                <button className="miniBtn" onClick={() => setTrimEnd(Number(time.toFixed(3)))}>设为当前帧</button>
-                <label className="numField">命中起(s)
-                  <input type="number" step={0.02} min={0} value={hitStart} onChange={e => setHitStart(e.currentTarget.valueAsNumber || 0)}/>
-                </label>
-                <button className="miniBtn" onClick={() => setHitStart(Number(time.toFixed(3)))}>设为当前帧</button>
-                <label className="numField">命中止(s)
-                  <input type="number" step={0.02} min={0} value={hitEnd} onChange={e => setHitEnd(e.currentTarget.valueAsNumber || 0)}/>
-                </label>
-                <button className="miniBtn" onClick={() => setHitEnd(Number(time.toFixed(3)))}>设为当前帧</button>
-                <label className="numField">取消点(s)
-                  <input type="number" step={0.02} min={0} value={cancelTime} onChange={e => setCancelTime(e.currentTarget.valueAsNumber || 0)}/>
-                </label>
-                <button className="miniBtn" onClick={() => setCancelTime(Number(time.toFixed(3)))}>设为当前帧</button>
-              </div>
-              {!!take.mk11?.peaks?.length && <div className="chipRow" style={{ marginTop: 8 }}>
-                {take.mk11.peaks.map(pk => <button key={pk} className="chip"
-                  onClick={() => { setHitStart(Number(Math.max(0, pk - 0.05).toFixed(3))); setHitEnd(Number(Math.min(duration, pk + 0.12).toFixed(3))); seek(pk); }}>
-                  峰值 {pk.toFixed(2)}s</button>)}
-              </div>}
-              <button className="line" role="switch" aria-checked={showHitBox} onClick={() => setShowHitBox(v => !v)}>
-                命中帧框预览<span className={'switch ' + (showHitBox ? 'on' : '')}/>
-              </button>
-
-              <div className="sectionTitle">分段变速<small>{timeScaleRegions.length}</small></div>
-              {timeScaleRegions.map((reg, idx) => (
-                <div className="regionRow" key={idx}>
-                  <input type="number" step={0.02} value={reg.start} aria-label="变速起点"
-                    onChange={e => {
-                      const v = e.currentTarget.valueAsNumber || 0;
-                      setTimeScaleRegions(rs => rs.map((r, j) => j === idx ? { ...r, start: v } : r));
-                    }}/>
-                  <input type="number" step={0.02} value={reg.end} aria-label="变速终点"
-                    onChange={e => {
-                      const v = e.currentTarget.valueAsNumber || 0;
-                      setTimeScaleRegions(rs => rs.map((r, j) => j === idx ? { ...r, end: v } : r));
-                    }}/>
-                  <input type="number" step={0.05} min={0.1} max={4} value={reg.scale} aria-label="变速倍率"
-                    onChange={e => {
-                      const v = e.currentTarget.valueAsNumber || 1;
-                      setTimeScaleRegions(rs => rs.map((r, j) => j === idx ? { ...r, scale: v } : r));
-                    }}/>
-                  <button aria-label="删除变速段" onClick={() => setTimeScaleRegions(rs => rs.filter((_, j) => j !== idx))}><Trash2/></button>
-                </div>
-              ))}
-              <button className="miniBtn" onClick={() => setTimeScaleRegions(rs => [...rs, {
-                start: Number(Math.max(0, time).toFixed(2)),
-                end: Number(Math.min(duration || 1, time + 0.25).toFixed(2)),
-                scale: 1.3,
-              }])}><Plus/>在当前帧加变速段</button>
-
-              <div className="sectionTitle">《恶意不息》槽位分配<small>{Object.keys(blueprint.slots).length}/13</small></div>
-              <div className="slotGrid">
-                {WEAPON_SLOTS.map(s => {
-                  const assigned = blueprint.slots[s.id];
-                  return <button key={s.id}
-                    className={'slotBtn' + (assigned ? ' assigned' : '') + (activeSlot === s.id ? ' chosen' : '')}
-                    onClick={() => {
-                      setActiveSlot(s.id);
-                      if (assigned) {
-                        const info = catalog?.motions.find(m => m.id === assigned.clipId);
-                        if (info) void selectWorkshopMotion(info, assigned);
-                      }
-                    }}>
-                    <strong>{s.label}</strong>
-                    <small>{assigned ? assigned.sourceAnim.split('.').at(-1) : '未分配'}</small>
-                  </button>;
-                })}
-              </div>
-              <button className="wide" onClick={() => assignCurrentToSlot(activeSlot)}>
-                指派当前动作到「{WEAPON_SLOTS.find(s => s.id === activeSlot)?.label}」
-              </button>
-
-              <div className="sectionTitle">连段串播与蓝图</div>
-              <div className="chipRow">
-                <button className="miniBtn" onClick={() => void playComboChain(['normal1', 'normal2', 'normal3'], '普攻 1→2→3')}>播普攻连段</button>
-                <button className="miniBtn" onClick={() => void playComboChain(['normal1', 'charge'], '轻1→蓄力')}>轻1→蓄力</button>
-                <button className="miniBtn" onClick={() => void playComboChain(WEAPON_SLOTS.map(s => s.id), '全部已配槽位')}>播全部已配</button>
-              </div>
-              <div className="row2" style={{ marginTop: 10 }}>
-                <button className="miniBtn" onClick={() => download(new Blob([serializeBlueprint(blueprint)], { type: 'application/json' }),
-                  `${blueprint.charCode.toLowerCase()}-weapon-blueprint.json`)}><FileJson/>导出蓝图 JSON</button>
-                <button className="miniBtn" onClick={() => blueprintInput.current?.click()}><Upload/>导入蓝图 JSON</button>
-                <input ref={blueprintInput} hidden type="file" accept=".json" onChange={async e => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!file) return;
-                  try {
-                    const bp = parseBlueprint(await file.text());
-                    setBlueprint(bp);
-                    if (bp.charCode && mk11Index?.characters.some(c => c.code === bp.charCode)) setSelectedChar(bp.charCode);
-                    const first = Object.values(bp.slots)[0];
-                    if (first) {
-                      setActiveSlot(first.slot);
-                      const info = catalog?.motions.find(m => m.id === first.clipId);
-                      if (info) void selectWorkshopMotion(info, first);
-                    }
-                  } catch (err) { setError(errorText(err)); }
-                }}/>
-              </div>
-            </>}
-          </>}
+          {editing && catalog && <WorkshopPanel key={catalog.charCode} catalog={catalog} move={activeMotionInfo}
+            activeSlot={activeSlot} selectSlot={setActiveSlot} primary={primaryWep} secondary={secondaryWep}
+            setPrimary={setPrimaryWep} setSecondary={setSecondaryWep} tracks={Object.keys(take.mk11?.weaponTracks ?? {})}
+            duration={duration} travel={activeChain?chainClipRef.current?.meta?.rootDisplacementZ:take.mk11?.rootDisplacementZ}
+            blueprint={blueprint} loadSlot={id=>{
+              setActiveSlot(id);
+              const s=blueprint.slots[id];
+              if(s) {
+                const m=slotMotion(catalog,s);
+                if(m) void selectWorkshopMotion(m,s);
+                else setError('当前角色包缺少该动作。');
+              }
+            }} clearSlot={id=>{
+              if(activeChain) stopChain();
+              setBlueprint(bp=>{const slots={...bp.slots};delete slots[id];return {...bp,slots};});
+            }} assign={()=>assignCurrentToSlot(activeSlot)} importFile={file=>void importBlueprint(file)}
+            chain={playComboChain} stop={stopChain} chaining={!!activeChain} loading={!!pending} ready={ready} saved={saved}>
+            <FrameEditor {...frameProps} showHitBox={showHitBox} toggleHit={()=>setShowHitBox(v=>!v)}/>
+          </WorkshopPanel>}
+          {editing && !catalog && <div className="emptyLibrary"><SlidersHorizontal/><b>动作配置</b><p>选好动作后可调帧、挂载并分配槽位。</p></div>}
         </div>}
       </aside>
       <footer>
         <div className="controls">
+          {editing && <div className="frameReadout">
+            <FrameNumber label="当前帧" value={time*fps} max={duration*fps} onChange={f=>seek(f/fps)}/>
+            <span>/ {Math.round(duration*fps)} F</span><small>{time.toFixed(2)} s</small>
+          </div>}
+          {editing && <div className="legendItems"><span>裁切</span><span>命中</span><span>取消</span><span>调速</span></div>}
           <button title="上一帧" aria-label="上一帧" onClick={() => step(-1)}><SkipBack/></button>
           <button className="play" title="空格键" aria-label={playing ? '暂停' : '播放'} onClick={toggle}>{playing ? <Pause/> : <Play/>}</button>
           <button title="下一帧" aria-label="下一帧" onClick={() => step(1)}><SkipForward/></button>
           <button title="循环" aria-label="循环" aria-pressed={loop} className={loop ? 'gold' : ''} onClick={() => setLoop(!loop)}><Repeat2/></button>
-          <b>{activeChain ? activeChain.label : take?.title}</b><span className="time">{clock(time)}<em> / {clock(duration)}</em></span>
+          {!editing && <><b>{activeChain ? activeChain.label : take?.title}</b><span className="time">{clock(time)}<em> / {clock(duration)}</em></span></>}
           <SpeedControl disabled={busy} onChange={speed => { rate.current = speed; }}/>
         </div>
-        <div className="timeline">
+        {editing && ready ? <FrameTimeline {...frameProps} chain={activeChain?.timeline}/> : <div className="timeline">
           <div className="ruler">{Array.from({ length: 11 }, (_, i) => <span key={i}>{(i * duration / 10).toFixed(2)}</span>)}</div>
           <div className="track">
             {take?.workshop && !activeChain && duration > 0 && <>
@@ -1170,7 +1027,7 @@ function App() {
             {timeline?.bounces.map(t => <i key={t} style={{ left: t * 100 / duration + '%' }}/>)}
             {take?.edits.map((k, i) => <Diamond key={i} style={{ left: k.time * 100 / duration + '%' }}/>)}</div>
           <input type="range" aria-label="时间轴" min={0} step="any" max={duration || 1} value={time} onChange={e => seek(+e.target.value)}/>
-        </div>
+        </div>}
       </footer>
     </section>
   </main>;

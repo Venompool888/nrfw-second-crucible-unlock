@@ -8,8 +8,11 @@ import { rehearsal } from '../web/sample.ts';
 import { correct, readClip, retime } from '../web/clips.ts';
 import { tag, timingOf } from '../web/paths.ts';
 import { score, shoulderBeats } from '../web/score.ts';
+import { bakeMotion, initialTiming, moveMarker, addRegion } from '../web/timing.ts';
+import { commandList, matchesMove, matchesCharacter, slotMotion } from '../web/library.ts';
+import { openArchive } from './archive.mjs';
 import {
-  buildChainTimeline, computeEffectiveDuration, defaultAttachment, formatInputToken,
+  advanceClip, buildChainTimeline, computeEffectiveDuration, defaultAttachment, formatInputToken,
   mapPlaybackToClipTime, MOVE_CATEGORY_LABELS, parseBlueprint, sampleChainSegment, serializeBlueprint,
 } from '../web/weapon.ts';
 
@@ -191,6 +194,28 @@ console.log('PASS · sound cues / ground holds / ball visibility / retimed shoul
   assert.equal(parsed.charCode, 'TST');
   assert.equal(Object.keys(parsed.slots).length, 2);
   assert.throws(() => parseBlueprint('{"format":"bad"}'));
+  for (const broken of [{slot:'normal3'},{trimStart:5},{edits:[{}]},{timeScaleRegions:[{start:1,end:1,scale:1}]},
+    {primaryWeapon:{...a1.primaryWeapon,pos:[1,2]}},{secondaryWeapon:{mode:'invalid'}}]) {
+    assert.throws(()=>parseBlueprint(serializeBlueprint({...bp,slots:{normal1:{...a1,...broken}}})));
+  }
+  assert.equal(sampleChainSegment(chain,chain.segments[1].startTime).segment.assignment.slot,'normal2');
+  assert(Math.abs(advanceClip(.1,.7,0,1,regions,false)-.8)<1e-6);
+  assert(Math.abs(advanceClip(.99,.12,0,1,regions,true)-.1)<1e-6);
+  assert.equal(advanceClip(1,10,.2,1,[],false),1);
+  const timing=initialTiming(1,.5,60);
+  assert.equal(moveMarker(timing,'trimStart',2,1,60).trimStart,59/60);
+  assert.equal(moveMarker(timing,'trimEnd',0,1,60).trimEnd,1/60);
+  assert.equal(moveMarker(timing,'hitEnd',0,1,60).hitEnd,timing.hitStart);
+  assert.equal(addRegion(timing,1,60).timeScaleRegions[0].end,1);
+  const m={id:'a',moveListId:'a1',name:'Idle',inputs:['B','2','1','2','4'],moveName:'Special Move'};
+  const same={...m,moveListId:'a2',inputs:['B','1']};
+  const lib={motions:[m],moves:[m,same]};
+  assert.equal(commandList(lib).length,2);
+  assert.equal(slotMotion(lib,{clipId:'a',moveListId:'a2'}),same);
+  for(const key of ['←2124','B,2,1,2,4','b 2 1 2 4','SpecialMove']) assert(matchesMove(m,key));
+  assert(!matchesMove(same,'←2124'));
+  assert(matchesCharacter({code:'ABC',name:'Test-Actor'},'testactor'));
+  assert.deepEqual(openArchive('work/no-archive').index.characters,[]);
 
   // Synthetic cerim.motion/1 with mk11 metadata must load and edit cleanly in CerimStudio
   const syn = {
@@ -208,6 +233,16 @@ console.log('PASS · sound cues / ground holds / ball visibility / retimed shoul
   const synClip = readClip(JSON.stringify(syn), rig, 'Test');
   const synEdited = correct(synClip, [{ time: 0.25, bone: right, angles: [0, 10, 0] }], rig);
   assert.equal(synEdited.duration, 0.5);
+  const baked=bakeMotion('Combo',[
+    {clip:synEdited,start:0,end:.25,regions:[{start:0,end:.25,scale:.5}]},
+    {clip:synClip,start:.1,end:.5,regions:[]},
+  ],60);
+  assert(Math.abs(baked.duration-.9)<1e-6);
+  assert.equal(baked.tracks[0].times.length,55);
+  assert(Math.abs(baked.tracks[0].values[30*3+1]-1.01)<.0001);
+  assert(readClip(JSON.stringify({format:'cerim.motion/1',clip:AnimationClip.toJSON(baked)}),rig).validate());
+  assert.throws(()=>bakeMotion('Empty',[],60));
+  console.log('PASS · archive fallback / aliases / input search / trim constraints / timed combo export');
   assert.equal(formatInputToken('B'), '←');
   assert.equal(formatInputToken('F'), '→');
   assert.equal(formatInputToken('BLK'), '格挡');

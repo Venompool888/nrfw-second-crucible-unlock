@@ -4,6 +4,7 @@ import { createServer } from 'vite';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { librarySmoke } from './librarySmoke.mjs';
 
 const server=await createServer({ root:resolve('web'), configFile:resolve('vite.config.mjs'),
   server:{host:'127.0.0.1',port:5220,strictPort:false,hmr:false} });
@@ -12,9 +13,10 @@ try {
   await server.listen();
   const base=server.resolvedUrls.local[0];
   browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
-  const page=await browser.newPage({viewport:{width:1180,height:820},acceptDownloads:true});
+  const context=await browser.newContext({viewport:{width:1180,height:820},acceptDownloads:true});
+  const page=await context.newPage();
   const errors=[];
-  page.on('pageerror',e=>errors.push(e.message));
+  page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   page.setDefaultTimeout(18000);
   await page.goto(base);
   await page.waitForSelector('.take');
@@ -40,18 +42,24 @@ try {
   await page.getByRole('button',{name:'俯视角',exact:true}).click();
   await page.getByRole('button',{name:'网格',exact:true}).click();
   await page.getByRole('button',{name:'武器工坊',exact:true}).click();
-  const hasMk11Pack = await page.locator('select[aria-label="选择角色包"]').count();
+  const hasMk11Pack = await page.getByRole('button',{name:'选择角色包'}).count();
   if (hasMk11Pack > 0) {
+    await page.waitForSelector('.moveRow.selected');
     await page.locator('.library .take').first().click();
     await page.waitForSelector('.refTitle');
+    await page.waitForSelector('.refCanvas canvas');
+    await page.getByRole('button',{name:'暂停',exact:true}).click();
     await page.screenshot({ path: 'work/preview-workshop.png' });
     await page.getByRole('button',{name:/指派当前动作到/}).click();
+    await page.getByRole('button',{name:/^槽位/}).click();
     const bpPending = page.waitForEvent('download');
     await page.getByRole('button',{name:'导出蓝图 JSON',exact:true}).click();
     const bpFile = await bpPending;
     const bpJson = JSON.parse(await readFile(await bpFile.path(),'utf8'));
     assert.equal(bpJson.format,'cerim.weapon-blueprint/1');
     assert(Object.keys(bpJson.slots).length >= 1);
+    await page.screenshot({path:'work/preview-slots.png'});
+    await librarySmoke(page,base,bpJson);
     console.log('PASS · weapon workshop E2E (movelist / 2D ref / camera / grid / slot assign / blueprint export)');
   }
   await page.getByRole('button',{name:'动作',exact:true}).click();
