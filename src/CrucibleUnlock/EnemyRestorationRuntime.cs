@@ -147,6 +147,7 @@ namespace CrucibleUnlock
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationAppearanceAudit.StopWithoutUnityReads();
             EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
             EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
@@ -265,6 +266,11 @@ namespace CrucibleUnlock
                     catch (Exception vfxError) { EnemyRestorationFireVfx.ReportError(vfxError); }
                     try
                     {
+                        EnemyRestorationAppearanceAudit.EnsureAndAudit(ctx, _catalog);
+                    }
+                    catch (Exception appearanceError) { EnemyRestorationAppearanceAudit.ReportError(appearanceError); }
+                    try
+                    {
                         EnemyRestorationBruiserBodyRepair.Ensure(ctx, _catalog);
                         EnemyRestorationBruiserBodyRepair.Pump();
                     }
@@ -347,6 +353,7 @@ namespace CrucibleUnlock
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationAppearanceAudit.StopWithoutUnityReads();
             EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
             EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();

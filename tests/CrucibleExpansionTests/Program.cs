@@ -17,6 +17,7 @@ internal static class Program
         Run("Module C1: FifthTrial defeat-flag bypass, fallback clear, and fifth ritual bowl isolation", TestFifthTrialRuntimePolicies);
         Run("Module C2: Keepers 3-boss coordinator parameter validation positive and negative cases", TestKeepersCoordinator);
         Run("Module C2: Keepers Third-Trial protection and Bounty Elites metadata verification", TestKeepersScopeAndBountyElites);
+        Run("T-174: 14-profile appearance baseline coverage, dead-tide borrowed markers, and structured log policy", TestEnemyAppearanceBaselinePolicy);
 
         Console.WriteLine($"Crucible expansion tests: {_tests - _failures}/{_tests} passed (pure managed policy checks; no game DLL execution).");
         return _failures == 0 ? 0 : 1;
@@ -313,6 +314,44 @@ internal static class Program
             "Bounty elite injection allowed on Fifth Trial when enabled");
         Assert(!KeepersCoordinatorPolicy.ShouldAllowBountyEliteInjection(true, KeepersCoordinatorPolicy.ThirdTrialPrivatePlaylistGuid),
             "Bounty elite injection must never touch Third Trial");
+    }
+
+    private static void TestEnemyAppearanceBaselinePolicy()
+    {
+        var catalog = EnemyRestorationCatalog.Load();
+        Assert(EnemyRestorationAppearancePolicy.ValidateCatalogCoverage(catalog, out string coverageError),
+            "14-profile appearance baseline drift: " + coverageError);
+
+        string[] deadTideHumanoids = { "dead_tide_curved_sword", "dead_tide_crossbow", "dead_tide_great_curved_sword" };
+        foreach (string key in deadTideHumanoids)
+        {
+            Assert(EnemyRestorationAppearancePolicy.TryGetBaseline(key, out var b) &&
+                   b.IsDeadTideHumanoidBorrowed &&
+                   b.BorrowedCostumeNote.Contains(EnemyRestorationAppearancePolicy.DeadTideBorrowedTag),
+                "Dead tide humanoid must mark borrowed status: " + key);
+            var profile = catalog.Profiles.Single(p => p.Key == key);
+            var rec = EnemyRestorationAppearancePolicy.EvaluateProfileAudit(profile, true, b.ExpectedAvatar, 1, 0);
+            Assert(rec.Result == "borrowed" &&
+                   rec.Costume.Contains(EnemyRestorationAppearancePolicy.DeadTideBorrowedTag) &&
+                   rec.ToLogLine().StartsWith("[enemy-appearance] key=" + key + ";"),
+                "Structured borrowed log invalid for " + key);
+        }
+
+        // Negative cases: missing snapshot / avatar / costume / drift / exception must produce fallback without throwing
+        var halberd = catalog.Profiles[0];
+        var missingSnap = EnemyRestorationAppearancePolicy.EvaluateProfileAudit(halberd, false, null, 0, 0);
+        Assert(missingSnap.Result == "fallback" && missingSnap.Reason == "snapshot_unavailable", "Missing snapshot must fallback");
+        var missingAvatar = EnemyRestorationAppearancePolicy.EvaluateProfileAudit(halberd, true, "", 1, 0);
+        Assert(missingAvatar.Result == "fallback" && missingAvatar.Reason == "avatar_component_missing", "Missing avatar must fallback");
+        var missingCostume = EnemyRestorationAppearancePolicy.EvaluateProfileAudit(halberd, true, "humanoidEnemyViewBase", 0, 0);
+        Assert(missingCostume.Result == "fallback" && missingCostume.Reason == "missing_humanoid_costume_settings", "Missing costume must fallback");
+        var nonCostumeLeak = EnemyRestorationAppearancePolicy.EvaluateProfileAudit(halberd, true, "humanoidEnemyViewBase", 1, 1);
+        Assert(nonCostumeLeak.Result == "fallback" && nonCostumeLeak.Reason == "unexpected_non_costume_settings", "Non-costume config must fallback");
+        var drifted = new EnemyRestorationCatalog { Profiles = catalog.Profiles.Take(13).ToArray() };
+        Assert(!EnemyRestorationAppearancePolicy.ValidateCatalogCoverage(drifted, out _), "Drifted profile count must fail coverage check");
+        string sanitized = EnemyRestorationAppearancePolicy.FormatAuditLog("a;b", "npc\n1", null, "", "c", "fallback", "bad;\nreason");
+        Assert(!sanitized.Contains("\n") && sanitized.Contains("avatar=unavailable;") && sanitized.Contains("npc=npc 1;"),
+            "Log sanitizer must strip newlines and semicolons");
     }
 
     private static void Run(string name, Action test)
