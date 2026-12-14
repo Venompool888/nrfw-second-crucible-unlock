@@ -19,6 +19,8 @@ namespace SandboxTools
 {
     internal static class CaretakerViewCache
     {
+        // PoolingSystem.LoadPoolingData caches this WorldLUTAsset wrapper instead of publishing GeneratedLut.
+        private const long OfficialWorldLutGuid = 8265928748392077239L;
         private static readonly object Gate = new object();
         private static readonly Dictionary<long, CaretakerViewSnapshot> Snapshots = new Dictionary<long, CaretakerViewSnapshot>();
         private static IntPtr _ctxPtr;
@@ -74,12 +76,14 @@ namespace SandboxTools
                 }
             }
 
+            if (!TryResolveWorldLut(ctx, out WorldLUTAsset lut))
+                return;
+
             var guids = new HashSet<long>();
             AddEffectiveViewGuid(rm, CreepHeartCaretakerPolicy.CaretakerNpcGuid, CreepHeartCaretakerPolicy.CaretakerEntityGuid, guids);
             AddEffectiveViewGuid(rm, CreepHeartCaretakerPolicy.RabbitSkeetoNpcGuid, 0L, guids);
             AddEntityViewGuid(rm, CreepHeartCaretakerPolicy.TentaclePopupEntityGuid, guids);
 
-            WorldLUTAsset lut = InitializeQuantumAssetDatabase.GeneratedLut;
             foreach (long g in guids)
             {
                 CaretakerViewSnapshot snap = CaptureSnapshot(ctx, pool, rm, lut, g);
@@ -93,6 +97,18 @@ namespace SandboxTools
             {
                 _warmed = true;
             }
+        }
+
+        private static bool TryResolveWorldLut(RuntimeAssetResolutionContext ctx, out WorldLUTAsset lut)
+        {
+            lut = InitializeQuantumAssetDatabase.GeneratedLut;
+            if (lut != null) return true;
+            if (ctx?.m_loadedWrappers == null) return false;
+            var lutGuid = new AssetGuid { Value = OfficialWorldLutGuid };
+            if (!ctx.m_loadedWrappers.TryGetValue(lutGuid, out AssetBase wrapper) || wrapper == null)
+                return false;
+            lut = wrapper.TryCast<WorldLUTAsset>();
+            return lut != null && lut.AssetGuid.Value == OfficialWorldLutGuid;
         }
 
         private static void AddEffectiveViewGuid(IResourceManager rm, long npcGuid, long fallbackEntGuid, HashSet<long> target)
