@@ -1,0 +1,645 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+
+namespace CerimStudio.Mk11;
+
+internal sealed record Mk11SkeletonData(
+    string[] BoneNames,
+    short[] ParentIndices,
+    Vector3[] LocalPositions,
+    Quaternion[] LocalRotations);
+
+internal sealed record Mk11MeshSection(int MaterialIndex, int BaseIndex, int NumTriangles);
+
+internal sealed class Mk11SkeletalMeshData
+{
+    public string Name { get; init; } = "";
+    public Mk11SkeletonData Skeleton { get; init; } = null!;
+    public List<Mk11MeshSection> Sections { get; } = new();
+    public ushort[] Indices { get; init; } = Array.Empty<ushort>();
+    public Vector3[] Positions { get; init; } = Array.Empty<Vector3>();
+    public Vector3[] Normals { get; init; } = Array.Empty<Vector3>();
+    public Vector2[] UVs { get; init; } = Array.Empty<Vector2>();
+    public ushort[] Joints { get; init; } = Array.Empty<ushort>();
+    public byte[] Weights { get; init; } = Array.Empty<byte>();
+    public List<string> MaterialNames { get; } = new();
+}
+
+internal sealed record Mk11AnimTrack(
+    string BoneName,
+    float[]? RotTimes,
+    float[]? RotValues,
+    float[]? TransTimes,
+    float[]? TransValues);
+
+internal sealed record Mk11AnimClip(
+    string OuterName,
+    string Name,
+    float Duration,
+    int NumFrames,
+    List<Mk11AnimTrack> Tracks)
+{
+    internal string FullKey => string.IsNullOrEmpty(OuterName) ? Name : $"{OuterName}.{Name}";
+
+    internal Mk11AnimTrack? FindTrack(string boneName) =>
+        Tracks.FirstOrDefault(t => string.Equals(t.BoneName, boneName, StringComparison.Ordinal));
+}
+
+internal static class Mk11Coords
+{
+    // UE3 (+X fwd, +Y right, +Z up, cm, LH) -> glTF / Three.js (+Z fwd, +X left, +Y up, m, RH)
+    internal static Vector3 UePosToGltf(Vector3 p) => new(-p.Y * 0.01f, p.Z * 0.01f, p.X * 0.01f);
+
+    internal static Vector3 UeDirToGltf(Vector3 d)
+    {
+        var v = new Vector3(-d.Y, d.Z, d.X);
+        float len = v.Length();
+        return len > 1e-6f ? v / len : Vector3.UnitY;
+    }
+
+    internal static Quaternion UeQuatToGltf(Quaternion q)
+    {
+        var g = new Quaternion(q.Y, -q.Z, -q.X, q.W);
+        float lenSq = g.LengthSquared();
+        return lenSq > 1e-12f ? Quaternion.Normalize(g) : Quaternion.Identity;
+    }
+}
+
+internal static class Mk11SkeletalMeshParser
+{
+    internal static Mk11SkeletalMeshData ParseMesh(Mk11Package pkg, Mk11PsfArchive psf, string objectName, int lodIndex = 0)
+    {
+        var meshExp = pkg.Exports.FirstOrDefault(e =>
+            pkg.GetClassName(e) == "SkeletalMesh" &&
+            string.Equals(e.ObjectName, objectName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new KeyNotFoundException($"SkeletalMesh '{objectName}' not found in package.");
+
+        byte[] md = pkg.ReadExportBytes(meshExp);
+        var (props, _) = Mk11PropertyReader.ReadProperties(pkg, md, 0);
+
+        Mk11Export? skelExp = null;
+        var skelProp = props.FirstOrDefault(p => p.Name == "Skeleton");
+        if (skelProp != null)
+        {
+            int idx = BitConverter.ToInt32(md, (int)(skelProp.EndOffset - 4));
+            if (idx > 0 && idx <= pkg.Exports.Count) skelExp = pkg.Exports[idx - 1];
+        }
+        skelExp ??= pkg.Exports.FirstOrDefault(x => pkg.GetClassName(x) == "Skeleton" && x.OuterIndex == meshExp.Index)
+            ?? throw new InvalidDataException($"Skeleton not found for '{objectName}'.");
+
+        var skeleton = ParseSkeleton(pkg, skelExp);
+        byte[] lod = psf.ReadMeshLod(meshExp.Index, lodIndex)
+            ?? throw new InvalidDataException($"Missing PSF LOD {lodIndex} for '{objectName}'.");
+
+        int pos = 0;
+        int secCount = BitConverter.ToInt32(lod, pos); pos += 4;
+        var sections = new List<Mk11MeshSection>(secCount);
+        for (int i = 0; i < secCount; i++)
+        {
+            ushort matIdx = BitConverter.ToUInt16(lod, pos + 0);
+            int baseIdx = BitConverter.ToInt32(lod, pos + 4);
+            int numTris = BitConverter.ToInt32(lod, pos + 8);
+            sections.Add(new Mk11MeshSection(matIdx, baseIdx, numTris));
+            pos += 15;
+        }
+
+        pos += 4; // idxUnk
+        int idxCount = BitConverter.ToInt32(lod, pos); pos += 4;
+        var indices = new ushort[idxCount];
+        Buffer.BlockCopy(lod, pos, indices, 0, idxCount * 2);
+        pos += idxCount * 2;
+
+        // Positions
+        pos += 4;
+        int posStride = BitConverter.ToInt32(lod, pos); pos += 4;
+        int numVerts = BitConverter.ToInt32(lod, pos); pos += 4;
+        pos += 4;
+        var positions = new Vector3[numVerts];
+        for (int i = 0; i < numVerts; i++)
+        {
+            positions[i] = new Vector3(
+                BitConverter.ToSingle(lod, pos + i * posStride + 0),
+                BitConverter.ToSingle(lod, pos + i * posStride + 4),
+                BitConverter.ToSingle(lod, pos + i * posStride + 8));
+        }
+        pos += numVerts * posStride;
+
+        // Tangents -> Normals
+        int tanStride = BitConverter.ToInt32(lod, pos); pos += 4;
+        int tanCount = BitConverter.ToInt32(lod, pos); pos += 4;
+        pos += 4;
+        var normals = new Vector3[numVerts];
+        for (int i = 0; i < numVerts; i++)
+        {
+            uint tanZ = BitConverter.ToUInt32(lod, pos + i * tanStride + 4);
+            var n = new Vector3(Sign10(tanZ), Sign10(tanZ >> 10), Sign10(tanZ >> 20));
+            float len = n.Length();
+            normals[i] = len > 1e-5f ? n / len : Vector3.UnitZ;
+        }
+        pos += tanCount * tanStride;
+
+        // SkinWeights stream
+        _ = lod[pos++];
+        int swStride = BitConverter.ToInt32(lod, pos); pos += 4;
+        int swCount = BitConverter.ToInt32(lod, pos); pos += 4;
+        pos += 4;
+        int swDataPos = pos;
+        pos += swCount * swStride;
+
+        // UVs
+        _ = BitConverter.ToInt32(lod, pos); pos += 4;
+        int uvStride = BitConverter.ToInt32(lod, pos); pos += 4;
+        int uvCount = BitConverter.ToInt32(lod, pos); pos += 4;
+        pos += 4;
+        var uvs = new Vector2[numVerts];
+        for (int i = 0; i < numVerts; i++)
+        {
+            float u = (float)BitConverter.ToHalf(lod, pos + i * uvStride + 0);
+            float v = (float)BitConverter.ToHalf(lod, pos + i * uvStride + 2);
+            uvs[i] = new Vector2(u, v);
+        }
+        pos += uvCount * uvStride;
+
+        // Optional color/extra streams
+        int searchStart = pos;
+        while (true)
+        {
+            bool consumed = false;
+            for (int shift = 0; shift <= 12; shift += 4)
+            {
+                if (searchStart + shift + 12 > lod.Length) break;
+                int st = BitConverter.ToInt32(lod, searchStart + shift);
+                int c1 = BitConverter.ToInt32(lod, searchStart + shift + 4);
+                int c2 = BitConverter.ToInt32(lod, searchStart + shift + 8);
+                if ((st is 4 or 8 or 12 or 16) && c1 == numVerts && c2 == numVerts)
+                {
+                    searchStart = searchStart + shift + 12 + numVerts * st;
+                    consumed = true;
+                    break;
+                }
+            }
+            if (!consumed) break;
+        }
+
+        int found = -1;
+        for (int off = 0; off <= 64 && searchStart + off + 8 <= lod.Length; off += 4)
+        {
+            int v0 = BitConverter.ToInt32(lod, searchStart + off);
+            int v1 = BitConverter.ToInt32(lod, searchStart + off + 4);
+            if (v0 == numVerts && v1 >= 1 && v1 <= 64)
+            {
+                found = searchStart + off + 4;
+                break;
+            }
+        }
+        if (found < 0)
+            throw new InvalidDataException($"Could not locate chunk bone maps in '{objectName}'.");
+        pos = found;
+
+        int chunkCount = BitConverter.ToInt32(lod, pos); pos += 4;
+        var joints = new ushort[numVerts * 4];
+        var weights = new byte[numVerts * 4];
+
+        for (int c = 0; c < chunkCount; c++)
+        {
+            uint baseV = BitConverter.ToUInt32(lod, pos);
+            pos += 20;
+            int bmCnt = BitConverter.ToInt32(lod, pos); pos += 4;
+            var bm = new ushort[bmCnt];
+            for (int b = 0; b < bmCnt; b++)
+            {
+                bm[b] = BitConverter.ToUInt16(lod, pos);
+                pos += 2;
+            }
+            int numRigid = BitConverter.ToInt32(lod, pos); pos += 4;
+            int numSoft = BitConverter.ToInt32(lod, pos); pos += 4;
+            _ = BitConverter.ToInt32(lod, pos); pos += 4;
+
+            int startV = (int)baseV;
+            int endV = Math.Min(numVerts, startV + numRigid + numSoft);
+            for (int v = startV; v < endV; v++)
+            {
+                if (swStride == 8)
+                {
+                    int o = swDataPos + v * 8;
+                    ulong packed = 0;
+                    for (int k = 0; k < 5; k++) packed |= (ulong)lod[o + k] << (k * 8);
+                    int b0 = (int)(packed & 0x3FF);
+                    int b1 = (int)((packed >> 10) & 0x3FF);
+                    int b2 = (int)((packed >> 20) & 0x3FF);
+                    int b3 = (int)((packed >> 30) & 0x3FF);
+                    byte w0 = lod[o + 5], w1 = lod[o + 6], w2 = lod[o + 7];
+                    byte w3 = (byte)Math.Max(0, 255 - (w0 + w1 + w2));
+                    joints[v * 4 + 0] = MapBone(bm, b0, skeleton.BoneNames.Length);
+                    joints[v * 4 + 1] = MapBone(bm, b1, skeleton.BoneNames.Length);
+                    joints[v * 4 + 2] = MapBone(bm, b2, skeleton.BoneNames.Length);
+                    joints[v * 4 + 3] = MapBone(bm, b3, skeleton.BoneNames.Length);
+                    weights[v * 4 + 0] = w0;
+                    weights[v * 4 + 1] = w1;
+                    weights[v * 4 + 2] = w2;
+                    weights[v * 4 + 3] = w3;
+                    if (w0 + w1 + w2 + w3 == 0) weights[v * 4 + 0] = 255;
+                }
+                else if (swStride == 4)
+                {
+                    int bmIdx = BitConverter.ToInt32(lod, swDataPos + v * 4);
+                    joints[v * 4 + 0] = MapBone(bm, bmIdx, skeleton.BoneNames.Length);
+                    weights[v * 4 + 0] = 255;
+                }
+                else
+                {
+                    joints[v * 4 + 0] = bm.Length > 0 ? MapBone(bm, 0, skeleton.BoneNames.Length) : (ushort)0;
+                    weights[v * 4 + 0] = 255;
+                }
+            }
+        }
+
+        var result = new Mk11SkeletalMeshData
+        {
+            Name = meshExp.ObjectName,
+            Skeleton = skeleton,
+            Indices = indices,
+            Positions = positions,
+            Normals = normals,
+            UVs = uvs,
+            Joints = joints,
+            Weights = weights,
+        };
+        result.Sections.AddRange(sections);
+
+        var matProp = props.FirstOrDefault(p => p.Name == "Materials");
+        if (matProp != null)
+        {
+            int mp = (int)(matProp.EndOffset - matProp.Size);
+            int cnt = BitConverter.ToInt32(md, mp);
+            for (int i = 0; i < cnt && mp + 4 + i * 4 + 4 <= md.Length; i++)
+            {
+                int objIdx = BitConverter.ToInt32(md, mp + 4 + i * 4);
+                result.MaterialNames.Add(pkg.GetObjectName(objIdx));
+            }
+        }
+        return result;
+    }
+
+    private static Mk11SkeletonData ParseSkeleton(Mk11Package pkg, Mk11Export skelExp)
+    {
+        byte[] sb = pkg.ReadExportBytes(skelExp);
+        var (props, skelBin) = Mk11PropertyReader.ReadProperties(pkg, sb, 0);
+        int boneCount = BitConverter.ToInt32(sb, (int)skelBin);
+        var boneNames = new string[boneCount];
+        for (int i = 0; i < boneCount; i++) boneNames[i] = $"Bone_{i}";
+
+        var mapProp = props.FirstOrDefault(p => p.Name == "NameIndexMap");
+        if (mapProp != null)
+        {
+            long mapStart = mapProp.EndOffset - mapProp.Size;
+            int mapCount = BitConverter.ToInt32(sb, (int)mapStart);
+            for (int i = 0; i < mapCount; i++)
+            {
+                int nIdx = BitConverter.ToInt32(sb, (int)mapStart + 4 + i * 12);
+                int nNum = BitConverter.ToInt32(sb, (int)mapStart + 4 + i * 12 + 4);
+                int bIdx = BitConverter.ToInt32(sb, (int)mapStart + 4 + i * 12 + 8);
+                string bn = nNum > 0 ? $"{pkg.GetName(nIdx)}_{nNum - 1}" : pkg.GetName(nIdx);
+                if (bIdx >= 0 && bIdx < boneCount) boneNames[bIdx] = bn;
+            }
+        }
+
+        var localPos = new Vector3[boneCount];
+        var localRot = new Quaternion[boneCount];
+        int tOff = (int)skelBin + 4;
+        for (int i = 0; i < boneCount; i++)
+        {
+            float qx = BitConverter.ToSingle(sb, tOff + i * 28 + 0);
+            float qy = BitConverter.ToSingle(sb, tOff + i * 28 + 4);
+            float qz = BitConverter.ToSingle(sb, tOff + i * 28 + 8);
+            float qw = BitConverter.ToSingle(sb, tOff + i * 28 + 12);
+            float px = BitConverter.ToSingle(sb, tOff + i * 28 + 16);
+            float py = BitConverter.ToSingle(sb, tOff + i * 28 + 20);
+            float pz = BitConverter.ToSingle(sb, tOff + i * 28 + 24);
+            localRot[i] = Quaternion.Normalize(new Quaternion(qx, qy, qz, qw));
+            localPos[i] = new Vector3(px, py, pz);
+        }
+
+        int parentOff = (int)skelBin + 4 + boneCount * 28 + 4 + boneCount * 64 + 4 + boneCount * 16 + 4 + boneCount * 4 + 4;
+        var parents = new short[boneCount];
+        if (parentOff + boneCount * 2 <= sb.Length && BitConverter.ToInt32(sb, parentOff - 4) == boneCount)
+        {
+            for (int i = 0; i < boneCount; i++)
+                parents[i] = BitConverter.ToInt16(sb, parentOff + i * 2);
+        }
+        return new Mk11SkeletonData(boneNames, parents, localPos, localRot);
+    }
+
+    private static ushort MapBone(ushort[] bm, int localIdx, int boneCount)
+    {
+        if (localIdx < 0 || localIdx >= bm.Length) return 0;
+        ushort sk = bm[localIdx];
+        return sk < boneCount ? sk : (ushort)0;
+    }
+
+    private static float Sign10(uint v)
+    {
+        int s = (int)(v & 0x3FFu);
+        if ((s & 0x200) != 0) s -= 1024;
+        return s / 511.0f;
+    }
+}
+
+internal static class Mk11AnimDecoder
+{
+    internal static Mk11AnimClip Decode(Mk11Package pkg, string animName)
+    {
+        string? outerFilter = null;
+        string targetName = animName;
+        int dot = animName.IndexOf('.');
+        if (dot > 0 && dot < animName.Length - 1)
+        {
+            outerFilter = animName[..dot];
+            targetName = animName[(dot + 1)..];
+        }
+
+        var exp = pkg.Exports.FirstOrDefault(e =>
+            pkg.GetClassName(e) == "AnimSequence" &&
+            string.Equals(e.ObjectName, targetName, StringComparison.OrdinalIgnoreCase) &&
+            (outerFilter == null || string.Equals(pkg.GetObjectName(e.OuterIndex), outerFilter, StringComparison.OrdinalIgnoreCase)))
+            ?? throw new KeyNotFoundException($"AnimSequence '{animName}' not found in package.");
+
+        return DecodeExport(pkg, exp);
+    }
+
+    internal static Mk11AnimClip DecodeExport(Mk11Package pkg, Mk11Export exp)
+    {
+        string outerName = exp.OuterIndex > 0 ? pkg.GetObjectName(exp.OuterIndex) : "";
+        byte[] raw = pkg.ReadExportBytes(exp);
+        using var ms = new MemoryStream(raw, writable: false);
+        using var br = new BinaryReader(ms);
+
+        var trackBoneNames = new List<string>();
+        while (ms.Position + 8 <= ms.Length)
+        {
+            string prop = pkg.GetName(br.ReadInt64());
+            if (prop == "None") break;
+            string type = pkg.GetName(br.ReadInt64());
+            int sz = br.ReadInt32();
+            _ = br.ReadInt32();
+
+            if (type == "BoolProperty")
+                ms.Position += sz == 0 ? 1 : sz;
+            else if (type is "ByteProperty" or "StructProperty")
+            {
+                _ = br.ReadInt64();
+                ms.Position += sz;
+            }
+            else if (prop == "TrackBoneNames" && type == "ArrayProperty")
+            {
+                long endPos = ms.Position + sz;
+                int cnt = br.ReadInt32();
+                for (int i = 0; i < cnt && ms.Position + 8 <= endPos; i++)
+                    trackBoneNames.Add(pkg.GetName(br.ReadInt64()));
+                ms.Position = endPos;
+            }
+            else
+            {
+                ms.Position += sz;
+            }
+        }
+
+        _ = br.ReadSingle();
+        _ = br.ReadUInt32();
+        int numFrames = br.ReadInt32();
+        float seqLen = br.ReadSingle();
+        _ = br.ReadInt32();
+        int numTracks = br.ReadInt32();
+        if (seqLen <= 0f)
+            seqLen = numFrames > 1 ? (numFrames - 1) / 60.0f : (1.0f / 60.0f);
+        float frameDuration = numFrames > 1 ? seqLen / (numFrames - 1) : 0f;
+
+        var descs = new (byte bone, byte flags, int keyCount)[numTracks];
+        for (int i = 0; i < numTracks; i++)
+        {
+            byte bone = br.ReadByte();
+            byte flags = br.ReadByte();
+            ushort kcRaw = br.ReadUInt16();
+            _ = br.ReadUInt32();
+            descs[i] = (bone, flags, kcRaw & 0x7FFF);
+        }
+
+        var perBoneRot = new Dictionary<int, (float[] times, float[] vals)>();
+        var perBoneTrans = new Dictionary<int, (float[] times, float[] vals)>();
+
+        for (int i = 0; i < numTracks; i++)
+        {
+            var d = descs[i];
+            int kc = d.keyCount;
+            if (kc <= 0) continue;
+
+            switch (d.flags)
+            {
+                case 0x04:
+                {
+                    var keys = new List<(float t, Quaternion q)>(kc);
+                    for (int k = 0; k < kc; k++)
+                    {
+                        float qx = br.ReadSingle(), qy = br.ReadSingle(), qz = br.ReadSingle(), qw = br.ReadSingle();
+                        uint f = br.ReadUInt32();
+                        keys.Add((Math.Clamp(f * frameDuration, 0f, seqLen), Mk11Coords.UeQuatToGltf(new Quaternion(qx, qy, qz, qw))));
+                    }
+                    perBoneRot[d.bone] = FinalizeRot(keys);
+                    break;
+                }
+                case 0x00:
+                {
+                    var keys = new List<(float t, Vector3 v)>(kc);
+                    for (int k = 0; k < kc; k++)
+                    {
+                        float x = br.ReadSingle(), y = br.ReadSingle(), z = br.ReadSingle();
+                        uint f = br.ReadUInt32();
+                        keys.Add((Math.Clamp(f * frameDuration, 0f, seqLen), Mk11Coords.UePosToGltf(new Vector3(x, y, z))));
+                    }
+                    perBoneTrans[d.bone] = FinalizeVec3(keys);
+                    break;
+                }
+                case 0x08:
+                    ms.Position += kc * 16L;
+                    break;
+                case 0x10:
+                {
+                    var keys = new List<(float t, Vector3 v)>(kc);
+                    for (int k = 0; k < kc; k++)
+                    {
+                        ushort f = br.ReadUInt16();
+                        float x = br.ReadInt16() / 32.0f, y = br.ReadInt16() / 32.0f, z = br.ReadInt16() / 32.0f;
+                        keys.Add((Math.Clamp(f * frameDuration, 0f, seqLen), Mk11Coords.UePosToGltf(new Vector3(x, y, z))));
+                    }
+                    perBoneTrans[d.bone] = FinalizeVec3(keys);
+                    break;
+                }
+                case 0x14:
+                {
+                    var keys = new List<(float t, Quaternion q)>(kc);
+                    for (int k = 0; k < kc; k++)
+                    {
+                        uint w0 = br.ReadUInt32();
+                        ushort w1 = br.ReadUInt16();
+                        ushort f = br.ReadUInt16();
+                        float qx = S12(w0 & 0xFFFu) / 2048.0f;
+                        float qy = S12((w0 >> 12) & 0xFFFu) / 2048.0f;
+                        float qz = S12(((w0 >> 24) << 4) | (w1 & 0xFu)) / 2048.0f;
+                        float qw = S12((uint)(w1 >> 4) & 0xFFFu) / 2048.0f;
+                        keys.Add((Math.Clamp(f * frameDuration, 0f, seqLen), Mk11Coords.UeQuatToGltf(new Quaternion(qx, qy, qz, qw))));
+                    }
+                    perBoneRot[d.bone] = FinalizeRot(keys);
+                    break;
+                }
+                case 0x18:
+                    ms.Position += kc * 8L;
+                    break;
+                case 0x24:
+                {
+                    int pairs = (kc + 1) / 2;
+                    var keys = new List<(float t, Quaternion q)>(kc);
+                    for (int p = 0; p < pairs; p++)
+                    {
+                        uint w0 = br.ReadUInt32();
+                        uint w1 = br.ReadUInt32();
+                        uint w2 = br.ReadUInt32();
+                        int idx0 = (int)((w1 >> 4) & 3u);
+                        int f0 = (int)((w1 >> 6) & 0x3FFu);
+                        var q0 = ReconstructSmallestThree(idx0, S12(w0 & 0xFFFu) / 2048f, S12((w0 >> 12) & 0xFFFu) / 2048f, S12(((w0 >> 24) << 4) | (w1 & 0xFu)) / 2048f);
+                        keys.Add((Math.Clamp(f0 * frameDuration, 0f, seqLen), Mk11Coords.UeQuatToGltf(q0)));
+                        if (keys.Count < kc)
+                        {
+                            int f1 = (int)((w1 >> 16) & 0x3FFu);
+                            int idx1 = (int)((w1 >> 26) & 3u);
+                            var q1 = ReconstructSmallestThree(idx1, S12(((w1 >> 28) << 8) | (w2 & 0xFFu)) / 2048f, S12((w2 >> 8) & 0xFFFu) / 2048f, S12((w2 >> 20) & 0xFFFu) / 2048f);
+                            keys.Add((Math.Clamp(f1 * frameDuration, 0f, seqLen), Mk11Coords.UeQuatToGltf(q1)));
+                        }
+                    }
+                    perBoneRot[d.bone] = FinalizeRot(keys);
+                    break;
+                }
+                default:
+                    throw new InvalidDataException($"Unsupported AnimSequence track flag 0x{d.flags:X2} in '{outerName}.{exp.ObjectName}'.");
+            }
+        }
+
+        var tracks = new List<Mk11AnimTrack>();
+        foreach (int b in perBoneRot.Keys.Union(perBoneTrans.Keys).OrderBy(x => x))
+        {
+            if (b < 0 || b >= trackBoneNames.Count) continue;
+            string bn = trackBoneNames[b];
+            if (string.IsNullOrWhiteSpace(bn) || bn == "None") continue;
+            perBoneRot.TryGetValue(b, out var r);
+            perBoneTrans.TryGetValue(b, out var t);
+            tracks.Add(new Mk11AnimTrack(bn, r.times, r.vals, t.times, t.vals));
+        }
+        return new Mk11AnimClip(outerName, exp.ObjectName, seqLen, numFrames, tracks);
+    }
+
+    internal static Vector3 SampleVec3(float[]? times, float[]? vals, float t, Vector3 fallback)
+    {
+        if (times == null || vals == null || times.Length == 0) return fallback;
+        if (t <= times[0]) return new Vector3(vals[0], vals[1], vals[2]);
+        int n = times.Length;
+        if (t >= times[n - 1])
+        {
+            int i = (n - 1) * 3;
+            return new Vector3(vals[i], vals[i + 1], vals[i + 2]);
+        }
+        int lo = 0, hi = n - 1;
+        while (lo + 1 < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (times[mid] <= t) lo = mid; else hi = mid;
+        }
+        float dt = times[hi] - times[lo];
+        float a = dt > 1e-6f ? (t - times[lo]) / dt : 0f;
+        int i0 = lo * 3, i1 = hi * 3;
+        return Vector3.Lerp(
+            new Vector3(vals[i0], vals[i0 + 1], vals[i0 + 2]),
+            new Vector3(vals[i1], vals[i1 + 1], vals[i1 + 2]),
+            a);
+    }
+
+    internal static Quaternion SampleQuat(float[]? times, float[]? vals, float t, Quaternion fallback)
+    {
+        if (times == null || vals == null || times.Length == 0) return fallback;
+        if (t <= times[0]) return Quaternion.Normalize(new Quaternion(vals[0], vals[1], vals[2], vals[3]));
+        int n = times.Length;
+        if (t >= times[n - 1])
+        {
+            int i = (n - 1) * 4;
+            return Quaternion.Normalize(new Quaternion(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]));
+        }
+        int lo = 0, hi = n - 1;
+        while (lo + 1 < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (times[mid] <= t) lo = mid; else hi = mid;
+        }
+        float dt = times[hi] - times[lo];
+        float a = dt > 1e-6f ? (t - times[lo]) / dt : 0f;
+        int i0 = lo * 4, i1 = hi * 4;
+        var q0 = new Quaternion(vals[i0], vals[i0 + 1], vals[i0 + 2], vals[i0 + 3]);
+        var q1 = new Quaternion(vals[i1], vals[i1 + 1], vals[i1 + 2], vals[i1 + 3]);
+        return Quaternion.Normalize(Quaternion.Slerp(q0, q1, a));
+    }
+
+    private static float S12(uint v)
+    {
+        int s = (int)(v & 0xFFFu);
+        if ((s & 0x800) != 0) s -= 4096;
+        return s;
+    }
+
+    private static Quaternion ReconstructSmallestThree(int dropped, float c0, float c1, float c2)
+    {
+        float sum = c0 * c0 + c1 * c1 + c2 * c2;
+        float d = sum < 1f ? MathF.Sqrt(1f - sum) : 0f;
+        return dropped switch
+        {
+            0 => new Quaternion(d, c0, c1, c2),
+            1 => new Quaternion(c0, d, c1, c2),
+            2 => new Quaternion(c0, c1, d, c2),
+            _ => new Quaternion(c0, c1, c2, d),
+        };
+    }
+
+    private static (float[] times, float[] vals) FinalizeRot(List<(float t, Quaternion q)> keys)
+    {
+        var outT = new List<float>(keys.Count);
+        var outV = new List<float>(keys.Count * 4);
+        float lastT = -1f;
+        Quaternion prev = Quaternion.Identity;
+        foreach (var (t, rawQ) in keys)
+        {
+            if (outT.Count > 0 && t <= lastT + 1e-6f) continue;
+            var q = rawQ;
+            if (outT.Count > 0 && Quaternion.Dot(prev, q) < 0f) q = -q;
+            outT.Add(t);
+            outV.Add(q.X); outV.Add(q.Y); outV.Add(q.Z); outV.Add(q.W);
+            lastT = t;
+            prev = q;
+        }
+        return (outT.ToArray(), outV.ToArray());
+    }
+
+    private static (float[] times, float[] vals) FinalizeVec3(List<(float t, Vector3 v)> keys)
+    {
+        var outT = new List<float>(keys.Count);
+        var outV = new List<float>(keys.Count * 3);
+        float lastT = -1f;
+        foreach (var (t, v) in keys)
+        {
+            if (outT.Count > 0 && t <= lastT + 1e-6f) continue;
+            outT.Add(t);
+            outV.Add(v.X); outV.Add(v.Y); outV.Add(v.Z);
+            lastT = t;
+        }
+        return (outT.ToArray(), outV.ToArray());
+    }
+}

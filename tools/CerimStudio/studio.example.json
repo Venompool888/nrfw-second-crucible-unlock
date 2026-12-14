@@ -1,0 +1,8 @@
+{
+  "gameRoot": "<game installation>",
+  "catalogRoot": "<local game-assets directory>",
+  "characterName": "<character preview name>",
+  "vgmstream": "vgmstream-cli",
+  "mk11GameDir": "<optional MK11 installation directory>",
+  "mk11ArchiveDir": "<optional local MK11 archive directory>"
+}
