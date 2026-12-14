@@ -57,6 +57,7 @@ namespace NRFWJadeStaff
 
             internal JadeEmeraldRibbonTrail? TipTrailA;
             internal JadeEmeraldRibbonTrail? TipTrailB;
+            internal JadeEmeraldRibbonTrail? KickDashTrail;
             internal Material? TrailMaterial;
             internal Vector3 TipLocalA;
             internal Vector3 TipLocalB;
@@ -137,6 +138,7 @@ namespace NRFWJadeStaff
 
                 try { TipTrailA?.Dispose(); } catch { }
                 try { TipTrailB?.Dispose(); } catch { }
+                try { KickDashTrail?.Dispose(); } catch { }
                 if (TrailMaterial != null)
                 {
                     try { UnityObject.Destroy(TrailMaterial); } catch { }
@@ -156,6 +158,7 @@ namespace NRFWJadeStaff
                 TemplateMaterial = null;
                 TipTrailA = null;
                 TipTrailB = null;
+                KickDashTrail = null;
                 PrimaryOriginalRenderer = null;
                 SharedMpb = null;
                 HadPropertyBlock = false;
@@ -266,12 +269,15 @@ namespace NRFWJadeStaff
             }
         }
 
-        // Called inside MoonAnimator evaluation window to drive the Bo Staff with the .jmotion 6DoF WeaponTrack.
+        // Called inside MoonAnimator evaluation window to drive the Bo Staff with the .jmotion 6DoF WeaponTrack
+        // and apply move-specific emerald VFX profiles (Spinning Bo, Charge D2, Staff Slam, Shadow Kick dash trail).
         internal static void ApplyAnimatorWeaponPose(
             IntPtr heroWeaponViewPtr,
             Transform rootJnt,
             WeaponPose6DoF pose,
-            float blendWeight)
+            float blendWeight,
+            long activeActionGuid = 0,
+            Vector3? kickDashWorldPos = null)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null) return;
             if (!StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
@@ -283,31 +289,90 @@ namespace NRFWJadeStaff
             state.AnimatorControlled = true;
             state.LastAnimatorControlFrame = Time.frameCount;
 
-            Vector3 targetWorldPos = rootJnt.TransformPoint(new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z));
-            Quaternion targetWorldRot = rootJnt.rotation * new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
+            ResolveMoveTrailProfile(activeActionGuid, out float widthScale, out float brightness, out bool emitKickTrail);
+            state.TipTrailA?.ApplyProfile(widthScale, brightness);
+            state.TipTrailB?.ApplyProfile(widthScale, brightness);
 
-            if (blendWeight < 0.999f && state.HandRoot != null)
+            if (pose.Visible)
             {
-                Vector3 restWorldPos = state.HandRoot.TransformPoint(state.RestLocalPosition);
-                Quaternion restWorldRot = state.HandRoot.rotation * state.RestLocalRotation;
-                float w = Mathf.Clamp01(blendWeight);
-                targetWorldPos = Vector3.Lerp(restWorldPos, targetWorldPos, w);
-                targetWorldRot = Quaternion.Slerp(restWorldRot, targetWorldRot, w);
+                Vector3 targetWorldPos = rootJnt.TransformPoint(new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z));
+                Quaternion targetWorldRot = rootJnt.rotation * new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
+
+                if (blendWeight < 0.999f && state.HandRoot != null)
+                {
+                    Vector3 restWorldPos = state.HandRoot.TransformPoint(state.RestLocalPosition);
+                    Quaternion restWorldRot = state.HandRoot.rotation * state.RestLocalRotation;
+                    float w = Mathf.Clamp01(blendWeight);
+                    targetWorldPos = Vector3.Lerp(restWorldPos, targetWorldPos, w);
+                    targetWorldRot = Quaternion.Slerp(restWorldRot, targetWorldRot, w);
+                }
+
+                staffTf.SetPositionAndRotation(targetWorldPos, targetWorldRot);
+
+                float sx = MathF.Max(0.01f, pose.LocalScale.X) * state.ModelScale;
+                float sy = MathF.Max(0.01f, pose.LocalScale.Y) * state.ModelScale;
+                float sz = MathF.Max(0.01f, pose.LocalScale.Z) * state.ModelScale;
+                staffTf.localScale = ComputeCompensatedLocalScale(state.HandRoot, new Vector3(sx, sy, sz));
             }
-
-            staffTf.SetPositionAndRotation(targetWorldPos, targetWorldRot);
-
-            float sx = MathF.Max(0.01f, pose.LocalScale.X) * state.ModelScale;
-            float sy = MathF.Max(0.01f, pose.LocalScale.Y) * state.ModelScale;
-            float sz = MathF.Max(0.01f, pose.LocalScale.Z) * state.ModelScale;
-            staffTf.localScale = ComputeCompensatedLocalScale(state.HandRoot, new Vector3(sx, sy, sz));
 
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
 
-            bool emitTrail = pose.Visible && blendWeight > 0.25f;
-            UpdateTipTrails(state, emitTrail);
-            SyncMeleeTrailLocators(state);
+            bool emitStaffTrail = pose.Visible && blendWeight > 0.25f &&
+                !JadeStaffPolicy.IsJadeRazorRangActionGuid(activeActionGuid);
+            UpdateTipTrails(state, emitStaffTrail);
+
+            if (state.KickDashTrail != null)
+            {
+                float now = Time.unscaledTime;
+                if (emitKickTrail && blendWeight > 0.20f)
+                {
+                    Vector3 dashPos = kickDashWorldPos ?? rootJnt.TransformPoint(new Vector3(0f, 0.85f, 0.25f));
+                    state.KickDashTrail.ApplyProfile(1.25f, 1.55f);
+                    state.KickDashTrail.Sample(dashPos, now, emitting: true);
+                }
+                else
+                {
+                    state.KickDashTrail.Sample(Vector3.zero, now, emitting: false);
+                }
+            }
+
+            if (pose.Visible)
+                SyncMeleeTrailLocators(state);
+        }
+
+        private static void ResolveMoveTrailProfile(long actionGuid, out float widthScale, out float brightness, out bool emitKickTrail)
+        {
+            emitKickTrail = false;
+            switch (actionGuid)
+            {
+                case JadeStaffPolicy.ActionRuneSpinningBoGuid:
+                    widthScale = 1.85f;
+                    brightness = 1.45f;
+                    return;
+                case JadeStaffPolicy.ActionChargeD2Guid:
+                    widthScale = 1.75f;
+                    brightness = 1.50f;
+                    return;
+                case JadeStaffPolicy.ActionRuneStaffSlamGuid:
+                case JadeStaffPolicy.ActionPlungeSlamGuid:
+                    widthScale = 2.00f;
+                    brightness = 1.60f;
+                    return;
+                case JadeStaffPolicy.ActionParryGuid:
+                    widthScale = 1.35f;
+                    brightness = 1.30f;
+                    return;
+                case JadeStaffPolicy.ActionRunShadowKickGuid:
+                    widthScale = 0.85f;
+                    brightness = 1.20f;
+                    emitKickTrail = true;
+                    return;
+                default:
+                    widthScale = 1.00f;
+                    brightness = 1.00f;
+                    return;
+            }
         }
 
         internal static void ReleaseAnimatorWeaponPose(IntPtr heroWeaponViewPtr)
@@ -636,6 +701,9 @@ namespace NRFWJadeStaff
             state.TipTrailB = JadeEmeraldRibbonTrail.Create(
                 state.CustomRoot, "NRFW_JadeTrailTipB", state.TrailMaterial, layer,
                 lifetime: 0.22f, startWidth: 0.11f, endWidth: 0.01f);
+            state.KickDashTrail = JadeEmeraldRibbonTrail.Create(
+                state.CustomRoot, "NRFW_JadeShadowKickTrail", state.TrailMaterial, layer,
+                lifetime: 0.18f, startWidth: 0.24f, endWidth: 0.02f, minDist: 0.035f);
         }
 
         internal static Material? CreateEmeraldTrailMaterial(Texture2D? trailTexture)
@@ -665,15 +733,27 @@ namespace NRFWJadeStaff
             private readonly LineRenderer _lr;
             private readonly float _lifetime;
             private readonly float _minDistSq;
+            private readonly float _baseStartWidth;
+            private readonly float _baseEndWidth;
             private readonly List<(Vector3 Pos, float Time)> _samples = new(MaxSamples);
             private bool _wasEmitting;
+            private float _lastWidthScale = 1.0f;
+            private float _lastBrightness = 1.0f;
 
-            private JadeEmeraldRibbonTrail(GameObject go, LineRenderer lr, float lifetime, float minDist)
+            private JadeEmeraldRibbonTrail(
+                GameObject go,
+                LineRenderer lr,
+                float lifetime,
+                float minDist,
+                float baseStartWidth,
+                float baseEndWidth)
             {
                 _go = go;
                 _lr = lr;
                 _lifetime = lifetime;
                 _minDistSq = minDist * minDist;
+                _baseStartWidth = baseStartWidth;
+                _baseEndWidth = baseEndWidth;
             }
 
             internal static JadeEmeraldRibbonTrail? Create(
@@ -735,7 +815,54 @@ namespace NRFWJadeStaff
                 if (trailMaterial != null)
                     lr.sharedMaterial = trailMaterial;
 
-                return new JadeEmeraldRibbonTrail(go, lr, lifetime, minDist);
+                return new JadeEmeraldRibbonTrail(go, lr, lifetime, minDist, startWidth, endWidth);
+            }
+
+            internal void ApplyProfile(float widthScale, float brightness)
+            {
+                if (_lr == null) return;
+                float ws = System.Math.Clamp(widthScale, 0.25f, 3.0f);
+                float br = System.Math.Clamp(brightness, 0.5f, 2.5f);
+                if (MathF.Abs(ws - _lastWidthScale) < 0.01f && MathF.Abs(br - _lastBrightness) < 0.01f)
+                    return;
+
+                _lastWidthScale = ws;
+                _lastBrightness = br;
+
+                _lr.startWidth = _baseStartWidth * ws;
+                _lr.endWidth = _baseEndWidth * ws;
+
+                Color startCol = new Color(
+                    MathF.Min(1.5f, EmeraldStartColor.r * br),
+                    MathF.Min(1.5f, EmeraldStartColor.g * br),
+                    MathF.Min(1.5f, EmeraldStartColor.b * br),
+                    MathF.Min(1.0f, EmeraldStartColor.a * MathF.Min(1.1f, br)));
+                Color midCol = new Color(
+                    MathF.Min(1.5f, EmeraldMidColor.r * br),
+                    MathF.Min(1.5f, EmeraldMidColor.g * br),
+                    MathF.Min(1.5f, EmeraldMidColor.b * br),
+                    MathF.Min(1.0f, EmeraldMidColor.a * MathF.Min(1.15f, br)));
+
+                _lr.startColor = startCol;
+                _lr.endColor = EmeraldEndColor;
+
+                try
+                {
+                    var grad = new Gradient();
+                    var colorKeys = new Il2CppStructArray<GradientColorKey>(3);
+                    colorKeys[0] = new GradientColorKey(startCol, 0.0f);
+                    colorKeys[1] = new GradientColorKey(midCol, 0.45f);
+                    colorKeys[2] = new GradientColorKey(EmeraldEndColor, 1.0f);
+
+                    var alphaKeys = new Il2CppStructArray<GradientAlphaKey>(3);
+                    alphaKeys[0] = new GradientAlphaKey(startCol.a, 0.0f);
+                    alphaKeys[1] = new GradientAlphaKey(midCol.a, 0.45f);
+                    alphaKeys[2] = new GradientAlphaKey(0.0f, 1.0f);
+
+                    grad.SetKeys(colorKeys, alphaKeys);
+                    _lr.colorGradient = grad;
+                }
+                catch { }
             }
 
             internal void Sample(Vector3 worldPos, float nowTime, bool emitting)
@@ -877,8 +1004,11 @@ namespace NRFWJadeStaff
             }
             if (state.StaffRenderer != null && !state.StaffRenderer.enabled)
                 state.StaffRenderer.enabled = true;
+            state.TipTrailA?.ApplyProfile(1.0f, 1.0f);
+            state.TipTrailB?.ApplyProfile(1.0f, 1.0f);
             state.TipTrailA?.Clear();
             state.TipTrailB?.Clear();
+            state.KickDashTrail?.Clear();
         }
 
         private static void UpdateTipTrails(StaffVisualState state, bool emitting)

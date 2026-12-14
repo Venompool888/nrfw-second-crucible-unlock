@@ -71,6 +71,54 @@ namespace NRFWJadeStaff
         bool ShouldAllowWallStop,
         bool ShouldExpire);
 
+    internal sealed record JadeTimeScaleRegionSpec(
+        int StartFrame,
+        int EndFrame,
+        double BaseLine,
+        int EaseIn = 0,
+        int EaseInFrames = 2,
+        int EaseOut = 0,
+        int EaseOutFrames = 2);
+
+    internal sealed record JadeMoveFeelSpec(
+        double CombatSpeedScale,
+        double ShockwaveScaler,
+        int SoundStrength,
+        bool IsChargedAttack,
+        int ActionArchetype,
+        bool UseWeaponCollider = true,
+        JadeTimeScaleRegionSpec[]? TimeScaleRegions = null);
+
+    internal sealed record JadeRuneDescriptor(
+        int SlotIndex,
+        long RuneItemGuid,
+        long RuneItemDataGuid,
+        long ActionGuid,
+        string ClipId,
+        string IconVfxKey,
+        string NameZh,
+        string NameEn,
+        string DescZh,
+        string DescEn,
+        int DefaultFocusCost);
+
+    internal enum JadeChargeHoldOutcome
+    {
+        Wait = 0,
+        TriggerChargeD2 = 1,
+        KeepNormalAttack = 2,
+    }
+
+    internal sealed class JadeChargeHoldState
+    {
+        public int RequestId;
+        public int HeldTicks;
+        public long FirstHeldTimeRaw = -1;
+        public bool ReleaseSeen;
+        public bool BranchDecided;
+        public long LastTimeRaw;
+    }
+
     // Pure managed policy, constants, timing specs, hold-chain state machine, and 2-phase boomerang flight solver.
     // Zero Unity/IL2CPP dependencies so offline tests and PE audits compile this file alone.
     internal static class JadeStaffPolicy
@@ -103,20 +151,47 @@ namespace NRFWJadeStaff
 
         internal const long ActionJadeB2Guid = unchecked((long)((GuidSubspaceBase + 0x0011UL) | 0xC000000000000000UL));
         internal const long ActionJadeB2124Guid = unchecked((long)((GuidSubspaceBase + 0x0012UL) | 0xC000000000000000UL));
+        internal const long ActionRunShadowKickGuid = unchecked((long)((GuidSubspaceBase + 0x0013UL) | 0xC000000000000000UL));
+        internal const long ActionRollTripGuid = unchecked((long)((GuidSubspaceBase + 0x0014UL) | 0xC000000000000000UL));
+        internal const long ActionQuickstepStrikeGuid = unchecked((long)((GuidSubspaceBase + 0x0015UL) | 0xC000000000000000UL));
+        internal const long ActionChargeD2Guid = unchecked((long)((GuidSubspaceBase + 0x0016UL) | 0xC000000000000000UL));
+        internal const long ActionPlungeSlamGuid = unchecked((long)((GuidSubspaceBase + 0x0017UL) | 0xC000000000000000UL));
+        internal const long ActionParryGuid = unchecked((long)((GuidSubspaceBase + 0x0018UL) | 0xC000000000000000UL));
 
         internal const long ActionRazorRang1Guid = unchecked((long)((GuidSubspaceBase + 0x0021UL) | 0xC000000000000000UL));
         internal const long ActionRazorRang2Guid = unchecked((long)((GuidSubspaceBase + 0x0022UL) | 0xC000000000000000UL));
         internal const long RazorRangProjectileGuid = unchecked((long)((GuidSubspaceBase + 0x0023UL) | 0xC000000000000000UL));
+        internal const long ActionRuneSpinningBoGuid = unchecked((long)((GuidSubspaceBase + 0x0024UL) | 0xC000000000000000UL));
+        internal const long ActionRuneStaffSlamGuid = unchecked((long)((GuidSubspaceBase + 0x0025UL) | 0xC000000000000000UL));
 
         internal const long RazorRangRuneItemGuid = unchecked((long)((GuidSubspaceBase + 0x0031UL) | 0xC000000000000000UL));
         internal const long RazorRangRuneItemDataGuid = unchecked((long)((GuidSubspaceBase + 0x0032UL) | 0x8000000000000000UL));
+        internal const long RuneSpinningBoItemGuid = unchecked((long)((GuidSubspaceBase + 0x0033UL) | 0xC000000000000000UL));
+        internal const long RuneSpinningBoItemDataGuid = unchecked((long)((GuidSubspaceBase + 0x0034UL) | 0x8000000000000000UL));
+        internal const long RuneStaffSlamItemGuid = unchecked((long)((GuidSubspaceBase + 0x0035UL) | 0xC000000000000000UL));
+        internal const long RuneStaffSlamItemDataGuid = unchecked((long)((GuidSubspaceBase + 0x0036UL) | 0x8000000000000000UL));
 
         internal static readonly long[] AllCustomActionGuids =
         {
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
+            ActionRunShadowKickGuid,
+            ActionRollTripGuid,
+            ActionQuickstepStrikeGuid,
+            ActionChargeD2Guid,
+            ActionPlungeSlamGuid,
+            ActionParryGuid,
             ActionRazorRang1Guid,
             ActionRazorRang2Guid,
+            ActionRuneSpinningBoGuid,
+            ActionRuneStaffSlamGuid,
+        };
+
+        internal static readonly long[] AllCustomRuneItemGuids =
+        {
+            RazorRangRuneItemGuid,
+            RuneSpinningBoItemGuid,
+            RuneStaffSlamItemGuid,
         };
 
         internal static readonly long[] AllCustomDynamicGuids =
@@ -129,11 +204,23 @@ namespace NRFWJadeStaff
             WeaponColliderGuid,
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
+            ActionRunShadowKickGuid,
+            ActionRollTripGuid,
+            ActionQuickstepStrikeGuid,
+            ActionChargeD2Guid,
+            ActionPlungeSlamGuid,
+            ActionParryGuid,
             ActionRazorRang1Guid,
             ActionRazorRang2Guid,
             RazorRangProjectileGuid,
+            ActionRuneSpinningBoGuid,
+            ActionRuneStaffSlamGuid,
             RazorRangRuneItemGuid,
             RazorRangRuneItemDataGuid,
+            RuneSpinningBoItemGuid,
+            RuneSpinningBoItemDataGuid,
+            RuneStaffSlamItemGuid,
+            RuneStaffSlamItemDataGuid,
         };
 
         internal static readonly long[] KnownExternalPluginGuids =
@@ -146,11 +233,23 @@ namespace NRFWJadeStaff
             -4611593452416000087L,                 // Arsenal Buckler
         };
 
-        // Motion clip IDs matching manifest.json & .jmotion files.
+        // Motion clip IDs matching manifest.json & .jmotion files (11 unique clips; Plunge & Rune 3 share jade_staff_slam).
         internal const string ClipJadeB2 = "jade_b2";
         internal const string ClipJadeB2124 = "jade_b2124";
         internal const string ClipRazorRang1 = "jade_razorrang_1";
         internal const string ClipRazorRang2 = "jade_razorrang_2";
+        internal const string ClipRunShadowKick = "jade_run_shadow_kick";
+        internal const string ClipRollTrip = "jade_roll_trip";
+        internal const string ClipQuickstepStrike = "jade_quickstep_strike";
+        internal const string ClipChargeD2 = "jade_charge_d2";
+        internal const string ClipParry = "jade_parry";
+        internal const string ClipSpinningBo = "jade_spinning_bo";
+        internal const string ClipStaffSlam = "jade_staff_slam";
+        internal const string ClipPlungeSlam = ClipStaffSlam;
+
+        // Additional rune icon keys in manifest.json VfxTextures (backward-compatible with AssetFormat.cs).
+        internal const string IconKeySpinningBo = "icon_spinning_bo";
+        internal const string IconKeyStaffSlam = "icon_staff_slam";
 
         internal const string DefaultSkinKey = "classic";
         internal const string EmissiveSkinKey = "emissive";
@@ -167,7 +266,22 @@ namespace NRFWJadeStaff
         internal const long ThrowAxeProjectileTemplateGuid = 986322588293530617L;
         internal const long ThrowAxeViewDataGuid = 972739289946953892L;
         internal const long TemplateMeleeActionGuid = 2105226859076317425L;           // rune_doubleSlash 2H melee action
+        internal const long TemplateParryActionGuid = 2429117898545971080L;           // shipped ParryActionData
         internal const long TemplateRuneItemGuid = 2521376681474687373L;              // rune_doubleSlash HeroRuneData
+
+        // Shipped Golden (Type=3) enchantments disjoint from TownEconomyPolicy.UnreferencedEnchantSpecs.
+        // Runtime registration validates EnchantmentData.Type == Golden && (ItemTypes & Weapon) != 0 before attaching.
+        internal static readonly long[] PreferredUniqueEnchantmentGuids =
+        {
+            4126704300374748556L, // runStaminaCostRemoved (vanilla Gold/Weapon, referenced by bleedersDelight)
+            4352250772589094353L, // damageIncreasedAtFullHealth (Gold)
+            1780272192943354246L, // dealDamageOnParry (Gold)
+            2318817657582959080L, // staminaRefillOnParry (Gold)
+            678290240872653236L,  // gainFocusOnParry (Gold)
+            2382215682306832277L, // movementSpeedIncreased (Gold)
+        };
+        internal const int MaxUniqueEnchantments = 3;
+        internal const int StaticRuneSlotCount = 3;
 
         internal static readonly (string Label, long TableGuid)[] FillmoreStockTables =
         {
@@ -220,8 +334,21 @@ namespace NRFWJadeStaff
         internal const int ActionTypeMelee = 2;
         internal const int ActionTypeSpecial = 8;
         internal const int ActionTypeEverything = -1;
+        internal const int ActionArchetypeAoE = 1;
         internal const int ActionArchetypeCombo = 3;
+        internal const int ActionArchetypePowerStrike = 4;
+        internal const int ActionArchetypeKnockdown = 5;
+        internal const int ActionArchetypeGapCloser = 7;
+        internal const int ActionArchetypeUtility = 14;
         internal const int ActionArchetypeRanged = 16;
+
+        internal const int ArmamentActionTypeSpecials = 0;
+        internal const int ArmamentActionTypeNormalCombos = 1;
+        internal const int ArmamentActionTypeRunCombos = 2;
+        internal const int ArmamentActionTypeQuickstepCombos = 3;
+        internal const int ArmamentActionTypeRollCombos = 4;
+        internal const int ArmamentActionTypePlungeAttacks = 6;
+        internal const int ArmamentActionTypeParries = 7;
 
         internal const int DamageSchoolPhysical = 9;
         internal const int DamageVisualSlashLight = 2;
@@ -239,7 +366,15 @@ namespace NRFWJadeStaff
         internal const int SectionInterruptibleByAction = 4;
         internal const int SectionInterruptibleByNextAttack = 6;
         internal const int SectionAllowActionQueueing = 10;
+        internal const int SectionAllowNormalAttack = 11;
+        internal const int SectionAllowChargeAttack = 12;
+        internal const int SectionParryWindow = 13;
+        internal const int SectionImpact = 14;
+        internal const int SectionWindup = 27;
         internal const int CurveIdRotateToTargetMultiplier = 3;
+        internal const int FPEasingLinear = 0;
+        internal const int FPEasingInOutSine = 3;
+        internal const int FPEasingOutQuad = 5;
 
         internal const int InputModifierSpecialAttackMask = 0x1 | 0x2 | 0x4 | 0x8;
         internal const int InputModifierSpecial = 0x20000;
@@ -250,7 +385,10 @@ namespace NRFWJadeStaff
         internal const int ProjectileStopReasonExpired = 2;
         internal const int DamageTargetGroupEnemies = 0;
         internal const int ProjectileTargetModeActionTarget = 0;
-        internal const int GrantedWeaponRarity = 0; // ItemRarity.White
+        internal const int ItemRarityGold = 3;
+        internal const int GrantedWeaponRarity = ItemRarityGold; // Golden Unique Weapon
+        internal const int EnchantmentTypeGolden = 3;
+        internal const int EnchantableItemTypeWeapon = 2;
 
         // Verified native Quantum struct offsets (asserted at startup by VerifyComponentLayouts).
         internal const int ActionComponentCurrentRequestIdOffset = 0x14;
@@ -280,15 +418,24 @@ namespace NRFWJadeStaff
         internal const int TargetFramerate = 60;
         internal const long RawFpOne = 65536L;
         internal const int MinDropLevel = 4;
-        internal const int BaseItemValue = 165;
+        internal const int BaseItemValue = 420; // Golden Unique Weapon value
         internal const int GrantSettleFrames = 90;
         internal const double MenuHookDelaySeconds = 0.0;
 
         internal const int DefaultFocusCost = 35;
+        internal const int DefaultSpinningBoFocusCost = 40;
+        internal const int DefaultStaffSlamFocusCost = 50;
         internal const int MinFocusCost = 10;
         internal const int MaxFocusCost = 100;
         internal const int HoldMinTicks = 2; // minimum EndOfFrame samples (tick-rate & SpeedScalar agnostic)
-        internal const double HoldMinActionSeconds = 0.15; // >= 0.15s continuous ActionCtx.Time hold before branch frame
+        internal const double HoldMinActionSeconds = 0.15; // >= 0.15s continuous ActionCtx.Time hold before Razor-Rang branch
+        internal const int ChargeHoldBranchFrame = 11; // strictly before B2 Hit 1 (f12): hold attack -> Charge D2 uppercut
+        internal const double ChargeHoldMinActionSeconds = 0.14; // >= 0.14s continuous hold (~147ms at 0.95x B2 windup)
+        internal const double ChargeWindupMaxTimeScale = 1.05; // cap B2 f0..f11 windup so light taps never misfire D2
+        internal const int ChargeD2IncrementalStaminaCost = 10; // B2 opener (18) + D2 delta (10) = 28 total stamina
+        internal const double DefaultCombatSpeedScale = 1.25;
+        internal const double MinCombatSpeedScale = 0.85;
+        internal const double MaxCombatSpeedScale = 1.60;
 
         // Bo Staff collider bounds (1.95m staff centered at origin -> half-length 0.975m).
         internal const double StaffColliderExtentX = 0.14;
@@ -398,6 +545,234 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: Array.Empty<JadeHitWindowSpec>());
 
+        // Full Golden Unique moveset defaults calibrated directly to packed .jmotion 60fps telemetry (#43).
+        // Still automatically overridden by loaded .jmotion events via ResolveTimingFromClip.
+        internal static readonly JadeActionTimingSpec DefaultRunShadowKickSpec = new(
+            ClipId: ClipRunShadowKick,
+            ActionGuid: ActionRunShadowKickGuid,
+            TotalFrames: 117,
+            StartupFrames: 11,
+            ActiveFrames: 15,
+            RecoveryFrames: 91,
+            QueueStartFrame: 34,
+            NextAttackStartFrame: 46,
+            InterruptActionFrame: 46,
+            InterruptMoveFrame: 54,
+            InterruptAllFrame: 62,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 20,
+            FocusCost: 0,
+            FallbackRootDeltaZ: 2.84,
+            FallbackRootPeakY: 0.30,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(11, 26, 0, 0.30, 32.0, 1.50, true, DamageVisualCrushHeavy),
+            });
+
+        internal static readonly JadeActionTimingSpec DefaultRollTripSpec = new(
+            ClipId: ClipRollTrip,
+            ActionGuid: ActionRollTripGuid,
+            TotalFrames: 94,
+            StartupFrames: 11,
+            ActiveFrames: 17,
+            RecoveryFrames: 66,
+            QueueStartFrame: 28,
+            NextAttackStartFrame: 36,
+            InterruptActionFrame: 36,
+            InterruptMoveFrame: 44,
+            InterruptAllFrame: 52,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 16,
+            FocusCost: 0,
+            FallbackRootDeltaZ: 0.11,
+            FallbackRootPeakY: 0.0,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(11, 17, 0, 0.05, 16.0, 0.95, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(22, 28, 1, 0.20, 26.0, 1.30, true,  DamageVisualCrushHeavy),
+            });
+
+        internal static readonly JadeActionTimingSpec DefaultQuickstepStrikeSpec = new(
+            ClipId: ClipQuickstepStrike,
+            ActionGuid: ActionQuickstepStrikeGuid,
+            TotalFrames: 87,
+            StartupFrames: 11,
+            ActiveFrames: 7,
+            RecoveryFrames: 69,
+            QueueStartFrame: 22,
+            NextAttackStartFrame: 30,
+            InterruptActionFrame: 30,
+            InterruptMoveFrame: 38,
+            InterruptAllFrame: 46,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 14,
+            FocusCost: 0,
+            FallbackRootDeltaZ: 0.54,
+            FallbackRootPeakY: 0.0,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(11, 18, 0, 0.15, 20.0, 1.05, false, DamageVisualCrushLight),
+            });
+
+        internal static readonly JadeActionTimingSpec DefaultChargeD2Spec = new(
+            ClipId: ClipChargeD2,
+            ActionGuid: ActionChargeD2Guid,
+            TotalFrames: 93,
+            StartupFrames: 7,
+            ActiveFrames: 9,
+            RecoveryFrames: 77,
+            QueueStartFrame: 20,
+            NextAttackStartFrame: 28,
+            InterruptActionFrame: 28,
+            InterruptMoveFrame: 36,
+            InterruptAllFrame: 44,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: ChargeD2IncrementalStaminaCost, // incremental delta on top of B2's 18 -> 28 total
+            FocusCost: 0,
+            FallbackRootDeltaZ: 0.26,
+            FallbackRootPeakY: 0.0,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(7, 16, 0, 0.85, 48.0, 1.65, true, DamageVisualCrushHeavy),
+            });
+
+        internal static readonly JadeActionTimingSpec DefaultPlungeSlamSpec = new(
+            ClipId: ClipPlungeSlam,
+            ActionGuid: ActionPlungeSlamGuid,
+            TotalFrames: 101,
+            StartupFrames: 15,
+            ActiveFrames: 10,
+            RecoveryFrames: 76,
+            QueueStartFrame: 30,
+            NextAttackStartFrame: 38,
+            InterruptActionFrame: 38,
+            InterruptMoveFrame: 48,
+            InterruptAllFrame: 56,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 24,
+            FocusCost: 0,
+            FallbackRootDeltaZ: 0.05,
+            FallbackRootPeakY: 0.0,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(15, 25, 0, 0.75, 46.0, 1.55, true, DamageVisualCrushHeavy),
+            });
+
+        internal static readonly JadeActionTimingSpec DefaultParrySpec = new(
+            ClipId: ClipParry,
+            ActionGuid: ActionParryGuid,
+            TotalFrames: 131,
+            StartupFrames: 6,
+            ActiveFrames: 22,
+            RecoveryFrames: 103,
+            QueueStartFrame: 32,
+            NextAttackStartFrame: 42,
+            InterruptActionFrame: 42,
+            InterruptMoveFrame: 54,
+            InterruptAllFrame: 68,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 12,
+            FocusCost: 0,
+            FallbackRootDeltaZ: 0.0,
+            FallbackRootPeakY: 0.0,
+            HitWindows: Array.Empty<JadeHitWindowSpec>());
+
+        internal static readonly JadeActionTimingSpec DefaultSpinningBoSpec = new(
+            ClipId: ClipSpinningBo,
+            ActionGuid: ActionRuneSpinningBoGuid,
+            TotalFrames: 106,
+            StartupFrames: 8,
+            ActiveFrames: 44,
+            RecoveryFrames: 54,
+            QueueStartFrame: 52,
+            NextAttackStartFrame: 60,
+            InterruptActionFrame: 60,
+            InterruptMoveFrame: 66,
+            InterruptAllFrame: 72,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 0,
+            FocusCost: DefaultSpinningBoFocusCost,
+            FallbackRootDeltaZ: 1.52,
+            FallbackRootPeakY: 0.0,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(8,  15, 0, -0.15, 12.0, 0.75, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(18, 26, 1, -0.10, 14.0, 0.80, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(29, 37, 2,  0.05, 16.0, 0.90, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(40, 52, 3,  0.35, 30.0, 1.40, true,  DamageVisualCrushHeavy),
+            });
+
+        internal static readonly JadeActionTimingSpec DefaultStaffSlamSpec = new(
+            ClipId: ClipStaffSlam,
+            ActionGuid: ActionRuneStaffSlamGuid,
+            TotalFrames: 101,
+            StartupFrames: 15,
+            ActiveFrames: 12,
+            RecoveryFrames: 74,
+            QueueStartFrame: 30,
+            NextAttackStartFrame: 38,
+            InterruptActionFrame: 38,
+            InterruptMoveFrame: 48,
+            InterruptAllFrame: 56,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 0,
+            FocusCost: DefaultStaffSlamFocusCost,
+            FallbackRootDeltaZ: 0.05,
+            FallbackRootPeakY: 0.0,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(15, 25, 0, 0.45, 36.0, 1.35, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(18, 27, 1, 0.90, 52.0, 1.75, true,  DamageVisualCrushHeavy),
+            });
+
+        internal static readonly JadeRuneDescriptor[] AllRuneDescriptors =
+        {
+            new(
+                SlotIndex: 0,
+                RuneItemGuid: RazorRangRuneItemGuid,
+                RuneItemDataGuid: RazorRangRuneItemDataGuid,
+                ActionGuid: ActionRazorRang1Guid,
+                ClipId: ClipRazorRang1,
+                IconVfxKey: "",
+                NameZh: "翡翠回旋刃",
+                NameEn: "Razor-Rang",
+                DescZh: "掷出绕身旋转一圈后直线穿透飞出的三刃翡翠飞镖。按住按键可在第一发后自动消耗第二次专注连扔第二发。",
+                DescEn: "Hurl a spinning Edenian glaive that orbits once around you before piercing forward. Hold the input to spend Focus again and chain a second throw.",
+                DefaultFocusCost: DefaultFocusCost),
+            new(
+                SlotIndex: 1,
+                RuneItemGuid: RuneSpinningBoItemGuid,
+                RuneItemDataGuid: RuneSpinningBoItemDataGuid,
+                ActionGuid: ActionRuneSpinningBoGuid,
+                ClipId: ClipSpinningBo,
+                IconVfxKey: IconKeySpinningBo,
+                NameZh: "翡翠棍花",
+                NameEn: "Emerald Spinning Bo",
+                DescZh: "高速舞动长棍形成翡翠风车连击，对前方敌人倾泻多段高削韧打击并以重击收尾。",
+                DescEn: "Whirl the Edenian Bo Staff in a rapid high-stagger barrage that batters enemies and finishes with a heavy knockdown blow.",
+                DefaultFocusCost: DefaultSpinningBoFocusCost),
+            new(
+                SlotIndex: 2,
+                RuneItemGuid: RuneStaffSlamItemGuid,
+                RuneItemDataGuid: RuneStaffSlamItemDataGuid,
+                ActionGuid: ActionRuneStaffSlamGuid,
+                ClipId: ClipStaffSlam,
+                IconVfxKey: IconKeyStaffSlam,
+                NameZh: "伊甸震地",
+                NameEn: "Edenian Staff Slam",
+                DescZh: "高举长棍全力砸击地面，爆发强劲削韧与击倒冲击波，击溃前方敌阵。",
+                DescEn: "Crush the ground with the Edenian Bo Staff, unleashing a devastating poise-breaking shockwave that knocks down foes.",
+                DefaultFocusCost: DefaultStaffSlamFocusCost),
+        };
+
         // All 21 audited Harmony hook targets (100% UNIQUE RVAs in MethodAddressToToken.db, zero ICF collisions).
         private const string Q = "Il2CppQuantum.";
         private const string F = "Il2CppMoon.Forsaken.";
@@ -447,16 +822,125 @@ namespace NRFWJadeStaff
                 case ActionJadeB2124Guid:
                     clipId = ClipJadeB2124;
                     return true;
+                case ActionRunShadowKickGuid:
+                    clipId = ClipRunShadowKick;
+                    return true;
+                case ActionRollTripGuid:
+                    clipId = ClipRollTrip;
+                    return true;
+                case ActionQuickstepStrikeGuid:
+                    clipId = ClipQuickstepStrike;
+                    return true;
+                case ActionChargeD2Guid:
+                    clipId = ClipChargeD2;
+                    return true;
+                case ActionPlungeSlamGuid:
+                    clipId = ClipPlungeSlam;
+                    return true;
+                case ActionParryGuid:
+                    clipId = ClipParry;
+                    return true;
                 case ActionRazorRang1Guid:
                     clipId = ClipRazorRang1;
                     return true;
                 case ActionRazorRang2Guid:
                     clipId = ClipRazorRang2;
                     return true;
+                case ActionRuneSpinningBoGuid:
+                    clipId = ClipSpinningBo;
+                    return true;
+                case ActionRuneStaffSlamGuid:
+                    clipId = ClipStaffSlam;
+                    return true;
                 default:
                     clipId = "";
                     return false;
             }
+        }
+
+        internal static bool TryGetRuneDescriptor(long runeItemGuid, out JadeRuneDescriptor descriptor)
+        {
+            for (int i = 0; i < AllRuneDescriptors.Length; ++i)
+            {
+                if (AllRuneDescriptors[i].RuneItemGuid == runeItemGuid)
+                {
+                    descriptor = AllRuneDescriptors[i];
+                    return true;
+                }
+            }
+            descriptor = AllRuneDescriptors[0];
+            return false;
+        }
+
+        internal static JadeMoveFeelSpec GetMoveFeelSpec(long actionGuid) => actionGuid switch
+        {
+            // B2 uses a 2-region TimeScale split: f0..f11 stays ~0.95x (<=1.05x cap) so real-time hold window
+            // stays ~180-195ms and quick light taps never misfire Charge D2, while f12..end accelerates at 1.30x.
+            ActionJadeB2Guid => new(
+                1.30, 1.05, 2, IsChargedAttack: false, ActionArchetypeCombo,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, ChargeHoldBranchFrame, 0.95, FPEasingLinear, 0, FPEasingLinear, 1),
+                    new JadeTimeScaleRegionSpec(ChargeHoldBranchFrame + 1, 113, 1.30, FPEasingLinear, 1, FPEasingLinear, 0),
+                }),
+            ActionJadeB2124Guid => new(1.25, 1.30, 3, IsChargedAttack: false, ActionArchetypeCombo),
+            ActionRunShadowKickGuid => new(1.30, 1.25, 3, IsChargedAttack: false, ActionArchetypeGapCloser),
+            ActionRollTripGuid => new(1.28, 1.15, 2, IsChargedAttack: false, ActionArchetypeKnockdown),
+            ActionQuickstepStrikeGuid => new(1.32, 1.00, 2, IsChargedAttack: false, ActionArchetypeCombo),
+            ActionChargeD2Guid => new(1.18, 1.50, 4, IsChargedAttack: true, ActionArchetypePowerStrike),
+            ActionPlungeSlamGuid => new(1.22, 1.45, 4, IsChargedAttack: false, ActionArchetypeAoE),
+            ActionParryGuid => new(1.15, 1.00, 2, IsChargedAttack: false, ActionArchetypeUtility, UseWeaponCollider: false),
+            ActionRazorRang1Guid => new(1.20, 1.00, 2, IsChargedAttack: false, ActionArchetypeRanged, UseWeaponCollider: false),
+            ActionRazorRang2Guid => new(1.20, 1.05, 2, IsChargedAttack: false, ActionArchetypeRanged, UseWeaponCollider: false),
+            ActionRuneSpinningBoGuid => new(1.28, 1.25, 3, IsChargedAttack: false, ActionArchetypeCombo),
+            ActionRuneStaffSlamGuid => new(1.20, 1.65, 4, IsChargedAttack: false, ActionArchetypeAoE),
+            _ => new(DefaultCombatSpeedScale, 1.00, 2, IsChargedAttack: false, ActionArchetypeCombo),
+        };
+
+        internal static JadeTimeScaleRegionSpec[] ResolveTimeScaleRegions(
+            JadeActionTimingSpec spec,
+            JadeMoveFeelSpec feel,
+            double globalMultiplier = 1.0)
+        {
+            double clampedMult = Math.Clamp(globalMultiplier, 0.75, 1.40);
+            int totalFrames = Math.Max(1, spec.TotalFrames);
+            if (feel.TimeScaleRegions != null && feel.TimeScaleRegions.Length > 0)
+            {
+                var scaled = new JadeTimeScaleRegionSpec[feel.TimeScaleRegions.Length];
+                for (int i = 0; i < feel.TimeScaleRegions.Length; ++i)
+                {
+                    var r = feel.TimeScaleRegions[i];
+                    bool isChargeWindup = r.StartFrame == 0 && r.EndFrame <= ChargeHoldBranchFrame;
+                    double maxScale = isChargeWindup ? ChargeWindupMaxTimeScale : MaxCombatSpeedScale;
+                    int endFrame = i == feel.TimeScaleRegions.Length - 1 && r.EndFrame > ChargeHoldBranchFrame
+                        ? totalFrames
+                        : Math.Min(r.EndFrame, totalFrames);
+                    scaled[i] = r with
+                    {
+                        EndFrame = Math.Max(r.StartFrame + 1, endFrame),
+                        BaseLine = Math.Clamp(r.BaseLine * clampedMult, MinCombatSpeedScale, maxScale),
+                    };
+                }
+                return scaled;
+            }
+
+            double baseScale = Math.Clamp(feel.CombatSpeedScale * clampedMult, MinCombatSpeedScale, MaxCombatSpeedScale);
+            if (Math.Abs(baseScale - 1.0) < 0.01)
+                return Array.Empty<JadeTimeScaleRegionSpec>();
+
+            // Single full-action region keeps ActionCtx.Time smooth across Quantum colliders, RmCurve,
+            // sections, projectiles, and JadeStaffAnimator (which samples .jmotion directly at ActionCtx.Time).
+            return new[]
+            {
+                new JadeTimeScaleRegionSpec(
+                    StartFrame: 0,
+                    EndFrame: Math.Max(1, spec.TotalFrames),
+                    BaseLine: baseScale,
+                    EaseIn: FPEasingLinear,
+                    EaseInFrames: 0,
+                    EaseOut: FPEasingLinear,
+                    EaseOutFrames: 0),
+            };
         }
 
         internal static bool IsJadeStaffWeaponGuid(long guid) => guid == WeaponItemGuid;
@@ -469,10 +953,11 @@ namespace NRFWJadeStaff
         internal static bool IsJadeCustomActionGuid(long guid) =>
             TryGetClipIdForActionGuid(guid, out _);
 
-        internal static bool IsJadeRuneItemGuid(long guid) => guid == RazorRangRuneItemGuid;
+        internal static bool IsJadeRuneItemGuid(long guid) =>
+            guid == RazorRangRuneItemGuid || guid == RuneSpinningBoItemGuid || guid == RuneStaffSlamItemGuid;
 
         internal static bool IsManagedItemGuid(long guid) =>
-            guid == WeaponItemGuid || guid == RazorRangRuneItemGuid;
+            guid == WeaponItemGuid || IsJadeRuneItemGuid(guid);
 
         internal static string NormalizeSkinKey(string? raw)
         {
@@ -484,6 +969,14 @@ namespace NRFWJadeStaff
         }
 
         internal static int ClampFocusCost(int cost) => Math.Clamp(cost, MinFocusCost, MaxFocusCost);
+
+        internal static float ClampAttackSpeedMultiplier(float raw) =>
+            float.IsNaN(raw) || float.IsInfinity(raw) ? 1.0f : Math.Clamp(raw, 0.75f, 1.50f);
+
+        internal static bool IsValidGoldenWeaponEnchantment(int enchantmentType, int enchantableItemTypeMask, bool hasModifierRef) =>
+            enchantmentType == EnchantmentTypeGolden &&
+            (enchantableItemTypeMask & EnchantableItemTypeWeapon) != 0 &&
+            hasModifierRef;
 
         internal static long FrameToRawFP(int frame) =>
             (long)Math.Round((Math.Max(0, frame) / (double)TargetFramerate) * RawFpOne);
@@ -533,10 +1026,14 @@ namespace NRFWJadeStaff
                                 nextAtk = f;
                             break;
                         case JadeMotionEventKind.CancelWindowStart:
-                            if (ev.SubId == 2 || string.Equals(ev.Tag, "cancel_all", StringComparison.OrdinalIgnoreCase))
+                            if (string.Equals(ev.Tag, "cancel_move", StringComparison.OrdinalIgnoreCase))
+                                cancelMove = f;
+                            else if (string.Equals(ev.Tag, "cancel_all", StringComparison.OrdinalIgnoreCase) || ev.SubId >= 3)
                                 cancelAll = f;
-                            else
+                            else if (string.Equals(ev.Tag, "cancel_action", StringComparison.OrdinalIgnoreCase) || ev.SubId <= 1)
                                 cancelAction = f;
+                            else
+                                cancelAll = f;
                             break;
                         case JadeMotionEventKind.Custom:
                             if (string.Equals(ev.Tag, "seamless_chain_frame", StringComparison.OrdinalIgnoreCase))
@@ -661,6 +1158,58 @@ namespace NRFWJadeStaff
                 return RazorRangHoldOutcome.FinishInsufficientFocus;
 
             return RazorRangHoldOutcome.TriggerSecondThrow;
+        }
+
+        // ---- Pure Managed Hold-to-Charge Heavy Attack (B2 windup -> Charge D2 Uppercut) -------
+
+        internal static JadeChargeHoldOutcome StepNormalChargeHold(
+            JadeChargeHoldState state,
+            int requestId,
+            long currentTimeRaw,
+            int branchFrame,
+            bool isHoldingAttackInput)
+        {
+            if (state == null) return JadeChargeHoldOutcome.Wait;
+
+            if (state.RequestId != requestId || currentTimeRaw < state.LastTimeRaw)
+            {
+                state.RequestId = requestId;
+                state.HeldTicks = 0;
+                state.FirstHeldTimeRaw = -1;
+                state.ReleaseSeen = false;
+                state.BranchDecided = false;
+            }
+            state.LastTimeRaw = currentTimeRaw;
+
+            if (state.BranchDecided)
+                return JadeChargeHoldOutcome.Wait;
+
+            if (isHoldingAttackInput)
+            {
+                if (state.FirstHeldTimeRaw < 0)
+                    state.FirstHeldTimeRaw = currentTimeRaw;
+                ++state.HeldTicks;
+            }
+            else if (state.HeldTicks > 0 || currentTimeRaw >= FrameToRawFP(2))
+            {
+                state.ReleaseSeen = true;
+            }
+
+            long branchRaw = FrameToRawFP(Math.Max(4, branchFrame));
+            if (currentTimeRaw < branchRaw)
+                return JadeChargeHoldOutcome.Wait;
+
+            state.BranchDecided = true;
+            long heldActionTimeRaw = state.FirstHeldTimeRaw >= 0
+                ? Math.Max(0L, currentTimeRaw - state.FirstHeldTimeRaw)
+                : 0L;
+            if (!isHoldingAttackInput ||
+                state.ReleaseSeen ||
+                state.HeldTicks < HoldMinTicks ||
+                heldActionTimeRaw < SecondsToRawFP(ChargeHoldMinActionSeconds))
+                return JadeChargeHoldOutcome.KeepNormalAttack;
+
+            return JadeChargeHoldOutcome.TriggerChargeD2;
         }
 
         // ---- Staff Collider Axis Alignment (WeaponColliderData +Y -> staff.jmesh +Z) ----------

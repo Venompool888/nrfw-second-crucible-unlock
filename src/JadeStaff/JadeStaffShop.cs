@@ -87,6 +87,7 @@ namespace NRFWJadeStaff
                             Item = new PersistentItemInstance
                             {
                                 ItemData = new AssetRefHeroItemData { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.WeaponItemGuid) },
+                                Rarity = (ItemRarity)JadeStaffPolicy.GrantedWeaponRarity,
                                 Level = 1,
                                 Stack = new PersistentStackData { Count = 1 },
                                 Durability = new PersistentDurabilityData { Durability = 100 },
@@ -144,7 +145,7 @@ namespace NRFWJadeStaff
                     if (item.IsValid)
                         InventoryAPI.TransferCount(f, shelf, item, 1, NewInventoryItemSource.Loot, true, false, false);
                     bool added = item.IsValid && InventoryAPI.GetItemMatchingCount(f, shelf, itemId, false) > 0;
-                    JadeStaffMod.Write("fillmore " + label + " shelf=" + shelf.Raw + " jadeStaffAdded=" + added);
+                    JadeStaffMod.Write("fillmore " + label + " shelf=" + shelf.Raw + " jadeStaffAdded=" + added + " rarity=Gold");
                 }
                 catch (Exception e)
                 {
@@ -177,7 +178,7 @@ namespace NRFWJadeStaff
                 var item = ItemsAPI.Create(f, weapon, 1, (ItemRarity)JadeStaffPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot);
                 bool added = item.IsValid &&
                              InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
-                JadeStaffMod.Write("starter grant jadeStaff entity=" + item.Raw + " added=" + added);
+                JadeStaffMod.Write("starter grant jadeStaff entity=" + item.Raw + " added=" + added + " rarity=Gold");
                 if (added)
                     JadeStaffMod.RecordGrantCharacter(JadeStaffPolicy.AddGrant(granted, actualName, JadeStaffPolicy.WeaponGrantKey));
             }

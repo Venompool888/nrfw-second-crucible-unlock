@@ -15,11 +15,11 @@ namespace NRFWJadeStaff
     {
         internal const string WeaponDisplayNameZh = "捷德翡翠长棍";
         internal const string WeaponDisplayNameEn = "Jade's Bo Staff";
-        internal const string WeaponDescriptionZh = "伊甸尼亚近卫捷德的伸缩翡翠战棍。轻击起手施展疾速三连舞棍，续接四段横扫跃击；内置飞镖符文，按住可消耗双倍专注无缝连扔第二发。";
-        internal const string WeaponDescriptionEn = "Edenian guard Jade's retractable emerald bo staff. Opens with a rapid 3-hit flurry and chains into a 4-hit leaping sweep; includes Razor-Rang rune (hold to spend extra Focus and chain a 2nd throw).";
+        internal const string WeaponDescriptionZh = "伊甸尼亚近卫捷德的金色唯一伸缩翡翠战棍。轻击无缝衔接七段棍影跃击，长按轻击爆发神技「下2」重挑，配齐暗影飞踢冲刺、低扫翻滚、疾棍垫步、重砸下落与高速转棍弹反；内置三枚不可拆专属符文：翡翠回旋刃（按住双发）、翡翠棍花与伊甸震地。";
+        internal const string WeaponDescriptionEn = "Edenian guard Jade's Golden Unique retractable emerald bo staff. Seamless 7-hit light combo, hold-attack iconic D2 uppercut, Shadow Kick dash, low sweep roll, quickstep counter, plunging slam, and rapid staff parry; forged with 3 exclusive unextractable runes: Razor-Rang (hold for double throw), Emerald Spinning Bo, and Edenian Staff Slam.";
 
-        internal const string RuneDisplayNameZh = "捷德回旋飞镖";
-        internal const string RuneDisplayNameEn = "Jade's Razor-Rang";
+        internal const string RuneDisplayNameZh = "翡翠回旋刃";
+        internal const string RuneDisplayNameEn = "Razor-Rang";
         internal const string RuneDescriptionZh = "掷出三刃翡翠飞镖先绕身旋转一周斩退近敌，随后沿瞄准方向高速直飞穿透。按住技能键可在第一发脱手后消耗一次额外专注无缝连扔第二发。";
         internal const string RuneDescriptionEn = "Hurl a tri-blade emerald glaive that orbits your body once before launching straight through foes. Hold to spend additional Focus and seamlessly chain a second throw.";
 
@@ -30,6 +30,7 @@ namespace NRFWJadeStaff
             internal long WeaponTemplateGuid;
             internal long ArmamentTemplateGuid;
             internal long ActionTemplateGuid;
+            internal long ParryTemplateGuid;
             internal long RuneTemplateGuid;
             internal long ProjectileTemplateGuid;
             internal WeaponStaticData? WeaponItem;
@@ -37,6 +38,8 @@ namespace NRFWJadeStaff
             internal HeroRuneData? RuneItem;
             internal ProjectileData? Projectile;
             internal readonly Dictionary<long, ActionData> Actions = new();
+            internal readonly Dictionary<long, JadeActionTimingSpec> Specs = new();
+            internal readonly Dictionary<long, HeroRuneData> Runes = new();
             internal JadeActionTimingSpec B2Spec = JadeStaffPolicy.DefaultB2Spec;
             internal JadeActionTimingSpec B2124Spec = JadeStaffPolicy.DefaultB2124Spec;
             internal JadeActionTimingSpec RazorRang1Spec = JadeStaffPolicy.DefaultRazorRang1Spec;
@@ -52,6 +55,7 @@ namespace NRFWJadeStaff
         }
 
         private static readonly HashSet<IntPtr> InitializedStorages = new();
+        private static readonly Dictionary<long, HeroRuneData> EmptyRunes = new();
         private static volatile RegistrySession? _session;
         private static int _readWithoutSessionLogs;
 
@@ -61,10 +65,12 @@ namespace NRFWJadeStaff
         internal static long WeaponTemplateGuid => _session?.WeaponTemplateGuid ?? JadeStaffPolicy.FallbackTemplateWeaponGuid;
         internal static long ArmamentTemplateGuid => _session?.ArmamentTemplateGuid ?? JadeStaffPolicy.FallbackTemplateArmamentGuid;
         internal static long ActionTemplateGuid => _session?.ActionTemplateGuid ?? JadeStaffPolicy.TemplateMeleeActionGuid;
+        internal static long ParryTemplateGuid => _session?.ParryTemplateGuid ?? JadeStaffPolicy.TemplateParryActionGuid;
         internal static long RuneTemplateGuid => _session?.RuneTemplateGuid ?? JadeStaffPolicy.TemplateRuneItemGuid;
         internal static long ProjectileTemplateGuid => _session?.ProjectileTemplateGuid ?? JadeStaffPolicy.ThrowAxeProjectileTemplateGuid;
         internal static WeaponStaticData? RegisteredWeaponItem => _session?.WeaponItem;
         internal static HeroRuneData? RegisteredRuneItem => _session?.RuneItem;
+        internal static IReadOnlyDictionary<long, HeroRuneData> RegisteredRunes => _session?.Runes ?? EmptyRunes;
         internal static ProjectileData? RegisteredProjectile => _session?.Projectile;
         internal static bool ProjectileSimReady => _session?.ProjectileSimReady == true;
         internal static bool WeaponViewReady
@@ -92,6 +98,18 @@ namespace NRFWJadeStaff
                 return true;
             }
             action = null!;
+            return false;
+        }
+
+        internal static bool TryGetRegisteredRune(long runeItemGuid, out HeroRuneData rune)
+        {
+            var s = _session;
+            if (s != null && s.Runes.TryGetValue(runeItemGuid, out var found) && found != null)
+            {
+                rune = found;
+                return true;
+            }
+            rune = null!;
             return false;
         }
 
@@ -187,6 +205,7 @@ namespace NRFWJadeStaff
                 out WeaponStaticData templateWeapon, out RuntimeArmament templateArmament);
 
             int focusCost = JadeStaffMod.ConfiguredFocusCost;
+            float speedScale = JadeStaffMod.ConfiguredAttackSpeedScale;
 
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2, out var b2Clip);
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2124, out var b2124Clip);
@@ -198,6 +217,8 @@ namespace NRFWJadeStaff
             var r1Spec = JadeStaffPolicy.ResolveTimingFromClip(r1Clip, JadeStaffPolicy.DefaultRazorRang1Spec) with { FocusCost = focusCost };
             var r2Spec = JadeStaffPolicy.ResolveTimingFromClip(r2Clip, JadeStaffPolicy.DefaultRazorRang2Spec) with { FocusCost = focusCost };
 
+            var parryTemplate = ResolveParryTemplate(f, templateArmament, existingArmaments, out long parryTemplateGuid);
+
             var session = new RegistrySession
             {
                 Storage = storage.Pointer,
@@ -205,6 +226,7 @@ namespace NRFWJadeStaff
                 WeaponTemplateGuid = templateWeaponGuid,
                 ArmamentTemplateGuid = templateArmamentGuid,
                 ActionTemplateGuid = JadeStaffPolicy.TemplateMeleeActionGuid,
+                ParryTemplateGuid = parryTemplateGuid,
                 RuneTemplateGuid = JadeStaffPolicy.TemplateRuneItemGuid,
                 ProjectileTemplateGuid = JadeStaffPolicy.ThrowAxeProjectileTemplateGuid,
                 B2Spec = b2Spec,
@@ -220,7 +242,7 @@ namespace NRFWJadeStaff
             session.Projectile = projClone;
             session.ProjectileSimReady = projReady;
 
-            // 2. Register 4 custom ActionData assets (2 normal combos + 2 Razor-Rang rune throws).
+            // 2. Register core 4 custom ActionData assets (2 normal combos + 2 Razor-Rang throws) with pacing & feel.
             var actionTemplate = JadeStaffMod.ResolveAsset<ActionData>(f, JadeStaffPolicy.TemplateMeleeActionGuid)
                 ?? throw new InvalidOperationException("template ActionData missing: " + JadeStaffPolicy.TemplateMeleeActionGuid);
 
@@ -229,15 +251,29 @@ namespace NRFWJadeStaff
             var r1Action = BuildCustomAction(f, actionTemplate, r1Spec, r1Clip, isSpecial: true, attachProjectile: projReady, publication);
             var r2Action = BuildCustomAction(f, actionTemplate, r2Spec, r2Clip, isSpecial: true, attachProjectile: projReady, publication);
 
+            JadeHeavyAndParryMoves.ApplyPacingAndFeel(b2Action, JadeStaffPolicy.ActionJadeB2Guid, b2Spec, speedScale);
+            JadeHeavyAndParryMoves.ApplyPacingAndFeel(b2124Action, JadeStaffPolicy.ActionJadeB2124Guid, b2124Spec, speedScale);
+            JadeHeavyAndParryMoves.ApplyPacingAndFeel(r1Action, JadeStaffPolicy.ActionRazorRang1Guid, r1Spec, speedScale);
+            JadeHeavyAndParryMoves.ApplyPacingAndFeel(r2Action, JadeStaffPolicy.ActionRazorRang2Guid, r2Spec, speedScale);
+
             session.Actions[JadeStaffPolicy.ActionJadeB2Guid] = b2Action;
             session.Actions[JadeStaffPolicy.ActionJadeB2124Guid] = b2124Action;
             session.Actions[JadeStaffPolicy.ActionRazorRang1Guid] = r1Action;
             session.Actions[JadeStaffPolicy.ActionRazorRang2Guid] = r2Action;
+            session.Specs[JadeStaffPolicy.ActionJadeB2Guid] = b2Spec;
+            session.Specs[JadeStaffPolicy.ActionJadeB2124Guid] = b2124Spec;
+            session.Specs[JadeStaffPolicy.ActionRazorRang1Guid] = r1Spec;
+            session.Specs[JadeStaffPolicy.ActionRazorRang2Guid] = r2Spec;
+
+            // 2b. Register all modular Phase B moves (mobility+plunge, charge D2+parry, bonus runes 2&3).
+            JadeMobilityMoves.RegisterAll(f, actionTemplate, publication, speedScale, session.Actions, session.Specs);
+            JadeHeavyAndParryMoves.RegisterAll(f, actionTemplate, parryTemplate, publication, speedScale, session.Actions, session.Specs);
+            JadeBonusRunes.RegisterAll(f, storage, actionTemplate, publication, speedScale, session.Actions, session.Specs, session.Runes);
 
             // 3. Register custom Bo Staff WeaponColliderData.
             var colliderRef = EnsureStaffColliderData(f, templateArmament.WeaponCollider, publication);
 
-            // 4. Clone ArmamentActionSelectionData and populate NormalCombos (2-hit B2->B2124) & Specials (Razor-Rang 1).
+            // 4. Clone ArmamentActionSelectionData and populate all 7 active combat slots.
             var selectionGuid = JadeStaffMod.MakeGuid(JadeStaffPolicy.ActionSelectionGuid);
             if (f.DynamicAssetDB.FindAsset(selectionGuid) != null)
                 throw new InvalidOperationException("JadeStaff ActionSelection GUID collision");
@@ -254,13 +290,25 @@ namespace NRFWJadeStaff
             WriteSelectionSlot(map, ArmamentActionType.NormalCombos,
                 new[] { JadeStaffPolicy.ActionJadeB2Guid, JadeStaffPolicy.ActionJadeB2124Guid }, "jadeStaff.NormalCombos");
             WriteSelectionSlot(map, ArmamentActionType.Specials,
-                new[] { JadeStaffPolicy.ActionRazorRang1Guid }, "jadeStaff.Specials");
+                new[]
+                {
+                    JadeStaffPolicy.ActionRazorRang1Guid,
+                    JadeStaffPolicy.ActionRuneSpinningBoGuid,
+                    JadeStaffPolicy.ActionRuneStaffSlamGuid,
+                }, "jadeStaff.Specials");
             WriteSelectionSlot(map, ArmamentActionType.RunCombos,
-                new[] { JadeStaffPolicy.ActionJadeB2Guid }, "jadeStaff.RunCombos");
+                new[] { JadeStaffPolicy.ActionRunShadowKickGuid }, "jadeStaff.RunCombos");
             WriteSelectionSlot(map, ArmamentActionType.RollCombos,
-                new[] { JadeStaffPolicy.ActionJadeB2Guid }, "jadeStaff.RollCombos");
+                new[] { JadeStaffPolicy.ActionRollTripGuid }, "jadeStaff.RollCombos");
             WriteSelectionSlot(map, ArmamentActionType.QuickstepCombos,
-                new[] { JadeStaffPolicy.ActionJadeB2Guid }, "jadeStaff.QuickstepCombos");
+                new[] { JadeStaffPolicy.ActionQuickstepStrikeGuid }, "jadeStaff.QuickstepCombos");
+            WriteSelectionSlot(map, ArmamentActionType.PlungeAttacks,
+                new[] { JadeStaffPolicy.ActionPlungeSlamGuid }, "jadeStaff.PlungeAttacks");
+            if (session.Actions.ContainsKey(JadeStaffPolicy.ActionParryGuid))
+            {
+                WriteSelectionSlot(map, ArmamentActionType.Parries,
+                    new[] { JadeStaffPolicy.ActionParryGuid }, "jadeStaff.Parries");
+            }
             SelectionMapWriter.Validate(map, "jadeStaff.actions");
             publication.Publish(f, customSelection, selectionGuid);
 
@@ -301,6 +349,7 @@ namespace NRFWJadeStaff
             clonedWeapon.CanBeDestroyed = true;
             clonedWeapon.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
             clonedWeapon.RequiredLearnedRecipe = default;
+            JadeBonusRunes.ApplyGoldUniqueConfig(f, clonedWeapon);
             publication.Publish(f, clonedWeapon, itemGuid);
 
             // 6. Construct and verify RuntimeArmament BEFORE writing storage rows.
@@ -324,7 +373,7 @@ namespace NRFWJadeStaff
             var ctx = f.Cast<IAssetResolutionContext>();
             int normalCount = armament.GetCombo(ctx, ArmamentActionType.NormalCombos)?.Length ?? 0;
             int specialCount = armament.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
-            if (normalCount != 2 || specialCount != 1)
+            if (normalCount != 2 || specialCount != JadeStaffPolicy.StaticRuneSlotCount)
                 throw new InvalidOperationException("RuntimeArmament combo verify failed normal=" + normalCount + " specials=" + specialCount);
 
             // 7. Register the 5 item storage records for the weapon.
@@ -378,8 +427,11 @@ namespace NRFWJadeStaff
             if (rebuild)
                 armamentSystem.RebuildWeaponToArmamentLookup(f);
 
-            // 9. Register companion HeroRuneData (compatible with BoStaff) so rune UI/extraction resolves cleanly.
-            session.RuneItem = TryRegisterRazorRangRune(f, storage, publication);
+            // 9. Register companion HeroRuneData for Rune 1 (Slot 0 Razor-Rang; Slots 1-2 registered by JadeBonusRunes).
+            var slot0Rune = TryRegisterCustomRune(f, storage, JadeStaffPolicy.AllRuneDescriptors[0], publication);
+            session.RuneItem = slot0Rune;
+            if (slot0Rune != null)
+                session.Runes[JadeStaffPolicy.RazorRangRuneItemGuid] = slot0Rune;
 
             publication.Commit();
             session.WeaponItem = clonedWeapon;
@@ -524,7 +576,59 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static ActionData BuildCustomAction(
+        private static ParryActionData? ResolveParryTemplate(
+            Frame f,
+            RuntimeArmament templateArmament,
+            Il2CppReferenceArray<RuntimeArmament> allArmaments,
+            out long parryGuid)
+        {
+            parryGuid = JadeStaffPolicy.TemplateParryActionGuid;
+            var direct = JadeStaffMod.ResolveAsset<ParryActionData>(f, parryGuid);
+            if (direct != null) return direct;
+
+            try
+            {
+                var ctx = f.Cast<IAssetResolutionContext>();
+                var parries = templateArmament?.GetCombo(ctx, ArmamentActionType.Parries);
+                if (parries != null && parries.Length > 0)
+                {
+                    long candidate = parries[0].Action.Id.Value;
+                    var resolved = JadeStaffMod.ResolveAsset<ParryActionData>(f, candidate);
+                    if (resolved != null)
+                    {
+                        parryGuid = candidate;
+                        return resolved;
+                    }
+                }
+
+                // Full armament fallback scan keeps session.ParryTemplateGuid synced with JadeStaffViews.
+                if (allArmaments != null)
+                {
+                    for (int i = 0; i < allArmaments.Length; ++i)
+                    {
+                        var candArm = allArmaments[i];
+                        if (candArm == null) continue;
+                        var candParries = candArm.GetCombo(ctx, ArmamentActionType.Parries);
+                        if (candParries == null || candParries.Length == 0) continue;
+                        long candidate = candParries[0].Action.Id.Value;
+                        if (candidate <= 0) continue;
+                        var resolved = JadeStaffMod.ResolveAsset<ParryActionData>(f, candidate);
+                        if (resolved != null)
+                        {
+                            parryGuid = candidate;
+                            return resolved;
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                JadeStaffMod.Write("WARN parry template fallback scan failed: " + e.Message);
+            }
+            return null;
+        }
+
+        internal static ActionData BuildCustomAction(
             Frame f,
             ActionData template,
             JadeActionTimingSpec spec,
@@ -588,7 +692,7 @@ namespace NRFWJadeStaff
                 RebuildSections(td, spec, totalDuration);
                 RebuildSteeringCurve(td, spec, totalDuration);
                 RebuildRootMotionCurve(td, spec, clip, totalDuration);
-                if (!isSpecial && spec.HitWindows.Length > 0)
+                if (!attachProjectile && spec.HitWindows.Length > 0)
                     RebuildStaffColliders(td, spec, clip, totalDuration);
                 if (isSpecial && attachProjectile && spec.ProjectileSpawnFrame > 0)
                     AttachRazorRangProjectileEvent(td, spec.ProjectileSpawnFrame);
@@ -618,7 +722,7 @@ namespace NRFWJadeStaff
             return copy;
         }
 
-        private static void RebuildSections(TimelineActionData td, JadeActionTimingSpec spec, FP totalDuration)
+        internal static void RebuildSections(TimelineActionData td, JadeActionTimingSpec spec, FP totalDuration)
         {
             var sections = td.Sections;
             if (sections == null) return;
@@ -635,7 +739,7 @@ namespace NRFWJadeStaff
                 FrameFP(spec.InterruptAllFrame), totalDuration));
         }
 
-        private static ActionSection2 MakeSection(QuantumActionSectionId id, FP start, FP end) => new()
+        internal static ActionSection2 MakeSection(QuantumActionSectionId id, FP start, FP end) => new()
         {
             Id = id,
             Start = start,
@@ -645,7 +749,7 @@ namespace NRFWJadeStaff
             Mask = ActionType.Everything,
         };
 
-        private static void RebuildSteeringCurve(TimelineActionData td, JadeActionTimingSpec spec, FP totalDuration)
+        internal static void RebuildSteeringCurve(TimelineActionData td, JadeActionTimingSpec spec, FP totalDuration)
         {
             var curves = td.Curves;
             if (curves == null) return;
@@ -668,7 +772,7 @@ namespace NRFWJadeStaff
             });
         }
 
-        private static void RebuildRootMotionCurve(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
+        internal static void RebuildRootMotionCurve(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
         {
             if (td.RmCurve == null) return;
             int frames = spec.TotalFrames;
@@ -717,7 +821,7 @@ namespace NRFWJadeStaff
             td.RmCurve.Keys = arr;
         }
 
-        private static void RebuildStaffColliders(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
+        internal static void RebuildStaffColliders(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
         {
             var list = td.WeaponColliders;
             if (list == null) return;
@@ -877,7 +981,7 @@ namespace NRFWJadeStaff
             });
         }
 
-        private static void ApplyActionCost(ActionData action, Il2Cpp.ResourceType resource, int flatAmount)
+        internal static void ApplyActionCost(ActionData action, Il2Cpp.ResourceType resource, int flatAmount)
         {
             var entries = new Il2CppSystem.Collections.Generic.List<CostEntry>();
             entries.Add(new CostEntry
@@ -948,12 +1052,12 @@ namespace NRFWJadeStaff
             return new AssetRefWeaponColliderData { Id = colliderGuid };
         }
 
-        private static HeroRuneData? TryRegisterRazorRangRune(
-            Frame f, InstanceDataStorageSystem storage, ArmamentPublication publication)
+        internal static HeroRuneData? TryRegisterCustomRune(
+            Frame f, InstanceDataStorageSystem storage, JadeRuneDescriptor desc, ArmamentPublication publication)
         {
             try
             {
-                var runeGuid = JadeStaffMod.MakeGuid(JadeStaffPolicy.RazorRangRuneItemGuid);
+                var runeGuid = JadeStaffMod.MakeGuid(desc.RuneItemGuid);
                 if (f.DynamicAssetDB.FindAsset(runeGuid) != null ||
                     storage.m_storageRuneData?.m_lookup?.ContainsKey(runeGuid.Value) == true)
                     return null;
@@ -961,7 +1065,7 @@ namespace NRFWJadeStaff
                 var template = JadeStaffMod.ResolveAsset<HeroRuneData>(f, JadeStaffPolicy.TemplateRuneItemGuid);
                 if (template == null) return null;
 
-                var copy = CloneAsset(f, template, "NRFW/JadeStaff/RazorRangRune");
+                var copy = CloneAsset(f, template, "NRFW/JadeStaff/Rune_" + desc.ClipId);
                 copy.IsUtility = false;
                 copy.IsUnextractable = true;
                 var classes = new Il2CppStructArray<WeaponClass>(1);
@@ -969,7 +1073,7 @@ namespace NRFWJadeStaff
                 copy.CompatibleClasses = classes;
 
                 var acts = new Il2CppStructArray<AssetRefActionData>(1);
-                acts[0] = new AssetRefActionData { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.ActionRazorRang1Guid) };
+                acts[0] = new AssetRefActionData { Id = JadeStaffMod.MakeGuid(desc.ActionGuid) };
                 copy.Actions = acts;
                 publication.Publish(f, copy, runeGuid);
 
@@ -991,7 +1095,7 @@ namespace NRFWJadeStaff
             }
             catch (Exception e)
             {
-                JadeStaffMod.Write("WARN optional HeroRuneData registration skipped: " + e.Message);
+                JadeStaffMod.Write("WARN optional HeroRuneData registration skipped for " + desc.ClipId + ": " + e.Message);
                 return null;
             }
         }
@@ -1101,7 +1205,7 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static T CloneAsset<T>(Frame f, T original, string path) where T : AssetObject
+        internal static T CloneAsset<T>(Frame f, T original, string path) where T : AssetObject
         {
             if (original == null) throw new InvalidOperationException("template missing: " + typeof(T).Name);
             var serializer = f.Context.AssetSerializer;
@@ -1115,7 +1219,7 @@ namespace NRFWJadeStaff
             return copy;
         }
 
-        private static FP FrameFP(int frame) => FP.FromRaw(JadeStaffPolicy.FrameToRawFP(frame));
-        private static FP MakeFp(double value) => FP.FromRaw(JadeStaffPolicy.ValueToRawFP(value));
+        internal static FP FrameFP(int frame) => FP.FromRaw(JadeStaffPolicy.FrameToRawFP(frame));
+        internal static FP MakeFp(double value) => FP.FromRaw(JadeStaffPolicy.ValueToRawFP(value));
     }
 }

@@ -33,6 +33,7 @@ namespace NRFWJadeStaff
             internal IntPtr AvatarPtr;
             internal string ClipId = "";
             internal Transform? RootJnt;
+            internal Transform? KickTrailJoint;
             internal Transform?[] Joints = Array.Empty<Transform?>();
             internal int MappedCount;
         }
@@ -289,16 +290,36 @@ namespace NRFWJadeStaff
                     : Quaternion.Slerp(joint.localRotation, targetRot, weight);
             }
 
-            // Drive Bo Staff 6DoF transform relative to root_JNT when the clip provides a WeaponTrack.
-            if (clip.HasWeaponTrack && weaponPtr != IntPtr.Zero)
+            // Drive Bo Staff 6DoF transform relative to root_JNT when the clip provides a WeaponTrack,
+            // and feed move-specific emerald VFX (Spinning Bo, Charge D2, Staff Slam, Shadow Kick dash trail).
+            if (weaponPtr != IntPtr.Zero)
             {
-                JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(weaponPtr, rig.RootJnt, weaponPose, weight);
-                state.PrevWeaponSnapshot = weaponPose;
-            }
-            else if (weaponPtr != IntPtr.Zero)
-            {
-                JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(weaponPtr);
-                state.PrevWeaponSnapshot = WeaponPose6DoF.Hidden;
+                Vector3? kickDashPos = null;
+                if (actionGuid == JadeStaffPolicy.ActionRunShadowKickGuid)
+                {
+                    Transform? kickTf = rig.KickTrailJoint ?? rig.Joints[0];
+                    if (kickTf != null)
+                        kickDashPos = kickTf.position;
+                }
+
+                if (clip.HasWeaponTrack)
+                {
+                    JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
+                        weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid, kickDashPos);
+                    state.PrevWeaponSnapshot = weaponPose;
+                }
+                else if (actionGuid == JadeStaffPolicy.ActionRunShadowKickGuid ||
+                         JadeStaffPolicy.IsJadeRazorRangActionGuid(actionGuid))
+                {
+                    JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
+                        weaponPtr, rig.RootJnt, WeaponPose6DoF.Hidden, weight, actionGuid, kickDashPos);
+                    state.PrevWeaponSnapshot = WeaponPose6DoF.Hidden;
+                }
+                else
+                {
+                    JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(weaponPtr);
+                    state.PrevWeaponSnapshot = WeaponPose6DoF.Hidden;
+                }
             }
 
             state.ActiveLastFrame = true;
@@ -442,11 +463,19 @@ namespace NRFWJadeStaff
                 }
             }
 
+            Transform? kickTrailJoint = null;
+            if (!byName.TryGetValue("legR1_mainJoint3_JNT", out kickTrailJoint) || kickTrailJoint == null)
+            {
+                if (!byName.TryGetValue("legL1_mainJoint3_JNT", out kickTrailJoint) || kickTrailJoint == null)
+                    kickTrailJoint = joints.Length > 0 ? joints[0] : null;
+            }
+
             var rig = new RigBinding
             {
                 AvatarPtr = avatarPtr,
                 ClipId = clip.ClipId,
                 RootJnt = rootJnt,
+                KickTrailJoint = kickTrailJoint,
                 Joints = joints,
                 MappedCount = mapped,
             };

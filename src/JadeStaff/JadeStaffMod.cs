@@ -37,6 +37,7 @@ namespace NRFWJadeStaff
         private static bool _stockFillmore = true;
         private static bool _useEnglishText;
         private static int _focusCost = JadeStaffPolicy.DefaultFocusCost;
+        private static float _attackSpeedScale = 1.0f;
         private static string _starterGrant = "";
         private static volatile string _grantedCharacters = "";
         private static int _grantDirty;
@@ -50,6 +51,7 @@ namespace NRFWJadeStaff
         internal static bool UseEnglishText => _useEnglishText;
         internal static bool StockFillmoreEnabled => _stockFillmore;
         internal static int ConfiguredFocusCost => _focusCost;
+        internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
         internal static string ConfiguredStarterGrant => _starterGrant;
         internal static string ActiveSkinKey => _skinKey;
         internal static ulong BoundHeroRaw => unchecked((ulong)Interlocked.Read(ref _heroRaw));
@@ -80,8 +82,10 @@ namespace NRFWJadeStaff
             _grantedCharacters = _grantedEntry.Value ?? "";
             _focusCost = JadeStaffPolicy.ClampFocusCost(category.CreateEntry("focus_cost", JadeStaffPolicy.DefaultFocusCost,
                 description: "Focus cost per Razor-Rang throw (10..100). Hold-to-chain 2nd throw consumes a second equal Focus cost.").Value);
+            _attackSpeedScale = JadeStaffPolicy.ClampAttackSpeedMultiplier(category.CreateEntry("attack_speed_scale", 1.0f,
+                description: "Global combat pacing multiplier for all Jade Staff moves (0.75..1.50; default 1.0 applies calibrated NRFW pacing via TimeScaleRegions).").Value);
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,
-                description: "Stock Jade Bo Staff at Fillmore's shop in offline mode.").Value;
+                description: "Stock Golden Unique Jade Bo Staff at Fillmore's shop in offline mode.").Value;
             string lang = (category.CreateEntry("text_language", "zh",
                 description: "Item & rune display language: zh or en.").Value ?? "zh").Trim();
             _useEnglishText = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
@@ -89,7 +93,8 @@ namespace NRFWJadeStaff
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + JadeStaffPolicy.Version + " branch=" + branch + " commit=" + commit +
-                  " skin=" + _skinKey + " focusCost=" + _focusCost + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
+                  " skin=" + _skinKey + " focusCost=" + _focusCost + " speedScale=" + _attackSpeedScale.ToString("0.00") +
+                  " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
             Write("UNINSTALL NOTICE: custom-GUID Jade Staff lives in your save while carried/equipped; unequip & discard it or back up your save before uninstalling NRFWJadeStaff.");
 
             if (!masterEnabled)
@@ -154,6 +159,7 @@ namespace NRFWJadeStaff
             try { JadeStaffAnimator.Shutdown(); } catch { }
             try { JadeStaffViews.Shutdown(); } catch { }
             try { JadeStaffAssets.Shutdown(); } catch { }
+            try { JadeHeavyAndParryMoves.ResetChargeState(); } catch { }
             try { JadeRazorRangSim.ResetRuntime(); } catch { }
             try { JadeStaffRegistry.ResetSession(); } catch { }
             try { _textHarmony?.UnpatchSelf(); } catch { }

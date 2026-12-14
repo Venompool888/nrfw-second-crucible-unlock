@@ -11,11 +11,11 @@ using UnityObject = UnityEngine.Object;
 
 namespace NRFWJadeStaff
 {
-    // Main-thread asset wrapper & UI registration for NRFW Jade Staff:
-    // - WeaponStaticDataAsset (Jade Bo Staff)
+    // Main-thread asset wrapper & UI registration for NRFW Jade Staff (Gold Unique + 12 Actions + 3 Runes):
+    // - WeaponStaticDataAsset (Jade Bo Staff, Gold Unique)
     // - ArmamentViews mapping (RuntimeArmamentView)
-    // - 4 custom MeleeAttackDataAsset wrappers (B2, B2124, Razor-Rang 1 & 2)
-    // - HeroRuneDataAsset (Razor-Rang Rune)
+    // - 11 custom MeleeAttackDataAsset wrappers + 1 custom ParryActionDataAsset wrapper
+    // - 3 custom HeroRuneDataAsset wrappers (Razor-Rang, Emerald Spinning Bo, Edenian Staff Slam)
     // - ProjectileDataAsset (Razor-Rang Projectile)
     // - LocalizedMessage & deferred HeroItemDataAsset.GetName/GetDescription hooks
     // - InventoryHelper.s_hierarchicalItemTypeMap sort order backfill (prevents shop/bag KeyNotFoundException)
@@ -36,14 +36,12 @@ namespace NRFWJadeStaff
         private static bool _weaponViewFailed;
         private static bool _weaponArmamentMapped;
 
-        private static HeroRuneDataAsset? _runeWrapper;
-        private static LocalizedMessage? _runeNameMsg;
-        private static ViewOwnership? _runeRows;
-        private static bool _runeViewFailed;
-
         private static ProjectileDataAsset? _projectileWrapper;
         private static ViewOwnership? _projectileRows;
         private static bool _projectileViewFailed;
+
+        private static readonly Dictionary<long, RuneWrapperRecord> RuneWrappers = new();
+        private static readonly HashSet<long> RuneWrapperFailures = new();
 
         private static readonly Dictionary<long, ActionWrapperRecord> ActionWrappers = new();
         private static readonly HashSet<long> ActionWrapperFailures = new();
@@ -51,6 +49,7 @@ namespace NRFWJadeStaff
         private static bool _resolverWaitLogged;
         private static bool _weaponTemplateWaitLogged;
         private static bool _actionTemplateWaitLogged;
+        private static bool _parryTemplateWaitLogged;
         private static bool _runeTemplateWaitLogged;
         private static bool _projectileTemplateWaitLogged;
 
@@ -58,13 +57,32 @@ namespace NRFWJadeStaff
         private static int _orderRegisteredCount;
         private static bool _orderFailed;
 
+        private sealed class RuneWrapperRecord
+        {
+            internal JadeRuneDescriptor Descriptor = null!;
+            internal HeroRuneDataAsset? Wrapper;
+            internal LocalizedMessage? NameMsg;
+            internal readonly ViewOwnership Rows = new();
+        }
+
         private sealed class ActionWrapperRecord
         {
             internal long ActionGuid;
-            internal MeleeAttackDataAsset? Wrapper;
-            internal LocalizedMessage? NameMsg;
             internal bool UsesRuneIcon;
+            internal string IconVfxKey = "";
+            internal MeleeAttackDataAsset? MeleeWrapper;
+            internal ParryActionDataAsset? ParryWrapper;
+            internal LocalizedMessage? NameMsg;
             internal readonly ViewOwnership Rows = new();
+
+            internal AssetBase? AnyWrapper => (AssetBase?)MeleeWrapper ?? ParryWrapper;
+
+            internal void ApplyIcon(Sprite? sprite)
+            {
+                if (sprite == null) return;
+                if (MeleeWrapper != null) MeleeWrapper.Icon = sprite;
+                if (ParryWrapper != null) ParryWrapper.Icon = sprite;
+            }
         }
 
         private readonly record struct ActionViewDescriptor(
@@ -72,15 +90,32 @@ namespace NRFWJadeStaff
             string Key,
             string NameZh,
             string NameEn,
-            bool UsesRuneIcon);
+            bool UsesRuneIcon,
+            string IconVfxKey,
+            bool IsParry);
 
-        private static ActionViewDescriptor[] GetActionDescriptors() => new[]
+        private static ActionViewDescriptor[] GetActionDescriptors()
         {
-            new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2Guid, "jade_b2", "翡翠长棍 · 后2", "Jade Staff: B2", UsesRuneIcon: false),
-            new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2124Guid, "jade_b2124", "翡翠长棍 · 旋棍跃击", "Jade Staff: B2124", UsesRuneIcon: false),
-            new ActionViewDescriptor(JadeStaffPolicy.ActionRazorRang1Guid, "jade_razorrang_1", JadeStaffRegistry.RuneDisplayNameZh, JadeStaffRegistry.RuneDisplayNameEn, UsesRuneIcon: true),
-            new ActionViewDescriptor(JadeStaffPolicy.ActionRazorRang2Guid, "jade_razorrang_2", "翡翠飞镖 · 连掷", "Razor-Rang: Chain Throw", UsesRuneIcon: true),
-        };
+            var r0 = JadeStaffPolicy.AllRuneDescriptors[0];
+            var r1 = JadeStaffPolicy.AllRuneDescriptors[1];
+            var r2 = JadeStaffPolicy.AllRuneDescriptors[2];
+
+            return new[]
+            {
+                new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2Guid, "jade_b2", "翡翠长棍 · 后2", "Jade Staff: B2", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2124Guid, "jade_b2124", "翡翠长棍 · 旋棍跃击", "Jade Staff: B2124", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRunShadowKickGuid, "jade_run_shadow_kick", "暗影飞踢", "Shadow Kick", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRollTripGuid, "jade_roll_trip", "长棍低扫", "Edenian Trip", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionQuickstepStrikeGuid, "jade_quickstep_strike", "反手疾棍", "Quickstep Strike", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionChargeD2Guid, "jade_charge_d2", "翡翠上挑 · 下2", "Jade Uppercut (D2)", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionPlungeSlamGuid, "jade_plunge_slam", "重棍坠击", "Plunge Slam", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionParryGuid, "jade_parry", "翡翠转棍弹反", "Edenian Parry", false, "", true),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRazorRang1Guid, "jade_razorrang_1", r0.NameZh, r0.NameEn, true, r0.IconVfxKey, false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRazorRang2Guid, "jade_razorrang_2", "翡翠回旋刃 · 连掷", "Razor-Rang: Chain Throw", true, r0.IconVfxKey, false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRuneSpinningBoGuid, "jade_spinning_bo", r1.NameZh, r1.NameEn, true, r1.IconVfxKey, false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRuneStaffSlamGuid, "jade_staff_slam", r2.NameZh, r2.NameEn, true, r2.IconVfxKey, false),
+            };
+        }
 
         internal static void InstallDeferredTextHooks(HarmonyLib.Harmony harmony)
         {
@@ -173,9 +208,7 @@ namespace NRFWJadeStaff
                     TryMapArmamentView();
 
                 TryRegisterActionViews(ctx, regStorage);
-
-                if (_runeWrapper == null && !_runeViewFailed)
-                    TryRegisterRuneView(ctx, regStorage);
+                TryRegisterRuneViews(ctx, regStorage);
 
                 if (_projectileWrapper == null && !_projectileViewFailed)
                     TryRegisterProjectileView(ctx, regStorage);
@@ -187,7 +220,7 @@ namespace NRFWJadeStaff
                 {
                     JadeStaffRegistry.WeaponViewReady = true;
                     JadeStaffMod.Write("JadeStaff views READY (weapon=true armament=true actions=" + ActionWrappers.Count +
-                        " rune=" + (_runeWrapper != null) + " projectile=" + (_projectileWrapper != null) + ")");
+                        "/12 runes=" + RuneWrappers.Count + "/3 projectile=" + (_projectileWrapper != null) + ")");
                 }
             }
             catch (Exception e)
@@ -202,7 +235,6 @@ namespace NRFWJadeStaff
             {
                 JadeStaffAssets.EnsureUnitySkinLoaded();
                 var weaponIcon = JadeStaffAssets.WeaponIconSprite;
-                var runeIcon = JadeStaffAssets.RuneIconSprite;
 
                 if (_weaponWrapper != null && weaponIcon != null)
                 {
@@ -210,18 +242,23 @@ namespace NRFWJadeStaff
                     _weaponWrapper.ItemTexture = weaponIcon;
                 }
 
-                if (_runeWrapper != null && runeIcon != null)
+                foreach (var runeRec in RuneWrappers.Values)
                 {
-                    _runeWrapper.ItemIcon = runeIcon;
-                    _runeWrapper.ItemTexture = runeIcon;
+                    if (runeRec.Wrapper == null) continue;
+                    var sprite = JadeStaffAssets.GetRuneIconSprite(runeRec.Descriptor.IconVfxKey);
+                    if (sprite != null)
+                    {
+                        runeRec.Wrapper.ItemIcon = sprite;
+                        runeRec.Wrapper.ItemTexture = sprite;
+                    }
                 }
 
                 foreach (var rec in ActionWrappers.Values)
                 {
-                    if (rec.Wrapper == null) continue;
-                    var sprite = rec.UsesRuneIcon ? runeIcon : weaponIcon;
-                    if (sprite != null)
-                        rec.Wrapper.Icon = sprite;
+                    var sprite = rec.UsesRuneIcon
+                        ? JadeStaffAssets.GetRuneIconSprite(rec.IconVfxKey)
+                        : weaponIcon;
+                    rec.ApplyIcon(sprite);
                 }
             }
             catch (Exception e)
@@ -256,8 +293,11 @@ namespace NRFWJadeStaff
                 {
                     if (_weaponWrapper != null && _weaponRows != null)
                         visit(_weaponWrapper, _weaponRows.Insert);
-                    if (_runeWrapper != null && _runeRows != null)
-                        visit(_runeWrapper, _runeRows.Insert);
+                    foreach (var rec in RuneWrappers.Values)
+                    {
+                        if (rec.Wrapper != null)
+                            visit(rec.Wrapper, rec.Rows.Insert);
+                    }
                 });
         }
 
@@ -277,12 +317,11 @@ namespace NRFWJadeStaff
                 });
             }
 
-            if (_runeRows != null || _runeWrapper != null || _runeNameMsg != null)
+            foreach (var rec in RuneWrappers.Values)
             {
-                var rows = _runeRows ?? new ViewOwnership();
-                var wrapper = _runeWrapper;
-                var nameMsg = _runeNameMsg;
-                Releases.Retire(rows, () =>
+                var wrapper = rec.Wrapper;
+                var nameMsg = rec.NameMsg;
+                Releases.Retire(rec.Rows, () =>
                 {
                     if (wrapper != null) UnityObject.Destroy(wrapper);
                     if (nameMsg != null) UnityObject.Destroy(nameMsg);
@@ -301,7 +340,7 @@ namespace NRFWJadeStaff
 
             foreach (var rec in ActionWrappers.Values)
             {
-                var wrapper = rec.Wrapper;
+                var wrapper = rec.AnyWrapper;
                 var nameMsg = rec.NameMsg;
                 Releases.Retire(rec.Rows, () =>
                 {
@@ -316,10 +355,8 @@ namespace NRFWJadeStaff
             _weaponViewFailed = false;
             _weaponArmamentMapped = false;
 
-            _runeWrapper = null;
-            _runeNameMsg = null;
-            _runeRows = null;
-            _runeViewFailed = false;
+            RuneWrappers.Clear();
+            RuneWrapperFailures.Clear();
 
             _projectileWrapper = null;
             _projectileRows = null;
@@ -331,6 +368,7 @@ namespace NRFWJadeStaff
             _resolverWaitLogged = false;
             _weaponTemplateWaitLogged = false;
             _actionTemplateWaitLogged = false;
+            _parryTemplateWaitLogged = false;
             _runeTemplateWaitLogged = false;
             _projectileTemplateWaitLogged = false;
 
@@ -458,41 +496,72 @@ namespace NRFWJadeStaff
             if (ActionWrappers.Count + ActionWrapperFailures.Count >= descriptors.Length)
                 return;
 
-            long actionTplGuidRaw = JadeStaffRegistry.ActionTemplateGuid != 0
-                ? JadeStaffRegistry.ActionTemplateGuid
-                : JadeStaffPolicy.TemplateMeleeActionGuid;
-            if (!ctx.TryFindWrapperImpl(MakeGuid(actionTplGuidRaw), out var tplBase, true))
+            LocalizedMessage? msgTemplate = ResolveLocalizedMsgTemplate(ctx);
+
+            // Resolve MeleeAttackDataAsset template lazily if any melee action is still pending.
+            MeleeAttackDataAsset? meleeTpl = null;
+            bool needMelee = false;
+            bool needParry = false;
+            for (int i = 0; i < descriptors.Length; ++i)
             {
-                if (!_actionTemplateWaitLogged)
+                var d = descriptors[i];
+                if (ActionWrappers.ContainsKey(d.ActionGuid) || ActionWrapperFailures.Contains(d.ActionGuid))
+                    continue;
+                if (d.IsParry) needParry = true;
+                else needMelee = true;
+            }
+
+            if (needMelee)
+            {
+                long actionTplGuidRaw = JadeStaffRegistry.ActionTemplateGuid != 0
+                    ? JadeStaffRegistry.ActionTemplateGuid
+                    : JadeStaffPolicy.TemplateMeleeActionGuid;
+                if (ctx.TryFindWrapperImpl(MakeGuid(actionTplGuidRaw), out var tplBase, true))
+                {
+                    meleeTpl = tplBase?.TryCast<MeleeAttackDataAsset>();
+                    if (meleeTpl == null)
+                    {
+                        for (int i = 0; i < descriptors.Length; ++i)
+                            if (!descriptors[i].IsParry) ActionWrapperFailures.Add(descriptors[i].ActionGuid);
+                        JadeStaffMod.Write("WARN action template wrapper is not MeleeAttackDataAsset");
+                    }
+                }
+                else if (!_actionTemplateWaitLogged)
                 {
                     _actionTemplateWaitLogged = true;
-                    JadeStaffMod.Write("action VIEW waiting for template wrapper " + actionTplGuidRaw);
+                    JadeStaffMod.Write("action VIEW waiting for melee template wrapper " + actionTplGuidRaw);
                 }
-                return;
             }
 
-            var actionTpl = tplBase?.TryCast<MeleeAttackDataAsset>();
-            if (actionTpl == null)
+            ParryActionDataAsset? parryTpl = null;
+            if (needParry)
             {
-                foreach (var d in descriptors) ActionWrapperFailures.Add(d.ActionGuid);
-                JadeStaffMod.Write("WARN action template wrapper is not MeleeAttackDataAsset");
-                return;
-            }
-
-            LocalizedMessage? msgTemplate = _weaponWrapper?.ItemNameMsg;
-            if (msgTemplate == null)
-            {
-                long weaponTplGuid = JadeStaffRegistry.WeaponTemplateGuid != 0
-                    ? JadeStaffRegistry.WeaponTemplateGuid
-                    : JadeStaffPolicy.FallbackTemplateWeaponGuid;
-                if (ctx.TryFindWrapperImpl(MakeGuid(weaponTplGuid), out var wBase, true))
-                    msgTemplate = wBase?.TryCast<HeroItemDataAsset>()?.ItemNameMsg;
+                long parryTplGuidRaw = JadeStaffRegistry.ParryTemplateGuid != 0
+                    ? JadeStaffRegistry.ParryTemplateGuid
+                    : JadeStaffPolicy.TemplateParryActionGuid;
+                if (ctx.TryFindWrapperImpl(MakeGuid(parryTplGuidRaw), out var parryBase, true))
+                {
+                    parryTpl = parryBase?.TryCast<ParryActionDataAsset>();
+                    if (parryTpl == null)
+                    {
+                        ActionWrapperFailures.Add(JadeStaffPolicy.ActionParryGuid);
+                        JadeStaffMod.Write("WARN parry template wrapper is not ParryActionDataAsset");
+                    }
+                }
+                else if (!_parryTemplateWaitLogged)
+                {
+                    _parryTemplateWaitLogged = true;
+                    JadeStaffMod.Write("parry VIEW waiting for ParryActionDataAsset template wrapper " + parryTplGuidRaw);
+                }
             }
 
             foreach (var desc in descriptors)
             {
                 if (ActionWrappers.ContainsKey(desc.ActionGuid) || ActionWrapperFailures.Contains(desc.ActionGuid))
                     continue;
+
+                if (desc.IsParry && parryTpl == null) continue;
+                if (!desc.IsParry && meleeTpl == null) continue;
 
                 if (!JadeStaffRegistry.TryGetRegisteredAction(desc.ActionGuid, out var simAction) || simAction == null)
                     continue;
@@ -504,44 +573,71 @@ namespace NRFWJadeStaff
                 {
                     ActionGuid = desc.ActionGuid,
                     UsesRuneIcon = desc.UsesRuneIcon,
+                    IconVfxKey = desc.IconVfxKey,
                 };
 
                 try
                 {
-                    var cloned = UnityObject.Instantiate(actionTpl);
-                    if (cloned == null) throw new InvalidOperationException("MeleeAttackDataAsset Instantiate failed");
-                    rec.Wrapper = cloned;
-                    cloned.AssetGuid = guid;
-                    cloned.hideFlags = HideFlags.DontSave;
-                    cloned.View = null;
-
                     string title = JadeStaffMod.UseEnglishText ? desc.NameEn : desc.NameZh;
-                    cloned.name = title;
+                    var sprite = desc.UsesRuneIcon
+                        ? JadeStaffAssets.GetRuneIconSprite(desc.IconVfxKey)
+                        : JadeStaffAssets.WeaponIconSprite;
 
-                    var sprite = desc.UsesRuneIcon ? JadeStaffAssets.RuneIconSprite : JadeStaffAssets.WeaponIconSprite;
-                    if (sprite != null)
-                        cloned.Icon = sprite;
+                    LocalizedMessage? msg = msgTemplate != null
+                        ? CloneLocalizedMessage(msgTemplate, "nrfw.jadestaff.action." + desc.Key, desc.NameZh, desc.NameEn)
+                        : null;
+                    rec.NameMsg = msg;
 
-                    if (msgTemplate != null)
+                    AssetBase clonedBase;
+                    if (desc.IsParry)
                     {
-                        var msg = CloneLocalizedMessage(msgTemplate, "nrfw.jadestaff.action." + desc.Key, desc.NameZh, desc.NameEn);
-                        rec.NameMsg = msg;
-                        var info = cloned.Info;
-                        info.LocalizedLegacyName = msg;
-                        info.NameString = title;
-                        cloned.Info = info;
+                        var cloned = UnityObject.Instantiate(parryTpl!);
+                        if (cloned == null) throw new InvalidOperationException("ParryActionDataAsset Instantiate failed");
+                        rec.ParryWrapper = cloned;
+                        cloned.AssetGuid = guid;
+                        cloned.hideFlags = HideFlags.DontSave;
+                        cloned.View = null;
+                        cloned.name = title;
+                        if (sprite != null) cloned.Icon = sprite;
+                        if (msg != null)
+                        {
+                            var info = cloned.Info;
+                            info.LocalizedLegacyName = msg;
+                            info.NameString = title;
+                            cloned.Info = info;
+                        }
+                        clonedBase = cloned;
+                    }
+                    else
+                    {
+                        var cloned = UnityObject.Instantiate(meleeTpl!);
+                        if (cloned == null) throw new InvalidOperationException("MeleeAttackDataAsset Instantiate failed");
+                        rec.MeleeWrapper = cloned;
+                        cloned.AssetGuid = guid;
+                        cloned.hideFlags = HideFlags.DontSave;
+                        cloned.View = null;
+                        cloned.name = title;
+                        if (sprite != null) cloned.Icon = sprite;
+                        if (msg != null)
+                        {
+                            var info = cloned.Info;
+                            info.LocalizedLegacyName = msg;
+                            info.NameString = title;
+                            cloned.Info = info;
+                        }
+                        clonedBase = cloned;
                     }
 
                     if (JadeStaffRegistry.SessionStorage != expectedStorage ||
                         Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
                     {
-                        UnityObject.Destroy(cloned);
-                        if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
+                        UnityObject.Destroy(clonedBase);
+                        if (msg != null) UnityObject.Destroy(msg);
                         return;
                     }
 
-                    ResolverViews.Insert(rec.Rows, ctx, guid, simAction, cloned);
-                    VerifyWrapperReadback(ctx, guid, cloned, simAction, "action-" + desc.Key);
+                    ResolverViews.Insert(rec.Rows, ctx, guid, simAction, clonedBase);
+                    VerifyWrapperReadback(ctx, guid, clonedBase, simAction, "action-" + desc.Key);
                     ActionWrappers[desc.ActionGuid] = rec;
                 }
                 catch (Exception e)
@@ -550,17 +646,18 @@ namespace NRFWJadeStaff
                     JadeStaffMod.Write("WARN action VIEW failed (" + desc.Key + "): " + e.GetType().Name + ": " + e.Message);
                     Releases.Retire(rec.Rows, () =>
                     {
-                        if (rec.Wrapper != null) UnityObject.Destroy(rec.Wrapper);
+                        if (rec.AnyWrapper != null) UnityObject.Destroy(rec.AnyWrapper);
                         if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
                     });
                 }
             }
         }
 
-        private static void TryRegisterRuneView(RuntimeAssetResolutionContext ctx, IntPtr expectedStorage)
+        private static void TryRegisterRuneViews(RuntimeAssetResolutionContext ctx, IntPtr expectedStorage)
         {
-            var runeData = JadeStaffRegistry.RegisteredRuneItem;
-            if (runeData == null) return;
+            var descriptors = JadeStaffPolicy.AllRuneDescriptors;
+            if (RuneWrappers.Count + RuneWrapperFailures.Count >= descriptors.Length)
+                return;
 
             long templateGuidRaw = JadeStaffRegistry.RuneTemplateGuid != 0
                 ? JadeStaffRegistry.RuneTemplateGuid
@@ -575,69 +672,80 @@ namespace NRFWJadeStaff
                 return;
             }
 
-            HeroRuneDataAsset? cloned = null;
-            LocalizedMessage? nameMsg = null;
-            var rows = new ViewOwnership();
-            try
+            var templateWrapper = templateBase?.TryCast<HeroRuneDataAsset>();
+            if (templateWrapper == null || templateWrapper.AssetGuid.Value != templateGuidRaw)
             {
-                var templateWrapper = templateBase?.TryCast<HeroRuneDataAsset>();
-                if (templateWrapper == null || templateWrapper.AssetGuid.Value != templateGuidRaw)
-                    throw new InvalidOperationException("rune template wrapper type/GUID mismatch");
-
-                var runeGuid = MakeGuid(JadeStaffPolicy.RazorRangRuneItemGuid);
-                if (!Releases.CanInsert(ctx, runeGuid)) return;
-
-                cloned = UnityObject.Instantiate(templateWrapper);
-                if (cloned == null) throw new InvalidOperationException("HeroRuneDataAsset Instantiate failed");
-                cloned.AssetGuid = runeGuid;
-                cloned.hideFlags = HideFlags.DontSave;
-                cloned.name = JadeStaffMod.UseEnglishText
-                    ? JadeStaffRegistry.RuneDisplayNameEn
-                    : JadeStaffRegistry.RuneDisplayNameZh;
-
-                LocalizedMessage? msgTpl = templateWrapper.ItemNameMsg ?? _weaponWrapper?.ItemNameMsg;
-                if (msgTpl != null)
-                {
-                    nameMsg = CloneLocalizedMessage(
-                        msgTpl,
-                        "nrfw.jadestaff.rune.razorrang.Name",
-                        JadeStaffRegistry.RuneDisplayNameZh,
-                        JadeStaffRegistry.RuneDisplayNameEn);
-                    if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
-                }
-
-                var icon = JadeStaffAssets.RuneIconSprite;
-                if (icon != null)
-                {
-                    cloned.ItemIcon = icon;
-                    cloned.ItemTexture = icon;
-                }
-
-                if (JadeStaffRegistry.SessionStorage != expectedStorage ||
-                    Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
-                {
-                    UnityObject.Destroy(cloned);
-                    if (nameMsg != null) UnityObject.Destroy(nameMsg);
-                    return;
-                }
-
-                ResolverViews.Insert(rows, ctx, runeGuid, runeData, cloned);
-                VerifyWrapperReadback(ctx, runeGuid, cloned, runeData, "rune");
-
-                _runeWrapper = cloned;
-                _runeNameMsg = nameMsg;
-                _runeRows = rows;
-                JadeStaffMod.Write("rune VIEW READY icon=" + (icon != null));
+                foreach (var d in descriptors) RuneWrapperFailures.Add(d.RuneItemGuid);
+                JadeStaffMod.Write("WARN rune template wrapper type/GUID mismatch");
+                return;
             }
-            catch (Exception e)
+
+            LocalizedMessage? msgTpl = templateWrapper.ItemNameMsg ?? ResolveLocalizedMsgTemplate(ctx);
+
+            for (int i = 0; i < descriptors.Length; ++i)
             {
-                _runeViewFailed = true;
-                JadeStaffMod.Write("WARN rune VIEW failed: " + e.GetType().Name + ": " + e.Message);
-                Releases.Retire(rows, () =>
+                var desc = descriptors[i];
+                if (RuneWrappers.ContainsKey(desc.RuneItemGuid) || RuneWrapperFailures.Contains(desc.RuneItemGuid))
+                    continue;
+
+                if (!JadeStaffRegistry.TryGetRegisteredRune(desc.RuneItemGuid, out var runeData) || runeData == null)
+                    continue;
+
+                var runeGuid = MakeGuid(desc.RuneItemGuid);
+                if (!Releases.CanInsert(ctx, runeGuid)) continue;
+
+                var rec = new RuneWrapperRecord { Descriptor = desc };
+                try
                 {
-                    if (cloned != null) UnityObject.Destroy(cloned);
-                    if (nameMsg != null) UnityObject.Destroy(nameMsg);
-                });
+                    var cloned = UnityObject.Instantiate(templateWrapper);
+                    if (cloned == null) throw new InvalidOperationException("HeroRuneDataAsset Instantiate failed");
+                    rec.Wrapper = cloned;
+                    cloned.AssetGuid = runeGuid;
+                    cloned.hideFlags = HideFlags.DontSave;
+                    cloned.name = JadeStaffMod.UseEnglishText ? desc.NameEn : desc.NameZh;
+
+                    if (msgTpl != null)
+                    {
+                        var nameMsg = CloneLocalizedMessage(
+                            msgTpl,
+                            "nrfw.jadestaff.rune." + desc.SlotIndex + ".Name",
+                            desc.NameZh,
+                            desc.NameEn);
+                        rec.NameMsg = nameMsg;
+                        if (nameMsg != null) cloned.ItemNameMsg = nameMsg;
+                    }
+
+                    var icon = JadeStaffAssets.GetRuneIconSprite(desc.IconVfxKey);
+                    if (icon != null)
+                    {
+                        cloned.ItemIcon = icon;
+                        cloned.ItemTexture = icon;
+                    }
+
+                    if (JadeStaffRegistry.SessionStorage != expectedStorage ||
+                        Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
+                    {
+                        UnityObject.Destroy(cloned);
+                        if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
+                        return;
+                    }
+
+                    ResolverViews.Insert(rec.Rows, ctx, runeGuid, runeData, cloned);
+                    VerifyWrapperReadback(ctx, runeGuid, cloned, runeData, "rune-" + desc.SlotIndex);
+
+                    RuneWrappers[desc.RuneItemGuid] = rec;
+                    JadeStaffMod.Write("rune VIEW READY slot=" + desc.SlotIndex + " name=" + desc.NameEn + " icon=" + (icon != null));
+                }
+                catch (Exception e)
+                {
+                    RuneWrapperFailures.Add(desc.RuneItemGuid);
+                    JadeStaffMod.Write("WARN rune VIEW failed (slot=" + desc.SlotIndex + "): " + e.GetType().Name + ": " + e.Message);
+                    Releases.Retire(rec.Rows, () =>
+                    {
+                        if (rec.Wrapper != null) UnityObject.Destroy(rec.Wrapper);
+                        if (rec.NameMsg != null) UnityObject.Destroy(rec.NameMsg);
+                    });
+                }
             }
         }
 
@@ -702,11 +810,11 @@ namespace NRFWJadeStaff
         }
 
         // Backfills InventoryHelper.s_hierarchicalItemTypeMap using template sort indices so vendor/bag
-        // sorters never throw KeyNotFoundException on custom JadeStaff items.
+        // sorters never throw KeyNotFoundException on custom JadeStaff items (weapon + all 3 runes).
         private static void EnsureItemSortOrder()
         {
             if (_orderFailed) return;
-            int expected = (_weaponWrapper != null ? 1 : 0) + (_runeWrapper != null ? 1 : 0);
+            int expected = (_weaponWrapper != null ? 1 : 0) + RuneWrappers.Count;
             if (expected == 0) return;
 
             try
@@ -724,12 +832,13 @@ namespace NRFWJadeStaff
                     added += AddItemOrder(map, JadeStaffPolicy.WeaponItemGuid, tmpl);
                 }
 
-                if (_runeWrapper != null)
+                if (RuneWrappers.Count > 0)
                 {
                     long tmpl = JadeStaffRegistry.RuneTemplateGuid != 0
                         ? JadeStaffRegistry.RuneTemplateGuid
                         : JadeStaffPolicy.TemplateRuneItemGuid;
-                    added += AddItemOrder(map, JadeStaffPolicy.RazorRangRuneItemGuid, tmpl);
+                    foreach (long runeGuid in RuneWrappers.Keys)
+                        added += AddItemOrder(map, runeGuid, tmpl);
                 }
 
                 _orderMapPtr = map.Pointer;
@@ -742,6 +851,20 @@ namespace NRFWJadeStaff
                 _orderFailed = true;
                 JadeStaffMod.Write("WARN item sort order failed: " + e.GetType().Name + ": " + e.Message);
             }
+        }
+
+        private static LocalizedMessage? ResolveLocalizedMsgTemplate(RuntimeAssetResolutionContext ctx)
+        {
+            if (_weaponWrapper?.ItemNameMsg != null)
+                return _weaponWrapper.ItemNameMsg;
+
+            long weaponTplGuid = JadeStaffRegistry.WeaponTemplateGuid != 0
+                ? JadeStaffRegistry.WeaponTemplateGuid
+                : JadeStaffPolicy.FallbackTemplateWeaponGuid;
+            if (ctx.TryFindWrapperImpl(MakeGuid(weaponTplGuid), out var wBase, true))
+                return wBase?.TryCast<HeroItemDataAsset>()?.ItemNameMsg;
+
+            return null;
         }
 
         private static int AddItemOrder(
@@ -814,11 +937,9 @@ namespace NRFWJadeStaff
                         ? JadeStaffRegistry.WeaponDisplayNameEn
                         : JadeStaffRegistry.WeaponDisplayNameZh;
                 }
-                else if (JadeStaffPolicy.IsJadeRuneItemGuid(guid))
+                else if (JadeStaffPolicy.TryGetRuneDescriptor(guid, out var runeDesc))
                 {
-                    __result = JadeStaffMod.UseEnglishText
-                        ? JadeStaffRegistry.RuneDisplayNameEn
-                        : JadeStaffRegistry.RuneDisplayNameZh;
+                    __result = JadeStaffMod.UseEnglishText ? runeDesc.NameEn : runeDesc.NameZh;
                 }
             }
             catch (Exception e)
@@ -839,11 +960,9 @@ namespace NRFWJadeStaff
                         ? JadeStaffRegistry.WeaponDescriptionEn
                         : JadeStaffRegistry.WeaponDescriptionZh;
                 }
-                else if (JadeStaffPolicy.IsJadeRuneItemGuid(guid))
+                else if (JadeStaffPolicy.TryGetRuneDescriptor(guid, out var runeDesc))
                 {
-                    __result = JadeStaffMod.UseEnglishText
-                        ? JadeStaffRegistry.RuneDescriptionEn
-                        : JadeStaffRegistry.RuneDescriptionZh;
+                    __result = JadeStaffMod.UseEnglishText ? runeDesc.DescEn : runeDesc.DescZh;
                 }
             }
             catch (Exception e)

@@ -230,10 +230,13 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.NormalizeSkinKey("classic") == "classic", "skin normalization classic");
     Assert(JadeStaffPolicy.NormalizeSkinKey("other") == "classic", "skin normalization fallback");
 
-    // GUID uniqueness & disjointness from all external plugins
+    // GUID uniqueness & disjointness from all external plugins (full Golden Unique 12-action / 3-rune moveset)
     var allGuids = JadeStaffPolicy.AllCustomDynamicGuids;
-    Assert(allGuids.Length == 13, "13 custom dynamic GUIDs declared");
-    Assert(allGuids.Distinct().Count() == allGuids.Length, "all custom GUIDs are unique");
+    Assert(allGuids.Length == 25, "25 custom dynamic GUIDs declared");
+    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 25 custom GUIDs are unique");
+    Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 12, "12 custom actions declared");
+    Assert(JadeStaffPolicy.AllCustomRuneItemGuids.Length == 3, "3 exclusive static runes declared");
+    Assert(JadeStaffPolicy.AllRuneDescriptors.Length == 3, "3 rune descriptors declared");
     foreach (long g in allGuids)
     {
         ulong ug = unchecked((ulong)g);
@@ -241,19 +244,37 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         Assert(!JadeStaffPolicy.KnownExternalPluginGuids.Contains(g), "custom GUID disjoint from external plugins");
     }
     Assert(JadeStaffPolicy.GuidSubspaceBase == 0x00004A4144450000UL, "GUID subspace uses JADE ASCII prefix");
-    Assert(JadeStaffPolicy.Hooks.Length == 21, "21 hooks declared");
+    Assert(JadeStaffPolicy.Hooks.Length == 21, "21 hooks declared (zero new hooks for full moveset)");
 
-    // Action GUID -> Clip ID queries
+    // All 12 Action GUID -> Clip ID queries
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2Guid, out string c1) && c1 == "jade_b2", "B2 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2124Guid, out string c2) && c2 == "jade_b2124", "B2124 clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRunShadowKickGuid, out string c5) && c5 == "jade_run_shadow_kick", "Run Shadow Kick clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRollTripGuid, out string c6) && c6 == "jade_roll_trip", "Roll Trip clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionQuickstepStrikeGuid, out string c7) && c7 == "jade_quickstep_strike", "Quickstep Strike clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionChargeD2Guid, out string c8) && c8 == "jade_charge_d2", "Charge D2 clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionPlungeSlamGuid, out string c9) && c9 == "jade_staff_slam", "Plunge Slam shares jade_staff_slam clip");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionParryGuid, out string c10) && c10 == "jade_parry", "Parry clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRazorRang1Guid, out string c3) && c3 == "jade_razorrang_1", "RazorRang1 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRazorRang2Guid, out string c4) && c4 == "jade_razorrang_2", "RazorRang2 clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRuneSpinningBoGuid, out string c11) && c11 == "jade_spinning_bo", "Spinning Bo clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRuneStaffSlamGuid, out string c12) && c12 == "jade_staff_slam", "Staff Slam clip mapping");
     Assert(!JadeStaffPolicy.TryGetClipIdForActionGuid(12345L, out _), "unknown action returns false");
     Assert(JadeStaffPolicy.IsJadeStaffWeaponGuid(JadeStaffPolicy.WeaponItemGuid), "weapon GUID query");
     Assert(JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.RazorRangProjectileGuid), "projectile GUID query");
     Assert(JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang1Guid) &&
            JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang2Guid) &&
-           !JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionJadeB2Guid), "razorRang action GUID query");
+           !JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRuneSpinningBoGuid), "razorRang action GUID query");
+    Assert(JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RazorRangRuneItemGuid) &&
+           JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RuneSpinningBoItemGuid) &&
+           JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RuneStaffSlamItemGuid) &&
+           !JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.WeaponItemGuid), "all 3 rune item GUIDs recognized");
+    Assert(JadeStaffPolicy.GrantedWeaponRarity == JadeStaffPolicy.ItemRarityGold && JadeStaffPolicy.BaseItemValue >= 400,
+        "Golden Unique weapon rarity & base value");
+    Assert(JadeStaffPolicy.IsValidGoldenWeaponEnchantment(3, 2, true), "valid Golden Weapon enchant accepted");
+    Assert(!JadeStaffPolicy.IsValidGoldenWeaponEnchantment(1, 2, true), "Purple enchant rejected for Gold Unique");
+    Assert(!JadeStaffPolicy.IsValidGoldenWeaponEnchantment(3, 128, true), "Ring-only Gold enchant rejected for Weapon");
+    Assert(!JadeStaffPolicy.IsValidGoldenWeaponEnchantment(3, 2, false), "empty-modifier enchant rejected");
 }
 
 // 5. 2-stage combo timings (B2 113f 3-hit -> B2124 174f 4-hit) & .jmotion event override
@@ -323,6 +344,30 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         "packer cancel_action(f46) and cancel_all(f66) resolve accurately");
     Assert(resolvedPacker.HitWindows[2].StartFrame == 30 && resolvedPacker.HitWindows[2].EndFrame == 38,
         "packer 1-based hit3 maps to SubDamageId=2");
+
+    // Verify 3-tier CancelWindowStart schema (SubId=1 cancel_action, SubId=2 cancel_move, SubId=3 cancel_all)
+    var threeTierCancelClip = new JadeMotionClip
+    {
+        ClipId = "jade_run_shadow_kick",
+        FrameRate = 60f,
+        FrameCount = 117,
+        BoneNames = new[] { "spineC1_mainJoint1_JNT" },
+        HipsLocalPosition = Enumerable.Repeat(Vec3.Zero, 117).ToArray(),
+        BoneLocalRotations = Enumerable.Repeat(Quat.Identity, 117).ToArray(),
+        Events = new[]
+        {
+            new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 0f, "hit1"),
+            new JadeMotionEvent(26, JadeMotionEventKind.HitEnd, 1, 0f, "hit1"),
+            new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+            new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+            new JadeMotionEvent(62, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+        },
+    };
+    var resolvedCancel = JadeStaffPolicy.ResolveTimingFromClip(threeTierCancelClip, JadeStaffPolicy.DefaultRunShadowKickSpec);
+    Assert(resolvedCancel.InterruptActionFrame == 46 &&
+           resolvedCancel.InterruptMoveFrame == 54 &&
+           resolvedCancel.InterruptAllFrame == 62,
+        "3-tier cancel_action(f46) / cancel_move(f54) / cancel_all(f62) resolve distinctly");
 }
 
 // 6. Razor-Rang Hold-to-Chain 2nd Throw State Machine (tap / hold+focus / hold+no-focus / mid-release / rollback)
@@ -518,6 +563,105 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.HasGrant(csv, "HEROA", JadeStaffPolicy.WeaponGrantKey), "grant hit case-insensitive");
     Assert(JadeStaffPolicy.ShouldAddBoStaffRiposteFinisher(new[] { JadeStaffPolicy.WeaponClassHalberd }), "adds BoStaff riposte when Halberd present");
     Assert(!JadeStaffPolicy.ShouldAddBoStaffRiposteFinisher(new[] { JadeStaffPolicy.WeaponClassHalberd, JadeStaffPolicy.WeaponClassBoStaff }), "skips duplicate BoStaff riposte");
+}
+
+// 10. Full Golden Unique moveset specs, TimeScaleRegions pacing & Hold-to-Charge D2 state machine
+{
+    var allSpecs = new[]
+    {
+        JadeStaffPolicy.DefaultB2Spec,
+        JadeStaffPolicy.DefaultB2124Spec,
+        JadeStaffPolicy.DefaultRunShadowKickSpec,
+        JadeStaffPolicy.DefaultRollTripSpec,
+        JadeStaffPolicy.DefaultQuickstepStrikeSpec,
+        JadeStaffPolicy.DefaultChargeD2Spec,
+        JadeStaffPolicy.DefaultPlungeSlamSpec,
+        JadeStaffPolicy.DefaultParrySpec,
+        JadeStaffPolicy.DefaultRazorRang1Spec,
+        JadeStaffPolicy.DefaultRazorRang2Spec,
+        JadeStaffPolicy.DefaultSpinningBoSpec,
+        JadeStaffPolicy.DefaultStaffSlamSpec,
+    };
+    Assert(allSpecs.Length == 12, "all 12 default action specs present");
+    foreach (var s in allSpecs)
+    {
+        Assert(s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames,
+            $"segments sum to TotalFrames for {s.ClipId}");
+        var feel = JadeStaffPolicy.GetMoveFeelSpec(s.ActionGuid);
+        Assert(feel.CombatSpeedScale >= JadeStaffPolicy.MinCombatSpeedScale &&
+               feel.CombatSpeedScale <= JadeStaffPolicy.MaxCombatSpeedScale,
+            $"valid CombatSpeedScale for {s.ClipId}");
+        var regions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.0);
+        if (s.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid)
+        {
+            Assert(regions.Length == 2 &&
+                   regions[0].StartFrame == 0 &&
+                   regions[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame &&
+                   regions[0].BaseLine <= JadeStaffPolicy.ChargeWindupMaxTimeScale &&
+                   regions[1].BaseLine >= 1.25,
+                "B2 uses 2-region TimeScale (calm f0..f11 windup <=1.05x + fast f12..end >=1.25x)");
+            var fastRegions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.50);
+            Assert(fastRegions.Length == 2 && fastRegions[0].BaseLine <= JadeStaffPolicy.ChargeWindupMaxTimeScale,
+                "B2 windup stays <=1.05x even at max attack_speed_scale=1.50");
+        }
+        else
+        {
+            Assert(regions.Length >= 1 && regions[0].BaseLine > 1.05, $"TimeScaleRegion scales pacing for {s.ClipId}");
+        }
+    }
+    Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).IsChargedAttack, "Charge D2 marked IsChargedAttack");
+    Assert(JadeStaffPolicy.DefaultChargeD2Spec.StaminaCost == JadeStaffPolicy.ChargeD2IncrementalStaminaCost &&
+           JadeStaffPolicy.DefaultB2Spec.StaminaCost + JadeStaffPolicy.DefaultChargeD2Spec.StaminaCost == 28,
+        "Charge D2 uses incremental stamina delta (18 B2 + 10 D2 = 28 total, no double drain)");
+    Assert(Near(JadeStaffPolicy.ClampAttackSpeedMultiplier(2.5f), 1.50f, 1e-4f), "attack_speed_scale upper clamp 1.50");
+    Assert(Near(JadeStaffPolicy.ClampAttackSpeedMultiplier(0.2f), 0.75f, 1e-4f), "attack_speed_scale lower clamp 0.75");
+    Assert(Near(JadeStaffPolicy.ClampAttackSpeedMultiplier(float.NaN), 1.0f, 1e-4f), "attack_speed_scale NaN fallback 1.0");
+
+    // Hold-to-Charge D2 state machine (strictly before B2 Hit 1 f12)
+    int chBranch = JadeStaffPolicy.ChargeHoldBranchFrame;
+    Assert(chBranch < JadeStaffPolicy.DefaultB2Spec.HitWindows[0].StartFrame, "Charge D2 branch precedes B2 Hit 1");
+
+    // Tap attack (held 3 frames) -> KeepNormalAttack
+    var chTap = new JadeChargeHoldState();
+    JadeChargeHoldOutcome chTapOut = JadeChargeHoldOutcome.Wait;
+    for (int f = 0; f <= chBranch + 1; ++f)
+    {
+        var r = JadeStaffPolicy.StepNormalChargeHold(chTap, 10, JadeStaffPolicy.FrameToRawFP(f), chBranch, isHoldingAttackInput: f < 3);
+        if (r != JadeChargeHoldOutcome.Wait) chTapOut = r;
+    }
+    Assert(chTapOut == JadeChargeHoldOutcome.KeepNormalAttack, "light tap stays on normal B2 attack");
+
+    // Continuous hold across f0..f11 -> TriggerChargeD2 exactly once
+    var chHold = new JadeChargeHoldState();
+    int chTriggers = 0;
+    for (int f = 0; f <= chBranch + 3; ++f)
+    {
+        var r = JadeStaffPolicy.StepNormalChargeHold(chHold, 11, JadeStaffPolicy.FrameToRawFP(f), chBranch, isHoldingAttackInput: true);
+        if (r == JadeChargeHoldOutcome.TriggerChargeD2) ++chTriggers;
+    }
+    Assert(chTriggers == 1, "continuous hold triggers Charge D2 uppercut exactly once");
+
+    // 30Hz + 1.5x attack speed hold -> still triggers Charge D2
+    var chFast = new JadeChargeHoldState();
+    int chFastTriggers = 0;
+    for (int tick = 0; tick <= 6; ++tick)
+    {
+        double sec = tick * (1.0 / 30.0) * 1.5;
+        var r = JadeStaffPolicy.StepNormalChargeHold(chFast, 12, JadeStaffPolicy.SecondsToRawFP(sec), chBranch, isHoldingAttackInput: true);
+        if (r == JadeChargeHoldOutcome.TriggerChargeD2) ++chFastTriggers;
+    }
+    Assert(chFastTriggers == 1, "30Hz + 1.5x attack speed hold triggers Charge D2 reliably");
+
+    // Mid-windup release then re-press -> KeepNormalAttack
+    var chRelease = new JadeChargeHoldState();
+    JadeChargeHoldOutcome chRelOut = JadeChargeHoldOutcome.Wait;
+    for (int f = 0; f <= chBranch + 1; ++f)
+    {
+        bool holding = f < 5 || f >= 9;
+        var r = JadeStaffPolicy.StepNormalChargeHold(chRelease, 13, JadeStaffPolicy.FrameToRawFP(f), chBranch, holding);
+        if (r != JadeChargeHoldOutcome.Wait) chRelOut = r;
+    }
+    Assert(chRelOut == JadeChargeHoldOutcome.KeepNormalAttack, "mid-windup release blocks Charge D2");
 }
 
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");

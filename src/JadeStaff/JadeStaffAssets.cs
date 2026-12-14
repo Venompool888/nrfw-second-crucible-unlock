@@ -106,6 +106,25 @@ namespace NRFWJadeStaff
         private static Sprite? _runeIconSprite;
         private static Texture2D? _staffTrailTex;
         private static Texture2D? _glaiveTrailTex;
+        private static Texture2D? _spinningBoIconTex;
+        private static Sprite? _spinningBoIconSprite;
+        private static Texture2D? _staffSlamIconTex;
+        private static Sprite? _staffSlamIconSprite;
+
+        private static readonly string[] ExpectedMotionClipIds =
+        {
+            JadeStaffPolicy.ClipJadeB2,
+            JadeStaffPolicy.ClipJadeB2124,
+            JadeStaffPolicy.ClipRazorRang1,
+            JadeStaffPolicy.ClipRazorRang2,
+            JadeStaffPolicy.ClipRunShadowKick,
+            JadeStaffPolicy.ClipRollTrip,
+            JadeStaffPolicy.ClipQuickstepStrike,
+            JadeStaffPolicy.ClipChargeD2,
+            JadeStaffPolicy.ClipParry,
+            JadeStaffPolicy.ClipSpinningBo,
+            JadeStaffPolicy.ClipStaffSlam,
+        };
 
         internal static bool IsReady => _isReady;
         internal static string ActiveSkinId => _activeSkinId;
@@ -146,6 +165,26 @@ namespace NRFWJadeStaff
                 EnsureUnitySkinLoaded();
                 return _runeIconSprite;
             }
+        }
+
+        internal static Sprite? GetRuneIconSprite(string? iconVfxKey)
+        {
+            EnsureUnitySkinLoaded();
+            EnsureUnityVfxLoaded();
+
+            if (!string.IsNullOrWhiteSpace(iconVfxKey))
+            {
+                string key = iconVfxKey.Trim();
+                if (string.Equals(key, JadeStaffPolicy.IconKeySpinningBo, StringComparison.OrdinalIgnoreCase) &&
+                    _spinningBoIconSprite != null)
+                    return _spinningBoIconSprite;
+
+                if (string.Equals(key, JadeStaffPolicy.IconKeyStaffSlam, StringComparison.OrdinalIgnoreCase) &&
+                    _staffSlamIconSprite != null)
+                    return _staffSlamIconSprite;
+            }
+
+            return _runeIconSprite;
         }
 
         internal static Texture2D? StaffTrailTexture
@@ -209,10 +248,18 @@ namespace NRFWJadeStaff
                     }
 
                     _isReady = true;
+                    int matchedExpected = 0;
+                    for (int i = 0; i < ExpectedMotionClipIds.Length; ++i)
+                    {
+                        if (MotionClips.ContainsKey(ExpectedMotionClipIds[i]))
+                            ++matchedExpected;
+                    }
                     JadeStaffMod.Write("assets initialized: skin=" + _activeSkinId +
-                        " motions=" + MotionClips.Count +
+                        " motions=" + MotionClips.Count + " (expected=" + matchedExpected + "/" + ExpectedMotionClipIds.Length + ")" +
                         " staffVerts=" + (_pendingStaffMesh?.Positions.Length ?? 0) +
                         " glaiveVerts=" + (_pendingGlaiveMesh?.Positions.Length ?? 0));
+                    if (matchedExpected < ExpectedMotionClipIds.Length)
+                        JadeStaffMod.Write("WARN external asset package missing some Phase B .jmotion clips (" + matchedExpected + "/" + ExpectedMotionClipIds.Length + "); missing clips will fall back gracefully");
                 }
                 catch (Exception e)
                 {
@@ -354,6 +401,10 @@ namespace NRFWJadeStaff
                         _staffTrailTex = LoadTexturePng(rootDir!, staffRel, linear: false, clamp: true);
                     if (manifest.VfxTextures.TryGetValue("glaive_trail", out var glaiveRel) && !string.IsNullOrWhiteSpace(glaiveRel))
                         _glaiveTrailTex = LoadTexturePng(rootDir!, glaiveRel, linear: false, clamp: true);
+                    if (manifest.VfxTextures.TryGetValue(JadeStaffPolicy.IconKeySpinningBo, out var spinIconRel) && !string.IsNullOrWhiteSpace(spinIconRel))
+                        (_spinningBoIconTex, _spinningBoIconSprite) = LoadIconSprite(rootDir!, spinIconRel, JadeStaffPolicy.IconKeySpinningBo);
+                    if (manifest.VfxTextures.TryGetValue(JadeStaffPolicy.IconKeyStaffSlam, out var slamIconRel) && !string.IsNullOrWhiteSpace(slamIconRel))
+                        (_staffSlamIconTex, _staffSlamIconSprite) = LoadIconSprite(rootDir!, slamIconRel, JadeStaffPolicy.IconKeyStaffSlam);
                 }
             }
             catch (Exception e)
@@ -772,6 +823,10 @@ namespace NRFWJadeStaff
         {
             if (_staffTrailTex != null) { try { UnityObject.Destroy(_staffTrailTex); } catch { } _staffTrailTex = null; }
             if (_glaiveTrailTex != null) { try { UnityObject.Destroy(_glaiveTrailTex); } catch { } _glaiveTrailTex = null; }
+            if (_spinningBoIconSprite != null) { try { UnityObject.Destroy(_spinningBoIconSprite); } catch { } _spinningBoIconSprite = null; }
+            if (_spinningBoIconTex != null) { try { UnityObject.Destroy(_spinningBoIconTex); } catch { } _spinningBoIconTex = null; }
+            if (_staffSlamIconSprite != null) { try { UnityObject.Destroy(_staffSlamIconSprite); } catch { } _staffSlamIconSprite = null; }
+            if (_staffSlamIconTex != null) { try { UnityObject.Destroy(_staffSlamIconTex); } catch { } _staffSlamIconTex = null; }
         }
 
         private static string? ResolveGameRoot()

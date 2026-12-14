@@ -64,6 +64,7 @@ namespace NRFWJadeStaff
             _entityScanBuffer?.Clear();
             _lastHeroScanFrame = -999;
             _guardFallbackLogs = 0;
+            JadeHeavyAndParryMoves.ResetChargeState();
         }
 
         private static void EnsureComponentIndices()
@@ -102,8 +103,8 @@ namespace NRFWJadeStaff
                     var hero = TrackedHeroes[i];
                     if (!hero.IsValid || !__0.Exists(hero) || !__0.Has(hero, _actionIdx)) continue;
 
-                    EnsureJadeStaffStaticRuneSlot(__0, hero);
-                    StepHeroHoldToChain(__0, session, hero);
+                    JadeBonusRunes.SyncStaticRuneSlots(__0, hero, _weaponIdx);
+                    StepHeroActions(__0, session, hero);
                 }
 
                 PruneDeadProjectiles(__0);
@@ -130,36 +131,22 @@ namespace NRFWJadeStaff
             _lastHeroScanFrame = f.Number;
         }
 
-        private static void EnsureJadeStaffStaticRuneSlot(Frame f, EntityRef hero)
-        {
-            if (_weaponIdx <= 0) return;
-            var mainhand = EquipmentAPI.GetEquippedMainhand(f, hero);
-            if (!mainhand.IsValid || !f.Has(mainhand, _weaponIdx)) return;
-
-            var arm = ArmamentAPI.TryGetRuntimeArmament(f, mainhand);
-            if (arm == null || arm.Id.Value != JadeStaffPolicy.ArmamentGuid) return;
-
-            var wc = (WeaponComponent*)f.GetPointer(mainhand, _weaponIdx);
-            if (wc == null) return;
-
-            var slots = (HeroRuneSlot*)&wc->_RuneSlots_;
-            if (slots[0].Rune.m_index == 0 &&
-                (slots[0].IsStaticSlot.Value == 0 || slots[0].Unlocked.Value == 0 || slots[0].SlotOverwritten.Value != 0))
-            {
-                slots[0].IsStaticSlot = new QBoolean { Value = 1 };
-                slots[0].Unlocked = new QBoolean { Value = 1 };
-                slots[0].SlotOverwritten = default;
-                f.Events.RuneWeaponModificationEvent(hero, RuneModificationType.ArmamentReload, default, mainhand, 0);
-                JadeStaffMod.Write("synced static Razor-Rang slot on equipped Jade Staff entity=" + mainhand.Raw);
-            }
-        }
-
-        private static void StepHeroHoldToChain(Frame f, JadeStaffRegistry.RegistrySession session, EntityRef hero)
+        private static void StepHeroActions(Frame f, JadeStaffRegistry.RegistrySession session, EntityRef hero)
         {
             var ac = (ActionComponent*)f.GetPointer(hero, _actionIdx);
             if (ac == null) return;
 
             long activeActionGuid = ac->ActionLayerData.Id.Value;
+
+            // 1. Hold normal attack during B2 windup (f0..f11, before Hit 1 f12) -> Charge D2 Uppercut.
+            session.Actions.TryGetValue(JadeStaffPolicy.ActionChargeD2Guid, out var chargeD2Action);
+            if (JadeHeavyAndParryMoves.StepHeroChargeHold(f, hero, ac, activeActionGuid, chargeD2Action))
+            {
+                HoldStatesByHero.Remove(hero.Raw);
+                return;
+            }
+
+            // 2. Hold Rune 1 (Razor-Rang) -> seamlessly chain 2nd throw at branch frame (atomic engine Focus cost).
             if (activeActionGuid != JadeStaffPolicy.ActionRazorRang1Guid)
             {
                 HoldStatesByHero.Remove(hero.Raw);
