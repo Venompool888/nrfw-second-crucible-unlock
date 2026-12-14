@@ -15,6 +15,8 @@ namespace SandboxTools
 {
     internal static class ViewPreflightCache
     {
+        // PoolingSystem.LoadPoolingData caches this WorldLUTAsset wrapper instead of publishing GeneratedLut.
+        private const long OfficialWorldLutGuid = 8265928748392077239L;
         private static readonly object Gate = new object();
         private static readonly Dictionary<long, PreflightViewInfo> Snapshots = new Dictionary<long, PreflightViewInfo>();
         private static IntPtr _cachedCtxPointer;
@@ -70,6 +72,9 @@ namespace SandboxTools
                 }
             }
 
+            if (!TryResolveWorldLut(ctx, out WorldLUTAsset lut))
+                return;
+
             var targetViewGuids = new HashSet<long>();
             foreach (CandidateSpec spec in CandidateRegistry.Candidates)
             {
@@ -84,7 +89,6 @@ namespace SandboxTools
                 }
             }
 
-            WorldLUTAsset lut = InitializeQuantumAssetDatabase.GeneratedLut;
             foreach (long viewGuid in targetViewGuids)
             {
                 PreflightViewInfo snapshot = CaptureViewSnapshotMainThread(ctx, pool, rm, lut, viewGuid);
@@ -98,6 +102,18 @@ namespace SandboxTools
             {
                 _initialWarmAttempted = true;
             }
+        }
+
+        private static bool TryResolveWorldLut(RuntimeAssetResolutionContext ctx, out WorldLUTAsset lut)
+        {
+            lut = InitializeQuantumAssetDatabase.GeneratedLut;
+            if (lut != null) return true;
+            if (ctx?.m_loadedWrappers == null) return false;
+            var lutGuid = new AssetGuid { Value = OfficialWorldLutGuid };
+            if (!ctx.m_loadedWrappers.TryGetValue(lutGuid, out AssetBase wrapper) || wrapper == null)
+                return false;
+            lut = wrapper.TryCast<WorldLUTAsset>();
+            return lut != null && lut.AssetGuid.Value == OfficialWorldLutGuid;
         }
 
         private static long ResolveEffectiveViewGuidFromResourceManager(
