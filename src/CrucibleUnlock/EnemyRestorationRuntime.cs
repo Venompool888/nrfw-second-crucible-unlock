@@ -147,6 +147,8 @@ namespace CrucibleUnlock
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
+            EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
         }
 
@@ -261,6 +263,18 @@ namespace CrucibleUnlock
                             EnemyRestorationFireVfx.Pump();
                     }
                     catch (Exception vfxError) { EnemyRestorationFireVfx.ReportError(vfxError); }
+                    try
+                    {
+                        EnemyRestorationBruiserBodyRepair.Ensure(ctx, _catalog);
+                        EnemyRestorationBruiserBodyRepair.Pump();
+                    }
+                    catch (Exception bruiserError) { EnemyRestorationBruiserBodyRepair.ReportError("pump", bruiserError); }
+                    try
+                    {
+                        EnemyRestorationDeadTideBruiserRepair.Ensure(ctx, _catalog);
+                        EnemyRestorationDeadTideBruiserRepair.Pump();
+                    }
+                    catch (Exception deadTideError) { EnemyRestorationDeadTideBruiserRepair.ReportError("pump", deadTideError); }
                     if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager)
                     {
                         _lastReadyViewContext = ctx.Pointer;
@@ -299,7 +313,15 @@ namespace CrucibleUnlock
         public static bool TryGetNpc(Frame frame, string key, out AssetRefNpcData npc)
         {
             npc = default;
-            if (!IsSimulationViewsReady(frame) || key == null) return false;
+            return IsSimulationViewsReady(frame) && TryGetRegisteredNpc(frame, key, out npc);
+        }
+
+        // At content initialization there is no Unity view yet. This lookup may only
+        // validate the simulation asset graph. Spawning still uses TryGetNpc.
+        internal static bool TryGetRegisteredNpc(Frame frame, string key, out AssetRefNpcData npc)
+        {
+            npc = default;
+            if (!_enabled || frame == null || key == null) return false;
             foreach (var profile in _catalog.Profiles)
             {
                 if (!string.Equals(profile.Key, key, StringComparison.Ordinal)) continue;
@@ -325,6 +347,8 @@ namespace CrucibleUnlock
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
+            EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
             // Do not touch native objects or unpatch hooks during process teardown.
         }
