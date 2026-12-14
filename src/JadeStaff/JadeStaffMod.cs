@@ -38,7 +38,7 @@ namespace NRFWJadeStaff
         private static bool _useEnglishText;
         private static int _focusCost = JadeStaffPolicy.DefaultFocusCost;
         private static float _attackSpeedScale = 1.0f;
-        private static string _starterGrant = "";
+        private static string _starterGrant = JadeStaffPolicy.DefaultStarterGrant;
         private static volatile string _grantedCharacters = "";
         private static int _grantDirty;
         private static long _heroRaw;
@@ -75,8 +75,8 @@ namespace NRFWJadeStaff
             _skinKey = JadeStaffPolicy.NormalizeSkinKey(_skinEntry.Value);
             _configuredAssetDir = (category.CreateEntry("asset_dir", "",
                 description: "Optional override directory for external JadeStaff assets (manifest.json, .jmesh, .jmotion, PNG). Empty = <GameDir>/UserData/JadeStaff/ then %LOCALAPPDATA%/NRFW/JadeStaffAssets/.").Value ?? "").Trim();
-            _starterGrant = (category.CreateEntry("starter_grant", "",
-                description: "Optional character name (case-insensitive, or '*' for any offline character) to receive a one-time Jade Bo Staff grant. Empty = buy from Fillmore.").Value ?? "").Trim();
+            _starterGrant = (category.CreateEntry("starter_grant", JadeStaffPolicy.DefaultStarterGrant,
+                description: "Character name (case-insensitive) or '*' (default: every offline character) to receive a one-time Golden Unique Jade Bo Staff in inventory on first world entry. Set to empty '' to disable and buy from Fillmore.").Value ?? "").Trim();
             _grantedEntry = category.CreateEntry("granted_characters", "",
                 description: "Comma-separated character:item keys already granted. Clear to allow re-granting.");
             _grantedCharacters = _grantedEntry.Value ?? "";

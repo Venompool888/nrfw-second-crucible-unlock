@@ -556,11 +556,17 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
 // 9. Grant & Riposte policy helpers
 {
+    Assert(JadeStaffPolicy.DefaultStarterGrant == "*", "starter_grant defaults to '*' for immediate offline playtest delivery");
+    Assert(JadeStaffPolicy.GrantSettleFrames >= 30 && JadeStaffPolicy.GrantSettleFrames <= 60,
+        "GrantSettleFrames delivers within ~1s of world entry (30..60)");
     Assert(JadeStaffPolicy.IsTargetCharacter("HeroA", "heroa"), "grant character match case-insensitive");
     Assert(!JadeStaffPolicy.IsTargetCharacter("", "HeroA"), "empty grant character does not match");
     string csv = JadeStaffPolicy.AddGrant("", "HeroA", JadeStaffPolicy.WeaponGrantKey);
     Assert(JadeStaffPolicy.HasGrant(csv, "heroe", JadeStaffPolicy.WeaponGrantKey) == false, "grant miss on other char");
     Assert(JadeStaffPolicy.HasGrant(csv, "HEROA", JadeStaffPolicy.WeaponGrantKey), "grant hit case-insensitive");
+    string deduped = JadeStaffPolicy.AddGrant(csv, "heroe", JadeStaffPolicy.WeaponGrantKey);
+    string dedupedAgain = JadeStaffPolicy.AddGrant(deduped, "HEROA", JadeStaffPolicy.WeaponGrantKey);
+    Assert(dedupedAgain == deduped, "AddGrant is idempotent (no duplicate character grant entries)");
     Assert(JadeStaffPolicy.ShouldAddBoStaffRiposteFinisher(new[] { JadeStaffPolicy.WeaponClassHalberd }), "adds BoStaff riposte when Halberd present");
     Assert(!JadeStaffPolicy.ShouldAddBoStaffRiposteFinisher(new[] { JadeStaffPolicy.WeaponClassHalberd, JadeStaffPolicy.WeaponClassBoStaff }), "skips duplicate BoStaff riposte");
 }

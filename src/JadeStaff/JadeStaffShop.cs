@@ -143,7 +143,10 @@ namespace NRFWJadeStaff
                     if (InventoryAPI.GetItemMatchingCount(f, shelf, itemId, false) > 0) continue;
                     var item = ItemsAPI.Create(f, weapon, 1, (ItemRarity)JadeStaffPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot);
                     if (item.IsValid)
+                    {
+                        JadeBonusRunes.InitStaticRuneSlotsOnWeaponEntity(f, item);
                         InventoryAPI.TransferCount(f, shelf, item, 1, NewInventoryItemSource.Loot, true, false, false);
+                    }
                     bool added = item.IsValid && InventoryAPI.GetItemMatchingCount(f, shelf, itemId, false) > 0;
                     JadeStaffMod.Write("fillmore " + label + " shelf=" + shelf.Raw + " jadeStaffAdded=" + added + " rarity=Gold");
                 }
@@ -175,10 +178,30 @@ namespace NRFWJadeStaff
 
             try
             {
+                var itemId = new AssetRefHeroItemData { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.WeaponItemGuid) };
+                var heroInv = InventoryAPI.GetInventoryEntity(f, hero);
+                bool alreadyInBag = heroInv.IsValid && InventoryAPI.GetItemMatchingCount(f, heroInv, itemId, false) > 0;
+                bool alreadyEquipped = false;
+                var mainhand = EquipmentAPI.GetEquippedMainhand(f, hero);
+                if (mainhand.IsValid)
+                {
+                    var equippedArm = ArmamentAPI.TryGetRuntimeArmament(f, mainhand);
+                    alreadyEquipped = equippedArm != null && equippedArm.Id.Value == JadeStaffPolicy.ArmamentGuid;
+                }
+
+                if (alreadyInBag || alreadyEquipped)
+                {
+                    JadeStaffMod.RecordGrantCharacter(JadeStaffPolicy.AddGrant(granted, actualName, JadeStaffPolicy.WeaponGrantKey));
+                    JadeStaffMod.Write("starter grant skipped (already owned bag=" + alreadyInBag + " equipped=" + alreadyEquipped + ")");
+                    return;
+                }
+
                 var item = ItemsAPI.Create(f, weapon, 1, (ItemRarity)JadeStaffPolicy.GrantedWeaponRarity, NewInventoryItemSource.Loot);
+                bool runesInit = item.IsValid && JadeBonusRunes.InitStaticRuneSlotsOnWeaponEntity(f, item);
                 bool added = item.IsValid &&
                              InventoryAPI.DirectlyAddItemToInventoryOrDropAsBag(f, hero, item, NewInventoryItemSource.Loot, false);
-                JadeStaffMod.Write("starter grant jadeStaff entity=" + item.Raw + " added=" + added + " rarity=Gold");
+                JadeStaffMod.Write("starter grant jadeStaff entity=" + item.Raw + " added=" + added +
+                                   " rarity=Gold staticRunesInit=" + runesInit);
                 if (added)
                     JadeStaffMod.RecordGrantCharacter(JadeStaffPolicy.AddGrant(granted, actualName, JadeStaffPolicy.WeaponGrantKey));
             }

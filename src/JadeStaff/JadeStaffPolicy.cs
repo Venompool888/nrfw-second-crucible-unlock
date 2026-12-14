@@ -254,6 +254,7 @@ namespace NRFWJadeStaff
         internal const string DefaultSkinKey = "classic";
         internal const string EmissiveSkinKey = "emissive";
         internal const string WeaponGrantKey = "jade_bo_staff";
+        internal const string DefaultStarterGrant = "*";
 
         // Shipped QDB templates (public build 22928553, verified).
         internal const long BalanceConfigGuid = 2143217352858790467L;
@@ -419,7 +420,7 @@ namespace NRFWJadeStaff
         internal const long RawFpOne = 65536L;
         internal const int MinDropLevel = 4;
         internal const int BaseItemValue = 420; // Golden Unique Weapon value
-        internal const int GrantSettleFrames = 90;
+        internal const int GrantSettleFrames = 45; // ~0.75s in 60Hz world (arrives within 1s of world entry)
         internal const double MenuHookDelaySeconds = 0.0;
 
         internal const int DefaultFocusCost = 35;

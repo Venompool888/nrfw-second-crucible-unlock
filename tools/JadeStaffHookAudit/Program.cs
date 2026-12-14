@@ -209,6 +209,19 @@ if (File.Exists(pluginDll))
     int embeddedCount = pr.ManifestResources.Count;
     Check(embeddedCount == 0, $"zero embedded binary assets in NRFWJadeStaff.dll (actual={embeddedCount})");
 
+    var patchTokens = new HashSet<int>();
+    foreach (var th in pr.TypeDefinitions)
+    {
+        var td = pr.GetTypeDefinition(th);
+        if (pr.GetString(td.Name) != "JadeStaffMod") continue;
+        foreach (var mh in td.GetMethods())
+        {
+            string mn = pr.GetString(pr.GetMethodDefinition(mh).Name);
+            if (mn is "PatchPrefix" or "PatchPostfix")
+                patchTokens.Add(System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(mh));
+        }
+    }
+
     int patchHelperCalls = 0;
     foreach (var th in pr.TypeDefinitions)
     {
@@ -222,20 +235,8 @@ if (File.Exists(pluginDll))
             if (il == null) continue;
             for (int i = 0; i + 4 < il.Length; ++i)
             {
-                if (il[i] == 0x28)
-                {
-                    int token = BitConverter.ToInt32(il, i + 1);
-                    if ((token >> 24) == 0x06)
-                    {
-                        var targetHandle = System.Reflection.Metadata.Ecma335.MetadataTokens.MethodDefinitionHandle(token & 0x00FFFFFF);
-                        if (targetHandle.IsNil) continue;
-                        var targetDef = pr.GetMethodDefinition(targetHandle);
-                        string targetName = pr.GetString(targetDef.Name);
-                        string ownerName = pr.GetString(pr.GetTypeDefinition(targetDef.GetDeclaringType()).Name);
-                        if (ownerName == "JadeStaffMod" && targetName is "PatchPostfix" or "PatchPrefix")
-                            ++patchHelperCalls;
-                    }
-                }
+                if (il[i] == 0x28 && patchTokens.Contains(BitConverter.ToInt32(il, i + 1)))
+                    ++patchHelperCalls;
             }
         }
     }

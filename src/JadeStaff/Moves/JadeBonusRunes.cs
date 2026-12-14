@@ -263,22 +263,26 @@ namespace NRFWJadeStaff
             }
         }
 
+        private static int _cachedWeaponCompIdx = -1;
+
         /// <summary>
-        /// Ensures all 3 exclusive static rune slots (_RuneSlots_[0..2]: Razor-Rang, Spinning Bo, Staff Slam)
-        /// are marked static, unlocked, and non-overwritten on the equipped Jade Bo Staff.
-        /// Uses ComponentTypeId + GetPointer (strict Gate 2c compliance; zero EntityRefExtensions calls).
+        /// Initializes all 3 exclusive static rune slots (_RuneSlots_[0..2]: Razor-Rang, Spinning Bo, Staff Slam)
+        /// directly on a newly created Jade Bo Staff item entity (in inventory or shop) so hovering it immediately
+        /// shows all 3 unextractable runes before equipping. Strict Gate 2c compliance (no EntityRefExtensions).
         /// </summary>
-        internal static void SyncStaticRuneSlots(Frame f, EntityRef hero, int weaponIdx)
+        internal static bool InitStaticRuneSlotsOnWeaponEntity(Frame f, EntityRef weaponEntity, int weaponIdx = -1)
         {
-            if (weaponIdx <= 0) return;
-            var mainhand = EquipmentAPI.GetEquippedMainhand(f, hero);
-            if (!mainhand.IsValid || !f.Has(mainhand, weaponIdx)) return;
+            if (f == null || !weaponEntity.IsValid) return false;
+            int idx = weaponIdx > 0 ? weaponIdx : _cachedWeaponCompIdx;
+            if (idx <= 0)
+            {
+                idx = ComponentTypeId.GetComponentIndex("WeaponComponent");
+                _cachedWeaponCompIdx = idx;
+            }
+            if (idx <= 0 || !f.Has(weaponEntity, idx)) return false;
 
-            var arm = ArmamentAPI.TryGetRuntimeArmament(f, mainhand);
-            if (arm == null || arm.Id.Value != JadeStaffPolicy.ArmamentGuid) return;
-
-            var wc = (WeaponComponent*)f.GetPointer(mainhand, weaponIdx);
-            if (wc == null) return;
+            var wc = (WeaponComponent*)f.GetPointer(weaponEntity, idx);
+            if (wc == null) return false;
 
             var slots = (HeroRuneSlot*)&wc->_RuneSlots_;
             bool changed = false;
@@ -296,11 +300,28 @@ namespace NRFWJadeStaff
                     changed = true;
                 }
             }
+            return changed;
+        }
 
-            if (changed)
+        /// <summary>
+        /// Ensures all 3 exclusive static rune slots (_RuneSlots_[0..2]: Razor-Rang, Spinning Bo, Staff Slam)
+        /// are marked static, unlocked, and non-overwritten on the equipped Jade Bo Staff.
+        /// Uses ComponentTypeId + GetPointer (strict Gate 2c compliance; zero EntityRefExtensions calls).
+        /// </summary>
+        internal static void SyncStaticRuneSlots(Frame f, EntityRef hero, int weaponIdx)
+        {
+            if (weaponIdx <= 0) return;
+            var mainhand = EquipmentAPI.GetEquippedMainhand(f, hero);
+            if (!mainhand.IsValid || !f.Has(mainhand, weaponIdx)) return;
+
+            var arm = ArmamentAPI.TryGetRuntimeArmament(f, mainhand);
+            if (arm == null || arm.Id.Value != JadeStaffPolicy.ArmamentGuid) return;
+
+            if (InitStaticRuneSlotsOnWeaponEntity(f, mainhand, weaponIdx))
             {
                 f.Events.RuneWeaponModificationEvent(hero, RuneModificationType.ArmamentReload, default, mainhand, 0);
-                JadeStaffMod.Write("synced " + wantSlots + " static rune slots on equipped Jade Staff entity=" + mainhand.Raw);
+                JadeStaffMod.Write("synced " + Math.Min(3, JadeStaffPolicy.StaticRuneSlotCount) +
+                                   " static rune slots on equipped Jade Staff entity=" + mainhand.Raw);
             }
         }
     }
