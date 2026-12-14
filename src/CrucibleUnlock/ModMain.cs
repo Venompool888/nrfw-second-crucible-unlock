@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.4", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.4-t178.1", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -100,6 +100,7 @@ namespace CrucibleUnlock
         private MelonPreferences_Entry<bool> _enableBountyElitesExpansion;
         private MelonPreferences_Entry<bool> _restoreInquisitorBruiserBody;
         private MelonPreferences_Entry<bool> _restoreDeadTideBruiserBody;
+        private MelonPreferences_Entry<bool> _enableExcavationCandidates;
         private MotionTraceSink _motionSink;
         private bool _motionActive;
         private long _lastMotionHealth;
@@ -132,6 +133,8 @@ namespace CrucibleUnlock
                 "复原 3-1 巨锤审判者红袍原身", "运行时从官方武器预览引用只读提取 bruiserInquisitorVariantViewBase 并做同骨架蒙皮重定向；关闭或异常时局部回退原貌");
             _restoreDeadTideBruiserBody = category.CreateEntry("restore_dead_tide_bruiser_body", true,
                 "复原 7-1 巨斧死潮壮汉渔夫原身", "运行时从官方武器预览引用只读提取 bruiserDeadTideVariantBase 并做同骨架蒙皮重定向；关闭或异常时局部回退原貌");
+            _enableExcavationCandidates = category.CreateEntry("enable_excavation_candidates", false,
+                "[可选/默认关] 挖掘线第二批人形、实验组（飞翼母虫安全屏蔽）与 Mod 重建变异禽鸟核验注册", "默认关闭；仅离线挖掘模式 ready 且单人验证帧启用，保留 isolaSacra 黑名单与死灵符文原资产；重启生效");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
 
             LoggerInstance.Msg("=====================================================");
@@ -146,7 +149,7 @@ namespace CrucibleUnlock
             LoggerInstance.Msg("trace_boss_motion = False（内置）");
             LoggerInstance.Msg("third_trial = True（内置；7房双怪搭配，14种恢复敌人；沿用正式版固定修复）");
             LoggerInstance.Msg($"fourth_trial = True; fourth_keepers={_enableFourthKeepers.Value}; broken_vow_complete=True");
-            LoggerInstance.Msg($"t050_expansion: arena_f1={_enableArenaF1.Value}; hidden_boons={_enableHiddenBoons.Value}; skip_boons={_enableSkipFloorBoons.Value}; fifth_trial={_enableFifthTrial.Value}; keepers={_enableKeepersCoordinator.Value}; bounty_elites={_enableBountyElitesExpansion.Value}");
+            LoggerInstance.Msg($"t050_expansion: arena_f1={_enableArenaF1.Value}; hidden_boons={_enableHiddenBoons.Value}; skip_boons={_enableSkipFloorBoons.Value}; fifth_trial={_enableFifthTrial.Value}; keepers={_enableKeepersCoordinator.Value}; bounty_elites={_enableBountyElitesExpansion.Value}; candidates={_enableExcavationCandidates.Value}");
             LoggerInstance.Msg($"bruiser_body_restoration: inquisitor_bruiser={_restoreInquisitorBruiserBody.Value}");
             LoggerInstance.Msg($"dead_tide_bruiser_body_restoration: dead_tide_bruiser={_restoreDeadTideBruiserBody.Value}");
             LoggerInstance.Msg("repair_warrick_phase2_target = True（内置）");
@@ -272,6 +275,19 @@ namespace CrucibleUnlock
                     FifthTrialEntry.StopWithoutUnityReads();
                     LoggerInstance.Error("[crucible-expansion] installation failed; expansion sealed: " + expansionError);
                 }
+                try
+                {
+                    var candidateConfig = new ExcavationCandidateConfig
+                    {
+                        Enabled = _enableExcavationCandidates.Value,
+                    };
+                    ExcavationCandidateRuntime.Install(candidateConfig);
+                }
+                catch (Exception candidateError)
+                {
+                    ExcavationCandidateRuntime.StopWithoutNativeReads();
+                    LoggerInstance.Error("[candidates] installation failed (baseline unaffected): " + candidateError);
+                }
                 RitualAnimatorRepair.Install();
                 TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
                 RitualViewRepair.Install(message => LoggerInstance.Msg(message));
@@ -302,6 +318,7 @@ namespace CrucibleUnlock
             FourthTrialEntry.Flush();
             FifthTrialEntry.Flush();
             BowgunInputRepair.UpdateLocalHero();
+            ExcavationCandidateRuntime.PumpMainThreadViewChecks();
             TrialRepairLog.Flush(message => LoggerInstance.Msg(message));
             if (_runtimeActive) RuntimeUnlock.Flush();
             if (_motionSink != null && Stopwatch.GetTimestamp() - _lastMotionHealth >= 5L * Stopwatch.Frequency)
@@ -362,6 +379,7 @@ namespace CrucibleUnlock
             FourthKeepersRuntime.StopWithoutNativeReads();
             FifthTrialEntry.StopWithoutUnityReads();
             CrucibleExpansionRuntime.StopWithoutNativeReads();
+            ExcavationCandidateRuntime.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();
             FourthTrialEntry.Flush();
             FifthTrialEntry.Flush();

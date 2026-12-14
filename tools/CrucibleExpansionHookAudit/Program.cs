@@ -27,6 +27,9 @@ var hooks = new[]
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "InfiniteDungeonHordePlaylistRuleDirector", "OnWaveSpawnCleared", "Void", new[] { Q + "Frame", Q + "EntityRef", "System.Int32", Q + "QBoolean" }, "FifthTrialEntry", "AfterHordeWaveCleared", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirectorStrategyData", "IsBossAlreadyDefeated", "System.Boolean", new[] { Q + "Frame" }, "FifthTrialEntry", "AfterIsBossAlreadyDefeated", false),
     new Spec("Il2Cppmoon.quantum.forsaken", Q + "BossBattleDirector", "ActivateWaveBasedBoss", "Void", new[] { Q + "Frame", Q + "BossBattleDirectorStrategyData" }, "FifthTrialEntry", "AfterActivateWaveBasedBoss", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }, "ExcavationCandidateRuntime", "AfterInit", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "EndOfFrameSystem", "Update", "Void", new[] { Q + "Frame" }, "ExcavationCandidateRuntime", "AfterEndOfFrame", false),
+    new Spec("Il2Cppmoon.quantum.forsaken", Q + "ActionData", "SpawnMinion", "Void", new[] { Q + "Frame", Q + "EntityRef", Q + "SpawnMinionEvent" }, "ExcavationCandidateRuntime", "BeforeActionSpawnMinion", true),
 };
 
 using var pluginFile = File.OpenRead(pluginPath);
@@ -123,6 +126,14 @@ using (var qPe = new PEReader(qFile))
     RequireMethod(qr, Q + "BoonData", "set_Weight");
     RequireMethod(qr, Q + "BoonData", "GetSelectionWeight");
     RequireMethod(qr, Q + "AiCoordinatorSystem", "UpdateKeepers");
+    RequireMethod(qr, Q + "WeaponColliderData", "get_Colliders");
+    RequireMethod(qr, Q + "NpcGenericData", "get_EntityData");
+    RequireMethod(qr, Q + "NpcGenericData", "set_ControllerData");
+    RequireMethod(qr, Q + "EntityDataWithViewData", "get_ViewData");
+    RequireMethod(qr, Q + "TimelineActionData", "get_WeaponColliders");
+    RequireMethod(qr, Q + "TimelineActionData", "get_SpawnMinionEvents");
+    RequireMethod(qr, Q + "TimelineActionData", "get_SpawnEntityEvents");
+    RequireMethod(qr, Q + "TimelineActionData", "get_ProjectileEvents");
     foreach (string prop in new[]
     {
         "KeeperSwordShield1", "KeeperSwordShield2", "KeeperGreatSword",

@@ -74,8 +74,9 @@ namespace CrucibleUnlock
         public static CrucibleExpansionConfig ConfiguredExpansion;
         public static BruiserBodyConfig ConfiguredBruiserBody;
         public static DeadTideBruiserBodyConfig ConfiguredDeadTideBruiserBody;
+        public static ExcavationCandidateConfig ConfiguredCandidates;
         public static void Reset()
-        { FourthKeepersRuntime.StopWithoutNativeReads(); Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectKeepers = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; ConfiguredBruiserBody = null; ConfiguredDeadTideBruiserBody = null; }
+        { FourthKeepersRuntime.StopWithoutNativeReads(); Calls.Clear(); RejectBuild = false; RejectRuntime = false; RejectHud = false; RejectFourth = false; RejectKeepers = false; RejectExpansion = false; ConfiguredWeaponClass = -1; ConfiguredExpansion = null; ConfiguredBruiserBody = null; ConfiguredDeadTideBruiserBody = null; ConfiguredCandidates = null; }
         public static void Install(string name) { Calls.Add(name); }
     }
     internal static class BuildGuard
@@ -216,6 +217,24 @@ namespace CrucibleUnlock
         }
         public static void Fail(string stage) { Boundary.Install("expansion-fail"); }
         public static void StopWithoutNativeReads() { Boundary.Install("expansion-runtime-stop"); }
+    }
+    internal static class ExcavationCandidateRuntime
+    {
+        public static void Install(ExcavationCandidateConfig config)
+        {
+            Boundary.ConfiguredCandidates = config;
+            if (config != null && config.Enabled) Boundary.Install("candidates-install");
+        }
+        public static void PumpMainThreadViewChecks()
+        {
+            if (Boundary.ConfiguredCandidates != null && Boundary.ConfiguredCandidates.Enabled)
+                Boundary.Install("candidates-view-pump");
+        }
+        public static void StopWithoutNativeReads()
+        {
+            if (Boundary.ConfiguredCandidates != null && Boundary.ConfiguredCandidates.Enabled)
+                Boundary.Install("candidates-stop");
+        }
     }
     internal static class FifthTrialEntry
     {
