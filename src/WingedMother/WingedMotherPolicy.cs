@@ -54,7 +54,7 @@ namespace NRFW.WingedMother
     /// </summary>
     public static class WingedMotherCatalog
     {
-        public const string Version = "0.1.0-t175.1";
+        public const string Version = "0.1.0";
         public const string PluginName = "NRFW Winged Mother";
         public const string PreferencesCategory = "NRFWWingedMother";
 

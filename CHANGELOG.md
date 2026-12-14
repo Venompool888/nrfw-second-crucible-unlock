@@ -1,5 +1,13 @@
 # Version history
 
+## NRFW Winged Mother 0.1.0 — 2026-12-15 (excavation line)
+
+- **T-175** ([PR #358](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/358), merge `fb2c2ad`): Added standalone offline overlay plugin `NRFWWingedMother.dll` (`0.1.0`) on the `excavation` line restoring The Winged Mother (`npcSpiderBatBoss`) boss encounter, native Bat Parasite (`npcBatParasite`) summons, and Fourth Trial Floor 1 integration:
+  - Clones and repairs private Winged Mother NPC/AI (`0xC000543137350001..0002`) and Bat Parasite (`0xC000543137350011`) assets in `FrameVerified.DynamicAssetDB`, unmuting egg-lay (`SpawnA/B/C`) and ceiling-drop scream summons (paired on shared `CooldownChannel.A2` `>=10s ± 30%`), 360° frenzy boulder scatter, 5.88s pincer-grab release fix, `jump_back`, and balanced `spin_360` weights.
+  - Restores native `wormBatParasiteViewVariant` 3D visuals/locomotion, hides debug red spheres, routes native weapon hit-impact/blood audio via a scoped `NativeHook` on `WwiseWeaponCompanion.OnWeaponStrikeConnected` (preserving Ruling 2 with zero Cerim `DeathFall` scream), provides pure-creature Wwise audio cues with `WingedMotherGroundMotionTracker` hysteresis, and guards `.cerimal` saves + `RecentEventsLog.Add` + private `CorpseMarker` cleanup.
+  - Adds zero-coupling reflection bridge (`WingedMotherFourthTrialBridge.cs`) subscribing to `CrucibleUnlock.FourthTrialBossApi` v1 for `EncounterOwnershipMode.ExternalScene` Fourth Trial Floor 1 adoption (preserving Crucible's HUD/reward flow, matching summoned parasite levels, and immediately cleaning up parasites/boulders on boss death, clear, reset, or exit before Floor 2 Broken Vow).
+  - Verified with full 21-plugin `verify-excavation.ps1` + `ExcavationIcfAudit` (`plugins=21 passed=25 failures=0`, `WingedMotherTests` 914/914, `WingedMotherHookAudit` 18 Harmony + 2 NativeHooks / 423 interop calls / 0 stubs, `NRFWWingedMother.dll` `icfHooks=18 icfViol=0 stubs=0`), privacy scan (0 hits), and live `combo/excavation-20261215-2` Fourth Trial Floor 1 playtest (`ADOPTED scene boss`, 0 errors).
+
 ## Crucible Unlock 0.11.5 — 2026-12-15 (excavation line)
 
 - **T-185** ([PR #343](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/343), merge `bf88434`): Added external Fourth Trial opening Boss configuration (`UserData/NRFWFourthTrial.json`, `schema_version = 2`), generic encounter base (`BossRoomEncounterPolicy` / `BossRoomEncounterRuntime`, `FourthTrialCustomBossRepair`, same-arena `BossC` `RoomReusePolicy`, multi-member `BossTraceDropRepair`), and cross-plugin `CrucibleUnlock.FourthTrialBossApi` v1 in `CrucibleUnlock` (`0.11.5`) on the `excavation` line:
