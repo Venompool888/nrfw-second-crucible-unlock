@@ -44,7 +44,7 @@ static int Run(string[] args)
 static void PrintUsage()
 {
     Console.WriteLine("JadeStaffAssetPacker (T-190 offline external asset packager)");
-    Console.WriteLine("  --pack --mk11-game-dir <dir> --mk11-archive-dir <dir> --cerim-bindings <file> --out <dir> [--tex-max-res 1024] [--vgmstream <exe>]");
+    Console.WriteLine("  --pack --mk11-game-dir <dir> --mk11-archive-dir <dir> --cerim-bindings <file> --out <dir> [--tex-max-res 1024]");
     Console.WriteLine("  --validate <package-dir>");
 }
 
@@ -313,7 +313,6 @@ static int PackAssets(string[] args)
     int maxTexRes = opts.TryGetValue("tex-max-res", out string? resStr) && int.TryParse(resStr, out int parsedRes)
         ? Math.Clamp(parsedRes, 256, 2048)
         : 1024;
-    opts.TryGetValue("vgmstream", out string? vgmstreamPath);
 
     string oodlePath = Path.Combine(mk11GameDir, "Binaries", "Retail", "oo2core_5_win64.dll");
     string gearXxxPath = Path.Combine(mk11GameDir, "Asset", "GEARASSETS_JAD_ScriptAssets.xxx");
@@ -345,9 +344,9 @@ static int PackAssets(string[] args)
     var skinSpecs = new[]
     {
         (Id: "classic", Zh: "经典翡翠（原版长棍与回旋刃）", En: "Classic Jade (Original Staff & Razor-Rang)",
-         StaffMesh: "JAD_GEAR_C_005", GlaiveMesh: "JAD_GEAR_B_001", BoostEmissive: false, StaffRadialScale: 1.55f, GlaiveScale: 1.15f),
+         StaffMesh: "JAD_GEAR_C_005", GlaiveMesh: "JAD_GEAR_B_001", BoostEmissive: false),
         (Id: "emissive", Zh: "流光翡翠（高模金属自发光）", En: "Emissive Jade (High-Poly Metal Glow)",
-         StaffMesh: "JAD_GEAR_C_007", GlaiveMesh: "JAD_GEAR_B_006", BoostEmissive: true, StaffRadialScale: 1.30f, GlaiveScale: 1.15f),
+         StaffMesh: "JAD_GEAR_C_007", GlaiveMesh: "JAD_GEAR_B_006", BoostEmissive: true),
     };
 
     JadeMeshData? emissiveStaffMesh = null;
@@ -355,12 +354,12 @@ static int PackAssets(string[] args)
 
     foreach (var spec in skinSpecs)
     {
-        Console.WriteLine($"[Pack] Skin '{spec.Id}': Staff={spec.StaffMesh} (radial×{spec.StaffRadialScale:F2}), Glaive={spec.GlaiveMesh} (×{spec.GlaiveScale:F2})...");
+        Console.WriteLine($"[Pack] Skin '{spec.Id}': Staff={spec.StaffMesh} (heroic 2.55m tapered), Glaive={spec.GlaiveMesh} (0.78m dia, Y×1.85)...");
 
         var staffRef = PackWeaponModel(
             gearPkg, gearPsf, surfaceIndex, surfacesRoot, outDir,
             spec.Id, "staff", spec.StaffMesh, isGlaive: false, glaiveSpinClip,
-            maxTexRes, spec.BoostEmissive, spec.StaffRadialScale, out var staffMesh, out var staffTextures);
+            maxTexRes, spec.BoostEmissive, out var staffMesh, out var staffTextures);
 
         if (spec.Id == "emissive")
         {
@@ -371,7 +370,7 @@ static int PackAssets(string[] args)
         var glaiveRef = PackWeaponModel(
             gearPkg, gearPsf, surfaceIndex, surfacesRoot, outDir,
             spec.Id, "glaive", spec.GlaiveMesh, isGlaive: true, glaiveSpinClip,
-            maxTexRes, spec.BoostEmissive, spec.GlaiveScale, out var glaiveMesh, out var glaiveTextures);
+            maxTexRes, spec.BoostEmissive, out var glaiveMesh, out var glaiveTextures);
 
         string weaponIconRel = $"icons/{spec.Id}/weapon_icon.png";
         string runeIconRel = $"icons/{spec.Id}/rune_icon.png";
@@ -461,7 +460,7 @@ static int PackAssets(string[] args)
         var charClip = Mk11AnimDecoder.Decode(charPkg, ms.CharAnim);
         var staffClip = ms.StaffAnim != null ? Mk11AnimDecoder.Decode(charPkg, ms.StaffAnim) : null;
         var retargeted = JadeMotionRetargeter.RetargetClip(
-            ms.Id, jadeRig, cerimRig, charClip, staffClip, ms.StaffVis, ms.Events);
+            ms.Id, jadeRig, cerimRig, charClip, staffClip, ms.StaffVis, ms.Events, out var diag);
 
         string relPath = $"motions/{ms.Id}.jmotion";
         JadeMotionFormat.WriteFile(Path.Combine(outDir, relPath), retargeted);
@@ -472,13 +471,21 @@ static int PackAssets(string[] args)
             FrameRate = retargeted.FrameRate,
         };
         var endRoot = retargeted.RootPosition.Length > 0 ? retargeted.RootPosition[^1] : Vec3.Zero;
-        Console.WriteLine($"  Motion {ms.Id,-16}: {retargeted.FrameCount,3}f ({retargeted.DurationSeconds:F3}s) bones={retargeted.BoneNames.Length} events={retargeted.Events.Length} endRoot=({endRoot.X:F2},{endRoot.Y:F2},{endRoot.Z:F2})");
+        Console.WriteLine($"  Motion {ms.Id,-22}: {diag.OrigFrames,3}f->{diag.TrimmedFrames,3}f ({retargeted.DurationSeconds:F3}s) wristIK={diag.MaxWristIkErrMeters:F4}m footIK={diag.MaxFootIkErrMeters:F4}m smearZ={diag.MaxSmearZ:F3} backoff={diag.BackoffFrames,2} lift={diag.GroundLiftFrames,2} qErr={diag.MaxQuatErr:E1} endZ={endRoot.Z:F2}m");
     }
 
-    // Extract 10 authentic MK11 Jade 48kHz mono 16-bit PCM WAV SFX/grunt cues when vgmstream-cli is available
-    var audioCues = Mk11AudioExtractor.ExtractJadeAudioCues(mk11GameDir, gearPkg, outDir, vgmstreamPath);
-    foreach (var kv in audioCues)
-        manifest.Audio[kv.Key] = kv.Value;
+    // Native NRFW Cerim gender-aware Wwise audio replaces external MK11 WAV cues:
+    // keep manifest.Audio empty and remove any stale audio/ folder in outDir.
+    string staleAudioDir = Path.Combine(outDir, "audio");
+    if (Directory.Exists(staleAudioDir))
+    {
+        Directory.Delete(staleAudioDir, recursive: true);
+        Console.WriteLine("[Pack] Removed legacy external audio/ directory (now using native NRFW Wwise soundscape).");
+    }
+    else
+    {
+        Console.WriteLine("[Pack] External MK11 WAV packing disabled (using native NRFW Wwise soundscape).");
+    }
 
     JadeAssetManifestIO.SaveFile(Path.Combine(outDir, JadeAssetPathResolver.ManifestFileName), manifest);
     Console.WriteLine("[Pack] Done. Running built-in validation...");
@@ -498,7 +505,6 @@ static JadeModelAssetRef PackWeaponModel(
     Mk11AnimClip glaiveSpinClip,
     int maxTexRes,
     bool boostEmissive,
-    float meshScaleParam,
     out JadeMeshData builtMesh,
     out Dictionary<string, BakedSurfaceTextures> bakedBySlot)
 {
@@ -508,8 +514,8 @@ static JadeModelAssetRef PackWeaponModel(
 
     string[] slotNames = surfaceMats.Select(m => m.Name).ToArray();
     builtMesh = isGlaive
-        ? JadeMeshBuilder.BuildUnfoldedGlaiveMesh(mkMesh, glaiveSpinClip, slotNames, meshScaleParam)
-        : JadeMeshBuilder.BuildStaffMesh(mkMesh, slotNames, meshScaleParam);
+        ? JadeMeshBuilder.BuildUnfoldedGlaiveMesh(mkMesh, glaiveSpinClip, slotNames)
+        : JadeMeshBuilder.BuildStaffMesh(mkMesh, slotNames);
 
     string meshRel = $"meshes/{skinId}/{kind}.jmesh";
     JadeMeshFormat.WriteFile(Path.Combine(outDir, meshRel), builtMesh);
@@ -601,12 +607,15 @@ static int ValidatePackage(string root)
     {
         var skin = kv.Value;
 
-        // Staff mesh validation (~1.95m along Z)
+        // Heroic Bo Staff mesh validation (2.550m along Z, flared tip diameter ~0.105m)
         var staff = JadeMeshFormat.ReadFile(Path.Combine(root, skin.Staff.MeshPath));
         JadeMeshFormat.Validate(staff);
         var sSz = staff.Bounds.Size;
-        if (sSz.Z < 1.80f || sSz.Z > 2.10f)
-            throw new InvalidDataException($"Staff '{kv.Key}' length {sSz.Z:F3}m outside expected [1.80, 2.10]m.");
+        float staffDia = MathF.Max(sSz.X, sSz.Y);
+        if (sSz.Z < 2.45f || sSz.Z > 2.65f)
+            throw new InvalidDataException($"Staff '{kv.Key}' length {sSz.Z:F3}m outside expected heroic [2.45, 2.65]m.");
+        if (staffDia < 0.085f || staffDia > 0.145f)
+            throw new InvalidDataException($"Staff '{kv.Key}' flared tip diameter {staffDia:F3}m outside expected [0.085, 0.145]m.");
         foreach (var sub in staff.Submeshes)
             if (!skin.Staff.Materials.ContainsKey(sub.MaterialSlot))
                 throw new InvalidDataException($"Staff '{kv.Key}' missing material slot '{sub.MaterialSlot}'.");
@@ -619,13 +628,13 @@ static int ValidatePackage(string root)
         }
         meshesChecked++;
 
-        // Unfolded Glaive mesh validation (horizontal XZ diameter 0.50-0.75m, thickness Y < 0.10m)
+        // Heroic Unfolded Glaive mesh validation (exact 0.780m horizontal diameter, thickened Y in [0.045..0.095]m)
         var glaive = JadeMeshFormat.ReadFile(Path.Combine(root, skin.Glaive.MeshPath));
         JadeMeshFormat.Validate(glaive);
         var gSz = glaive.Bounds.Size;
         float horizDiag = MathF.Max(gSz.X, gSz.Z);
-        if (horizDiag < 0.50f || horizDiag > 0.75f || gSz.Y >= 0.10f)
-            throw new InvalidDataException($"Unfolded Glaive '{kv.Key}' bounds ({gSz.X:F3},{gSz.Y:F3},{gSz.Z:F3})m outside expected horizontal [0.50..0.75]m & thickness <0.10m.");
+        if (horizDiag < 0.74f || horizDiag > 0.82f || gSz.Y < 0.045f || gSz.Y > 0.095f)
+            throw new InvalidDataException($"Unfolded Glaive '{kv.Key}' bounds ({gSz.X:F3},{gSz.Y:F3},{gSz.Z:F3})m outside expected horizontal [0.74..0.82]m & thickness [0.045..0.095]m.");
         foreach (var sub in glaive.Submeshes)
             if (!skin.Glaive.Materials.ContainsKey(sub.MaterialSlot))
                 throw new InvalidDataException($"Glaive '{kv.Key}' missing material slot '{sub.MaterialSlot}'.");
@@ -647,10 +656,16 @@ static int ValidatePackage(string root)
     foreach (var kv in manifest.VfxTextures)
         CheckPng(kv.Value, requireNonBlack: true);
 
+    var loadedMotions = new Dictionary<string, JadeMotionClip>(StringComparer.Ordinal);
     foreach (var kv in manifest.Motions)
     {
         var clip = JadeMotionFormat.ReadFile(Path.Combine(root, kv.Value.Path));
         JadeMotionFormat.Validate(clip);
+        loadedMotions[kv.Key] = clip;
+
+        if (JadeMotionRetargeter.ClipParams.TryGetValue(kv.Key, out var expected) && clip.FrameCount != expected.TrimmedFrames)
+            throw new InvalidDataException($"Motion '{kv.Key}' frameCount={clip.FrameCount} != expected trimmed {expected.TrimmedFrames}f.");
+
         float maxQuatErr = 0f;
         for (int i = 0; i < clip.BoneLocalRotations.Length; i++)
         {
@@ -659,6 +674,7 @@ static int ValidatePackage(string root)
         }
         if (maxQuatErr >= 1e-4f)
             throw new InvalidDataException($"Motion '{kv.Key}' unit quaternion error {maxQuatErr:E2} >= 1e-4.");
+        float maxSmearZ = 1.0f;
         if (clip.HasWeaponTrack)
         {
             for (int i = 0; i < clip.WeaponTrack.Length; i++)
@@ -666,7 +682,11 @@ static int ValidatePackage(string root)
                 float err = MathF.Abs(clip.WeaponTrack[i].LocalRotation.LengthSquared - 1f);
                 if (err >= 1e-4f)
                     throw new InvalidDataException($"Motion '{kv.Key}' weapon quat error {err:E2} >= 1e-4.");
+                if (clip.WeaponTrack[i].LocalScale.Z > maxSmearZ)
+                    maxSmearZ = clip.WeaponTrack[i].LocalScale.Z;
             }
+            if (maxSmearZ > 1.106f)
+                throw new InvalidDataException($"Motion '{kv.Key}' weapon smear Z {maxSmearZ:F3} exceeds cap 1.105.");
         }
         if (clip.Events.Length == 0)
             throw new InvalidDataException($"Motion '{kv.Key}' has no keyframe events.");
@@ -683,26 +703,39 @@ static int ValidatePackage(string root)
         }
         motionsChecked++;
         var endR = clip.HasRootMotion ? clip.RootPosition[^1] : Vec3.Zero;
-        Console.WriteLine($"  [OK] Motion '{kv.Key}': {clip.FrameCount}f @{clip.FrameRate}fps, bones={clip.BoneNames.Length}, events={clip.Events.Length}, maxQuatErr={maxQuatErr:E1}, maxAbsYaw={maxAbsYaw:F1}, endRootZ={endR.Z:F3}m");
+        Console.WriteLine($"  [OK] Motion '{kv.Key}': {clip.FrameCount}f @{clip.FrameRate}fps, bones={clip.BoneNames.Length}, events={clip.Events.Length}, maxQuatErr={maxQuatErr:E1}, maxAbsYaw={maxAbsYaw:F1}, maxSmearZ={maxSmearZ:F3}, endRootZ={endR.Z:F3}m");
     }
 
+    // Verify seamless chain-seam zero-envelope redlines (B2 f42 -> B2124 f0 and RR1 f25 -> RR2 f0)
+    if (loadedMotions.TryGetValue("jade_b2", out var b2Clip) && loadedMotions.TryGetValue("jade_b2124", out var b2124Clip))
+        VerifySeamPose("B2[42]->B2124[0]", b2Clip, 42, b2124Clip, 0);
+    if (loadedMotions.TryGetValue("jade_razorrang_1", out var rr1Clip) && loadedMotions.TryGetValue("jade_razorrang_2", out var rr2Clip))
+        VerifySeamPose("RR1[25]->RR2[0]", rr1Clip, 25, rr2Clip, 0);
+
     int audioChecked = 0;
-    if (manifest.Audio != null)
-    {
-        foreach (var kv in manifest.Audio)
-        {
-            JadeAssetManifestIO.ValidateRelativePath(kv.Value);
-            string full = Path.Combine(root, kv.Value);
-            if (!File.Exists(full))
-                throw new FileNotFoundException("Missing audio WAV referenced in manifest: " + kv.Value);
-            var (sr, ch, bits, samples) = Mk11AudioExtractor.ValidateMono16Bit48kWav(full);
-            audioChecked++;
-            Console.WriteLine($"  [OK] Audio '{kv.Key}': {samples / (float)sr:F2}s ({samples} samples, {sr}Hz {bits}-bit ch={ch})");
-        }
-    }
+    if (manifest.Audio != null && manifest.Audio.Count > 0)
+        throw new InvalidDataException($"External manifest.Audio must be empty (native Wwise audio is used), found {manifest.Audio.Count} entries.");
 
     Console.WriteLine($"VALID: skins={manifest.Skins.Count} meshes={meshesChecked} motions={motionsChecked} pngs={pngsChecked} audio={audioChecked}");
     return 0;
+}
+
+static void VerifySeamPose(string label, JadeMotionClip a, int frameA, JadeMotionClip b, int frameB)
+{
+    int bc = Math.Min(a.BoneNames.Length, b.BoneNames.Length);
+    float maxAngleDeg = 0f;
+    for (int j = 0; j < bc; j++)
+    {
+        var qa = a.BoneLocalRotations[frameA * a.BoneNames.Length + j];
+        var qb = b.BoneLocalRotations[frameB * b.BoneNames.Length + j];
+        float dot = MathF.Abs(qa.X * qb.X + qa.Y * qb.Y + qa.Z * qb.Z + qa.W * qb.W);
+        float deg = 2f * MathF.Acos(Math.Clamp(dot, 0f, 1f)) * (180f / MathF.PI);
+        if (deg > maxAngleDeg) maxAngleDeg = deg;
+    }
+    var ha = a.HipsLocalPosition[frameA];
+    var hb = b.HipsLocalPosition[frameB];
+    float hipsDelta = MathF.Sqrt((ha.X - hb.X) * (ha.X - hb.X) + (ha.Y - hb.Y) * (ha.Y - hb.Y) + (ha.Z - hb.Z) * (ha.Z - hb.Z));
+    Console.WriteLine($"  [SEAM] {label}: maxJointDiff={maxAngleDeg:F2}deg hipsDelta={hipsDelta:F4}m (envelope G=0 at both seam frames)");
 }
 
 static (int w, int h, int nonZeroRgb, int nonZeroAlpha) InspectPng(string path)

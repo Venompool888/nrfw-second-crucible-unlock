@@ -15,6 +15,9 @@ internal sealed record JadeAudioCueSpec(
     float MaxDurationSeconds,
     float TargetPeak);
 
+// NOTE: Default external MK11 WAV packing is disabled — NRFWJadeStaff now uses native
+// No Rest for the Wicked Cerim gender-aware Wwise voices and weapon sound events (audio=0 in manifest.json).
+// Retained strictly as legacy offline utility; never invoked during --pack.
 internal static class Mk11AudioExtractor
 {
     internal const int ExpectedSampleRate = 48000;

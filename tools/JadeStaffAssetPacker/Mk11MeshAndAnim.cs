@@ -665,38 +665,177 @@ internal static class JadeMeshBuilder
         "RightBlade_01", "RightBlade_02",
     };
 
+    internal const float HeroicStaffTargetLength = 2.550f;
+    internal const float HeroicStaffOrigLengthRef = 1.950f;
+    internal const float HeroicStaffLengthScale = HeroicStaffTargetLength / HeroicStaffOrigLengthRef; // 1.30769231
+    internal const float HeroicStaffBaseRadius = 0.037f;   // 0.074m grip diameter
+    internal const float HeroicStaffTipFlareCoeff = 0.425f; // 0.10545m tip diameter
+    internal const float HeroicGlaiveTargetDiameter = 0.780f;
+    internal const float HeroicGlaiveThicknessScaleY = 1.85f;
+
     /// <summary>
-    /// Converts a Bo Staff MK11 SkeletalMesh (already extended in bind pose along Z, ~1.95m) into Unity LH .jmesh,
-    /// applying radial X/Y heroic thickening for crisp isometric camera readability while preserving Z=1.95m length.
+    /// Evaluates the Moon Studios top-down heroic Bo Staff radius profile Radius(Z') in meters.
+    /// Grip zone (|u| <= 0.45) stays at BaseR=0.037m (0.074m dia); tips flare smoothly via smoothstep^1.5 to 0.052725m (0.10545m dia).
     /// </summary>
-    internal static JadeMeshData BuildStaffMesh(Mk11SkeletalMeshData src, string[] surfaceSlotNames, float radialScale = 1.0f)
+    internal static float EvalTargetStaffRadius(
+        float zPrime,
+        float halfLength = HeroicStaffTargetLength * 0.5f,
+        float baseR = HeroicStaffBaseRadius,
+        float tipFlareCoeff = HeroicStaffTipFlareCoeff)
+    {
+        float u = Math.Clamp(MathF.Abs(zPrime) / MathF.Max(halfLength, 1e-4f), 0f, 1f);
+        float t = Math.Clamp((u - 0.45f) / 0.55f, 0f, 1f);
+        float s = t * t * (3f - 2f * t);
+        return baseR * (1f + tipFlareCoeff * MathF.Pow(s, 1.5f));
+    }
+
+    /// <summary>
+    /// Converts a Bo Staff MK11 SkeletalMesh (~1.95m along Z) into Unity LH .jmesh with Moon Studios heroic proportions:
+    /// symmetrical Z stretch to 2.550m around Z=0 (preserving mid-shaft grip coordinates) + non-linear flared radial profile
+    /// that preserves original carved relief via smooth Rsrc(z) and recomputes analytical Jacobian inverse-transpose normals.
+    /// </summary>
+    internal static JadeMeshData BuildStaffMesh(
+        Mk11SkeletalMeshData src,
+        string[] surfaceSlotNames,
+        float targetLengthMeters = HeroicStaffTargetLength,
+        float baseRadiusMeters = HeroicStaffBaseRadius,
+        float tipFlareCoeff = HeroicStaffTipFlareCoeff)
     {
         int n = src.Positions.Length;
-        var gltfPos = new Vector3[n];
-        var gltfNorm = new Vector3[n];
-        float invRadial = radialScale > 1e-4f ? 1f / radialScale : 1f;
+        var rawPos = new Vector3[n];
+        var rawNorm = new Vector3[n];
+        float zMin = float.PositiveInfinity, zMax = float.NegativeInfinity;
         for (int i = 0; i < n; i++)
         {
-            var gp = Mk11Coords.UePosToGltf(src.Positions[i]);
-            var gn = Mk11Coords.UeDirToGltf(src.Normals[i]);
-            gltfPos[i] = new Vector3(gp.X * radialScale, gp.Y * radialScale, gp.Z);
-            var adjN = new Vector3(gn.X * invRadial, gn.Y * invRadial, gn.Z);
+            rawPos[i] = Mk11Coords.UePosToGltf(src.Positions[i]);
+            rawNorm[i] = Mk11Coords.UeDirToGltf(src.Normals[i]);
+            if (rawPos[i].Z < zMin) zMin = rawPos[i].Z;
+            if (rawPos[i].Z > zMax) zMax = rawPos[i].Z;
+        }
+
+        float lengthScale = targetLengthMeters / HeroicStaffOrigLengthRef;
+        float halfTargetLen = targetLengthMeters * 0.5f;
+        float zSpan = MathF.Max(zMax - zMin, 1e-3f);
+
+        // Compute smooth reference cross-section radius Rsrc(z) across 64 Z bins (75th percentile excludes cap poles & keeps carvings intact).
+        const int numBins = 64;
+        var binRadii = new List<float>[numBins];
+        for (int b = 0; b < numBins; b++) binRadii[b] = new List<float>();
+
+        var midRadii = new List<float>(n / 2);
+        float halfOrigSpan = zSpan * 0.5f;
+        for (int i = 0; i < n; i++)
+        {
+            float r = MathF.Sqrt(rawPos[i].X * rawPos[i].X + rawPos[i].Y * rawPos[i].Y);
+            if (r < 0.002f) continue;
+            if (MathF.Abs(rawPos[i].Z) <= halfOrigSpan * 0.45f)
+                midRadii.Add(r);
+            int bin = Math.Clamp((int)((rawPos[i].Z - zMin) / zSpan * numBins), 0, numBins - 1);
+            binRadii[bin].Add(r);
+        }
+
+        float midShaftR = Percentile(midRadii, 0.75f, 0.018f);
+        float minRefR = MathF.Max(0.006f, midShaftR * 0.70f);
+        var refBins = new float[numBins];
+        var binValid = new bool[numBins];
+        for (int b = 0; b < numBins; b++)
+        {
+            if (binRadii[b].Count >= 4)
+            {
+                refBins[b] = MathF.Max(minRefR, Percentile(binRadii[b], 0.75f, midShaftR));
+                binValid[b] = true;
+            }
+        }
+        // Fill any sparse edge bins from nearest populated bin
+        for (int b = 0; b < numBins; b++)
+        {
+            if (binValid[b]) continue;
+            float fill = midShaftR;
+            for (int d = 1; d < numBins; d++)
+            {
+                if (b - d >= 0 && binValid[b - d]) { fill = refBins[b - d]; break; }
+                if (b + d < numBins && binValid[b + d]) { fill = refBins[b + d]; break; }
+            }
+            refBins[b] = fill;
+        }
+        // 4-pass [0.25, 0.50, 0.25] smoothing for C1 smooth Rsrc(z) and clean k'(z) derivative
+        var tmpBins = new float[numBins];
+        for (int pass = 0; pass < 4; pass++)
+        {
+            for (int b = 0; b < numBins; b++)
+            {
+                float l = refBins[Math.Max(0, b - 1)];
+                float c = refBins[b];
+                float r = refBins[Math.Min(numBins - 1, b + 1)];
+                tmpBins[b] = 0.25f * l + 0.50f * c + 0.25f * r;
+            }
+            Array.Copy(tmpBins, refBins, numBins);
+        }
+
+        float EvalRsrc(float z)
+        {
+            float fBin = Math.Clamp((z - zMin) / zSpan * (numBins - 1), 0f, numBins - 1);
+            int b0 = (int)fBin;
+            int b1 = Math.Min(numBins - 1, b0 + 1);
+            float frac = fBin - b0;
+            return MathF.Max(minRefR, refBins[b0] + (refBins[b1] - refBins[b0]) * frac);
+        }
+
+        float EvalScaleK(float z)
+        {
+            float targetR = EvalTargetStaffRadius(z * lengthScale, halfTargetLen, baseRadiusMeters, tipFlareCoeff);
+            return targetR / EvalRsrc(z);
+        }
+
+        var gltfPos = new Vector3[n];
+        var gltfNorm = new Vector3[n];
+        const float eps = 0.002f;
+        for (int i = 0; i < n; i++)
+        {
+            float x = rawPos[i].X;
+            float y = rawPos[i].Y;
+            float z = rawPos[i].Z;
+            float k = EvalScaleK(z);
+            float dkdz = (EvalScaleK(z + eps) - EvalScaleK(z - eps)) / (2f * eps);
+
+            gltfPos[i] = new Vector3(x * k, y * k, z * lengthScale);
+
+            // Analytical inverse-transpose Jacobian normal:
+            // F(x,y,z) = (k(z)*x, k(z)*y, L*z) => (J^-1)^T * n = (nx/k, ny/k, (nz - (k'/k)*(x*nx + y*ny))/L)
+            float nx = rawNorm[i].X;
+            float ny = rawNorm[i].Y;
+            float nz = rawNorm[i].Z;
+            var adjN = new Vector3(
+                nx / k,
+                ny / k,
+                (nz - (dkdz / k) * (x * nx + y * ny)) / lengthScale);
             float nl = adjN.Length();
             gltfNorm[i] = nl > 1e-6f ? adjN / nl : Vector3.UnitY;
         }
+
         return FinalizeToUnityMesh(src.Name, gltfPos, gltfNorm, src.UVs, src.Indices, src.Sections, surfaceSlotNames);
+    }
+
+    private static float Percentile(List<float> values, float p, float fallback)
+    {
+        if (values.Count == 0) return fallback;
+        values.Sort();
+        int idx = Math.Clamp((int)MathF.Round((values.Count - 1) * p), 0, values.Count - 1);
+        return values[idx];
     }
 
     /// <summary>
     /// Bakes Nav.Glaive_Spin_JAD_Glaive_A frame 0 onto a skinned Razor-Rang mesh to unfold all 3 blades,
     /// rotates +90° around Z so the 3-blade star lies flat in the horizontal XZ plane (spins around +Y in Unity),
-    /// applies uniform isometric scale, and converts into Unity LH .jmesh.
+    /// scales exact outer horizontal diameter to 0.780m from raw unscaled bounds + thickens Y by 1.85x,
+    /// recomputes inverse-transpose normals, and converts into Unity LH .jmesh.
     /// </summary>
     internal static JadeMeshData BuildUnfoldedGlaiveMesh(
         Mk11SkeletalMeshData src,
         Mk11AnimClip glaiveSpinClip,
         string[] surfaceSlotNames,
-        float uniformScale = 1.15f)
+        float targetHorizDiameterMeters = HeroicGlaiveTargetDiameter,
+        float thicknessScaleY = HeroicGlaiveThicknessScaleY)
     {
         var sk = src.Skeleton;
         int nb = sk.BoneNames.Length;
@@ -741,8 +880,10 @@ internal static class JadeMeshBuilder
         Matrix4x4 layFlat = Matrix4x4.CreateRotationZ(MathF.PI * 0.5f);
 
         int nv = src.Positions.Length;
-        var gltfPos = new Vector3[nv];
-        var gltfNorm = new Vector3[nv];
+        var rawPos = new Vector3[nv];
+        var rawNorm = new Vector3[nv];
+        float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+        float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
         for (int v = 0; v < nv; v++)
         {
             Vector3 gp = Mk11Coords.UePosToGltf(src.Positions[v]);
@@ -760,14 +901,33 @@ internal static class JadeMeshBuilder
                 wSum += w;
             }
             if (wSum <= 0f) { outP = gp; outN = gn; }
-            outP = Vector3.Transform(outP, layFlat) * uniformScale;
+            outP = Vector3.Transform(outP, layFlat);
             outN = Vector3.TransformNormal(outN, layFlat);
             float nLen = outN.Length();
-            gltfPos[v] = outP;
-            gltfNorm[v] = nLen > 1e-6f ? outN / nLen : Vector3.UnitY;
+            rawPos[v] = outP;
+            rawNorm[v] = nLen > 1e-6f ? outN / nLen : Vector3.UnitY;
+            if (outP.X < minX) minX = outP.X;
+            if (outP.X > maxX) maxX = outP.X;
+            if (outP.Z < minZ) minZ = outP.Z;
+            if (outP.Z > maxZ) maxZ = outP.Z;
         }
 
-        // Re-center XZ pivot on exact geometric hub (keep Y centered at 0, pivot stays at Glaive origin).
+        // Compute exact XZ scale from raw unscaled unfolded diameter (never double-multiplied!).
+        float rawHorizDiam = MathF.Max(maxX - minX, maxZ - minZ);
+        float xzScale = targetHorizDiameterMeters / MathF.Max(rawHorizDiam, 1e-4f);
+        float invXz = 1f / xzScale;
+        float invY = 1f / MathF.Max(thicknessScaleY, 1e-4f);
+
+        var gltfPos = new Vector3[nv];
+        var gltfNorm = new Vector3[nv];
+        for (int v = 0; v < nv; v++)
+        {
+            gltfPos[v] = new Vector3(rawPos[v].X * xzScale, rawPos[v].Y * thicknessScaleY, rawPos[v].Z * xzScale);
+            var adjN = new Vector3(rawNorm[v].X * invXz, rawNorm[v].Y * invY, rawNorm[v].Z * invXz);
+            float nLen = adjN.Length();
+            gltfNorm[v] = nLen > 1e-6f ? adjN / nLen : Vector3.UnitY;
+        }
+
         return FinalizeToUnityMesh(src.Name, gltfPos, gltfNorm, src.UVs, src.Indices, src.Sections, surfaceSlotNames);
     }
 
