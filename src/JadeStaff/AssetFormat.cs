@@ -1007,6 +1007,17 @@ namespace NRFWJadeStaff
     {
         internal const string ManifestFileName = "manifest.json";
 
+        // A studio export can augment a legacy package without rewriting its manifest.
+        internal static string? ResolveB1Motion(string assetDir, string? localAppDataDir, Func<string, bool>? fileExists = null)
+        {
+            Func<string, bool> exists = fileExists ?? File.Exists;
+            string sibling = Path.Combine(assetDir, "motions", "jade_b1.jmotion");
+            if (exists(sibling)) return sibling;
+            if (string.IsNullOrWhiteSpace(localAppDataDir)) return null;
+            string studio = Path.Combine(localAppDataDir, "NRFW", "CerimStudio", "exports", "JadeStaff", "jade_b1.jmotion");
+            return exists(studio) ? studio : null;
+        }
+
         // Resolution priority:
         // 1. Explicit AssetDir override (if non-empty and exists)
         // 2. <GameRoot>/UserData/JadeStaff (if exists)

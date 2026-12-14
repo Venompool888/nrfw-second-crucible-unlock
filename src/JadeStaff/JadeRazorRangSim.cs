@@ -191,7 +191,7 @@ namespace NRFWJadeStaff
                                    " focus=" + focusNow.ToString("0.0"));
             }
 
-            // 1. Hold normal attack during B2 windup (f0..f11, before Hit 1 f12) -> Charge D2 Uppercut.
+            // 1. Hold normal attack during B1/B2 windup (f0..f11) -> Charge D2 Uppercut.
             session.Actions.TryGetValue(JadeStaffPolicy.ActionChargeD2Guid, out var chargeD2Action);
             if (JadeHeavyAndParryMoves.StepHeroChargeHold(f, hero, ac, activeActionGuid, chargeD2Action))
             {

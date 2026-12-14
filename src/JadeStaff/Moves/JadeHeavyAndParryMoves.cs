@@ -527,7 +527,7 @@ namespace NRFWJadeStaff
             if (f == null || !heroRef.IsValid || ac == null)
                 return false;
 
-            if (activeActionGuid != JadeStaffPolicy.ActionJadeB2Guid)
+            if (!JadeStaffPolicy.SupportsChargeHold(activeActionGuid))
             {
                 ChargeStatesByHero.Remove(heroRef.Raw);
                 return false;
@@ -554,11 +554,11 @@ namespace NRFWJadeStaff
                 return false;
 
             // Pre-check StaminaComponent before invoking ac->Execute(forceExecute: true):
-            // ActionComponent.Execute aborts the running B2 before Hero.TryConsumeCost runs, so
-            // attempting a branch with empty stamina would cancel B2 mid-windup and waste its 18 stamina.
+            // ActionComponent.Execute aborts the running light attack before Hero.TryConsumeCost runs, so
+            // attempting a branch with empty stamina would cancel the attack mid-windup and waste its 18 stamina.
             if (!HasStaminaForChargeBranch(f, heroRef))
             {
-                JadeStaffMod.Write("chargeD2 hold-branch skipped (empty stamina; keeping B2) hero=" + heroRef.Raw);
+                JadeStaffMod.Write("chargeD2 hold-branch skipped (empty stamina; keeping light attack) hero=" + heroRef.Raw);
                 return false;
             }
 
@@ -625,7 +625,7 @@ namespace NRFWJadeStaff
                 if (!_staminaOffsetWarnLogged)
                 {
                     _staminaOffsetWarnLogged = true;
-                    JadeStaffMod.Write("WARN stamina offsets unavailable; fail-closed skipping chargeD2 branch to preserve B2");
+                    JadeStaffMod.Write("WARN stamina offsets unavailable; fail-closed skipping chargeD2 branch to preserve light attack");
                 }
                 return false;
             }

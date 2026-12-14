@@ -271,6 +271,7 @@ namespace NRFWJadeStaff
 
                     _manifest = JadeAssetManifestIO.LoadFile(manifestPath);
                     LoadAllMotionsLocked(_assetDirectory, _manifest);
+                    LoadOptionalB1(_assetDirectory, localAppData, _manifest);
 
                     if (!StageSkinDataLocked(_activeSkinId))
                     {
@@ -634,6 +635,22 @@ namespace NRFWJadeStaff
             _pendingGlaiveMesh = glaiveData;
             _unitySkinDirty = true;
             return true;
+        }
+
+        private static void LoadOptionalB1(string root, string? localAppData, JadeAssetManifest manifest)
+        {
+            const string key = JadeStaffPolicy.ClipJadeB1;
+            if (MotionClips.ContainsKey(key) || manifest.Motions?.ContainsKey(key) == true) return;
+            try
+            {
+                var path = JadeAssetPathResolver.ResolveB1Motion(root, localAppData);
+                if (path != null)
+                    MotionClips[key] = JadeMotionFormat.ReadFile(path);
+            }
+            catch (Exception e)
+            {
+                JadeStaffMod.Write("WARN optional B1 unavailable: " + e.GetType().Name);
+            }
         }
 
         private static void LoadAllMotionsLocked(string rootDir, JadeAssetManifest manifest)

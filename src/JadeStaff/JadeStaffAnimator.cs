@@ -58,7 +58,9 @@ namespace NRFWJadeStaff
             internal Vec3 LastAppliedHips;
             internal bool HasLastAppliedPose;
 
-            // The source stays fixed until the next transition, even as the rendered pose changes.
+            // Snapshot transitions use the last displayed pose. B1 can also finish its return stroke.
+            internal JadeMotionClip? LastClip;
+            internal float LastClipTime;
             internal Quat[] PrevRotSnapshot = Array.Empty<Quat>();
             internal Vec3 PrevHipsSnapshot;
             internal WeaponPose6DoF LastAppliedWeapon = WeaponPose6DoF.Hidden;
@@ -340,7 +342,13 @@ namespace NRFWJadeStaff
                 state.AlignedStart = state.HasCrossfadeSource && actionChanged &&
                     JadePoseBlend.MatchesStart(clip, state.LastAppliedHips, state.LastAppliedRots, state.LastAppliedWeapon);
                 if (state.HasCrossfadeSource)
+                {
+                    bool followB1 = actionChanged && !state.Blend.Releasing && state.LastWeight >= 0.999f &&
+                        prevActionGuid == JadeStaffPolicy.ActionJadeB1Guid && actionGuid == JadeStaffPolicy.ActionJadeB2Guid;
                     state.Snapshot(boneCount, actionChanged ? 0 : actionTimeSec);
+                    if (followB1 && state.LastClip != null)
+                        state.Blend.ContinueB1(state.LastClip, state.LastClipTime);
+                }
                 else
                     state.Blend.Begin(WeaponPose6DoF.Hidden);
             }
@@ -379,6 +387,7 @@ namespace NRFWJadeStaff
                 float xfT = state.Blend.Weight(clampedTime, actionGuid);
                 if (xfT < 0.999f)
                 {
+                    state.Blend.SampleFollowThrough(clampedTime, state.PrevRotSnapshot, ref state.PrevHipsSnapshot);
                     hipsPos = Vec3.Lerp(state.PrevHipsSnapshot, hipsPos, xfT);
                     for (int i = 0; i < boneCount; ++i)
                         state.SampleBuffer[i] = JadePoseBlend.BlendRotation(state.PrevRotSnapshot[i],
@@ -419,6 +428,8 @@ namespace NRFWJadeStaff
                 }
             }
 
+            state.LastClip = clip;
+            state.LastClipTime = clampedTime;
             state.ActiveLastFrame = true;
         }
 
@@ -483,6 +494,7 @@ namespace NRFWJadeStaff
             state.DrivingWeapon = false;
             state.ActiveLastFrame = false;
             state.HasCrossfadeSource = false;
+            state.LastClip = null;
             state.HasLastAppliedPose = false;
             state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
             if (state.LastWeaponViewPtr != IntPtr.Zero)

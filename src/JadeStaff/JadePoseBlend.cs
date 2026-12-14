@@ -30,6 +30,8 @@ namespace NRFWJadeStaff
         private bool _hasTime;
         private float _releaseTime;
         private float _resumeSeconds;
+        private JadeMotionClip? _followThrough;
+        private float _followFrom;
 
         internal WeaponPose6DoF Source { get; private set; }
         internal bool Releasing { get; private set; }
@@ -37,9 +39,26 @@ namespace NRFWJadeStaff
         internal void Begin(WeaponPose6DoF source, float resumeSeconds = 0)
         {
             Source = source;
+            _followThrough = null;
             _resumeSeconds = resumeSeconds;
             _hasTime = Releasing = false;
             _releaseTime = 0;
+        }
+
+        // B2 starts from neutral. Let B1 keep retracting while B2 reaches a
+        // compatible low grip, instead of pulling the hands back through idle.
+        internal void ContinueB1(JadeMotionClip clip, float lastTime)
+        {
+            _followThrough = clip;
+            _followFrom = lastTime;
+        }
+
+        internal void SampleFollowThrough(float seconds, Quat[] rotations, ref Vec3 hips)
+        {
+            if (_followThrough == null) return;
+            float t = _followFrom + seconds;
+            _followThrough.Sample(t, rotations, out hips, out _, out _, out var staff);
+            Source = staff with { LocalRotation = StaffRotation(_followThrough.WeaponTrack, t * _followThrough.FrameRate) };
         }
 
         private static float Smooth(float fraction)
@@ -85,9 +104,10 @@ namespace NRFWJadeStaff
 
         internal float Weight(float seconds, long action = 0)
         {
-            // The finisher can end nearly 180 degrees from B2. Use eight of
-            // its eleven windup frames, keeping the hold decision untouched.
-            float length = action == JadeStaffPolicy.ActionJadeB2Guid && _resumeSeconds == 0
+            if (_followThrough != null)
+                return Smooth((seconds * 60f - 3f) / 6f);
+            // The finisher can end nearly 180 degrees from the next opener.
+            float length = JadeStaffPolicy.SupportsChargeHold(action) && _resumeSeconds == 0
                 ? 8f / 60f : Handoff;
             return Smooth((seconds - _resumeSeconds) / length);
         }

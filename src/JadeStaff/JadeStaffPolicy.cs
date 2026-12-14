@@ -141,7 +141,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.2";
+        internal const string Version = "0.1.0-t190.3";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -166,6 +166,7 @@ namespace NRFWJadeStaff
         internal const long ActionSelectionGuid = unchecked((long)((GuidSubspaceBase + 0x0005UL) | 0xC000000000000000UL));
         internal const long WeaponColliderGuid = unchecked((long)((GuidSubspaceBase + 0x0006UL) | 0xC000000000000000UL));
 
+        internal const long ActionJadeB1Guid = unchecked((long)((GuidSubspaceBase + 0x0019UL) | 0xC000000000000000UL));
         internal const long ActionJadeB2Guid = unchecked((long)((GuidSubspaceBase + 0x0011UL) | 0xC000000000000000UL));
         internal const long ActionJadeB2124Guid = unchecked((long)((GuidSubspaceBase + 0x0012UL) | 0xC000000000000000UL));
         internal const long ActionRunShadowKickGuid = unchecked((long)((GuidSubspaceBase + 0x0013UL) | 0xC000000000000000UL));
@@ -190,6 +191,7 @@ namespace NRFWJadeStaff
 
         internal static readonly long[] AllCustomActionGuids =
         {
+            ActionJadeB1Guid,
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
             ActionRunShadowKickGuid,
@@ -219,6 +221,7 @@ namespace NRFWJadeStaff
             SelectionSeedId,
             ActionSelectionGuid,
             WeaponColliderGuid,
+            ActionJadeB1Guid,
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
             ActionRunShadowKickGuid,
@@ -250,7 +253,8 @@ namespace NRFWJadeStaff
             -4611593452416000087L,                 // Arsenal Buckler
         };
 
-        // Motion clip IDs matching manifest.json & .jmotion files (11 unique clips; Plunge & Rune 3 share jade_staff_slam).
+        // Motion clip IDs matching manifest.json & .jmotion files (12 unique clips including optional B1; Plunge & Rune 3 share jade_staff_slam).
+        internal const string ClipJadeB1 = "jade_b1";
         internal const string ClipJadeB2 = "jade_b2";
         internal const string ClipJadeB2124 = "jade_b2124";
         internal const string ClipRazorRang1 = "jade_razorrang_1";
@@ -459,7 +463,7 @@ namespace NRFWJadeStaff
         internal const double ChargeWindupBaseTimeScale = 0.78; // 235.0ms wall-clock hold window prevents Gamepad light-tap misfires
         internal const double ChargeWindupMaxTimeScale = 0.85; // cap B2 f0..f11 windup <= 0.85x even at max attack_speed_scale
         internal const double ChargeWindupMinTimeScale = 0.70;
-        internal const int ChargeD2IncrementalStaminaCost = 10; // B2 opener (18) + D2 delta (10) = 28 total stamina
+        internal const int ChargeD2IncrementalStaminaCost = 10; // B1 or B2 (18) + D2 delta (10) = 28 total stamina
         internal const double DefaultCombatSpeedScale = 1.25;
         internal const double MinCombatSpeedScale = 0.70;
         internal const double MaxCombatSpeedScale = 1.75;
@@ -491,6 +495,42 @@ namespace NRFWJadeStaff
         internal const double RazorRangSoftLockMaxCorrectionDeg = 18.0;
 
         // Calibrated 60fps trimmed action timing specs (aligned to Moon Studios tailored .jmotion clips; overridden by loaded clip events).
+        // The standalone B1 retains its full recovery. Queued B2 takes over on the return stroke.
+        internal static readonly JadeActionTimingSpec DefaultB1Spec = new(
+            ClipId: ClipJadeB1, ActionGuid: ActionJadeB1Guid,
+            TotalFrames: 87, StartupFrames: 14, ActiveFrames: 6, RecoveryFrames: 67,
+            QueueStartFrame: 12, NextAttackStartFrame: 29,
+            InterruptActionFrame: 30, InterruptMoveFrame: 34, InterruptAllFrame: 40,
+            ProjectileSpawnFrame: -1, HoldBranchFrame: -1,
+            StaminaCost: 18, FocusCost: 0, FallbackRootDeltaZ: 0.54, FallbackRootPeakY: 0,
+            HitWindows: new[] { new JadeHitWindowSpec(14, 20, 0, -0.12, 15, 0.8, false, DamageVisualCrushLight) });
+
+        internal static bool SupportsChargeHold(long action) => action == ActionJadeB1Guid || action == ActionJadeB2Guid;
+
+        internal static long[] NormalComboActions(bool hasB1) => hasB1
+            ? new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid }
+            : new[] { ActionJadeB2Guid, ActionJadeB2124Guid };
+
+        internal static bool TryResolveB1(JadeMotionClip? clip, JadeMotionClip? b2, out JadeActionTimingSpec spec)
+        {
+            spec = DefaultB1Spec;
+            if (clip == null || b2 == null || clip.ClipId != ClipJadeB1 || b2.ClipId != ClipJadeB2 ||
+                clip.FrameRate != 60f || clip.FrameCount < 41 || !clip.HasWeaponTrack || !clip.HasRootMotion ||
+                !clip.BoneNames.SequenceEqual(b2.BoneNames, StringComparer.Ordinal))
+                return false;
+
+            var resolved = ResolveTimingFromClip(clip, spec);
+            var hit = resolved.HitWindows[0];
+            if (hit.StartFrame <= ChargeHoldBranchFrame || hit.EndFrame >= resolved.NextAttackStartFrame ||
+                resolved.QueueStartFrame >= resolved.NextAttackStartFrame)
+                return false;
+            for (int f = hit.StartFrame; f <= hit.EndFrame; f++)
+                if (!clip.WeaponTrack[f].Visible) return false;
+
+            spec = resolved;
+            return true;
+        }
+
         internal static readonly JadeActionTimingSpec DefaultB2Spec = new(
             ClipId: ClipJadeB2,
             ActionGuid: ActionJadeB2Guid,
@@ -666,7 +706,7 @@ namespace NRFWJadeStaff
             InterruptAllFrame: 36,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
-            StaminaCost: ChargeD2IncrementalStaminaCost, // incremental delta on top of B2's 18 -> 28 total
+            StaminaCost: ChargeD2IncrementalStaminaCost, // incremental delta on top of B1/B2's 18 -> 28 total
             FocusCost: 0,
             FallbackRootDeltaZ: 0.26,
             FallbackRootPeakY: 0.0,
@@ -851,6 +891,9 @@ namespace NRFWJadeStaff
         {
             switch (actionGuid)
             {
+                case ActionJadeB1Guid:
+                    clipId = ClipJadeB1;
+                    return true;
                 case ActionJadeB2Guid:
                     clipId = ClipJadeB2;
                     return true;
@@ -921,6 +964,16 @@ namespace NRFWJadeStaff
         {
             // High-contrast Moon Studios nonlinear pacing (slow anticipation -> explosive strike -> 2f heavy follow-through -> snappy recovery)
             // plus multi-peak steering windows and SectionImmunitySturdy(45) hyper-armor specs (#118).
+            ActionJadeB1Guid => new(
+                1.25, 1.0, 2, IsChargedAttack: false, ActionArchetypeCombo,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, ChargeHoldBranchFrame, ChargeWindupBaseTimeScale, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(12, 19, 1.08, FPEasingOutQuad, 2, FPEasingOutQuad, 2),
+                    new JadeTimeScaleRegionSpec(20, 39, 1.28, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(40, 87, 1.48, FPEasingOutQuad, 3, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[] { new JadeSteeringWindowSpec(0, 11, 1.15), new JadeSteeringWindowSpec(24, 29, 0.55) }),
             ActionJadeB2Guid => new(
                 1.38, 1.05, 2, IsChargedAttack: false, ActionArchetypeCombo,
                 TimeScaleRegions: new[]
@@ -1121,15 +1174,15 @@ namespace NRFWJadeStaff
                 for (int i = 0; i < feel.TimeScaleRegions.Length; ++i)
                 {
                     var r = feel.TimeScaleRegions[i];
-                    bool isB2ChargeWindup = spec.ActionGuid == ActionJadeB2Guid &&
+                    bool isChargeWindup = SupportsChargeHold(spec.ActionGuid) &&
                                             r.StartFrame == 0 &&
                                             r.EndFrame <= ChargeHoldBranchFrame;
                     bool isLockedOrbitWindow = (spec.ActionGuid == ActionRazorRang1Guid && r.StartFrame == 19 && r.EndFrame == 40) ||
                                                (spec.ActionGuid == ActionRazorRang2Guid && r.StartFrame == 30 && r.EndFrame == 51);
                     bool isLockedParryWindow = spec.ActionGuid == ActionParryGuid && r.StartFrame == 6 && r.EndFrame == 28;
 
-                    double minScale = isB2ChargeWindup ? ChargeWindupMinTimeScale : MinCombatSpeedScale;
-                    double maxScale = isB2ChargeWindup ? ChargeWindupMaxTimeScale : MaxCombatSpeedScale;
+                    double minScale = isChargeWindup ? ChargeWindupMinTimeScale : MinCombatSpeedScale;
+                    double maxScale = isChargeWindup ? ChargeWindupMaxTimeScale : MaxCombatSpeedScale;
                     double resolvedBase = (isLockedOrbitWindow || isLockedParryWindow)
                         ? 1.00
                         : Math.Clamp(r.BaseLine * clampedMult, minScale, maxScale);
@@ -1452,7 +1505,7 @@ namespace NRFWJadeStaff
             return RazorRangHoldOutcome.TriggerSecondThrow;
         }
 
-        // ---- Pure Managed Hold-to-Charge Heavy Attack (B2 windup -> Charge D2 Uppercut) -------
+        // ---- Pure Managed Hold-to-Charge Heavy Attack (B1/B2 windup -> Charge D2 Uppercut) -------
 
         internal static JadeChargeHoldOutcome StepNormalChargeHold(
             JadeChargeHoldState state,

@@ -72,6 +72,7 @@ namespace NRFWJadeStaff
         internal static HeroRuneData? RegisteredRuneItem => _session?.RuneItem;
         internal static IReadOnlyDictionary<long, HeroRuneData> RegisteredRunes => _session?.Runes ?? EmptyRunes;
         internal static ProjectileData? RegisteredProjectile => _session?.Projectile;
+        internal static int RegisteredActionCount => _session?.Actions.Count ?? 0;
         internal static bool ProjectileSimReady => _session?.ProjectileSimReady == true;
         internal static bool WeaponViewReady
         {
@@ -243,10 +244,19 @@ namespace NRFWJadeStaff
             session.Projectile = projClone;
             session.ProjectileSimReady = projReady;
 
-            // 2. Register core 4 custom ActionData assets (2 normal combos + 2 Razor-Rang throws) with pacing & feel.
+            // 2. Register normal attacks and both Razor-Rang throws.
             var actionTemplate = JadeStaffMod.ResolveAsset<ActionData>(f, JadeStaffPolicy.TemplateMeleeActionGuid)
                 ?? throw new InvalidOperationException("template ActionData missing: " + JadeStaffPolicy.TemplateMeleeActionGuid);
 
+            JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB1, out var b1Clip);
+            bool hasB1 = JadeStaffPolicy.TryResolveB1(b1Clip, b2Clip, out var b1Spec);
+            if (hasB1)
+            {
+                var b1 = BuildCustomAction(f, actionTemplate, b1Spec, b1Clip, isSpecial: false, attachProjectile: false, publication);
+                JadeHeavyAndParryMoves.ApplyPacingAndFeel(b1, b1Spec.ActionGuid, b1Spec, speedScale);
+                session.Actions[b1Spec.ActionGuid] = b1;
+                session.Specs[b1Spec.ActionGuid] = b1Spec;
+            }
             var b2Action = BuildCustomAction(f, actionTemplate, b2Spec, b2Clip, isSpecial: false, attachProjectile: false, publication);
             var b2124Action = BuildCustomAction(f, actionTemplate, b2124Spec, b2124Clip, isSpecial: false, attachProjectile: false, publication);
             var r1Action = BuildCustomAction(f, actionTemplate, r1Spec, r1Clip, isSpecial: true, attachProjectile: projReady, publication);
@@ -288,8 +298,8 @@ namespace NRFWJadeStaff
 
             var customSelection = CloneAsset(f, baseSelection, "NRFW/JadeStaff/Actions");
             var map = customSelection.SelectionData ?? throw new InvalidOperationException("SelectionData missing");
-            WriteSelectionSlot(map, ArmamentActionType.NormalCombos,
-                new[] { JadeStaffPolicy.ActionJadeB2Guid, JadeStaffPolicy.ActionJadeB2124Guid }, "jadeStaff.NormalCombos");
+            var normalActions = JadeStaffPolicy.NormalComboActions(hasB1);
+            WriteSelectionSlot(map, ArmamentActionType.NormalCombos, normalActions, "jadeStaff.NormalCombos");
             WriteSelectionSlot(map, ArmamentActionType.Specials,
                 new[]
                 {
@@ -376,8 +386,10 @@ namespace NRFWJadeStaff
             var ctx = f.Cast<IAssetResolutionContext>();
             int normalCount = armament.GetCombo(ctx, ArmamentActionType.NormalCombos)?.Length ?? 0;
             int specialCount = armament.GetCombo(ctx, ArmamentActionType.Specials)?.Length ?? 0;
-            if (normalCount != 2 || specialCount != JadeStaffPolicy.StaticRuneSlotCount)
+            if (normalCount != normalActions.Length || specialCount != JadeStaffPolicy.StaticRuneSlotCount)
                 throw new InvalidOperationException("RuntimeArmament combo verify failed normal=" + normalCount + " specials=" + specialCount);
+
+            JadeStaffMod.Write(hasB1 ? "normal combo=B1>B2>B2124" : "normal combo=B2>B2124 (B1 missing or incompatible)");
 
             // 7. Register the 5 item storage records for the weapon.
             var oldItem = new AssetRefHeroItemData { Id = itemGuid };

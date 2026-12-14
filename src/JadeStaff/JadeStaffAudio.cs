@@ -130,6 +130,16 @@ namespace NRFWJadeStaff
 
         // ---- Action Cue Tables (strictly calibrated to blueprint #117 Section 3) ----
 
+        // B1 stays silent until the hold-to-charge decision has passed.
+        private static readonly VoiceCue[] VoiceB1 =
+        {
+            new(12, VocAttackLight, IsHeavy: false),
+        };
+        private static readonly WeaponCue[] WeaponB1 =
+        {
+            new(13, WeaponChannel.MeleeAction, ActThrust, WeaponStaff, SpeedFast),
+        };
+
         private static readonly VoiceCue[] VoiceB2 =
         {
             new(10, VocAttackLight, IsHeavy: false),
@@ -803,6 +813,7 @@ namespace NRFWJadeStaff
 
         private static ReadOnlySpan<VoiceCue> GetVoiceCuesForAction(long actionGuid) => actionGuid switch
         {
+            JadeStaffPolicy.ActionJadeB1Guid => VoiceB1,
             JadeStaffPolicy.ActionJadeB2Guid => VoiceB2,
             JadeStaffPolicy.ActionJadeB2124Guid => VoiceB2124,
             JadeStaffPolicy.ActionChargeD2Guid => VoiceChargeD2,
@@ -819,6 +830,7 @@ namespace NRFWJadeStaff
 
         private static ReadOnlySpan<WeaponCue> GetWeaponCuesForAction(long actionGuid) => actionGuid switch
         {
+            JadeStaffPolicy.ActionJadeB1Guid => WeaponB1,
             JadeStaffPolicy.ActionJadeB2Guid => WeaponB2,
             JadeStaffPolicy.ActionJadeB2124Guid => WeaponB2124,
             JadeStaffPolicy.ActionChargeD2Guid => WeaponChargeD2,

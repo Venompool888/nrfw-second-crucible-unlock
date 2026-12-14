@@ -420,6 +420,11 @@ namespace NRFWJadeStaff
             emitKickTrail = false;
             switch (actionGuid)
             {
+                case JadeStaffPolicy.ActionJadeB1Guid:
+                    widthScale = 1.35f;
+                    brightness = 1.65f;
+                    lifetime = 0.095f;
+                    return;
                 case JadeStaffPolicy.ActionJadeB2Guid:
                     widthScale = 1.65f;
                     brightness = 1.85f;

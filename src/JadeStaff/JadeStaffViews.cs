@@ -11,7 +11,7 @@ using UnityObject = UnityEngine.Object;
 
 namespace NRFWJadeStaff
 {
-    // Main-thread asset wrapper & UI registration for NRFW Jade Staff (Gold Unique + 12 Actions + 3 Runes):
+    // Main-thread asset wrapper & UI registration for NRFW Jade Staff (Gold Unique + up to 13 Actions + 3 Runes):
     // - WeaponStaticDataAsset (Jade Bo Staff, Gold Unique)
     // - ArmamentViews mapping (RuntimeArmamentView)
     // - 11 custom MeleeAttackDataAsset wrappers + 1 custom ParryActionDataAsset wrapper
@@ -104,6 +104,7 @@ namespace NRFWJadeStaff
 
             return new[]
             {
+                new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB1Guid, JadeStaffPolicy.ClipJadeB1, "翡翠长棍 · 后1", "Jade Staff: B1", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2Guid, "jade_b2", "翡翠长棍 · 后2", "Jade Staff: B2", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2124Guid, "jade_b2124", "翡翠长棍 · 旋棍跃击", "Jade Staff: B2124", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRunShadowKickGuid, "jade_run_shadow_kick", "暗影飞踢", "Shadow Kick", false, "", false),
@@ -222,7 +223,7 @@ namespace NRFWJadeStaff
                 {
                     JadeStaffRegistry.WeaponViewReady = true;
                     JadeStaffMod.Write("JadeStaff views READY (weapon=true armament=true actions=" + ActionWrappers.Count +
-                        "/12 runes=" + RuneWrappers.Count + "/3 projectile=" + (_projectileWrapper != null) + ")");
+                        "/" + JadeStaffRegistry.RegisteredActionCount + " runes=" + RuneWrappers.Count + "/3 projectile=" + (_projectileWrapper != null) + ")");
                 }
             }
             catch (Exception e)
@@ -496,7 +497,7 @@ namespace NRFWJadeStaff
         private static void TryRegisterActionViews(RuntimeAssetResolutionContext ctx, IntPtr expectedStorage)
         {
             var descriptors = ActionDescriptors;
-            if (ActionWrappers.Count + ActionWrapperFailures.Count >= descriptors.Length)
+            if (ActionWrappers.Count + ActionWrapperFailures.Count >= JadeStaffRegistry.RegisteredActionCount)
                 return;
 
             LocalizedMessage? msgTemplate = ResolveLocalizedMsgTemplate(ctx);
@@ -508,6 +509,7 @@ namespace NRFWJadeStaff
             for (int i = 0; i < descriptors.Length; ++i)
             {
                 var d = descriptors[i];
+                if (!JadeStaffRegistry.TryGetRegisteredAction(d.ActionGuid, out _)) continue;
                 if (ActionWrappers.ContainsKey(d.ActionGuid) || ActionWrapperFailures.Contains(d.ActionGuid))
                     continue;
                 if (d.IsParry) needParry = true;
@@ -525,7 +527,8 @@ namespace NRFWJadeStaff
                     if (meleeTpl == null)
                     {
                         for (int i = 0; i < descriptors.Length; ++i)
-                            if (!descriptors[i].IsParry) ActionWrapperFailures.Add(descriptors[i].ActionGuid);
+                            if (!descriptors[i].IsParry && JadeStaffRegistry.TryGetRegisteredAction(descriptors[i].ActionGuid, out _))
+                                ActionWrapperFailures.Add(descriptors[i].ActionGuid);
                         JadeStaffMod.Write("WARN action template wrapper is not MeleeAttackDataAsset");
                     }
                 }

@@ -243,9 +243,9 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
     // GUID uniqueness & disjointness from all external plugins (full Golden Unique 12-action / 3-rune moveset)
     var allGuids = JadeStaffPolicy.AllCustomDynamicGuids;
-    Assert(allGuids.Length == 25, "25 custom dynamic GUIDs declared");
-    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 25 custom GUIDs are unique");
-    Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 12, "12 custom actions declared");
+    Assert(allGuids.Length == 26, "26 custom dynamic GUIDs declared");
+    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 26 custom GUIDs are unique");
+    Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 13, "13 custom actions declared");
     Assert(JadeStaffPolicy.AllCustomRuneItemGuids.Length == 3, "3 exclusive static runes declared");
     Assert(JadeStaffPolicy.AllRuneDescriptors.Length == 3, "3 rune descriptors declared");
     foreach (long g in allGuids)
@@ -257,7 +257,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.GuidSubspaceBase == 0x00004A4144450000UL, "GUID subspace uses JADE ASCII prefix");
     Assert(JadeStaffPolicy.Hooks.Length == 21, "21 hooks declared (zero new hooks for full moveset)");
 
-    // All 12 Action GUID -> Clip ID queries
+    // All 13 Action GUID -> Clip ID queries
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB1Guid, out string c0) && c0 == "jade_b1", "B1 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2Guid, out string c1) && c1 == "jade_b2", "B2 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2124Guid, out string c2) && c2 == "jade_b2124", "B2124 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRunShadowKickGuid, out string c5) && c5 == "jade_run_shadow_kick", "Run Shadow Kick clip mapping");
@@ -281,7 +282,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RuneStaffSlamItemGuid) &&
            !JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.WeaponItemGuid), "all 3 rune item GUIDs recognized");
 
-    // Verify all 12 custom ActionData DynamicAssetDB paths are strictly unique and disjoint from the 3 rune paths
+    // Verify all 13 custom ActionData DynamicAssetDB paths are strictly unique and disjoint from the 3 rune paths
     var actionPaths = JadeStaffPolicy.AllCustomActionGuids
         .Select(g =>
         {
@@ -289,10 +290,10 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
             return JadeStaffPolicy.GetUniqueActionAssetPath(g, clipId);
         })
         .ToArray();
-    Assert(actionPaths.Length == 12 && actionPaths.All(p => !string.IsNullOrWhiteSpace(p)),
-        "all 12 custom action DynamicAssetDB paths non-empty");
-    Assert(actionPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 12,
-        "all 12 custom action DynamicAssetDB paths strictly unique (no Plunge/Rune3 jade_staff_slam collision)");
+    Assert(actionPaths.Length == 13 && actionPaths.All(p => !string.IsNullOrWhiteSpace(p)),
+        "all 13 custom action DynamicAssetDB paths non-empty");
+    Assert(actionPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 13,
+        "all 13 custom action DynamicAssetDB paths strictly unique (no Plunge/Rune3 jade_staff_slam collision)");
     var runePaths = JadeStaffPolicy.AllRuneDescriptors.Select(d => "NRFW/JadeStaff/Rune_" + d.ClipId).ToArray();
     Assert(runePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 3 &&
            !actionPaths.Intersect(runePaths, StringComparer.OrdinalIgnoreCase).Any(),
@@ -305,7 +306,67 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(!JadeStaffPolicy.IsValidGoldenWeaponEnchantment(3, 2, false), "empty-modifier enchant rejected");
 }
 
-// 5. 2-stage combo timings (B2 96f 3-hit -> B2124 136f 4-hit) & .jmotion event override
+// 5. The optional single-hit B1 precedes both complete existing attacks.
+{
+    var b1 = JadeStaffPolicy.DefaultB1Spec;
+    var b2 = JadeStaffPolicy.DefaultB2Spec;
+    var finisher = JadeStaffPolicy.DefaultB2124Spec;
+    Assert(JadeStaffPolicy.NormalComboActions(true).SequenceEqual(new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid }),
+        "three taps select B1, B2 and B2124 in order");
+    Assert(JadeStaffPolicy.NormalComboActions(false).SequenceEqual(new[] { b2.ActionGuid, finisher.ActionGuid }),
+        "legacy package has no invisible B1 slot");
+    Assert(b1.HitWindows.Length == 1 && b1.HitWindows[0].StartFrame == 14 && b1.HitWindows[0].EndFrame == 20 &&
+        b1.QueueStartFrame == 12 && b1.NextAttackStartFrame == 29 && b1.InterruptActionFrame >= b1.NextAttackStartFrame,
+        "B1 single thrust can buffer B2 without cutting the hit short");
+    Assert(JadeStaffPolicy.SupportsChargeHold(b1.ActionGuid) && JadeStaffPolicy.SupportsChargeHold(b2.ActionGuid) &&
+        !JadeStaffPolicy.SupportsChargeHold(finisher.ActionGuid) && b1.StaminaCost + JadeStaffPolicy.ChargeD2IncrementalStaminaCost == 28,
+        "first hold still branches to D2, with the same total cost");
+    var fast = JadeStaffPolicy.ResolveTimeScaleRegions(b1, JadeStaffPolicy.GetMoveFeelSpec(b1.ActionGuid), 1.5);
+    Assert(fast[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame && fast[0].BaseLine <= 0.85, "B1 charge window preserved at max speed");
+
+    var target = new JadeMotionClip { ClipId = b2.ClipId, BoneNames = new[] { "hips" } };
+    JadeMotionClip Opener(string joint = "hips", float fps = 60, int start = 14, bool visible = true) => new()
+    {
+        ClipId = b1.ClipId, FrameRate = fps, FrameCount = 87, BoneNames = new[] { joint },
+        RootPosition = new Vec3[87], RootYawDeg = new float[87], HipsLocalPosition = new Vec3[87],
+        BoneLocalRotations = Enumerable.Repeat(Quat.Identity, 87).ToArray(),
+        WeaponTrack = Enumerable.Repeat(new WeaponPose6DoF(Vec3.Zero, Quat.Identity, new Vec3(1, 1, 1), visible), 87).ToArray(),
+        Events = new[] { new JadeMotionEvent(start, JadeMotionEventKind.HitStart, 1, 0, "b1_thrust") },
+    };
+    Assert(JadeStaffPolicy.TryResolveB1(Opener(), target, out var spec) && spec.TotalFrames == 87, "B1 accepts matching full motion");
+    Assert(!JadeStaffPolicy.TryResolveB1(null, target, out _) && !JadeStaffPolicy.TryResolveB1(Opener(), null, out _) &&
+        !JadeStaffPolicy.TryResolveB1(Opener("wrong"), target, out _) && !JadeStaffPolicy.TryResolveB1(Opener(fps: 30), target, out _) &&
+        !JadeStaffPolicy.TryResolveB1(Opener(visible: false), target, out _) && !JadeStaffPolicy.TryResolveB1(Opener(start: 10), target, out _) &&
+        !JadeStaffPolicy.TryResolveB1(Opener(start: 28), target, out _), "invalid, mismatched or charge-overlapping B1 is skipped");
+    var follow = new JadePoseBlend();
+    var clip = Opener();
+    for (int f = 0; f < clip.FrameCount; ++f)
+    {
+        clip.HipsLocalPosition[f] = new Vec3(0, 0, f);
+        clip.WeaponTrack[f] = clip.WeaponTrack[f] with { LocalPosition = new Vec3(f, 0, 0) };
+    }
+    follow.Begin(clip.WeaponTrack[29]);
+    follow.ContinueB1(clip, 29f / 60);
+    var hips = Vec3.Zero;
+    var joints = new Quat[1];
+    follow.SampleFollowThrough(3f / 60, joints, ref hips);
+    Assert(Near(hips.Z, 32) && Near(follow.Source.LocalPosition.X, 32) && Near(follow.Weight(3f / 60), 0),
+        "B1 keeps returning through B2 frame 3, with both skeleton and staff advancing");
+    follow.SampleFollowThrough(3f / 60, joints, ref hips);
+    Assert(Near(hips.Z, 32) && Near(follow.Weight(6f / 60), 0.5f) && Near(follow.Weight(9f / 60), 1),
+        "hit-stop is stable and B2 takes over before the charge decision");
+    follow.Begin(WeaponPose6DoF.Hidden);
+    follow.SampleFollowThrough(4f / 60, joints, ref hips);
+    Assert(Near(hips.Z, 32) && !follow.Source.Visible, "cancelling B2 cannot leak the previous B1 pose");
+
+    string sibling = Path.Combine("pkg", "motions", "jade_b1.jmotion");
+    string studio = Path.Combine("local", "NRFW", "CerimStudio", "exports", "JadeStaff", "jade_b1.jmotion");
+    Assert(JadeAssetPathResolver.ResolveB1Motion("pkg", "local", _ => true) == sibling &&
+        JadeAssetPathResolver.ResolveB1Motion("pkg", "local", path => path == studio) == studio &&
+        JadeAssetPathResolver.ResolveB1Motion("pkg", null, _ => false) == null, "local B1 takes priority over the standalone studio export");
+}
+
+// Existing B2 and B2124 timing and .jmotion event overrides
 {
     var b2 = JadeStaffPolicy.DefaultB2Spec;
     Assert(b2.TotalFrames == 96 && b2.StartupFrames + b2.ActiveFrames + b2.RecoveryFrames == 96, "B2 segments sum to 96");
@@ -671,6 +732,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 {
     var allSpecs = new[]
     {
+        JadeStaffPolicy.DefaultB1Spec,
         JadeStaffPolicy.DefaultB2Spec,
         JadeStaffPolicy.DefaultB2124Spec,
         JadeStaffPolicy.DefaultRunShadowKickSpec,
@@ -684,7 +746,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         JadeStaffPolicy.DefaultSpinningBoSpec,
         JadeStaffPolicy.DefaultStaffSlamSpec,
     };
-    Assert(allSpecs.Length == 12, "all 12 default action specs present");
+    Assert(allSpecs.Length == 13, "all 13 default action specs present");
     foreach (var s in allSpecs)
     {
         Assert(s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames,
@@ -751,7 +813,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            JadeStaffPolicy.DefaultSpinningBoFocusCost == 40 &&
            JadeStaffPolicy.DefaultStaffSlamFocusCost == 50,
         "Focus ladder verified: RazorRang1=30, RazorRang2=25 (total 55), SpinningBo=40, StaffSlam=50");
-    Assert(JadeStaffPolicy.DefaultB2Spec.TotalFrames == 96 &&
+    Assert(JadeStaffPolicy.DefaultB1Spec.TotalFrames == 87 &&
+           JadeStaffPolicy.DefaultB2Spec.TotalFrames == 96 &&
            JadeStaffPolicy.DefaultB2124Spec.TotalFrames == 136 &&
            JadeStaffPolicy.DefaultChargeD2Spec.TotalFrames == 62 &&
            JadeStaffPolicy.DefaultRunShadowKickSpec.TotalFrames == 74 &&
@@ -763,7 +826,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            JadeStaffPolicy.DefaultPlungeSlamSpec.TotalFrames == 76 &&
            JadeStaffPolicy.DefaultRazorRang1Spec.TotalFrames == 72 &&
            JadeStaffPolicy.DefaultRazorRang2Spec.TotalFrames == 72,
-        "all 12 default specs match trimmed Moon Studios frame counts");
+        "all 13 default specs match trimmed Moon Studios frame counts");
     Assert(NearD(JadeStaffPolicy.DefaultB2Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.08, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultB2124Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 3.00, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultSpinningBoSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.45, 1e-4) &&
