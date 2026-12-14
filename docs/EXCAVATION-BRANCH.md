@@ -10,9 +10,9 @@
 
 ---
 
-## 全部模块清单（3 核心 + 模式检查 + 15 挖掘工单）
+## 全部模块清单（3 核心 + 模式检查 + 16 挖掘工单）
 
-> 说明：本分支共包含 **19 个插件**（3 个核心插件、15 个独立挖掘叠加插件和隔离检查 `NRFWExcavationMode.dll`）。自 **T-135** 起移除 `F2` 总控台（`NRFWExcavationHub.dll`）与各插件按 `F` 键呼出的独立面板，仅保留 `NRFWExcavationMode.dll` 左下角 uGUI 隔离状态角标与失败告警；自 **T-127** 起移除越肩相机插件（`NRFWThirdPerson.dll` / T-044）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
+> 说明：本分支共包含 **20 个插件**（3 个核心插件、16 个独立挖掘叠加插件和隔离检查 `NRFWExcavationMode.dll`）。自 **T-135** 起移除 `F2` 总控台（`NRFWExcavationHub.dll`）与各插件按 `F` 键呼出的独立面板，仅保留 `NRFWExcavationMode.dll` 左下角 uGUI 隔离状态角标与失败告警；自 **T-127** 起移除越肩相机插件（`NRFWThirdPerson.dll` / T-044）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
 
 | 工单 | 模块简介 | 插件 DLL | 版本号 | 入口 / 配置 | 对应单测 / PE 审计 |
 |---|---|---|---|---|---|
@@ -33,6 +33,7 @@
 | [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.2` | 城镇商人商店 | `ExoticsTests` / `ExoticsHookAudit` |
 | [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | 配置文件 | `WorldEventsTests` / `WorldEventsHookAudit` |
 | [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | 配置文件 | `BountiesWillemTests` / `BountiesWillemHookAudit` |
+| [T-183](tickets/T-183.md) | 达拉克二阶段残肢双 Boss 战还原（残肢 AI / 毒洼 / 双血条 / 狂暴） | `NRFWDarakDualBoss.dll` | `0.1.0` | 配置文件 | `DarakDualBossTests` / `DarakDualBossHookAudit` |
 
 ---
 
