@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using MelonLoader.Utils;
 using UnityEngine;
@@ -111,6 +112,7 @@ namespace NRFWJadeStaff
         private static Sprite? _spinningBoIconSprite;
         private static Texture2D? _staffSlamIconTex;
         private static Sprite? _staffSlamIconSprite;
+        private static readonly Dictionary<string, (Texture2D? Texture, Sprite? Sprite)> RuneStones = new();
 
         private static readonly string[] ExpectedMotionClipIds =
         {
@@ -159,33 +161,61 @@ namespace NRFWJadeStaff
             }
         }
 
-        internal static Sprite? RuneIconSprite
+        internal static Sprite? GetRuneIconSprite(string key)
         {
-            get
+            // Each action, inventory slot and shop entry resolves the same sprite.
+            // A missing secondary icon must never silently become Razor-Rang.
+            Sprite? external = key switch
             {
-                EnsureUnitySkinLoaded();
-                return _runeIconSprite;
+                JadeStaffPolicy.IconKeyRazorRang => _runeIconSprite,
+                JadeStaffPolicy.IconKeySpinningBo => _spinningBoIconSprite,
+                JadeStaffPolicy.IconKeyStaffSlam => _staffSlamIconSprite,
+                _ => null
+            };
+            if (JadeStaffMod.UseExternalRuneIcons && external != null)
+                return external;
+
+            if (!RuneStones.TryGetValue(key, out var stone))
+            {
+                stone = CreateRuneStone(key);
+                RuneStones.Add(key, stone);
+                JadeStaffMod.Write("rune stone key=" + key + " ready=" + (stone.Sprite != null));
             }
+            return stone.Sprite != null ? stone.Sprite : external;
         }
 
-        internal static Sprite? GetRuneIconSprite(string? iconVfxKey)
+        private static (Texture2D?, Sprite?) CreateRuneStone(string key)
         {
-            EnsureUnitySkinLoaded();
-            EnsureUnityVfxLoaded();
-
-            if (!string.IsNullOrWhiteSpace(iconVfxKey))
+            Texture2D? texture = null;
+            Sprite? sprite = null;
+            try
             {
-                string key = iconVfxKey.Trim();
-                if (string.Equals(key, JadeStaffPolicy.IconKeySpinningBo, StringComparison.OrdinalIgnoreCase) &&
-                    _spinningBoIconSprite != null)
-                    return _spinningBoIconSprite;
-
-                if (string.Equals(key, JadeStaffPolicy.IconKeyStaffSlam, StringComparison.OrdinalIgnoreCase) &&
-                    _staffSlamIconSprite != null)
-                    return _staffSlamIconSprite;
+                byte[]? rgba = JadeRuneArt.Render(key);
+                if (rgba == null) return (null, null);
+                const int size = JadeRuneArt.Size;
+                texture = new Texture2D(size, size, TextureFormat.RGBA32, false, false)
+                {
+                    name = "NRFW_Jade_Stone_" + key,
+                    hideFlags = HideFlags.DontSave,
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                var pixels = GCHandle.Alloc(rgba, GCHandleType.Pinned);
+                try { texture.LoadRawTextureData(pixels.AddrOfPinnedObject(), rgba.Length); }
+                finally { pixels.Free(); }
+                texture.Apply(false, true);
+                sprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+                if (sprite == null) throw new InvalidOperationException("Sprite.Create returned null");
+                sprite.hideFlags = HideFlags.DontSave;
+                return (texture, sprite);
             }
-
-            return _runeIconSprite;
+            catch (Exception e)
+            {
+                JadeStaffMod.Write("WARN rune stone unavailable: " + key + " " + e.Message);
+                if (sprite != null) UnityObject.Destroy(sprite);
+                if (texture != null) UnityObject.Destroy(texture);
+                return (null, null);
+            }
         }
 
         internal static Texture2D? StaffTrailTexture
@@ -322,6 +352,12 @@ namespace NRFWJadeStaff
             JadeStaffAudio.Shutdown();
             DestroyUnitySkinAssets();
             DestroyUnityVfxAssets();
+            foreach (var stone in RuneStones.Values)
+            {
+                if (stone.Sprite != null) UnityObject.Destroy(stone.Sprite);
+                if (stone.Texture != null) UnityObject.Destroy(stone.Texture);
+            }
+            RuneStones.Clear();
             lock (Sync)
             {
                 _isReady = false;

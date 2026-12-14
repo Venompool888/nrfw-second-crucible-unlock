@@ -1,0 +1,146 @@
+#nullable enable
+using System;
+
+namespace NRFWJadeStaff
+{
+    internal struct JadeCueCursor
+    {
+        internal long Action { get; private set; }
+        private int _requestId, _lastFrame;
+
+        internal bool Advance(long action, int requestId, int frame, out int previous)
+        {
+            bool changed = Action != action || _requestId != requestId;
+            previous = changed ? -1 : _lastFrame;
+            Action = action;
+            _requestId = requestId;
+            _lastFrame = Math.Max(frame, previous);
+            return changed;
+        }
+    }
+
+    internal sealed class JadePoseBlend
+    {
+        // All segment weights are in action time, so a repeated render or hit stop
+        // cannot advance the blend independently of the sampled motion.
+        private const float Handoff = 5f / 60f;
+        private const float Release = 0.075f;
+        private int _tick;
+        private float _previous, _current;
+        private bool _hasTime;
+        private float _releaseTime;
+        private float _resumeSeconds;
+
+        internal WeaponPose6DoF Source { get; private set; }
+        internal bool Releasing { get; private set; }
+
+        internal void Begin(WeaponPose6DoF source, float resumeSeconds = 0)
+        {
+            Source = source;
+            _resumeSeconds = resumeSeconds;
+            _hasTime = Releasing = false;
+            _releaseTime = 0;
+        }
+
+        private static float Smooth(float fraction)
+        {
+            float t = Math.Clamp(fraction, 0, 1);
+            return t * t * (3 - 2 * t);
+        }
+
+        private static float Dot(Quat a, Quat b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W;
+
+        // A moving target can cross 180 degrees during a handoff. Independent
+        // shortest-path slerps then switch sides. Near that boundary prefer the
+        // arc continuous with the last displayed rotation, for both joints and staff.
+        internal static Quat BlendRotation(Quat from, Quat target, Quat previous, float weight)
+        {
+            var direct = Quat.Slerp(from, target, weight);
+            float dot = Dot(from, target);
+            if (MathF.Abs(dot) > 0.60f || MathF.Abs(Dot(previous, direct)) > 0.866f)
+                return direct;
+
+            float sign = dot < 0 ? 1 : -1;
+            var midpoint = new Quat(from.X + sign * target.X, from.Y + sign * target.Y,
+                from.Z + sign * target.Z, from.W + sign * target.W).Normalized();
+            var other = weight < 0.5f ? Quat.Slerp(from, midpoint, weight * 2)
+                                      : Quat.Slerp(midpoint, target, weight * 2 - 1);
+            return MathF.Abs(Dot(previous, other)) > MathF.Abs(Dot(previous, direct)) ? other : direct;
+        }
+
+        internal float Weight(float seconds, long action = 0)
+        {
+            // The finisher can end nearly 180 degrees from B2. Use eight of
+            // its eleven windup frames, keeping the hold decision untouched.
+            float length = action == JadeStaffPolicy.ActionJadeB2Guid && _resumeSeconds == 0
+                ? 8f / 60f : Handoff;
+            return Smooth((seconds - _resumeSeconds) / length);
+        }
+
+        internal WeaponPose6DoF BlendStaff(WeaponPose6DoF pose, float weight, Quat previous)
+        {
+            if (!Source.Visible || !pose.Visible) return pose;
+            return new WeaponPose6DoF(Vec3.Lerp(Source.LocalPosition, pose.LocalPosition, weight),
+                BlendRotation(Source.LocalRotation, pose.LocalRotation, previous, weight),
+                Vec3.Lerp(Source.LocalScale, pose.LocalScale, weight), true);
+        }
+
+        // Only the displayed skeleton and prop use interpolation. Bound the lag to
+        // one 60 Hz sample even on dropped frames or very fast actions.
+        internal float SampleTime(int tick, float seconds, float alpha)
+        {
+            if (!_hasTime || tick < _tick || seconds < _current || !float.IsFinite(alpha))
+                _previous = seconds;
+            else if (tick != _tick)
+                _previous = seconds - MathF.Min(1f / 60f, (seconds - _current) / (tick - _tick));
+            _hasTime = true;
+            _tick = tick;
+            _current = seconds;
+            return float.IsFinite(alpha) ? _previous + (seconds - _previous) * Math.Clamp(alpha, 0, 1) : seconds;
+        }
+
+        internal static Quat StaffRotation(WeaponPose6DoF[] track, float frame)
+        {
+            int a = Math.Clamp((int)frame, 0, track.Length - 1);
+            int b = Math.Min(a + 1, track.Length - 1);
+            return Quat.Slerp(Key(track, a), Key(track, b), Math.Clamp(frame - a, 0f, 1f));
+        }
+
+        // Distribute a single abrupt turn over three intervals. Keep the original
+        // arc and midpoint, and leave sustained fast spins and visibility edges alone.
+        private static Quat Key(WeaponPose6DoF[] track, int index)
+        {
+            var rotation = track[index].LocalRotation;
+            if (IsJump(track, index))
+                return Quat.Slerp(rotation, track[index + 1].LocalRotation, 0.30f);
+            if (IsJump(track, index - 1))
+                return Quat.Slerp(track[index - 1].LocalRotation, rotation, 0.70f);
+            return rotation;
+        }
+
+        private static bool IsJump(WeaponPose6DoF[] track, int i)
+        {
+            if (i < 1 || i + 2 >= track.Length ||
+                !track[i-1].Visible || !track[i].Visible || !track[i+1].Visible || !track[i+2].Visible)
+                return false;
+            var a = track[i].LocalRotation;
+            var b = track[i+1].LocalRotation;
+            // Unit quaternion dot is cos(half angle). Require a >70° turn
+            // between <36° steps. For >120° flips allow neighbours up to 50°.
+            float turn = MathF.Abs(Dot(a, b));
+            float neighbour = turn < 0.5f ? 0.90631f : 0.95106f;
+            return turn < 0.81915f &&
+                   MathF.Abs(Dot(track[i-1].LocalRotation, a)) > neighbour &&
+                   MathF.Abs(Dot(b, track[i+2].LocalRotation)) > neighbour;
+        }
+
+        // On cancellation action time no longer advances. Return control to the
+        // live native pose in render time, retaining the last pose across short gaps.
+        internal float ReleaseWeight(float delta)
+        {
+            Releasing = true;
+            _releaseTime += float.IsFinite(delta) && delta >= 0 ? delta : Release;
+            return 1 - Smooth(_releaseTime / Release);
+        }
+    }
+}

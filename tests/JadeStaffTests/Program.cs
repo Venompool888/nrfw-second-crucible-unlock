@@ -836,5 +836,123 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(chLateOut == JadeChargeHoldOutcome.KeepNormalAttack, "late-start hold < 0.15s does not misfire Charge D2");
 }
 
+// The rendered pose, not frame cadence, determines the segment boundary.
+{
+    var blend = new JadePoseBlend();
+    var source = new WeaponPose6DoF(new Vec3(1f, 0f, 0f), Quat.Identity, Vec3.One, true);
+    var target = source with { LocalPosition = new Vec3(3f, 0f, 0f) };
+    foreach (int fps in new[] { 30, 60, 120 })
+    {
+        blend.Begin(source);
+        Assert(Near(blend.Weight(0), 0), $"f0 retains outgoing pose at {fps}fps");
+        float atTwo = 0;
+        for (int i = 1; i <= fps / 30; i++)
+            atTwo = blend.Weight((float)i / fps);
+        Assert(atTwo > 0.2f && atTwo < 0.5f, $"f2 leaves room for charge handoff at {fps}fps");
+        Assert(Near(atTwo, blend.Weight(2f / 60)), $"hit stop freezes blend at {fps}fps");
+        Assert(Near(blend.Weight(6f / 60), 1), "charge pose complete before f7");
+    }
+    blend.Begin(source);
+    Assert(blend.Weight(4f / 60, JadeStaffPolicy.ActionJadeB2Guid) <= 0.55f,
+        "return to B2 has room for a near half-turn after the finisher");
+    Assert(Near(blend.Weight(10f / 60, JadeStaffPolicy.ActionJadeB2Guid), 1),
+        "return to B2 finishes before the hold branch");
+    blend.BlendStaff(target, 0.25f, Quat.Identity);
+    Assert(Near(blend.BlendStaff(target, 0.5f, Quat.Identity).LocalPosition.X, 2), "staff and hips share immutable transition source");
+    blend.Begin(source);
+    Assert(blend.BlendStaff(WeaponPose6DoF.Hidden, 0.25f, Quat.Identity) == WeaponPose6DoF.Hidden, "throw never drags staff toward hidden origin");
+    blend.Begin(WeaponPose6DoF.Hidden);
+    Assert(blend.BlendStaff(target, 0.5f, Quat.Identity) == target, "returning staff does not grow out of the origin");
+
+    blend.Begin(source);
+    Assert(Near(blend.SampleTime(1, 0.1f, 0), 0.1f), "first sample never interpolates across actions");
+    float early = blend.SampleTime(2, 0.116f, 0.25f);
+    float late = blend.SampleTime(2, 0.116f, 0.75f);
+    Assert(early > 0.1f && late > early && late <= 0.116f, "two draws within one simulation tick advance smoothly");
+    Assert(Near(blend.SampleTime(3, 0.116f, 0.4f), 0.116f), "frozen action time never extrapolates");
+    Assert(Near(blend.SampleTime(2, 0.075f, 0.5f), 0.075f), "prediction correction drops stale interpolation history");
+    Assert(Near(blend.SampleTime(3, 0.09f, float.NaN), 0.09f), "invalid interpolation factor uses action time");
+
+    blend.Begin(source);
+    float oneFrame = blend.ReleaseWeight(1f / 60);
+    Assert(oneFrame > 0.7f && oneFrame < 1f, "one missing action frame fades instead of snapping to idle");
+    Assert(blend.ReleaseWeight(0.1f) == 0, "interrupted pose fully returns to native animation");
+    blend.Begin(source, resumeSeconds: 0.55f);
+    Assert(Near(blend.Weight(0.55f), 0), "mid-action resume starts at last rendered pose");
+    Assert(blend.Weight(0.58f) > 0 && blend.Weight(0.58f) < 0.5f, "resume advances relative to restored action time");
+}
+
+// Visual rebinding must not rewind a running action's audio.
+{
+    var cursor = new JadeCueCursor();
+    long action = JadeStaffPolicy.ActionJadeB2Guid;
+    Assert(cursor.Advance(action, 31, 20, out int previous) && previous == -1, "first request starts cue window");
+    Assert(!cursor.Advance(action, 31, 50, out previous) && previous == 20, "same request after render gap skips prior cues");
+    cursor.Advance(action, 31, 40, out _);
+    Assert(!cursor.Advance(action, 31, 49, out previous) && previous == 50, "rollback does not replay crossed cues");
+    Assert(cursor.Advance(action, 32, 1, out previous) && previous == -1, "repeat action with new request can play again");
+    Assert(cursor.Advance(JadeStaffPolicy.ActionChargeD2Guid, 32, 0, out previous) && previous == -1,
+        "different action on same request has a fresh cue window");
+}
+
+// Isolated roll flips in a staff track must not smear ordinary fast spins.
+{
+    Quat Turn(float degrees) => new(0, 0, MathF.Sin(degrees * MathF.PI / 360), MathF.Cos(degrees * MathF.PI / 360));
+    var pose = new WeaponPose6DoF(Vec3.One, Turn(0), Vec3.One, true);
+    var blend = new JadePoseBlend();
+    blend.Begin(pose);
+    var before = blend.BlendStaff(pose with { LocalRotation = Turn(179) }, 0.35f, Quat.Identity);
+    var after = blend.BlendStaff(pose with { LocalRotation = Turn(181) }, 0.65f, before.LocalRotation);
+    Assert(after.LocalRotation.Z > 0.8f && after.LocalRotation.W > 0.4f, "moving target crosses 180 degrees without reversing the handoff");
+    var negated = JadePoseBlend.BlendRotation(Turn(0), Turn(-179), before.LocalRotation, 0.65f);
+    Assert(Near(negated.Z, after.LocalRotation.Z), "joint handoff is invariant to quaternion sign");
+    var track = new[] { 0, 0, 174, 174 }.Select(d =>
+        new WeaponPose6DoF(Vec3.One, Turn(d), Vec3.One, true)).ToArray();
+    Quat At(float frame) => JadePoseBlend.StaffRotation(track, frame);
+    Assert(At(1).Z > 0.2f && At(2).W > 0.2f, "isolated roll flip is spread across adjacent samples");
+    Assert(Near(At(1.5f).Z, Turn(87).Z), "flip midpoint stays centered on the authored key");
+    Assert(At(0) == Quat.Identity && Near(At(3).Z, Turn(174).Z), "clip endpoints remain authored");
+    Assert(track[1].LocalRotation == Quat.Identity, "render filter does not rewrite the simulation track");
+    track[0] = WeaponPose6DoF.Hidden;
+    Assert(At(1) == Quat.Identity, "no correction across visibility boundaries");
+    track[0] = track[1] with { LocalRotation = Turn(-90) };
+    track[2] = track[1] with { LocalRotation = Turn(90) };
+    Assert(At(1) == Quat.Identity && Near(At(2).Z, Turn(90).Z), "sustained fast rotation is not a discontinuity");
+    track[0] = track[1] with { LocalRotation = Turn(-13) };
+    track[2] = track[1] with { LocalRotation = Turn(124) };
+    track[3] = track[1] with { LocalRotation = Turn(172) };
+    Assert(At(1).Z > 0.2f, "a 124 degree roll spike followed by a 48 degree step is eased");
+}
+
+// Render the same RGBA buffers that the plugin uploads. A readable glyph needs
+// a dark stone, open corners and a different silhouette even in a 32 px slot.
+{
+    var silhouettes = new List<bool[]>();
+    foreach (var rune in JadeStaffPolicy.AllRuneDescriptors)
+    {
+        byte[]? rgba = JadeRuneArt.Render(rune.IconVfxKey);
+        Assert(rgba?.Length == 256 * 256 * 4, $"slot {rune.SlotIndex} has its own rune stone");
+        if (rgba == null) continue;
+        int opaque = 0, clipped = 0;
+        int[] light = new int[32 * 32];
+        for (int y = 0; y < 256; y++)
+        for (int x = 0; x < 256; x++)
+        {
+            int i = (y * 256 + x) * 4;
+            if (rgba[i + 3] == 0) continue;
+            if (x < 3 || x > 252 || y < 3 || y > 252) clipped++;
+            if (rgba[i + 3] > 230) opaque++;
+            if (rgba[i] > 165 && rgba[i + 1] > 150) light[(y / 8) * 32 + x / 8]++;
+        }
+        Assert(opaque > 23000 && opaque < 44000 && clipped == 0, $"slot {rune.SlotIndex} unclipped stone with transparent margins");
+        var glyph = light.Select(n => n >= 22).ToArray();
+        Assert(glyph.Count(b => b) > 45, $"slot {rune.SlotIndex} glyph survives at 32px");
+        foreach (var other in silhouettes)
+            Assert(glyph.Zip(other, (a,b) => a != b).Count(b => b) > 55, "rune silhouettes distinguishable at 32px");
+        silhouettes.Add(glyph);
+    }
+    Assert(JadeRuneArt.Render("missing") == null, "unknown rune never falls through to the first icon");
+}
+
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;

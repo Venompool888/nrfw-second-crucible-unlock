@@ -50,6 +50,7 @@ namespace NRFWJadeStaff
 
         internal static bool IsEnabled => _enabled;
         internal static bool UseEnglishText => _useEnglishText;
+        internal static bool UseExternalRuneIcons { get; private set; }
         internal static bool StockFillmoreEnabled => _stockFillmore;
         internal static int ConfiguredFocusCost => _focusCost;
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
@@ -75,6 +76,8 @@ namespace NRFWJadeStaff
             _skinEntry = category.CreateEntry("skin", JadeStaffPolicy.DefaultSkinKey,
                 description: "External weapon skin preset: classic or emissive.");
             _skinKey = JadeStaffPolicy.NormalizeSkinKey(_skinEntry.Value);
+            UseExternalRuneIcons = category.CreateEntry("use_external_rune_icons", false,
+                description: "Prefer each rune's external PNG when available. Default uses engraved rune stones.").Value;
             _configuredAssetDir = (category.CreateEntry("asset_dir", "",
                 description: "Optional override directory for external JadeStaff assets (manifest.json, .jmesh, .jmotion, PNG). Empty = <GameDir>/UserData/JadeStaff/ then %LOCALAPPDATA%/NRFW/JadeStaffAssets/.").Value ?? "").Trim();
             _starterGrant = (category.CreateEntry("starter_grant", JadeStaffPolicy.DefaultStarterGrant,
@@ -97,7 +100,10 @@ namespace NRFWJadeStaff
             string branch = ReadAssemblyMeta("GitBranch");
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + JadeStaffPolicy.Version + " branch=" + branch + " commit=" + commit +
-                  " skin=" + _skinKey + " focusCost=" + _focusCost + " speedScale=" + _attackSpeedScale.ToString("0.00") +
+                  " skin=" + _skinKey + " focusCost=" + _focusCost +
+                  " secondFocusCost=" + JadeStaffPolicy.ComputeSecondThrowFocusCost(_focusCost) +
+                  " runeIcons=" + (UseExternalRuneIcons ? "external" : "stone") +
+                  " speedScale=" + _attackSpeedScale.ToString("0.00") +
                   " wwiseAudio=" + _enableCustomWwiseAudio + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
             Write("UNINSTALL NOTICE: custom-GUID Jade Staff lives in your save while carried/equipped; unequip & discard it or back up your save before uninstalling NRFWJadeStaff.");
 

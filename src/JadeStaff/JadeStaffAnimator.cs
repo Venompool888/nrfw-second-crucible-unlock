@@ -20,7 +20,6 @@ namespace NRFWJadeStaff
     {
         private const float BlendInSeconds = 0.06f;
         private const float BlendOutSeconds = 0.11f;
-        private const float SegmentCrossfadeSeconds = 0.04f;
         private const int MaxCachedAnimators = 256;
 
         private static bool _hooksInstalled;
@@ -35,7 +34,7 @@ namespace NRFWJadeStaff
         private sealed class RigBinding
         {
             internal IntPtr AvatarPtr;
-            internal string ClipId = "";
+            internal string[] BoneNames = Array.Empty<string>();
             internal Transform? RootJnt;
             internal Transform? KickTrailJoint;
             internal Transform?[] Joints = Array.Empty<Transform?>();
@@ -46,8 +45,8 @@ namespace NRFWJadeStaff
         {
             internal IntPtr HeroPtr;
             internal IntPtr LastWeaponViewPtr;
-            internal long LastActionGuid;
-            internal int LastRequestId;
+            internal JadeCueCursor Cues;
+            internal bool DrivingWeapon;
             internal int LastAppliedFrame = -1;
             internal bool ActiveLastFrame;
 
@@ -59,15 +58,20 @@ namespace NRFWJadeStaff
             internal Vec3 LastAppliedHips;
             internal bool HasLastAppliedPose;
 
-            // Ultra-short 0.04s crossfade snapshot between consecutive custom clips (e.g. B2 -> B2124, Razor-Rang 1 -> 2).
+            // The source stays fixed until the next transition, even as the rendered pose changes.
             internal Quat[] PrevRotSnapshot = Array.Empty<Quat>();
             internal Vec3 PrevHipsSnapshot;
-            internal WeaponPose6DoF PrevWeaponSnapshot = WeaponPose6DoF.Hidden;
+            internal WeaponPose6DoF LastAppliedWeapon = WeaponPose6DoF.Hidden;
+            internal readonly JadePoseBlend Blend = new();
             internal bool HasCrossfadeSource;
-            internal float CrossfadeElapsed;
+            internal float LastWeight;
 
-            // Synchronized native Wwise audio trigger cursor (prevents double-play, resets on new action or rollback).
-            internal int LastAudioFrame = -1;
+            internal void Snapshot(int count, float resumeSeconds = 0)
+            {
+                PrevHipsSnapshot = LastAppliedHips;
+                Array.Copy(LastAppliedRots, PrevRotSnapshot, count);
+                Blend.Begin(LastAppliedWeapon, resumeSeconds);
+            }
 
             internal void EnsureBuffers(int boneCount)
             {
@@ -263,40 +267,47 @@ namespace NRFWJadeStaff
 
             if (state.LastAppliedFrame == frameCount)
                 return;
-            state.LastAppliedFrame = frameCount;
-
             IntPtr weaponPtr = weaponView != null ? weaponView.Pointer : IntPtr.Zero;
-            if (weaponPtr != IntPtr.Zero)
-                state.LastWeaponViewPtr = weaponPtr;
+            if (state.ActiveLastFrame &&
+                (frameCount != state.LastAppliedFrame + 1 || state.LastWeaponViewPtr != weaponPtr))
+                InvalidatePose(state);
+            state.LastAppliedFrame = frameCount;
+            state.LastWeaponViewPtr = weaponPtr;
 
-            if (hero.IsDead || hero.IsUsedOnCinematic ||
-                !TryReadActiveCustomAction(hero, out long actionGuid, out int reqId, out float actionTimeSec, out bool holdingInput, out string clipId))
+            if (hero.IsDead || hero.IsUsedOnCinematic)
             {
-                if (state.ActiveLastFrame)
-                    ReleaseActiveState(state, weaponPtr);
+                if (state.Cues.Action != 0) ReleaseActiveState(state);
+                return;
+            }
+
+            if (!TryReadActiveCustomAction(hero, out long actionGuid, out int reqId, out float actionTimeSec,
+                    out bool holdingInput, out string clipId, out int tick, out float alpha))
+            {
+                if (state.Cues.Action != 0 && (!state.ActiveLastFrame || !FadeToNative(hero, state, deltaTime)))
+                    ReleaseActiveState(state);
                 return;
             }
 
             if (!JadeStaffAssets.TryGetMotionClip(clipId, out var clip) || clip == null || clip.BoneNames.Length == 0)
             {
-                if (state.ActiveLastFrame)
-                    ReleaseActiveState(state, weaponPtr);
+                if (state.Cues.Action != 0)
+                    ReleaseActiveState(state);
                 return;
             }
 
             var avatar = hero.AvatarView;
             if (avatar == null || !avatar.gameObject.activeInHierarchy)
             {
-                if (state.ActiveLastFrame)
-                    ReleaseActiveState(state, weaponPtr);
+                // The execution is still live during a transient avatar rebuild.
+                if (state.ActiveLastFrame) InvalidatePose(state);
                 return;
             }
 
+            var previousRig = state.Rig;
             var rig = ResolveRigBinding(avatar, clip, state);
             if (rig == null || rig.MappedCount == 0 || rig.RootJnt == null)
             {
-                if (state.ActiveLastFrame)
-                    ReleaseActiveState(state, weaponPtr);
+                if (state.ActiveLastFrame) InvalidatePose(state);
                 return;
             }
 
@@ -313,51 +324,44 @@ namespace NRFWJadeStaff
             int boneCount = clip.BoneNames.Length;
             state.EnsureBuffers(boneCount);
 
-            // Detect direct segment-to-segment transition (e.g. B2 -> B2124 or Razor-Rang 1 -> Razor-Rang 2)
-            // and crossfade from our cached LastApplied pose (never from PlayableGraph's reset idle pose!).
-            bool actionChanged = actionGuid != state.LastActionGuid || reqId != state.LastRequestId;
-            if (actionChanged)
-            {
-                if (state.ActiveLastFrame && state.HasLastAppliedPose && state.Rig != null && state.Rig.AvatarPtr == avatar.Pointer)
-                {
-                    state.PrevHipsSnapshot = state.LastAppliedHips;
-                    int copyLen = System.Math.Min(boneCount, state.LastAppliedRots.Length);
-                    for (int i = 0; i < copyLen; ++i)
-                        state.PrevRotSnapshot[i] = state.LastAppliedRots[i];
-                    state.HasCrossfadeSource = true;
-                    state.CrossfadeElapsed = 0f;
-                }
-                else
-                {
-                    state.HasCrossfadeSource = false;
-                    state.CrossfadeElapsed = 0f;
-                }
+            // Never blend array indices across a replacement avatar or a reordered skeleton.
+            if (state.ActiveLastFrame && !ReferenceEquals(previousRig, rig))
+                InvalidatePose(state);
 
-                long prevActionGuid = state.LastActionGuid;
-                state.LastActionGuid = actionGuid;
-                state.LastRequestId = reqId;
-                state.LastAudioFrame = -1;
-                JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
-            }
-
-            // Trigger synchronized native Wwise Cerim voice + weapon cues at calibrated action frames
-            // (driven by Quantum ActionCtx.Time, with rollback guard).
+            // The cue cursor belongs to the execution. Keep it through render gaps,
+            // rig changes and prediction corrections, independently of the pose cache.
             int clipFrame = (int)MathF.Floor(MathF.Max(0f, actionTimeSec * clip.FrameRate));
-            if (clipFrame < state.LastAudioFrame)
-                state.LastAudioFrame = clipFrame - 1; // Quantum predicted-frame rollback protection
-            JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, state.LastAudioFrame, clipFrame, holdingInput);
-            state.LastAudioFrame = clipFrame;
+            long prevActionGuid = state.Cues.Action;
+            bool actionChanged = state.Cues.Advance(actionGuid, reqId, clipFrame, out int previousFrame);
+            if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
+            {
+                state.HasCrossfadeSource = state.ActiveLastFrame && state.HasLastAppliedPose;
+                if (state.HasCrossfadeSource)
+                    state.Snapshot(boneCount, actionChanged ? 0 : actionTimeSec);
+                else
+                    state.Blend.Begin(WeaponPose6DoF.Hidden);
+            }
+            if (actionChanged)
+                JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
+            if (clipFrame > previousFrame)
+                JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame, holdingInput);
 
+            float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha);
             clip.Sample(
-                actionTimeSec,
+                renderTime,
                 state.SampleBuffer,
                 out Vec3 hipsPos,
                 out _,
                 out _,
                 out WeaponPose6DoF weaponPose);
+            if (clip.HasWeaponTrack && weaponPose.Visible)
+                weaponPose = weaponPose with
+                {
+                    LocalRotation = JadePoseBlend.StaffRotation(clip.WeaponTrack, renderTime * clip.FrameRate)
+                };
 
             float duration = clip.DurationSeconds;
-            float clampedTime = System.Math.Clamp(actionTimeSec, 0f, duration);
+            float clampedTime = System.Math.Clamp(renderTime, 0f, duration);
             float inWeight = state.HasCrossfadeSource
                 ? 1.0f
                 : (BlendInSeconds > 1e-4f ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(clampedTime / BlendInSeconds)) : 1.0f);
@@ -369,16 +373,14 @@ namespace NRFWJadeStaff
 
             if (state.HasCrossfadeSource)
             {
-                float safeDt = float.IsFinite(deltaTime) && deltaTime > 0f ? MathF.Min(deltaTime, 0.05f) : (1f / 60f);
-                state.CrossfadeElapsed += safeDt;
-                float xfT = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(state.CrossfadeElapsed / SegmentCrossfadeSeconds));
+                float xfT = state.Blend.Weight(clampedTime, actionGuid);
                 if (xfT < 0.999f)
                 {
                     hipsPos = Vec3.Lerp(state.PrevHipsSnapshot, hipsPos, xfT);
                     for (int i = 0; i < boneCount; ++i)
-                        state.SampleBuffer[i] = Quat.Slerp(state.PrevRotSnapshot[i], state.SampleBuffer[i], xfT);
-                    if (clip.HasWeaponTrack && state.PrevWeaponSnapshot.Visible)
-                        weaponPose = WeaponPose6DoF.Lerp(state.PrevWeaponSnapshot, weaponPose, xfT);
+                        state.SampleBuffer[i] = JadePoseBlend.BlendRotation(state.PrevRotSnapshot[i],
+                            state.SampleBuffer[i], state.LastAppliedRots[i], xfT);
+                    weaponPose = state.Blend.BlendStaff(weaponPose, xfT, state.LastAppliedWeapon.LocalRotation);
                 }
                 else
                 {
@@ -386,36 +388,7 @@ namespace NRFWJadeStaff
                 }
             }
 
-            // Write pelvis localPosition and all mapped joint localRotations under root_JNT,
-            // and snapshot the actual final pose written for seamless inter-segment crossfades.
-            Transform? hipsTf = rig.Joints[0];
-            if (hipsTf != null)
-            {
-                Vector3 targetHips = new Vector3(hipsPos.X, hipsPos.Y, hipsPos.Z);
-                Vector3 finalHips = weight >= 0.999f
-                    ? targetHips
-                    : Vector3.Lerp(hipsTf.localPosition, targetHips, weight);
-                hipsTf.localPosition = finalHips;
-                state.LastAppliedHips = new Vec3(finalHips.x, finalHips.y, finalHips.z);
-            }
-
-            for (int i = 0; i < boneCount; ++i)
-            {
-                Transform? joint = rig.Joints[i];
-                if (joint == null)
-                {
-                    state.LastAppliedRots[i] = state.SampleBuffer[i];
-                    continue;
-                }
-                Quat q = state.SampleBuffer[i];
-                var targetRot = new Quaternion(q.X, q.Y, q.Z, q.W);
-                Quaternion finalRot = weight >= 0.999f
-                    ? targetRot
-                    : Quaternion.Slerp(joint.localRotation, targetRot, weight);
-                joint.localRotation = finalRot;
-                state.LastAppliedRots[i] = new Quat(finalRot.x, finalRot.y, finalRot.z, finalRot.w).Normalized();
-            }
-            state.HasLastAppliedPose = true;
+            WriteBody(state, rig, hipsPos, state.SampleBuffer, weight);
 
             // Drive Bo Staff 6DoF transform directly under root_JNT when the clip provides a WeaponTrack,
             // and feed move-specific emerald VFX (Spinning Bo, Charge D2, Staff Slam, Shadow Kick dash trail).
@@ -429,42 +402,88 @@ namespace NRFWJadeStaff
                         kickDashPos = kickTf.position;
                 }
 
-                if (clip.HasWeaponTrack)
+                state.DrivingWeapon = clip.HasWeaponTrack || actionGuid == JadeStaffPolicy.ActionRunShadowKickGuid ||
+                    JadeStaffPolicy.IsJadeRazorRangActionGuid(actionGuid);
+                if (state.DrivingWeapon)
                 {
-                    JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
+                    state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
                         weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid, kickDashPos);
-                    state.PrevWeaponSnapshot = weaponPose;
-                }
-                else if (actionGuid == JadeStaffPolicy.ActionRunShadowKickGuid ||
-                         JadeStaffPolicy.IsJadeRazorRangActionGuid(actionGuid))
-                {
-                    JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                        weaponPtr, rig.RootJnt, WeaponPose6DoF.Hidden, weight, actionGuid, kickDashPos);
-                    state.PrevWeaponSnapshot = WeaponPose6DoF.Hidden;
                 }
                 else
                 {
                     JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(weaponPtr);
-                    state.PrevWeaponSnapshot = WeaponPose6DoF.Hidden;
+                    state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
                 }
             }
 
             state.ActiveLastFrame = true;
         }
 
-        private static void ReleaseActiveState(HeroAnimState state, IntPtr currentWeaponPtr)
+        private static void WriteBody(HeroAnimState state, RigBinding rig, Vec3 hips, Quat[] rotations, float weight)
         {
+            Transform? pelvis = rig.Joints[0];
+            if (pelvis != null)
+            {
+                var target = new Vector3(hips.X, hips.Y, hips.Z);
+                var written = weight >= 0.999f ? target : Vector3.Lerp(pelvis.localPosition, target, weight);
+                pelvis.localPosition = written;
+                state.LastAppliedHips = new Vec3(written.x, written.y, written.z);
+            }
+
+            for (int i = 0; i < rig.Joints.Length; ++i)
+            {
+                Transform? joint = rig.Joints[i];
+                Quat q = rotations[i];
+                if (joint == null)
+                {
+                    state.LastAppliedRots[i] = q;
+                    continue;
+                }
+                var target = new Quaternion(q.X, q.Y, q.Z, q.W);
+                var written = weight >= 0.999f ? target : Quaternion.Slerp(joint.localRotation, target, weight);
+                joint.localRotation = written;
+                state.LastAppliedRots[i] = new Quat(written.x, written.y, written.z, written.w).Normalized();
+            }
+            state.HasLastAppliedPose = true;
+            state.LastWeight = weight;
+        }
+
+        private static bool FadeToNative(HeroView hero, HeroAnimState state, float deltaTime)
+        {
+            var rig = state.Rig;
+            var avatar = hero.AvatarView;
+            if (rig == null || rig.RootJnt == null || avatar == null || rig.AvatarPtr != avatar.Pointer ||
+                !avatar.gameObject.activeInHierarchy || state.LastWeight <= 0.001f || !state.HasLastAppliedPose)
+                return false;
+
+            if (!state.Blend.Releasing) state.Snapshot(rig.Joints.Length);
+            float weight = state.Blend.ReleaseWeight(deltaTime);
+            if (weight <= 0.001f) return false;
+
+            WriteBody(state, rig, state.PrevHipsSnapshot, state.PrevRotSnapshot, weight);
+            // A hidden throw track still owns the renderer until this fade ends.
+            if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
+                state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
+                    state.LastWeaponViewPtr, rig.RootJnt, state.Blend.Source, weight);
+            return true;
+        }
+
+        private static void ReleaseActiveState(HeroAnimState state)
+        {
+            InvalidatePose(state);
+            state.Cues = default;
+            JadeStaffAudio.OnActionReleased(state.HeroPtr);
+        }
+
+        private static void InvalidatePose(HeroAnimState state)
+        {
+            state.DrivingWeapon = false;
             state.ActiveLastFrame = false;
             state.HasCrossfadeSource = false;
             state.HasLastAppliedPose = false;
-            state.LastActionGuid = 0;
-            state.LastRequestId = 0;
-            state.LastAudioFrame = -1;
-            JadeStaffAudio.OnActionReleased(state.HeroPtr);
-
-            IntPtr ptr = currentWeaponPtr != IntPtr.Zero ? currentWeaponPtr : state.LastWeaponViewPtr;
-            if (ptr != IntPtr.Zero)
-                JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(ptr);
+            state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
+            if (state.LastWeaponViewPtr != IntPtr.Zero)
+                JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(state.LastWeaponViewPtr);
         }
 
         private static bool TryReadActiveCustomAction(
@@ -473,8 +492,12 @@ namespace NRFWJadeStaff
             out int reqId,
             out float actionTimeSec,
             out bool holdingInput,
-            out string clipId)
+            out string clipId,
+            out int tick,
+            out float alpha)
         {
+            tick = 0;
+            alpha = 1;
             actionGuid = 0;
             reqId = 0;
             actionTimeSec = 0f;
@@ -502,6 +525,8 @@ namespace NRFWJadeStaff
             reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
             actionTimeSec = (float)(ac->ActionCtx.Time.RawValue / (double)JadeStaffPolicy.RawFpOne);
             holdingInput = ac->ActionCtx.HoldingInput;
+            tick = frame.GameFrameNumber;
+            alpha = frame.Game?.InterpolationFactor ?? 1f;
             return true;
         }
 
@@ -513,8 +538,9 @@ namespace NRFWJadeStaff
             IntPtr avatarPtr = avatar.Pointer;
             if (state.Rig != null &&
                 state.Rig.AvatarPtr == avatarPtr &&
-                string.Equals(state.Rig.ClipId, clip.ClipId, StringComparison.Ordinal) &&
-                state.Rig.RootJnt != null)
+                state.Rig.RootJnt != null && state.Rig.Joints[0] != null &&
+                (ReferenceEquals(state.Rig.BoneNames, clip.BoneNames) ||
+                 state.Rig.BoneNames.AsSpan().SequenceEqual(clip.BoneNames)))
             {
                 return state.Rig;
             }
@@ -565,7 +591,7 @@ namespace NRFWJadeStaff
             var rig = new RigBinding
             {
                 AvatarPtr = avatarPtr,
-                ClipId = clip.ClipId,
+                BoneNames = clip.BoneNames,
                 RootJnt = primaryRootJnt,
                 KickTrailJoint = kickTrailJoint,
                 Joints = joints,

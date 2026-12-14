@@ -94,7 +94,9 @@ namespace NRFWJadeStaff
             string IconVfxKey,
             bool IsParry);
 
-        private static ActionViewDescriptor[] GetActionDescriptors()
+        private static readonly ActionViewDescriptor[] ActionDescriptors = BuildActionDescriptors();
+
+        private static ActionViewDescriptor[] BuildActionDescriptors()
         {
             var r0 = JadeStaffPolicy.AllRuneDescriptors[0];
             var r1 = JadeStaffPolicy.AllRuneDescriptors[1];
@@ -493,7 +495,7 @@ namespace NRFWJadeStaff
 
         private static void TryRegisterActionViews(RuntimeAssetResolutionContext ctx, IntPtr expectedStorage)
         {
-            var descriptors = GetActionDescriptors();
+            var descriptors = ActionDescriptors;
             if (ActionWrappers.Count + ActionWrapperFailures.Count >= descriptors.Length)
                 return;
 
@@ -616,10 +618,12 @@ namespace NRFWJadeStaff
                         rec.MeleeWrapper = cloned;
                         cloned.AssetGuid = guid;
                         cloned.hideFlags = HideFlags.DontSave;
-                        // Clear cloned rune_doubleSlash View (matching ExoticsViews.cs:375) so foreign template
-                        // voice shouts, sword swings, and double-slash VFX never collide with our MK11 JadeStaffAudio
-                        // cues and JadeStaffAnimator; native hit sparks/poise/knockdown still come from DamageBalanceData.
+                        // The pool resolves ViewRef independently of View. Retaining the
+                        // template reference spawns several copies with one doubleSlash key.
                         cloned.View = null;
+                        cloned.ViewRef = default;
+                        if (!cloned.ViewRef.IsEmpty || cloned.View != null)
+                            throw new InvalidOperationException("melee template view still bound: " + desc.Key);
                         cloned.name = title;
                         if (sprite != null) cloned.Icon = sprite;
                         if (msg != null)

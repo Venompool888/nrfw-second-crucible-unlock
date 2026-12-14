@@ -311,7 +311,7 @@ namespace NRFWJadeStaff
 
         // Called inside MoonAnimator evaluation window to drive the Bo Staff directly under root_JNT
         // (immune to PostprocessChain hand-socket drag!) with move-specific emerald VFX profiles.
-        internal static void ApplyAnimatorWeaponPose(
+        internal static WeaponPose6DoF ApplyAnimatorWeaponPose(
             IntPtr heroWeaponViewPtr,
             Transform rootJnt,
             WeaponPose6DoF pose,
@@ -319,12 +319,12 @@ namespace NRFWJadeStaff
             long activeActionGuid = 0,
             Vector3? kickDashWorldPos = null)
         {
-            if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null) return;
-            if (!StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
-                return;
+            if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
+                !StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
+                return WeaponPose6DoF.Hidden;
 
             var staffTf = state.CustomRoot;
-            if (staffTf == null) return;
+            if (staffTf == null) return WeaponPose6DoF.Hidden;
 
             state.AnimatorControlled = true;
             state.LastAnimatorControlFrame = Time.frameCount;
@@ -369,6 +369,12 @@ namespace NRFWJadeStaff
 
                 staffTf.localPosition = targetLocalPos;
                 staffTf.localRotation = targetLocalRot;
+                // The next handoff must start from the actual hand/track blend, even on interruption.
+                pose = pose with
+                {
+                    LocalPosition = new Vec3(targetLocalPos.x, targetLocalPos.y, targetLocalPos.z),
+                    LocalRotation = new Quat(targetLocalRot.x, targetLocalRot.y, targetLocalRot.z, targetLocalRot.w)
+                };
 
                 float sx = MathF.Max(0.01f, pose.LocalScale.X) * state.ModelScale;
                 float sy = MathF.Max(0.01f, pose.LocalScale.Y) * state.ModelScale;
@@ -379,7 +385,7 @@ namespace NRFWJadeStaff
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
 
-            bool emitStaffTrail = pose.Visible && blendWeight > 0.25f;
+            bool emitStaffTrail = activeActionGuid != 0 && pose.Visible && blendWeight > 0.25f;
             UpdateTipTrails(state, emitStaffTrail);
 
             if (state.KickDashTrail != null)
@@ -399,6 +405,7 @@ namespace NRFWJadeStaff
 
             if (pose.Visible)
                 SyncMeleeTrailLocators(state);
+            return pose;
         }
 
         // Per-move emerald ribbon profiles (widthScale / brightness / lifetime in seconds) calibrated

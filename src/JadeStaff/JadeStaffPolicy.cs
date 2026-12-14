@@ -141,7 +141,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.1";
+        internal const string Version = "0.1.0-t190.2";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -265,6 +265,7 @@ namespace NRFWJadeStaff
         internal const string ClipPlungeSlam = ClipStaffSlam;
 
         // Additional rune icon keys in manifest.json VfxTextures (backward-compatible with AssetFormat.cs).
+        internal const string IconKeyRazorRang = "icon_razor_rang";
         internal const string IconKeySpinningBo = "icon_spinning_bo";
         internal const string IconKeyStaffSlam = "icon_staff_slam";
 
@@ -775,7 +776,7 @@ namespace NRFWJadeStaff
                 RuneItemDataGuid: RazorRangRuneItemDataGuid,
                 ActionGuid: ActionRazorRang1Guid,
                 ClipId: ClipRazorRang1,
-                IconVfxKey: "",
+                IconVfxKey: IconKeyRazorRang,
                 NameZh: "翡翠回旋刃",
                 NameEn: "Razor-Rang",
                 DescZh: "掷出绕身旋转一圈后直线穿透飞出的三刃翡翠飞镖。按住按键可在第一发后自动消耗第二次专注连扔第二发。",
