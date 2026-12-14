@@ -18,6 +18,8 @@
     <Compile Include="../../src/CrucibleUnlock/EnemyRestorationCatalog.cs" Link="EnemyRestorationCatalog.cs" />
     <Compile Include="../../src/CrucibleUnlock/ThirdTrialCatalog.cs" Link="ThirdTrialCatalog.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\FourthTrialOpeningConfig.cs" Link="FourthTrialOpeningConfig.cs" />
+    <Compile Include="..\..\src\CrucibleUnlock\FourthTrialBossApi.cs" Link="FourthTrialBossApi.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\EchoCapPolicy.cs" Link="EchoCapPolicy.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\EnemyRestorationPolicies.cs" Link="EnemyRestorationPolicies.cs" />
     <Compile Include="..\..\src\CrucibleUnlock\RitualBloodRouteData.cs" Link="RitualBloodRouteData.cs" />

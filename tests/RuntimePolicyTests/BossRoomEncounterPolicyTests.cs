@@ -17,6 +17,25 @@ internal static class BossRoomEncounterPolicyTests
         Check(BossRoomEncounterPolicy.ValidateSpec(spec, out string err) && err == null,
             "KeepersBossRoomSpec passes validation");
 
+        var customSpec = new BossRoomEncounterSpec
+        {
+            Id = "test-boss-room",
+            PresetKey = "custom",
+            SourcePlaylistGuid = FourthTrialPolicy.PrivatePlaylistGuid,
+            DonorSpawnerNpcGuid = FourthTrialOpeningConfigPolicy.DefaultDonorSpawnerNpcGuid,
+            DonorZoneGuid = FourthTrialOpeningConfigPolicy.DefaultDonorZoneGuid,
+            WakeMode = BossRoomWakeMode.WakeAllOnPending,
+            HudMode = BossRoomHudMode.CustomMultiBar,
+            ForceIsBoss = true,
+            Members = new[]
+            {
+                new BossRoomMemberPlacement { ProfileKey = FourthKeepersPolicy.SwordShieldProfileKey },
+                new BossRoomMemberPlacement { ProfileKey = FourthKeepersPolicy.GreatSwordProfileKey }
+            }
+        };
+        Check(BossRoomEncounterPolicy.ValidateSpec(customSpec, out string customErr) && customErr == null,
+            "valid custom multi-member spec passes validation");
+
         // Native MainBossCountMax == 4 invariant: 1..4 allowed, 0 or 5 rejected.
         Check(!BossRoomEncounterPolicy.ValidateSpec(new BossRoomEncounterSpec
         {
@@ -38,6 +57,16 @@ internal static class BossRoomEncounterPolicyTests
             DonorZoneGuid = spec.DonorZoneGuid,
             Members = fiveMembers
         }, out _), "5 members rejected due to native MainBossCountMax == 4 stackalloc limit");
+
+        Check(BossRoomEncounterPolicy.ValidateSpec(new BossRoomEncounterSpec
+        {
+            Id = "direct-npc-guid",
+            SourcePlaylistGuid = FourthTrialPolicy.PrivatePlaylistGuid,
+            DonorSpawnerNpcGuid = FourthTrialOpeningConfigPolicy.DefaultDonorSpawnerNpcGuid,
+            DonorZoneGuid = FourthTrialOpeningConfigPolicy.DefaultDonorZoneGuid,
+            HudMode = BossRoomHudMode.CustomSingleBar,
+            Members = new[] { new BossRoomMemberPlacement { NpcGuid = 123456789L } }
+        }, out _), "direct NpcGuid member without ProfileKey passes validation");
 
         // Counterexample for t089.12 failure: BossEnemySpawnerOverride.OnUpdateEntityInstance tick
         // must replace when Spawned <= 0 (alreadySpawned=false) and conditions pass on donor Darak spawner.
@@ -139,22 +168,8 @@ internal static class BossRoomEncounterPolicyTests
 
         // Secondary trap: native SetAvailableForFightStateOnAllEnemies wakes ONLY MainNpc.
         // Multi-member specs with WakeAllOnPending must wake MinionsList on Pending; CoordinatorManaged delegates to coordinator.
-        var multiWakeSpec = new BossRoomEncounterSpec
-        {
-            Id = "duo-wake-test",
-            SourcePlaylistGuid = FourthTrialPolicy.PrivatePlaylistGuid,
-            DonorSpawnerNpcGuid = FourthKeepersPolicy.BossRoomSpawnerNpcGuid,
-            DonorZoneGuid = FourthKeepersPolicy.BossRoomZoneGuid,
-            WakeMode = BossRoomWakeMode.WakeAllOnPending,
-            HudMode = BossRoomHudMode.Native,
-            Members = new[]
-            {
-                new BossRoomMemberPlacement { ProfileKey = FourthKeepersPolicy.SwordShieldProfileKey },
-                new BossRoomMemberPlacement { ProfileKey = FourthKeepersPolicy.GreatSwordProfileKey }
-            }
-        };
         Check(BossRoomEncounterPolicy.ShouldWakeMinionsOnPending(
-            true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomZoneGuid, multiWakeSpec),
+            true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomZoneGuid, customSpec),
             "WakeAllOnPending wakes MinionsList for multi-boss encounters without coordinator");
         Check(!BossRoomEncounterPolicy.ShouldWakeMinionsOnPending(
             true, FourthTrialPolicy.PrivatePlaylistGuid, FourthKeepersPolicy.BossRoomZoneGuid, spec),
