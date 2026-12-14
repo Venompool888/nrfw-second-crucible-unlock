@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -34,13 +35,44 @@ namespace NRFWJadeStaff
             outActions[JadeStaffPolicy.ActionRuneSpinningBoGuid] = spinAction;
             outSpecs[JadeStaffPolicy.ActionRuneSpinningBoGuid] = spinSpec;
 
-            // ---- Rune 3: Edenian Staff Slam (jade_staff_slam) ----
+            // ---- Rune 3: Edenian Staff Slam (jade_staff_slam, 76f, 50 Focus) ----
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipStaffSlam, out var slamClip);
-            var slamSpec = JadeStaffPolicy.ResolveTimingFromClip(slamClip, JadeStaffPolicy.DefaultStaffSlamSpec);
+            var baseSlamSpec = JadeStaffPolicy.ResolveTimingFromClip(slamClip, JadeStaffPolicy.DefaultStaffSlamSpec);
+
+            // Runtime verification of shipped SeismicCrushCascadeGuid (4114976018804110809L):
+            // QDB build 22928553 defines Events[0].Reaction = DamageArea (1) with 1.00x weapon damage and UniqueDamageId = true.
+            // Anti-double-damage red line (#118 5.2): when Cascade carries built-in damage, remove the invisible SubDamageId=1
+            // horizontal sweep OBB and cap main staff hit SubDamageId=0 to <= 0.00 (1.00x) so total = 1.00x + 1.00x = 2.00x max.
+            var cascadeAsset = JadeStaffMod.ResolveAsset<CascadeStaticData>(f, JadeStaffPolicy.SeismicCrushCascadeGuid);
+            bool hasCascade = cascadeAsset != null;
+            bool cascadeHasDamage = hasCascade && CascadeHasBuiltInDamage(cascadeAsset!);
+
+            JadeActionTimingSpec slamSpec = baseSlamSpec;
+            if (cascadeHasDamage && baseSlamSpec.HitWindows.Length > 0)
+            {
+                var mainHit = baseSlamSpec.HitWindows[0] with
+                {
+                    SubDamageId = 0,
+                    DamageCompoundingMod = Math.Min(baseSlamSpec.HitWindows[0].DamageCompoundingMod, 0.00),
+                };
+                slamSpec = baseSlamSpec with { HitWindows = new[] { mainHit } };
+            }
+
             var slamAction = JadeStaffRegistry.BuildCustomAction(
                 f, meleeTemplate, slamSpec, slamClip,
                 isSpecial: true, attachProjectile: false, publication);
-            AttachGroundShockwaveSweep(slamAction, slamSpec);
+
+            if (hasCascade)
+            {
+                AttachSeismicCrushCascade(slamAction, slamSpec);
+                if (!cascadeHasDamage)
+                    AttachGroundShockwaveSweep(slamAction, slamSpec);
+            }
+            else
+            {
+                AttachGroundShockwaveSweep(slamAction, slamSpec);
+            }
+
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(slamAction, JadeStaffPolicy.ActionRuneStaffSlamGuid, slamSpec, globalSpeedMult);
             outActions[JadeStaffPolicy.ActionRuneStaffSlamGuid] = slamAction;
             outSpecs[JadeStaffPolicy.ActionRuneStaffSlamGuid] = slamSpec;
@@ -58,7 +90,69 @@ namespace NRFWJadeStaff
             JadeStaffMod.Write("bonus runes registered: spinningBo(f" + spinSpec.TotalFrames +
                                ", hits=" + spinSpec.HitWindows.Length + ", focus=" + spinSpec.FocusCost +
                                ") staffSlam(f" + slamSpec.TotalFrames +
-                               ", hits=" + slamSpec.HitWindows.Length + ", focus=" + slamSpec.FocusCost + ")");
+                               ", hits=" + slamSpec.HitWindows.Length + ", focus=" + slamSpec.FocusCost +
+                               ", cascade=" + hasCascade + ", cascadeDmg=" + cascadeHasDamage + ")");
+        }
+
+        internal static bool CascadeHasBuiltInDamage(CascadeStaticData cascade)
+        {
+            var events = cascade?.Events;
+            if (events == null || events.Count == 0) return false;
+            for (int i = 0; i < events.Count; ++i)
+            {
+                var ev = events[i];
+                if (ev == null) continue;
+                var reaction = ev.Settings.Reaction;
+                if (reaction == CascadeReactionType.DamageArea ||
+                    reaction == CascadeReactionType.DirectDamage)
+                    return true;
+            }
+            return false;
+        }
+
+        private static void AttachSeismicCrushCascade(ActionData slamAction, JadeActionTimingSpec spec)
+        {
+            var list = slamAction.TimelineData?.SpawnEntityEvents;
+            if (list == null) return;
+            list.Clear();
+
+            int maxFrame = Math.Max(2, spec.TotalFrames - 1);
+            int spawnFrame = Math.Clamp(JadeStaffPolicy.SeismicCrushSpawnFrame, 1, Math.Max(1, maxFrame - 1));
+            int unspawnFrame = Math.Clamp(JadeStaffPolicy.SeismicCrushUnspawnFrame, spawnFrame + 1, maxFrame);
+            FP spawnTime = JadeStaffRegistry.FrameFP(spawnFrame);
+            FP unspawnTime = JadeStaffRegistry.FrameFP(unspawnFrame);
+
+            list.Add(new ActionSpawnEntityEvent
+            {
+                WindowsStartTime = spawnTime,
+                WindowEndTime = unspawnTime,
+                spawnTime = spawnTime,
+                unspawnTime = unspawnTime,
+                fireAndForget = true,
+                TerrainCheckHeight = new FPVector2 { X = FP.FromRaw(-65536L), Y = FP.FromRaw(65536L) },
+                SpawnInSafePosition = false,
+                IgnoreTriggersForSafePosition = true,
+                entityToSpawn = new AssetRefEntityData
+                {
+                    Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.SeismicCrushCascadeGuid),
+                },
+                SpawnParams = new SpawnTransformParams
+                {
+                    BoneId = (CharacterBoneId)0,
+                    PosType = SpawnPositioningType.PlayerPosition,
+                    OrientationType = SpawnOrientationType.PlayerOrientation,
+                    LocalPos = new FPVector3
+                    {
+                        X = FP._0,
+                        Y = FP._0,
+                        Z = JadeStaffRegistry.MakeFp(JadeStaffPolicy.SeismicCrushForwardOffsetMeters),
+                    },
+                    LocalRot = new FPQuaternion { W = FP._1 },
+                    UseSpawnDirection = false,
+                    UseSpawnDirectionAsFallback = false,
+                    SpawnDirection = default,
+                },
+            });
         }
 
         /// <summary>
@@ -78,7 +172,7 @@ namespace NRFWJadeStaff
                 : new JadeHitWindowSpec(
                     Math.Min(spec.TotalFrames - 2, spec.HitWindows[0].StartFrame + 3),
                     Math.Min(spec.TotalFrames - 1, spec.HitWindows[0].EndFrame + 2),
-                    1, 0.90, 52.0, 1.75, true, JadeStaffPolicy.DamageVisualCrushHeavy);
+                    1, -0.30, 24.0, 1.75, true, JadeStaffPolicy.DamageVisualCrushHeavy);
 
             for (int i = list.Count - 1; i >= 0; --i)
             {

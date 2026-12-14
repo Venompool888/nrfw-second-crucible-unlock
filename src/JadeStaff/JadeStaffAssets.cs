@@ -249,7 +249,6 @@ namespace NRFWJadeStaff
                     }
 
                     _isReady = true;
-                    JadeStaffAudio.Initialize(_assetDirectory, _manifest.Audio);
                     int matchedExpected = 0;
                     for (int i = 0; i < ExpectedMotionClipIds.Length; ++i)
                     {
@@ -507,15 +506,11 @@ namespace NRFWJadeStaff
                 }
             }
 
-            // Bind mr.png (R=Metallic, A=Smoothness) strictly to URP _MetallicGlossMap (never _MaskMap).
+            // Bind mr.png to Moon Studios' forsaken/baseSimple _Specular channel
+            // (replaces the old _MetallicGlossMap binding which baseSimple does not expose).
             if (texSet.MetallicRoughness != null)
             {
-                if (TrySetTexture(mat, "_MetallicGlossMap", texSet.MetallicRoughness))
-                {
-                    TryEnableKeyword(mat, "_METALLICSPECGLOSSMAP");
-                    TrySetFloat(mat, "_Metallic", 1.0f);
-                    TrySetFloat(mat, "_Smoothness", 1.0f);
-                }
+                TrySetTexture(mat, "_Specular", texSet.MetallicRoughness);
             }
 
             bool hasEmissiveTex = texSet.Emissive != null;
@@ -546,10 +541,25 @@ namespace NRFWJadeStaff
             }
         }
 
+        private static readonly string[] InheritedPatchTextureProps =
+        {
+            "_ColorPatchTex",
+            "_EmissivePatchTex",
+            "_NormalPatchTex",
+            "_OffsetPatchTex",
+            "_SpecularPatchTex",
+        };
+
         private static void ClearInheritedTemplateMaps(Material mat)
         {
             try
             {
+                for (int i = 0; i < InheritedPatchTextureProps.Length; ++i)
+                {
+                    string prop = InheritedPatchTextureProps[i];
+                    if (mat.HasProperty(prop))
+                        mat.SetTexture(prop, null);
+                }
                 if (mat.HasProperty("_OcclusionMap"))
                     mat.SetTexture("_OcclusionMap", Texture2D.whiteTexture);
                 if (mat.HasProperty("_OcclusionStrength"))

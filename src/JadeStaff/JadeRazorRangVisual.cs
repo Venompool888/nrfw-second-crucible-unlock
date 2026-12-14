@@ -16,9 +16,10 @@ namespace NRFWJadeStaff
     // ProjectileView lifecycle pattern, keyed by ProjectileView.Pointer for safe pooling & twin throws):
     // - Hides template PhysicalModel mesh renderers on release
     // - Attaches expanded 3-blade glaive Mesh + cloned URP weapon material (with emerald emissive glow)
-    // - Attaches dual rim emerald TrailRenderers using external glaive_trail mask when present
-    // - Spins around +Y at 1260 deg/s during flight
-    // - Cleanly destroys all custom nodes & restores template renderers on stop/unbind/pool return
+    // - Attaches dual rim emerald LineRenderer ribbon trails using external glaive_trail mask when present
+    // - Spins around +Y at 1800 deg/s during flight
+    // - Plays native Wwise orbit -> straight flight audio on the projectile's independent SoundHost
+    // - Cleanly destroys all custom nodes, stops active sounds & restores template renderers on stop/unbind/pool return
     internal static unsafe class JadeRazorRangVisual
     {
         private const string SpinHostName = "NRFW_JadeRazorRangSpin";
@@ -31,6 +32,11 @@ namespace NRFWJadeStaff
         private sealed class RazorRangViewState
         {
             internal ProjectileView? View;
+            internal IntPtr ViewPtr;
+            internal ulong EntityRaw;
+            internal uint ActiveSoundPlayingId;
+            internal bool OrbitSoundStarted;
+            internal bool StraightSoundFired;
             internal bool VisualBuilt;
             internal GameObject? VisualHost;
             internal MeshFilter? GlaiveFilter;
@@ -60,6 +66,15 @@ namespace NRFWJadeStaff
 
             internal void Dispose()
             {
+                if (ActiveSoundPlayingId != 0u)
+                {
+                    JadeStaffAudio.StopProjectileSound(ViewPtr, ActiveSoundPlayingId);
+                    ActiveSoundPlayingId = 0u;
+                }
+                OrbitSoundStarted = false;
+                StraightSoundFired = false;
+                EntityRaw = 0;
+
                 for (int i = 0; i < HiddenPhysicalRenderers.Count; ++i)
                 {
                     try
@@ -224,6 +239,8 @@ namespace NRFWJadeStaff
                 ActiveViews[__instance.Pointer] = new RazorRangViewState
                 {
                     View = __instance,
+                    ViewPtr = __instance.Pointer,
+                    EntityRaw = __1.Raw,
                 };
             }
             catch (Exception e)
@@ -259,8 +276,18 @@ namespace NRFWJadeStaff
                 if (!ActiveViews.TryGetValue(__instance.Pointer, out var state) || state == null)
                     return;
 
+                if (__2.IsValid)
+                    state.EntityRaw = __2.Raw;
+
                 if (!state.VisualBuilt && __instance.IsReleased)
                     AttachGlaiveSpinVisual(__instance, state);
+
+                if (state.OrbitSoundStarted && !state.StraightSoundFired && state.EntityRaw != 0 &&
+                    JadeRazorRangSim.IsProjectileInStraightPhase(state.EntityRaw))
+                {
+                    state.StraightSoundFired = true;
+                    state.ActiveSoundPlayingId = JadeStaffAudio.TriggerProjectileStraightSound(__instance, state.ActiveSoundPlayingId);
+                }
 
                 if (state.VisualBuilt && state.GlaiveFilter != null && state.GlaiveRenderer != null &&
                     state.AppliedSkinGeneration != JadeStaffAssets.SkinGeneration)
@@ -313,6 +340,12 @@ namespace NRFWJadeStaff
         private static void AttachGlaiveSpinVisual(ProjectileView view, RazorRangViewState state)
         {
             state.VisualBuilt = true;
+
+            if (!state.OrbitSoundStarted)
+            {
+                state.OrbitSoundStarted = true;
+                state.ActiveSoundPlayingId = JadeStaffAudio.StartProjectileOrbitSound(view);
+            }
 
             var bundle = JadeStaffAssets.GlaiveModel;
             if (bundle == null || !bundle.IsValid)

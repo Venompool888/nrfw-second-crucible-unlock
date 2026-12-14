@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -13,6 +14,7 @@ namespace NRFWJadeStaff
             internal bool StraightEntered;
             internal bool WeaponBound;
             internal bool HasOrbitOrigin;
+            internal bool HasExplicitLock;
             internal double OrbitStartAngleRad;
             internal double AimDirX;
             internal double AimDirZ;
@@ -26,10 +28,13 @@ namespace NRFWJadeStaff
 
         private static readonly Dictionary<ulong, RazorRangHoldState> HoldStatesByHero = new();
         private static readonly Dictionary<ulong, RazorRangFlightState> FlightStatesByProjectile = new();
+        private static readonly ConcurrentDictionary<ulong, bool> StraightPhaseFlags = new();
         private static readonly Dictionary<ulong, long> Quarantine = new();
         private static readonly HashSet<long> LoggedFirstActions = new();
         private static readonly List<EntityRef> TrackedHeroes = new();
+        private static readonly List<RazorRangSoftLockCandidate> SoftLockCandidateBuffer = new(32);
         private static Il2CppSystem.Collections.Generic.List<EntityRef>? _entityScanBuffer;
+        private static Il2CppSystem.Collections.Generic.List<EntityRef>? _softLockScanBuffer;
         private static int _lastHeroScanFrame = -999;
         private static long _quarantineTicks;
         private static bool _flightDisabled;
@@ -38,6 +43,7 @@ namespace NRFWJadeStaff
         private static bool _loggedFirstSecondThrow;
 
         private static int _heroIdx = -1;
+        private static int _npcIdx = -1;
         private static int _actionIdx = -1;
         private static int _focusIdx = -1;
         private static int _pawnIdx = -1;
@@ -47,6 +53,13 @@ namespace NRFWJadeStaff
         private static int _transformIdx = -1;
         private static bool _indicesResolved;
         private static int _guardFallbackLogs;
+
+        /// <summary>
+        /// Thread-safe query for JadeRazorRangVisual so the projectile SoundHost can fire the
+        /// straight-launch Wwise cue the instant the glaive exits its close-body orbit phase.
+        /// </summary>
+        internal static bool IsProjectileInStraightPhase(ulong entityRaw) =>
+            entityRaw != 0UL && StraightPhaseFlags.TryGetValue(entityRaw, out bool straight) && straight;
 
         internal static void InstallHooks(HarmonyLib.Harmony harmony)
         {
@@ -71,10 +84,13 @@ namespace NRFWJadeStaff
         {
             HoldStatesByHero.Clear();
             FlightStatesByProjectile.Clear();
+            StraightPhaseFlags.Clear();
             Quarantine.Clear();
             LoggedFirstActions.Clear();
             TrackedHeroes.Clear();
+            SoftLockCandidateBuffer.Clear();
             _entityScanBuffer?.Clear();
+            _softLockScanBuffer?.Clear();
             _lastHeroScanFrame = -999;
             _guardFallbackLogs = 0;
             _quarantineTicks = 0;
@@ -89,6 +105,7 @@ namespace NRFWJadeStaff
         {
             if (_indicesResolved) return;
             _heroIdx = ComponentTypeId.GetComponentIndex("HeroComponent");
+            _npcIdx = ComponentTypeId.GetComponentIndex("NpcComponent");
             _actionIdx = ComponentTypeId.GetComponentIndex("ActionComponent");
             _focusIdx = ComponentTypeId.GetComponentIndex("FocusComponent");
             _pawnIdx = ComponentTypeId.GetComponentIndex("PawnComponent");
@@ -193,7 +210,7 @@ namespace NRFWJadeStaff
             long curTimeRaw = ac->ActionCtx.Time.RawValue;
             bool isHolding = ReadIsHoldingRuneInput(f, hero, ac);
 
-            int secondCost = JadeStaffMod.ConfiguredFocusCost;
+            int secondCost = JadeStaffPolicy.ComputeSecondThrowFocusCost(JadeStaffMod.ConfiguredFocusCost);
             FP secondCostFp = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(secondCost));
             FocusComponent* focus = _focusIdx > 0 && f.Has(hero, _focusIdx)
                 ? (FocusComponent*)f.GetPointer(hero, _focusIdx)
@@ -321,6 +338,7 @@ namespace NRFWJadeStaff
                     if (!verified)
                         return true;
                     FlightStatesByProjectile[__1.Raw] = state = new RazorRangFlightState();
+                    StraightPhaseFlags[__1.Raw] = false;
                     if (!_loggedFirstProjSpawn)
                     {
                         _loggedFirstProjSpawn = true;
@@ -343,6 +361,7 @@ namespace NRFWJadeStaff
                     {
                         state.Expired = false;
                         state.StraightEntered = curTimeRaw >= JadeStaffPolicy.SecondsToRawFP(JadeStaffPolicy.RazorRangOrbitDurationSeconds);
+                        StraightPhaseFlags[__1.Raw] = state.StraightEntered;
                     }
                     state.LastStateTimeRaw = curTimeRaw;
 
@@ -351,6 +370,7 @@ namespace NRFWJadeStaff
                         stopAttempted = true;
                         __instance.StopProjectile(__0, __1, (ProjectileStopReason)JadeStaffPolicy.ProjectileStopReasonExpired, projTf->RawPosition, default);
                         FlightStatesByProjectile.Remove(__1.Raw);
+                        StraightPhaseFlags.TryRemove(__1.Raw, out _);
                         return false;
                     }
                 }
@@ -389,11 +409,12 @@ namespace NRFWJadeStaff
 
                         if (!state.StraightEntered)
                         {
-                            ResolveLiveAimDirection(__0, proj->InstigatorRef, ownerTf, ownerX, ownerZ, out aimX, out aimZ);
+                            bool explicitLock = ResolveLiveAimDirection(__0, proj->InstigatorRef, ownerTf, ownerX, ownerZ, out aimX, out aimZ);
                             if (verified)
                             {
                                 state.AimDirX = aimX;
                                 state.AimDirZ = aimZ;
+                                state.HasExplicitLock = explicitLock;
                             }
                         }
                     }
@@ -423,12 +444,34 @@ namespace NRFWJadeStaff
                     stopAttempted = true;
                     __instance.StopProjectile(__0, __1, (ProjectileStopReason)JadeStaffPolicy.ProjectileStopReasonExpired, projTf->RawPosition, default);
                     FlightStatesByProjectile.Remove(__1.Raw);
+                    StraightPhaseFlags.TryRemove(__1.Raw, out _);
                     return false;
                 }
 
+                double outVx = step.VelocityX;
+                double outVy = step.VelocityY;
+                double outVz = step.VelocityZ;
+
                 if (verified && step.EnteredStraightThisTick)
                 {
+                    // One-shot forward cone soft-lock micro-aim (+-30 deg / 9.5m / max 18 deg correction)
+                    // when player has no manual/native target lock; never curves after launch.
+                    bool softLocked = false;
+                    if (!state.HasExplicitLock && proj->InstigatorRef.IsValid &&
+                        TryApplyForwardSoftLockAim(__0, proj->InstigatorRef, curX, ownerY, curZ, aimX, aimZ, out double assistedX, out double assistedZ))
+                    {
+                        aimX = assistedX;
+                        aimZ = assistedZ;
+                        state.AimDirX = aimX;
+                        state.AimDirZ = aimZ;
+                        outVx = aimX * JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec;
+                        outVy = 0.0;
+                        outVz = aimZ * JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec;
+                        softLocked = true;
+                    }
+
                     state.StraightEntered = true;
+                    StraightPhaseFlags[__1.Raw] = true;
                     // Refresh DamageId on orbit -> straight transition so close-range foes hit during orbit
                     // can also take the straight launch strike.
                     proj->DamageId += 1;
@@ -436,15 +479,16 @@ namespace NRFWJadeStaff
                     {
                         _loggedFirstProjStraight = true;
                         JadeStaffMod.Write("razorRang FIRST orbit->straight entity=" + __1.Raw +
-                                           " aim=(" + aimX.ToString("0.00") + "," + aimZ.ToString("0.00") + ")");
+                                           " aim=(" + aimX.ToString("0.00") + "," + aimZ.ToString("0.00") + ")" +
+                                           " softLock=" + softLocked);
                     }
                 }
 
                 proj->Velocity = new FPVector3
                 {
-                    X = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(step.VelocityX)),
-                    Y = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(step.VelocityY)),
-                    Z = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(step.VelocityZ)),
+                    X = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(outVx)),
+                    Y = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(outVy)),
+                    Z = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(outVz)),
                 };
             }
             catch (Exception e)
@@ -459,6 +503,7 @@ namespace NRFWJadeStaff
                         _flightDisabled = true;
                         Quarantine.Clear();
                         FlightStatesByProjectile.Clear();
+                        StraightPhaseFlags.Clear();
                         JadeStaffMod.Write("WARN razorRang flight circuit-breaker tripped; disabled until next world");
                     }
                 }
@@ -479,12 +524,14 @@ namespace NRFWJadeStaff
                 {
                     Quarantine.Remove(kv.Key);
                     FlightStatesByProjectile.Remove(kv.Key);
+                    StraightPhaseFlags.TryRemove(kv.Key, out _);
                 }
                 else if (_quarantineTicks >= kv.Value)
                 {
                     _flightDisabled = true;
                     Quarantine.Clear();
                     FlightStatesByProjectile.Clear();
+                    StraightPhaseFlags.Clear();
                     JadeStaffMod.Write("WARN razorRang quarantine expired; flight disabled until next world");
                     return;
                 }
@@ -509,7 +556,7 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static void ResolveLiveAimDirection(
+        private static bool ResolveLiveAimDirection(
             Frame f, EntityRef owner, TransformComponent* ownerTf,
             double ownerX, double ownerZ, out double dirX, out double dirZ)
         {
@@ -545,7 +592,7 @@ namespace NRFWJadeStaff
                     {
                         dirX = dx / len;
                         dirZ = dz / len;
-                        return;
+                        return true;
                     }
                 }
             }
@@ -556,6 +603,59 @@ namespace NRFWJadeStaff
             double flen = Math.Sqrt(fx * fx + fz * fz);
             if (flen > 1e-4) { dirX = fx / flen; dirZ = fz / flen; }
             else { dirX = 0.0; dirZ = 1.0; }
+            return false;
+        }
+
+        private static bool TryApplyForwardSoftLockAim(
+            Frame f, EntityRef owner,
+            double originX, double ownerY, double originZ,
+            double baseAimX, double baseAimZ,
+            out double outAimX, out double outAimZ)
+        {
+            outAimX = baseAimX;
+            outAimZ = baseAimZ;
+            if (_npcIdx <= 0 || _transformIdx <= 0) return false;
+
+            const double invFp = 1.0 / JadeStaffPolicy.RawFpOne;
+            double maxRange = JadeStaffPolicy.RazorRangSoftLockRadiusMeters;
+            double maxRangeSq = maxRange * maxRange;
+
+            _softLockScanBuffer ??= new Il2CppSystem.Collections.Generic.List<EntityRef>();
+            _softLockScanBuffer.Clear();
+            f.GetAllEntityRefs(_softLockScanBuffer);
+            SoftLockCandidateBuffer.Clear();
+
+            for (int i = 0; i < _softLockScanBuffer.Count; ++i)
+            {
+                var e = _softLockScanBuffer[i];
+                if (!e.IsValid || e.Raw == owner.Raw) continue;
+                if (!f.Has(e, _npcIdx) || !f.Has(e, _transformIdx)) continue;
+                if (!AiUtils.ExistsAlive(f, e) || TeamUtils.AreAllies(f, owner, e)) continue;
+
+                var tf = (TransformComponent*)f.GetPointer(e, _transformIdx);
+                if (tf == null) continue;
+                double ex = tf->RawPosition.X.RawValue * invFp;
+                double ey = tf->RawPosition.Y.RawValue * invFp;
+                double ez = tf->RawPosition.Z.RawValue * invFp;
+                if (Math.Abs(ey - ownerY) > 2.5) continue;
+
+                double dx = ex - originX;
+                double dz = ez - originZ;
+                if (dx * dx + dz * dz > maxRangeSq) continue;
+
+                SoftLockCandidateBuffer.Add(new RazorRangSoftLockCandidate(e.Raw, ex, ez));
+            }
+
+            if (SoftLockCandidateBuffer.Count == 0)
+                return false;
+
+            return JadeStaffPolicy.ComputeRazorRangSoftLockAim(
+                originX, originZ, baseAimX, baseAimZ,
+                SoftLockCandidateBuffer,
+                maxRange,
+                JadeStaffPolicy.RazorRangSoftLockMinDot,
+                JadeStaffPolicy.RazorRangSoftLockMaxCorrectionDeg,
+                out outAimX, out outAimZ);
         }
 
         private static void PruneDeadProjectiles(Frame f)
@@ -565,7 +665,10 @@ namespace NRFWJadeStaff
             {
                 var e = new EntityRef { Raw = raw };
                 if (!EntityRefExtensions.ExistsAndNotPendingDestruction(e, f))
+                {
                     FlightStatesByProjectile.Remove(raw);
+                    StraightPhaseFlags.TryRemove(raw, out _);
+                }
             }
         }
     }

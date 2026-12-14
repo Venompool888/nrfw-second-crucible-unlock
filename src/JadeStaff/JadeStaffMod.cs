@@ -38,7 +38,7 @@ namespace NRFWJadeStaff
         private static bool _useEnglishText;
         private static int _focusCost = JadeStaffPolicy.DefaultFocusCost;
         private static float _attackSpeedScale = 1.0f;
-        private static float _audioVolume = JadeStaffPolicy.DefaultAudioVolume;
+        private static bool _enableCustomWwiseAudio = JadeStaffPolicy.DefaultEnableCustomWwiseAudio;
         private static string _starterGrant = JadeStaffPolicy.DefaultStarterGrant;
         private static volatile string _grantedCharacters = "";
         private static int _grantDirty;
@@ -53,7 +53,7 @@ namespace NRFWJadeStaff
         internal static bool StockFillmoreEnabled => _stockFillmore;
         internal static int ConfiguredFocusCost => _focusCost;
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
-        internal static float ConfiguredAudioVolume => _audioVolume;
+        internal static bool EnableCustomWwiseAudio => _enableCustomWwiseAudio;
         internal static string ConfiguredStarterGrant => _starterGrant;
         internal static string ActiveSkinKey => _skinKey;
         internal static ulong BoundHeroRaw => unchecked((ulong)Interlocked.Read(ref _heroRaw));
@@ -83,11 +83,11 @@ namespace NRFWJadeStaff
                 description: "Comma-separated character:item keys already granted. Clear to allow re-granting.");
             _grantedCharacters = _grantedEntry.Value ?? "";
             _focusCost = JadeStaffPolicy.ClampFocusCost(category.CreateEntry("focus_cost", JadeStaffPolicy.DefaultFocusCost,
-                description: "Focus cost per Razor-Rang throw (10..100). Hold-to-chain 2nd throw consumes a second equal Focus cost.").Value);
+                description: "Focus cost for Razor-Rang 1st throw (10..100; default 30, 2nd hold-chain throw costs 25 -> 55 total).").Value);
             _attackSpeedScale = JadeStaffPolicy.ClampAttackSpeedMultiplier(category.CreateEntry("attack_speed_scale", 1.0f,
-                description: "Global combat pacing multiplier for all Jade Staff moves (0.75..1.50; default 1.0 applies calibrated NRFW pacing via TimeScaleRegions).").Value);
-            _audioVolume = JadeStaffPolicy.ClampAudioVolume(category.CreateEntry("audio_volume", JadeStaffPolicy.DefaultAudioVolume,
-                description: "External Jade Staff combat SFX volume (0.0..1.0; 0.0 mutes external WAV playback).").Value);
+                description: "Global combat pacing multiplier for all Jade Staff moves (0.75..1.50; default 1.0 applies Moon Studios nonlinear TimeScaleRegions).").Value);
+            _enableCustomWwiseAudio = category.CreateEntry("enable_custom_wwise_audio", JadeStaffPolicy.DefaultEnableCustomWwiseAudio,
+                description: "Enable native NRFW Wwise Cerim gender-adaptive voice & weapon SFX cues for Jade Staff moves (uses in-game volume sliders and 3D reverb).").Value;
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,
                 description: "Stock Golden Unique Jade Bo Staff at Fillmore's shop in offline mode.").Value;
             string lang = (category.CreateEntry("text_language", "zh",
@@ -98,7 +98,7 @@ namespace NRFWJadeStaff
             string commit = ReadAssemblyMeta("GitCommit");
             Write("startup version=" + JadeStaffPolicy.Version + " branch=" + branch + " commit=" + commit +
                   " skin=" + _skinKey + " focusCost=" + _focusCost + " speedScale=" + _attackSpeedScale.ToString("0.00") +
-                  " audioVol=" + _audioVolume.ToString("0.00") + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
+                  " wwiseAudio=" + _enableCustomWwiseAudio + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
             Write("UNINSTALL NOTICE: custom-GUID Jade Staff lives in your save while carried/equipped; unequip & discard it or back up your save before uninstalling NRFWJadeStaff.");
 
             if (!masterEnabled)
@@ -124,7 +124,7 @@ namespace NRFWJadeStaff
 
             try
             {
-                JadeStaffAudio.SetMasterVolume(_audioVolume);
+                JadeStaffAudio.SetEnabled(_enableCustomWwiseAudio);
                 JadeStaffAssets.Initialize(_configuredAssetDir, _skinKey);
                 Write("external assets initialized: ready=" + JadeStaffAssets.IsReady + " skin=" + JadeStaffAssets.ActiveSkinId);
             }

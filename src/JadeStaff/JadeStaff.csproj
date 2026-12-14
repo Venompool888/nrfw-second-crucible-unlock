@@ -37,6 +37,8 @@
     <Reference Include="Il2Cpp__moonCore"><HintPath>../../vendor/generated/Il2Cpp__moonCore.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonCoreCommon"><HintPath>../../vendor/generated/Il2Cpp__moonCoreCommon.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__moonType"><HintPath>../../vendor/generated/Il2Cpp__moonType.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cpp__wwise"><HintPath>../../vendor/generated/Il2Cpp__wwise.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppAK.Wwise.Unity.API"><HintPath>../../vendor/generated/Il2CppAK.Wwise.Unity.API.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__animation" Condition="Exists('../../vendor/generated/Il2Cpp__animation.dll')"><HintPath>../../vendor/generated/Il2Cpp__animation.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>../../vendor/generated/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AnimationModule" Condition="Exists('../../vendor/generated/UnityEngine.AnimationModule.dll')"><HintPath>../../vendor/generated/UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>

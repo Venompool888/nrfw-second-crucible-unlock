@@ -148,6 +148,7 @@ var expectedEnums = new[]
     (Q + "QuantumActionSectionId", "ParryWindow", JadeStaffPolicy.SectionParryWindow),
     (Q + "QuantumActionSectionId", "Impact", JadeStaffPolicy.SectionImpact),
     (Q + "QuantumActionSectionId", "Windup", JadeStaffPolicy.SectionWindup),
+    (Q + "QuantumActionSectionId", "ImmunitySturdy", JadeStaffPolicy.SectionImmunitySturdy),
     (Q + "FPEasing", "Linear", JadeStaffPolicy.FPEasingLinear),
     (Q + "FPEasing", "InOutSine", JadeStaffPolicy.FPEasingInOutSine),
     (Q + "FPEasing", "OutQuad", JadeStaffPolicy.FPEasingOutQuad),

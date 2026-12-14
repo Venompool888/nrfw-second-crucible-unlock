@@ -205,6 +205,7 @@ namespace NRFWJadeStaff
                 out WeaponStaticData templateWeapon, out RuntimeArmament templateArmament);
 
             int focusCost = JadeStaffMod.ConfiguredFocusCost;
+            int secondFocusCost = JadeStaffPolicy.ComputeSecondThrowFocusCost(focusCost);
             float speedScale = JadeStaffMod.ConfiguredAttackSpeedScale;
 
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2, out var b2Clip);
@@ -215,7 +216,7 @@ namespace NRFWJadeStaff
             var b2Spec = JadeStaffPolicy.ResolveTimingFromClip(b2Clip, JadeStaffPolicy.DefaultB2Spec);
             var b2124Spec = JadeStaffPolicy.ResolveTimingFromClip(b2124Clip, JadeStaffPolicy.DefaultB2124Spec);
             var r1Spec = JadeStaffPolicy.ResolveTimingFromClip(r1Clip, JadeStaffPolicy.DefaultRazorRang1Spec) with { FocusCost = focusCost };
-            var r2Spec = JadeStaffPolicy.ResolveTimingFromClip(r2Clip, JadeStaffPolicy.DefaultRazorRang2Spec) with { FocusCost = focusCost };
+            var r2Spec = JadeStaffPolicy.ResolveTimingFromClip(r2Clip, JadeStaffPolicy.DefaultRazorRang2Spec) with { FocusCost = secondFocusCost };
 
             var parryTemplate = ResolveParryTemplate(f, templateArmament, existingArmaments, out long parryTemplateGuid);
 
@@ -350,7 +351,7 @@ namespace NRFWJadeStaff
             clonedWeapon.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
             clonedWeapon.RequiredLearnedRecipe = default;
             clonedWeapon.ExtractedCompatibleSpecials = new Il2CppStructArray<AssetRefActionData>(0);
-            EnsureWeaponBlockAndStats(f, clonedWeapon, existingArmaments);
+            EnsureWeaponBlockAndStats(f, clonedWeapon, templateWeapon, existingArmaments);
             JadeBonusRunes.ApplyGoldUniqueConfig(f, clonedWeapon);
             publication.Publish(f, clonedWeapon, itemGuid);
 
@@ -501,6 +502,7 @@ namespace NRFWJadeStaff
         private static void EnsureWeaponBlockAndStats(
             Frame f,
             WeaponStaticData weapon,
+            WeaponStaticData templateWeapon,
             Il2CppReferenceArray<RuntimeArmament> armaments)
         {
             try
@@ -529,23 +531,41 @@ namespace NRFWJadeStaff
                     }
                 }
 
-                // Clear any leftover template WeaponStaticData.Specials so RuntimeArmament Specials[0..2] are authoritative.
+                // Clear template WeaponStaticData.Specials.SpecialCombos WITHOUT nulling weapon.Specials:
+                // WeaponStaticData.GetActions() dereferences weapon.Specials directly (setting null causes equip NRE).
                 try
                 {
                     var sp = weapon.Specials;
-                    if (sp != null)
-                        weapon.Specials = null;
+                    if (sp == null)
+                    {
+                        sp = new HeroSpecialsData { SpecialCombos = new HeroWeaponSpecialMap() };
+                        weapon.Specials = sp;
+                    }
+                    else if (sp.SpecialCombos != null)
+                    {
+                        sp.SpecialCombos.Clear();
+                    }
+                    else
+                    {
+                        sp.SpecialCombos = new HeroWeaponSpecialMap();
+                    }
                 }
-                catch { }
+                catch (Exception spEx)
+                {
+                    JadeStaffMod.ReportError("weapon-specials-clear", spEx);
+                }
 
-                // Apply Golden Unique damage tuning (mirroring WeaponsRegistry.ApplyWeaponStatScaling).
+                // Apply Golden Unique damage tuning from the unmodified template snapshot (never compounds on reloads).
                 var mods = weapon.ItemCoreStatsModifiers;
+                var tplMods = templateWeapon?.ItemCoreStatsModifiers;
                 if (mods != null && mods.ContainsKey(ItemStatType.Damage))
                 {
-                    var entry = mods[ItemStatType.Damage];
-                    long baseRaw = entry.ValueMultiplier.RawValue;
+                    long baseRaw = (tplMods != null && tplMods.ContainsKey(ItemStatType.Damage))
+                        ? tplMods[ItemStatType.Damage].ValueMultiplier.RawValue
+                        : mods[ItemStatType.Damage].ValueMultiplier.RawValue;
                     if (baseRaw <= 0) baseRaw = JadeStaffPolicy.RawFpOne;
                     double scaled = (baseRaw / (double)JadeStaffPolicy.RawFpOne) * JadeStaffPolicy.GoldUniqueDamageBonusMultiplier;
+                    var entry = mods[ItemStatType.Damage];
                     entry.ValueMultiplier = MakeFp(scaled);
                     mods[ItemStatType.Damage] = entry;
                 }
@@ -855,10 +875,18 @@ namespace NRFWJadeStaff
             if (curves == null) return;
             curves.Clear();
 
-            var keys = new Il2CppReferenceArray<CurveKeyValuePair<FP>>(3);
-            keys[0] = new CurveKeyValuePair<FP> { Time = FP._0, Value = MakeFp(1.5) };
-            keys[1] = new CurveKeyValuePair<FP> { Time = FrameFP(Math.Max(1, spec.StartupFrames)), Value = MakeFp(1.0) };
-            keys[2] = new CurveKeyValuePair<FP> { Time = totalDuration, Value = MakeFp(0.25) };
+            var feel = JadeStaffPolicy.GetMoveFeelSpec(spec.ActionGuid);
+            var points = JadeStaffPolicy.BuildMultiPeakSteeringKeys(feel.SteeringWindows, spec.TotalFrames, spec.StartupFrames);
+            var keys = new Il2CppReferenceArray<CurveKeyValuePair<FP>>(points.Length);
+            for (int i = 0; i < points.Length; ++i)
+            {
+                int frame = points[i].Frame;
+                keys[i] = new CurveKeyValuePair<FP>
+                {
+                    Time = frame >= spec.TotalFrames ? totalDuration : FrameFP(frame),
+                    Value = MakeFp(points[i].Value),
+                };
+            }
 
             var curve = new FPCurve { Keys = keys };
             curves.Add(new FPCurveSection
@@ -1251,7 +1279,8 @@ namespace NRFWJadeStaff
                     donorDmgRaw = donorRow[WeaponCoreStatType.Damage].ValueMultiplier.RawValue;
                 }
 
-                if (boRow == null || boIgnore || boDmgRaw <= 0L || (donorDmgRaw > 0L && boDmgRaw < (long)(donorDmgRaw * 0.75)))
+                if (boRow == null || boIgnore || boDmgRaw <= 0L ||
+                    (donorDmgRaw > 0L && boDmgRaw < (long)(donorDmgRaw * JadeStaffPolicy.BoStaffBalanceRepairRatioThreshold)))
                 {
                     modifiers[target] = donorRow;
                     JadeStaffMod.Write("balance repaired for stub WeaponType.BoStaff(35): dmgMult " +

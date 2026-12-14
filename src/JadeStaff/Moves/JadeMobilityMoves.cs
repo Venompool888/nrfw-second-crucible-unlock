@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -8,11 +9,12 @@ using Nrfw;
 
 namespace NRFWJadeStaff
 {
-    // Phase B Module 1: Mobility & Plunge moveset for the Golden Unique Jade Bo Staff (zero new Harmony hooks).
-    // - RunCombos:       ActionRunShadowKickGuid   (jade_run_shadow_kick  — MK11 flying Shadow Kick lunge)
-    // - RollCombos:      ActionRollTripGuid        (jade_roll_trip        — 2-hit low Bo Staff sweep & knockdown trip)
-    // - QuickstepCombos: ActionQuickstepStrikeGuid (jade_quickstep_strike — snappy advancing counter strike w/ early dodge cancel)
-    // - PlungeAttacks:   ActionPlungeSlamGuid      (jade_plunge_slam      — high-impact plunge slam reusing jade_staff_slam + wide landing AoE)
+    // Mobility & Plunge moveset for the Golden Unique Jade Bo Staff (zero new Harmony hooks).
+    // Aligned with the Moon Studios upgrade blueprint (#117/#118):
+    // - RunCombos:       ActionRunShadowKickGuid   (jade_run_shadow_kick,  74f — flying Shadow Kick lunge, +0.10, Poise 32, Sturdy f10-18 PA=10)
+    // - RollCombos:      ActionRollTripGuid        (jade_roll_trip,        68f — 2-hit low Bo Staff sweep & trip, -0.35/-0.05, Poise 16/26)
+    // - QuickstepCombos: ActionQuickstepStrikeGuid (jade_quickstep_strike, 60f — snappy advancing counter strike, -0.05, Poise 20)
+    // - PlungeAttacks:   ActionPlungeSlamGuid      (jade_plunge_slam,      76f — plunge slam + SeismicCrushCascade capped <= 1.50x, Poise 42, Sturdy f13-22 PA=25)
     internal static class JadeMobilityMoves
     {
         private const int AttackDirectionOmnidirectional = 0;
@@ -20,6 +22,10 @@ namespace NRFWJadeStaff
         private const int AttackDirectionLeft = 2;
         private const int AttackDirectionRight = 3;
         private const int AttackDirectionOverhead = 4;
+
+        // When SeismicCrushCascade (1.00x built-in DamageArea with UniqueDamageId=true) is attached on PlungeSlam,
+        // cap the descending staff collider to 0.50x (-0.50 compounding) so staff (0.50x) + cascade (1.00x) <= 1.50x.
+        private const double PlungeStaffModWithDamagingCascade = -0.50;
 
         internal static void RegisterAll(
             Frame f,
@@ -33,20 +39,20 @@ namespace NRFWJadeStaff
             if (meleeTemplate == null) throw new ArgumentNullException(nameof(meleeTemplate));
             if (publication == null) throw new ArgumentNullException(nameof(publication));
 
-            // 1. Run Attack — MK11 Shadow Kick (flying lunge with dedicated forward leg/torso hitbox).
+            // 1. Run Attack — MK11 Shadow Kick (74f flying lunge with dedicated forward leg/torso hitbox + Sturdy f10-18).
             RegisterRunShadowKick(f, meleeTemplate, publication, globalSpeedMult, outActions, outSpecs);
 
-            // 2. Roll Attack — Low 2-hit Bo Staff Trip (6DoF staff track + AlignStaffColliderRotation).
+            // 2. Roll Attack — Low 2-hit Bo Staff Trip (68f, 6DoF 2.55m staff track + AlignStaffColliderRotation).
             RegisterRollTrip(f, meleeTemplate, publication, globalSpeedMult, outActions, outSpecs);
 
-            // 3. Quickstep Attack — Snappy Counter Strike (high speed + early dodge/combo cancel).
+            // 3. Quickstep Attack — Snappy Counter Strike (60f, high burst speed + early dodge/combo cancel).
             RegisterQuickstepStrike(f, meleeTemplate, publication, globalSpeedMult, outActions, outSpecs);
 
-            // 4. Plunge Attack — Overhead Staff Slam + wide landing ground shockwave (reuses jade_staff_slam).
+            // 4. Plunge Attack — Overhead Staff Slam (76f, reuses jade_staff_slam + SeismicCrushCascade + Sturdy f13-22).
             RegisterPlungeSlam(f, meleeTemplate, publication, globalSpeedMult, outActions, outSpecs);
         }
 
-        // ---- 1. RunCombos: Shadow Kick (jade_run_shadow_kick) ---------------------------------
+        // ---- 1. RunCombos: Shadow Kick (jade_run_shadow_kick, 74f) ----------------------------
 
         private static void RegisterRunShadowKick(
             Frame f,
@@ -57,28 +63,33 @@ namespace NRFWJadeStaff
             IDictionary<long, JadeActionTimingSpec> outSpecs)
         {
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipRunShadowKick, out var clip);
-            var spec = ResolveSpecWithExplicitCancels(clip, JadeStaffPolicy.DefaultRunShadowKickSpec);
+            var resolved = JadeStaffPolicy.ResolveTimingFromClip(clip, JadeStaffPolicy.DefaultRunShadowKickSpec);
+            var spec = ApplyBlueprintCancelWindows(resolved, JadeStaffPolicy.DefaultRunShadowKickSpec);
 
+            // BuildCustomAction automatically builds multi-peak SteeringWindows (0-7:1.05; 8-12:0.35; f13+ locked)
+            // from JadeStaffPolicy.GetMoveFeelSpec(ActionRunShadowKickGuid).
             var action = JadeStaffRegistry.BuildCustomAction(
                 f, meleeTemplate, spec, clip,
                 isSpecial: false, attachProjectile: false, publication);
 
             // Shadow Kick tucks the staff in hand while striking with Jade's flying leg & torso.
-            // Always replace the weapon-track collider with a dedicated forward chest/leg sweep around (+0.0, +0.95, +0.75)
-            // so the lunge hits reliably regardless of staff visibility or hand tuck.
+            // Always replace the weapon-track collider with a dedicated forward chest/leg sweep calibrated
+            // for the 2.55m staff collider extents (0.18 x 1.26 x 0.18) so the lunge hits reliably without rear hits.
             RebuildShadowKickColliders(action, spec);
             AddWindupAndImpactSections(action, spec);
-            OverrideSteeringCurve(action, spec, startWeight: 2.0, activeWeight: 1.1, endWeight: 0.2);
 
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(
                 action, JadeStaffPolicy.ActionRunShadowKickGuid, spec, globalSpeedMult);
+            EnsureSturdyWindow(action, JadeStaffPolicy.ActionRunShadowKickGuid, spec);
             SetColliderAttackDirections(action, AttackDirectionThrust, secondaryDirection: AttackDirectionThrust);
 
             outActions[JadeStaffPolicy.ActionRunShadowKickGuid] = action;
             outSpecs[JadeStaffPolicy.ActionRunShadowKickGuid] = spec;
 
             JadeStaffMod.Write("mobility move registered: run_shadow_kick f" + spec.TotalFrames +
-                               " hit=" + FormatHitRanges(spec) + " lungeZ=" + spec.FallbackRootDeltaZ.ToString("F2"));
+                               " hit=" + FormatHitRanges(spec) +
+                               " cancel=" + FormatCancels(spec) +
+                               " sturdy=f10-18(PA10)");
         }
 
         private static void RebuildShadowKickColliders(ActionData action, JadeActionTimingSpec spec)
@@ -105,10 +116,11 @@ namespace NRFWJadeStaff
                 FP t = i == frames ? totalDuration : JadeStaffRegistry.FrameFP(i);
                 double u = Math.Clamp((i - startF) / (double)Math.Max(1, endF - startF), 0.0, 1.0);
 
-                // Primary chest/kick-leg forward sweep centered at (+0.0, +0.95, +0.75), extending forward along +Z.
+                // Primary chest/kick-leg forward sweep with 1.26m half-length shifted forward (Z=0.80..1.05m, Y=0.90..1.00m)
+                // so the front reaches +2.06..+2.31m ahead while keeping rear edge tight at her torso.
                 double py = 0.90 + 0.10 * Math.Sin(u * Math.PI);
-                double pz = 0.60 + 0.30 * u;
-                double yawPrimaryDeg = (u - 0.5) * 32.0; // -16 deg .. +16 deg forward cone sweep
+                double pz = 0.80 + 0.25 * u;
+                double yawPrimaryDeg = (u - 0.5) * 28.0; // -14 deg .. +14 deg forward cone sweep
                 var qPrimary = JadeStaffPolicy.AlignStaffColliderRotation(
                     ComposeYawPitchQuat(yawPrimaryDeg, pitchDeg: -6.0));
 
@@ -117,8 +129,8 @@ namespace NRFWJadeStaff
 
                 // Secondary low-leg sweep (same SubDamageId => single-hit deduplicated by Quantum) so short/crouching foes never slip under the flying kick.
                 double ly = 0.58 + 0.06 * Math.Sin(u * Math.PI);
-                double lz = 0.72 + 0.22 * u;
-                double yawLowerDeg = (0.5 - u) * 36.0; // counter-sweep across the forward corridor
+                double lz = 0.85 + 0.23 * u;
+                double yawLowerDeg = (0.5 - u) * 32.0;
                 var qLower = JadeStaffPolicy.AlignStaffColliderRotation(
                     ComposeYawPitchQuat(yawLowerDeg, pitchDeg: 4.0));
 
@@ -134,7 +146,7 @@ namespace NRFWJadeStaff
             list.Add(MakeWeaponCollider(start, end, hit.SubDamageId, lowerPos, lowerRot, strike));
         }
 
-        // ---- 2. RollCombos: Low Bo Staff Trip (jade_roll_trip) --------------------------------
+        // ---- 2. RollCombos: Low Bo Staff Trip (jade_roll_trip, 68f) ---------------------------
 
         private static void RegisterRollTrip(
             Frame f,
@@ -145,20 +157,21 @@ namespace NRFWJadeStaff
             IDictionary<long, JadeActionTimingSpec> outSpecs)
         {
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipRollTrip, out var clip);
-            var spec = ResolveSpecWithExplicitCancels(clip, JadeStaffPolicy.DefaultRollTripSpec);
+            var resolved = JadeStaffPolicy.ResolveTimingFromClip(clip, JadeStaffPolicy.DefaultRollTripSpec);
+            var spec = ApplyBlueprintCancelWindows(resolved, JadeStaffPolicy.DefaultRollTripSpec);
 
+            // Multi-peak SteeringWindows (0-9:1.15; 18-21:0.80) built automatically by BuildCustomAction.
             var action = JadeStaffRegistry.BuildCustomAction(
                 f, meleeTemplate, spec, clip,
                 isSpecial: false, attachProjectile: false, publication);
 
-            // Normal path already built 6DoF staff colliders with AlignStaffColliderRotation inside BuildCustomAction.
+            // Normal path already built 6DoF 2.55m staff colliders with AlignStaffColliderRotation inside BuildCustomAction.
             // Supply a true low ground-level sweep if external clip is absent, then apply pacing & impact feel.
             if (clip == null || !clip.HasWeaponTrack || clip.FrameCount <= 0)
             {
                 RebuildLowSweepFallbackColliders(action, spec);
             }
             AddWindupAndImpactSections(action, spec);
-            OverrideSteeringCurve(action, spec, startWeight: 1.8, activeWeight: 1.0, endWeight: 0.25);
 
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(
                 action, JadeStaffPolicy.ActionRollTripGuid, spec, globalSpeedMult);
@@ -168,7 +181,9 @@ namespace NRFWJadeStaff
             outSpecs[JadeStaffPolicy.ActionRollTripGuid] = spec;
 
             JadeStaffMod.Write("mobility move registered: roll_trip f" + spec.TotalFrames +
-                               " hits=" + spec.HitWindows.Length + " range=" + FormatHitRanges(spec));
+                               " hits=" + spec.HitWindows.Length +
+                               " range=" + FormatHitRanges(spec) +
+                               " cancel=" + FormatCancels(spec));
         }
 
         private static void RebuildLowSweepFallbackColliders(ActionData action, JadeActionTimingSpec spec)
@@ -196,11 +211,11 @@ namespace NRFWJadeStaff
                 {
                     FP t = i == frames ? totalDuration : JadeStaffRegistry.FrameFP(i);
                     double u = Math.Clamp((i - startF) / (double)Math.Max(1, endF - startF), 0.0, 1.0);
-                    double sweepDeg = sweepSign * ((u - 0.5) * 140.0); // wide ground-hugging horizontal sweep
+                    double sweepDeg = sweepSign * ((u - 0.5) * 140.0);
                     double rad = sweepDeg * (Math.PI / 180.0);
 
                     var q = JadeStaffPolicy.AlignStaffColliderRotation(ComposeYawPitchQuat(sweepDeg, pitchDeg: 0.0));
-                    posKeys[i] = MakePosKey(t, Math.Sin(rad) * 0.42, 0.35, 0.95 + 0.30 * Math.Cos(rad));
+                    posKeys[i] = MakePosKey(t, Math.Sin(rad) * 0.45, 0.35, 1.05 + 0.32 * Math.Cos(rad));
                     rotKeys[i] = MakeRotKey(t, q);
                 }
 
@@ -216,7 +231,7 @@ namespace NRFWJadeStaff
             }
         }
 
-        // ---- 3. QuickstepCombos: Snappy Counter Strike (jade_quickstep_strike) ----------------
+        // ---- 3. QuickstepCombos: Snappy Counter Strike (jade_quickstep_strike, 60f) -----------
 
         private static void RegisterQuickstepStrike(
             Frame f,
@@ -227,16 +242,15 @@ namespace NRFWJadeStaff
             IDictionary<long, JadeActionTimingSpec> outSpecs)
         {
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipQuickstepStrike, out var clip);
-            var resolved = ResolveSpecWithExplicitCancels(clip, JadeStaffPolicy.DefaultQuickstepStrikeSpec);
-            var spec = TightenQuickstepCancelWindows(resolved);
+            var resolved = JadeStaffPolicy.ResolveTimingFromClip(clip, JadeStaffPolicy.DefaultQuickstepStrikeSpec);
+            var spec = ApplyBlueprintCancelWindows(resolved, JadeStaffPolicy.DefaultQuickstepStrikeSpec);
 
+            // Multi-peak SteeringWindows (0-8:1.35; 9-12:0.40) built automatically by BuildCustomAction.
             var action = JadeStaffRegistry.BuildCustomAction(
                 f, meleeTemplate, spec, clip,
                 isSpecial: false, attachProjectile: false, publication);
 
-            // Quickstep counter emphasizes fast startup, crisp stagger interrupt, and high-snap target tracking.
             AddWindupAndImpactSections(action, spec);
-            OverrideSteeringCurve(action, spec, startWeight: 2.2, activeWeight: 1.2, endWeight: 0.30);
 
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(
                 action, JadeStaffPolicy.ActionQuickstepStrikeGuid, spec, globalSpeedMult);
@@ -247,34 +261,10 @@ namespace NRFWJadeStaff
 
             JadeStaffMod.Write("mobility move registered: quickstep_strike f" + spec.TotalFrames +
                                " hit=" + FormatHitRanges(spec) +
-                               " cancel=" + spec.InterruptActionFrame + "/" + spec.InterruptMoveFrame + "/" + spec.InterruptAllFrame);
+                               " cancel=" + FormatCancels(spec));
         }
 
-        private static JadeActionTimingSpec TightenQuickstepCancelWindows(JadeActionTimingSpec spec)
-        {
-            int total = Math.Max(12, spec.TotalFrames);
-            int hitEnd = spec.HitWindows.Length > 0
-                ? spec.HitWindows[spec.HitWindows.Length - 1].EndFrame
-                : spec.StartupFrames + spec.ActiveFrames;
-
-            // Open dodge/combo cancel early right after the crisp strike lands for light-armor quickstep counter feel.
-            int queue = Math.Clamp(Math.Min(spec.QueueStartFrame, hitEnd), 1, total - 2);
-            int nextAtk = Math.Clamp(Math.Min(spec.NextAttackStartFrame, hitEnd + 6), spec.StartupFrames + 2, total - 1);
-            int cancelAction = Math.Clamp(Math.Min(spec.InterruptActionFrame, hitEnd + 6), nextAtk, total - 1);
-            int cancelMove = Math.Clamp(Math.Min(spec.InterruptMoveFrame, hitEnd + 14), cancelAction, total - 1);
-            int cancelAll = Math.Clamp(Math.Min(spec.InterruptAllFrame, hitEnd + 20), cancelMove, total - 1);
-
-            return spec with
-            {
-                QueueStartFrame = Math.Min(queue, nextAtk),
-                NextAttackStartFrame = nextAtk,
-                InterruptActionFrame = cancelAction,
-                InterruptMoveFrame = cancelMove,
-                InterruptAllFrame = cancelAll,
-            };
-        }
-
-        // ---- 4. PlungeAttacks: Heavy Staff Slam (jade_plunge_slam -> jade_staff_slam) ---------
+        // ---- 4. PlungeAttacks: Heavy Staff Slam (jade_plunge_slam -> jade_staff_slam, 76f) ----
 
         private static void RegisterPlungeSlam(
             Frame f,
@@ -285,45 +275,180 @@ namespace NRFWJadeStaff
             IDictionary<long, JadeActionTimingSpec> outSpecs)
         {
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipPlungeSlam, out var clip);
-            var spec = ResolveSpecWithExplicitCancels(clip, JadeStaffPolicy.DefaultPlungeSlamSpec);
+            var resolved = JadeStaffPolicy.ResolveTimingFromClip(clip, JadeStaffPolicy.DefaultPlungeSlamSpec);
+            var spec = ApplyBlueprintCancelWindows(resolved, JadeStaffPolicy.DefaultPlungeSlamSpec);
 
+            // Multi-peak SteeringWindows (0-8:0.45; 9-12:0.20) built automatically by BuildCustomAction.
             var action = JadeStaffRegistry.BuildCustomAction(
                 f, meleeTemplate, spec, clip,
                 isSpecial: false, attachProjectile: false, publication);
+            action.Path = JadeStaffPolicy.GetUniqueActionAssetPath(
+                JadeStaffPolicy.ActionPlungeSlamGuid, JadeStaffPolicy.ClipPlungeSlam);
 
-            // Pair the descending 6DoF staff slam collider (f15..25) with a wide 360-degree ground landing shockwave
-            // triggered at the impact cue (f18) under the SAME SubDamageId so foes take one crushing AoE hit.
-            AttachPlungeLandingShockwave(action, spec, clip);
+            // Anti-double-damage redline (#118 / #122 / QDB verified):
+            // Shipped seismicCrushCascadeData (4114976018804110809) has Reaction=DamageArea(1), Radius=5.0m,
+            // DamageCompounding=0.0 (1.00x full weapon damage), UniqueDamageId=true (independent of WeaponCollider).
+            // - When Cascade resolves with built-in damage: attach SeismicCrushCascade at f18 (+1.15m), omit the
+            //   synthetic horizontal sweep OBB, and cap descending staff hit (SubDamageId=0) to -0.50 (0.50x)
+            //   so total plunge damage strictly obeys 0.50x + 1.00x = 1.50x (never stacks to 2.50x!).
+            // - When Cascade is pure VFX or missing: attach the single-SubDamageId horizontal shockwave sweep OBB
+            //   so single-hit deduplication delivers strictly 1.50x (+0.50).
+            bool cascadeAttached = TryAttachSeismicCrushCascade(f, action, spec, clip, out bool cascadeDealsDamage);
+            bool usedSyntheticSweep = !cascadeAttached || !cascadeDealsDamage;
+            if (usedSyntheticSweep)
+            {
+                AttachPlungeLandingShockwaveFallback(action, spec, clip);
+            }
+
             AddWindupAndImpactSections(action, spec);
-            OverrideSteeringCurve(action, spec, startWeight: 1.6, activeWeight: 0.85, endWeight: 0.15);
 
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(
                 action, JadeStaffPolicy.ActionPlungeSlamGuid, spec, globalSpeedMult);
-            SetColliderAttackDirections(action, AttackDirectionOverhead, secondaryDirection: AttackDirectionOmnidirectional);
+            EnsureSturdyWindow(action, JadeStaffPolicy.ActionPlungeSlamGuid, spec);
+
+            if (cascadeAttached && cascadeDealsDamage)
+            {
+                CapPlungeStaffDamageForCascade(action, PlungeStaffModWithDamagingCascade);
+                SetColliderAttackDirections(action, AttackDirectionOverhead, secondaryDirection: AttackDirectionOverhead);
+            }
+            else
+            {
+                SetColliderAttackDirections(action, AttackDirectionOverhead, secondaryDirection: AttackDirectionOmnidirectional);
+            }
 
             outActions[JadeStaffPolicy.ActionPlungeSlamGuid] = action;
             outSpecs[JadeStaffPolicy.ActionPlungeSlamGuid] = spec;
 
             JadeStaffMod.Write("mobility move registered: plunge_slam f" + spec.TotalFrames +
-                               " hit=" + FormatHitRanges(spec) + " shockwave=true");
+                               " hit=" + FormatHitRanges(spec) +
+                               " cancel=" + FormatCancels(spec) +
+                               " cascade=" + cascadeAttached +
+                               " cascadeDmg=" + cascadeDealsDamage +
+                               " sturdy=f13-22(PA25)");
         }
 
-        private static void AttachPlungeLandingShockwave(ActionData action, JadeActionTimingSpec spec, JadeMotionClip? clip)
+        private static bool TryAttachSeismicCrushCascade(
+            Frame f,
+            ActionData action,
+            JadeActionTimingSpec spec,
+            JadeMotionClip? clip,
+            out bool cascadeDealsDamage)
+        {
+            cascadeDealsDamage = true;
+            var td = action.TimelineData;
+            var spawns = td?.SpawnEntityEvents;
+            if (td == null || spawns == null)
+                return false;
+
+            var cascade = JadeStaffMod.ResolveAsset<CascadeStaticData>(f, JadeStaffPolicy.SeismicCrushCascadeGuid);
+            if (cascade == null)
+            {
+                JadeStaffMod.Write("WARN plunge_slam seismicCrushCascadeData unresolved; falling back to single-source shockwave OBB");
+                return false;
+            }
+
+            cascadeDealsDamage = InspectCascadeDealsDamage(cascade);
+
+            int frames = Math.Max(1, spec.TotalFrames);
+            int spawnFrame = ResolveShockwaveImpactFrame(clip, spec.StartupFrames, frames);
+            int unspawnFrame = Math.Clamp(
+                Math.Max(JadeStaffPolicy.SeismicCrushUnspawnFrame, spawnFrame + 12),
+                spawnFrame + 2,
+                Math.Max(spawnFrame + 2, frames - 1));
+
+            FP spawnTime = JadeStaffRegistry.FrameFP(spawnFrame);
+            FP unspawnTime = JadeStaffRegistry.FrameFP(unspawnFrame);
+
+            spawns.Clear();
+            spawns.Add(new ActionSpawnEntityEvent
+            {
+                WindowsStartTime = spawnTime,
+                WindowEndTime = unspawnTime,
+                spawnTime = spawnTime,
+                unspawnTime = unspawnTime,
+                fireAndForget = true,
+                TerrainCheckHeight = new FPVector2 { X = FP.FromRaw(-65536L), Y = FP.FromRaw(65536L) },
+                SpawnInSafePosition = false,
+                IgnoreTriggersForSafePosition = true,
+                entityToSpawn = new AssetRefEntityData
+                {
+                    Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.SeismicCrushCascadeGuid),
+                },
+                SpawnParams = new SpawnTransformParams
+                {
+                    BoneId = (CharacterBoneId)0,
+                    PosType = SpawnPositioningType.PlayerPosition,
+                    OrientationType = SpawnOrientationType.PlayerOrientation,
+                    LocalPos = new FPVector3
+                    {
+                        X = FP._0,
+                        Y = FP._0,
+                        Z = JadeStaffRegistry.MakeFp(JadeStaffPolicy.SeismicCrushForwardOffsetMeters),
+                    },
+                    LocalRot = new FPQuaternion { W = FP._1 },
+                    UseSpawnDirection = false,
+                    UseSpawnDirectionAsFallback = false,
+                    SpawnDirection = default,
+                },
+            });
+            return true;
+        }
+
+        private static bool InspectCascadeDealsDamage(CascadeStaticData cascade)
+        {
+            var events = cascade.Events;
+            if (events == null || events.Count == 0)
+                return false;
+
+            for (int i = 0; i < events.Count; ++i)
+            {
+                var ev = events[i];
+                if (ev == null) continue;
+                var reaction = ev.Settings.Reaction;
+                if (reaction == CascadeReactionType.DamageArea || reaction == CascadeReactionType.DirectDamage)
+                    return true;
+            }
+            return false;
+        }
+
+        private static void CapPlungeStaffDamageForCascade(ActionData action, double maxCompoundingMod)
+        {
+            FP cappedFp = JadeStaffRegistry.MakeFp(maxCompoundingMod);
+            var list = action.TimelineData?.WeaponColliders;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; ++i)
+                {
+                    var col = list[i];
+                    if (col == null) continue;
+                    var strike = col.StrikeData;
+                    if (strike.DamageCompoundingPercentageModifier.RawValue > cappedFp.RawValue)
+                    {
+                        strike.DamageCompoundingPercentageModifier = cappedFp;
+                        col.StrikeData = strike;
+                    }
+                }
+            }
+
+            var dc = action.DamageConfig;
+            if (dc != null)
+            {
+                var d = dc.Damage;
+                if (d.DamageCompoundingPercentageModifier.RawValue > cappedFp.RawValue)
+                {
+                    d.DamageCompoundingPercentageModifier = cappedFp;
+                    dc.Damage = d;
+                }
+            }
+        }
+
+        private static void AttachPlungeLandingShockwaveFallback(ActionData action, JadeActionTimingSpec spec, JadeMotionClip? clip)
         {
             var td = action.TimelineData;
             var list = td?.WeaponColliders;
             if (td == null || list == null || spec.HitWindows.Length == 0) return;
 
             var hit = spec.HitWindows[0];
-
-            // Tag the descending 6DoF staff slam collider as Overhead crush with heavy stagger & destructible break.
-            for (int i = 0; i < list.Count; ++i)
-            {
-                var col = list[i];
-                if (col == null) continue;
-                col.StrikeData = BuildStrikeData(hit, staggerRatio: 0.68, AttackDirectionOverhead, forceDestroyDestructible: true);
-            }
-
             int frames = Math.Max(1, spec.TotalFrames);
             int impactFrame = ResolveShockwaveImpactFrame(clip, hit.StartFrame, frames);
             int shockStart = Math.Clamp(impactFrame, hit.StartFrame, frames - 2);
@@ -333,8 +458,6 @@ namespace NRFWJadeStaff
             var posKeys = new Il2CppReferenceArray<CurveKeyValuePair<FPVector3>>(frames + 1);
             var rotKeys = new Il2CppReferenceArray<CurveKeyValuePair<FPQuaternion>>(frames + 1);
 
-            // Spin the 1.92m OBB horizontally 180 deg in XZ around the landing impact zone (+0.0, +0.55, +1.05),
-            // sweeping a ~2.2m diameter omnidirectional ground shockwave upon touchdown.
             for (int i = 0; i <= frames; ++i)
             {
                 FP t = i == frames ? totalDuration : JadeStaffRegistry.FrameFP(i);
@@ -373,86 +496,31 @@ namespace NRFWJadeStaff
                     }
                 }
             }
-            return Math.Clamp(hitStartFrame + 3, 1, Math.Max(1, totalFrames - 2));
+            int fallback = JadeStaffPolicy.SeismicCrushSpawnFrame > 0
+                ? JadeStaffPolicy.SeismicCrushSpawnFrame
+                : hitStartFrame + 3;
+            return Math.Clamp(fallback, 1, Math.Max(1, totalFrames - 2));
         }
 
-        // ---- Shared Pure Curve / Collider Helpers ---------------------------------------------
+        // ---- Shared Pure Timing / Section / Collider Helpers ----------------------------------
 
-        private static void OverrideSteeringCurve(
-            ActionData action,
-            JadeActionTimingSpec spec,
-            double startWeight,
-            double activeWeight,
-            double endWeight)
+        // Applies the calibrated blueprint cancel windows (#118) clamped safely to the resolved clip frame count,
+        // ensuring shared clips (PlungeSlam / StaffSlam) and trimmed animations never inherit stale late cancels.
+        private static JadeActionTimingSpec ApplyBlueprintCancelWindows(
+            JadeActionTimingSpec resolved,
+            JadeActionTimingSpec blueprint)
         {
-            var curves = action.TimelineData?.Curves;
-            if (curves == null) return;
+            int total = Math.Max(12, resolved.TotalFrames);
+            int minCancel = Math.Clamp(resolved.StartupFrames + 2, 1, total - 1);
+            int nextAtk = Math.Clamp(blueprint.NextAttackStartFrame, minCancel, total - 1);
+            int cancelAction = Math.Clamp(blueprint.InterruptActionFrame, nextAtk, total - 1);
+            int cancelMove = Math.Clamp(blueprint.InterruptMoveFrame, cancelAction, total - 1);
+            int cancelAll = Math.Clamp(blueprint.InterruptAllFrame, cancelMove, total - 1);
+            int queue = Math.Clamp(blueprint.QueueStartFrame, 1, nextAtk);
 
-            FP totalDuration = JadeStaffRegistry.FrameFP(spec.TotalFrames);
-            curves.Clear();
-
-            var keys = new Il2CppReferenceArray<CurveKeyValuePair<FP>>(3);
-            keys[0] = new CurveKeyValuePair<FP> { Time = FP._0, Value = JadeStaffRegistry.MakeFp(startWeight) };
-            keys[1] = new CurveKeyValuePair<FP> { Time = JadeStaffRegistry.FrameFP(Math.Max(1, spec.StartupFrames)), Value = JadeStaffRegistry.MakeFp(activeWeight) };
-            keys[2] = new CurveKeyValuePair<FP> { Time = totalDuration, Value = JadeStaffRegistry.MakeFp(endWeight) };
-
-            curves.Add(new FPCurveSection
+            return resolved with
             {
-                Id = (QuantumFPCurveId)JadeStaffPolicy.CurveIdRotateToTargetMultiplier,
-                Start = FP._0,
-                End = totalDuration,
-                WindowsStartTime = FP._0,
-                WindowEndTime = totalDuration,
-                Curve = new FPCurve { Keys = keys },
-            });
-        }
-
-        private static JadeActionTimingSpec ResolveSpecWithExplicitCancels(
-            JadeMotionClip? clip,
-            JadeActionTimingSpec fallback)
-        {
-            var spec = JadeStaffPolicy.ResolveTimingFromClip(clip, fallback);
-            if (clip?.Events == null || clip.FrameCount < 10)
-                return spec;
-
-            int total = spec.TotalFrames;
-            int cancelAction = spec.InterruptActionFrame;
-            int cancelMove = spec.InterruptMoveFrame;
-            int cancelAll = spec.InterruptAllFrame;
-            bool sawMoveTag = false;
-            bool sawAllTag = false;
-
-            for (int i = 0; i < clip.Events.Length; ++i)
-            {
-                var ev = clip.Events[i];
-                if (ev == null || ev.Kind != JadeMotionEventKind.CancelWindowStart) continue;
-                int frame = Math.Clamp(ev.Frame, spec.StartupFrames + 1, total - 1);
-                if (string.Equals(ev.Tag, "cancel_move", StringComparison.OrdinalIgnoreCase))
-                {
-                    cancelMove = frame;
-                    sawMoveTag = true;
-                }
-                else if (string.Equals(ev.Tag, "cancel_all", StringComparison.OrdinalIgnoreCase))
-                {
-                    cancelAll = frame;
-                    sawAllTag = true;
-                }
-                else if (string.Equals(ev.Tag, "cancel_action", StringComparison.OrdinalIgnoreCase))
-                {
-                    cancelAction = frame;
-                }
-            }
-
-            if (!sawMoveTag && !sawAllTag)
-                return spec;
-
-            int nextAtk = Math.Clamp(spec.NextAttackStartFrame, spec.StartupFrames + 1, total - 1);
-            cancelAction = Math.Clamp(Math.Max(cancelAction, nextAtk), spec.StartupFrames + 1, total - 1);
-            cancelMove = Math.Clamp(Math.Max(cancelMove, cancelAction), spec.StartupFrames + 1, total - 1);
-            cancelAll = Math.Clamp(Math.Max(cancelAll, cancelMove), spec.StartupFrames + 1, total - 1);
-
-            return spec with
-            {
+                QueueStartFrame = queue,
                 NextAttackStartFrame = nextAtk,
                 InterruptActionFrame = cancelAction,
                 InterruptMoveFrame = cancelMove,
@@ -470,8 +538,49 @@ namespace NRFWJadeStaff
             FP hitStart = JadeStaffRegistry.FrameFP(firstStart);
             FP hitEnd = JadeStaffRegistry.FrameFP(lastEnd);
 
-            sections.Add(JadeStaffRegistry.MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, hitStart));
-            sections.Add(JadeStaffRegistry.MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionImpact, hitStart, hitEnd));
+            UpsertSection(sections, (QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, hitStart);
+            UpsertSection(sections, (QuantumActionSectionId)JadeStaffPolicy.SectionImpact, hitStart, hitEnd);
+        }
+
+        // Idempotently applies SectionImmunitySturdy(45) + PowerArmour from JadeStaffPolicy.GetMoveFeelSpec(actionGuid)
+        // for the active burst window only (never covers recovery frames).
+        private static void EnsureSturdyWindow(ActionData action, long actionGuid, JadeActionTimingSpec spec)
+        {
+            var sturdy = JadeStaffPolicy.GetMoveFeelSpec(actionGuid).SturdyWindow;
+            if (sturdy == null) return;
+
+            action.PowerArmour = JadeStaffRegistry.MakeFp(sturdy.PowerArmour);
+
+            var sections = action.TimelineData?.Sections;
+            if (sections == null) return;
+
+            int total = Math.Max(2, spec.TotalFrames);
+            int startF = Math.Clamp(sturdy.StartFrame, 0, total - 2);
+            int endF = Math.Clamp(sturdy.EndFrame, startF + 1, total - 1);
+            UpsertSection(
+                sections,
+                (QuantumActionSectionId)JadeStaffPolicy.SectionImmunitySturdy,
+                JadeStaffRegistry.FrameFP(startF),
+                JadeStaffRegistry.FrameFP(endF));
+        }
+
+        private static void UpsertSection(
+            Il2CppSystem.Collections.Generic.List<ActionSection2> sections,
+            QuantumActionSectionId id,
+            FP start,
+            FP end)
+        {
+            for (int i = 0; i < sections.Count; ++i)
+            {
+                var sec = sections[i];
+                if (sec == null || sec.Id != id) continue;
+                sec.Start = start;
+                sec.WindowsStartTime = start;
+                sec.End = end;
+                sec.WindowEndTime = end;
+                return;
+            }
+            sections.Add(JadeStaffRegistry.MakeSection(id, start, end));
         }
 
         private static void SetColliderAttackDirections(ActionData action, int primaryDirection, int secondaryDirection)
@@ -600,5 +709,9 @@ namespace NRFWJadeStaff
             }
             return s;
         }
+
+        private static string FormatCancels(JadeActionTimingSpec spec) =>
+            spec.QueueStartFrame + "/" + spec.NextAttackStartFrame + "/" +
+            spec.InterruptActionFrame + "/" + spec.InterruptMoveFrame + "/" + spec.InterruptAllFrame;
     }
 }

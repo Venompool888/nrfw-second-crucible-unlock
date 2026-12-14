@@ -294,16 +294,16 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(!JadeStaffPolicy.IsValidGoldenWeaponEnchantment(3, 2, false), "empty-modifier enchant rejected");
 }
 
-// 5. 2-stage combo timings (B2 113f 3-hit -> B2124 174f 4-hit) & .jmotion event override
+// 5. 2-stage combo timings (B2 96f 3-hit -> B2124 136f 4-hit) & .jmotion event override
 {
     var b2 = JadeStaffPolicy.DefaultB2Spec;
-    Assert(b2.TotalFrames == 113 && b2.StartupFrames + b2.ActiveFrames + b2.RecoveryFrames == 113, "B2 segments sum to 113");
+    Assert(b2.TotalFrames == 96 && b2.StartupFrames + b2.ActiveFrames + b2.RecoveryFrames == 96, "B2 segments sum to 96");
     Assert(b2.HitWindows.Length == 3, "B2 has 3 hit windows");
     Assert(b2.HitWindows.Select(h => h.SubDamageId).SequenceEqual(new[] { 0, 1, 2 }), "B2 distinct SubDamageIds 0,1,2");
     Assert(b2.NextAttackStartFrame == 42 && b2.QueueStartFrame < b2.NextAttackStartFrame, "B2 seamless chain at frame 42");
 
     var b2124 = JadeStaffPolicy.DefaultB2124Spec;
-    Assert(b2124.TotalFrames == 174 && b2124.StartupFrames + b2124.ActiveFrames + b2124.RecoveryFrames == 174, "B2124 segments sum to 174");
+    Assert(b2124.TotalFrames == 136 && b2124.StartupFrames + b2124.ActiveFrames + b2124.RecoveryFrames == 136, "B2124 segments sum to 136");
     Assert(b2124.HitWindows.Length == 4, "B2124 has 4 hit windows");
     Assert(b2124.HitWindows.Select(h => h.SubDamageId).SequenceEqual(new[] { 0, 1, 2, 3 }), "B2124 distinct SubDamageIds 0..3");
     Assert(b2124.HitWindows[3].KnockDown, "B2124 4th hit leap finisher knocks down");
@@ -475,15 +475,20 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     double speed = JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec;
     double maxLife = JadeStaffPolicy.RazorRangMaxLifetimeSeconds;
 
-    // Verify monotonic 0.08s smooth radius ramp from chest-front 0.35m -> 1.15m
+    // Verify monotonic 0.10s OutQuad radius ramp from chest-front 0.42m -> 1.12m
+    Assert(NearD(chestY, 0.78, 1e-6), "Razor-Rang height matches Buckler 0.78m parity");
+    Assert(NearD(speed, 38.0, 1e-6) && NearD(maxLife, 1.00, 1e-6) && NearD(JadeStaffPolicy.RazorRangSpinDegPerSec, 1800.0, 1e-6),
+        "Razor-Rang straight speed=38 m/s, maxLife=1.00s (~24.7m range), spin=1800 deg/s");
     Assert(NearD(JadeStaffPolicy.ComputeOrbitRadiusAtTime(0.0, radius), spawnFwd, 1e-6),
-        "orbit radius starts at safe chest-front 0.35m");
+        "orbit radius starts at safe chest-front 0.42m");
+    Assert(NearD(JadeStaffPolicy.ComputeOrbitRadiusAtTime(0.05, radius), spawnFwd + (radius - spawnFwd) * 0.75, 1e-6),
+        "orbit radius at midpoint (0.05s) follows OutQuad curve (0.75 progress)");
     Assert(NearD(JadeStaffPolicy.ComputeOrbitRadiusAtTime(rampSec, radius), radius, 1e-6),
-        "orbit radius reaches full 1.15m at 0.08s");
+        "orbit radius reaches full 1.12m at 0.10s");
     Assert(NearD(JadeStaffPolicy.ComputeOrbitRadiusAtTime(0.25, radius), radius, 1e-6),
-        "orbit radius holds 1.15m after ramp");
+        "orbit radius holds 1.12m after ramp");
     double prevR = 0.0;
-    for (int i = 0; i <= 8; ++i)
+    for (int i = 0; i <= 10; ++i)
     {
         double ri = JadeStaffPolicy.ComputeOrbitRadiusAtTime(i * 0.01, radius);
         Assert(ri >= prevR - 1e-9, "orbit radius ramp is monotonically non-decreasing at step " + i);
@@ -573,6 +578,34 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
     double fallbackAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(10.0, 5.0, 10.0, 5.0, 0.0, 1.0);
     Assert(NearD(fallbackAngle, Math.PI * 0.5, 1e-6), "zero-offset fallback places orbit start at chest-front (+Z)");
+
+    // Verify one-shot forward cone soft-lock micro-aim (+-30 deg / 9.5m / max 18 deg correction)
+    var candsNear = new[]
+    {
+        new RazorRangSoftLockCandidate(1UL, 6.0 * Math.Sin(12.0 * Math.PI / 180.0), 6.0 * Math.Cos(12.0 * Math.PI / 180.0)),
+    };
+    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsNear, 9.5, 0.866, 18.0, out double ax1, out double az1),
+        "soft-lock engages target at +12 deg / 6m inside +-30 deg cone");
+    double deg1 = Math.Atan2(ax1, az1) * (180.0 / Math.PI);
+    Assert(NearD(deg1, 12.0, 0.1), "soft-lock aligns cleanly to +12 deg target");
+
+    var candsEdge = new[]
+    {
+        new RazorRangSoftLockCandidate(2UL, 7.0 * Math.Sin(26.0 * Math.PI / 180.0), 7.0 * Math.Cos(26.0 * Math.PI / 180.0)),
+    };
+    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsEdge, 9.5, 0.866, 18.0, out double ax2, out double az2),
+        "soft-lock engages target at +26 deg / 7m inside +-30 deg cone");
+    double deg2 = Math.Atan2(ax2, az2) * (180.0 / Math.PI);
+    Assert(NearD(deg2, 18.0, 0.1), "soft-lock caps max correction strictly to 18 deg");
+
+    var candsOut = new[]
+    {
+        new RazorRangSoftLockCandidate(3UL, 5.0 * Math.Sin(45.0 * Math.PI / 180.0), 5.0 * Math.Cos(45.0 * Math.PI / 180.0)),
+        new RazorRangSoftLockCandidate(4UL, 0.0, 12.0),
+    };
+    Assert(!JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsOut, 9.5, 0.866, 18.0, out double ax3, out double az3) &&
+           NearD(ax3, 0.0, 1e-6) && NearD(az3, 1.0, 1e-6),
+        "soft-lock ignores targets outside +-30 deg cone or > 9.5m range");
 }
 
 // 8. Staff OBB collider axis alignment (+Y -> staff +Z)
@@ -650,38 +683,94 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
                feel.CombatSpeedScale <= JadeStaffPolicy.MaxCombatSpeedScale,
             $"valid CombatSpeedScale for {s.ClipId}");
         var regions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.0);
+        Assert(regions.Length >= 3, $"high-contrast multi-region TimeScaleRegions (>=3) for {s.ClipId}");
         if (s.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid)
         {
-            Assert(regions.Length == 2 &&
+            Assert(regions.Length == 5 &&
                    regions[0].StartFrame == 0 &&
                    regions[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame &&
                    NearD(regions[0].BaseLine, JadeStaffPolicy.ChargeWindupBaseTimeScale, 1e-4) &&
                    regions[0].BaseLine <= JadeStaffPolicy.ChargeWindupMaxTimeScale &&
-                   regions[1].BaseLine >= 1.25,
-                "B2 uses 2-region TimeScale (0.78x f0..f11 gamepad anti-misfire windup <=0.85x + fast f12..end >=1.25x)");
+                   regions[1].BaseLine >= 1.45,
+                "B2 uses 5-region nonlinear TimeScale (0.78x f0..f11 windup <=0.85x + 1.48x explosive strike + follow-through)");
             var fastRegions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.50);
-            Assert(fastRegions.Length == 2 &&
+            Assert(fastRegions.Length == 5 &&
                    fastRegions[0].BaseLine <= JadeStaffPolicy.ChargeWindupMaxTimeScale &&
-                   fastRegions[0].BaseLine <= 0.85 + 1e-6,
-                "B2 windup stays <=0.85x even at max attack_speed_scale=1.50");
+                   fastRegions[0].BaseLine <= 0.85 + 1e-6 &&
+                   fastRegions[1].BaseLine <= JadeStaffPolicy.MaxCombatSpeedScale + 1e-6,
+                "B2 windup stays <=0.85x and strike <=1.75x even at max attack_speed_scale=1.50");
             var slowRegions = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 0.75);
-            Assert(slowRegions.Length == 2 &&
+            Assert(slowRegions.Length == 5 &&
                    slowRegions[0].BaseLine >= JadeStaffPolicy.ChargeWindupMinTimeScale - 1e-6,
                 "B2 windup stays >=0.70x at min attack_speed_scale=0.75");
         }
-        else
+        else if (s.ActionGuid == JadeStaffPolicy.ActionRazorRang1Guid || s.ActionGuid == JadeStaffPolicy.ActionRazorRang2Guid)
         {
-            Assert(regions.Length >= 1 && regions[0].BaseLine > 1.05, $"TimeScaleRegion scales pacing for {s.ClipId}");
+            var fastRr = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.50);
+            Assert(NearD(regions[1].BaseLine, 1.00, 1e-6) && NearD(fastRr[1].BaseLine, 1.00, 1e-6),
+                $"Razor-Rang orbit window stays locked at 1.00x even at 1.50x attack_speed_scale ({s.ClipId})");
         }
+        else if (s.ActionGuid == JadeStaffPolicy.ActionParryGuid)
+        {
+            var fastParry = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.50);
+            Assert(NearD(regions[1].BaseLine, 1.00, 1e-6) && NearD(fastParry[1].BaseLine, 1.00, 1e-6),
+                "Parry active window (f6..28) stays locked at 1.00x");
+        }
+
+        // Verify multi-peak steering curve keys are monotonically increasing and non-empty
+        var steerKeys = JadeStaffPolicy.BuildMultiPeakSteeringKeys(feel.SteeringWindows, s.TotalFrames, s.StartupFrames);
+        Assert(steerKeys.Length >= 3 && steerKeys[0].Frame == 0 && steerKeys[^1].Frame == s.TotalFrames,
+            $"multi-peak steering curve spans 0..{s.TotalFrames} for {s.ClipId}");
+        for (int k = 1; k < steerKeys.Length; ++k)
+            Assert(steerKeys[k].Frame > steerKeys[k - 1].Frame, $"steering curve frames strictly increasing for {s.ClipId}");
     }
+
+    // Verify 2.55m hero staff collider bounds, focus ladder (30/25/40/50), balance threshold, Sturdy windows & damage budget
+    Assert(NearD(JadeStaffPolicy.StaffColliderExtentX, 0.18, 1e-6) &&
+           NearD(JadeStaffPolicy.StaffColliderExtentY, 1.26, 1e-6) &&
+           NearD(JadeStaffPolicy.StaffColliderExtentZ, 0.18, 1e-6),
+        "2.55m hero staff collider extents == (0.18, 1.26, 0.18)");
+    Assert(JadeStaffPolicy.SectionImmunitySturdy == 45 &&
+           JadeStaffPolicy.SeismicCrushCascadeGuid == 4114976018804110809L &&
+           NearD(JadeStaffPolicy.BoStaffBalanceRepairRatioThreshold, 0.95, 1e-6) &&
+           NearD(JadeStaffPolicy.MaxCombatSpeedScale, 1.75, 1e-6),
+        "Sturdy(45), SeismicCrushCascadeGuid, 0.95 balance repair ratio, and 1.75 MaxCombatSpeedScale verified");
+    Assert(JadeStaffPolicy.DefaultFocusCost == 30 &&
+           JadeStaffPolicy.ComputeSecondThrowFocusCost(30) == 25 &&
+           JadeStaffPolicy.DefaultSpinningBoFocusCost == 40 &&
+           JadeStaffPolicy.DefaultStaffSlamFocusCost == 50,
+        "Focus ladder verified: RazorRang1=30, RazorRang2=25 (total 55), SpinningBo=40, StaffSlam=50");
+    Assert(JadeStaffPolicy.DefaultB2Spec.TotalFrames == 96 &&
+           JadeStaffPolicy.DefaultB2124Spec.TotalFrames == 136 &&
+           JadeStaffPolicy.DefaultChargeD2Spec.TotalFrames == 62 &&
+           JadeStaffPolicy.DefaultRunShadowKickSpec.TotalFrames == 74 &&
+           JadeStaffPolicy.DefaultRollTripSpec.TotalFrames == 68 &&
+           JadeStaffPolicy.DefaultQuickstepStrikeSpec.TotalFrames == 60 &&
+           JadeStaffPolicy.DefaultParrySpec.TotalFrames == 92 &&
+           JadeStaffPolicy.DefaultSpinningBoSpec.TotalFrames == 86 &&
+           JadeStaffPolicy.DefaultStaffSlamSpec.TotalFrames == 76 &&
+           JadeStaffPolicy.DefaultPlungeSlamSpec.TotalFrames == 76 &&
+           JadeStaffPolicy.DefaultRazorRang1Spec.TotalFrames == 72 &&
+           JadeStaffPolicy.DefaultRazorRang2Spec.TotalFrames == 72,
+        "all 12 default specs match trimmed Moon Studios frame counts");
+    Assert(NearD(JadeStaffPolicy.DefaultB2Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.08, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultB2124Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 3.00, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultSpinningBoSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.45, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultStaffSlamSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.00, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultPlungeSlamSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 1.50, 1e-4) &&
+           NearD(1.0 + JadeStaffPolicy.RazorRangDamageCompoundingMod, 0.78, 1e-4),
+        "re-calibrated total damage multipliers match Halberd-parity budget");
+    Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).SturdyWindow == new JadeSturdyWindowSpec(5, 15, 25.0) &&
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRunShadowKickGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 18, 10.0) &&
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRuneSpinningBoGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 43, 15.0) &&
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRuneStaffSlamGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 23, 30.0) &&
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionPlungeSlamGuid).SturdyWindow == new JadeSturdyWindowSpec(13, 22, 25.0),
+        "SturdyWindow hyper-armor specs match blueprint on all 5 heavy/rune moves");
     Assert(NearD(JadeStaffPolicy.ChargeWindupBaseTimeScale, 0.78, 1e-6) &&
            NearD(JadeStaffPolicy.ChargeWindupMaxTimeScale, 0.85, 1e-6) &&
            NearD(JadeStaffPolicy.ChargeHoldMinActionSeconds, 0.15, 1e-6),
         "Charge D2 gamepad anti-misfire constants (0.78x base, <=0.85x cap, 0.15s min hold)");
-    Assert(Near(JadeStaffPolicy.ClampAudioVolume(1.5f), 1.0f, 1e-4f) &&
-           Near(JadeStaffPolicy.ClampAudioVolume(-0.2f), 0.0f, 1e-4f) &&
-           Near(JadeStaffPolicy.ClampAudioVolume(float.NaN), JadeStaffPolicy.DefaultAudioVolume, 1e-4f),
-        "audio_volume clamps to [0, 1] with 0.85 NaN fallback");
+    Assert(JadeStaffPolicy.DefaultEnableCustomWwiseAudio, "native Wwise audio defaults enabled");
     Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).IsChargedAttack, "Charge D2 marked IsChargedAttack");
     Assert(JadeStaffPolicy.DefaultChargeD2Spec.StaminaCost == JadeStaffPolicy.ChargeD2IncrementalStaminaCost &&
            JadeStaffPolicy.DefaultB2Spec.StaminaCost + JadeStaffPolicy.DefaultChargeD2Spec.StaminaCost == 28,

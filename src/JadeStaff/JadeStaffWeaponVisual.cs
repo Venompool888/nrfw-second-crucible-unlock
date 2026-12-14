@@ -19,8 +19,8 @@ namespace NRFWJadeStaff
     // - Identifies custom Jade Staff via BOTH WeaponData.Id AND ItemEntity (ItemComponent / ItemsAPI.GetAttachments),
     //   patching template prefab WeaponData.Id to WeaponItemGuid (same proven pattern as Nunchaku / PlagueWhip)
     // - Hides all template weapon renderers across Right/Left weapon transforms (restored cleanly on unequip/cleanup)
-    // - Clones template URP weapon sharedMaterial and swaps BaseColor / Normal / Emissive / MetallicGlossMap textures
-    // - Attaches emerald (#7cebb3 -> #24eb77) dual-tip + Shadow Kick dash LineRenderer ribbon trails (zero stubs)
+    // - Clones template URP weapon sharedMaterial and swaps BaseColor / Normal / Emissive / _Specular textures
+    // - Attaches emerald (#7cebb3 -> #24eb77) ±1.24m dual-tip + Shadow Kick dash LineRenderer ribbon trails (zero stubs)
     // - Syncs WeaponEnchantmentEffect MaterialPropertyBlock so elemental weapon buffs render natively
     // - Supports drift-free 6DoF weapon track takeover by reparenting directly to root_JNT during custom actions
     internal static unsafe class JadeStaffWeaponVisual
@@ -89,6 +89,8 @@ namespace NRFWJadeStaff
             internal bool AnimatorControlled;
             internal int LastAnimatorControlFrame = -1;
             internal int AppliedSkinGeneration = -1;
+            internal long LastTrailActionGuid;
+            internal bool LastPoseVisible;
 
             internal bool IsAlive =>
                 CustomRootGo != null &&
@@ -186,6 +188,8 @@ namespace NRFWJadeStaff
                 HadPropertyBlock = false;
                 AnimatorControlled = false;
                 LastAnimatorControlFrame = -1;
+                LastTrailActionGuid = 0;
+                LastPoseVisible = false;
             }
         }
 
@@ -325,9 +329,23 @@ namespace NRFWJadeStaff
             state.AnimatorControlled = true;
             state.LastAnimatorControlFrame = Time.frameCount;
 
-            ResolveMoveTrailProfile(activeActionGuid, out float widthScale, out float brightness, out bool emitKickTrail);
-            state.TipTrailA?.ApplyProfile(widthScale, brightness);
-            state.TipTrailB?.ApplyProfile(widthScale, brightness);
+            // Mandatory anti-streaking rule: immediately clear ribbon sample history whenever
+            // the active action segment switches or staff visibility toggles (hide <-> show).
+            bool actionSwitched = activeActionGuid != state.LastTrailActionGuid;
+            bool visibilityToggled = pose.Visible != state.LastPoseVisible;
+            if (actionSwitched || visibilityToggled)
+            {
+                state.TipTrailA?.Clear();
+                state.TipTrailB?.Clear();
+                if (actionSwitched)
+                    state.KickDashTrail?.Clear();
+                state.LastTrailActionGuid = activeActionGuid;
+                state.LastPoseVisible = pose.Visible;
+            }
+
+            ResolveMoveTrailProfile(activeActionGuid, out float widthScale, out float brightness, out float lifetime, out bool emitKickTrail);
+            state.TipTrailA?.ApplyProfile(widthScale, brightness, lifetime);
+            state.TipTrailB?.ApplyProfile(widthScale, brightness, lifetime);
 
             if (pose.Visible)
             {
@@ -361,8 +379,7 @@ namespace NRFWJadeStaff
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
 
-            bool emitStaffTrail = pose.Visible && blendWeight > 0.25f &&
-                !JadeStaffPolicy.IsJadeRazorRangActionGuid(activeActionGuid);
+            bool emitStaffTrail = pose.Visible && blendWeight > 0.25f;
             UpdateTipTrails(state, emitStaffTrail);
 
             if (state.KickDashTrail != null)
@@ -384,36 +401,79 @@ namespace NRFWJadeStaff
                 SyncMeleeTrailLocators(state);
         }
 
-        private static void ResolveMoveTrailProfile(long actionGuid, out float widthScale, out float brightness, out bool emitKickTrail)
+        // Per-move emerald ribbon profiles (widthScale / brightness / lifetime in seconds) calibrated
+        // for the 2.55m hero staff with ±1.24m dual-tip anchors.
+        private static void ResolveMoveTrailProfile(
+            long actionGuid,
+            out float widthScale,
+            out float brightness,
+            out float lifetime,
+            out bool emitKickTrail)
         {
             emitKickTrail = false;
             switch (actionGuid)
             {
-                case JadeStaffPolicy.ActionRuneSpinningBoGuid:
-                    widthScale = 1.85f;
-                    brightness = 1.45f;
+                case JadeStaffPolicy.ActionJadeB2Guid:
+                    widthScale = 1.65f;
+                    brightness = 1.85f;
+                    lifetime = 0.135f;
+                    return;
+                case JadeStaffPolicy.ActionJadeB2124Guid:
+                    widthScale = 1.95f;
+                    brightness = 2.25f;
+                    lifetime = 0.165f;
                     return;
                 case JadeStaffPolicy.ActionChargeD2Guid:
-                    widthScale = 1.75f;
-                    brightness = 1.50f;
-                    return;
-                case JadeStaffPolicy.ActionRuneStaffSlamGuid:
-                case JadeStaffPolicy.ActionPlungeSlamGuid:
-                    widthScale = 2.00f;
-                    brightness = 1.60f;
-                    return;
-                case JadeStaffPolicy.ActionParryGuid:
-                    widthScale = 1.35f;
-                    brightness = 1.30f;
+                    widthScale = 2.15f;
+                    brightness = 2.55f;
+                    lifetime = 0.185f;
                     return;
                 case JadeStaffPolicy.ActionRunShadowKickGuid:
                     widthScale = 0.85f;
-                    brightness = 1.20f;
+                    brightness = 1.10f;
+                    lifetime = 0.080f;
                     emitKickTrail = true;
+                    return;
+                case JadeStaffPolicy.ActionRollTripGuid:
+                    widthScale = 1.75f;
+                    brightness = 1.95f;
+                    lifetime = 0.145f;
+                    return;
+                case JadeStaffPolicy.ActionQuickstepStrikeGuid:
+                    widthScale = 1.45f;
+                    brightness = 1.90f;
+                    lifetime = 0.105f;
+                    return;
+                case JadeStaffPolicy.ActionParryGuid:
+                    widthScale = 1.20f;
+                    brightness = 1.65f;
+                    lifetime = 0.095f;
+                    return;
+                case JadeStaffPolicy.ActionRuneSpinningBoGuid:
+                    widthScale = 1.85f;
+                    brightness = 2.15f;
+                    lifetime = 0.125f;
+                    return;
+                case JadeStaffPolicy.ActionRuneStaffSlamGuid:
+                case JadeStaffPolicy.ActionPlungeSlamGuid:
+                    widthScale = 2.30f;
+                    brightness = 2.70f;
+                    lifetime = 0.195f;
+                    return;
+                case JadeStaffPolicy.ActionRazorRang1Guid:
+                    widthScale = 1.25f;
+                    brightness = 1.75f;
+                    lifetime = 0.110f;
+                    return;
+                case JadeStaffPolicy.ActionRazorRang2Guid:
+                    widthScale = 1.50f;
+                    brightness = 2.05f;
+                    lifetime = 0.130f;
                     return;
                 default:
                     widthScale = 1.00f;
                     brightness = 1.00f;
+                    lifetime = 0.140f;
                     return;
             }
         }
@@ -748,19 +808,30 @@ namespace NRFWJadeStaff
                 ilMats[i] = mats[i];
             state.StaffRenderer.sharedMaterials = ilMats;
 
-            // Compute rest grip orientation: MK11 staff mesh is aligned along Z (-0.975..+0.975m);
-            // rotate -90 deg around X so +Z aligns with Unity weapon socket +Y when held normally.
+            // Compute rest grip orientation & ±1.24m dual-tip ribbon anchors for the 2.550m hero staff:
+            // - Staff mesh is symmetric along Z (-1.275..+1.275m); -90 deg X aligns +Z with weapon socket +Y.
+            // - Shift grip forward along shaft (+0.26m for 2.55m staff) and apply a subtle outward/forward cant
+            //   (-87 deg X, -3.5 deg Z) so the grip remains centered in Cerim's palm while giving >= 0.018m
+            //   shoulder capsule clearance on the thickened tapered shaft.
             Vec3 size = bundle.SourceBounds.Size;
             bool isZAligned = size.Z >= size.Y && size.Z >= size.X;
-            float halfLen = MathF.Max(0.45f, (isZAligned ? size.Z : MathF.Max(size.Y, size.X)) * 0.48f);
+            float rawHalfLen = (isZAligned ? size.Z : MathF.Max(size.Y, size.X)) * 0.5f;
+            bool isHeroLength = rawHalfLen >= 1.20f;
+            float tipOffset = isHeroLength
+                ? MathF.Min(1.24f, rawHalfLen - 0.035f)
+                : MathF.Max(0.45f, rawHalfLen * 0.97f);
 
             state.ModelScale = bundle.Scale;
-            state.RestLocalPosition = new Vector3(0f, 0.12f, 0f);
-            state.RestLocalRotation = isZAligned ? Quaternion.Euler(-90f, 0f, 0f) : Quaternion.identity;
+            state.RestLocalPosition = isHeroLength
+                ? new Vector3(0.012f, 0.26f, 0.014f)
+                : new Vector3(0f, 0.12f, 0f);
+            state.RestLocalRotation = isZAligned
+                ? (isHeroLength ? Quaternion.Euler(-87f, 0f, -3.5f) : Quaternion.Euler(-90f, 0f, 0f))
+                : Quaternion.identity;
             state.RestLocalScale = Vector3.one * bundle.Scale;
 
-            state.TipLocalA = isZAligned ? new Vector3(0f, 0f, halfLen) : new Vector3(0f, halfLen, 0f);
-            state.TipLocalB = isZAligned ? new Vector3(0f, 0f, -halfLen) : new Vector3(0f, -halfLen, 0f);
+            state.TipLocalA = isZAligned ? new Vector3(0f, 0f, tipOffset) : new Vector3(0f, tipOffset, 0f);
+            state.TipLocalB = isZAligned ? new Vector3(0f, 0f, -tipOffset) : new Vector3(0f, -tipOffset, 0f);
 
             if (!state.AnimatorControlled)
             {
@@ -816,7 +887,8 @@ namespace NRFWJadeStaff
             private const int MaxSamples = 24;
             private readonly GameObject _go;
             private readonly LineRenderer _lr;
-            private readonly float _lifetime;
+            private readonly float _defaultLifetime;
+            private float _lifetime;
             private readonly float _minDistSq;
             private readonly float _baseStartWidth;
             private readonly float _baseEndWidth;
@@ -835,6 +907,7 @@ namespace NRFWJadeStaff
             {
                 _go = go;
                 _lr = lr;
+                _defaultLifetime = lifetime;
                 _lifetime = lifetime;
                 _minDistSq = minDist * minDist;
                 _baseStartWidth = baseStartWidth;
@@ -903,11 +976,13 @@ namespace NRFWJadeStaff
                 return new JadeEmeraldRibbonTrail(go, lr, lifetime, minDist, startWidth, endWidth);
             }
 
-            internal void ApplyProfile(float widthScale, float brightness)
+            internal void ApplyProfile(float widthScale, float brightness, float lifetime = -1f)
             {
                 if (_lr == null) return;
+                _lifetime = lifetime > 0.01f ? System.Math.Clamp(lifetime, 0.04f, 0.50f) : _defaultLifetime;
+
                 float ws = System.Math.Clamp(widthScale, 0.25f, 3.0f);
-                float br = System.Math.Clamp(brightness, 0.5f, 2.5f);
+                float br = System.Math.Clamp(brightness, 0.5f, 3.0f);
                 if (MathF.Abs(ws - _lastWidthScale) < 0.01f && MathF.Abs(br - _lastBrightness) < 0.01f)
                     return;
 
@@ -918,14 +993,14 @@ namespace NRFWJadeStaff
                 _lr.endWidth = _baseEndWidth * ws;
 
                 Color startCol = new Color(
-                    MathF.Min(1.5f, EmeraldStartColor.r * br),
-                    MathF.Min(1.5f, EmeraldStartColor.g * br),
-                    MathF.Min(1.5f, EmeraldStartColor.b * br),
+                    MathF.Min(2.2f, EmeraldStartColor.r * br),
+                    MathF.Min(2.2f, EmeraldStartColor.g * br),
+                    MathF.Min(2.2f, EmeraldStartColor.b * br),
                     MathF.Min(1.0f, EmeraldStartColor.a * MathF.Min(1.1f, br)));
                 Color midCol = new Color(
-                    MathF.Min(1.5f, EmeraldMidColor.r * br),
-                    MathF.Min(1.5f, EmeraldMidColor.g * br),
-                    MathF.Min(1.5f, EmeraldMidColor.b * br),
+                    MathF.Min(2.2f, EmeraldMidColor.r * br),
+                    MathF.Min(2.2f, EmeraldMidColor.g * br),
+                    MathF.Min(2.2f, EmeraldMidColor.b * br),
                     MathF.Min(1.0f, EmeraldMidColor.a * MathF.Min(1.15f, br)));
 
                 _lr.startColor = startCol;
@@ -1086,6 +1161,8 @@ namespace NRFWJadeStaff
         private static void RestoreRestTransform(StaffVisualState state)
         {
             state.AnimatorControlled = false;
+            state.LastTrailActionGuid = 0;
+            state.LastPoseVisible = false;
             if (state.CustomRoot != null)
             {
                 Transform? restParent = state.RestParent ?? state.HandRoot;
@@ -1097,8 +1174,8 @@ namespace NRFWJadeStaff
             }
             if (state.StaffRenderer != null && !state.StaffRenderer.enabled)
                 state.StaffRenderer.enabled = true;
-            state.TipTrailA?.ApplyProfile(1.0f, 1.0f);
-            state.TipTrailB?.ApplyProfile(1.0f, 1.0f);
+            state.TipTrailA?.ApplyProfile(1.0f, 1.0f, 0.14f);
+            state.TipTrailB?.ApplyProfile(1.0f, 1.0f, 0.14f);
             state.TipTrailA?.Clear();
             state.TipTrailB?.Clear();
             state.KickDashTrail?.Clear();

@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace NRFWJadeStaff
 {
-    // Native skeleton animation, 6DoF Bo Staff driver, and synchronized MK11 audio trigger:
+    // Native skeleton animation, 6DoF Bo Staff driver, and synchronized native Wwise audio trigger:
     // - Primary hook: MoonAnimator.OnAfterPlayableGraphEvaluated(float) Prefix
     // - Fallback hook: UpdateAnimations.Tick(ViewFrame) Postfix (guards against IL2CPP inlining)
     // Both execute after PlayableGraph evaluation and before RunPostprocessChain, MoonClothUpdate,
@@ -31,8 +31,6 @@ namespace NRFWJadeStaff
         private static readonly Dictionary<IntPtr, HeroView> KnownHeroes = new();
         private static readonly HashSet<string> LoggedClips = new(StringComparer.OrdinalIgnoreCase);
         private static readonly List<JadeStaffWeaponVisual.EquippedHeroBinding> ScratchBindings = new();
-
-        private readonly record struct AudioTrigger(int Frame, string CueKey, float Volume);
 
         private sealed class RigBinding
         {
@@ -68,7 +66,7 @@ namespace NRFWJadeStaff
             internal bool HasCrossfadeSource;
             internal float CrossfadeElapsed;
 
-            // Synchronized MK11 SFX trigger cursor (prevents double-play, resets on new action or rollback).
+            // Synchronized native Wwise audio trigger cursor (prevents double-play, resets on new action or rollback).
             internal int LastAudioFrame = -1;
 
             internal void EnsureBuffers(int boneCount)
@@ -128,6 +126,7 @@ namespace NRFWJadeStaff
             KnownHeroes.Clear();
             LoggedClips.Clear();
             ScratchBindings.Clear();
+            JadeStaffAudio.ResetForWorldChange();
         }
 
         private static void OnAfterPlayableGraphEvaluatedPrefix(MoonAnimator __instance, float __0)
@@ -271,7 +270,7 @@ namespace NRFWJadeStaff
                 state.LastWeaponViewPtr = weaponPtr;
 
             if (hero.IsDead || hero.IsUsedOnCinematic ||
-                !TryReadActiveCustomAction(hero, out long actionGuid, out int reqId, out float actionTimeSec, out string clipId))
+                !TryReadActiveCustomAction(hero, out long actionGuid, out int reqId, out float actionTimeSec, out bool holdingInput, out string clipId))
             {
                 if (state.ActiveLastFrame)
                     ReleaseActiveState(state, weaponPtr);
@@ -334,16 +333,19 @@ namespace NRFWJadeStaff
                     state.CrossfadeElapsed = 0f;
                 }
 
+                long prevActionGuid = state.LastActionGuid;
                 state.LastActionGuid = actionGuid;
                 state.LastRequestId = reqId;
                 state.LastAudioFrame = -1;
+                JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
             }
 
-            // Trigger synchronized MK11 SFX cues at calibrated action frames (based on Quantum ActionCtx.Time).
+            // Trigger synchronized native Wwise Cerim voice + weapon cues at calibrated action frames
+            // (driven by Quantum ActionCtx.Time, with rollback guard).
             int clipFrame = (int)MathF.Floor(MathF.Max(0f, actionTimeSec * clip.FrameRate));
             if (clipFrame < state.LastAudioFrame)
                 state.LastAudioFrame = clipFrame - 1; // Quantum predicted-frame rollback protection
-            TriggerSynchronizedAudioCues(actionGuid, state.LastAudioFrame, clipFrame);
+            JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, state.LastAudioFrame, clipFrame, holdingInput);
             state.LastAudioFrame = clipFrame;
 
             clip.Sample(
@@ -458,130 +460,25 @@ namespace NRFWJadeStaff
             state.LastActionGuid = 0;
             state.LastRequestId = 0;
             state.LastAudioFrame = -1;
+            JadeStaffAudio.OnActionReleased(state.HeroPtr);
 
             IntPtr ptr = currentWeaponPtr != IntPtr.Zero ? currentWeaponPtr : state.LastWeaponViewPtr;
             if (ptr != IntPtr.Zero)
                 JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(ptr);
         }
 
-        private static void TriggerSynchronizedAudioCues(long actionGuid, int prevFrame, int curFrame)
-        {
-            if (JadeStaffAudio.LoadedCueCount == 0 || curFrame <= prevFrame)
-                return;
-
-            ReadOnlySpan<AudioTrigger> triggers = GetAudioTriggersForAction(actionGuid);
-            for (int i = 0; i < triggers.Length; ++i)
-            {
-                var tr = triggers[i];
-                if (tr.Frame > prevFrame && tr.Frame <= curFrame)
-                    JadeStaffAudio.PlayCue(tr.CueKey, tr.Volume);
-            }
-        }
-
-        private static readonly AudioTrigger[] AudioB2 =
-        {
-            new(9, JadeStaffAudio.CueWhooshLight, 0.90f),
-            new(16, JadeStaffAudio.CueGrunt1, 0.78f),
-            new(17, JadeStaffAudio.CueWhooshLight, 0.95f),
-            new(28, JadeStaffAudio.CueWhooshHeavy, 1.00f),
-        };
-
-        private static readonly AudioTrigger[] AudioB2124 =
-        {
-            new(26, JadeStaffAudio.CueWhooshHeavy, 0.95f),
-            new(43, JadeStaffAudio.CueWhooshHeavy, 1.00f),
-            new(60, JadeStaffAudio.CueGrunt2, 0.85f),
-            new(61, JadeStaffAudio.CueWhooshHeavy, 1.05f),
-            new(78, JadeStaffAudio.CueSlam, 1.00f),
-        };
-
-        private static readonly AudioTrigger[] AudioShadowKick =
-        {
-            new(6, JadeStaffAudio.CueGrunt1, 0.85f),
-            new(8, JadeStaffAudio.CueShadowKick, 1.05f),
-        };
-
-        private static readonly AudioTrigger[] AudioRollTrip =
-        {
-            new(8, JadeStaffAudio.CueWhooshLight, 0.90f),
-            new(19, JadeStaffAudio.CueGrunt1, 0.75f),
-            new(20, JadeStaffAudio.CueWhooshHeavy, 0.95f),
-        };
-
-        private static readonly AudioTrigger[] AudioQuickstep =
-        {
-            new(7, JadeStaffAudio.CueGrunt1, 0.72f),
-            new(8, JadeStaffAudio.CueWhooshLight, 0.95f),
-        };
-
-        private static readonly AudioTrigger[] AudioChargeD2 =
-        {
-            new(4, JadeStaffAudio.CueGrunt2, 0.90f),
-            new(5, JadeStaffAudio.CueWhooshHeavy, 1.10f),
-        };
-
-        private static readonly AudioTrigger[] AudioSlam =
-        {
-            new(10, JadeStaffAudio.CueGrunt2, 0.90f),
-            new(11, JadeStaffAudio.CueWhooshHeavy, 0.95f),
-            new(18, JadeStaffAudio.CueSlam, 1.15f),
-        };
-
-        private static readonly AudioTrigger[] AudioParry =
-        {
-            new(4, JadeStaffAudio.CueSpin, 0.95f),
-        };
-
-        private static readonly AudioTrigger[] AudioRazorRang1 =
-        {
-            new(15, JadeStaffAudio.CueGrunt1, 0.82f),
-            new(17, JadeStaffAudio.CueGlaiveThrow, 1.00f),
-            new(20, JadeStaffAudio.CueGlaiveSpin, 0.85f),
-        };
-
-        private static readonly AudioTrigger[] AudioRazorRang2 =
-        {
-            new(24, JadeStaffAudio.CueGrunt2, 0.88f),
-            new(28, JadeStaffAudio.CueGlaiveThrow, 1.05f),
-            new(31, JadeStaffAudio.CueGlaiveSpin, 0.90f),
-        };
-
-        private static readonly AudioTrigger[] AudioSpinningBo =
-        {
-            new(6, JadeStaffAudio.CueGrunt1, 0.85f),
-            new(7, JadeStaffAudio.CueSpin, 1.00f),
-            new(22, JadeStaffAudio.CueSpin, 1.00f),
-            new(38, JadeStaffAudio.CueGrunt2, 0.88f),
-            new(39, JadeStaffAudio.CueWhooshHeavy, 1.05f),
-        };
-
-        private static ReadOnlySpan<AudioTrigger> GetAudioTriggersForAction(long actionGuid) => actionGuid switch
-        {
-            JadeStaffPolicy.ActionJadeB2Guid => AudioB2,
-            JadeStaffPolicy.ActionJadeB2124Guid => AudioB2124,
-            JadeStaffPolicy.ActionRunShadowKickGuid => AudioShadowKick,
-            JadeStaffPolicy.ActionRollTripGuid => AudioRollTrip,
-            JadeStaffPolicy.ActionQuickstepStrikeGuid => AudioQuickstep,
-            JadeStaffPolicy.ActionChargeD2Guid => AudioChargeD2,
-            JadeStaffPolicy.ActionPlungeSlamGuid => AudioSlam,
-            JadeStaffPolicy.ActionRuneStaffSlamGuid => AudioSlam,
-            JadeStaffPolicy.ActionParryGuid => AudioParry,
-            JadeStaffPolicy.ActionRazorRang1Guid => AudioRazorRang1,
-            JadeStaffPolicy.ActionRazorRang2Guid => AudioRazorRang2,
-            JadeStaffPolicy.ActionRuneSpinningBoGuid => AudioSpinningBo,
-            _ => ReadOnlySpan<AudioTrigger>.Empty,
-        };
-
         private static bool TryReadActiveCustomAction(
             HeroView hero,
             out long actionGuid,
             out int reqId,
             out float actionTimeSec,
+            out bool holdingInput,
             out string clipId)
         {
             actionGuid = 0;
             reqId = 0;
             actionTimeSec = 0f;
+            holdingInput = false;
             clipId = "";
 
             Frame? frame = hero.PredictedFrame ?? hero.VerifiedFrame ?? ViewFrame.Active?.GetQtn() ?? ViewFrame.Active?.GetQtnVerified();
@@ -604,6 +501,7 @@ namespace NRFWJadeStaff
 
             reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
             actionTimeSec = (float)(ac->ActionCtx.Time.RawValue / (double)JadeStaffPolicy.RawFpOne);
+            holdingInput = ac->ActionCtx.HoldingInput;
             return true;
         }
 

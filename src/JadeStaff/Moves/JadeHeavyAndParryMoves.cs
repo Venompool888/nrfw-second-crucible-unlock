@@ -27,7 +27,7 @@ namespace NRFWJadeStaff
 
         // Per-hit impact feel overrides for light pressure vs heavy finishers.
         private readonly record struct HitImpactTuning(
-            double MinDamageCompoundingMod,
+            double DefaultDamageCompoundingMod,
             double BasePoiseOffset,
             double BaseStaggerOffset,
             double KickbackMulti,
@@ -112,6 +112,9 @@ namespace NRFWJadeStaff
                 {
                     TightenNormalComboCancelWindows(td, actionGuid, spec);
                 }
+
+                if (effectiveFeel.SturdyWindow != null)
+                    ApplySturdyHyperArmor(action, td, spec, effectiveFeel.SturdyWindow);
             }
 
             var melee = action.TryCast<MeleeAttackDataBase>();
@@ -122,10 +125,7 @@ namespace NRFWJadeStaff
                 melee.IsChargedAttack = effectiveFeel.IsChargedAttack;
 
                 if (actionGuid == JadeStaffPolicy.ActionChargeD2Guid)
-                {
-                    action.PowerArmour = JadeStaffRegistry.MakeFp(25.0);
                     melee.StaminaRecoveryFreezeTime = JadeStaffRegistry.MakeFp(0.35);
-                }
             }
 
             if (effectiveFeel.UseWeaponCollider)
@@ -165,8 +165,32 @@ namespace NRFWJadeStaff
             }
         }
 
+        // Applies core-strike hyper-armor (SectionImmunitySturdy = 45 + PowerArmour) strictly within
+        // the configured active window (never protecting recovery frames).
+        private static void ApplySturdyHyperArmor(
+            ActionData action,
+            TimelineActionData td,
+            JadeActionTimingSpec spec,
+            JadeSturdyWindowSpec sturdy)
+        {
+            if (sturdy.PowerArmour > 0.0)
+                action.PowerArmour = JadeStaffRegistry.MakeFp(sturdy.PowerArmour);
+
+            var sections = td.Sections;
+            if (sections == null) return;
+
+            int maxFrames = Math.Max(2, spec.TotalFrames);
+            int startFrame = Math.Clamp(sturdy.StartFrame, 0, maxFrames - 2);
+            int endFrame = Math.Clamp(sturdy.EndFrame, startFrame + 1, maxFrames - 1);
+            UpdateSectionStart(
+                sections,
+                (QuantumActionSectionId)JadeStaffPolicy.SectionImmunitySturdy,
+                JadeStaffRegistry.FrameFP(startFrame),
+                JadeStaffRegistry.FrameFP(endFrame));
+        }
+
         // Tighten late-recovery dodge/action cancel windows on Jade_B2 (after Hit 3) and Jade_B2124 (after Hit 7 pole-vault kick)
-        // so normal combos feel responsive while never cutting active hitboxes short.
+        // matching #118 Section 6 budgets (B2: 43/49/56; B2124: 96/102/108) while never cutting active hitboxes short.
         private static void TightenNormalComboCancelWindows(
             TimelineActionData td,
             long actionGuid,
@@ -183,17 +207,17 @@ namespace NRFWJadeStaff
             int targetAllCancel;
             if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid)
             {
-                // B2: Hit 3 finishes around f38-39; allow crisp dodge/action cancel at +3f, move at +9f, full at +15f.
-                targetActionCancel = Math.Min(spec.InterruptActionFrame, lastHitEnd + 3);
-                targetMoveCancel = Math.Min(spec.InterruptMoveFrame, lastHitEnd + 9);
-                targetAllCancel = Math.Min(spec.InterruptAllFrame, lastHitEnd + 15);
+                // B2: Hit 3 finishes around f38-39; target crisp cancels at 43 / 49 / 56.
+                targetActionCancel = Math.Min(spec.InterruptActionFrame, lastHitEnd + 5);
+                targetMoveCancel = Math.Min(spec.InterruptMoveFrame, lastHitEnd + 11);
+                targetAllCancel = Math.Min(spec.InterruptAllFrame, lastHitEnd + 18);
             }
             else
             {
-                // B2124: Hit 7 pole-vault flying kick finishes around f85-86 (lands ~f92); open dodge cancel right on landing.
-                targetActionCancel = Math.Min(spec.InterruptActionFrame, lastHitEnd + 8);
-                targetMoveCancel = Math.Min(spec.InterruptMoveFrame, lastHitEnd + 14);
-                targetAllCancel = Math.Min(spec.InterruptAllFrame, lastHitEnd + 20);
+                // B2124: Hit 7 pole-vault flying kick finishes around f85-86 (lands ~f92); target 96 / 102 / 108.
+                targetActionCancel = Math.Min(spec.InterruptActionFrame, lastHitEnd + 11);
+                targetMoveCancel = Math.Min(spec.InterruptMoveFrame, lastHitEnd + 17);
+                targetAllCancel = Math.Min(spec.InterruptAllFrame, lastHitEnd + 23);
             }
 
             int minCancel = Math.Clamp(lastHitEnd + 1, 1, total - 1);
@@ -268,8 +292,8 @@ namespace NRFWJadeStaff
 
                     var strike = col.StrikeData;
                     double compound = hitSpec != null
-                        ? Math.Max(hitSpec.DamageCompoundingMod, tuning.MinDamageCompoundingMod)
-                        : tuning.MinDamageCompoundingMod;
+                        ? hitSpec.DamageCompoundingMod
+                        : tuning.DefaultDamageCompoundingMod;
 
                     strike.BaseDamage = FP._0;
                     strike.DamagePercentageModifier = FP._0;
@@ -337,31 +361,31 @@ namespace NRFWJadeStaff
         {
             if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid)
             {
-                // B2: Hits 1-2 light pressure (low kickback keeps foe in staff range), Hit 3 heavy finisher.
+                // B2 (#118 4.3, BoStaff 13.44 base): -0.42 / -0.40 / -0.10 (2.08x total), Poise 10 / 13 / 22.
                 return subDamageId switch
                 {
-                    0 => new(-0.25, 10.0, 6.0, 0.72, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
-                    1 => new(-0.20, 13.0, 8.0, 0.82, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
-                    _ => new(0.05, 22.0, 14.0, 1.25, false, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Right),
+                    0 => new(-0.42, 10.0, 6.0, 0.72, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
+                    1 => new(-0.40, 13.0, 8.0, 0.82, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
+                    _ => new(-0.10, 22.0, 14.0, 1.25, false, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Right),
                 };
             }
 
             if (actionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
             {
-                // B2124: Hits 4-6 multi-angle pressure, Hit 7 (SubDamageId 3) iconic pole-vault flying kick finisher.
+                // B2124 (#118 4.3): -0.45 / -0.38 / -0.32 / +0.15 (3.00x total), Poise 14 / 18 / 20 / 38.
                 return subDamageId switch
                 {
-                    0 => new(-0.15, 14.0, 8.5, 0.82, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
-                    1 => new(0.00, 18.0, 11.0, 0.92, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
-                    2 => new(0.05, 20.0, 12.5, 0.95, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Thrust),
-                    _ => new(0.40, 38.0, 26.0, 1.65, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead),
+                    0 => new(-0.45, 14.0, 8.5, 0.82, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
+                    1 => new(-0.38, 18.0, 11.0, 0.92, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
+                    2 => new(-0.32, 20.0, 12.5, 0.95, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Thrust),
+                    _ => new(0.15, 38.0, 26.0, 1.65, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead),
                 };
             }
 
             if (actionGuid == JadeStaffPolicy.ActionChargeD2Guid)
             {
-                // Iconic MK11 Jade D+2 towering uppercut: huge multiplier, massive poise/stagger break, knockdown launch.
-                return new(0.85, 54.0, 38.0, 1.75, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead);
+                // Iconic MK11 Jade D+2 towering uppercut (#118 4.3): +0.65 (1.65x), Poise 52, KnockDown launch.
+                return new(0.65, 52.0, 36.0, 1.65, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead);
             }
 
             // Generic multi-hit / single-hit scaling for Mobility moves and Bonus Runes.
@@ -376,7 +400,7 @@ namespace NRFWJadeStaff
                 : (index % 2 == 0 ? AttackDirection.Right : AttackDirection.Left);
 
             return new(
-                MinDamageCompoundingMod: hit?.DamageCompoundingMod ?? 0.0,
+                DefaultDamageCompoundingMod: hit?.DamageCompoundingMod ?? 0.0,
                 BasePoiseOffset: basePoise,
                 BaseStaggerOffset: stagger,
                 KickbackMulti: kickback,
@@ -683,7 +707,8 @@ namespace NRFWJadeStaff
             if (f.DynamicAssetDB.FindAsset(parryGuid) != null)
                 throw new InvalidOperationException("ActionData GUID collision for " + JadeStaffPolicy.ClipParry);
 
-            var copy = JadeStaffRegistry.CloneAsset(f, template, "NRFW/JadeStaff/Action_" + JadeStaffPolicy.ClipParry);
+            var copy = JadeStaffRegistry.CloneAsset(
+                f, template, JadeStaffPolicy.GetUniqueActionAssetPath(JadeStaffPolicy.ActionParryGuid, JadeStaffPolicy.ClipParry));
 
             // Preserve native ParryActionData behavior (ParryAngle, RotateToTargetAngularVelocity,
             // RootMotionCrossfadeDuration, ActionType, ActionFlags, DefaultInterruptingType, CostType, DamageConfig).

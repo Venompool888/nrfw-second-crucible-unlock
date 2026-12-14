@@ -80,6 +80,21 @@ namespace NRFWJadeStaff
         int EaseOut = 0,
         int EaseOutFrames = 2);
 
+    internal sealed record JadeSteeringWindowSpec(
+        int StartFrame,
+        int EndFrame,
+        double PeakMultiplier);
+
+    internal sealed record JadeSturdyWindowSpec(
+        int StartFrame,
+        int EndFrame,
+        double PowerArmour);
+
+    internal readonly record struct RazorRangSoftLockCandidate(
+        ulong EntityRaw,
+        double X,
+        double Z);
+
     internal sealed record JadeMoveFeelSpec(
         double CombatSpeedScale,
         double ShockwaveScaler,
@@ -87,7 +102,9 @@ namespace NRFWJadeStaff
         bool IsChargedAttack,
         int ActionArchetype,
         bool UseWeaponCollider = true,
-        JadeTimeScaleRegionSpec[]? TimeScaleRegions = null);
+        JadeTimeScaleRegionSpec[]? TimeScaleRegions = null,
+        JadeSteeringWindowSpec[]? SteeringWindows = null,
+        JadeSturdyWindowSpec? SturdyWindow = null);
 
     internal sealed record JadeRuneDescriptor(
         int SlotIndex,
@@ -269,6 +286,10 @@ namespace NRFWJadeStaff
         internal const long TemplateMeleeActionGuid = 2105226859076317425L;           // rune_doubleSlash 2H melee action
         internal const long TemplateParryActionGuid = 2429117898545971080L;           // shipped ParryActionData
         internal const long TemplateRuneItemGuid = 2521376681474687373L;              // rune_doubleSlash HeroRuneData
+        internal const long SeismicCrushCascadeGuid = 4114976018804110809L;           // shipped seismicCrush ground shockwave cascade
+        internal const double SeismicCrushForwardOffsetMeters = 1.15;
+        internal const int SeismicCrushSpawnFrame = 18;
+        internal const int SeismicCrushUnspawnFrame = 30;
 
         // Shipped Golden (Type=3) enchantments disjoint from TownEconomyPolicy.UnreferencedEnchantSpecs.
         // Runtime registration validates EnchantmentData.Type == Golden && (ItemTypes & Weapon) != 0 before attaching.
@@ -372,6 +393,7 @@ namespace NRFWJadeStaff
         internal const int SectionParryWindow = 13;
         internal const int SectionImpact = 14;
         internal const int SectionWindup = 27;
+        internal const int SectionImmunitySturdy = 45;
         internal const int CurveIdRotateToTargetMultiplier = 3;
         internal const int FPEasingLinear = 0;
         internal const int FPEasingInOutSine = 3;
@@ -423,7 +445,8 @@ namespace NRFWJadeStaff
         internal const int GrantSettleFrames = 45; // ~0.75s in 60Hz world (arrives within 1s of world entry)
         internal const double MenuHookDelaySeconds = 0.0;
 
-        internal const int DefaultFocusCost = 35;
+        internal const int DefaultFocusCost = 30;
+        internal const int DefaultRazorRang2FocusCost = 25; // Hold-to-chain 2nd throw (30 + 25 = 55 total)
         internal const int DefaultSpinningBoFocusCost = 40;
         internal const int DefaultStaffSlamFocusCost = 50;
         internal const int MinFocusCost = 10;
@@ -431,49 +454,54 @@ namespace NRFWJadeStaff
         internal const int HoldMinTicks = 2; // minimum EndOfFrame samples (tick-rate & SpeedScalar agnostic)
         internal const double HoldMinActionSeconds = 0.15; // >= 0.15s continuous ActionCtx.Time hold before Razor-Rang branch
         internal const int ChargeHoldBranchFrame = 11; // strictly before B2 Hit 1 (f12): hold attack -> Charge D2 uppercut
-        internal const double ChargeHoldMinActionSeconds = 0.15; // >= 0.15s continuous hold (~195ms at 0.78x B2 windup)
-        internal const double ChargeWindupBaseTimeScale = 0.78; // ~235ms wall-clock hold window prevents Gamepad light-tap misfires
+        internal const double ChargeHoldMinActionSeconds = 0.15; // >= 0.15s continuous hold (~192.3ms at 0.78x B2 windup)
+        internal const double ChargeWindupBaseTimeScale = 0.78; // 235.0ms wall-clock hold window prevents Gamepad light-tap misfires
         internal const double ChargeWindupMaxTimeScale = 0.85; // cap B2 f0..f11 windup <= 0.85x even at max attack_speed_scale
         internal const double ChargeWindupMinTimeScale = 0.70;
         internal const int ChargeD2IncrementalStaminaCost = 10; // B2 opener (18) + D2 delta (10) = 28 total stamina
         internal const double DefaultCombatSpeedScale = 1.25;
-        internal const double MinCombatSpeedScale = 0.85;
-        internal const double MaxCombatSpeedScale = 1.60;
+        internal const double MinCombatSpeedScale = 0.70;
+        internal const double MaxCombatSpeedScale = 1.75;
         internal const float DefaultAudioVolume = 0.85f;
+        internal const bool DefaultEnableCustomWwiseAudio = true;
         internal const double GoldUniqueDamageBonusMultiplier = 1.12;
+        internal const double BoStaffBalanceRepairRatioThreshold = 0.95;
 
-        // Bo Staff collider bounds (1.95m staff centered at origin -> half-length 0.975m).
-        internal const double StaffColliderExtentX = 0.14;
-        internal const double StaffColliderExtentY = 0.96;
-        internal const double StaffColliderExtentZ = 0.14;
+        // Hero-scale Bo Staff collider bounds (2.55m staff centered at origin -> half-length 1.275m, OBB ExtentY=1.26m).
+        internal const double StaffColliderExtentX = 0.18;
+        internal const double StaffColliderExtentY = 1.26;
+        internal const double StaffColliderExtentZ = 0.18;
         internal const double StaffColliderOffsetY = 0.0;
 
-        // Razor-Rang 2-phase projectile flight tuning.
-        internal const double RazorRangSpawnForwardOffsetMeters = 0.35; // safe chest-front spawn (prevents wall clip)
-        internal const double RazorRangOrbitRampSeconds = 0.08; // smooth 0.35m -> 1.15m radius expansion
-        internal const double RazorRangOrbitDurationSeconds = 0.35;
-        internal const double RazorRangOrbitRadiusMeters = 1.15;
-        internal const double RazorRangChestHeightOffsetMeters = 1.05;
+        // Razor-Rang 2-phase projectile flight tuning (Buckler-parity height, OutQuad ramp, 38 m/s launch, soft-lock assist).
+        internal const double RazorRangSpawnForwardOffsetMeters = 0.42; // safe chest-front spawn (prevents wall clip)
+        internal const double RazorRangOrbitRampSeconds = 0.10; // OutQuad 0.42m -> 1.12m radius expansion
+        internal const double RazorRangOrbitDurationSeconds = 0.35; // aligned to RR1 f19-40 / RR2 f30-51 @ 1.00x
+        internal const double RazorRangOrbitRadiusMeters = 1.12;
+        internal const double RazorRangChestHeightOffsetMeters = 0.78; // Buckler EnemyAimHeightMeters parity (hits short/staggered foes)
         internal const double RazorRangMaxOrbitSpeedMetersPerSec = 36.0; // prevents velocity spikes if hero dashes/rolls
-        internal const double RazorRangStraightSpeedMetersPerSec = 24.0;
-        internal const double RazorRangMaxLifetimeSeconds = 1.85;
-        internal const double RazorRangDamageCompoundingMod = 0.25; // 1.25x weapon damage per hit
-        internal const double RazorRangBasePoiseOffset = 18.0;
-        internal const double RazorRangSpinDegPerSec = 1260.0;
+        internal const double RazorRangStraightSpeedMetersPerSec = 38.0; // 0.65s straight leg -> ~24.7m range
+        internal const double RazorRangMaxLifetimeSeconds = 1.00; // 0.35s orbit + 0.65s straight
+        internal const double RazorRangDamageCompoundingMod = -0.22; // 0.78x weapon damage per hit (1.56x close, 3.12x 4-hit chain)
+        internal const double RazorRangBasePoiseOffset = 16.0;
+        internal const double RazorRangSpinDegPerSec = 1800.0;
+        internal const double RazorRangSoftLockRadiusMeters = 9.5;
+        internal const double RazorRangSoftLockMinDot = 0.866; // cos(30 deg) forward cone
+        internal const double RazorRangSoftLockMaxCorrectionDeg = 18.0;
 
-        // Calibrated 60fps action timing specs (from MK11 Jade telemetry; overridden by loaded .jmotion events when present).
+        // Calibrated 60fps trimmed action timing specs (aligned to Moon Studios tailored .jmotion clips; overridden by loaded clip events).
         internal static readonly JadeActionTimingSpec DefaultB2Spec = new(
             ClipId: ClipJadeB2,
             ActionGuid: ActionJadeB2Guid,
-            TotalFrames: 113,
+            TotalFrames: 96,
             StartupFrames: 12,
             ActiveFrames: 30,
-            RecoveryFrames: 71,
+            RecoveryFrames: 54,
             QueueStartFrame: 18,
             NextAttackStartFrame: 42,
-            InterruptActionFrame: 46,
-            InterruptMoveFrame: 56,
-            InterruptAllFrame: 66,
+            InterruptActionFrame: 43,
+            InterruptMoveFrame: 49,
+            InterruptAllFrame: 56,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 18,
@@ -482,23 +510,23 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(12, 16, 0, -0.25, 10.0, 0.75, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(18, 26, 1, -0.20, 12.0, 0.85, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(30, 39, 2,  0.00, 18.0, 1.10, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(12, 16, 0, -0.42, 10.0, 0.75, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(18, 26, 1, -0.40, 13.0, 0.85, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(30, 39, 2, -0.10, 22.0, 1.10, false, DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeActionTimingSpec DefaultB2124Spec = new(
             ClipId: ClipJadeB2124,
             ActionGuid: ActionJadeB2124Guid,
-            TotalFrames: 174,
+            TotalFrames: 136,
             StartupFrames: 30,
             ActiveFrames: 56,
-            RecoveryFrames: 88,
-            QueueStartFrame: 95,
-            NextAttackStartFrame: 106,
-            InterruptActionFrame: 106,
-            InterruptMoveFrame: 116,
-            InterruptAllFrame: 122,
+            RecoveryFrames: 50,
+            QueueStartFrame: 90,
+            NextAttackStartFrame: 96,
+            InterruptActionFrame: 96,
+            InterruptMoveFrame: 102,
+            InterruptAllFrame: 108,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 24,
@@ -507,24 +535,24 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 1.01,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(30, 36, 0, -0.15, 14.0, 0.90, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(46, 53, 1,  0.00, 18.0, 1.00, false, DamageVisualCrushHeavy),
-                new JadeHitWindowSpec(64, 70, 2,  0.05, 18.0, 1.05, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(81, 86, 3,  0.35, 32.0, 1.45, true,  DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(30, 36, 0, -0.45, 14.0, 0.90, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(46, 53, 1, -0.38, 18.0, 1.00, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(64, 70, 2, -0.32, 20.0, 1.05, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(81, 86, 3,  0.15, 38.0, 1.45, true,  DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeActionTimingSpec DefaultRazorRang1Spec = new(
             ClipId: ClipRazorRang1,
             ActionGuid: ActionRazorRang1Guid,
-            TotalFrames: 96,
+            TotalFrames: 72,
             StartupFrames: 19,
             ActiveFrames: 12,
-            RecoveryFrames: 65,
-            QueueStartFrame: 36,
-            NextAttackStartFrame: 42,
-            InterruptActionFrame: 42,
-            InterruptMoveFrame: 50,
-            InterruptAllFrame: 56,
+            RecoveryFrames: 41,
+            QueueStartFrame: 38,
+            NextAttackStartFrame: 43,
+            InterruptActionFrame: 43,
+            InterruptMoveFrame: 48,
+            InterruptAllFrame: 54,
             ProjectileSpawnFrame: 19,
             HoldBranchFrame: 25,
             StaminaCost: 0,
@@ -536,37 +564,35 @@ namespace NRFWJadeStaff
         internal static readonly JadeActionTimingSpec DefaultRazorRang2Spec = new(
             ClipId: ClipRazorRang2,
             ActionGuid: ActionRazorRang2Guid,
-            TotalFrames: 96,
+            TotalFrames: 72,
             StartupFrames: 30,
             ActiveFrames: 12,
-            RecoveryFrames: 54,
+            RecoveryFrames: 30,
             QueueStartFrame: 48,
             NextAttackStartFrame: 54,
             InterruptActionFrame: 54,
-            InterruptMoveFrame: 60,
-            InterruptAllFrame: 66,
+            InterruptMoveFrame: 59,
+            InterruptAllFrame: 64,
             ProjectileSpawnFrame: 30,
             HoldBranchFrame: -1,
             StaminaCost: 0,
-            FocusCost: DefaultFocusCost,
+            FocusCost: DefaultRazorRang2FocusCost,
             FallbackRootDeltaZ: 0.69,
             FallbackRootPeakY: 0.0,
             HitWindows: Array.Empty<JadeHitWindowSpec>());
 
-        // Full Golden Unique moveset defaults calibrated directly to packed .jmotion 60fps telemetry (#43).
-        // Still automatically overridden by loaded .jmotion events via ResolveTimingFromClip.
         internal static readonly JadeActionTimingSpec DefaultRunShadowKickSpec = new(
             ClipId: ClipRunShadowKick,
             ActionGuid: ActionRunShadowKickGuid,
-            TotalFrames: 117,
+            TotalFrames: 74,
             StartupFrames: 11,
             ActiveFrames: 15,
-            RecoveryFrames: 91,
-            QueueStartFrame: 34,
-            NextAttackStartFrame: 46,
-            InterruptActionFrame: 46,
-            InterruptMoveFrame: 54,
-            InterruptAllFrame: 62,
+            RecoveryFrames: 48,
+            QueueStartFrame: 28,
+            NextAttackStartFrame: 34,
+            InterruptActionFrame: 34,
+            InterruptMoveFrame: 40,
+            InterruptAllFrame: 46,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 20,
@@ -575,21 +601,21 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.30,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(11, 26, 0, 0.30, 32.0, 1.50, true, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(11, 26, 0, 0.10, 32.0, 1.50, true, DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeActionTimingSpec DefaultRollTripSpec = new(
             ClipId: ClipRollTrip,
             ActionGuid: ActionRollTripGuid,
-            TotalFrames: 94,
+            TotalFrames: 68,
             StartupFrames: 11,
             ActiveFrames: 17,
-            RecoveryFrames: 66,
+            RecoveryFrames: 40,
             QueueStartFrame: 28,
-            NextAttackStartFrame: 36,
-            InterruptActionFrame: 36,
-            InterruptMoveFrame: 44,
-            InterruptAllFrame: 52,
+            NextAttackStartFrame: 34,
+            InterruptActionFrame: 34,
+            InterruptMoveFrame: 40,
+            InterruptAllFrame: 46,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 16,
@@ -598,22 +624,22 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(11, 17, 0, 0.05, 16.0, 0.95, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(22, 28, 1, 0.20, 26.0, 1.30, true,  DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(11, 17, 0, -0.35, 16.0, 0.95, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(22, 28, 1, -0.05, 26.0, 1.30, true,  DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeActionTimingSpec DefaultQuickstepStrikeSpec = new(
             ClipId: ClipQuickstepStrike,
             ActionGuid: ActionQuickstepStrikeGuid,
-            TotalFrames: 87,
+            TotalFrames: 60,
             StartupFrames: 11,
             ActiveFrames: 7,
-            RecoveryFrames: 69,
-            QueueStartFrame: 22,
-            NextAttackStartFrame: 30,
-            InterruptActionFrame: 30,
-            InterruptMoveFrame: 38,
-            InterruptAllFrame: 46,
+            RecoveryFrames: 42,
+            QueueStartFrame: 16,
+            NextAttackStartFrame: 22,
+            InterruptActionFrame: 22,
+            InterruptMoveFrame: 27,
+            InterruptAllFrame: 33,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 14,
@@ -622,21 +648,21 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(11, 18, 0, 0.15, 20.0, 1.05, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(11, 18, 0, -0.05, 20.0, 1.05, false, DamageVisualCrushLight),
             });
 
         internal static readonly JadeActionTimingSpec DefaultChargeD2Spec = new(
             ClipId: ClipChargeD2,
             ActionGuid: ActionChargeD2Guid,
-            TotalFrames: 93,
+            TotalFrames: 62,
             StartupFrames: 7,
             ActiveFrames: 9,
-            RecoveryFrames: 77,
-            QueueStartFrame: 20,
-            NextAttackStartFrame: 28,
-            InterruptActionFrame: 28,
-            InterruptMoveFrame: 36,
-            InterruptAllFrame: 44,
+            RecoveryFrames: 46,
+            QueueStartFrame: 18,
+            NextAttackStartFrame: 25,
+            InterruptActionFrame: 25,
+            InterruptMoveFrame: 30,
+            InterruptAllFrame: 36,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: ChargeD2IncrementalStaminaCost, // incremental delta on top of B2's 18 -> 28 total
@@ -645,21 +671,21 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(7, 16, 0, 0.85, 48.0, 1.65, true, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(7, 16, 0, 0.65, 52.0, 1.65, true, DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeActionTimingSpec DefaultPlungeSlamSpec = new(
             ClipId: ClipPlungeSlam,
             ActionGuid: ActionPlungeSlamGuid,
-            TotalFrames: 101,
+            TotalFrames: 76,
             StartupFrames: 15,
             ActiveFrames: 10,
-            RecoveryFrames: 76,
+            RecoveryFrames: 51,
             QueueStartFrame: 30,
-            NextAttackStartFrame: 38,
-            InterruptActionFrame: 38,
-            InterruptMoveFrame: 48,
-            InterruptAllFrame: 56,
+            NextAttackStartFrame: 39,
+            InterruptActionFrame: 39,
+            InterruptMoveFrame: 45,
+            InterruptAllFrame: 52,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 24,
@@ -668,21 +694,21 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(15, 25, 0, 0.75, 46.0, 1.55, true, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(15, 25, 0, 0.50, 42.0, 1.55, true, DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeActionTimingSpec DefaultParrySpec = new(
             ClipId: ClipParry,
             ActionGuid: ActionParryGuid,
-            TotalFrames: 131,
+            TotalFrames: 92,
             StartupFrames: 6,
             ActiveFrames: 22,
-            RecoveryFrames: 103,
-            QueueStartFrame: 32,
-            NextAttackStartFrame: 42,
-            InterruptActionFrame: 42,
-            InterruptMoveFrame: 54,
-            InterruptAllFrame: 68,
+            RecoveryFrames: 64,
+            QueueStartFrame: 30,
+            NextAttackStartFrame: 35,
+            InterruptActionFrame: 35,
+            InterruptMoveFrame: 42,
+            InterruptAllFrame: 50,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 12,
@@ -694,15 +720,15 @@ namespace NRFWJadeStaff
         internal static readonly JadeActionTimingSpec DefaultSpinningBoSpec = new(
             ClipId: ClipSpinningBo,
             ActionGuid: ActionRuneSpinningBoGuid,
-            TotalFrames: 106,
+            TotalFrames: 86,
             StartupFrames: 8,
             ActiveFrames: 44,
-            RecoveryFrames: 54,
+            RecoveryFrames: 34,
             QueueStartFrame: 52,
-            NextAttackStartFrame: 60,
-            InterruptActionFrame: 60,
-            InterruptMoveFrame: 66,
-            InterruptAllFrame: 72,
+            NextAttackStartFrame: 58,
+            InterruptActionFrame: 58,
+            InterruptMoveFrame: 63,
+            InterruptAllFrame: 68,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 0,
@@ -711,24 +737,24 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(8,  15, 0, -0.15, 12.0, 0.75, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(18, 26, 1, -0.10, 14.0, 0.80, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(29, 37, 2,  0.05, 16.0, 0.90, false, DamageVisualCrushHeavy),
-                new JadeHitWindowSpec(40, 52, 3,  0.35, 30.0, 1.40, true,  DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(8,  15, 0, -0.52, 10.0, 0.75, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(18, 26, 1, -0.50, 12.0, 0.80, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(29, 37, 2, -0.45, 14.0, 0.90, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(40, 52, 3, -0.08, 30.0, 1.40, true,  DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeActionTimingSpec DefaultStaffSlamSpec = new(
             ClipId: ClipStaffSlam,
             ActionGuid: ActionRuneStaffSlamGuid,
-            TotalFrames: 101,
+            TotalFrames: 76,
             StartupFrames: 15,
             ActiveFrames: 12,
-            RecoveryFrames: 74,
-            QueueStartFrame: 30,
-            NextAttackStartFrame: 38,
-            InterruptActionFrame: 38,
-            InterruptMoveFrame: 48,
-            InterruptAllFrame: 56,
+            RecoveryFrames: 49,
+            QueueStartFrame: 28,
+            NextAttackStartFrame: 35,
+            InterruptActionFrame: 35,
+            InterruptMoveFrame: 42,
+            InterruptAllFrame: 48,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 0,
@@ -737,8 +763,8 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(15, 25, 0, 0.45, 36.0, 1.35, false, DamageVisualCrushHeavy),
-                new JadeHitWindowSpec(18, 27, 1, 0.90, 52.0, 1.75, true,  DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(15, 25, 0,  0.30, 36.0, 1.35, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(18, 27, 1, -0.30, 24.0, 1.75, true,  DamageVisualCrushHeavy),
             });
 
         internal static readonly JadeRuneDescriptor[] AllRuneDescriptors =
@@ -892,26 +918,192 @@ namespace NRFWJadeStaff
 
         internal static JadeMoveFeelSpec GetMoveFeelSpec(long actionGuid) => actionGuid switch
         {
-            // B2 uses a 2-region TimeScale split: f0..f11 stays ~0.78x (<=0.85x cap) so real-time hold window
-            // stays ~215-235ms and Gamepad light taps never misfire Charge D2, while f12..end accelerates at 1.32x.
+            // High-contrast Moon Studios nonlinear pacing (slow anticipation -> explosive strike -> 2f heavy follow-through -> snappy recovery)
+            // plus multi-peak steering windows and SectionImmunitySturdy(45) hyper-armor specs (#118).
             ActionJadeB2Guid => new(
-                1.32, 1.05, 2, IsChargedAttack: false, ActionArchetypeCombo,
+                1.38, 1.05, 2, IsChargedAttack: false, ActionArchetypeCombo,
                 TimeScaleRegions: new[]
                 {
-                    new JadeTimeScaleRegionSpec(0, ChargeHoldBranchFrame, ChargeWindupBaseTimeScale, FPEasingLinear, 0, FPEasingLinear, 1),
-                    new JadeTimeScaleRegionSpec(ChargeHoldBranchFrame + 1, 113, 1.32, FPEasingLinear, 1, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(0, ChargeHoldBranchFrame, ChargeWindupBaseTimeScale, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(12, 37, 1.48, FPEasingOutQuad, 2, FPEasingOutQuad, 2),
+                    new JadeTimeScaleRegionSpec(38, 39, 1.02, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(40, 55, 1.22, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(56, 96, 1.42, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 10, 1.20),
+                    new JadeSteeringWindowSpec(17, 18, 0.55),
+                    new JadeSteeringWindowSpec(27, 29, 0.85),
+                    new JadeSteeringWindowSpec(40, 42, 0.65),
                 }),
-            ActionJadeB2124Guid => new(1.25, 1.30, 3, IsChargedAttack: false, ActionArchetypeCombo),
-            ActionRunShadowKickGuid => new(1.30, 1.25, 3, IsChargedAttack: false, ActionArchetypeGapCloser),
-            ActionRollTripGuid => new(1.28, 1.15, 2, IsChargedAttack: false, ActionArchetypeKnockdown),
-            ActionQuickstepStrikeGuid => new(1.32, 1.00, 2, IsChargedAttack: false, ActionArchetypeCombo),
-            ActionChargeD2Guid => new(1.18, 1.50, 4, IsChargedAttack: true, ActionArchetypePowerStrike),
-            ActionPlungeSlamGuid => new(1.22, 1.45, 4, IsChargedAttack: false, ActionArchetypeAoE),
-            ActionParryGuid => new(1.15, 1.00, 2, IsChargedAttack: false, ActionArchetypeUtility, UseWeaponCollider: false),
-            ActionRazorRang1Guid => new(1.20, 1.00, 2, IsChargedAttack: false, ActionArchetypeRanged, UseWeaponCollider: false),
-            ActionRazorRang2Guid => new(1.20, 1.05, 2, IsChargedAttack: false, ActionArchetypeRanged, UseWeaponCollider: false),
-            ActionRuneSpinningBoGuid => new(1.28, 1.25, 3, IsChargedAttack: false, ActionArchetypeCombo),
-            ActionRuneStaffSlamGuid => new(1.20, 1.65, 4, IsChargedAttack: false, ActionArchetypeAoE),
+            ActionJadeB2124Guid => new(
+                1.36, 1.30, 3, IsChargedAttack: false, ActionArchetypeCombo,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 29, 0.88, FPEasingOutQuad, 4, FPEasingOutQuad, 4),
+                    new JadeTimeScaleRegionSpec(30, 74, 1.50, FPEasingInOutSine, 3, FPEasingInOutSine, 3),
+                    new JadeTimeScaleRegionSpec(75, 84, 1.20, FPEasingInOutSine, 3, FPEasingInOutSine, 3),
+                    new JadeTimeScaleRegionSpec(85, 86, 0.98, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(87, 136, 1.44, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 22, 1.10),
+                    new JadeSteeringWindowSpec(38, 44, 0.75),
+                    new JadeSteeringWindowSpec(55, 62, 0.70),
+                    new JadeSteeringWindowSpec(71, 74, 0.45),
+                }),
+            ActionChargeD2Guid => new(
+                1.32, 1.50, 4, IsChargedAttack: true, ActionArchetypePowerStrike,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 6, 0.75, FPEasingOutQuad, 2, FPEasingOutQuad, 2),
+                    new JadeTimeScaleRegionSpec(7, 14, 1.55, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(15, 16, 0.94, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(17, 62, 1.42, FPEasingOutQuad, 4, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 5, 1.15),
+                    new JadeSteeringWindowSpec(6, 9, 0.35),
+                },
+                SturdyWindow: new JadeSturdyWindowSpec(5, 15, 25.0)),
+            ActionRunShadowKickGuid => new(
+                1.36, 1.25, 3, IsChargedAttack: false, ActionArchetypeGapCloser,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 10, 0.92, FPEasingOutQuad, 3, FPEasingOutQuad, 3),
+                    new JadeTimeScaleRegionSpec(11, 24, 1.46, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(25, 26, 1.02, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(27, 74, 1.45, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 7, 1.05),
+                    new JadeSteeringWindowSpec(8, 12, 0.35),
+                },
+                SturdyWindow: new JadeSturdyWindowSpec(10, 18, 10.0)),
+            ActionRollTripGuid => new(
+                1.34, 1.15, 2, IsChargedAttack: false, ActionArchetypeKnockdown,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 10, 0.90, FPEasingOutQuad, 3, FPEasingOutQuad, 3),
+                    new JadeTimeScaleRegionSpec(11, 26, 1.44, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(27, 28, 0.98, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(29, 68, 1.44, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 9, 1.15),
+                    new JadeSteeringWindowSpec(18, 21, 0.80),
+                }),
+            ActionQuickstepStrikeGuid => new(
+                1.38, 1.00, 2, IsChargedAttack: false, ActionArchetypeCombo,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 10, 0.92, FPEasingOutQuad, 2, FPEasingOutQuad, 2),
+                    new JadeTimeScaleRegionSpec(11, 16, 1.52, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(17, 18, 1.05, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(19, 60, 1.48, FPEasingOutQuad, 4, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 8, 1.35),
+                    new JadeSteeringWindowSpec(9, 12, 0.40),
+                }),
+            ActionParryGuid => new(
+                1.18, 1.00, 2, IsChargedAttack: false, ActionArchetypeUtility,
+                UseWeaponCollider: false,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 5, 1.25, FPEasingOutQuad, 2, FPEasingOutQuad, 2),
+                    new JadeTimeScaleRegionSpec(6, 28, 1.00, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(29, 45, 1.18, FPEasingInOutSine, 4, FPEasingInOutSine, 4),
+                    new JadeTimeScaleRegionSpec(46, 92, 1.38, FPEasingOutQuad, 6, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 5, 1.00),
+                    new JadeSteeringWindowSpec(6, 12, 0.35),
+                }),
+            ActionRuneSpinningBoGuid => new(
+                1.40, 1.25, 3, IsChargedAttack: false, ActionArchetypeCombo,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 7, 0.90, FPEasingOutQuad, 2, FPEasingOutQuad, 2),
+                    new JadeTimeScaleRegionSpec(8, 50, 1.55, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(51, 52, 1.03, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(53, 86, 1.46, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 7, 1.00),
+                    new JadeSteeringWindowSpec(16, 17, 0.60),
+                    new JadeSteeringWindowSpec(27, 28, 0.60),
+                    new JadeSteeringWindowSpec(38, 39, 0.75),
+                },
+                SturdyWindow: new JadeSturdyWindowSpec(10, 43, 15.0)),
+            ActionRuneStaffSlamGuid => new(
+                1.30, 1.65, 4, IsChargedAttack: false, ActionArchetypeAoE,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 14, 0.80, FPEasingOutQuad, 3, FPEasingOutQuad, 3),
+                    new JadeTimeScaleRegionSpec(15, 23, 1.48, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(24, 25, 0.92, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(26, 76, 1.40, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 10, 0.95),
+                    new JadeSteeringWindowSpec(11, 14, 0.30),
+                },
+                SturdyWindow: new JadeSturdyWindowSpec(10, 23, 30.0)),
+            ActionPlungeSlamGuid => new(
+                1.30, 1.45, 4, IsChargedAttack: false, ActionArchetypeAoE,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 14, 0.82, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(15, 23, 1.52, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(24, 25, 0.92, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
+                    new JadeTimeScaleRegionSpec(26, 76, 1.38, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 8, 0.45),
+                    new JadeSteeringWindowSpec(9, 12, 0.20),
+                },
+                SturdyWindow: new JadeSturdyWindowSpec(13, 22, 25.0)),
+            ActionRazorRang1Guid => new(
+                1.18, 1.00, 2, IsChargedAttack: false, ActionArchetypeRanged,
+                UseWeaponCollider: false,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 18, 0.86, FPEasingOutQuad, 3, FPEasingOutQuad, 3),
+                    new JadeTimeScaleRegionSpec(19, 40, 1.00, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(41, 72, 1.40, FPEasingOutQuad, 5, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 16, 1.10),
+                    new JadeSteeringWindowSpec(17, 19, 0.45),
+                    new JadeSteeringWindowSpec(35, 39, 0.35),
+                }),
+            ActionRazorRang2Guid => new(
+                1.18, 1.05, 2, IsChargedAttack: false, ActionArchetypeRanged,
+                UseWeaponCollider: false,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 29, 0.84, FPEasingOutQuad, 4, FPEasingOutQuad, 4),
+                    new JadeTimeScaleRegionSpec(30, 51, 1.00, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(52, 72, 1.44, FPEasingOutQuad, 4, FPEasingLinear, 0),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 23, 1.05),
+                    new JadeSteeringWindowSpec(24, 29, 0.50),
+                    new JadeSteeringWindowSpec(46, 50, 0.35),
+                }),
             _ => new(DefaultCombatSpeedScale, 1.00, 2, IsChargedAttack: false, ActionArchetypeCombo),
         };
 
@@ -920,7 +1112,7 @@ namespace NRFWJadeStaff
             JadeMoveFeelSpec feel,
             double globalMultiplier = 1.0)
         {
-            double clampedMult = Math.Clamp(globalMultiplier, 0.75, 1.40);
+            double clampedMult = Math.Clamp(globalMultiplier, 0.75, 1.50);
             int totalFrames = Math.Max(1, spec.TotalFrames);
             if (feel.TimeScaleRegions != null && feel.TimeScaleRegions.Length > 0)
             {
@@ -928,16 +1120,26 @@ namespace NRFWJadeStaff
                 for (int i = 0; i < feel.TimeScaleRegions.Length; ++i)
                 {
                     var r = feel.TimeScaleRegions[i];
-                    bool isChargeWindup = r.StartFrame == 0 && r.EndFrame <= ChargeHoldBranchFrame;
-                    double minScale = isChargeWindup ? ChargeWindupMinTimeScale : MinCombatSpeedScale;
-                    double maxScale = isChargeWindup ? ChargeWindupMaxTimeScale : MaxCombatSpeedScale;
-                    int endFrame = i == feel.TimeScaleRegions.Length - 1 && r.EndFrame > ChargeHoldBranchFrame
+                    bool isB2ChargeWindup = spec.ActionGuid == ActionJadeB2Guid &&
+                                            r.StartFrame == 0 &&
+                                            r.EndFrame <= ChargeHoldBranchFrame;
+                    bool isLockedOrbitWindow = (spec.ActionGuid == ActionRazorRang1Guid && r.StartFrame == 19 && r.EndFrame == 40) ||
+                                               (spec.ActionGuid == ActionRazorRang2Guid && r.StartFrame == 30 && r.EndFrame == 51);
+                    bool isLockedParryWindow = spec.ActionGuid == ActionParryGuid && r.StartFrame == 6 && r.EndFrame == 28;
+
+                    double minScale = isB2ChargeWindup ? ChargeWindupMinTimeScale : MinCombatSpeedScale;
+                    double maxScale = isB2ChargeWindup ? ChargeWindupMaxTimeScale : MaxCombatSpeedScale;
+                    double resolvedBase = (isLockedOrbitWindow || isLockedParryWindow)
+                        ? 1.00
+                        : Math.Clamp(r.BaseLine * clampedMult, minScale, maxScale);
+
+                    int endFrame = i == feel.TimeScaleRegions.Length - 1
                         ? totalFrames
                         : Math.Min(r.EndFrame, totalFrames);
                     scaled[i] = r with
                     {
                         EndFrame = Math.Max(r.StartFrame + 1, endFrame),
-                        BaseLine = Math.Clamp(r.BaseLine * clampedMult, minScale, maxScale),
+                        BaseLine = resolvedBase,
                     };
                 }
                 return scaled;
@@ -947,8 +1149,6 @@ namespace NRFWJadeStaff
             if (Math.Abs(baseScale - 1.0) < 0.01)
                 return Array.Empty<JadeTimeScaleRegionSpec>();
 
-            // Single full-action region keeps ActionCtx.Time smooth across Quantum colliders, RmCurve,
-            // sections, projectiles, and JadeStaffAnimator (which samples .jmotion directly at ActionCtx.Time).
             return new[]
             {
                 new JadeTimeScaleRegionSpec(
@@ -960,6 +1160,75 @@ namespace NRFWJadeStaff
                     EaseOut: FPEasingLinear,
                     EaseOutFrames: 0),
             };
+        }
+
+        internal static (int Frame, double Value)[] BuildMultiPeakSteeringKeys(
+            JadeSteeringWindowSpec[]? windows,
+            int totalFrames,
+            int startupFrames)
+        {
+            int maxF = Math.Max(2, totalFrames);
+            if (windows == null || windows.Length == 0)
+            {
+                int mid = Math.Clamp(startupFrames, 1, maxF - 1);
+                return new[]
+                {
+                    (0, 1.15),
+                    (mid, 0.85),
+                    (maxF, 0.0),
+                };
+            }
+
+            var points = new SortedDictionary<int, double>();
+            void SetPoint(int frame, double val)
+            {
+                int f = Math.Clamp(frame, 0, maxF);
+                if (!points.TryGetValue(f, out double existing) || val > existing)
+                    points[f] = val;
+            }
+
+            SetPoint(0, 0.0);
+            SetPoint(maxF, 0.0);
+
+            for (int i = 0; i < windows.Length; ++i)
+            {
+                var w = windows[i];
+                int s = Math.Clamp(w.StartFrame, 0, maxF - 1);
+                int e = Math.Clamp(w.EndFrame, s, maxF);
+                double v = Math.Clamp(w.PeakMultiplier, 0.0, 2.0);
+                if (s > 0 && !points.ContainsKey(s - 1))
+                    points[s - 1] = 0.0;
+                SetPoint(s, v);
+                if (e > s)
+                    SetPoint(e, v);
+                if (e + 1 <= maxF && !points.ContainsKey(e + 1))
+                    points[e + 1] = 0.0;
+            }
+
+            // Ensure valleys strictly between consecutive non-adjacent windows drop back to 0.0.
+            for (int i = 0; i < windows.Length; ++i)
+            {
+                int e = Math.Clamp(windows[i].EndFrame, 0, maxF);
+                int nextS = i + 1 < windows.Length ? Math.Clamp(windows[i + 1].StartFrame, 0, maxF) : maxF + 1;
+                if (e + 1 < nextS && e + 1 <= maxF)
+                    points[e + 1] = 0.0;
+                if (nextS <= maxF && nextS - 1 > e)
+                    points[nextS - 1] = 0.0;
+            }
+
+            var result = new (int Frame, double Value)[points.Count];
+            int idx = 0;
+            foreach (var kv in points)
+                result[idx++] = (kv.Key, kv.Value);
+            return result;
+        }
+
+        internal static int ComputeSecondThrowFocusCost(int configuredFirstThrowCost)
+        {
+            int first = ClampFocusCost(configuredFirstThrowCost);
+            return first == DefaultFocusCost
+                ? DefaultRazorRang2FocusCost
+                : ClampFocusCost(first - 5);
         }
 
         internal static bool IsJadeStaffWeaponGuid(long guid) => guid == WeaponItemGuid;
@@ -1267,8 +1536,79 @@ namespace NRFWJadeStaff
             if (RazorRangOrbitRampSeconds <= 1e-4 || timeSec >= RazorRangOrbitRampSeconds)
                 return fullOrbitRadiusMeters;
             double u = Math.Clamp(timeSec / RazorRangOrbitRampSeconds, 0.0, 1.0);
-            double smooth = u * u * (3.0 - 2.0 * u);
-            return startR + (fullOrbitRadiusMeters - startR) * smooth;
+            // OutQuad expansion (0.42m -> 1.12m over 0.10s) gives immediate crisp outward whip feel.
+            double outQuad = 1.0 - (1.0 - u) * (1.0 - u);
+            return startR + (fullOrbitRadiusMeters - startR) * outQuad;
+        }
+
+        internal static bool ComputeRazorRangSoftLockAim(
+            double originX,
+            double originZ,
+            double baseAimX,
+            double baseAimZ,
+            IReadOnlyList<RazorRangSoftLockCandidate>? candidates,
+            double maxRangeMeters,
+            double minDot,
+            double maxCorrectionDeg,
+            out double outAimX,
+            out double outAimZ)
+        {
+            double baseLen = Math.Sqrt(baseAimX * baseAimX + baseAimZ * baseAimZ);
+            double bx = baseLen > 1e-5 ? baseAimX / baseLen : 0.0;
+            double bz = baseLen > 1e-5 ? baseAimZ / baseLen : 1.0;
+            outAimX = bx;
+            outAimZ = bz;
+
+            if (candidates == null || candidates.Count == 0 || maxRangeMeters <= 0.1)
+                return false;
+
+            double maxRangeSq = maxRangeMeters * maxRangeMeters;
+            double bestScore = double.NegativeInfinity;
+            double bestDirX = bx;
+            double bestDirZ = bz;
+            bool found = false;
+
+            for (int i = 0; i < candidates.Count; ++i)
+            {
+                var c = candidates[i];
+                double dx = c.X - originX;
+                double dz = c.Z - originZ;
+                double distSq = dx * dx + dz * dz;
+                if (distSq < 0.04 || distSq > maxRangeSq)
+                    continue;
+                double dist = Math.Sqrt(distSq);
+                double nx = dx / dist;
+                double nz = dz / dist;
+                double dot = nx * bx + nz * bz;
+                if (dot < minDot)
+                    continue;
+
+                // Favor centered targets first, breaking ties toward closer enemies.
+                double score = dot * 2.0 - (dist / maxRangeMeters) * 0.35;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestDirX = nx;
+                    bestDirZ = nz;
+                    found = true;
+                }
+            }
+
+            if (!found)
+                return false;
+
+            double baseAngle = Math.Atan2(bz, bx);
+            double targetAngle = Math.Atan2(bestDirZ, bestDirX);
+            double delta = targetAngle - baseAngle;
+            while (delta > Math.PI) delta -= 2.0 * Math.PI;
+            while (delta < -Math.PI) delta += 2.0 * Math.PI;
+
+            double maxRad = Math.Clamp(maxCorrectionDeg, 0.0, 90.0) * (Math.PI / 180.0);
+            double clampedDelta = Math.Clamp(delta, -maxRad, maxRad);
+            double finalAngle = baseAngle + clampedDelta;
+            outAimX = Math.Cos(finalAngle);
+            outAimZ = Math.Sin(finalAngle);
+            return true;
         }
 
         internal static RazorRangFlightStep ComputeRazorRangFlightStep(
