@@ -28,7 +28,7 @@ public sealed partial class ExcavationModeMod : MelonMod
     {
         "NRFW Allies", "NRFW Arsenal", "NRFW Boss Rematch", "NRFW Bounties & Willem", "NRFW Classes", "NRFW Darak Dual Boss", "NRFW Exotics",
         "NRFW Farming", "NRFW PvP Arena", "NRFW Sandbox & Cinema Tools", "NRFW Stealth", "NRFW Survival Mode",
-        "NRFW Town Economy", "NRFW Weapons", "NRFW World Events Director", "NRFW World Extras"
+        "NRFW Town Economy", "NRFW Weapons", "NRFW Winged Mother", "NRFW World Events Director", "NRFW World Extras"
     };
 
     private static string _expectedStore;

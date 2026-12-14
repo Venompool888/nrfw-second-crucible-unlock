@@ -4,7 +4,7 @@
 
 ## 分支定位与边界
 
-- **永久独立长期分支**：`excavation` 基于 `main` 创建，用于汇总公测版（`public / 22928553`）全部挖掘与复原特性（共 16 个已过审工单：T-045～T-047、T-049～T-061）。
+- **永久独立长期分支**：`excavation` 基于 `main` 创建，用于汇总公测版（`public / 22928553`）全部挖掘与复原特性（共 17 个挖掘工单：T-045～T-047、T-049～T-061、T-175）。
 - **两条主干互不同步、互不合并**：本线核心插件独立维护。跨线修复在目标线开「移植」工单，重新实现或 cherry-pick，走目标线完整流程；不把 `main` 合进 `excavation`，也不把 `excavation` 合进 `main`。
 - **安装与原文件保护**：自研 mod 完成构建和必要离线验证、目标副本游戏已退出且试玩槽允许时，按常设授权仅从主检出用 `tools/nrfw-install.ps1` 安装；副本中的插件与配置由脚本备份并可回滚。不得启动或操作游戏、改游戏本体原文件或源存档，也不计算本地文件哈希。
 
@@ -14,8 +14,7 @@
 | --- | --- |
 | [第四试炼外部配置说明](FOURTH-TRIAL-CONFIG.md) | `UserData/NRFWFourthTrial.json` 自定义开局 Boss 与 `FourthTrialBossApi` 扩展接口 |
 
-## 全部模块清单（3 核心 + 模式检查 + 16 挖掘工单）
-
+## 全部模块清单（3 核心 + 模式检查 + 17 挖掘工单）
 > 说明：本分支共包含 **20 个插件**（3 个核心插件、16 个独立挖掘叠加插件和隔离检查 `NRFWExcavationMode.dll`）。自 **T-135** 起移除 `F2` 总控台（`NRFWExcavationHub.dll`）与各插件按 `F` 键呼出的独立面板，仅保留 `NRFWExcavationMode.dll` 左下角 uGUI 隔离状态角标与失败告警；自 **T-127** 起移除越肩相机插件（`NRFWThirdPerson.dll` / T-044）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
 
 | 工单 | 模块简介 | 插件 DLL | 版本号 | 入口 / 配置 | 对应单测 / PE 审计 |
@@ -38,6 +37,7 @@
 | [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | 配置文件 | `WorldEventsTests` / `WorldEventsHookAudit` |
 | [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | 配置文件 | `BountiesWillemTests` / `BountiesWillemHookAudit` |
 | [T-183](tickets/T-183.md) | 达拉克二阶段残肢双 Boss 战还原（残肢 AI / 毒洼 / 双血条 / 狂暴） | `NRFWDarakDualBoss.dll` | `0.1.0` | 配置文件 | `DarakDualBossTests` / `DarakDualBossHookAudit` |
+| [T-175](tickets/T-175.md) | 飞翼母虫（The Winged Mother）Boss 战复原（产卵、尖啸召援、寄生蝠与落石） | `NRFWWingedMother.dll` | `0.1.0-t175.1` | `F7` / `Shift+F7`（焦点/安全区门控）与配置文件 | `WingedMotherTests` / `WingedMotherHookAudit` |
 
 ---
 
@@ -47,6 +47,8 @@
 
 | 热键 | 归属插件 | 作用 |
 |---|---|---|
+| `F7` | `NRFWWingedMother.dll`（T-175） | 发起/重开飞翼母虫 Boss 战（严格裸键，焦点/对话/圣城安全区门控，纯 NavMesh 落点；可在配置 `AllowSacramentSpawn` 放开圣城） |
+| `Shift+F7` | `NRFWWingedMother.dll`（T-175） | 中止当前飞翼母虫 Boss 战并清理全部召唤物与擒抱锁定（焦点门控） |
 | `F8` | （预留给自由相机） | 本分支不占用 |
 | `F9` | `NRFWFarming.dll`（T-052） | 在角色前方生成可耕种农田地块（严格裸键） |
 | `F11` | `NRFWSandboxTools.dll`（T-056） | 一键切换纯净拍照画面（隐藏/恢复 UI、水印与版本号，严格裸键） |
@@ -58,13 +60,13 @@
 1. **版本门控**：各插件均校验目标构建版本（公测 `public / 22928553`），遇到版本不匹配时安全退化为只读/不生效状态，避免盲打偏移或破坏帧状态。
 2. **单机离线优先**：凡涉及刷怪、数值改写、状态机干预、职业/特质、生存/世界导演与 PvP 试验的模块，均带有联机/非单机门控或默认保守（Vanilla-Safe）开关；请勿在公开联机或共享多人世界中盲目启用实验项。
 3. **源存档保护**：自研持久化状态（如职业点数、配置偏好、面板记忆等）均写入独立插件配置或匿名槽位 JSON，**不直接改写游戏源存档文件**；实机试玩前仍建议先手动备份角色与世界存档。
-4. **按需启用**：15 个叠加插件均为独立 DLL，可按需在挖掘副本中启用，但依赖下面的挖掘模式检查。
+4. **按需启用**：16 个叠加插件均为独立 DLL，可按需在挖掘副本中启用，但依赖下面的挖掘模式检查。
 
 ## 挖掘模式（T-068）
 
 `NRFWExcavationMode.dll` 只装在挖掘副本。安装器提供 `UserData/NRFWExcavationMode.json`、副本 `StreamingAssets/config_overrides.csv` 和 `DataStore/NRFW-SEEDED.json`。插件校验 CSV 的 `Path,Configuration,Override` 表头、独立存档路径和 `ForceOfflineMode=true`，并拒绝存档根及其所有祖先、直属子目录、构建号目录下一级的 junction／symlink；通过后才加装 Harmony 兜底。
 
-查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 15 个叠加插件、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件；第四试炼的守誓者路线也要求当前离线会话和独立存档已通过检查。其余核心功能保持原有行为。
+查看日志中最后一条 `EXCAVATION MODE`：`pending` 允许叠加插件初始化，但隔离尚未确认；存档目录和离线状态两项都正确才进入 `ready`。就绪后仍每约 2 秒复查：发现失配、存档读取超时（已初始化但 300 秒仍未读到存在的目录，或首次取得 `ViewFrame.Active` 后 600 秒仍未初始化）或连续 5 次读取异常即转为 `failed`，卸载 16 个叠加插件、撤掉补丁，并显示红色警告。缺少模式插件也会停用叠加插件；第四试炼的守誓者路线也要求当前离线会话和独立存档已通过检查。其余核心功能保持原有行为。
 
 左下角仅保留基于 uGUI `ScreenSpaceOverlay` Canvas 渲染的 `NRFW 挖掘版` 隔离状态角标（插件版本、短提交号，以及离线／独立存档的 `✓`、`?` 或 `✗`）。绿＝就绪，黄＝等待确认，红＝失败。在副本的 `UserData/MelonPreferences.cfg` 将 `[NRFWExcavationMode]` 下的 `show_version_label` 设为 `false` 可关闭角标；失败红框仍会显示。
 
@@ -83,10 +85,10 @@
 > 下列构建与验证命令在仓库根目录或本分支 worktree 执行；它们不启动游戏、不安装插件、不校验本地文件哈希。测试版安装另从 `main` 主检出运行统一脚本，遵守退出检查与试玩槽规则。
 
 ```powershell
-# 1. 全量编译解决方案（19 插件 + 43 纯托管测试 + 22 工具，要求 0 Warning / 0 Error）
+# 1. 全量编译解决方案（20 插件 + 44 纯托管测试 + 23 工具，要求 0 Warning / 0 Error）
 .\.dotnet\dotnet.exe build NRFWMods.sln -c Release
 
-# 2. 一键运行 excavation 全量验证（19 插件构建 + 20 套纯托管测试 + 模式 DLL PE 元数据检查 + 16 套 PE Hook 审计 + ExcavationIcfAudit）
+# 2. 一键运行 excavation 全量验证（20 插件构建 + 23 套纯托管测试 + 模式 DLL PE 元数据检查 + 17 套 PE Hook 审计 + ExcavationIcfAudit）
 powershell -ExecutionPolicy Bypass -File .\verify-excavation.ps1
 
 # 3. 运行原有核心插件与第三/第四试炼离线验证
@@ -96,4 +98,4 @@ powershell -ExecutionPolicy Bypass -File .\verify-third-trial.ps1
 
 全量 ICF 审计需要离线 `MethodAddressToToken.db`：放入 `vendor/generated/`，或将 `NRFW_METHOD_DB` 指向独立离线副本。验证脚本不会从 Steam 安装目录查找它。
 
-无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 42 套纯托管测试（入口见 `.github/workflows/ci.yml`）。
+无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 44 套纯托管测试（入口见 `.github/workflows/ci.yml`）。
