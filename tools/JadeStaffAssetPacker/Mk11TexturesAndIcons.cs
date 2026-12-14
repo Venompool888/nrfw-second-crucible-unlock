@@ -951,6 +951,150 @@ internal static class JadeIconRenderer
         return out256;
     }
 
+    /// <summary>
+    /// Renders a 256x256 emerald rune icon for Rune 2 ("Spinning Bo" / 翡翠棍花):
+    /// spinning Bo Staff silhouettes overlaid with a luminous emerald windmill vortex ring.
+    /// </summary>
+    internal static byte[] RenderSpinningBoIcon(
+        JadeMeshData staffMesh,
+        Dictionary<string, BakedSurfaceTextures> texturesBySlot)
+    {
+        const int sz = 256;
+        byte[] staffBase = RenderIcon(staffMesh, texturesBySlot, isStaff: true, emissiveStyle: true);
+        var dst = new byte[sz * sz * 4];
+        float half = sz * 0.5f;
+
+        // Draw luminous emerald concentric vortex arcs + 3 rotated Bo Staff windmill spokes
+        for (int y = 0; y < sz; y++)
+        {
+            for (int x = 0; x < sz; x++)
+            {
+                float dx = (x + 0.5f - half) / half;
+                float dy = (y + 0.5f - half) / half;
+                float r = MathF.Sqrt(dx * dx + dy * dy);
+                float ang = MathF.Atan2(dy, dx);
+
+                // Soft circular emerald vortex glow & spiral energy streaks
+                float ringOuter = MathF.Exp(-MathF.Pow((r - 0.72f) / 0.13f, 2f));
+                float ringInner = MathF.Exp(-MathF.Pow((r - 0.42f) / 0.14f, 2f));
+                float swirl = 0.55f + 0.45f * MathF.Sin(ang * 3f + r * 6.5f);
+                float glow = (ringOuter * 0.92f + ringInner * 0.55f) * swirl * (r < 0.96f ? 1f : 0f);
+                float core = MathF.Exp(-r * r * 14f) * 0.85f;
+
+                float ar = 0.10f * glow + 0.65f * core;
+                float ag = 0.95f * glow + 1.00f * core;
+                float ab = 0.48f * glow + 0.82f * core;
+                float aa = Math.Clamp(glow * 0.88f + core, 0f, 1f);
+
+                // Composite 3 rotated samples of the real Bo Staff icon (0°, +60°, -60°), scaled slightly inward so all tips fit cleanly
+                float[] angles = { 0f, MathF.PI / 3f, -MathF.PI / 3f };
+                float[] weights = { 1.0f, 0.72f, 0.72f };
+                for (int k = 0; k < 3; k++)
+                {
+                    float ca = MathF.Cos(angles[k]), sa = MathF.Sin(angles[k]);
+                    float sx = (dx * ca - dy * sa) * 1.15f * half + half;
+                    float sy = (dx * sa + dy * ca) * 1.15f * half + half;
+                    int ix = (int)MathF.Round(sx), iy = (int)MathF.Round(sy);
+                    if ((uint)ix >= sz || (uint)iy >= sz) continue;
+                    int so = (iy * sz + ix) * 4;
+                    float saVal = (staffBase[so + 3] / 255f) * weights[k];
+                    if (saVal <= 0.01f) continue;
+                    float sr = staffBase[so + 0] / 255f;
+                    float sg = staffBase[so + 1] / 255f;
+                    float sb = staffBase[so + 2] / 255f;
+                    // Blend staff over background glow
+                    ar = sr * saVal + ar * (1f - saVal * 0.65f);
+                    ag = sg * saVal + ag * (1f - saVal * 0.65f);
+                    ab = sb * saVal + ab * (1f - saVal * 0.65f);
+                    aa = MathF.Max(aa, saVal);
+                }
+
+                int o = (y * sz + x) * 4;
+                dst[o + 0] = (byte)Math.Clamp((int)(ar * 255f), 0, 255);
+                dst[o + 1] = (byte)Math.Clamp((int)(ag * 255f), 0, 255);
+                dst[o + 2] = (byte)Math.Clamp((int)(ab * 255f), 0, 255);
+                dst[o + 3] = (byte)Math.Clamp((int)(aa * 255f), 0, 255);
+            }
+        }
+        return dst;
+    }
+
+    /// <summary>
+    /// Renders a 256x256 emerald rune icon for Rune 3 ("Staff Slam" / 伊甸震地):
+    /// real Bo Staff plunging vertically into an exploding emerald concentric shockwave ring.
+    /// </summary>
+    internal static byte[] RenderStaffSlamIcon(
+        JadeMeshData staffMesh,
+        Dictionary<string, BakedSurfaceTextures> texturesBySlot)
+    {
+        const int sz = 256;
+        byte[] staffBase = RenderIcon(staffMesh, texturesBySlot, isStaff: true, emissiveStyle: true);
+        var dst = new byte[sz * sz * 4];
+        float half = sz * 0.5f;
+        // Rotate diagonal staff by -45° so it stands vertical plunging straight down into the shockwave crater
+        float rot = -MathF.PI * 0.25f;
+        float ca = MathF.Cos(rot), sa = MathF.Sin(rot);
+
+        for (int y = 0; y < sz; y++)
+        {
+            for (int x = 0; x < sz; x++)
+            {
+                float nx = (x + 0.5f - half) / half;
+                float ny = (y + 0.5f - half) / half;
+
+                // Elliptical ground shockwave rings centered at (0, +0.52)
+                float ex = nx;
+                float ey = (ny - 0.50f) * 2.35f;
+                float er = MathF.Sqrt(ex * ex + ey * ey);
+                float wave1 = MathF.Exp(-MathF.Pow((er - 0.74f) / 0.11f, 2f));
+                float wave2 = MathF.Exp(-MathF.Pow((er - 0.42f) / 0.12f, 2f));
+                float impactCore = MathF.Exp(-(nx * nx * 16f + MathF.Pow(ny - 0.50f, 2f) * 24f));
+
+                // Upward shockwave energy rays from impact point
+                float rayAng = MathF.Atan2(ny - 0.50f, nx);
+                float rays = ny < 0.55f
+                    ? MathF.Pow(MathF.Max(0f, MathF.Cos((rayAng + MathF.PI * 0.5f) * 5f)), 4f)
+                      * MathF.Exp(-MathF.Sqrt(nx * nx + MathF.Pow(ny - 0.50f, 2f)) * 2.1f) * 0.65f
+                    : 0f;
+
+                float gGlow = Math.Clamp(wave1 * 0.90f + wave2 * 0.75f + rays, 0f, 1.15f);
+                float ar = 0.12f * gGlow + 0.80f * impactCore;
+                float ag = 0.96f * gGlow + 1.00f * impactCore;
+                float ab = 0.52f * gGlow + 0.88f * impactCore;
+                float aa = Math.Clamp(gGlow * 0.92f + impactCore, 0f, 1f);
+
+                // Vertical plunging staff shifted slightly up so bottom tip hits the crater center (0, +0.50)
+                float px = nx;
+                float py = (ny + 0.14f) * 1.12f;
+                float sx = (px * ca - py * sa) * half + half;
+                float sy = (px * sa + py * ca) * half + half;
+                int ix = (int)MathF.Round(sx), iy = (int)MathF.Round(sy);
+                if ((uint)ix < sz && (uint)iy < sz)
+                {
+                    int so = (iy * sz + ix) * 4;
+                    float saVal = staffBase[so + 3] / 255f;
+                    if (saVal > 0.02f)
+                    {
+                        float sr = staffBase[so + 0] / 255f;
+                        float sg = staffBase[so + 1] / 255f;
+                        float sb = staffBase[so + 2] / 255f;
+                        ar = sr * saVal + ar * (1f - saVal * 0.55f);
+                        ag = sg * saVal + ag * (1f - saVal * 0.55f);
+                        ab = sb * saVal + ab * (1f - saVal * 0.55f);
+                        aa = MathF.Max(aa, saVal);
+                    }
+                }
+
+                int o = (y * sz + x) * 4;
+                dst[o + 0] = (byte)Math.Clamp((int)(ar * 255f), 0, 255);
+                dst[o + 1] = (byte)Math.Clamp((int)(ag * 255f), 0, 255);
+                dst[o + 2] = (byte)Math.Clamp((int)(ab * 255f), 0, 255);
+                dst[o + 3] = (byte)Math.Clamp((int)(aa * 255f), 0, 255);
+            }
+        }
+        return dst;
+    }
+
     private static Vector3 Project(Vector3 p, float cx, float cy, float scale, int size, bool isStaff, float thicken)
     {
         float dx = p.X - cx;

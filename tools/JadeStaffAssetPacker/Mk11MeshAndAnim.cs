@@ -371,9 +371,19 @@ internal static class Mk11AnimDecoder
 {
     internal static Mk11AnimClip Decode(Mk11Package pkg, string animName)
     {
+        string? outerFilter = null;
+        string targetName = animName;
+        int dot = animName.IndexOf('.');
+        if (dot > 0 && dot < animName.Length - 1)
+        {
+            outerFilter = animName[..dot];
+            targetName = animName[(dot + 1)..];
+        }
+
         var exp = pkg.Exports.FirstOrDefault(e =>
             pkg.GetClassName(e) == "AnimSequence" &&
-            string.Equals(e.ObjectName, animName, StringComparison.OrdinalIgnoreCase))
+            string.Equals(e.ObjectName, targetName, StringComparison.OrdinalIgnoreCase) &&
+            (outerFilter == null || string.Equals(pkg.GetObjectName(e.OuterIndex), outerFilter, StringComparison.OrdinalIgnoreCase)))
             ?? throw new KeyNotFoundException($"AnimSequence '{animName}' not found in package.");
 
         byte[] raw = pkg.ReadExportBytes(exp);

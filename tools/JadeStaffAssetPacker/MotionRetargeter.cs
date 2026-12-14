@@ -426,4 +426,89 @@ internal static class JadeMotionRetargeter
         new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
         new JadeMotionEvent(66, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_all"),
     };
+
+    // ---- 7 New Full-Moveset MK11 Jade Signature Moves (60fps kinematically verified) ----
+
+    // 1. Run Attack: Specialmoves.Specialmove_Shadow_Kick (117f, +2.84m flying lunge, staff tucked in hand)
+    internal static JadeMotionEvent[] BuildRunShadowKickEvents() => new[]
+    {
+        new JadeMotionEvent(9,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_shadow_kick_dash"),
+        new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 2.60f, "shadow_kick_hit1"),
+        new JadeMotionEvent(26, JadeMotionEventKind.HitEnd, 1, 2.84f, "shadow_kick_hit1"),
+        new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(62, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
+
+    // 2. Roll Attack: Specialmoves.Specialmove_Trip (94f, low 2-hit staff sweep, maxZ=1.40m)
+    internal static JadeMotionEvent[] BuildRollTripEvents() => new[]
+    {
+        new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 1.40f, "roll_trip_hit1"),
+        new JadeMotionEvent(17, JadeMotionEventKind.HitEnd, 1, 1.40f, "roll_trip_hit1"),
+        new JadeMotionEvent(22, JadeMotionEventKind.HitStart, 2, 1.33f, "roll_trip_hit2"),
+        new JadeMotionEvent(28, JadeMotionEventKind.HitEnd, 2, 1.33f, "roll_trip_hit2"),
+        new JadeMotionEvent(36, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(44, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(52, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
+
+    // 3. Quickstep Attack: Attacks.FrontPunch_3 (87f, snappy advancing staff strike, +0.54m lunge, maxZ=1.64m)
+    internal static JadeMotionEvent[] BuildQuickstepStrikeEvents() => new[]
+    {
+        new JadeMotionEvent(11, JadeMotionEventKind.HitStart, 1, 1.64f, "quickstep_hit1"),
+        new JadeMotionEvent(18, JadeMotionEventKind.HitEnd, 1, 1.64f, "quickstep_hit1"),
+        new JadeMotionEvent(30, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(38, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(46, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
+
+    // 4. Charged Heavy Attack: Attacks.Duck_BackPunch_1 (93f, iconic D2 towering uppercut, y->2.55m)
+    internal static JadeMotionEvent[] BuildChargeD2Events() => new[]
+    {
+        new JadeMotionEvent(6,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_d2_uppercut"),
+        new JadeMotionEvent(7,  JadeMotionEventKind.HitStart, 1, 1.12f, "charge_d2_uppercut"),
+        new JadeMotionEvent(16, JadeMotionEventKind.HitEnd, 1, 1.12f, "charge_d2_uppercut"),
+        new JadeMotionEvent(28, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(36, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(44, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
+
+    // 5. Plunge Attack & Rune 3: Specialmoves.Specialmove_Staff_Slam (101f, ground-shattering staff slam)
+    internal static JadeMotionEvent[] BuildStaffSlamEvents() => new[]
+    {
+        new JadeMotionEvent(15, JadeMotionEventKind.HitStart, 1, 1.28f, "staff_slam_impact"),
+        new JadeMotionEvent(18, JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_slam_shockwave"),
+        new JadeMotionEvent(25, JadeMotionEventKind.HitEnd, 1, 1.28f, "staff_slam_impact"),
+        new JadeMotionEvent(38, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(48, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(56, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
+
+    // 6. Parry: Specialmoves.Specialmove_Reflect (131f, Bo Staff vertical spinning deflect shield)
+    internal static JadeMotionEvent[] BuildParryEvents() => new[]
+    {
+        new JadeMotionEvent(6,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_parry_shield"),
+        new JadeMotionEvent(6,  JadeMotionEventKind.HitStart, 1, 1.25f, "parry_deflect_window"),
+        new JadeMotionEvent(28, JadeMotionEventKind.HitEnd, 1, 1.25f, "parry_deflect_window"),
+        new JadeMotionEvent(42, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(54, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(68, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
+
+    // 7. Rune 2: Specialmoves.Spinning_Bo_Miss (106f, advancing 4-hit helicopter windmill spin, +1.52m)
+    internal static JadeMotionEvent[] BuildSpinningBoEvents() => new[]
+    {
+        new JadeMotionEvent(6,  JadeMotionEventKind.VfxCue, 1, 1.0f, "vfx_spinning_bo_whirl"),
+        new JadeMotionEvent(8,  JadeMotionEventKind.HitStart, 1, 1.32f, "spinning_bo_hit1"),
+        new JadeMotionEvent(15, JadeMotionEventKind.HitEnd, 1, 1.32f, "spinning_bo_hit1"),
+        new JadeMotionEvent(18, JadeMotionEventKind.HitStart, 2, 1.32f, "spinning_bo_hit2"),
+        new JadeMotionEvent(26, JadeMotionEventKind.HitEnd, 2, 1.32f, "spinning_bo_hit2"),
+        new JadeMotionEvent(29, JadeMotionEventKind.HitStart, 3, 1.40f, "spinning_bo_hit3"),
+        new JadeMotionEvent(37, JadeMotionEventKind.HitEnd, 3, 1.40f, "spinning_bo_hit3"),
+        new JadeMotionEvent(40, JadeMotionEventKind.HitStart, 4, 1.40f, "spinning_bo_hit4"),
+        new JadeMotionEvent(52, JadeMotionEventKind.HitEnd, 4, 1.40f, "spinning_bo_hit4"),
+        new JadeMotionEvent(60, JadeMotionEventKind.CancelWindowStart, 1, 0f, "cancel_action"),
+        new JadeMotionEvent(66, JadeMotionEventKind.CancelWindowStart, 2, 0f, "cancel_move"),
+        new JadeMotionEvent(72, JadeMotionEventKind.CancelWindowStart, 3, 0f, "cancel_all"),
+    };
 }

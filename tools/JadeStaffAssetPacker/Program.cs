@@ -23,6 +23,9 @@ static int Run(string[] args)
         if (args[0] == "--validate" && args.Length >= 2)
             return ValidatePackage(Path.GetFullPath(args[1]));
 
+        if (args[0] == "--inspect-anims")
+            return InspectAnims(args);
+
         if (args[0] == "--pack")
             return PackAssets(args);
 
@@ -50,6 +53,245 @@ static string RequireArg(Dictionary<string, string> map, string key)
     if (!map.TryGetValue(key, out string? val) || string.IsNullOrWhiteSpace(val))
         throw new ArgumentException($"Missing required option --{key}");
     return Path.GetFullPath(val);
+}
+
+static int InspectAnims(string[] args)
+{
+    var opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (args[i].StartsWith("--", StringComparison.Ordinal) && i + 1 < args.Length)
+        {
+            opts[args[i][2..]] = args[i + 1];
+            i++;
+        }
+    }
+    string mk11GameDir = RequireArg(opts, "mk11-game-dir");
+    string mk11ArchiveDir = RequireArg(opts, "mk11-archive-dir");
+    string oodlePath = Path.Combine(mk11GameDir, "Binaries", "Retail", "oo2core_5_win64.dll");
+    string charXxxPath = Path.Combine(mk11GameDir, "Asset", "CHAR_JAD_ScriptAssets.xxx");
+    string jadeSkinGlbPath = Path.Combine(mk11ArchiveDir, "web", "public", "assets", "JAD", "meshes", "JAD_SKIN_A.glb");
+
+    Mk11Oodle.Init(oodlePath);
+    var charPkg = new Mk11Package(charXxxPath);
+    var jadeRig = RigHierarchy.LoadFromGlb(jadeSkinGlbPath);
+
+    var allAnims = charPkg.Exports
+        .Where(e => charPkg.GetClassName(e) == "AnimSequence")
+        .Select(e => (Outer: charPkg.GetObjectName(e.OuterIndex), Name: e.ObjectName))
+        .ToList();
+    var animSet = new HashSet<string>(allAnims.Select(a => $"{a.Outer}.{a.Name}"), StringComparer.OrdinalIgnoreCase);
+
+    string? FindStaffCompanion(string outer, string name)
+    {
+        foreach (string suf in new[] { "_Staff", "_Staff_A", "_JAD_Staff_A" })
+        {
+            string cand = $"{outer}.{name}{suf}";
+            if (animSet.Contains(cand)) return cand;
+        }
+        return null;
+    }
+
+    var targets = new[]
+    {
+        "Specialmoves.Specialmove_Shadow_Kick",
+        "Specialmoves.Specialmove_Trip",
+        "Attacks.BackPunch_1",
+        "Attacks.BackPunch_2",
+        "Attacks.FrontPunch_1_2ndBackPunch",
+        "Attacks.FrontPunch_3",
+        "Attacks.BackKick_2",
+        "Attacks.Duck_BackPunch_1",
+        "Specialmoves.Specialmove_Staff_Slam",
+        "Specialmoves.Specialmove_Parry",
+        "Specialmoves.Specialmove_Parry_Hit",
+        "Specialmoves.Specialmove_Reflect",
+        "Specialmoves.Specialmove_Reflect_JF",
+        "Specialmoves.Spinning_Bo_Miss",
+        "Specialmoves.Spinning_Bo_2nd_Hit",
+        "Specialmoves.Spinning_Bo_JF",
+    };
+
+    bool detail = args.Contains("--detail", StringComparer.OrdinalIgnoreCase);
+    Console.WriteLine("=== CANDIDATE KINEMATICS (position_locator + Staff Root) ===");
+    foreach (string fullKey in targets)
+    {
+        if (!animSet.Contains(fullKey))
+        {
+            Console.WriteLine($"[MISSING] {fullKey}");
+            continue;
+        }
+        int dot = fullKey.IndexOf('.');
+        string outer = fullKey[..dot], name = fullKey[(dot + 1)..];
+        string? staffKey = FindStaffCompanion(outer, name);
+        var clip = Mk11AnimDecoder.Decode(charPkg, fullKey);
+        var staffClip = staffKey != null ? Mk11AnimDecoder.Decode(charPkg, staffKey) : null;
+        AnalyzeKinematics(fullKey, staffKey, clip, staffClip, jadeRig, detail);
+    }
+
+    return 0;
+}
+
+static void AnalyzeKinematics(string fullKey, string? staffKey, Mk11AnimClip clip, Mk11AnimClip? staffClip, RigHierarchy jadeRig, bool detail = false)
+{
+    int nf = clip.NumFrames;
+    float duration = MathF.Max(clip.Duration, (nf - 1) / 60f);
+    var trackByName = new Dictionary<string, Mk11AnimTrack>(StringComparer.OrdinalIgnoreCase);
+    foreach (var tr in clip.Tracks) trackByName.TryAdd(tr.BoneName, tr);
+
+    var plTrack = clip.FindTrack("position_locator");
+    var staffRootTrack = staffClip?.FindTrack("Root");
+
+    int jn = jadeRig.Nodes.Count;
+    int rFootIdx = jadeRig.IndexByName.GetValueOrDefault("RightFoot", -1);
+    int lFootIdx = jadeRig.IndexByName.GetValueOrDefault("LeftFoot", -1);
+    int rHandIdx = jadeRig.IndexByName.GetValueOrDefault("RightHand", -1);
+    int lHandIdx = jadeRig.IndexByName.GetValueOrDefault("LeftHand", -1);
+    var jadeTracks = new Mk11AnimTrack?[jn];
+    for (int i = 0; i < jn; i++)
+        trackByName.TryGetValue(jadeRig.Nodes[i].Name, out jadeTracks[i]);
+
+    var worldPos = new System.Numerics.Vector3[jn];
+    var worldRot = new System.Numerics.Quaternion[jn];
+
+    var pl0 = plTrack != null ? Mk11AnimDecoder.SampleVec3(plTrack.TransTimes, plTrack.TransValues, 0f, System.Numerics.Vector3.Zero) : System.Numerics.Vector3.Zero;
+    float maxZ = float.NegativeInfinity, minZ = float.PositiveInfinity, endZ = 0f;
+    int maxZF = 0;
+    float maxHipsY = float.NegativeInfinity, minHipsY = float.PositiveInfinity;
+    int peakHipsF = 0;
+
+    var tipVel = new float[nf];
+    var tipZ = new float[nf];
+    var tipY = new float[nf];
+    var tipMinY = new float[nf];
+    var staffDistHand = new float[nf];
+    var limbVel = new float[nf];
+    var limbZ = new float[nf];
+    System.Numerics.Vector3 prevTipA = default, prevTipB = default, prevRF = default, prevLF = default, prevRH = default, prevLH = default;
+
+    for (int f = 0; f < nf; f++)
+    {
+        float t = nf > 1 ? duration * f / (nf - 1) : 0f;
+        var pl = plTrack != null ? Mk11AnimDecoder.SampleVec3(plTrack.TransTimes, plTrack.TransValues, t, pl0) : pl0;
+        float rz = pl.Z - pl0.Z;
+        if (rz > maxZ) { maxZ = rz; maxZF = f; }
+        if (rz < minZ) minZ = rz;
+        if (f == nf - 1) endZ = rz;
+
+        for (int i = 0; i < jn; i++)
+        {
+            var node = jadeRig.Nodes[i];
+            var lp = node.RestPos;
+            var lr = node.RestRot;
+            var tr = jadeTracks[i];
+            if (tr != null)
+            {
+                if (tr.TransValues != null && tr.TransValues.Length > 0) lp = Mk11AnimDecoder.SampleVec3(tr.TransTimes, tr.TransValues, t, lp);
+                if (tr.RotValues != null && tr.RotValues.Length > 0) lr = Mk11AnimDecoder.SampleQuat(tr.RotTimes, tr.RotValues, t, lr);
+            }
+            if (node.Name == "Hips")
+            {
+                lp = new System.Numerics.Vector3(lp.X - pl.X, lp.Y, lp.Z - pl.Z);
+                if (lp.Y > maxHipsY) { maxHipsY = lp.Y; peakHipsF = f; }
+                if (lp.Y < minHipsY) minHipsY = lp.Y;
+            }
+            if (node.ParentIndex < 0)
+            {
+                worldPos[i] = lp;
+                worldRot[i] = lr;
+            }
+            else
+            {
+                int p = node.ParentIndex;
+                worldPos[i] = worldPos[p] + System.Numerics.Vector3.Transform(lp, worldRot[p]);
+                worldRot[i] = System.Numerics.Quaternion.Normalize(worldRot[p] * lr);
+            }
+        }
+
+        var rf = rFootIdx >= 0 ? worldPos[rFootIdx] : System.Numerics.Vector3.Zero;
+        var lf = lFootIdx >= 0 ? worldPos[lFootIdx] : System.Numerics.Vector3.Zero;
+        var rh = rHandIdx >= 0 ? worldPos[rHandIdx] : System.Numerics.Vector3.Zero;
+        var lh = lHandIdx >= 0 ? worldPos[lHandIdx] : System.Numerics.Vector3.Zero;
+        limbZ[f] = MathF.Max(MathF.Max(rf.Z, lf.Z), MathF.Max(rh.Z, lh.Z));
+        if (f > 0)
+        {
+            float fv = MathF.Max(System.Numerics.Vector3.Distance(rf, prevRF), System.Numerics.Vector3.Distance(lf, prevLF)) * 60f;
+            float hv = MathF.Max(System.Numerics.Vector3.Distance(rh, prevRH), System.Numerics.Vector3.Distance(lh, prevLH)) * 60f;
+            limbVel[f] = MathF.Max(fv, hv);
+        }
+        prevRF = rf; prevLF = lf; prevRH = rh; prevLH = lh;
+
+        if (staffRootTrack != null)
+        {
+            float st = staffClip!.Duration > 0 ? Math.Min(t, staffClip.Duration) : t;
+            var sp = Mk11AnimDecoder.SampleVec3(staffRootTrack.TransTimes, staffRootTrack.TransValues, st, System.Numerics.Vector3.Zero);
+            var sq = Mk11AnimDecoder.SampleQuat(staffRootTrack.RotTimes, staffRootTrack.RotValues, st, System.Numerics.Quaternion.Identity);
+            var sRel = new System.Numerics.Vector3(sp.X - pl.X, sp.Y, sp.Z - pl.Z);
+            staffDistHand[f] = MathF.Min(System.Numerics.Vector3.Distance(sRel, rh), System.Numerics.Vector3.Distance(sRel, lh));
+            var tipA = sRel + System.Numerics.Vector3.Transform(new System.Numerics.Vector3(0, 0, 0.95f), sq);
+            var tipB = sRel + System.Numerics.Vector3.Transform(new System.Numerics.Vector3(0, 0, -0.95f), sq);
+            tipZ[f] = MathF.Max(tipA.Z, tipB.Z);
+            tipY[f] = MathF.Max(tipA.Y, tipB.Y);
+            tipMinY[f] = MathF.Min(tipA.Y, tipB.Y);
+            if (f > 0)
+                tipVel[f] = MathF.Max(System.Numerics.Vector3.Distance(tipA, prevTipA), System.Numerics.Vector3.Distance(tipB, prevTipB)) * 60f;
+            prevTipA = tipA; prevTipB = tipB;
+        }
+    }
+
+    var peaks = new List<string>();
+    var metric = staffRootTrack != null ? tipVel : limbVel;
+    var reach = staffRootTrack != null ? tipZ : limbZ;
+    float thresh = staffRootTrack != null ? 8.0f : 5.5f;
+    bool inWin = false;
+    int ws = 0;
+    float bestV = 0f, bestZ = 0f, bestY = 0f, bestMinY = 99f;
+    int bestF = 0;
+    for (int f = 1; f < nf; f++)
+    {
+        if (metric[f] >= thresh)
+        {
+            if (!inWin) { inWin = true; ws = f; bestV = metric[f]; bestZ = reach[f]; bestY = tipY[f]; bestMinY = tipMinY[f]; bestF = f; }
+            else
+            {
+                if (metric[f] > bestV) { bestV = metric[f]; bestF = f; }
+                if (reach[f] > bestZ) bestZ = reach[f];
+                if (tipY[f] > bestY) bestY = tipY[f];
+                if (tipMinY[f] < bestMinY) bestMinY = tipMinY[f];
+            }
+        }
+        else if (inWin)
+        {
+            if (f - ws >= 2 || bestV >= 11f)
+                peaks.Add($"f{ws}-{f - 1}(pk=f{bestF},v={bestV:F1},maxZ={bestZ:F2},y=[{bestMinY:F2}..{bestY:F2}])");
+            inWin = false;
+        }
+    }
+    if (inWin) peaks.Add($"f{ws}-{nf - 1}(pk=f{bestF},v={bestV:F1},maxZ={bestZ:F2},y=[{bestMinY:F2}..{bestY:F2}])");
+
+    string staffTag = staffKey != null
+        ? $"{staffKey[(staffKey.IndexOf('.') + 1)..]}({staffClip!.NumFrames}f,minHandD={staffDistHand.Min():F2}m,medHandD={staffDistHand[nf / 3]:F2}m)"
+        : "NO_STAFF";
+    Console.WriteLine($"{fullKey,-42} | {nf,3}f ({duration:F2}s) | rootZ:[{minZ:F2}..{maxZ:F2}@f{maxZF},end={endZ:F2}] | hipsY:[{minHipsY:F2}..{maxHipsY:F2}@f{peakHipsF}]");
+    Console.WriteLine($"    staff={staffTag}");
+    if (peaks.Count > 0)
+        Console.WriteLine($"    peaks: {string.Join(" ; ", peaks)}");
+    if (detail)
+    {
+        // Print compact frame trace (every 3 frames up to f90) showing rz, hipsY, maxReachZ, speed, handD
+        var sb = new System.Text.StringBuilder("    trace: ");
+        for (int f = 0; f < Math.Min(nf, 90); f += 3)
+        {
+            float t = nf > 1 ? duration * f / (nf - 1) : 0f;
+            var pl = plTrack != null ? Mk11AnimDecoder.SampleVec3(plTrack.TransTimes, plTrack.TransValues, t, pl0) : pl0;
+            float rz = pl.Z - pl0.Z;
+            if (staffRootTrack != null)
+                sb.Append($"f{f}(rz={rz:F2},z={tipZ[f]:F2},y={tipMinY[f]:F1}..{tipY[f]:F1},v={tipVel[f]:F0},hd={staffDistHand[f]:F2}) ");
+            else
+                sb.Append($"f{f}(rz={rz:F2},lz={limbZ[f]:F2},lv={limbVel[f]:F0}) ");
+        }
+        Console.WriteLine(sb.ToString());
+    }
 }
 
 static int PackAssets(string[] args)
@@ -107,6 +349,9 @@ static int PackAssets(string[] args)
          StaffMesh: "JAD_GEAR_C_007", GlaiveMesh: "JAD_GEAR_B_006", BoostEmissive: true),
     };
 
+    JadeMeshData? emissiveStaffMesh = null;
+    Dictionary<string, BakedSurfaceTextures>? emissiveStaffTextures = null;
+
     foreach (var spec in skinSpecs)
     {
         Console.WriteLine($"[Pack] Skin '{spec.Id}': Staff={spec.StaffMesh}, Glaive={spec.GlaiveMesh}...");
@@ -115,6 +360,12 @@ static int PackAssets(string[] args)
             gearPkg, gearPsf, surfaceIndex, surfacesRoot, outDir,
             spec.Id, "staff", spec.StaffMesh, isGlaive: false, glaiveSpinClip,
             maxTexRes, spec.BoostEmissive, out var staffMesh, out var staffTextures);
+
+        if (spec.Id == "emissive")
+        {
+            emissiveStaffMesh = staffMesh;
+            emissiveStaffTextures = staffTextures;
+        }
 
         var glaiveRef = PackWeaponModel(
             gearPkg, gearPsf, surfaceIndex, surfacesRoot, outDir,
@@ -156,21 +407,52 @@ static int PackAssets(string[] args)
         manifest.VfxTextures[v.Key] = v.Rel;
     }
 
-    // Retarget 4 core 60Hz motions onto Cerim playerRig
+    // Generate 256x256 emerald icons for the 2 bonus signature runes (registered in VfxTextures for zero AssetFormat schema drift)
+    if (emissiveStaffMesh != null && emissiveStaffTextures != null)
+    {
+        string spinIconRel = "icons/rune_spinning_bo.png";
+        string slamIconRel = "icons/rune_staff_slam.png";
+        byte[] spinIconRgba = JadeIconRenderer.RenderSpinningBoIcon(emissiveStaffMesh, emissiveStaffTextures);
+        byte[] slamIconRgba = JadeIconRenderer.RenderStaffSlamIcon(emissiveStaffMesh, emissiveStaffTextures);
+        Mk11PngWriter.WriteRgbaFile(Path.Combine(outDir, spinIconRel), spinIconRgba, 256, 256);
+        Mk11PngWriter.WriteRgbaFile(Path.Combine(outDir, slamIconRel), slamIconRgba, 256, 256);
+        manifest.VfxTextures["icon_spinning_bo"] = spinIconRel;
+        manifest.VfxTextures["icon_staff_slam"] = slamIconRel;
+        Console.WriteLine($"[Pack] Generated bonus rune icons: {spinIconRel}, {slamIconRel}");
+    }
+
+    // Retarget all 11 60Hz motions (4 core + 7 full-moveset Jade signature moves) onto Cerim playerRig
     Console.WriteLine("[Pack] Loading Jade & Cerim rest skeletons for motion retargeting...");
     var jadeRig = RigHierarchy.LoadFromGlb(jadeSkinGlbPath);
     var cerimRig = RigHierarchy.LoadFromCerimBindings(cerimBindingsPath);
 
     var motionSpecs = new[]
     {
-        (Id: "jade_b2", CharAnim: "BackPunch_3", StaffAnim: (string?)"BackPunch_3_Staff",
+        // Core 4 clips
+        (Id: "jade_b2", CharAnim: "Attacks.BackPunch_3", StaffAnim: (string?)"Attacks.BackPunch_3_Staff",
          StaffVis: true, Events: JadeMotionRetargeter.BuildB2Events()),
-        (Id: "jade_b2124", CharAnim: "BackPunch_3_2ndBackKick", StaffAnim: (string?)"BackPunch_3_2ndBackKick_Staff",
+        (Id: "jade_b2124", CharAnim: "Attacks.BackPunch_3_2ndBackKick", StaffAnim: (string?)"Attacks.BackPunch_3_2ndBackKick_Staff",
          StaffVis: true, Events: JadeMotionRetargeter.BuildB2124Events()),
-        (Id: "jade_razorrang_1", CharAnim: "Specialmove_Glaive_Throw", StaffAnim: (string?)null,
+        (Id: "jade_razorrang_1", CharAnim: "Specialmoves.Specialmove_Glaive_Throw", StaffAnim: (string?)null,
          StaffVis: false, Events: JadeMotionRetargeter.BuildRazorRang1Events()),
-        (Id: "jade_razorrang_2", CharAnim: "Specialmove_Glaive_Throw_JF_Alt_2", StaffAnim: (string?)null,
+        (Id: "jade_razorrang_2", CharAnim: "Specialmoves.Specialmove_Glaive_Throw_JF_Alt_2", StaffAnim: (string?)null,
          StaffVis: false, Events: JadeMotionRetargeter.BuildRazorRang2Events()),
+
+        // Full-moveset 7 new Jade signature moves
+        (Id: "jade_run_shadow_kick", CharAnim: "Specialmoves.Specialmove_Shadow_Kick", StaffAnim: (string?)"Specialmoves.Specialmove_Shadow_Kick_JAD_Staff_A",
+         StaffVis: true, Events: JadeMotionRetargeter.BuildRunShadowKickEvents()),
+        (Id: "jade_roll_trip", CharAnim: "Specialmoves.Specialmove_Trip", StaffAnim: (string?)"Specialmoves.Specialmove_Trip_JAD_Staff_A",
+         StaffVis: true, Events: JadeMotionRetargeter.BuildRollTripEvents()),
+        (Id: "jade_quickstep_strike", CharAnim: "Attacks.FrontPunch_3", StaffAnim: (string?)"Attacks.FrontPunch_3_JAD_Staff_A",
+         StaffVis: true, Events: JadeMotionRetargeter.BuildQuickstepStrikeEvents()),
+        (Id: "jade_charge_d2", CharAnim: "Attacks.Duck_BackPunch_1", StaffAnim: (string?)"Attacks.Duck_BackPunch_1_Staff_A",
+         StaffVis: true, Events: JadeMotionRetargeter.BuildChargeD2Events()),
+        (Id: "jade_staff_slam", CharAnim: "Specialmoves.Specialmove_Staff_Slam", StaffAnim: (string?)"Specialmoves.Specialmove_Staff_Slam_JAD_Staff_A",
+         StaffVis: true, Events: JadeMotionRetargeter.BuildStaffSlamEvents()),
+        (Id: "jade_parry", CharAnim: "Specialmoves.Specialmove_Reflect", StaffAnim: (string?)"Specialmoves.Specialmove_Reflect_Staff",
+         StaffVis: true, Events: JadeMotionRetargeter.BuildParryEvents()),
+        (Id: "jade_spinning_bo", CharAnim: "Specialmoves.Spinning_Bo_Miss", StaffAnim: (string?)"Specialmoves.Spinning_Bo_Miss_Staff",
+         StaffVis: true, Events: JadeMotionRetargeter.BuildSpinningBoEvents()),
     };
 
     foreach (var ms in motionSpecs)
