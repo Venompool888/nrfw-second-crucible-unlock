@@ -79,7 +79,7 @@ namespace DarakDualBoss
     public static class DarakDualBossPolicy
     {
         public const string PluginName = "NRFW Darak Dual Boss";
-        public const string Version = "0.1.0-t183.1";
+        public const string Version = "0.1.0";
         public const string Line = "excavation";
 
         // Steam public build 22928553 metadata sizes (read-only gate; no file hashes).
