@@ -30,15 +30,12 @@ namespace NRFWJadeStaff
         private static readonly Dictionary<IntPtr, HeroView> KnownHeroes = new();
         private static readonly HashSet<string> LoggedClips = new(StringComparer.OrdinalIgnoreCase);
         private static readonly List<JadeStaffWeaponVisual.EquippedHeroBinding> ScratchBindings = new();
-        // Only the hips are required to locate the skeleton before the first combat clip.
-        private static readonly string[] CarryRoot = { "spineC1_mainJoint1_JNT" };
 
         private sealed class RigBinding
         {
             internal IntPtr AvatarPtr;
             internal string[] BoneNames = Array.Empty<string>();
             internal Transform? RootJnt;
-            internal JadeCarryRig? Carry;
             internal Transform?[] Joints = Array.Empty<Transform?>();
             internal int MappedCount;
         }
@@ -51,8 +48,6 @@ namespace NRFWJadeStaff
             internal bool DrivingWeapon;
             internal int LastAppliedFrame = -1;
             internal bool ActiveLastFrame;
-            internal bool Carrying;
-            internal JadeCarryMotion Motion;
 
             internal RigBinding? Rig;
             internal Quat[] SampleBuffer = Array.Empty<Quat>();
@@ -276,7 +271,7 @@ namespace NRFWJadeStaff
             if (state.LastAppliedFrame == frameCount)
                 return;
             IntPtr weaponPtr = weaponView != null ? weaponView.Pointer : IntPtr.Zero;
-            if ((state.ActiveLastFrame || state.Carrying) &&
+            if (state.ActiveLastFrame &&
                 (frameCount != state.LastAppliedFrame + 1 || state.LastWeaponViewPtr != weaponPtr))
                 InvalidatePose(state);
             state.LastAppliedFrame = frameCount;
@@ -285,21 +280,16 @@ namespace NRFWJadeStaff
             if (hero.IsDead || hero.IsUsedOnCinematic)
             {
                 if (state.Cues.Action != 0) ReleaseActiveState(state);
-                else if (state.Carrying) InvalidatePose(state);
                 return;
             }
 
-            bool equipped = JadeStaffWeaponVisual.IsEquippedStaff(hero, weaponPtr) && !hero.IsInteracting;
-            if (!TryReadActiveCustomAction(hero, equipped, out bool ground, out long actionGuid, out int reqId,
-                    out float actionTimeSec, out bool holdingInput, out string clipId, out int tick, out float alpha))
+            // The native two-handed Polearm moveset owns locomotion and the hand socket.
+            // Only a mapped action or its short release blend may write the pose.
+            if (!TryReadActiveCustomAction(hero, out long actionGuid, out int reqId, out float actionTimeSec,
+                    out bool holdingInput, out string clipId, out int tick, out float alpha))
             {
-                if (state.Cues.Action != 0)
-                {
-                    if (state.ActiveLastFrame && FadeToNative(hero, state, deltaTime, ground)) return;
-                    ReleaseActiveState(state, keepCarry: ground);
-                }
-                if (ground && TryCarry(hero, state, deltaTime)) return;
-                if (state.Carrying) InvalidatePose(state);
+                if (state.Cues.Action != 0 && (!state.ActiveLastFrame || !FadeToNative(hero, state, deltaTime)))
+                    ReleaseActiveState(state);
                 return;
             }
 
@@ -307,7 +297,6 @@ namespace NRFWJadeStaff
             {
                 if (state.Cues.Action != 0)
                     ReleaseActiveState(state);
-                else if (state.Carrying) InvalidatePose(state);
                 return;
             }
 
@@ -315,7 +304,7 @@ namespace NRFWJadeStaff
             if (avatar == null || !avatar.gameObject.activeInHierarchy)
             {
                 // The execution is still live during a transient avatar rebuild.
-                if (state.ActiveLastFrame || state.Carrying) InvalidatePose(state);
+                if (state.ActiveLastFrame) InvalidatePose(state);
                 return;
             }
 
@@ -323,7 +312,7 @@ namespace NRFWJadeStaff
             var rig = ResolveRigBinding(avatar, clip.BoneNames, state);
             if (rig == null || rig.MappedCount == 0 || rig.RootJnt == null)
             {
-                if (state.ActiveLastFrame || state.Carrying) InvalidatePose(state);
+                if (state.ActiveLastFrame) InvalidatePose(state);
                 return;
             }
 
@@ -396,13 +385,9 @@ namespace NRFWJadeStaff
 
             float duration = clip.DurationSeconds;
             float clampedTime = System.Math.Clamp(renderTime, 0f, duration);
-            // The rear grip has farther to travel than the native socket. Use the existing
-            // eight-frame opener handoff, finishing before the f11 hold decision.
             float inWeight = state.HasCrossfadeSource
                 ? 1.0f
-                : state.Carrying && actionGuid == JadeStaffPolicy.ActionJadeB1Guid
-                    ? state.Blend.Weight(clampedTime, actionGuid)
-                    : Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(clampedTime / BlendInSeconds));
+                : Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(clampedTime / BlendInSeconds));
             float remaining = MathF.Max(0f, duration - clampedTime);
             float outWeight = BlendOutSeconds > 1e-4f
                 ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(remaining / BlendOutSeconds))
@@ -427,12 +412,6 @@ namespace NRFWJadeStaff
                 }
             }
 
-            // Use the same base for both the arms and the prop at either end of an action.
-            // A fully weighted combat frame (including queued attacks) bypasses carry entirely.
-            var carry = equipped && weight < 0.999f && (state.Carrying || outWeight < 0.999f)
-                ? rig.Carry?.Write(ref state.Motion, deltaTime, hero.CurrentLinearSpeed, 1 - weight)
-                : null;
-            state.Carrying = carry.HasValue;
             WriteBody(state, rig, hipsPos, state.SampleBuffer, weight);
 
             // Keep the animated staff in skeleton root space.
@@ -443,7 +422,7 @@ namespace NRFWJadeStaff
                 if (state.DrivingWeapon)
                 {
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                        weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid, carry);
+                        weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid);
                 }
                 else
                 {
@@ -505,22 +484,7 @@ namespace NRFWJadeStaff
             state.LastWeight = weight;
         }
 
-        private static bool TryCarry(HeroView hero, HeroAnimState state, float deltaTime)
-        {
-            var avatar = hero.AvatarView;
-            if (avatar == null || !avatar.gameObject.activeInHierarchy) return false;
-            var rig = ResolveRigBinding(avatar, state.Rig?.BoneNames ?? CarryRoot, state);
-            if (rig?.RootJnt == null || rig.Carry == null) return false;
-            var pose = rig.Carry.Write(ref state.Motion, deltaTime, hero.CurrentLinearSpeed, 1);
-            if (!pose.HasValue) return false;
-            state.Carrying = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                state.LastWeaponViewPtr, rig.RootJnt, pose.Value, 1).Visible;
-            if (state.Carrying && LoggedClips.Add("ground-carry"))
-                JadeStaffMod.Write("ground carry active: raised left hand, rear right grip, native footfalls");
-            return state.Carrying;
-        }
-
-        private static bool FadeToNative(HeroView hero, HeroAnimState state, float deltaTime, bool ground)
+        private static bool FadeToNative(HeroView hero, HeroAnimState state, float deltaTime)
         {
             var rig = state.Rig;
             var avatar = hero.AvatarView;
@@ -532,24 +496,22 @@ namespace NRFWJadeStaff
             float weight = state.Blend.ReleaseWeight(deltaTime);
             if (weight <= 0.001f) return false;
 
-            var carry = ground ? rig.Carry?.Write(ref state.Motion, deltaTime, hero.CurrentLinearSpeed, 1 - weight) : null;
-            state.Carrying = carry.HasValue;
             WriteBody(state, rig, state.PrevHipsSnapshot, state.PrevRotSnapshot, weight);
             // A hidden throw track still owns the renderer until this fade ends.
             if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
                 state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                    state.LastWeaponViewPtr, rig.RootJnt, state.Blend.Source, weight, carry: carry);
+                    state.LastWeaponViewPtr, rig.RootJnt, state.Blend.Source, weight);
             return true;
         }
 
-        private static void ReleaseActiveState(HeroAnimState state, bool keepCarry = false)
+        private static void ReleaseActiveState(HeroAnimState state)
         {
-            InvalidatePose(state, keepCarry);
+            InvalidatePose(state);
             state.Cues = default;
             JadeStaffAudio.OnActionReleased(state.HeroPtr);
         }
 
-        private static void InvalidatePose(HeroAnimState state, bool keepCarry = false)
+        private static void InvalidatePose(HeroAnimState state)
         {
             state.DrivingWeapon = false;
             state.ActiveLastFrame = false;
@@ -557,19 +519,12 @@ namespace NRFWJadeStaff
             state.LastClip = null;
             state.HasLastAppliedPose = false;
             state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
-            // A completed fade already owns the prop. Don't reparent it to the halberd
-            // socket for one frame or restart the stride filter at the end of recovery.
-            if (keepCarry && state.Carrying) return;
-            state.Carrying = false;
-            state.Motion = default;
             if (state.LastWeaponViewPtr != IntPtr.Zero)
                 JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(state.LastWeaponViewPtr);
         }
 
         private static bool TryReadActiveCustomAction(
             HeroView hero,
-            bool equipped,
-            out bool ground,
             out long actionGuid,
             out int reqId,
             out float actionTimeSec,
@@ -578,7 +533,6 @@ namespace NRFWJadeStaff
             out int tick,
             out float alpha)
         {
-            ground = false;
             tick = 0;
             alpha = 1;
             actionGuid = 0;
@@ -602,9 +556,6 @@ namespace NRFWJadeStaff
             if (ac == null) return false;
 
             actionGuid = ac->ActionLayerData.Id.Value;
-            // An unknown action is not idle. Exclude rolls, hit reactions, climbs, interaction,
-            // swimming and balance beams. Do not infer movement from a missing frame or view.
-            ground = equipped && actionGuid == 0 && ac->IsExecutingGroundMovement(frame);
             if (!JadeStaffPolicy.TryGetClipIdForActionGuid(actionGuid, out clipId))
                 return false;
 
@@ -672,8 +623,6 @@ namespace NRFWJadeStaff
                 AvatarPtr = avatarPtr,
                 BoneNames = names,
                 RootJnt = primaryRootJnt,
-                Carry = primaryRootJnt.name == "root_JNT" && joints[0] != null
-                    ? JadeCarryRig.Bind(primaryRootJnt, byName) : null,
                 Joints = joints,
                 MappedCount = mapped,
             };

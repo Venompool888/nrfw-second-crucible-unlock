@@ -273,16 +273,6 @@ namespace NRFWJadeStaff
             return false;
         }
 
-        // Only take over a live custom mesh on the current right-hand item. A pooled template,
-        // preview or animator-only fallback must never put the hero into this pose.
-        internal static bool IsEquippedStaff(HeroView hero, IntPtr viewPtr)
-        {
-            if (viewPtr == IntPtr.Zero || !StatesByView.TryGetValue(viewPtr, out var state) ||
-                state.HeroPtr != hero.Pointer || !state.IsAlive) return false;
-            var current = hero.RightHandItemView;
-            return current != null && current.Pointer == viewPtr;
-        }
-
         internal static void CopyActiveBindings(List<EquippedHeroBinding> destination)
         {
             destination.Clear();
@@ -302,8 +292,7 @@ namespace NRFWJadeStaff
             Transform rootJnt,
             WeaponPose6DoF pose,
             float blendWeight,
-            long activeActionGuid = 0,
-            WeaponPose6DoF? carry = null)
+            long activeActionGuid = 0)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
                 !StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
@@ -322,15 +311,11 @@ namespace NRFWJadeStaff
                 if (staffTf.parent == null || staffTf.parent.Pointer != rootJnt.Pointer)
                     staffTf.SetParent(rootJnt);
 
-                // Carry and clip are both in root space. Blend only visible tracks, so a
-                // throw stays hidden through the handoff and never flashes a staff.
-                if (blendWeight < 0.999f && carry is { } basePose)
-                    pose = WeaponPose6DoF.Lerp(basePose, pose, Mathf.Clamp01(blendWeight));
                 Vector3 targetLocalPos = new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z);
                 Quaternion targetLocalRot = new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
 
                 Transform? restRef = state.RestParent ?? state.HandRoot;
-                if (blendWeight < 0.999f && !carry.HasValue && restRef != null)
+                if (blendWeight < 0.999f && restRef != null)
                 {
                     Vector3 restLocalPos = rootJnt.InverseTransformPoint(restRef.TransformPoint(state.RestLocalPosition));
                     Quaternion restLocalRot = Quaternion.Inverse(rootJnt.rotation) * (restRef.rotation * state.RestLocalRotation);

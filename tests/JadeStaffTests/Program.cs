@@ -258,6 +258,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.Hooks.Length == 21, "21 hooks declared (zero new hooks for full moveset)");
 
     // All 16 Action GUID -> Clip ID queries
+    Assert(!JadeStaffPolicy.TryGetClipIdForActionGuid(0L, out string nativeClip) && nativeClip.Length == 0,
+        "locomotion without an action keeps the native two-handed polearm pose");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB1Guid, out string c0) && c0 == "jade_b1", "B1 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2Guid, out string c1) && c1 == "jade_b2", "B2 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2124Guid, out string c2) && c2 == "jade_b2124", "B2124 clip mapping");
@@ -1045,7 +1047,6 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeRuneArt.Render("missing") == null, "unknown rune never falls through to the first icon");
 }
 
-CarryTests.Run(Assert);
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;
